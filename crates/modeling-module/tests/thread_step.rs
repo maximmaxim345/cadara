@@ -3,23 +3,29 @@
 #![allow(clippy::disallowed_methods)]
 
 use modeling_module::expression::{Expression, Parameter, Units};
+use modeling_module::inputs::ProjectInputs;
 use modeling_module::number::{Input, Number};
+use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
 use modeling_module::operation::extrude::ExtrudeMode;
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::hole_size::ISO_METRIC;
-use modeling_module::operation::pattern::{Axis, Pattern, PatternSource, WorldAxis};
-use modeling_module::operation::sketch::{Plane, SketchPlane};
+use modeling_module::operation::import::Import;
+use modeling_module::operation::pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis};
+use modeling_module::operation::sketch::{Plane, Sketch, SketchPlane};
 use modeling_module::operation::thread_step::{
     RoundWall, ThreadChange, ThreadLength, ThreadSize, ThreadStep,
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData};
+use modeling_module::snap::{frame_at, FaceNormal, SnapGeometry};
 use modeling_module::step_error::{FilletError, ThreadError, WalkError};
-use modeling_module::topo::name::{NameTag, SubshapeKind, TopoName};
+use modeling_module::topo::name::{CapSide, NameTag, SubshapeKind, ThreadFace, TopoName, TopoRef};
 use module::DataSection;
-use occara::shape::{PointState, Shape};
+use occara::geom::{Point, Vector};
+use occara::shape::{Edge, Face, PointState, Shape, SurfaceType, Wire};
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 use uuid::Uuid;
 
 mod common;
@@ -255,7 +261,7 @@ fn a_blind_hole_is_threaded_from_its_open_end() {
 }
 
 #[test]
-fn a_cross_hole_and_a_flat_side_keep_the_thread() {
+fn a_flat_side_keeps_the_thread() {
     let mut pd = headed_rod(5.0, 20.0);
     let side = rect_sketch(ground(), 40, (3.5, -6.0), (6.0, 6.0));
     let above = SketchPlane::Offset {
@@ -340,7 +346,7 @@ fn a_threaded_hole_repeats_in_a_pattern() {
             distance: 11.0,
         },
     };
-    for pattern in [row, mirror] {
+    for (pattern, mirrored) in [(row, false), (mirror, true)] {
         let mut repeated = pd.clone();
         add(&mut repeated, 1000, ModelingOperation::Pattern(pattern));
         let built = repeated.build();
@@ -351,6 +357,15 @@ fn a_threaded_hole_repeats_in_a_pattern() {
             (both - 2.0 * removed).abs() < 1e-3 * removed,
             "{both} for two, {removed} for one"
         );
+        // Mirrored in X alone, the turns run the other way round, so the copy is left handed.
+        let grooved = |x: f64, y: f64| {
+            let points: Vec<_> = (0..30).map(|i| [x, y, 2.0 + f64::from(i) * 0.05]).collect();
+            material(&built, &points)
+        };
+        let (right, left) = (grooved(4.7, 0.0), grooved(-4.7, 0.0));
+        assert_ne!(right, left);
+        assert_eq!(grooved(26.7, 0.0), if mirrored { left } else { right });
+        assert_eq!(grooved(22.0, 4.7), grooved(0.0, 4.7));
     }
 }
 
@@ -446,7 +461,8 @@ fn change(pd: &mut PersistentData, change: ThreadChange) -> BuiltModel {
 
 #[test]
 fn a_change_keeps_the_names_of_a_thread() {
-    let mut pd = headed_rod(5.0, 15.0);
+    // Free at both ends, so only the turned strips can keep the name of the wall.
+    let mut pd = rod(5.0, 15.0);
     let wall = walls(&pd.build(), true)[0].name.clone();
     let built = threaded(&mut pd, M10.step());
     sound(&built);
@@ -471,7 +487,6 @@ fn a_change_keeps_the_names_of_a_thread() {
     let left = change(&mut pd, ThreadChange::SetLeftHanded(true));
     sound(&left);
     assert!(face_names(&left).contains(&wall));
-    // What is built on the wall still finds it.
     let shorter = change(
         &mut pd,
         ThreadChange::SetLength(ThreadLength::Distance { length: 9.0 }),
@@ -480,37 +495,403 @@ fn a_change_keeps_the_names_of_a_thread() {
     assert!(face_names(&shorter).contains(&wall));
 }
 
+/// Where an axis read from `wall` runs through and where a joint on it sits.
+fn axis_of(built: &BuiltModel, wall: &TopoRef) -> Option<([f64; 3], [f64; 3])> {
+    let axis = Axis {
+        reference: AxisRef::Face(Box::new(wall.clone())),
+        flip: false,
+    };
+    let (at, along) = built.axis_line(&axis)?;
+    let snap = SnapGeometry::CylinderAxis(wall.clone());
+    let frame = frame_at(&built.names, &built.shape, &snap, None, FaceNormal::Outward);
+    assert!((frame.ok()?.translation.vector - nalgebra::Vector3::from(at)).norm() < 1e-9);
+    Some((at, along))
+}
+
 #[test]
-fn the_edges_of_a_thread_take_no_fillet() {
-    let mut pd = headed_rod(5.0, 12.0);
-    let built = threaded(&mut pd, M10.step());
-    let edge = built
-        .shape
-        .faces()
-        .find(|face| {
-            built.names.name_of(&Shape::from_face(face)).is_some_and(
-                |name| matches!(name.tag, NameTag::Thread { face, .. } if face.in_groove()),
-            )
-        })
-        .and_then(|face| face.edges().next())
-        .and_then(|edge| {
-            built
-                .names
-                .reference(&Shape::from_edge(&edge), &built.shape)
-        })
-        .expect("an edge of the groove");
+fn what_was_built_on_a_wall_finds_its_axis_under_the_thread() {
+    // The lead in at one end moves the middle of a headed screw like a chamfer does.
+    let cases = [
+        (hole_plate(4.25, 8.0), false, 0.0),
+        (rod(5.0, 15.0), true, 0.0),
+        (headed_rod(5.0, 15.0), true, 0.5),
+    ];
+    for (mut pd, boss, moved) in cases {
+        let before = pd.build();
+        let wall = walls(&before, boss)[0].clone();
+        let old = axis_of(&before, &wall).expect("the wall has an axis");
+        sound(&threaded(&mut pd, M10.step()));
+        for play in [0.15, 0.0] {
+            let built = change(&mut pd, ThreadChange::SetPlay(play));
+            let new = axis_of(&built, &wall).expect("the wall is still found");
+            let off: f64 = (0..3).map(|i| (new.0[i] - old.0[i]).abs()).sum();
+            assert!((off - moved).abs() < 0.01, "moved by {off} mm");
+            assert!((new.1[2] - old.1[2]).abs() < 1e-9);
+        }
+    }
+}
+
+#[test]
+fn a_wall_two_steps_made_keeps_both_names() {
+    let mut pd = rod(5.0, 8.0);
+    let longer = circles(ground(), &[5.0]);
+    extrude(&mut pd, 220, longer, 15.0, ExtrudeMode::Add);
+    let before = pd.build();
+    let wall = before.shape.faces().find(|f| f.cylinder_radius().is_some());
+    let wall = Shape::from_face(&wall.expect("the side of the rod"));
+    let names = before.names.names_of(&wall);
+    assert_eq!(names.len(), 2, "one per step");
+    sound(&threaded(&mut pd, M10.step()));
+    for play in [0.15, 0.0] {
+        let built = change(&mut pd, ThreadChange::SetPlay(play));
+        sound(&built);
+        for name in &names {
+            assert!(built.names.resolve(name).len() > 5, "{name:?} at {play} mm");
+        }
+    }
+}
+
+/// A rod whose side is two half faces, as many STEP files hold one.
+struct HalvedRod(Arc<project::Attachment>);
+
+impl HalvedRod {
+    fn new() -> (Self, PersistentData) {
+        let half = |side: f64| {
+            let p = |x: f64, y: f64| Point::new(x, y, 0.0);
+            let (a, b) = (p(5.0, 0.0), p(-5.0, 0.0));
+            let arc = Edge::arc_of_circle(&a, &p(0.0, 5.0 * side), &b).unwrap();
+            let wire = Wire::new(&[&arc, &Edge::line(&b, &a).unwrap()]).unwrap();
+            let up = Vector::new(0.0, 0.0, 15.0);
+            wire.face().unwrap().extrude(&up).unwrap()
+        };
+        let part = half(1.0).fuse(&half(-1.0)).unwrap();
+        let bytes = occara::step::write(&occara::step::Product {
+            name: "Rod".into(),
+            content: occara::step::Content::Part(part),
+        });
+        let registry = project::ModuleRegistry::new();
+        let mut project = project::Project::new();
+        let mut changes = project::ChangeBuilder::from(&project);
+        let attachment = changes.add_attachment(bytes.unwrap());
+        project.apply_changes(changes, &registry).unwrap();
+        let view = project.create_view(&registry).unwrap();
+        let file = Arc::clone(view.attachment(attachment).unwrap());
+        let mut pd = PersistentData::default();
+        let file_name = "rod.step".into();
+        let import = Import {
+            attachment,
+            file_name,
+        };
+        add(&mut pd, 200, ModelingOperation::Import(import));
+        (Self(file), pd)
+    }
+}
+
+impl ProjectInputs for HalvedRod {
+    fn attachment(&self, _id: project::AttachmentId) -> Option<Arc<project::Attachment>> {
+        Some(Arc::clone(&self.0))
+    }
+}
+
+#[test]
+fn a_wall_of_two_faces_keeps_the_names_of_both() {
+    let (file, pd) = HalvedRod::new();
+    let before = pd.build_with(&file);
+    let halves = walls(&before, true);
+    assert_eq!(halves.len(), 2);
+    for play in [0.15, 0.0] {
+        let step = ThreadStep {
+            faces: halves[..1].to_vec(),
+            ..Case { play, ..M10 }.step()
+        };
+        let mut pd = pd.clone();
+        add(&mut pd, THREAD, ModelingOperation::Thread(step));
+        let built = pd.build_with(&file);
+        sound(&built);
+        for half in &halves {
+            assert!(axis_of(&built, half).is_some(), "{half:?} at {play} mm");
+        }
+    }
+}
+
+#[test]
+fn a_rib_on_the_wall_is_never_cut_loose() {
+    let ribbed = |long: f64| {
+        let mut pd = rod(5.0, 15.0);
+        let rib = rect_sketch(ground(), 40, (4.5, -1.0), (9.0, 1.0));
+        extrude(&mut pd, 220, rib, long, ExtrudeMode::Add);
+        pd
+    };
+    for long in [15.0, 6.0] {
+        let before = ribbed(long).build().shape.volume();
+        for play in [0.15, 0.0] {
+            let built = threaded(&mut ribbed(long), Case { play, ..M10 }.step());
+            assert_eq!(errors(&built), [WalkError::Thread(ThreadError::Blocked)]);
+            assert!((built.shape.volume() - before).abs() < 1e-9);
+        }
+    }
+    let above = ThreadStep {
+        length: ThreadLength::Distance { length: 8.0 },
+        ..M10.step()
+    };
+    sound(&threaded(&mut ribbed(6.0), above));
+    // A key that sticks into a hole stands in the way as well.
+    let mut keyed = hole_plate(4.25, 8.0);
+    let key = rect_sketch(ground(), 40, (3.0, -1.0), (6.0, 1.0));
+    extrude(&mut keyed, 240, key, 8.0, ExtrudeMode::Add);
+    let built = threaded(&mut keyed, M10.step());
+    assert_eq!(errors(&built), [WalkError::Thread(ThreadError::Blocked)]);
+}
+
+#[test]
+fn a_screw_and_its_nut_in_one_step_are_cut_each_on_its_own() {
+    let mut pd = hole_plate(4.25, 8.0);
+    let screw = circles(ground(), &[5.0]);
+    extrude(&mut pd, 260, screw, 20.0, ExtrudeMode::NewBody);
+    let before = pd.build();
+    let faces = [false, true].map(|boss| walls(&before, boss)[0].clone());
+    let step = ThreadStep {
+        faces: faces.to_vec(),
+        ..M10.step()
+    };
+    let both = threaded(&mut pd, step);
+    sound(&both);
+    let alone = [
+        threaded(&mut hole_plate(4.25, 8.0), M10.step()),
+        threaded(&mut rod(5.0, 20.0), M10.step()),
+    ];
+    assert_eq!(both.bodies.len(), 2);
+    for (body, alone) in both.bodies.iter().zip(alone) {
+        assert!((body.shape.volume() - alone.shape.volume()).abs() < 1e-6);
+    }
+}
+
+#[test]
+fn a_groove_never_cuts_through_what_lies_behind_the_wall() {
+    // The groove of the screw goes down to 3.93 mm.
+    let bored = |sketch: Sketch| {
+        let mut pd = rod(5.0, 15.0);
+        extrude(&mut pd, 220, sketch, 15.0, ExtrudeMode::Subtract);
+        let wall = walls(&pd.build(), true)[0].clone();
+        let faces = vec![wall];
+        threaded(
+            &mut pd,
+            ThreadStep {
+                faces,
+                ..M10.step()
+            },
+        )
+    };
+    let through = [WalkError::Thread(ThreadError::CutThrough)];
+    for bore in [3.95, 4.3] {
+        assert_eq!(errors(&bored(circles(ground(), &[bore]))), through);
+    }
+    sound(&bored(circles(ground(), &[3.85])));
+    let square = |half: f64| rect_sketch(ground(), 40, (-half, -half), (half, half));
+    assert_eq!(errors(&bored(square(2.9))), through);
+    sound(&bored(square(2.7)));
+    // The side of a plate 0.05 mm beside the groove of a nut, and one it breaks into.
+    let near = |side: f64| {
+        let mut pd = PersistentData::default();
+        let plate = rect_sketch(ground(), 40, (-side, -9.0), (9.0, 9.0));
+        extrude(&mut pd, 200, plate, 8.0, ExtrudeMode::Add);
+        let hole = circles(ground(), &[4.25]);
+        extrude(&mut pd, 220, hole, 8.0, ExtrudeMode::Subtract);
+        threaded(&mut pd, M10.step())
+    };
+    sound(&near(5.2));
+    assert_eq!(errors(&near(5.1)), through);
+}
+
+#[test]
+fn a_groove_may_run_into_what_crosses_the_wall() {
+    let cut = |sketch: Sketch, depth: f64| {
+        let mut pd = rod(5.0, 15.0);
+        extrude(&mut pd, 220, sketch, depth, ExtrudeMode::Subtract);
+        let before = pd.build();
+        let whole = std::f64::consts::PI * 25.0 * 15.0;
+        assert!(
+            before.shape.volume() < 0.97 * whole,
+            "the cut misses the rod"
+        );
+        let of_rod = |wall: &&TopoRef| wall.name.step == Uuid::from_u128(200);
+        let wall = walls(&before, true).iter().find(of_rod).cloned();
+        let step = ThreadStep {
+            faces: vec![wall.expect("the side of the rod")],
+            ..M10.step()
+        };
+        sound(&threaded(&mut pd, step));
+    };
+    // Holes across the rod, the wider one leaving little of it.
+    for radius in [1.5, 3.2] {
+        let side = SketchPlane::Offset {
+            base: Box::new(SketchPlane::World(Plane::XZ)),
+            distance: -10.0,
+        };
+        let mut across = circles(side, &[radius]);
+        across.points[0].1.pos.y = 7.5;
+        cut(across, 20.0);
+    }
+    let keyway = rect_sketch(ground(), 40, (3.0, -1.0), (6.0, 1.0));
+    cut(keyway, 15.0);
+}
+
+#[test]
+fn a_countersunk_hole_runs_out_through_its_cone() {
+    let mut pd = hole_plate(4.25, 10.0);
+    let before = pd.build();
+    let rim = before.shape.edges().find(|edge| {
+        let top = edge.circle_axis().is_some_and(|a| a.location().z() > 9.9);
+        top && edge.circle_radius().is_some_and(|r| r < 5.0)
+    });
+    let rim = Shape::from_edge(&rim.expect("the rim of the hole"));
+    let rim = before.names.reference(&rim, &before.shape);
     add(
         &mut pd,
-        950,
-        ModelingOperation::Fillet(Fillet {
-            target: FilletTarget::Edges(vec![edge]),
-            radius: 0.1,
+        300,
+        ModelingOperation::Chamfer(Chamfer {
+            target: ChamferTarget::Edges(vec![rim.expect("the rim has a name")]),
+            distance: 1.6,
         }),
     );
+    let sunk = pd.build();
+    let built = threaded(&mut pd, M10.step());
+    sound(&built);
+    let cones = |built: &BuiltModel| {
+        let faces = built.shape.faces();
+        faces
+            .filter(|f| matches!(f.surface_type(), Some(SurfaceType::Cone { .. })))
+            .count()
+    };
+    // Only the free end gets a cone of its own.
+    assert!(cones(&built) > cones(&sunk));
+    assert!(!face_names(&built).iter().any(|name| matches!(
+        name.tag,
+        NameTag::Thread {
+            face: ThreadFace::LeadIn {
+                side: CapSide::Start
+            },
+            ..
+        }
+    )));
+    // The groove opens into the cone, which keeps its rim.
+    let rim = |built: &BuiltModel, radius: f64| {
+        let around: Vec<_> = (0..24)
+            .map(|i| {
+                let (sin, cos) = (f64::from(i) * 15f64.to_radians()).sin_cos();
+                [radius * cos, radius * sin, 9.7]
+            })
+            .collect();
+        material(built, &around)
+    };
+    assert_eq!(rim(&built, 5.6), rim(&sunk, 5.6));
+}
+
+#[test]
+fn half_a_rod_takes_no_thread() {
+    let mut pd = rod(5.0, 15.0);
+    let side = rect_sketch(ground(), 40, (0.0, -6.0), (6.0, 6.0));
+    extrude(&mut pd, 220, side, 15.0, ExtrudeMode::Subtract);
     assert_eq!(
-        errors(&pd.build()),
-        [WalkError::Fillet(FilletError::OnThread)]
+        errors(&threaded(&mut pd, M10.step())),
+        [WalkError::Thread(ThreadError::PartOfTurn)]
     );
+}
+
+#[test]
+fn a_stud_takes_a_thread_at_each_end() {
+    let mut pd = rod(5.0, 40.0);
+    let wall = walls(&pd.build(), true)[0].clone();
+    let end = ThreadStep {
+        faces: vec![wall],
+        length: ThreadLength::Distance { length: 12.0 },
+        ..M10.step()
+    };
+    let one = threaded(&mut pd, end.clone());
+    sound(&one);
+    // The first thread leaves one free end, where the second starts without a Flip.
+    add(&mut pd, 950, ModelingOperation::Thread(end));
+    let both = pd.build();
+    sound(&both);
+    let whole = std::f64::consts::PI * 25.0 * 40.0;
+    let removed = whole - one.shape.volume();
+    assert!((whole - both.shape.volume() - 2.0 * removed).abs() < 1e-2 * removed);
+    assert_eq!(material(&both, &[[4.99, 0.0, 20.0]]), [true]);
+}
+
+/// The one case of the full sweep the kernel built wrong while the turned ring closed where the groove starts.
+#[test]
+fn a_large_left_handed_screw_on_a_head_builds() {
+    let m36 = Case {
+        diameter: 36.0,
+        pitch: 4.0,
+        left_handed: true,
+        ..M10
+    };
+    sound(&threaded(&mut headed_rod(18.0, 40.0), m36.step()));
+}
+
+#[test]
+fn a_wall_far_from_its_thread_says_how_much_goes() {
+    let notes = |pd: &mut PersistentData| -> Vec<String> {
+        let step = ThreadStep {
+            size: Some(ThreadSize::metric("M10")),
+            ..M10.step()
+        };
+        let built = threaded(pd, step);
+        sound(&built);
+        built.notes.into_iter().map(|n| n.message).collect()
+    };
+    assert_eq!(notes(&mut rod(5.4, 12.0)), [""; 0]);
+    assert_eq!(
+        notes(&mut rod(8.0, 12.0)),
+        ["This face is 16 mm wide, so 6.3 mm is turned off for M10."]
+    );
+    assert_eq!(
+        notes(&mut hole_plate(2.0, 8.0)),
+        ["This hole is 4 mm wide, so it is widened by 4.68 mm for M10."]
+    );
+}
+
+#[test]
+fn the_edges_of_a_thread_and_of_its_copy_take_no_fillet() {
+    let mut pd = hole_plate(4.25, 8.0);
+    sound(&threaded(&mut pd, M10.step()));
+    let sources = [200, 220, THREAD].map(Uuid::from_u128).to_vec();
+    let row = Pattern::Linear {
+        source: PatternSource::Features(sources),
+        direction: Axis::world(WorldAxis::X),
+        count: 2,
+        spacing: 30.0,
+    };
+    add(&mut pd, 940, ModelingOperation::Pattern(row));
+    let built = pd.build();
+    sound(&built);
+    for copied in [false, true] {
+        let in_groove = |face: &Face| {
+            let name = built.names.name_of(&Shape::from_face(face));
+            name.is_some_and(|name| {
+                let copy = matches!(name.tag, NameTag::PatternInstance { .. });
+                copy == copied && name.thread_face().is_some_and(ThreadFace::in_groove)
+            })
+        };
+        let groove = built.shape.faces().find(in_groove).expect("a groove");
+        let edge = Shape::from_edge(&groove.edges().next().expect("a face has edges"));
+        let edge = built.names.reference(&edge, &built.shape);
+        let mut pd = pd.clone();
+        add(
+            &mut pd,
+            950,
+            ModelingOperation::Fillet(Fillet {
+                target: FilletTarget::Edges(vec![edge.expect("the edge has a name")]),
+                radius: 0.1,
+            }),
+        );
+        assert_eq!(
+            errors(&pd.build()),
+            [WalkError::Fillet(FilletError::OnThread)]
+        );
+    }
 }
 
 #[test]
