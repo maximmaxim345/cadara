@@ -1658,6 +1658,14 @@ impl ShellHarness {
         self.run(crate::Message::ModelLanded);
     }
 
+    /// The paths of the folders of the project whose page shows.
+    #[must_use]
+    pub fn folders(&self) -> Vec<String> {
+        let path = self.app.home_view.project_path();
+        path.and_then(|path| self.app.project_view_of(path))
+            .map_or_default(|view| view.folders().iter().map(ToString::to_string).collect())
+    }
+
     /// Whether the side panels show, on Compact and Phone as the open drawer.
     #[must_use]
     pub fn panels_shown(&self) -> bool {

@@ -220,7 +220,8 @@ Layout as `project.png`: left `Project` panel (name, description, tags,
   the selected folder (or root) and opens it in a new tab immediately
   without focusing the title.
 - `+ New folder`: inserts a folder row with an inline name field. Enter
-  creates it. A new folder's name gets a numeric suffix when taken.
+  creates it. A new folder's name gets a numeric suffix when a document or
+  folder beside it has it, as in `Parts (2)`.
 - Empty project: centered empty state "This project has no documents yet.
   Start with a part." with `New part` and `New assembly` pills.
 

@@ -380,9 +380,15 @@ impl App {
             return;
         }
         let result = self.edit_project(&path, None, |view, cb| {
-            let folder = DocPath::in_folder(parent, name)
-                .map_err(|_| project::CreateFolderError::NameTaken)?;
+            let mut folder = DocPath::in_folder(parent, name)?;
+            let mut n = 2;
+            while view.path_taken(&folder) {
+                folder = DocPath::in_folder(parent, &format!("{name} ({n})"))?;
+                n += 1;
+            }
             view.create_folder(cb, folder)
+                .expect("the loop above ends on a free path");
+            Ok::<(), project::PathCreationError>(())
         });
         if let Err(e) = result {
             self.report_file_error(format!("Creating the folder failed. {e}"));
