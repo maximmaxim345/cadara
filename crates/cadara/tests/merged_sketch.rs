@@ -11,7 +11,7 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::step_error::SketchError;
 use modeling_module::ModelingModule;
 use peers::{bracket_of, plain_rectangle, point, sketch_edit, sketch_of, sync};
-use project::{DataId, LogEntry, LogPayload};
+use project::{DataId, LogEntry, LogPayload, Project};
 use storage::files::{archive_project, serialize_project};
 use uuid::Uuid;
 
@@ -72,10 +72,8 @@ const WIDTH: Uuid = Uuid::from_u128(130);
 const DEPTH: Uuid = Uuid::from_u128(131);
 const DIAGONAL: Uuid = Uuid::from_u128(132);
 
-/// The first window on a plate 40 x 25 mm whose sketch has its width, depth and diagonal as
-/// `dimensions`, and the part.
-fn window(dimensions: &[(Uuid, u128, u128, f64)]) -> (ShellHarness, DataId) {
-    let reg = modules::registry();
+/// The sketch of a plate 40 x 25 mm with its width, depth and diagonal as `dimensions`.
+fn plate(dimensions: &[(Uuid, u128, u128, f64)]) -> ModelingOperation {
     let ModelingOperation::Sketch(mut sketch) = plain_rectangle() else {
         unreachable!("a rectangle is a sketch");
     };
@@ -87,15 +85,24 @@ fn window(dimensions: &[(Uuid, u128, u128, f64)]) -> (ShellHarness, DataId) {
         (*id, SketchConstraint::Distance { a, b, value, axis })
     });
     sketch.constraints.extend(constraints);
-    let alex = bracket_of(&reg, ModelingOperation::Sketch(sketch));
-    let project = serialize_project(&alex.project, &reg).unwrap();
+    ModelingOperation::Sketch(sketch)
+}
+
+fn window_on(project: &Project) -> ShellHarness {
+    let project = serialize_project(project, &modules::registry()).unwrap();
     let mut window = ShellHarness::new();
     window.add_project(
         "Plate",
         &archive_project(&project, std::iter::empty()).unwrap(),
     );
     open(&mut window);
-    (window, alex.part)
+    window
+}
+
+/// The first window on a plate with `dimensions`, and the part.
+fn window(dimensions: &[(Uuid, u128, u128, f64)]) -> (ShellHarness, DataId) {
+    let alex = bracket_of(&modules::registry(), plate(dimensions));
+    (window_on(&alex.project), alex.part)
 }
 
 fn open(window: &mut ShellHarness) {
@@ -116,6 +123,26 @@ fn type_dimension(window: &mut ShellHarness, n: usize, value: &str) {
         window.driver_msg(message);
         window.settle_builds();
     }
+}
+
+/// Saves an edit elsewhere in the part, so the window takes over what another one saved. Without
+/// an edit of its own there may be nothing to save, as autosave runs meanwhile.
+fn save_and_join(window: &mut ShellHarness) {
+    window.driver_msg("addparam:joined=1");
+    window.msg("save");
+}
+
+/// Quits the window and starts it again after `meanwhile`, with the draft it had open. Every
+/// window writes its own drafts over those in the recovery file.
+fn restart_after(window: &mut ShellHarness, meanwhile: impl FnOnce()) {
+    window.msg("save");
+    window.quit();
+    let file = storage::layout::recovery_path(&window.projects_dir().join("Plate"));
+    let kept = std::fs::read(&file).unwrap();
+    meanwhile();
+    std::fs::write(&file, kept).unwrap();
+    window.restart();
+    open(window);
 }
 
 fn finish(window: &mut ShellHarness) {
@@ -146,7 +173,7 @@ fn a_sketch_finished_after_another_windows_edit_arrived_stores_positions_for_bot
     type_dimension(&mut first, 0, "50");
     finish(&mut first);
     first.msg("save");
-    second.msg("save");
+    save_and_join(&mut second);
     finish(&mut second);
 
     assert_eq!(stored(&second, part, &[(0, 1), (1, 2)]), [50.0, 30.0]);
@@ -159,14 +186,11 @@ fn a_recovered_draft_finished_on_a_changed_sketch_stores_positions_for_both() {
     let mut second = first.another_window();
     open(&mut second);
     type_dimension(&mut second, 1, "30");
-    second.msg("save");
-    second.quit();
-
-    type_dimension(&mut first, 0, "50");
-    finish(&mut first);
-    first.msg("save");
-    second.restart();
-    open(&mut second);
+    restart_after(&mut second, || {
+        type_dimension(&mut first, 0, "50");
+        finish(&mut first);
+        first.msg("save");
+    });
     finish(&mut second);
 
     assert_eq!(stored(&second, part, &[(0, 1), (1, 2)]), [50.0, 30.0]);
@@ -194,7 +218,7 @@ fn a_sketch_another_window_left_contradicting_stays_open_at_finish_until_it_is_s
     type_dimension(&mut first, 0, "23");
     finish(&mut first);
     first.msg("save");
-    second.msg("save");
+    save_and_join(&mut second);
     assert!(!second.shows_text(OVER_DEFINED));
     let before = stored_changes(&second);
     finish(&mut second);
@@ -227,14 +251,11 @@ fn a_recovered_draft_that_contradicts_a_changed_sketch_opens_with_the_constraint
     let mut second = first.another_window();
     open(&mut second);
     type_dimension(&mut second, 1, "8");
-    second.msg("save");
-    second.quit();
-
-    type_dimension(&mut first, 0, "23");
-    finish(&mut first);
-    first.msg("save");
-    second.restart();
-    open(&mut second);
+    restart_after(&mut second, || {
+        type_dimension(&mut first, 0, "23");
+        finish(&mut first);
+        first.msg("save");
+    });
     assert!(names_distances(&second, ["23", "8", "47.17"]));
 
     // The dialog has said so, so Finish works as on any over defined sketch.
@@ -253,24 +274,25 @@ fn stored_changes(window: &ShellHarness) -> usize {
     project.log().iter().filter(changes).count()
 }
 
-/// Two windows on a plate whose sketch both edited apart, the second with both edits.
-fn windows_on_a_marked_sketch() -> [ShellHarness; 2] {
-    let (mut first, _) = window(&PLATE);
-    first.msg("save");
-    let mut second = first.another_window();
-    open(&mut second);
-    type_dimension(&mut second, 1, "30");
-    finish(&mut second);
-    type_dimension(&mut first, 0, "50");
-    finish(&mut first);
-    first.msg("save");
-    second.msg("save");
-    [first, second]
+/// A window on the plate, whose sketch two people edited apart. The edits don't come from two
+/// windows, since the autosave of a slow run would join them in between.
+fn window_on_a_marked_sketch() -> ShellHarness {
+    let reg = modules::registry();
+    let mut alex = bracket_of(&reg, plate(&PLATE));
+    let mut robin = alex.fork(2);
+    for (peer, id, value) in [(&mut alex, WIDTH, 50.0), (&mut robin, DEPTH, 30.0)] {
+        peer.commit(
+            &reg,
+            sketch_edit(SketchChange::SetConstraintValue { id, value }),
+        );
+    }
+    sync(&mut [&mut alex, &mut robin], &reg);
+    window_on(&alex.project)
 }
 
 #[test]
 fn the_recovery_file_leaves_out_the_mark_of_a_merged_sketch() {
-    let [_first, mut window] = windows_on_a_marked_sketch();
+    let mut window = window_on_a_marked_sketch();
     let marked = |window: &ShellHarness| {
         let view = window.project_view().unwrap();
         let part = window.tab_data().unwrap();
