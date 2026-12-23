@@ -22,13 +22,14 @@
 //! The names, roles and places of the controls also tell a screen reader the page, as [`Seen`],
 //! once [`Root::on_seen_maybe`] asks for them. [`ask`] does what it wants with one of them.
 
+mod announce;
 mod area;
 mod root;
 mod stop;
 mod walk;
 
 pub(crate) use area::menu;
-pub use area::{accepting, area, dropdown, field, part, said, unreachable};
+pub use area::{accepting, alert, area, dropdown, field, part, said, unreachable};
 pub(crate) use area::{beside, EndOfTip, Said, Tip};
 pub use root::{root, Root};
 pub use stop::{stop, Stop};

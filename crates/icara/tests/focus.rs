@@ -18,6 +18,18 @@ struct Page<F> {
     view: F,
     cache: Option<Cache>,
     renderer: iced::Renderer,
+    /// A screen reader asks for it.
+    read: bool,
+}
+
+thread_local! {
+    /// What a page that is read told last.
+    static TOLD: std::cell::RefCell<Vec<focus::Seen>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn tell(seen: Vec<focus::Seen>) -> &'static str {
+    TOLD.set(seen);
+    "told"
 }
 
 impl<F: Fn() -> Element<'static, &'static str>> Page<F> {
@@ -32,6 +44,7 @@ impl<F: Fn() -> Element<'static, &'static str>> Page<F> {
             view,
             cache: Some(Cache::default()),
             renderer,
+            read: false,
         }
     }
 
@@ -43,7 +56,10 @@ impl<F: Fn() -> Element<'static, &'static str>> Page<F> {
         ) -> R,
     ) -> R {
         let cache = self.cache.take().expect("the cache is back");
-        let page = focus::root((self.view)()).on_seen_maybe(None);
+        let tell = self
+            .read
+            .then_some(tell as fn(Vec<focus::Seen>) -> &'static str);
+        let page = focus::root((self.view)()).on_seen_maybe(tell);
         let mut ui = UserInterface::build(page, WINDOW, cache, &mut self.renderer);
         let result = run(&mut ui, &mut self.renderer);
         self.cache = Some(ui.into_cache());
@@ -1247,4 +1263,25 @@ fn a_field_called_like_its_text_is_told_with_it() {
     assert_eq!(page.seen()[0].value, "", "only the hint shows");
     text.set("Name");
     assert_eq!(page.seen()[0].value, "Name");
+}
+
+#[test]
+fn an_alert_waits_for_the_end_of_a_drag() {
+    let failed: Shared<bool> = std::rc::Rc::default();
+    let fails = std::rc::Rc::clone(&failed);
+    let mut page = Page::new(move || {
+        let alert = fails.get().then(|| focus::alert(text("Too thin")));
+        focus::part(column![pill("One")].push(alert), Part::View, 0)
+    });
+    page.read = true;
+    let told = || TOLD.with_borrow(|told| told.iter().any(|s| s.name == "Too thin" && s.alert));
+    let button = iced::mouse::Button::Left;
+    let at = Some(Point::new(390.0, 290.0));
+    page.send(Event::Mouse(iced::mouse::Event::ButtonPressed(button)), at);
+    failed.set(true);
+    next_frame(&mut page);
+    assert!(!told(), "the drag goes on");
+    page.send(Event::Mouse(iced::mouse::Event::ButtonReleased(button)), at);
+    next_frame(&mut page);
+    assert!(told());
 }

@@ -2186,6 +2186,12 @@ impl ShellHarness {
         self.frame();
     }
 
+    /// Ends the time of the notice on screen.
+    pub fn end_notice(&mut self) {
+        self.app.end_notice();
+        self.frame();
+    }
+
     /// Every text the window shows, in the order its layers stack them, bottom first.
     #[must_use]
     pub fn texts(&self) -> Vec<String> {

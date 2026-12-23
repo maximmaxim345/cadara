@@ -101,16 +101,19 @@ pub fn status_block<'a, Message: Clone + 'a>(
                         .into()
                 })
                 .collect();
-            let head = row![
-                badge,
-                text(line.message)
-                    .size(TEXT_CAPTION)
-                    .color(ink)
-                    .width(Length::Fill),
-            ]
-            .extend(actions)
-            .spacing(6)
-            .align_y(iced::Alignment::Center);
+            let message = text(line.message)
+                .size(TEXT_CAPTION)
+                .color(ink)
+                .width(Length::Fill);
+            let message: Element<'a, Message> = if line.level == StatusLevel::Error {
+                crate::focus::alert(message)
+            } else {
+                message.into()
+            };
+            let head = row![badge, message]
+                .extend(actions)
+                .spacing(6)
+                .align_y(iced::Alignment::Center);
             let line_view: Element<'a, Message> = column![head].push(line.below).spacing(4).into();
             match line.hover {
                 Some((enter, exit)) => mouse_area(line_view).on_enter(enter).on_exit(exit).into(),

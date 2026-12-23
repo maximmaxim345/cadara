@@ -1,5 +1,6 @@
 //! What wraps a whole page: a press takes the ring away, arrow keys move it, Esc drops it.
 
+use super::announce::Announcer;
 use super::walk::{Follow, Seen, Walk};
 use super::{note_shown, shown, types_number, Area, DropRing, Memory, Role, TOOK_ESC};
 use crate::pointer::{Phase, Pointer};
@@ -49,6 +50,8 @@ struct State {
     settled: bool,
     /// What a screen reader was told last.
     seen: Option<Vec<Seen>>,
+    /// What it says by itself.
+    announcer: Announcer,
 }
 
 impl State {
@@ -110,15 +113,18 @@ impl<Message> Root<'_, Message> {
         shell: &mut Shell<'_, Message>,
     ) {
         let Some(on_seen) = self.on_seen else {
-            tree.state.downcast_mut::<State>().seen = None;
+            let state = tree.state.downcast_mut::<State>();
+            state.seen = None;
+            state.announcer.forget();
             return;
         };
         let mut walk = Walk::reading();
         self.visit(tree, layout, renderer, &mut walk);
-        let page: Vec<Seen> = walk.seen().into_iter().map(|(_, seen)| seen).collect();
-        let told = &mut tree.state.downcast_mut::<State>().seen;
-        if told.as_ref() != Some(&page) {
-            *told = Some(page.clone());
+        let mut page: Vec<Seen> = walk.seen().into_iter().map(|(_, seen)| seen).collect();
+        let state = tree.state.downcast_mut::<State>();
+        state.announcer.sort(&walk.alerts(), &mut page);
+        if state.seen.as_ref() != Some(&page) {
+            state.seen = Some(page.clone());
             shell.publish(on_seen(page));
         }
     }
@@ -321,6 +327,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Root<'_, Message>
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
+        if tree.state.downcast_mut::<State>().announcer.hear(event) {
+            shell.request_redraw();
+        }
         let press = Pointer::from_event(event, cursor).is_some_and(|p| p.phase == Phase::Press);
         if press {
             self.pressed(tree, layout, renderer, shell);

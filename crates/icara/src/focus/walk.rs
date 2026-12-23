@@ -4,7 +4,10 @@ mod seen;
 
 pub use seen::{Ask, Seen};
 
-use super::area::{AreaMark, EndOfArea, EndOfTip, EndOfUnreachable, Field, Said, Tip, Unreachable};
+use super::area::{
+    Alert, AreaMark, EndOfAlert, EndOfArea, EndOfTip, EndOfUnreachable, Field, Said, Tip,
+    Unreachable,
+};
 use super::stop::{EndOfStop, Mark};
 use super::{Area, Back, Direction, Last, Memory, Part, Reached, Role, Shown};
 use iced::advanced::widget::operation::scrollable::AbsoluteOffset;
@@ -904,6 +907,10 @@ impl<T> Operation<T> for Walk {
         } else if state.is::<EndOfTip>() {
             if let Some(reading) = &mut self.reading {
                 reading.tips.pop();
+            }
+        } else if state.is::<Alert>() || state.is::<EndOfAlert>() {
+            if let Some(reading) = &mut self.reading {
+                reading.alert = state.is::<Alert>();
             }
         } else if let Some(mark) = state.downcast_ref::<Mark>() {
             self.inside = Some(self.stops.len());

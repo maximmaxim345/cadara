@@ -4,8 +4,8 @@
 //! an assistive tool asks for it (`docs/specs/ux-core.md` 6.5).
 
 use accesskit::{
-    Action, ActionHandler, ActionRequest, ActivationHandler, Affine, DeactivationHandler, Node,
-    NodeId, Rect, Role, Toggled, TreeId, TreeInfo, TreeUpdate,
+    Action, ActionHandler, ActionRequest, ActivationHandler, Affine, DeactivationHandler, Live,
+    Node, NodeId, Rect, Role, Toggled, TreeId, TreeInfo, TreeUpdate,
 };
 use icara::dialog::key_of;
 use icara::focus::{Area, Part, Role as Control, Seen};
@@ -272,6 +272,9 @@ fn control(seen: &Seen) -> (Node, Option<(NodeId, Node)>) {
     }
     if role == Role::Label {
         node.set_value(seen.name.clone());
+        if seen.alert {
+            node.set_live(Live::Polite);
+        }
         return (node, None);
     }
     node.set_label(seen.name.clone());

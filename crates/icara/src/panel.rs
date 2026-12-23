@@ -290,7 +290,7 @@ pub fn heading<'a>(label: impl text::IntoFragment<'a>) -> text::Text<'a> {
 pub fn error_banner<'a, Message: 'a>(
     message: impl text::IntoFragment<'a>,
 ) -> container::Container<'a, Message> {
-    container::Container::new(text(message).size(TEXT_BODY))
+    container::Container::new(crate::focus::alert(text(message).size(TEXT_BODY)))
         .style(error_banner_style)
         .padding([6, 12])
 }
@@ -299,7 +299,7 @@ pub fn error_banner<'a, Message: 'a>(
 pub fn notice_banner<'a, Message: 'a>(
     message: impl text::IntoFragment<'a>,
 ) -> container::Container<'a, Message> {
-    container::Container::new(text(message).size(TEXT_BODY))
+    container::Container::new(crate::focus::alert(text(message).size(TEXT_BODY)))
         .style(panel_style)
         .padding([6, 12])
 }

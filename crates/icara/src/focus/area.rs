@@ -156,6 +156,16 @@ pub fn field<'a, Message: 'a>(
     })
 }
 
+/// `content` holding a notice or an error, which a screen reader says once as it appears, though not
+/// while something is dragged or typed.
+pub fn alert<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    Element::new(Marked {
+        content: content.into(),
+        bounds: Bounds::Alert,
+        on_key: None,
+    })
+}
+
 /// What an operation gets before the content of an area.
 #[derive(Clone, Copy)]
 pub struct AreaMark {
@@ -187,6 +197,12 @@ pub struct Tip(pub String);
 /// What an operation gets after content with a tip.
 pub struct EndOfTip;
 
+/// What an operation gets before a notice or an error.
+pub struct Alert;
+
+/// What an operation gets after a notice or an error.
+pub struct EndOfAlert;
+
 /// What an operation gets before a text field with a name.
 #[derive(Clone)]
 pub struct Field {
@@ -198,6 +214,7 @@ enum Bounds {
     Area(AreaMark),
     Unreachable,
     Beside,
+    Alert,
     Said(Said),
     Field(Field),
 }
@@ -273,6 +290,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Marked<'_, Messag
                 operation.custom(None, bounds, &mut Unreachable { told: false });
             }
             Bounds::Beside => operation.custom(None, bounds, &mut Unreachable { told: true }),
+            Bounds::Alert => operation.custom(None, bounds, &mut Alert),
             Bounds::Said(word) => operation.custom(None, bounds, word),
             Bounds::Field(field) => operation.custom(None, bounds, field),
         }
@@ -287,6 +305,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Marked<'_, Messag
             Bounds::Beside => {
                 operation.custom(None, bounds, &mut EndOfUnreachable { told: true });
             }
+            Bounds::Alert => operation.custom(None, bounds, &mut EndOfAlert),
             Bounds::Said(_) | Bounds::Field(_) => {}
         }
     }

@@ -58,6 +58,11 @@ impl App {
         self.shell_notice = Some((text, until, self.tab().map(|tab| tab.data)));
     }
 
+    #[cfg(debug_driver)]
+    pub(crate) fn end_notice(&mut self) {
+        self.shell_notice = None;
+    }
+
     pub(crate) fn drop_expired_notice(&mut self) {
         if self
             .shell_notice
@@ -83,11 +88,11 @@ impl App {
             .map(|(text, _, _)| text.clone())
             .or(notice)
             .map(|text| {
-                let text = iced::widget::container(
+                let text = iced::widget::container(icara::focus::alert(
                     iced::widget::text(text)
                         .size(icara::theme::TEXT_BODY)
                         .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
-                )
+                ))
                 .style(icara::theme::panel_style)
                 .padding([6, 12]);
                 if shielded {

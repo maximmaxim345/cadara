@@ -33,6 +33,8 @@ pub struct Seen {
     pub focused: bool,
     /// The ring reaches it, too.
     pub keyboard: bool,
+    /// A notice or an error to say as it appears.
+    pub alert: bool,
 }
 
 /// What a walk for a screen reader finds beside the stops.
@@ -41,6 +43,8 @@ pub struct Reading {
     texts: Vec<Text>,
     /// The stops around what is visited now.
     pub within: Vec<usize>,
+    /// What is visited now is a notice or an error.
+    pub alert: bool,
     /// How many parts around it are told nothing of.
     pub silent: usize,
     /// The tips around it.
@@ -55,6 +59,7 @@ struct Text {
     area: Option<usize>,
     bounds: Option<Rectangle>,
     words: String,
+    alert: bool,
     field: Option<InRow>,
 }
 
@@ -95,6 +100,7 @@ impl Walk {
                 area,
                 bounds,
                 words: text.to_owned(),
+                alert: reading.alert,
                 field: None,
             });
         }
@@ -112,6 +118,7 @@ impl Walk {
             area,
             bounds,
             words: name,
+            alert: false,
             field: before.checked_sub(1).map(|row| InRow {
                 row,
                 value,
@@ -134,6 +141,15 @@ impl Walk {
             let scroll = &self.scrolls[*scroll];
             (bounds - scroll.translation).intersection(&scroll.bounds)
         })
+    }
+
+    /// The notices and errors on the page, also those a dialog covers.
+    pub(crate) fn alerts(&self) -> Vec<&str> {
+        let texts = self.reading.iter().flat_map(|reading| &reading.texts);
+        texts
+            .filter(|text| text.alert)
+            .map(|text| text.words.as_str())
+            .collect()
     }
 
     /// Everything that can be used now in the order the page draws it, each control with its stop.
@@ -176,6 +192,7 @@ impl Walk {
                     active: stop.active,
                     focused: stop.focus != Focus::Nothing,
                     keyboard: stop.reachable(),
+                    alert: false,
                 },
             ));
         }
@@ -192,6 +209,11 @@ impl Walk {
 }
 
 impl Seen {
+    /// Whether text is typed into it.
+    pub(crate) const fn is_field(&self) -> bool {
+        matches!(self.role, Some(Role::Number | Role::Text))
+    }
+
     fn text(text: &Text, area: Option<(Area, u64)>) -> Self {
         Self {
             id: 0,
@@ -204,6 +226,7 @@ impl Seen {
             active: false,
             focused: text.field.as_ref().is_some_and(|field| field.caret),
             keyboard: false,
+            alert: text.alert,
         }
     }
 }
