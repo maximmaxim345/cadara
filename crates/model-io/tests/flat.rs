@@ -359,15 +359,12 @@ fn every_hole_of_a_pocket_is_cut_at_whatever_depth_it_comes_out() {
 
 #[test]
 fn the_same_part_gives_the_same_file_every_time() {
-    // Two equal holes in the floor of a pocket come out in one recess with a slanted roof.
+    let holes = [[50.0, 40.0], [70.0, 40.0]];
     let part = || {
-        let tools = [
-            block([30.0, 30.0, 7.0], [90.0, 50.0, 11.0]),
-            beam(&[[40.0, -1.0], [80.0, -1.0], [60.0, 5.0]], 32.0, 16.0),
-            rod([50.0, 40.0], 3.0, -1.0, 11.0),
-            rod([70.0, 40.0], 3.0, -1.0, 11.0),
-        ];
-        cut(&block([0.0; 3], [120.0, 80.0, 10.0]), &tools)
+        cut(
+            &pocket_over_a_recess(),
+            &holes.map(|at| rod(at, 3.0, -1.0, 11.0)),
+        )
     };
     let first = flat(&part(), UP);
     for _ in 0..4 {
@@ -378,6 +375,64 @@ fn the_same_part_gives_the_same_file_every_time() {
             assert_eq!(again.dxf(), first.dxf());
         }
     }
+}
+
+/// A 10 mm plate with a pocket of 60 by 20 mm, 3 mm deep, over a smaller recess of the other side
+/// with a slanted roof. Its ridge lies 5 mm deep.
+fn pocket_over_a_recess() -> Shape {
+    let tools = [
+        block([30.0, 30.0, 7.0], [90.0, 50.0, 11.0]),
+        beam(&[[40.0, -1.0], [80.0, -1.0], [60.0, 5.0]], 32.0, 16.0),
+    ];
+    cut(&block([0.0; 3], [120.0, 80.0, 10.0]), &tools)
+}
+
+#[test]
+fn every_hole_of_a_pocket_into_one_recess_is_cut() {
+    let holes = [[50.0, 40.0], [60.0, 36.0], [70.0, 40.0]];
+    let drills = holes.map(|at| rod(at, 2.0, -1.0, 11.0));
+    let part = cut(&pocket_over_a_recess(), &drills);
+    let top = flat(&part, UP);
+    assert_eq!(circles(&top), holes.map(|[x, y]| [x, y, 2.0]));
+    assert_eq!(pocket_areas(&top), [1200.0]);
+    assert_eq!(top.notes, [FlatNote::Pockets(1), FlatNote::Narrowed(3)]);
+
+    // From a deeper step of the pocket too.
+    let step = block([65.0, 30.0, 6.0], [90.0, 50.0, 11.0]);
+    let top = flat(&cut(&part, &[step]), UP);
+    assert_eq!(circles(&top), holes.map(|[x, y]| [x, y, 2.0]));
+    assert_eq!(
+        top.notes,
+        [
+            FlatNote::Pockets(1),
+            FlatNote::Stepped(1),
+            FlatNote::Narrowed(3)
+        ]
+    );
+}
+
+#[test]
+fn a_hole_of_a_pocket_that_is_left_out_is_said_to_be_missing() {
+    // A window at the end of the pocket leads into the recess as well.
+    let part = cut(
+        &pocket_over_a_recess(),
+        &[
+            rod([50.0, 40.0], 2.0, -1.0, 11.0),
+            block([85.0, 35.0, -1.0], [95.0, 45.0, 11.0]),
+            block([75.0, 35.0, -1.0], [95.0, 45.0, 1.0]),
+        ],
+    );
+    let top = flat(&part, UP);
+    assert_eq!(top.cut.len(), 1);
+    assert_eq!(
+        top.notes,
+        [
+            FlatNote::Blocked(1),
+            FlatNote::Missing(1),
+            FlatNote::Pockets(1),
+            FlatNote::Stepped(1)
+        ]
+    );
 }
 
 #[test]
