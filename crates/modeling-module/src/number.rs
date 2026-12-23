@@ -8,6 +8,7 @@ use crate::operation::{
     extrude::ExtrudeExtent,
     hole::{Drill, Hole, HoleKind, HoleTip},
     move_body::MoveBody,
+    move_face::MoveFaceKind,
     pattern::Pattern,
     revolve::{Revolve, RevolveExtent},
     sweep::SweepOrientation,
@@ -56,7 +57,7 @@ pub enum Number {
     Taper,
     /// A sweep's twist angle.
     Twist,
-    /// An Angle datum's turn from its base plane.
+    /// An Angle datum's turn from its base plane, or the turn of moved faces.
     DatumAngle,
     /// A coil's turns, fractions allowed.
     Revolutions,
@@ -66,6 +67,8 @@ pub enum Number {
     Height,
     /// A coil section's diameter or side.
     SectionSize,
+    /// How far faces move along an axis, against it below 0.
+    Travel,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,7 +89,7 @@ impl Number {
         match self {
             Self::Depth | Self::HoleDepth => "Depth",
             Self::Radius => "Radius",
-            Self::Distance => "Distance",
+            Self::Distance | Self::Travel => "Distance",
             Self::Thickness => "Thickness",
             Self::Diameter => "Diameter",
             Self::Angle | Self::DatumAngle => "Angle",
@@ -166,7 +169,8 @@ impl Number {
             | Self::FromEdge2
             | Self::Pitch
             | Self::Height
-            | Self::SectionSize => Unit::Millimeter,
+            | Self::SectionSize
+            | Self::Travel => Unit::Millimeter,
         }
     }
 
@@ -198,6 +202,10 @@ impl Number {
                 DatumKind::Midway { .. } => &[],
             },
             ModelingOperation::OffsetFace(_) => &[Self::Offset],
+            ModelingOperation::MoveFace(m) => match m.kind {
+                MoveFaceKind::Along => &[Self::Travel],
+                MoveFaceKind::Turn => &[Self::DatumAngle],
+            },
             ModelingOperation::Pattern(Pattern::Linear { .. }) => &[Self::Count, Self::Spacing],
             ModelingOperation::Pattern(Pattern::Circular { .. }) => &[Self::Count, Self::Angle],
             ModelingOperation::Move(_) => &[
@@ -266,6 +274,8 @@ impl Number {
                 _ => None,
             },
             (Self::Offset, ModelingOperation::OffsetFace(o)) => Some(o.offset),
+            (Self::Travel, ModelingOperation::MoveFace(m)) => Some(m.distance),
+            (Self::DatumAngle, ModelingOperation::MoveFace(m)) => Some(m.angle.to_degrees()),
             (Self::DatumAngle, ModelingOperation::Datum(d)) => match d.kind {
                 DatumKind::Angle { angle, .. } => Some(angle.to_degrees()),
                 _ => None,
@@ -337,6 +347,8 @@ impl Number {
             (Self::Twist, ModelingOperation::Sweep(s)) => s.twist = value.to_radians(),
             (Self::Offset, ModelingOperation::Datum(d)) => d.offset = value,
             (Self::Offset, ModelingOperation::OffsetFace(o)) => o.offset = value,
+            (Self::Travel, ModelingOperation::MoveFace(m)) => m.distance = value,
+            (Self::DatumAngle, ModelingOperation::MoveFace(m)) => m.angle = value.to_radians(),
             (Self::DatumAngle, ModelingOperation::Datum(d)) => {
                 if let DatumKind::Angle { angle, .. } = &mut d.kind {
                     *angle = value.to_radians();
@@ -606,6 +618,7 @@ impl Number {
             Self::Taper => value.abs() < 89.0 + 1e-9,
             Self::Twist => value.abs() <= 36000.0,
             Self::Offset
+            | Self::Travel
             | Self::X
             | Self::Y
             | Self::Z
@@ -662,7 +675,9 @@ impl Number {
             Self::SecondAngle => "Enter an angle up to 360, like 90 deg.",
             Self::DatumAngle => "Enter an angle from -360 to 360, like 45 or -30 deg.",
             Self::Taper => "Enter an angle from -89 to 89, like 5 or -10 deg.",
-            Self::Offset | Self::X | Self::Y | Self::Z => "Enter a length, like 10 or -5 mm.",
+            Self::Offset | Self::Travel | Self::X | Self::Y | Self::Z => {
+                "Enter a length, like 10 or -5 mm."
+            }
             Self::RotateX | Self::RotateY | Self::RotateZ | Self::Rotation => {
                 "Enter an angle, like 90 or -45 deg."
             }

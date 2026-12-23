@@ -40,6 +40,7 @@ pub mod sizes;
 use crate::expression::{Expression, ExpressionError, Parameter};
 use crate::number::{Input, Number};
 use crate::operation::extrude::{ExtrudeMode, RegionSelection};
+use crate::operation::pattern::Axis;
 use crate::operation::{ModelingOperation, Operation};
 use crate::persistent_data::{ModelingTransaction, PersistentData, Step};
 use crate::session_data::{Draft, DraftOrigin, SessionChange, SessionData, StepDraft};
@@ -82,9 +83,11 @@ pub struct StepDialog {
     /// The extent waits for its End face: To face was chosen and nothing picked yet, while
     /// builds keep the extent from before.
     pub end_face_pending: bool,
-    /// A click into the Faces field of a Delete face takes the clicked face alone, not the ones
-    /// making up a feature with it.
+    /// A click into the Faces field of a Delete face or Move face takes the clicked face alone, not
+    /// the ones making up a feature with it.
     pub single_faces: bool,
+    /// The axis the user chose, also when a Move face would have started with the same one.
+    pub chosen_axis: Option<Axis>,
 }
 
 /// The errors, warnings and info lines a build gave one step, in its dialog's order.

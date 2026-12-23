@@ -220,6 +220,42 @@ pub fn parts_smooth_faces(solid: &Shape, picks: &[Shape]) -> bool {
         })
 }
 
+/// `picks` of `solid` with the fillets they run smoothly into where the edge between them can't stay, as `keeps` tells
+/// for the edge, the face that moves and the one beside it. `None` when that face is no fillet.
+pub fn with_fillets(
+    solid: &Shape,
+    picks: &[Shape],
+    keeps: impl Fn(&Edge, &Face, &Face) -> bool,
+) -> Option<Vec<Shape>> {
+    let meetings = Meetings::of(solid);
+    let mut picked: Vec<usize> = picks
+        .iter()
+        .filter_map(|pick| meetings.index_of(&pick.as_face()?))
+        .collect();
+    let mut next = 0;
+    while let Some(&index) = picked.get(next) {
+        next += 1;
+        for edge in meetings.smooth_edges(index) {
+            for &other in &meetings.around[&id(&edge)] {
+                if picked.contains(&other)
+                    || keeps(&edge, &meetings.faces[index], &meetings.faces[other])
+                {
+                    continue;
+                }
+                meetings.fillet_radius(other)?;
+                picked.push(other);
+            }
+        }
+    }
+    Some(
+        meetings
+            .faces_at(&picked)
+            .iter()
+            .map(Shape::from_face)
+            .collect(),
+    )
+}
+
 /// `face` of `solid` with the faces that make up one hole, pocket, boss or run of fillets with it,
 /// alone when it belongs to none.
 pub fn connected_faces(solid: &Shape, face: &Face) -> Vec<Face> {

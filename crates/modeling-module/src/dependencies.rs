@@ -13,8 +13,8 @@ use crate::operation::ModelingOperation;
 use crate::persistent_data::{PersistentData, Step};
 use crate::step_error::{
     AxisError, ChamferError, CoilError, DatumError, DeleteFaceError, ExtentError, FilletError,
-    HoleError, OffsetFaceError, PatternError, PlaneError, ProfileError, ShellError, SketchError,
-    WalkError,
+    HoleError, MoveFaceError, OffsetFaceError, PatternError, PlaneError, ProfileError, ShellError,
+    SketchError, WalkError,
 };
 use crate::topo::name::TopoRef;
 use uuid::Uuid;
@@ -53,6 +53,7 @@ impl ModelingOperation {
                 DatumKind::Angle { axis, .. } => axis.as_ref(),
                 _ => None,
             },
+            Self::MoveFace(m) => m.axis.as_ref(),
             Self::Pattern(
                 Pattern::Linear {
                     direction: axis, ..
@@ -183,6 +184,14 @@ impl ModelingOperation {
                     topo_refs(face, &mut refs);
                 }
             }
+            Self::MoveFace(m) => {
+                for face in &m.faces {
+                    topo_refs(face, &mut refs);
+                }
+                if let Some(axis) = &m.axis {
+                    axis_refs(&axis.reference, &mut refs);
+                }
+            }
         }
         refs
     }
@@ -250,6 +259,8 @@ impl ModelingOperation {
             Self::Pattern(_) => PatternError::Axis(AxisError::MissingEdge).into(),
             Self::DeleteFace(_) => DeleteFaceError::MissingFace.into(),
             Self::OffsetFace(_) => OffsetFaceError::MissingFace.into(),
+            Self::MoveFace(m) if m.faces.contains(reference) => MoveFaceError::MissingFace.into(),
+            Self::MoveFace(_) => MoveFaceError::Axis(AxisError::MissingEdge).into(),
             _ => return None,
         })
     }
@@ -336,6 +347,12 @@ impl ModelingOperation {
             },
             Self::DeleteFace(delete) => refs.extend(&mut delete.faces),
             Self::OffsetFace(offset) => refs.extend(&mut offset.faces),
+            Self::MoveFace(m) => {
+                refs.extend(&mut m.faces);
+                if let Some(axis) = &mut m.axis {
+                    axis_refs_mut(&mut axis.reference, &mut refs);
+                }
+            }
             Self::Sweep(_) | Self::Loft(_) | Self::Import(_) | Self::Move(_) | Self::Combine(_) => {
             }
         }
@@ -346,7 +363,11 @@ impl ModelingOperation {
     fn acts_on_body(&self) -> bool {
         match self {
             Self::Fillet(fillet) => matches!(fillet.target, FilletTarget::WholeBody),
-            Self::Shell(_) | Self::Hole(_) | Self::DeleteFace(_) | Self::OffsetFace(_) => true,
+            Self::Shell(_)
+            | Self::Hole(_)
+            | Self::DeleteFace(_)
+            | Self::OffsetFace(_)
+            | Self::MoveFace(_) => true,
             _ => self.material_mode() == Some(ExtrudeMode::Subtract),
         }
     }

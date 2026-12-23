@@ -447,6 +447,18 @@
                         "length": "Centimeter"
                       }
                     }
+                  ],
+                  [
+                    {
+                      "Number": "Travel"
+                    },
+                    {
+                      "text": "c95f3aa4bf1b573f2c28e6ed0d3bfb1456ba2e268c719bdc2a4b2a05d308f126",
+                      "units": {
+                        "angle": "Radian",
+                        "length": "Centimeter"
+                      }
+                    }
                   ]
                 ],
                 "id": "cfb418ca-8700-4849-6941-a4902e277a99",
@@ -4632,6 +4644,178 @@
                   }
                 },
                 "part_number": 2,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "384c570e-860c-eb9a-0a49-d6522cd354cd",
+                "name": "6fbfc76ba65f74d09f77b2e1ad3cd0677dc1fbe9b0555a1521db8f4707bf1d95",
+                "operation": {
+                  "MoveFace": {
+                    "angle": 2.5,
+                    "axis": {
+                      "flip": false,
+                      "reference": {
+                        "World": "Z"
+                      }
+                    },
+                    "distance": 2.5,
+                    "faces": [
+                      {
+                        "adjacency": [
+                          {
+                            "kind": "Face",
+                            "parents": [],
+                            "step": "f0f782b3-5def-9f18-5519-cc7dbf1c8626",
+                            "tag": {
+                              "HoleFloor": {
+                                "center": 1,
+                                "section": 2
+                              }
+                            }
+                          }
+                        ],
+                        "fingerprint": {
+                          "centroid": [
+                            7.5,
+                            2.25,
+                            8.0
+                          ],
+                          "geometry": "OtherSurface",
+                          "size": 5.75
+                        },
+                        "name": {
+                          "kind": "Face",
+                          "parents": [
+                            {
+                              "kind": "Face",
+                              "parents": [],
+                              "step": "10e90892-a2dd-972e-6579-ae40cd182780",
+                              "tag": {
+                                "FaceAmong": {
+                                  "index": 3
+                                }
+                              }
+                            }
+                          ],
+                          "step": "8d4f86b5-995a-1dd0-7289-c95e5c83ddeb",
+                          "tag": {
+                            "ExtrudeCap": {
+                              "region": {
+                                "boundary": [],
+                                "ordinal": 2,
+                                "sketch": "c3de7d69-3ef1-69db-746f-47d9467d9dc8"
+                              },
+                              "side": "Start"
+                            }
+                          }
+                        },
+                        "selector": "Single"
+                      }
+                    ],
+                    "kind": "Along"
+                  }
+                },
+                "part_number": 1,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "56a25f66-cf4d-0d00-2a70-fbe3de04d71a",
+                "name": "47d3939f0317f247dc362f158e47327237db14ed5397288246849bce6b196fee",
+                "operation": {
+                  "MoveFace": {
+                    "angle": 9.75,
+                    "axis": {
+                      "flip": false,
+                      "reference": {
+                        "Edge": {
+                          "adjacency": [],
+                          "fingerprint": {
+                            "centroid": [
+                              4.75,
+                              2.5,
+                              9.5
+                            ],
+                            "geometry": {
+                              "Sphere": {
+                                "radius": 3.75
+                              }
+                            },
+                            "size": 5.75
+                          },
+                          "name": {
+                            "kind": "Face",
+                            "parents": [],
+                            "step": "d3ff00ae-8e3d-502a-3a1a-e82b3664600a",
+                            "tag": {
+                              "HoleWall": {
+                                "center": 1,
+                                "section": 1
+                              }
+                            }
+                          },
+                          "selector": "All"
+                        }
+                      }
+                    },
+                    "distance": 7.0,
+                    "faces": [
+                      {
+                        "adjacency": [
+                          {
+                            "kind": "Face",
+                            "parents": [],
+                            "step": "453ee339-e677-c926-40fa-8e93af05af34",
+                            "tag": {
+                              "VertexOf": {
+                                "index": 1
+                              }
+                            }
+                          }
+                        ],
+                        "fingerprint": {
+                          "centroid": [
+                            8.5,
+                            6.75,
+                            1.75
+                          ],
+                          "geometry": {
+                            "Cone": {
+                              "axis": [
+                                9.75,
+                                9.5,
+                                4.75
+                              ],
+                              "half_angle": 3.5
+                            }
+                          },
+                          "size": 4.75
+                        },
+                        "name": {
+                          "kind": "Vertex",
+                          "parents": [
+                            {
+                              "kind": "Vertex",
+                              "parents": [],
+                              "step": "dc444d11-f52c-5e6c-2beb-936b2dbc1dd0",
+                              "tag": {
+                                "CoilCap": {
+                                  "side": "Start"
+                                }
+                              }
+                            }
+                          ],
+                          "step": "b5a2a4bd-fbbc-ff89-030c-90f778e94436",
+                          "tag": "Inserted"
+                        },
+                        "selector": "All"
+                      }
+                    ],
+                    "kind": "Turn"
+                  }
+                },
+                "part_number": 1,
                 "suppressed": false
               }
             ],

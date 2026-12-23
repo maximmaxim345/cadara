@@ -14,6 +14,7 @@ use modeling_module::operation::{
     extrude::{Extrude, ExtrudeExtent, RegionSelection},
     fillet::FilletTarget,
     hole::{held_center, EdgeDistance, EdgeLine, Hole, SketchPoints},
+    move_face::{MoveFace, MoveFaceKind},
     offset_face::OffsetFace,
     pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis},
     shell::Shell,
@@ -45,7 +46,7 @@ pub enum PickField {
     EndFace,
     Edges,
     OpenFaces,
-    /// The axis of a Revolve or Coil, or the axis or direction of a Pattern.
+    /// The axis of a Revolve or Coil, or the axis or direction of a Pattern or Move face.
     Axis,
     Centers,
     /// The edges a face hole's center keeps its distances to.
@@ -94,8 +95,8 @@ impl PickField {
     pub const fn failed(error: &WalkError, operation: &ModelingOperation) -> Option<Self> {
         use modeling_module::step_error::{
             ChamferError, CoilError, CombineError, DatumError, DeleteFaceError, ExtentError,
-            FilletError, HoleError, MoveError, OffsetFaceError, PatternError, ProfileError,
-            ProfileFeature, ShellError,
+            FilletError, HoleError, MoveError, MoveFaceError, OffsetFaceError, PatternError,
+            ProfileError, ProfileFeature, ShellError,
         };
         Some(match error {
             WalkError::Fillet(
@@ -127,6 +128,9 @@ impl PickField {
             )
             | WalkError::OffsetFace(
                 OffsetFaceError::MissingFace | OffsetFaceError::Smooth | OffsetFaceError::Kernel,
+            )
+            | WalkError::MoveFace(
+                MoveFaceError::MissingFace | MoveFaceError::Smooth | MoveFaceError::Kernel,
             ) => Self::OpenFaces,
             WalkError::Profile(ProfileError::Extent(
                 ExtentError::MissingEndFace
@@ -184,6 +188,7 @@ impl PickField {
             )
             | WalkError::Pattern(PatternError::Axis(_))
             | WalkError::Datum(DatumError::Axis(_) | DatumError::AxisAcrossBase)
+            | WalkError::MoveFace(MoveFaceError::Axis(_))
             | WalkError::Coil(
                 CoilError::Axis(_) | CoilError::AxisOutOfPlane | CoilError::ProfileReachesAxis,
             )
@@ -286,7 +291,9 @@ impl PickField {
             Self::OpenFaces
                 if matches!(
                     operation,
-                    ModelingOperation::DeleteFace(_) | ModelingOperation::OffsetFace(_)
+                    ModelingOperation::DeleteFace(_)
+                        | ModelingOperation::OffsetFace(_)
+                        | ModelingOperation::MoveFace(_)
                 ) =>
             {
                 "Faces"
@@ -296,6 +303,10 @@ impl PickField {
                 if matches!(
                     operation,
                     ModelingOperation::Pattern(Pattern::Linear { .. })
+                        | ModelingOperation::MoveFace(MoveFace {
+                            kind: MoveFaceKind::Along,
+                            ..
+                        })
                 ) =>
             {
                 "Direction"
@@ -375,6 +386,10 @@ impl PickField {
                 ModelingOperation::Pattern(_) => "Pick the axis to pattern around.",
                 ModelingOperation::Datum(_) => "Pick the axis the plane turns about.",
                 ModelingOperation::Coil(_) => "Pick the axis for the coil.",
+                ModelingOperation::MoveFace(m) => match m.kind {
+                    MoveFaceKind::Along => "Pick the direction to move the faces along.",
+                    MoveFaceKind::Turn => "Pick the edge or axis to turn the faces around.",
+                },
                 _ => "Pick the axis to revolve around.",
             },
             Self::Plane => "Pick the plane.",
@@ -382,7 +397,12 @@ impl PickField {
             Self::OpenFaces if matches!(operation, ModelingOperation::DeleteFace(_)) => {
                 "Pick the faces to delete."
             }
-            Self::OpenFaces if matches!(operation, ModelingOperation::OffsetFace(_)) => {
+            Self::OpenFaces
+                if matches!(
+                    operation,
+                    ModelingOperation::OffsetFace(_) | ModelingOperation::MoveFace(_)
+                ) =>
+            {
                 "Pick the faces to move."
             }
             Self::OpenFaces => "Pick the faces to remove.",
@@ -407,7 +427,8 @@ impl PickField {
             ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_) => Some(Self::Edges),
             ModelingOperation::Shell(_)
             | ModelingOperation::DeleteFace(_)
-            | ModelingOperation::OffsetFace(_) => Some(Self::OpenFaces),
+            | ModelingOperation::OffsetFace(_)
+            | ModelingOperation::MoveFace(_) => Some(Self::OpenFaces),
             ModelingOperation::Move(_) => Some(Self::MoveBody),
             ModelingOperation::Combine(_) => Some(Self::Target),
             _ => None,
@@ -455,6 +476,7 @@ impl PickField {
             ModelingOperation::Shell(_)
             | ModelingOperation::DeleteFace(_)
             | ModelingOperation::OffsetFace(_) => vec![Self::OpenFaces],
+            ModelingOperation::MoveFace(_) => vec![Self::OpenFaces, Self::Axis],
             ModelingOperation::Datum(d) => match d.kind {
                 DatumKind::Offset => vec![Self::Plane],
                 DatumKind::Angle { .. } => vec![Self::Plane, Self::Axis],
@@ -553,6 +575,9 @@ impl PickField {
             (Self::OpenFaces, ModelingOperation::OffsetFace(o)) => {
                 count(o.faces.len(), "face", "faces")
             }
+            (Self::OpenFaces, ModelingOperation::MoveFace(m)) => {
+                count(m.faces.len(), "face", "faces")
+            }
             (Self::MoveBody, ModelingOperation::Move(m)) => {
                 m.body.as_ref().map(|_| "1 body".into())
             }
@@ -588,11 +613,13 @@ impl PickField {
             (Self::OpenFaces, ModelingOperation::Shell(s)) => s.faces.clear(),
             (Self::OpenFaces, ModelingOperation::DeleteFace(d)) => d.faces.clear(),
             (Self::OpenFaces, ModelingOperation::OffsetFace(o)) => o.faces.clear(),
+            (Self::OpenFaces, ModelingOperation::MoveFace(m)) => m.faces.clear(),
             (Self::Profiles, ModelingOperation::Revolve(r)) => {
                 r.regions = RegionSelection::Regions(vec![]);
             }
             (Self::Axis, ModelingOperation::Revolve(r)) => r.axis = None,
             (Self::Axis, ModelingOperation::Coil(c)) => c.axis = None,
+            (Self::Axis, ModelingOperation::MoveFace(m)) => m.axis = None,
             (Self::Profiles, ModelingOperation::Coil(c)) => c.profile = None,
             (
                 Self::Axis,
@@ -710,7 +737,8 @@ impl PickField {
                 Self::OpenFaces,
                 ModelingOperation::Shell(Shell { faces, .. })
                 | ModelingOperation::DeleteFace(DeleteFace { faces })
-                | ModelingOperation::OffsetFace(OffsetFace { faces, .. }),
+                | ModelingOperation::OffsetFace(OffsetFace { faces, .. })
+                | ModelingOperation::MoveFace(MoveFace { faces, .. }),
             ) => {
                 state
                     .view
@@ -1124,7 +1152,8 @@ impl PickField {
                 Self::OpenFaces,
                 ModelingOperation::Shell(Shell { faces, .. })
                 | ModelingOperation::DeleteFace(DeleteFace { faces })
-                | ModelingOperation::OffsetFace(OffsetFace { faces, .. }),
+                | ModelingOperation::OffsetFace(OffsetFace { faces, .. })
+                | ModelingOperation::MoveFace(MoveFace { faces, .. }),
             ) => {
                 *faces = refs(state, SubshapeKind::Face, faces);
             }
@@ -1584,6 +1613,7 @@ pub const fn axis_of(operation: &ModelingOperation) -> Option<&Axis> {
     match operation {
         ModelingOperation::Revolve(r) => r.axis.as_ref(),
         ModelingOperation::Coil(c) => c.axis.as_ref(),
+        ModelingOperation::MoveFace(m) => m.axis.as_ref(),
         ModelingOperation::Datum(DatumPlane {
             kind: DatumKind::Angle { axis, .. },
             ..
@@ -1602,6 +1632,7 @@ pub const fn axis_of_mut(operation: &mut ModelingOperation) -> Option<&mut Axis>
     match operation {
         ModelingOperation::Revolve(r) => r.axis.as_mut(),
         ModelingOperation::Coil(c) => c.axis.as_mut(),
+        ModelingOperation::MoveFace(m) => m.axis.as_mut(),
         ModelingOperation::Datum(DatumPlane {
             kind: DatumKind::Angle { axis, .. },
             ..
@@ -1628,6 +1659,7 @@ fn put_axis(operation: &mut ModelingOperation, reference: AxisRef) {
     match operation {
         ModelingOperation::Revolve(r) => r.axis = Some(axis),
         ModelingOperation::Coil(c) => c.axis = Some(axis),
+        ModelingOperation::MoveFace(m) => m.axis = Some(axis),
         ModelingOperation::Datum(DatumPlane {
             kind: DatumKind::Angle { axis: current, .. },
             ..
@@ -1987,17 +2019,18 @@ fn smallest_radius(faces: &[TopoRef]) -> Option<f64> {
         .reduce(f64::min)
 }
 
-/// The faces a Delete face or Offset face step holds, none for other steps.
+/// The faces a Delete face, Offset face or Move face step holds, none for other steps.
 fn faces_of(operation: &ModelingOperation) -> &[TopoRef] {
     match operation {
         ModelingOperation::DeleteFace(DeleteFace { faces })
-        | ModelingOperation::OffsetFace(OffsetFace { faces, .. }) => faces,
+        | ModelingOperation::OffsetFace(OffsetFace { faces, .. })
+        | ModelingOperation::MoveFace(MoveFace { faces, .. }) => faces,
         _ => &[],
     }
 }
 
 /// Brings the faces that go with those picked since `before` into `operation`, and takes those of the dropped ones away.
-/// Delete face brings what makes up a feature with one picked face, unless `single`, and takes several picked at once as they are.
+/// Delete face and Move face bring what makes up a feature with one picked face, unless `single`, and take several picked at once as they are.
 /// Offset face brings what every picked face runs smoothly into, since it can't move without them.
 /// Whether that changed the faces.
 pub fn bring_faces(
@@ -2008,7 +2041,12 @@ pub fn bring_faces(
 ) -> bool {
     let before = before.map_or(&[][..], faces_of);
     let (faces, smooth) = match operation {
-        ModelingOperation::DeleteFace(DeleteFace { faces }) if !single => (faces, false),
+        ModelingOperation::DeleteFace(DeleteFace { faces })
+        | ModelingOperation::MoveFace(MoveFace { faces, .. })
+            if !single =>
+        {
+            (faces, false)
+        }
         ModelingOperation::OffsetFace(OffsetFace { faces, .. }) => (faces, true),
         _ => return false,
     };
@@ -2035,6 +2073,41 @@ pub fn bring_faces(
         }
     }
     faces.len() != count
+}
+
+/// Whether the first of `faces` started `axis`, and the user did not choose it.
+pub fn is_started(
+    built: &BuiltModel,
+    chosen: Option<&Axis>,
+    faces: &[TopoRef],
+    axis: &Axis,
+) -> bool {
+    let start = faces.first().map(|face| built.start_direction(face));
+    chosen != Some(axis) && start.as_ref() == Some(axis)
+}
+
+/// Gives faces that move along nothing yet, or along what the first one of `before` started with, the direction the
+/// first of them starts with.
+pub fn start_direction(
+    built: &BuiltModel,
+    chosen: Option<&Axis>,
+    before: &[TopoRef],
+    operation: &mut ModelingOperation,
+) {
+    if let ModelingOperation::MoveFace(MoveFace {
+        faces,
+        axis,
+        kind: MoveFaceKind::Along,
+        ..
+    }) = operation
+    {
+        if axis
+            .as_ref()
+            .is_none_or(|axis| is_started(built, chosen, before, axis))
+        {
+            *axis = faces.first().map(|face| built.start_direction(face));
+        }
+    }
 }
 
 /// Hole placement from the points picked: the latest face point alone, or the points of the latest pick's sketch.
@@ -2669,6 +2742,7 @@ impl PartWorkspace {
             return;
         };
         put_axis(&mut operation, reference);
+        self.dialog.chosen_axis = axis_of(&operation).cloned();
         let wraps = self.wraps_coil(&cx.read());
         if wraps {
             Self::size_to_first_pick(&cx.read(), &mut operation);
@@ -2870,7 +2944,15 @@ impl PartWorkspace {
 
     /// Empties `field` of the draft and picks into it.
     pub(crate) fn clear_field(&mut self, cx: &mut Cx<'_>, field: PickField) {
-        self.edit_draft(cx, |op| field.clear(op));
+        let built = Self::model_in_view(&cx.read());
+        let chosen = self.dialog.chosen_axis.clone();
+        self.edit_draft(cx, |op| {
+            let before = op.clone();
+            field.clear(op);
+            if field == PickField::OpenFaces {
+                start_direction(&built, chosen.as_ref(), faces_of(&before), op);
+            }
+        });
         self.activate_field(cx, field);
     }
 
@@ -2957,6 +3039,17 @@ impl PartWorkspace {
                 .iter()
                 .map(|face| to_pick(face, SubshapeKind::Face))
                 .collect();
+        }
+        if field == PickField::OpenFaces {
+            start_direction(
+                &built,
+                self.dialog.chosen_axis.as_ref(),
+                faces_of(&draft.item.operation),
+                &mut operation,
+            );
+        }
+        if field == PickField::Axis {
+            self.dialog.chosen_axis = axis_of(&operation).cloned();
         }
         if curved {
             cx.request(workspace::Request::Notice(

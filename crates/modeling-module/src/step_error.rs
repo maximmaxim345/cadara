@@ -76,6 +76,8 @@ pub enum WalkError {
     #[error(transparent)]
     OffsetFace(#[from] OffsetFaceError),
     #[error(transparent)]
+    MoveFace(#[from] MoveFaceError),
+    #[error(transparent)]
     Halted(#[from] crate::inputs::Halt),
     /// A sketch the step builds from failed, so it gave nothing to build from.
     #[error("{input} failed, so {step} can't build.")]
@@ -715,6 +717,25 @@ pub enum OffsetFaceError {
     #[error("The faces can't move that far, since {face} would pass through {other}. Enter a smaller offset.")]
     Crossing { face: FaceLook, other: FaceLook },
     #[error("The faces around the picked ones can't follow them. Pick other faces, or fewer.")]
+    Kernel,
+}
+
+/// Why picked faces could not move along an axis or turn around one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum MoveFaceError {
+    #[error("Move face needs a body. Make a body first.")]
+    NoBody,
+    #[error("A picked face is no longer in the model. Pick the faces again.")]
+    MissingFace,
+    #[error(transparent)]
+    Axis(AxisError),
+    #[error("A picked face or its fillet runs smoothly into a face that can't follow it this way. Pick that face too, or delete the fillet first.")]
+    Smooth,
+    #[error("The faces can't move that far, since a face would vanish or the body would cross itself. Enter a smaller value.")]
+    TooFar,
+    #[error("The faces can't move that far, since {face} would pass through {other}. Enter a smaller value.")]
+    Crossing { face: FaceLook, other: FaceLook },
+    #[error("The faces around the picked ones can't follow them this way. Pick those faces too, like a chamfer beside them, or another axis.")]
     Kernel,
 }
 

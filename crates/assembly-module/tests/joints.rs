@@ -10,7 +10,9 @@ use modeling_module::operation::delete_face::DeleteFace;
 use modeling_module::operation::extrude::ExtrudeExtent;
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::hole::{Hole, HoleKind};
+use modeling_module::operation::move_face::{MoveFace, MoveFaceKind};
 use modeling_module::operation::offset_face::OffsetFace;
+use modeling_module::operation::pattern::{Axis, WorldAxis};
 use modeling_module::operation::sketch::{Plane, Point2D, SketchPlane};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
@@ -577,26 +579,53 @@ fn a_slider_on_edge_snaps_shifts_along_the_edges() {
     assert_near(placed(&built, B, [1.0, 1.0, 1.0]), [0.7, 1.0, 2.0]);
 }
 
-/// Two cubes joined by `joint`, picked before the top of the cube was raised by 0.5.
-fn raised(joint: impl Fn(&BuiltModel) -> Joint) -> BuiltAssembly {
+/// Two cubes joined by `joint`, picked before the step `reshape` makes of the cube's top changed it.
+fn reshaped(
+    reshape: impl Fn(TopoRef) -> ModelingOperation,
+    joint: impl Fn(&BuiltModel) -> Joint,
+) -> BuiltAssembly {
     let mut source = PersistentData::default();
     cube(&mut source, 0.0, 1);
     let before = source.build();
-    add(
-        &mut source,
-        3,
-        ModelingOperation::OffsetFace(OffsetFace {
-            faces: vec![face_at(&before, TOP)],
-            offset: 0.5,
-        }),
-    );
+    add(&mut source, 3, reshape(face_at(&before, TOP)));
     let after = Arc::new(source.build());
-    assert!((after.shape.volume() - 1.5).abs() < 1e-9);
+    assert!(after.errors.is_empty(), "{:?}", after.errors);
+    assert!(after.shape.volume() > 1.01);
     let mut f = Fixture::new(after, &[(A, 0.0, true), (B, 5.0, false)]);
     f.join(JOINT, joint(&before));
     let built = f.build();
     assert!(built.joint_errors.is_empty(), "{:?}", built.joint_errors);
     built
+}
+
+/// Two cubes joined by `joint`, picked before the top of the cube was raised by 0.5.
+fn raised(joint: impl Fn(&BuiltModel) -> Joint) -> BuiltAssembly {
+    reshaped(
+        |top| {
+            ModelingOperation::OffsetFace(OffsetFace {
+                faces: vec![top],
+                offset: 0.5,
+            })
+        },
+        joint,
+    )
+}
+
+#[test]
+fn a_joint_on_a_turned_face_leans_with_it() {
+    let lean = |top| {
+        ModelingOperation::MoveFace(MoveFace {
+            faces: vec![top],
+            axis: Some(Axis::world(WorldAxis::Y)),
+            kind: MoveFaceKind::Turn,
+            angle: -10_f64.to_radians(),
+            ..MoveFace::default()
+        })
+    };
+    let built = reshaped(lean, |source| stack(source, B, A));
+    let up = placed(&built, B, [0.0, 0.0, 1.0]) - placed(&built, B, [0.0, 0.0, 0.0]);
+    let (sin, cos) = 10_f64.to_radians().sin_cos();
+    assert!((up - Vector3::new(-sin, 0.0, cos)).norm() < 1e-9);
 }
 
 #[test]

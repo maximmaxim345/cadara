@@ -437,34 +437,18 @@ impl PartWorkspace {
                 Some(Candidate::Tool(StepKind::DeleteFace, "Delete faces")),
                 (n == 2).then_some(Candidate::Measure),
             ],
-            (n, 0) => vec![
-                Some(Candidate::Tool(StepKind::Fillet, "Fillet edges")),
-                Some(Candidate::Tool(
-                    StepKind::OffsetFace,
-                    if n == 1 {
-                        "Offset face"
-                    } else {
-                        "Offset faces"
-                    },
-                )),
-                Some(Candidate::Tool(
-                    StepKind::DeleteFace,
-                    if n == 1 {
-                        "Delete face"
-                    } else {
-                        "Delete faces"
-                    },
-                )),
-                Some(Candidate::Tool(
-                    StepKind::Shell,
-                    if n == 1 {
-                        "Shell, face open"
-                    } else {
-                        "Shell, faces open"
-                    },
-                )),
-                measure(n),
-            ],
+            (n, 0) => {
+                let tool =
+                    |kind, one, many| Some(Candidate::Tool(kind, if n == 1 { one } else { many }));
+                vec![
+                    Some(Candidate::Tool(StepKind::Fillet, "Fillet edges")),
+                    tool(StepKind::OffsetFace, "Offset face", "Offset faces"),
+                    tool(StepKind::MoveFace, "Move face", "Move faces"),
+                    tool(StepKind::DeleteFace, "Delete face", "Delete faces"),
+                    measure(n),
+                    tool(StepKind::Shell, "Shell, face open", "Shell, faces open"),
+                ]
+            }
             (0, 1) if Self::circular_edge(cx, state) => vec![
                 Some(Candidate::Tool(StepKind::Fillet, "Fillet")),
                 Some(Candidate::Tool(StepKind::Chamfer, "Chamfer")),

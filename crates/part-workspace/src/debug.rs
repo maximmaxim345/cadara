@@ -16,6 +16,7 @@ use crate::{Cx, Message, PartWorkspace, ViewCx};
 use modeling_module::operation::{
     coil::CoilSection,
     extrude::ExtrudeMode,
+    move_face::MoveFaceKind,
     pattern::WorldAxis,
     sketch::{Plane, SketchConstraint, SketchPlane},
     sweep::SweepOrientation,
@@ -838,6 +839,7 @@ impl PartWorkspace {
                 "combine" => StepKind::Combine,
                 "deleteface" => StepKind::DeleteFace,
                 "offsetface" => StepKind::OffsetFace,
+                "moveface" => StepKind::MoveFace,
                 _ => return None,
             })),
             "export" => Message::Export(match arg.split_once(':') {
@@ -868,6 +870,11 @@ impl PartWorkspace {
                 "offset" => crate::params::DatumType::Offset,
                 "angle" => crate::params::DatumType::Angle,
                 "midway" => crate::params::DatumType::Midway,
+                _ => return None,
+            })),
+            "mtype" => Message::Draft(DraftMessage::SetMoveFaceKind(match arg {
+                "along" => MoveFaceKind::Along,
+                "turn" => MoveFaceKind::Turn,
                 _ => return None,
             })),
             "psource" => Message::Draft(DraftMessage::SetPatternObjects(match arg {

@@ -136,7 +136,10 @@ impl PartWorkspace {
         let step = draft.item.id;
         let name = draft.item.name.clone();
         self.numbers_edited = false;
-        self.dialog = StepDialog::default();
+        self.dialog = StepDialog {
+            single_faces: matches!(draft.item.operation, ModelingOperation::MoveFace(_)),
+            ..StepDialog::default()
+        };
         self.number_target = None;
         self.number_edit = None;
         self.focused_number = None;
@@ -220,6 +223,9 @@ impl PartWorkspace {
             preset.apply(operation);
         }
         Self::tool(cx).seed_only_region(operation);
+        if matches!(operation, ModelingOperation::MoveFace(_)) {
+            crate::selection::start_direction(&Self::model_in_view(cx), None, &[], operation);
+        }
         filled
     }
 
@@ -274,6 +280,9 @@ impl PartWorkspace {
             }
             ModelingOperation::OffsetFace(offset) => {
                 offset.offset = size(0.05).unwrap_or(offset.offset);
+            }
+            ModelingOperation::MoveFace(m) => {
+                m.distance = size(0.1).unwrap_or(m.distance);
             }
             ModelingOperation::Hole(hole) => {
                 if let Some(size) = cx.shared.last_sizes.hole {

@@ -29,6 +29,7 @@ mod drill;
 mod edge_feature;
 mod extrude;
 mod hole;
+mod move_face;
 mod moved_faces;
 mod offset_face;
 mod overlaps;
@@ -904,6 +905,7 @@ impl<'a> WalkState<'a> {
             ModelingOperation::Coil(c) => self.apply_coil(step.id, c),
             ModelingOperation::DeleteFace(d) => self.apply_delete_face(step.id, d),
             ModelingOperation::OffsetFace(o) => self.apply_offset_face(step.id, o),
+            ModelingOperation::MoveFace(m) => self.apply_move_face(step.id, m),
         }
         if let Some(name) = step
             .operation

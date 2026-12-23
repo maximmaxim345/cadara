@@ -19,6 +19,7 @@ use modeling_module::operation::{
     fillet::Fillet,
     hole::{Drill, Hole, HoleKind, HoleTip},
     move_body::{default_pivot, MoveBody},
+    move_face::MoveFaceKind,
     revolve::RevolveExtent,
     sketch::{Sketch, SketchChange, SketchPlane},
     sweep::{SweepGuide, SweepOrientation},
@@ -132,6 +133,8 @@ pub enum DraftMessage {
     FlipExtrude,
     SetPatternKind(PatternKind),
     SetDatumType(DatumType),
+    /// Moves the drafted faces along the axis or turns them around it.
+    SetMoveFaceKind(MoveFaceKind),
     SetPatternObjects(PatternObjects),
     TogglePatternNewBody,
     SetCombineMode(modeling_module::operation::combine::CombineMode),
@@ -252,6 +255,7 @@ impl PartWorkspace {
             DraftMessage::FlipExtrude => self.flip_extrude(cx),
             DraftMessage::SetPatternKind(kind) => self.set_pattern_kind(cx, *kind),
             DraftMessage::SetDatumType(kind) => self.set_datum_type(cx, *kind),
+            DraftMessage::SetMoveFaceKind(kind) => self.set_move_face_kind(cx, *kind),
             DraftMessage::SetSecondPlane(plane) => {
                 self.set_plane_field(cx, PickField::SecondPlane, plane.clone());
             }
@@ -586,6 +590,12 @@ impl PartWorkspace {
                 ),
                 "Offset face",
             ),
+            StepKind::MoveFace => (
+                ModelingOperation::MoveFace(
+                    modeling_module::operation::move_face::MoveFace::default(),
+                ),
+                "Move face",
+            ),
             // Images and imports open their file pickers.
             StepKind::Image | StepKind::Import => return None,
         })
@@ -853,6 +863,35 @@ impl PartWorkspace {
             self.deactivate_field(cx);
         }
         self.load_numbers();
+    }
+
+    /// Switches between moving and turning the drafted faces. The axis they started to move along is no axis to turn around.
+    fn set_move_face_kind(&mut self, cx: &mut Cx<'_>, kind: MoveFaceKind) {
+        let Some(ModelingOperation::MoveFace(mut m)) =
+            Self::draft(&cx.read()).map(|d| d.item.operation.clone())
+        else {
+            return;
+        };
+        if m.kind == kind {
+            return;
+        }
+        m.kind = kind;
+        let built = Self::model_in_view(&cx.read());
+        let chosen = self.dialog.chosen_axis.as_ref();
+        if (m.axis.as_ref())
+            .is_some_and(|axis| crate::selection::is_started(&built, chosen, &m.faces, axis))
+        {
+            m.axis = None;
+        }
+        let mut operation = ModelingOperation::MoveFace(m);
+        crate::selection::start_direction(&built, chosen, &[], &mut operation);
+        let opening = PickField::opening(&operation);
+        self.edit_draft(cx, |op| *op = operation);
+        self.deactivate_field(cx);
+        self.load_numbers();
+        if let Some(field) = opening {
+            self.activate_field(cx, field);
+        }
     }
 
     /// Switches the drafted datum's type, keeping its base plane, and picks into the new type's first empty field.
