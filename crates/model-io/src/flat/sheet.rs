@@ -88,6 +88,20 @@ impl Ring {
         self.path.area().abs()
     }
 
+    /// How far apart two parallel lines along one of its sides are that hold it, the least there is.
+    pub(super) fn width(&self) -> f64 {
+        let across = self.sides().filter_map(|([ax, ay], [bx, by])| {
+            let (x, y) = (bx - ax, by - ay);
+            let length = x.hypot(y);
+            let at = |p: &[f64; 2]| p[1].mul_add(x, -(p[0] * y)) / length;
+            let ends = [f64::MAX, f64::MIN];
+            let [low, high] = (self.points.iter().map(at))
+                .fold(ends, |[low, high], at| [low.min(at), high.max(at)]);
+            (length > 0.0).then_some(high - low)
+        });
+        across.fold(f64::MAX, f64::min)
+    }
+
     /// Center and radius of a circle.
     fn circle(&self) -> Option<([f64; 2], f64)> {
         match self.path.curves[..] {

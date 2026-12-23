@@ -692,13 +692,66 @@ fn a_change_of_thickness_is_refused_or_doubted() {
         &profile(&stepped, 0.0, 30.0),
         &[([0.0, 0.0], 4.0), ([2.0, 2.0], 2.0)],
     );
-    assert_eq!(refused(&stepped).why, Refused::Raised);
+    let changes = |thickness, here| Refused::Thickness {
+        thickness,
+        here: Some(here),
+    };
+    assert_eq!(refused(&stepped).why, changes(2.0, 4.0));
 
     let thin = cut(&bracket(), &block([50.0, -1.0, 1.0], [61.0, 31.0, 5.0]));
     let flat = unfold(&thin);
     let left_out = 1.0 - bracket().volume() / thin.volume();
     assert_eq!(told(&flat, left_out), [DoubtKind::Thinner]);
     near(size(&flat)[0], 96.5239, 1e-4);
+}
+
+#[test]
+fn a_flange_of_another_thickness_is_named_from_either_side() {
+    // A flange joined to the end of a plate, up or down and flush with its bottom or its top. Its
+    // bend starts at the plate or after a flat part.
+    let part = |[plate, flange]: [f64; 2], up: bool, bottom: f64, flat: f64, y: [f64; 2]| {
+        let (from, x) = (30.0, 60.0 + flat + 2.0 + flange);
+        let (low, high, inner) = (bottom, bottom + flange, x - flange);
+        let (section, radii) = if up {
+            let end = low + 30.0;
+            let start = [[from, low], [x, low], [x, end]];
+            let section = [&start[..], &[[inner, end], [inner, high], [from, high]]].concat();
+            (section, [([x, low], 2.0 + flange), ([inner, high], 2.0)])
+        } else {
+            let end = high - 30.0;
+            let start = [[from, low], [inner, low], [inner, end]];
+            let section = [&start[..], &[[x, end], [x, high], [from, high]]].concat();
+            (section, [([x, high], 2.0 + flange), ([inner, low], 2.0)])
+        };
+        let whole = round(&profile(&section, y[0], y[1]), &radii);
+        let flange = cut(&whole, &block([20.0, -10.0, -10.0], [60.0, 90.0, 10.0]));
+        let plate = block([0.0; 3], [60.0, 50.0, plate]);
+        plate.fuse(&flange).unwrap()
+    };
+    for [plate, flange] in [[3.0, 2.0], [2.0, 3.0]] {
+        for up in [true, false] {
+            for bottom in [0.0, plate - flange] {
+                for (flat, y) in [(0.0, [0.0, 50.0]), (0.0, [10.0, 30.0]), (6.0, [10.0, 30.0])] {
+                    let shape = part([plate, flange], up, bottom, flat, y);
+                    let side = if up { 1.0 } else { -1.0 };
+                    for (toward, thickness, here) in [
+                        ([0.0, 0.0, 1.0], plate, flange),
+                        ([0.0, 0.0, -1.0], plate, flange),
+                        ([side, 0.0, 0.0], flange, plate),
+                        ([-side, 0.0, 0.0], flange, plate),
+                    ] {
+                        // The largest face of the plate, or a face of the leg.
+                        let base = facing(&shape, toward);
+                        let error = Unfolded::of(&shape, Some(&base), K).unwrap_err();
+                        let here = Some(here);
+                        let named = Refused::Thickness { thickness, here };
+                        let case = format!("{plate} {flange} {up} {bottom} {flat} {toward:?}");
+                        assert_eq!((error.why, error.at.len()), (named, 1), "{case}");
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[test]
