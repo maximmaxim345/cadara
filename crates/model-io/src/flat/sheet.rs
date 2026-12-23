@@ -16,7 +16,7 @@ use nalgebra::Point3;
 use occara::geom::Point;
 use occara::shape::{Edge, Face, Shape};
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::f64::consts::TAU;
 
 /// How far two outlines may lie apart and still count as one, above what sampling both adds up to.
@@ -234,7 +234,8 @@ pub(super) struct Sheet<'a> {
 #[derive(Default)]
 struct Reach {
     walls: Vec<usize>,
-    rings: HashSet<At>,
+    /// In order, as of two that lie equally deep the choice has to be the same each time.
+    rings: BTreeSet<At>,
 }
 
 /// An opening on the other side, followed to where it starts and to where it ends.
@@ -806,7 +807,7 @@ impl<'a> Sheet<'a> {
                 let up = self.reach(ring, |side| {
                     side.kind == Kind::Back && side.depth < back.depth - LEVEL
                 });
-                let through = !up.rings.is_disjoint(raised);
+                let through = up.rings.iter().any(|ring| raised.contains(ring));
                 // A recess around a hole of the file, like the trap of a nut.
                 let recess = up.rings.iter().any(|at| at.0 == OUTLINE.0 && at.1 > 0);
                 seen.extend(up.rings);

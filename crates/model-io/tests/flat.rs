@@ -358,6 +358,29 @@ fn every_hole_of_a_pocket_is_cut_at_whatever_depth_it_comes_out() {
 }
 
 #[test]
+fn the_same_part_gives_the_same_file_every_time() {
+    // Two equal holes in the floor of a pocket come out in one recess with a slanted roof.
+    let part = || {
+        let tools = [
+            block([30.0, 30.0, 7.0], [90.0, 50.0, 11.0]),
+            beam(&[[40.0, -1.0], [80.0, -1.0], [60.0, 5.0]], 32.0, 16.0),
+            rod([50.0, 40.0], 3.0, -1.0, 11.0),
+            rod([70.0, 40.0], 3.0, -1.0, 11.0),
+        ];
+        cut(&block([0.0; 3], [120.0, 80.0, 10.0]), &tools)
+    };
+    let first = flat(&part(), UP);
+    for _ in 0..4 {
+        let part = part();
+        for _ in 0..4 {
+            let again = flat(&part, UP);
+            assert_eq!(again, first);
+            assert_eq!(again.dxf(), first.dxf());
+        }
+    }
+}
+
+#[test]
 fn a_hole_chamfered_on_both_sides_is_cut_at_its_narrowest() {
     let mut tools = chamfered_hole([20.0, 20.0], 2.5).to_vec();
     tools.extend([
