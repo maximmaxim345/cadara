@@ -8,6 +8,7 @@
 //! and DXF files of the sheets of a drawing, the quantities Measure shows and STEP files imported as
 //! documents, made without a UI crate.
 
+pub mod dimension;
 pub mod dxf;
 pub mod flat;
 pub mod font;
