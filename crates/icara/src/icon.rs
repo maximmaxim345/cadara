@@ -43,6 +43,10 @@ pub enum Icon {
     Part,
     /// Two cubes, for assemblies.
     Assembly,
+    /// A sheet of paper with a title block, for drawings and their sheets.
+    Drawing,
+    /// The outline of a part seen from one side, for the views of a drawing.
+    BaseView,
     /// A pencil, for a draft kept for later.
     Draft,
     /// A cross, for closing and clearing.
@@ -172,6 +176,8 @@ impl Icon {
             Self::Import => outlines::IMPORT,
             Self::Part => outlines::PART,
             Self::Assembly => outlines::ASSEMBLY,
+            Self::Drawing => outlines::DRAWING,
+            Self::BaseView => outlines::BASE_VIEW,
             Self::Draft => outlines::DRAFT,
             Self::Close => outlines::CLOSE,
             Self::Delete => outlines::DELETE,
