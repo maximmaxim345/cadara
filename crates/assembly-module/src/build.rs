@@ -8,7 +8,8 @@ use crate::number::{axis_index, Expressions, Number, Numbered};
 use crate::session::{splice, AssemblySession, ShownSession};
 use modeling_module::body::BodyId;
 use modeling_module::expression::ParameterOverrides;
-use modeling_module::occurrence::{isometry, joined_names, Occurrence};
+use modeling_module::model_names::ModelNames;
+use modeling_module::occurrence::{isometry, Occurrence};
 use modeling_module::persistent_data::{BuiltModel, Derived};
 use modeling_module::placement::Placement;
 use modeling_module::snap::SnapError;
@@ -324,7 +325,7 @@ fn select(target: &InstanceTarget, built: Arc<BuiltModel>) -> Result<Arc<BuiltMo
     let model = Arc::new(BuiltModel {
         shape: body.shape.clone(),
         occurrences: Vec::new(),
-        names,
+        names: names.into(),
         bodies: vec![body],
         unpreviewed_bodies: None,
         ..(*built).clone()
@@ -617,16 +618,16 @@ impl BuildState {
             })
             .collect();
         let mut shape = Compound::builder();
-        let mut names = Vec::new();
+        let mut placed = Vec::new();
         for occurrence in &mut self.occurrences {
             if hidden.is_some_and(|h| h.contains(&occurrence.id)) {
                 continue;
             }
-            match occurrence.placed() {
-                Some((placed, placed_names)) => {
-                    shape.add(&placed);
-                    names.push(placed_names);
+            match occurrence.placed_shape() {
+                Some(moved) => {
+                    shape.add(&moved);
                     occurrence.shown = true;
+                    placed.push((occurrence.clone(), moved));
                 }
                 None => self
                     .instance_errors
@@ -637,7 +638,7 @@ impl BuildState {
             model: Arc::new(BuiltModel {
                 shape: shape.build(),
                 occurrences: self.occurrences,
-                names: joined_names(&names),
+                names: ModelNames::placed(placed),
                 errors: Vec::new(),
                 warnings: Vec::new(),
                 notes: Vec::new(),

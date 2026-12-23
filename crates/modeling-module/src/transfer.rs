@@ -281,7 +281,7 @@ impl Reader {
         Some(BuiltModel {
             shape: shape(model.shape)?,
             occurrences,
-            names: NameRegistry::from_entries(names),
+            names: NameRegistry::from_entries(names).into(),
             errors: model.errors,
             warnings: model.warnings,
             notes: model.notes,

@@ -8,6 +8,7 @@ mod built_model;
 mod dependencies;
 pub mod expression;
 pub mod inputs;
+pub mod model_names;
 pub mod number;
 pub mod occurrence;
 pub mod operation;

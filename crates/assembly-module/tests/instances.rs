@@ -2,7 +2,7 @@ use assembly_module::assembly::{Assembly, AssemblyTransaction, InstanceTarget};
 use assembly_module::build::{placement_beside, BuiltAssembly, SourceError};
 use assembly_module::session::AssemblySession;
 use modeling_module::body::Body;
-use modeling_module::persistent_data::PersistentData;
+use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::placement::Placement;
 use modeling_module::topo::name::{GeometryKey, NameTag, TopoName};
 use modeling_module::topo::registry::NameRegistry;
@@ -145,6 +145,33 @@ fn placed_fingerprints_are_their_source_fingerprints_moved() {
             direction(&fingerprint.geometry).expect("a cylinder has only directed geometry"),
             direction(&measured.geometry).expect("a cylinder has only directed geometry"),
         );
+    }
+}
+
+#[test]
+fn the_names_beside_a_placed_one_are_those_of_its_instance() {
+    let source = data_id();
+    let assembly = assembly_of(source, &[(LEG, 0.0, true), (TOP, 3.0, false)]);
+    let build = || assembly.build(None, &Fixed::of(&[(source, source_cube())]));
+    let built = build().model;
+    // Names read one instance at a time, before the names of the whole.
+    let apart = build().model;
+    let subs = |model: &BuiltModel| {
+        let faces = model.shape.faces().map(|f| Shape::from_face(&f));
+        let edges = model.shape.edges().map(|e| Shape::from_edge(&e));
+        faces.chain(edges).collect::<Vec<_>>()
+    };
+    let (whole, alone) = (subs(&built), subs(&apart));
+    assert_eq!((whole.len(), alone.len()), (36, 36));
+    for (sub, own) in whole.iter().zip(&alone) {
+        let named = built
+            .names
+            .live_of(sub)
+            .expect("every placed subshape is named");
+        let beside = apart.names.beside(named.0);
+        assert_eq!(beside.live_of(own), Some(named));
+        let held = alone.iter().filter(|s| beside.live_of(s).is_some());
+        assert_eq!(held.count(), 18);
     }
 }
 

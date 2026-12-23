@@ -3,11 +3,10 @@
 use crate::persistent_data::BuiltModel;
 use crate::placement::Placement;
 use crate::snap::{frame_at, FaceNormal, SnapError, SnapGeometry};
-use crate::topo::name::{Fingerprint, NameTag, TopoName, TopoRef};
-use crate::topo::registry::{LiveSubshape, NameRegistry};
+use crate::topo::name::TopoRef;
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 use occara::geom::{self, Direction, Point, Vector};
-use occara::shape::{Shape, ShapeHistory};
+use occara::shape::Shape;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -65,17 +64,6 @@ pub(crate) fn kernel_steps(isometry: &Isometry3<f64>) -> Vec<geom::Transformatio
     steps
 }
 
-/// The names of placed occurrences in one registry, as merging them one after another gives.
-#[must_use]
-pub fn joined_names(placed: &[NameRegistry]) -> NameRegistry {
-    NameRegistry::from_entries(
-        placed
-            .iter()
-            .flat_map(|names| names.entries().iter().cloned())
-            .collect(),
-    )
-}
-
 impl Occurrence {
     /// The frame at `at` on the source model, placed. `on` is the face an
     /// edge, vertex or circle snap was picked from, and `normal` the normal its planar faces read.
@@ -99,51 +87,5 @@ impl Occurrence {
             shape = shape.moved_op(&transformation).shape().ok()?;
         }
         Some(shape)
-    }
-
-    /// The source model moved into place, sharing its geometry and triangulation,
-    /// with every named face and edge registered under the instance with its
-    /// fingerprint moved along. `None` when the kernel fails.
-    #[must_use]
-    pub fn placed(&self) -> Option<(Shape, NameRegistry)> {
-        let built = &self.source;
-        let mut tracked: Vec<(TopoName, Fingerprint, Vec<Shape>)> = built
-            .shape
-            .faces()
-            .map(|f| Shape::from_face(&f))
-            .chain(built.shape.edges().map(|e| Shape::from_edge(&e)))
-            .filter_map(|sub| {
-                let (name, fingerprint) = built.names.live_of(&sub)?;
-                Some((name.clone(), fingerprint, vec![sub]))
-            })
-            .collect();
-        let mut shape = built.shape.clone();
-        for transformation in kernel_steps(&self.placement) {
-            let op = shape.moved_op(&transformation);
-            let moved = op.shape().ok()?;
-            for (_, _, subs) in &mut tracked {
-                *subs = subs.iter().flat_map(|sub| op.modified(sub)).collect();
-            }
-            shape = moved;
-        }
-        let mut names = NameRegistry::default();
-        for (source, fingerprint, subs) in tracked {
-            let fingerprint = fingerprint.transformed(&self.placement);
-            for sub in subs {
-                names.insert_live(
-                    TopoName {
-                        step: self.id,
-                        kind: source.kind,
-                        tag: NameTag::Inserted,
-                        parents: vec![source.clone()],
-                    },
-                    LiveSubshape {
-                        shape: sub,
-                        fingerprint,
-                    },
-                );
-            }
-        }
-        Some((shape, names))
     }
 }
