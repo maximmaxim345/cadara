@@ -1288,7 +1288,7 @@ fn four_dry_boxes(drybox: Loaded) -> Loaded {
             angle_deg: 0.0,
             flip: false,
             limits: JointLimits::default(),
-            expressions: Default::default(),
+            ..Joint::default()
         }));
     }
     project
@@ -1442,7 +1442,7 @@ fn with_assembly(loaded: Loaded, name: &str, sources: &[DataId], spacing: f64) -
             angle_deg: 0.0,
             flip: false,
             limits: JointLimits::default(),
-            expressions: Default::default(),
+            ..Joint::default()
         }));
     }
     project

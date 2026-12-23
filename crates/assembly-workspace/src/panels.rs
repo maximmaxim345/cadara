@@ -468,6 +468,19 @@ impl AssemblyWorkspace {
                         menu_item("Animate model", None).detail("No joint can move")
                     });
                 }
+                if !Self::assembly(cx).solves_together() {
+                    // It stores where the parts stand, so it waits until that is known.
+                    let waits = if self.animation.is_some() {
+                        Some("Stop the animation first")
+                    } else {
+                        (!self.cache.shown_landed(cx.view, self.data))
+                            .then_some("The model is building")
+                    };
+                    items.push(waits.map_or_else(
+                        || menu_item("Solve joints together", when(RowMessage::SolveTogether)),
+                        |reason| menu_item("Solve joints together", None).detail(reason),
+                    ));
+                }
                 items.push(menu_item("Rename", when(RowMessage::StartRename(target))));
                 items.push(menu_item("Delete", when(RowMessage::DeleteJoint(id))));
                 items
@@ -634,6 +647,17 @@ impl AssemblyWorkspace {
                 }
                 Self::commit_delete(cx, AssemblyTransaction::RemoveJoint(id));
             }
+            RowMessage::SolveTogether if editable => {
+                let Some(built) = self.standing(cx) else {
+                    return iced::Task::none();
+                };
+                let changes = built.solve_together(Self::assembly(&cx.read()));
+                Self::commit(cx, |data, cb| {
+                    for change in changes {
+                        data.apply_persistent(change, cb);
+                    }
+                });
+            }
             RowMessage::HoverJoint(id) => self.hovered_joint = id,
             RowMessage::StartRename(target) if editable => {
                 let text = match target {
@@ -663,6 +687,7 @@ impl AssemblyWorkspace {
             | RowMessage::PartOwnDocument(_)
             | RowMessage::DeletePart(_)
             | RowMessage::DeleteJoint(_)
+            | RowMessage::SolveTogether
             | RowMessage::StartRename(_) => {}
         }
         iced::Task::none()

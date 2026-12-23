@@ -214,6 +214,7 @@ impl ItemTool<'_> {
             first: first.map(Box::new),
             second: second.map(Box::new),
             flip: seeded,
+            together: self.assembly.solves_together(),
             ..Joint::default()
         })
     }

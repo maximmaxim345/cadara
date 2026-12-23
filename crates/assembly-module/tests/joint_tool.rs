@@ -293,7 +293,7 @@ fn a_committed_joint_the_user_renamed_keeps_its_name_when_its_type_changes() {
     let mut assy = Assy::new(false);
     assy.open_joint(&[]);
     assy.stack();
-    assy.act(|tool, _| tool.accept());
+    assy.act(|tool, _| tool.accept(None));
     assy.act(|_, _| {
         let mut writes = Writes::new();
         writes.persistent(AssemblyTransaction::EditJoint {
@@ -388,7 +388,7 @@ fn accept_writes_the_joint_as_one_undo_step_and_closes_the_dialog() {
     assy.stack();
     assy.edit(None, |tool| tool.flipped());
 
-    let entries = assy.act(|tool, _| tool.accept());
+    let entries = assy.act(|tool, _| tool.accept(None));
 
     assert_eq!(entries, 1, "one log entry");
     assert!(assy.read(|tool| tool.draft().is_none()));

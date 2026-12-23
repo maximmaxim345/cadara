@@ -41,6 +41,9 @@ pub enum Batch {
     Drag,
 }
 
+/// How far off, in degrees and millimeters, a joint still counts as standing at its value.
+const FOLLOWED: f64 = 1e-6;
+
 /// The joint limits in dialog order.
 pub const LIMITS: [Number; 4] = [
     Number::MinAngle,
@@ -536,10 +539,14 @@ impl AssemblyWorkspace {
         } else {
             Vec::new()
         };
-        let field = icara::value_field(number.label(), text, UNITS.suffix(number.unit()));
+        let field = |text| icara::value_field(number.label(), text, UNITS.suffix(number.unit()));
         if let Some(reason) = self.idle_reason(cx, number) {
-            return icara::side_tooltip(field, reason);
+            let text = self.closing_value(cx, number).map_or(text, |value| {
+                workspace_kit::ui::numbers::value_text(UNITS, number.unit(), value)
+            });
+            return icara::side_tooltip(field(text), reason);
         }
+        let field = field(text);
         let field = field
             .id(field_id(number))
             .on_input(move |text| Message::Draft(DraftMessage::Number(number, text)))
@@ -563,7 +570,32 @@ impl AssemblyWorkspace {
         )
     }
 
-    /// Why the text typed into `number` is no value, and where a limit held the value it reads.
+    /// Where the other joints hold the open joint, whose `number` they can't follow, `None` when
+    /// it stands there and while the build doesn't show it yet.
+    fn held_by_others(&self, cx: &ViewCx<'_>, number: Number) -> Option<f64> {
+        let joint = Self::draft_joint(cx)?;
+        let free = match number {
+            Number::Angle => joint.kind.turns(),
+            Number::Offset => joint.kind.slides(),
+            _ => false,
+        };
+        let shown = Self::assembly(cx).solves_together()
+            && self.idle_reason(cx, number).is_none()
+            && self.cache.shown_landed(cx.view, self.data);
+        if !free || !shown {
+            return None;
+        }
+        let stands = self.built(cx)?.stands(joint.id)?;
+        let at = if number == Number::Angle {
+            stands.angle_deg
+        } else {
+            stands.offset
+        };
+        let set = number.get(&Self::draft(cx)?.draft.item)?;
+        ((at - set).abs() > FOLLOWED).then_some(at)
+    }
+
+    /// Why the text typed into `number` is no value, and what held the value it reads.
     fn number_hints(
         &self,
         cx: &ViewCx<'_>,
@@ -587,7 +619,25 @@ impl AssemblyWorkspace {
                     value_with_unit(number.unit(), held)
                 )
             });
+        let held = held.or_else(|| {
+            let at = value_with_unit(number.unit(), self.held_by_others(cx, number)?);
+            Some(format!("Held at {at} by the other joints."))
+        });
         (error, held)
+    }
+
+    /// The angle or offset the other joints give the open joint while it closes a loop.
+    pub(crate) fn closing_value(&self, cx: &ViewCx<'_>, number: Number) -> Option<f64> {
+        let joint = Self::draft_joint(cx)?;
+        let built = self.built(cx)?;
+        let stands = built
+            .stands(joint.id)
+            .filter(|_| built.joint_moves.contains(&(joint.id, None)))?;
+        match number {
+            Number::Angle if joint.kind.turns() => Some(stands.angle_deg),
+            Number::Offset if joint.kind.slides() => Some(stands.offset),
+            _ => None,
+        }
     }
 
     /// Why `number` of the open joint does nothing: the free motion of a joint closing a loop follows the other joints.
@@ -929,21 +979,23 @@ impl AssemblyWorkspace {
         .into()
     }
 
-    /// A checkbox per limit of the joint's motion, with its number once checked. A joint closing
-    /// a loop shows only the limits it had before, which still stop a drag.
+    /// A checkbox per limit of the joint's motion, with its number once checked. In an assembly
+    /// whose loops close without limits, a joint closing one shows only those it had before,
+    /// which still stop a drag.
     fn limit_fields<'a>(
         &'a self,
         cx: &ViewCx<'a>,
         joint: &Joint,
     ) -> Option<iced::Element<'a, Message>> {
         use iced::widget::{column, row};
-        let closes = self
-            .built(cx)
-            .is_some_and(|b| b.joint_moves.contains(&(joint.id, None)));
+        let unlimited = !Self::assembly(cx).solves_together()
+            && self
+                .built(cx)
+                .is_some_and(|b| b.joint_moves.contains(&(joint.id, None)));
         let item = DraftItem::Joint(joint.clone());
         let mut rows = column![].spacing(4);
         let mut any = false;
-        let shown = |n: &Number| n.limits(joint.kind) && (!closes || n.get(&item).is_some());
+        let shown = |n: &Number| n.limits(joint.kind) && (!unlimited || n.get(&item).is_some());
         for number in LIMITS.into_iter().filter(shown) {
             any = true;
             let toggle = move |_| Message::Draft(DraftMessage::ToggleLimit(number));

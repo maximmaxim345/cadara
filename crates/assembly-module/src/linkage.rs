@@ -7,7 +7,7 @@
 
 use crate::build::{AppliedJoint, BuiltAssembly};
 use crate::joint::{JointKind, Limits};
-use crate::mechanism::{Closing, Link, Mechanism, Memory, On, Pull, Unknown};
+use crate::mechanism::{nearest_turn, Closing, Link, Mechanism, Memory, On, Pull, Unknown};
 use modeling_module::occurrence::Occurrence;
 use nalgebra::{Isometry3, Point3, Quaternion, Translation3, UnitQuaternion, Vector3};
 use sketch_solver::math;
@@ -17,6 +17,8 @@ use uuid::Uuid;
 
 /// The largest difference, in degrees and millimeters, at which a joint still stands at its stored value.
 const STORED: f64 = 1e-6;
+/// The most starts beside where its parts stand closing a loop tries.
+const BESIDE: usize = 16;
 /// The largest difference, in radians and millimeters, at which a drag counts as back at its start.
 const SETTLED: f64 = 1e-7;
 
@@ -132,6 +134,17 @@ pub struct Beyond {
     pub limit: f64,
 }
 
+/// Where parts stood before what a build changes, which tells the way its loops go.
+#[derive(Clone, Copy)]
+pub(crate) struct Before<'a> {
+    /// The stored placements, where the last Accept or drag left the parts.
+    pub placements: &'a HashMap<Uuid, Isometry3<f64>>,
+    /// The joint open in its dialog.
+    pub edited: Option<Uuid>,
+    /// That joint without the edits, unless it is new.
+    pub unedited: Option<JointValue>,
+}
+
 /// The half turn about X, which reverses Z.
 const fn reversed() -> UnitQuaternion<f64> {
     UnitQuaternion::new_unchecked(Quaternion::new(0.0, 1.0, 0.0, 0.0))
@@ -158,6 +171,18 @@ fn sides(joint: &AppliedJoint) -> [Isometry3<f64>; 2] {
             * constraint.axis
             * Isometry3::from_parts(Translation3::new(0.0, 0.0, slid), turned),
         constraint.axis.inverse() * constraint.facing * constraint.frames[0].inverse(),
+    ]
+}
+
+/// The turn in radians and the slide in millimeters at which `joint` stands with its parts at
+/// `poses`, whole turns as stored.
+fn measured(joint: &AppliedJoint, [first, second]: [Isometry3<f64>; 2]) -> [f64; 2] {
+    let [before, after] = sides(joint);
+    let motion = (second * before).inverse() * first * after.inverse();
+    let turn = 2.0 * math::atan2(motion.rotation.k, motion.rotation.w);
+    [
+        nearest_turn(turn, joint.angle_deg.to_radians()),
+        motion.translation.z,
     ]
 }
 
@@ -273,15 +298,11 @@ impl<'a> Bodies<'a> {
         self.poses[&part]
     }
 
-    /// The turn in radians and the slide in millimeters at which `joint` stands, whole turns as stored.
+    /// The turn in radians and the slide in millimeters at which `joint` stands, whole turns as
+    /// stored or as two limits ask for.
     fn measured(&self, joint: &AppliedJoint) -> [f64; 2] {
-        let [first, second] = joint.parts().map(|part| self.pose(part));
-        let [before, after] = sides(joint);
-        let motion = (second * before).inverse() * first * after.inverse();
-        let turn = 2.0 * math::atan2(motion.rotation.k, motion.rotation.w);
-        let stored = joint.angle_deg.to_radians();
-        let turns = ((turn - stored) / TAU).round();
-        [turn - turns * TAU, motion.translation.z]
+        let [turn, slide] = measured(joint, joint.parts().map(|part| self.pose(part)));
+        [Moving::new(0, joint, true).within(turn), slide]
     }
 
     /// Whether the built parts leave `joint` at its stored angle and offset.
@@ -292,7 +313,7 @@ impl<'a> Bodies<'a> {
     }
 
     /// The angle and offset at which `joint` stands, those it does not leave free as stored.
-    fn value(&self, joint: &AppliedJoint) -> JointValue {
+    pub fn value(&self, joint: &AppliedJoint) -> JointValue {
         let [turn, slide] = self.measured(joint);
         JointValue {
             joint: joint.id,
@@ -341,25 +362,222 @@ impl<'a> Bodies<'a> {
         };
         let all = self.beside(&of, group).all(|index| {
             let joint = &self.parts.applied[index];
-            let at = self.value(joint);
-            let kept = |limits: Limits, value: f64| (limits.clamp(value) - value).abs() < STORED;
-            self.closes(index)
-                || (!joint.bound.contains(&true)
-                    && (!joint.kind().turns() || kept(joint.limits.angle, at.angle_deg))
-                    && (!joint.kind().slides() || kept(joint.limits.offset, at.offset)))
+            self.closes(index) || (!joint.bound.contains(&true) && self.within_limits(joint))
         });
         all
     }
 
+    /// Whether `joint` stands within its limits.
+    fn within_limits(&self, joint: &AppliedJoint) -> bool {
+        let at = self.value(joint);
+        let within = |limits: Limits, value: f64| (limits.clamp(value) - value).abs() < STORED;
+        (!joint.kind().turns() || within(joint.limits.angle, at.angle_deg))
+            && (!joint.kind().slides() || within(joint.limits.offset, at.offset))
+    }
+
+    /// Whether the applied joint `index` holds where the parts stand, within its limits.
+    pub fn holds(&self, index: usize) -> bool {
+        let joint = &self.parts.applied[index];
+        let poses = joint.parts().map(|part| (part, self.pose(part)));
+        joint.constraint.holds(&poses.into()) && self.within_limits(joint)
+    }
+
+    /// The joints `part` hangs by, down to a grounded part or its group's root, the nearest first.
+    fn hangs_by(&self, mut part: Uuid) -> Vec<usize> {
+        let mut chain = Vec::new();
+        while let Some(joint) = self.placed_by.get(&part) {
+            chain.push(*joint);
+            part = self.parts.applied[*joint].other(part);
+        }
+        chain
+    }
+
+    /// The other joints of the loop the applied joint `index` closes and of those it shares a
+    /// joint with, also those that fix parts to each other.
+    pub fn around(&self, index: usize) -> Vec<usize> {
+        let round = |index: usize| {
+            let [first, second] = self.parts.applied[index].parts();
+            let [first, second] = [self.hangs_by(first), self.hangs_by(second)];
+            let apart = |a: &[usize], b: &[usize]| {
+                let apart = a.iter().copied().filter(|joint| !b.contains(joint));
+                apart.collect::<Vec<_>>()
+            };
+            [apart(&first, &second), apart(&second, &first)].concat()
+        };
+        let mut around: BTreeSet<usize> = round(index).into_iter().collect();
+        let mut left: Vec<usize> = (0..self.parts.applied.len())
+            .filter(|other| *other != index && self.closes(*other))
+            .collect();
+        let mut before = usize::MAX;
+        while left.len() < before {
+            before = left.len();
+            left.retain(|other| {
+                let loop_of = round(*other);
+                let shares = loop_of.iter().any(|joint| around.contains(joint));
+                if shares {
+                    around.extend(loop_of);
+                    around.insert(*other);
+                }
+                !shares
+            });
+        }
+        around.into_iter().collect()
+    }
+
+    /// Where the parts that move go so that the loops of the applied joint `index`, which closes
+    /// one, close within all limits, `None` when they don't. The edited joint keeps its values if
+    /// the others can follow, else it gets as near as they let it, and so do numbers with an
+    /// expression. Starts beside where the parts stand have as many values in all as `tried`.
+    pub fn closed(
+        &self,
+        index: usize,
+        before: Before<'_>,
+        tried: usize,
+    ) -> Option<HashMap<Uuid, Isometry3<f64>>> {
+        let of = self.loops.iter().find(|l| l.closings.contains(&index))?;
+        let loops = self.mechanism(of, &|_, _| false);
+        let beside = BESIDE.min(tried / loops.moving.len().max(1));
+        let edited = |moving: &Moving| {
+            moving.places && before.edited == Some(self.parts.applied[moving.joint].id)
+        };
+        let bound = |moving: &Moving| moving.places && self.bound(moving.joint, moving.turns);
+        let given: Vec<f64> = (loops.moving.iter())
+            .map(|moving| {
+                let [low, high] = moving.range();
+                moving.solved(moving.stored).max(low).min(high)
+            })
+            .collect();
+        let stood = loops.build().measured(&self.stood(&loops, &given, before));
+        let changed = (loops.moving.iter().zip(stood.iter().zip(&given)))
+            .any(|(moving, (from, to))| moving.places && (from - to).abs() > SETTLED);
+        let starts = if changed {
+            vec![stood, loops.values.clone()]
+        } else {
+            vec![loops.values.clone()]
+        };
+        let holding = |holds: &dyn Fn(&Moving) -> bool| {
+            let unknowns = (loops.unknowns.iter().zip(&loops.moving))
+                .map(|(unknown, moving)| {
+                    let held = holds(moving);
+                    let range = if held {
+                        [f64::NEG_INFINITY, f64::INFINITY]
+                    } else {
+                        moving.range()
+                    };
+                    Unknown {
+                        range,
+                        held,
+                        ..unknown.clone()
+                    }
+                })
+                .collect();
+            Mechanism::new(
+                loops.links.clone(),
+                unknowns,
+                loops.closings.clone(),
+                loops.size,
+            )
+        };
+        let any = |holds: &dyn Fn(&Moving) -> bool| loops.moving.iter().any(holds);
+        let both = |moving: &Moving| edited(moving) || bound(moving);
+        let mut held = Vec::new();
+        if any(&bound) {
+            held.push(holding(&both));
+        }
+        if any(&edited) {
+            held.push(holding(&edited));
+        }
+        let free = holding(&|_| false);
+        for start in starts {
+            let ways = loops.ways(&start, &given);
+            if let Some(values) = free.closed(&start, &held, &ways, beside) {
+                return Some(self.carried(&loops.bodies, &free.poses(&values)));
+            }
+            if free.holds(&start) {
+                break;
+            }
+        }
+        None
+    }
+
+    /// Where the joints of `loops` stood `before`, those the build moves at the numbers `given`.
+    fn stood(&self, loops: &LoopMechanism, given: &[f64], before: Before<'_>) -> Vec<f64> {
+        (loops.moving.iter().zip(given))
+            .map(|(moving, given)| {
+                let joint = &self.parts.applied[moving.joint];
+                if !moving.places {
+                    return *given;
+                }
+                let unedited = before.unedited.filter(|stood| stood.joint == joint.id);
+                if let Some(stood) = unedited {
+                    return moving.solved(if moving.turns {
+                        stood.angle_deg
+                    } else {
+                        stood.offset
+                    });
+                }
+                if !self.bound(moving.joint, moving.turns) {
+                    return *given;
+                }
+                let poses = joint.parts().map(|part| (part, before.placements[&part]));
+                if joint.constraint.holds(&poses.into()) {
+                    let [turn, slide] = measured(joint, poses.map(|(_, pose)| pose));
+                    if moving.turns {
+                        moving.within(turn)
+                    } else {
+                        slide
+                    }
+                } else {
+                    *given
+                }
+            })
+            .collect()
+    }
+
+    /// Where the parts go when each body of `index` goes to its one of `poses`, those that hang on
+    /// a body with it, without the parts that stay.
+    fn carried(
+        &self,
+        index: &HashMap<Body, usize>,
+        poses: &[Isometry3<f64>],
+    ) -> HashMap<Uuid, Isometry3<f64>> {
+        let mut places = HashMap::new();
+        for occurrence in self.parts.occurrences {
+            let mut body = self.body(occurrence.id);
+            while let Some(part) = body {
+                match (index.get(&body), self.placed_by.get(&part)) {
+                    (Some(0), _) | (None, None) => break,
+                    (Some(index), _) => {
+                        let moved = poses[*index] * self.pose(part).inverse();
+                        places.insert(occurrence.id, moved * occurrence.placement);
+                        break;
+                    }
+                    (None, Some(joint)) => body = self.parent(*joint),
+                }
+            }
+        }
+        places
+    }
+
+    /// Whether an expression gives the angle, or the offset, of the applied `joint`.
+    fn bound(&self, joint: usize, turns: bool) -> bool {
+        self.parts.applied[joint].bound[usize::from(!turns)]
+    }
+
+    /// Whether a drag of the body the applied joint `own` places leaves another joint's number to its expression.
+    fn left(&self, own: usize) -> impl Fn(usize, bool) -> bool + '_ {
+        move |joint, turns| joint != own && self.bound(joint, turns)
+    }
+
     /// Whether the applied joint `index` closes a loop, where its angle and offset place nothing.
-    fn closes(&self, index: usize) -> bool {
+    const fn closes(&self, index: usize) -> bool {
         self.parts.moves[index].1.is_none()
     }
 
-    /// The loops as a mechanism with where its joints stand, for a drag that pulls the body the
-    /// applied joint `own` places. Joints bound to an expression keep their value, but `own`,
-    /// those the loops already pushed off it and those that close a loop.
-    fn mechanism(&self, of: &Loop, own: usize) -> LoopMechanism {
+    /// The loops as a mechanism with where its joints stand. The angle or offset of an applied
+    /// joint that `holds` names keeps its value, unless the loops already pushed it off or it
+    /// closes a loop.
+    fn mechanism(&self, of: &Loop, holds: &dyn Fn(usize, bool) -> bool) -> LoopMechanism {
         let root = of.links.first().and_then(|j| self.parent(*j));
         let mut index = HashMap::from([(root, 0)]);
         // A part's place in the frame of its body, that of the root being the world's.
@@ -427,10 +645,9 @@ impl<'a> Bodies<'a> {
                     continue;
                 }
                 let places = !self.closes(joint);
-                let bound = applied.bound[usize::from(!turns)];
                 let value = Moving {
                     places,
-                    kept: bound && !places,
+                    kept: self.bound(joint, turns) && !places,
                     ..Moving::new(joint, applied, turns)
                 };
                 let at = value.settled(measured[usize::from(!turns)]);
@@ -440,7 +657,7 @@ impl<'a> Bodies<'a> {
                     turns,
                     // A loop closed beyond a limit goes no farther.
                     range: [low.min(at), high.max(at)],
-                    held: bound && places && joint != own && value.is_stored(at),
+                    held: places && holds(joint, turns) && value.is_stored(at),
                 });
                 values.push(at);
                 moving.push(value);
@@ -491,7 +708,7 @@ impl<'a> Bodies<'a> {
 
     /// The bodies of the loops that can move while a drag pulls the one the applied joint `own` places.
     pub fn moving(&self, of: &Loop, own: usize) -> Vec<Uuid> {
-        let loops = self.mechanism(of, own);
+        let loops = self.mechanism(of, &self.left(own));
         let moving = loops.build().moving(&loops.values);
         loops
             .bodies
@@ -522,6 +739,18 @@ impl LoopMechanism {
             self.size,
         )
         .accepting(&self.values)
+    }
+
+    /// The ways the values can go from `from` to `to`, the one to try first in front.
+    fn ways(&self, from: &[f64], to: &[f64]) -> Vec<Vec<f64>> {
+        let ways: Vec<[f64; 2]> = (self.moving.iter().zip(from.iter().zip(to)))
+            .map(|(moving, (from, to))| moving.ways(*from, *to))
+            .collect();
+        let mut ways = [0, 1]
+            .map(|way| ways.iter().map(|to| to[way]).collect())
+            .to_vec();
+        ways.dedup();
+        ways
     }
 }
 
@@ -566,6 +795,35 @@ impl Moving {
     fn holds(&self, value: f64) -> bool {
         let [low, high] = self.range();
         low <= value && value <= high
+    }
+
+    /// `turn` with as many whole turns as put it between the limits, itself where none do. Beyond
+    /// a single limit it stays, as whole turns the other way always end within that.
+    fn within(&self, turn: f64) -> f64 {
+        if !self.limits.iter().all(|limit| limit.is_finite()) {
+            return turn;
+        }
+        ([0.0, TAU, -TAU].into_iter().map(|whole| turn + whole))
+            .find(|turn| self.holds(*turn))
+            .unwrap_or(turn)
+    }
+
+    /// The ways from the value `from` to `to`: the shorter and the longer way round for a turn
+    /// without limits, else those that stay within them.
+    fn ways(&self, from: f64, to: f64) -> [f64; 2] {
+        if !self.turns {
+            return [to; 2];
+        }
+        let short = nearest_turn(to, from);
+        let long = short + if short > from { -TAU } else { TAU };
+        let limited = self.limits.iter().any(|limit| limit.is_finite());
+        match [short, long].map(|to| !limited || (self.holds(from) && self.holds(to))) {
+            _ if (short - from).abs() <= SETTLED && (!limited || self.holds(short)) => [short; 2],
+            [true, true] => [short, long],
+            [true, false] => [short; 2],
+            [false, true] => [long; 2],
+            [false, false] => [to; 2],
+        }
     }
 
     const fn solved(&self, stored: f64) -> f64 {
@@ -644,7 +902,7 @@ impl LinkageDrag {
         let bodies = Bodies::of(built.jointed());
         let own = bodies.placed_by(instance)?;
         let of = bodies.drag(own)?;
-        let loops = bodies.mechanism(&of, own);
+        let loops = bodies.mechanism(&of, &bodies.left(own));
         let mechanism = loops.build();
         let body = *loops.bodies.get(&bodies.body(instance))?;
         let grab = Point3::from(grab);

@@ -168,7 +168,8 @@ impl AssemblyDraft {
         self.draft.item.splice_into(instances, joints);
     }
 
-    /// The transactions that accept this draft into `assembly` as one entry.
+    /// The transactions that accept this draft into `assembly` as one entry. Whether a new joint
+    /// is solved with all others is up to those in `assembly` now.
     #[must_use]
     pub fn accept(&self, assembly: &Assembly) -> Vec<AssemblyTransaction> {
         match (&self.draft.origin, &self.draft.item) {
@@ -176,7 +177,10 @@ impl AssemblyDraft {
                 vec![assembly.add_instance(instance.clone())]
             }
             (DraftOrigin::New(()), DraftItem::Joint(joint)) => {
-                vec![AssemblyTransaction::AddJoint(joint.clone())]
+                vec![AssemblyTransaction::AddJoint(Joint {
+                    together: assembly.solves_together(),
+                    ..joint.clone()
+                })]
             }
             (DraftOrigin::Edit { edits }, item) => match item.committed(assembly) {
                 Some(committed) if committed != *item => edits.clone(),

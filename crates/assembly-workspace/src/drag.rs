@@ -366,7 +366,11 @@ impl AssemblyWorkspace {
         self.follow_linkage(&cx.read(), dropped.as_ref().or(live.as_ref()));
         let shown = Self::session(&cx.read()).drag.clone();
         if let Some(drag) = dropped {
-            let edits = self.drag_edits(&cx.read(), &drag);
+            let mut edits = self.drag_edits(&cx.read(), &drag);
+            if let Some(built) = self.built(&cx.read()).filter(|_| !edits.is_empty()) {
+                let stand = built.taken_along(Self::assembly(&cx.read()), &edits);
+                edits.extend(stand);
+            }
             self.linkage = None;
             Self::commit(cx, |data, cb| {
                 for edit in edits {

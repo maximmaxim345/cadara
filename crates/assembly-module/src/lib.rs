@@ -13,6 +13,7 @@ mod inline_part;
 pub mod interference;
 pub mod joint;
 mod joint_solver;
+mod kept;
 pub mod linkage;
 pub mod mechanism;
 pub mod number;
@@ -20,6 +21,7 @@ mod own_document;
 pub mod references;
 mod saved_draft;
 pub mod session;
+mod together;
 pub mod tool;
 pub mod user_data;
 
@@ -48,9 +50,9 @@ impl module::Module for AssemblyModule {
         uuid::uuid!("bcff03ea-ea75-4f8f-9c7b-8f4129968a03")
     }
 
-    // Version 2 only added fields with defaults and variants, so version 1 args and drafts read unchanged.
+    // Versions 2 and 3 only added fields with defaults and variants, so older args and drafts read unchanged.
     fn version() -> u32 {
-        2
+        3
     }
 }
 

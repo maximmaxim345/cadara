@@ -313,7 +313,9 @@ impl AssemblyWorkspace {
             *n != number.limited() && (!LIMITS.contains(n) || n.limited() != number.limited())
         });
         if bound.take().is_none() {
-            *bound = number.limited().get(&item);
+            *bound = self
+                .closing_value(&cx.read(), number.limited())
+                .or_else(|| number.limited().get(&item));
             self.number_target = Some(number);
         } else if self.number_target == Some(number) {
             self.number_target = None;

@@ -155,6 +155,8 @@ pub enum RowMessage {
     SelectJoint(Uuid),
     EndJointSelection,
     DeleteJoint(Uuid),
+    /// Moves an assembly saved before all joints were solved together over to that.
+    SolveTogether,
     HoverJoint(Option<Uuid>),
     StartRename(RowTarget),
     RenameInput(String),

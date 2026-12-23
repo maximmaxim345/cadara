@@ -4,9 +4,10 @@ use crate::assembly::{Assembly, Instance, InstanceTarget};
 use crate::freedom::Freedom;
 use crate::joint::{Joint, JointKind, JointLimits, Snap};
 use crate::joint_solver::{self, JointConstraint};
-use crate::linkage::Jointed;
-use crate::number::{axis_index, Expressions, Number, Numbered};
-use crate::session::{splice, AssemblySession, ShownSession};
+use crate::linkage::{Before, JointValue, Jointed};
+use crate::number::{Expressions, Number, Numbered};
+use crate::session::{splice, AssemblySession, DraftItem, ShownSession};
+use crate::together::{self, Failure};
 use modeling_module::body::BodyId;
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::occurrence::{isometry, joined_names, Occurrence};
@@ -20,7 +21,7 @@ use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 use occara::shape::{Compound, Shape};
 use project::DataId;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
 use uuid::Uuid;
 
@@ -67,6 +68,8 @@ pub enum JointError {
     BothGrounded,
     #[error("This joint conflicts with {0}. Edit or delete one of them.")]
     Conflict(String),
+    #[error("This joint can't hold within {0}. Change them or delete this joint.")]
+    Limits(String),
 }
 
 #[derive(Debug, Clone)]
@@ -95,7 +98,7 @@ pub struct BuiltAssembly {
 }
 
 /// A joint as it holds the built placements.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct AppliedJoint {
     pub id: Uuid,
     pub constraint: JointConstraint,
@@ -113,7 +116,7 @@ pub(crate) struct AppliedJoint {
 
 impl AppliedJoint {
     /// `joint` between `parts` with its snaps at `frames` in them, its axis set once all joints stand.
-    fn of(joint: &Joint, parts: [Uuid; 2], frames: [Isometry3<f64>; 2], seated: bool) -> Self {
+    pub fn of(joint: &Joint, parts: [Uuid; 2], frames: [Isometry3<f64>; 2], seated: bool) -> Self {
         Self {
             id: joint.id,
             constraint: JointConstraint {
@@ -130,12 +133,23 @@ impl AppliedJoint {
                 axis: joint.axis.from_z(),
             },
             angle_deg: joint.angle_deg,
-            offset: joint.offset[axis_index(joint.axis)],
+            offset: joint.set_to().offset,
             limits: joint.limits,
             bound: [Number::Angle, Number::Offset]
                 .map(|number| joint.expressions.get(number).is_some()),
             axis: Isometry3::identity(),
         }
+    }
+
+    /// Where its first part is in the frame of its second.
+    pub fn first(&self) -> Isometry3<f64> {
+        let JointConstraint {
+            frames,
+            rest,
+            facing,
+            ..
+        } = &self.constraint;
+        frames[1] * rest * facing * frames[0].inverse()
     }
 
     pub const fn kind(&self) -> JointKind {
@@ -249,12 +263,39 @@ impl Assembly {
             state.input_errors.extend(error.map(|e| (instance.id, e)));
             state.place(&resolved, sources);
         }
-        for joint in &joints {
-            let (resolved, error) = joint.resolved(self.parameters());
-            state.input_errors.extend(error.map(|e| (joint.id, e)));
-            state.join(&resolved);
+        state.together = self.solves_together();
+        if state.together {
+            let placed = state.occurrences.iter();
+            state.placements = placed.map(|o| (o.id, o.placement)).collect();
+            if let Some(DraftItem::Joint(joint)) = session.and_then(|s| s.draft) {
+                state.edited = Some(joint.id);
+                state.unedited = (self
+                    .joint(joint.id)
+                    .filter(|before| before.axis == joint.axis))
+                .map(|before| before.resolved(self.parameters()).0.set_to());
+            }
         }
-        state.into_built(session.map(|s| s.hidden))
+        let joined = |joints: &[Joint]| {
+            let mut state = state.clone();
+            for joint in joints {
+                let (resolved, error) = joint.resolved(self.parameters());
+                state.input_errors.extend(error.map(|e| (joint.id, e)));
+                state.join(&resolved);
+            }
+            state
+        };
+        let mut built = joined(&joints);
+        // Only the state that is shown searches what its joints conflict with.
+        if let Some(edited) = state.edited.filter(|edited| built.others_open(*edited) > 0) {
+            // The joint being edited counts as the last, so an edit is to blame, not what it breaks.
+            joints.sort_by_key(|joint| joint.id == edited);
+            let blamed = joined(&joints);
+            if blamed.others_open(edited) < built.others_open(edited) {
+                built = blamed;
+            }
+        }
+        built.name_conflicts();
+        built.into_built(session.map(|s| s.hidden))
     }
 }
 
@@ -353,8 +394,16 @@ fn override_failure(
         .map(|e| e.step)
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct BuildState {
+    /// Whether every joint is solved with all others, see [`Joint::together`].
+    together: bool,
+    /// The joint of the open dialog, in an assembly solved together.
+    edited: Option<Uuid>,
+    /// Where that joint stands without its edits.
+    unedited: Option<JointValue>,
+    /// The stored placements, in an assembly solved together.
+    placements: HashMap<Uuid, Isometry3<f64>>,
     /// Placed instances in list order.
     occurrences: Vec<Occurrence>,
     /// Instances joined so far, each pointing towards its rigid group's root.
@@ -368,8 +417,88 @@ struct BuildState {
     instance_errors: Vec<(Uuid, SourceError)>,
     override_failures: Vec<(Uuid, Uuid)>,
     joint_errors: Vec<(Uuid, JointError)>,
+    /// The joints that closed no loop, as places in `joint_errors`, whose cause isn't found yet.
+    open: Vec<(usize, LoopParts)>,
     joint_warnings: Vec<(Uuid, usize)>,
     input_errors: Vec<(Uuid, InputError)>,
+}
+
+/// Two groups of parts with their joints, or one, whose last joint closes a loop.
+#[derive(Clone)]
+struct LoopParts {
+    /// Left out of those remembered, since they hold the models of the parts.
+    occurrences: Vec<Occurrence>,
+    /// Where each part is and whether it is grounded.
+    stand: Vec<(Uuid, Isometry3<f64>, bool)>,
+    applied: Vec<AppliedJoint>,
+    names: Vec<String>,
+    moves: Vec<(Uuid, Option<Uuid>)>,
+    joined: HashMap<Uuid, Uuid>,
+    placements: HashMap<Uuid, Isometry3<f64>>,
+    edited: Option<Uuid>,
+    unedited: Option<JointValue>,
+}
+
+/// The loops that did not close lately, with why, since each frame of a drag elsewhere in the
+/// assembly builds them again.
+static OPEN: Mutex<VecDeque<(LoopParts, JointError)>> = Mutex::new(VecDeque::new());
+/// The most loops [`OPEN`] keeps.
+const MOST_OPEN: usize = 16;
+
+fn open() -> std::sync::MutexGuard<'static, VecDeque<(LoopParts, JointError)>> {
+    OPEN.lock()
+        .expect("no code panics while holding the open loops")
+}
+
+impl LoopParts {
+    fn jointed(&self) -> Jointed<'_> {
+        Jointed {
+            occurrences: &self.occurrences,
+            applied: &self.applied,
+            moves: &self.moves,
+            joined: &self.joined,
+        }
+    }
+
+    const fn before(&self) -> Before<'_> {
+        Before {
+            placements: &self.placements,
+            edited: self.edited,
+            unedited: self.unedited,
+        }
+    }
+
+    /// Whether the solver gives the same for `other`.
+    fn same(&self, other: &Self) -> bool {
+        self.applied == other.applied
+            && self.names == other.names
+            && self.moves == other.moves
+            && self.joined == other.joined
+            && self.placements == other.placements
+            && self.edited == other.edited
+            && self.unedited == other.unedited
+            && self.stand == other.stand
+    }
+
+    /// Why its last joint doesn't close its loop, if that was found lately.
+    fn known(&self) -> Option<JointError> {
+        (open().iter())
+            .find(|(parts, _)| parts.same(self))
+            .map(|(_, why)| why.clone())
+    }
+
+    /// Finds why its last joint doesn't close its loop, naming `holding` where that takes too long.
+    fn why_open(mut self, holding: String) -> JointError {
+        let why = match together::why_open(self.jointed(), &self.names, self.before()) {
+            Failure::Limits(limits) => JointError::Limits(limits),
+            Failure::Conflict(joints) => JointError::Conflict(joints.unwrap_or(holding)),
+        };
+        self.occurrences.clear();
+        let mut open = open();
+        open.truncate(MOST_OPEN - 1);
+        open.push_front((self, why.clone()));
+        why
+    }
 }
 
 impl BuildState {
@@ -396,6 +525,14 @@ impl BuildState {
             }),
             Err(e) => self.instance_errors.push((instance.id, e)),
         }
+    }
+
+    /// How many joints but `edited` don't hold with the others.
+    fn others_open(&self, edited: Uuid) -> usize {
+        let open = |e: &JointError| matches!(e, JointError::Conflict(_) | JointError::Limits(_));
+        (self.joint_errors.iter())
+            .filter(|(joint, e)| *joint != edited && open(e))
+            .count()
     }
 
     fn jointed(&self) -> Jointed<'_> {
@@ -493,6 +630,9 @@ impl BuildState {
                     occurrence.placement = delta * occurrence.placement;
                 }
             }
+        } else if self.together {
+            self.close(joint, applied);
+            return;
         } else if !constraint.holds(&self.poses()) {
             if parts.iter().all(|p| self.jointed().grounded(*p)) {
                 self.joint_errors.push((joint.id, JointError::BothGrounded));
@@ -500,20 +640,7 @@ impl BuildState {
             }
             let groups = [moving_group, fixed_group];
             if !self.solve_joints(constraint, groups) {
-                let holding = self
-                    .applied
-                    .iter()
-                    .rposition(|held| {
-                        groups.contains(&self.group_of(held.parts()[0]))
-                            && held
-                                .parts()
-                                .iter()
-                                .any(|p| parts.contains(p) && !self.jointed().grounded(*p))
-                    })
-                    .expect(
-                        "a part of the pair that is not grounded was joined by an earlier joint",
-                    );
-                let holding = self.names[holding].clone();
+                let holding = self.holding(parts);
                 self.joint_errors
                     .push((joint.id, JointError::Conflict(holding)));
                 return;
@@ -525,6 +652,110 @@ impl BuildState {
         self.joint_moves.push((joint.id, moved));
         self.applied.push(applied);
         self.names.push(joint.name.clone());
+    }
+
+    /// The name of the last joint that holds one of the `parts` two joints fight over.
+    fn holding(&self, parts: [Uuid; 2]) -> String {
+        let groups = parts.map(|part| self.group_of(part));
+        let holding = self
+            .applied
+            .iter()
+            .rposition(|held| {
+                groups.contains(&self.group_of(held.parts()[0]))
+                    && held
+                        .parts()
+                        .iter()
+                        .any(|p| parts.contains(p) && !self.jointed().grounded(*p))
+            })
+            .expect("a part of the pair that is not grounded was joined by an earlier joint");
+        self.names[holding].clone()
+    }
+
+    /// Applies `joint`, which closes a loop, moving the parts of the loop so that all joints hold
+    /// within their limits. Leaves them where they were when they can't.
+    fn close(&mut self, joint: &Joint, applied: AppliedJoint) {
+        let parts = applied.parts();
+        if parts.iter().all(|part| self.jointed().grounded(*part))
+            && !applied.constraint.holds(&self.poses())
+        {
+            self.joint_errors.push((joint.id, JointError::BothGrounded));
+            return;
+        }
+        let closing = self.with(applied, joint.name.clone());
+        let known = closing.known();
+        let places = if known.is_none() {
+            together::close(closing.jointed(), closing.before())
+        } else {
+            None
+        };
+        let Some(places) = places else {
+            let why = known.unwrap_or_else(|| {
+                self.open.push((self.joint_errors.len(), closing));
+                JointError::Conflict(self.holding(parts))
+            });
+            self.joint_errors.push((joint.id, why));
+            return;
+        };
+        for occurrence in &mut self.occurrences {
+            if let Some(place) = places.get(&occurrence.id) {
+                occurrence.placement = *place;
+            }
+        }
+        let [first, second] = parts.map(|part| self.group_of(part));
+        if first != second {
+            self.joined.insert(first, second);
+        }
+        self.joint_moves.push((joint.id, None));
+        self.applied.extend(closing.applied.into_iter().next_back());
+        self.names.push(joint.name.clone());
+    }
+
+    /// The groups of the parts of `closing` with their joints and it as the last.
+    fn with(&self, closing: AppliedJoint, name: String) -> LoopParts {
+        let groups = closing.parts().map(|part| self.group_of(part));
+        let within = |part: Uuid| groups.contains(&self.group_of(part));
+        let occurrences = self.occurrences.iter().filter(|o| within(o.id));
+        let mut parts = LoopParts {
+            occurrences: occurrences.clone().cloned().collect(),
+            stand: occurrences
+                .map(|o| (o.id, o.placement, o.grounded))
+                .collect(),
+            applied: Vec::new(),
+            names: Vec::new(),
+            moves: Vec::new(),
+            joined: (self.joined.iter().filter(|(part, _)| within(**part)))
+                .map(|(part, on)| (*part, *on))
+                .collect(),
+            placements: (self.placements.iter().filter(|(part, _)| within(**part)))
+                .map(|(part, at)| (*part, *at))
+                .collect(),
+            edited: self.edited,
+            unedited: self.unedited,
+        };
+        for ((applied, name), moves) in
+            (self.applied.iter().zip(&self.names)).zip(&self.joint_moves)
+        {
+            if within(applied.parts()[0]) {
+                parts.applied.push(applied.clone());
+                parts.names.push(name.clone());
+                parts.moves.push(*moves);
+            }
+        }
+        parts.moves.push((closing.id, None));
+        parts.applied.push(closing);
+        parts.names.push(name);
+        parts.moves = parts.jointed().hung();
+        parts
+    }
+
+    /// Finds which joints or limits each joint that closed no loop can't hold with.
+    fn name_conflicts(&mut self) {
+        for (index, parts) in std::mem::take(&mut self.open) {
+            if let JointError::Conflict(holding) = &mut self.joint_errors[index].1 {
+                let holding = std::mem::take(holding);
+                self.joint_errors[index].1 = parts.why_open(holding);
+            }
+        }
     }
 
     fn pose(&self, instance: Uuid) -> Isometry3<f64> {

@@ -1,5 +1,7 @@
 //! Joints: one instance placed against another by matching two snap points.
 
+use crate::linkage::JointValue;
+use crate::number::axis_index;
 use modeling_module::occurrence::Occurrence;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::snap::{open_cylinder_end, FaceNormal, SnapGeometry};
@@ -166,6 +168,10 @@ pub struct Joint {
     /// Offset and Angle typed as expressions, which the build evaluates over the values.
     #[serde(default, skip_serializing_if = "crate::number::Expressions::is_empty")]
     pub expressions: crate::number::Expressions,
+    /// Solved with all other joints within their limits where it closes a loop. An assembly with
+    /// a joint saved without it closes loops as before, so its parts stay where they were.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub together: bool,
 }
 
 impl Eq for Joint {}
@@ -184,6 +190,7 @@ impl Hash for Joint {
         self.flip.hash(state);
         self.limits.hash(state);
         self.expressions.hash(state);
+        self.together.hash(state);
     }
 }
 
@@ -253,6 +260,15 @@ impl Joint {
         boss.radius <= hole.radius * (1.0 + FIT_TOLERANCE)
     }
 
+    /// Its angle and offset as stored.
+    pub(crate) const fn set_to(&self) -> JointValue {
+        JointValue {
+            joint: self.id,
+            angle_deg: self.angle_deg,
+            offset: self.offset[axis_index(self.axis)],
+        }
+    }
+
     /// The changes a drag to `angle_deg` and to `offset` mm along the joint axis makes, none for values it keeps.
     #[must_use]
     #[allow(
@@ -297,6 +313,7 @@ impl Joint {
             JointChange::SetExpression(number, expression) => {
                 crate::number::Numbered::set_expression(self, number, expression);
             }
+            JointChange::SetTogether(together) => self.together = together,
         }
         self.hold_limits();
     }
@@ -332,6 +349,8 @@ pub enum JointChange {
         crate::number::Number,
         Option<modeling_module::expression::Expression>,
     ),
+    /// Sets [`Joint::together`].
+    SetTogether(bool),
 }
 
 impl JointChange {
@@ -360,6 +379,7 @@ impl Hash for JointChange {
             Self::SetLimits(limits) => limits.hash(state),
             Self::Rename(name) => name.hash(state),
             Self::SetExpression(number, expression) => (number, expression).hash(state),
+            Self::SetTogether(together) => together.hash(state),
         }
     }
 }
