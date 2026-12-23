@@ -86,6 +86,10 @@ pub enum StepProblem {
 /// Where each placed part stands when put together.
 pub type Places = BTreeMap<Uuid, Isometry3<f64>>;
 
+/// Per part an exploded view moves, how far it is from where it stands at the start, at each
+/// corner and at the end of its way.
+pub type Trails = BTreeMap<Uuid, Vec<Vector3<f64>>>;
+
 impl Along {
     /// Along `direction` of the assembly.
     #[must_use]
@@ -156,6 +160,12 @@ impl ExplodeStep {
     }
 }
 
+/// Whether a move by `next` goes on straight ahead after one by `last`.
+fn runs_on(last: &Vector3<f64>, next: &Vector3<f64>) -> bool {
+    let turn = last.cross(next).norm_squared();
+    last.dot(next) > 0.0 && turn < 1e-12 * last.norm_squared() * next.norm_squared()
+}
+
 impl Explosion {
     pub fn apply_change(&mut self, change: ExplosionChange) {
         match change {
@@ -182,6 +192,28 @@ impl Explosion {
         }
         shifts.retain(|_, shift| *shift != Vector3::zeros());
         shifts
+    }
+
+    /// The way each part of `places` that moves takes over all steps.
+    #[must_use]
+    pub fn trails(&self, places: &Places) -> Trails {
+        let mut trails = Trails::new();
+        for step in &self.steps {
+            let Some(shift) = step.shift(places).filter(|s| *s != Vector3::zeros()) else {
+                continue;
+            };
+            for part in step.instances.iter().filter(|id| places.contains_key(id)) {
+                let trail = (trails.entry(*part)).or_insert_with(|| vec![Vector3::zeros()]);
+                let end = trail[trail.len() - 1] + shift;
+                let straight = matches!(trail.as_slice(), [.., corner, last]
+                    if runs_on(&(last - corner), &shift));
+                if straight {
+                    trail.pop();
+                }
+                trail.push(end);
+            }
+        }
+        trails
     }
 
     /// The same steps as another exploded view named `name`.
