@@ -9,6 +9,7 @@
 //! floating panels with rounded corners and thin dark outlines, serif
 //! panel headings, and grouped pill-shaped tool buttons.
 
+mod action_row;
 pub mod button;
 pub mod card;
 pub mod card_row;

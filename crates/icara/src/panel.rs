@@ -6,7 +6,7 @@ use crate::theme::{
     TEXT_BODY, TEXT_HEADING,
 };
 use iced::border::Radius;
-use iced::widget::{column, container, rule, space, text};
+use iced::widget::{column, container, rule, text};
 use iced::{Element, Font, Padding};
 
 fn heading_rule(theme: &iced::Theme) -> rule::Style {
@@ -247,15 +247,14 @@ fn action_first<'a, Message: Clone + 'a>(
     cancel: Button<'a, Message>,
     action: Button<'a, Message>,
 ) -> Element<'a, Message> {
-    let half = || space().width(iced::Length::Fill).height(iced::Length::Fill);
-    // Two layers, since the keyboard's order is the one widgets are nested in.
     column![
         rule::horizontal(1).style(heading_rule),
-        iced::widget::stack![
-            iced::widget::row![half(), rule::vertical(1).style(heading_rule), action],
-            iced::widget::row![cancel, space().width(1), half()],
-        ]
-        .height(crate::density::height(32.0)),
+        crate::action_row::action_row(
+            cancel,
+            rule::vertical(1).style(heading_rule),
+            action,
+            crate::density::height(32.0),
+        ),
     ]
     .into()
 }
