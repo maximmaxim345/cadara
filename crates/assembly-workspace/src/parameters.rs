@@ -281,10 +281,11 @@ impl AssemblyWorkspace {
         let was = std::mem::replace(&mut self.params.seen, now.clone());
         let replaced = workspace_kit::parameters::replaced(&was, &self.params.seen, &was);
         for (from, to) in &replaced {
-            let overrides = match Self::draft(&cx.read()).map(|d| &d.draft.item) {
-                Some(DraftItem::Instance(i)) => Self::override_reads(&cx.read(), i, from),
-                _ => false,
-            };
+            if let Some((edited, _)) = &mut self.edited {
+                Self::replace_in_item(&cx.read(), edited, from, to);
+            }
+            let overrides = Self::draft(&cx.read())
+                .is_some_and(|d| Self::item_override_reads(&cx.read(), &d.draft.item, from));
             let typed = self.numbers.values_mut();
             let typed_overrides = self.typed_overrides.values_mut().filter(|_| overrides);
             for text in typed.chain(typed_overrides) {
@@ -301,6 +302,17 @@ impl AssemblyWorkspace {
             }
         }
         !replaced.is_empty()
+    }
+
+    /// Puts `to` in place of parameter `from` in `item`.
+    pub(crate) fn replace_in_item(cx: &ViewCx<'_>, item: &mut DraftItem, from: &str, to: &str) {
+        let overrides = Self::item_override_reads(cx, item, from);
+        item.replace_parameter(from, to, overrides);
+    }
+
+    /// [`Self::override_reads`] of a placed part, `false` for a joint.
+    fn item_override_reads(cx: &ViewCx<'_>, item: &DraftItem, name: &str) -> bool {
+        matches!(item, DraftItem::Instance(i) if Self::override_reads(cx, i, name))
     }
 
     /// Why renaming the row of `edit` would leave an inline part reading a name of its own.

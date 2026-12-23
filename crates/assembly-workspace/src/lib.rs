@@ -89,8 +89,11 @@ pub struct AssemblyWorkspace {
     >,
     /// The draft as Undo last opened it again, which Cancel keeps again only once it changed.
     reopened: Option<assembly_module::session::AssemblyDraft>,
-    /// The item the open dialog edits, as the assembly last held it.
-    edited: Option<assembly_module::session::DraftItem>,
+    /// The item the open dialog edits, as this window last saw it, and the heads of the
+    /// history it had then.
+    edited: Option<(assembly_module::session::DraftItem, Vec<project::LogKey>)>,
+    /// The item of the open dialog whose deletion was looked up in the history.
+    looked_up: Option<Uuid>,
     /// The draft's dialog, the Section panel or the Interference panel shown on the last update.
     dialog_frame:
         workspace_kit::view_frame::DialogFrame<(Option<Uuid>, Option<Uuid>, Option<bool>)>,
@@ -138,6 +141,7 @@ impl AssemblyWorkspace {
             cancelled: None,
             reopened: None,
             edited: None,
+            looked_up: None,
             dialog_frame: workspace_kit::view_frame::DialogFrame::default(),
             dialog_height: 0.0,
             joined_fit: false,

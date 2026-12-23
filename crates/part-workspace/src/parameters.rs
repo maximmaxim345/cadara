@@ -13,6 +13,8 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::parameters::Parameters;
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::session_data::SessionChange;
+use modeling_module::ModelingModule;
+use project::{DataId, ProjectView};
 use uuid::Uuid;
 
 pub use workspace_kit::parameters::ParamMessage;
@@ -29,8 +31,11 @@ pub struct ParamsUi {
     /// The number field last typed into, which shows completions.
     pub typing: Option<Field>,
     /// The own parameters and those of the assembly around the part, as the dialogs last read them.
-    seen: (Parameters, Vec<Parameter>),
+    seen: ReadParameters,
 }
+
+/// The own parameters of a part and those of the assembly around it.
+pub type ReadParameters = (Parameters, Vec<Parameter>);
 
 impl PartWorkspace {
     pub(crate) fn update_parameters(
@@ -145,32 +150,47 @@ impl PartWorkspace {
         if cx.read_only {
             return false;
         }
-        let read = cx.read();
-        let now = (
-            Self::persistent(&read).parameters().clone(),
-            Self::outer_parameters(&read),
-        );
+        let now = Self::read_parameters(cx.view, cx.data).expect("the tab's part is open");
         if now == self.params.seen {
             return false;
         }
-        let (own, outer) = std::mem::replace(&mut self.params.seen, now);
-        let (own_now, outer_now) = &self.params.seen;
-        let scope = own.scoped(&outer);
-        let hidden = |name: &str| own.iter().any(|p| p.name == name);
-        let mut replaced = workspace_kit::parameters::replaced(&own, own_now, &scope);
-        replaced.extend(
-            workspace_kit::parameters::replaced(&outer, outer_now, &scope)
-                .into_iter()
-                .filter(|(from, _)| !hidden(from)),
-        );
+        let was = std::mem::replace(&mut self.params.seen, now);
+        let replaced = Self::stand_ins(&was, &self.params.seen);
         for (from, to) in &replaced {
             self.replace_in_typed(from, to);
+            if let Some((edited, _)) = &mut self.edited {
+                edited.replace_parameter(from, to);
+            }
             if Self::draft(&cx.read()).is_some() {
                 let (from, to) = (from.clone(), to.clone());
                 Self::commit_session(cx, SessionChange::ReplaceParameter { from, to });
             }
         }
         !replaced.is_empty()
+    }
+
+    /// The own parameters of the part `data` in `view` and those of the assembly around it.
+    pub(crate) fn read_parameters(view: &ProjectView, data: DataId) -> Option<ReadParameters> {
+        let part = view.open_data_by_id::<ModelingModule>(data)?;
+        let outer = model_cache::outer_parameters(view, data);
+        Some((part.persistent.parameters().clone(), outer))
+    }
+
+    /// What stands in for each parameter of `was` that `now` holds under another name or no more,
+    /// to be put in place in this order.
+    pub(crate) fn stand_ins(
+        (own, outer): &ReadParameters,
+        (own_now, outer_now): &ReadParameters,
+    ) -> Vec<(String, String)> {
+        let scope = own.scoped(outer);
+        let hidden = |name: &str| own.iter().any(|p| p.name == name);
+        let mut replaced = workspace_kit::parameters::replaced(own, own_now, &scope);
+        replaced.extend(
+            workspace_kit::parameters::replaced(outer, outer_now, &scope)
+                .into_iter()
+                .filter(|(from, _)| !hidden(from)),
+        );
+        replaced
     }
 
     /// Puts `to` in place of parameter `from` in the text typed into number fields.

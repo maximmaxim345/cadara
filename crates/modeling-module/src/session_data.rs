@@ -238,6 +238,11 @@ impl DeletedStep {
         self
     }
 
+    /// Puts `to` in place of parameter `from` in the step's expressions.
+    pub fn replace_parameter(&mut self, from: &str, to: &str) {
+        replace_in_step(&mut self.step, from, to);
+    }
+
     /// The transactions that add the step as it was and then make `edits` to it, so they still
     /// change the step where its deletion was undone and the `Create` is ignored.
     fn accept(&self, edits: &[ModelingTransaction]) -> Vec<ModelingTransaction> {
@@ -568,7 +573,7 @@ impl SessionData {
             replace_parameter(draft, from, to);
         }
         if let Some(deleted) = &mut self.draft_deleted {
-            replace_in_step(&mut deleted.step, from, to);
+            deleted.replace_parameter(from, to);
         }
     }
 

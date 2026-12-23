@@ -315,20 +315,60 @@ impl AssemblyWorkspace {
             Self::draft(&read).filter(|d| matches!(d.draft.origin, DraftOrigin::Edit { .. }))
         else {
             self.edited = None;
+            self.looked_up = None;
             return;
         };
         let item = &draft.draft.item;
         let was_deleted = Self::session(&read).draft_deleted.as_ref();
         let deleted = if let Some(committed) = item.committed(Self::assembly(&read)) {
-            self.edited = Some(committed);
+            self.edited = Some((committed, cx.project.heads()));
+            self.looked_up = None;
             None
+        } else if was_deleted.is_none() && self.looked_up != Some(item.id()) {
+            self.looked_up = Some(item.id());
+            let (seen, heads) = self
+                .edited
+                .take()
+                .filter(|(seen, _)| seen.id() == item.id())
+                .unzip();
+            Self::item_before_deletion(&read, item, &heads.unwrap_or_default()).or(seen)
         } else {
-            let seen = self.edited.as_ref().filter(|seen| seen.id() == item.id());
-            was_deleted.or(seen).cloned()
+            was_deleted.cloned()
         };
         if deleted.as_ref() != was_deleted {
             Self::commit_session(cx, SessionChange::SetDraftDeleted(deleted));
         }
+    }
+
+    /// The item with the id of `item`, which the assembly no longer holds, as it was right before
+    /// it was deleted, with all this window had at the heads `seen` and the names its parameters
+    /// have now.
+    fn item_before_deletion(
+        cx: &ViewCx<'_>,
+        item: &DraftItem,
+        seen: &[project::LogKey],
+    ) -> Option<DraftItem> {
+        let before = cx.view_before(seen, |change| {
+            match change.transaction::<AssemblyModule>() {
+                Some((data, _)) if data != cx.data => false,
+                Some((_, AssemblyTransaction::RemoveJoint(id))) => *id == item.id(),
+                Some((_, AssemblyTransaction::RemoveInstance(id))) => match item {
+                    DraftItem::Instance(instance) => instance.id == *id,
+                    DraftItem::Joint(joint) => joint.uses(*id),
+                },
+                _ => false,
+            }
+        })?;
+        let assembly = before
+            .open_data_by_id::<AssemblyModule>(cx.data)?
+            .persistent;
+        let mut deleted = item.committed(assembly)?;
+        let was = assembly.parameters();
+        let now = Self::assembly(cx).parameters();
+        for (from, to) in workspace_kit::parameters::replaced(was, now, was) {
+            Self::replace_in_item(cx, &mut deleted, &from, &to);
+        }
+        Some(deleted)
     }
 
     /// Commits the draft as one undo step and closes its dialog.

@@ -146,7 +146,9 @@ impl DraftItem {
         }
     }
 
-    fn replace_parameter(&mut self, from: &str, to: &str, overrides: bool) {
+    /// Puts `to` in place of parameter `from` in the item's expressions, with `overrides` also in
+    /// the parameter overrides of a placed part.
+    pub fn replace_parameter(&mut self, from: &str, to: &str, overrides: bool) {
         match self {
             Self::Instance(instance) => {
                 instance.expressions.replace_name(from, to);
