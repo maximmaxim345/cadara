@@ -114,8 +114,8 @@ pub use backdrop::Backdrop;
 #[doc(inline)]
 pub use pipeline::{
     DynamicViewportPlugin, ExecuteError, PipelineAddError, ProjectState, RenderNodePorts,
-    SceneGraph, SceneGraphBuilder, UpdateNodePorts, ViewportCache, ViewportCacheStats,
-    ViewportPipeline, ViewportPlugin, ViewportPluginValidationError,
+    SceneGraph, SceneGraphBuilder, SceneGraphEditError, UpdateNodePorts, ViewportCache,
+    ViewportCacheStats, ViewportPipeline, ViewportPlugin, ViewportPluginValidationError,
 };
 
 #[derive(Debug)]

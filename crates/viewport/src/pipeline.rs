@@ -54,6 +54,14 @@ pub enum ExecuteError {
     ComputeError(#[from] computegraph::ComputeError),
 }
 
+/// Errors that can occur when changing a scene graph with [`SceneGraph::edit`]
+#[derive(thiserror::Error, Debug)]
+pub enum SceneGraphEditError {
+    /// The plugin state has another type than the one the scene graph is edited with
+    #[error("The scene graph has a plugin state of another type: expected {expected:?}, found {found:?}")]
+    StateTypeMismatch { expected: TypeId, found: TypeId },
+}
+
 #[derive(Debug, Clone)]
 struct ViewportPluginNode {
     node: NodeHandle,
@@ -91,7 +99,8 @@ pub struct UpdateNodePorts<T> {
 
 #[derive(Debug, Clone)]
 pub struct SceneGraph {
-    pub graph: ComputeGraph,
+    graph: ComputeGraph,
+    state_type: TypeId,
     init_state: OutputPortUntyped,
     render_state_in: InputPortUntyped,
     render_primitive_out: OutputPort<Box<dyn crate::ErasedPrimitive>>,
@@ -107,6 +116,50 @@ pub struct SceneGraph {
 type BackdropOf = fn(Box<dyn computegraph::SendSyncAny>) -> Backdrop;
 
 impl SceneGraph {
+    /// Changes the nodes and ports of this scene graph through `edit`, for a plugin that builds
+    /// on the one before it. The backdrop port stays as it is.
+    ///
+    /// `T` is the type of the plugin state. A plugin that works with any state is a generic node.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SceneGraphEditError::StateTypeMismatch`], without calling `edit`, if the plugin
+    /// state is no `T`.
+    pub fn edit<T: 'static, R>(
+        &mut self,
+        edit: impl FnOnce(&mut SceneGraphBuilder<T>) -> R,
+    ) -> Result<R, SceneGraphEditError> {
+        let expected = TypeId::of::<T>();
+        if self.state_type != expected {
+            return Err(SceneGraphEditError::StateTypeMismatch {
+                expected,
+                found: self.state_type,
+            });
+        }
+        let mut builder = SceneGraphBuilder {
+            graph: std::mem::take(&mut self.graph),
+            initial_state: self.init_state.clone().to_typed(),
+            render_node: RenderNodePorts {
+                state_in: self.render_state_in.clone().to_typed(),
+                primitive_out: self.render_primitive_out.clone(),
+            },
+            update_node: UpdateNodePorts {
+                event_in: self.update_event_in.clone(),
+                state_in: self.update_state_in.clone().to_typed(),
+                state_out: self.update_state_out.clone().to_typed(),
+            },
+        };
+        let result = edit(&mut builder);
+        self.graph = builder.graph;
+        self.init_state = builder.initial_state.into();
+        self.render_state_in = builder.render_node.state_in.into();
+        self.render_primitive_out = builder.render_node.primitive_out;
+        self.update_event_in = builder.update_node.event_in;
+        self.update_state_in = builder.update_node.state_in.into();
+        self.update_state_out = builder.update_node.state_out.into();
+        Ok(result)
+    }
+
     /// This scene graph handing the output of `port` as a [`Backdrop`] to the chain drawn in
     /// front of it when it runs as a host ([`ViewportPipeline::set_host`]). The host computes
     /// only that port, once per frame, without plugin state or events, and takes its output, so
@@ -152,6 +205,7 @@ impl<T: PartialEq + 'static> From<SceneGraphBuilder<T>> for SceneGraph {
     fn from(scene_graph: SceneGraphBuilder<T>) -> Self {
         Self {
             graph: scene_graph.graph,
+            state_type: TypeId::of::<T>(),
             init_state: scene_graph.initial_state.into(),
             render_state_in: scene_graph.render_node.state_in.into(),
             render_primitive_out: scene_graph.render_node.primitive_out,

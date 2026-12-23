@@ -918,13 +918,15 @@ dependents read the node's last output. Without a spawner (the web) it
 runs where the graph computes. `Spawn` stays apart from
 `model_cache::Background`: the graph wakes its host once per piece of work,
 a build may land several models and readies each one. The scene graph of
-the viewport is the main user.
+the viewport is the main user. A node type may be generic.
 
 ### 3.7 Viewport (`crates/viewport`) and the modeling view (`crates/modeling-workspace`)
 
 **`viewport`** turns plugins into a frame. A plugin is itself a compute
 graph node that returns a `SceneGraph` with update and render ports
-(`src/pipeline.rs`, `ViewportPipeline`, `SceneGraphBuilder`). `Viewport`
+(`src/pipeline.rs`, `ViewportPipeline`, `SceneGraphBuilder`). A plugin
+behind another one changes the nodes and ports of its scene graph with
+`SceneGraph::edit`, which checks the type of the plugin state. `Viewport`
 (`src/lib.rs`) holds the pipeline, the current `ProjectView` and the plugin
 state behind a mutex (`ViewportState`), which the app reads and writes with
 `plugin_state` and `with_plugin_state_mut`. Erased primitives wrap render
