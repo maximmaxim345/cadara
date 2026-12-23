@@ -4,7 +4,7 @@ use modeling_module::expression::{Expression, Units};
 use modeling_module::number::{Input, Number};
 use modeling_module::operation::extrude::ExtrudeExtent;
 use modeling_module::operation::hole::{Hole, HoleKind};
-use modeling_module::operation::hole_size::{HoleFit, HoleSize, ISO_METRIC};
+use modeling_module::operation::hole_size::{HoleFit, HoleSize, HoleStandard, ISO_METRIC};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
 use modeling_module::session_data::{SessionChange, SessionData};
@@ -80,6 +80,11 @@ impl Dialog {
             self.tool()
                 .size_edits(Some(HoleSize::metric(designation, fit))),
         );
+    }
+
+    fn pick_from(&mut self, standard: HoleStandard, designation: &str) {
+        let size = HoleSize::new(standard, designation, HoleFit::Normal);
+        self.edit(self.tool().size_edits(Some(size)));
     }
 
     fn depth(&self) -> f64 {
@@ -432,4 +437,158 @@ fn every_thread_leaves_its_tap_drill_about_a_pitch_smaller_than_the_screw() {
         let drill = row.diameter(HoleFit::TapDrill);
         assert!((core - drill).abs() <= 0.05 + 1e-9, "{row:?}");
     }
+}
+
+/// Copied apart from the table of the app: the hole of CNC Kitchen and of ruthex, `None` for a
+/// size only the other sells, and the length of the insert.
+const INSERTS: [(&str, Option<f64>, Option<f64>, f64); 12] = [
+    ("M2 x 3", Some(3.2), None, 3.0),
+    ("M2 x 4", None, Some(3.2), 4.0),
+    ("M2.5 x 4", Some(4.0), None, 4.0),
+    // Two copies of the data sheet of ruthex differ, 3.9 and 4.0.
+    ("M2.5 x 5.7", Some(3.9), Some(4.0), 5.7),
+    ("M3 x 3", Some(4.0), None, 3.0),
+    ("M3 x 4", None, Some(4.0), 4.0),
+    ("M3 x 5 x 4", Some(4.4), Some(4.4), 4.0),
+    ("M3 x 5.7", Some(4.0), Some(4.0), 5.7),
+    ("M4 x 4", Some(5.7), Some(5.6), 4.0),
+    ("M4 x 8.1", Some(5.7), Some(5.6), 8.1),
+    ("M5 x 5.8", Some(6.5), Some(6.4), 5.8),
+    ("M5 x 9.5", Some(6.5), Some(6.4), 9.5),
+];
+
+#[test]
+fn every_insert_has_the_middle_hole_of_its_makers_and_1_mm_below_it() {
+    assert_eq!(
+        HoleStandard::HeatSetInsert.designations(),
+        INSERTS.map(|row| row.0)
+    );
+    for (name, one, other, length) in INSERTS {
+        let mut dialog = Dialog::open(Hole::default());
+        dialog.pick_from(HoleStandard::HeatSetInsert, name);
+        let (one, other) = (one.or(other).unwrap(), other.or(one).unwrap());
+        let middle = f64::midpoint(one, other);
+        assert!((dialog.hole().diameter() - middle).abs() < 1e-9, "{name}");
+        assert!((dialog.depth() - (length + 1.0)).abs() < 1e-9, "{name}");
+    }
+}
+
+#[test]
+fn every_wood_screw_has_a_countersink_as_wide_as_its_head() {
+    let heads = [
+        ("3 mm", 3.4, 6.0),
+        ("3.5 mm", 3.9, 7.0),
+        ("4 mm", 4.4, 8.0),
+        ("4.5 mm", 4.9, 9.0),
+        ("5 mm", 5.5, 10.0),
+        ("6 mm", 6.5, 12.0),
+    ];
+    assert_eq!(
+        HoleStandard::WoodScrew.designations(),
+        heads.map(|row| row.0)
+    );
+    for (name, diameter, sink_diameter) in heads {
+        let mut dialog = Dialog::open(Hole::default());
+        dialog.pick_from(HoleStandard::WoodScrew, name);
+        assert_eq!(
+            dialog.hole().kind,
+            HoleKind::Countersink {
+                diameter,
+                sink_diameter,
+                angle: Hole::SINK_ANGLE,
+            },
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn an_insert_replaces_a_typed_depth_and_its_expression() {
+    let mut dialog = Dialog::open(Hole::default());
+    dialog.type_value(Number::HoleDepth, 30.0);
+    dialog.type_expression(Number::HoleDepth, "10 + 20");
+    dialog.pick_from(HoleStandard::HeatSetInsert, "M3 x 5.7");
+    assert!((dialog.depth() - 6.7).abs() < 1e-9);
+    assert_eq!(dialog.expressions(), []);
+}
+
+#[test]
+fn a_screw_after_an_insert_brings_the_first_depth_back() {
+    let mut dialog = Dialog::open(Hole::default());
+    let first = dialog.depth();
+    dialog.pick_from(HoleStandard::HeatSetInsert, "M3 x 3");
+    dialog.pick_from(HoleStandard::HeatSetInsert, "M3 x 5.7");
+    dialog.pick("M5", HoleFit::Normal);
+    assert_eq!(dialog.depth().to_bits(), first.to_bits());
+}
+
+#[test]
+fn a_depth_typed_over_an_insert_stays_and_keeps_the_size() {
+    let mut dialog = Dialog::open(Hole::default());
+    dialog.pick_from(HoleStandard::HeatSetInsert, "M3 x 5.7");
+    dialog.type_value(Number::HoleDepth, 9.0);
+    assert!(dialog.hole().size.is_some());
+    assert_eq!(dialog.tool().unchosen_depth(), None);
+}
+
+#[test]
+fn an_insert_leaves_a_through_hole_through() {
+    let mut hole = Hole {
+        extent: ExtrudeExtent::ThroughAll,
+        ..Hole::default()
+    };
+    hole.pick_size(Some(HoleSize::new(
+        HoleStandard::HeatSetInsert,
+        "M4 x 4",
+        HoleFit::Normal,
+    )));
+    assert_eq!(hole.extent, ExtrudeExtent::ThroughAll);
+}
+
+#[test]
+fn the_type_follows_the_first_wood_screw_and_the_first_insert_only() {
+    let mut dialog = Dialog::open(Hole::default());
+    dialog.pick_from(HoleStandard::WoodScrew, "4 mm");
+    let mut simple = dialog.hole().clone();
+    simple.kind = HoleKind::Simple {
+        diameter: simple.diameter(),
+    };
+    let edits = dialog.tool().edits(&ModelingOperation::Hole(simple));
+    dialog.edit(edits);
+    dialog.pick_from(HoleStandard::WoodScrew, "5 mm");
+    assert_eq!(dialog.hole().kind, HoleKind::Simple { diameter: 5.5 });
+    dialog.pick_from(HoleStandard::HeatSetInsert, "M3 x 4");
+    dialog.pick_from(HoleStandard::WoodScrew, "4 mm");
+    assert!(matches!(dialog.hole().kind, HoleKind::Countersink { .. }));
+    dialog.pick_from(HoleStandard::HeatSetInsert, "M3 x 4");
+    assert_eq!(dialog.hole().kind, HoleKind::Simple { diameter: 4.0 });
+}
+
+#[test]
+fn an_insert_and_a_wood_screw_take_the_thread_away_and_give_none() {
+    for (standard, name) in [
+        (HoleStandard::HeatSetInsert, "M3 x 4"),
+        (HoleStandard::WoodScrew, "4 mm"),
+    ] {
+        let mut hole = sized(&Hole::default(), "M5", HoleFit::Normal);
+        hole.set_threaded(true);
+        hole.pick_size(Some(HoleSize::new(standard, name, HoleFit::TapDrill)));
+        assert_eq!(hole.thread, None);
+        hole.set_threaded(true);
+        assert_eq!(hole.thread, None, "{name} has no thread to cut");
+        hole.pick_fit(HoleFit::Loose);
+        assert_eq!(
+            hole.size.map(|size| size.fit),
+            Some(HoleFit::Normal),
+            "{name} has no fit"
+        );
+    }
+}
+
+#[test]
+fn a_recess_deeper_than_an_insert_deepens_its_hole_only_until_it_fits_again() {
+    let mut dialog = Dialog::open(Hole::default());
+    dialog.pick_from(HoleStandard::HeatSetInsert, "M5 x 5.8");
+    let depth = dialog.tool().resting_depth();
+    assert_eq!(depth, Some(6.8), "not the depth the hole started with");
 }

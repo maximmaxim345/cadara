@@ -4804,6 +4804,172 @@
                 },
                 "part_number": 3,
                 "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "5703cfeb-fede-3868-b403-fe1165909e18",
+                "name": "6adb5f7b6ebf0c48bf6ba3bc8610035d7b0d32c18ef8e2461b31c78c786d7dba",
+                "operation": {
+                  "Hole": {
+                    "centers": [
+                      {
+                        "x": 9.75,
+                        "y": 4.0
+                      }
+                    ],
+                    "concentric": {
+                      "adjacency": [
+                        {
+                          "kind": "Face",
+                          "parents": [],
+                          "step": "f4af4f58-c3ef-1be0-a268-0a2f117c3dd7",
+                          "tag": {
+                            "LoftSide": {
+                              "boundary": {
+                                "entity": "16a9fedd-51b3-3a98-49a5-71591557faed",
+                                "start": "Own"
+                              },
+                              "section": 3
+                            }
+                          }
+                        }
+                      ],
+                      "fingerprint": {
+                        "centroid": [
+                          4.0,
+                          8.25,
+                          8.75
+                        ],
+                        "geometry": {
+                          "Cone": {
+                            "axis": [
+                              3.25,
+                              7.75,
+                              2.5
+                            ],
+                            "half_angle": 4.0
+                          }
+                        },
+                        "size": 5.5
+                      },
+                      "name": {
+                        "kind": "Face",
+                        "parents": [
+                          {
+                            "kind": "Vertex",
+                            "parents": [],
+                            "step": "9306d7d2-5b61-0430-8261-6ba69360ca38",
+                            "tag": {
+                              "FaceExtrudeCap": {
+                                "side": "Start"
+                              }
+                            }
+                          }
+                        ],
+                        "step": "d59d6e80-ab31-ad4c-ba9f-465b69891d16",
+                        "tag": {
+                          "FaceExtrudeSide": {
+                            "index": 3
+                          }
+                        }
+                      },
+                      "selector": {
+                        "Fragment": {
+                          "index": 2
+                        }
+                      }
+                    },
+                    "drill": {
+                      "flipped": true,
+                      "oriented": true,
+                      "tip": {
+                        "Angle": {
+                          "angle": 4.0
+                        }
+                      }
+                    },
+                    "extent": {
+                      "Symmetric": {
+                        "depth": 9.0
+                      }
+                    },
+                    "kind": {
+                      "Simple": {
+                        "diameter": 6.0
+                      }
+                    },
+                    "plane": {
+                      "World": "XZ"
+                    },
+                    "points": {
+                      "points": [
+                        "90c933b1-f5c3-b2cc-51f5-52299dcf06a9"
+                      ],
+                      "sketch": "ac8ad846-2388-3537-c673-8ec65a5e889d"
+                    },
+                    "references": [
+                      {
+                        "distance": 5.0,
+                        "edge": {
+                          "adjacency": [
+                            {
+                              "kind": "Edge",
+                              "parents": [],
+                              "step": "7f919a4a-728f-4f7b-8726-3d1e721cef25",
+                              "tag": {
+                                "FaceExtrudeCapEdge": {
+                                  "index": 3,
+                                  "side": "Start"
+                                }
+                              }
+                            }
+                          ],
+                          "fingerprint": {
+                            "centroid": [
+                              0.5,
+                              5.25,
+                              7.5
+                            ],
+                            "geometry": {
+                              "Sphere": {
+                                "radius": 2.75
+                              }
+                            },
+                            "size": 8.75
+                          },
+                          "name": {
+                            "kind": "Edge",
+                            "parents": [],
+                            "step": "f8e1ba93-7828-12e4-aa56-1f3da1027bc1",
+                            "tag": {
+                              "PatternInstance": {
+                                "index": 1
+                              }
+                            }
+                          },
+                          "selector": {
+                            "Fragment": {
+                              "index": 2
+                            }
+                          }
+                        }
+                      }
+                    ],
+                    "size": {
+                      "designation": "652213c67b4547c31a4aaa8c47fd1934a0ad20509d794cede69216373e967188",
+                      "fit": "Normal",
+                      "standard": "HeatSetInsert"
+                    },
+                    "thread": {
+                      "designation": "3f5add330e3a1656a15e52a14889b975fbc6f43249389385cea95da193b3933b",
+                      "diameter": 2.5,
+                      "pitch": 4.25,
+                      "standard": "WoodScrew"
+                    }
+                  }
+                },
+                "part_number": null,
+                "suppressed": false
               }
             ],
             "units": {

@@ -94,13 +94,15 @@ pub struct StepStatus<'a> {
     pub notes: Vec<&'a StepNote>,
 }
 
-/// The numbers a hole size fills, the diameter first, which alone follows another fit.
-const FILLED_BY_SIZE: [Number; 5] = [
+/// The numbers a hole size fills, the diameter first, which alone follows another fit, and the
+/// depth last, which only some sizes fill.
+const FILLED_BY_SIZE: [Number; 6] = [
     Number::Diameter,
     Number::CounterboreDiameter,
     Number::CounterboreDepth,
     Number::CountersinkDiameter,
     Number::CountersinkAngle,
+    Number::HoleDepth,
 ];
 
 /// The step dialog of a part, over its committed data and the session holding the draft.
@@ -318,7 +320,7 @@ impl<'a> StepTool<'a> {
         Some(operation)
     }
 
-    /// The edits that size the drafted hole for the screw `size`, or make it a custom one,
+    /// The edits that size the drafted hole for `size`, or make it a custom one,
     /// replacing the expressions of the numbers the size fills.
     #[must_use]
     pub fn size_edits(&self, size: Option<HoleSize>) -> Vec<ModelingTransaction> {
@@ -330,10 +332,12 @@ impl<'a> StepTool<'a> {
         if hole.size.is_none() {
             return self.sizing_edits(hole, 0);
         }
-        if let Some(depth) = self.unchosen_depth() {
+        let sized = hole.size_depth();
+        if let Some(depth) = sized.or_else(|| self.unchosen_depth()) {
             hole.seat_recess(depth);
         }
-        self.sizing_edits(hole, FILLED_BY_SIZE.len())
+        let kept = usize::from(sized.is_none());
+        self.sizing_edits(hole, FILLED_BY_SIZE.len() - kept)
     }
 
     /// The edits that give the drafted hole another fit, replacing the expression of its diameter.
@@ -357,6 +361,17 @@ impl<'a> StepTool<'a> {
         hole.set_threaded(threaded);
         let filled = usize::from(threaded && hole.size.is_some());
         self.sizing_edits(hole, filled)
+    }
+
+    /// The depth its size gives the drafted hole, else the one it started with, while nobody
+    /// chose one for it since.
+    #[must_use]
+    pub fn resting_depth(&self) -> Option<f64> {
+        let first = self.unchosen_depth()?;
+        match &self.draft()?.item.operation {
+            ModelingOperation::Hole(hole) => hole.size_depth().or(Some(first)),
+            _ => None,
+        }
     }
 
     /// The depth the drafted hole started with, while nobody chose one for it since.
@@ -386,7 +401,7 @@ impl<'a> StepTool<'a> {
             let [(before, old), (after, new)] = pair else {
                 return false;
             };
-            before.to_bits() != after.to_bits() && old.kind == new.kind
+            before.to_bits() != after.to_bits() && old.kind == new.kind && old.size == new.size
         });
         (!chosen).then(|| holes.first().map(|(depth, _)| *depth))?
     }
