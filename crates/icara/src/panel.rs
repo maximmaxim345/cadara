@@ -262,6 +262,7 @@ pub fn heading<'a>(label: impl text::IntoFragment<'a>) -> text::Text<'a> {
         })
         .size(TEXT_HEADING)
         .color(INK)
+        .wrapping(text::Wrapping::WordOrGlyph)
 }
 
 /// Non-blocking error notice shown over a page.
