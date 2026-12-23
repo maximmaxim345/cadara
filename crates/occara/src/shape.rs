@@ -607,11 +607,28 @@ impl Shape {
 
     /// This shape without `other` and `other` without this shape, cut from one
     /// intersection, `None` when either cut fails.
+    ///
+    /// On freeform bodies the kernel can keep the whole body in a cut. Solids holding material
+    /// both shapes have are left out, told by the faces both have on the same surface.
     #[must_use]
     pub fn differences(&self, other: &Self) -> Option<(Self, Self)> {
         let cuts = logged(ffi::Shape_differences(&self.0, &other.0))?;
         let mut cuts = to_shapes(&cuts).into_iter();
         Some((cuts.next()?, cuts.next()?))
+    }
+
+    /// Whether `cuts`, the [`Shape::differences`] to `before`, hold every face of this shape
+    /// that lies on no surface of `before`, each area within the share `tolerance`.
+    /// `false` when no face is new.
+    #[must_use]
+    pub fn new_faces_bound(&self, before: &Self, cuts: &[Self], tolerance: f64) -> bool {
+        logged(ffi::Shape_new_faces_bound(
+            &self.0,
+            &before.0,
+            &shape_list(cuts),
+            tolerance,
+        ))
+        .unwrap_or(false)
     }
 }
 

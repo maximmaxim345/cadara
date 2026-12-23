@@ -575,6 +575,10 @@ inline std::unique_ptr<ShapeList> Shape_differences(const Shape& s, const Shape&
     return std::make_unique<ShapeList>(s.differences(other));
 }
 
+inline bool Shape_new_faces_bound(const Shape& s, const Shape& before, const ShapeList& cuts, double tolerance) {
+    return s.new_faces_bound(before, cuts, tolerance);
+}
+
 inline bool Shape_is_smooth_edge(const Shape& s, const Edge& edge) {
     return s.is_smooth_edge(edge);
 }

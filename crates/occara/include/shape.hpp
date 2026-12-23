@@ -149,8 +149,13 @@ struct Shape {
   bool is_same(const Shape &other) const;
   bool is_equal(const Shape &other) const;
   // This shape without `other`, then `other` without this shape, cut from one
-  // intersection. Empty when either cut fails.
+  // intersection. Empty when either cut fails. Solids holding material both
+  // shapes have are left out: the kernel can keep the whole of a freeform body.
   ShapeList differences(const Shape &other) const;
+  // Whether `cuts` hold each face of this shape that lies on no surface of
+  // `before`, its area within the share `tolerance`. False without such a face.
+  bool new_faces_bound(const Shape &before, const ShapeList &cuts,
+                       double tolerance) const;
   bool is_smooth_edge(const Edge &edge) const;
   ShapeList smooth_edges() const;
 

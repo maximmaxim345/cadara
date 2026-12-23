@@ -1,6 +1,6 @@
 use occara::{
     geom::{Direction, Point, Vector},
-    shape::{Edge, Shape, Wire},
+    shape::{Compound, Edge, Shape, Wire},
 };
 use wasm_bindgen_test::*;
 
@@ -157,4 +157,26 @@ fn test_common_of_touching_cubes_holds_no_solid() {
         .unwrap();
 
     assert!(common.solids().is_empty());
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn differences_keep_solids_behind_faces_whose_material_changes_sides() {
+    wasm_libc::init();
+    let plane = Point::new(0.0, 0.0, 0.0).plane_axis_with(&Direction::z());
+    let core = Shape::cylinder(&plane, 1.0, 1.0).unwrap();
+    let below = Point::new(0.0, 0.0, -1.0).plane_axis_with(&Direction::z());
+    // The wall around the core has the core's faces, turned inside out.
+    let wall = Shape::cylinder(&below, 2.0, 3.0)
+        .unwrap()
+        .subtract(&core)
+        .unwrap();
+
+    let (removed, added) = core.differences(&wall).unwrap();
+
+    assert!((removed.volume() - core.volume()).abs() < 1e-6);
+    assert!((added.volume() - wall.volume()).abs() < 1e-6);
+    let nothing = Compound::builder().build();
+    assert!(wall.new_faces_bound(&core, &[removed.clone(), added], 1e-2));
+    assert!(!wall.new_faces_bound(&core, &[removed, nothing.clone()], 1e-2));
+    assert!(!core.new_faces_bound(&core, &[nothing], 1e-2));
 }

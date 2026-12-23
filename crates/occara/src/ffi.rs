@@ -608,6 +608,13 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Shape_differences(shape: &Shape, other: &Shape) -> Result<UniquePtr<ShapeList>>;
         #[namespace = "occara::shape"]
+        fn Shape_new_faces_bound(
+            shape: &Shape,
+            before: &Shape,
+            cuts: &ShapeList,
+            tolerance: f64,
+        ) -> Result<bool>;
+        #[namespace = "occara::shape"]
         fn Shape_is_same(shape: &Shape, other: &Shape) -> bool;
         #[namespace = "occara::shape"]
         fn Shape_is_equal(shape: &Shape, other: &Shape) -> bool;

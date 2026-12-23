@@ -42,6 +42,7 @@
 #include <Poly_Triangulation.hxx>
 #include <Poly_TriangulationParameters.hxx>
 #include <TopExp.hxx>
+#include <TopLoc_Location.hxx>
 #include <Standard_ConstructionError.hxx>
 #include <Standard_Failure.hxx>
 #include <Standard_NullObject.hxx>
@@ -49,6 +50,7 @@
 #include <NCollection_Array1.hxx>
 #include <TopoDS_Iterator.hxx>
 #include <NCollection_IndexedDataMap.hxx>
+#include <NCollection_IndexedMap.hxx>
 #include <NCollection_List.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
 #include <algorithm>
@@ -57,6 +59,7 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <vector>
 
 namespace occara::shape {
 
@@ -727,6 +730,125 @@ bool Shape::distance(const Shape &other, double *out) const {
   return true;
 }
 
+namespace {
+
+using FaceMap = NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>;
+
+FaceMap faces_of(const TopoDS_Shape &shape) {
+  FaceMap faces;
+  TopExp::MapShapes(shape, TopAbs_FACE, faces);
+  return faces;
+}
+
+bool on_same_surface(const TopoDS_Shape &a, const TopoDS_Shape &b) {
+  TopLoc_Location at_a, at_b;
+  const Handle(Geom_Surface) surface_a = BRep_Tool::Surface(TopoDS::Face(a), at_a);
+  const Handle(Geom_Surface) surface_b = BRep_Tool::Surface(TopoDS::Face(b), at_b);
+  return surface_a == surface_b && at_a == at_b;
+}
+
+bool on_same_side(const TopoDS_Shape &a, const TopoDS_Shape &b) {
+  return a.Orientation() == b.Orientation() && on_same_surface(a, b);
+}
+
+// The area of those of `faces` that lie `where` `face` does.
+double area_beside(const FaceMap &faces, const TopoDS_Shape &face,
+                   bool (*where)(const TopoDS_Shape &, const TopoDS_Shape &)) {
+  double area = 0.0;
+  for (const TopoDS_Shape &other : faces) {
+    if (where(other, face)) {
+      GProp_GProps props;
+      BRepGProp::SurfaceProperties(other, props);
+      area += props.Mass();
+    }
+  }
+  return area;
+}
+
+bool holds(const FaceMap &faces, const TopoDS_Shape &face) {
+  const int index = faces.FindIndex(face);
+  return index > 0 && faces(index).IsEqual(face);
+}
+
+// Whether a solid with the faces `cut`, which the kernel cut `other` from `body` as, holds material both have.
+bool holds_shared(const FaceMap &cut, const TopoDS_Shape &body, const FaceMap &here,
+                  const FaceMap &there) {
+  for (const TopoDS_Shape &face : cut) {
+    if (holds(here, face) && holds(there, face)) {
+      return true;
+    }
+  }
+  // The solid it was cut from would have left such a face in it.
+  for (TopExp_Explorer solids(body, TopAbs_SOLID); solids.More(); solids.Next()) {
+    const FaceMap own = faces_of(solids.Current());
+    if (std::any_of(own.begin(), own.end(), [&](const TopoDS_Shape &f) { return holds(there, f); })
+        && std::any_of(own.begin(), own.end(), [&](const TopoDS_Shape &f) {
+             return std::any_of(cut.begin(), cut.end(),
+                                [&](const TopoDS_Shape &c) { return on_same_side(c, f); });
+           })) {
+      return false;
+    }
+  }
+  // Every face was trimmed: what a cut takes of one is what the trimming took, not what it left.
+  for (const TopoDS_Shape &face : cut) {
+    const double left = area_beside(there, face, on_same_side);
+    if (left <= 0.0) {
+      continue;
+    }
+    const double whole = area_beside(here, face, on_same_side);
+    const double taken = area_beside(cut, face, on_same_side);
+    if (taken > std::max(2.0 * std::abs(whole - left), std::min(whole, left) / 2.0)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// `cut`, what the kernel cut `other` from `body` as, without the solids that hold material both have.
+TopoDS_Shape without_shared(const TopoDS_Shape &cut, const TopoDS_Shape &body,
+                            const TopoDS_Shape &other) {
+  const FaceMap here = faces_of(body);
+  const FaceMap there = faces_of(other);
+  TopoDS_Compound kept;
+  BRep_Builder builder;
+  builder.MakeCompound(kept);
+  bool dropped = false;
+  for (TopExp_Explorer solids(cut, TopAbs_SOLID); solids.More(); solids.Next()) {
+    if (holds_shared(faces_of(solids.Current()), body, here, there)) {
+      dropped = true;
+    } else {
+      builder.Add(kept, solids.Current());
+    }
+  }
+  return dropped ? TopoDS_Shape(kept) : cut;
+}
+
+} // namespace
+
+bool Shape::new_faces_bound(const Shape &before, const ShapeList &cuts, double tolerance) const {
+  const FaceMap old = faces_of(before.shape);
+  const FaceMap now = faces_of(shape);
+  bool any = false;
+  for (const TopoDS_Shape &face : now) {
+    if (std::any_of(old.begin(), old.end(),
+                    [&](const TopoDS_Shape &o) { return on_same_surface(o, face); })) {
+      continue;
+    }
+    any = true;
+    const double wanted = area_beside(now, face, on_same_surface);
+    double found = 0.0;
+    for (const Shape &cut : cuts.shapes) {
+      for (TopExp_Explorer solids(cut.shape, TopAbs_SOLID); solids.More(); solids.Next()) {
+        found += area_beside(faces_of(solids.Current()), face, on_same_surface);
+      }
+    }
+    if (std::abs(found - wanted) > tolerance * wanted) {
+      return false;
+    }
+  }
+  return any;
+}
+
 ShapeList Shape::differences(const Shape &other) const {
   ShapeList list;
   NCollection_List<TopoDS_Shape> arguments;
@@ -741,8 +863,8 @@ ShapeList Shape::differences(const Shape &other) const {
   BRepAlgoAPI_Cut forward(shape, other.shape, intersection, true);
   BRepAlgoAPI_Cut backward(shape, other.shape, intersection, false);
   if (forward.IsDone() && backward.IsDone()) {
-    list.shapes.push_back(Shape{forward.Shape()});
-    list.shapes.push_back(Shape{backward.Shape()});
+    list.shapes.push_back(Shape{without_shared(forward.Shape(), shape, other.shape)});
+    list.shapes.push_back(Shape{without_shared(backward.Shape(), other.shape, shape)});
   }
   return list;
 }
