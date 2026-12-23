@@ -1,0 +1,131 @@
+{
+  "assemblies": [],
+  "parts": [
+    {
+      "data": "9f404615-c005-4819-bf61-0458cb5ac9be",
+      "name": "bracket 0",
+      "steps": [
+        {
+          "bodies": 3,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            40.0,
+            20.0,
+            20.0
+          ],
+          "edges": 18,
+          "error": null,
+          "faces": 12,
+          "name": "bracket.step",
+          "solids": 3,
+          "vertices": 12,
+          "volume": 4848.23001646927,
+          "warnings": []
+        },
+        {
+          "bodies": 3,
+          "bounds": [
+            -6.193461890393852e-17,
+            -6.193461890393852e-17,
+            0.0,
+            40.0,
+            20.0,
+            20.0
+          ],
+          "edges": 21,
+          "error": null,
+          "faces": 13,
+          "name": "Chamfer 1",
+          "solids": 3,
+          "vertices": 14,
+          "volume": 4847.605016469306,
+          "warnings": []
+        },
+        {
+          "bodies": 3,
+          "bounds": [
+            -6.193461890393852e-17,
+            -6.193461890393852e-17,
+            0.0,
+            40.0,
+            20.0,
+            20.0
+          ],
+          "edges": 23,
+          "error": null,
+          "faces": 14,
+          "name": "Chamfer 2",
+          "solids": 3,
+          "vertices": 15,
+          "volume": 4845.379721673045,
+          "warnings": []
+        }
+      ]
+    },
+    {
+      "data": "10570dca-8eb4-4475-9922-4f7fea14b23d",
+      "name": "frame 0",
+      "steps": [
+        {
+          "bodies": 6,
+          "bounds": [
+            0.0,
+            0.0,
+            -20.0,
+            60.0,
+            40.0,
+            18.0
+          ],
+          "edges": 72,
+          "error": null,
+          "faces": 40,
+          "name": "frame.step",
+          "solids": 6,
+          "vertices": 48,
+          "volume": 12750.030949842569,
+          "warnings": []
+        },
+        {
+          "bodies": 6,
+          "bounds": [
+            0.0,
+            0.0,
+            -20.0,
+            60.0,
+            40.0,
+            18.0
+          ],
+          "edges": 75,
+          "error": null,
+          "faces": 41,
+          "name": "Chamfer 1",
+          "solids": 6,
+          "vertices": 50,
+          "volume": 12749.405949842576,
+          "warnings": []
+        },
+        {
+          "bodies": 6,
+          "bounds": [
+            0.0,
+            0.0,
+            -20.0,
+            60.0,
+            40.0,
+            18.0
+          ],
+          "edges": 78,
+          "error": null,
+          "faces": 42,
+          "name": "Chamfer 2",
+          "solids": 6,
+          "vertices": 52,
+          "volume": 12749.155949842581,
+          "warnings": []
+        }
+      ]
+    }
+  ]
+}

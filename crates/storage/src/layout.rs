@@ -49,6 +49,12 @@ pub fn attachments_dir(root: &Path) -> PathBuf {
     library_dir(root).join("attachments")
 }
 
+/// Attachments no saved file names any more, on their way out ([`crate::unused`]).
+#[must_use]
+pub fn unused_dir(root: &Path) -> PathBuf {
+    library_dir(root).join("unused")
+}
+
 #[must_use]
 pub fn attachment_path(root: &Path, id: project::AttachmentId) -> PathBuf {
     attachments_dir(root).join(id.to_string())
@@ -63,7 +69,46 @@ pub fn store_attachment(
     id: project::AttachmentId,
     bytes: &[u8],
 ) -> std::io::Result<()> {
-    fs::store().write_blob(&attachment_path(root, id), &project::format::deflate(bytes))
+    store_deflated(root, id, &project::format::deflate(bytes))
+}
+
+/// Writes the bytes [`project::format::deflate`] made of an attachment to the store.
+///
+/// # Errors
+/// Returns the [`std::io::Error`] of the failed write.
+pub fn store_deflated(
+    root: &Path,
+    id: project::AttachmentId,
+    deflated: &[u8],
+) -> std::io::Result<()> {
+    fs::store().write_blob(&attachment_path(root, id), deflated)
+}
+
+/// Starts reading the attachment `id`, which a later [`fs::Store::take_blobs`] returns, taking it
+/// back first when it was set aside as unused.
+pub fn request_attachment(root: &Path, id: project::AttachmentId) {
+    take_back_unused(root, id);
+    fs::store().request_blob(&attachment_path(root, id));
+}
+
+/// Reads the deflated bytes of the attachment `id`, taking it back first when it was set aside as
+/// unused.
+///
+/// # Errors
+/// Returns the [`std::io::Error`] of the failed read.
+#[allow(
+    clippy::future_not_send,
+    reason = "the browser's stores are bound to its thread"
+)]
+pub async fn read_attachment(root: &Path, id: project::AttachmentId) -> std::io::Result<Vec<u8>> {
+    take_back_unused(root, id);
+    fs::store().read_blob(&attachment_path(root, id)).await
+}
+
+fn take_back_unused(root: &Path, id: project::AttachmentId) {
+    if let Err(e) = crate::unused::take_back(fs::store(), root, id) {
+        log::error!("taking back the unused attachment {id} failed: {e}");
+    }
 }
 
 /// The bytes of an attachment from its deflated form in the store.

@@ -10,7 +10,7 @@ use modeling_module::operation::import::Import;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::ModelingModule;
 use occara::step::{Content, Product};
-use project::{ChangeBuilder, DocumentId, FolderPath, Path as DocPath, Project};
+use project::{Attachment, ChangeBuilder, DocumentId, FolderPath, Path as DocPath, Project};
 use std::path::Path;
 use std::sync::Arc;
 use wasm_bindgen_test::wasm_bindgen_test;
@@ -20,7 +20,10 @@ fn import(project: &mut Project, folder: &FolderPath, file: &str, bytes: &[u8]) 
     let reg = modules::registry();
     let view = project.create_view(&reg).unwrap();
     let mut cb = ChangeBuilder::from(&view);
-    let id = add_document(&view, &mut cb, folder, Path::new(file), bytes.to_vec()).unwrap();
+    let contents = Arc::new(Attachment::new(bytes.to_vec()));
+    let id = add_document(&view, &mut cb, folder, Path::new(file), contents)
+        .unwrap()
+        .0;
     project.apply_changes(cb, &reg).unwrap();
     id
 }
@@ -68,6 +71,9 @@ fn a_step_file_imports_as_a_document_that_builds_its_solids() {
         ModelingOperation::Import(Import {
             attachment,
             file_name: "cube.step".into(),
+            placed_as_written: true,
+            part: None,
+            names: None,
         })
     );
 

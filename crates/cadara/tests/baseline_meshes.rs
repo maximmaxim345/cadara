@@ -19,6 +19,7 @@
 
 mod common;
 
+use common::{baseline, open_baseline};
 use model_cache::ModelCache;
 use model_mesh::mesh_cache::{MeshCache, SharedModel};
 use model_mesh::rich_mesh::RichMesh;
@@ -26,23 +27,7 @@ use model_mesh::snap::SnapPoint;
 use modeling_module::persistent_data::Derive;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::sync::Arc;
-use storage::files::{deserialize_project, unarchive_project};
-
-fn path(file: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/data/baselines")
-        .join(file)
-}
-
-fn open(file: &str) -> Arc<project::ProjectView> {
-    let bytes = std::fs::read(path(file)).expect("the baseline is readable");
-    let archive = unarchive_project(&bytes).expect("the baseline unarchives");
-    let reg = modules::registry();
-    let project = deserialize_project(&archive.project_file, &reg).expect("the baseline loads");
-    Arc::new(project.create_view(&reg).expect("the baseline replays"))
-}
 
 /// A short key of `value` that stays the same on every platform and toolchain.
 fn key(value: &impl serde::Serialize) -> String {
@@ -474,7 +459,7 @@ fn assert_sent_unchanged(name: &str, mesh: &RichMesh) {
 }
 
 fn record_of(file: &str, assemblies_only: bool) -> (Value, Value) {
-    let view = open(file);
+    let view = open_baseline(file);
     let cache = ModelCache::new(modules::kinds());
     let mut documents: Vec<_> = view.documents().collect();
     documents.sort_by_key(|d| (d.path().cloned(), d.id));
@@ -569,11 +554,11 @@ fn check(name: &str) {
     if common::recording() {
         let mut text = String::new();
         written(&rounded(now.clone()), &mut text);
-        std::fs::write(path(&record), text + "\n").expect("the record is writable");
+        std::fs::write(baseline(&record), text + "\n").expect("the record is writable");
         common::written(&record);
     }
     let recorded: Value = serde_json::from_slice(
-        &std::fs::read(path(&record)).expect("the record exists, CADARA_RECORD=1 writes it"),
+        &std::fs::read(baseline(&record)).expect("the record exists, CADARA_RECORD=1 writes it"),
     )
     .expect("the record is JSON");
     let mut out = Vec::new();
@@ -598,7 +583,7 @@ macro_rules! baselines {
 
         #[test]
         fn every_baseline_mesh_is_recorded() {
-            let mut missing: Vec<String> = std::fs::read_dir(path(""))
+            let mut missing: Vec<String> = std::fs::read_dir(baseline(""))
                 .expect("the baselines are listed")
                 .map(|entry| entry.expect("the baselines are listed").path())
                 .filter(|file| file.extension().is_some_and(|e| e == "cadara"))
@@ -628,6 +613,11 @@ baselines! {
     sketch_fillets: "sketch-fillets",
     sketch_offset: "sketch-offset",
     slider_crank: "slider-crank",
+    step_assembly: "step-assembly",
+    step_assembly_replaced: "step-assembly-replaced",
+    step_import: "step-import",
+    step_import_mirrored: "step-import-mirrored",
+    step_replaced: "step-replaced",
     sweep_chain: "sweep-chain",
     tester_a: "tester-a",
     tester_b: "tester-b",

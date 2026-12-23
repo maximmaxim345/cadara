@@ -8,8 +8,7 @@ use crate::number::{axis_index, Expressions, Number, Numbered};
 use crate::session::{splice, AssemblySession, ShownSession};
 use modeling_module::body::BodyId;
 use modeling_module::expression::ParameterOverrides;
-use modeling_module::model_names::ModelNames;
-use modeling_module::occurrence::{isometry, Occurrence};
+use modeling_module::occurrence::{isometry, placed_together, Occurrence};
 use modeling_module::persistent_data::{BuiltModel, Derived};
 use modeling_module::placement::Placement;
 use modeling_module::snap::SnapError;
@@ -17,7 +16,7 @@ use modeling_module::step_error::InputError;
 use modeling_module::topo::registry::NameRegistry;
 use modeling_module::transfer::{ModelIndex, Reader, Writer};
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
-use occara::shape::{Compound, Shape};
+use occara::shape::Shape;
 use project::DataId;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -265,14 +264,21 @@ const INSERT_GAP: f64 = 10.0;
 /// A `source` without shape puts its origin there.
 #[must_use]
 pub fn placement_beside(scene: &BuiltModel, source: Option<&BuiltModel>) -> Placement {
+    let corner = source
+        .and_then(|s| s.shape.bounding_box())
+        .map_or([0.0; 3], |(min, _)| min);
+    corner_beside(scene, corner)
+}
+
+/// Where a new instance of a part goes whose box starts at `corner`: the origin, or beside the
+/// parts of `scene` on +X.
+#[must_use]
+pub fn corner_beside(scene: &BuiltModel, corner: [f64; 3]) -> Placement {
     let Some((_, scene_max)) = scene.shape.bounding_box() else {
         return Placement::default();
     };
-    let source_min = source
-        .and_then(|s| s.shape.bounding_box())
-        .map_or([0.0; 3], |(min, _)| min);
     Placement {
-        translation: [scene_max[0] + INSERT_GAP - source_min[0], 0.0, 0.0],
+        translation: [scene_max[0] + INSERT_GAP - corner[0], 0.0, 0.0],
         rotation_deg: [0.0; 3],
     }
 }
@@ -617,28 +623,22 @@ impl BuildState {
                 }
             })
             .collect();
-        let mut shape = Compound::builder();
-        let mut placed = Vec::new();
+        let hidden = |id: Uuid| hidden.is_some_and(|hidden| hidden.contains(&id));
         for occurrence in &mut self.occurrences {
-            if hidden.is_some_and(|h| h.contains(&occurrence.id)) {
-                continue;
-            }
-            match occurrence.placed_shape() {
-                Some(moved) => {
-                    shape.add(&moved);
-                    occurrence.shown = true;
-                    placed.push((occurrence.clone(), moved));
-                }
-                None => self
-                    .instance_errors
-                    .push((occurrence.id, SourceError::Placement)),
-            }
+            occurrence.shown = !hidden(occurrence.id);
         }
+        let (shape, names) = placed_together(&mut self.occurrences);
+        let unplaced = self
+            .occurrences
+            .iter()
+            .filter(|o| !o.shown && !hidden(o.id))
+            .map(|o| (o.id, SourceError::Placement));
+        self.instance_errors.extend(unplaced);
         BuiltAssembly {
             model: Arc::new(BuiltModel {
-                shape: shape.build(),
+                shape,
                 occurrences: self.occurrences,
-                names: ModelNames::placed(placed),
+                names,
                 errors: Vec::new(),
                 warnings: Vec::new(),
                 notes: Vec::new(),

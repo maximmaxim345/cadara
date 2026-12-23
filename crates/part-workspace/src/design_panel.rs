@@ -6,6 +6,7 @@ use modeling_module::session_data::StepDraft;
 use workspace::Read;
 
 use crate::parts_panel::PanelMessage;
+use crate::replace_file::FileMessage;
 use crate::step_kind::StepKind;
 use crate::step_kind::{step_icon, step_kind};
 use icara::{menu_item, menu_separator, RailMark, RowState};
@@ -325,7 +326,7 @@ impl PartWorkspace {
     }
 
     /// Opens a step for editing: a sketch in sketch mode, other kinds in their draft dialog.
-    fn edit_step_from_tree(&mut self, cx: &mut Cx<'_>, id: Uuid) {
+    pub(crate) fn edit_step_from_tree(&mut self, cx: &mut Cx<'_>, id: Uuid) {
         let Some(step) = Self::steps(&cx.read()).into_iter().find(|s| s.id == id) else {
             return;
         };
@@ -634,6 +635,12 @@ impl PartWorkspace {
             )
             .shortcut("F2"),
         ];
+        if matches!(step.operation, ModelingOperation::Import(_)) {
+            items.push(menu_item(
+                "Replace file\u{2026}",
+                Some(Message::File(FileMessage::Replace(id))),
+            ));
+        }
         if has_eye(step_kind(&step.operation)) && !step.suppressed {
             let hidden = Self::session(cx).step_hidden(Self::persistent(cx).steps(), id);
             items.push(

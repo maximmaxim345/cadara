@@ -71,6 +71,8 @@ Path A, Insert dialog (toolbar Assemble > `Insert`, shortcut I):
 5. Placing from the dialog: the part appears so its bounding box sits at the
    origin for the first insert, or right next to the existing parts (+X side,
    10 mm gap) for later ones, so parts never start inside each other.
+6. `From file…` under the list imports a STEP file and places it in one step
+   (`attachments-and-step-import.md`, Part 3).
 
 Path B, drag and drop:
 1. Source: a document row in the Insert dialog, or a document row in the
@@ -183,7 +185,9 @@ Which part moves:
 - The part of the first pick moves, unless it is grounded or already bound to
   ground through rigid joints, then the second part moves instead and a
   one-line note says "Housing is grounded, Shaft moves instead".
-- Both parts grounded: Accept disabled, message "Both parts are grounded".
+- Both parts grounded: Accept disabled, message "Both parts are grounded, so
+  the joint can't move either." with `Unground`, which ungrounds the first part
+  as an undo step of its own.
 
 Rules:
 - Picks on the same part for both fields: the click is refused with the
@@ -865,7 +869,7 @@ viewport, `dump` must log snap under cursor, joint fields, and grounded parts.
 6. `msg jtype:revolute`, Accept: the timeline shows `Revolute 1`, `dump`
    lists it with both snaps, and hovering the row highlights both parts.
 7. A joint between two grounded parts: Accept is greyed and the message is
-   visible.
+   visible with `Unground`, a click on which lets the first part move.
 8. Fresh empty document, `shot`: the empty state with `Sketch` and `Insert` is
    centered in the viewport. After adding a sketch it is gone.
 9. First click on an inserted part selects the part (Parts row highlighted),

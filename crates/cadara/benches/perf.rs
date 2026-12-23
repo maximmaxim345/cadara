@@ -1277,6 +1277,7 @@ fn four_dry_boxes(drybox: Loaded) -> Loaded {
             grounded: k == 0,
             expressions: Default::default(),
             overrides: Default::default(),
+            origin: None,
         }));
     }
     let origin = |instance: u128| {
@@ -1438,6 +1439,7 @@ fn with_assembly(
             grounded: k == 0,
             expressions: Default::default(),
             overrides: Default::default(),
+            origin: None,
         }));
     }
     let origin = |instance: u128| {

@@ -46,6 +46,7 @@ mod view_controls;
 
 mod boundary;
 mod refresh;
+mod replace_file;
 
 #[cfg(debug_driver)]
 pub use boundary::event;
@@ -94,6 +95,8 @@ pub struct PartWorkspace {
     dialog: modeling_module::tool::StepDialog,
     /// Typed distance of the drafted image's calibration, `None` while it is not calibrating.
     calibration: Option<crate::reference_images::CalibrationInput>,
+    /// The file picked to replace that of the open Import dialog.
+    new_file: Option<crate::replace_file::NewFile>,
     /// Row selected in the Design panel.
     tree_selected: Option<Uuid>,
     /// Body row selected in the Parts panel.
@@ -230,6 +233,7 @@ impl PartWorkspace {
             left_draft: None,
             dialog: modeling_module::tool::StepDialog::default(),
             calibration: None,
+            new_file: None,
             tree_selected: None,
             body_selected: None,
             origin_planes: false,

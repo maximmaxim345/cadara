@@ -117,7 +117,8 @@ impl PartWorkspace {
         if let Some(missing) = Self::missing(cx, kind) {
             return ToolFit::Invalid(missing);
         }
-        if preselection.no_picks() && preselection.body().is_none() {
+        let leaves_selection = matches!(kind, StepKind::Import);
+        if leaves_selection || (preselection.no_picks() && preselection.body().is_none()) {
             return ToolFit::Partial { dropped: None };
         }
         let operation = match kind {

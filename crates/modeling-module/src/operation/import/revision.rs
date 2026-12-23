@@ -1,0 +1,263 @@
+//! Comparing an imported part with the same part of a new file.
+
+use super::names::{BodyNames, FileName, ImportNames, Names};
+use super::{contents, solids, FilePart, Import, ImportChange, Solids};
+use crate::operation::ModelingChange;
+use crate::persistent_data::{ModelingTransaction, Rename};
+use crate::step_error::ImportError;
+use crate::ModelingModule;
+use occara::matching::Matches;
+use occara::shape::Shape;
+use project::{Attachment, AttachmentId, ChangeBuilder, DataView, ProjectView};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+/// How far apart a face, edge or vertex of two files lies at most to be the same one, in mm.
+const SAME_PLACE: f64 = 1e-5;
+
+/// What a new file does to an import.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Revision {
+    /// The names of the new part, those of the old one where it is unchanged.
+    pub names: ImportNames,
+    pub faces: FaceCounts,
+}
+
+/// Faces of a part before and after its file is replaced.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FaceCounts {
+    pub before: usize,
+    /// Faces of both, which keep their names.
+    pub kept: usize,
+    pub after: usize,
+}
+
+impl FaceCounts {
+    /// Whether every face stays and none is new.
+    #[must_use]
+    pub const fn unchanged(self) -> bool {
+        self.kept == self.before && self.kept == self.after
+    }
+}
+
+/// An import and what takes its place.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Replacement {
+    pub import: Import,
+    /// The part of the new file, `None` for all of it.
+    pub part: Option<FilePart>,
+}
+
+impl Replacement {
+    /// Records in `cb` that `step` of `data` imports the file `attachment` named `name`, with the names
+    /// `revision` found for it. A step still named after its file follows it.
+    ///
+    /// # Panics
+    /// If a [`ChangeBuilder`] of a different project was passed.
+    pub fn record(
+        self,
+        data: &DataView<'_, ModelingModule>,
+        cb: &mut ChangeBuilder,
+        step: Uuid,
+        name: &str,
+        attachment: AttachmentId,
+        revision: &Revision,
+    ) {
+        let Self { import, part } = self;
+        let mut steps = data.persistent.steps().iter();
+        let follows = steps.any(|s| s.id == step && s.name == import.file_name);
+        let names = (!revision.names.is_by_position())
+            .then(|| cb.add_attachment(revision.names.to_bytes()));
+        let new = Import {
+            attachment,
+            file_name: name.to_owned(),
+            placed_as_written: true,
+            part,
+            names,
+        };
+        let change = ModelingChange::Import(ImportChange::ReplaceFile(new));
+        let edit = ModelingTransaction::Edit {
+            step_id: step,
+            change,
+        };
+        data.apply_persistent(edit, cb);
+        if follows && name != import.file_name {
+            let rename = Rename {
+                id: step,
+                new_name: name.to_owned(),
+            };
+            data.apply_persistent(ModelingTransaction::Rename(rename), cb);
+        }
+    }
+}
+
+/// Compares what the import of `replacement` brings in on `view` with its part of `new`.
+///
+/// # Errors
+/// Returns [`ImportError`] when a step could not import one of them.
+pub fn compare(
+    view: &ProjectView,
+    replacement: &Replacement,
+    new: &Attachment,
+) -> Result<Revision, ImportError> {
+    let Replacement { import, part } = replacement;
+    let attached = |id| view.attachment(id).ok_or(ImportError::MissingFile);
+    let (old, new) = (import.contents(attached(import.attachment)?), contents(new));
+    let before = solids(&old, import.part.as_ref())?;
+    let after = solids(&new, part.as_ref())?;
+    let names = match import.names.map(attached).transpose()? {
+        None => ImportNames::by_position(before.iter().map(|(solid, _)| solid)),
+        Some(file) => {
+            let saved = ImportNames::saved_in(file);
+            let saved = saved.as_ref().as_ref().ok_or(ImportError::Names)?;
+            saved
+                .of(before.iter().map(|(solid, _)| solid))
+                .ok_or(ImportError::Names)?;
+            saved.clone()
+        }
+    };
+    let fresh = Fresh::apart_from(&names, &after);
+    Ok(revise(&before, &names, &after, fresh))
+}
+
+/// Numbers no import gave before.
+struct Fresh(u32);
+
+impl Fresh {
+    /// Numbers for `solids` that none of `names` has. They start at random, so two people replacing
+    /// one file at once give no number twice.
+    fn apart_from(names: &ImportNames, solids: &Solids) -> Self {
+        // Positions in a file stay below the first one, and a file holds fewer than those above the last.
+        const FIRST: u32 = 1 << 31;
+        const STARTS: u32 = 7 << 28;
+        let most = solids.iter().map(|(solid, _)| {
+            1 + solid.faces().count() + solid.edges().count() + solid.vertices().count()
+        });
+        let most = u32::try_from(most.sum::<usize>()).expect("a file has fewer subshapes");
+        loop {
+            let [a, b, c, d, ..] = Uuid::new_v4().into_bytes();
+            let start = FIRST + u32::from_le_bytes([a, b, c, d]) % STARTS;
+            if !names.meet(&(start..start.saturating_add(most))) {
+                return Self(start);
+            }
+        }
+    }
+
+    const fn next(&mut self) -> u32 {
+        let next = self.0;
+        self.0 += 1;
+        next
+    }
+}
+
+fn revise(before: &Solids, names: &ImportNames, after: &Solids, mut fresh: Fresh) -> Revision {
+    let pairs = pair_bodies(before, after);
+    let mut faces = FaceCounts {
+        before: names.bodies.iter().map(|b| b.faces.iter().count()).sum(),
+        ..FaceCounts::default()
+    };
+    let bodies = after.iter().zip(pairs).map(|((solid, _), pair)| {
+        let old = pair.map(|(index, matches)| (&names.bodies[index], matches));
+        let identity = old.as_ref().and_then(|(old, _)| old.identity());
+        let body = identity.map_or_else(|| fresh.next(), |name| name.body);
+        let mut renamed =
+            |old: Option<&Names>, matches: &[(usize, usize)], count: usize| -> Names {
+                let mut kept = vec![None; count];
+                if let Some(old) = old {
+                    let old: Vec<FileName> = old.iter().collect();
+                    for &(before, after) in matches {
+                        kept[after] = Some(old[before]);
+                    }
+                }
+                kept.into_iter()
+                    .map(|name| {
+                        name.unwrap_or_else(|| FileName {
+                            body,
+                            index: fresh.next(),
+                        })
+                    })
+                    .collect()
+            };
+        let none = Matches::default();
+        let matches = old.as_ref().map_or(&none, |(_, matches)| matches);
+        let old = old.as_ref().map(|(old, _)| *old);
+        let count = solid.faces().count();
+        faces.kept += matches.faces.len();
+        faces.after += count;
+        let mut now = BodyNames {
+            seed: None,
+            faces: renamed(old.map(|o| &o.faces), &matches.faces, count),
+            edges: renamed(old.map(|o| &o.edges), &matches.edges, solid.edges().count()),
+            vertices: renamed(
+                old.map(|o| &o.vertices),
+                &matches.vertices,
+                solid.vertices().count(),
+            ),
+        };
+        if now.identity() != identity {
+            now.seed = identity;
+        }
+        now
+    });
+    let names = ImportNames {
+        bodies: bodies.collect(),
+    };
+    Revision { names, faces }
+}
+
+/// For each solid of `after` the one of `before` it is a revision of: the one it has most faces
+/// in common with, else the only one of the same name that is left.
+fn pair_bodies(before: &Solids, after: &Solids) -> Vec<Option<(usize, Matches)>> {
+    let boxes = |solids: &Solids| -> Vec<_> {
+        solids
+            .iter()
+            .map(|(solid, _)| solid.bounding_box())
+            .collect()
+    };
+    let (old_boxes, new_boxes) = (boxes(before), boxes(after));
+    let mut candidates: Vec<(usize, usize, Matches)> = Vec::new();
+    for (new, (solid, _)) in after.iter().enumerate() {
+        for (old, (earlier, _)) in before.iter().enumerate() {
+            if touch(old_boxes[old], new_boxes[new]) {
+                let matches = same_places(earlier, solid);
+                if !matches.faces.is_empty() {
+                    candidates.push((old, new, matches));
+                }
+            }
+        }
+    }
+    candidates
+        .sort_by_key(|(old, new, matches)| (std::cmp::Reverse(matches.faces.len()), *old, *new));
+    let mut taken = vec![false; before.len()];
+    let mut pairs: Vec<Option<(usize, Matches)>> = vec![None; after.len()];
+    for (old, new, matches) in candidates {
+        if !taken[old] && pairs[new].is_none() {
+            taken[old] = true;
+            pairs[new] = Some((old, matches));
+        }
+    }
+    let left: Vec<usize> = (0..after.len()).filter(|n| pairs[*n].is_none()).collect();
+    for &new in &left {
+        let name = &after[new].1;
+        let mut same = (0..before.len()).filter(|old| !taken[*old] && before[*old].1 == *name);
+        let alone = left.iter().filter(|n| after[**n].1 == *name).count() == 1;
+        if let (Some(old), None, true, true) = (same.next(), same.next(), alone, name.is_some()) {
+            pairs[new] = Some((old, Matches::default()));
+        }
+    }
+    pairs
+}
+
+type Bounds = Option<([f64; 3], [f64; 3])>;
+
+fn touch(a: Bounds, b: Bounds) -> bool {
+    let (Some((a_min, a_max)), Some((b_min, b_max))) = (a, b) else {
+        return false;
+    };
+    (0..3).all(|i| a_min[i] <= b_max[i] + SAME_PLACE && b_min[i] <= a_max[i] + SAME_PLACE)
+}
+
+/// Nothing pairs where the kernel can't compare, so nothing keeps a name by mistake.
+fn same_places(before: &Shape, after: &Shape) -> Matches {
+    Matches::between(before, after, SAME_PLACE).unwrap_or_default()
+}

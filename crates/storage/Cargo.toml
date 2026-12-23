@@ -37,6 +37,7 @@ web-sys = { workspace = true, features = [
   "HtmlElement",
   "IdbDatabase",
   "IdbFactory",
+  "IdbKeyRange",
   "IdbObjectStore",
   "IdbOpenDbRequest",
   "IdbRequest",

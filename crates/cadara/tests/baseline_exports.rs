@@ -6,29 +6,13 @@
 
 mod common;
 
+use common::{baseline, open_baseline};
 use model_cache::ModelCache;
 use model_io::measure::{measure, BodyProperties, Measurement, Quantity, Target};
 use model_io::mesh_export::{stl, three_mf, Refinement, Triangles};
 use modeling_module::body::Body;
 use modeling_module::ModelingModule;
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::Arc;
-use storage::files::{deserialize_project, unarchive_project};
-
-fn path(file: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/data/baselines")
-        .join(file)
-}
-
-fn open(file: &str) -> Arc<project::ProjectView> {
-    let bytes = std::fs::read(path(file)).expect("the baseline is readable");
-    let archive = unarchive_project(&bytes).expect("the baseline unarchives");
-    let reg = modules::registry();
-    let project = deserialize_project(&archive.project_file, &reg).expect("the baseline loads");
-    Arc::new(project.create_view(&reg).expect("the baseline replays"))
-}
 
 fn quantity(quantity: &Quantity) -> Value {
     match quantity {
@@ -176,7 +160,7 @@ fn size(body: &Body) -> f64 {
 
 /// The record of a baseline and the size of each of its bodies.
 fn record_of(file: &str) -> (Value, Vec<f64>) {
-    let view = open(file);
+    let view = open_baseline(file);
     let cache = ModelCache::new(modules::kinds());
     let mut documents: Vec<_> = view.documents().collect();
     documents.sort_by_key(|d| (d.path().cloned(), d.id));
@@ -240,7 +224,7 @@ fn differences(name: &str, mut recorded: Value, mut now: Value, sizes: &[f64]) -
 
 fn recorded(name: &str) -> Value {
     serde_json::from_slice(
-        &std::fs::read(path(&format!("{name}-measure.json")))
+        &std::fs::read(baseline(&format!("{name}-measure.json")))
             .expect("the record exists, CADARA_RECORD=1 writes it"),
     )
     .expect("the record is JSON")
@@ -251,7 +235,7 @@ fn check(name: &str) {
     if common::recording() {
         let record = format!("{name}-measure.json");
         let text = serde_json::to_string_pretty(&now).expect("a record serializes");
-        std::fs::write(path(&record), text + "\n").expect("the record is writable");
+        std::fs::write(baseline(&record), text + "\n").expect("the record is writable");
         common::written(&record);
     }
     let out = differences(name, recorded(name), now, &sizes);
@@ -297,7 +281,7 @@ macro_rules! baselines {
 
         #[test]
         fn every_baseline_is_exported_and_measured() {
-            let mut missing: Vec<String> = std::fs::read_dir(path(""))
+            let mut missing: Vec<String> = std::fs::read_dir(baseline(""))
                 .expect("the baselines are listed")
                 .map(|entry| entry.expect("the baselines are listed").path())
                 .filter(|file| file.extension().is_some_and(|e| e == "cadara"))
@@ -327,6 +311,11 @@ baselines! {
     sketch_fillets: "sketch-fillets",
     sketch_offset: "sketch-offset",
     slider_crank: "slider-crank",
+    step_assembly: "step-assembly",
+    step_assembly_replaced: "step-assembly-replaced",
+    step_import: "step-import",
+    step_import_mirrored: "step-import-mirrored",
+    step_replaced: "step-replaced",
     sweep_chain: "sweep-chain",
     tester_a: "tester-a",
     tester_b: "tester-b",

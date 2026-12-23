@@ -1,12 +1,14 @@
 //! Placed instances: the source model in its own frame, and where it sits.
 
+use crate::model_names::ModelNames;
 use crate::persistent_data::BuiltModel;
 use crate::placement::Placement;
 use crate::snap::{frame_at, FaceNormal, SnapError, SnapGeometry};
 use crate::topo::name::TopoRef;
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 use occara::geom::{self, Direction, Point, Vector};
-use occara::shape::Shape;
+use occara::shape::{Compound, Shape};
+use sketch_solver::math;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -33,14 +35,31 @@ pub fn isometry(placement: &Placement) -> Isometry3<f64> {
     Isometry3::from_parts(Translation3::new(tx, ty, tz), rotation)
 }
 
+/// How far the X axis may lean from Z, in radians, before X and Z rotations are told apart.
+const UPRIGHT: f64 = 1e-8;
+
 /// The placement whose [`isometry`] is `isometry`.
 #[must_use]
 pub fn placement(isometry: &Isometry3<f64>) -> Placement {
-    let rotation: [f64; 3] = isometry.rotation.euler_angles().into();
     Placement {
         translation: isometry.translation.vector.into(),
-        rotation_deg: rotation.map(f64::to_degrees),
+        rotation_deg: rotation_deg(&isometry.rotation),
     }
+}
+
+/// The rotations about the X, Y and Z axes in degrees that make `rotation`, Z zero when it puts
+/// the X axis on Z, where X and Z turn about the same line.
+#[must_use]
+pub fn rotation_deg(rotation: &UnitQuaternion<f64>) -> [f64; 3] {
+    let m = rotation.to_rotation_matrix();
+    // Both entries are rounding noise there, and so would be the angles read from them.
+    if math::hypot(m[(2, 1)], m[(2, 2)]) > UPRIGHT {
+        let angles: [f64; 3] = m.euler_angles().into();
+        return angles.map(f64::to_degrees);
+    }
+    // Subtracted from zero, as a minus sign would make zero into minus zero.
+    let turn = math::atan2(0.0 - m[(1, 2)], m[(1, 1)]);
+    [turn.to_degrees(), 90.0_f64.copysign(-m[(2, 0)]), 0.0]
 }
 
 /// Kernel transformations applying `isometry`, one rotation then one translation.
@@ -62,6 +81,23 @@ pub(crate) fn kernel_steps(isometry: &Isometry3<f64>) -> Vec<geom::Transformatio
         )));
     }
     steps
+}
+
+/// The shown occurrences as one compound with their names. Those the kernel can't place are no
+/// longer shown.
+#[must_use]
+pub fn placed_together(occurrences: &mut [Occurrence]) -> (Shape, ModelNames) {
+    let mut shape = Compound::builder();
+    let mut placed = Vec::new();
+    for occurrence in occurrences.iter_mut().filter(|o| o.shown) {
+        if let Some(moved) = occurrence.placed_shape() {
+            shape.add(&moved);
+            placed.push((occurrence.clone(), moved));
+        } else {
+            occurrence.shown = false;
+        }
+    }
+    (shape.build(), ModelNames::placed(placed))
 }
 
 impl Occurrence {

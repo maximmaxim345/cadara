@@ -225,6 +225,19 @@ impl AssemblyWorkspace {
             .into()
     }
 
+    /// Which parts the imports of this assembly left out, since they lie in files of their own.
+    fn missing_note(cx: &ViewCx<'_>) -> Option<String> {
+        let files: Vec<String> = Self::assembly(cx)
+            .files()
+            .iter()
+            .flat_map(|file| file.missing_files.iter().cloned())
+            .collect();
+        (!files.is_empty()).then(|| {
+            let files = workspace_kit::documents::and_list(&files);
+            format!("Left out, since they lie in other files: {files}")
+        })
+    }
+
     pub(crate) fn parts_panel<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
         use iced::widget::{column, container, scrollable, text};
         let hidden = &Self::session(cx).hidden;
@@ -245,7 +258,7 @@ impl AssemblyWorkspace {
                 .padding([6, 6]),
             );
         }
-        for instance in instances {
+        for instance in &instances {
             let id = instance.id;
             let target = RowTarget::Instance(id);
             let kind = cx
@@ -254,10 +267,11 @@ impl AssemblyWorkspace {
                 .and_then(|m| cx.shared.kinds.of(m));
             let inline = Self::is_inline(cx, instance.source);
             let glyph = Kind::placeholder(kind);
-            let note = Self::row_note(cx, &instance);
-            let name = self.name_cell(target, Self::instance_name(cx, id), Some(note));
-            let trailing = self.row_marks(cx, &instance, hidden.contains(&id));
-            let error = self.instance_error(cx, &instance);
+            let note = Self::row_note(cx, instance);
+            let shown = workspace_kit::documents::instance_name(cx.view, &instances, id);
+            let name = self.name_cell(target, shown, Some(note));
+            let trailing = self.row_marks(cx, instance, hidden.contains(&id));
+            let error = self.instance_error(cx, instance);
             let row = icara::tree_row(
                 if inline {
                     icara::RowIcon::Icon(glyph)
@@ -293,6 +307,17 @@ impl AssemblyWorkspace {
                 .padding([2, 6]),
             );
         }
+        if let Some(note) = Self::missing_note(cx) {
+            rows = rows.push(
+                container(
+                    text(note)
+                        .size(icara::theme::TEXT_SMALL)
+                        .color(icara::theme::DIMMED_INK)
+                        .wrapping(text::Wrapping::WordOrGlyph),
+                )
+                .padding([2, 6]),
+            );
+        }
         let body = scrollable(container(rows).padding(iced::Padding {
             left: icara::timeline::GUTTER,
             ..iced::Padding::ZERO
@@ -313,8 +338,9 @@ impl AssemblyWorkspace {
     fn unplaced_part_rows<'a>(&'a self, cx: &ViewCx<'a>) -> Vec<iced::Element<'a, Message>> {
         let mut rows = Vec::new();
         let free = Self::draft(cx).is_none();
+        let instances = Self::instances(cx);
         for part in Self::assembly(cx).parts() {
-            if Self::instances(cx).iter().any(|i| i.source == part.data) {
+            if instances.iter().any(|i| i.source == part.data) {
                 continue;
             }
             let data = part.data;

@@ -134,6 +134,7 @@ impl AssemblyWorkspace {
             grounded: Self::assembly(&cx.read()).instances().is_empty(),
             expressions: assembly_module::number::Expressions::default(),
             overrides: modeling_module::expression::ParameterOverrides::new(),
+            origin: None,
         };
         self.open_draft(cx, DraftItem::Instance(instance), true, false);
     }
@@ -161,6 +162,10 @@ impl AssemblyWorkspace {
                     }
                 }
             }
+            PickerMessage::FromFile => {
+                self.picker = None;
+                cx.request(workspace::Request::ImportFile { data: cx.data });
+            }
             PickerMessage::Close => self.picker = None,
         }
     }
@@ -181,6 +186,7 @@ impl AssemblyWorkspace {
     }
 
     /// Wide dialog showing the project's tree of documents to insert, with a preview.
+    #[expect(clippy::too_many_lines, reason = "one block per part of the dialog")]
     pub(crate) fn insert_picker<'a>(
         &'a self,
         cx: &ViewCx<'a>,
@@ -273,7 +279,17 @@ impl AssemblyWorkspace {
             ),
         );
         // The list gives up height down to 48 px.
-        let body = icara::share_column(vec![head.into(), list.into()], 1, 0.0, 48.0, 10.0);
+        let from_file = icara::pill_button(
+            "From file\u{2026}",
+            Some(Message::Picker(PickerMessage::FromFile)),
+        );
+        let body = icara::share_column(
+            vec![head.into(), list.into(), from_file.into()],
+            1,
+            0.0,
+            48.0,
+            10.0,
+        );
         Some(
             container(icara::shield(
                 icara::footed_panel("Insert", body, footer)

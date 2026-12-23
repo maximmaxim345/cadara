@@ -2,6 +2,7 @@
 
 use crate::explorer::{Item, DOC_TITLE_ID};
 use crate::history_mode::HistoryMessage;
+use crate::step_import::Place;
 use crate::tabs::ShellMenu;
 use crate::{App, Message};
 use icara::{menu_item, menu_separator};
@@ -14,6 +15,8 @@ pub enum TitleMessage {
     ShowInProject,
     /// Opens the assembly holding the inline part on screen.
     ShowAssembly,
+    /// Asks for a new file for the imported Assembly on screen.
+    ReplaceFile,
     /// Moves the inline part on screen into a Part document of its own.
     MoveToOwnDocument,
     DocRenameDraft(String),
@@ -31,6 +34,7 @@ impl App {
             TitleMessage::StartDocRename
                 | TitleMessage::CommitDocRename
                 | TitleMessage::MoveToOwnDocument
+                | TitleMessage::ReplaceFile
         );
         if writes && self.shown_history().is_some() {
             self.tabs[index].menu = None;
@@ -100,6 +104,11 @@ impl App {
                 };
                 let (path, document) = (self.tabs[index].path.clone(), self.tabs[index].document);
                 self.open_data(&path, document, host);
+            }
+            TitleMessage::ReplaceFile => {
+                self.tabs[index].menu = None;
+                let (path, data) = (self.tabs[index].path.clone(), self.tabs[index].data);
+                return self.pick_step(&path, Place::Replace(data));
             }
             TitleMessage::MoveToOwnDocument => {
                 self.tabs[index].menu = None;
@@ -272,11 +281,21 @@ impl App {
             })
             .into_iter()
             .flatten();
+        let imported = self
+            .tab()
+            .is_some_and(|tab| crate::replace_file::is_imported(&self.project_view, tab.data));
+        let replace = imported.then(|| {
+            writes(menu_item(
+                "Replace file\u{2026}",
+                Some(Message::Title(TitleMessage::ReplaceFile)),
+            ))
+        });
         std::iter::once(writes(menu_item(
             "Rename",
             Some(Message::Title(TitleMessage::StartDocRename)),
         )))
         .chain(inline_entries)
+        .chain(replace)
         .chain(entries)
         .chain(export.map(|(export, blocker)| {
             blocker.map_or_else(

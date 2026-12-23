@@ -105,6 +105,7 @@ impl AssemblyWorkspace {
                 ),
             }),
             "joint" => Message::AddJoint,
+            "insert" if arg == "file" => Message::Picker(PickerMessage::FromFile),
             "insert" => Message::Picker(PickerMessage::Open(nth_document(arg))),
             "insertsrc" => Message::Picker(PickerMessage::Insert(nth_document(arg)?)),
             "jtype" => Message::Draft(DraftMessage::SetKind(match arg {

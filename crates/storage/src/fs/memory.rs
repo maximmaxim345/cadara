@@ -343,12 +343,14 @@ impl super::Store for MemoryStore {
         self.remove_dir_all(path)
     }
 
+    fn touch(&self, path: &Path) -> io::Result<()> {
+        let bytes = self.read(path)?;
+        self.write_atomic(path, &bytes)
+    }
+
     fn write_blob(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
         let now = crate::layout::now_secs();
         let mut state = self.state();
-        if state.fs.read(path).is_ok_and(|stored| stored == bytes) {
-            return Ok(());
-        }
         if let Some(parent) = path.parent() {
             state.fs.create_dir_all(parent)?;
         }

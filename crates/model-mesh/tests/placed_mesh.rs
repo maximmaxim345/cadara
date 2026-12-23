@@ -190,6 +190,7 @@ fn assembly(sources: &Table, moved: f64, hidden: u128) -> Arc<BuiltModel> {
             grounded: id == 1,
             expressions: Default::default(),
             overrides: Default::default(),
+            origin: None,
         }));
     }
     let session = AssemblySession {
@@ -405,6 +406,7 @@ fn a_nested_assembly_that_did_not_move_is_copied_whole() {
                 grounded: id == 1,
                 expressions: Default::default(),
                 overrides: Default::default(),
+                origin: None,
             }));
         }
         Arc::clone(&table.build(None, &sources).model)
@@ -425,7 +427,7 @@ fn sent(built: &Arc<BuiltModel>) -> Arc<BuiltModel> {
     let mut writer = Writer::new();
     let index = writer.model(built);
     let (reader, index): (Reader, ModelIndex) =
-        Reader::read(&writer.finish(&index).unwrap()).unwrap();
+        Reader::read(&writer.message(&index).unwrap()).unwrap();
     Arc::clone(reader.model(index).unwrap())
 }
 

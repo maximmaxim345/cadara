@@ -176,6 +176,7 @@ pub fn key_press<'a>(
         "Backspace" => Key::Named(key::Named::Backspace),
         "Enter" => Key::Named(key::Named::Enter),
         "Tab" => Key::Named(key::Named::Tab),
+        "F2" => Key::Named(key::Named::F2),
         "ArrowUp" => Key::Named(key::Named::ArrowUp),
         "ArrowDown" => Key::Named(key::Named::ArrowDown),
         "Space" => Key::Named(key::Named::Space),

@@ -1,6 +1,7 @@
 #pragma once
 #include "failure.hpp"
 #include "geom.hpp"
+#include "matching.hpp"
 #include "pipe_shell.hpp"
 #include "shape.hpp"
 #include "step.hpp"
@@ -295,6 +296,10 @@ inline void Transformation_translate(Transformation& t, const Vector& vector) {
 
 inline void Transformation_rotate(Transformation& t, const Axis& axis, double angle) {
     t.rotate(axis, angle);
+}
+
+inline void Transformation_scale(Transformation& t, double factor) {
+    t.scale(factor);
 }
 
 inline void Transformation_mirror(Transformation& t, const Axis& axis) {
@@ -817,6 +822,22 @@ inline std::unique_ptr<Shape> PipeShell_first_shape(const PipeShell& p) {
 
 inline std::unique_ptr<Shape> PipeShell_last_shape(const PipeShell& p) {
     return std::make_unique<Shape>(p.last_shape());
+}
+
+inline std::unique_ptr<Matches> Matches_between(const Shape& before, const Shape& after, double tolerance) {
+    return std::make_unique<Matches>(Matches::between(before, after, tolerance));
+}
+
+inline const std::vector<size_t>& Matches_faces(const Matches& m) {
+    return m.faces;
+}
+
+inline const std::vector<size_t>& Matches_edges(const Matches& m) {
+    return m.edges;
+}
+
+inline const std::vector<size_t>& Matches_vertices(const Matches& m) {
+    return m.vertices;
 }
 
 inline std::unique_ptr<ShapeList> ShapeOperation_generated_pipe(const ShapeOperation& op, const Shape& spine_sub, const Shape& profile_sub) {
@@ -1377,8 +1398,86 @@ inline const std::vector<size_t>& MappedMesh_edge_counts(const MappedMesh& m) {
 
 namespace step {
 
-inline std::unique_ptr<StepModel> StepModel_read(rust::Slice<const std::uint8_t> bytes) {
-    return read(bytes.data(), bytes.size());
+inline std::unique_ptr<StepWatch> StepWatch_new(rust::Fn<void(std::uint8_t)> report) {
+    return std::make_unique<StepWatch>(report);
+}
+
+inline std::uint8_t StepWatch_percent(const StepWatch& watch) { return watch.percent; }
+
+inline void StepWatch_stop(const StepWatch& watch) { watch.stopped = true; }
+
+inline bool StepWatch_stopped(const StepWatch& watch) { return watch.stopped; }
+
+inline std::unique_ptr<StepTree> StepTree_read(rust::Slice<const std::uint8_t> bytes,
+                                               const StepWatch& watch, bool as_kernel) {
+    return read_tree(bytes.data(), bytes.size(), watch, as_kernel);
+}
+
+inline bool StepTree_distorts(const StepTree& tree) { return tree.distorts; }
+
+inline std::unique_ptr<StepModel> StepTree_flat(const StepTree& tree) { return flat(tree); }
+
+inline std::size_t StepTree_products(const StepTree& tree) { return tree.products.size(); }
+
+inline rust::String StepTree_product_name(const StepTree& tree, std::size_t product) {
+    return rust::String::lossy(tree.products.at(product).name);
+}
+
+inline bool StepTree_is_assembly(const StepTree& tree, std::size_t product) {
+    return tree.products.at(product).assembly;
+}
+
+inline const std::vector<occara::shape::Shape>& StepTree_solids(const StepTree& tree,
+                                                                std::size_t product) {
+    return tree.products.at(product).solids;
+}
+
+inline std::size_t StepTree_skipped(const StepTree& tree, std::size_t product) {
+    return tree.products.at(product).skipped;
+}
+
+// What the product at `parent` places, or the file itself for the number of products.
+inline const std::vector<StepOccurrence>& StepTree_placed(const StepTree& tree,
+                                                          std::size_t parent) {
+    return parent == tree.products.size() ? tree.roots : tree.products.at(parent).occurrences;
+}
+
+inline std::size_t StepTree_occurrences(const StepTree& tree, std::size_t parent) {
+    return StepTree_placed(tree, parent).size();
+}
+
+inline rust::String StepTree_occurrence_name(const StepTree& tree, std::size_t parent,
+                                             std::size_t index) {
+    return rust::String::lossy(StepTree_placed(tree, parent).at(index).name);
+}
+
+inline std::size_t StepTree_occurrence_product(const StepTree& tree, std::size_t parent,
+                                               std::size_t index) {
+    return StepTree_placed(tree, parent).at(index).product;
+}
+
+// The rows of the rigid part of the placement, its last column the translation, then its scale.
+inline rust::Vec<double> StepTree_occurrence_placement(const StepTree& tree, std::size_t parent,
+                                                       std::size_t index) {
+    const gp_Trsf trsf = StepTree_placed(tree, parent).at(index).placement.Transformation();
+    const gp_Mat& turned = trsf.HVectorialPart();
+    rust::Vec<double> values;
+    for (int row = 1; row <= 3; ++row) {
+        for (int column = 1; column <= 3; ++column) {
+            values.push_back(turned.Value(row, column));
+        }
+        values.push_back(trsf.TranslationPart().Coord(row));
+    }
+    values.push_back(trsf.ScaleFactor());
+    return values;
+}
+
+inline rust::Vec<rust::String> StepTree_missing_files(const StepTree& tree) {
+    rust::Vec<rust::String> files;
+    for (const std::string& file : tree.missing_files) {
+        files.push_back(rust::String::lossy(file));
+    }
+    return files;
 }
 
 inline const std::vector<occara::shape::Shape>& StepModel_solids(const StepModel& model) {

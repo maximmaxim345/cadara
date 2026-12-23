@@ -205,6 +205,33 @@ fn list(dir: &Path) -> io::Result<Vec<Entry>> {
         .collect())
 }
 
+/// Entries directly inside `dir`, each followed when it is a link.
+///
+/// # Errors
+/// Returns the [`io::Error`] when `dir` or one of its entries can not be read, also for a link to
+/// an empty folder, which is what the mount point of a drive that is not connected looks like.
+fn list_whole(dir: &Path) -> io::Result<Vec<Entry>> {
+    std::fs::read_dir(dir)?
+        .map(|entry| {
+            let path = entry?.path();
+            let metadata = std::fs::metadata(&path)
+                .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", path.display())))?;
+            if metadata.is_dir() && path.is_symlink() && std::fs::read_dir(&path)?.next().is_none()
+            {
+                let message = format!("{}: the linked folder is empty", path.display());
+                return Err(io::Error::new(io::ErrorKind::NotFound, message));
+            }
+            Ok(Entry {
+                is_dir: metadata.is_dir(),
+                modified: metadata
+                    .modified()
+                    .map_or(u64::MAX, crate::layout::epoch_secs),
+                path,
+            })
+        })
+        .collect()
+}
+
 thread_local! {
     static READ_BLOBS: std::cell::RefCell<Vec<(std::path::PathBuf, io::Result<Vec<u8>>)>> =
         const { std::cell::RefCell::new(Vec::new()) };
@@ -222,12 +249,19 @@ fn take_blobs() -> Vec<(std::path::PathBuf, io::Result<Vec<u8>>)> {
     READ_BLOBS.take()
 }
 
-/// Writes a blob that never changes once written, so an intact one is kept.
+/// # Errors
+/// Returns the [`io::Error`] of the failed change.
+fn touch(path: &Path) -> io::Result<()> {
+    let file = std::fs::File::options().write(true).open(path)?;
+    file.set_modified(std::time::SystemTime::now())
+}
+
+/// Writes a blob that never changes once written, so an intact one only gets a new date.
 ///
 /// # Errors
 /// Returns the [`io::Error`] of the failed file operation.
 fn write_blob(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    if std::fs::read(path).is_ok_and(|stored| stored == bytes) {
+    if std::fs::read(path).is_ok_and(|stored| stored == bytes) && touch(path).is_ok() {
         return Ok(());
     }
     if let Some(parent) = path.parent() {
@@ -336,6 +370,10 @@ impl super::Store for DiskStore {
         list(dir)
     }
 
+    fn list_whole(&self, dir: &Path) -> io::Result<Vec<Entry>> {
+        list_whole(dir)
+    }
+
     fn create_dir(&self, path: &Path) -> io::Result<()> {
         create_dir(path)
     }
@@ -358,6 +396,10 @@ impl super::Store for DiskStore {
 
     fn discard_dir(&self, path: &Path) -> io::Result<()> {
         discard_dir(path)
+    }
+
+    fn touch(&self, path: &Path) -> io::Result<()> {
+        touch(path)
     }
 
     fn write_blob(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {

@@ -2,24 +2,44 @@
 //! instance of this program, so walks never stall the page.
 //!
 //! The page posts its compiled module to the worker, which instantiates it,
-//! then sends it build requests of the model cache and lands their replies.
+//! then sends it build requests of the model cache and files to read ahead of
+//! their import, and lands the replies. A build is answered by a reply per
+//! part, which the page takes in over several frames.
 //! While it builds, the worker names each step it walks, so the page can
 //! stop a build that never ends by ending the worker.
 
 use model_cache::{ModelCache, PartStep, Remote, Replica};
 use std::cell::{Cell, RefCell};
 use std::collections::hash_map::Entry;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 use wasm_bindgen::prelude::{wasm_bindgen, Closure, JsError, JsValue};
 use wasm_bindgen::JsCast;
 
 /// The worker's script, `GLUE` standing for the URL of this program's JavaScript glue.
-const SCRIPT: &str = r#"import init, { serve_build } from "GLUE";
+const SCRIPT: &str = r#"import init, { serve_build, serve_compare, serve_read } from "GLUE";
 let ready;
+// Requests wait here in turn, so a file dropped before its turn is never read.
+const waiting = [];
+const next = () => {
+  const { id, request, file, new_file, compare } = waiting.shift() ?? {};
+  if (id === undefined) {
+    return;
+  }
+  const serve = () => {
+    if (file || new_file) return serve_read(id, file ?? new_file, !file);
+    return compare ? serve_compare(id, compare) : serve_build(id, request);
+  };
+  Promise.resolve().then(serve).then(
+    // A build posted its parts itself.
+    (reply) => reply ? self.postMessage({ id, reply }, [reply.buffer]) : self.postMessage({ id, answered: true }),
+    (error) => self.postMessage({ id, failed: String(error) }),
+  );
+};
 self.onmessage = (event) => {
-  const { module, id, request } = event.data;
+  const { module, drop } = event.data;
   if (module) {
     ready = init({ module_or_path: module }).then(
       () => self.postMessage({ ready: true }),
@@ -30,10 +50,16 @@ self.onmessage = (event) => {
     );
     return;
   }
-  ready.then(() => serve_build(id, request)).then(
-    (reply) => self.postMessage({ id, reply }, [reply.buffer]),
-    (error) => self.postMessage({ id, failed: String(error) }),
-  );
+  if (drop !== undefined) {
+    const at = waiting.findIndex(({ id }) => id === drop);
+    if (at >= 0) {
+      waiting.splice(at, 1);
+    }
+    return;
+  }
+  waiting.push(event.data);
+  // A timer, so the messages that came during the last build are taken before the next request.
+  ready.then(() => setTimeout(next));
 };
 "#;
 
@@ -43,6 +69,8 @@ struct Slot {
     cache: Weak<ModelCache>,
     /// Whether the worker started this program, after which its failures are those of a build.
     ready: Cell<bool>,
+    /// The parts of builds the page has not taken in, with their requests.
+    parts: RefCell<VecDeque<(u64, js_sys::Uint8Array)>>,
     _on_message: Closure<dyn FnMut(web_sys::MessageEvent)>,
     _on_error: Closure<dyn FnMut(web_sys::Event)>,
 }
@@ -52,6 +80,9 @@ thread_local! {
     static WORKERS: RefCell<HashMap<u64, Slot>> = RefCell::new(HashMap::new());
     static SCRIPT_URL: Option<String> = script_url();
     static REPLICA: RefCell<Option<(Replica, project::ModuleRegistry)>> = const { RefCell::new(None) };
+    /// How long the page took in parts since its last frame, in milliseconds, `None` when a
+    /// frame passed since.
+    static TAKING: Cell<Option<f64>> = const { Cell::new(None) };
     /// The request the worker serves, which the steps it walks are posted under.
     static SERVING: Cell<f64> = const { Cell::new(0.0) };
 }
@@ -118,6 +149,7 @@ fn start(worker: u64, cache: Weak<ModelCache>) -> Option<Slot> {
         worker: handle,
         cache,
         ready: Cell::new(false),
+        parts: RefCell::default(),
         _on_message: on_message,
         _on_error: on_error,
     })
@@ -160,23 +192,110 @@ fn reply(worker: u64, event: &web_sys::MessageEvent) {
         }
         return;
     }
-    let reply = field("reply")
-        .and_then(|reply| reply.dyn_into::<js_sys::Uint8Array>().ok())
-        .map(|reply| reply.to_vec());
+    if let Some(percent) = field("percent").and_then(|percent| percent.as_f64()) {
+        if let Some(cache) =
+            WORKERS.with(|w| w.borrow().get(&worker).and_then(|s| s.cache.upgrade()))
+        {
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "the worker posts whole percents"
+            )]
+            cache.reading(id, percent as u8);
+            workspace_kit::background::wake();
+        }
+        return;
+    }
+    let bytes = |name| field(name).and_then(|b| b.dyn_into::<js_sys::Uint8Array>().ok());
+    if let Some(part) = bytes("part") {
+        WORKERS.with(|w| {
+            if let Some(slot) = w.borrow().get(&worker) {
+                slot.parts.borrow_mut().push_back((id, part));
+            }
+        });
+        take_parts();
+        return;
+    }
     let Some(cache) = WORKERS.with(|w| w.borrow().get(&worker).and_then(|s| s.cache.upgrade()))
     else {
         return;
     };
-    if reply.is_none() {
-        let failed = field("failed").and_then(|failed| failed.as_string());
-        log::error!(
-            "a build in the worker failed: {}",
-            failed.unwrap_or_default()
-        );
-        restart(worker, &cache);
+    // Past the parts of a build still waiting, since the worker is on the next request already.
+    if let Some(reply) = bytes("reply") {
+        cache.land(id, Some(&reply.to_vec()));
+        workspace_kit::background::wake();
+        return;
     }
-    cache.land(id, reply.as_deref());
+    if field("answered").is_some_and(|answered| answered.is_truthy()) {
+        cache.answered(id);
+        return;
+    }
+    let failed = field("failed").and_then(|failed| failed.as_string());
+    log::error!(
+        "a build or a read in the worker failed: {}",
+        failed.unwrap_or_default()
+    );
+    restart(worker, &cache);
+    cache.land(id, None);
     workspace_kit::background::wake();
+}
+
+/// How long the page takes in parts in one frame, in milliseconds. The last one may end later.
+const TAKE: f64 = 8.0;
+
+/// Takes in the parts waiting as far as this frame has time for them, the rest from the next one on.
+/// A hidden page draws none, so it takes them all.
+fn take_parts() {
+    let hidden = web_sys::window()
+        .and_then(|window| window.document())
+        .is_some_and(|document| document.hidden());
+    while hidden || TAKING.get().unwrap_or_default() < TAKE {
+        let next = WORKERS.with(|workers| {
+            workers.borrow().values().find_map(|slot| {
+                let (id, part) = slot.parts.borrow_mut().pop_front()?;
+                Some((slot.cache.upgrade()?, id, part))
+            })
+        });
+        let Some((cache, id, part)) = next else {
+            break;
+        };
+        let start = js_sys::Date::now();
+        cache.land(id, Some(&part.to_vec()));
+        workspace_kit::background::wake();
+        let took = js_sys::Date::now() - start;
+        if TAKING.get().is_none() {
+            after_frame(|| {
+                TAKING.set(None);
+                take_parts();
+            });
+        }
+        TAKING.set(Some(TAKING.get().unwrap_or_default() + took));
+    }
+}
+
+/// How long a page that draws no frames, such as one in a hidden tab, waits for one, in milliseconds.
+const NO_FRAME: i32 = 100;
+
+/// Runs `then` once, at the next frame of the page or after [`NO_FRAME`].
+fn after_frame(then: fn()) {
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let ran = Rc::new(Cell::new(false));
+    let run = || {
+        let ran = Rc::clone(&ran);
+        Closure::once_into_js(move || {
+            if !ran.replace(true) {
+                then();
+            }
+        })
+        .unchecked_into::<js_sys::Function>()
+    };
+    let frame = window.request_animation_frame(&run());
+    let timer = window.set_timeout_with_callback_and_timeout_and_arguments_0(&run(), NO_FRAME);
+    if let Err(e) = frame.and(timer) {
+        log::error!("waiting for the next frame failed: {e:?}");
+    }
 }
 
 /// Replaces a worker that died while building, such as out of memory,
@@ -194,9 +313,7 @@ fn died(worker: u64) {
     };
     log::error!("the build worker died while building, starting a new one");
     restart(worker, &cache);
-    if let Some(id) = cache.served_request() {
-        cache.land(id, None);
-    }
+    cache.replica_died();
     workspace_kit::background::wake();
 }
 
@@ -233,8 +350,9 @@ struct WorkerRemote {
     cache: Weak<ModelCache>,
 }
 
-impl Remote for WorkerRemote {
-    fn send(&self, id: u64, request: Vec<u8>) {
+impl WorkerRemote {
+    /// Posts `bytes` to the worker as `field` of request `id`, starting it first when it doesn't run.
+    fn post(&self, id: u64, field: &str, bytes: &[u8]) {
         WORKERS.with(|workers| {
             let mut workers = workers.borrow_mut();
             let slot = match workers.entry(self.worker) {
@@ -254,25 +372,55 @@ impl Remote for WorkerRemote {
                     vacant.insert(slot)
                 }
             };
-            let request = js_sys::Uint8Array::from(request.as_slice());
+            let bytes = js_sys::Uint8Array::from(bytes);
             let message = js_sys::Object::new();
-            #[expect(
-                clippy::cast_precision_loss,
-                reason = "ids are counted up from 0 and never reach 2^53"
-            )]
-            let id = JsValue::from_f64(id as f64);
-            let sent = js_sys::Reflect::set(&message, &"id".into(), &id)
-                .and_then(|_| js_sys::Reflect::set(&message, &"request".into(), &request))
+            let sent = js_sys::Reflect::set(&message, &"id".into(), &number(id))
+                .and_then(|_| js_sys::Reflect::set(&message, &field.into(), &bytes))
                 .and_then(|_| {
-                    slot.worker.post_message_with_transfer(
-                        &message,
-                        &js_sys::Array::of1(&request.buffer()),
-                    )
+                    slot.worker
+                        .post_message_with_transfer(&message, &js_sys::Array::of1(&bytes.buffer()))
                 });
             if let Err(e) = sent {
-                log::error!("sending a build to the worker failed: {e:?}");
+                log::error!("sending a request to the worker failed: {e:?}");
             }
         });
+    }
+}
+
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "ids are counted up from 0 and never reach 2^53"
+)]
+fn number(id: u64) -> JsValue {
+    JsValue::from_f64(id as f64)
+}
+
+impl Remote for WorkerRemote {
+    fn send(&self, id: u64, request: Vec<u8>) {
+        self.post(id, "request", &request);
+    }
+
+    fn read(&self, id: u64, file: &[u8], to_store: bool) {
+        self.post(id, if to_store { "new_file" } else { "file" }, file);
+    }
+
+    fn drop_read(&self, id: u64) {
+        WORKERS.with(|workers| {
+            let workers = workers.borrow();
+            let Some(slot) = workers.get(&self.worker) else {
+                return;
+            };
+            let message = js_sys::Object::new();
+            let sent = js_sys::Reflect::set(&message, &"drop".into(), &number(id))
+                .and_then(|_| slot.worker.post_message(&message));
+            if let Err(e) = sent {
+                log::error!("dropping a file sent to the worker failed: {e:?}");
+            }
+        });
+    }
+
+    fn compare(&self, id: u64, request: Vec<u8>) {
+        self.post(id, "compare", &request);
     }
 
     fn restart(&self) {
@@ -294,13 +442,8 @@ impl Drop for WorkerRemote {
     }
 }
 
-/// Builds what the page asks for as request `id`, in the worker, and returns the reply the page lands.
-///
-/// # Errors
-/// Returns the reason when the request is not one the page's model cache sends.
-#[wasm_bindgen]
-pub fn serve_build(id: f64, request: &[u8]) -> Result<Vec<u8>, JsError> {
-    SERVING.set(id);
+/// The replica this worker serves and the modules it reads projects with.
+fn with_replica<T>(serve: impl FnOnce(&mut Replica, &project::ModuleRegistry) -> T) -> T {
     REPLICA.with(|replica| {
         let mut replica = replica.borrow_mut();
         let (replica, reg) = replica.get_or_insert_with(|| {
@@ -309,28 +452,82 @@ pub fn serve_build(id: f64, request: &[u8]) -> Result<Vec<u8>, JsError> {
                 modules::registry(),
             )
         });
-        replica
-            .serve(request, reg)
-            .map_err(|e| JsError::new(&e.to_string()))
+        serve(replica, reg)
     })
+}
+
+/// Builds what the page asks for as request `id`, in the worker, and posts the parts the page lands.
+///
+/// # Errors
+/// Returns the reason when the request is not one the page's model cache sends.
+#[wasm_bindgen]
+pub fn serve_build(id: f64, request: &[u8]) -> Result<(), JsError> {
+    SERVING.set(id);
+    with_replica(|replica, reg| replica.serve(request, reg, &mut post_part))
+        .map_err(|e| JsError::new(&e.to_string()))
+}
+
+/// Posts one part of the build the worker serves.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "the replica hands its replies over"
+)]
+fn post_part(part: Vec<u8>) {
+    let part = js_sys::Uint8Array::from(part.as_slice());
+    let buffer = js_sys::Array::of1(&part.buffer());
+    post_moving("part", &part, &buffer);
+}
+
+/// Compares an imported body with a file as request `id`, in the worker, and returns the reply the page lands.
+///
+/// # Errors
+/// Returns the reason when the request is not one the page's model cache sends.
+#[wasm_bindgen]
+pub fn serve_compare(id: f64, request: &[u8]) -> Result<Vec<u8>, JsError> {
+    SERVING.set(id);
+    with_replica(|replica, reg| replica.compare(request, reg, report_percent))
+        .map_err(|e| JsError::new(&e.to_string()))
+}
+
+/// Posts how much of the file it reads the worker read.
+fn report_percent(percent: u8) {
+    post("percent", &f64::from(percent).into());
+}
+
+/// Reads `file` as request `id`, in the worker, and returns the reply the page lands.
+#[wasm_bindgen]
+#[must_use]
+pub fn serve_read(id: f64, file: Vec<u8>, to_store: bool) -> Vec<u8> {
+    SERVING.set(id);
+    with_replica(|replica, _| replica.read(file, to_store, report_percent))
 }
 
 /// Posts the step the worker walks to the page, `None` once the walk ended.
 fn report(step: Option<PartStep>) {
-    let message = js_sys::Object::new();
     let step = step.map_or(JsValue::NULL, |step| {
         serde_json::to_string(&step)
             .expect("a step and its hash serialize to JSON")
             .into()
     });
+    post("walking", &step);
+}
+
+/// Posts `value` to the page as `field` of the request the worker serves.
+fn post(field: &str, value: &JsValue) {
+    post_moving(field, value, &js_sys::Array::new());
+}
+
+/// Like [`post`], moving `buffers` to the page instead of copying them.
+fn post_moving(field: &str, value: &JsValue, buffers: &js_sys::Array) {
+    let message = js_sys::Object::new();
     let posted = js_sys::Reflect::set(&message, &"id".into(), &SERVING.get().into())
-        .and_then(|_| js_sys::Reflect::set(&message, &"walking".into(), &step))
+        .and_then(|_| js_sys::Reflect::set(&message, &field.into(), value))
         .and_then(|_| {
             js_sys::global()
                 .unchecked_into::<web_sys::DedicatedWorkerGlobalScope>()
-                .post_message(&message)
+                .post_message_with_transfer(&message, buffers)
         });
     if let Err(e) = posted {
-        log::error!("naming the step walked failed: {e:?}");
+        log::error!("posting the {field} of a request failed: {e:?}");
     }
 }

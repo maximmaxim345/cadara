@@ -2,22 +2,53 @@
 #include <BRepBuilderAPI_Copy.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <IFSelect_ReturnStatus.hxx>
+#include <Interface_EntityIterator.hxx>
+#include <Interface_Graph.hxx>
+#include <Interface_InterfaceModel.hxx>
+#include <Message_ProgressIndicator.hxx>
 #include <STEPCAFControl_Reader.hxx>
 #include <STEPCAFControl_Writer.hxx>
+#include <STEPConstruct_ExternRefs.hxx>
 #include <StdFail_NotDone.hxx>
+#include <StepBasic_Document.hxx>
+#include <StepBasic_DocumentFile.hxx>
+#include <StepBasic_ExternalIdentificationAssignment.hxx>
+#include <StepBasic_ExternalSource.hxx>
+#include <StepBasic_ProductDefinition.hxx>
+#include <StepBasic_ProductDefinitionWithAssociatedDocuments.hxx>
+#include <StepBasic_SourceItem.hxx>
+#include <StepData_SelectNamed.hxx>
+#include <StepGeom_CartesianPoint.hxx>
+#include <StepGeom_CartesianTransformationOperator3d.hxx>
+#include <StepGeom_Direction.hxx>
+#include <StepRepr_NextAssemblyUsageOccurrence.hxx>
+#include <TCollection_HAsciiString.hxx>
+#include <NCollection_DataMap.hxx>
 #include <NCollection_Sequence.hxx>
 #include <TDF_Label.hxx>
 #include <TDataStd_Name.hxx>
 #include <TDocStd_Document.hxx>
 #include <TopExp_Explorer.hxx>
+#include <TopoDS_Iterator.hxx>
+#include <TransferBRep.hxx>
+#include <Transfer_TransientProcess.hxx>
 #include <NCollection_Map.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
 #include <UnitsMethods_LengthUnit.hxx>
 #include <XCAFApp_Application.hxx>
 #include <XCAFDoc_DocumentTool.hxx>
 #include <XCAFDoc_ShapeTool.hxx>
+#include <XSControl_TransferReader.hxx>
+#include <XSControl_WorkSession.hxx>
+#include <gp.hxx>
+#include <gp_XYZ.hxx>
+#include <algorithm>
 #include <sstream>
+#include <streambuf>
 #if !defined(__wasm__)
+#include <atomic>
+#include <chrono>
+#include <memory>
 #include <mutex>
 #endif
 
@@ -27,7 +58,9 @@ namespace {
 
 #if !defined(__wasm__)
 // The XCAF application and the STEP translators share unguarded global state.
-std::mutex translating;
+std::timed_mutex translating;
+// Whether a read holds the lock, which takes as long as the file is large.
+std::atomic<bool> reading{false};
 #endif
 
 std::string label_name(const TDF_Label &label) {
@@ -42,43 +75,332 @@ std::string label_name(const TDF_Label &label) {
   return utf8;
 }
 
-void collect(const TDF_Label &label, const TopLoc_Location &location,
-             StepModel &model) {
+// Shares of the read each stage takes, measured on files of 5 to 200 MB.
+constexpr double PARSED = 0.13;
+constexpr double LOADED = 0.4;
+
+// The bytes of a file in windows, so the parser can be stopped and its progress seen.
+class WatchedBytes : public std::streambuf {
+public:
+  WatchedBytes(const std::uint8_t *data, std::size_t len, const StepWatch &watch)
+      : next(const_cast<char *>(reinterpret_cast<const char *>(data))),
+        end(next + len), len(len), watch(watch) {}
+
+protected:
+  int_type underflow() override {
+    if (next == end || watch.stopped) {
+      return traits_type::eof();
+    }
+    const std::ptrdiff_t window = std::min<std::ptrdiff_t>(end - next, 1 << 16);
+    setg(next, next, next + window);
+    next += window;
+    watch.reach(PARSED * (1.0 - static_cast<double>(end - next) / static_cast<double>(len)));
+    return traits_type::to_int_type(*gptr());
+  }
+
+private:
+  char *next;
+  char *end;
+  std::size_t len;
+  const StepWatch &watch;
+};
+
+class TransferProgress : public Message_ProgressIndicator {
+public:
+  explicit TransferProgress(const StepWatch &watch) : watch(watch) {}
+
+  bool UserBreak() override { return watch.stopped; }
+
+  void Show(const Message_ProgressScope &, bool) override {
+    watch.reach(LOADED + (1.0 - LOADED) * GetPosition());
+  }
+
+private:
+  const StepWatch &watch;
+};
+
+gp_XYZ ratios(const Handle(StepGeom_Direction) & direction) {
+  gp_XYZ read(0.0, 0.0, 0.0);
+  for (int i = 1; i <= std::min(direction->NbDirectionRatios(), 3); ++i) {
+    read.SetCoord(i, direction->DirectionRatiosValue(i));
+  }
+  const double length = read.Modulus();
+  return length > gp::Resolution() ? read / length : read;
+}
+
+Handle(StepGeom_Direction) direction(const gp_XYZ &along) {
+  const Handle(StepGeom_Direction) written = new StepGeom_Direction();
+  written->Init3D(new TCollection_HAsciiString(""), along.X(), along.Y(), along.Z());
+  return written;
+}
+
+// Whether the axes of an operator mirror, and then its first and third axis.
+bool mirrors(const Handle(StepGeom_CartesianTransformationOperator3d) & op, gp_XYZ &x, gp_XYZ &z) {
+  constexpr double FLAT = 1e-7;
+  if (op->Axis2().IsNull()) {
+    return false;
+  }
+  x = op->Axis1().IsNull() ? gp_XYZ(1.0, 0.0, 0.0) : ratios(op->Axis1());
+  const gp_XYZ y = ratios(op->Axis2());
+  // A third axis left out is the Z axis, but files that turn a part this way mean a right handed frame.
+  if (op->Axis3().IsNull() && (std::abs(x.Z()) > FLAT || std::abs(y.Z()) > FLAT)) {
+    return false;
+  }
+  z = op->Axis3().IsNull() ? gp_XYZ(0.0, 0.0, 1.0) : ratios(op->Axis3());
+  return x.Crossed(y).Dot(z) < -FLAT;
+}
+
+// The kernel reads an operator without the mirror its second axis tells, and divides by its
+// scale. The operator is rewritten so that this gives the placement the file means. A mirror is
+// a turned frame scaled by a negative factor. Says whether the model holds such operators, and
+// leaves them as they are unless `rewrite`.
+bool correct_operators(const Handle(Interface_InterfaceModel) & model, bool rewrite) {
+  bool found = false;
+  for (int i = 1; i <= model->NbEntities(); ++i) {
+    const auto op = Handle(StepGeom_CartesianTransformationOperator3d)::DownCast(model->Value(i));
+    if (op.IsNull() || op->LocalOrigin().IsNull()) {
+      continue;
+    }
+    double scale = op->HasScale() ? op->Scale() : 1.0;
+    if (std::abs(scale) <= gp::Resolution()) {
+      continue;
+    }
+    gp_XYZ x;
+    gp_XYZ z;
+    const bool mirrored = mirrors(op, x, z);
+    if (!mirrored && scale == 1.0) {
+      continue;
+    }
+    found = true;
+    if (!rewrite) {
+      continue;
+    }
+    if (mirrored) {
+      op->SetAxis1(direction(x.Reversed()));
+      op->SetAxis3(direction(z.Reversed()));
+      scale = -scale;
+    }
+    if (scale == 1.0) {
+      continue;
+    }
+    gp_XYZ origin(0.0, 0.0, 0.0);
+    for (int axis = 1; axis <= std::min(op->LocalOrigin()->NbCoordinates(), 3); ++axis) {
+      origin.SetCoord(axis, op->LocalOrigin()->CoordinatesValue(axis) / scale);
+    }
+    const Handle(StepGeom_CartesianPoint) point = new StepGeom_CartesianPoint();
+    point->Init3D(new TCollection_HAsciiString(""), origin.X(), origin.Y(), origin.Z());
+    op->SetLocalOrigin(point);
+    op->SetScale(1.0 / scale);
+  }
+  return found;
+}
+
+// The kernel names a placement without a name by its id, which counts the placements.
+void clear_unnamed_placements(const Handle(Interface_InterfaceModel) & model) {
+  const Handle(TCollection_HAsciiString) none = new TCollection_HAsciiString("");
+  for (int i = 1; i <= model->NbEntities(); ++i) {
+    const auto placed = Handle(StepRepr_NextAssemblyUsageOccurrence)::DownCast(model->Value(i));
+    if (!placed.IsNull() && (placed->Name().IsNull() || placed->Name()->UsefullLength() == 0)) {
+      placed->SetId(none);
+    }
+  }
+}
+
+bool given(const Handle(TCollection_HAsciiString) & text) {
+  return !text.IsNull() && !text->IsEmpty();
+}
+
+// The name of the file `document` stands for, as the kernel reads it, whose own function also
+// looks the name up on this machine.
+std::string file_name(const Handle(StepBasic_DocumentFile) & document,
+                      const Interface_Graph &graph) {
+  Interface_EntityIterator sharings = graph.Sharings(document);
+  for (sharings.Start(); sharings.More(); sharings.Next()) {
+    const auto external =
+        Handle(StepBasic_ExternalIdentificationAssignment)::DownCast(sharings.Value());
+    if (external.IsNull()) {
+      continue;
+    }
+    // Some files give the reference of an entity here.
+    if (given(external->AssignedId()) && external->AssignedId()->Value(1) != '#') {
+      return external->AssignedId()->ToCString();
+    }
+    if (!external->Source().IsNull()) {
+      const auto source =
+          Handle(StepData_SelectNamed)::DownCast(external->Source()->SourceId().Value());
+      if (!source.IsNull() && source->Kind() == 6 && source->String()[0] != '\0') {
+        return source->String();
+      }
+    }
+    break;
+  }
+  if (given(document->Id())) {
+    return document->Id()->ToCString();
+  }
+  return given(document->Name()) ? document->Name()->ToCString() : "";
+}
+
+struct ExternalFile {
+  std::string name;
+  Handle(StepBasic_ProductDefinition) product;
+};
+
+// The files the products of the model refer to, taken out of it, since the reader would open
+// those it finds on this machine and the same project would build differently on another.
+std::vector<ExternalFile> take_external_files(const Handle(XSControl_WorkSession) & session) {
+  STEPConstruct_ExternRefs references(session);
+  references.LoadExternRefs();
+  std::vector<ExternalFile> files;
+  if (references.NbExternRefs() == 0) {
+    return files;
+  }
+  for (int i = 1; i <= references.NbExternRefs(); ++i) {
+    const Handle(StepBasic_ProductDefinition) product = references.ProdDef(i);
+    if (product.IsNull()) {
+      continue;
+    }
+    std::string name;
+    const auto documents =
+        Handle(StepBasic_ProductDefinitionWithAssociatedDocuments)::DownCast(product);
+    if (!references.DocFile(i).IsNull()) {
+      name = file_name(references.DocFile(i), references.Graph());
+    } else if (!documents.IsNull() && !documents->DocIds().IsNull()) {
+      for (int id = 1; id <= documents->NbDocIds() && name.empty(); ++id) {
+        if (given(documents->DocIdsValue(id)->Name())) {
+          name = documents->DocIdsValue(id)->Name()->ToCString();
+        }
+      }
+    }
+    if (!name.empty()) {
+      files.push_back({name, product});
+    }
+  }
+  const Handle(TCollection_HAsciiString) none = new TCollection_HAsciiString("");
+  const Handle(Interface_InterfaceModel) model = session->Model();
+  for (int i = 1; i <= model->NbEntities(); ++i) {
+    const Handle(Standard_Transient) &entity = model->Value(i);
+    if (const auto document = Handle(StepBasic_Document)::DownCast(entity);
+        !document.IsNull()) {
+      document->SetId(none);
+      document->SetName(none);
+    } else if (const auto external =
+                   Handle(StepBasic_ExternalIdentificationAssignment)::DownCast(entity);
+               !external.IsNull()) {
+      external->SetAssignedId(none);
+      external->SetSource(Handle(StepBasic_ExternalSource)());
+    }
+  }
+  return files;
+}
+
+// The names of `files` whose product came in without a shape. A product with one refers to a
+// drawing or the like.
+std::vector<std::string> missing_files(const std::vector<ExternalFile> &files,
+                                       const Handle(XSControl_WorkSession) & session) {
+  std::vector<std::string> missing;
+  for (const ExternalFile &file : files) {
+    const TopoDS_Shape shape = TransferBRep::ShapeResult(
+        session->TransferReader()->TransientProcess(), file.product);
+    const bool empty = shape.IsNull() || !TopoDS_Iterator(shape).More();
+    if (empty && std::find(missing.begin(), missing.end(), file.name) == missing.end()) {
+      missing.push_back(file.name);
+    }
+  }
+  return missing;
+}
+
+// `solid` moved by `location`. A scale or a mirror goes into its geometry, since the modeling
+// algorithms expect locations that only move, unless the tree is `as_kernel` reads it.
+occara::shape::Shape moved(const TopoDS_Shape &solid, const TopLoc_Location &location,
+                           bool as_kernel) {
+  const TopLoc_Location placed = location * solid.Location();
+  const gp_Trsf trsf = placed.Transformation();
+  if (as_kernel || std::abs(trsf.ScaleFactor() - 1.0) <= TopLoc_Location::ScalePrec()) {
+    return occara::shape::Shape{solid.Moved(location)};
+  }
+  return occara::shape::Shape{
+      BRepBuilderAPI_Transform(solid.Located(TopLoc_Location()), trsf, true).Shape()};
+}
+
+using Indices = NCollection_DataMap<TDF_Label, std::size_t>;
+
+StepOccurrence collect(const TDF_Label &label, StepTree &tree, Indices &indices) {
   TDF_Label part = label;
-  TopLoc_Location placed = location;
+  TopLoc_Location placement;
   if (XCAFDoc_ShapeTool::IsReference(label)) {
     XCAFDoc_ShapeTool::GetReferredShape(label, part);
-    placed = location * XCAFDoc_ShapeTool::GetLocation(label);
+    placement = XCAFDoc_ShapeTool::GetLocation(label);
   }
-  if (XCAFDoc_ShapeTool::IsAssembly(part)) {
+  const std::string name = label_name(label);
+  if (const std::size_t *known = indices.Seek(part)) {
+    return {name, *known, placement};
+  }
+  const std::size_t index = tree.products.size();
+  indices.Bind(part, index);
+  tree.products.emplace_back();
+  StepTreeProduct product;
+  product.name = label_name(part);
+  product.assembly = XCAFDoc_ShapeTool::IsAssembly(part);
+  if (product.assembly) {
     NCollection_Sequence<TDF_Label> components;
     XCAFDoc_ShapeTool::GetComponents(part, components);
     for (int i = 1; i <= components.Length(); ++i) {
-      collect(components.Value(i), placed, model);
+      product.occurrences.push_back(collect(components.Value(i), tree, indices));
     }
-    return;
+  } else {
+    const TopoDS_Shape shape = XCAFDoc_ShapeTool::GetShape(part);
+    for (TopExp_Explorer solid(shape, TopAbs_SOLID); solid.More(); solid.Next()) {
+      product.solids.push_back(moved(solid.Current(), TopLoc_Location(), tree.as_kernel));
+    }
+    for (TopExp_Explorer shell(shape, TopAbs_SHELL, TopAbs_SOLID); shell.More();
+         shell.Next()) {
+      ++product.skipped;
+    }
+    for (TopExp_Explorer face(shape, TopAbs_FACE, TopAbs_SHELL); face.More();
+         face.Next()) {
+      ++product.skipped;
+    }
   }
-  const TopoDS_Shape shape = XCAFDoc_ShapeTool::GetShape(part).Moved(placed);
-  const std::string name = label_name(part);
-  for (TopExp_Explorer solid(shape, TopAbs_SOLID); solid.More(); solid.Next()) {
-    model.solids.push_back(occara::shape::Shape{solid.Current()});
-    model.names.push_back(name);
+  tree.products[index] = std::move(product);
+  return {name, index, placement};
+}
+
+void place(const StepTree &tree, const StepOccurrence &occurrence,
+           const TopLoc_Location &location, StepModel &model) {
+  const StepTreeProduct &product = tree.products[occurrence.product];
+  const TopLoc_Location placed = location * occurrence.placement;
+  for (const StepOccurrence &inner : product.occurrences) {
+    place(tree, inner, placed, model);
   }
-  for (TopExp_Explorer shell(shape, TopAbs_SHELL, TopAbs_SOLID); shell.More();
-       shell.Next()) {
-    ++model.skipped;
+  for (const occara::shape::Shape &solid : product.solids) {
+    model.solids.push_back(moved(solid.shape, placed, tree.as_kernel));
+    model.names.push_back(product.name);
   }
-  for (TopExp_Explorer face(shape, TopAbs_FACE, TopAbs_SHELL); face.More();
-       face.Next()) {
-    ++model.skipped;
-  }
+  model.skipped += product.skipped;
 }
 
 } // namespace
 
-std::unique_ptr<StepModel> read(const std::uint8_t *data, std::size_t len) {
+void StepWatch::reach(double fraction) const {
+  const auto reached = static_cast<std::uint8_t>(std::clamp(fraction, 0.0, 1.0) * 100.0);
+  if (reached > percent) {
+    percent = reached;
+    report(reached);
+  }
+}
+
+std::unique_ptr<StepTree> read_tree(const std::uint8_t *data, std::size_t len,
+                                    const StepWatch &watch, bool as_kernel) {
 #if !defined(__wasm__)
-  const std::lock_guard<std::mutex> lock(translating);
+  std::unique_lock<std::timed_mutex> lock(translating, std::defer_lock);
+  while (!lock.try_lock_for(std::chrono::milliseconds(50))) {
+    if (watch.stopped) {
+      throw StdFail_NotDone("The read was stopped before it started");
+    }
+  }
+  reading = true;
+  const std::unique_ptr<std::atomic<bool>, void (*)(std::atomic<bool> *)> read(
+      &reading, [](std::atomic<bool> *held) { *held = false; });
 #endif
   Handle(XCAFApp_Application) app = XCAFApp_Application::GetApplication();
   Handle(TDocStd_Document) document;
@@ -87,23 +409,35 @@ std::unique_ptr<StepModel> read(const std::uint8_t *data, std::size_t len) {
     reader.SetColorMode(false);
     reader.SetLayerMode(false);
     reader.SetNameMode(true);
-    std::istringstream stream(
-        std::string(reinterpret_cast<const char *>(data), len));
+    WatchedBytes bytes(data, len, watch);
+    std::istream stream(&bytes);
     if (reader.ReadStream("import.step", stream) != IFSelect_RetDone) {
       throw StdFail_NotDone("STEPCAFControl_Reader read no STEP model from the bytes");
     }
+    if (watch.stopped) {
+      throw StdFail_NotDone("The read was stopped while it parsed");
+    }
+    watch.reach(LOADED);
+    auto tree = std::make_unique<StepTree>();
+    const Handle(XSControl_WorkSession) session = reader.Reader().WS();
+    tree->as_kernel = as_kernel;
+    tree->distorts = correct_operators(session->Model(), !as_kernel);
+    clear_unnamed_placements(session->Model());
+    const std::vector<ExternalFile> external = take_external_files(session);
     app->NewDocument("BinXCAF", document);
-    if (!reader.Transfer(document)) {
+    const Handle(TransferProgress) progress = new TransferProgress(watch);
+    if (!reader.Transfer(document, progress->Start()) || watch.stopped) {
       throw StdFail_NotDone("STEPCAFControl_Reader transferred no shapes");
     }
+    tree->missing_files = missing_files(external, session);
     NCollection_Sequence<TDF_Label> shapes;
     XCAFDoc_DocumentTool::ShapeTool(document->Main())->GetFreeShapes(shapes);
-    auto model = std::make_unique<StepModel>();
+    Indices indices;
     for (int i = 1; i <= shapes.Length(); ++i) {
-      collect(shapes.Value(i), TopLoc_Location(), *model);
+      tree->roots.push_back(collect(shapes.Value(i), *tree, indices));
     }
     app->Close(document);
-    return model;
+    return tree;
   } catch (...) {
     if (!document.IsNull()) {
       app->Close(document);
@@ -112,9 +446,22 @@ std::unique_ptr<StepModel> read(const std::uint8_t *data, std::size_t len) {
   }
 }
 
+std::unique_ptr<StepModel> flat(const StepTree &tree) {
+  auto model = std::make_unique<StepModel>();
+  for (const StepOccurrence &root : tree.roots) {
+    place(tree, root, TopLoc_Location(), *model);
+  }
+  return model;
+}
+
 std::vector<std::uint8_t> write(const StepWriter &writer) {
 #if !defined(__wasm__)
-  const std::lock_guard<std::mutex> lock(translating);
+  std::unique_lock<std::timed_mutex> lock(translating, std::defer_lock);
+  while (!lock.try_lock_for(std::chrono::milliseconds(50))) {
+    if (reading) {
+      return {};
+    }
+  }
 #endif
   Handle(XCAFApp_Application) app = XCAFApp_Application::GetApplication();
   Handle(TDocStd_Document) document;

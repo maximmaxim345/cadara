@@ -340,9 +340,11 @@ impl PartWorkspace {
         };
         if self.has_invalid_number(&cx.read(), &draft.item.operation)
             || self.accept_blocker(&draft.item.operation).is_some()
+            || self.new_file_blocks()
         {
             return;
         }
+        let replaced_file = self.take_replaced_file(&cx.read());
         self.release_fields(&cx.read());
         Self::end_preview_hold(cx);
         self.sizes_to_remember = Some((draft.item.id, draft.item.operation));
@@ -351,6 +353,9 @@ impl PartWorkspace {
         Self::commit(cx, |data, cb| {
             if let Some(bytes) = picked_image {
                 cb.add_attachment(bytes);
+            }
+            if let Some(replaced) = replaced_file {
+                replaced.record(data, cb);
             }
             modeling_module::tool::record(writes, data, cb);
         });

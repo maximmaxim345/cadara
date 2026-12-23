@@ -76,3 +76,17 @@ pub fn starts_number(text: &str) -> bool {
     let mut chars = text.chars();
     matches!((chars.next(), chars.next()), (Some(c), None) if c.is_ascii_digit() || c == '.' || c == '-')
 }
+
+/// `bytes` in B, KB, MB or GB, whichever stays under 1000.
+#[must_use]
+pub fn file_size(bytes: usize) -> String {
+    #[allow(clippy::cast_precision_loss)]
+    let mut size = bytes as f64;
+    for unit in ["B", "KB", "MB"] {
+        if size.round() < 1000.0 {
+            return format!("{size:.0} {unit}");
+        }
+        size /= 1000.0;
+    }
+    format!("{size:.1} GB")
+}

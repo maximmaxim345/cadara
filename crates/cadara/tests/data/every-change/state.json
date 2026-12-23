@@ -668,8 +668,14 @@
                 "name": "bb9c5b36726967032d7e26717db65a11cca5e9e7364438c780beb32f0056a80d",
                 "operation": {
                   "Import": {
-                    "attachment": "fe89858a55158b1ae5869bf5efa87179bd73ff443961adca09bf4c66c0e62223",
-                    "file_name": "dbc10022d341ae185b4ea768bd86024f56c1410702e834189bec8a1b4b29279b"
+                    "attachment": "6b420f3dd6f148dd5f7a81aa8ffec03d39a23d7b4e324e5812cd4d3e90dabf68",
+                    "file_name": "f8cfd84a107f01ee9586cbcec3b0635f95f817f6f21caad49cc16b17ff071a12",
+                    "names": "7dcfc0525eecfa177e02d1ac69fe117a3979240f11281cdf0d801e531a9b3c13",
+                    "part": {
+                      "nth": 3,
+                      "product": "70e41df6926ff4ab5dc3b2c08e57e5a850d6b1adcb15ecd636a83bf9e970628e",
+                      "scale": 2.25
+                    }
                   }
                 },
                 "part_number": 1,
@@ -4679,6 +4685,13 @@
       "data": [
         {
           "assembly": {
+            "files": [
+              {
+                "attachment": "2ec07c944c33e83699b0b305fc21af19c618e5349b487a0a2d2c27471b9e8471",
+                "file_name": "0c25c2d3d4d551aa99a5b2db29fec0bb457d5f6c8f8267b67ed7800d999f7124",
+                "id": "a5c54f1a-91db-d8f6-ae09-033a8c9e92c7"
+              }
+            ],
             "instances": [
               {
                 "expressions": [

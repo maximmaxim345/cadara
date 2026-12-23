@@ -233,6 +233,7 @@ impl PartWorkspace {
                 )));
             }
         }
+        lines.extend(self.new_file_lines());
         lines.extend(self.note_lines(cx, step));
         lines
     }
@@ -340,8 +341,10 @@ impl PartWorkspace {
         let blocker = drafting
             .then(|| self.accept_blocker(&step.operation))
             .flatten();
-        let accept = (blocker.is_none() && !self.has_invalid_number(cx, &step.operation))
-            .then_some(Message::Step(StepMessage::AcceptStep));
+        let accept = (blocker.is_none()
+            && !self.new_file_blocks()
+            && !self.has_invalid_number(cx, &step.operation))
+        .then_some(Message::Step(StepMessage::AcceptStep));
         // Above the footer, so the inputs stay in place when a status line or the hint comes or goes.
         let lines = self.step_dialog_lines(cx, &step);
         // A Hole keeps its hint line, so the End face prompt of To face moves no row.
@@ -407,14 +410,7 @@ impl PartWorkspace {
                 }));
             }
             ModelingOperation::Import(import) => {
-                let size = cx
-                    .view
-                    .attachment(import.attachment)
-                    .map_or_else(|| "missing".into(), |file| file_size(file.len()));
-                panel = panel.push(
-                    text(format!("File: {} ({size})", import.file_name))
-                        .size(icara::theme::TEXT_SMALL),
-                );
+                panel = panel.push(self.import_rows(cx, import));
             }
             ModelingOperation::Move(_) => {
                 panel = panel.push(self.pick_field(cx, PickField::MoveBody, &step.operation));
@@ -1206,17 +1202,4 @@ pub fn mode_row<'a>(current: ExtrudeMode) -> iced::Element<'a, Message> {
         seg("New body", ExtrudeMode::NewBody),
     ]
     .into()
-}
-
-/// `bytes` in B, KB, MB or GB, whichever stays under 1000.
-fn file_size(bytes: usize) -> String {
-    #[allow(clippy::cast_precision_loss)]
-    let mut size = bytes as f64;
-    for unit in ["B", "KB", "MB"] {
-        if size.round() < 1000.0 {
-            return format!("{size:.0} {unit}");
-        }
-        size /= 1000.0;
-    }
-    format!("{size:.1} GB")
 }

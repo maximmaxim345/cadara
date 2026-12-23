@@ -1,6 +1,21 @@
 //! Import steps: the solids of a file attached to the project.
 
+use crate::step_error::ImportError;
+use occara::geom::Transformation;
+use occara::shape::Shape;
+use occara::step::{
+    Location, Occurrence, ReadWatch, StepReadError, StepTree, TreeContent, TreeProduct,
+};
+use project::Attachment;
 use serde::{Deserialize, Serialize};
+use std::hash::{Hash, Hasher};
+use std::sync::Arc;
+
+pub(crate) mod names;
+mod revision;
+
+pub use names::ImportNames;
+pub use revision::{compare, FaceCounts, Replacement, Revision};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Import {
@@ -8,4 +23,340 @@ pub struct Import {
     pub attachment: project::AttachmentId,
     /// Name of the imported file.
     pub file_name: String,
+    /// Places mirrored and scaled parts as the file means them, where steps saved before it
+    /// keep them unmirrored and scaled by the inverse, as the kernel reads them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub placed_as_written: bool,
+    /// The part of the file the step brings in, `None` for every solid where the file places it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<FilePart>,
+    /// The [`ImportNames`] of the file, stored as a project attachment once the file was replaced,
+    /// `None` for names by position.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub names: Option<project::AttachmentId>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ImportChange {
+    /// Takes the file, part and names of another import as a whole, so two people replacing a
+    /// file at once never mix them.
+    ReplaceFile(Import),
+}
+
+impl ImportChange {
+    #[must_use]
+    pub const fn undo_name(&self) -> &'static str {
+        match self {
+            Self::ReplaceFile(_) => "Replace file",
+        }
+    }
+}
+
+impl crate::operation::Operation for Import {
+    type Change = ImportChange;
+
+    fn apply_change(&mut self, change: ImportChange) {
+        match change {
+            ImportChange::ReplaceFile(import) => *self = import,
+        }
+    }
+
+    fn changes_to(&self, target: &Self) -> Vec<ImportChange> {
+        if self == target {
+            vec![]
+        } else {
+            vec![ImportChange::ReplaceFile(target.clone())]
+        }
+    }
+}
+
+/// A product of an imported file, a part or an assembly.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct FilePart {
+    /// Its name, empty when the file gives none.
+    pub product: String,
+    /// How many products of the same name the file holds before it.
+    pub nth: u32,
+    #[serde(default, skip_serializing_if = "Scale::is_one")]
+    pub scale: Scale,
+}
+
+impl FilePart {
+    /// The product it names in `tree`.
+    pub(crate) fn of<'t>(&self, tree: &'t StepTree) -> Option<&'t TreeProduct> {
+        tree.product(&self.product, usize::try_from(self.nth).ok()?)
+    }
+}
+
+/// The factor a product is scaled by, negative when it is also mirrored through its origin.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Scale(f64);
+
+impl Scale {
+    /// How far a factor lies from 1 or -1 by rounding alone.
+    const ROUNDING: f64 = 1e-9;
+
+    /// `factor`, as 1 or -1 where it differs from them by rounding.
+    #[must_use]
+    pub fn new(factor: f64) -> Self {
+        let whole = factor.signum();
+        Self(if (factor - whole).abs() <= Self::ROUNDING {
+            whole
+        } else {
+            factor
+        })
+    }
+
+    #[must_use]
+    pub const fn factor(self) -> f64 {
+        self.0
+    }
+
+    #[must_use]
+    pub fn mirrors(self) -> bool {
+        self.0 < 0.0
+    }
+
+    /// Whether it changes the size, mirrored or not.
+    #[must_use]
+    pub fn resizes(self) -> bool {
+        Self(self.0.abs()) != Self::default()
+    }
+
+    #[must_use]
+    pub fn is_one(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+impl Default for Scale {
+    fn default() -> Self {
+        Self(1.0)
+    }
+}
+
+impl Eq for Scale {}
+
+impl Hash for Scale {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.0.to_bits().hash(state);
+    }
+}
+
+/// The products of a file and where it places them, without their shapes.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Outline {
+    /// Every product once, in the order the file places them first.
+    pub products: Vec<OutlineProduct>,
+    /// What the file places outside of any assembly.
+    pub roots: Vec<PlacedProduct>,
+    /// Extent of all solids along X, Y and Z in mm.
+    pub size: [f64; 3],
+    /// Least X, Y and Z of all solids in mm.
+    pub corner: [f64; 3],
+    /// Shells and faces outside any solid, counted where the file places them.
+    pub skipped: usize,
+    /// Names of the other files parts of this one lie in.
+    pub missing_files: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OutlineProduct {
+    /// Empty when the file gives none.
+    pub name: String,
+    /// How many products of the same name come before it.
+    pub nth: u32,
+    pub content: OutlineContent,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum OutlineContent {
+    /// A part and how many solids it has.
+    Part {
+        solids: usize,
+    },
+    Assembly(Vec<PlacedProduct>),
+}
+
+/// A product placed once.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlacedProduct {
+    /// Empty when the file gives none.
+    pub name: String,
+    /// Index into [`Outline::products`].
+    pub product: usize,
+    /// Where the product lies once scaled by `scale`.
+    pub location: Location,
+    pub scale: Scale,
+}
+
+impl Outline {
+    fn new(tree: &StepTree) -> Self {
+        let count = |n: usize| u32::try_from(n).expect("a file holds fewer products");
+        let placed = |occurrences: &[Occurrence]| -> Vec<PlacedProduct> {
+            occurrences
+                .iter()
+                .map(|occurrence| PlacedProduct {
+                    name: occurrence.name.clone().unwrap_or_default(),
+                    product: occurrence.product,
+                    location: occurrence.location,
+                    scale: Scale::new(occurrence.scale),
+                })
+                .collect()
+        };
+        let products = tree.products.iter().enumerate().map(|(index, product)| {
+            let (name, nth) = tree.key(index);
+            OutlineProduct {
+                name: name.to_owned(),
+                nth: count(nth),
+                content: match &product.content {
+                    TreeContent::Part { solids, .. } => OutlineContent::Part {
+                        solids: solids.len(),
+                    },
+                    TreeContent::Assembly(occurrences) => {
+                        OutlineContent::Assembly(placed(occurrences))
+                    }
+                },
+            }
+        });
+        let (mut low, mut high) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+        for (min, max) in tree
+            .flat
+            .solids
+            .iter()
+            .filter_map(|solid| solid.shape.bounding_box())
+        {
+            for axis in 0..3 {
+                low[axis] = low[axis].min(min[axis]);
+                high[axis] = high[axis].max(max[axis]);
+            }
+        }
+        Self {
+            products: products.collect(),
+            roots: placed(&tree.roots),
+            size: std::array::from_fn(|axis| (high[axis] - low[axis]).max(0.0)),
+            corner: low.map(|least| if least.is_finite() { least } else { 0.0 }),
+            skipped: tree.flat.skipped,
+            missing_files: tree.missing_files.clone(),
+        }
+    }
+
+    /// What of this file takes the place of `part` of another one: the part of the same name,
+    /// else the only part there is. `None` when neither exists.
+    #[must_use]
+    pub fn counterpart(&self, part: &FilePart) -> Option<FilePart> {
+        let named = |product: &OutlineProduct| FilePart {
+            product: product.name.clone(),
+            nth: product.nth,
+            scale: part.scale,
+        };
+        let same = self
+            .parts()
+            .find(|product| (&product.name, product.nth) == (&part.product, part.nth));
+        let mut parts = self.parts();
+        let only = parts.next().filter(|_| parts.next().is_none());
+        same.or(only).map(named)
+    }
+
+    /// The parts of the file a step can import.
+    pub fn parts(&self) -> impl Iterator<Item = &OutlineProduct> {
+        self.products.iter().filter(
+            |product| matches!(product.content, OutlineContent::Part { solids } if solids > 0),
+        )
+    }
+}
+
+impl Import {
+    /// What `file`, the attachment of this step, holds as this step reads it.
+    pub(crate) fn contents(&self, file: &Attachment) -> Arc<FileContents> {
+        let contents = contents(file);
+        if self.placed_as_written || !contents.as_ref().as_ref().is_ok_and(|tree| tree.distorts) {
+            return contents;
+        }
+        let old = file.memo(|bytes| {
+            let read = occara::step::read_tree_as_kernel(bytes, &ReadWatch::new());
+            AsKernel(Arc::new(read))
+        });
+        Arc::clone(&old.0)
+    }
+}
+
+/// The contents of a file with mirrored and scaled placements as the kernel reads them.
+struct AsKernel(Arc<FileContents>);
+
+/// What reading an imported file gives.
+pub type FileContents = Result<StepTree, StepReadError>;
+
+/// What `file` holds, read on the first call and kept as long as `file`.
+#[must_use]
+pub fn contents(file: &Attachment) -> Arc<FileContents> {
+    file.memo(|bytes| occara::step::read_tree(bytes, &ReadWatch::new()))
+}
+
+/// Reads `file` ahead of the steps that import it, seen and stopped through `watch`, and says
+/// what it holds, or why no step can. `None` when `watch` stopped it, which keeps nothing.
+#[must_use]
+pub fn read_ahead(file: &Attachment, watch: &ReadWatch) -> Option<Result<Outline, ImportError>> {
+    if let Some(kept) = file.memoized::<FileContents>() {
+        return Some(solids_of(&kept).map(Outline::new));
+    }
+    let read = occara::step::read_tree(file, watch);
+    if matches!(read, Err(StepReadError::Stopped)) {
+        return None;
+    }
+    let kept = file.memo::<FileContents>(|_| read);
+    Some(solids_of(&kept).map(Outline::new))
+}
+
+/// The contents of a file a step can import.
+pub(crate) fn solids_of(contents: &FileContents) -> Result<&StepTree, ImportError> {
+    let tree = contents.as_ref().map_err(|_| ImportError::Unreadable)?;
+    if tree.flat.solids.is_empty() {
+        return Err(if tree.missing_files.is_empty() {
+            ImportError::NoSolids
+        } else {
+            ImportError::OtherFiles(tree.missing_files.clone())
+        });
+    }
+    Ok(tree)
+}
+
+/// The solids an import brings in and the names of their parts.
+pub(crate) type Solids = [(Shape, Option<String>)];
+
+/// The solids of `part` where the part has them, or with `None` every one where the file places it.
+pub(crate) fn solids(
+    contents: &FileContents,
+    part: Option<&FilePart>,
+) -> Result<Vec<(Shape, Option<String>)>, ImportError> {
+    let tree = solids_of(contents)?;
+    let Some(part) = part else {
+        let solids = tree.flat.solids.iter();
+        return Ok(solids
+            .map(|solid| (solid.shape.clone(), solid.name.clone()))
+            .collect());
+    };
+    let product = part.of(tree).ok_or(ImportError::MissingPart)?;
+    let TreeContent::Part { solids, .. } = &product.content else {
+        return Err(ImportError::MissingPart);
+    };
+    if solids.is_empty() {
+        return Err(ImportError::NoSolids);
+    }
+    solids
+        .iter()
+        .map(|solid| {
+            let shape = if part.scale.is_one() {
+                solid.clone()
+            } else {
+                let scaling = Transformation::scaling(part.scale.factor());
+                solid
+                    .transform_op(&scaling)
+                    .shape()
+                    .map_err(|_| ImportError::Kernel)?
+            };
+            Ok((shape, product.name.clone()))
+        })
+        .collect()
 }

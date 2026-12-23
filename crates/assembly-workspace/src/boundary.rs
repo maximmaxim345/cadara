@@ -82,6 +82,8 @@ pub enum PickerMessage {
     InsertAt(DataId, iced::Point),
     Filter(String),
     ToggleFolder(project::Path),
+    /// Asks for a file to import and place instead.
+    FromFile,
     Close,
 }
 
@@ -118,6 +120,8 @@ pub enum DraftMessage {
     Clear(SnapField),
     /// Puts an edge snap on the other face along its edge.
     OtherFace(SnapField),
+    /// Ungrounds the first part of the joint, as an undo step of its own.
+    UngroundFirst,
     /// Text typed into the field of a part parameter, by its id.
     Override(Uuid, String),
     /// A part parameter field took the focus.
@@ -488,6 +492,11 @@ impl AssemblyWorkspace {
             DraftMessage::Activate(field) => self.activate_field(&cx.read(), field),
             DraftMessage::Clear(field) => self.clear_snap(cx, field),
             DraftMessage::OtherFace(field) => self.use_other_face(cx, field),
+            DraftMessage::UngroundFirst => {
+                if let Some(first) = Self::grounded_first(&cx.read()) {
+                    self.toggle_ground(cx, first);
+                }
+            }
             DraftMessage::Override(id, text) => self.type_override(cx, id, text),
             DraftMessage::OverrideFocused => self.typed_override = None,
             DraftMessage::SubmitOverride(id) => {

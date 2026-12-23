@@ -19,7 +19,7 @@ fn round_trip(model: &Arc<BuiltModel>) -> Arc<BuiltModel> {
     let mut writer = Writer::new();
     let index = writer.model(model);
     let (reader, index): (Reader, ModelIndex) =
-        Reader::read(&writer.finish(&index).unwrap()).unwrap();
+        Reader::read(&writer.message(&index).unwrap()).unwrap();
     Arc::clone(reader.model(index).unwrap())
 }
 
@@ -85,6 +85,44 @@ impl Derive for Faces {
     fn to_bytes(&self) -> Vec<u8> {
         self.0.clone()
     }
+}
+
+#[test]
+fn an_assembly_places_the_parts_of_the_messages_before_its_own() {
+    let parts = [two_cubes(), two_cubes()];
+    let place = |part: usize, x: f64| Occurrence {
+        id: Uuid::new_v4(),
+        source: Arc::clone(&parts[part]),
+        placement: Isometry3::translation(x, 0.0, 0.0),
+        grounded: false,
+        shown: true,
+    };
+    let assembly = Arc::new(BuiltModel {
+        occurrences: vec![place(0, 0.0), place(1, 10.0), place(0, 20.0)],
+        ..(*parts[0]).clone()
+    });
+    let mut writer = Writer::new();
+    let messages = [&parts[0], &parts[1], &assembly].map(|model| {
+        let index = writer.model(model);
+        writer.message(&index).unwrap()
+    });
+
+    let mut reader = Reader::default();
+    let read = messages.map(|message| {
+        let index: ModelIndex = reader.take(&message).unwrap();
+        Arc::clone(reader.model(index).unwrap())
+    });
+
+    let placed: Vec<_> = read[2].occurrences.iter().map(|o| &o.source).collect();
+    for (placed, part) in placed.into_iter().zip([0, 1, 0]) {
+        assert!(Arc::ptr_eq(placed, &read[part]));
+    }
+    assert_eq!(
+        read[2].shape.faces().count(),
+        3 * read[0].shape.faces().count()
+    );
+    let named = face_names(&read[2], &read[2].shape);
+    assert!(named.iter().all(Option::is_some));
 }
 
 #[test]

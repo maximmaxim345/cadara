@@ -2,6 +2,7 @@
 //! workspace of the tab on screen.
 
 use crate::project_io::ErrorOn;
+use crate::step_import::Place;
 use crate::{home, App, Message};
 use assembly_workspace::AssemblyWorkspace;
 use part_workspace::PartWorkspace;
@@ -148,8 +149,13 @@ impl App {
 
     /// Routes a workspace message to the workspace of the tab on screen.
     pub(crate) fn update_workspace(&mut self, message: WorkspaceMessage) -> iced::Task<Message> {
-        self.with_workspace(|workspace, lend| workspace.update(lend, message))
-            .map_or_else(iced::Task::none, |task| task.map(Message::Workspace))
+        let task = self
+            .with_workspace(|workspace, lend| workspace.update(lend, message))
+            .map_or_else(iced::Task::none, |task| task.map(Message::Workspace));
+        let Some((path, data)) = self.file_wanted.take() else {
+            return task;
+        };
+        iced::Task::batch([task, self.pick_step(&path, Place::Document(data))])
     }
 
     fn handle_request(&mut self, request: Request) {
@@ -185,6 +191,9 @@ impl App {
             Request::ShowView if self.page().small() => self.show_panels(false),
             Request::ShowDialogInputs | Request::ShowView => {}
             Request::HideDialogPopover => self.sheet.chip_open = false,
+            Request::ImportFile { data } => {
+                self.file_wanted = self.project_path().map(|path| (path.to_path_buf(), data));
+            }
             Request::EditInPlace { instance } => self.edit_in_place(instance),
         }
     }

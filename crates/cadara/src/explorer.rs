@@ -1,6 +1,7 @@
 //! The project page: a file explorer tree of folders and documents.
 
 use crate::home::{Draft, HomeMessage, HomeView, MenuTarget, DRAFT_ID};
+use crate::step_import::Place;
 use crate::workspaces::PART;
 use crate::{App, Message};
 use assembly_module::assembly::InlinePart;
@@ -290,7 +291,7 @@ impl App {
                 }
             }
             E::NewDocument(folder, kind) => return self.new_document(&path, &folder, kind),
-            E::ImportStep(folder) => return self.pick_step(&path, &folder),
+            E::ImportStep(folder) => return self.pick_step(&path, Place::Folder(folder)),
             E::StartNewFolder(parent) => {
                 let taken = |name: &str| {
                     self.project_view_of(&path).is_some_and(|view| {
@@ -517,6 +518,7 @@ impl App {
                 }
             }
         }
+        self.move_step_folder(path, from, to);
         self.home.selected = Some(Item::Folder(to.clone()));
     }
 
@@ -591,21 +593,7 @@ impl App {
                 .map(|d| d.id)
                 .collect(),
         };
-        while let Some(index) = self
-            .tabs
-            .iter()
-            .position(|t| t.path == path && doomed.contains(&t.home().0))
-        {
-            self.close_tab(index);
-        }
-        for id in &doomed {
-            let Some(document) = view.open_document(*id) else {
-                continue;
-            };
-            for data in document.open_data_by_type::<modeling_module::ModelingModule>() {
-                self.preview_guards.forget(path, data.id);
-            }
-        }
+        self.leave_documents(path, &view, &doomed);
         let _ = self.edit_project(path, None, |view, cb| {
             match item {
                 Item::Document(id) => {
@@ -618,11 +606,40 @@ impl App {
             }
             Ok::<(), std::convert::Infallible>(())
         });
+        self.forget_recent(path, &doomed);
+        self.home.selected = None;
+    }
+
+    /// Closes the tabs of the documents `doomed` of the project at `path`, which `view` still shows.
+    pub(crate) fn leave_documents(
+        &mut self,
+        path: &Path,
+        view: &project::ProjectView,
+        doomed: &[project::DocumentId],
+    ) {
+        while let Some(index) = self
+            .tabs
+            .iter()
+            .position(|t| t.path == path && doomed.contains(&t.home().0))
+        {
+            self.close_tab(index);
+        }
+        for id in doomed {
+            let Some(document) = view.open_document(*id) else {
+                continue;
+            };
+            for data in document.open_data_by_type::<modeling_module::ModelingModule>() {
+                self.preview_guards.forget(path, data.id);
+            }
+        }
+    }
+
+    /// Drops the deleted documents `doomed` from the recent ones.
+    pub(crate) fn forget_recent(&mut self, path: &Path, doomed: &[project::DocumentId]) {
         let root = storage::layout::projects_root();
-        if let Err(e) = workspace_kit::ui::library::forget_documents(&root, path, &doomed) {
+        if let Err(e) = workspace_kit::ui::library::forget_documents(&root, path, doomed) {
             self.report_file_error(format!("Updating the recents failed. {e}"));
         }
-        self.home.selected = None;
     }
 
     /// Whether `document` of the shown project no longer holds its primary data.

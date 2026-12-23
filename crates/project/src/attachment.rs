@@ -5,7 +5,7 @@ use std::any::{Any, TypeId};
 use std::collections::HashMap;
 use std::fmt;
 use std::str::FromStr;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// BLAKE3 hash of an attachment's bytes, written as 64 hex digits.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -63,15 +63,71 @@ impl<'de> Deserialize<'de> for AttachmentId {
 /// The bytes of one attachment, with values computed from them.
 pub struct Attachment {
     bytes: Box<[u8]>,
+    id: OnceLock<AttachmentId>,
     memos: Mutex<HashMap<TypeId, Arc<dyn Any + Send + Sync>>>,
 }
 
+/// The bytes of an attachment as a file of the store holds them.
+struct Deflated(Vec<u8>);
+
 impl Attachment {
-    pub(crate) fn new(bytes: Vec<u8>) -> Self {
+    #[must_use]
+    pub fn new(bytes: Vec<u8>) -> Self {
         Self {
             bytes: bytes.into_boxed_slice(),
+            id: OnceLock::new(),
             memos: Mutex::default(),
         }
+    }
+
+    /// The id of the bytes, hashed on the first call.
+    #[must_use]
+    pub fn id(&self) -> AttachmentId {
+        *self.id.get_or_init(|| AttachmentId::of(&self.bytes))
+    }
+
+    /// The value [`Self::memo`] keeps for `T`, `None` before the first call.
+    ///
+    /// # Panics
+    /// Panics when another thread panicked while holding the memo lock.
+    #[must_use]
+    pub fn memoized<T: Any + Send + Sync>(&self) -> Option<Arc<T>> {
+        let memos = self
+            .memos
+            .lock()
+            .expect("no code panics while holding the memo lock");
+        let memo = memos.get(&TypeId::of::<T>()).cloned();
+        drop(memos);
+        memo.map(|memo| {
+            memo.downcast()
+                .expect("memos are keyed by the type they hold")
+        })
+    }
+
+    /// Keeps `deflated`, the bytes [`crate::format::deflate`] makes of these, until
+    /// [`Self::take_deflated`] asks for them.
+    ///
+    /// # Panics
+    /// Panics when another thread panicked while holding the memo lock.
+    pub fn keep_deflated(&self, deflated: Vec<u8>) {
+        self.memo(|_| Deflated(deflated));
+    }
+
+    /// The bytes [`crate::format::deflate`] makes of these, which takes a second per 50 MB in a
+    /// browser unless [`Self::keep_deflated`] kept them.
+    ///
+    /// # Panics
+    /// Panics when another thread panicked while holding the memo lock.
+    #[must_use]
+    pub fn take_deflated(&self) -> Vec<u8> {
+        let kept = self
+            .memos
+            .lock()
+            .expect("no code panics while holding the memo lock")
+            .remove(&TypeId::of::<Deflated>());
+        kept.and_then(|kept| kept.downcast::<Deflated>().ok())
+            .and_then(Arc::into_inner)
+            .map_or_else(|| crate::format::deflate(self), |kept| kept.0)
     }
 
     /// The value `compute` makes from the bytes, kept per type `T` as long as the attachment.
@@ -80,22 +136,17 @@ impl Attachment {
     /// Panics when another thread panicked while holding the memo lock.
     pub fn memo<T: Any + Send + Sync>(&self, compute: impl FnOnce(&[u8]) -> T) -> Arc<T> {
         let key = TypeId::of::<T>();
-        let cached = self
-            .memos
-            .lock()
-            .expect("no code panics while holding the memo lock")
-            .get(&key)
-            .cloned();
-        let memo = cached.unwrap_or_else(|| {
-            let computed: Arc<dyn Any + Send + Sync> = Arc::new(compute(&self.bytes));
-            Arc::clone(
-                self.memos
-                    .lock()
-                    .expect("no code panics while holding the memo lock")
-                    .entry(key)
-                    .or_insert(computed),
-            )
-        });
+        if let Some(memo) = self.memoized() {
+            return memo;
+        }
+        let computed: Arc<dyn Any + Send + Sync> = Arc::new(compute(&self.bytes));
+        let memo = Arc::clone(
+            self.memos
+                .lock()
+                .expect("no code panics while holding the memo lock")
+                .entry(key)
+                .or_insert(computed),
+        );
         memo.downcast()
             .expect("memos are keyed by the type they hold")
     }

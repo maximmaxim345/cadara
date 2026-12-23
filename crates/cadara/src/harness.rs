@@ -1489,10 +1489,45 @@ impl ShellHarness {
             .map(|state| state.view.camera.clone())
     }
 
-    /// The project the tab on screen shows, as it stands.
+    /// The project the tab on screen shows, else the one on the Projects page, as it stands.
     #[must_use]
     pub fn project_view(&self) -> Option<std::sync::Arc<project::ProjectView>> {
-        self.app.project_view_of(&self.app.tab()?.path).cloned()
+        let tab = self.app.tab().map(|tab| tab.path.as_path());
+        let path = tab.or_else(|| self.app.home_view.project_path())?;
+        self.app.project_view_of(path).cloned()
+    }
+
+    /// Imports the STEP `file` into the project the Projects page shows, without the picker.
+    pub fn import_step(&mut self, file: &std::path::Path) {
+        self.app.debug_import_step(file);
+        self.frame();
+    }
+
+    /// Opens `data` of the project of the tab on screen in its own tab, or shows that tab.
+    ///
+    /// # Panics
+    /// Panics when no tab is on screen or no document holds `data`.
+    pub fn open_data(&mut self, data: DataId) {
+        let path = self.app.tab().expect("a tab is on screen").path.clone();
+        let document = self
+            .app
+            .project_view_of(&path)
+            .and_then(|view| view.owner_of(data))
+            .expect("a document holds the data");
+        self.app.open_data(&path, document, data);
+        self.frame();
+    }
+
+    /// Imports the STEP `file` into the document on screen, without the picker.
+    pub fn import_into(&mut self, file: &std::path::Path) {
+        self.app.debug_import_into(file);
+        self.frame();
+    }
+
+    /// Reads the STEP `file` as the new file of the Assembly on screen, without the picker.
+    pub fn replace_assembly(&mut self, file: &std::path::Path) {
+        self.app.debug_replace_file(file);
+        self.frame();
     }
 
     /// The shell's notice, as the tab on screen shows it.
@@ -1740,6 +1775,10 @@ impl ShellHarness {
     /// Presses the key `name` like the debug driver's `key NAME` where no widget takes it.
     pub fn key(&mut self, name: &str) {
         for event in crate::debug_driver::key_press(name, std::iter::empty()) {
+            let page = crate::home::event_message(&event, iced::event::Status::Ignored);
+            if let Some(message) = page {
+                let _ = self.app.update(message);
+            }
             self.event(&event);
         }
     }
@@ -1847,6 +1886,25 @@ impl ShellHarness {
         self.press_at(self.text_center(label), iced::mouse::Button::Left, 2);
     }
 
+    /// Clicks the text `label` of the topmost layer that shows it, like the button of a dialog
+    /// over a page with the same word, as [`Self::click_text`] clicks the lowest one.
+    ///
+    /// # Panics
+    /// Panics when the window shows no text `label`.
+    pub fn click_top_text(&mut self, label: &str) {
+        let mut find = FindText {
+            label,
+            found: None,
+            topmost: true,
+        };
+        self.operate(&mut find);
+        let at = find
+            .found
+            .unwrap_or_else(|| panic!("the window shows no text `{label}`"))
+            .center();
+        self.press_at(at, iced::mouse::Button::Left, 1);
+    }
+
     fn text_center(&self, label: &str) -> iced::Point {
         self.text_bounds(label)
             .unwrap_or_else(|| panic!("the window shows no text `{label}`"))
@@ -1857,7 +1915,11 @@ impl ShellHarness {
     /// also one scrolled out of sight.
     #[must_use]
     pub fn text_bounds(&self, label: &str) -> Option<iced::Rectangle> {
-        let mut find = FindText { label, found: None };
+        let mut find = FindText {
+            label,
+            found: None,
+            topmost: false,
+        };
         self.operate(&mut find);
         find.found
     }
@@ -2097,6 +2159,8 @@ impl iced::advanced::widget::Operation for Texts<'_> {
 struct FindText<'a> {
     label: &'a str,
     found: Option<iced::Rectangle>,
+    /// Finds the last text in the order the layers stack them, else the first one.
+    topmost: bool,
 }
 
 impl iced::advanced::widget::Operation for FindText<'_> {
@@ -2105,7 +2169,7 @@ impl iced::advanced::widget::Operation for FindText<'_> {
     }
 
     fn text(&mut self, _id: Option<&iced::widget::Id>, bounds: iced::Rectangle, text: &str) {
-        if self.found.is_none() && text == self.label {
+        if (self.topmost || self.found.is_none()) && text == self.label {
             self.found = Some(bounds);
         }
     }

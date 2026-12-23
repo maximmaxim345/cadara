@@ -80,6 +80,7 @@ pub enum ModelingChange {
     ToFillet,
     Combine(combine::CombineChange),
     Coil(coil::CoilChange),
+    Import(import::ImportChange),
 }
 
 impl ModelingChange {
@@ -103,6 +104,7 @@ impl ModelingChange {
             Self::ToFillet => "Make fillet",
             Self::Combine(c) => c.undo_name(),
             Self::Coil(c) => c.undo_name(),
+            Self::Import(c) => c.undo_name(),
         }
     }
 
@@ -128,6 +130,7 @@ impl ModelingChange {
             (Self::ReferenceImage(a), Self::ReferenceImage(b)) => kind(a) == kind(b),
             (Self::Combine(a), Self::Combine(b)) => kind(a) == kind(b),
             (Self::Coil(a), Self::Coil(b)) => kind(a) == kind(b),
+            (Self::Import(a), Self::Import(b)) => kind(a) == kind(b),
             _ => false,
         }
     }
@@ -153,6 +156,7 @@ impl Operation for ModelingOperation {
             (Self::ReferenceImage(op), ModelingChange::ReferenceImage(c)) => op.apply_change(c),
             (Self::Combine(op), ModelingChange::Combine(c)) => op.apply_change(c),
             (Self::Coil(op), ModelingChange::Coil(c)) => op.apply_change(c),
+            (Self::Import(op), ModelingChange::Import(c)) => op.apply_change(c),
             (operation @ Self::Fillet(_), ModelingChange::ToChamfer) => {
                 if let Self::Fillet(fillet) = &*operation {
                     if let Some(chamfer) = fillet.to_chamfer() {
@@ -192,6 +196,7 @@ impl Operation for ModelingOperation {
             }
             (Self::Combine(a), Self::Combine(b)) => wrap(a.changes_to(b), ModelingChange::Combine),
             (Self::Coil(a), Self::Coil(b)) => wrap(a.changes_to(b), ModelingChange::Coil),
+            (Self::Import(a), Self::Import(b)) => wrap(a.changes_to(b), ModelingChange::Import),
             (Self::Fillet(a), Self::Chamfer(b)) => a.to_chamfer().map_or_else(Vec::new, |a| {
                 std::iter::once(ModelingChange::ToChamfer)
                     .chain(wrap(a.changes_to(b), ModelingChange::Chamfer))

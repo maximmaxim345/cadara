@@ -874,7 +874,7 @@ switcher next to the panel button, on the Projects page too (5.6).
     subtract, intersect. Pattern by array, linear pattern, rectangular
     pattern. Move by transform, translate, rotate. Datum by plane, work
     plane, construction plane. Image by canvas, picture, photo, reference
-    image.
+    image. Import by step file, stp, insert file.
   - Sketch: Rect by square. Polygon by hexagon. Slot by obround, oblong.
     Offset by inset. Construction by centerline. Project by include,
     convert entities, use. Fillet by round. Chamfer by bevel. Mirror by

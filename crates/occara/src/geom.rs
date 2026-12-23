@@ -758,6 +758,14 @@ pub trait Transformable: Sized {
 pub struct Transformation(pub(crate) cxx::UniquePtr<ffi::Transformation>);
 
 impl Transformation {
+    /// Scaling about the origin, which a negative `factor` also mirrors through it.
+    #[must_use]
+    pub fn scaling(factor: f64) -> Self {
+        let mut transformation = ffi::Transformation_new();
+        ffi::Transformation_scale(transformation.pin_mut(), factor);
+        Self(transformation)
+    }
+
     #[must_use]
     pub fn mirror(axis: &Axis) -> Self {
         let mut transformation = ffi::Transformation_new();

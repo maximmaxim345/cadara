@@ -18,6 +18,12 @@ impl Remote for Wire {
         self.0.lock().unwrap().push((id, request));
     }
 
+    fn read(&self, _id: u64, _file: &[u8], _to_store: bool) {}
+
+    fn drop_read(&self, _id: u64) {}
+
+    fn compare(&self, _id: u64, _request: Vec<u8>) {}
+
     fn restart(&self) {
         self.0.lock().unwrap().clear();
     }
@@ -99,8 +105,8 @@ fn the_desk_lamp_built_in_the_worker_reads_the_source_meshes_the_worker_made() {
                     break;
                 }
                 for (id, request) in sent {
-                    let reply = replica.serve(&request, &reg).unwrap();
-                    assert!(page.land(id, Some(&reply)));
+                    let mut land = |reply: Vec<u8>| assert!(page.land(id, Some(&reply)));
+                    replica.serve(&request, &reg, &mut land).unwrap();
                 }
             }
             let sent = page.shown_ready(&view, *data).unwrap();

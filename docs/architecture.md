@@ -36,7 +36,7 @@ the browser.
 | Crate | Owns |
 |---|---|
 | `cadara` | The app: shell, Projects page, tabs, the list of kinds, the autosave loop, import, debug driver, web glue |
-| `workspace-kit` | What the shell and both workspaces share: the kinds of document and what the shell lends a workspace, the settings of the projects folder and reopening the drafts of its recovery file, background work, Section, Measure and Interference, export, the free part of the view, value boxes, the Parameters panel, undo notices |
+| `workspace-kit` | What the shell and both workspaces share: the kinds of document and what the shell lends a workspace, the settings of the projects folder and reopening the drafts of its recovery file, background work, reading and comparing STEP files, Section, Measure and Interference, export, the free part of the view, value boxes, the Parameters panel, undo notices |
 | `part-workspace` | The Part workspace: steps, sketches, the Design tree, the Parts and Parameters panels |
 | `assembly-workspace` | The Assembly workspace: inserting, moving and joining parts, the Parts, Joints and Parameters panels |
 | `modeling-module` | Part data: steps, the walk that builds them, topological names, sketches, drafts |
@@ -47,7 +47,7 @@ the browser.
 | `computegraph` (+ `computegraph_macros`) | Cached DAG of typed nodes, background node outputs |
 | `assembly-module` | Assembly data: instances, joints, inline parts, the assembly build |
 | `model-cache` | Built models shared by tabs, thumbnails and export, background and worker builds |
-| `model-io` | STL and 3MF export of solids, Measure's quantities and the document a STEP file imports as, without a UI |
+| `model-io` | STL and 3MF export of solids, Measure's quantities and the documents a STEP file imports as, without a UI |
 | `storage` | The projects root and its project folders on disk and in the browser's IndexedDB: folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI |
 | `model-mesh` | The mesh of a built model with its faces and edges named for picking, and the mesh cache, without a UI |
 | `scene` | What a renderer draws of a shown model (source meshes, occurrences, a material slot per body, clip planes, the view) and the depth convention of the overlays, without a UI |
@@ -150,6 +150,7 @@ flowchart TD
     model-cache --> occara
     model-cache --> model-mesh
     storage --> project
+    model-io --> assembly-module
     model-io --> modeling-module
     model-io --> occara
     model-io --> project
@@ -432,7 +433,10 @@ The complete list found, since it is the part most likely to matter:
   and decoding the meshes the worker sends.
 
 What does not run there: walks (natively on build threads, on the web in
-the worker) and, natively, meshing of built models.
+the worker), reading a picked STEP file and comparing it with the imports it
+replaces (the same, `crates/workspace-kit/src/step_file.rs`, `Replica::read`,
+`Replica::compare`) and, natively, meshing
+of built models.
 
 ## 3. The areas
 
@@ -729,9 +733,11 @@ work budget (`conflicts.rs`). Profiles and regions come from
 `sketch-patterns.md`, `sketch-polygons.md`, `sketch-fillets.md`,
 `sketch-offset.md`.
 
-**Transfer.** `src/transfer.rs` writes built models as one kernel compound
+**Transfer.** `src/transfer.rs` writes built models as kernel compounds
 plus JSON, so the web worker can hand them to the page with shared
-subshapes kept shared.
+subshapes kept shared. It writes several messages in a row: a model names the
+sources of its occurrences in the messages before its own, and an assembly
+is put together from them on reading (`occurrence::placed_together`).
 
 ### 3.4 Assembly module (`crates/assembly-module`)
 
@@ -1270,8 +1276,9 @@ through the parts (`overlay_layer/ghosts.rs`).
   `storage::fs::Store`, a trait over paths: read, the atomic write, the
   write of a file only while none is there (`create_file`), the
   guarded write of a log with its base `Revision` and backup (`take_changed`
-  reports refusals), lists, folders, moves, deletes and the Trash, blobs for
-  attachments (`write_blob`, `request_blob` and `take_blobs`, `read_blob`),
+  reports refusals, `found_missing` that the log was deleted meanwhile), lists, folders, moves, deletes and the Trash, blobs for
+  attachments (`write_blob`, `request_blob` and `take_blobs`, `read_blob`,
+  and `storage::unused`, which removes those no saved file names),
   and `poll_writes` and `busy` for writes that land later. Logs, the
   recovery file, thumbnails and `.library/state.json` are files to it.
   `DiskStore` (`fs/disk.rs`) writes the file system, `BrowserStore`
@@ -1315,11 +1322,16 @@ through the parts (`overlay_layer/ghosts.rs`).
   app (`draft.opening`). Spec:
   `docs/specs/saved-format.md` section 7.
 - **Import and export.** `project_io.rs` (projects and `.cadara` archives),
-  `step_import.rs` (the file picker), and export (STEP, STL, 3MF) in the
+  `step_import.rs` (the file picker and the reads ahead of an import), and export (STEP, STL, 3MF) in the
   `export.rs` of `workspace-kit`, `part-workspace` and `assembly-workspace`,
   with the STL and 3MF writers in
-  `crates/model-io/src/mesh_export.rs` and the document a STEP file
-  imports as in `crates/model-io/src/step_import.rs` (`add_document`).
+  `crates/model-io/src/mesh_export.rs` and the documents a STEP file
+  imports as in `crates/model-io/src/step_import.rs` (`add_document` for one
+  Part, `add_assembly` for an Assembly, which `step_dialog.rs` asks about,
+  `add_step` and `add_instance` for a file imported into an open document,
+  which its workspace asks for with `Request::ImportFile`). `replace_file.rs`
+  compares a new file with an imported Assembly and records
+  `step_import::replace::Plan`, which pairs parts and placements of both files.
 - **Builds and notices.** `builds.rs` (the model cache of a project and the
   landing of builds) on `background.rs` of `workspace-kit` (threads, wake,
   exit with `_exit` while build threads still run in the kernel), `build_notice.rs` (the
@@ -1450,14 +1462,15 @@ linear memory, so everything crosses as bytes. A request is the view changes
 data some section of which changed, whole, then the new attachments)
 followed by the build key and halts as JSON (`ModelCache::dispatch`,
 `crates/model-cache/src/remote.rs`). The worker applies them to its replica
-(`Replica::serve`), builds, and replies with every entry it built, its
+(`Replica::serve`), builds, and replies with a message per entry it built, its
 sources first: the kernel compound with the named subshapes
 (`crates/modeling-module/src/transfer.rs`), the mesh the worker's cache made
 (`model_mesh::rich_mesh::mesh_with`) and the record of what the build read. Both
 directions post a `Uint8Array` whose buffer is transferred, not copied, and
 each side copies it into or out of its own wasm memory. The page decodes the
-reply (`ModelCache::land`) and checks the reads against its own views like
-a build of its own. On the desktop none of this happens: build threads
+messages over several frames (`take_replies` in `worker.rs`,
+`ModelCache::land`), keeps the entries once the last one came and checks the
+reads against its own views like a build of its own. On the desktop none of this happens: build threads
 share the page's memory and take the `Arc<ProjectView>` and the built
 models directly. `crates/cadara/index.html` refuses browsers without
 wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
@@ -2084,7 +2097,8 @@ a test in `crates/occara/tests/`, under "Working with OpenCASCADE" in
 - `crates/modeling-module/tests/<kind>.rs`: the build, its errors, and its
   names after an edit and a rebuild.
 - `crates/cadara/tests/every_change.rs` fails until its log holds a line
-  using each new variant (`CADARA_RECORD=1` adds them).
+  using each new variant (`CADARA_RECORD=1` adds them, and numbers the
+  lines of two branches after a merge conflict, as the test's comment says).
 - A baseline project using the step in `crates/cadara/tests/data/baselines/`,
   listed in `crates/cadara/tests/baselines.rs`, with its replay record in
   `crates/replay-check/tests/data/replay/`, listed in
@@ -2391,8 +2405,10 @@ in `crates/part-workspace` and `crates/assembly-workspace`, and the
   below them.
 - Export and Measure: `model_io::mesh_export` (`Triangles`, `stl`,
   `three_mf`), `occara::step::write` and `model_io::measure`.
-- Import: `model_io::step_import::add_document` records a STEP file as a
-  new Part document whose Import step holds it as an attachment.
+- Import: `model_io::step_import::add_assembly` records a STEP file as an
+  Assembly and its Parts, `add_document` as a
+  new Part document whose Import step holds it as an attachment, and
+  `step_import::replace::Plan` plans and records a new file for an Assembly.
 - Draw and pick: a `scene::Scene` of `scene::Geometry::of` the mesh
   (section 7.5), picked against its world triangles and named by the
   mesh's `faces`. The view's own picking is in `modeling-workspace`, a UI

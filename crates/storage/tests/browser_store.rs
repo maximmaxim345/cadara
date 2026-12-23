@@ -11,8 +11,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use storage::files::{create_project_folder, Autosave};
 use storage::fs::{self, OtherTab};
-use storage::layout::{backups_dir, log_path};
+use storage::layout::{attachment_path, backups_dir, log_path};
 use storage::recovery::KeptDraft;
+use storage::unused::{Swept, FRESH};
 use uuid::Uuid;
 use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 
@@ -337,4 +338,115 @@ async fn two_tabs_creating_one_file_both_get_what_the_first_stored() {
     fs::store().load().await;
     assert_eq!(fs::store().read(&file).unwrap(), b"third");
     assert_eq!(fs::store().read(&kept).unwrap(), b"first");
+}
+
+#[wasm_bindgen_test]
+async fn a_sweep_deletes_the_blobs_no_stored_project_names() {
+    wasm_libc::init();
+    let day = FRESH;
+    // Another tab, whose mirror knows nothing of the project, sweeps.
+    let mut sweeper = OtherTab::new();
+    fs::swap_tab(&mut sweeper);
+    fs::store().load().await;
+    fs::swap_tab(&mut sweeper);
+    fs::store().load().await;
+    let root = PathBuf::from("/sweep");
+    let reg = registry(false);
+    let mut project = Project::new();
+    let mut cb = ChangeBuilder::from(&project);
+    let named = cb.add_attachment(b"named".to_vec());
+    project.apply_changes(cb, &reg).unwrap();
+    let unused = project::AttachmentId::of(b"unused");
+    for (id, bytes) in [(named, &b"named"[..]), (unused, &b"unused"[..])] {
+        let path = attachment_path(&root, id);
+        fs::store().write_blob(&path, bytes).unwrap();
+    }
+    let path = root.join("Winch");
+    create_project_folder(&path, &project, &reg).unwrap();
+    stored().await;
+
+    fs::swap_tab(&mut sweeper);
+    let now = storage::layout::now_secs();
+    let held = async |id| {
+        let path = attachment_path(&root, id);
+        fs::store().read_blob(&path).await.is_ok()
+    };
+    assert_eq!(
+        fs::sweep_unused(&root, now).await.unwrap(),
+        Swept::default()
+    );
+    let swept = fs::sweep_unused(&root, now + 2 * day).await.unwrap();
+    assert_eq!((swept.set_aside, swept.deleted), (1, 0));
+    let swept = fs::sweep_unused(&root, now + 31 * day).await.unwrap();
+    assert_eq!(swept, Swept::default());
+    assert!(held(unused).await, "its project may still be open");
+    let swept = fs::sweep_unused(&root, now + 33 * day).await.unwrap();
+    assert_eq!((swept.set_aside, swept.deleted), (0, 1));
+    assert!(held(named).await && !held(unused).await);
+
+    // A project of a newer version may name any of them.
+    fs::swap_tab(&mut sweeper);
+    fs::store()
+        .write_blob(&attachment_path(&root, unused), b"unused")
+        .unwrap();
+    fs::store()
+        .write_atomic(&log_path(&path), b"CADARA\xff\xff newer")
+        .unwrap();
+    stored().await;
+    assert!(fs::sweep_unused(&root, now + 2 * day).await.is_err());
+    assert!(held(named).await && held(unused).await);
+    fs::store().remove_dir_all(&path).unwrap();
+    stored().await;
+}
+
+#[wasm_bindgen_test]
+async fn a_tab_still_open_stores_the_files_of_a_project_another_tab_deleted() {
+    wasm_libc::init();
+    let root = storage::layout::projects_root();
+    let path = root.join(format!("Open {}", Uuid::new_v4()));
+    let bytes = Uuid::new_v4().to_string().into_bytes();
+    let reg = registry(false);
+    let mut project = Project::new();
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    let data = view
+        .create_document::<ModelingModule>(&mut cb, "/Part".try_into().unwrap())
+        .primary;
+    let file = cb.add_attachment(bytes.clone());
+    project.apply_changes(cb, &reg).unwrap();
+    fs::store().load().await;
+    storage::layout::store_attachment(&root, file, &bytes).unwrap();
+    create_project_folder(&path, &project, &reg).unwrap();
+    stored().await;
+    let mut writer = Writer::open(&path, data, registry(false));
+    writer.project.insert_attachment(file, bytes).unwrap();
+    writer.autosave.note_stored(file);
+
+    let mut other = OtherTab::new();
+    fs::swap_tab(&mut other);
+    fs::store().load().await;
+    fs::store().remove_dir_all(&path).unwrap();
+    stored().await;
+    let (now, blob) = (storage::layout::now_secs(), attachment_path(&root, file));
+    fs::sweep_unused(&root, now + 2 * FRESH).await.unwrap();
+    assert!(fs::store().read_blob(&blob).await.is_ok());
+    fs::sweep_unused(&root, now + 33 * FRESH).await.unwrap();
+    assert!(fs::store().read_blob(&blob).await.is_err());
+
+    fs::swap_tab(&mut other);
+    writer.add_sketch("Still here");
+    stored().await;
+    assert!(writer.autosave.pending(), "the file is to be stored again");
+    let view = Arc::new(writer.project.create_view(&writer.reg).unwrap());
+    let polled = web_time::Instant::now();
+    writer
+        .autosave
+        .poll(&writer.project, &view, &writer.reg, polled);
+    stored().await;
+    assert!(fs::store().read_blob(&blob).await.is_ok());
+    assert_eq!(steps(&in_storage(&path).await, data), ["Still here"]);
+    fs::sweep_unused(&root, now + 66 * FRESH).await.unwrap();
+    assert!(fs::store().read_blob(&blob).await.is_ok());
+    fs::store().remove_dir_all(&path).unwrap();
+    stored().await;
 }

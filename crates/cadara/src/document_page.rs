@@ -112,7 +112,7 @@ impl App {
             if sheet_shown {
                 None
             } else {
-                self.build_notice(true)
+                self.busy_notice(true)
             },
             notice_bottom,
         );
@@ -194,6 +194,11 @@ impl App {
             (dialog, None)
         };
         let blocker = modal.then(|| shield(container(space()).width(Fill).height(Fill)));
+        // A file asks how to import it above everything of the page but menus.
+        let importing = self.step_dialog();
+        let import_blocker = importing
+            .is_some()
+            .then(|| shield(container(space()).width(Fill).height(Fill)));
         let switcher_left = if page.dims() {
             page.drawer_width() + FLOAT_MARGIN
         } else {
@@ -230,6 +235,10 @@ impl App {
             .chain(panels.overlays.into_iter().map(map))
             .chain([container(blocker).into(), self.in_safe_area(modal_dialog)])
             .chain(history_above.map(|layer| self.in_safe_area(layer)))
+            .chain([
+                container(import_blocker).into(),
+                self.in_safe_area(importing),
+            ])
             .chain(above.into_iter().map(|layer| self.in_safe_area(layer)))
             .chain([self.row_drag_layer()])
             .fold(stack![viewport_shader], iced::widget::Stack::push)

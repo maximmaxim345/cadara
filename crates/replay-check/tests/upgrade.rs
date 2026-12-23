@@ -255,7 +255,7 @@ fn an_upgraded_copy_writes_the_entries_of_the_recorded_copy() {
         .as_object()
         .expect("module versions")
         .values()
-        .all(|version| version == 2));
+        .all(|version| version.as_u64() >= Some(2)));
 
     let (copy, other, old) = (entries(&copy), entries(&other), entries(&baseline));
     assert_eq!(copy.len(), other.len());

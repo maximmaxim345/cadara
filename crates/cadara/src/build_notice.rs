@@ -12,9 +12,22 @@ const SHOW_AFTER: Duration = Duration::from_millis(300);
 const STOP_AFTER: Duration = Duration::from_secs(2);
 
 impl App {
+    /// The notices of the files being read above that of a long build.
+    pub(crate) fn busy_notice(&self, shielded: bool) -> Option<iced::Element<'_, Message>> {
+        match (self.read_notice(shielded), self.build_notice(shielded)) {
+            (Some(reading), Some(building)) => Some(
+                iced::widget::column![reading, building]
+                    .spacing(8)
+                    .align_x(iced::Alignment::Center)
+                    .into(),
+            ),
+            (reading, building) => reading.or(building),
+        }
+    }
+
     /// The notice of the build of the tab on screen once it ran [`SHOW_AFTER`]. A `shielded`
     /// notice keeps presses from what lies under it, its Stop takes its own either way.
-    pub(crate) fn build_notice(&self, shielded: bool) -> Option<iced::Element<'_, Message>> {
+    fn build_notice(&self, shielded: bool) -> Option<iced::Element<'_, Message>> {
         let data = self.tab()?.data;
         let view = self.shown_view();
         let progress = self.model_cache.progress(view, data)?;
@@ -22,7 +35,8 @@ impl App {
         if running < SHOW_AFTER {
             return None;
         }
-        let step = progress.step.and_then(|step| {
+        let step = progress.step.filter(|_| progress.taken.is_none());
+        let step = step.and_then(|step| {
             let name = step_name(view, step)?;
             Some(if step.part == data {
                 name
@@ -38,10 +52,11 @@ impl App {
         } else {
             "Stop shows the model from before this change."
         };
-        let building = step.map_or_else(
-            || "Building the model".to_owned(),
-            |name| format!("Building {name}"),
-        );
+        let building = match (progress.taken, step) {
+            (Some((taken, parts)), _) => format!("Loading part {taken} of {parts}"),
+            (None, Some(name)) => format!("Building {name}"),
+            (None, None) => "Building the model".to_owned(),
+        };
         let body = |text: String| {
             iced::widget::text(text)
                 .size(icara::theme::TEXT_BODY)
