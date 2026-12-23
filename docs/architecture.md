@@ -1205,6 +1205,11 @@ through the parts (`overlay_layer/ghosts.rs`).
   no tab and no Projects page shows it (`release_unused_projects`,
   `project_io.rs`), which drops its model cache and, on the web, ends its
   worker. An open draft also survives the closed tab in session data.
+- **Closed tabs.** `App::close_tab` keeps the project folder, document, data
+  and index of each closed tab in `TabStrip::closed`, for the session only.
+  `App::reopen_closed` (`src/reopen.rs`) opens the last one that is still
+  there. The list follows a renamed project like the tabs (`follow_tabs`)
+  and data that moved into another document (`close_vanished_tabs`).
 - **Pages and layout.** `home.rs` and `explorer.rs` are the Projects page,
   `document_page.rs` stacks the viewport under the header, panels and
   dialogs (a modal one above a blocker, with only Undo and Redo above

@@ -273,7 +273,19 @@ Two search surfaces, as the mockups draw both:
   again when the document opens, also after a restart (`saved-format.md`
   section 7). After closing, the tab to the right becomes active (the left
   one if it was last, `Projects` if none).
-- Ctrl/Cmd+Shift+T reopens the last closed document.
+- Ctrl/Cmd+Shift+T opens the document closed last again, at its old place in
+  the tab bar, and shows it. Each further press goes one back through those
+  closed since the app started. Its project opens first when it was closed
+  too, and a project this app renamed or moved is followed. A document
+  deleted since is passed over, and one opened again some other way is no
+  longer a closed one. An Assembly closed while it edited a part in place
+  comes back as the Assembly, and a document in History in the present.
+- A right click or a long press on a document tab opens its menu with
+  `Close` and `Reopen closed document`, which does the same as the key. On
+  the Projects tab and the empty part of the bar the menu holds only
+  `Reopen closed document`. With nothing to reopen the entry is greyed and
+  says "No closed document to reopen". Esc closes the menu. On Compact and
+  Phone the entry ends the document switcher's list (`ux-core.md` 5.4).
 - Ctrl/Cmd+Tab and Ctrl/Cmd+Shift+Tab cycle tabs, Ctrl/Cmd+1..9 jump.
 - Drag a document tab horizontally to reorder (4 px threshold, insertion gap
   animates). Esc cancels.
@@ -322,7 +334,7 @@ documents with close, reorder, overflow shrink, unified `New document`, Parts
 panel link badges.
 
 Phase 2: drag to move in the explorer, tags and tag filter, descriptions
-editing everywhere, `Move to collection`, reopen closed tab, overflow menu,
+editing everywhere, `Move to collection`, overflow menu,
 per-user expanded folder state, recent dropdown `⟲`.
 
 Out of scope: collection members and roles (needs accounts), sharing, trash

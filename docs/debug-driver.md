@@ -698,7 +698,9 @@ then `msg draft:<name>` and `msg submitdraft`), `msg delcollection:<name>` (asks
 row), `msg opendoc:<n>` (n-th document of the shown project by name),
 `msg opendata:<n>` (n-th data of the document on screen, in its tab),
 `msg nav:<breadcrumb index>`, `msg home`, `msg tab:<n>` (0 is Projects),
-`msg closetab:<n>`, `msg draft:<text>` and `msg submitdraft` for in-place
+`msg closetab:<n>`, `msg reopentab` (opens the document closed last again),
+`msg switcher` (opens or closes the document switcher's list on Compact and
+Phone), `msg draft:<text>` and `msg submitdraft` for in-place
 name fields (`_` types a space), `msg leavedraft` (a press outside the field
 of a new collection, project or folder, or of a collection being renamed), `msg search:<text>`, `msg searchdown` and
 `msg searchenter` for the header search. `msg exportproject:<n>:<path>`
