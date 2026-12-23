@@ -683,6 +683,10 @@ impl PartWorkspace {
         let bounds = cx.viewport.bounds();
         let world_per_px = f64::from(state.view.camera.world_per_pixel(bounds.height.max(1.0)));
         let placed = placed.or_else(|| {
+            // An angle has one spot, and working out the boxes of every value costs too much per value
+            if ruler.measure == Measure::Angle {
+                return None;
+            }
             dimension_layout::ruler_spot(
                 ruler,
                 world_per_px,
