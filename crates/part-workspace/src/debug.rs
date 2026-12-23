@@ -1157,7 +1157,7 @@ impl PartWorkspace {
                     "profiles" => PickField::Profiles,
                     "endface" => PickField::EndFace,
                     "edges" => PickField::Edges,
-                    "faces" => PickField::OpenFaces,
+                    "faces" => PickField::Faces,
                     "axis" => PickField::Axis,
                     "centers" => PickField::Centers,
                     "references" => PickField::References,

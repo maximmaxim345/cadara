@@ -459,7 +459,7 @@ impl PartWorkspace {
                 }
             }
             ModelingOperation::Shell(_) => {
-                panel = panel.push(self.pick_field(cx, PickField::OpenFaces, &step.operation));
+                panel = panel.push(self.pick_field(cx, PickField::Faces, &step.operation));
                 panel = panel.push(self.number_fields(cx, &step.operation));
             }
             ModelingOperation::Revolve(revolve) => {

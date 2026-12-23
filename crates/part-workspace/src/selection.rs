@@ -41,7 +41,7 @@ pub enum PickField {
     Profiles,
     EndFace,
     Edges,
-    OpenFaces,
+    Faces,
     /// The axis of a Revolve or Coil, or the axis or direction of a Pattern.
     Axis,
     Centers,
@@ -72,7 +72,7 @@ impl PickField {
             }
             Self::Profiles | Self::Sections => PickMode::Regions,
             Self::EndFace => PickMode::FacesOrDatums,
-            Self::OpenFaces
+            Self::Faces
             | Self::Features
             | Self::Bodies
             | Self::MoveBody
@@ -112,7 +112,7 @@ impl PickField {
             ) => Self::Edges,
             WalkError::Shell(
                 ShellError::MissingFace | ShellError::FaceWithHoles | ShellError::SmoothOpening,
-            ) => Self::OpenFaces,
+            ) => Self::Faces,
             WalkError::Profile(ProfileError::Extent(
                 ExtentError::MissingEndFace
                 | ExtentError::MissingEndDatum
@@ -268,7 +268,7 @@ impl PickField {
             Self::Profiles => "Profiles",
             Self::EndFace => "End face",
             Self::Edges => "Edges",
-            Self::OpenFaces => "Faces to remove",
+            Self::Faces => "Faces to remove",
             Self::Axis
                 if matches!(
                     operation,
@@ -309,7 +309,7 @@ impl PickField {
             Self::Sections => "Pick a region per sketch",
             Self::Centerline => "Optional, pick a sketch curve",
             Self::Edges => "Pick edges",
-            Self::OpenFaces => "Pick faces",
+            Self::Faces => "Pick faces",
             Self::Axis => "Pick a line, edge or face",
             Self::Centers => "Pick a face or sketch points",
             Self::References => "Pick straight edges",
@@ -356,7 +356,7 @@ impl PickField {
             },
             Self::Plane => "Pick the plane.",
             Self::SecondPlane => "Pick the second plane.",
-            Self::OpenFaces => "Pick the faces to remove.",
+            Self::Faces => "Pick the faces to remove.",
             Self::MoveBody => "Pick a face of the body to move.",
             Self::Target => "Pick the target body.",
             Self::Tools => "Pick the tool bodies.",
@@ -376,7 +376,7 @@ impl PickField {
             }),
             ModelingOperation::Hole(_) => Some(Self::Centers),
             ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_) => Some(Self::Edges),
-            ModelingOperation::Shell(_) => Some(Self::OpenFaces),
+            ModelingOperation::Shell(_) => Some(Self::Faces),
             ModelingOperation::Move(_) => Some(Self::MoveBody),
             ModelingOperation::Combine(_) => Some(Self::Target),
             _ => None,
@@ -421,7 +421,7 @@ impl PickField {
                 fields
             }
             ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_) => vec![Self::Edges],
-            ModelingOperation::Shell(_) => vec![Self::OpenFaces],
+            ModelingOperation::Shell(_) => vec![Self::Faces],
             ModelingOperation::Datum(d) => match d.kind {
                 DatumKind::Offset => vec![Self::Plane],
                 DatumKind::Angle { .. } => vec![Self::Plane, Self::Axis],
@@ -513,7 +513,7 @@ impl PickField {
                 let ChamferTarget::Edges(edges) = &c.target;
                 count(edges.len(), "edge", "edges")
             }
-            (Self::OpenFaces, ModelingOperation::Shell(s)) => count(s.faces.len(), "face", "faces"),
+            (Self::Faces, ModelingOperation::Shell(s)) => count(s.faces.len(), "face", "faces"),
             (Self::MoveBody, ModelingOperation::Move(m)) => {
                 m.body.as_ref().map(|_| "1 body".into())
             }
@@ -546,7 +546,7 @@ impl PickField {
             (Self::Edges, ModelingOperation::Chamfer(c)) => {
                 c.target = ChamferTarget::Edges(vec![]);
             }
-            (Self::OpenFaces, ModelingOperation::Shell(s)) => s.faces.clear(),
+            (Self::Faces, ModelingOperation::Shell(s)) => s.faces.clear(),
             (Self::Profiles, ModelingOperation::Revolve(r)) => {
                 r.regions = RegionSelection::Regions(vec![]);
             }
@@ -665,7 +665,7 @@ impl PickField {
                     .selected
                     .extend(edges.iter().map(|r| to_pick(r, SubshapeKind::Edge)));
             }
-            (Self::OpenFaces, ModelingOperation::Shell(s)) => {
+            (Self::Faces, ModelingOperation::Shell(s)) => {
                 state
                     .view
                     .selected
@@ -1074,7 +1074,7 @@ impl PickField {
                 let ChamferTarget::Edges(current) = &c.target;
                 c.target = ChamferTarget::Edges(refs(state, SubshapeKind::Edge, current));
             }
-            (Self::OpenFaces, ModelingOperation::Shell(s)) => {
+            (Self::Faces, ModelingOperation::Shell(s)) => {
                 s.faces = refs(state, SubshapeKind::Face, &s.faces);
             }
             (Self::MoveBody, ModelingOperation::Move(m)) => {
