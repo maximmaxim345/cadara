@@ -6,7 +6,7 @@ use crate::oplog::{LogEntry, LogPayload};
 use crate::private::Private;
 use crate::replay::{Replay, Upto};
 use crate::snapshots::Key;
-use crate::{ModuleRegistry, Project, ProjectView, ProjectViewError};
+use crate::{BranchId, ModuleRegistry, Project, ProjectView, ProjectViewError};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -42,6 +42,21 @@ impl Project {
         point: Option<LogKey>,
         user_state: UserStateAt,
     ) -> Result<Self, ProjectViewError> {
+        self.read_only_on(reg, self.branch, point, user_state)
+    }
+
+    /// The same as [`Project::read_only_at`] for `branch`, which need not be the open one: the
+    /// copy shows that branch.
+    ///
+    /// # Errors
+    /// Returns an error if a module the log uses is not registered.
+    pub fn read_only_on(
+        &self,
+        reg: &ModuleRegistry,
+        branch: BranchId,
+        point: Option<LogKey>,
+        user_state: UserStateAt,
+    ) -> Result<Self, ProjectViewError> {
         let key_of = |entry: &LogEntry| (entry.lamport, entry.session);
         let cut: Option<Key> = point
             .map(|point| (point.lamport, point.session))
@@ -53,7 +68,9 @@ impl Project {
             .cloned()
             .collect();
         log.sort_by_key(key_of);
-        let replay = cut.map(|cut| self.replay_browsing(reg, cut)).transpose()?;
+        let replay = cut
+            .map(|cut| self.replay_browsing(reg, branch, cut))
+            .transpose()?;
         if user_state == UserStateAt::Present {
             let mut later: Vec<LogEntry> = self
                 .log
@@ -85,7 +102,7 @@ impl Project {
             user: self.user,
             session: None,
             name: self.name.clone(),
-            branch: self.branch,
+            branch,
             lamport_clock: self.lamport_clock,
             log,
             private,
@@ -105,7 +122,7 @@ impl Project {
         Ok(copy)
     }
 
-    /// A view of this project right after the entry at `point`, with no session and no shared data,
+    /// A view of `branch` right after the entry at `point`, with no session and no shared data,
     /// to compare a point with the one before it. It shares the replay snapshots kept for
     /// [`Project::read_only_at`] and costs no copy of the log.
     ///
@@ -114,31 +131,30 @@ impl Project {
     pub fn view_right_after(
         &self,
         reg: &ModuleRegistry,
+        branch: BranchId,
         point: LogKey,
     ) -> Result<ProjectView, ProjectViewError> {
-        let replay = self.replay_browsing(reg, (point.lamport, point.session))?;
+        let replay = self.replay_browsing(reg, branch, (point.lamport, point.session))?;
         Ok(self.view_of(reg, replay.state.into_view(reg), self.user))
     }
 
     /// Replays the log up to `cut` through the snapshots kept for browsing the history.
-    fn replay_browsing(&self, reg: &ModuleRegistry, cut: Key) -> Result<Replay, ProjectViewError> {
+    fn replay_browsing(
+        &self,
+        reg: &ModuleRegistry,
+        branch: BranchId,
+        cut: Key,
+    ) -> Result<Replay, ProjectViewError> {
         let mut line = self
             .snapshots
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .take_browsing(self.branch, self.user, reg);
-        let replay = Replay::full(
-            &self.log,
-            reg,
-            self.user,
-            self.branch,
-            Upto::Key(cut),
-            &mut line,
-        );
+            .take_browsing(branch, self.user, reg);
+        let replay = Replay::full(&self.log, reg, self.user, branch, Upto::Key(cut), &mut line);
         self.snapshots
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .put_browsing(self.branch, self.user, line);
+            .put_browsing(branch, self.user, line);
         replay
     }
 

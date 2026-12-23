@@ -360,8 +360,14 @@ impl History {
     /// project is on.
     #[must_use]
     pub fn holds(&self, position: usize, data: DataId) -> bool {
+        self.holds_on(position, data, self.branch)
+    }
+
+    /// Whether a document of `branch` held `data` right after the entry at `position`.
+    #[must_use]
+    pub fn holds_on(&self, position: usize, data: DataId, branch: BranchId) -> bool {
         self.shapes
-            .get(&self.branch)
+            .get(&branch)
             .and_then(|shapes| shapes.get(position))
             .is_some_and(|shape| shape.owner(data).is_some())
     }

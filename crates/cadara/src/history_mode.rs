@@ -143,7 +143,11 @@ impl LastView {
         if let Some((_, view)) = self.0.as_ref().filter(|(last, _)| *last == key) {
             return Some(Arc::clone(view));
         }
-        let view = Arc::new(project.view_right_after(reg, key).ok()?);
+        let view = Arc::new(
+            project
+                .view_right_after(reg, project.current_branch(), key)
+                .ok()?,
+        );
         self.0 = Some((key, Arc::clone(&view)));
         Some(view)
     }

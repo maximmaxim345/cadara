@@ -155,7 +155,9 @@ fn a_view_right_after_a_change_holds_nothing_later() {
     project.undo_in(data);
     for num in [7, 3] {
         let point = key_of(&project, &reg, &format!("Set num to {num}"));
-        let view = project.view_right_after(&reg, point).unwrap();
+        let view = project
+            .view_right_after(&reg, project.current_branch(), point)
+            .unwrap();
         let read = view.open_data_by_id::<MinimalTestModule>(data).unwrap();
         assert_eq!(read.persistent.num, num);
         assert!(!view.is_read_only_copy());
