@@ -38,9 +38,25 @@ pub fn ellipsized_middle<'a, Message: 'a>(
 /// Width of `content` on one line at `size` in the app's sans font.
 #[must_use]
 pub fn text_width(content: &str, size: f32) -> f32 {
+    sans(content, size, Size::INFINITE, text::Wrapping::None).min_width()
+}
+
+/// Height of `content` at `size` in the app's sans font, on lines at most `width` wide.
+#[must_use]
+pub fn text_height(content: &str, size: f32, width: f32) -> f32 {
+    sans(
+        content,
+        size,
+        Size::new(width, f32::INFINITY),
+        text::Wrapping::default(),
+    )
+    .min_height()
+}
+
+fn sans(content: &str, size: f32, bounds: Size, wrapping: text::Wrapping) -> Paragraph {
     Paragraph::with_text(text::Text {
         content,
-        bounds: Size::INFINITE,
+        bounds,
         size: Pixels(size),
         line_height: text::LineHeight::default(),
         font: iced::Font {
@@ -50,9 +66,8 @@ pub fn text_width(content: &str, size: f32) -> f32 {
         align_x: text::Alignment::Default,
         align_y: iced::alignment::Vertical::Top,
         shaping: text::Shaping::default(),
-        wrapping: text::Wrapping::None,
+        wrapping,
     })
-    .min_width()
 }
 
 struct Ellipsized {
