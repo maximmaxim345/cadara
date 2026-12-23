@@ -318,7 +318,7 @@ fn parameter(name: &str) -> Value {
     json!({ "parameter": name })
 }
 
-fn in_sketch(step_id: &Uuid, id: Uuid) -> Value {
+pub fn in_sketch(step_id: &Uuid, id: Uuid) -> Value {
     json!({ "step": step_id, "sketch": id })
 }
 
@@ -411,6 +411,12 @@ impl EditsObjects for ModelingModule {
         if let Some(sharp) = uuid_at(object, "corner") {
             let fillet = sketch.fillet(id);
             return fillet.is_some_and(|f| f.corners.iter().any(|c| c.sharp == sharp));
+        }
+        if object.get("field").is_some_and(|field| field == "radius") {
+            // A dimension holds the size of the circle, and is a field itself.
+            let sized = |c: &SketchConstraint| matches!(c, SketchConstraint::Radius { entity, .. } if *entity == id);
+            return matches!(sketch.entity(id), Some(SketchEntity::Circle { .. }))
+                && !sketch.constraints.iter().any(|(_, c)| sized(c));
         }
         [ORIGIN, X_AXIS, Y_AXIS].contains(&id)
             || sketch.points.iter().any(|(i, _)| *i == id)

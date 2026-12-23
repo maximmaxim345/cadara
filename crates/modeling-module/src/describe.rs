@@ -19,7 +19,7 @@ use crate::operation::{
     reference_image::ReferenceImageChange,
     revolve::{RevolveChange, RevolveExtent},
     shell::ShellChange,
-    sketch::{Plane, SketchConstraint, SketchPlane},
+    sketch::{Plane, SketchChange, SketchConstraint, SketchPlane},
     sweep::{SweepChange, SweepOrientation},
     ModelingChange, ModelingOperation,
 };
@@ -68,6 +68,9 @@ pub fn field_name(data: &PersistentData, target: &Value) -> Option<String> {
         "name" => "Name",
         "units" => "Units",
         "suppressed" => "Suppressed",
+        "sides" => "Sides",
+        // A circle shows its diameter, as its dimension does.
+        "radius" => "Diameter",
         "Extrude.SetExtent" | "Hole.SetExtent" | "Revolve.SetExtent" => "Extent",
         "Extrude.SetMode" | "Revolve.SetMode" | "Sweep.SetMode" | "Loft.SetMode"
         | "Coil.SetMode" => "Operation",
@@ -81,7 +84,9 @@ pub fn field_name(data: &PersistentData, target: &Value) -> Option<String> {
         "Extrude.SetFaces" | "Shell.SetFaces" => "Faces",
         "Extrude.SetFacesOriented" | "Extrude.SetEndsOnPlane" => "Direction",
         "Fillet.SetTarget" | "Chamfer.SetTarget" => "Edges",
-        "Datum.SetBase" | "Hole.SetPlane" | "ReferenceImage.SetPlane" => "Plane",
+        "Sketch.SetPlane" | "Datum.SetBase" | "Hole.SetPlane" | "ReferenceImage.SetPlane" => {
+            "Plane"
+        }
         "Datum.SetKind" | "Hole.SetKind" | "Pattern.Set" => "Type",
         "Hole.SetCenters" | "Hole.SetPoints" => "Centers",
         "Hole.SetReferences" => "From edges",
@@ -173,6 +178,7 @@ fn named(data: &PersistentData, id: Uuid) -> String {
 
 fn change_text(data: &PersistentData, change: &ModelingChange) -> Option<String> {
     let text = match change {
+        ModelingChange::Sketch(SketchChange::SetPlane(p)) => return Some(plane(data, p)),
         ModelingChange::Extrude(change) => match change {
             ExtrudeChange::SetSketchId(id) => return Some(named(data, *id)),
             ExtrudeChange::SetExtent(e) => extent(e),
@@ -343,6 +349,11 @@ pub fn value_text(data: &PersistentData, target: &Value, value: &Value) -> Optio
     match target.get("field")?.as_str()? {
         "name" => value.as_str().map(str::to_string),
         "suppressed" => value.as_bool().map(|v| yes(v).into()),
+        "sides" => value.as_u64().map(|sides| sides.to_string()),
+        "radius" => {
+            let diameter = value.as_f64()? * 2.0;
+            Some(with_unit(data.units(), Unit::Millimeter, diameter))
+        }
         "units" => {
             let units: crate::expression::Units = read(value)?;
             Some(format!("{}, {}", units.length.name(), units.angle.name()))

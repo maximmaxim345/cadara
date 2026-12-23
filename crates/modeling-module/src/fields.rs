@@ -4,10 +4,11 @@
 //! A number is one field however it was typed: `{"step": .., "input": ..}` holds a plain number,
 //! the expression it was typed as, or null where a writer dropped its expression and kept the
 //! stored number. What a change sets beside its numbers, such as the kind of an extent, is
-//! another field, `{"step": .., "field": "Extrude.SetExtent"}`.
+//! another field, `{"step": .., "field": "Extrude.SetExtent"}`. The sides of a polygon and the
+//! radius of a circle in a sketch are `{"step": .., "sketch": .., "field": "sides"}`.
 
 use crate::expression::{Expression, Parameter, Units};
-use crate::history_hooks::{read, uuid_at};
+use crate::history_hooks::{in_sketch, read, uuid_at};
 use crate::number::{Input, Number};
 use crate::operation::{
     chamfer::ChamferChange,
@@ -21,7 +22,9 @@ use crate::operation::{
     reference_image::ReferenceImageChange,
     revolve::{RevolveChange, RevolveExtent},
     shell::ShellChange,
-    sketch::{SketchChange, SketchConstraint},
+    sketch::{SketchChange, SketchConstraint, SketchEntity, SketchPlane},
+    sketch_pattern::PatternValue,
+    sketch_polygon::SketchPolygon,
     sweep::SweepChange,
     ModelingChange, ModelingOperation, Operation,
 };
@@ -30,6 +33,9 @@ use crate::ModelingModule;
 use project::{FieldWrite, FieldWrites};
 use serde_json::{json, Value};
 use uuid::Uuid;
+
+/// How far apart two solves leave one radius at most, in millimeters.
+const SAME_RADIUS: f64 = 1e-6;
 
 /// The name of the field `change` sets, `None` for a change that sets no single field.
 fn field_name(change: &ModelingChange) -> Option<String> {
@@ -327,6 +333,97 @@ fn input_of(step: &Uuid, input: Input) -> Value {
     json!({ "step": step, "input": named(input) })
 }
 
+/// `object` with the name of its field.
+fn field(mut object: Value, name: &str) -> Value {
+    object["field"] = json!(name);
+    object
+}
+
+/// The settings `change` sets in the sketch `step`. Where its points are is no field.
+fn sketch_writes(step: &Uuid, change: &SketchChange) -> Vec<FieldWrite> {
+    let write = |target, value| FieldWrite { target, value };
+    match change {
+        SketchChange::SetConstraintValue { id, value } => {
+            vec![write(input_of(step, Input::Dimension(*id)), json!(value))]
+        }
+        SketchChange::SetPlane(plane) => vec![
+            write(
+                json!({ "step": step, "field": SKETCH_PLANE }),
+                plane_value(plane),
+            ),
+            write(input_of(step, Input::SketchOffset), json!(plane.offset())),
+        ],
+        SketchChange::SetPattern { id, pattern } => {
+            let values = PatternValue::of(&pattern.kind).iter();
+            let writes = values.map(|value| {
+                let input = Input::SketchPattern {
+                    pattern: *id,
+                    value: *value,
+                };
+                write(input_of(step, input), json!(value.get(&pattern.kind)))
+            });
+            writes.collect()
+        }
+        SketchChange::SetPolygon { id, polygon } => {
+            vec![write(
+                field(in_sketch(step, *id), "sides"),
+                json!(polygon.sides),
+            )]
+        }
+        SketchChange::SetCircleRadius { id, radius } => {
+            vec![write(field(in_sketch(step, *id), "radius"), json!(radius))]
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// The field of the plane a sketch is on, whose offset is a number of its own.
+const SKETCH_PLANE: &str = "Sketch.SetPlane";
+
+fn plane_value(plane: &SketchPlane) -> Value {
+    let plane = SketchChange::SetPlane(plane.base().clone());
+    json!(ModelingChange::Sketch(plane))
+}
+
+/// The value of the field `name` of the polygon or circle `id` in a sketch.
+fn in_sketch_value(operation: &ModelingOperation, id: Uuid, name: &str) -> Option<Value> {
+    let ModelingOperation::Sketch(sketch) = operation else {
+        return None;
+    };
+    match (name, sketch.entity(id)) {
+        ("sides", _) => Some(json!(sketch.polygon(id)?.sides)),
+        ("radius", Some(SketchEntity::Circle { radius, .. })) => Some(json!(radius)),
+        _ => None,
+    }
+}
+
+/// The change that sets the field `name` of the polygon or circle `id` in a sketch.
+fn in_sketch_change(
+    operation: &ModelingOperation,
+    id: Uuid,
+    name: &str,
+    value: &Value,
+) -> Option<ModelingChange> {
+    let ModelingOperation::Sketch(sketch) = operation else {
+        return None;
+    };
+    let change = match name {
+        "sides" => SketchChange::SetPolygon {
+            id,
+            polygon: SketchPolygon {
+                sides: read(value)?,
+                ..*sketch.polygon(id)?
+            },
+        },
+        "radius" => SketchChange::SetCircleRadius {
+            id,
+            radius: value.as_f64()?,
+        },
+        _ => return None,
+    };
+    Some(ModelingChange::Sketch(change))
+}
+
 fn step_of<'d>(data: &'d PersistentData, target: &Value) -> Option<&'d Step> {
     let id = uuid_at(target, "step")?;
     data.steps().iter().find(|s| s.id == id)
@@ -337,12 +434,8 @@ impl FieldWrites for ModelingModule {
         let (target, value) = match args {
             ModelingTransaction::Edit {
                 step_id,
-                change: ModelingChange::Sketch(SketchChange::SetConstraintValue { id, value }),
-            } => (input_of(step_id, Input::Dimension(*id)), json!(value)),
-            ModelingTransaction::Edit {
-                change: ModelingChange::Sketch(_),
-                ..
-            } => return Vec::new(),
+                change: ModelingChange::Sketch(change),
+            } => return sketch_writes(step_id, change),
             ModelingTransaction::Edit { step_id, change } => {
                 let mut writes = Vec::new();
                 each_number(&mut change.clone(), &mut |number, value| {
@@ -428,7 +521,12 @@ impl FieldWrites for ModelingModule {
             };
             return data.settled(vec![set]).pop();
         }
-        match target.get("field")?.as_str()? {
+        let field = target.get("field")?.as_str()?;
+        if let Some(id) = uuid_at(target, "sketch") {
+            let change = in_sketch_change(&step.operation, id, field, value)?;
+            return Some(ModelingTransaction::Edit { step_id, change });
+        }
+        match field {
             "name" => Some(ModelingTransaction::Rename(Rename {
                 id: step_id,
                 new_name: value.as_str()?.to_string(),
@@ -450,6 +548,13 @@ impl FieldWrites for ModelingModule {
                         *value = held;
                     }
                 });
+                if let (
+                    ModelingChange::Sketch(SketchChange::SetPlane(plane)),
+                    ModelingOperation::Sketch(sketch),
+                ) = (&mut change, &step.operation)
+                {
+                    *plane = sketch.plane.with_base(plane);
+                }
                 (field_name(&change)? == field)
                     .then_some(ModelingTransaction::Edit { step_id, change })
             }
@@ -476,10 +581,15 @@ impl FieldWrites for ModelingModule {
                 |(_, expression)| Some(json!(expression)),
             );
         }
-        match target.get("field")?.as_str()? {
-            "name" => Some(json!(step.name)),
-            "suppressed" => Some(json!(step.suppressed)),
-            field => setting(&step.operation, field, written),
+        let field = target.get("field")?.as_str()?;
+        if let Some(id) = uuid_at(target, "sketch") {
+            return in_sketch_value(&step.operation, id, field);
+        }
+        match (field, &step.operation) {
+            ("name", _) => Some(json!(step.name)),
+            ("suppressed", _) => Some(json!(step.suppressed)),
+            (SKETCH_PLANE, ModelingOperation::Sketch(sketch)) => Some(plane_value(&sketch.plane)),
+            (field, _) => setting(&step.operation, field, written),
         }
     }
 
@@ -496,6 +606,11 @@ impl FieldWrites for ModelingModule {
             return shown(a)
                 .zip(shown(b))
                 .is_some_and(|(a, b)| (a - b).abs() <= 1e-12 * a.abs().max(b.abs()));
+        }
+        if target.get("sketch").is_some() {
+            // Each branch solved the sketch for itself.
+            let radii = a.as_f64().zip(b.as_f64());
+            return radii.is_some_and(|(a, b)| (a - b).abs() <= SAME_RADIUS);
         }
         let has_numbers = target.get("step").is_some() && a.is_object() && b.is_object();
         has_numbers

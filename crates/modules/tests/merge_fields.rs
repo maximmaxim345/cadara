@@ -14,11 +14,17 @@ use modeling_module::expression::{Expression, Units};
 use modeling_module::number::Input;
 use modeling_module::operation::shell::{Shell, ShellChange};
 use modeling_module::operation::sketch::{
-    Point2D, SketchChange, SketchConstraint, SketchEntity, SketchPoint,
+    Plane, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPlane, SketchPoint,
 };
+use modeling_module::operation::sketch_commit::solve_edit;
+use modeling_module::operation::sketch_pattern::{PatternKind, PatternRow, SketchPattern};
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::ModelingTransaction;
-use peers::{bracket_of, commit_all, create, plain_rectangle, sketch_edit, Peer, SKETCH};
+use modeling_module::ModelingModule;
+use peers::{
+    bracket_of, commit_all, create, hexagon, line, plain_rectangle, polygon, sketch_edit, Peer,
+    POLYGON, SKETCH,
+};
 use project::{BranchId, DataId, MergeProposal, ModuleRegistry, ReviewItem};
 use uuid::Uuid;
 
@@ -105,6 +111,12 @@ impl Workshop {
     }
 }
 
+/// `change` of the sketch of `data` with what its solve moves, as the app writes it.
+fn drawn(peer: &Peer, reg: &ModuleRegistry, change: SketchChange) -> Vec<ModelingTransaction> {
+    let changes = solve_edit(&peer.sketch(reg), None, vec![change], false).unwrap();
+    changes.into_iter().map(sketch_edit).collect()
+}
+
 struct Merge {
     shop: Workshop,
     proposal: MergeProposal,
@@ -129,6 +141,42 @@ impl Merge {
             text(item.current.as_ref().unwrap()),
         )
     }
+}
+
+/// What a merge of `main` and `tall`, two changes of a sketch, lists, once each of its choices
+/// shows the value chosen and builds. Hands the sketch each choice builds to `built`.
+fn sketched(
+    made: Vec<ModelingTransaction>,
+    main: SketchChange,
+    tall: SketchChange,
+    mut built: impl FnMut(&str, &str, &Sketch),
+) -> Vec<(String, Vec<String>, String)> {
+    let shop = Workshop::with(made);
+    let main = drawn(&shop.peer, &shop.reg, main);
+    let tall = drawn(&shop.peer, &shop.reg, tall);
+    let mut merge = shop.parts(&main, &tall);
+    let items = merge.items();
+    for (at, item) in merge.proposal.items().to_vec().into_iter().enumerate() {
+        let (label, inputs, _) = &items[at];
+        for ((_, value), input) in item.alternatives.iter().zip(inputs) {
+            let reg = &merge.shop.reg;
+            merge
+                .proposal
+                .choose(reg, &item, Some(value.clone()))
+                .unwrap();
+            let result = merge.proposal.result();
+            let view = result.create_view(reg).unwrap();
+            let part = view.open_data_by_id::<ModelingModule>(item.data).unwrap();
+            let model = part.persistent.build();
+            assert_eq!(model.errors, [], "{label} {input}");
+            let sketch = model.sketches.iter().find(|(id, _)| *id == SKETCH);
+            built(label, input, &sketch.unwrap().1);
+            let open = result.review_items(reg, BranchId::main()).unwrap();
+            assert!(open.iter().all(|open| open.target != item.target));
+        }
+        merge.proposal.choose(&merge.shop.reg, &item, None).unwrap();
+    }
+    items
 }
 
 fn item(label: &str, inputs: [&str; 2], now: &str) -> (String, Vec<String>, String) {
@@ -244,4 +292,146 @@ fn a_dimension_typed_as_plain_text_is_the_number_it_shows() {
     let merge = shop().parts(&[text("36")], &[radius(19.0)]);
     let expected = item("Diameter", ["36 mm", "38 mm"], "38 mm");
     assert_eq!(merge.items(), [expected]);
+}
+
+#[test]
+fn the_plane_and_the_offset_of_a_sketch_are_two_fields() {
+    let on = |plane| SketchChange::SetPlane(SketchPlane::World(plane));
+    let away = |distance| SketchChange::SetPlane(SketchPlane::default().with_offset(distance));
+
+    let items = sketched(Vec::new(), away(10.0), away(20.0), |_, input, sketch| {
+        assert_eq!(format!("{} mm", sketch.plane.offset()), input);
+    });
+    assert_eq!(items, [item("Offset", ["10 mm", "20 mm"], "20 mm")]);
+
+    let items = sketched(
+        Vec::new(),
+        on(Plane::XZ),
+        on(Plane::YZ),
+        |_, input, sketch| {
+            let plane = if input == "XZ plane" {
+                Plane::XZ
+            } else {
+                Plane::YZ
+            };
+            assert_eq!(sketch.plane, SketchPlane::World(plane));
+        },
+    );
+    assert_eq!(items, [item("Plane", ["XZ plane", "YZ plane"], "YZ plane")]);
+
+    // A chosen plane keeps the offset the sketch has.
+    let both =
+        |plane, distance| SketchChange::SetPlane(SketchPlane::World(plane).with_offset(distance));
+    let main = both(Plane::XZ, 5.0);
+    let items = sketched(Vec::new(), main, both(Plane::YZ, 5.0), |_, _, sketch| {
+        assert_eq!(sketch.plane.offset(), 5.0)
+    });
+    assert_eq!(items, [item("Plane", ["XZ plane", "YZ plane"], "YZ plane")]);
+}
+
+#[test]
+fn an_offset_typed_as_an_expression_competes_with_a_plain_one() {
+    let typed = ModelingTransaction::SetExpression {
+        step_id: SKETCH,
+        input: Input::SketchOffset,
+        expression: Some(Expression::new("w * 2", Units::default())),
+        settled: None,
+    };
+    let plain = SketchPlane::default().with_offset(5.0);
+    let plain = sketch_edit(SketchChange::SetPlane(plain));
+    let merge = Workshop::new().parts(&[plain], &[typed]);
+    let used = "w * 2 = 20 mm";
+    let expected = item("Offset", ["5 mm", used], used);
+    assert_eq!(merge.items(), [expected]);
+}
+
+const PATTERN: Uuid = Uuid::from_u128(0x605);
+
+/// The circle three times along the bottom of the rectangle.
+fn row(count: u32, spacing: f64) -> SketchChange {
+    SketchChange::SetPattern {
+        id: PATTERN,
+        pattern: SketchPattern {
+            sources: vec![CIRCLE],
+            kind: PatternKind::Linear {
+                first: PatternRow {
+                    direction: line(0),
+                    count,
+                    spacing,
+                },
+                second: None,
+            },
+        },
+    }
+}
+
+#[test]
+fn the_numbers_of_a_sketch_pattern_are_fields() {
+    let made = || {
+        let changes = circle().into_iter().chain([sketch_edit(row(3, 30.0))]);
+        changes.collect()
+    };
+    let items = sketched(
+        made(),
+        row(4, 40.0),
+        row(5, 50.0),
+        |label, input, sketch| {
+            let copies = sketch.pattern_copies().len();
+            let PatternKind::Linear { first, .. } = &sketch.pattern(PATTERN).unwrap().kind else {
+                panic!("a row");
+            };
+            match label {
+                "Count" => assert_eq!(format!("{} total", first.count), input),
+                _ => assert_eq!(format!("{} mm", first.spacing), input),
+            }
+            assert!(copies >= first.count as usize - 1, "{copies}");
+        },
+    );
+    let count = item("Count", ["4 total", "5 total"], "5 total");
+    let spacing = item("Spacing", ["40 mm", "50 mm"], "50 mm");
+    assert_eq!(items, [count, spacing]);
+}
+
+#[test]
+fn the_sides_of_a_polygon_are_a_field() {
+    let made = hexagon().into_iter().map(sketch_edit).collect();
+    let items = sketched(made, polygon(8), polygon(5), |_, input, sketch| {
+        let sides = sketch.polygon(POLYGON).unwrap().sides;
+        assert_eq!(sides.to_string(), input);
+        let lines = sketch.entities.iter().filter(|(id, entity)| {
+            matches!(entity, SketchEntity::Line { .. }) && sketch.polygon_of(*id).is_some()
+        });
+        assert_eq!(lines.count(), sides as usize);
+    });
+    assert_eq!(items, [item("Sides", ["8", "5"], "5")]);
+}
+
+#[test]
+fn the_size_of_a_circle_is_a_field_unless_a_dimension_holds_it() {
+    let radius = |radius| SketchChange::SetCircleRadius { id: CIRCLE, radius };
+    let items = sketched(circle(), radius(12.0), radius(15.0), |_, input, sketch| {
+        let Some(SketchEntity::Circle { radius, .. }) = sketch.entity(CIRCLE) else {
+            panic!("a circle");
+        };
+        assert_eq!(format!("{} mm", radius * 2.0), input);
+    });
+    assert_eq!(items, [item("Diameter", ["24 mm", "30 mm"], "30 mm")]);
+    // Two solves end a hair apart.
+    let same = sketched(circle(), radius(12.0), radius(12.0 + 1e-9), |_, _, _| {});
+    assert_eq!(same, []);
+
+    let sized = circle().into_iter().chain([dimension()]).collect();
+    let main = sketch_edit(radius(12.0));
+    let merge = Workshop::with(sized).parts(&[main], &[sketch_edit(radius(15.0))]);
+    assert_eq!(merge.items(), []);
+}
+
+#[test]
+fn a_point_dragged_on_both_branches_is_no_field() {
+    let moved = |x| SketchChange::MovePoint {
+        id: CENTER,
+        pos: Point2D::new(x, 0.0),
+    };
+    let items = sketched(circle(), moved(95.0), moved(99.0), |_, _, _| {});
+    assert_eq!(items, []);
 }
