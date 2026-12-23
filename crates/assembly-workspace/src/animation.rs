@@ -183,7 +183,7 @@ pub fn playable(built: &BuiltAssembly, joint: &Joint) -> Result<(Uuid, Freedom),
 /// The length of `instance` along the direction `along`, `None` without its shape.
 fn length_along(built: &BuiltAssembly, instance: Uuid, along: &Vector3<f64>) -> Option<f64> {
     let occurrence = built.model.occurrences.iter().find(|o| o.id == instance)?;
-    let (min, max) = occurrence.source.shape.bounding_box()?;
+    let (min, max) = occurrence.source.bounding_box()?;
     let (low, high) = (0..8).fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), corner| {
         let pick = |i: usize| {
             if corner & (1 << i) == 0 {

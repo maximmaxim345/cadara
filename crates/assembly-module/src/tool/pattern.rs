@@ -204,7 +204,7 @@ pub fn spacing_along(
     };
     let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
     for occurrence in built.model.occurrences.iter().filter(|o| copied(o.id)) {
-        let Some((min, max)) = occurrence.source.shape.bounding_box() else {
+        let Some((min, max)) = occurrence.source.bounding_box() else {
             continue;
         };
         for corner in 0..8 {

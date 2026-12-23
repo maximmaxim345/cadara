@@ -45,8 +45,22 @@ pub struct BuiltModel {
     pub preview: Option<ToolPreview>,
     /// Its holes, for copies of a part to fill.
     pub holes: ModelHoles,
+    /// The box around it.
+    pub bounds: ModelBounds,
     /// What a viewer derived from this model, such as its mesh.
     pub derived: Derived,
+}
+
+/// The box around the shape of a model, measured once and kept with it.
+///
+/// A clone measures anew, since a model copied to change it may have another one.
+#[derive(Debug, Default)]
+pub struct ModelBounds(OnceLock<Option<([f64; 3], [f64; 3])>>);
+
+impl Clone for ModelBounds {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
 }
 
 /// Data a viewer derives from a model, which a [`crate::transfer::Writer`] sends along as bytes.
@@ -205,6 +219,12 @@ pub enum HandleAnchor {
 }
 
 impl BuiltModel {
+    /// The minimum and maximum corner of the box around `shape`, `None` for an empty shape.
+    #[must_use]
+    pub fn bounding_box(&self) -> Option<([f64; 3], [f64; 3])> {
+        *(self.bounds.0).get_or_init(|| self.shape.bounding_box())
+    }
+
     /// The bodies `shape` holds, oldest first, hidden ones included.
     #[must_use]
     pub fn shape_bodies(&self) -> &[crate::body::Body] {

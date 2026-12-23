@@ -6,7 +6,9 @@
 //! and what a viewer derived from each model as bytes of their own.
 
 use crate::body::{Body, BodyId};
-use crate::built_model::{BuiltModel, Derived, HandleAnchor, PlacedImage, ToolPreview};
+use crate::built_model::{
+    BuiltModel, Derived, HandleAnchor, ModelBounds, PlacedImage, ToolPreview,
+};
 use crate::holes::{HolePoints, ModelHoles, Wall, Walls};
 use crate::number::Number;
 use crate::occurrence::{CopyOf, Occurrence};
@@ -318,6 +320,7 @@ impl Reader {
             origins: model.origins,
             preview,
             holes,
+            bounds: ModelBounds::default(),
             derived: Derived::default(),
         })
     }

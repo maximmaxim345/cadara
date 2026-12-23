@@ -13,7 +13,7 @@ use modeling_module::body::BodyId;
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::holes::ModelHoles;
 use modeling_module::occurrence::{isometry, joined_names, CopyOf, Occurrence};
-use modeling_module::persistent_data::{BuiltModel, Derived};
+use modeling_module::persistent_data::{BuiltModel, Derived, ModelBounds};
 use modeling_module::placement::Placement;
 use modeling_module::snap::{SnapError, SnapGeometry};
 use modeling_module::step_error::InputError;
@@ -857,6 +857,7 @@ impl BuildState {
                 origins: modeling_module::body::Origins::default(),
                 preview: None,
                 holes: ModelHoles::default(),
+                bounds: ModelBounds::default(),
                 derived: Derived::default(),
             }),
             instance_errors: self.instance_errors,
