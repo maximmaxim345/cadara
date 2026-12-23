@@ -573,7 +573,7 @@ presses its Flip.
 `msg htype:<simple|counterbore|countersink|hexagon|dshaft>`,
 `msg hextent:<distance|toface|all>` and `msg htip:<flat|angle>` set the Hole
 options (`toface` then picks its End face), `msg flip` presses its Flip,
-`msg field:centers` takes the face or sketch points clicked next,
+`msg field:centers` takes the face, cylinder or sketch points clicked next,
 `msg field:references` its edges and `msg field:endface` the face it drills
 to. `msg hsize:<m5|m3x5.7|4mm|m3nut|5x4.5mm|...|custom>` picks its Size, `msg hsize:list`
 opens or closes the list of sizes, `msg hsizes:<screw|insert|wood|nut>` presses
@@ -586,7 +586,8 @@ in its plane its first flat ran along at an angle of 0 when it was placed and
 whether the edge it follows is stored
 (`debug dump pocket: along=(1.000, 0.000) edge=stored`, `along=none`). Its
 numbers type by label, such as `msg value:counterbore_depth=3` or
-`msg value:from_edge_1=4`.
+`msg value:from_edge_1=4`, and `msg value:from_end=20` and
+`msg value:angle_around=90` on a cylinder.
 `msg sweeptype:<path|guide>` sets the Sweep's Type (`guide` also starts
 picking its Guide rail), `msg orientation:<perpendicular|parallel>` its
 Orientation and `msg scaling:<none|scale>` the Profile scaling of a guide rail

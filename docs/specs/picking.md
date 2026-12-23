@@ -103,11 +103,13 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   clicks.
 - While `Points` picks, for a Hole's Centers, a sketch point wins, then the
   center of a round edge (a circle or an arc) near the cursor, then the
-  flat face under it (`round_edges::center_of`). The edge counts within its
-  usual zone, which shrinks on a narrow flat face as above. Beside a flat
-  face the edge does not bound, like on the plate next to a boss seen from
-  above, it counts only within a quarter of its zone. The hover lights the
-  edge when a click takes its center.
+  flat face or cylinder under it (`round_edges::center_of`). The edge counts
+  within its usual zone, which shrinks on a narrow face as above. Beside
+  a flat face or cylinder the edge does not bound, like on the plate next to
+  a boss seen from above, it counts only within a quarter of its zone. The
+  hover lights the edge when a click takes its center. Cones and other
+  curved faces take no hole: the hover leaves them dark, and a click there
+  says what to pick instead (`hole.md`).
 - An edge only gives its center to a flat face it bounds, and only where
   the center lies on that face or inside the hole, slot or outline the edge
   is part of. The foot of a boss gives none, since its center lies under

@@ -6,9 +6,9 @@ Scope: the Hole step, Fusion's Hole for a first release. A hole drills
 round holes, or hexagon and D shaped pockets, into the bodies of a part
 without a sketch and a cut extrude:
 one hole placed by a click on a flat face and held by distances to edges,
-or several holes on the points of a sketch. Simple, counterbore and
-countersink holes, to a depth, to a face or through everything, with a flat
-or angled drill tip.
+one on a cylinder held by a distance and an angle, or several holes on the
+points of a sketch. Simple, counterbore and countersink holes, to a depth,
+to a face or through everything, with a flat or angled drill tip.
 
 Builds on: drafts, value boxes and drag handles (ux-core.md section 2.4),
 pick fields and the preview (design-panel.md), sketch planes and face
@@ -22,7 +22,8 @@ frames (sketch.md).
    row.
 2. The dialog opens with its Centers field picking. Clicking a flat face
    places the hole where the click lands and ends picking, so the handle
-   shows. Picking again from the field, a click on a face
+   shows. A click on a cylinder does the same ("On a round face" below).
+   Picking again from the field, a click on a face
    moves the hole there, also onto another face. Clicking a point of a shown
    sketch (a line end, a circle center, a point) adds a hole there
    (`Hole::points`, following the points), and
@@ -226,9 +227,110 @@ frames (sketch.md).
 14. Errors show in the dialog's status block. A missing face, sketch point
    or edge offers Pick again on its field.
 
+## On a round face
+
+A set screw in a collar, a cross pin through a shaft or a drain hole in a
+tube starts on a cylinder. With Centers picking, a click on a cylinder, from
+outside or on the wall of a round hole, places the hole there
+(`Hole::cylinder`). It points straight at the cylinder's axis, and the
+Centers field reads "1 point on a round face".
+
+- Two numbers hold it in place of the References field, both in the dialog
+  and with a handle in the view: "From end", the distance along the cylinder
+  from one of its ends, and "Angle around". A click fills both from where it
+  lands, the distance to 0.01 mm and the angle to 0.1 degrees. The distance
+  counts from the end nearer to the click, shown by a line from that end to
+  the hole. Another click moves the hole, also to another cylinder or onto a
+  flat face, and replaces both numbers and their expressions.
+- The end is where the face stops along the axis now. A chamfer or fillet
+  before the hole moves the end to where the cylinder starts, and an end cut
+  at a slant counts from its outermost point. A groove cut into the cylinder
+  leaves the hole where it is: every piece left of the face counts, from the
+  first to the last.
+- The hole keeps to the end it was picked at however the shaft is turned. The
+  click stores the face beside the cylinder at that end (`OnCylinder::rim`),
+  and where that face lies decides which end counts and which way the angle
+  runs. An extrude turned to its other side counts as turned too. When that
+  face is gone, cut off or replaced by a slanted one, the end on the side the
+  axis was picked on counts, and on a shaft now square to that the upper end,
+  else the one toward +Y or +X. A face lost that way gives no warning, since
+  the hole keeps its place until the shaft also turns by more than 90 degrees.
+  A face that lies at both ends, like the round face of a shaft around a cross
+  bore, doesn't tell them apart and is not stored. Such a hole goes by the side
+  alone, so a recess or chamfer at one mouth leaves it at its own, and turning
+  the shaft by more than 90 degrees moves it to the other one.
+- The angle counts from the part's X direction laid across the axis, or from
+  the part's Y direction where the axis runs within about 26 degrees of X,
+  the same direction joint snaps take for the X of a cylinder
+  (`snap::across`). It counts counterclockwise seen from above. For a lying
+  cylinder that is seen from the +Y side, and for one along X from the +X
+  side. The kernel's seam plays no part. The hole keeps the zero direction it
+  was picked with (`OnCylinder::zero`), laid across the axis anew at every
+  build. So 90 degrees stays the same side when the shaft grows, moves, tilts
+  or gets another seam.
+- The zero is laid out in the part, not on the shaft. A shaft turned about the
+  zero direction takes the hole along. Turned any other way the hole keeps its
+  end and its way round, but its angle counts from where the zero direction
+  lies in the part, so it can come to another side of the shaft. A shaft
+  turned until it runs along the zero direction counts from the direction a
+  new click would take.
+- One step places one hole this way, like on a flat face. A Circular pattern
+  about the cylinder repeats it around, a Linear one along.
+- From outside the hole points at the axis, from inside, like on the wall of a
+  tube, away from it. Its depth counts from the point it is placed on.
+- A counterbore or countersink counts from the lowest place of the face under
+  its rim, so it is as deep as typed all round and the head of a screw sinks
+  in whole (`walk::cylinder::Reach`). Outside the face falls away beside the
+  hole, so that place is where the rim meets the sides, and in the middle the
+  recess is deeper than typed. Inside, the wall beside the hole stands higher,
+  so it is the point the hole is placed on. The hole itself has to go deeper
+  than its recess does in the middle.
+- A countersink has its typed diameter at that place. Outside its cone goes on
+  widening up to the face, so the opening is wider than typed along the
+  cylinder. Inside its walls go straight up from there, since a wider cone
+  would cut the wall beside the screw.
+- Distance, To face and All work as on a flat face. A hole to a depth or to a
+  face that comes into a hollow around the axis at least half as wide as the
+  hole ends at the axis, so a set screw hole never scars the far wall of a
+  tube. Only All drills the other side. Where the depth would have reached
+  it the dialog says so. A hollow goes on along the axis for at least the
+  radius of the cylinder on one side, or up to its end without narrowing. A
+  cross hole does not, so in a solid shaft a second hole through the same place
+  drills as deep as typed.
+- Another body in the way, like a bushing around the shaft, is drilled only
+  behind the round face, the same as a body above a flat face stays whole. A
+  shaft and a bushing that touch all round keep each other's holes apart, and
+  All goes on through the far side of the bushing.
+- Hexagon and D shaft are for flat faces. On a cylinder both types are greyed
+  under "Type, hexagon and D shaft for flat faces", and the Size list has no
+  Nut tab. With one of them chosen a click on a cylinder places nothing and
+  says "Hexagon and D shaft are for flat faces. Pick a flat face, or another
+  type." The step fails with the same text should such a hole end up on a
+  cylinder.
+- A cone, sphere or other curved face takes no hole. A click on one places
+  nothing and says "Hole takes flat faces and cylinders. For another face,
+  sketch a point on a plane and pick that point."
+- A click beside a round edge that bounds a flat face takes the edge's
+  center also on the cylinder's side (`picking.md`).
+
+![A counterbore and a countersink on a shaft, cut open](images/hole-on-round-face.png)
+
 ## What the user sees, in errors and warnings
 
-- "Pick a face or sketch points for the hole." while nothing is placed.
+- "Pick a flat face, a cylinder or sketch points for the hole." while
+  nothing is placed.
+- "The round face the hole sits on is no longer in the model. Pick it
+  again." and "The face the hole sits on is no longer a cylinder. Pick a
+  flat face or a cylinder." (Pick again on Centers).
+- "There is material over the hole, so no drill can reach it. Enter another
+  distance or angle." for a hole on a cylinder whose numbers put it under a
+  wider part of the body.
+- "The hole is too wide for the round face it starts on. Enter a smaller
+  diameter." when the hole, its counterbore or its countersink is as wide as
+  the hollow whose wall it starts on, or wider.
+- "The hole ends in the hollow. Pick All to drill the other side too." as a
+  note, when a depth or an end face reaches past the axis of a hollow
+  cylinder.
 - "The counterbore must be wider than the hole. Enter a larger counterbore
   diameter." and the same for the countersink.
 - "The counterbore must be shallower than the hole. Make the hole deeper."
@@ -296,7 +398,8 @@ frames (sketch.md).
 - "The hole would remove the whole body. Enter a smaller diameter or move
   the hole."
 - "The hole could not be cut into the body. Try another size or position."
-  when the kernel fails.
+  when the kernel fails, also when the cut leaves an unsound body on a
+  cylinder, like a hole as wide as the shaft.
 - "This hole removes nothing. Press Flip to drill the other way." as a
   warning, when the hole misses every body and drilling the other way
   reaches one, else "This hole removes nothing, since there is no material
@@ -325,11 +428,12 @@ pub struct Hole {
     #[serde(default)]
     pub size: Option<HoleSize>,         // None: Custom, left out of the file
     #[serde(default)]
-    pub thread: Option<Thread>,         // None: no thread, left out of the file
+    pub thread: Option<Box<Thread>>,       // None: no thread, left out of the file
     #[serde(default)]
     pub concentric: Option<Box<TopoRef>>, // the round edge it follows, left out when None
     #[serde(default)]
     pub along: Option<Box<Along>>,      // a pocket's first flat runs this way, left out when None
+    pub cylinder: Option<Box<OnCylinder>>, // set: the hole sits on a cylinder, left out when None
 }
 
 pub struct Along {
@@ -339,6 +443,17 @@ pub struct Along {
 }
 
 pub struct SketchPoints { pub sketch: Uuid, pub points: Vec<Uuid> }
+pub struct OnCylinder {
+    pub face: TopoRef,
+    #[serde(default)]
+    pub rim: Option<TopoRef>, // the face beside it at that end, left out when None
+    pub end: AxisEnd,      // the end the distance counts from
+    pub distance: f64,
+    pub angle: f64,        // counterclockwise about `axis` from `zero`
+    pub axis: [f64; 3],    // which way the axis ran when picked
+    pub zero: [f64; 3],    // the direction of angle 0 when picked
+}
+pub enum AxisEnd { Start, End } // where `axis` comes from and where it points to
 pub struct EdgeDistance { pub edge: TopoRef, pub distance: f64 }
 pub struct Drill { pub tip: HoleTip, pub flipped: bool, #[serde(default)] pub oriented: bool }
 pub enum HoleTip { Flat, Angle { angle: f64 } }
@@ -359,16 +474,19 @@ HoleChange::SetPoints(Option<SketchPoints>)  // appended after SetExtent
 HoleChange::SetReferences(Vec<EdgeDistance>)
 HoleChange::SetDrill(Option<Drill>)
 HoleChange::SetSize(Option<HoleSize>)
-HoleChange::SetThread(Option<Thread>)
+HoleChange::SetThread(Option<Box<Thread>>)
 HoleChange::SetConcentric(Option<Box<TopoRef>>)
 HoleChange::SetAlong(Option<Box<Along>>)
+HoleChange::SetCylinder(Option<Box<OnCylinder>>)
 ```
 
 Lengths are in mm, angles in radians as full cone angles, and the
 counterbore depth runs from the plane. `centers` keeps the side of each
 edge and, with one edge, the place along it, and the references move the
 first center to where their distances meet. While `points` is set,
-`plane`, `centers`, `references` and `concentric` are left unused.
+`plane`, `centers`, `references`, `concentric` and `cylinder` are left
+unused, and while `cylinder` is set so are `plane`, `centers`, `references`
+and `concentric`. The app empties what is unused.
 
 `concentric` moves the center to where the axis of that circle or arc meets
 the plane, and `centers` keeps the place it was picked at for the day the
@@ -418,8 +536,8 @@ stays in place, and fails naming the pick once the edit moves it.
 
 The numbers of a drilled hole are `Number::HoleDepth`,
 `CounterboreDiameter`, `CounterboreDepth`, `CountersinkDiameter`,
-`CountersinkAngle`, `TipAngle`, `FromEdge1` and `FromEdge2`, appended to
-`Number`, beside `Diameter`. A pocket has `AcrossFlats` or `Diameter` and
+`CountersinkAngle`, `TipAngle`, `FromEdge1`, `FromEdge2`, `FromEnd` and
+`Around`, appended to `Number`, beside `Diameter`. A pocket has `AcrossFlats` or `Diameter` and
 `AcrossFlat`, `HoleDepth` and `Turn`. A hole without a `drill` keeps `Depth`, and
 its expression moves to `HoleDepth` when the edit drills it, negated when
 the depth ran into the face. A hole on sketch points reads
@@ -532,6 +650,39 @@ has no floor.
     ask for is 0.3 mm across the flats and 0.25 mm in the depth.
 22. The D shafts are those of common hobby motors, with a flat 0.5 mm deep,
     and the 6 mm shaft of potentiometers, 4.5 mm across the flat.
+23. A hole on a cylinder is held by a distance and an angle instead of a
+    sketch point on a tangent plane, which Fusion and Onshape ask for. It
+    stores the two directions its numbers are read by and the face at its end.
+    Rejected: reading the directions anew from the axis at every build, where
+    a shaft tilted past a limit would jump a quarter turn. Rejected too:
+    telling the ends apart by the side of the part they lie on alone, which
+    swaps them once the shaft turns by more than 90 degrees, and measuring
+    from that face instead of from where the cylinder ends, which a fillet
+    would move.
+24. A hole that comes into the hollow of a tube stops there unless it drills
+    through all, since a depth is typed for the wall it starts in. A hollow
+    narrower than half the hole, like a grease channel in a shaft, doesn't
+    stop it.
+25. A cut on a cylinder has to prove itself, and so do the copies a pattern
+    makes of it, also one that repeats such a pattern: the kernel finds every
+    solid it changed sound, no material is left inside the hole, what lies
+    beside the hole is as it was and the body loses no more than the tool holds
+    (`walk::sound_cut`), or the step fails. The body is compared along lines
+    through the hole and close beside its walls: what is left on each has to be
+    what was there without what the hole takes of it, so a thin wall counts as
+    much as a thick one. Copies of a pattern that together remove exactly their
+    volume need no lines. The tool is built with the seam of its walls at 45
+    degrees to the cylinder and up to two more times with another, since the
+    kernel leaves bad edges where the seams of two cylinders meet.
+26. A pocket on a cylinder is left out: its flats have no edge of the face to
+    line up with, and its rim stands at a different height on every side.
+27. Cones are left out: a hole across the axis meets their wall at a slant,
+    and one square to the wall misses the axis at a right angle, so neither
+    is clearly meant.
+28. A recess on a round face counts from the lowest place under its rim, inside
+    and outside. Rejected: counting from the highest, as a cut from a tangent
+    plane does, where a head of the table's size stands out of the shaft at
+    its sides or into the bore.
 
 ## Size tables
 
@@ -561,8 +712,9 @@ and M18.
 - Pilot holes for wood screws, inserts above M5 and inch sizes of either.
 - Modeled threads, a thread depth, threads in a STEP file, fine pitches, inch sizes and counterbores for a
   washer or a hexagon head.
-- To a curved face or a body, an offset from the To face, holes on curved
-  faces, placement on vertices by a click, or by a drag of the center.
+- To a curved face or a body, an offset from the To face, holes on cones,
+  spheres and freeform faces, several holes at once on a cylinder, placement
+  on vertices by a click, or by a drag of the center.
 - Angle handles for the countersink and the tip.
 - Hole from the suggestion bar for a selected face, which holds no point to
   drill at.
@@ -570,6 +722,6 @@ and M18.
 ## Adding to it later
 
 Another standard fits as a variant at the end of `HoleStandard`, and a
-thread depth as a new optional field with a default on `Thread`. A hole on a curved face or across
-several faces would need a placement other than `plane` and its frame,
+thread depth as a new optional field with a default on `Thread`. A hole on another curved face or
+across several faces would need a placement of its own beside `cylinder`,
 added the same way.
