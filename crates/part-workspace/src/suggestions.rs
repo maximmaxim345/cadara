@@ -1036,6 +1036,7 @@ fn tool_name(tool: SketchTool) -> &'static str {
             match tool {
                 SketchTool::Line => "Line",
                 SketchTool::Slot => "Slot",
+                SketchTool::Spline => "Spline",
                 SketchTool::Point => "Point",
                 SketchTool::Trim => "Trim",
                 SketchTool::Extend => "Extend",
@@ -1164,7 +1165,28 @@ fn sketch_candidates(
     });
     let constraint = |kind, label: &str| Some(Candidate::Constraint(kind, label.into()));
     let rounds = circles + arcs;
+    // Where nothing but a spline of three points or more uses it, deleting a point takes just it out.
+    let removes = matches!(selection, [SketchPick::Point(id)] if copy_of(&selection[0]).is_none()
+    && !sketch.splines_through(*id).is_empty()
+    && sketch.entities.iter().all(|(_, e)| match e {
+        SketchEntity::Spline { through, .. } => through.len() > 2 || !e.points().contains(id),
+        _ => !e.points().contains(id),
+    }));
     let candidates: Vec<Option<Candidate>> = match (points, lines.len(), rounds) {
+        (0, 0, 0) if splines == 1 => {
+            let own = matches!(selection, [pick] if copy_of(pick).is_none());
+            vec![
+                own.then(|| {
+                    Candidate::Action(
+                        "Add point".into(),
+                        Icon::Point,
+                        Message::Sketch(SketchMessage::AddSplinePoint),
+                    )
+                }),
+                construction,
+                delete,
+            ]
+        }
         _ if splines > 0 => vec![construction, delete],
         (0, 1, 0) => {
             // A line already held horizontal or vertical would only collapse under the other.
@@ -1181,13 +1203,20 @@ fn sketch_candidates(
         }
         (0, 0, 1) => vec![constraint(K::Dimension, "Dimension"), construction, delete],
         (1, 0, 0) => vec![
+            removes.then(|| {
+                Candidate::Action(
+                    "Remove point".into(),
+                    Icon::Delete,
+                    Message::Sketch(SketchMessage::DeleteSelection),
+                )
+            }),
             Some(Candidate::ConstraintWith(
                 K::Coincident,
                 "Coincident with origin",
                 SketchPick::Point(ORIGIN),
             )),
             constraint(K::Dimension, "Dimension"),
-            delete,
+            delete.filter(|_| !removes),
         ],
         (2, 0, 0) => vec![
             constraint(K::Coincident, "Coincident"),

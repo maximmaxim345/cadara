@@ -220,7 +220,16 @@ fn overlay_line_list(
         });
     };
     // Entities honor drag previews.
+    let extended = state
+        .tools
+        .tool_state
+        .drawing
+        .filter(|_| !state.tools.tool_state.preview.is_empty());
     for (id, _) in &active.sketch.entities {
+        // The preview draws the spline with the point the next click adds.
+        if extended == Some(*id) {
+            continue;
+        }
         let Some(polyline) = tessellate_entity(
             &active.sketch,
             *id,

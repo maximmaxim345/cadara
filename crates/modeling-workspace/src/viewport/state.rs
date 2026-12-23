@@ -285,6 +285,8 @@ pub struct Tools {
     pub dimension_drag: Option<super::dimension_layout::DimensionDrag>,
     /// Sketch element under the cursor (Select tool).
     pub sketch_hover: Option<SketchPick>,
+    /// The spline picked last and where, which `Add point` adds one at.
+    pub spline_pick: Option<(Uuid, Point2D)>,
     /// The curve a Trim or Extend click at the cursor acts on.
     pub edit_hit: Option<Uuid>,
     /// Curves of `sketch_region_curves` bounding the region under the cursor.

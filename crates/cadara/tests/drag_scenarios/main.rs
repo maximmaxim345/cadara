@@ -882,3 +882,28 @@ fn x03_line_end_on_line_attach() {
     });
     c.done();
 }
+
+#[test]
+fn x04_spline_point_moves_alone() {
+    let mut part = start();
+    tool(
+        &mut part,
+        "spline",
+        &[(2.0, 5.0), (12.0, 18.0), (26.0, 7.0), (38.0, 22.0)],
+    );
+    part.msg("escape");
+    select(&mut part, (60.0, 44.0));
+    let base = sketch(&part);
+    drag(&mut part, (26.0, 7.0), (30.0, 3.0));
+    let sk = sketch(&part);
+    let mut c = Checks::default();
+    c.check(near(p(&sk, 3), (30.0, 3.0), 0.25), || {
+        format!("dragged P3 at {:?}, not (30,3)", p(&sk, 3))
+    });
+    let mv = moved(&sk, &base, &[1, 2, 4], 1e-6);
+    c.check(mv.is_empty(), || format!("points {mv:?} moved"));
+    c.check(violations(&sk).is_empty(), || {
+        format!("violations {:?}", violations(&sk))
+    });
+    c.done();
+}
