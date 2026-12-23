@@ -699,7 +699,9 @@ switcher next to the panel button, on the Projects page too (5.6).
   is open, the dimmed view takes the rest.
 - On Compact and Phone the open drawer dims the view behind it. A tap on
   the dimmed view, a swipe toward the edge, Esc (with the title menu and a
-  title rename in it) and opening a dialog close it. Esc closes a row
+  title rename in it) and opening a dialog close it. So does every change of
+  what the view shows: another tab or document, a new one, editing a part in
+  place and going back from it. Esc closes a row
   menu open in the drawer first, on its own. The tap only
   closes, it never picks.
 - On Compact and Phone every notice shows above the open drawer, the one

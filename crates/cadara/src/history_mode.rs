@@ -483,6 +483,15 @@ impl App {
         }
     }
 
+    /// Closes the drawer after the view under it became another one, so that one shows.
+    pub(crate) fn close_drawer_over_another(&mut self) {
+        if self.page().small() {
+            self.show_panels(false);
+            // A tab in History has a drawer of its own, the present must not find this one open.
+            self.panels_shown = false;
+        }
+    }
+
     pub(crate) fn update_history(&mut self, message: HistoryMessage) {
         let Some(index) = self.active_doc else {
             return;

@@ -73,6 +73,14 @@ impl Tab {
     }
 }
 
+/// What a tab shows: its project, document, data and where that is edited in place.
+pub type OnScreen = (
+    PathBuf,
+    project::DocumentId,
+    project::DataId,
+    Option<workspace::InPlace>,
+);
+
 /// What an open menu of the shell belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShellMenu {
@@ -182,6 +190,15 @@ impl App {
     /// The tab on screen, `None` while no tab is open.
     pub(crate) fn tab(&self) -> Option<&Tab> {
         self.tabs.get(self.active_doc?)
+    }
+
+    /// The document on screen, its data and where that is edited in place, `None` on the
+    /// Projects page.
+    pub(crate) fn on_screen(&self) -> Option<OnScreen> {
+        let tab = self
+            .tab()
+            .filter(|_| self.active_tab == crate::home::ActiveTab::Document)?;
+        Some((tab.path.clone(), tab.document, tab.data, tab.in_place()))
     }
 
     pub(crate) fn tab_mut(&mut self) -> Option<&mut Tab> {

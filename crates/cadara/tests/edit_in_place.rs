@@ -136,6 +136,37 @@ fn the_one_part_row_edits_the_part_where_its_instance_sits() {
 }
 
 #[test]
+fn the_drawer_closes_when_another_view_comes_under_it() {
+    let _serial = serial();
+    for (width, height) in [(390.0, 844.0), (844.0, 390.0), (820.0, 1180.0)] {
+        let mut shell = sized(width, height);
+        let mut closes = |what: &str, change: &dyn Fn(&mut ShellHarness)| {
+            shell.msg("drawer");
+            assert!(shell.panels_shown());
+            change(&mut shell);
+            assert!(!shell.panels_shown(), "{what} at {width} x {height}");
+        };
+        // A phone on its side cuts the row off.
+        if height > 400.0 {
+            closes("editing in place", &|shell| {
+                shell.right_click_text("Untitled 1 (2)");
+                shell.click_text("Edit in place");
+            });
+            closes("going back", &|shell| {
+                shell.click_text("‹ Back to Untitled 2")
+            });
+        }
+        closes("opening another document", &|shell| shell.msg("opendoc:0"));
+        closes("showing another tab", &|shell| shell.msg("tab:1"));
+        closes("a new document", &|shell| shell.msg("newdoc"));
+        closes("the Projects page", &|shell| shell.msg("home"));
+    }
+    let mut shell = assembly();
+    enter(&mut shell);
+    assert!(shell.panels_shown(), "a column stays beside the view");
+}
+
+#[test]
 fn a_tap_beside_the_view_ends_what_a_mouse_lit_in_it() {
     let _serial = serial();
     let mut shell = assembly();
