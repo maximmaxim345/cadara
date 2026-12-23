@@ -1,5 +1,5 @@
-//! While a dialog of the sketch is open the drawing tools wait, no tool goes on from a point
-//! that is gone, and Esc closes a dialog nothing was picked in.
+//! While a dialog of the sketch is open the drawing tools, drags and dimensions wait, no tool
+//! goes on from a point that is gone, and Esc closes a dialog nothing was picked in.
 #![cfg(debug_driver)]
 
 use cadara_lib::harness::{ShellHarness, WorkspaceHarness};
@@ -77,6 +77,132 @@ fn no_tool_draws_while_a_dialog_of_the_sketch_is_open() {
 
         assert_eq!(drafted(&part), before, "{dialog}");
     }
+}
+
+/// A sketch with a 20 by 10 rectangle whose lower side is dimensioned.
+fn dimensioned() -> WorkspaceHarness {
+    let mut part = new_sketch();
+    part.msg("tool:rect");
+    part.click_sketch(0.0, 0.0);
+    part.click_sketch(20.0, 10.0);
+    part.msg("tool:select");
+    part.click_sketch(10.0, 0.0);
+    part.key("d");
+    part.msg("dimcommit");
+    assert!((width(&part) - 20.0).abs() < 1e-6);
+    part
+}
+
+/// How far the sketch reaches along X.
+fn width(part: &WorkspaceHarness) -> f64 {
+    let sketch = drafted(part);
+    let along = sketch.points.iter().map(|(_, point)| point.pos.x);
+    along.clone().fold(f64::MIN, f64::max) - along.fold(f64::MAX, f64::min)
+}
+
+fn drag(part: &mut WorkspaceHarness, from: iced::Point, by: iced::Vector) {
+    part.move_to(from);
+    part.press();
+    for step in 1..=5u8 {
+        part.wait(30);
+        part.move_to(from + by * (f32::from(step) / 5.0));
+    }
+    part.wait(400);
+    part.release();
+}
+
+#[test]
+fn a_dialog_of_the_sketch_holds_its_curves_dimensions_and_constraints() {
+    for dialog in DIALOGS {
+        let mut part = dimensioned();
+        part.msg(dialog);
+        assert!(dialog_open(&part), "{dialog}");
+        let before = drafted(&part);
+
+        for (x, y) in [(20.0, 10.0), (20.0, 5.0)] {
+            let camera = part.view_state().view.camera.clone();
+            let from = part.sketch_on_screen(x, y);
+            drag(&mut part, from, iced::Vector::new(60.0, -40.0));
+            assert_eq!(drafted(&part), before, "{dialog}: a drag from {x} {y}");
+            assert_ne!(part.view_state().view.camera, camera, "{dialog}: it pans");
+        }
+        for message in ["dim:0", "dimval:50", "dimcommit", "dimdrag:0:400:300"] {
+            part.msg(message);
+        }
+        for message in ["selcon:1", "delcon", "selcon:1", "delete"] {
+            part.msg(message);
+        }
+        assert_eq!(drafted(&part), before, "{dialog}");
+
+        part.msg("cancel");
+        assert!(!dialog_open(&part), "{dialog}");
+        let from = part.sketch_on_screen(20.0, 10.0);
+        drag(&mut part, from, iced::Vector::new(0.0, -40.0));
+        assert_ne!(drafted(&part), before, "{dialog}: drags work again");
+    }
+}
+
+#[test]
+fn a_value_typed_as_a_dialog_opens_survives_its_cancel() {
+    for dialog in DIALOGS {
+        let mut part = dimensioned();
+        part.msg("dim:0");
+        part.msg("dimval:30");
+        part.msg(dialog);
+        assert!(dialog_open(&part), "{dialog}");
+
+        part.msg("cancel");
+
+        assert!((width(&part) - 30.0).abs() < 1e-6, "{dialog}");
+    }
+}
+
+#[test]
+fn the_polygon_dialog_holds_the_polygon_it_edits() {
+    let mut part = new_sketch();
+    part.msg("tool:polygon");
+    part.click_sketch(0.0, 0.0);
+    part.click_sketch(20.0, 0.0);
+    part.msg("tool:select");
+    part.msg("editpoly:0");
+    let before = drafted(&part);
+
+    let from = part.sketch_on_screen(20.0, 0.0);
+    drag(&mut part, from, iced::Vector::new(60.0, -40.0));
+
+    assert_eq!(drafted(&part), before);
+}
+
+#[test]
+fn a_value_that_does_not_read_keeps_its_field_and_opens_no_dialog() {
+    let mut part = dimensioned();
+    part.msg("dim:0");
+    part.msg("dimval:30 +");
+    part.msg("spattern:mirror");
+    assert!(!dialog_open(&part));
+
+    part.msg("dimval:30");
+    part.msg("dimcommit");
+
+    assert!((width(&part) - 30.0).abs() < 1e-6, "the field stayed open");
+}
+
+#[test]
+fn a_dialog_takes_the_curve_whose_length_is_being_typed() {
+    let mut part = new_sketch();
+    part.msg("tool:line");
+    part.click_sketch(0.0, 0.0);
+    part.click_sketch(20.0, 0.0);
+    part.msg("tool:select");
+    part.click_sketch(10.0, 0.0);
+    part.key("d");
+    part.msg("dimval:30");
+
+    part.msg("spattern:offset");
+    part.msg("accept");
+
+    assert_eq!(drafted(&part).entities.len(), 2, "the line and its copy");
+    assert!((width(&part) - 30.0).abs() < 1e-6);
 }
 
 #[test]
