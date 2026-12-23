@@ -636,7 +636,13 @@ suppressed, which the names of a finished model alone would repair onto
 another step's face. `NameRegistry::repairs` gathers the candidates for lost
 names once per model. The model cache never
 reads the comments, so writing one builds nothing. Duplicating a document
-points the pins at the copy through `RemapReferences`.
+points the pins at the copy through `RemapReferences`. A part moved to its
+own document leaves its threads behind, so a tab reads those about its data
+from every annotations data (`annotations::threads_about`), also from one no
+document owns since Undo took the move back, and writes an answer where its
+thread is (`plan_change_in`). For a part edited in place the part's own model
+decides whether a pin is found, and the model of the placement where it
+shows. `look_up/counterpart.rs` finds the face of one in the other by its name.
 
 **The draft engine.** `module::draft::Draft<I>` (`crates/module/src/draft.rs`)
 is an item open in its dialog with its own undo: the item, where it comes

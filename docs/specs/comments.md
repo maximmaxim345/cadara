@@ -2,8 +2,8 @@
 
 Status: built in a Part and in an Assembly (`crates/annotations`,
 `crates/workspace-kit/src/comments.rs`, `comments.rs` in
-`crates/part-workspace/src` and `crates/assembly-workspace/src`). A part
-edited in place takes no comments yet.
+`crates/part-workspace/src` and `crates/assembly-workspace/src`), also on a
+part edited in place.
 
 Scope: comments people write on a document, pinned to a face, an edge, a
 placed part or the whole document, with answers and a mark that they are
@@ -76,7 +76,9 @@ History timeline.
 | --- | --- |
 | The document is renamed or moved | Nothing. |
 | The document is duplicated | The copy has the threads too, pinned to the copy's own part and its inline parts. From then on the two lists are separate. Comments about a part that moved to its own document stay with the original, and the others keep their numbers. |
-| The document is deleted | Goes with it and comes back with Undo. |
+| The document is deleted | Goes with it and comes back with Undo. Comments it holds on a part that moved to its own document go too, and the question before says how many (`Also deletes 2 comments on Leg.`). The part's own comments, which counted on from those, then count from 1 again. The question says that too (`Later ones get new numbers.`). |
+| An inline part moves to its own document | Its comments stay where they are saved, and its tab goes on showing them with their numbers. New ones are saved in its own document and count on from there. An answer goes to the document of its thread. |
+| Undo takes that move back | The comments written since stay with the part, after those of its Assembly, and can still be answered. No document owns them until Redo. A later comment in the Assembly can raise their numbers, and so can one on the part after it moved out again. |
 | A branch is merged | The comments written on it come along. |
 | STEP, STL and 3MF export | Never holds comments. The `.cadara` file does. |
 | An older version opens the project | It refuses a project with a comment, as for every module it does not know (`saved-format.md` section 14.18). |
@@ -182,6 +184,43 @@ on a step with 300 holes take 2 to 10 ms after a rebuild.
 - A pin on a whole part sits on the middle of its top.
 - When its part or an assembly it is in is no longer placed, the pin says
   `Its part is gone`. Undo brings it back. On a hidden part it is not shown.
+- The row of a placed part in the Parts panel counts the open comments in the
+  part's own tab, with `2 comments on Leg` in its tip. A press on the count
+  opens that tab. Without any the row shows no count.
+
+### 4.2 On a part edited in place
+
+- The part shows its own comments, as in its tab. The Assembly's show again
+  after Back.
+- A new comment is the part's and is saved with it, with its place measured
+  with the part's own values.
+- A pin shows where this placement's values put its face. When they leave
+  the face out, the comment says `Not shown now`.
+- A face or edge only this placement's values make takes no comment. A
+  notice says `This face is only in Leg 2. Comment on it in Table.`, and a
+  comment that waits for its pick goes on waiting.
+- Which face of the part a face of the placement is goes by its name, since
+  both models come from the same steps
+  (`crates/annotations/src/look_up/counterpart.rs`). The third block of a
+  pattern is the third in both, whatever the spacing, though another one
+  stands where it stood.
+  - A hole at a sketch point is the one at the same point, also when the
+    values leave out points before it and its number changes. One placed by
+    a click keeps its number.
+  - Edges with only an order between them keep it while there are as many
+    and none took the place of another. When one did, the order and the
+    clicked point have to name the same edge. With more or fewer of them
+    nothing decides, also for the near rim of a hole that has a far one only
+    in one of the two.
+  - The pieces of a cut face are told apart by their place: it is the piece
+    over or under the clicked point, or the only one touching all the faces
+    it touched. No piece is one just because no other is left.
+  - Faces that the values merge into one have a name each. The clicked point
+    has to lie over or under the one the comment goes to, unless both models
+    have them as one.
+- When none of this decides, the pin is not shown, and a new comment is not
+  taken: `The part has more than one face this could be. Comment on it in
+  Table.` An unsure pin stays unsure at every placement.
 
 ## 5. What the user sees
 
@@ -211,8 +250,7 @@ on a step with 300 holes take 2 to 10 ms after a rebuild.
   design step.
 - Text not posted yet stays when the card, the tab or the document closes,
   until the app closes.
-- The tool is off while a step dialog or a sketch is open and for a part
-  edited in place, whose tip says to open the part in its own tab.
+- The tool is off while a step dialog or a sketch is open.
 
 ### 5.2 Pins
 
@@ -298,9 +336,18 @@ open to read and `Look at` works, but nothing can be written.
   turned one, an inline part, a whole part, a click that takes the face at
   once, a press on a row, a new comment whose part goes, pins while newer
   models build, and the phone sheet.
+- `crates/annotations/tests/other_values.rs`: pins between two models of one
+  part with other values: spacing, height, number and size of copies, holes
+  at clicks and at sketch points, cut and merged faces, rims, and every face
+  and edge of a model with the same values.
+- `crates/cadara/tests/comments_in_place.rs`: a comment written in place and
+  in the part's tab, also on a copy, a face only one placement has or lacks,
+  Esc, Undo and Back while writing, the counts on the rows, a part moved to
+  its own document, Undo of that move and the delete question.
 - `crates/modules/tests/comments.rs`: a reload, a `.cadara` archive, a copy
   of the document, a copy of an Assembly and a merge that takes the part
-  away, an older build, and that writing builds nothing.
+  away, a part moved to its own document, Undo of the move, an older build,
+  and that writing builds nothing.
 - `crates/cadara/tests/every_change.rs` and the baseline `comments`
   (`saved-format.md` section 11): what older builds saved replays alike on
   every platform.

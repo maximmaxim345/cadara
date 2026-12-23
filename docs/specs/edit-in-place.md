@@ -109,6 +109,8 @@ under "Departures".
   tab (Departures).
 - Export exports the source part with its own values, as from its own
   tab.
+- The part's comments show and new ones go to the part (`comments.md`
+  section 4.2).
 - The Design tree shows the step errors of the edited placement's build.
   A step that fails only there says "Leg builds with its own values." in
   its status.
