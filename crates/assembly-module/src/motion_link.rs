@@ -25,6 +25,9 @@ pub struct LinkedMotion {
     pub sides: [Option<LinkedValue>; 2],
     /// Whether one value falls while the other grows.
     pub reversed: bool,
+    /// The teeth of the two gears both numbers came from, `None` for typed ones.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub teeth: Option<[u32; 2]>,
 }
 
 /// The angle or offset of a joint a link moves.

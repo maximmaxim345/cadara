@@ -779,7 +779,13 @@ Motion links (`src/motion_link.rs`) are applied after all joints, in list
 order. Each adds one equation (`mechanism::Tie`) between two joint values, and
 the joints it links count as one loop, so drags, limits and freedoms take
 them in without a case of their own. An applied joint keeps the angle a link
-gave it, since a part's place doesn't tell whole turns. A
+gave it, since a part's place doesn't tell whole turns.
+`src/gears.rs` reads the gears two linked joints turn from
+`BuiltModel::gears`, where a part's walk lists each Gear step with its
+resolved numbers and frame, and works out the ratio, the direction, the
+turn that interlocks the teeth and what keeps them from meshing. The
+Motion link's tool stores the result in the link alone, so nothing past
+Accept knows of gears. A
 joint that fails is recorded as an error and
 moves nothing, so its part stays at its stored placement. Accept of a joint
 stores the placements and joint values its build shows, and Accept of a move

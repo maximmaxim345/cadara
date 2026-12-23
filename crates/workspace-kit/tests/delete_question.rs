@@ -77,6 +77,7 @@ fn deleting_a_part_names_its_joints_and_their_motion_links() {
             motion: LinkedMotion {
                 sides,
                 reversed: true,
+                teeth: None,
             },
         };
         clock.apply_persistent(AssemblyTransaction::AddMotionLink(link), cb);

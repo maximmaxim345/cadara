@@ -392,7 +392,8 @@ impl Assembly {
                         state.edited = state.edited_inside(stored, edits, sources);
                     }
                 }
-                Some(DraftItem::MotionLink(_)) | None => {}
+                Some(DraftItem::MotionLink(link)) => state.drafted_link = Some(link.id),
+                None => {}
             }
         }
         let mut built = self.joined(&state, items.joints, &items.motion_links);
@@ -633,6 +634,8 @@ pub(crate) struct BuildState {
     together: bool,
     /// The joints whose values the open dialog sets, in an assembly solved together.
     edited: Vec<Edited>,
+    /// The motion link in the open dialog, which moves its second joint rather than its first.
+    drafted_link: Option<Uuid>,
     /// The numbers of joints a flexible instance gives values of its own.
     positions: Vec<(Uuid, Number)>,
     /// The stored placements, in an assembly solved together.
@@ -1040,6 +1043,12 @@ impl BuildState {
             motion: link.motion.clone(),
         });
         parts.linking = true;
+        if self.drafted_link == Some(link.id) {
+            parts.edited.extend(link.motion.sides[0].map(|side| Edited {
+                joint: side.joint,
+                before: None,
+            }));
+        }
         let known = parts.known();
         let goes = if known.is_none() {
             together::link(parts.jointed(), parts.before())
