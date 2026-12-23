@@ -1,11 +1,14 @@
 //! The workspace as the shell sees it: its messages, and how the sheet on screen catches up with
 //! the drawing.
 
-use crate::lines::{Subject, Trouble};
-use crate::sheet_view::{PlacedView, Sheet, SheetPlugin, SheetRequest, SheetState, Shown};
+use crate::dialog::{Dialog, List};
+use crate::lines::Trouble;
+use crate::sheet_view::{PlacedView, Rail, Sheet, SheetPlugin, SheetRequest, SheetState, Shown};
+use crate::view_dialog::ViewMessage;
 use crate::{Cx, DrawingWorkspace, Shared, ViewCx};
 use drawing_module::{
-    Direction, Drawing, DrawingModule, DrawingTransaction, Finite, Shows, ViewChange,
+    Drawing, DrawingModule, DrawingTransaction, Finite, ProjectionAngle, Scale, Shows, View,
+    ViewChange,
 };
 use iced::keyboard::{key::Named, Key, Modifiers};
 use project::{ChangeBuilder, DataId, ProjectView};
@@ -17,13 +20,18 @@ use workspace_kit::history::{change_name, draft_notice, reached_notice};
 use workspace_kit::view_frame::{bottom_with_suggestion_bar, MARGIN};
 
 const OPEN_DIALOG_TIP: &str = "Press Accept or Cancel in the open dialog first";
+const NO_SHEET_TIP: &str = "Add a view first, which brings the sheet";
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub enum Message {
     Poll,
     /// Opens the dialog of a new view.
     AddView,
+    /// Opens the dialog of a new side view.
+    AddSide,
     EditView(Uuid),
+    /// Opens the dialog of the sheet.
+    EditSheet(Uuid),
     DeleteView(Uuid),
     /// Opens what the view shows in a tab of its own.
     OpenSource(Uuid),
@@ -40,24 +48,20 @@ pub enum Message {
     DialogResized(f32),
 }
 
-/// Messages of the View dialog.
-#[derive(Debug, Clone, Copy)]
+/// Messages of the open dialog.
+#[derive(Debug, Clone)]
 pub enum DialogMessage {
-    /// Opens or closes the list of what the view can show.
-    List,
-    Show(DataId),
-    From(Direction),
+    /// Opens the list, or closes it.
+    List(List),
+    /// Enter in the field of a typed scale.
+    SubmitScale,
+    /// `None` takes the scale from the sheet or the view a side view belongs to.
+    Scale(Option<Scale>),
+    TypeScale(String),
+    View(ViewMessage),
+    Angle(ProjectionAngle),
     Cancel,
     Accept,
-}
-
-/// A view as it shows on the sheet, with the open dialog's inputs in place of its own.
-#[derive(Debug, Clone, Copy)]
-struct Laid {
-    id: Uuid,
-    subject: Subject,
-    at: [f64; 2],
-    scale: drawing_module::Scale,
 }
 
 impl DrawingWorkspace {
@@ -68,15 +72,13 @@ impl DrawingWorkspace {
         match message {
             Message::Poll | Message::CloseMenu => {}
             Message::AddView => self.add_view(cx),
+            Message::AddSide => self.add_side(cx),
+            Message::EditSheet(id) => self.edit_sheet(cx, id),
             Message::EditView(id) => self.edit_view(cx, id),
             Message::DeleteView(id) => self.delete_view(cx, id),
             Message::OpenSource(id) => {
-                let source = match Self::drawing(cx.view, self.data).view(id) {
-                    Some((_, view)) => match view.shows {
-                        Shows::Model { source, .. } => source,
-                        Shows::Side { .. } => return,
-                    },
-                    None => return,
+                let Some((source, _)) = Self::drawing(cx.view, self.data).seen(id) else {
+                    return;
                 };
                 if let Some(document) = cx.view.owner_of(source) {
                     cx.request(workspace::Request::OpenTab {
@@ -120,7 +122,7 @@ impl DrawingWorkspace {
         Self::on_sheet(cx, |s| s.selected = view);
     }
 
-    fn show_sheet(&mut self, cx: &Cx<'_>, id: Uuid) {
+    pub(crate) fn show_sheet(&mut self, cx: &Cx<'_>, id: Uuid) {
         if self.dialog.is_none() && self.sheet(&cx.read()).map(|sheet| sheet.id) != Some(id) {
             self.sheet = Some(id);
             Self::on_sheet(cx, |s| {
@@ -148,68 +150,76 @@ impl DrawingWorkspace {
     /// Puts the view `id` where a drag dropped it.
     fn place(&mut self, cx: &mut Cx<'_>, id: Uuid, at: [f64; 2]) {
         // Hundredths of a millimeter are finer than any printer.
-        let at = at.map(|at| Finite::try_from((at * 100.0).round() / 100.0).unwrap_or_default());
+        let fine = |at: f64| Finite::try_from((at * 100.0).round() / 100.0).unwrap_or_default();
+        let rail = Self::state(&cx.read())
+            .and_then(|state| state.sheet.views.iter().find(|view| view.id == id)?.rail);
+        let change = rail.map_or_else(
+            || ViewChange::SetPlace(at.map(fine)),
+            |rail| ViewChange::SetGap(fine((at[rail.axis] - rail.least) * rail.way)),
+        );
         if let Some(dialog) = &mut self.dialog {
-            if dialog.id == id {
-                let choice = dialog.choice;
-                dialog.set(crate::view_dialog::Choice {
-                    at: Some(at),
-                    ..choice
-                });
+            if let Dialog::View(dialog) = dialog {
+                if dialog.id == id {
+                    dialog.place(&change);
+                }
             }
             return;
         }
-        let change = ViewChange::SetPlace(at);
         self.commit(cx, DrawingTransaction::EditView { id, change });
     }
 
-    /// The views of the sheet on screen, bottom to top.
-    fn laid(&self, cx: &ViewCx<'_>) -> (Option<Uuid>, [f64; 2], Vec<Laid>) {
-        let drawing = Self::drawing(cx.view, self.data);
-        let lay = |view: &drawing_module::View, scale| match view.shows {
-            Shows::Model {
-                source,
-                direction,
-                at,
-            } => Some(Laid {
-                id: view.id,
-                subject: (source, direction),
-                at: at.map(Finite::get),
-                scale,
-            }),
-            // Side views come with the pull request that adds them.
-            Shows::Side { .. } => None,
+    fn views_on_screen(&self, drawing: &Drawing) -> Vec<View> {
+        (self.sheet_of(drawing)).map_or_else(Vec::new, |sheet| sheet.views().to_vec())
+    }
+
+    /// The sheet of `drawing` on screen with its views `shown`.
+    fn placed(&mut self, drawing: &Drawing, shown: &[View]) -> Sheet {
+        let Some(sheet) = self.sheet_of(drawing) else {
+            self.troubles.clear();
+            return Sheet::default();
         };
-        if let Some((sheet, view)) = self.previewed_sheet(cx) {
-            let laid = lay(&view, sheet.scale).into_iter().collect();
-            return (Some(sheet.id), sheet.size(), laid);
-        }
-        let Some(sheet) = self.sheet(cx) else {
-            return (None, [0.0; 2], Vec::new());
-        };
-        let mut views: Vec<_> = (sheet.views().iter())
-            .filter_map(|view| lay(view, drawing.scale_of(view.id).unwrap_or(sheet.scale)))
-            .collect();
-        if let Some(dialog) = &self.dialog {
-            let choice = dialog.choice;
-            let at = (choice.at)
-                .unwrap_or_else(|| self.default_place(cx, sheet, dialog.id, choice))
-                .map(Finite::get);
-            if let Some(source) = choice.source {
-                let subject = (source, choice.direction);
-                match views.iter_mut().find(|view| view.id == dialog.id) {
-                    Some(view) => (view.subject, view.at) = (subject, at),
-                    None if dialog.new => views.push(Laid {
-                        id: dialog.id,
-                        subject,
-                        at,
-                        scale: sheet.scale,
-                    }),
-                    None => {}
+        let places = drawing.places(sheet.id, |view| self.size_of(drawing, view));
+        let (id, size) = (sheet.id, sheet.size());
+        let mut views: Vec<PlacedView> = Vec::new();
+        self.troubles.clear();
+        for (view, (_, at)) in shown.iter().zip(places) {
+            let scale = drawing.scale_of(view.id).unwrap_or(sheet.scale);
+            let Some(subject) = Self::subject(drawing, view) else {
+                continue;
+            };
+            let size = self.size_of(drawing, view);
+            let rail = match view.shows {
+                Shows::Model { .. } => None,
+                Shows::Side { of, side, .. } => {
+                    views.iter().find(|view| view.id == of).map(|parent| {
+                        let (axis, way) = side.toward(drawing.angle());
+                        let beside = f64::midpoint(parent.size[axis], size[axis]);
+                        Rail {
+                            of,
+                            axis,
+                            way,
+                            least: way.mul_add(beside, parent.at[axis]),
+                        }
+                    })
                 }
-            }
+            };
+            let drawn = self.lines.drawn(view.id, subject, scale, view.hidden);
+            self.troubles.push((view.id, drawn.trouble));
+            views.push(PlacedView {
+                id: view.id,
+                at,
+                size,
+                rail,
+                picture: Shown(drawn.picture),
+                failed: drawn.trouble.is_some(),
+            });
         }
-        (Some(sheet.id), sheet.size(), views)
+        self.lines.keep_shown();
+        Sheet {
+            id: Some(id),
+            size,
+            views,
+        }
     }
 
     /// What is wrong with the view `id` of the sheet on screen.
@@ -238,34 +248,27 @@ impl DrawingWorkspace {
         }
         // Another person, an undo or History can take away what a dialog edits.
         let drawing = Self::drawing(cx.view, self.data);
+        let read_only = cx.read_only;
         self.dialog
-            .take_if(|dialog| !dialog.new && drawing.view(dialog.id).is_none() || cx.read_only);
+            .take_if(|dialog| read_only || !dialog.applies_to(drawing));
         let read = cx.read();
-        let (id, size, laid) = self.laid(&read);
-        let wanted: Vec<_> = laid.iter().map(|view| (view.id, view.subject)).collect();
+        let mut drawing = self.preview(&read);
+        let mut shown = self.views_on_screen(&drawing);
+        let wanted: Vec<_> = (shown.iter())
+            .filter_map(|view| Some((view.id, Self::subject(&drawing, view)?)))
+            .collect();
         self.lines.catch_up(&self.cache, cx.view, &wanted);
-        let drawn: Vec<_> = (laid.iter())
-            .map(|view| self.lines.drawn(view.id, view.subject, view.scale))
-            .collect();
-        self.troubles = (laid.iter().zip(&drawn))
-            .map(|(view, drawn)| (view.id, drawn.trouble))
-            .collect();
-        let sheet = Sheet {
-            id,
-            size,
-            views: (laid.iter().zip(drawn))
-                .map(|(view, drawn)| PlacedView {
-                    id: view.id,
-                    at: view.at,
-                    picture: Shown(drawn.picture),
-                    failed: drawn.trouble.is_some(),
-                })
-                .collect(),
-        };
-        let edited = self.dialog.as_ref().map(|dialog| dialog.id);
+        // A new view is placed by its size, which may have come just now.
+        if self.dialog.as_ref().is_some_and(Dialog::is_new_view) {
+            drawing = self.preview(&read);
+            shown = self.views_on_screen(&drawing);
+        }
+        let sheet = self.placed(&drawing, &shown);
+        let edited = self.dialog.as_ref().and_then(Dialog::view);
+        let still = matches!(self.dialog, Some(Dialog::Sheet(_)));
         let layout = cx.layout;
         let dialog = self.dialog.is_some().then_some(self.dialog_height);
-        let fixed = cx.read_only;
+        let fixed = cx.read_only || still;
         Self::on_sheet(cx, |s| {
             if s.sheet != sheet {
                 s.sheet = sheet;
@@ -331,20 +334,52 @@ impl Workspace for DrawingWorkspace {
             .expect("the sheet is a viewport plugin")]
     }
 
-    fn toolbar(&self, _cx: &ViewCx<'_>) -> Vec<icara::ToolGroup<Message>> {
+    fn toolbar(&self, cx: &ViewCx<'_>) -> Vec<icara::ToolGroup<Message>> {
         let free = self.dialog.is_none();
-        vec![icara::ToolGroup::new(
-            "Views",
-            vec![icara::Tool::new(
-                icara::Icon::BaseView,
-                "Base view",
-                self.dialog.as_ref().is_some_and(|dialog| dialog.new),
-                free.then_some(Message::AddView),
-            )
-            .key("B")
-            .search_names(&["add view", "insert view", "standard view"])
-            .tip((!free).then_some(OPEN_DIALOG_TIP))],
-        )]
+        let open = |title: &str| {
+            let dialog = self.dialog.as_ref();
+            dialog.is_some_and(|dialog| dialog.is_new_view() && dialog.title() == title)
+        };
+        let busy = (!free).then_some(OPEN_DIALOG_TIP);
+        let no_parent = self.no_parent_tip(cx);
+        let sheet = self.sheet(cx).map(|sheet| Message::EditSheet(sheet.id));
+        let base = icara::Tool::new(
+            icara::Icon::BaseView,
+            "Base view",
+            open("Base view"),
+            free.then_some(Message::AddView),
+        );
+        let side = icara::Tool::new(
+            icara::Icon::SideView,
+            "Side view",
+            open("Side view"),
+            (free && no_parent.is_none()).then_some(Message::AddSide),
+        );
+        let paper = icara::Tool::new(
+            icara::Icon::Drawing,
+            "Sheet",
+            matches!(self.dialog, Some(Dialog::Sheet(_))),
+            sheet.clone().filter(|_| free),
+        );
+        vec![
+            icara::ToolGroup::new(
+                "Views",
+                vec![
+                    base.key("B")
+                        .search_names(&["add view", "insert view", "standard view"])
+                        .tip(busy),
+                    side.key("S")
+                        .search_names(&["projected view", "projection view"])
+                        .tip(busy.or(no_parent)),
+                ],
+            ),
+            icara::ToolGroup::new(
+                "Sheet",
+                vec![paper
+                    .search_names(&["scale", "projection angle", "first angle", "third angle"])
+                    .tip(busy.or_else(|| sheet.is_none().then_some(NO_SHEET_TIP)))],
+            ),
+        ]
     }
 
     fn history(&self, cx: &ViewCx<'_>) -> History<Message> {
@@ -401,6 +436,7 @@ impl Workspace for DrawingWorkspace {
                 Self::selected(cx).map(Message::DeleteView)
             }
             Key::Character("b") if plain => Some(Message::AddView),
+            Key::Character("s") if plain => Some(Message::AddSide),
             Key::Character("f") if plain => Some(Message::Fit),
             _ => None,
         }
@@ -455,7 +491,11 @@ impl Workspace for DrawingWorkspace {
     fn reads_only(&self, message: &Message) -> bool {
         !matches!(
             message,
-            Message::AddView | Message::EditView(_) | Message::DeleteView(_)
+            Message::AddView
+                | Message::AddSide
+                | Message::EditView(_)
+                | Message::EditSheet(_)
+                | Message::DeleteView(_)
         )
     }
 

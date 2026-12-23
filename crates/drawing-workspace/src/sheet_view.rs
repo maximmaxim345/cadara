@@ -58,6 +58,10 @@ pub struct PlacedView {
     pub id: Uuid,
     /// Where its middle lies.
     pub at: Place,
+    /// Width and height of what it shows.
+    pub size: [f64; 2],
+    /// What holds a side view in line with the view it belongs to.
+    pub rail: Option<Rail>,
     pub picture: Shown,
     /// Something in what it shows failed, or keeps it from showing its lines.
     pub failed: bool,
@@ -77,11 +81,16 @@ impl PartialEq for Shown {
     }
 }
 
-impl PlacedView {
-    #[must_use]
-    pub fn size(&self) -> [f64; 2] {
-        self.picture.0.as_ref().map_or(UNKNOWN, |p| p.size)
-    }
+/// The line a side view moves along.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rail {
+    /// The view it belongs to.
+    pub of: Uuid,
+    /// The axis of the sheet, X or Y, and the way along it, 1 or -1.
+    pub axis: usize,
+    pub way: f64,
+    /// Where on the axis it touches the view it belongs to.
+    pub least: f64,
 }
 
 /// Which part of the sheet shows, and how large.
@@ -194,13 +203,32 @@ impl SheetState {
         Rectangle::with_size(self.size).center() + off
     }
 
+    /// Where the middle of `view` lies now, its sides moving along with a dragged view.
+    #[must_use]
+    pub fn place_of(&self, view: &PlacedView) -> Place {
+        let Some(drag) = self.drag else {
+            return view.at;
+        };
+        let mut next = Some(view);
+        while let Some(at) = next {
+            if at.id == drag.view {
+                return [0, 1].map(|axis| view.at[axis] + drag.at[axis] - drag.start[axis]);
+            }
+            next = at.rail.and_then(|rail| self.placed(rail.of));
+        }
+        view.at
+    }
+
+    fn placed(&self, id: Uuid) -> Option<&PlacedView> {
+        self.sheet.views.iter().find(|view| view.id == id)
+    }
+
     /// The topmost view at `at` of the view.
     fn hit(&self, at: Point) -> Option<Uuid> {
         let place = self.under(at);
         let reach = REACH / self.looking().zoom;
         let covers = |view: &&PlacedView| {
-            let size = view.size();
-            (0..2).all(|axis| (place[axis] - view.at[axis]).abs() <= size[axis] / 2.0 + reach)
+            (0..2).all(|axis| (place[axis] - view.at[axis]).abs() <= view.size[axis] / 2.0 + reach)
         };
         self.sheet.views.iter().rev().find(covers).map(|v| v.id)
     }
@@ -238,7 +266,7 @@ impl SheetState {
         if refused || self.only.is_some_and(|only| only != view) {
             return None;
         }
-        let start = self.sheet.views.iter().find(|v| v.id == view)?.at;
+        let start = self.placed(view)?.at;
         Some(Drag {
             view,
             from: self.under(from),
@@ -250,11 +278,17 @@ impl SheetState {
     fn drag_to(&mut self, at: Point) {
         let place = self.under(at);
         let size = self.sheet.size;
-        if let Some(drag) = &mut self.drag {
-            drag.at = [0, 1].map(|axis| {
-                (drag.start[axis] + place[axis] - drag.from[axis]).clamp(0.0, size[axis])
-            });
+        let Some(mut drag) = self.drag else {
+            return;
+        };
+        drag.at = [0, 1]
+            .map(|axis| (drag.start[axis] + place[axis] - drag.from[axis]).clamp(0.0, size[axis]));
+        if let Some(rail) = self.placed(drag.view).and_then(|view| view.rail) {
+            let away = ((drag.at[rail.axis] - rail.least) * rail.way).max(0.0);
+            drag.at = drag.start;
+            drag.at[rail.axis] = rail.way.mul_add(away, rail.least);
         }
+        self.drag = Some(drag);
     }
 
     fn gesture(&mut self, gesture: Gesture, corner: Vector) {
@@ -293,9 +327,14 @@ impl SheetState {
             }
             GestureKind::DragEnd => {
                 self.panned = None;
+                let places: Vec<_> = (self.sheet.views.iter())
+                    .map(|v| self.place_of(v))
+                    .collect();
                 if let Some(drag) = self.drag.take() {
-                    if let Some(view) = self.sheet.views.iter_mut().find(|v| v.id == drag.view) {
-                        view.at = drag.at;
+                    if self.placed(drag.view).is_some() {
+                        for (view, at) in self.sheet.views.iter_mut().zip(places) {
+                            view.at = at;
+                        }
                         self.requests.push(SheetRequest::Moved(drag.view, drag.at));
                     }
                 }

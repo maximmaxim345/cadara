@@ -3,27 +3,57 @@
 
 use crate::failure::{Failure, Search};
 use crate::sizes::Sizes;
-use drawing_module::{Direction, Scale};
+use drawing_module::{Scale, Seen};
 use model_cache::{AskedLines, ModelCache, Soon, ViewParts};
 use modeling_module::persistent_data::BuiltModel;
 use project::{DataId, ProjectView};
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 use uuid::Uuid;
-use view_lines::ViewLine;
+use view_lines::{Frame, LineKind, ViewLine};
 
 /// How far, in millimeters of paper, a chord may lie from the curve it stands for.
 const CHORD: f64 = 0.005;
+/// The same in millimeters of the model, for the box around what a view shows.
+const BOX_CHORD: f64 = 0.002;
+/// Millimeters of paper of a dash of a hidden line and of the space after it.
+pub const DASH: f64 = 3.0;
+pub const SPACE: f64 = 1.0;
 
-/// What a view shows, and from where.
-pub type Subject = (DataId, Direction);
+/// What a view shows, and how.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Subject {
+    pub source: DataId,
+    pub seen: Seen,
+    /// With the edges between faces that run into each other smoothly.
+    pub smooth: bool,
+}
 
-/// The visible lines of a view in millimeters of paper around its middle, X to the right and Y up.
+/// How a line of a view is drawn, first what lies below the others.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Pen {
+    Hidden,
+    Smooth,
+    Visible,
+}
+
+/// The lines of a view in millimeters of paper around its middle, X to the right and Y up.
 #[derive(Debug, Default, PartialEq)]
 pub struct Picture {
-    pub strokes: Vec<[[f32; 2]; 2]>,
+    /// By pen.
+    pub strokes: Vec<Stroke>,
     /// Width and height of what it shows.
     pub size: [f64; 2],
+}
+
+/// A straight piece of a line.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Stroke {
+    pub pen: Pen,
+    pub ends: [[f32; 2]; 2],
+    /// Millimeters of paper from the start of the last dash of the line to this piece, so its
+    /// dashes run on around corners.
+    pub run: f32,
 }
 
 /// What is wrong with a view, which shows no lines unless [`Self::Part`] left some.
@@ -87,7 +117,11 @@ struct Held {
     failure: Option<Failure>,
     searched: bool,
     waiting: bool,
-    pictures: Vec<(Scale, Arc<Picture>)>,
+    /// Width and height of what it shows in millimeters of the model, those of its box until the
+    /// lines land.
+    size: Option<[f64; 2]>,
+    /// By scale, and with hidden lines or without.
+    pictures: Vec<((Scale, bool), Arc<Picture>)>,
 }
 
 /// The lines of every view of the sheet on screen.
@@ -113,22 +147,22 @@ impl Lines {
             .retain(|subject, _| wanted.iter().any(|(_, wanted)| wanted == subject));
         self.last
             .retain(|id, _| wanted.iter().any(|(wanted, _)| wanted == id));
-        for &(_, (source, direction)) in wanted {
-            let held = self.held.entry((source, direction)).or_default();
-            if held.follow(cache, view, source, direction) {
+        for &(_, subject) in wanted {
+            let held = self.held.entry(subject).or_default();
+            if held.follow(cache, view, &self.sizes, subject) {
                 self.asks += 1;
             }
         }
     }
 
-    /// The view `id` of `subject` as drawn at `scale`.
-    pub fn drawn(&mut self, id: Uuid, subject: Subject, scale: Scale) -> Drawn {
+    /// The view `id` of `subject` as drawn at `scale`, with its hidden lines when `hidden`.
+    pub fn drawn(&mut self, id: Uuid, subject: Subject, scale: Scale, hidden: bool) -> Drawn {
         let Some(held) = self.held.get_mut(&subject) else {
             return Drawn::default();
         };
         if held.trouble.is_some() {
             self.last.remove(&id);
-        } else if let Some(picture) = held.picture(scale) {
+        } else if let Some(picture) = held.picture(scale, hidden) {
             self.last.insert(id, picture);
         }
         Drawn {
@@ -141,16 +175,24 @@ impl Lines {
         }
     }
 
-    /// Width and height on paper of what the view `id` shows.
+    /// Width and height on paper of `subject` at `scale`, `None` until its model is built.
     #[must_use]
-    pub fn size_of(&self, id: Uuid) -> Option<[f64; 2]> {
-        Some(self.last.get(&id)?.size)
+    pub fn size_of(&self, subject: Subject, scale: Scale) -> Option<[f64; 2]> {
+        let size = self.held.get(&subject)?.size?;
+        Some(size.map(|side| side * scale.factor()))
     }
 
-    /// Whether the lines of `subject` landed.
-    #[must_use]
-    pub fn landed(&self, subject: Subject) -> bool {
-        (self.held.get(&subject)).is_some_and(|held| held.lines.is_some())
+    /// Drops the pictures no view shows any more, such as those of the scales tried before.
+    pub fn keep_shown(&mut self) {
+        for held in self.held.values_mut() {
+            (held.pictures).retain(|(_, made)| self.last.values().any(|p| Arc::ptr_eq(p, made)));
+        }
+    }
+
+    /// How many pictures are kept.
+    #[cfg(debug_driver)]
+    pub(crate) fn pictures(&self) -> usize {
+        self.held.values().map(|held| held.pictures.len()).sum()
     }
 
     /// Forgets what failed, so it is tried again.
@@ -166,9 +208,14 @@ impl Held {
         &mut self,
         cache: &Arc<ModelCache>,
         view: &Arc<ProjectView>,
-        source: DataId,
-        direction: Direction,
+        sizes: &Sizes,
+        subject: Subject,
     ) -> bool {
+        let Subject {
+            source,
+            seen,
+            smooth,
+        } = subject;
         if view.module_of(source).is_none() {
             self.fail(Trouble::Gone);
             return false;
@@ -188,9 +235,14 @@ impl Held {
         if !std::ptr::eq(self.model.as_ptr(), Arc::as_ptr(&model)) {
             // The lines of the old model stop before the new ones start.
             self.asked = None;
-            let from = frame_of(direction).frame();
-            match cache.view_lines(view, source, ViewParts::All, from, false) {
+            match cache.view_lines(view, source, ViewParts::All, frame_of(seen), smooth) {
                 Some(Soon::Built(Ok(lines))) => {
+                    if self.size.is_none() {
+                        self.size = sizes.of(&model).map(|sides| {
+                            let [width, height, _] = crate::start::extent(sides, seen);
+                            [width, height]
+                        });
+                    }
                     self.model = Arc::downgrade(&model);
                     self.asked = Some(lines);
                     self.trouble = None;
@@ -212,6 +264,7 @@ impl Held {
             match lines {
                 Ok(lines) if lines.is_empty() => self.fail(Trouble::Empty),
                 Ok(lines) => {
+                    self.size = Some(sides(bounds(&lines)));
                     self.lines = Some(lines);
                     self.pictures.clear();
                 }
@@ -231,6 +284,7 @@ impl Held {
     fn fail(&mut self, trouble: Trouble) {
         self.asked = None;
         self.lines = None;
+        self.size = None;
         self.pictures.clear();
         self.waiting = false;
         self.trouble = Some(trouble);
@@ -240,58 +294,94 @@ impl Held {
         }
     }
 
-    fn picture(&mut self, scale: Scale) -> Option<Arc<Picture>> {
-        if let Some((_, picture)) = self.pictures.iter().find(|(at, _)| *at == scale) {
+    fn picture(&mut self, scale: Scale, hidden: bool) -> Option<Arc<Picture>> {
+        let key = (scale, hidden);
+        if let Some((_, picture)) = self.pictures.iter().find(|(made, _)| *made == key) {
             return Some(Arc::clone(picture));
         }
-        let picture = Arc::new(Picture::of(self.lines.as_ref()?, scale.factor()));
-        self.pictures.push((scale, Arc::clone(&picture)));
+        let picture = Arc::new(Picture::of(self.lines.as_ref()?, scale.factor(), hidden));
+        self.pictures.push((key, Arc::clone(&picture)));
         Some(picture)
     }
 }
 
 impl Picture {
-    /// The visible ones of `lines` with `factor` millimeters of paper for one of the model.
+    /// `lines` with `factor` millimeters of paper for one of the model.
+    ///
+    /// Its middle is that of the visible lines, whatever else is drawn, so a view and its side
+    /// views stay in line.
     #[must_use]
-    pub fn of(lines: &[ViewLine], factor: f64) -> Self {
-        let curves: Vec<_> = (lines.iter())
-            .filter(|line| !line.hidden)
-            .map(|line| line.curve.points(CHORD / factor))
-            .collect();
-        let mut low = [f64::INFINITY; 2];
-        let mut high = [f64::NEG_INFINITY; 2];
-        for point in curves.iter().flatten() {
+    pub fn of(lines: &[ViewLine], factor: f64, hidden: bool) -> Self {
+        let (low, high) = bounds(lines);
+        let middle = [0, 1].map(|axis| f64::midpoint(low[axis], high[axis]));
+        let mut strokes = Vec::new();
+        for line in lines {
+            let pen = match (line.hidden, line.kind) {
+                (false, LineKind::Smooth) => Pen::Smooth,
+                (false, _) => Pen::Visible,
+                // Dashed ones would only clutter the view.
+                (true, LineKind::Smooth) => continue,
+                (true, _) if hidden => Pen::Hidden,
+                (true, _) => continue,
+            };
+            let points: Vec<_> = (line.curve.points(CHORD / factor).into_iter())
+                .map(|point| [0, 1].map(|axis| (point[axis] - middle[axis]) * factor))
+                .collect();
+            let mut run = 0.0;
+            for ends in points.windows(2) {
+                let [from, to] = [ends[0], ends[1]];
+                strokes.push(Stroke {
+                    pen,
+                    ends: [from, to].map(single),
+                    run: single([run, 0.0])[0],
+                });
+                // Reduced here, where the length of a long line still fits the numbers.
+                run = (run + (to[0] - from[0]).hypot(to[1] - from[1])) % (DASH + SPACE);
+            }
+        }
+        strokes.sort_by_key(|stroke| stroke.pen);
+        Self {
+            strokes,
+            size: sides((low, high)).map(|side| side * factor),
+        }
+    }
+}
+
+/// The lower left and the upper right corner of the box around the visible ones of `lines`.
+fn bounds(lines: &[ViewLine]) -> ([f64; 2], [f64; 2]) {
+    let mut low = [f64::INFINITY; 2];
+    let mut high = [f64::NEG_INFINITY; 2];
+    for line in lines {
+        if line.hidden || line.kind == LineKind::Smooth {
+            continue;
+        }
+        for point in line.curve.points(BOX_CHORD) {
             for axis in 0..2 {
                 low[axis] = low[axis].min(point[axis]);
                 high[axis] = high[axis].max(point[axis]);
             }
         }
-        if low[0] > high[0] {
-            return Self::default();
-        }
-        #[expect(clippy::cast_possible_truncation, reason = "a sheet is small")]
-        let on_paper = |point: [f64; 2]| {
-            [0, 1].map(|axis| ((point[axis] - low[axis].midpoint(high[axis])) * factor) as f32)
-        };
-        Self {
-            strokes: (curves.iter())
-                .flat_map(|points| points.windows(2))
-                .map(|ends| [on_paper(ends[0]), on_paper(ends[1])])
-                .collect(),
-            size: [0, 1].map(|axis| (high[axis] - low[axis]) * factor),
-        }
     }
+    if low[0] > high[0] {
+        return ([0.0; 2], [0.0; 2]);
+    }
+    (low, high)
+}
+
+fn sides((low, high): ([f64; 2], [f64; 2])) -> [f64; 2] {
+    [0, 1].map(|axis| high[axis] - low[axis])
+}
+
+#[expect(clippy::cast_possible_truncation, reason = "a sheet is small")]
+fn single(point: [f64; 2]) -> [f32; 2] {
+    point.map(|along| along as f32)
 }
 
 /// The direction as the line work knows it.
-pub(crate) const fn frame_of(direction: Direction) -> view_lines::Direction {
-    match direction {
-        Direction::Front => view_lines::Direction::Front,
-        Direction::Back => view_lines::Direction::Back,
-        Direction::Top => view_lines::Direction::Top,
-        Direction::Bottom => view_lines::Direction::Bottom,
-        Direction::Left => view_lines::Direction::Left,
-        Direction::Right => view_lines::Direction::Right,
-        Direction::Iso => view_lines::Direction::Iso,
+pub(crate) fn frame_of(seen: Seen) -> Frame {
+    match seen {
+        Seen::Iso => view_lines::Direction::Iso.frame(),
+        Seen::Along { right, up } => Frame::new(right.map(f64::from), up.map(f64::from))
+            .expect("the axes of a view are square to each other"),
     }
 }

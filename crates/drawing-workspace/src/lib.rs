@@ -13,17 +13,21 @@
 mod boundary;
 #[cfg(debug_driver)]
 mod debug;
+mod dialog;
 mod failure;
 pub mod lines;
 mod panels;
 pub mod place;
+mod sheet_dialog;
 pub mod sheet_view;
 mod sizes;
 mod start;
 mod view_dialog;
 
 pub use boundary::{DialogMessage, Message};
+pub use dialog::List;
 pub use start::{start, NoShape};
+pub use view_dialog::ViewMessage;
 
 use drawing_module::{Drawing, DrawingModule};
 use project::DataId;
@@ -44,7 +48,7 @@ pub struct DrawingWorkspace {
     troubles: Vec<(Uuid, Option<lines::Trouble>)>,
     /// The sheet on screen, the first one while it is `None` or gone.
     sheet: Option<Uuid>,
-    dialog: Option<view_dialog::ViewDialog>,
+    dialog: Option<dialog::Dialog>,
     dialog_height: f32,
     /// The open menu of a view's row and where it opens.
     menu: Option<(Uuid, iced::Point)>,
@@ -79,7 +83,11 @@ impl DrawingWorkspace {
     }
 
     pub(crate) fn sheet<'a>(&self, cx: &ViewCx<'a>) -> Option<&'a drawing_module::Sheet> {
-        let drawing = Self::drawing(cx.view, self.data);
+        self.sheet_of(Self::drawing(cx.view, self.data))
+    }
+
+    /// The sheet of `drawing` that is on screen.
+    fn sheet_of<'a>(&self, drawing: &'a Drawing) -> Option<&'a drawing_module::Sheet> {
         (self.sheet.and_then(|id| drawing.sheet(id))).or_else(|| drawing.sheets().first())
     }
 }
