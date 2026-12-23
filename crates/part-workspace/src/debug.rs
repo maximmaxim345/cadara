@@ -15,6 +15,7 @@ use crate::step_kind::StepKind;
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use modeling_module::operation::{
     coil::CoilSection,
+    contour_flange::WidthSide,
     extrude::ExtrudeMode,
     pattern::WorldAxis,
     sketch::{Plane, SketchConstraint, SketchPlane},
@@ -833,6 +834,7 @@ impl PartWorkspace {
                 "sweep" => StepKind::Sweep,
                 "loft" => StepKind::Loft,
                 "coil" => StepKind::Coil,
+                "contourflange" => StepKind::ContourFlange,
                 "pattern" => StepKind::Pattern,
                 "move" => StepKind::Move,
                 "combine" => StepKind::Combine,
@@ -919,6 +921,19 @@ impl PartWorkspace {
             {
                 Message::Draft(DraftMessage::FlipHole)
             }
+            "flip"
+                if Self::draft(cx).is_some_and(|d| {
+                    matches!(d.item.operation, ModelingOperation::ContourFlange(_))
+                }) =>
+            {
+                Message::Draft(DraftMessage::FlipSheet)
+            }
+            "widthside" => Message::Draft(DraftMessage::SetWidthSide(match arg {
+                "one" => WidthSide::One,
+                "symmetric" => WidthSide::Symmetric,
+                "other" => WidthSide::Other,
+                _ => return None,
+            })),
             "htype" => Message::Draft(DraftMessage::SetHoleType(match arg {
                 "simple" => HoleType::Simple,
                 "counterbore" => HoleType::Counterbore,
@@ -1147,6 +1162,7 @@ impl PartWorkspace {
                     "body" => PickField::MoveBody,
                     "target" => PickField::Target,
                     "tools" => PickField::Tools,
+                    "curve" => PickField::Curve,
                     _ => return None,
                 };
                 if head == "field" {

@@ -173,6 +173,52 @@
                     "KFactor": 3.75
                   }
                 }
+              ],
+              [
+                {
+                  "index": 2,
+                  "seed": {
+                    "kind": "Face",
+                    "parents": [
+                      {
+                        "kind": "Edge",
+                        "parents": [
+                          {
+                            "kind": "Edge",
+                            "parents": [],
+                            "step": "0a0007b2-1230-7288-581c-41cc9483b06d",
+                            "tag": {
+                              "FaceExtrudeSpineEdge": {
+                                "index": 1
+                              }
+                            }
+                          }
+                        ],
+                        "step": "8e9082e5-ea99-f733-d062-d46769ed681d",
+                        "tag": {
+                          "ContourEnd": {
+                            "entity": "c29b2c44-90bd-373f-9402-b94355146291",
+                            "side": "Start"
+                          }
+                        }
+                      }
+                    ],
+                    "step": "bd34d6bd-fd8b-b799-7811-8b025f0266b6",
+                    "tag": {
+                      "ContourLeg": {
+                        "entity": "7ceafce1-66ed-1112-5809-47112226cfb0",
+                        "face": "Offset"
+                      }
+                    }
+                  },
+                  "step": "e4350de3-cce8-e6f8-882e-3db93ffd8935"
+                },
+                {
+                  "base": null,
+                  "bend": {
+                    "KFactor": 1.0
+                  }
+                }
               ]
             ],
             "parameters": [
@@ -531,6 +577,18 @@
                       "units": {
                         "angle": "Degree",
                         "length": "Centimeter"
+                      }
+                    }
+                  ],
+                  [
+                    {
+                      "Number": "BendRadius"
+                    },
+                    {
+                      "text": "f74962494423f3f82633cf0519744fa5f78d3d662a51453d4090752099b54ee0",
+                      "units": {
+                        "angle": "Radian",
+                        "length": "Millimeter"
                       }
                     }
                   ]
@@ -4566,6 +4624,56 @@
                   }
                 },
                 "part_number": null,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "cd39f3a4-baec-a7a3-0eca-46b9301cf62c",
+                "name": "9328c8ab535b1df3b8d597b6a219980f09c785d6194c1ea1bac7ff60424005cc",
+                "operation": {
+                  "ContourFlange": {
+                    "bend_radius": 8.75,
+                    "curve": {
+                      "curves": [
+                        "462c3409-a045-bd2d-752e-719eafe1dd17"
+                      ],
+                      "sketch": "cfc81610-1d6a-16f9-cfbc-4b829c225c94"
+                    },
+                    "mode": "NewBody",
+                    "right_of": [
+                      "94b2bc8f-320a-1750-fa52-c47842fdd77e"
+                    ],
+                    "side": "Other",
+                    "thickness": 7.0,
+                    "width": 5.5
+                  }
+                },
+                "part_number": 2,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "9443b7c9-a692-a9e9-0f44-7e8c69bcd6fa",
+                "name": "002da67de087b68a110abefb708d69f180a4a78e66e46406d4fa488a58d26abf",
+                "operation": {
+                  "ContourFlange": {
+                    "bend_radius": 9.75,
+                    "curve": {
+                      "curves": [
+                        "422955b5-fe12-aa5c-c308-5dbc741f9808"
+                      ],
+                      "sketch": "62cd41dd-f4e2-5866-ee1d-6b9db63d4556"
+                    },
+                    "mode": "Subtract",
+                    "right_of": [
+                      "901d5cb8-b260-a538-873f-c1751b6e2a72"
+                    ],
+                    "side": "Symmetric",
+                    "thickness": 1.75,
+                    "width": 4.0
+                  }
+                },
+                "part_number": 2,
                 "suppressed": false
               }
             ],

@@ -243,7 +243,7 @@ fn an_upgraded_copy_writes_the_entries_of_the_recorded_copy() {
         serde_json::from_slice(&project::format::decode(&baseline_log()).expect("a CADara file"))
             .expect("the body is JSON");
     assert_eq!(copy["modules"], other["modules"]);
-    let versions = serde_json::json!({ ModelingModule::uuid().to_string(): 3 });
+    let versions = serde_json::json!({ ModelingModule::uuid().to_string(): 4 });
     assert_eq!(copy["modules"], versions);
 
     let (copy, other, old) = (entries(&copy), entries(&other), entries(&baseline));

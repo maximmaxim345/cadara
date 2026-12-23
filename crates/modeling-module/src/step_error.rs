@@ -1,4 +1,5 @@
 use crate::expression::ExpressionError;
+use crate::operation::open_chain::ChainError;
 use crate::operation::sketch::ComputeRegionsError;
 use crate::persistent_data::ModelingTransaction;
 use serde::{Deserialize, Serialize};
@@ -73,6 +74,8 @@ pub enum WalkError {
     Coil(#[from] CoilError),
     #[error(transparent)]
     Halted(#[from] crate::inputs::Halt),
+    #[error(transparent)]
+    ContourFlange(#[from] ContourFlangeError),
     /// A sketch the step builds from failed, so it gave nothing to build from.
     #[error("{input} failed, so {step} can't build.")]
     InputFailed {
@@ -233,6 +236,7 @@ pub enum ProfileFeature {
     Sweep,
     Loft,
     Coil,
+    ContourFlange,
 }
 
 impl std::fmt::Display for ProfileFeature {
@@ -243,6 +247,7 @@ impl std::fmt::Display for ProfileFeature {
             Self::Sweep => "sweep",
             Self::Loft => "loft",
             Self::Coil => "coil",
+            Self::ContourFlange => "contour flange",
         })
     }
 }
@@ -342,6 +347,8 @@ pub enum ProfileError {
     NoBody(ProfileFeature),
     #[error("This cut would remove the whole body. Make it smaller, or delete the body instead.")]
     RemovesBody,
+    #[error("The sketch or a curve of the contour flange was deleted. Pick the curve again.")]
+    MissingFlangeCurve,
 }
 
 /// A length the user can type, held in whole nanometres and shown rounded to two significant digits.
@@ -663,4 +670,51 @@ pub enum CombineError {
         "Each tool overlaps the target, but no part of it lies in all of them, so nothing would be left. Pick tools that overlap each other inside the target."
     )]
     NoCommonPart,
+}
+
+/// Why a contour flange could not be built.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum ContourFlangeError {
+    #[error("The curves don't join end to end. Pick curves that form one chain without branches.")]
+    Gap,
+    #[error("The curve is closed. A bent sheet needs two free ends, so leave a gap in the curve.")]
+    Closed,
+    #[error("The curve crosses itself. Pick curves that don't cross.")]
+    MeetsItself,
+    #[error(
+        "The sheet runs into itself. Draw the curve further apart there, enter a smaller thickness, or press Flip."
+    )]
+    SheetMeetsItself,
+    #[error(
+        "A line is too short for the bends at its ends, which need {0}. Make it longer, or enter a smaller inside radius."
+    )]
+    LineTooShort(Length),
+    /// Its bends need more than the line at any inside radius.
+    #[error(
+        "A line is too short for the bends of a sheet this thick, which need {0}. Make it longer, enter a smaller thickness, or try Flip."
+    )]
+    LineTooShortForThickness(Length),
+    #[error(
+        "The curve meets an arc at a corner. Make them tangent, or draw lines there, whose corners get the inside radius."
+    )]
+    ArcCorner,
+    #[error(
+        "An arc of the curve is too tight for this thickness. Draw it with a radius above {0}, or press Flip."
+    )]
+    ArcTooTight(Length),
+    #[error(
+        "The sketch no longer draws the projected edge this sheet follows. Repair the edge in the sketch, or pick another curve."
+    )]
+    MissingEdge,
+    #[error("The contour flange could not be built from this curve. Try other sizes.")]
+    Kernel,
+}
+
+impl From<ChainError> for ContourFlangeError {
+    fn from(error: ChainError) -> Self {
+        match error {
+            ChainError::Gap => Self::Gap,
+            ChainError::Closed => Self::Closed,
+        }
+    }
 }

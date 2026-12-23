@@ -142,6 +142,24 @@ pub enum NameTag {
         boundary: CurveFragmentKey,
         turn: u32,
     },
+    /// Face of a contour flange along the drawn curve `entity`, on one face of the sheet.
+    ContourLeg { entity: Uuid, face: SheetFace },
+    /// Bend of a contour flange at the corner between two drawn curves, the smaller id first.
+    ContourBend { curves: [Uuid; 2], face: SheetFace },
+    /// Cut end of a contour flange at the free start or end of the drawn curve `entity`, whichever way
+    /// the sheet follows it.
+    ContourEnd { entity: Uuid, side: CapSide },
+    /// Flat side of a contour flange at the lower or upper end of its width along the sketch's normal.
+    ContourFlank { side: CapSide },
+}
+
+/// The two large faces of a sheet built from a curve.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum SheetFace {
+    /// The one through the curve.
+    Drawn,
+    /// The one a thickness away from it.
+    Offset,
 }
 
 /// The sections of a drilled hole its face names tell apart.

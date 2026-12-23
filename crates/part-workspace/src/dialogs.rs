@@ -16,6 +16,7 @@ use crate::step_kind::StepKind;
 use modeling_module::operation::{
     chamfer::ChamferTarget,
     coil::{Coil, CoilSection, CoilSize},
+    contour_flange::{ContourFlange, WidthSide},
     datum::DatumKind,
     extrude::{ExtrudeExtent, ExtrudeMode, RegionSelection},
     fillet::FilletTarget,
@@ -335,6 +336,7 @@ impl PartWorkspace {
             modeling_module::operation::ModelingOperation::Import(_) => "Import",
             modeling_module::operation::ModelingOperation::Combine(_) => "Combine",
             modeling_module::operation::ModelingOperation::Coil(_) => "Coil",
+            modeling_module::operation::ModelingOperation::ContourFlange(_) => "Contour flange",
         };
         let drafting = Self::draft(cx).is_some();
         let blocker = drafting
@@ -382,6 +384,12 @@ impl PartWorkspace {
                 panel = panel.push(self.axis_field(cx, &step.operation));
                 panel = panel.push(self.coil_fields(cx, &step.operation, coil));
                 panel = panel.push(caption("Operation", mode_row(coil.mode)));
+            }
+            ModelingOperation::ContourFlange(flange) => {
+                panel = panel.push(self.pick_field(cx, PickField::Curve, &step.operation));
+                panel = panel.push(sheet_rows(flange));
+                panel = panel.push(self.number_fields(cx, &step.operation));
+                panel = panel.push(caption("Operation", mode_row(flange.mode)));
             }
             ModelingOperation::Combine(combine) => {
                 use modeling_module::operation::combine::CombineMode;
@@ -1061,6 +1069,7 @@ impl PartWorkspace {
             {
                 Some(PickField::Profiles)
             }
+            ModelingOperation::ContourFlange(f) if f.curve.is_empty() => Some(PickField::Curve),
             ModelingOperation::Datum(d) => match d.kind {
                 DatumKind::Angle { axis: None, .. } => Some(PickField::Axis),
                 DatumKind::Midway { second: None } => Some(PickField::SecondPlane),
@@ -1126,6 +1135,35 @@ fn edge_kind_row<'a>(operation: &ModelingOperation) -> iced::Element<'a, Message
             seg("Chamfer", StepKind::Chamfer, !fillet, convertible),
         ],
     )
+}
+
+/// The Sheet side and Direction rows of the contour flange dialog.
+fn sheet_rows<'a>(flange: &ContourFlange) -> iced::Element<'a, Message> {
+    use iced::widget::{column, row};
+    let side = |label, side| {
+        icara::segment_button(
+            label,
+            flange.side == side,
+            Some(Message::Draft(DraftMessage::SetWidthSide(side))),
+        )
+    };
+    column![
+        caption(
+            "Sheet side",
+            // Never lit, since the sheet starts on whichever side the curve turns to.
+            icara::segment_button("Flip", false, Some(Message::Draft(DraftMessage::FlipSheet))),
+        ),
+        caption(
+            "Direction",
+            row![
+                side("One side", WidthSide::One),
+                side("Symmetric", WidthSide::Symmetric),
+                side("Other side", WidthSide::Other),
+            ],
+        ),
+    ]
+    .spacing(3)
+    .into()
 }
 
 /// The Type, Extent and Tip switches of the hole dialog, the tip greyed for a hole through all or to a face.

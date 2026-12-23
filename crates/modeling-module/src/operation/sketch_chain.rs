@@ -28,7 +28,7 @@ impl Sketch {
     /// tangent curve, and where it closes.
     #[must_use]
     pub fn tangent_chain(&self, entity: Uuid) -> Vec<Uuid> {
-        self.chain(entity, true)
+        self.chain(entity, true, |_| false)
     }
 
     /// `entity` and the drawn lines and arcs joined to it end to end, corners included, in
@@ -36,10 +36,21 @@ impl Sketch {
     /// and where it closes. A chain from a polygon's side runs along that polygon's sides only.
     #[must_use]
     pub fn connected_chain(&self, entity: Uuid) -> Vec<Uuid> {
-        self.chain(entity, false)
+        self.chain(entity, false, |_| false)
     }
 
-    fn chain(&self, entity: Uuid, tangent: bool) -> Vec<Uuid> {
+    /// The [`Self::connected_chain`] of `entity` in this walk of the sketch `stored` without the
+    /// edges it projects, one of which is taken alone. The walk drew them as lines and arcs.
+    #[must_use]
+    pub fn drawn_chain(&self, stored: &Self, entity: Uuid) -> Vec<Uuid> {
+        let projected = |id| matches!(stored.entity(id), Some(SketchEntity::Projected { .. }));
+        if projected(entity) {
+            return vec![entity];
+        }
+        self.chain(entity, false, projected)
+    }
+
+    fn chain(&self, entity: Uuid, tangent: bool, left_out: impl Fn(Uuid) -> bool) -> Vec<Uuid> {
         let Some(own) = self.curve_ends(entity) else {
             return vec![entity];
         };
@@ -51,6 +62,7 @@ impl Sketch {
             .entities
             .iter()
             .filter(|(id, _)| *id != entity && !self.construction.contains(id))
+            .filter(|(id, _)| !left_out(*id))
             .filter(|(id, _)| sides.as_ref().is_none_or(|sides| sides.contains(id)))
             .filter_map(|(id, _)| Some((*id, self.curve_ends(*id)?)))
             .collect();
@@ -138,6 +150,25 @@ impl Sketch {
             return Err(PathError::Corner);
         }
         Ok(path.iter().map(|walked| walked.curve).collect())
+    }
+
+    /// `curves` in the order they join end to end, each with whether it is walked from its start,
+    /// and whether they close. `None` when they leave a gap or branch, and without any.
+    pub(super) fn joined_chain(&self, curves: &[Uuid]) -> Option<(Vec<(Uuid, bool)>, bool)> {
+        if curves.is_empty() {
+            return None;
+        }
+        let (path, joined) = self.end_to_end(curves)?;
+        let (first, last) = (path.first()?, path.last()?);
+        let closed = meets(last.far, first.near);
+        let walked = path
+            .iter()
+            .map(|walked| {
+                let [start, _] = self.curve_ends(walked.curve)?;
+                Some((walked.curve, start.0 == walked.near.0))
+            })
+            .collect::<Option<_>>()?;
+        joined.then_some((walked, closed))
     }
 
     /// `curves` walked end to end from a free end, or from the first curve's start when they close,

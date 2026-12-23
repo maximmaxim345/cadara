@@ -2,6 +2,7 @@
 
 use crate::operation::chamfer::ChamferTarget;
 use crate::operation::coil::{Coil, CoilSection};
+use crate::operation::contour_flange::ContourFlange;
 use crate::operation::datum::DatumKind;
 use crate::operation::extrude::{ExtrudeExtent, ExtrudeMode};
 use crate::operation::fillet::FilletTarget;
@@ -39,6 +40,7 @@ impl ModelingOperation {
             Self::Loft(loft) => loft_sketches(loft),
             Self::Hole(hole) => hole.points.iter().map(|p| p.sketch).collect(),
             Self::Coil(coil) => coil_sketch(coil).into_iter().collect(),
+            Self::ContourFlange(flange) => flange_sketch(flange).into_iter().collect(),
             _ => vec![],
         }
     }
@@ -72,6 +74,7 @@ impl ModelingOperation {
         self.references().topo
     }
 
+    #[allow(clippy::too_many_lines)]
     fn references(&self) -> Refs<'_> {
         let mut refs = Refs::default();
         match self {
@@ -145,6 +148,7 @@ impl ModelingOperation {
             }
             Self::Sweep(sweep) => refs.steps.extend(sweep_sketches(sweep)),
             Self::Loft(loft) => refs.steps.extend(loft_sketches(loft)),
+            Self::ContourFlange(flange) => refs.steps.extend(flange_sketch(flange)),
             Self::Pattern(pattern) => {
                 match pattern.source() {
                     PatternSource::Features(steps) => refs.steps.extend(steps),
@@ -174,6 +178,12 @@ impl ModelingOperation {
         }
         refs
     }
+}
+
+/// The sketch of a contour flange's curve, also after the curve is cleared to pick another one.
+fn flange_sketch(flange: &ContourFlange) -> Option<Uuid> {
+    let sketch = flange.curve.sketch;
+    (!sketch.is_nil()).then_some(sketch)
 }
 
 /// The sketch a coil sweeps the regions of, read only under [`CoilSection::Sketch`].
@@ -320,8 +330,12 @@ impl ModelingOperation {
                 }
                 | Pattern::Circular { axis, .. } => axis_refs_mut(&mut axis.reference, &mut refs),
             },
-            Self::Sweep(_) | Self::Loft(_) | Self::Import(_) | Self::Move(_) | Self::Combine(_) => {
-            }
+            Self::Sweep(_)
+            | Self::Loft(_)
+            | Self::Import(_)
+            | Self::Move(_)
+            | Self::Combine(_)
+            | Self::ContourFlange(_) => {}
         }
         refs
     }
@@ -342,6 +356,7 @@ impl ModelingOperation {
             Self::Sweep(sweep) => Some(sweep.mode),
             Self::Loft(loft) => Some(loft.mode),
             Self::Coil(coil) => Some(coil.mode),
+            Self::ContourFlange(flange) => Some(flange.mode),
             _ => None,
         }
     }

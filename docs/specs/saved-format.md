@@ -106,6 +106,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     are saved as before, but the header says 3, so a build from before this
     version refuses every project with a Part that this one saved. Older
     args and drafts read unchanged.
+  - 4, the Part only: the Contour flange step and its names. Older args and
+    drafts read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails

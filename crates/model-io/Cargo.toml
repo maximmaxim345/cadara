@@ -23,6 +23,7 @@ thiserror.workspace = true
 
 [dev-dependencies]
 model-cache.workspace = true
+module.workspace = true
 modules.workspace = true
 wasm-bindgen-test.workspace = true
 wasm-libc.workspace = true

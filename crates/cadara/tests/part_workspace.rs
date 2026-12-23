@@ -1475,3 +1475,187 @@ fn a_deleted_parameter_stores_the_solve_of_the_sketch_it_reads() {
         "the reopened sketch replays the stored solve"
     );
 }
+
+/// A sketch on the XY plane with a line 30 mm down and one 50 mm along from its end, seen from the top.
+fn bent_line(part: &mut WorkspaceHarness) {
+    bent_line_along(part, 50.0);
+}
+
+/// [`bent_line`] with the second line `length` long.
+fn bent_line_along(part: &mut WorkspaceHarness, length: f64) {
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:line");
+    part.click_sketch(0.0, 30.0);
+    part.click_sketch(0.0, 0.0);
+    part.click_sketch(length, 0.0);
+    part.msg("escape");
+    part.msg("finish");
+    part.msg("view:top");
+    part.msg("fit");
+}
+
+/// A point of the second line of [`bent_line`].
+const ON_THE_BENT_LINE: [f64; 3] = [30.0, 0.0, 0.0];
+
+fn contour_flange(
+    operation: &ModelingOperation,
+) -> modeling_module::operation::contour_flange::ContourFlange {
+    match operation {
+        ModelingOperation::ContourFlange(flange) => flange.clone(),
+        other => panic!("expected a contour flange, got {other:?}"),
+    }
+}
+
+/// The Contour flange in the open dialog.
+fn drafted_flange(
+    part: &WorkspaceHarness,
+) -> modeling_module::operation::contour_flange::ContourFlange {
+    contour_flange(&drafted_operation(part))
+}
+
+/// The volume of the part as the log holds it.
+fn built_volume(part: &WorkspaceHarness) -> f64 {
+    let view = part.view();
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    data.persistent.build().shape.volume()
+}
+
+#[test]
+fn a_contour_flange_from_a_selected_line_takes_the_lines_joined_to_it() {
+    let mut part = WorkspaceHarness::part();
+    bent_line(&mut part);
+    part.click_world(ON_THE_BENT_LINE);
+    part.msg("add:contourflange");
+    let flange = drafted_flange(&part);
+    assert_eq!(flange.curve.curves.len(), 2);
+    // Half of the 80 mm the lines run, down to 20.
+    assert_eq!(flange.width, 20.0);
+}
+
+#[test]
+fn a_line_clicked_in_the_contour_flange_dialog_sizes_the_width() {
+    let mut part = WorkspaceHarness::part();
+    bent_line(&mut part);
+    part.msg("add:contourflange");
+    assert_eq!(drafted_flange(&part).curve.curves.len(), 0);
+    part.msg("value:width=35");
+    part.click_world(ON_THE_BENT_LINE);
+    let flange = drafted_flange(&part);
+    assert_eq!(flange.curve.curves.len(), 2);
+    assert_eq!(flange.width, 35.0, "a typed width stays");
+}
+
+#[test]
+fn a_typed_thickness_leaves_the_width_to_the_curve() {
+    let mut part = WorkspaceHarness::part();
+    bent_line_along(&mut part, 90.0);
+    part.msg("add:contourflange");
+    part.msg("value:thickness=1.5");
+    part.click_world(ON_THE_BENT_LINE);
+    let flange = drafted_flange(&part);
+    // Half of 120 mm, down to 50.
+    assert_eq!((flange.width, flange.thickness), (50.0, 1.5));
+}
+
+#[test]
+fn an_accepted_contour_flange_is_a_bent_sheet_the_flat_pattern_unrolls() {
+    let mut part = WorkspaceHarness::part();
+    bent_line(&mut part);
+    part.click_world(ON_THE_BENT_LINE);
+    part.msg("add:contourflange");
+    part.msg("value:thickness=2");
+    part.msg("value:inside_radius=3");
+    part.msg("accept");
+    assert_eq!(draft(&part), None, "Accept closes the dialog");
+    // The lines are the outside, so the bend takes 3 + 2 mm of each.
+    let section = std::f64::consts::FRAC_PI_2.mul_add(4.0, 80.0 - 2.0 * 5.0) * 2.0;
+    let volume = built_volume(&part);
+    assert!((volume - section * 20.0).abs() < 1e-3, "{volume}");
+    part.msg("flatpattern");
+    let sheet = dump_line(&part, "debug dump flat pattern:");
+    assert!(
+        sheet.contains("bends=[90°") && sheet.contains("radius 3.000"),
+        "{sheet}"
+    );
+}
+
+#[test]
+fn flip_in_the_contour_flange_dialog_puts_the_sheet_on_the_other_side() {
+    let mut part = WorkspaceHarness::part();
+    bent_line(&mut part);
+    part.click_world(ON_THE_BENT_LINE);
+    part.msg("add:contourflange");
+    let before = drafted_flange(&part).lies_right();
+    part.msg("flip");
+    assert_eq!(drafted_flange(&part).lies_right(), !before);
+    part.msg("widthside:symmetric");
+    assert_eq!(
+        drafted_flange(&part).side,
+        modeling_module::operation::contour_flange::WidthSide::Symmetric
+    );
+    part.msg("undo");
+    part.msg("undo");
+    assert_eq!(drafted_flange(&part).lies_right(), before);
+}
+
+#[test]
+fn a_cleared_curve_of_an_edited_contour_flange_can_be_picked_again() {
+    let mut part = WorkspaceHarness::part();
+    bent_line(&mut part);
+    part.click_world(ON_THE_BENT_LINE);
+    part.msg("add:contourflange");
+    part.msg("accept");
+    part.msg("edit:1");
+    part.msg("clear:curve");
+    assert!(drafted_flange(&part).curve.curves.is_empty());
+    part.click_world(ON_THE_BENT_LINE);
+    assert_eq!(drafted_flange(&part).curve.curves.len(), 2);
+}
+
+#[test]
+fn a_second_contour_flange_starts_with_the_sheet_of_the_first() {
+    let mut part = WorkspaceHarness::part();
+    bent_line(&mut part);
+    part.click_world(ON_THE_BENT_LINE);
+    part.msg("add:contourflange");
+    part.msg("value:thickness=1.5");
+    part.msg("value:inside_radius=2.5");
+    part.msg("accept");
+    part.msg("add:contourflange");
+    let flange = drafted_flange(&part);
+    assert_eq!((flange.thickness, flange.bend_radius), (1.5, 2.5));
+}
+
+#[test]
+fn a_contour_flange_above_the_rollback_bar_starts_with_the_sheet_before_it() {
+    let mut part = WorkspaceHarness::part();
+    bent_line(&mut part);
+    part.click_world(ON_THE_BENT_LINE);
+    part.msg("add:contourflange");
+    part.msg("value:thickness=1");
+    part.msg("accept");
+    part.msg("rollback:0");
+    part.msg("add:contourflange");
+    assert_eq!(drafted_flange(&part).thickness, 2.0);
+    part.msg("cancel");
+    part.msg("rollback:end");
+    part.msg("add:contourflange");
+    assert_eq!(drafted_flange(&part).thickness, 1.0);
+}
+
+#[test]
+fn contour_flange_is_greyed_until_there_is_a_sketch() {
+    let mut part = WorkspaceHarness::part();
+    let tool = |part: &WorkspaceHarness| {
+        let line = dump_line(part, "debug dump tools:");
+        let at = line.find("ContourFlange=").expect("the tools list it");
+        line[at..].to_owned()
+    };
+    let empty = tool(&part);
+    bent_line(&mut part);
+    let sketched = tool(&part);
+    let greyed = r#"ContourFlange=Invalid("Draw a sketch first")"#;
+    assert!(empty.starts_with(greyed), "{empty}");
+    assert!(sketched.starts_with("ContourFlange=Partial"), "{sketched}");
+}

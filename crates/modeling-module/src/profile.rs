@@ -3,6 +3,7 @@
 // Builds and the sketch tools read regions, replay never does, so they may use the platform's math library.
 #![allow(clippy::disallowed_methods)]
 
+use crate::operation::open_chain::Span;
 use crate::operation::sketch::{Point2D, Sketch, SketchEntity};
 use crate::operation::sketch_pattern::PatternKind;
 use crate::topo::name::{CurveFragmentKey, FragmentStart, RegionKey};
@@ -712,6 +713,48 @@ pub(crate) fn chain_crosses_itself(sketch: &Sketch) -> bool {
             .iter()
             .enumerate()
             .any(|(i, a)| curves[i + 1..].iter().any(|b| meet_apart(a, b)))
+    })
+}
+
+/// Whether lines and arcs joined end to end meet anywhere but where they join, `closed` when the
+/// last one ends where the first starts.
+#[must_use]
+pub(crate) fn spans_meet(spans: &[Span], closed: bool) -> bool {
+    let geoms: Vec<EntityGeom> = spans
+        .iter()
+        .map(|span| match *span {
+            Span::Line { from, to } => EntityGeom::Line { a: from, b: to },
+            Span::Arc {
+                center,
+                radius,
+                from,
+                sweep,
+            } => EntityGeom::Arc {
+                c: center,
+                r: radius,
+                start: from + sweep.min(0.0),
+                sweep: sweep.abs(),
+            },
+        })
+        .collect();
+    // Two curves that join smoothly but for the solver's tolerance cross again close to their joint.
+    let blur = |geom: &EntityGeom| match geom {
+        EntityGeom::Line { .. } => 1e-4,
+        EntityGeom::Arc { r, .. } => (r * 1e-3).max(1e-4),
+    };
+    let last = geoms.len().saturating_sub(1);
+    geoms.iter().enumerate().any(|(i, a)| {
+        geoms.iter().enumerate().skip(i + 1).any(|(j, b)| {
+            let joint = if j == i + 1 {
+                Some(spans[i].at(1.0))
+            } else {
+                (closed && i == 0 && j == last).then(|| spans[j].at(1.0))
+            };
+            let blur = blur(a).max(blur(b));
+            meetings(a, b)
+                .into_iter()
+                .any(|p| joint.is_none_or(|joint| joint.distance(p) > blur))
+        })
     })
 }
 

@@ -24,6 +24,7 @@ use uuid::Uuid;
 mod cache;
 mod coil;
 mod combine;
+mod contour_flange;
 mod drill;
 mod edge_feature;
 mod extrude;
@@ -899,6 +900,7 @@ impl<'a> WalkState<'a> {
             ModelingOperation::Import(i) => self.apply_import(step.id, i),
             ModelingOperation::Combine(c) => self.apply_combine(step.id, c),
             ModelingOperation::Coil(c) => self.apply_coil(step.id, c),
+            ModelingOperation::ContourFlange(f) => self.apply_contour_flange(step.id, f),
         }
         if let Some(name) = step
             .operation

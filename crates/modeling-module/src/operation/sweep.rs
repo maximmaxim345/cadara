@@ -51,7 +51,8 @@ pub struct CurveChain {
 }
 
 impl CurveChain {
-    pub(super) const fn is_empty(&self) -> bool {
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
         self.curves.is_empty()
     }
 }

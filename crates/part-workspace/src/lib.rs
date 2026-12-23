@@ -92,8 +92,8 @@ pub struct PartWorkspace {
     read_picks: Option<crate::selection::PickSnapshot>,
     /// Text typed into the draft dialog's number fields.
     numbers: std::collections::BTreeMap<crate::numbers::Number, String>,
-    /// A number field was typed into since the dialog opened.
-    numbers_edited: bool,
+    /// The number fields typed into since the dialog opened.
+    numbers_edited: std::collections::BTreeSet<crate::numbers::Number>,
     /// The draft's step when the view left, which tells a view coming back that another view of
     /// the same draft changed it.
     left_draft: Option<modeling_module::persistent_data::Step>,
@@ -235,7 +235,7 @@ impl PartWorkspace {
             active_field: None,
             read_picks: None,
             numbers: std::collections::BTreeMap::new(),
-            numbers_edited: false,
+            numbers_edited: std::collections::BTreeSet::new(),
             left_draft: None,
             dialog: modeling_module::tool::StepDialog::default(),
             calibration: None,

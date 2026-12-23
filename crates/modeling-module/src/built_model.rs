@@ -1,8 +1,10 @@
 use crate::occurrence::Occurrence;
 use crate::operation::coil::Coil;
 use crate::operation::extrude::RegionSelection;
+use crate::operation::open_chain::OpenChain;
 use crate::operation::pattern::Axis;
 use crate::operation::sketch::{PlaneFrame, Point2D, ResolvedFrame, Sketch, SketchEntity};
+use crate::operation::sweep::CurveChain;
 use crate::profile::ProfileRegion;
 use crate::step_error::{AxisError, ProjectionError, StepError, StepNote, StepWarning};
 use crate::topo::name::{TopoName, TopoRef};
@@ -322,6 +324,13 @@ impl BuiltModel {
                 (lo.min(along), hi.max(along))
             });
         (high > low).then_some(high - low)
+    }
+
+    /// The curves of `chain` as they were built, `None` when they form no open chain.
+    #[must_use]
+    pub fn open_chain(&self, chain: &CurveChain) -> Option<OpenChain> {
+        let (_, sketch) = self.sketches.iter().find(|(id, _)| *id == chain.sketch)?;
+        OpenChain::of(sketch, &chain.curves).ok()
     }
 
     /// References to the named faces of the body `id`.

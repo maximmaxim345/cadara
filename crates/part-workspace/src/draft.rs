@@ -137,7 +137,7 @@ impl PartWorkspace {
         };
         let step = draft.item.id;
         let name = draft.item.name.clone();
-        self.numbers_edited = false;
+        self.numbers_edited.clear();
         self.dialog = StepDialog::default();
         self.number_target = None;
         self.number_edit = None;
@@ -166,6 +166,7 @@ impl PartWorkspace {
         let filled = Self::fill_new_step(&cx.read(), &mut operation, preselection, id, preset).took;
         if filled {
             Self::size_to_first_pick(&cx.read(), &mut operation);
+            Self::settle_curve(&cx.read(), None, &mut operation);
         }
         // A datum whose other fields the selection filled still picks its base plane.
         let plane_left = matches!(operation, ModelingOperation::Datum(_))
@@ -232,6 +233,9 @@ impl PartWorkspace {
         match operation {
             ModelingOperation::Extrude(extrude) => {
                 modeling_module::tool::extrude::start(extrude, Self::tool(cx).steps());
+            }
+            ModelingOperation::ContourFlange(flange) => {
+                modeling_module::tool::contour_flange::start(flange, Self::last_sheet(cx));
             }
             ModelingOperation::Revolve(revolve) => {
                 if let Some((sketch_id, _)) = &last_sketch {

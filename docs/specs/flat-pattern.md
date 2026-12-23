@@ -15,7 +15,8 @@ the body.
 A body lies flat when it is one sheet of one thickness: flat parts joined by
 round bends whose inside and outside turn around one axis. In CADara that is
 an extruded profile with its corners rounded inside by the bend radius `r`
-and outside by `r` plus the thickness.
+and outside by `r` plus the thickness, which the Contour flange step makes
+from an open curve (`contour-flange.md`).
 
 Anything else is refused with the reason, and the faces it is about light up
 in the view. A wrong flat sheet costs material, so nothing is guessed:

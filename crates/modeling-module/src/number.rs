@@ -34,7 +34,7 @@ pub enum Number {
     RotateX,
     RotateY,
     RotateZ,
-    /// A reference image's size across.
+    /// A reference image's size across, or how wide a contour flange is.
     Width,
     /// A reference image's turn in its plane.
     Rotation,
@@ -66,6 +66,8 @@ pub enum Number {
     Height,
     /// A coil section's diameter or side.
     SectionSize,
+    /// The inside radius of a sheet's bends.
+    BendRadius,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -116,6 +118,7 @@ impl Number {
             Self::Pitch => "Pitch",
             Self::Height => "Height",
             Self::SectionSize => "Section size",
+            Self::BendRadius => "Inside radius",
         }
     }
 
@@ -166,7 +169,8 @@ impl Number {
             | Self::FromEdge2
             | Self::Pitch
             | Self::Height
-            | Self::SectionSize => Unit::Millimeter,
+            | Self::SectionSize
+            | Self::BendRadius => Unit::Millimeter,
         }
     }
 
@@ -234,6 +238,9 @@ impl Number {
                 Self::Height,
                 Self::SectionSize,
             ],
+            ModelingOperation::ContourFlange(_) => {
+                &[Self::Width, Self::Thickness, Self::BendRadius]
+            }
             _ => &[],
         }
     }
@@ -288,6 +295,9 @@ impl Number {
             (Self::Diameter, ModelingOperation::Coil(c)) => Some(c.diameter),
             (Self::Revolutions, ModelingOperation::Coil(c)) => Some(c.revolutions),
             (Self::SectionSize, ModelingOperation::Coil(c)) => Some(c.section_size),
+            (Self::Width, ModelingOperation::ContourFlange(f)) => Some(f.width),
+            (Self::Thickness, ModelingOperation::ContourFlange(f)) => Some(f.thickness),
+            (Self::BendRadius, ModelingOperation::ContourFlange(f)) => Some(f.bend_radius),
             (Self::Pitch, ModelingOperation::Coil(c)) => match c.size {
                 CoilSize::Pitch { pitch } => Some(pitch),
                 CoilSize::Height { .. } => None,
@@ -361,6 +371,9 @@ impl Number {
             (Self::Diameter, ModelingOperation::Coil(c)) => c.diameter = value,
             (Self::Revolutions, ModelingOperation::Coil(c)) => c.revolutions = value,
             (Self::SectionSize, ModelingOperation::Coil(c)) => c.section_size = value,
+            (Self::Width, ModelingOperation::ContourFlange(f)) => f.width = value,
+            (Self::Thickness, ModelingOperation::ContourFlange(f)) => f.thickness = value,
+            (Self::BendRadius, ModelingOperation::ContourFlange(f)) => f.bend_radius = value,
             (Self::Pitch, ModelingOperation::Coil(c)) => {
                 if let CoilSize::Pitch { pitch } = &mut c.size {
                     *pitch = value;
@@ -594,7 +607,8 @@ impl Number {
             | Self::FromEdge2
             | Self::Pitch
             | Self::Height
-            | Self::SectionSize => value > 1e-12,
+            | Self::SectionSize
+            | Self::BendRadius => value > 1e-12,
             Self::Revolutions => value > 1e-12 && value <= 100.0,
             Self::CountersinkAngle | Self::TipAngle => (30.0..=170.0).contains(&value),
             Self::Opacity => (0.0..=100.0).contains(&value),
@@ -649,7 +663,8 @@ impl Number {
             | Self::FromEdge2
             | Self::Pitch
             | Self::Height
-            | Self::SectionSize => "Enter a length above 0, like 2 or 0.5 mm.",
+            | Self::SectionSize
+            | Self::BendRadius => "Enter a length above 0, like 2 or 0.5 mm.",
             Self::Revolutions => "Enter a number of turns above 0 and up to 100, like 5 or 2.5.",
             Self::CountersinkAngle | Self::TipAngle => {
                 "Enter an angle from 30 to 170, like 90 or 118 deg."
