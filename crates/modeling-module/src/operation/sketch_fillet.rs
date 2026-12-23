@@ -243,6 +243,12 @@ const FIRST_END: u32 = 2;
 const CENTER: u32 = 4;
 const CONSTRAINTS: u32 = 8;
 
+/// The point a chamfer of `fillet` at `sharp` gets as the center of its arc when it becomes a
+/// fillet.
+pub(crate) fn corner_center(fillet: Uuid, sharp: Uuid) -> Uuid {
+    part_id(fillet, sharp, CENTER)
+}
+
 type Vec2 = (f64, f64);
 
 fn sub(a: Point2D, b: Point2D) -> Vec2 {

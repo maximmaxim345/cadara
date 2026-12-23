@@ -9,7 +9,7 @@ use crate::operation::sketch::{
     projected_point_ids, Sketch, SketchChange, SketchConstraint, SketchEntity, ORIGIN, X_AXIS,
     Y_AXIS,
 };
-use crate::operation::sketch_fillet::{corner_removal, FilletSide, SketchFillet};
+use crate::operation::sketch_fillet::{corner_center, corner_removal, FilletSide, SketchFillet};
 use crate::operation::sketch_polygon::{polygon_part, PolygonPart};
 use crate::operation::{ModelingChange, ModelingOperation, Operation};
 use crate::persistent_data::{
@@ -850,10 +850,14 @@ impl EditsObjects for ModelingModule {
             SketchChange::SetPattern { id, .. } => vec![SketchChange::DeletePattern { id: *id }],
             SketchChange::SetPolygon { id, .. } => vec![SketchChange::DeletePolygon { id: *id }],
             SketchChange::SetFillet { id, fillet } => {
-                // A fillet set without its curve is dropped at once and leaves its constraints.
-                let constraints = fillet.corners.iter().flat_map(|c| &c.constraints);
+                // A fillet set without its curve is dropped at once and leaves its constraints
+                // and the center a chamfer got as it became a fillet.
+                let corners = &fillet.corners;
+                let constraints = corners.iter().flat_map(|c| &c.constraints);
+                let centers = corners.iter().map(|c| corner_center(*id, c.sharp));
                 std::iter::once(SketchChange::DeleteFillet { id: *id })
                     .chain(constraints.map(|id| SketchChange::DeleteConstraint { id: *id }))
+                    .chain(centers.map(|id| SketchChange::DeletePoint { id }))
                     .collect()
             }
             _ => Vec::new(),
