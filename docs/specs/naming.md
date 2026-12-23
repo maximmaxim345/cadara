@@ -308,8 +308,14 @@ A field that takes one plane, line or edge reads the nearest piece
 order of `sort_by_fingerprint`. Its warning says "A picked edge was cut and
 its nearest piece is used, check it." (or "face"), and Looks right stores
 that piece. Fillet, Chamfer, Shell and Extrude on faces take every piece.
+A joint snap uses the nearest pieces of its edge, face and corner that touch
+each other (`joint-alignment.md` section 1).
 Two picks lying on one edge, the halves of a side drawn whole again, are
 both found.
+
+In an assembly a name also says which instance it lies on, nested ones
+included. A pick there is only repaired on its own instance, never on
+another part at the same place.
 
 The build keeps what it found for a pick until the names change, and looks
 the faces at an edge up in one index (`Repairs` in `topo/registry.rs`).
@@ -508,6 +514,9 @@ Sections 10 to 12:
   after it was moved, where a picked edge, corner or hole
   face never moves to another place, and a pick saved without its place
   is repaired as it was.
+- Lost joint snaps (`assembly-module/tests/redrawn_joints.rs`): the same for a
+  joint, also on a copy of a pattern and inside a sub-assembly, and one saved
+  without its place is repaired as it was.
 - Picks from `rich_mesh` carry their neighbor names, and a step's
   dependencies leave out the adjacency steps.
 

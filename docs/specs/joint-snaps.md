@@ -137,15 +137,16 @@ pub enum SnapGeometry {
   stores the cylinder face and the rim edge like `EdgeMidpoint` stores its
   edge, and the snap's `on` stays empty, so `Use the other face` doesn't
   show for it. The end follows the rim's name: turning the extrude that
-  made the pin round keeps the end at the same rim. A fillet or chamfer
-  added over the rim later takes the rim's name away, and the build
-  repairs the snap to the nearest rim by its neighbors or fingerprint and
-  warns ("Snap 1 was found by its position, check it." with Pick again),
-  like every snap reference repaired after its name went. When no rim is
-  near enough (a small fillet on a large pin) the snap fails like other
-  snaps ("The edge this joint used is no longer in the part. Pick the
-  snap again."). A face that isn't a cylinder fails with "A cylinder end
-  needs a cylindrical face. Pick another snap." (`SnapError::NotCylinder`).
+  made the pin round keeps the end at the same rim. A rim drawn again
+  repairs the snap when it lies where the old one did and warns ("Snap 1
+  was found by its position, check it." with Pick again), like every snap
+  reference repaired after its name went (`joint-alignment.md` section 1).
+  A fillet or chamfer added over the rim later takes the rim away, and the
+  snap fails like other snaps ("The edge this joint used is no longer in
+  the part. Pick the snap again."). A snap saved before assembly version 3
+  still goes to the nearest rim then, when one is near enough. A face that
+  isn't a cylinder fails with "A cylinder end needs a cylindrical face. Pick
+  another snap." (`SnapError::NotCylinder`).
 - The joint stores no facing: whether a boss end meets a hole end it fits
   is read from the two parts at every build, and `flip` turns the result
   round.
@@ -197,6 +198,6 @@ before, and `dump` names the hovered candidate's kind
    the same way stands on the plate and says "Not seated in a hole",
    screenshots.
 5. Turning the pin's extrude round after the joint keeps the pin's seated
-   end at the same rim. A fillet over that rim repairs the snap and warns
-   on the Joints row and in the dialog, and a small fillet on a large pin
-   fails with the edge gone error.
+   end at the same rim. A rim drawn again at the same place repairs the
+   snap and warns on the Joints row and in the dialog, and a fillet over
+   the rim fails with the edge gone error.

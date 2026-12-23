@@ -89,7 +89,7 @@ Builds on: the CRDT log of the `project` crate, attachments
   file instead of dropping what it does not know and saving the file
   without it, and the sync handshake catches it. Session and shared args
   are never stored, they only matter to the handshake.
-- Module versions so far, the same for both modules up to 2:
+- Module versions so far, the same for both modules:
   - 1: the user test build of 2026-11-30 (8a68e48ac).
   - 2: everything added after it up to 2026-12-20 (the Combine and Coil
     steps and their names, twin names, Datum planes at an angle and
@@ -101,7 +101,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     limits and cylinder end snaps, the flags of section 11, the saved
     view's `window` and `face_view`, the assembly draft's
     `parameters_only`). Version 1 args and drafts read unchanged.
-  - 3, modeling only: where a pick lay (`RefSelector::Near`, section 11).
+  - 3: where a pick lay (`RefSelector::Near`, section 11), in the assembly
+    module for the snaps of joints.
     Version 2 args and drafts read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
@@ -486,7 +487,8 @@ promise covers more than the bytes:
   holds its place (`RefSelector::Near`) and is only repaired to what lies
   there (`naming.md` section 10). A saved pick takes the new rule when it
   is picked again or accepted with Looks right, one that is only edited
-  around keeps its own.
+  around keeps its own. The snaps of a joint do the same from assembly
+  version 3 on.
 - Face normals: a face plane, a face extrude and a joint snap saved without
   `PlaneFrame::oriented`, `Extrude::faces_oriented` or `Snap::oriented`
   read a flat face's normal from the plane's axis turned by the face's

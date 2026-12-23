@@ -114,8 +114,22 @@ pub enum SnapGeometry {
 ```
 
 `Snap { instance, at, on }` keeps its shape (`assembly-module/src/joint.rs`).
-Every reference is a `TopoRef` (name, fingerprint, adjacency), so snaps
-repair like every other pick.
+Every reference is a `TopoRef` (name, fingerprint, adjacency), and a snap
+picked from assembly version 3 on also holds where each of them lay on its
+part (`RefSelector::Near`), so snaps repair like every other pick
+(`naming.md` section 10):
+- When the picked side is drawn again, the joint only goes to what lies where
+  the snap was picked. Of an edge or face cut into pieces it takes the
+  nearest one, a corner keeps the piece that ends at it, and the dialog and
+  the Joints row say "Snap 1 was found by its position, check it."
+- When nothing lies there the joint fails with "The edge this joint used is no
+  longer in the part. Pick the snap again." (or face, vertex) and never moves
+  its part to another side. Rounding or chamfering the picked edge counts as
+  that too, its two new edges are other edges.
+- A click on the snap's own marker while its field is active picks it again
+  where it is now, which ends the warning.
+- A snap saved before that is repaired as it was, to the best candidate
+  however far away, until it is picked again.
 
 ## 2. Face centers that don't drift
 
