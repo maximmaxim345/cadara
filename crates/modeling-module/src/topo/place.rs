@@ -16,6 +16,10 @@ pub struct Place {
     /// The faces an edge lay between, or which side of a cylinder a face was. Empty for other
     /// subshapes and where the kernel could not tell.
     pub sides: Vec<Side>,
+    /// From the axis to the centroid of an arc or a cylinder that does not close, or out of the
+    /// material at the middle of another curved face. In space, none for all else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bulge: Option<[f64; 3]>,
 }
 
 /// How a face lies at a picked edge, along and across the axis of a circle and in space for other curves.
@@ -34,6 +38,14 @@ const ON_PLACE: f64 = 1e-4;
 fn alike(a: &[f64; 3], b: &[f64; 3]) -> bool {
     let (a, b) = (Vector3::from(*a), Vector3::from(*b));
     a == b || a.dot(&b) >= REPAIR_COS_ANGLE
+}
+
+/// Like [`alike`] for vectors of any length.
+fn point_alike(a: &[f64; 3], b: &[f64; 3]) -> bool {
+    let unit = |v: &[f64; 3]| Vector3::from(*v).try_normalize(0.0);
+    unit(a)
+        .zip(unit(b))
+        .is_some_and(|(a, b)| alike(&a.into(), &b.into()))
 }
 
 impl Place {
@@ -75,7 +87,15 @@ impl Place {
             min: plain(min),
             max: plain(max),
             sides: sides.collect(),
+            bulge: bulge(sub, fingerprint).map(plain),
         })
+    }
+
+    /// Whether `shape`, measured by `sub`, bulges the way the subshape that lay here did, unlike
+    /// the opposite side of a slot.
+    pub(crate) fn bulges_alike(&self, shape: &Shape, sub: &Fingerprint) -> bool {
+        self.bulge
+            .is_none_or(|was| bulge(shape, sub).is_some_and(|is| point_alike(&was, &is)))
     }
 
     fn size(&self) -> f64 {
@@ -215,29 +235,42 @@ impl Place {
             ) => {
                 straight(a, b, self.size())
                     && close(*radius, *other)
-                    && self.lies_around(old, shape, b, *other)
-                    && self.shares_middle(old, Vector3::zeros(), shape, sub, slack)
+                    && self.lies_around(old, shape, sub, (b, *other), slack)
             }
             _ => false,
         }
     }
 
     /// Whether the cylinder of `old` that lay here can have run around the axis of the cylinder
-    /// `shape`, along `axis` and of the same `radius`, unlike the next pin beside it.
-    fn lies_around(&self, old: &Fingerprint, shape: &Shape, axis: &[f64; 3], radius: f64) -> bool {
+    /// `shape`, given by `axis` and radius, and shares its middle with it, unlike the next pin
+    /// beside it or the other end of a slot.
+    fn lies_around(
+        &self,
+        old: &Fingerprint,
+        shape: &Shape,
+        sub: &Fingerprint,
+        (axis, radius): (&[f64; 3], f64),
+        slack: f64,
+    ) -> bool {
         let Some(at) = shape.as_face().and_then(|f| f.revolution_axis()) else {
             return false;
         };
         let at = at.location();
         let center = [at.x(), at.y(), at.z()];
-        let axis = Vector3::from(*axis);
-        let apart = Vector3::from(old.centroid) - Vector3::from(center);
+        let was = Vector3::from(old.centroid);
+        let apart = across(&(was - Vector3::from(center)), axis);
+        if let Some(bulge) = self.bulge.map(Vector3::from) {
+            let middle = was - apart + bulge.normalize() * radius;
+            return (apart - bulge).norm() <= slack
+                && (self.holds(&sub.centroid, slack) || is_at(shape, &middle, slack));
+        }
         // The box of a triangulated face reaches a little past it.
         let reach = radius * 1.1;
-        (apart - axis * apart.dot(&axis)).norm() <= reach
+        apart.norm() <= reach
             && (0..3)
                 .filter(|&i| axis[i].abs() <= ON_PLACE)
                 .all(|i| self.min[i] >= center[i] - reach && self.max[i] <= center[i] + reach)
+            && self.shares_middle(old, Vector3::zeros(), shape, sub, slack)
     }
 
     /// Whether `shape`, moved back by `off`, has its middle within the old subshape or the old middle in it.
@@ -273,6 +306,47 @@ fn is_closed(shape: &Shape) -> bool {
         }
     }
     shape.as_face().is_some()
+}
+
+/// Whether `shape` reaches within `slack` of `point`.
+fn is_at(shape: &Shape, point: &Vector3<f64>, slack: f64) -> bool {
+    let point = occara::geom::Point::new(point.x, point.y, point.z);
+    let point = Shape::from_vertex(&Vertex::from_point(&point));
+    shape.distance(&point).is_some_and(|d| d.value <= slack)
+}
+
+/// The part of `v` across `axis`.
+fn across(v: &Vector3<f64>, axis: &[f64; 3]) -> Vector3<f64> {
+    let axis = Vector3::from(*axis);
+    v - axis * v.dot(&axis)
+}
+
+/// Which way `shape`, measured by `sub`, bulges, see [`Place::bulge`].
+fn bulge(shape: &Shape, sub: &Fingerprint) -> Option<[f64; 3]> {
+    if is_closed(shape) {
+        return None;
+    }
+    // Nearly all the way around the centroid lies on the axis and points nowhere.
+    let from = |axis: &occara::geom::Axis, radius: f64| {
+        let (at, along) = (axis.location(), axis.direction().get_components());
+        let apart = Vector3::from(sub.centroid) - Vector3::new(at.x(), at.y(), at.z());
+        let out = across(&apart, &along.into());
+        (out.norm() > radius / 100.0).then(|| out.into())
+    };
+    if let Some(edge) = shape.as_edge() {
+        return from(&edge.circle_axis()?, edge.circle_radius()?);
+    }
+    let face = shape.as_face()?;
+    // A face all the way around its axis bulges to every side, also with a hole in it.
+    if matches!(sub.geometry, GeometryKey::Plane { .. }) || face.edges().any(|e| face.is_seam(&e)) {
+        return None;
+    }
+    if let GeometryKey::Cylinder { radius, .. } = sub.geometry {
+        return from(&face.revolution_axis()?, radius);
+    }
+    let [x, y, z] = sub.centroid;
+    let normal = face.normal_at(&occara::geom::Point::new(x, y, z))?;
+    Some(normal.get_components().into())
 }
 
 /// Whether two subshapes lie on one line, circle, plane or cylinder.
@@ -402,7 +476,8 @@ impl Place {
     /// Its numbers, in the order [`Self::cmp`] compares them.
     fn numbers(&self) -> impl Iterator<Item = f64> + '_ {
         let sides = self.sides.iter().flat_map(|s| [s.normal, s.inward]);
-        [self.min, self.max].into_iter().chain(sides).flatten()
+        let ends = [self.min, self.max].into_iter();
+        ends.chain(sides).chain(self.bulge).flatten()
     }
 }
 
@@ -416,7 +491,8 @@ impl Hash for Place {
 
 impl Ord for Place {
     fn cmp(&self, other: &Self) -> Ordering {
-        (self.sides.len().cmp(&other.sides.len())).then_with(|| {
+        let shape = |place: &Self| (place.sides.len(), place.bulge.is_some());
+        shape(self).cmp(&shape(other)).then_with(|| {
             (self.numbers().zip(other.numbers()))
                 .map(|(a, b)| a.total_cmp(&b))
                 .find(|o| o.is_ne())

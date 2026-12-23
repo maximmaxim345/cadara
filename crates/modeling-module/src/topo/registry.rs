@@ -779,7 +779,10 @@ impl NameRegistry {
         let mut candidates = self.repair_candidates(r, |c| {
             facing_alike(&c.fingerprint.geometry, &r.fingerprint.geometry) && (near(c) || there(c))
         });
-        candidates.retain(|c| self.is_faced_alike(c, r, place));
+        candidates.retain(|c| {
+            self.is_faced_alike(c, r, place)
+                && (there(c) || place.bulges_alike(&c.shape, &c.fingerprint))
+        });
         if candidates.is_empty() {
             return (Vec::new(), RepairedBy::Place);
         }

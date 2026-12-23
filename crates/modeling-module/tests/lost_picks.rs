@@ -6,16 +6,18 @@ use modeling_module::operation::extrude::{
 };
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::hole::{Hole, HoleTip};
+use modeling_module::operation::loft::Loft;
 use modeling_module::operation::sketch::{
     Plane, PlaneFrame, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
+use modeling_module::operation::sweep::CurveChain;
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData};
 use modeling_module::profile::{build_profile, RegionRef};
 use modeling_module::topo::name::{RefSelector, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
 use module::DataSection;
-use occara::shape::{Edge, Shape};
+use occara::shape::{Edge, Face, Shape};
 use sketch_solver::math::hypot;
 use uuid::Uuid;
 
@@ -65,6 +67,11 @@ fn prism(plane: Plane, corners: &[At], depth: f64) -> PersistentData {
             .collect(),
         ..Sketch::default()
     };
+    extruded(sketch, depth)
+}
+
+/// The one region of `sketch`, picked and extruded by `depth`.
+fn extruded(sketch: Sketch, depth: f64) -> PersistentData {
     let region = build_profile(id(SKETCH), &sketch).regions[0].clone();
     let picked = RegionRef {
         boundary: region.key.boundary.clone(),
@@ -624,12 +631,21 @@ fn sweep(cases: u32, resized: bool) -> [[Count; 2]; 3] {
     counts
 }
 
+/// How many random models each sweep builds.
+fn cases() -> u32 {
+    std::env::var("CADARA_SWEEP").map_or(60, |n| n.parse().expect("a number"))
+}
+
 fn swept(resized: bool) -> [Count; 3] {
-    let cases = std::env::var("CADARA_SWEEP").map_or(60, |n| n.parse().expect("a number"));
-    let counts = sweep(cases, resized);
-    let mut names = ["long edge", "corner edge", "hole"].iter();
+    let kinds = ["long edge", "corner edge", "hole"];
+    printed(kinds, sweep(cases(), resized))
+}
+
+/// Prints `counts` of picks of each of `kinds` and hands out those of picks with a place.
+fn printed<const N: usize>(kinds: [&str; N], counts: [[Count; 2]; N]) -> [Count; N] {
+    let mut names = kinds.iter();
     counts.map(|both| {
-        let what = names.next().expect("three kinds of picks");
+        let what = names.next().expect("a name for each kind");
         for (rule, count) in ["saved", "placed"].iter().zip(&both) {
             println!(
                 "{what} {rule}: right {} lost {} followed {} wrong {}",
@@ -657,6 +673,405 @@ fn a_side_moved_and_then_redrawn_never_moves_a_pick_somewhere_else() {
         assert_eq!(placed.wrong, 0, "{:#?}", placed.cases);
         assert!(placed.lost * 5 < placed.right, "{placed:?}");
     }
+}
+
+/// A profile with straight left and right sides and arcs bulging outward in front and behind, a
+/// slot when both are half circles.
+#[derive(Debug, Clone, Copy)]
+struct Bulged {
+    front: f64,
+    back: f64,
+    width: f64,
+    /// Half the angle each arc covers.
+    half: f64,
+}
+
+/// The first id of the centers of the front and the back arc.
+const CENTERS: u128 = 1100;
+
+const fn arc(center: u128, start: u128, end: u128) -> SketchEntity {
+    SketchEntity::Arc {
+        center: Uuid::from_u128(center),
+        start: Uuid::from_u128(start),
+        end: Uuid::from_u128(end),
+    }
+}
+
+impl Bulged {
+    const fn corners(&self) -> [At; 4] {
+        [
+            (0.0, self.front),
+            (self.width, self.front),
+            (self.width, self.back),
+            (0.0, self.back),
+        ]
+    }
+
+    /// The center and the radius of the arc covering twice `half` in front, or behind.
+    fn arc(&self, behind: bool, half: f64) -> (At, f64) {
+        let radius = self.width / 2.0 / sketch_solver::math::sin(half);
+        let deep = radius * sketch_solver::math::cos(half);
+        let y = if behind {
+            self.back - deep
+        } else {
+            self.front + deep
+        };
+        ((self.width / 2.0, y), radius)
+    }
+
+    fn drawn(&self, depth: f64) -> PersistentData {
+        let mut points: Vec<_> = (0..)
+            .zip(self.corners())
+            .map(|(i, at)| (id(CORNERS + i), point(at)))
+            .collect();
+        for (i, behind) in [(0, false), (1, true)] {
+            points.push((id(CENTERS + i), point(self.arc(behind, self.half).0)));
+        }
+        let sketch = Sketch {
+            plane: SketchPlane::World(Plane::XY),
+            points,
+            entities: vec![
+                (id(LINES), arc(CENTERS, CORNERS, CORNERS + 1)),
+                (id(LINES + 1), line(CORNERS + 1, CORNERS + 2)),
+                (id(LINES + 2), arc(CENTERS + 1, CORNERS + 2, CORNERS + 3)),
+                (id(LINES + 3), line(CORNERS + 3, CORNERS)),
+            ],
+            ..Sketch::default()
+        };
+        extruded(sketch, depth)
+    }
+}
+
+/// How the arc of a [`Bulged`] is drawn again.
+#[derive(Debug, Clone, Copy)]
+enum Again {
+    Straight,
+    /// As an arc covering twice this angle.
+    Arc(f64),
+    Inward,
+    /// On the same circle but for a gap, or only its first half.
+    Notched,
+    Half,
+}
+
+/// Deletes the arc of `profile` in front, or behind, and draws it `again`.
+fn redraw_bulge(pd: &mut PersistentData, profile: &Bulged, behind: bool, again: Again) {
+    let side = if behind { 2 } else { 0 };
+    let (from, to) = (CORNERS + side, CORNERS + side + 1);
+    let mut changes = vec![SketchChange::DeleteEntity {
+        id: id(LINES + side),
+    }];
+    let half = match again {
+        Again::Arc(half) => half,
+        _ => profile.half,
+    };
+    let (center, radius) = profile.arc(behind, half);
+    let out = if behind { 1.0 } else { -1.0 };
+    // A point of the circle at `turn` of the way from its middle to the end of the arc.
+    let on = |turn: f64, radius: f64| {
+        let (sin, cos) = (
+            sketch_solver::math::sin(turn * half),
+            sketch_solver::math::cos(turn * half),
+        );
+        (center.0 - out * radius * sin, center.1 + out * radius * cos)
+    };
+    let mut points = vec![(NEW_CORNERS, center)];
+    let new = |i: u128| NEW_CORNERS + i;
+    let entities = match again {
+        Again::Straight => vec![line(from, to)],
+        Again::Arc(_) => vec![arc(new(0), from, to)],
+        Again::Inward => {
+            points[0].1 .1 = 2.0 * profile.corners()[usize::from(behind) * 2].1 - center.1;
+            vec![arc(new(0), to, from)]
+        }
+        Again::Half => {
+            points.push((new(1), on(0.0, radius)));
+            vec![arc(new(0), from, new(1)), line(new(1), to)]
+        }
+        Again::Notched => {
+            let deep = radius * 0.8;
+            for (i, at) in [(-0.3, radius), (-0.3, deep), (0.3, deep), (0.3, radius)]
+                .into_iter()
+                .enumerate()
+            {
+                points.push((new(1 + i as u128), on(at.0, at.1)));
+            }
+            vec![
+                arc(new(0), from, new(1)),
+                line(new(1), new(2)),
+                line(new(2), new(3)),
+                line(new(3), new(4)),
+                arc(new(0), new(4), to),
+            ]
+        }
+    };
+    let points = points.into_iter().map(|(n, at)| SketchChange::AddPoint {
+        id: id(n),
+        point: point(at),
+    });
+    changes.extend(points);
+    let entities = (0..).zip(entities);
+    changes.extend(entities.map(|(i, entity)| SketchChange::AddEntity {
+        id: id(NEW_LINES + i),
+        entity,
+    }));
+    edit(pd, changes);
+}
+
+/// The center, the radius and the middle of an arc or a round face.
+fn round(shape: &Shape) -> Option<(At, f64, [f64; 3])> {
+    let (axis, radius, middle) = if let Some(edge) = shape.as_edge() {
+        let middle = edge.centroid_and_length()?.0;
+        (edge.circle_axis()?, edge.circle_radius()?, middle)
+    } else {
+        let face = shape.as_face()?;
+        let middle = face.centroid_and_area()?.0;
+        (face.revolution_axis()?, face.cylinder_radius()?, middle)
+    };
+    let center = axis.location();
+    Some(((center.x(), center.y()), radius, middle))
+}
+
+/// How `found` stands for the round edge or face `picked` on the arc of `was`, `now` drawn `again`.
+fn judge_round(
+    (picked, now): (&Shape, &BuiltModel),
+    (profile, behind, again): (&Bulged, bool, Again),
+    found: &[&Shape],
+) -> Verdict {
+    let (_, _, was) = round(picked).expect("the picked side is round");
+    // The arcs of the redrawn side at the height of the pick, on the circle of twice `half`.
+    let lies = |shape: &Shape, half: f64| {
+        let ((center, radius), Some((at, r, middle))) = (profile.arc(behind, half), round(shape))
+        else {
+            return false;
+        };
+        let same = |a: f64, b: f64| (a - b).abs() < 1e-6;
+        let outside = if behind {
+            middle[1] > profile.back
+        } else {
+            middle[1] < profile.front
+        };
+        outside
+            && same(at.0, center.0)
+            && same(at.1, center.1)
+            && same(r, radius)
+            && same(middle[2], was[2])
+    };
+    let all: Vec<Shape> = if picked.as_edge().is_some() {
+        now.shape.edges().map(|e| Shape::from_edge(&e)).collect()
+    } else {
+        now.shape.faces().map(|f| Shape::from_face(&f)).collect()
+    };
+    let half = match again {
+        Again::Arc(half) => half,
+        _ => profile.half,
+    };
+    let pieces = all.iter().filter(|s| lies(s, half)).count();
+    let redrawn = matches!(again, Again::Arc(half) if (half - profile.half).abs() > 1e-9);
+    if found.is_empty() {
+        return if pieces > 0 {
+            Verdict::Lost
+        } else {
+            Verdict::Right
+        };
+    }
+    if found.len() != pieces || !found.iter().all(|s| lies(s, half)) {
+        Verdict::Wrong
+    } else if redrawn {
+        Verdict::Followed
+    } else {
+        Verdict::Right
+    }
+}
+
+/// Like [`sweep`], for the top edge and the face of an arc of random plates and slots.
+fn round_sweep(cases: u32, resized: bool) -> [[Count; 2]; 2] {
+    let mut counts: [[Count; 2]; 2] = Default::default();
+    let mut dice = Dice(1);
+    let right = std::f64::consts::PI / 2.0;
+    for n in 0..cases {
+        let slot = dice.below(0, 2) == 0;
+        let half = if slot {
+            right
+        } else {
+            right * dice.mm(2, 8) / 10.0
+        };
+        let width = if slot {
+            dice.mm(6, 20)
+        } else {
+            dice.mm(20, 90)
+        };
+        let was = Bulged {
+            front: 0.0,
+            back: dice.mm(4, 60),
+            width,
+            half,
+        };
+        let behind = dice.below(0, 2) == 0;
+        let depth = dice.mm(5, 50);
+        let mut pd = was.drawn(depth);
+        let built = pd.build();
+        assert_eq!(built.errors, []);
+        let on_side = |s: &Shape, high: f64| {
+            round(s).is_some_and(|(_, _, [_, y, z])| {
+                (z - high).abs() < 1e-6 && if behind { y > was.back } else { y < was.front }
+            })
+        };
+        let mut edges = built.shape.edges().map(|e| Shape::from_edge(&e));
+        let edge = edges.find(|e| on_side(e, depth));
+        let mut faces = built.shape.faces().map(|f| Shape::from_face(&f));
+        let face = faces.find(|f| on_side(f, depth / 2.0));
+        let picked = [edge, face].map(|s| s.expect("the side has one"));
+
+        let mut now = was;
+        if resized {
+            let step = dice.mm(1, 6);
+            let step = if dice.below(0, 2) == 0 { step } else { -step };
+            if behind {
+                now.back += step.max(1.0 - was.back);
+            } else {
+                now.front -= step.max(1.0 - was.back);
+            }
+            move_corners(&mut pd, &was.corners(), &now.corners());
+            let center = SketchChange::MovePoint {
+                id: id(CENTERS + u128::from(behind)),
+                pos: Point2D::new(now.arc(behind, half).0 .0, now.arc(behind, half).0 .1),
+            };
+            edit(&mut pd, vec![center]);
+        }
+        let again = match dice.below(0, 6) {
+            0 => Again::Straight,
+            1 => Again::Arc(half),
+            2 => Again::Arc(right * dice.mm(2, 9) / 10.0),
+            3 if !slot => Again::Inward,
+            4 => Again::Notched,
+            _ => Again::Half,
+        };
+        redraw_bulge(&mut pd, &now, behind, again);
+        let drawn = pd.build();
+        if !drawn.errors.is_empty() {
+            continue;
+        }
+        for (sub, count) in picked.iter().zip(&mut counts) {
+            for (pick, count) in picks(&built, sub).iter().zip(count) {
+                let found = drawn.names.resolve_all(pick);
+                let verdict = judge_round((sub, &drawn), (&now, behind, again), &found);
+                count.add(&verdict, || {
+                    format!("{n} {was:?} by {depth}, behind {behind}, now {now:?} {again:?}")
+                });
+            }
+        }
+    }
+    counts
+}
+
+#[test]
+fn a_redrawn_round_side_never_moves_a_pick_somewhere_else() {
+    for resized in [false, true] {
+        let [edge, face] = printed(["round edge", "round face"], round_sweep(cases(), resized));
+        for placed in [edge, face] {
+            assert_eq!(placed.wrong, 0, "{:#?}", placed.cases);
+            // Each piece of an arc cut after a move bulges another way than the whole one did.
+            let whole = |case: &String| !case.ends_with("Notched") && !case.ends_with("Half");
+            assert_eq!(placed.cases.iter().find(|c| !resized || whole(c)), None);
+        }
+    }
+}
+
+/// The names of the edge and the face of the front arc of `profile`, `depth` high, as picked now.
+fn front_picks(pd: &PersistentData, depth: f64) -> [TopoRef; 2] {
+    let was = pd.build();
+    let front = |s: &Shape, high: f64| {
+        round(s).is_some_and(|(_, _, [_, y, z])| y < 0.0 && (z - high).abs() < 1e-6)
+    };
+    let mut edges = was.shape.edges().map(|e| Shape::from_edge(&e));
+    let edge = edges.find(|e| front(e, depth)).expect("the front has one");
+    let mut faces = was.shape.faces().map(|f| Shape::from_face(&f));
+    let face = faces.find(|f| front(f, depth / 2.0));
+    [edge, face.expect("the front has one")].map(|sub| {
+        let [_, placed] = picks(&was, &sub);
+        placed
+    })
+}
+
+#[test]
+fn a_round_side_drawn_straight_never_moves_its_picks_to_the_other_one() {
+    let plate = Bulged {
+        front: 0.0,
+        back: 50.0,
+        width: 80.0,
+        half: std::f64::consts::PI / 6.0,
+    };
+    let slot = Bulged {
+        front: 0.0,
+        back: 17.0,
+        width: 8.0,
+        half: std::f64::consts::PI / 2.0,
+    };
+    for (profile, depth) in [(plate, 10.0), (slot, 20.0)] {
+        let mut pd = profile.drawn(depth);
+        let picked = front_picks(&pd, depth);
+        fillet(&mut pd, vec![picked[0].clone()]);
+        redraw_bulge(&mut pd, &profile, false, Again::Straight);
+        let now = pd.build();
+        for pick in &picked {
+            assert_eq!(now.names.resolve_all(pick).len(), 0, "{profile:?}");
+        }
+        let failed: Vec<_> = now.errors.iter().map(|e| e.step).collect();
+        assert_eq!(failed, [id(STEP)]);
+    }
+}
+
+#[test]
+fn a_free_form_side_is_told_from_the_one_across() {
+    const MIDDLE: u128 = SKETCH + 1;
+    const TOP: u128 = SKETCH + 2;
+    let mut pd = PersistentData::default();
+    for (step, first, high, out) in [
+        (SKETCH, CORNERS, 0.0, 0.0),
+        (MIDDLE, CORNERS + 10, 20.0, 8.0),
+        (TOP, CORNERS + 20, 40.0, 0.0),
+    ] {
+        let corners = [
+            (0.0, -out),
+            (60.0, -out),
+            (60.0, 40.0 + out),
+            (0.0, 40.0 + out),
+        ];
+        let lines = first + LINES - CORNERS;
+        let sketch = Sketch {
+            plane: SketchPlane::World(Plane::XY).with_offset(high),
+            points: (0..)
+                .zip(corners)
+                .map(|(i, at)| (id(first + i), point(at)))
+                .collect(),
+            entities: (0..4)
+                .map(|i| (id(lines + i), line(first + i, first + (i + 1) % 4)))
+                .collect(),
+            ..Sketch::default()
+        };
+        add(&mut pd, step, ModelingOperation::Sketch(sketch));
+    }
+    let loft = Loft {
+        sections: [SKETCH, MIDDLE, TOP].map(id).into(),
+        mode: ExtrudeMode::Add,
+        centerline: CurveChain::default(),
+    };
+    add(&mut pd, EXTRUDE, ModelingOperation::Loft(loft));
+    let was = pd.build();
+    assert_eq!(was.errors, []);
+    let mut faces = was.shape.faces();
+    let middle = |f: &Face| f.centroid_and_area().map(|(at, _)| at);
+    let front = faces.find(|f| f.is_spline() && middle(f).is_some_and(|at| at[1] < 0.0));
+    let front = Shape::from_face(&front.expect("the front is a free form"));
+    let [_, picked] = picks(&was, &front);
+    redraw(&mut pd, 0, 4, &[]);
+    let now = pd.build();
+    assert_eq!(now.errors, []);
+    let found = now.names.resolve_all(&picked);
+    let faces: Vec<_> = found.iter().filter_map(|s| middle(&s.as_face()?)).collect();
+    assert_eq!(faces.len(), 1);
+    assert!(faces[0][1] < 0.0, "{faces:?}");
 }
 
 const PLATE: [At; 4] = [(0.0, 0.0), (80.0, 0.0), (80.0, 50.0), (0.0, 50.0)];
@@ -774,7 +1189,8 @@ fn a_place_holds_no_negative_zero() {
             panic!("a new pick knows its place");
         };
         let sides = place.sides.iter().flat_map(|s| [s.normal, s.inward]);
-        for x in sides.chain([place.min, place.max]).flatten() {
+        let ends = [place.min, place.max].into_iter().chain(place.bulge);
+        for x in sides.chain(ends).flatten() {
             assert!(x != 0.0 || x.is_sign_positive(), "{place:?}");
         }
     }
