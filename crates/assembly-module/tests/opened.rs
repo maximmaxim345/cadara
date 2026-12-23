@@ -4,7 +4,7 @@ use assembly_module::assembly::{Assembly, AssemblyTransaction, InstanceChange};
 use assembly_module::build::{BuiltAssembly, JointError, Sources, WrittenAssembly};
 use assembly_module::flexible::Position;
 use assembly_module::freedom::Freedom;
-use assembly_module::joint::{JointChange, JointKind, JointLimits, Limits};
+use assembly_module::joint::{JointAxis, JointChange, JointKind, JointLimits, Limits};
 use assembly_module::linkage::LinkageDrag;
 use assembly_module::number::Number;
 use assembly_module::session::{AssemblySession, DraftItem, SessionChange};
@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 mod common;
 use common::documents::{cubes, flexible, id, placing, Documents, BASE, HANDLE, HINGE, LID};
-use common::instance;
+use common::{assembly_of, instance};
 
 const STRUT: u128 = 910;
 const ARM: u128 = 911;
@@ -500,18 +500,69 @@ fn an_expression_inside_gives_way_as_in_one_assembly() {
     }
 }
 
+#[test]
+fn an_expression_the_loop_holds_names_the_joint_around_the_box() {
+    let (documents, mut room) = room();
+    let mut flat = documents.lid(50.0);
+    strut(&documents, &mut flat, &[]);
+    let held = [&mut room, &mut flat].map(|assembly| {
+        for (joint, name, angle) in [
+            (STRUT_JOINT, "strut", "-20 deg"),
+            (ARM_JOINT, "arm", "90 deg"),
+        ] {
+            assembly.apply(AssemblyTransaction::SetParameter(Parameter::new(
+                name, angle,
+            )));
+            let bound = Expression::new(name, Units::default());
+            assembly.apply(AssemblyTransaction::EditJoint {
+                id: id(joint),
+                change: JointChange::SetExpression(Number::Angle, Some(bound)),
+            });
+        }
+        let built = documents.build(assembly);
+        assert_built(&built);
+        built.held_numbers().to_vec()
+    });
+    let [opened, alone] = &held;
+    let names: Vec<Uuid> = opened.iter().map(|held| held.joint).collect();
+    assert_eq!(names, [STRUT_JOINT, ARM_JOINT].map(id), "{held:?}");
+    for (opened, alone) in opened.iter().zip(alone) {
+        assert_eq!((alone.joint, alone.number), (opened.joint, opened.number));
+        assert!((opened.at - alone.at).abs() < 1e-4, "{held:?}");
+    }
+}
+
 /// The edits storing where `drag` left the joints.
-fn dropped(built: &BuiltAssembly, room: &Assembly, drag: &LinkageDrag) -> Vec<AssemblyTransaction> {
+fn dropped(
+    documents: &Documents,
+    built: &BuiltAssembly,
+    room: &Assembly,
+    drag: &LinkageDrag,
+) -> Vec<AssemblyTransaction> {
     let mut edits = Vec::new();
     for value in drag.changed() {
         let (instances, joint) = built.joint_path(value.joint);
         if let Some((instance, path)) = instances.split_first() {
-            assert_eq!(*instance, id(BOX));
-            edits.push(turned(path.to_vec(), joint.as_u128(), value.angle_deg));
+            assert_eq!((*instance, path), (id(BOX), &[][..]));
+            let source = room.instance(id(BOX)).unwrap().source;
+            let inner = documents.assemblies[&source].joint(joint).unwrap();
+            edits.extend(
+                (Number::JOINT.into_iter())
+                    .filter(|number| inner.frees(*number))
+                    .map(|number| AssemblyTransaction::EditInstance {
+                        id: *instance,
+                        change: InstanceChange::SetPosition(Position {
+                            path: Vec::new(),
+                            joint,
+                            number,
+                            value: Some(value.get(number)),
+                        }),
+                    }),
+            );
             continue;
         }
         let joint = room.joint(joint).unwrap();
-        let changes = joint.dragged(value.angle_deg, value.offset).into_iter();
+        let changes = joint.moved_to(&value).into_iter();
         edits.extend(changes.map(|change| AssemblyTransaction::EditJoint {
             id: joint.id,
             change,
@@ -537,7 +588,7 @@ fn a_drag_of_the_lid_moves_the_strut_and_one_of_the_strut_the_lid() {
         let grab = cubes(&built)[&cube] * nalgebra::Point3::new(30.0, 0.0, 0.0);
         let mut drag = LinkageDrag::new(&built, part, grab.into()).unwrap();
         drag.pull([grab.x - 8.0, grab.y + 5.0, 500.0], [0.0, 0.0, -1.0]);
-        let edits = dropped(&built, &room, &drag);
+        let edits = dropped(&documents, &built, &room, &drag);
         let along = built.taken_along(&room, &edits);
         assert_eq!(along.len(), 3, "the strut, the arm and the pin");
         for edit in edits.into_iter().chain(along) {
@@ -552,6 +603,117 @@ fn a_drag_of_the_lid_moves_the_strut_and_one_of_the_strut_the_lid() {
         // Without the joint that closes the loop every part stays.
         room.apply(AssemblyTransaction::RemoveJoint(id(CLOSING)));
         assert_same_places(&documents.build(&room), &moved);
+    }
+}
+
+/// A room whose arm, turning about its own `axis`, carries the part that a joint of `kind` holds
+/// on the base of a placed box `along` X from the middle.
+fn carried(kind: JointKind, axis: JointAxis, along: f64) -> (Documents, Assembly) {
+    let mut documents = Documents::new();
+    let parts = [(BASE, 0.0, true), (LID, 5.0, false)];
+    let mut sled = assembly_of(documents.cube.0, &parts);
+    documents.join(
+        &mut sled,
+        (HINGE, kind),
+        [&[LID], &[BASE]],
+        [along, 0.0],
+        0.0,
+    );
+    let sled = documents.add(sled);
+    let mut room = placing(BOX, sled, 7.0);
+    room.apply(AssemblyTransaction::AddInstance(instance(
+        ARM,
+        documents.cube.0,
+        15.0,
+        false,
+    )));
+    let turns = (ARM_JOINT, JointKind::Revolute);
+    documents.join(&mut room, turns, [&[ARM], &[BOX, BASE]], [0.0, 0.0], 0.0);
+    room.apply(AssemblyTransaction::EditJoint {
+        id: id(ARM_JOINT),
+        change: JointChange::SetAxis(axis),
+    });
+    let closing = (CLOSING, JointKind::Rigid);
+    documents.join(
+        &mut room,
+        closing,
+        [&[ARM], &[BOX, LID]],
+        [-along, -1.0],
+        0.0,
+    );
+    (documents, room)
+}
+
+/// Checks that the box of `room` has the numbers `expected` of its own, whole turns apart or not,
+/// and that they hold its part without the arm.
+fn assert_positions(
+    documents: &Documents,
+    room: &mut Assembly,
+    expected: &[(Number, f64)],
+    shown: &BuiltAssembly,
+) {
+    let flexible = (room.instance(id(BOX)).unwrap().flexible.clone()).unwrap();
+    for (number, to) in expected {
+        let at = flexible.get(&[], id(HINGE), *number).unwrap();
+        assert!((at - to).abs() < 1e-6, "{number:?} is {at}, not {to}");
+    }
+    assert_same_places(&documents.build(room), shown);
+    room.apply(AssemblyTransaction::RemoveJoint(id(CLOSING)));
+    assert_same_places(&documents.build(room), shown);
+}
+
+#[test]
+fn an_arm_carries_a_planar_and_a_ball_part_of_a_placed_box() {
+    let turn = 40.0;
+    let (sin, cos) = 40f64.to_radians().sin_cos();
+    let planar = [
+        (Number::Across(0), 30.0 * cos),
+        (Number::Across(1), 30.0 * sin),
+        (Number::Angle, turn),
+    ];
+    let ball = [(Number::Tilt, turn)];
+    for (kind, axis, along, expected) in [
+        (JointKind::Planar, JointAxis::Z, 30.0, &planar[..]),
+        (JointKind::Ball, JointAxis::X, 0.0, &ball[..]),
+    ] {
+        let (documents, start) = carried(kind, axis, along);
+        let built = documents.build(&start);
+        assert_built(&built);
+        assert!(built.opens(id(BOX)));
+
+        let mut room = start.clone();
+        let arm = room.joint(id(ARM_JOINT)).unwrap().clone();
+        let to = AssemblyTransaction::EditJoint {
+            id: arm.id,
+            change: JointChange::SetAngle(turn),
+        };
+        let session = editing(DraftItem::Joint(arm), to);
+        let shown = room.build(Some(&session), &documents);
+        assert_built(&shown);
+        accept(&documents, &mut room, &session);
+        assert_positions(&documents, &mut room, expected, &shown);
+
+        // The same by a drag of the part inside, seen along the axis of the arm.
+        let mut room = start.clone();
+        let part = built.part_at(&[id(BOX), id(LID)]).unwrap();
+        let grab = cubes(&built)[&LID] * nalgebra::Point3::new(20.0, 0.0, 20.0);
+        let mut drag = LinkageDrag::new(&built, part, grab.into()).unwrap();
+        let (toward, sight) = if axis == JointAxis::Z {
+            ([grab.x - 5.0, grab.y + 15.0, 500.0], [0.0, 0.0, -1.0])
+        } else {
+            ([500.0, grab.y - 15.0, grab.z - 5.0], [-1.0, 0.0, 0.0])
+        };
+        drag.pull(toward, sight);
+        let edits = dropped(&documents, &built, &room, &drag);
+        let along = built.taken_along(&room, &edits);
+        for edit in edits.into_iter().chain(along) {
+            room.apply(edit);
+        }
+        let moved = documents.build(&room);
+        assert_built(&moved);
+        let turned = cubes(&moved)[&LID].rotation;
+        assert!(turned.angle_to(&cubes(&built)[&LID].rotation) > 0.1);
+        assert_positions(&documents, &mut room, &[], &moved);
     }
 }
 
@@ -675,7 +837,7 @@ fn a_box_held_by_its_lid_swings_below_it() {
     let grab = base * nalgebra::Point3::new(60.0, 0.0, 0.0);
     let mut drag = LinkageDrag::new(&built, id(BOX), grab.into()).unwrap();
     drag.pull([grab.x + 6.0, grab.y - 3.0, 500.0], [0.0, 0.0, -1.0]);
-    let edits = dropped(&built, &room, &drag);
+    let edits = dropped(&documents, &built, &room, &drag);
     let along = built.taken_along(&room, &edits);
     for edit in edits.into_iter().chain(along) {
         room.apply(edit);
