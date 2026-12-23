@@ -323,7 +323,7 @@ macro_rules! recorder {
 
             // At least the newest version a baseline was saved at, or loading refuses it as newer.
             fn version() -> u32 {
-                2
+                3
             }
         }
     };
@@ -392,6 +392,7 @@ baselines!(
     "four-bar",
     "holes",
     "joint-conflict",
+    "lid",
     "pin-in-hole",
     "polygons",
     "settled-angle",
