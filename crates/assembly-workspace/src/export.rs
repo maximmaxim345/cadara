@@ -10,8 +10,8 @@ use workspace_kit::export::{DialogMessage, ExportError, Listed, Output};
 /// The open Export dialog over the assembly's instances.
 pub type ExportDialog = workspace_kit::export::ExportDialog<Uuid>;
 
-/// Why Export waits while no model with a body is built yet.
-const BUILDING: &str = "The model is building";
+/// Why Export and Move wait while the model they need is not built yet.
+pub const BUILDING: &str = "The model is building";
 
 #[derive(Debug, Clone)]
 pub enum ExportMessage {

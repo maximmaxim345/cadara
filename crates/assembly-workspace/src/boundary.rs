@@ -998,7 +998,9 @@ impl AssemblyWorkspace {
                 })
                 .or_else(|| {
                     self.analysis
-                        .interference_panel(UNITS, |id| Self::instance_name(cx, id))
+                        .interference_panel(UNITS, self.view_waits(cx), |id| {
+                            Self::instance_name(cx, id)
+                        })
                         .map(|panel| {
                             let framed = self.analysis.interference_framed() == Some(true);
                             workspace::Dialog::measured(

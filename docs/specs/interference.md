@@ -47,7 +47,9 @@ reopened project know nothing of it.
 - Space that two parts of a sub-assembly, or two bodies of a part, share
   counts once in a volume.
 - With fewer than two parts left to check, the panel says "Show two parts
-  to check them." and lists nothing.
+  to check them." and lists nothing. While the model that may hold them
+  still builds, as in an assembly just opened, it says "The model is
+  building" and checks once the model is there.
 
 ## Contact and interference
 

@@ -444,7 +444,7 @@ const LOCK_PX: f32 = 32.0;
 
 impl AssemblyWorkspace {
     /// The selected part while it shows a lock mark, and what holds it. A part a joint turns or
-    /// slides, or whose group a drag moves, shows none.
+    /// slides, or whose group a drag moves, shows none, nor does one whose model builds.
     pub(crate) fn held_selection(&self, cx: &ViewCx<'_>) -> Option<(Uuid, String)> {
         let id = Self::selected_instance(cx)?;
         let built = self.built(cx)?;
@@ -456,7 +456,8 @@ impl AssemblyWorkspace {
         if Self::session(cx).hidden.contains(&id) || !self.parts_take_presses(cx) || moves {
             return None;
         }
-        Some((id, self.move_blocker(cx, id)?))
+        let reason = self.move_blocker(cx, id)?;
+        (reason != crate::export::BUILDING).then_some((id, reason))
     }
 
     /// The lock mark on the selected part while nothing lets it move, its tip naming what holds it.
