@@ -9,8 +9,11 @@ use assembly_module::number::Number;
 use assembly_module::AssemblyModule;
 use cadara_lib::harness::{Kinds, ShellHarness, WorkspaceHarness};
 use cadara_lib::workspaces::{ASSEMBLY, PART};
+use model_cache::ModelCache;
 use nalgebra::Isometry3;
+use std::sync::Arc;
 use uuid::Uuid;
+use workspace_kit::export::{assembly_product, write, Choices};
 
 /// A bar of `length` between the centers of its two holes, 5 mm thick.
 fn bar(harness: &mut WorkspaceHarness, name: &str, length: f64) {
@@ -165,7 +168,10 @@ fn assembly(harness: &WorkspaceHarness) -> Assembly {
 }
 
 fn angles(harness: &WorkspaceHarness) -> Vec<f64> {
-    let assembly = assembly(harness);
+    angles_of(&assembly(harness))
+}
+
+fn angles_of(assembly: &Assembly) -> Vec<f64> {
     assembly.joints().iter().map(|j| j.angle_deg).collect()
 }
 
@@ -1268,7 +1274,7 @@ fn turns(harness: &WorkspaceHarness, index: usize) -> Vec<f64> {
 
 /// The angle at which the first joint of the second instance stands.
 fn crank_stands(harness: &WorkspaceHarness) -> f64 {
-    let cache = model_cache::ModelCache::new(modules::kinds());
+    let cache = ModelCache::new(modules::kinds());
     let shown = cache.shown(harness.view(), harness.data()).unwrap();
     let built = shown.output::<assembly_module::build::BuiltAssembly>();
     let id = assembly(harness).instances()[1].id;
@@ -1480,7 +1486,7 @@ fn a_part_joined_to_a_leaf_follows_it() {
     let end = [20.0 * 3f64.sqrt() + 3.0, 20.0, 10.0];
     join(&mut harness, "rigid", [3.0, 40.0, 5.0], end, [5.0, 0.0]);
     let origin = |harness: &WorkspaceHarness| {
-        let cache = model_cache::ModelCache::new(modules::kinds());
+        let cache = ModelCache::new(modules::kinds());
         let built = cache.built(harness.view(), harness.data()).unwrap();
         let at = built.occurrences[2].placement.translation.vector;
         [at.x, at.y, at.z].map(|c| (c * 1e6).round() / 1e6)
@@ -1505,4 +1511,202 @@ fn a_part_joined_to_a_leaf_follows_it() {
     assert!(apart(&harness, [40.0, 0.0, 10.0]) < 1.0);
     let shown = origin(&harness);
     assert!(apart(&harness, shown) < 1e-5, "{shown:?}");
+}
+
+/// A door open at 60 degrees in its document, placed flexible and held, with a bar of 100 mm on its
+/// leaf that another of 40 mm holds on the far end of the door, a parallelogram.
+fn strutted_door() -> WorkspaceHarness {
+    let mut harness = door();
+    harness.msg("editjoint:0");
+    harness.msg("value:angle=60");
+    harness.msg("accept");
+    harness.create_tab(ASSEMBLY, "/Cabinet");
+    for (index, source) in [0, 2, 3].into_iter().enumerate() {
+        harness.msg(&format!("insertsrc:{source}"));
+        harness.msg("value:x=0");
+        harness.msg(&format!("value:y={}", 40 * index));
+        harness.msg("accept");
+    }
+    harness.msg("partflexible:0");
+    harness.msg("view:top");
+    harness.msg("fit");
+    let (x, y) = (20.0, 20.0 * 3f64.sqrt());
+    let leaf = [x + 3.0, y, 10.0];
+    let revolute = "revolute";
+    // Level, so 60 degrees back from the leaf.
+    join(&mut harness, revolute, [3.0, 40.0, 5.0], leaf, [5.0, -60.0]);
+    let end = [x + 103.0, y, 15.0];
+    join(
+        &mut harness,
+        revolute,
+        [3.0, 80.0, 5.0],
+        end,
+        [-5.0, -117.0],
+    );
+    let (moved, onto) = ([104.476, -2.430, 10.0], [102.636, -1.431, 5.0]);
+    join(&mut harness, revolute, moved, onto, [5.0, 0.0]);
+    harness
+}
+
+fn assert_no_errors(harness: &WorkspaceHarness) {
+    for start in ["debug dump instance:", "debug dump joint:"] {
+        let lines = lines(harness, start);
+        let fine = |line: &String| line.contains("errors=[]") || line.contains("error=None");
+        assert!(lines.iter().all(fine), "{lines:#?}");
+    }
+}
+
+#[test]
+fn a_leaf_held_by_joints_around_its_door_drags_with_them() {
+    let mut harness = strutted_door();
+    assert_no_errors(&harness);
+    let start = assembly(&harness);
+    let entries = harness.project().log_len();
+    // The middle of the leaf, from 60 to 90 degrees.
+    let leaf = [10.0, 10.0 * 3f64.sqrt(), 10.0];
+    drag(&mut harness, leaf, [0.0, 20.0, 10.0]);
+    assert_eq!(harness.project().log_len(), entries);
+    let shown = lines(&harness, "debug dump part drag:");
+    assert!(shown[0].contains("Angle 90"), "{shown:?}");
+    harness.release();
+
+    assert!((turns(&harness, 0)[0] - 90.0).abs() < 1.0);
+    let bars = turned(&harness);
+    assert!(bars[1].abs() < 1.0, "the long bar stays level: {bars:?}");
+    assert_ne!(angles(&harness), angles_of(&start));
+    assert_no_errors(&harness);
+    let name = harness.history_names().0;
+    assert_eq!(name.as_deref(), Some("moving parts of Assembly"));
+    harness.msg("undo");
+    assert_eq!(assembly(&harness), start, "one undo step takes all back");
+
+    // The bar that holds the leaf takes it along the other way.
+    let bar = [70.0, 20.0 * 3f64.sqrt(), 15.0];
+    drag(&mut harness, bar, [50.0, 40.0, 15.0]);
+    harness.release();
+    assert!((turns(&harness, 0)[0] - 90.0).abs() < 1.0);
+    assert_no_errors(&harness);
+}
+
+/// The lower corners of the solids of a STEP export, each with its name.
+fn exported(harness: &WorkspaceHarness) -> Vec<(String, [f64; 3])> {
+    let cache = Arc::new(ModelCache::new(modules::kinds()));
+    let product = assembly_product(&cache, harness.view(), harness.data()).unwrap();
+    let path = std::env::temp_dir().join(format!("cadara-strut-{}", std::process::id()));
+    write(&product, Choices::default(), &path).unwrap();
+    let file = std::fs::read(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    (occara::step::read(&file).unwrap().solids.iter())
+        .map(|solid| {
+            let name = solid.name.clone().unwrap_or_default();
+            (name, solid.shape.bounding_box().unwrap().0)
+        })
+        .collect()
+}
+
+#[test]
+fn an_export_shows_a_leaf_where_the_joints_around_its_door_put_it() {
+    let mut harness = strutted_door();
+    let leaf = |harness: &WorkspaceHarness| {
+        let solids = exported(harness);
+        assert_eq!(solids.len(), 4, "{solids:?}");
+        let mut corners = solids.into_iter().filter(|(name, _)| name == "Short");
+        // The other short bar starts 100 mm along X.
+        corners.find(|(_, at)| at[0] < 50.0).unwrap().1
+    };
+    let shut = leaf(&harness);
+    harness.msg("editjoint:0");
+    harness.msg("value:angle=-90");
+    harness.msg("accept");
+    let open = leaf(&harness);
+    assert!(
+        (open[0] + 8.0).abs() < 1e-2 && (open[1] + 8.0).abs() < 1e-2,
+        "{open:?}"
+    );
+    assert!((shut[0] - open[0]).abs() > 1.0, "{shut:?}");
+}
+
+#[test]
+fn a_joint_around_a_door_opens_its_leaf_and_a_typed_position_moves_the_joints_around() {
+    let mut harness = strutted_door();
+    let start = assembly(&harness);
+    harness.msg("editjoint:0");
+    harness.msg("value:angle=-90");
+    harness.msg("accept");
+    assert!((turns(&harness, 0)[0] - 90.0).abs() < 1e-3);
+    let name = harness.history_names().0;
+    assert_eq!(name.as_deref(), Some("turning Revolute 1"));
+    harness.msg("undo");
+    assert_eq!(
+        assembly(&harness),
+        start,
+        "one undo step shuts the leaf too"
+    );
+
+    harness.msg("partpositions:0");
+    harness.msg("position:Revolute_1=90");
+    let note = lines(&harness, "debug dump positions:");
+    assert!(!note[0].contains("said="), "{note:?}");
+    harness.msg("accept");
+    assert_eq!(turns(&harness, 0), [90.0]);
+    assert!((angles(&harness)[0] + 90.0).abs() < 1e-3);
+    assert_no_errors(&harness);
+    harness.msg("undo");
+    assert_eq!(assembly(&harness), start, "and takes the bars back");
+
+    // A limit of a joint around stops the leaf.
+    harness.msg("editjoint:0");
+    harness.msg("jlimit:minimum_angle");
+    harness.msg("value:minimum_angle=-80");
+    harness.msg("accept");
+    harness.msg("partpositions:0");
+    harness.msg("position:Revolute_1=90");
+    let note = lines(&harness, "debug dump positions:");
+    let held = "said=Held at 80\u{b0} by the other joints.";
+    assert!(note[0].contains(held), "{note:?}");
+    let row = "note=Some(\"flexible, 80\u{b0}\")";
+    assert!(note[0].contains(row), "the row agrees: {note:?}");
+    harness.msg("accept");
+    assert!((turns(&harness, 0)[0] - 80.0).abs() < 1e-3);
+    assert_no_errors(&harness);
+}
+
+#[test]
+fn a_leaf_moved_by_an_edit_around_it_goes_back_when_asked_and_its_row_says_where_it_is() {
+    let mut harness = strutted_door();
+    harness.msg("partpositions:0");
+    harness.msg("position:Revolute_1=60");
+    harness.msg("accept");
+    let joint = assembly(&harness).joints()[1].clone();
+    let [along, across, up] = joint.offset;
+    // As if the long bar grew in its own document, so nothing stores where the leaf goes.
+    harness.change_assembly(AssemblyTransaction::EditJoint {
+        id: joint.id,
+        change: JointChange::SetOffset([along + 4.0, across, up]),
+    });
+    let start = assembly(&harness);
+    assert_eq!(turns(&harness, 0), Vec::<f64>::new());
+    let note = |harness: &WorkspaceHarness| {
+        let lines = lines(harness, "debug dump positions:");
+        let (_, note) = lines[0].split_once("note=").unwrap();
+        note.split(" fails=").next().unwrap().to_owned()
+    };
+    assert!(note(&harness).contains("flexible, "), "{}", note(&harness));
+
+    // Typed, and with `Reset`, which puts it where its document has it too.
+    for ask in ["position:Revolute_1=60", "positionreset:Revolute_1"] {
+        harness.msg("partpositions:0");
+        harness.msg(ask);
+        let said = lines(&harness, "debug dump positions:");
+        assert!(!said[0].contains("said="), "{said:?}");
+        assert_eq!(note(&harness), "Some(\"flexible\")");
+        harness.msg("accept");
+        assert_eq!(note(&harness), "Some(\"flexible\")");
+        assert_ne!(angles(&harness), angles_of(&start), "the bars are stored");
+        assert_no_errors(&harness);
+        let name = harness.history_names().0;
+        assert_eq!(name.as_deref(), Some("resetting Revolute 1 of Assembly"));
+        harness.msg("undo");
+        assert_eq!(assembly(&harness), start);
+    }
 }

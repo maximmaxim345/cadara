@@ -216,13 +216,13 @@ impl AssemblyWorkspace {
     }
 
     /// What the Parts row of `instance` notes beside its name: where its part comes from and what the instance sets.
-    fn row_note(cx: &ViewCx<'_>, instance: &Instance) -> String {
+    fn row_note(&self, cx: &ViewCx<'_>, instance: &Instance) -> String {
         let from = if Self::is_inline(cx, instance.source) {
             IN_THIS_ASSEMBLY.to_string()
         } else {
             format!("from {}", Self::source_name(cx, instance.source))
         };
-        if let Some(note) = Self::positions_note(cx, instance) {
+        if let Some(note) = self.positions_note(cx, instance) {
             // Before the source, which the end of a narrow row may cut off.
             return format!("{note}, {from}");
         }
@@ -297,7 +297,7 @@ impl AssemblyWorkspace {
                 .and_then(|m| cx.shared.kinds.of(m));
             let inline = Self::is_inline(cx, instance.source);
             let glyph = Kind::placeholder(kind);
-            let note = Self::row_note(cx, &instance);
+            let note = self.row_note(cx, &instance);
             let name = self.name_cell(target, Self::instance_name(cx, id), Some(note));
             let trailing = self.row_marks(cx, &instance, hidden.contains(&id));
             let error = self.instance_error(cx, &instance);

@@ -435,7 +435,7 @@ What moves, from `BuiltAssembly::freedom` of the pressed part:
 | On a loop that leaves motion, like a linkage or a door on two hinges | moves with every other part of the loop |
 | Free (no joint, not grounded), or in a group with no grounded part | the whole group moves in the view plane |
 | Grounded, Rigid on a grounded part, held by a loop | nothing, the drag pans |
-| Inside a flexible sub-assembly (section 12), where one of its joints leaves it motion | as in its own assembly, for this instance alone |
+| Inside a flexible sub-assembly (section 12), where one of its joints leaves it motion | as in its own assembly, for this instance alone, and with the joints around that hold it |
 | Inside any other placed assembly | the whole assembly, by the row it is in |
 
 A joint's motion wins over the group: a Revolute part in a loose group
@@ -990,6 +990,28 @@ How it behaves:
   When that part is the held one, pulling the leaf leaves the leaf where it
   is and swings the rest of the door, since the joint places the instance
   by its leaf.
+- Joints around the instance move its own joints where they hold two parts
+  of it that move against each other: a strut from the wall to the leaf of a
+  placed Door, two Doors whose leaves a bar connects, or a leaf jointed to a
+  grounded part while the frame is grounded too. All these joints then
+  close together, within the limits of each, as if the parts of the Door
+  were placed one by one. Dragging the leaf, the strut or the bar moves them
+  all, and the release stores the positions of the instance and the numbers
+  of the joints around it as one undo step. Joints that hold one part of the
+  instance only, its frame or its leaf, move no joint of it, and parts fixed
+  to each other, like a leaf and its handle, count as one.
+- Where joints around it hold the instance, a value typed in `Positions`
+  holds against them too: they follow, Accept stores their numbers along,
+  and a value they don't allow says "Held at 84° by the other joints.". So
+  does a value the joint already has while an edit elsewhere, like a longer
+  bar, holds the leaf off it. The same goes for a joint around it typed in
+  the Joint dialog.
+- There the Parts row and the dialog say where the joints stand, not what is
+  stored, and `Reset` is offered wherever that is not the document's value.
+- What fails to close is an error of the joint around the instance, and
+  names a joint inside with its instance, "Hinge in Door 2".
+- An assembly with a joint saved before joints were solved together
+  (section 3) moves no joint of a flexible instance.
 - A sub-assembly that places a flexible one itself brings that one's
   joints along: once the outer instance is flexible they drag and show in
   `Positions` too, named with the whole way, "Cabinet 2, Door, Hinge".
@@ -1026,10 +1048,11 @@ document changed in between. Picking the snap again drops it.
 
 Builds: the model cache keys a flexible instance's build by the positions
 that change it, so instances that stand alike share a build, and one with
-no positions shares the document's.
+no positions shares the document's. Where joints around an instance move
+its joints, the outer build places its parts itself and stores nothing
+until a drag or Accept.
 
-Left out: joints of the outer assembly that move a flexible one's joints
-(the instance keeps its positions and moves as a whole), expressions and
+Left out: expressions and
 limits per instance, moving a part inside that no joint moves, and
 Interference between the parts of one flexible instance, which counts as
 one part.

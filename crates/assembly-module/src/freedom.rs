@@ -40,9 +40,9 @@ pub enum Freedom {
 impl BuiltAssembly {
     pub(crate) fn jointed(&self) -> Jointed<'_> {
         Jointed {
-            occurrences: &self.model.occurrences,
+            stands: &self.stands,
             applied: &self.applied,
-            moves: &self.joint_moves,
+            moves: &self.moves,
             joined: &self.joined,
         }
     }
@@ -81,24 +81,31 @@ impl BuiltAssembly {
         self.jointed().grounded(instance)
     }
 
+    /// How far `part` can move, an instance or one of [`Self::part_at`].
     #[must_use]
-    pub fn freedom(&self, instance: Uuid) -> Freedom {
+    pub fn freedom(&self, part: Uuid) -> Freedom {
         self.freedoms
             .get_or_init(|| self.find_freedoms())
-            .get(&instance)
+            .get(&part)
             .copied()
             .unwrap_or(Freedom::Held)
+    }
+
+    /// The instance that the angle and offset of the applied `joint` move, see
+    /// [`Self::joint_moves`], and how the part of it that hangs on the joint can move.
+    #[must_use]
+    pub fn moved_by(&self, joint: Uuid) -> Option<(Uuid, Freedom)> {
+        let (_, instance) = self.joint_moves.iter().find(|(id, _)| *id == joint)?;
+        let (_, part) = self.moves.iter().find(|(id, _)| *id == joint)?;
+        Some(((*instance)?, self.freedom((*part)?)))
     }
 
     fn find_freedoms(&self) -> HashMap<Uuid, Freedom> {
         let parts = self.jointed();
         let bodies = Bodies::of(parts);
-        let grounded: BTreeSet<Uuid> = self
-            .model
-            .occurrences
-            .iter()
-            .filter(|o| o.grounded)
-            .map(|o| parts.group_of(o.id))
+        let grounded: BTreeSet<Uuid> = (self.stands.iter())
+            .filter(|stand| stand.grounded)
+            .map(|stand| parts.group_of(stand.id))
             .collect();
         // The same bodies move whichever is pulled, unless an expression holds the joint placing it.
         let mut moving: HashMap<(usize, Option<usize>), Vec<Uuid>> = HashMap::new();
@@ -145,10 +152,8 @@ impl BuiltAssembly {
                 fixed
             }
         };
-        self.model
-            .occurrences
-            .iter()
-            .map(|o| (o.id, freedom(o.id)))
+        (self.stands.iter())
+            .map(|stand| (stand.id, freedom(stand.id)))
             .collect()
     }
 }

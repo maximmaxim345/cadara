@@ -296,7 +296,7 @@ impl AssemblyWorkspace {
                 .collect();
             lines.push(format!(
                 "debug dump positions: {name} {positions:?} note={:?} fails={:?}",
-                Self::positions_note(cx, instance),
+                self.positions_note(cx, instance),
                 self.position_failure(cx, instance)
             ));
         }
@@ -306,7 +306,7 @@ impl AssemblyWorkspace {
                 continue;
             };
             let Some(around) = (!outer.is_empty())
-                .then(|| self.assembly_around(cx, path))
+                .then(|| self.placed_at(cx, outer))
                 .flatten()
             else {
                 continue;

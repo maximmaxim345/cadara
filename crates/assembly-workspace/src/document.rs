@@ -623,7 +623,9 @@ impl AssemblyWorkspace {
             })
         })
         .or_else(|| {
-            let moved = transactions.iter().filter_map(|t| match t {
+            // A joint of this assembly moves those inside with it.
+            let own = |t: &&&T| matches!(t, T::EditJoint { .. });
+            let moved = (transactions.iter().take_while(|t| !own(t))).filter_map(|t| match t {
                 T::EditInstance {
                     id,
                     change: InstanceChange::SetPosition(to),

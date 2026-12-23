@@ -4,10 +4,10 @@ use crate::dialogs::{
     axis_index, edit_joint_unbinding, edit_placement, value_with_unit, Number, UNITS,
 };
 use crate::overlay::OFFSET_FROM_PX;
-use crate::placed::{store_positions, PlacedAssembly};
+use crate::placed::{MovingPart, PlacedAssembly};
 use crate::{AssemblyWorkspace, Cx, ViewCx};
-use assembly_module::assembly::{Assembly, AssemblyTransaction};
-use assembly_module::build::BallFrame;
+use assembly_module::assembly::AssemblyTransaction;
+use assembly_module::build::{BallFrame, BuiltAssembly};
 use assembly_module::freedom::Freedom;
 use assembly_module::joint::{Joint, JointAxis, JointChange, Limits};
 use assembly_module::linkage::{JointValue, LinkageDrag};
@@ -22,6 +22,8 @@ use modeling_workspace::viewport::part_drag::{AcrossMotion, BallMotion, PartDrag
 use modeling_workspace::viewport::state::ModelingViewportState;
 use nalgebra::{Isometry3, Point3, Vector3};
 use std::borrow::Cow;
+use std::collections::{BTreeSet, HashMap};
+use std::sync::Arc;
 use uuid::Uuid;
 use workspace::Read;
 use workspace_kit::ui::numbers::value_text;
@@ -34,9 +36,13 @@ pub struct LinkageDragged {
     solved: LinkageDrag,
     /// Where the part's own joint stood at the start.
     from: JointValue,
-    /// The joints as stored when the drag started.
-    joints: Vec<Joint>,
-    /// From the frame of the assembly whose joints it moves to that of the shown one.
+    /// The assembly whose joints it moves, as built when the drag started.
+    built: Arc<BuiltAssembly>,
+    /// The instances down to that assembly.
+    way: Vec<Uuid>,
+    /// Per assembly of the way and inside opened instances its joints as stored at the start.
+    joints: Vec<(Vec<Uuid>, Vec<Joint>)>,
+    /// From the frame of that assembly to that of the shown one.
     placement: Isometry3<f64>,
 }
 
@@ -169,11 +175,11 @@ pub fn rolled(joint: &Joint, drag: &PartDrag) -> Option<BallTurn> {
     Some(joint.rolled(&drag.roll, snap))
 }
 
-/// Where `drag` leaves `joint`, which it moves.
-fn dragged_to(joint: &Joint, drag: &PartDrag) -> JointValue {
+/// Where `drag` leaves `joint`, which it moves and the build knows as `known`.
+fn dragged_to(known: Uuid, joint: &Joint, drag: &PartDrag) -> JointValue {
     let turn = rolled(joint, drag);
     JointValue {
-        joint: joint.id,
+        joint: known,
         angle_deg: turn.map_or(drag.angle_deg, |turn| turn.angle_deg),
         offset: drag.offset,
         across: drag.across,
@@ -199,41 +205,70 @@ fn ball_values(joint: &Joint, turn: BallTurn) -> [(Number, f64, [f64; 2]); 3] {
     ]
 }
 
+/// The joints of the assembly at `way` and of those inside its opened instances, each with the way
+/// to it, `None` while one isn't built.
+fn stored_joints(
+    workspace: &AssemblyWorkspace,
+    cx: &ViewCx<'_>,
+    (way, built): (&[Uuid], &BuiltAssembly),
+) -> Option<Vec<(Vec<Uuid>, Vec<Joint>)>> {
+    let mut ways: BTreeSet<Vec<Uuid>> = (built.moving_joints())
+        .map(|joint| [way, built.joint_path(joint).0].concat())
+        .collect();
+    ways.insert(way.to_vec());
+    let joints = ways.into_iter().map(|way| {
+        let placed = workspace.placed_at(cx, &way)?;
+        Some((way, placed.assembly.joints().to_vec()))
+    });
+    joints.collect()
+}
+
 impl LinkageDragged {
-    /// The edits that store where the drag left the joints, and the placement of the part a
-    /// group without a grounded part hangs on, which solving its loops may have moved.
-    fn edits(&self, assembly: &Assembly) -> Vec<AssemblyTransaction> {
-        let joints = self.solved.changed().into_iter().flat_map(|value| {
-            assembly.joint(value.joint).map_or_else(Vec::new, |joint| {
-                edit_joint_unbinding(joint, joint.moved_to(&value))
-            })
-        });
-        let root = self.solved.root().and_then(|(root, at)| {
-            let instance = assembly.instance(root)?;
-            let stored = isometry(&instance.resolved(assembly.parameters()).0.placement);
-            let by = stored.inverse() * at;
-            let moved =
-                by.translation.vector.amax() > ROOT_MOVED || by.rotation.angle() > ROOT_MOVED;
-            moved.then(|| edit_placement(instance, placement(&at)))
-        });
-        joints.chain(root.into_iter().flatten()).collect()
+    /// The joint its build knows as `known`, as stored when the drag started.
+    fn joint(&self, known: Uuid) -> Option<&Joint> {
+        let (inside, id) = self.built.joint_path(known);
+        let way = [&self.way, inside].concat();
+        let (_, joints) = self.joints.iter().find(|(at, _)| *at == way)?;
+        joints.iter().find(|joint| joint.id == id)
     }
 }
 
-/// Adds how the parts of `placed`, which the instances of `path` place, drag, and those of the
-/// flexible instances in it.
-fn motions_in(
-    cx: &ViewCx<'_>,
-    placed: &PlacedAssembly<'_>,
-    path: &[Uuid],
-    motions: &mut Vec<(Vec<Uuid>, PartMotion)>,
-) {
-    let inside = !path.is_empty();
-    for instance in placed.assembly.instances() {
-        let path = [path, &[instance.id]].concat();
-        let motion = match placed.built.freedom(instance.id) {
+/// How the parts of the view drag, each with its path.
+struct Motions<'c, 'v> {
+    cx: &'c ViewCx<'v>,
+    found: Vec<(Vec<Uuid>, PartMotion)>,
+    /// The assemblies visited, by the instances down to them.
+    visited: HashMap<Vec<Uuid>, PlacedAssembly<'v>>,
+}
+
+impl Motions<'_, '_> {
+    /// Adds how the parts of the assembly at `path` drag, and those of the flexible instances in
+    /// it. `way` leads to the assembly whose joints are solved with those holding the parts.
+    fn add(&mut self, way: &[Uuid], path: &[Uuid]) {
+        let Some(placed) = self.visited.get(path) else {
+            return;
+        };
+        let instances: Vec<Uuid> = placed.assembly.instances().iter().map(|i| i.id).collect();
+        for instance in instances {
+            let own = [path, &[instance]].concat();
+            let motion = self.motion(way, &own);
+            let (placed, around) = (&self.visited[path], &self.visited[way]);
+            if let Some(inner) = placed.inside(self.cx, instance) {
+                let opened = around.built.opens(own[way.len()]);
+                self.visited.insert(own.clone(), inner);
+                self.add(if opened { way } else { &own }, &own);
+            }
+            self.found.extend(motion.map(|motion| (own, motion)));
+        }
+    }
+
+    /// How the part at `path` moves by the joints of the assembly at `way`.
+    fn motion(&self, way: &[Uuid], path: &[Uuid]) -> Option<PartMotion> {
+        let around = &self.visited[way];
+        let part = around.built.part_at(&path[way.len()..])?;
+        match around.built.freedom(part) {
             // Parts no joint holds stay where the placed assembly has them.
-            Freedom::Free { .. } if inside => None,
+            Freedom::Free { .. } if path.len() > 1 => None,
             Freedom::Held => None,
             Freedom::Free { root } => Some(PartMotion::Free { root }),
             Freedom::Linkage { joint } => Some(PartMotion::Linkage { joint }),
@@ -244,30 +279,35 @@ fn motions_in(
                 slides,
                 across,
                 ball,
-            } => (if inside {
-                placed.joint(joint)
-            } else {
-                placed.assembly.joint(joint).map(Cow::Borrowed)
-            })
-            .map(|stored| PartMotion::Joint {
-                joint,
-                axis: placed.placement * axis,
-                turns,
-                slides,
-                angle_deg: stored.angle_deg,
-                offset: stored.offset[axis_index(stored.axis)],
-                angle_range: range(stored.limits.angle, !stored.kind.turns()),
-                offset_range: range(stored.limits.offset, !stored.kind.slides()),
-                across: (across.and_then(|_| placed.joint_across(joint)))
-                    .map(|along| across_motion(&stored, along)),
-                ball: (ball.and_then(|_| placed.joint_ball(joint)))
-                    .map(|ball| ball_motion(&stored, ball)),
-            }),
-        };
-        if let Some(inner) = placed.inside(cx, instance.id) {
-            motions_in(cx, &inner, &path, motions);
+            } => {
+                let (inside, id) = around.built.joint_path(joint);
+                let within = [way, inside].concat();
+                let stored = match self.visited.get(&within) {
+                    Some(placed) if within.is_empty() => Cow::Borrowed(placed.assembly.joint(id)?),
+                    Some(placed) => placed.joint(id)?,
+                    None => {
+                        let first = around.inside(self.cx, *inside.first()?)?;
+                        let mut inside = inside[1..].iter();
+                        let placed = inside.try_fold(first, |at, i| at.inside(self.cx, *i))?;
+                        Cow::Owned(placed.joint(id)?.into_owned())
+                    }
+                };
+                Some(PartMotion::Joint {
+                    joint,
+                    axis: around.placement * axis,
+                    turns,
+                    slides,
+                    angle_deg: stored.angle_deg,
+                    offset: stored.offset[axis_index(stored.axis)],
+                    angle_range: range(stored.limits.angle, !stored.kind.turns()),
+                    offset_range: range(stored.limits.offset, !stored.kind.slides()),
+                    across: (across.and_then(|_| around.joint_across(joint)))
+                        .map(|along| across_motion(&stored, along)),
+                    ball: (ball.and_then(|_| around.joint_ball(joint)))
+                        .map(|ball| ball_motion(&stored, ball)),
+                })
+            }
         }
-        motions.extend(motion.map(|motion| (path, motion)));
     }
 }
 
@@ -409,9 +449,9 @@ impl AssemblyWorkspace {
             .is_some_and(|(path, started)| {
                 if let (PartMotion::Linkage { .. }, Some(linkage)) = (started, &self.linkage) {
                     let read = cx.read();
+                    let from = (&linkage.way[..], &*linkage.built);
                     return !self.parts_take_presses(&read)
-                        || (self.assembly_around(&read, &path))
-                            .is_none_or(|around| linkage.joints != around.assembly.joints());
+                        || stored_joints(self, &read, from).as_ref() != Some(&linkage.joints);
                 }
                 !motions
                     .iter()
@@ -449,13 +489,17 @@ impl AssemblyWorkspace {
 
     /// How each part that can move drags, none while a dialog, field, menu or analysis takes presses.
     fn part_motions(&self, cx: &ViewCx<'_>) -> Vec<(Vec<Uuid>, PartMotion)> {
-        let mut motions = Vec::new();
-        if self.parts_take_presses(cx) {
-            if let Some(edited) = self.edited(cx) {
-                motions_in(cx, &edited, &[], &mut motions);
-            }
-        }
-        motions
+        let edited = self.edited(cx).filter(|_| self.parts_take_presses(cx));
+        let mut motions = Motions {
+            cx,
+            found: Vec::new(),
+            visited: edited
+                .map(|edited| (Vec::new(), edited))
+                .into_iter()
+                .collect(),
+        };
+        motions.add(&[], &[]);
+        motions.found
     }
 
     /// Previews the live part drag in the session, and commits a released one as one undo step.
@@ -555,16 +599,18 @@ impl AssemblyWorkspace {
             .as_ref()
             .is_none_or(|l| l.drag.path != drag.path || l.drag.grabbed() != drag.grabbed())
         {
-            let around = self.assembly_around(cx, &drag.path);
-            self.linkage = around.zip(drag.path.last()).and_then(|(around, part)| {
+            self.linkage = self.moving_part(cx, &drag.path).and_then(|moving| {
+                let MovingPart { around, way, part } = moving;
                 let grab = around.placement.inverse() * Point3::from(drag.grabbed());
-                let solved = LinkageDrag::new(&around.built, *part, grab.into())?;
+                let solved = LinkageDrag::new(&around.built, part, grab.into())?;
                 Some(LinkageDragged {
                     drag: drag.clone(),
                     from: solved.own(),
                     solved,
-                    joints: around.assembly.joints().to_vec(),
+                    joints: stored_joints(self, cx, (&way, &around.built))?,
+                    way,
                     placement: around.placement,
+                    built: around.built,
                 })
             });
         } else if self.linkage.as_ref().is_some_and(|l| l.drag == *drag) {
@@ -606,29 +652,47 @@ impl AssemblyWorkspace {
     fn linkage_waits(&self) -> Option<String> {
         let linkage = self.linkage.as_ref()?;
         let beyond = linkage.solved.beyond()?;
-        let joint = linkage.joints.iter().find(|j| j.id == beyond.joint)?;
+        let name = linkage.built.joint_name(beyond.joint)?;
         let side = if beyond.above { "maximum" } else { "minimum" };
         let limit = value_with_unit(beyond.number.unit(), beyond.limit);
-        Some(format!("{} is past its {side}, {limit}", joint.name))
+        Some(format!("{name} is past its {side}, {limit}"))
+    }
+
+    /// The edits storing that the joints that `built`, the build of the assembly at `way`, names
+    /// stand at `values`.
+    fn joint_edits(
+        &self,
+        cx: &ViewCx<'_>,
+        (way, built): (&[Uuid], &BuiltAssembly),
+        values: &[JointValue],
+    ) -> Vec<AssemblyTransaction> {
+        (values.iter())
+            .filter_map(|value| Some((self.joint_at(cx, way, built, value.joint)?, value)))
+            .flat_map(|(joint, value)| joint.dragged(Self::assembly(cx), *value))
+            .collect()
+    }
+
+    /// The edits that store where `linkage` left the joints, and the placement of the part a
+    /// group without a grounded part hangs on, which solving its loops may have moved.
+    fn linkage_edits(&self, cx: &ViewCx<'_>, linkage: &LinkageDragged) -> Vec<AssemblyTransaction> {
+        let from = (&linkage.way[..], &*linkage.built);
+        let mut edits = self.joint_edits(cx, from, &linkage.solved.changed());
+        let assembly = Self::assembly(cx);
+        let root = (linkage.solved.root().filter(|_| linkage.way.is_empty()))
+            .and_then(|(root, at)| Some((assembly.instance(root)?, at)));
+        if let Some((instance, at)) = root {
+            let stored = isometry(&instance.resolved(assembly.parameters()).0.placement);
+            let by = stored.inverse() * at;
+            if by.translation.vector.amax() > ROOT_MOVED || by.rotation.angle() > ROOT_MOVED {
+                edits.extend(edit_placement(instance, placement(&at)));
+            }
+        }
+        edits
     }
 
     /// The edits `drag` makes to the stored placement or joints, none while it moved nothing.
     fn drag_edits(&self, cx: &ViewCx<'_>, drag: &PartDrag) -> Vec<AssemblyTransaction> {
         let assembly = Self::assembly(cx);
-        if drag.path.len() > 1 {
-            return self
-                .assembly_around(cx, &drag.path)
-                .map_or_else(Vec::new, |around| {
-                    let values = match (drag.motion, &self.linkage) {
-                        (PartMotion::Linkage { .. }, Some(linkage)) => linkage.solved.changed(),
-                        (PartMotion::Joint { joint, .. }, _) => (around.joint(joint).into_iter())
-                            .map(|joint| dragged_to(&joint, drag))
-                            .collect(),
-                        _ => Vec::new(),
-                    };
-                    store_positions(assembly, &drag.path, &around, &values)
-                });
-        }
         match drag.motion {
             PartMotion::Free { root } => {
                 let Some(instance) = assembly.instance(root) else {
@@ -647,14 +711,15 @@ impl AssemblyWorkspace {
                 if let Some(drafted) = Self::draft_joint(cx).filter(|j| j.id == joint) {
                     return offset_dragged(drafted, drag.offset);
                 }
-                assembly.joint(joint).map_or_else(Vec::new, |j| {
-                    edit_joint_unbinding(j, j.moved_to(&dragged_to(j, drag)))
+                (self.moving_part(cx, &drag.path)).map_or_else(Vec::new, |moving| {
+                    let from = (&moving.way[..], &*moving.around.built);
+                    let stored = self.joint_at(cx, from.0, from.1, joint);
+                    let to = stored.and_then(|at| Some(dragged_to(joint, &*at.joint()?, drag)));
+                    self.joint_edits(cx, from, to.as_slice())
                 })
             }
-            PartMotion::Linkage { .. } => self
-                .linkage
-                .as_ref()
-                .map_or_else(Vec::new, |linkage| linkage.edits(assembly)),
+            PartMotion::Linkage { .. } => (self.linkage.as_ref())
+                .map_or_else(Vec::new, |linkage| self.linkage_edits(cx, linkage)),
         }
     }
 
@@ -699,8 +764,9 @@ impl AssemblyWorkspace {
                 across,
                 ..
             } => {
-                let around = self.assembly_around(cx, &drag.path)?;
-                let joint = around.joint(joint)?;
+                let moving = self.moving_part(cx, &drag.path)?;
+                let at = self.joint_at(cx, &moving.way, &moving.around.built, joint)?;
+                let joint = at.joint()?;
                 let axis = joint.axis;
                 if let Some(turn) = rolled(&joint, drag) {
                     return Some(joint_label(axis, ball_values(&joint, turn)));
@@ -718,8 +784,7 @@ impl AssemblyWorkspace {
                     return Some(waits);
                 }
                 let own = self.linkage_value(joint)?;
-                let joints = &self.linkage.as_ref()?.joints;
-                let joint = joints.iter().find(|j| j.id == joint)?;
+                let joint = self.linkage.as_ref()?.joint(joint)?;
                 if joint.kind.swings() {
                     let turn = BallTurn {
                         swing: own.swing,

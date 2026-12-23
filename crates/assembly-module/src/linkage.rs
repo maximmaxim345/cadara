@@ -14,6 +14,7 @@ use crate::number::{axis_index, Number};
 use crate::swing::{BallTurn, Swing, MOST_TILT};
 use modeling_module::occurrence::Occurrence;
 use nalgebra::{Isometry3, Point3, Quaternion, Translation3, UnitQuaternion, Vector3};
+use serde::{Deserialize, Serialize};
 use sketch_solver::math;
 use std::collections::{BTreeSet, HashMap};
 use std::f64::consts::TAU;
@@ -57,10 +58,28 @@ const ANGLE: usize = 1;
 /// Parts that move as one: those fixed to a grounded part as `None`, others named by the part that places them.
 type Body = Option<Uuid>;
 
+/// A part the joints place.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Stand {
+    pub id: Uuid,
+    pub placement: Isometry3<f64>,
+    pub grounded: bool,
+}
+
+impl Stand {
+    pub const fn of(part: &Occurrence) -> Self {
+        Self {
+            id: part.id,
+            placement: part.placement,
+            grounded: part.grounded,
+        }
+    }
+}
+
 /// Placed parts and the joints applied to them.
 #[derive(Clone, Copy)]
 pub(crate) struct Jointed<'a> {
-    pub occurrences: &'a [Occurrence],
+    pub stands: &'a [Stand],
     pub applied: &'a [AppliedJoint],
     /// See [`BuiltAssembly::joint_moves`].
     pub moves: &'a [(Uuid, Option<Uuid>)],
@@ -69,28 +88,26 @@ pub(crate) struct Jointed<'a> {
 }
 
 impl<'a> Jointed<'a> {
-    pub fn occurrence(&self, instance: Uuid) -> Option<&'a Occurrence> {
-        self.occurrences.iter().find(|o| o.id == instance)
+    pub fn stand(&self, part: Uuid) -> Option<&'a Stand> {
+        self.stands.iter().find(|stand| stand.id == part)
     }
 
     pub fn grounded(&self, instance: Uuid) -> bool {
-        self.occurrence(instance).is_some_and(|o| o.grounded)
+        self.stand(instance).is_some_and(|stand| stand.grounded)
     }
 
     /// Whether a part of `group` is grounded.
     pub fn group_grounded(&self, group: Uuid) -> bool {
-        (self.occurrences.iter()).any(|o| o.grounded && self.group_of(o.id) == group)
+        (self.stands.iter()).any(|stand| stand.grounded && self.group_of(stand.id) == group)
     }
 
     /// The joints with the instance each places in the finished groups, which a later joint may
     /// have hung on the other side of an earlier one.
     pub fn hung(&self) -> Vec<(Uuid, Option<Uuid>)> {
         let mut moves = self.moves.to_vec();
-        let mut held: BTreeSet<Uuid> = self
-            .occurrences
-            .iter()
-            .filter(|o| o.grounded || !self.joined.contains_key(&o.id))
-            .map(|o| o.id)
+        let mut held: BTreeSet<Uuid> = (self.stands.iter())
+            .filter(|stand| stand.grounded || !self.joined.contains_key(&stand.id))
+            .map(|stand| stand.id)
             .collect();
         let mut left: Vec<usize> = (0..moves.len()).filter(|i| moves[*i].1.is_some()).collect();
         let mut before = usize::MAX;
@@ -227,10 +244,16 @@ pub struct Beyond {
 pub(crate) struct Before<'a> {
     /// The stored placements, where the last Accept or drag left the parts.
     pub placements: &'a HashMap<Uuid, Isometry3<f64>>,
-    /// The joint open in its dialog.
-    pub edited: Option<Uuid>,
-    /// That joint without the edits, unless it is new.
-    pub unedited: Option<JointValue>,
+    /// The joints whose values the open dialog sets.
+    pub edited: &'a [Edited],
+}
+
+/// A joint whose values the open dialog sets.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Edited {
+    pub joint: Uuid,
+    /// Where it stood without the edits, unless it is new.
+    pub before: Option<JointValue>,
 }
 
 /// The half turn about X, which reverses Z.
@@ -331,7 +354,6 @@ fn measured(joint: &AppliedJoint, poses: [Isometry3<f64>; 2]) -> [f64; 6] {
 
 impl<'a> Bodies<'a> {
     pub fn of(parts: Jointed<'a>) -> Self {
-        let occurrences = parts.occurrences;
         let placed_by = parts
             .moves
             .iter()
@@ -340,16 +362,18 @@ impl<'a> Bodies<'a> {
             .collect();
         let mut bodies = Self {
             parts,
-            poses: occurrences.iter().map(|o| (o.id, o.placement)).collect(),
+            poses: (parts.stands.iter())
+                .map(|stand| (stand.id, stand.placement))
+                .collect(),
             placed_by,
             merged: HashMap::new(),
             loops: Vec::new(),
         };
-        for occurrence in occurrences.iter().filter(|o| o.grounded) {
-            bodies.merged.insert(occurrence.id, None);
+        for stand in parts.stands.iter().filter(|stand| stand.grounded) {
+            bodies.merged.insert(stand.id, None);
         }
-        for occurrence in occurrences {
-            bodies.merge(occurrence.id);
+        for stand in parts.stands {
+            bodies.merge(stand.id);
         }
         for (index, joint) in parts.applied.iter().enumerate() {
             if parts.moves[index].1.is_none() {
@@ -588,7 +612,8 @@ impl<'a> Bodies<'a> {
         let loops = self.mechanism(of, &|_| false);
         let beside = BESIDE.min(tried / loops.moving.len().max(1));
         let edited = |moving: &Moving| {
-            moving.places && before.edited == Some(self.parts.applied[moving.joint].id)
+            let joint = self.parts.applied[moving.joint].id;
+            moving.places && before.edited.iter().any(|edited| edited.joint == joint)
         };
         let bound = |moving: &Moving| moving.places && self.bound(moving);
         let mut given: Vec<f64> = (loops.moving.iter())
@@ -667,7 +692,10 @@ impl<'a> Bodies<'a> {
     /// Where the joints of `loops` stood `before`, those the build moves at the numbers `given`
     /// and those that close them as they leave the parts.
     fn stood(&self, loops: &LoopMechanism, given: &[f64], before: Before<'_>) -> Vec<f64> {
-        let unedited = |joint: &AppliedJoint| before.unedited.filter(|at| at.joint == joint.id);
+        let unedited = |joint: &AppliedJoint| {
+            let edited = before.edited.iter().find(|e| e.joint == joint.id);
+            edited.and_then(|edited| edited.before)
+        };
         let held = |joint: &AppliedJoint| {
             let parts = joint.parts();
             let poses = parts.map(|part| before.placements[&part]);
@@ -738,14 +766,14 @@ impl<'a> Bodies<'a> {
         poses: &[Isometry3<f64>],
     ) -> HashMap<Uuid, Isometry3<f64>> {
         let mut places = HashMap::new();
-        for occurrence in self.parts.occurrences {
-            let mut body = self.body(occurrence.id);
+        for stand in self.parts.stands {
+            let mut body = self.body(stand.id);
             while let Some(part) = body {
                 match (index.get(&body), self.placed_by.get(&part)) {
                     (Some(0), _) | (None, None) => break,
                     (Some(index), _) => {
                         let moved = poses[*index] * self.pose(part).inverse();
-                        places.insert(occurrence.id, moved * occurrence.placement);
+                        places.insert(stand.id, moved * stand.placement);
                         break;
                     }
                     (None, Some(joint)) => body = self.parent(*joint),

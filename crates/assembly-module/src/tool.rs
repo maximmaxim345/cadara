@@ -29,7 +29,7 @@
 
 pub mod joint;
 
-use crate::assembly::{Assembly, AssemblyTransaction};
+use crate::assembly::{Assembly, AssemblyTransaction, InstanceChange};
 use crate::build::{BuiltAssembly, JointError, SourceError};
 use crate::joint::Joint;
 use crate::session::SessionChange;
@@ -55,6 +55,20 @@ pub fn record(
             Write::Session(change) => data.apply_session(change, cb),
         }
     }
+}
+
+/// Whether `edits` move joints inside an instance.
+fn flexes(edits: &[AssemblyTransaction]) -> bool {
+    let flexes = |edit: &AssemblyTransaction| {
+        matches!(
+            edit,
+            AssemblyTransaction::EditInstance {
+                change: InstanceChange::SetPosition(_),
+                ..
+            }
+        )
+    };
+    edits.iter().any(flexes)
 }
 
 /// What a build said about the drafted item, in its dialog's order.
@@ -171,12 +185,23 @@ impl<'a> ItemTool<'a> {
         for tx in &changes {
             accepted.apply(tx.clone());
         }
-        let shown = built.filter(|_| draft.draft.preview && !changes.is_empty());
-        if let Some(built) = shown {
-            changes.extend(match &draft.draft.item {
+        if let Some(built) = built.filter(|_| draft.draft.preview) {
+            let kept = match &draft.draft.item {
+                DraftItem::Instance(instance)
+                    if built.opens(instance.id) && flexes(draft.positions()) =>
+                {
+                    let kept = built.kept_around(&accepted, instance.id);
+                    // A joint set back to its stored value may have moved others.
+                    if changes.is_empty() && !kept.is_empty() {
+                        changes = draft.positions().to_vec();
+                    }
+                    kept
+                }
+                _ if changes.is_empty() => Vec::new(),
                 DraftItem::Joint(joint) => built.kept(&accepted, joint.id),
                 DraftItem::Instance(_) => built.taken_along(self.assembly, &changes),
-            });
+            };
+            changes.extend(kept);
         }
         for tx in changes {
             writes.persistent(tx);

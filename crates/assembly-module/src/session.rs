@@ -28,12 +28,10 @@ pub struct AssemblySession {
 impl AssemblySession {
     #[must_use]
     pub fn shown(&self) -> ShownSession<'_> {
+        let draft = self.draft.as_ref().filter(|d| d.draft.preview);
         ShownSession {
-            draft: self
-                .draft
-                .as_ref()
-                .filter(|d| d.draft.preview)
-                .map(|d| &d.draft.item),
+            draft: draft.map(|d| &d.draft.item),
+            positions: draft.map_or(&[], AssemblyDraft::positions),
             drag: &self.drag,
             animated: &self.animated,
             hidden: &self.hidden,
@@ -46,6 +44,8 @@ impl AssemblySession {
 pub struct ShownSession<'a> {
     /// The draft's item while the build includes it, without the draft's undo history.
     pub draft: Option<&'a DraftItem>,
+    /// What the draft sets of a flexible instance, also a value that it had.
+    pub positions: &'a [AssemblyTransaction],
     pub drag: &'a [DraftItem],
     pub animated: &'a [Joint],
     pub hidden: &'a BTreeSet<Uuid>,
@@ -167,6 +167,20 @@ impl AssemblyDraft {
             return;
         }
         self.draft.item.splice_into(instances, joints);
+    }
+
+    /// The edits of a flexible instance, which move joints inside it, also back to where they are
+    /// stored, empty for any other item.
+    #[must_use]
+    pub fn positions(&self) -> &[AssemblyTransaction] {
+        match (&self.draft.origin, &self.draft.item) {
+            (DraftOrigin::Edit { edits }, DraftItem::Instance(instance))
+                if instance.flexible.is_some() =>
+            {
+                edits
+            }
+            _ => &[],
+        }
     }
 
     /// The transactions that accept this draft into `assembly` as one entry. Whether a new joint
