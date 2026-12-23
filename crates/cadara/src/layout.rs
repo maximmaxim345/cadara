@@ -216,7 +216,7 @@ pub struct Page {
     pub safe_area: iced::Padding,
     /// The tab on screen shows an earlier state in History.
     pub history: bool,
-    /// The size of the lesson card the view is framed beside.
+    /// The size of the card of a lesson or goal the view is framed beside.
     pub card: Option<iced::Size>,
 }
 
@@ -413,7 +413,12 @@ impl App {
             sheet_full: self.sheet.full,
             safe_area: self.safe_area,
             history: self.shown_history().is_some(),
-            card: self.lessons.cover().filter(|_| class != SizeClass::Phone),
+            card: if self.goals.is_open() {
+                self.goals.cover()
+            } else {
+                self.lessons.cover()
+            }
+            .filter(|_| class != SizeClass::Phone && self.shown_history().is_none()),
         }
     }
 

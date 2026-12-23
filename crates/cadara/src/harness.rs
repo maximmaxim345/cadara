@@ -1293,6 +1293,36 @@ impl Drop for WorkspaceHarness {
     }
 }
 
+/// A goal of the tool search and the controls its steps name.
+#[derive(Debug)]
+pub struct GoalText {
+    pub title: String,
+    /// The kind of document its first step starts in, `None` for either.
+    pub kind: Option<Kind>,
+    /// The web app leaves it out.
+    pub desktop: bool,
+    pub steps: usize,
+    /// The names that are tools of the toolbar.
+    pub tools: Vec<String>,
+    /// The names listed as other controls.
+    pub others: Vec<String>,
+}
+
+impl GoalText {
+    fn of(goal: &crate::goals::Goal) -> Self {
+        let names = goal.names().into_iter();
+        let (tools, others): (Vec<_>, Vec<_>) = names.partition(|name| crate::goals::is_tool(name));
+        Self {
+            title: goal.title.clone(),
+            kind: goal.start.kind(),
+            desktop: goal.desktop,
+            steps: goal.step_count(),
+            tools: tools.into_iter().map(String::from).collect(),
+            others: others.into_iter().map(String::from).collect(),
+        }
+    }
+}
+
 /// The shell without a window, over a projects folder of its own.
 ///
 /// Touch density is process wide, and starting a shell points `CADARA_PROJECTS_DIR` at its
@@ -1928,10 +1958,81 @@ impl ShellHarness {
     /// The tools the tool search lists for `text`, each with whether it takes a press.
     #[must_use]
     pub fn found_tools(&self, text: &str) -> Vec<(String, bool)> {
-        self.app
-            .found_tools(text)
-            .into_iter()
-            .map(|tool| (tool.label, tool.on_press.is_some()))
+        let rows = self.app.found(text).into_iter();
+        rows.filter_map(|row| match row {
+            crate::tool_search::Found::Tool(tool) => Some((tool.label, tool.on_press.is_some())),
+            crate::tool_search::Found::Goal(_) => None,
+        })
+        .collect()
+    }
+
+    /// The titles of the goals the tool search lists for `text`.
+    #[must_use]
+    pub fn found_goals(&self, text: &str) -> Vec<String> {
+        let rows = self.app.found(text).into_iter();
+        rows.filter_map(|row| match row {
+            crate::tool_search::Found::Tool(_) => None,
+            crate::tool_search::Found::Goal(goal) => Some(goal.title.clone()),
+        })
+        .collect()
+    }
+
+    /// The rows the tool search shows, each with whether it is a goal and highlighted.
+    #[must_use]
+    pub fn search_rows(&self) -> Vec<(String, bool, bool)> {
+        let Some(search) = &self.app.tool_search else {
+            return Vec::new();
+        };
+        let rows = self.app.found(&search.text).into_iter().enumerate();
+        rows.map(|(row, found)| {
+            let highlighted = row == search.highlight;
+            match found {
+                crate::tool_search::Found::Tool(tool) => (tool.label, false, highlighted),
+                crate::tool_search::Found::Goal(goal) => (goal.title.clone(), true, highlighted),
+            }
+        })
+        .collect()
+    }
+
+    /// The controls the lines before the first step of a goal name.
+    #[must_use]
+    pub fn first_names() -> Vec<String> {
+        crate::goals::first_names().map(String::from).collect()
+    }
+
+    /// Every goal the tool search knows, in its order.
+    #[must_use]
+    pub fn goals() -> Vec<GoalText> {
+        crate::goals::texts()
+            .goals
+            .iter()
+            .map(GoalText::of)
+            .collect()
+    }
+
+    /// The open goal, as the debug driver's `dump` logs it.
+    #[must_use]
+    pub fn goal(&self) -> String {
+        self.app.debug_goal()
+    }
+
+    /// The control of the page the goal draws a ring around.
+    #[must_use]
+    pub fn goal_ring(&self) -> Option<iced::Rectangle> {
+        self.app.goals.ringed()
+    }
+
+    /// The names of the tools the document on screen has and of their variants, those greyed now
+    /// too.
+    #[must_use]
+    pub fn tool_names(&self) -> Vec<String> {
+        let groups = self.app.listed_groups();
+        let tools = groups.into_iter().flat_map(|group| group.tools);
+        tools
+            .flat_map(|tool| {
+                let variants = tool.variants.into_iter().map(|variant| variant.label);
+                std::iter::once(tool.label).chain(variants)
+            })
             .collect()
     }
 

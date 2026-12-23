@@ -27,7 +27,7 @@ const ROW_PADDING: f32 = 10.0;
 /// One entry of a [`context_menu`].
 #[derive(Debug, Clone)]
 pub struct MenuItem<Message> {
-    pub(crate) label: String,
+    pub label: String,
     detail: Option<String>,
     shortcut: Option<String>,
     pub(crate) on_press: Option<Message>,

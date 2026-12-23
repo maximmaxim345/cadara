@@ -32,7 +32,7 @@ impl App {
             }
         };
         let search = container(icara::search_tools_button(
-            crate::tool_search::SEARCH_TIP,
+            crate::goals::texts().search_tip.as_str(),
             Message::ToolSearch(ToolSearchMessage::Open),
         ))
         .id(SEARCH_BUTTON_ID);

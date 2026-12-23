@@ -492,6 +492,7 @@ impl App {
                     log::error!("{line}");
                 }
                 log::error!("debug dump lesson: {}", self.debug_lesson());
+                log::error!("debug dump goal: {}", self.debug_goal());
                 self.log_workspace_dump("dump");
             }
             Some("msg") => {
@@ -937,7 +938,7 @@ impl App {
         }
     }
 
-    /// Maps a debug command of the drawer, the tool gallery, the tool search, a sheet, the lesson card or the phone's search button to its message.
+    /// Maps a debug command of the drawer, the tool gallery, the tool search, a sheet, the card of a lesson or goal or the phone's search button to its message.
     fn debug_layout_message(&self, head: &str, arg: &str) -> Option<Message> {
         use crate::layout::{Gallery, SheetMessage};
         Some(match (head, arg) {
@@ -973,6 +974,7 @@ impl App {
                 })
             }
             ("lesson", name) => Message::Lesson(crate::lessons::debug_message(name)?),
+            ("goal", name) => Message::Goal(crate::goals::debug_message(name, &self.goals)?),
             ("searchbutton", "") => Message::Home(HomeMessage::ToggleSearch),
             _ => return None,
         })

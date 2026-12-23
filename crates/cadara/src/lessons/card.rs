@@ -1,7 +1,9 @@
 //! The lesson card: the offer, the step on screen and the end, in the form the window has room for.
 
 use super::text::{texts, LessonText, StepText, Words};
-use super::{lesson, Guide, LessonMessage, Shown, CARD_ID, FIRST};
+pub use super::CARD_ID;
+use super::{lesson, Guide, LessonMessage, Shown, FIRST};
+use crate::goals::GoalMessage;
 use crate::layout::{Page, SizeClass, SHEET_FRAME};
 use crate::{App, Message};
 use icara::theme;
@@ -33,17 +35,17 @@ enum Form {
 }
 
 /// Where the card lies in the window.
-struct Place {
-    at: iced::Point,
-    width: f32,
+pub struct Place {
+    pub at: iced::Point,
+    pub width: f32,
     /// Most height, which keeps the card clear of the suggestion bar and a sheet.
-    height: f32,
+    pub height: f32,
 }
 
 impl Place {
     /// On a phone at the left under the sketch's chip, elsewhere at the right under the view
     /// cube, `above_bar` px of the window's bottom left to the suggestion bar.
-    fn of(page: Page, dialog: Option<DialogPlace>, sheet: f32, above_bar: f32) -> Self {
+    pub fn of(page: Page, dialog: Option<DialogPlace>, sheet: f32, above_bar: f32) -> Self {
         let cube = page.layout().cube + VIEW_CUBE_MARGIN + GAP;
         let (left, top, width) = if page.class == SizeClass::Phone {
             let left = match dialog {
@@ -250,7 +252,7 @@ impl Said<'_> {
     }
 }
 
-fn step_title<'a>(title: String) -> iced::widget::Text<'a> {
+pub fn step_title<'a>(title: String) -> iced::widget::Text<'a> {
     iced::widget::text(title)
         .size(theme::TEXT_ROW)
         .font(iced::Font {
@@ -403,7 +405,7 @@ fn offer<'a>() -> Element<'a, Message> {
     )
 }
 
-fn framed<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+pub fn framed<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     container(content)
         .style(theme::panel_style)
         .padding(4)
@@ -418,8 +420,26 @@ pub(super) fn shown_text(shown: &Shown, page: Page, named: bool) -> Option<Strin
 }
 
 impl App {
-    /// The document `page` with a ring around the control the lesson names, once asked for.
+    /// The document `page` with a ring around the control the lesson or the goal names, once
+    /// asked for.
     pub(crate) fn with_ring<'a>(&'a self, page: Element<'a, Message>) -> Element<'a, Message> {
+        if self.goals.is_open() {
+            let looked_for = self.goals.looked_for();
+            let wanted = icara::PointOut {
+                labels: looked_for
+                    .map(|(name, _)| name.to_owned())
+                    .into_iter()
+                    .collect(),
+                turn: 0,
+                ring: looked_for.is_some_and(|(_, ring)| ring),
+                tools: looked_for.is_some_and(|(name, _)| crate::goals::is_tool(name)),
+            };
+            return icara::point_out(page, wanted, |pointed| match pointed {
+                icara::Pointed::Found(at) => Message::Goal(GoalMessage::Found(at)),
+                icara::Pointed::Missing => Message::Goal(GoalMessage::Missing),
+                icara::Pointed::Pressed => Message::Goal(GoalMessage::Pressed),
+            });
+        }
         let shown = self.lessons.shown.as_ref();
         let named = self.lessons.control.is_some();
         let text = shown.and_then(|shown| shown_text(shown, self.page(), named));
@@ -435,6 +455,14 @@ impl App {
         })
     }
 
+    /// The height an open bottom sheet takes above the window's bottom.
+    pub(crate) fn sheet_height(&self, page: Page, dialog: Option<DialogPlace>) -> f32 {
+        match dialog {
+            Some(DialogPlace::Bottom { .. }) => self.sheet.inputs(page) + SHEET_FRAME,
+            _ => 0.0,
+        }
+    }
+
     /// The card in its corner of the document page, under every dialog and menu. It ends above
     /// the open `dialog` and `above_bar`, the room of the suggestion bar at the window's bottom.
     pub(crate) fn lesson_layer(
@@ -444,11 +472,7 @@ impl App {
         above_bar: f32,
     ) -> Option<Element<'_, Message>> {
         let shown = self.lessons.shown.as_ref()?;
-        let sheet = match dialog {
-            Some(DialogPlace::Bottom { .. }) => self.sheet.inputs(page) + SHEET_FRAME,
-            _ => 0.0,
-        };
-        let place = Place::of(page, dialog, sheet, above_bar);
+        let place = Place::of(page, dialog, self.sheet_height(page, dialog), above_bar);
         let phone = page.class == SizeClass::Phone;
         let form = match shown {
             _ if phone && self.lessons.unfolded => Form::Short,

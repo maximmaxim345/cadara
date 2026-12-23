@@ -83,7 +83,7 @@ pub use floating::{
 };
 pub use gallery::{all_tools_button, find_tools, search_tools_button, tool_gallery, FoundTool};
 pub use grab::{grab, under_grabs};
-pub use guide::{guide_marks, guide_pieces, guide_text, GuideMark, GuidePiece};
+pub use guide::{guide_links, guide_marks, guide_pieces, guide_text, GuideMark, GuidePiece};
 pub use held_height::held_height_top;
 pub use hit_area::hit_area;
 pub use icon::{eye_toggle, icon, icon_mark, icon_toggle, inline_icon, Icon};

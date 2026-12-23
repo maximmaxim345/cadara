@@ -16,6 +16,7 @@ mod document_page;
 pub mod example;
 mod explorer;
 mod gallery;
+mod goals;
 #[cfg(debug_driver)]
 #[doc(hidden)]
 pub mod harness;
@@ -120,6 +121,7 @@ struct App {
     gallery: Option<layout::Gallery>,
     tool_search: Option<tool_search::ToolSearch>,
     lessons: lessons::Lessons,
+    goals: goals::Goals,
     /// File-driven UI automation, `None` outside debug sessions.
     #[cfg(debug_driver)]
     debug: Option<debug_driver::DebugDriver>,
@@ -220,6 +222,7 @@ enum Message {
     ModalSheet(layout::SheetMessage),
     Sheet(layout::SheetMessage),
     Lesson(lessons::LessonMessage),
+    Goal(goals::GoalMessage),
     WindowResized(iced::Size),
     /// Keeps the pages clear of these edges as if a notch covered them, from the debug driver.
     #[cfg(debug_driver)]
@@ -309,6 +312,7 @@ impl App {
             gallery: None,
             tool_search: None,
             lessons: lessons::Lessons::new(library_state.lessons),
+            goals: goals::Goals::default(),
             #[cfg(debug_driver)]
             debug: debug_driver::DebugDriver::from_env(),
         };
@@ -397,6 +401,7 @@ impl App {
                 self.dialog_shown(key, modal);
                 if sheet && !modal {
                     self.fold_lesson();
+                    self.fold_goal();
                 }
             }
             Message::NoDialog => {
@@ -405,6 +410,7 @@ impl App {
             }
             Message::Sheet(message) => self.sheet.update(self.page(), message),
             Message::Lesson(message) => self.update_lesson(&message),
+            Message::Goal(message) => return self.update_goal(&message),
             Message::ModalSheet(message) => self.modal_sheet.update(self.modal_page(), message),
             Message::WindowResized(size) => self.resize_window(size),
             #[cfg(debug_driver)]

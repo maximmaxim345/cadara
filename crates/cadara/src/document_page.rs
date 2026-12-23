@@ -94,7 +94,9 @@ impl App {
         } else {
             SUGGESTION_BAR_GAP
         } + layout.bottom;
-        let lesson = self.lesson_layer(page, place, notice_bottom);
+        let guide = self
+            .goal_layer(page, place, notice_bottom)
+            .or_else(|| self.lesson_layer(page, place, notice_bottom));
         let candidates = self.gallery_candidates(panels.bar.as_ref());
         let menu = self.menu_layer(title_entries, &strip);
         let (suggestions, bar) =
@@ -218,7 +220,7 @@ impl App {
             .chain(shell.into_iter().map(|layer| self.in_safe_area(layer)))
             .chain(
                 [
-                    lesson,
+                    guide,
                     timeline,
                     self.history_tag(page, place),
                     panels.view_controls.map(map),

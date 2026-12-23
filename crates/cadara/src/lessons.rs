@@ -3,7 +3,7 @@
 //! A lesson runs in an ordinary document. Its steps look at the part as it stands, so any way of
 //! reaching a step's goal counts, and only what passes is saved in the library state.
 
-mod card;
+pub mod card;
 mod list;
 mod text;
 
@@ -13,7 +13,7 @@ use workspace::Facts;
 use workspace_kit::ui::lessons::{LessonsState, OpenLesson};
 use workspace_kit::ui::library;
 
-/// The widget id of the card.
+/// The widget id of the card in the corner of the page, a lesson's or a goal's.
 pub const CARD_ID: &str = "lesson-card";
 /// The size the card is taken for before it was on screen.
 const USUAL_SIZE: iced::Size = iced::Size::new(260.0, 205.0);
