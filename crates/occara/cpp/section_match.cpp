@@ -48,8 +48,8 @@ double reach(const TopoDS_Wire &section, const gp_Pnt &center, const gp_Vec &way
   return farthest;
 }
 
-// Turns the normals along the way through the sections, by the ones before and after each.
-void face_along(std::vector<Placement> &placed, bool ring) {
+// Turns the normals along the way through the sections, by the ones before and after each. `ends` are the ones known.
+void face_along(std::vector<Placement> &placed, bool ring, const SectionMatch::Ends &ends) {
   const size_t count = placed.size();
   const auto before = [&](size_t i) { return i > 0 ? i - 1 : (ring ? count - 1 : 0); };
   const auto after = [&](size_t i) { return i + 1 < count ? i + 1 : (ring ? 0 : i); };
@@ -60,6 +60,13 @@ void face_along(std::vector<Placement> &placed, bool ring) {
     known[i] = std::abs(rise) > std::max(ACROSS * along.Magnitude(), Precision::Confusion());
     if (rise < 0.0) {
       placed[i].normal.Reverse();
+    }
+  }
+  for (const size_t end : {size_t{0}, size_t{1}}) {
+    if (ends[end]) {
+      const size_t i = end == 0 ? 0 : count - 1;
+      placed[i].normal = *ends[end];
+      known[i] = true;
     }
   }
   if (std::find(known.begin(), known.end(), true) == known.end()) {
@@ -100,7 +107,8 @@ bool folds_back(const Placement &a, const TopoDS_Wire &outline_a, const Placemen
 
 // The middle and plane of each section, none when one is not flat. The normals point along the way through the
 // sections, and keep their side where it folds back, so the sections there are not turned over.
-std::optional<std::vector<Placement>> placements(const std::vector<TopoDS_Wire> &sections, bool ring) {
+std::optional<std::vector<Placement>> placements(const std::vector<TopoDS_Wire> &sections, bool ring,
+                                                 const SectionMatch::Ends &ends = {}) {
   std::vector<Placement> placed;
   for (const TopoDS_Wire &wire : sections) {
     BRepBuilderAPI_FindPlane plane(wire);
@@ -111,7 +119,7 @@ std::optional<std::vector<Placement>> placements(const std::vector<TopoDS_Wire> 
     BRepGProp::LinearProperties(wire, props);
     placed.push_back({props.CentreOfMass(), plane.Plane()->Axis().Direction()});
   }
-  face_along(placed, ring);
+  face_along(placed, ring, ends);
   bool turned = false;
   for (size_t i = 1; i < placed.size(); ++i) {
     if (turned) {
@@ -173,6 +181,18 @@ std::vector<TopLoc_Location> unrolled(const std::vector<Placement> &placed, bool
   return moves;
 }
 
+// Whether two sections face so far apart that the kernel may join the wrong corners.
+bool far_apart(const std::vector<Placement> &placed) {
+  for (size_t i = 0; i < placed.size(); ++i) {
+    for (size_t j = 0; j < i; ++j) {
+      if (placed[i].normal.Dot(placed[j].normal) < FAR_APART) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 // Matches `sections` where `moves` put them.
 SectionMatch matched(const std::vector<TopoDS_Wire> &sections, const std::vector<TopLoc_Location> &moves) {
   NCollection_Sequence<TopoDS_Shape> stack;
@@ -213,14 +233,12 @@ SectionMatch matched(const std::vector<TopoDS_Wire> &sections, const std::vector
 
 bool SectionMatch::needs_unrolling(const std::vector<TopoDS_Wire> &sections) {
   const std::optional<std::vector<Placement>> placed = placements(sections, false);
-  for (size_t i = 0; placed && i < placed->size(); ++i) {
-    for (size_t j = 0; j < i; ++j) {
-      if ((*placed)[i].normal.Dot((*placed)[j].normal) < FAR_APART) {
-        return true;
-      }
-    }
-  }
-  return false;
+  return placed && far_apart(*placed);
+}
+
+SectionMatch SectionMatch::between(const std::vector<TopoDS_Wire> &sections, const Ends &ends) {
+  const std::optional<std::vector<Placement>> placed = placements(sections, false, ends);
+  return placed && far_apart(*placed) ? matched(sections, unrolled(*placed, false)) : where_they_lie(sections);
 }
 
 SectionMatch SectionMatch::where_they_lie(const std::vector<TopoDS_Wire> &sections) {

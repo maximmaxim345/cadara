@@ -16,6 +16,7 @@ mod make_bottle;
 pub mod pipe_shell;
 pub mod shape;
 pub mod step;
+pub mod tangent_loft;
 
 #[doc(hidden)]
 pub mod internal {

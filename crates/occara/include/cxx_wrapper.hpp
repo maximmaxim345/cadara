@@ -5,6 +5,7 @@
 #include "pipe_shell.hpp"
 #include "shape.hpp"
 #include "step.hpp"
+#include "tangent_loft.hpp"
 #include <BOPAlgo_ArgumentAnalyzer.hxx>
 #include <BRepAlgoAPI_Section.hxx>
 #include <BRepBndLib.hxx>
@@ -801,6 +802,40 @@ inline std::unique_ptr<PipeShell> Face_coil(const Face& f, const geom::Axis& axi
 
 inline std::unique_ptr<PipeShell> PipeShell_loft(const ShapeList& sections, const Wire& spine) {
     return std::make_unique<PipeShell>(PipeShell::loft(sections, spine));
+}
+
+inline std::unique_ptr<TangentLoft> TangentLoft_through(const ShapeList& sections, const Shape& body,
+                                                        double start_weight, double end_weight, bool cuts) {
+    return std::make_unique<TangentLoft>(
+        TangentLoft::through(sections, body, start_weight, end_weight, cuts));
+}
+
+inline uint8_t TangentLoft_problem(const TangentLoft& l, bool end) {
+    return l.problem(end);
+}
+
+inline bool TangentLoft_is_unclear(const TangentLoft& l, bool end) {
+    return l.is_unclear(end);
+}
+
+inline bool TangentLoft_is_folded(const TangentLoft& l) {
+    return l.is_folded();
+}
+
+inline double TangentLoft_lighter_weight(const TangentLoft& l, bool end) {
+    return l.lighter_weight(end);
+}
+
+inline std::unique_ptr<Shape> TangentLoft_shape(const TangentLoft& l) {
+    return std::make_unique<Shape>(l.shape());
+}
+
+inline std::unique_ptr<Shape> TangentLoft_cap(const TangentLoft& l, bool end) {
+    return std::make_unique<Shape>(l.cap(end));
+}
+
+inline std::unique_ptr<ShapeList> TangentLoft_generated(const TangentLoft& l, const Shape& sub) {
+    return std::make_unique<ShapeList>(l.generated(sub));
 }
 
 inline std::unique_ptr<ClosedLoft> ClosedLoft_through(const ShapeList& sections) {

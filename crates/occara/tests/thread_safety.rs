@@ -5,6 +5,7 @@ use occara::{
     geom::{Direction, Point},
     pipe_shell::PipeShell,
     shape::{SameDomainUnion, Shape, ShapeOperation},
+    tangent_loft::TangentLoft,
 };
 
 fn assert_send<T: Send>() {}
@@ -15,6 +16,7 @@ fn shape_history_types_are_send() {
     assert_send::<SameDomainUnion>();
     assert_send::<PipeShell>();
     assert_send::<ClosedLoft>();
+    assert_send::<TangentLoft>();
 }
 
 #[test]

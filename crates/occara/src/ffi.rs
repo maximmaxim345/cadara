@@ -264,6 +264,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         type ClosedLoft;
         #[namespace = "occara::shape"]
+        type TangentLoft;
+        #[namespace = "occara::shape"]
         type SameDomainUnion;
         #[namespace = "occara::shape"]
         type MappedMesh;
@@ -425,6 +427,28 @@ pub mod ffi {
         fn ClosedLoft_shape(loft: &ClosedLoft) -> UniquePtr<Shape>;
         #[namespace = "occara::shape"]
         fn ClosedLoft_generated(loft: &ClosedLoft, sub: &Shape) -> Result<UniquePtr<ShapeList>>;
+        #[namespace = "occara::shape"]
+        fn TangentLoft_through(
+            sections: &ShapeList,
+            body: &Shape,
+            start_weight: f64,
+            end_weight: f64,
+            cuts: bool,
+        ) -> Result<UniquePtr<TangentLoft>>;
+        #[namespace = "occara::shape"]
+        fn TangentLoft_problem(loft: &TangentLoft, end: bool) -> u8;
+        #[namespace = "occara::shape"]
+        fn TangentLoft_is_unclear(loft: &TangentLoft, end: bool) -> bool;
+        #[namespace = "occara::shape"]
+        fn TangentLoft_is_folded(loft: &TangentLoft) -> bool;
+        #[namespace = "occara::shape"]
+        fn TangentLoft_lighter_weight(loft: &TangentLoft, end: bool) -> f64;
+        #[namespace = "occara::shape"]
+        fn TangentLoft_shape(loft: &TangentLoft) -> UniquePtr<Shape>;
+        #[namespace = "occara::shape"]
+        fn TangentLoft_cap(loft: &TangentLoft, end: bool) -> UniquePtr<Shape>;
+        #[namespace = "occara::shape"]
+        fn TangentLoft_generated(loft: &TangentLoft, sub: &Shape) -> Result<UniquePtr<ShapeList>>;
         #[namespace = "occara::shape"]
         fn PipeShell_status(pipe: &PipeShell) -> u8;
         #[namespace = "occara::shape"]
