@@ -1537,7 +1537,13 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   `.library/thumbnails/<project folder>`. A copy of a project and an import
   keep the ids of its data, so a cache shared by projects needs the folder in
   its key. The files of older versions lie in `.library/thumbnails` itself,
-  shown until the project renders its own.
+  shown until the project renders its own. A note beside each file names what
+  it shows by `model_cache::Content`, a hash of the persistent data of
+  everything its model is built from. The listing holds the content of every
+  document (`ProjectCard::contents`), so `App::renew_thumbnails` finds the
+  outdated thumbnail of a closed project without opening it, and only the
+  render job replays the log. Raise `LOOK` in `thumbnails.rs` when thumbnails
+  look different or another kind starts to have one.
 - **Interference results** (`Kept`, `crates/assembly-module/src/interference.rs`),
   one per tab's `Analysis`: the last 1000 pairs compared with their
   overlaps, and the boxes of the last 1000 sources, both pruned of sources

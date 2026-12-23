@@ -239,6 +239,20 @@ press outside while the name can't name it.
   thumbnail.
 - Each project has its own, also next to a copy or an import of it. They move
   along when the project is renamed or moved and go when it is deleted.
+- Quitting renders none, so it stays instant. A thumbnail that quitting, a
+  crash or closing the browser page left older than its document renders again
+  while the Projects page shows, from the next start on: one after the other,
+  first those on screen (an open dropdown, then the cards from top to bottom),
+  then those of the other cards. The old one shows until the new one is there.
+  The page of a project renders the outdated ones of all its documents.
+- Outdated means that the thumbnail shows something else than the document
+  holds now, not that it is older: undoing back to what it shows renders
+  nothing, and neither does moving the camera or renaming.
+- A model that fails to build is not tried again until it changes or the app
+  is updated. A render that three starts in a row did not finish, as one that
+  never ends or takes the app down, waits until the page of its project opens.
+- After an update from a version that did not note what a thumbnail shows,
+  every card renders once.
 
 ## Search
 

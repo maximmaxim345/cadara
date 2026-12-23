@@ -195,7 +195,7 @@ after the lines before them, since what those start, such as a preview
 build, only shows from the view's next frame on (`debug: shot waited 5.00
 s, still running: the view drawing the lines before it`). On the Projects
 page, where no view draws, they skip that and wait instead until the
-thumbnails of the shown project are drawn.
+thumbnails of the shown project, or of the cards shown, are drawn.
 
 `msg build:stop` stops the build of the tab on screen like the Stop of its
 notice, which shows once a build runs 0.3 s and offers Stop from 2 s on.
