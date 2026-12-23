@@ -466,6 +466,9 @@ pub struct Project {
     /// Chronological list of entries required to rebuild the entire [`ProjectView`] excluding
     /// shared and session data
     log: Vec<LogEntry>,
+    /// Where each of the first [`Project::indexed`] entries lies in the log, for receiving.
+    positions: HashMap<LogKey, usize>,
+    indexed: usize,
     /// The entries of the log no other entry names.
     heads: BTreeSet<LogKey>,
     /// Entries received whose history has not arrived and the refused keys, kept beside the file
@@ -509,6 +512,8 @@ impl Default for Project {
             branch: BranchId::default(),
             lamport_clock: 0,
             log: Vec::default(),
+            positions: HashMap::new(),
+            indexed: 0,
             heads: BTreeSet::new(),
             received: receive::Received::default(),
             load_reports: Vec::new(),
@@ -768,6 +773,8 @@ impl Project {
             branch: self.branch,
             lamport_clock: self.lamport_clock,
             log: self.log.clone(),
+            positions: HashMap::new(),
+            indexed: 0,
             heads: self.heads.clone(),
             received: self.received.clone(),
             load_reports: Vec::new(),

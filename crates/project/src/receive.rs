@@ -326,14 +326,16 @@ impl Project {
     /// data at an id not fixed under the root of its history is refused then.
     /// Receiving writes no entry.
     pub fn receive(&mut self, entries: &[LogEntry], reg: &ModuleRegistry) -> Delivery {
+        let mut out = self.put_aside(entries);
+        out.refused += self.expose_ready(reg, &mut out.exposed);
+        self.bound_received();
+        out
+    }
+
+    /// Checks `entries` alone and puts those aside this project holds nowhere yet.
+    fn put_aside(&mut self, entries: &[LogEntry]) -> Delivery {
         let mut out = Delivery::default();
-        // Only an entry at a key that arrives again is hashed.
-        let in_log: HashMap<LogKey, usize> = self
-            .log
-            .iter()
-            .enumerate()
-            .map(|(i, e)| (e.key(), i))
-            .collect();
+        self.index_log();
         for entry in entries {
             let key = entry.key();
             let held = self
@@ -341,7 +343,12 @@ impl Project {
                 .refused
                 .get(&key)
                 .copied()
-                .or_else(|| in_log.get(&key).map(|&i| content_hash(&self.log[i])))
+                // Only an entry at a key that arrives again is hashed.
+                .or_else(|| {
+                    self.positions
+                        .get(&key)
+                        .map(|&i| content_hash(&self.log[i]))
+                })
                 .or_else(|| {
                     self.received
                         .aside
@@ -364,29 +371,45 @@ impl Project {
                 }
             }
         }
-        let mut in_log: HashSet<LogKey> = self.log.iter().map(LogEntry::key).collect();
+        out
+    }
+
+    /// Moves the entries waiting aside whose history is there into the log, counting them in
+    /// `exposed`, and returns how many it refused.
+    fn expose_ready(&mut self, reg: &ModuleRegistry, exposed: &mut usize) -> usize {
+        let mut refused = 0;
+        self.index_log();
         // Every entry names only lower keys, so one pass in key order exposes all it can.
         for (key, aside) in std::mem::take(&mut self.received.aside) {
             let entry = &aside.entry;
             // A view of data of a module this build lacks would fail, so such an entry waits for
             // a build that has it.
-            if !ready(entry, &in_log) || entry_modules(entry).any(|m| reg.version(m).is_none()) {
+            if !ready(entry, &self.positions)
+                || entry_modules(entry).any(|m| reg.version(m).is_none())
+            {
                 self.received.aside.insert(key, aside);
                 continue;
             }
             let entry = aside.entry;
             self.received.mark += 1;
             if self.takes_outside_its_history(&entry, reg) || self.not_its_fixed_ids(&entry) {
-                out.refused += 1;
+                refused += 1;
                 self.refuse(key, content_hash(&entry));
             } else {
-                in_log.insert(key);
                 self.expose(entry);
-                out.exposed += 1;
+                self.index_log();
+                *exposed += 1;
             }
         }
-        self.bound_received();
-        out
+        refused
+    }
+
+    /// Brings [`Project::positions`] up to the end of the log.
+    fn index_log(&mut self) {
+        for (at, entry) in self.log.iter().enumerate().skip(self.indexed) {
+            self.positions.insert(entry.key(), at);
+        }
+        self.indexed = self.log.len();
     }
 
     /// Drops the waiting entries with the highest keys and the oldest refused keys above their
@@ -478,17 +501,17 @@ impl Project {
 
 /// Whether `entry` can be exposed: every entry its `seen` names is in the log, or for an entry
 /// of format version 1 the entry one clock below it in its session, unless it starts its session.
-fn ready(entry: &LogEntry, in_log: &HashSet<LogKey>) -> bool {
+fn ready(entry: &LogEntry, in_log: &HashMap<LogKey, usize>) -> bool {
     entry.seen.as_ref().map_or_else(
         || {
             matches!(entry.payload, LogPayload::NewSession { .. })
                 || entry.lamport.checked_sub(1).is_some_and(|lamport| {
-                    in_log.contains(&LogKey {
+                    in_log.contains_key(&LogKey {
                         lamport,
                         session: entry.session,
                     })
                 })
         },
-        |seen| seen.iter().all(|k| in_log.contains(k)),
+        |seen| seen.iter().all(|k| in_log.contains_key(k)),
     )
 }
