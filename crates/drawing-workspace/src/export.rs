@@ -291,28 +291,45 @@ impl DrawingWorkspace {
                 }));
             }
         }
-        let contents = self.contents(cx, dialog);
-        let ready = contents.is_ok();
-        let says = match (&dialog.failed, contents) {
-            (Some(failed), _) => vec![failed.clone()],
-            (None, Err(error)) => vec![error.to_string()],
-            (None, Ok(contents)) => {
+        let ready = self.contents(cx, dialog).is_ok();
+        let (refused, says) = self.export_notes(cx, dialog);
+        let below = refused.map_or_else(
+            || lines(says),
+            |refused| Some(icara::status_block([refused])),
+        );
+        let content = icara::Dialog::new("Export", body).hint(below).actions(
+            ("Cancel", Some(ExportMessage::Close.into())),
+            ("Export", ready.then_some(ExportMessage::Save.into())),
+        );
+        Some(workspace::Dialog::unmeasured(content).modal())
+    }
+
+    /// Why `dialog` makes no file, else what it writes and what to know before, or that it waits.
+    pub(crate) fn export_notes<'a>(
+        &self,
+        cx: &ViewCx<'_>,
+        dialog: &ExportDialog,
+    ) -> (Option<icara::StatusLine<'a, Message>>, Vec<String>) {
+        if let Some(failed) = &dialog.failed {
+            return (Some(icara::StatusLine::error(failed)), Vec::new());
+        }
+        match self.contents(cx, dialog) {
+            Err(error @ ExportError::Working) => (None, vec![error.to_string()]),
+            Err(error) => (
+                Some(icara::StatusLine::error(error.to_string())),
+                Vec::new(),
+            ),
+            Ok(contents) => {
                 let file = format!(
                     "{}.{}, {}.",
                     self.file_stem(cx, dialog),
                     dialog.format.extension(),
                     self.measured(cx, &contents, dialog)
                 );
-                contents.warnings.into_iter().chain([file]).collect()
+                let says = contents.warnings.iter().cloned().chain([file]).collect();
+                (None, says)
             }
-        };
-        let content = icara::Dialog::new("Export", body)
-            .hint(lines(says))
-            .actions(
-                ("Cancel", Some(ExportMessage::Close.into())),
-                ("Export", ready.then_some(ExportMessage::Save.into())),
-            );
-        Some(workspace::Dialog::unmeasured(content).modal())
+        }
     }
 
     /// How large what `dialog` writes is.

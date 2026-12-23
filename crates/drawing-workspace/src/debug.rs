@@ -144,6 +144,9 @@ impl DrawingWorkspace {
             let texts = state.sheet.texts.iter().map(model_io::page::Text::words);
             out.push(format!("texts={:?}", texts.collect::<Vec<_>>()));
         }
+        if let Some((Some(refused), _)) = (self.export.as_ref()).map(|e| self.export_notes(cx, e)) {
+            out.push(format!("export error={:?}", refused.message()));
+        }
         for view in &state.sheet.views {
             let of =
                 (view.rail).and_then(|rail| Some(view_name(&drawing, drawing.view(rail.of)?.1)));

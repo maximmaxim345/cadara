@@ -1722,13 +1722,17 @@ fn export_names_a_view_without_lines_and_warns_of_a_failed_step() {
     let pdf = Written::new("pdf");
     delete(&mut shell, part);
     shell.settle();
-    assert!(warns(
-        &mut shell,
-        "Front shows no lines. What this view showed was deleted."
-    ));
+    let refused = "Front shows no lines. What this view showed was deleted.";
+    assert!(warns(&mut shell, refused));
+    let marked = |shell: &ShellHarness, words: &str| {
+        let line = format!("export error=\"{words}");
+        shell.dump().iter().any(|l| l.starts_with(&line))
+    };
+    assert!(marked(&shell, refused), "with the mark of an error");
     pdf.export(&mut shell);
     assert!(!pdf.0.exists(), "a sheet that lacks a view is not written");
     assert!(warns(&mut shell, "Export failed. Front shows no lines."));
+    assert!(marked(&shell, "Export failed. Front shows no lines."));
 }
 
 #[test]
