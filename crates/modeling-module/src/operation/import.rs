@@ -11,9 +11,11 @@ use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
+mod kept;
 pub(crate) mod names;
 mod revision;
 
+pub use kept::{unkept, KeepError, Unkept, KEPT_FROM};
 pub use names::ImportNames;
 pub use revision::{compare, FaceCounts, Replacement, Revision};
 
@@ -288,25 +290,39 @@ struct AsKernel(Arc<FileContents>);
 /// What reading an imported file gives.
 pub type FileContents = Result<StepTree, StepReadError>;
 
-/// What `file` holds, read on the first call and kept as long as `file`.
+/// What `file` holds, read on the first call, or loaded when a session before kept what it read,
+/// and held as long as `file`.
 #[must_use]
 pub fn contents(file: &Attachment) -> Arc<FileContents> {
-    file.memo(|bytes| occara::step::read_tree(bytes, &ReadWatch::new()))
+    let contents = file.memo(|bytes| {
+        kept::load(file).map_or_else(
+            || occara::step::read_tree(bytes, &ReadWatch::new()),
+            FileContents::Ok,
+        )
+    });
+    // Only now, so another thread finds the kept bytes or the contents at any time.
+    file.forget_read();
+    contents
 }
 
 /// Reads `file` ahead of the steps that import it, seen and stopped through `watch`, and says
 /// what it holds, or why no step can. `None` when `watch` stopped it, which keeps nothing.
 #[must_use]
 pub fn read_ahead(file: &Attachment, watch: &ReadWatch) -> Option<Result<Outline, ImportError>> {
-    if let Some(kept) = file.memoized::<FileContents>() {
-        return Some(solids_of(&kept).map(Outline::new));
-    }
-    let read = occara::step::read_tree(file, watch);
+    let outline = |contents: &FileContents| Some(solids_of(contents).map(Outline::new));
+    let read = if let Some(tree) = kept::load(file) {
+        Ok(tree)
+    } else if let Some(contents) = file.memoized::<FileContents>() {
+        return outline(&contents);
+    } else {
+        occara::step::read_tree(file, watch)
+    };
     if matches!(read, Err(StepReadError::Stopped)) {
         return None;
     }
-    let kept = file.memo::<FileContents>(|_| read);
-    Some(solids_of(&kept).map(Outline::new))
+    let contents = file.memo::<FileContents>(|_| read);
+    file.forget_read();
+    outline(&contents)
 }
 
 /// The contents of a file a step can import.
