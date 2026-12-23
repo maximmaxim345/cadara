@@ -145,6 +145,14 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   that edge builds alone and the room is half the way to another picked
   edge across the face, it names both edges as meeting there. Else the
   text says what to try.
+- A fillet or chamfer on an edge that another edge of the same face touches
+  in one point, like the rim of a plate and a round boss that just reaches
+  it, is refused before the kernel gets it, which built none of those tried
+  and can crash (`touched_edge`). The error names the picked edge, or the chain
+  running on from it, and says to leave a gap or an overlap larger than the
+  size, which builds. Only a point where three faces meet counts. Where more
+  meet, as at a boss that touches with a corner or touches two sides, an
+  edge like this can build, so the kernel still tries it and can crash.
 - A fillet or chamfer that leaves a face of the body that cannot be drawn
   counts as one that does not build.
 - A fillet or chamfer whose new faces (not the faces it trims) meet a
