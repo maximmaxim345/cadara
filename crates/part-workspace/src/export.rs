@@ -111,7 +111,7 @@ impl PartWorkspace {
         });
         let mut product = workspace_kit::export::bundle(
             Self::document_name(cx),
-            workspace_kit::export::named_bodies(cx.view, cx.data, &built, bodies),
+            workspace_kit::export::named_bodies(cx.view, cx.data, &built, bodies, None),
         )
         .ok_or(workspace_kit::export::ExportError::Empty)?;
         if part.is_none()

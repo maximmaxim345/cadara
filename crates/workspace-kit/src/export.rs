@@ -1,7 +1,8 @@
 //! STEP, STL and 3MF files of solids, and the Export dialog of the Part and Assembly workspaces.
 
-use materials::Source;
+use materials::{Look, Source};
 use model_io::mesh_export::{Base, Object, Refinement, Triangles};
+use modeling_module::body::FileColor;
 use occara::step::{Content, Location, Material, Product, IDENTITY};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -79,12 +80,24 @@ pub fn bundle(name: String, mut products: Vec<Product>) -> Option<Product> {
     }
 }
 
-/// `bodies` of the part `data`, each named as its Parts panel names it, with its material.
+/// The material a file holds for a body that has none and shows the color of its own file, named
+/// after that color.
+fn file_material(from: &FileColor) -> Material {
+    let color = Look::of_file(from.color).base_color;
+    Material {
+        name: materials::srgb_hex(color),
+        color,
+    }
+}
+
+/// `bodies` of the part `data`, each named as its Parts panel names it, with its material or the
+/// color it shows, that of `around` where a placement gives it one.
 pub fn named_bodies<'a>(
     view: &project::ProjectView,
     data: project::DataId,
     built: &modeling_module::persistent_data::BuiltModel,
     bodies: impl IntoIterator<Item = &'a modeling_module::body::Body>,
+    around: Option<&FileColor>,
 ) -> Vec<Product> {
     let part = view.open_data_by_id::<modeling_module::ModelingModule>(data);
     let library = view.library();
@@ -103,7 +116,11 @@ pub fn named_bodies<'a>(
                 .as_ref()
                 .and_then(|p| p.persistent.body_name_in(built, &body.id))
                 .map_or_else(|| body.default_name(), str::to_owned),
-            content: Content::Part(body.shape.clone(), material(&body.id)),
+            content: Content::Part(
+                body.shape.clone(),
+                material(&body.id)
+                    .or_else(|| Some(file_material(around.or(body.file_color.as_ref())?))),
+            ),
         })
         .collect()
 }
@@ -140,6 +157,7 @@ pub fn assembly_product(
         &instances,
         &built.model.occurrences,
         &assembly.session_data.hidden,
+        None,
     );
     if placed.is_empty() {
         return Err(ExportError::Empty);
@@ -150,12 +168,14 @@ pub fn assembly_product(
     })
 }
 
-/// The products `occurrences` place, named as `instances` name them, leaving out `hidden`.
+/// The products `occurrences` place, named as `instances` name them, leaving out `hidden`, in the
+/// color of `around` where the placement around them has one.
 fn placed(
     view: &project::ProjectView,
     instances: &[assembly_module::assembly::Instance],
     occurrences: &[modeling_module::occurrence::Occurrence],
     hidden: &std::collections::BTreeSet<uuid::Uuid>,
+    around: Option<&FileColor>,
 ) -> Vec<(Location, Product)> {
     occurrences
         .iter()
@@ -163,7 +183,13 @@ fn placed(
         .filter_map(|occurrence| {
             let source = instances.iter().find(|i| i.id == occurrence.id)?.source;
             let name = crate::documents::instance_name(view, instances, occurrence.id);
-            let product = source_product(view, name, source, &occurrence.source)?;
+            let product = source_product(
+                view,
+                name,
+                source,
+                &occurrence.source,
+                around.or(occurrence.file_color.as_ref()),
+            )?;
             let m = occurrence.placement.to_homogeneous();
             Some((
                 std::array::from_fn(|r| std::array::from_fn(|c| m[(r, c)])),
@@ -180,6 +206,7 @@ fn source_product(
     name: String,
     data: project::DataId,
     built: &modeling_module::persistent_data::BuiltModel,
+    around: Option<&FileColor>,
 ) -> Option<Product> {
     if let Some(assembly) = view.open_data_by_id::<assembly_module::AssemblyModule>(data) {
         let placed = placed(
@@ -187,13 +214,14 @@ fn source_product(
             assembly.persistent.instances(),
             &built.occurrences,
             &std::collections::BTreeSet::new(),
+            around,
         );
         return (!placed.is_empty()).then_some(Product {
             name,
             content: Content::Assembly(placed),
         });
     }
-    let mut bodies = named_bodies(view, data, built, &built.bodies);
+    let mut bodies = named_bodies(view, data, built, &built.bodies, around);
     if bodies.len() == 1 {
         return bodies.pop().map(|body| Product { name, ..body });
     }
