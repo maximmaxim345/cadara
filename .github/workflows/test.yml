@@ -21,6 +21,9 @@ jobs:
         os: [ubuntu-latest]
         toolchain: [stable]
     runs-on: ${{ matrix.os }}
+    env:
+      # Line numbers are enough for a backtrace. With full debug info the test programs fill the disk.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
