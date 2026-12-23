@@ -604,7 +604,7 @@ pub enum MoveError {
 }
 
 /// Why an import step brings in no solids.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum ImportError {
     #[error("The imported file is missing from this project.")]
     MissingFile,
@@ -612,6 +612,12 @@ pub enum ImportError {
     Unreadable,
     #[error("The imported file holds no solids. Import another STEP file.")]
     NoSolids,
+    /// The files the parts of the imported one lie in.
+    #[error(
+        "The parts of the imported file lie in other files: {}. Import those instead.",
+        .0.join(", ")
+    )]
+    OtherFiles(Vec<String>),
     #[error("The imported solids could not be copied. Import the file again.")]
     Kernel,
 }

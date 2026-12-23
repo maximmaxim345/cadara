@@ -1,10 +1,10 @@
 use super::{body_is_empty, WalkState};
-use crate::operation::import::Import;
+use crate::operation::import::{self, Import};
 use crate::step_error::{ImportError, StepWarning};
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use occara::shape::{Compound, Shape};
-use occara::step::{StepModel, StepReadError};
+use occara::step::StepTree;
 use uuid::Uuid;
 
 impl WalkState<'_> {
@@ -13,22 +13,19 @@ impl WalkState<'_> {
             self.fail(step, ImportError::MissingFile);
             return;
         };
-        let read = attachment.memo::<Result<StepModel, StepReadError>>(occara::step::read);
-        let Ok(model) = read.as_ref() else {
-            self.fail(step, ImportError::Unreadable);
-            return;
+        let contents = import::contents(&attachment);
+        let tree = match import::solids_of(&contents) {
+            Ok(tree) => tree,
+            Err(error) => {
+                self.fail(step, error);
+                return;
+            }
         };
-        if model.solids.is_empty() {
-            self.fail(step, ImportError::NoSolids);
-            return;
-        }
-        if model.skipped > 0 {
+        let model = &tree.flat;
+        for message in left_out(tree) {
             self.warnings.push(StepWarning {
                 step,
-                message: format!(
-                    "Shells or faces outside of solids were left out: {}.",
-                    model.skipped
-                ),
+                message,
                 accept: None,
                 pick_again: None,
             });
@@ -57,6 +54,24 @@ impl WalkState<'_> {
         }
         self.body = compound.build();
     }
+}
+
+/// What of a file its import lacks.
+fn left_out(tree: &StepTree) -> Vec<String> {
+    let mut messages = Vec::new();
+    if tree.flat.skipped > 0 {
+        messages.push(format!(
+            "Shells or faces outside of solids were left out: {}.",
+            tree.flat.skipped
+        ));
+    }
+    if !tree.missing_files.is_empty() {
+        messages.push(format!(
+            "Parts in other files were left out: {}.",
+            tree.missing_files.join(", ")
+        ));
+    }
+    messages
 }
 
 const fn imported(step: Uuid, kind: SubshapeKind, body: u32, index: u32) -> TopoName {
