@@ -21,7 +21,7 @@ pub use print::{laying, PrintMessage};
 
 use model_io::mesh_export::{self, Refinement, ShadedTriangles, Triangles, TrianglesError};
 use occara::shape::Shape;
-use occara::step::{Content, Location, Product, IDENTITY};
+use occara::step::{Content, Location, Product};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum Format {
@@ -141,15 +141,18 @@ pub enum ExportError {
     Download(#[from] crate::ui::download::DownloadError),
 }
 
-/// `products` as one product: the only one, else an assembly named `name` holding them.
+/// The `bodies` of a part as one product: the only one, else a product named `name` holding them.
 #[must_use]
-pub fn bundle(name: String, mut products: Vec<Product>) -> Option<Product> {
-    match products.len() {
+pub fn bundle(name: String, mut bodies: Vec<Product>) -> Option<Product> {
+    match bodies.len() {
         0 => None,
-        1 => products.pop(),
+        1 => bodies.pop(),
         _ => Some(Product {
             name,
-            content: Content::Assembly(products.into_iter().map(|p| (IDENTITY, p)).collect()),
+            content: Content::Bodies {
+                placed: None,
+                bodies,
+            },
         }),
     }
 }

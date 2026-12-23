@@ -27,6 +27,7 @@ struct Named {
 #[derive(Serialize, Deserialize)]
 enum Held {
     Solid(usize),
+    Bodies(Option<Location>, Vec<Named>),
     Assembly(Vec<(Location, Named)>),
 }
 
@@ -71,6 +72,10 @@ fn named(product: &Product, solids: &mut Vec<Shape>) -> Named {
             solids.push(solid.clone());
             Held::Solid(solids.len() - 1)
         }
+        Content::Bodies { placed, bodies } => Held::Bodies(
+            *placed,
+            bodies.iter().map(|body| named(body, solids)).collect(),
+        ),
         Content::Assembly(placed) => Held::Assembly(
             placed
                 .iter()
@@ -112,6 +117,13 @@ pub fn serve(request: &[u8]) -> Result<Vec<u8>, ExportError> {
 fn product(part: Named, solids: &[Shape]) -> Option<Product> {
     let content = match part.content {
         Held::Solid(index) => Content::Part(solids.get(index)?.clone()),
+        Held::Bodies(placed, bodies) => Content::Bodies {
+            placed,
+            bodies: bodies
+                .into_iter()
+                .map(|body| product(body, solids))
+                .collect::<Option<_>>()?,
+        },
         Held::Assembly(placed) => Content::Assembly(
             placed
                 .into_iter()
