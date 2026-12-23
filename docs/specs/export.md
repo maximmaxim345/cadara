@@ -33,8 +33,9 @@ export in `attachments-and-step-import.md`.
   each of `One file per part` and the zip, has the point's date and time
   after its name ("Bracket 2026-12-16 10-38.step"), at `Present` the name
   alone (`history.md`).
-- Both show only on the tab that made them, while errors of the project (a
-  failed autosave) show on every page. A tab's error ends with its next
+- Both show only on the tab that made them, except for an export that left
+  its dialog (below). Errors of the project (a failed autosave) show on
+  every page. A tab's error ends with its next
   notice or its closing, a failed autosave's once a write succeeds.
 - A model not built yet is refused ("The model is still building. Export
   again once it shows.", `background-rebuild.md`).
@@ -42,25 +43,57 @@ export in `attachments-and-step-import.md`.
 ## While an export runs
 
 - The files are made on a thread of their own, on the web in a worker of
-  their own, so the window keeps drawing. An export that takes longer than
-  0.3 seconds greys the choices and Export and says over the footer what it
-  makes and for how long ("Exporting Lamp.stl, body 2 of 3, 12 s"). A STEP
-  file counts no bodies, since the kernel writes it in one go, and neither
-  does the web. Several STEP files count the files.
-- Cancel and Esc stop it and give the dialog back with every choice. On the
-  desktop the body being meshed or the STEP file being written ends in the
-  background, since the kernel can't be interrupted, and what it made is
-  dropped. Once the files take their places Cancel comes too late, and the
-  export ends. On the web the worker ends at once.
-- It exports the model as it was when Export was pressed. The dialog stays
-  over the page as before, so only its Cancel, Undo and Redo and the window
-  itself take presses. An Undo that leaves nothing to export closes the
-  dialog once the export ended.
-- A tab runs one export at a time. One whose tab goes to the background
-  goes on, and its notice or error shows with the tab. The web starts the
-  download right away also then.
-- Closing the tab or its project and quitting the app stop the export
-  without asking.
+  their own, so the window keeps drawing. The worker is not the one that
+  builds models, so a rebuild on the web doesn't wait for the export either.
+- The dialog stays for the first half second, so a short export ends in it
+  as if it took no time, and one that fails early, like onto a read only
+  file, says so there with every choice kept. Cancel and Esc stop the export
+  and give the dialog back.
+- An export that takes longer than half a second closes the dialog and goes
+  on in a notice at the bottom, which names what it makes, how far it is
+  and for how long, with `Stop` ("Exporting Lamp.stl, body 2 of 3, 12 s",
+  "Exporting 3 files to Prints, file 2 of 3, 12 s"). A file name the window
+  has no room for is cut in the middle and keeps its ending, so `Stop`
+  always has its place. A STEP file counts no bodies, since the kernel
+  writes it in one go, and neither does the web. Several STEP files count
+  the files. The dialog only stays longer while a slow folder is looked
+  through for files of the same names, since it may have to ask about them.
+- The page is free again then: the user edits, switches tabs and closes
+  them, and the export goes on. The notice shows on every tab and on the
+  Projects page, and there it says how the export ended ("Exported
+  Lamp.stl"). When it made no file the red banner says why until it is
+  closed ("Export failed. Writing the file failed: …"). The dialog does not
+  come back for that, since it would cover other work.
+- The files hold the model as it was when Export was pressed, whatever is
+  edited, undone or deleted meanwhile.
+- `Stop` ends the export and says "The export of Lamp.stl stopped. No file
+  was written." ("Nothing was downloaded." on the web). On the desktop the
+  body being meshed or the STEP file being written ends in the background,
+  since the kernel can't be interrupted, and what it made is dropped. Once
+  the files take their places Stop comes too late, and the export ends. On
+  the web the worker ends at once.
+- One export runs at a time in the whole app, since each can take as much
+  memory as the model. Until it ended Export is greyed in every dialog, and
+  the line above it says "Lamp.stl is still being exported. Export again
+  once it is done." ("3 files are still being exported to Prints. Export
+  again once they are done."). An export that found files of its names and
+  waits for an answer in a tab not on screen holds up no other. The choices
+  still take presses. While that dialog is open Stop of the notice is
+  greyed, since nothing beside the dialog takes a press.
+- Closing the window or quitting while an export runs asks first: "Lamp.stl
+  is still being exported. Closing CADara now stops the export. It writes
+  no file, and a file it would replace stays as it is." `Keep open` and Esc
+  go back, `Close now` and Enter close, and so does closing the window a
+  second time. Once the files take their places, which only takes long for
+  a file written in place on a slow disk (below), it says "Lamp.stl is
+  being written right now. Closing CADara before it is done can leave it
+  incomplete." The page behind the question takes no key and no press. The
+  question goes away when the export ends. A logout or shutdown on macOS
+  ends the app without asking. What the browser does is in `web.md`.
+- An export goes on when its tab closes, its project is deleted, History
+  ends or editing in place ends, also when that happens in its first half
+  second. Only one whose folder is still being looked through stops then,
+  since nobody is left to ask.
 - On the desktop a file is written under a temporary name in the folder of
   its place and takes the place once it is whole. So an export that fails
   or is stopped leaves no part of a file, and a file it would have replaced
@@ -74,9 +107,6 @@ export in `attachments-and-step-import.md`.
 - An app that is killed or crashes while it writes can leave its temporary
   file, `.cadara-export-` and numbers, beside the place. Nothing removes it
   later.
-- When someone else's change or a merge ends editing in place while the
-  part's export runs, the export stops and the notice says so
-  (`edit-in-place.md` section 5.1).
 - Where a browser starts no worker the page makes the files itself and
   stands still until the download starts. A DXF file the page always makes
   itself, since that takes no time once the dialog shows its outline.

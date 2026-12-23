@@ -115,7 +115,7 @@ those lines drawn):
   (`debug: wait waited 2.00 s, still running: model builds of Untitled 1`).
   Lines after it wait for it (`msg value:count=90`, `wait 30`, `shot ...`).
   It also waits for a running export, which `shot` and `dump` do not, so
-  they show the dialog while it runs.
+  they show the dialog or the notice while it runs.
 - `tick [N]`: run the lines after it N ticks later (1 without N, at once
   with 0), so the
   lines of one file spread over frames like a gesture of a hand
@@ -1038,8 +1038,12 @@ Cancel, `msg export:<step|stl|3mf|obj|dxf>:<path>`
 starts to write that file right away with the open dialog's other choices,
 without a dialog the shown parts in one file, and a `wait` after it waits
 for the file. Then a notice names it ("Exported Untitled 1.stl"). `dxf`
-writes the selected flat face or sketch. `msg cancel` stops an export that
-runs. In the open dialog `msg exportformat:<step|stl|3mf|obj|dxf>` picks the
+writes the selected flat face or sketch. `msg cancel` stops an export in its
+first half second. One that takes longer leaves the dialog and goes on in a
+notice, on every page, and `msg export:stop` presses its Stop. While it runs
+no other export starts, and `msg quit` asks before it closes the window:
+`msg closing:keep` presses `Keep open` and `msg closing:close` `Close now`.
+In the open dialog `msg exportformat:<step|stl|3mf|obj|dxf>` picks the
 format, `msg exportpart:<n>` clicks the checkbox of the n-th part of its
 list, counted from 0, `msg exportparts:<all|none>` presses `All` or `None`
 and `msg exportfiles:<one|each>` picks `One file` or `One file per part`.

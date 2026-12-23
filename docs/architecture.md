@@ -1706,12 +1706,16 @@ cache is the debug driver's (`crates/part-workspace/src/debug.rs`,
 `background::spawn_kernel_work` (`crates/workspace-kit/src/export/job.rs`).
 The click takes the model, whose shapes nothing changes once they are
 published, and the thread only reads them: meshing and STEP both work on
-copies. The dialog polls how it ended in the workspace's `catch_up`, dropping
-the dialog stops it, and `background::exit` waits until a stopped one
+copies. The dialog holds the running export (`Job`) for its first half second
+and polls how it ended in the workspace's `catch_up`. Then the shell takes it
+over (`KindWorkspace::take_export`, `crates/cadara/src/export_notice.rs`), as
+it does at once from a workspace that goes, so an export never ends with its
+tab. Dropping the `Job` stops it, only one is alive at a time, and
+`background::exit` waits until a stopped one
 removed its unfinished files. On the web each export has a worker of its
 own (`crates/cadara/src/worker.rs`), which takes the solids as bytes, gives
 the file back, which goes to the browser without passing through the page's
-wasm memory, and ends with the dialog's hold on it. Everything else in
+wasm memory, and ends with its `Job`. Everything else in
 section 2's list runs on the UI thread.
 
 **Requests from the view.** What the view asks of the app is a
