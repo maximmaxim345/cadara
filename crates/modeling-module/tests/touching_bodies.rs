@@ -17,6 +17,7 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
 use modeling_module::step_error::{ProfileError, StepError, WalkError};
+use modeling_module::topo::name::TopoName;
 use occara::shape::Shape;
 use std::f64::consts::{PI, TAU};
 use uuid::Uuid;
@@ -584,6 +585,15 @@ fn a_pattern_of_a_small_block_beside_a_large_pin_cuts_nothing_away() {
     gives(&pd, 1, before + 1.2);
 }
 
+/// A pin apart on a 40 x 20 x 20 box, both around the z axis, and a small block across the pin's side.
+fn block_at_a_pin_on_a_box() -> PersistentData {
+    let mut pd = PersistentData::default();
+    block(&mut pd, 1, (-20.0, -10.0), (20.0, 10.0), (0.0, 20.0), NEW);
+    pin_at(&mut pd, 3, (0.0, 0.0), (20.0, 40.0), 8.0);
+    block(&mut pd, 5, (-8.5, -0.5), (-7.5, 0.5), (20.0, 22.5), ADD);
+    pd
+}
+
 fn linear(steps: &[u128], count: u32, spacing: f64) -> Pattern {
     Pattern::Linear {
         source: PatternSource::Features(steps.iter().copied().map(Uuid::from_u128).collect()),
@@ -602,6 +612,50 @@ fn circular(steps: &[u128], axis: WorldAxis, count: u32, angle: f64) -> Pattern 
     }
 }
 
+/// A mirror about the plane `x` along the x axis.
+fn mirror(steps: &[u128], x: f64) -> Pattern {
+    Pattern::Mirror {
+        source: PatternSource::Features(steps.iter().copied().map(Uuid::from_u128).collect()),
+        plane: SketchPlane::Offset {
+            base: Box::new(SketchPlane::World(Plane::YZ)),
+            distance: x,
+        },
+    }
+}
+
+/// `pd` with `pattern` as step 9, which has to leave everything as it is without a word.
+fn changes_nothing(pd: &PersistentData, pattern: Pattern) {
+    let one = pd.build();
+    let mut pd = pd.clone();
+    add(&mut pd, 9, ModelingOperation::Pattern(pattern));
+    gives(&pd, 1, one.shape.volume());
+    let built = pd.build();
+    assert!(built.notes.is_empty(), "{:?}", built.notes);
+    assert_eq!(counts_and_names(&built), counts_and_names(&one));
+}
+
+#[test]
+fn a_pattern_copy_inside_a_pin_joined_to_a_box_changes_nothing() {
+    let pd = block_at_a_pin_on_a_box();
+    let mut bored = pd.clone();
+    block(&mut bored, 7, (-8.4, -0.1), (-8.2, 0.1), (20.0, 22.5), CUT);
+    for (pd, steps) in [(&pd, &[6][..]), (&bored, &[6, 8])] {
+        changes_nothing(pd, linear(steps, 2, 1.2));
+        changes_nothing(pd, linear(steps, 3, 5.0));
+        changes_nothing(pd, mirror(steps, -7.0));
+        // The turn about the y axis at the bottom lifts the copy over the middle of the pin's foot.
+        changes_nothing(pd, circular(steps, WorldAxis::Y, 2, 0.37));
+    }
+    let volume = pd.build().shape.volume();
+    let mut saved = pd;
+    add(
+        &mut saved,
+        7,
+        ModelingOperation::Pattern(linear(&[6], 2, 1.2)),
+    );
+    gives(&saved_before_joining(&saved), 1, volume);
+}
+
 #[test]
 fn a_pattern_of_a_cut_through_a_pin_on_a_box_cuts_both() {
     let mut bodies = PersistentData::default();
@@ -618,6 +672,119 @@ fn a_pattern_of_a_cut_through_a_pin_on_a_box_cuts_both() {
         let mut pd = pd.clone();
         add(&mut pd, 7, ModelingOperation::Pattern(pattern));
         gives(&pd, 2, one - copies * (before - one));
+    }
+}
+
+#[test]
+fn a_pattern_of_a_small_cut_through_two_large_bodies_cuts_both() {
+    let mut pd = PersistentData::default();
+    block(&mut pd, 1, (0.0, -200.0), (400.0, 0.0), (-380.0, 20.0), NEW);
+    block(&mut pd, 3, (0.0, 0.0), (400.0, 200.0), (-380.0, 20.0), NEW);
+    block(&mut pd, 5, (-1.0, -1.0), (3.0, 1.0), (5.0, 24.0), CUT);
+    add(&mut pd, 7, ModelingOperation::Pattern(linear(&[6], 2, 5.0)));
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let volume = built.shape.accurate_volume().unwrap();
+    assert!((volume - 63_999_820.0).abs() < 0.1, "{volume}");
+}
+
+/// Two boxes of 40 x 40 x 10 side by side with a tab on one and a slot of the same size in the other.
+fn tab_and_slot() -> PersistentData {
+    let mut pd = PersistentData::default();
+    block(&mut pd, 1, (0.0, 0.0), (40.0, 40.0), (0.0, 10.0), NEW);
+    block(&mut pd, 3, (0.0, 40.0), (40.0, 80.0), (0.0, 10.0), NEW);
+    block(&mut pd, 5, (5.0, 5.0), (10.0, 15.0), (10.0, 15.0), ADD);
+    block(&mut pd, 7, (5.0, 45.0), (10.0, 55.0), (5.0, 10.0), CUT);
+    pd
+}
+
+#[test]
+fn a_pattern_of_a_tab_and_a_slot_of_one_size_copies_both() {
+    let mut pd = tab_and_slot();
+    let pattern = linear(&[6, 8], 2, 15.0);
+    add(&mut pd, 9, ModelingOperation::Pattern(pattern));
+    for pd in [&pd, &saved_before_joining(&pd)] {
+        gives(pd, 2, 32_000.0);
+        let mut volumes: Vec<f64> = pd
+            .build()
+            .shape
+            .solids()
+            .iter()
+            .map(Shape::volume)
+            .collect();
+        volumes.sort_by(f64::total_cmp);
+        assert!((volumes[0] - 15_500.0).abs() < 1e-3, "{volumes:?}");
+    }
+}
+
+#[test]
+fn a_pattern_of_a_block_far_smaller_than_the_plates_it_joins_copies_it() {
+    let mut pd = PersistentData::default();
+    block(&mut pd, 1, (0.0, 0.0), (200.0, 200.0), (0.0, 25.0), NEW);
+    block(&mut pd, 3, (0.0, 200.0), (200.0, 400.0), (0.0, 25.0), NEW);
+    block(&mut pd, 5, (50.0, 198.0), (53.0, 201.0), (25.0, 29.0), ADD);
+    let pattern = linear(&[6], 3, 20.0);
+    add(&mut pd, 7, ModelingOperation::Pattern(pattern));
+    for pd in [&pd, &saved_before_joining(&pd)] {
+        let built = pd.build();
+        assert!(built.errors.is_empty(), "{:?}", built.errors);
+        let volume = built.shape.accurate_volume().unwrap();
+        assert!((volume - 2_000_108.0).abs() < 1e-3, "{volume}");
+    }
+}
+
+/// A twisted column under a plate as a body of its own, with a block on its side up to the joint.
+fn block_at_a_twisted_column_under_a_plate() -> PersistentData {
+    let mut pd = PersistentData::default();
+    let profile = rect_sketch(plane(0.0), 500, (-4.0, -4.0), (4.0, 4.0));
+    add(&mut pd, 1, ModelingOperation::Sketch(profile));
+    let path = line_sketch(0.0, 600, (0.0, 0.0), (0.0, 10.0));
+    add(&mut pd, 2, ModelingOperation::Sketch(path));
+    let column = Sweep {
+        profile_sketch: Uuid::from_u128(1),
+        path_sketch: Uuid::from_u128(2),
+        path: vec![Uuid::from_u128(602)],
+        mode: NEW,
+        twist: 0.6,
+        ..Sweep::default()
+    };
+    add(&mut pd, 3, ModelingOperation::Sweep(column));
+    block(&mut pd, 4, (-6.0, -6.0), (6.0, 6.0), (10.0, 14.0), NEW);
+    block(&mut pd, 6, (-7.0, -1.0), (-3.0, 1.0), (8.0, 10.0), ADD);
+    pd
+}
+
+/// The counts and names are those main gave at 1b8a3654a.
+#[test]
+fn a_saved_pattern_at_a_twisted_sweep_keeps_its_names() {
+    let mut pd = block_at_a_twisted_column_under_a_plate();
+    add(
+        &mut pd,
+        9,
+        ModelingOperation::Pattern(circular(&[7], WorldAxis::Z, 2, TAU)),
+    );
+    let built = saved_before_joining(&pd).build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert_eq!(counts_and_names(&built), (1, 22, 56, 0x32cc_6170_7ba3_bf01));
+}
+
+/// The counts and names are those main gave at 1b8a3654a.
+#[test]
+fn a_saved_pattern_of_a_boss_around_a_pin_keeps_its_names() {
+    let around = circular(&[6], WorldAxis::Z, 4, TAU);
+    let tilted = circular(&[6], WorldAxis::Y, 3, -TAU / 4.0);
+    for (pattern, wanted) in [
+        (around, (1, 25, 75, 0x1e0e_fa6d_cb08_0338)),
+        (tilted, (3, 27, 60, 0x92f3_b603_b997_be85)),
+    ] {
+        let mut pd = PersistentData::default();
+        block(&mut pd, 1, (-10.0, -10.0), (10.0, 10.0), (0.0, 20.0), NEW);
+        pin_at(&mut pd, 3, (0.0, 0.0), (20.0, 40.0), 6.0);
+        block(&mut pd, 5, (-9.0, -2.0), (-4.0, 2.0), (18.0, 24.0), ADD);
+        add(&mut pd, 7, ModelingOperation::Pattern(pattern));
+        let built = saved_before_joining(&pd).build();
+        assert!(built.errors.is_empty(), "{:?}", built.errors);
+        assert_eq!(counts_and_names(&built), wanted);
     }
 }
 
@@ -645,14 +812,24 @@ fn an_add_to_a_body_that_was_unsound_before_warns_of_nothing_new() {
 }
 
 #[test]
-fn a_pattern_of_a_small_cut_through_two_large_bodies_cuts_both() {
-    let mut pd = PersistentData::default();
-    block(&mut pd, 1, (0.0, -200.0), (400.0, 0.0), (-380.0, 20.0), NEW);
-    block(&mut pd, 3, (0.0, 0.0), (400.0, 200.0), (-380.0, 20.0), NEW);
-    block(&mut pd, 5, (-1.0, -1.0), (3.0, 1.0), (5.0, 24.0), CUT);
-    add(&mut pd, 7, ModelingOperation::Pattern(linear(&[6], 2, 5.0)));
+fn a_copy_outside_a_pin_on_a_box_is_named_after_the_block() {
+    let mut pd = block_at_a_pin_on_a_box();
+    add(&mut pd, 9, ModelingOperation::Pattern(mirror(&[6], 0.0)));
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
-    let volume = built.shape.accurate_volume().unwrap();
-    assert!((volume - 63_999_820.0).abs() < 0.1, "{volume}");
+    let named = |step: u128| -> Vec<TopoName> {
+        let faces = built.shape.faces().map(|face| Shape::from_face(&face));
+        faces
+            .filter_map(|face| built.names.name_of(&face).cloned())
+            .filter(|name| name.step == Uuid::from_u128(step))
+            .collect()
+    };
+    let (block, copy) = (named(6), named(9));
+    assert_eq!((block.len(), copy.len()), (4, 4));
+    for name in &copy {
+        assert!(
+            matches!(name.parents.as_slice(), [face] if block.contains(face)),
+            "{name:?}"
+        );
+    }
 }

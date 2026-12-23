@@ -4,14 +4,14 @@
 //! keep the faces and edges they share, which leaves some fuses unsound.
 
 use super::overlaps::{boxes_apart, Arguments, BoundingBox};
-use super::{changed_solids, cut_solids, united, Made, FLUSH, SHARED_TOLERANCE};
-use occara::shape::{Shape, ShapeHistory};
+use super::{changed_solids, compound_of, cut_solids, united, Made, FLUSH, SHARED_TOLERANCE};
+use occara::shape::{PointState, Shape, ShapeHistory};
 
 /// How far apart two boxes may lie for their solids to count as touching.
 const TOUCHING: f64 = 1e-6;
 
 /// How far the volume of a curved body may be off, for its size.
-const ROUNDING: f64 = 1e-5;
+pub(super) const ROUNDING: f64 = 1e-5;
 
 /// How much of a feature's volume the rounding of the bodies may hide.
 const SMALL_SHARE: f64 = 0.1;
@@ -63,7 +63,7 @@ pub(super) fn copies(shapes: &[Shape]) -> Option<Vec<Shape>> {
 }
 
 /// The volume of each of `solids`, `None` when the kernel can't measure one.
-fn volumes(solids: &[Shape]) -> Option<Vec<f64>> {
+pub(super) fn volumes(solids: &[Shape]) -> Option<Vec<f64>> {
     solids.iter().map(Shape::accurate_volume).collect()
 }
 
@@ -139,17 +139,6 @@ impl Expected {
             volume,
             whole,
             least,
-        })
-    }
-
-    /// [`Expected::after_cut`] for bodies as they are on the two sides of a feature, which can be far smaller than
-    /// they are and which a wrong cut leaves whole pieces of.
-    fn of_feature(bodies: &[Shape], others: &[Shape]) -> Option<Self> {
-        let expected = Self::after_cut(bodies, others)?;
-        let others: f64 = volumes(others)?.iter().sum();
-        Some(Self {
-            least: (expected.whole - others).abs(),
-            ..expected
         })
     }
 
@@ -263,29 +252,175 @@ impl<P, A> Ways<P, A> {
     }
 }
 
-/// `shape` with `other` cut out, every solid of both on its own when the plain cut is unsound.
-/// `None` when the cut fails.
-pub(super) fn difference(shape: &Shape, other: &Shape) -> Option<Shape> {
-    let plain = shape.subtract_op(other).shape().ok();
-    let (solids, tools) = (shape.solids(), other.solids());
-    if !may_touch(&solids) && !may_touch(&tools) {
-        return plain;
+/// How many points are tried in the box of a piece, and how many of those inside it tell where it lies.
+const TRIED_POINTS: u32 = 256;
+const PIECE_POINTS: usize = 16;
+
+/// Points inside `piece`, spread over its box so that no two share a coordinate.
+fn points_inside(piece: &Shape) -> Option<Vec<[f64; 3]>> {
+    // The steps of a sequence that fills a cube evenly.
+    const STEPS: [f64; 3] = [
+        0.819_172_513_396_164_5,
+        0.671_043_606_703_789_3,
+        0.549_700_477_901_970_3,
+    ];
+    let (low, high) = piece.bounding_box()?;
+    let points: Vec<[f64; 3]> = (1..=TRIED_POINTS)
+        .map(|k| {
+            std::array::from_fn(|i| {
+                let turns = f64::from(k) * STEPS[i];
+                let across = (high[i] - low[i]) * (0.5 + turns).fract();
+                low[i] + across
+            })
+        })
+        .collect();
+    let states = piece.classify_points(&points, FLUSH)?;
+    let inside = points.into_iter().zip(states);
+    Some(
+        inside
+            .filter(|(_, state)| *state == PointState::Inside)
+            .map(|(point, _)| point)
+            .take(PIECE_POINTS)
+            .collect(),
+    )
+}
+
+/// Whether `piece`, cut from the solids it belongs to, lies outside the `others` it was cut with.
+/// `None` when only a part of it does. In doubt it does.
+fn left_over(piece: &Shape, others: &[Shape]) -> Option<bool> {
+    let points = points_inside(piece).unwrap_or_default();
+    let mut covered = vec![false; points.len()];
+    for other in others {
+        let Some(states) = other.classify_points(&points, FLUSH) else {
+            continue;
+        };
+        for (covered, state) in covered.iter_mut().zip(states) {
+            *covered |= state == PointState::Inside;
+        }
     }
-    let judge = Judge {
-        reached: &solids,
-        untouched: &[],
-        expected: Expected::of_feature(&solids, &tools),
-        refuses_walls: false,
+    let count = covered.iter().filter(|covered| **covered).count();
+    match count {
+        0 => Some(true),
+        _ if count == points.len() => Some(false),
+        _ => None,
+    }
+}
+
+/// A side of what a feature changed.
+struct Side {
+    shape: Shape,
+    volume: f64,
+    walled: bool,
+}
+
+impl Side {
+    /// `None` when `cut` isn't sound, though the bodies it comes from are when `valid`, or not clear of the `others`
+    /// it was cut with. A body with a wall inside can come out of a cut whole, which isn't a part of the side.
+    fn new(cut: Shape, others: &[Shape], valid: bool) -> Option<Self> {
+        let solids = cut.solids();
+        // The kernel's checks can crash on a solid without volume.
+        if solids.iter().any(|solid| solid.volume() <= 0.0)
+            || (valid && !solids.iter().all(Shape::is_valid))
+        {
+            return None;
+        }
+        let mut pieces = Vec::new();
+        for solid in &solids {
+            if left_over(solid, others)? {
+                pieces.push(solid.clone());
+            }
+        }
+        Some(Self {
+            volume: volumes(&pieces)?.iter().sum(),
+            walled: pieces.iter().any(walled),
+            shape: if pieces.len() == solids.len() {
+                cut
+            } else {
+                compound_of(&pieces)
+            },
+        })
+    }
+
+    fn nothing() -> Self {
+        Self {
+            shape: compound_of(&[]),
+            volume: 0.0,
+            walled: false,
+        }
+    }
+}
+
+/// What a feature added to the bodies and removed from them.
+pub(super) struct Changes {
+    pub(super) sides: (Shape, Shape),
+    /// The sides as the plain cuts give them, when they aren't the `sides`.
+    pub(super) plain: Option<(Shape, Shape)>,
+}
+
+/// What `after` has that `before` lacks, and the other way round, `None` when the kernel can't tell.
+///
+/// Bodies that touch can put the wall between them, or a whole one of them, into both sides. So the first sides
+/// win that lie where they should and explain how the volume changed, without a wall if possible.
+pub(super) fn changes(before: &Shape, after: &Shape) -> Option<Changes> {
+    let cut = |shape: &Shape, other: &Shape| shape.subtract_op(other).shape().ok();
+    let (added, removed) = (cut(after, before), cut(before, after));
+    let (old, new) = (before.solids(), after.solids());
+    let better = if may_touch(&old) || may_touch(&new) {
+        better_sides(&old, &new, (added.as_ref(), removed.as_ref()))
+    } else {
+        None
     };
-    if plain
-        .as_ref()
-        .is_some_and(|left| judge.sound(left) != Some(false))
-    {
-        return plain;
+    let plain = added.zip(removed);
+    let Some(sides) = better else {
+        return plain.map(|sides| Changes { sides, plain: None });
+    };
+    let plain = plain.filter(|(a, r)| !a.is_same(&sides.0) || !r.is_same(&sides.1));
+    Some(Changes { sides, plain })
+}
+
+/// What the `new` solids have that the `old` ones lack, and the other way round, `None` when neither the `plain`
+/// cuts nor those of every solid on its own explain how the volume changed.
+fn better_sides(
+    old: &[Shape],
+    new: &[Shape],
+    plain: (Option<&Shape>, Option<&Shape>),
+) -> Option<(Shape, Shape)> {
+    let whole = |solids: &[Shape]| volumes(solids).map(|volumes| volumes.iter().sum::<f64>());
+    let (old_volume, new_volume) = (whole(old)?, whole(new)?);
+    let grown = new_volume - old_volume;
+    let rounding = (old_volume + new_volume) * ROUNDING;
+    let explains = |added: &Side, removed: &Side| {
+        let size = added.volume.max(removed.volume);
+        // A small feature must not get lost in the rounding of large bodies.
+        let slack = (size * SHARED_TOLERANCE).max(rounding.min(size * SMALL_SHARE));
+        size > 0.0 && (added.volume - removed.volume - grown).abs() <= slack
+    };
+    let valid = old.iter().chain(new).all(Shape::is_valid);
+    let side = |cut: Option<&Shape>, others| cut.and_then(|c| Side::new(c.clone(), others, valid));
+    let (added, removed) = (side(plain.0, old), side(plain.1, new));
+    if let (Some(a), Some(r)) = (&added, &removed) {
+        if explains(a, r) && !a.walled && !r.walled {
+            return Some((a.shape.clone(), r.shape.clone()));
+        }
     }
-    cut_solids(&solids, &tools, None)
-        .ok()
-        .map(|(_, left)| left)
-        .filter(|left| judge.sound(left) == Some(true))
-        .or(plain)
+    let alone = |solids: &[Shape], tools: &[Shape]| {
+        let (_, cut) = cut_solids(solids, tools, None).ok()?;
+        Side::new(cut, tools, valid)
+    };
+    let sides = |plain: Option<Side>, alone: Option<Side>| {
+        let told: Vec<Side> = plain.into_iter().chain(alone).collect();
+        if told.is_empty() {
+            vec![Side::nothing()]
+        } else {
+            told
+        }
+    };
+    let added = sides(added, alone(new, old));
+    let removed = sides(removed, alone(old, new));
+    removed
+        .iter()
+        .flat_map(|r| added.iter().map(move |a| (a, r)))
+        .filter(|(a, r)| explains(a, r))
+        .min_by_key(|(a, r)| a.walled || r.walled)
+        .map(|(a, r)| (a.shape.clone(), r.shape.clone()))
 }

@@ -212,7 +212,8 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   one shape. A cut that leaves nothing of the model fails, also when the
   bodies touch.
 - A Pattern of a feature that added to or cut touching bodies copies what
-  the feature changed, checked the same way.
+  the feature changed, without the wall between the bodies. What it added
+  and removed has to explain how the volume of the bodies changed.
 - A copied cut that runs through touching bodies cuts every body it reaches.
 
 ## Revolve extent
@@ -425,6 +426,8 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   can't name it.
 - New fillets and chamfers start with an empty edge list and stay inert
   until edges are picked.
+- A Pattern copy that lies wholly inside the body adds nothing, without a
+  line, since the body already fills its place.
 - A Pattern copy that lands on its original adds nothing and shows an info
   line: "The mirrored copy lands on the original, so this adds nothing.",
   "Every copy lands on the original, so this adds nothing." when all copies
