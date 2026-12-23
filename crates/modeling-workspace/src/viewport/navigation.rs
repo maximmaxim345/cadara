@@ -105,7 +105,11 @@ pub fn fit_if_covered(
         return;
     }
     let shown = state.view_of(&state.view.camera);
-    frame_if_covered(state, &request, points, changed, bounds);
+    if request.closed && state.framed_beside_dialog() {
+        state.fit_animated();
+    } else {
+        frame_if_covered(state, &request, points, changed, bounds);
+    }
     let framed = state.view_of(
         state
             .view

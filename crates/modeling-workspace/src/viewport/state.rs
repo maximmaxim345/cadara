@@ -232,6 +232,8 @@ pub struct ViewState {
     pub framed_zoom: Option<f32>,
     /// The camera the last automatic framing left, another one is a view the user placed.
     pub framed_camera: Option<Camera>,
+    /// The free part of the view the last automatic framing used, another one now is a dialog that opened or closed.
+    pub framed_free: Option<iced::Rectangle>,
     /// The framed camera before a resized window moved it, which every further size starts from.
     pub before_resize: Option<Camera>,
     /// The active sketch waits for the free part of the view to look onto its plane.
@@ -470,6 +472,8 @@ pub struct FitIfCovered {
     pub restore: bool,
     /// Follows a change of the window's size: leaves a view the user placed as it is.
     pub resized: bool,
+    /// Follows a dialog that closed: frames a view framed beside it again, zooming in too.
+    pub closed: bool,
 }
 
 /// Minimum and maximum corner of a world-space box.
@@ -764,6 +768,7 @@ impl ModelingViewportState {
             let frame = self.fit_frame();
             self.view.camera.fit(min, max, frame);
             self.note_framed();
+            self.view.framed_free = Some(frame);
         }
     }
 
@@ -782,6 +787,11 @@ impl ModelingViewportState {
                 self.view_of(framed)
                     .same_as(&self.view_of(&self.view.camera))
             })
+    }
+
+    /// The camera still shows what framing chose for another free part of the view than the one now.
+    pub(super) fn framed_beside_dialog(&self) -> bool {
+        self.view_is_framed() && self.view.framed_free.is_some_and(|f| f != self.fit_frame())
     }
 
     /// The camera still shows the zoom the last automatic framing chose.
@@ -816,6 +826,7 @@ impl ModelingViewportState {
         let from = self.view.camera.clone();
         self.view.camera.pan(-dx * scale, dy * scale);
         self.view.framed_camera = Some(self.view.camera.clone());
+        self.view.framed_free = Some(self.fit_frame());
         self.view.before_resize = None;
         self.animate_to(from);
     }

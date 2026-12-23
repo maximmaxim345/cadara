@@ -483,12 +483,19 @@ fn bottom_band(
     }
 }
 
-/// Asks the viewport to pan the scene out from under the panels and the suggestion bar of a
-/// just closed dialog, zooming out only when it is too large to fit at a zoom framing chose.
-fn request_closed_fit(viewport: &viewport::Viewport, layout: &workspace::Layout, bar: bool) {
+/// Asks the viewport to pan the scene out from under the panels and the suggestion bar while no
+/// dialog shows, zooming out only when it is too large to fit at a zoom framing chose. A dialog that
+/// just `closed` frames a view framed beside it again.
+fn request_idle_fit(
+    viewport: &viewport::Viewport,
+    layout: &workspace::Layout,
+    bar: bool,
+    closed: bool,
+) {
     let fit = FitIfCovered {
         covers: idle_covers(viewport, layout, bar),
         pan_first: true,
+        closed,
         ..FitIfCovered::default()
     };
     viewport
@@ -555,7 +562,8 @@ pub struct DialogFrame<K> {
     place: Option<(std::mem::Discriminant<workspace::DialogPlace>, bool, bool)>,
     pending: bool,
     framing: bool,
-    closed: bool,
+    /// The fit to ask for with no dialog on screen: `true` after one closed, `false` after the window moved their place.
+    idle: Option<bool>,
     /// The view's size the last request saw.
     size: iced::Size,
 }
@@ -585,12 +593,13 @@ impl<K: PartialEq> DialogFrame<K> {
         let full = matches!(layout.dialog, DialogPlace::Bottom { full: true, .. });
         let place = Some((std::mem::discriminant(&layout.dialog), collapsed, full));
         if key != self.shown || place != self.place {
-            let resized = !frames
+            let replaced = !frames
                 && !self.framing
                 && self
                     .place
                     .is_some_and(|(was, ..)| Some(was) != place.map(|(now, ..)| now));
-            self.closed = (self.framing && !frames) || resized;
+            let closed = self.framing && !frames;
+            self.idle = (closed || replaced).then_some(closed);
             self.shown = key;
             self.place = place;
             self.pending = frames;
@@ -601,7 +610,7 @@ impl<K: PartialEq> DialogFrame<K> {
 
     /// Notes that a dialog shows which frames only later, so nothing pans as if it closed.
     pub const fn shows_unframed(&mut self) {
-        self.closed = false;
+        self.idle = None;
     }
 
     /// Asks the viewport to frame the scene beside a newly shown dialog once it has its height,
@@ -614,8 +623,8 @@ impl<K: PartialEq> DialogFrame<K> {
         dialog_height: f32,
         bar: bool,
     ) {
-        if std::mem::take(&mut self.closed) {
-            request_closed_fit(viewport, layout, bar);
+        if let Some(closed) = self.idle.take() {
+            request_idle_fit(viewport, layout, bar, closed);
         }
         if dialog_height > 0.0 && std::mem::take(&mut self.pending) {
             request_fit(viewport, layout, draft, dialog_height);
