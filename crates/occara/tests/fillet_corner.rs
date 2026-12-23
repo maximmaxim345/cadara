@@ -1,7 +1,7 @@
-//! Fillets on two edges that end at one sharp corner, a straight one and a curved one.
+//! Fillets on edges that meet at a corner, straight and curved ones.
 
 use occara::geom::{Point, Transformation, Vector};
-use occara::shape::{AddableToWire, Edge, Shape, Wire};
+use occara::shape::{AddableToWire, CurveType, Edge, FilletBuilder, Shape, ShapeHistory, Wire};
 use std::f64::consts::PI;
 use std::time::Instant;
 use wasm_bindgen_test::*;
@@ -79,8 +79,8 @@ fn arc_plate(corners: &[((f64, f64), f64)]) -> Shape {
         .unwrap()
 }
 
-/// Rounds both edges around the top of `plate` of volume `whole`, or says what is wrong with the result.
-fn round_top(plate: &Shape, whole: f64, radius: f64) -> Result<(), String> {
+/// A fillet with the edges around the top of `plate`, and their length.
+fn top_fillet(plate: &Shape, radius: f64) -> (FilletBuilder, f64) {
     let mut fillet = plate.fillet().unwrap();
     let mut length = 0.0;
     for edge in plate.edges() {
@@ -90,6 +90,12 @@ fn round_top(plate: &Shape, whole: f64, radius: f64) -> Result<(), String> {
             length += along;
         }
     }
+    (fillet, length)
+}
+
+/// Rounds all edges around the top of `plate` of volume `whole`, or says what is wrong with the result.
+fn round_top(plate: &Shape, whole: f64, radius: f64) -> Result<(), String> {
+    let (mut fillet, length) = top_fillet(plate, radius);
     let rounded = fillet.build().map_err(|e| e.to_string())?;
     if !rounded.is_valid() || !rounded.shells_are_closed() {
         return Err("not a sound solid".into());
@@ -171,4 +177,144 @@ fn a_fillet_around_the_floor_of_a_shallow_pocket_ends_soon() {
             assert!(took < 10.0, "radius {radius} takes {took} s");
         }
     }
+}
+
+/// The kernel took the corners of the first eight for unsolvable, since the contact lines of the two fillets cross at a very flat angle there. At the others it ended a fillet where the lines cross a second time, a turn off or along an edge that winds.
+#[wasm_bindgen_test(unsupported = test)]
+fn the_fillets_of_two_arcs_meet_at_a_sharp_or_nearly_smooth_corner() {
+    wasm_libc::init();
+    let two =
+        |length: f64, first: f64, second: f64| vec![((0.0, 0.0), first), ((length, 0.0), second)];
+    let three = |first: f64, second: f64| {
+        vec![
+            ((0.0, 0.0), 0.0),
+            ((34.0, 0.0), first),
+            ((13.6, 15.0), second),
+        ]
+    };
+    let uneven = |length: f64, first: f64, third: (f64, f64), second: f64| {
+        vec![((0.0, 0.0), 0.0), ((length, 0.0), first), (third, second)]
+    };
+    let mut broken = Vec::new();
+    for (corners, radius) in [
+        (two(30.1, 8.7, -7.0), 0.5),
+        (two(22.0, 9.5, -7.6), 0.3),
+        (two(34.4, 5.9, -3.0), 1.0),
+        (two(32.7, 4.2, -0.1), 2.0),
+        (two(24.5, 9.8, 13.7), 1.0),
+        (two(22.3, 12.0, 11.8), 2.0),
+        (three(3.1, 4.6), 2.0),
+        (three(4.9, 3.0), 2.0),
+        (uneven(27.08, 6.62, (19.94, 21.94), 6.78), 1.32),
+        (uneven(26.51, 4.78, (15.63, 13.33), 6.46), 0.66),
+        (uneven(28.98, 6.6, (20.66, 16.35), 6.76), 0.88),
+        (uneven(33.96, 6.94, (10.6, 13.3), 2.84), 1.39),
+    ] {
+        let plate = arc_plate(&corners);
+        let sides = corners.len();
+        if let Err(problem) = round_top(&plate, plate.volume(), radius) {
+            broken.push(format!("{corners:?}, radius {radius}: {problem}"));
+            continue;
+        }
+        let rounded = top_fillet(&plate, radius).0.build().unwrap();
+        // The sides, a fillet along each, the top and the bottom, and no patch at a corner.
+        if rounded.faces().count() != 2 * sides + 2 {
+            let faces = rounded.faces().count();
+            broken.push(format!("{corners:?}, radius {radius}: {faces} faces"));
+        }
+        let round = rounded
+            .edges()
+            .filter(|e| matches!(e.curve_type(), Some(CurveType::Circle { .. })))
+            .filter(|e| (e.centroid().unwrap().z() - HEIGHT).abs() < 1e-6)
+            .count();
+        let arcs = corners.iter().filter(|(_, bulge)| *bulge != 0.0).count();
+        if round != arcs {
+            broken.push(format!(
+                "{corners:?}, radius {radius}: {round} arcs around the top"
+            ));
+        }
+    }
+    assert!(broken.is_empty(), "{}", broken.join("\n"));
+}
+
+/// The place of a face, edge or corner to a hundredth of a millimeter.
+fn place(shape: &Shape) -> String {
+    let (kind, at) = if let Some(face) = shape.as_face() {
+        ("face", face.centroid().unwrap())
+    } else if let Some(edge) = shape.as_edge() {
+        ("edge", edge.centroid().unwrap())
+    } else {
+        ("corner", shape.as_vertex().unwrap().point())
+    };
+    // Adding zero turns a negative zero positive.
+    let [x, y, z] = [at.x(), at.y(), at.z()].map(|c| (c * 100.0).round() / 100.0 + 0.0);
+    format!("{kind} {x} {y} {z}")
+}
+
+/// Names of faces and edges are made of what the kernel says they come from, so its answers must stay as recorded.
+#[wasm_bindgen_test(unsupported = test)]
+fn a_plain_fillet_of_two_edges_reports_the_same_origins() {
+    wasm_libc::init();
+    let block = arc_plate(&[
+        ((0.0, 0.0), 0.0),
+        ((40.0, 0.0), 0.0),
+        ((40.0, 30.0), 0.0),
+        ((0.0, 30.0), 0.0),
+    ]);
+    let mut fillet = block.fillet().unwrap();
+    for edge in block.edges() {
+        let at = edge.centroid().unwrap();
+        if at.z() > HEIGHT - 1e-6 && (at.y() < 1e-6 || at.x() > 40.0 - 1e-6) {
+            fillet.add(2.0, &edge).unwrap();
+        }
+    }
+    fillet.build().unwrap();
+    let mut subs: Vec<Shape> = block.faces().map(|f| Shape::from_face(&f)).collect();
+    subs.extend(block.edges().map(|e| Shape::from_edge(&e)));
+    subs.extend(block.vertices().map(|v| Shape::from_vertex(&v)));
+    let mut told: Vec<String> = Vec::new();
+    for sub in &subs {
+        let places = |found: Vec<Shape>| found.iter().map(place).collect::<Vec<_>>().join(", ");
+        let line = format!(
+            "{}: made [{}] became [{}]{}",
+            place(sub),
+            places(fillet.generated(sub)),
+            places(fillet.modified(sub)),
+            if fillet.is_deleted(sub) { " gone" } else { "" },
+        );
+        if !told.contains(&line) {
+            told.push(line);
+        }
+    }
+    assert_eq!(
+        told,
+        [
+            "face 20 0 10: made [] became [face 20 0 9]",
+            "face 40 15 10: made [] became [face 40 15 9]",
+            "face 20 30 10: made [] became [face 19.98 30 9.99]",
+            "face 0 15 10: made [] became [face 0 15.02 9.99]",
+            "face 20 15 0: made [] became []",
+            "face 20 15 20: made [] became [face 19 16 20]",
+            "edge 0 0 10: made [] became [edge 0 0 9]",
+            "edge 40 0 10: made [] became [edge 40 0 9]",
+            "edge 20 0 0: made [] became [] gone",
+            "edge 20 0 20: made [face 19.64 0.72 19.26] became [] gone",
+            "edge 40 30 10: made [] became [edge 40 30 9]",
+            "edge 40 15 0: made [] became [] gone",
+            "edge 40 15 20: made [face 39.29 15.36 19.26] became [] gone",
+            "edge 0 30 10: made [] became [] gone",
+            "edge 20 30 0: made [] became [] gone",
+            "edge 20 30 20: made [] became [edge 19 30 20]",
+            "edge 0 15 0: made [] became [] gone",
+            "edge 0 15 20: made [] became [edge 0 16 20]",
+            "corner 0 0 0: made [] became [] gone",
+            "corner 0 0 20: made [] became [] gone",
+            "corner 40 0 0: made [] became [] gone",
+            "corner 40 0 20: made [] became [] gone",
+            "corner 40 30 0: made [] became [] gone",
+            "corner 40 30 20: made [] became [] gone",
+            "corner 0 30 0: made [] became [] gone",
+            "corner 0 30 20: made [] became [] gone",
+        ]
+    );
 }

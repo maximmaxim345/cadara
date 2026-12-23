@@ -6,7 +6,6 @@
 #include "BRepBuilderAPI_MakeWire.hxx"
 #include "BRepBuilderAPI_Transform.hxx"
 #include "BRepFilletAPI_MakeChamfer.hxx"
-#include "BRepFilletAPI_MakeFillet.hxx"
 #include "BRepMesh_IncrementalMesh.hxx"
 #include "BRepOffsetAPI_MakeThickSolid.hxx"
 #include "BRepOffsetAPI_ThruSections.hxx"
@@ -28,6 +27,7 @@
 #include "TopoDS_Vertex.hxx"
 #include "TopoDS_Wire.hxx"
 #include "geom.hpp"
+#include "make_fillet.hpp"
 
 namespace occara::shape {
 
@@ -62,7 +62,7 @@ struct Vertex {
 
 struct FilletBuilder {
   TopoDS_Shape body;
-  BRepFilletAPI_MakeFillet make_fillet;
+  MakeFillet make_fillet;
 
   FilletBuilder clone() const;
 

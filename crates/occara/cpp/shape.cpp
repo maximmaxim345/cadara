@@ -307,7 +307,7 @@ Shape Shape::deep_copy() const {
 }
 
 FilletBuilder Shape::fillet() const {
-  return FilletBuilder{shape, BRepFilletAPI_MakeFillet(shape)};
+  return FilletBuilder{shape, MakeFillet(shape)};
 }
 
 ChamferBuilder Shape::chamfer() const {
