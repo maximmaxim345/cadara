@@ -658,6 +658,20 @@ fn a_pocket_lines_up_with_an_edge_a_groove_cuts_in_two() {
 }
 
 #[test]
+fn a_pocket_without_a_drill_fails_instead_of_getting_round() {
+    for kind in turned_shapes() {
+        let mut pd = plate(SIZE);
+        let hole = Hole {
+            drill: None,
+            ..placed(&pd, kind)
+        };
+        let built = build(&mut pd, hole);
+        assert_eq!(built.errors.len(), 1);
+        assert_eq!(built.errors[0].error, HoleError::Kernel.into());
+    }
+}
+
+#[test]
 fn a_flat_past_the_round_side_fails_with_what_to_enter() {
     let size = (60.0, 40.0);
     for flat in [0.0, 5.0, 6.0] {

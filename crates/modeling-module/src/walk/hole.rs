@@ -120,11 +120,9 @@ fn hole_tool_sections(
     let main_radius = match kind {
         HoleKind::Simple { diameter }
         | HoleKind::Counterbore { diameter, .. }
-        | HoleKind::Countersink { diameter, .. }
-        | HoleKind::DShaft { diameter, .. }
-        | HoleKind::Hexagon {
-            width: diameter, ..
-        } => diameter / 2.0,
+        | HoleKind::Countersink { diameter, .. } => diameter / 2.0,
+        // Only a drill cuts pockets.
+        HoleKind::Hexagon { .. } | HoleKind::DShaft { .. } => return Err(OperationError::Invalid),
     };
     let mut sections = vec![Shape::cylinder(
         &axis_at(-behind, false),
