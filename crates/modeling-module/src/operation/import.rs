@@ -1,6 +1,8 @@
 //! Import steps: the solids of a file attached to the project.
 
 use crate::step_error::ImportError;
+use occara::geom::Transformation;
+use occara::shape::Shape;
 use occara::step::{
     Location, Occurrence, ReadWatch, StepReadError, StepTree, TreeContent, TreeProduct,
 };
@@ -8,6 +10,12 @@ use project::Attachment;
 use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
+
+pub(crate) mod names;
+mod revision;
+
+pub use names::ImportNames;
+pub use revision::{compare, FaceCounts, Replacement, Revision};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Import {
@@ -22,6 +30,44 @@ pub struct Import {
     /// The part of the file the step brings in, `None` for every solid where the file places it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub part: Option<FilePart>,
+    /// The [`ImportNames`] of the file, stored as a project attachment once the file was replaced,
+    /// `None` for names by position.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub names: Option<project::AttachmentId>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ImportChange {
+    /// Takes the file, part and names of another import as a whole, so two people replacing a
+    /// file at once never mix them.
+    ReplaceFile(Import),
+}
+
+impl ImportChange {
+    #[must_use]
+    pub const fn undo_name(&self) -> &'static str {
+        match self {
+            Self::ReplaceFile(_) => "Replace file",
+        }
+    }
+}
+
+impl crate::operation::Operation for Import {
+    type Change = ImportChange;
+
+    fn apply_change(&mut self, change: ImportChange) {
+        match change {
+            ImportChange::ReplaceFile(import) => *self = import,
+        }
+    }
+
+    fn changes_to(&self, target: &Self) -> Vec<ImportChange> {
+        if self == target {
+            vec![]
+        } else {
+            vec![ImportChange::ReplaceFile(target.clone())]
+        }
+    }
 }
 
 /// A product of an imported file, a part or an assembly.
@@ -192,6 +238,30 @@ impl Outline {
             missing_files: tree.missing_files.clone(),
         }
     }
+
+    /// What of this file takes the place of `part` of another one: the part of the same name,
+    /// else the only part there is. `None` when neither exists.
+    #[must_use]
+    pub fn counterpart(&self, part: &FilePart) -> Option<FilePart> {
+        let named = |product: &OutlineProduct| FilePart {
+            product: product.name.clone(),
+            nth: product.nth,
+            scale: part.scale,
+        };
+        let same = self
+            .parts()
+            .find(|product| (&product.name, product.nth) == (&part.product, part.nth));
+        let mut parts = self.parts();
+        let only = parts.next().filter(|_| parts.next().is_none());
+        same.or(only).map(named)
+    }
+
+    /// The parts of the file a step can import.
+    pub fn parts(&self) -> impl Iterator<Item = &OutlineProduct> {
+        self.products.iter().filter(
+            |product| matches!(product.content, OutlineContent::Part { solids } if solids > 0),
+        )
+    }
 }
 
 impl Import {
@@ -244,4 +314,43 @@ pub(crate) fn solids_of(contents: &FileContents) -> Result<&StepTree, ImportErro
         });
     }
     Ok(tree)
+}
+
+/// The solids an import brings in and the names of their parts.
+pub(crate) type Solids = [(Shape, Option<String>)];
+
+/// The solids of `part` where the part has them, or with `None` every one where the file places it.
+pub(crate) fn solids(
+    contents: &FileContents,
+    part: Option<&FilePart>,
+) -> Result<Vec<(Shape, Option<String>)>, ImportError> {
+    let tree = solids_of(contents)?;
+    let Some(part) = part else {
+        let solids = tree.flat.solids.iter();
+        return Ok(solids
+            .map(|solid| (solid.shape.clone(), solid.name.clone()))
+            .collect());
+    };
+    let product = part.of(tree).ok_or(ImportError::MissingPart)?;
+    let TreeContent::Part { solids, .. } = &product.content else {
+        return Err(ImportError::MissingPart);
+    };
+    if solids.is_empty() {
+        return Err(ImportError::NoSolids);
+    }
+    solids
+        .iter()
+        .map(|solid| {
+            let shape = if part.scale.is_one() {
+                solid.clone()
+            } else {
+                let scaling = Transformation::scaling(part.scale.factor());
+                solid
+                    .transform_op(&scaling)
+                    .shape()
+                    .map_err(|_| ImportError::Kernel)?
+            };
+            Ok((shape, product.name.clone()))
+        })
+        .collect()
 }

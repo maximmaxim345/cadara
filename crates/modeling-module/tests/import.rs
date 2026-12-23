@@ -49,6 +49,7 @@ fn imported(attachment: project::AttachmentId) -> PersistentData {
             file_name: "bracket.step".into(),
             placed_as_written: true,
             part: None,
+            names: None,
         }),
     );
     pd
@@ -143,6 +144,7 @@ fn an_unrelated_extrude_keeps_the_split_faces_of_an_import() {
             file_name: "split.step".into(),
             placed_as_written: true,
             part: None,
+            names: None,
         }),
     );
     cube(&mut pd, 5.0, 2);
@@ -256,6 +258,7 @@ fn a_part_of_a_file_warns_of_its_own_loose_surfaces_alone() {
                     nth: 0,
                     scale: Scale::default(),
                 }),
+                names: None,
             }),
         );
         let built = pd.build_with(&files);
@@ -284,6 +287,7 @@ fn a_step_saved_before_keeps_its_mirrored_and_scaled_parts_and_warns() {
                 file_name: "mirrored.step".into(),
                 placed_as_written,
                 part: None,
+                names: None,
             }),
         );
         let built = pd.build_with(&files);
@@ -321,6 +325,6 @@ fn a_step_saved_before_keeps_its_mirrored_and_scaled_parts_and_warns() {
     assert_eq!(warnings.len(), 1);
     assert_eq!(
         warnings[0].message,
-        "The file mirrors or scales parts and they came in wrong. Import the file again to correct them."
+        "The file mirrors or scales parts and they came in wrong. Use Replace file\u{2026} with the same file to correct them."
     );
 }

@@ -608,6 +608,7 @@ fn imported_bodies_combine_as_target_and_as_tool() {
             file_name: "bracket.step".into(),
             placed_as_written: true,
             part: None,
+            names: None,
         }),
     );
     let imported = pd.build_with(&files);

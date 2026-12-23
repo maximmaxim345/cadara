@@ -179,6 +179,7 @@ fn an_import_walked_without_its_file_builds_again_once_the_file_arrives() {
             file_name: "bracket.step".into(),
             placed_as_written: true,
             part: None,
+            names: None,
         }),
     );
     cube(&mut pd, 100.0, 2);

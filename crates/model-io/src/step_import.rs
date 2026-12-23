@@ -57,6 +57,7 @@ pub fn add_document(
                 file_name: file_name(file),
                 placed_as_written: true,
                 part: None,
+                names: None,
             }),
             part_number: None,
         }));
@@ -354,6 +355,7 @@ impl Importer<'_> {
                 file_name: self.file_name.clone(),
                 placed_as_written: true,
                 part: Some(part),
+                names: None,
             }),
             part_number: None,
         }));

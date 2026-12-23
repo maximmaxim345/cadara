@@ -620,6 +620,8 @@ pub enum ImportError {
     OtherFiles(Vec<String>),
     #[error("The imported file holds no such part. Import the file again.")]
     MissingPart,
+    #[error("The names saved for the replaced file don't fit it. Replace the file again.")]
+    Names,
     #[error("The imported solids could not be copied. Import the file again.")]
     Kernel,
 }

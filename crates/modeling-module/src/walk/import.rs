@@ -1,9 +1,9 @@
 use super::{body_is_empty, WalkState};
-use crate::operation::import::{self, FilePart, Import};
+use crate::operation::import::names::{BodyNames, FileName};
+use crate::operation::import::{self, Import, ImportNames};
 use crate::step_error::{ImportError, StepWarning};
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
-use occara::geom::Transformation;
 use occara::shape::{Compound, Shape};
 use occara::step::{StepTree, TreeContent};
 use uuid::Uuid;
@@ -15,24 +15,22 @@ impl WalkState<'_> {
             return;
         };
         let contents = import.contents(&attachment);
-        let tree = match import::solids_of(&contents) {
-            Ok(tree) => tree,
+        let solids = match import::solids(&contents, import.part.as_ref()) {
+            Ok(solids) => solids,
             Err(error) => {
                 self.fail(step, error);
                 return;
             }
         };
-        let solids = match &import.part {
-            None => file_solids(tree),
-            Some(part) => match part_solids(tree, part) {
-                Ok(solids) => solids,
-                Err(error) => {
-                    self.fail(step, error);
-                    return;
-                }
-            },
+        let names = match self.import_names(import, &solids) {
+            Ok(names) => names,
+            Err(error) => {
+                self.fail(step, error);
+                return;
+            }
         };
-        for message in warnings(import, tree) {
+        let tree = contents.as_ref().as_ref().ok();
+        for message in tree.map_or_default(|tree| warnings(import, tree)) {
             self.warnings.push(StepWarning {
                 step,
                 message,
@@ -53,53 +51,41 @@ impl WalkState<'_> {
         if !body_is_empty(&self.body) {
             compound.add(&self.body);
         }
-        for ((body, (_, label)), shape) in (0..).zip(&solids).zip(copies) {
-            name_solid(&mut self.names, step, body, &shape);
-            if let Some(label) = label {
-                self.bodies
-                    .label(imported(step, SubshapeKind::Face, body, 0), label.clone());
+        for ((names, (_, label)), shape) in names.iter().zip(&solids).zip(copies) {
+            name_solid(&mut self.names, step, names, &shape);
+            if let Some(first) = names.faces.iter().next() {
+                let face = |name| imported(step, SubshapeKind::Face, name);
+                if let Some(label) = label {
+                    self.bodies.label(face(first), label.clone());
+                }
+                if let Some(seed) = names.seed {
+                    self.bodies.identify(face(first), face(seed));
+                }
             }
             compound.add(&shape);
         }
         self.body = compound.build();
     }
-}
 
-/// The solids of an import and the names of their parts.
-type Named = Vec<(Shape, Option<String>)>;
-
-/// Every solid of a file where the file places it.
-fn file_solids(tree: &StepTree) -> Named {
-    let solids = tree.flat.solids.iter();
-    solids
-        .map(|solid| (solid.shape.clone(), solid.name.clone()))
-        .collect()
-}
-
-/// The solids of `part` where the part has them.
-fn part_solids(tree: &StepTree, part: &FilePart) -> Result<Named, ImportError> {
-    let product = part.of(tree).ok_or(ImportError::MissingPart)?;
-    let TreeContent::Part { solids, .. } = &product.content else {
-        return Err(ImportError::MissingPart);
-    };
-    if solids.is_empty() {
-        return Err(ImportError::NoSolids);
+    /// The names of `solids`, by position until the file of `import` was replaced.
+    fn import_names(
+        &self,
+        import: &Import,
+        solids: &import::Solids,
+    ) -> Result<Vec<BodyNames>, ImportError> {
+        let shapes = || solids.iter().map(|(solid, _)| solid);
+        let Some(id) = import.names else {
+            let names = ImportNames::by_position(shapes());
+            return Ok(names.of(shapes()).ok_or(ImportError::Names)?.to_vec());
+        };
+        let file = self
+            .sources
+            .attachment(id)
+            .ok_or(ImportError::MissingFile)?;
+        let saved = ImportNames::saved_in(&file);
+        let names = saved.as_ref().as_ref().and_then(|names| names.of(shapes()));
+        Ok(names.ok_or(ImportError::Names)?.to_vec())
     }
-    solids
-        .iter()
-        .map(|solid| {
-            let shape = if part.scale.is_one() {
-                solid.clone()
-            } else {
-                let scaling = Transformation::scaling(part.scale.factor());
-                solid
-                    .transform_op(&scaling)
-                    .shape()
-                    .map_err(|_| ImportError::Kernel)?
-            };
-            Ok((shape, product.name.clone()))
-        })
-        .collect()
 }
 
 /// What `import` lacks of its file or reads wrong.
@@ -107,7 +93,7 @@ fn warnings(import: &Import, tree: &StepTree) -> Vec<String> {
     let mut messages = Vec::new();
     if tree.distorts && !import.placed_as_written {
         messages.push(
-            "The file mirrors or scales parts and they came in wrong. Import the file again to correct them."
+            "The file mirrors or scales parts and they came in wrong. Use Replace file\u{2026} with the same file to correct them."
                 .to_owned(),
         );
     }
@@ -133,27 +119,30 @@ fn warnings(import: &Import, tree: &StepTree) -> Vec<String> {
     messages
 }
 
-const fn imported(step: Uuid, kind: SubshapeKind, body: u32, index: u32) -> TopoName {
+const fn imported(step: Uuid, kind: SubshapeKind, name: FileName) -> TopoName {
     TopoName {
         step,
         kind,
-        tag: NameTag::Imported { body, index },
+        tag: NameTag::Imported {
+            body: name.body,
+            index: name.index,
+        },
         parents: vec![],
     }
 }
 
-/// Names every face, edge and vertex of `solid` by its position in it.
-fn name_solid(names: &mut NameRegistry, step: Uuid, body: u32, solid: &Shape) {
+/// Names every face, edge and vertex of `solid`.
+fn name_solid(names: &mut NameRegistry, step: Uuid, body: &BodyNames, solid: &Shape) {
     let faces = solid.faces().map(|f| Shape::from_face(&f));
     let edges = solid.edges().map(|e| Shape::from_edge(&e));
     let vertices = solid.vertices().map(|v| Shape::from_vertex(&v));
-    for (index, face) in (0..).zip(faces) {
-        names.insert(imported(step, SubshapeKind::Face, body, index), face);
+    for (name, face) in body.faces.iter().zip(faces) {
+        names.insert(imported(step, SubshapeKind::Face, name), face);
     }
-    for (index, edge) in (0..).zip(edges) {
-        names.insert(imported(step, SubshapeKind::Edge, body, index), edge);
+    for (name, edge) in body.edges.iter().zip(edges) {
+        names.insert(imported(step, SubshapeKind::Edge, name), edge);
     }
-    for (index, vertex) in (0..).zip(vertices) {
-        names.insert(imported(step, SubshapeKind::Vertex, body, index), vertex);
+    for (name, vertex) in body.vertices.iter().zip(vertices) {
+        names.insert(imported(step, SubshapeKind::Vertex, name), vertex);
     }
 }
