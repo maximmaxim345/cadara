@@ -352,6 +352,17 @@ fn a_waist_thinner_than_the_thickness_is_refused() {
     assert_refused(&inside(-5.0), error, volume);
 }
 
+#[test]
+fn a_solid_the_kernel_turns_inside_out_is_refused() {
+    let bulged = lofted(&[(3.0, 0.0), (20.0, 5.0), (3.0, 10.0)]);
+    let volume = bulged.volume();
+    // The kernel returns the body inside out, without its new faces, and calls it valid.
+    for thickness in [0.8, 1.1] {
+        let built = thickened(&bulged, thickness, ExtrudeMode::NewBody, |_, _| true);
+        assert_refused(&built, ThickenError::TooThick, volume);
+    }
+}
+
 /// The volume of a profile turned around the axis, given by radius and height.
 fn turned(profile: &[(f64, f64)]) -> f64 {
     let next = profile.iter().cycle().skip(1);
