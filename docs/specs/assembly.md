@@ -964,8 +964,9 @@ Making one:
   parts stay, or the largest part when none or all are grounded. A part held
   by a joint leaves along it with the parts joined onto it, another one
   along the axis of the assembly it lies farthest off the parts that stay.
-  Copies of one part leaving the same way share a step, spaced evenly when
-  they lie in line. Each goes as far as its box needs to clear the ones it
+  The copies of a pattern leave as the part they copy does, turned as they
+  are, and stay when it is grounded. Copies of one part leaving the same way
+  share a step, spaced evenly when they lie in line. Each goes as far as its box needs to clear the ones it
   passes, plus a tenth of the assembly's size, and the outermost parts come
   off first. It checks no collisions on the way, so a hinge in a housing
   needs a hand.
