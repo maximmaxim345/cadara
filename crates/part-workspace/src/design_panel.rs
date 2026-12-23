@@ -461,6 +461,10 @@ impl PartWorkspace {
                 if let Some(id) = selected {
                     return self.start_rename(&cx.read(), RenameTarget::Step(id));
                 }
+                if self.views.selected() {
+                    return self
+                        .update_views(cx, workspace_kit::views::ViewsMessage::RenameSelected);
+                }
             }
             TreeKey::Delete => {
                 if selected.is_some() {

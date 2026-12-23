@@ -85,10 +85,16 @@ fn branches() -> String {
     <project::BranchesModule as module::Module>::uuid().to_string()
 }
 
+fn render_setup() -> String {
+    <render_setup::RenderSetupModule as module::Module>::uuid().to_string()
+}
+
 /// The log as a saved project, every module at the version 1 it had when the log was written.
 fn saved(log: &[String]) -> Vec<u8> {
     let head = json!({
-        "modules": { modeling(): 1, assembly(): 1, branches(): 1, drawing(): 1 },
+        "modules": {
+            modeling(): 1, assembly(): 1, branches(): 1, render_setup(): 1, drawing(): 1,
+        },
         "uuid": "7e57da7a-0000-4000-8000-000000000001",
     })
     .to_string();
@@ -133,6 +139,8 @@ fn state(view: &project::ProjectView) -> Value {
             json!({ "id": id, "drawing": drawing.persistent })
         } else if let Some(list) = view.open_data_by_id::<project::BranchesModule>(id) {
             json!({ "id": id, "branches": list.persistent, "user": list.persistent_user })
+        } else if let Some(setup) = view.open_data_by_id::<render_setup::RenderSetupModule>(id) {
+            json!({ "id": id, "render_setup": setup.persistent })
         } else {
             panic!("data {id:?} is of no known module")
         }
@@ -457,6 +465,9 @@ fn trace_entry(seen: &Seen, entry: &Value) -> Result<(), String> {
             ("UserTransaction", m) if m == branches() => {
                 seen.trace::<project::OpenBranchArgs>(data).map(drop)
             }
+            ("Transaction", m) if m == render_setup() => seen
+                .trace::<render_setup::RenderSetupChange>(data)
+                .map(drop),
             _ => return Err(format!("{kind} of unknown module {module}")),
         };
         traced.map_err(|e| format!("{kind}: {e}"))?;
@@ -871,6 +882,9 @@ fn aim(log: &[Value], found: &mut [(Target, Value)]) {
     let joint = named(Target::Assembly, "AddJoint", Some("id"))
         .first()
         .cloned();
+    let explosion = named(Target::Assembly, "AddExplosion", Some("id"))
+        .first()
+        .cloned();
     let inline = named(Target::Assembly, "AddInlinePart", Some("data"))
         .first()
         .cloned();
@@ -917,6 +931,8 @@ fn aim(log: &[Value], found: &mut [(Target, Value)]) {
             (Target::Assembly, "RemoveInstance") => set(inner, instance.as_ref()),
             (Target::Assembly, "EditJoint") => set(&mut inner["id"], joint.as_ref()),
             (Target::Assembly, "RemoveJoint") => set(inner, joint.as_ref()),
+            (Target::Assembly, "EditExplosion") => set(&mut inner["id"], explosion.as_ref()),
+            (Target::Assembly, "RemoveExplosion") => set(inner, explosion.as_ref()),
             (Target::Assembly, "RenameInlinePart") => set(&mut inner["data"], inline.as_ref()),
             (Target::Assembly, "RemoveInlinePart") => set(inner, inline.as_ref()),
             (Target::Drawing, "AddView") => set(&mut inner["sheet"], sheet.as_ref()),
@@ -962,7 +978,12 @@ fn lines(log: &[Value], mut found: Vec<(Target, Value)>) -> Vec<String> {
     found.sort_by_key(|(_, v)| {
         matches!(
             kind(v),
-            "Delete" | "DeleteParameter" | "RemoveInstance" | "RemoveJoint" | "RemoveInlinePart"
+            "Delete"
+                | "DeleteParameter"
+                | "RemoveInstance"
+                | "RemoveJoint"
+                | "RemoveInlinePart"
+                | "RemoveExplosion"
         )
     });
     let lamport = last_lamport(log);
@@ -1141,6 +1162,11 @@ fn the_lines_of_version_1_replay_on_its_path_as_recorded_before_version_2() {
     let reg = modules::registry();
     let project =
         project::Project::from_bytes(&saved_version_1(&old), &reg).expect("the old lines load");
+    assert!(
+        project.load_reports().is_empty(),
+        "{:?}",
+        project.load_reports()
+    );
     let mut now = state(&project.create_view(&reg).expect("the old lines replay"));
     let outside = now
         .as_object_mut()

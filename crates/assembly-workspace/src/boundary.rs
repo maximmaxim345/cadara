@@ -2,6 +2,7 @@
 
 use crate::animation::AnimationMessage;
 use crate::dialogs::{edit_placement, evaluate, Batch, Number, UNITS};
+use crate::explode::ExplodeMessage;
 use crate::export::ExportMessage;
 use crate::joints::SnapField;
 use crate::panels::RowTarget;
@@ -22,7 +23,7 @@ use std::sync::Arc;
 use storage::recovery::KEPT_CHECKPOINTS;
 use uuid::Uuid;
 use workspace::{Embedding, History, Panels, Read, RestoreError, Workspace};
-use workspace_kit::analysis::{AnalysisMessage, InterferenceMessage, SectionEscape};
+use workspace_kit::analysis::{AnalysisMessage, Hold, InterferenceMessage, SectionEscape};
 use workspace_kit::history::KEEPS_CHANGES;
 use workspace_kit::ui::recovery::PREVIEW_HELD;
 
@@ -37,6 +38,7 @@ pub enum Message {
     /// A frame was drawn while the camera turns, or a menu row was hovered.
     Poll,
     Analysis(AnalysisMessage),
+    Views(workspace_kit::views::ViewsMessage),
     Animation(AnimationMessage),
     Export(ExportMessage),
     Picker(PickerMessage),
@@ -51,10 +53,15 @@ pub enum Message {
     Ground,
     /// Opens the Move dialog of the selected instance.
     Move,
+    /// Opens the Explode dialog on the selected parts.
+    Explode,
+    /// Shows the parts of an exploded view together again.
+    PutTogether,
     Params(workspace_kit::parameters::ParamMessage),
     ParamMenu(String, iced::Point),
     TogglePartsPanel,
     ToggleJointsPanel,
+    ToggleExplosionsPanel,
     ToggleSectionsPanel,
     ToggleParamsPanel,
     /// Opens the Parameters panel folded while the panels don't fit.
@@ -125,6 +132,7 @@ pub enum DraftMessage {
     /// Enter in the field of a part parameter: keeps a typed value, else accepts the dialog.
     SubmitOverride(Uuid),
     ResetOverride(Uuid),
+    Explode(ExplodeMessage),
 }
 
 #[derive(Debug, Clone)]
@@ -156,6 +164,11 @@ pub enum RowMessage {
     EndJointSelection,
     DeleteJoint(Uuid),
     HoverJoint(Option<Uuid>),
+    /// Shows the parts apart in an exploded view, or together when it shows.
+    ToggleExplosion(Uuid),
+    EditExplosion(Uuid),
+    DuplicateExplosion(Uuid),
+    DeleteExplosion(Uuid),
     StartRename(RowTarget),
     RenameInput(String),
     CommitRename,
@@ -165,12 +178,19 @@ pub enum RowMessage {
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct KeptDraft {
     pub draft: AssemblyDraft,
+    /// What the view showed apart when the Explode dialog opened, which the tab alone keeps.
+    #[serde(skip)]
+    pub before: Option<assembly_module::explosion::Exploded>,
 }
 
 impl KeptDraft {
     /// The open draft of `data` with its whole undo history.
     pub fn of(data: &DataView<AssemblyModule>) -> Option<Self> {
-        data.session_data.draft.clone().map(|draft| Self { draft })
+        let draft = data.session_data.draft.clone()?;
+        Some(Self {
+            draft,
+            before: None,
+        })
     }
 
     /// The draft with only the newest checkpoints the recovery file keeps.
@@ -185,6 +205,10 @@ impl KeptDraft {
     pub fn reopen(self, data: &DataView<AssemblyModule>, held: bool, cb: &mut ChangeBuilder) {
         let (mut draft, fits) = self.draft.rebased(data.persistent);
         draft.draft.preview = !held;
+        let exploded = crate::explode::shown_with(&draft.draft.item);
+        if exploded != data.session_data.exploded {
+            data.apply_session(SessionChange::Explode(exploded), cb);
+        }
         data.apply_session(SessionChange::OpenDraft(draft), cb);
         let notice = match (fits, held) {
             (true, false) => None,
@@ -226,7 +250,7 @@ impl AssemblyWorkspace {
             .occurrences
             .iter()
             .filter(|o| pair.contains(&o.id))
-            .flat_map(|o| super::joints::box_corners(o, occara::shape::Shape::bounding_box))
+            .flat_map(|o| super::joints::box_corners(o, |source| source.shape.bounding_box()))
             .collect();
         if !corners.is_empty() {
             workspace_kit::view_frame::request_moved_fit(
@@ -259,12 +283,14 @@ impl AssemblyWorkspace {
         use workspace_kit::parameters::ParamMessage as Param;
         use RowMessage as Row;
         match message {
+            Message::Views(views) => views.reads(),
             Message::Row(row) => matches!(
                 row,
                 Row::Select(_)
                     | Row::Open(_)
                     | Row::OpenPart(_)
                     | Row::ToggleHidden(_)
+                    | Row::ToggleExplosion(_)
                     | Row::SelectJoint(_)
                     | Row::EndJointSelection
                     | Row::HoverJoint(_)
@@ -293,6 +319,8 @@ impl AssemblyWorkspace {
                     | Message::TogglePartsPanel
                     | Message::ToggleJointsPanel
                     | Message::ToggleSectionsPanel
+                    | Message::ToggleExplosionsPanel
+                    | Message::PutTogether
                     | Message::ToggleParamsPanel
                     | Message::OpenParamsPanel
                     // The user's hint state in the library, not the project.
@@ -304,6 +332,19 @@ impl AssemblyWorkspace {
                     | Message::SectionOffset(_)
                     | Message::Select
             ),
+        }
+    }
+
+    /// Shows the parts together before `message` opens Measure or Interference, which compare
+    /// where they really stand.
+    fn join_for_analysis(&self, cx: &mut Cx<'_>, message: AnalysisMessage) {
+        if !self.analysis.opens(message) || Self::draft(&cx.read()).is_some() {
+            return;
+        }
+        match message {
+            AnalysisMessage::ToggleMeasure => Self::put_together(cx, "measure"),
+            AnalysisMessage::ToggleInterference => Self::put_together(cx, "find overlaps"),
+            _ => {}
         }
     }
 
@@ -333,11 +374,13 @@ impl AssemblyWorkspace {
                 return task;
             }
             Message::Analysis(message) => {
+                self.join_for_analysis(cx, message);
                 self.update_analysis(&cx.read(), message);
                 if let AnalysisMessage::ForceTouchDensity(forced) = message {
                     cx.request(workspace::Request::ForceTouchDensity(forced));
                 }
             }
+            Message::Views(message) => return self.update_views(cx, message),
             Message::Animation(message) => self.update_animation(cx, message),
             Message::Export(message) => self.update_export(cx, message),
             Message::Picker(message) => self.update_picker(cx, message),
@@ -359,34 +402,23 @@ impl AssemblyWorkspace {
             }
             Message::NewPart => self.new_part(cx),
             Message::AddJoint => self.add_joint(cx),
-            Message::Ground => {
-                if let Some(id) = Self::selected_instance(&cx.read()) {
-                    if Self::draft(&cx.read()).is_none() {
-                        self.toggle_ground(cx, id);
-                    }
-                }
-            }
+            Message::Ground => self.ground_selected(cx),
             Message::Move => {
                 if let Some(id) = Self::selected_instance(&cx.read()) {
                     self.move_instance(cx, id);
                 }
             }
-            Message::TogglePartsPanel => cx.shared.parts_collapsed = !cx.shared.parts_collapsed,
-            Message::ToggleJointsPanel => {
-                cx.shared.joints_collapsed = !cx.shared.joints_collapsed;
+            Message::Explode => self.open_explode(cx, None),
+            Message::PutTogether => Self::commit_session(cx, SessionChange::Explode(None)),
+            Message::ToggleExplosionsPanel => {
+                cx.shared.explosions_collapsed = !cx.shared.explosions_collapsed;
             }
+            Message::TogglePartsPanel => cx.shared.parts_collapsed = !cx.shared.parts_collapsed,
+            Message::ToggleJointsPanel => cx.shared.joints_collapsed = !cx.shared.joints_collapsed,
             Message::ToggleSectionsPanel => {
                 cx.shared.sections_collapsed = !cx.shared.sections_collapsed;
             }
-            Message::DismissJointIntro => {
-                cx.shared.joint_intro_dismissed = true;
-                let root = storage::layout::projects_root();
-                if let Err(e) = workspace_kit::ui::library::dismiss_joint_intro(&root) {
-                    cx.request(workspace::Request::FileError(format!(
-                        "Saving the dismissed hint failed. {e}"
-                    )));
-                }
-            }
+            Message::DismissJointIntro => Self::dismiss_joint_intro(cx),
             Message::Confirm => {
                 if let Some(source) = self.picker.as_ref().and_then(|p| p.selected) {
                     self.insert(cx, source);
@@ -408,6 +440,24 @@ impl AssemblyWorkspace {
             }
         }
         iced::Task::none()
+    }
+
+    /// Grounds the selected part or frees it, unless a dialog is open.
+    fn ground_selected(&self, cx: &mut Cx<'_>) {
+        let read = cx.read();
+        if let (Some(id), None) = (Self::selected_instance(&read), Self::draft(&read)) {
+            self.toggle_ground(cx, id);
+        }
+    }
+
+    fn dismiss_joint_intro(cx: &mut Cx<'_>) {
+        cx.shared.joint_intro_dismissed = true;
+        let root = storage::layout::projects_root();
+        if let Err(e) = workspace_kit::ui::library::dismiss_joint_intro(&root) {
+            cx.request(workspace::Request::FileError(format!(
+                "Saving the dismissed hint failed. {e}"
+            )));
+        }
     }
 
     fn update_draft(&mut self, cx: &mut Cx<'_>, message: DraftMessage) -> iced::Task<Message> {
@@ -499,11 +549,12 @@ impl AssemblyWorkspace {
                 self.accept_draft(cx);
             }
             DraftMessage::ResetOverride(id) => self.reset_override(cx, id),
+            DraftMessage::Explode(message) => self.update_explode(cx, message),
         }
         iced::Task::none()
     }
 
-    /// Esc backs out one level: an animation, a part or handle drag, the Export dialog, a menu or rename, the
+    /// Esc backs out one level: an animation, a part, handle or arrow drag, the Export dialog, a menu or rename, the
     /// picker, the Measure picks and panel, the Interference panel unless a draft hides it, the Section
     /// panel, the selection, the pick field, then an unchanged dialog. Only Cancel discards a
     /// changed draft, which Esc says. `false` when there was none of them.
@@ -511,6 +562,7 @@ impl AssemblyWorkspace {
         if self.stop_animation(cx)
             || Self::cancel_part_drag(cx)
             || self.cancel_manipulator_drag(cx)
+            || self.cancel_pull(cx)
             || workspace_kit::box_select::cancel_box(cx.viewport)
         {
             return true;
@@ -528,7 +580,11 @@ impl AssemblyWorkspace {
         {
             return true;
         }
-        if self.analysis.close_section_menu() || self.analysis.close_view_menu() {
+        if self.analysis.close_section_menu()
+            || self.analysis.close_view_menu()
+            || self.views.close_menu()
+            || self.views.cancel_rename()
+        {
             return true;
         }
         match self.analysis.escape_section(cx.viewport) {
@@ -558,6 +614,9 @@ impl AssemblyWorkspace {
         }
         if self.params.selected.take().is_some() {
             self.params.shown_uses.clear();
+            return true;
+        }
+        if std::mem::take(&mut self.explode.along_picks) {
             return true;
         }
         if self.field.is_some() {
@@ -932,6 +991,20 @@ impl AssemblyWorkspace {
                 } else {
                     icara::Fit::Invalid
                 }),
+                Tool::new(
+                    icara::Icon::Explode,
+                    "Explode",
+                    Self::draft_explosion(cx).is_some(),
+                    (free && self.placed_parts(cx) > 1).then_some(Message::Explode),
+                )
+                .search_names(&["exploded view", "take apart"])
+                .tip(if Self::draft_explosion(cx).is_some() {
+                    None
+                } else if free {
+                    (self.placed_parts(cx) < 2).then_some("Insert two parts to take them apart")
+                } else {
+                    busy_tip
+                }),
             ],
         );
         let inspect = icara::ToolGroup::new(
@@ -963,8 +1036,17 @@ impl AssemblyWorkspace {
                 .or_else(|| {
                     self.analysis
                         .section_menu(&Self::user(cx).sections, cx.viewport.bounds())
-                        .or_else(|| self.analysis.view_menu(cx.viewport, &cx.layout, false))
                         .map(|menu| menu.map(Message::Analysis))
+                        .or_else(|| self.views_menu(cx))
+                        .or_else(|| {
+                            self.analysis.view_menu(
+                                cx.viewport,
+                                &cx.layout,
+                                false,
+                                Self::views_menu_items(cx),
+                                Message::Analysis,
+                            )
+                        })
                 }),
             workspace_kit::view_frame::drag_label(cx.viewport, UNITS)
                 .or_else(|| Self::part_drag_label(cx)),
@@ -1036,6 +1118,7 @@ impl AssemblyWorkspace {
             side: [
                 Some(self.parts_panel(cx)),
                 Some(self.joints_panel(cx)),
+                self.explosions_panel(cx),
                 self.analysis.sections_panel(
                     &Self::user(cx).sections,
                     Self::draft(cx).is_some(),
@@ -1043,6 +1126,7 @@ impl AssemblyWorkspace {
                     Message::ToggleSectionsPanel,
                     Message::Analysis,
                 ),
+                self.views_panel(cx),
                 Some(self.parameters_panel(cx)),
             ]
             .into_iter()
@@ -1078,6 +1162,7 @@ impl AssemblyWorkspace {
         self.drop_stale_part_drag(cx);
         self.apply_offset_drop(cx);
         self.drop_typed_offset_under_drag(&cx.read());
+        self.apply_explode(cx);
         Self::apply_part_drag(cx);
         cx.viewport.update(cx.view.clone());
         self.cache.retain(cx.view);
@@ -1085,7 +1170,7 @@ impl AssemblyWorkspace {
             let read = cx.read();
             let draft = Self::draft(&read).map(|d| d.draft.item.id());
             let moved = draft.map_or_else(Vec::new, |id| {
-                self.moved_corners(&read, id, occara::shape::Shape::bounding_box)
+                self.moved_corners(&read, id, |source| source.shape.bounding_box())
             });
             if !moved.is_empty() {
                 workspace_kit::view_frame::request_moved_fit(
@@ -1100,17 +1185,24 @@ impl AssemblyWorkspace {
         self.frame_history_step(cx);
         self.sync_field(cx);
         self.sync_joint_draft(cx);
+        self.sync_explode(cx);
         self.sync_manipulator(&cx.read());
         self.sync_part_motions(&cx.read());
-        let drafting = Self::draft(&cx.read()).is_some();
         let dragging = Self::session(&cx.read()).drag.is_some()
             || cx
                 .viewport
                 .state
                 .plugin_state::<ModelingViewportState>()
                 .is_some_and(|s| s.tools.part_drag.is_some() || s.tools.manipulator_drag.is_some());
-        self.analysis
-            .sync_interference(cx.viewport, dragging, drafting);
+        let apart = self.sync_drawn_apart(&cx.read());
+        let hold = if Self::draft(&cx.read()).is_some() {
+            Some(Hold::Drafting)
+        } else if dragging {
+            Some(Hold::Dragging)
+        } else {
+            apart.then_some(Hold::Apart)
+        };
+        self.analysis.sync_interference(cx.viewport, hold);
         let key = (
             Self::draft(&cx.read()).map(|d| d.draft.item.id()),
             self.analysis.section_edited(),
@@ -1134,10 +1226,19 @@ impl AssemblyWorkspace {
         Self::sync_preview_guard(cx);
         let covered = Self::draft(&cx.read()).is_some();
         let cache = &self.cache;
+        let apart = Self::session(&cx.read()).exploded.is_some();
+        let built = |view: &_, data| cache.built_ready(view, data);
+        // A section cuts what shows, so the plane on a face goes with a part shown apart.
+        let shown = |view: &_, data| {
+            if apart {
+                let shown = cache.shown_ready(view, data);
+                shown.map(|shown| Arc::clone(shown.model()))
+            } else {
+                built(view, data)
+            }
+        };
         self.analysis
-            .sync_sections::<AssemblyModule, _>(cx, covered, UNITS, |view, data| {
-                cache.built_ready(view, data)
-            });
+            .sync_sections::<AssemblyModule, _>(cx, covered, UNITS, built, shown);
         self.analysis.sync_measure(cx.viewport);
         if self
             .renaming
@@ -1149,7 +1250,7 @@ impl AssemblyWorkspace {
         self.selected_joint = self.selected_joint(&cx.read());
     }
 
-    /// Once an undo or redo built, brings the parts it placed elsewhere into view when they lie under a panel, the suggestion bar or out of the view.
+    /// Once an undo, a redo or an exploded view built, brings the parts it shows elsewhere into view when they lie under a panel, the suggestion bar or out of the view, zooming out while the parts show apart.
     fn frame_history_step(&mut self, cx: &Cx<'_>) {
         if self.history_fit.is_none() {
             return;
@@ -1188,7 +1289,7 @@ impl AssemblyWorkspace {
             .occurrences
             .iter()
             .filter(|o| o.shown && !placed.contains(&(o.id, o.placement)))
-            .flat_map(|o| crate::joints::box_corners(o, occara::shape::Shape::bounding_box))
+            .flat_map(|o| crate::joints::box_corners(o, |source| source.shape.bounding_box()))
             .collect();
         if moved.is_empty() {
             return;
@@ -1201,6 +1302,7 @@ impl AssemblyWorkspace {
             ),
             pan_first: true,
             focus: moved,
+            zoom_out: Self::session(&read).exploded.is_some(),
             ..FitIfCovered::default()
         };
         cx.viewport
@@ -1243,6 +1345,9 @@ impl AssemblyWorkspace {
             RowTarget::Instance(id) => assembly.instance(id).is_some(),
             RowTarget::Joint(id) => assembly.joint(id).is_some(),
             RowTarget::Part(data) => assembly.parts().iter().any(|p| p.data == data),
+            RowTarget::Explosion(id) => assembly.explosion(id).is_some(),
+            RowTarget::Step(id) => Self::draft_explosion(cx)
+                .is_some_and(|explosion| explosion.steps.iter().any(|step| step.id == id)),
         }
     }
 }
@@ -1312,12 +1417,12 @@ impl Workspace for AssemblyWorkspace {
             undo_name: reopens.or_else(|| {
                 draft
                     .is_none()
-                    .then(|| Self::history_name(cx, false))
+                    .then(|| self.history_name(cx, false))
                     .flatten()
             }),
             redo_name: draft
                 .is_none()
-                .then(|| Self::history_name(cx, true))
+                .then(|| self.history_name(cx, true))
                 .flatten(),
             export: draft
                 .is_none()
@@ -1355,6 +1460,9 @@ impl Workspace for AssemblyWorkspace {
         }
         match key.as_ref() {
             Key::Named(Named::Enter) => Some(Message::Confirm),
+            Key::Named(Named::F2) if plain && self.views.selected() => Some(Message::Views(
+                workspace_kit::views::ViewsMessage::RenameSelected,
+            )),
             Key::Named(Named::Tab)
                 if !modifiers.shift()
                     && !modifiers.control()
@@ -1406,11 +1514,13 @@ impl Workspace for AssemblyWorkspace {
     fn undo(&mut self, cx: &mut Cx<'_>, redo: bool) -> Option<String> {
         self.stop_animation(cx);
         Self::cancel_part_drag(cx);
-        if self.confirm_delete.is_none() {
-            self.undo_redo(cx, redo)
-        } else {
-            None
+        self.cancel_pull(cx);
+        if self.confirm_delete.is_some() {
+            return None;
         }
+        let undone = self.undo_redo(cx, redo);
+        Self::close_deleted_explosion(cx);
+        undone
     }
 
     fn escape(&mut self, cx: &mut Cx<'_>) -> bool {
@@ -1418,7 +1528,7 @@ impl Workspace for AssemblyWorkspace {
     }
 
     fn change_name(&self, cx: &ViewCx<'_>, changes: &[project::Change]) -> Option<String> {
-        Self::changes_name(cx, changes)
+        self.changes_name(cx, changes)
     }
 
     fn reads_only(&self, message: &Message) -> bool {
@@ -1429,6 +1539,8 @@ impl Workspace for AssemblyWorkspace {
         self.menu.take().is_some()
             || self.params.menu.take().is_some()
             || self.analysis.close_section_menu()
+            || self.views.close_menu()
+            || self.views.cancel_rename()
     }
 
     fn enter(&mut self, cx: &mut Cx<'_>) {
@@ -1543,6 +1655,7 @@ const fn stops_animation(message: &Message) -> bool {
             | Message::Escape
             | Message::DialogResized(..)
             | Message::Row(RowMessage::HoverJoint(_))
+            | Message::Views(_)
             | Message::Analysis(
                 AnalysisMessage::FitView
                     | AnalysisMessage::LookAt

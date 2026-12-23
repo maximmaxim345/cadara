@@ -102,6 +102,8 @@ under "Departures".
 - The camera works as everywhere: orbit, pan, zoom, the view cube and
   `View ▾`. It works in the part's own coordinates, with the part where
   its placement sits, so `View ▾` Top looks down the part's Z.
+  Saving and recalling a named view works on the part's own views, as in
+  its own tab, and Back shows the Assembly's again.
 - The light follows the assembly: a part lights as it did in the
   Assembly a moment before, its placement turning the light into the
   part's axes. In the ray traced view the studio floor and the shadows

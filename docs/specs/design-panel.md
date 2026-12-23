@@ -18,7 +18,9 @@ target glyph used as visibility toggle, and the disconnected dot, bar and `↳`.
 
 Placement follows `modeling.png`: a single left column, 16 px from the window
 edge and 12 px below the header band, width 300 px (min 240, max 360 later
-with a drag handle). Title box, then Design, then Parts, 10 px apart. The
+with a drag handle). Title box, then Design, then Parts, 10 px apart.
+Sections and then Views sit between Design and Parts, each once it has a
+row (`section-measure.md`, `named-views.md` section 1). The
 Parts panel takes the remaining height and scrolls. Design grows with its
 content up to 55% of the column height, then scrolls.
 

@@ -180,6 +180,8 @@ enum Message {
     ImportProject,
     /// Saves the archive of the project at this path, or downloads it in the browser.
     ExportProject(std::path::PathBuf),
+    /// Copies this project with its history to a new one beside it and opens that.
+    SaveACopy(std::path::PathBuf),
     /// Writes the archive of the project at the first path to the second without asking.
     #[cfg(debug_driver)]
     ExportProjectTo(std::path::PathBuf, std::path::PathBuf),
@@ -451,6 +453,7 @@ impl App {
             Message::Tab(message) => self.update_tabs(message),
             Message::ImportProject => return self.import_project(),
             Message::ExportProject(path) => return self.export_project(&path),
+            Message::SaveACopy(path) => self.save_a_copy(&path),
             #[cfg(target_arch = "wasm32")]
             Message::ProjectArchived(file_name, archived, missing) => {
                 if let Some(bytes) = self.finish_export(archived, missing) {

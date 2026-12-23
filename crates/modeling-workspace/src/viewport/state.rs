@@ -320,7 +320,7 @@ pub struct Tools {
     pub value_handle: Option<super::value_handle::ValueHandle>,
     pub value_handle_hover: bool,
     pub value_drag: Option<super::value_handle::ValueDrag>,
-    /// The drag handles of the open sketch pattern dialog.
+    /// The drag handles of the open sketch pattern dialog or the arrows of the open Explode dialog.
     pub pattern_handles: Vec<super::value_handle::ValueHandle>,
     pub pattern_handle_hover: Option<super::value_handle::HandleTarget>,
     /// Whether the active sketch's regions built too slowly for a count drag to raise the count further.
@@ -412,6 +412,10 @@ pub struct Inbox {
     pub part_motions: Vec<(Uuid, super::part_drag::PartMotion)>,
     /// The selected part placed by one joint showing its handles, set by the application.
     pub joint_handles: Option<super::joint_handle::JointHandles>,
+    /// The arrows moving parts in the open Explode dialog, set by the application.
+    pub arrows: Vec<super::value_handle::ValueHandle>,
+    /// The axis field also takes the edges and faces of instances, set by the application.
+    pub axis_on_parts: bool,
     /// An assembly animation plays, set by the application: a click or tap stops it and picks nothing.
     pub animating: bool,
     /// The number of the drafted step that takes typing, whose handle shows where the walk placed one, set by the application.
@@ -972,6 +976,9 @@ impl ModelingViewportState {
     #[must_use]
     pub fn part_click_target(&self, name: &TopoName) -> Option<Uuid> {
         let step = name.step;
+        if self.inbox.pick_mode == PickMode::Parts {
+            return (name.tag == NameTag::Inserted).then_some(step);
+        }
         (self.inbox.pick_mode == PickMode::Normal
             && self.view.last_active_sketch.is_none()
             && name.tag == NameTag::Inserted
@@ -1098,6 +1105,109 @@ impl ModelingViewportState {
         self.move_view(rotation, translation);
     }
 
+    /// The view on screen as a named view keeps it: its camera and where the window showed it.
+    #[must_use]
+    pub fn named_view(&self) -> (SavedView, ViewPlace) {
+        let camera = &self.view.camera;
+        let size = self.inbox.view_size;
+        let whole = iced::Rectangle::with_size(size);
+        let free = self.free_rect(whole);
+        let shift = camera.lens_shift;
+        let aim = iced::Point::new(
+            shift.x.mul_add(0.5, 0.5) * size.width,
+            shift.y.mul_add(-0.5, 0.5) * size.height,
+        );
+        let place = ViewPlace {
+            frame: (free != whole).then_some([free.x, free.y, free.width, free.height]),
+            aim: (aim.distance(free.center()) > AIM_SLACK_PX).then_some([aim.x, aim.y]),
+        };
+        (self.view_of(camera), place)
+    }
+
+    /// Turns the camera to the named `view` saved at `place`, from the view's direction and in
+    /// its projection.
+    ///
+    /// In a window of the size it was saved in whose free area still holds the frame, it draws
+    /// as it did. Else the middle of the frame moves to the middle of the free area now, and the
+    /// view zooms out, never in, until it shows as much across and down as the frame did at the
+    /// point it looks at and every corner of the scene the frame showed.
+    pub fn recall_view(&mut self, view: &SavedView, place: ViewPlace) {
+        if self.view.last_active_sketch.is_some() {
+            return;
+        }
+        let from = self.view.camera.clone();
+        self.view.orthographic = view.orthographic;
+        self.view.had_body = true;
+        self.view.restored = None;
+        let size = self.inbox.view_size;
+        let window = iced::Rectangle::with_size(size);
+        let saved = view
+            .window
+            .filter(|[w, h]| *w > 0.0 && *h > 0.0)
+            .map_or(size, |[w, h]| iced::Size::new(w, h));
+        let frame = place
+            .frame
+            .filter(|[_, _, w, h]| *w > 0.0 && *h > 0.0)
+            .map_or_else(
+                || iced::Rectangle::with_size(saved),
+                |[x, y, width, height]| iced::Rectangle {
+                    x,
+                    y,
+                    width,
+                    height,
+                },
+            );
+        let aim = place.aim.map_or_else(|| frame.center(), iced::Point::from);
+        let free = self.free_rect(window);
+        self.show_view(view);
+        if (size.width - saved.width).abs() <= WINDOW_SLACK_PX
+            && (size.height - saved.height).abs() <= WINDOW_SLACK_PX
+            && holds(free, frame)
+        {
+            self.view.camera.aim_at(aim, size);
+        } else if free.width > 0.0 && free.height > 0.0 && saved.height > 0.0 {
+            let mut then = self.view.camera.clone();
+            then.aim_at(aim, saved);
+            let shows = |camera: &Camera, corner: glam::Vec3, window, area: iced::Rectangle| {
+                camera
+                    .world_to_screen(corner.to_array().map(f64::from), window)
+                    .is_some_and(|at| holds(area, iced::Rectangle::new(at, iced::Size::ZERO)))
+            };
+            let kept: Vec<glam::Vec3> = self
+                .view
+                .scene_bounds
+                .map(|(min, max)| {
+                    [min.x, max.x].into_iter().flat_map(move |x| {
+                        [min.y, max.y]
+                            .into_iter()
+                            .flat_map(move |y| [min.z, max.z].map(|z| glam::Vec3::new(x, y, z)))
+                    })
+                })
+                .into_iter()
+                .flatten()
+                .filter(|c| shows(&then, *c, iced::Rectangle::with_size(saved), frame))
+                .collect();
+            let across = frame.width / free.width;
+            let down = frame.height / free.height;
+            let mut scale = (across.max(down) * size.height / saved.height).max(1.0);
+            for _ in 0..RECALL_STEPS {
+                self.show_view(&SavedView {
+                    distance: view.distance * scale,
+                    ..*view
+                });
+                // Pixels now per pixel of the saved window, at the point the camera looks at.
+                let pixels = size.height / (saved.height * scale);
+                let camera = &mut self.view.camera;
+                camera.aim_at(free.center() + (aim - frame.center()) * pixels, size);
+                if kept.iter().all(|c| shows(camera, *c, window, free)) {
+                    break;
+                }
+                scale *= RECALL_STEP;
+            }
+        }
+        self.animate_to(from);
+    }
+
     /// Keeps the view on screen to show again when the sketch ends.
     pub fn enter_sketch(&mut self) {
         self.view.view_before_sketch =
@@ -1218,6 +1328,32 @@ impl ModelingViewportState {
 /// How much smaller a view may be than the one a view was saved in and still count as the same size.
 const WINDOW_SLACK_PX: f32 = 0.5;
 
+/// How far the point the camera looks at may lie from the center of the free area and still count
+/// as in it.
+const AIM_SLACK_PX: f32 = 0.05;
+
+/// How much a recall zooms out at a time while a corner of the scene its view showed is out of the
+/// free area, and how often at most, which is about seven times as far.
+const RECALL_STEP: f32 = 1.02;
+const RECALL_STEPS: usize = 100;
+
+/// Where a named view showed in the window it was saved in, in logical pixels of that window.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ViewPlace {
+    /// The free area (x, y, width, height), `None` for the whole view.
+    pub frame: Option<[f32; 4]>,
+    /// Where the point the camera looks at lay, `None` for the center of the free area.
+    pub aim: Option<[f32; 2]>,
+}
+
+/// Whether `inner` lies in `area`, up to the slack of a window's size.
+fn holds(area: iced::Rectangle, inner: iced::Rectangle) -> bool {
+    inner.x >= area.x - WINDOW_SLACK_PX
+        && inner.y >= area.y - WINDOW_SLACK_PX
+        && inner.x + inner.width <= area.x + area.width + WINDOW_SLACK_PX
+        && inner.y + inner.height <= area.y + area.height + WINDOW_SLACK_PX
+}
+
 /// Millimeters the shorter side of the free area spans in an empty sketch, at least and at most.
 const EMPTY_SKETCH_SPAN: (f32, f32) = (100.0, 200.0);
 
@@ -1269,6 +1405,8 @@ pub enum PickMode {
     Measure,
     /// Points on a reference image's plane, for calibrating its scale.
     Calibrate,
+    /// Whole instances, each click taking one or dropping it again.
+    Parts,
 }
 
 /// A face or edge picked for its snap point.
@@ -1282,7 +1420,8 @@ pub struct SnapPick {
 
 /// The instance `pick` lies on, `None` on the model's own geometry, and its
 /// reference in the names of the part it lies on.
-fn part_reference(pick: &SelectedPick, built: &BuiltModel) -> Option<(Option<Uuid>, TopoRef)> {
+#[must_use]
+pub fn part_reference(pick: &SelectedPick, built: &BuiltModel) -> Option<(Option<Uuid>, TopoRef)> {
     let name = &pick.name;
     if name.tag != NameTag::Inserted {
         return Some((None, pick.reference()));

@@ -182,7 +182,12 @@ pub fn assembly_instances(
         .occurrences
         .iter()
         .filter_map(|occurrence| {
-            let (location, product) = placed(view, &instances, occurrence)?;
+            // Where it really stands, also while an exploded view shows it apart.
+            let mut standing = occurrence.clone();
+            standing.placement = built
+                .placement(occurrence.id)
+                .unwrap_or(occurrence.placement);
+            let (location, product) = placed(view, &instances, &standing)?;
             Some(PlacedInstance {
                 listed: Listed {
                     id: occurrence.id,
@@ -196,8 +201,8 @@ pub fn assembly_instances(
         .collect())
 }
 
-/// The assembly `data` named after its document, holding its shown instances as the view
-/// places them.
+/// The assembly `data` named after its document, holding its shown instances where they really
+/// stand, also while an exploded view shows them apart.
 ///
 /// # Errors
 /// Returns [`ExportError`] while the assembly builds, when its build failed or when its

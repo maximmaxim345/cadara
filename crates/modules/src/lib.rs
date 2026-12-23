@@ -13,6 +13,7 @@ pub fn registry() -> project::ModuleRegistry {
     reg.register::<modeling_module::ModelingModule>();
     reg.register_references::<assembly_module::AssemblyModule>();
     reg.register_references::<drawing_module::DrawingModule>();
+    render_setup::register(&mut reg);
     reg
 }
 

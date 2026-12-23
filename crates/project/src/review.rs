@@ -1,0 +1,256 @@
+//! Competing writes to one field and the review items every peer derives from the log alone
+//! (`docs/specs/history-semantics.md` section 7).
+
+use crate::branch::BranchId;
+use crate::history::LogKey;
+use crate::module_data::ModuleRegistry;
+use crate::oplog::{Change, LogEntry, LogPayload, FIELD};
+use crate::replay::{self, State};
+use crate::rules::{History, Rules};
+use crate::{DataId, Project, ProjectViewError};
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
+/// An open review item: one field with competing writes no explicit choice settled.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReviewItem {
+    pub branch: BranchId,
+    pub data: DataId,
+    /// The field, as the module's field hook names it.
+    pub target: Value,
+    /// The competing writes, in key order. With the target and the kind they identify the item.
+    pub keys: Vec<LogKey>,
+    /// The value each competing write stores.
+    pub alternatives: Vec<(LogKey, Value)>,
+    /// The value the field holds now.
+    pub current: Option<Value>,
+}
+
+/// A choice for a review item that no longer matches what the open branch shows: the branch,
+/// the competing writes or the current value changed since the review showed it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("The item changed since the review showed it.")]
+pub struct StaleChoice;
+
+/// One write to a field: a transaction setting it, or the value of a choice.
+struct Write {
+    key: LogKey,
+    value: Value,
+    /// The competing writes a choice settles.
+    settles: Option<Vec<LogKey>>,
+}
+
+/// Whether the writer of `later` used `earlier` as input: `earlier` was effective on the branch
+/// of `later` at the history its writer had.
+fn precedes(rules: &Rules, earlier: &LogKey, later: &LogKey) -> bool {
+    let Some(branch) = rules.branch_of(later.session) else {
+        return false;
+    };
+    let history = rules.history_of(later);
+    history.contains(earlier) && rules.effective(branch, &history).contains(earlier)
+}
+
+/// The writes of each field among the effective entries of `branch` at `history`, leaving out
+/// entries of format version 1. Within one entry the last write of a field counts.
+fn writes(
+    rules: &Rules,
+    reg: &ModuleRegistry,
+    branch: BranchId,
+    history: &Rc<History>,
+) -> BTreeMap<(DataId, String), (Value, Vec<Write>)> {
+    let mut out: BTreeMap<(DataId, String), (Value, Vec<Write>)> = BTreeMap::new();
+    for key in rules.effective(branch, history).iter() {
+        let entry: &LogEntry = rules.entry(key);
+        let (Some(_), LogPayload::Changes(changes)) = (&entry.seen, &entry.payload) else {
+            continue;
+        };
+        let mut last: BTreeMap<(DataId, String), (Value, Write)> = BTreeMap::new();
+        for change in changes {
+            match change {
+                Change::Transaction { id, args } => {
+                    let Some((field_writes, _, _)) = reg.hooks(args.module).field_writes else {
+                        continue;
+                    };
+                    for write in field_writes(args) {
+                        last.insert(
+                            (*id, write.target.to_string()),
+                            (
+                                write.target,
+                                Write {
+                                    key: *key,
+                                    value: write.value,
+                                    settles: None,
+                                },
+                            ),
+                        );
+                    }
+                }
+                Change::Resolve {
+                    kind,
+                    id: Some(id),
+                    target: Some(target),
+                    settles,
+                    args: Some(args),
+                } if kind == FIELD => {
+                    let Some((field_writes, _, _)) = reg.hooks(args.module).field_writes else {
+                        continue;
+                    };
+                    let Some(write) = field_writes(args).into_iter().find(|w| w.target == *target)
+                    else {
+                        continue;
+                    };
+                    last.insert(
+                        (*id, target.to_string()),
+                        (
+                            target.clone(),
+                            Write {
+                                key: *key,
+                                value: write.value,
+                                settles: Some(settles.clone()),
+                            },
+                        ),
+                    );
+                }
+                _ => {}
+            }
+        }
+        for (field, (target, write)) in last {
+            out.entry(field)
+                .or_insert_with(|| (target, Vec::new()))
+                .1
+                .push(write);
+        }
+    }
+    out
+}
+
+/// The open review items of `branch` at `history`, which shows `state`, sorted by data and
+/// field. Data that no longer exists and project wide data get none.
+fn items(
+    rules: &Rules,
+    reg: &ModuleRegistry,
+    branch: BranchId,
+    history: &Rc<History>,
+    state: &State,
+) -> Vec<ReviewItem> {
+    let wide = rules.wide_ids(history);
+    let mut items = Vec::new();
+    for ((data, _), (target, writes)) in writes(rules, reg, branch, history) {
+        let Some(current_data) = state.data.get(&data) else {
+            continue;
+        };
+        if wide.contains(&data) {
+            continue;
+        }
+        let n = writes.len();
+        let before = |i: usize, j: usize| precedes(rules, &writes[i].key, &writes[j].key);
+        let apart = |i: usize, j: usize| i != j && !before(i, j) && !before(j, i);
+        // The newest write of each line of edits that competes with `i`.
+        let rivals = |i: usize| -> Vec<usize> {
+            let concurrent: Vec<usize> = (0..n).filter(|&j| apart(i, j)).collect();
+            concurrent
+                .iter()
+                .copied()
+                .filter(|&j| !concurrent.iter().any(|&k| k != j && before(j, k)))
+                .collect()
+        };
+        let rivals: Vec<Vec<usize>> = (0..n).map(rivals).collect();
+        let mut keys: Vec<LogKey> = Vec::new();
+        for i in 0..n {
+            for &j in &rivals[i] {
+                if j <= i || !rivals[j].contains(&i) || writes[i].value == writes[j].value {
+                    continue;
+                }
+                let settled = writes.iter().any(|w| {
+                    w.settles
+                        .as_ref()
+                        .is_some_and(|s| s.contains(&writes[i].key) && s.contains(&writes[j].key))
+                });
+                if !settled {
+                    keys.push(writes[i].key);
+                    keys.push(writes[j].key);
+                }
+            }
+        }
+        if keys.is_empty() {
+            continue;
+        }
+        keys.sort();
+        keys.dedup();
+        let alternatives = keys
+            .iter()
+            .filter_map(|k| {
+                let write = writes.iter().find(|w| w.key == *k)?;
+                Some((*k, write.value.clone()))
+            })
+            .collect();
+        let current = reg
+            .hooks(current_data.module)
+            .field_writes
+            .and_then(|(_, _, field_value)| field_value(current_data, &target));
+        items.push(ReviewItem {
+            branch,
+            data,
+            target,
+            keys,
+            alternatives,
+            current,
+        });
+    }
+    items
+}
+
+impl Project {
+    /// The open review items of `branch`: fields that writers who had not seen each other's
+    /// edits set to different values, and no choice settled.
+    ///
+    /// # Errors
+    /// Returns an error if a module the log uses is not registered.
+    pub fn review_items(
+        &self,
+        reg: &ModuleRegistry,
+        branch: BranchId,
+    ) -> Result<Vec<ReviewItem>, ProjectViewError> {
+        let rules = Rules::new(&self.log, reg);
+        let history = rules.up_to(crate::replay::Upto::Tip);
+        let state = replay::state_at(&rules, reg, self.user, branch, &history)?;
+        Ok(items(&rules, reg, branch, &history, &state))
+    }
+
+    /// Settles `item` of the open branch with `value`, in one undoable entry of the scope of its
+    /// data, once the open branch still shows the item as it is.
+    ///
+    /// # Errors
+    /// Returns [`StaleChoice`] when the branch, the competing writes or the current value
+    /// changed since the review showed the item, or the module can not write the value.
+    pub fn choose(
+        &mut self,
+        reg: &ModuleRegistry,
+        item: &ReviewItem,
+        value: &Value,
+    ) -> Result<LogKey, StaleChoice> {
+        if self.write_refusal().is_some()
+            || item.branch != self.branch
+            || !self
+                .review_items(reg, self.branch)
+                .is_ok_and(|items| items.contains(item))
+        {
+            return Err(StaleChoice);
+        }
+        let view = self.create_view(reg).map_err(|_| StaleChoice)?;
+        let data = view.data.get(&item.data).ok_or(StaleChoice)?;
+        let (_, write_field, _) = reg.hooks(data.module).field_writes.ok_or(StaleChoice)?;
+        let args = write_field(data, &item.target, value).ok_or(StaleChoice)?;
+        Ok(self.write_entry(
+            Some(item.data),
+            LogPayload::Changes(vec![Change::Resolve {
+                kind: FIELD.to_string(),
+                id: Some(item.data),
+                target: Some(item.target.clone()),
+                settles: item.keys.clone(),
+                args: Some(args),
+            }]),
+        ))
+    }
+}

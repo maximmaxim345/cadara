@@ -43,6 +43,7 @@ mod tool_fit;
 mod toolbar;
 mod value_box;
 mod view_controls;
+mod views;
 
 mod boundary;
 mod refresh;
@@ -108,6 +109,8 @@ pub struct PartWorkspace {
     renaming: Option<crate::design_panel::Renaming>,
     /// The Section and Measure tools.
     analysis: workspace_kit::analysis::Analysis,
+    /// The Views panel: its row menu and the name being typed.
+    views: workspace_kit::views::Views,
     /// Sketch draft waiting for a plane picked in the view.
     plane_pick: Option<crate::sketch_plane::PlanePick>,
     /// Typed text of the sketch dialog's offset field.
@@ -239,6 +242,7 @@ impl PartWorkspace {
             tree_focused: false,
             renaming: None,
             analysis: workspace_kit::analysis::Analysis::default(),
+            views: workspace_kit::views::Views::default(),
             plane_pick: None,
             offset_input: String::new(),
             construction_armed: false,

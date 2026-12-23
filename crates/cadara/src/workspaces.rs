@@ -33,14 +33,15 @@ pub fn kind_of(module: ModuleId) -> Option<Kind> {
     kinds().of(module)
 }
 
-/// The drafts open in `view`, as the workspaces of the shell keep them.
+/// The drafts open in `view` of `branch`, as the workspaces of the shell keep them.
 ///
 /// # Errors
 /// Returns the [`serde_json::Error`] of a draft that fails to serialize.
 pub fn shell_drafts(
     view: &project::ProjectView,
+    branch: project::BranchId,
 ) -> Result<Vec<storage::recovery::KeptDraft>, serde_json::Error> {
-    workspace_kit::ui::recovery::kept_drafts(&kinds(), view)
+    workspace_kit::ui::recovery::kept_drafts(&kinds(), view, branch)
 }
 
 /// Pointer events of the workspaces, for events the debug driver replays.
@@ -186,6 +187,7 @@ impl App {
                     .update(self.page(), crate::layout::SheetMessage::Set(false));
             }
             Request::ShowView if self.page().small() => self.show_panels(false),
+            Request::ShowPanels => self.show_panels(true),
             Request::ShowDialogInputs | Request::ShowView => {}
             Request::HideDialogPopover => self.sheet.chip_open = false,
             Request::EditInPlace { instance } => self.edit_in_place(instance),

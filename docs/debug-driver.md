@@ -66,7 +66,7 @@ those lines drawn):
   hands them, and the widgets under an overlay see no cursor; `uitouch`
   reaches them the same way.
 - `key NAME [cmd|ctrl|shift]...`: key press (`Escape`, `Delete`,
-  `Backspace`, `Enter`, `Tab`, `ArrowUp`, `ArrowDown`, `Space` (which
+  `Backspace`, `Enter`, `Tab`, `ArrowUp`, `ArrowDown`, `F2`, `Space` (which
   types a space into a focused field), or a character,
   e.g. `key f`) replayed into the
   whole widget tree, then to the app's shortcuts when no widget captured it.
@@ -705,7 +705,8 @@ name fields (`_` types a space), `msg leavedraft` (a press outside the field
 of a new collection, project or folder, or of a collection being renamed), `msg search:<text>`, `msg searchdown` and
 `msg searchenter` for the header search. `msg exportproject:<n>:<path>`
 writes the `.cadara` archive of the n-th listed project to `path` without
-the save dialog, and `msg importproject:<path>` imports a `.cadara` archive
+the save dialog, `msg copyproject:<n>` chooses its `Save a copy`, and
+`msg importproject:<path>` imports a `.cadara` archive
 without the picker. `msg quit` closes the window like the close button,
 writing pending changes and open drafts first. `msg importstep:<path>`
 imports a STEP file as a new document in the shown project and folder,
@@ -931,6 +932,23 @@ janimate` toggles the Joint dialog's Animate, `msg stopanimation` stops
 (the suggestion bar's Stop). A click or tap in the view, `key Escape` and
 any other action stop it too.
 
+`msg explode` opens the Explode dialog with the selected parts,
+`msg explode:<n>` the n-th exploded view, counted from 0 in the Exploded
+views panel. In the dialog `msg part:<n>` and clicks on parts take parts
+into the open step or out of it, `msg along:<x|y|z>` sets the direction,
+`msg along` picks it from an edge or face (again stops picking), `msg flip`
+turns it, `msg value:distance=<mm>` types the distance, `msg nextstep`
+starts a step, `msg step:<n>` opens one, and `msg stepup:<n>`,
+`msg stepdown:<n>`, `msg stepdelete:<n>` and `msg stepmenu:<n>` are its
+row menu. The arrows drag with `move`/`press`/`move`/`release`, and `dump`
+logs where each one is grabbed. `msg explosioneye:<n>` clicks an eye,
+`msg explosionmenu:<n>` opens a row's menu, and `msg explosioncopy:<n>`,
+`msg explosionrename:<n>` and `msg explosiondelete:<n>` are its actions.
+`msg puttogether` is the suggestion bar's `Put together`. `dump` logs each
+exploded view with its steps, whether it shows and up to which step
+(`debug dump exploded view: ...`), and the arrows (`debug dump explode
+arrow: ...`).
+
 `dump` logs each instance with its grounding, freedom (`held`, `free`,
 `turns`, `slides`, `turns+slides`), placement, world bounds, stored
 overrides and the Parts row note they give, and errors, each
@@ -1079,6 +1097,21 @@ pairs=2/2 compared=2 ... overlaps=[Block+Pin:785.398163] touching=1`).
 
 Section, Measure, `msg fit`, `msg projection` and `msg view:` work the same
 in Part and Assembly tabs (`crates/workspace-kit/src/analysis.rs`).
+
+Named views (`docs/specs/named-views.md`) work the same in Part and
+Assembly tabs (`crates/workspace-kit/src/views.rs`) and act on a view by
+the name its row shows: `msg saveview` saves what the view shows as the
+next "View N" and opens its name for typing, `msg recallview:<name>`
+recalls it into the free area of the window now, `msg updateview:<name>`
+saves what the view shows into it, `msg renameview:<name>=<new>` renames
+it, `msg deleteview:<name>` deletes it and `msg viewsmenu:<name>` opens its
+row menu. In a sketch they do nothing, as the greyed entries. `dump` logs
+the views of the document (`debug dump views: owns=true setup=<id>
+owner=Some(<document>) last_number=3 views=3 renaming=None`), one line per
+view with its stored content (`debug dump view: Iso id=<id>
+content={"camera":{...},"lens":0.61086524,"frame":[326.0,140.0,944.0,658.0],"shown":{...}}`)
+and what the user sees now in the same terms (`debug dump view user:
+camera={...} shown={...}`). An inline part's tab logs `owns=false`.
 
 `msg export` opens the Export dialog and `msg cancel` closes it like its
 Cancel, `msg export:<step|stl|3mf|obj|dxf>:<path>`

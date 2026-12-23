@@ -82,6 +82,11 @@ impl PartWorkspace {
                 workspace_kit::analysis::AnalysisMessage::Section(_)
                 | workspace_kit::analysis::AnalysisMessage::ToggleMeasure,
             ) if confirming_delete => Some(iced::Task::none()),
+            Message::Step(StepMessage::TreeKey(design_panel::TreeKey::Rename))
+                if !self.tree_focused && self.renaming.is_none() && self.views.selected() =>
+            {
+                Some(self.update_views(cx, workspace_kit::views::ViewsMessage::RenameSelected))
+            }
             Message::Step(StepMessage::TreeKey(_))
                 if !self.tree_focused || self.renaming.is_some() =>
             {
@@ -257,7 +262,11 @@ impl PartWorkspace {
             self.params.edit = None;
         } else if self.params.selected.is_some() {
             self.clear_parameter_selection();
-        } else if !self.analysis.close_section_menu() && !self.analysis.close_view_menu() {
+        } else if !self.analysis.close_section_menu()
+            && !self.analysis.close_view_menu()
+            && !self.views.close_menu()
+            && !self.views.cancel_rename()
+        {
             match self.analysis.escape_section(cx.viewport) {
                 SectionEscape::KeptChanges => self.notify(KEEPS_CHANGES.into()),
                 SectionEscape::BackedOut => {}

@@ -109,7 +109,8 @@ impl BoxMode {
             | PickMode::Regions
             | PickMode::Profiles
             | PickMode::Curves
-            | PickMode::Points) => Some(Self::Field(mode)),
+            | PickMode::Points
+            | PickMode::Parts) => Some(Self::Field(mode)),
             PickMode::Off
             | PickMode::Plane
             | PickMode::Axis
@@ -128,6 +129,11 @@ impl BoxMode {
 
     const fn edges(self) -> bool {
         matches!(self, Self::Select | Self::Field(PickMode::Edges))
+    }
+
+    /// Whether it takes the instances of an assembly as whole parts.
+    const fn parts(self) -> bool {
+        matches!(self, Self::Select | Self::Field(PickMode::Parts))
     }
 }
 
@@ -181,7 +187,8 @@ impl BoxDrag {
         let view = Projector::new(&state.view.camera, bounds);
         let clip = state.clip(mesh);
         let mut items = Vec::new();
-        let grid = (mode.faces() || mode.edges()).then(|| Grid::new(&view, mesh, clip));
+        let grid =
+            (mode.faces() || mode.edges() || mode.parts()).then(|| Grid::new(&view, mesh, clip));
         if let Some(grid) = &grid {
             model_items(&mut items, mode, &view, mesh, grid, clip);
         }
@@ -677,7 +684,7 @@ fn model_items(
     let mut parts: Vec<Item> = Vec::new();
     for (index, face) in mesh.faces.iter().enumerate() {
         let placed = face.name.tag == NameTag::Inserted;
-        let item = if placed && mode == BoxMode::Select {
+        let item = if placed && mode.parts() {
             let part = face.name.step;
             if let Some(at) = parts
                 .iter()

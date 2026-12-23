@@ -12,6 +12,7 @@ mod debug;
 mod dialogs;
 mod document;
 mod drag;
+mod explode;
 mod export;
 mod in_place;
 mod inline;
@@ -23,6 +24,7 @@ mod panels;
 mod parameters;
 mod picker;
 mod suggestions;
+mod views;
 
 pub use boundary::{Message, PickerMessage, OPEN_DIALOG_TIP};
 pub use picker::placeable;
@@ -41,6 +43,8 @@ pub struct AssemblyWorkspace {
     data: project::DataId,
     cache: Arc<model_cache::ModelCache>,
     analysis: workspace_kit::analysis::Analysis,
+    /// The Views panel: its row menu and the name being typed.
+    views: workspace_kit::views::Views,
     /// The open Insert picker.
     picker: Option<picker::InsertPicker>,
     /// The open Export dialog.
@@ -49,7 +53,7 @@ pub struct AssemblyWorkspace {
     outlines: workspace_kit::export::OutlineCache,
     /// Open row menu and where it opens.
     menu: Option<(panels::RowTarget, iced::Point)>,
-    /// Inline rename in progress in the Parts or Joints panel.
+    /// Inline rename in progress in the Parts, Joints or Exploded views panel.
     renaming: Option<(panels::RowTarget, String)>,
     /// Instance waiting for the confirmation to delete it with its joints, or inline part with its instances.
     confirm_delete: Option<panels::RowTarget>,
@@ -69,7 +73,7 @@ pub struct AssemblyWorkspace {
     typed_number: Option<dialogs::Number>,
     /// The text of what the draft held for `typed_number` when typing into it started.
     typed_from: Option<String>,
-    /// The Offset text when typing into the offset arrow's value box started, while it is typed into.
+    /// The text of its number when typing into the value box of the dialog's arrow started, while it is typed into.
     offset_box: Option<String>,
     /// Text typed into the open dialog's parameter fields, by parameter id.
     typed_overrides: BTreeMap<Uuid, String>,
@@ -100,10 +104,14 @@ pub struct AssemblyWorkspace {
     handle_draft: Option<Uuid>,
     /// The joint draft just got both snaps, so the view keeps the parts it joins in view once it shows them.
     joined_fit: bool,
-    /// Where the parts were placed before an undo or redo, so the view brings the parts it placed elsewhere into view once they build.
+    /// Where the parts showed before an undo or redo or an exploded view, so the view brings the parts shown elsewhere into view once they build.
     history_fit: Option<Vec<(Uuid, nalgebra::Isometry3<f64>)>>,
     /// The joints playing through their motion.
     animation: Option<animation::Animation>,
+    /// What the Explode dialog keeps beside its draft.
+    explode: explode::ExplodeDialog,
+    /// The view still draws the parts where an exploded view put them.
+    drawn_apart: bool,
     params: parameters::ParamsUi,
 }
 
@@ -114,6 +122,7 @@ impl AssemblyWorkspace {
             data,
             cache,
             analysis: workspace_kit::analysis::Analysis::default(),
+            views: workspace_kit::views::Views::default(),
             picker: None,
             export: None,
             outlines: workspace_kit::export::OutlineCache::default(),
@@ -144,6 +153,8 @@ impl AssemblyWorkspace {
             history_fit: None,
             handle_draft: None,
             animation: None,
+            explode: explode::ExplodeDialog::default(),
+            drawn_apart: false,
             params: parameters::ParamsUi::default(),
         }
     }
@@ -159,6 +170,8 @@ pub struct Shared {
     pub parts_collapsed: bool,
     /// Joints panel collapsed to its heading.
     pub joints_collapsed: bool,
+    /// Exploded views panel collapsed to its heading.
+    pub explosions_collapsed: bool,
     /// Sections panel collapsed to its heading.
     pub sections_collapsed: bool,
     /// Parameters panel collapsed to its heading.
@@ -169,6 +182,6 @@ pub struct Shared {
     pub joint_intro_dismissed: bool,
     /// Drafts whose preview crashed the app or still waits for its first drawn build, shared with the Part workspace.
     pub preview_guards: workspace_kit::ui::recovery::PreviewGuards,
-    /// Names of the parts and joints this session deleted, by id, for the Undo tip that brings them back.
+    /// Names of the parts, joints and exploded views this session deleted, by id, for the Undo tip that brings them back.
     pub deleted_names: std::collections::HashMap<Uuid, String>,
 }

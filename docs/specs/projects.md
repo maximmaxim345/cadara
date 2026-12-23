@@ -59,7 +59,11 @@ responsive grid (3 columns on Wide, 2 on Medium and Compact, 1 on Phone,
   follows each change of the project at once: a document created, deleted,
   restored by Undo, renamed or moved on the project page changes its count
   and thumbnail on the way back home. Click opens the project page. Right-click: `Open`, `Rename`, `Move to collection ▸`,
-  `Remove from recents`, `Delete`. Delete asks first, naming the project
+  `Export project…`, `Save a copy`, `Remove from recents`, `Delete`. `Save a
+  copy`, also on the project page under `Export project…`, makes an
+  independent project `<name> (<YYYY-MM-DD HH-MM>)` beside it with the whole
+  history and opens it. It also works for a project that takes no more
+  changes (`saved-format.md` section 14.11), and leaves open drafts behind. Delete asks first, naming the project
   and how many documents it holds, moves its folder to the Trash (on the
   web it removes it, and the confirm says it can't be undone), closes its
   tabs and drops it from the recents and the page history. A project that

@@ -96,6 +96,9 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
 - The active selection field of a dialog sets `PickMode` (`Edges`,
   `Faces`, `Regions`, ...) to restrict what clicks toggle, and a dialog
   without one sets `Off`.
+- While `Parts` picks, in the Explode dialog of an Assembly, a click takes
+  the whole placed part under the cursor, or drops it when it is taken,
+  and an arrow in front of a part takes the press.
 - While `Edges` picks the nearest edge within the edge zone wins, a face
   standing for its edges only where no edge is near or from the pick list.
 - While `Faces` picks the face under the cursor wins also inside its
@@ -192,6 +195,8 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   cylinder's or cone's axis), a datum plane's normal or an origin axis,
   which show in the view while it picks and sit as X, Y and Z buttons
   under it.
+- The Along field of an exploded view's step takes the edges and faces of
+  placed parts (`assembly.md` section 12).
 - The axis under the cursor names itself, one pick fills the field and
   ends picking, and Flip runs the axis the other way until another axis is
   picked.

@@ -231,7 +231,8 @@ impl AssemblyWorkspace {
         cancelled
     }
 
-    /// Whether presses in the view reach the parts: no dialog, field, menu, Measure, Section or animation takes them.
+    /// Whether presses in the view reach the parts: no dialog, field, menu, Measure, Section or animation takes them,
+    /// and no exploded view shows them away from where they stand.
     pub(crate) fn parts_take_presses(&self, cx: &ViewCx<'_>) -> bool {
         Self::draft(cx).is_none()
             && self.field.is_none()
@@ -241,6 +242,7 @@ impl AssemblyWorkspace {
             && !self.analysis.measuring()
             && !self.analysis.section_shown()
             && self.animation.is_none()
+            && Self::session(cx).exploded.is_none()
     }
 
     /// How each part that can move drags, none while a dialog, field, menu or analysis takes presses.

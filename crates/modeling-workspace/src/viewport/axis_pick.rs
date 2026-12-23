@@ -72,7 +72,9 @@ pub fn axis_at(
         return Some(AxisCandidate::SketchLine { sketch, entity });
     }
     let clip = state.clip(mesh);
-    let own = |name: &modeling_module::topo::name::TopoName| name.tag != NameTag::Inserted;
+    let own = |name: &modeling_module::topo::name::TopoName| {
+        state.inbox.axis_on_parts || name.tag != NameTag::Inserted
+    };
     let to_pick = |hit: super::picking::PickHit| SelectedPick {
         name: hit.name,
         kind: hit.kind,

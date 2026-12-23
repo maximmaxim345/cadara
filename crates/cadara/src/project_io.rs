@@ -44,6 +44,8 @@ pub enum EditProjectError<E> {
     #[error("The project is not open.")]
     NotOpen,
     #[error(transparent)]
+    Refused(#[from] project::WriteRefusal),
+    #[error(transparent)]
     Edit(E),
 }
 
@@ -357,6 +359,16 @@ impl App {
         let joined = project::Project::load(stored, &reg)
             .map_err(|e| e.to_string())
             .and_then(|loaded| {
+                // An entry the merge leaves out would be lost with the next write, so try it first.
+                let mut trial = project.fork_replica(project::UserId::local());
+                trial
+                    .merge_remote(&loaded.project, &reg)
+                    .map_err(|e| e.to_string())?;
+                let held: std::collections::HashSet<_> =
+                    trial.log().iter().map(project::LogEntry::key).collect();
+                if !loaded.project.log().iter().all(|e| held.contains(&e.key())) {
+                    return Err("Some of its changes do not fit the rest of the project.".into());
+                }
                 project
                     .merge_remote(&loaded.project, &reg)
                     .map(|()| loaded.upgraded)
@@ -390,6 +402,13 @@ impl App {
                 .into(),
             ErrorOn::Notice,
         );
+    }
+
+    /// The autosave of every open project.
+    fn autosaves(&self) -> impl Iterator<Item = &storage::files::Autosave> {
+        self.autosave
+            .iter()
+            .chain(self.open_projects.iter().map(|open| &open.autosave))
     }
 
     /// The open projects with changes autosave could not store, beyond per-user state like the
@@ -427,16 +446,26 @@ impl App {
         }
         let mut kept = true;
         for path in unsaved {
-            let Some((project, _)) = self.project_of(&path) else {
+            let Some((project, view)) = self.project_of(&path) else {
                 continue;
             };
             let target = copy_beside(&path);
             match storage::files::create_project_folder(&target, project, &self.reg) {
-                Ok(()) => log::warn!(
-                    "kept the changes autosave could not store in {} as {}",
-                    path.display(),
-                    target.display()
-                ),
+                Ok(()) => {
+                    log::warn!(
+                        "kept the changes autosave could not store in {} as {}",
+                        path.display(),
+                        target.display()
+                    );
+                    let drafts = self
+                        .autosaves()
+                        .find(|autosave| autosave.path() == path)
+                        .map(|autosave| autosave.copy_at(target, project))
+                        .map_or(Ok(()), |mut copy| copy.flush(project, view, &self.reg));
+                    if let Err(e) = drafts {
+                        log::error!("keeping the drafts of the copy failed: {e}");
+                    }
+                }
                 Err(e) => {
                     log::error!(
                         "keeping the unsaved changes of {} failed: {e}",
@@ -474,9 +503,7 @@ impl App {
     /// Ends the banner of a failed save, unless a project's writes are still held back since
     /// another window replaced its log and joining it failed.
     fn end_save_error(&mut self) {
-        let held = self.autosave.iter().any(storage::files::Autosave::held)
-            || self.open_projects.iter().any(|open| open.autosave.held());
-        if held {
+        if self.autosaves().any(storage::files::Autosave::held) {
             return;
         }
         self.close_refused = false;
@@ -553,10 +580,15 @@ impl App {
             return true;
         }
         match self.read_project(path) {
-            Ok((mut project, mut view, stored, upgraded)) => {
+            Ok((mut project, _, stored, upgraded)) => {
                 // Undo must not unwind the load itself.
                 project.reset_session();
+                let stored_len = project.log_len();
+                storage::beside::read(path, &mut project, &self.reg);
+                // Reopening a draft starts a session too, which is no reason to write the log.
+                let joined = project.log_len() != stored_len;
                 let mut kept = Vec::new();
+                let mut dropped = Vec::new();
                 match storage::recovery::read(path, &self.reg) {
                     Ok(read) => {
                         kept.clone_from(&read);
@@ -570,18 +602,19 @@ impl App {
                         );
                         if let Err(e) = reopened {
                             self.report_file_error(e.to_string());
+                            dropped = e.dropped;
                         }
-                        view = Arc::new(
-                            project
-                                .create_view(&self.reg)
-                                .expect("modules of a loaded project are registered"),
-                        );
                     }
                     Err(e) => {
                         log::error!("reading the kept drafts failed: {e}");
                         self.report_file_error(format!("Reopening a step dialog failed. {e}"));
                     }
                 }
+                let view = Arc::new(
+                    project
+                        .create_view(&self.reg)
+                        .expect("modules of a loaded project are registered"),
+                );
                 // Only later edits write back: opening alone leaves the file as is.
                 let mut autosave = storage::files::Autosave::opened(
                     path.to_path_buf(),
@@ -590,7 +623,10 @@ impl App {
                     &stored,
                     upgraded,
                 );
-                autosave.note_kept(kept);
+                autosave.note_kept(kept, &dropped);
+                if joined {
+                    autosave.note_joined(stored_len);
+                }
                 let root = storage::layout::projects_root();
                 for id in project.missing_attachments() {
                     if self.loading_attachments.insert(id) {
@@ -598,6 +634,10 @@ impl App {
                             .request_blob(&storage::layout::attachment_path(&root, id));
                     }
                 }
+                // A viewer opens a project to look at it, so only an edit says why it can't.
+                let full = project
+                    .write_refusal()
+                    .filter(|refusal| *refusal == project::WriteRefusal::ClocksUsedUp);
                 self.open_projects.push(OpenProject {
                     project,
                     view,
@@ -605,6 +645,9 @@ impl App {
                     autosave,
                 });
                 self.receive_attachments();
+                if let Some(full) = full {
+                    self.report_file_error(full.to_string());
+                }
                 true
             }
             Err(e) => {
@@ -678,7 +721,8 @@ impl App {
     /// and lists it anew on the Projects page.
     ///
     /// # Errors
-    /// Returns [`EditProjectError`] when the project is not open or `record` fails.
+    /// Returns [`EditProjectError`] when the project is not open, `record` fails or the project
+    /// takes no change now, which the file banner then says.
     pub(crate) fn edit_project<E: std::error::Error>(
         &mut self,
         path: &std::path::Path,
@@ -696,6 +740,10 @@ impl App {
         } else {
             return Err(EditProjectError::NotOpen);
         };
+        if let Some(refusal) = project.write_refusal() {
+            self.report_file_error(refusal.to_string());
+            return Err(refusal.into());
+        }
         let mut cb = project::ChangeBuilder::from(view.as_ref());
         record(view, &mut cb).map_err(EditProjectError::Edit)?;
         match scope {
@@ -725,6 +773,10 @@ impl App {
         } else {
             return;
         };
+        if let Some(refusal) = project.write_refusal() {
+            self.report_file_error(refusal.to_string());
+            return;
+        }
         if undo {
             project.undo();
         } else {
@@ -902,6 +954,38 @@ impl App {
                 storage::files::SaveError::from(e)
             ));
         }
+    }
+
+    /// Writes the project at `path` with its history to a new project beside it, which takes
+    /// changes also where this one doesn't, and opens it.
+    pub(crate) fn save_a_copy(&mut self, path: &std::path::Path) {
+        self.home.menu = None;
+        if !self.ensure_open(path) {
+            return;
+        }
+        let Some((project, _)) = self.project_of(path) else {
+            return;
+        };
+        let target = copy_beside(path);
+        let copy = project.editable_copy();
+        // Autosave may not have stored an attachment added just before.
+        if let Err(e) =
+            storage::files::store_attachments(&copy, &mut std::collections::BTreeSet::new())
+                .and_then(|()| storage::files::create_project_folder(&target, &copy, &self.reg))
+        {
+            self.report_file_error(format!("Saving a copy failed. {e}"));
+            return;
+        }
+        // What the banner said of the project copied is not true of the copy, but a failed save
+        // still is of the project, and an unstored user of the install.
+        if !matches!(
+            self.file_error,
+            Some((_, _, ErrorOn::Saving | ErrorOn::User))
+        ) {
+            self.file_error = None;
+        }
+        self.rescan();
+        self.open_project_file(&target);
     }
 
     /// What the project at `path` exports, with every pending change written, reporting failures.

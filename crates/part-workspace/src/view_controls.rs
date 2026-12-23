@@ -323,14 +323,26 @@ impl PartWorkspace {
         workspace_kit::analysis::Analysis::view_controls(&cx.layout).map(Message::Analysis)
     }
 
+    /// The open menu of a section row, a view row or the `View` button.
+    pub(crate) fn open_view_menu<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+    ) -> Option<iced::Element<'a, Message>> {
+        self.analysis
+            .section_menu(&Self::user(cx).sections, cx.viewport.bounds())
+            .map(|menu| menu.map(Message::Analysis))
+            .or_else(|| self.views_menu(cx))
+            .or_else(|| self.view_menu(cx))
+    }
+
     /// The open `View` menu.
     pub(crate) fn view_menu<'a>(&self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
-        self.analysis
-            .view_menu(
-                cx.viewport,
-                &cx.layout,
-                Self::session(cx).active_sketch.is_some(),
-            )
-            .map(|menu| menu.map(Message::Analysis))
+        self.analysis.view_menu(
+            cx.viewport,
+            &cx.layout,
+            Self::session(cx).active_sketch.is_some(),
+            Self::views_menu_items(cx),
+            Message::Analysis,
+        )
     }
 }

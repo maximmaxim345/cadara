@@ -1,7 +1,8 @@
 # Named views and the render setup
 
-Status: draft for the owner's review (step 37 of the foundations plan).
-Nothing here is built yet.
+Status: decided (step 37 of the foundations plan, the picks of section 8
+taken on 2026-12-20). Built in step 43: the data in `crates/render-setup`,
+saving and recalling in the Part and Assembly workspaces.
 
 Scope: views a user saves under a name in a document, shares with
 everyone who opens the project and recalls later, and the render setup
@@ -15,7 +16,7 @@ area (`framing.md`), the view cube and its `View ▾` menu (`ux-core.md`
 section 4), the camera convention of the compatibility promise
 (`saved-format.md` section 11).
 
-## Today
+## Before named views
 
 - Each user has one camera per document, `PersistentUserData::view`, a
   `SavedView` (`crates/modeling-module/src/persistent_user_data.rs:22`):
@@ -31,7 +32,6 @@ section 4), the camera convention of the compatibility promise
 - The view draws at a fixed 35 degree vertical lens
   (`crates/modeling-workspace/src/viewport/camera.rs:11`), the saved
   distance is converted from 60 degrees (`camera.rs:14`).
-- There is no named view and nothing about the view is shared.
 
 ## 1. What the user sees
 
@@ -39,13 +39,17 @@ section 4), the camera convention of the compatibility promise
 
 - The `View ▾` menu under the view cube gains `Save view` after the
   standard views. It saves what the user sees now as "View 1" (then 2 and
-  on) and opens its name for typing in the Views panel. A number is not
+  on) and opens its name for typing in the Views panel, opening the drawer
+  on Compact and Phone and scrolling a long list to its row so the name
+  shows. Esc ends the typing and leaves the drawer open. A number is not
   taken again after its view is deleted or renamed, only Undo of a save
   frees it. Two users saving offline may take the same number (Two users
   below).
 - A view holds the camera (where it looks from, the projection, the lens),
   the shape and free area of the view it was saved in, which steps and
-  parts or instances show, and the sections that cut.
+  parts or instances show, and the sections that cut. While the Section
+  panel is open, that is the section as the panel has it, before Accept,
+  for `Update to this view` too.
 - Saving is a change of the document: one undo step, "Undo saving View 1".
 
 ### The Views panel
@@ -66,7 +70,10 @@ section 4), the camera convention of the compatibility promise
   Update, rename and delete are each one undo step ("Undo updating Front
   assembly").
 - The `View ▾` menu lists the document's views by name too, so a view
-  recalls on Phone without opening the drawer.
+  recalls on Phone without opening the drawer. A recall from the drawer
+  closes it, so the view shows.
+- A name too long for its row ends in an ellipsis, and its tip shows it
+  whole.
 
 ### Recalling
 
@@ -85,9 +92,19 @@ section 4), the camera convention of the compatibility promise
   section of its own, under an id derived from the view's id and the
   section's id (a UUID v5 of the two), and shown with the view's plane and
   offset. Every other section of the user, also the one a view section was
-  saved from, is hidden, never deleted or changed (open question 2).
+  saved from, is hidden, never deleted or changed.
   Recalling the view again resets these copies to the view's, so recalls
   never pile up sections.
+- A view saved or updated while such copies show stores the sections they
+  copy, with their own names and ids and the offset the copy has now, also
+  when another user updated the view meanwhile, the user's own section was
+  deleted or changed, or the copies are of another view. So recalling and
+  updating a view over and over adds no section either. Only a section
+  shown beside a copy of it counts as one more section of the view.
+- A copy is named after the view, so its row never repeats the name of
+  the section it was saved from: one section of the view `Cut` shows as
+  `Cut`, several as `Cut (Section 1)` and `Cut (Section 2)`, after the
+  view and the section's own name.
 - Hidden parts are found again after a reorder as the eye is
   (`design-panel.md` Parts panel), parts and instances that no longer
   exist are ignored, and a section whose plane is lost shows lost as a
@@ -97,17 +114,33 @@ section 4), the camera convention of the compatibility promise
 - The view follows the live design: it shows the model as it is now, not
   as it was when saved (plan open question 13). Pinning a view to a
   history point comes later (section 4).
+- In History (`history.md`) the Views panel and the `View ▾` menu list the
+  views the document had at the shown point. Recalling one changes only
+  the temporary view, and what writes a view is greyed.
 
-### Another screen shape
+### The same window and another screen shape
 
 - A view keeps the size of the view it was saved in and its free area,
   the part of it the panels, the dialog and the suggestion bar left free.
+  When the point the camera looks at was not in the middle of the free
+  area, since a dialog, a sheet or a panel had panned the picture, it keeps
+  where that point was too.
+- Recalled in a window of the same size where that area is still free, the
+  view shows the same picture at the same place, in perspective and
+  orthographic.
+- Where a panel or the suggestion bar covers part of that area now, the
+  view keeps its size and moves to the middle of the free area. So does a
+  view saved with a dialog open and recalled after it closed, since the
+  suggestion bar comes back.
 - Recalled on another shape (a phone held upright, a narrow window, a
   wider screen), what the saved free area showed is fitted into the free
   area now: zoomed out until it shows as much across and down, never
   zoomed in, and centered there, like the restored camera of
   `saved-format.md` section 6 and the framing of `framing.md`. The view
-  direction and the projection never change.
+  direction and the projection never change. Zooming out changes the
+  perspective, so it goes on until every corner of the box around the
+  model that showed in the saved free area lies in the free area now: a
+  model saved whole shows whole.
 
 ### Two users
 
@@ -115,6 +148,9 @@ section 4), the camera convention of the compatibility promise
   content.
 - Recalling changes only the recaller's view. Another user's eyes,
   sections and camera stay as they were.
+- With view only access (`sessions.md`) every saved view can still be
+  recalled. Saving, updating, renaming and deleting a view change nothing
+  and show "You have view only access to this project.".
 - A user's own hiding and showing after a recall stays theirs. The shared
   view changes only on an explicit `Update to this view`, a rename or a
   delete.
@@ -127,12 +163,21 @@ section 4), the camera convention of the compatibility promise
 | A and B update one view, neither having seen the other | The update with the higher log key wins whole, never a mix of the two | Yes |
 | A and B rename one view | The rename with the higher log key wins | Yes |
 | A renames a view, B updates it | Both land | No |
-| A deletes a view B updated | The delete wins, in either key order | Yes |
-| A deletes a view B renamed | The delete wins, in either key order | Yes |
+| A deletes a view B updated | The delete wins, in either key order. The review keeps it deleted or brings it back with B's content | Yes |
+| A deletes a view B renamed | The delete wins, in either key order. The review keeps it deleted or brings it back under B's name | Yes |
 | A and B save the first view of a document | One render setup, since its id comes from the document | No |
 
-- An update or a rename of a view that is not there (deleted, or never
-  merged in) does nothing, so a delete wins whichever log key is higher.
+- An update or a rename of a deleted view leaves it deleted, so a delete
+  wins whichever log key is higher. The render setup still takes the new
+  content or name, so a view the review brings back holds the newest of
+  both. It comes back in its old place in the list, and Undo of the choice
+  deletes it again. Only a choice in the review brings a view back, and
+  only one made where the view was deleted: a choice between two updates
+  loses to a delete its user had not seen, which opens a new item.
+- The review learns of these writes from the module's field hook
+  (`saved-format.md` section 14.17): a view's content and name are fields,
+  and a delete writes both, as `null`. A view both renamed and updated beside
+  a delete gives two items, one per field, each settled on its own.
 
 ## 2. Data
 
@@ -174,14 +219,18 @@ section 4), the camera convention of the compatibility promise
   `crates/cadara/src/tabs.rs:204-205`).
 - The per user camera stays as it is (plan decision 36).
 - An inline part has no views in this version, since it is a data of an
-  Assembly's document, not a document of its own (open question 3).
+  Assembly's document, not a document of its own: its tab has no Views
+  panel and its `View ▾` menu no `Save view` or views.
 
 ### Shapes
 
 ```rust
 #[derive(Default)]
 pub struct RenderSetup {
+    /// Every view ever saved, the deleted ones too.
     views: Vec<NamedView>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    deleted: BTreeSet<Uuid>,
     /// The highest number a default name "View N" has taken.
     #[serde(default)]
     last_number: u32,
@@ -199,15 +248,20 @@ pub struct ViewContent {
     /// Vertical field of view in radians of a perspective camera.
     #[serde(default = "ViewContent::default_lens")]
     pub lens: f32,
-    /// The free area at save time: x, y, width, height in logical pixels of `camera.window`.
+    /// The free area at save time, which a recall shows again: x, y, width, height in logical
+    /// pixels of `camera.window`, `None` for the whole of it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame: Option<[f32; 4]>,
+    /// Where the point the camera looks at shows: x, y in logical pixels of `camera.window`,
+    /// `None` for the center of `frame`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aim: Option<[f32; 2]>,
     /// What shows and what cuts, in the terms of the document's kind.
     pub shown: KindView,
 }
 
 /// The view state of a document kind, written and read only by the module of
-/// the document's primary data through its core registration (plan step 9).
+/// the document's primary data through its `ViewKind`.
 pub struct KindView {
     /// The module that wrote `state`.
     pub module: Uuid,
@@ -234,6 +288,13 @@ pub enum RenderSetupChange {
     Rename { id: Uuid, name: String },
     /// Removes the view. `last_number` stays.
     Delete(Uuid),
+    /// Brings a deleted view back with `field`. Only a choice in the review writes it.
+    Restore { id: Uuid, field: ViewField },
+}
+
+pub enum ViewField {
+    Content(ViewContent),
+    Name(String),
 }
 ```
 
@@ -248,16 +309,24 @@ pub enum RenderSetupChange {
 | `camera.window` | `Option<[f32; 2]>` | logical pixels | above 0 | the view's size, always set by a save |
 | `camera.face_view` | `bool` | | | false |
 | `lens` | `f32` | radians, vertical | above 0, below π | 35 degrees, the modeling view's lens |
-| `frame` | `Option<[f32; 4]>` | logical pixels of `window` | inside `window` | the free area, `None` means the whole view |
+| `frame` | `Option<[f32; 4]>` | logical pixels of `window` | inside `window` | the free area. `None` means the whole view |
+| `aim` | `Option<[f32; 2]>` | logical pixels of `window` | | where the target shows. `None` means the center of `frame`, else of the whole view |
 | `shown` | `KindView` | | written by the module of the document's primary data | as the user saw it |
 | `last_number` | `u32` | | | 0, no view saved yet |
+| `deleted` | `BTreeSet<Uuid>` | | ids in `views` | empty |
 
-- `render-setup` knows no kind (plan decision 8). Each kind's module gives
-  its core registration two functions: one that writes `state` from the
-  user's own data of the document, one that applies a `state` to it on a
-  recall, migrating it first from `version` with the module's own step, as
-  a draft is (`Module::migrate_draft`). A third kind adds its view state in
-  its own crate and edits nothing here.
+- A number that is not finite is refused when a view is written, since JSON
+  keeps it as `null`. A file that holds a `null` there all the same opens:
+  its save adds no view and its update changes nothing.
+- `render-setup` knows no kind (plan decision 8). Each kind's module
+  implements `ViewKind` (`crates/render-setup/src/kind.rs`): `view_state`
+  writes `state` from the user's own data of the document and the states
+  views were ever saved with, which tell a recall's copies, `recall` gives
+  the user changes that apply a `state` to it, and `migrate_view_state`
+  steps a `state` from an older `version` first, as a draft is
+  (`Module::migrate_draft`). A newer `version` refuses to recall. A third
+  kind implements it in its own crate and edits nothing here
+  (`crates/render-setup/tests/common/mod.rs` has one).
 - The two kinds of this version write the types their user data already
   uses, so a view and the user's own state read and write alike:
 
@@ -267,7 +336,10 @@ pub enum RenderSetupChange {
 | Assembly (`assembly-module`) | the hidden instances, the sections that cut | `hidden: BTreeSet<Uuid>`, `sections: Vec<SectionView>` |
 
 - Sections in a view are copies of the shown sections with their ids, at
-  most six, as many as cut at once. Hidden steps and parts are stored the
+  most six, as many as cut at once (`CUTTING_SECTIONS`). A recall gives
+  each copy the id `section_copy_id(view, section)`, the UUID version 5 of
+  the section's id in the namespace of the view's id, and the view's name
+  (`<view> (<section>)` when the view holds several). Hidden steps and parts are stored the
   way the user's data stores them, found again after a reorder the same
   way.
 - `SavedView` moves from `modeling-module` into `render-setup` unchanged
@@ -322,7 +394,7 @@ pub enum RenderSetupChange {
 
 - The plan's Concept says a view follows the live design unless it is
   pinned, its open question 13 picks live with pinning later, and step 43
-  builds no pin. This spec follows the step: no pin in the first version.
+  builds no pin. No pin in the first version (decision 4 of section 8).
 - When frozen history exists (plan step 21) and an old state opens read
   only (plan step 18), `pinned` comes as an additive field of
   `ViewContent`: the history the view was saved on, per session the last
@@ -362,15 +434,18 @@ description:
   view at `distance` and a 60 degree lens shows there,
   `2 * distance * tan(30°)`, the width that height times the aspect.
 - Aspect ratio: the `frame`'s, else the `window`'s. The image of a render
-  covers the frame, the part of the view the user saw free of panels.
-- Units: millimeters, radians, logical pixels for `window` and `frame`.
+  covers the frame, with the target at `aim`, else at its center. Beside the
+  center that is a shift of the lens, not a turn of the camera: `front` and
+  the eye stay as above, and the projection moves in clip x and y.
+- Units: millimeters, radians, logical pixels for `window`, `frame` and
+  `aim`.
 - The bodies, occurrences and their materials of the shown model, the
   sections that cut and what is hidden come from the scene description
   built with the view's `shown`.
 - Promised: these values and their meaning. Not promised for an offline
   render: the near and far planes and the lens shift the modeling view
-  adds to center its free area, since a render frames `frame` directly,
-  and anything about light and exposure until the render setup has those
+  adds to show the frame in its free area, since a render frames `frame`
+  directly, and anything about light and exposure until the render setup has those
   fields.
 
 ### Live ray traced view
@@ -465,33 +540,26 @@ camera, eyes and sections.
 10. Recall is greyed in sketch mode.
 11. A view whose hidden part was deleted by a later step recalls without
     an error and hides the part again after Undo of that step.
-12. Every baseline project opens with no render setup data and behaves as
-    before.
+12. Every baseline project saved before named views opens with no render
+    setup data and behaves as before. The baseline `named-views`, a Part
+    and an Assembly with two views each, replays alike natively and on the
+    web (`crates/replay-check`).
 13. The test kind of plan step 9 saves and recalls a view through its own
     registration, with no change in `render-setup`.
 
-## 8. Open questions for the owner
+## 8. Decisions
 
-1. Where do views live in the UI? Pick: A. One reason: like the Sections
-   panel it shows only once a view exists, so a first time user sees
-   nothing new, and the `View ▾` menu is where Onshape users look for
-   named views (by memory, the view cube's menu).
-   - A. `Save view` and the list in the `View ▾` menu, managed in a Views
-     panel after Sections.
-   - B. The `View ▾` menu only, with rename and delete in a submenu.
-   - C. A folder in the Design tree, like Fusion's Named Views.
-2. What does a recall do to the user's own sections? Pick: A. One reason:
-   the view shows exactly its cut, and the user's own sections stay as
-   they were, only hidden, since the view's copies take ids of their own.
-   - A. Copies of the view's sections join the user's list and show, the
-     user's others are hidden.
-   - B. The view's sections cut only while the view is "active", and the
-     user's sections come back on the next camera move.
-3. Do inline parts get views? Pick: A. One reason: an inline part has no
-   document of its own, and views keyed by data would need a second key
-   that moving it to its own document must carry.
-   - A. No views while inline, the Views panel is absent in its tab.
-   - B. The Assembly's render setup keeps views per data.
-4. Is a pinned view wanted at all? Pick: A, per section 4.
-   - A. Later, after frozen history and read only history.
-   - B. Never, a view always follows the live design.
+Taken on 2026-12-20 with the pick of each question of the draft:
+
+1. Views live in the `View ▾` menu, which offers `Save view` and lists the
+   views, and in a Views panel after Sections that manages them (1A).
+   Lost: the menu alone with rename and delete in a submenu, and a folder
+   in the Design tree like Fusion's Named Views.
+2. A recall puts copies of the view's sections into the user's list and
+   shows them, hiding the user's other sections (2A). Lost: sections that
+   cut only while the view is "active" and come back on the next camera
+   move.
+3. Inline parts have no views, and their tab has no Views panel (3A).
+   Lost: views per data in the Assembly's render setup.
+4. Pinned views come later, after frozen history and read only history
+   (4A). Lost: never pinning.

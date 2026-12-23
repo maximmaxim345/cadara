@@ -49,6 +49,7 @@ the browser.
 | `computegraph` (+ `computegraph_macros`) | Cached DAG of typed nodes, background node outputs |
 | `assembly-module` | Assembly data: instances, joints, inline parts, the assembly build |
 | `drawing-module` | Drawing data: sheets and their views |
+| `render-setup` | A document's render setup: its named views, the camera they share with the user data (`SavedView`) and the `ViewKind` trait a kind writes and recalls its view state through |
 | `model-cache` | Built models shared by tabs, thumbnails and export, background and worker builds |
 | `model-io` | STL, 3MF and OBJ export of solids, DXF export of flat faces, sketches and views, PDF and DXF of the sheets of a drawing with the font they are written in, Measure's quantities and the document a STEP file imports as, without a UI |
 | `storage` | The projects root and its project folders on disk and in the browser's IndexedDB: folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI |
@@ -81,6 +82,7 @@ flowchart TD
     cadara --> storage
     cadara --> scene
     cadara --> modules
+    cadara --> render-setup
     cadara --> assembly-module
     cadara --> modeling-module
     cadara --> icara
@@ -94,6 +96,7 @@ flowchart TD
     part-workspace --> modeling-workspace
     part-workspace --> workspace
     part-workspace --> model-cache
+    part-workspace --> render-setup
     part-workspace --> assembly-module
     part-workspace --> modeling-module
     part-workspace --> icara
@@ -108,6 +111,7 @@ flowchart TD
     assembly-workspace --> workspace
     assembly-workspace --> model-cache
     assembly-workspace --> model-mesh
+    assembly-workspace --> render-setup
     assembly-workspace --> assembly-module
     assembly-workspace --> modeling-module
     assembly-workspace --> icara
@@ -135,6 +139,7 @@ flowchart TD
     workspace-kit --> model-io
     workspace-kit --> model-mesh
     workspace-kit --> scene
+    workspace-kit --> render-setup
     workspace-kit --> assembly-module
     workspace-kit --> modeling-module
     workspace-kit --> icara
@@ -163,6 +168,7 @@ flowchart TD
     modules --> assembly-module
     modules --> modeling-module
     modules --> drawing-module
+    modules --> render-setup
     modules --> project
     model-cache --> assembly-module
     model-cache --> modeling-module
@@ -183,18 +189,22 @@ flowchart TD
     model-mesh --> occara
     view-lines --> occara
     assembly-module --> modeling-module
+    assembly-module --> render-setup
     assembly-module --> project
     assembly-module --> module
     assembly-module --> occara
     drawing-module --> project
     drawing-module --> module
     modeling-module --> project
+    modeling-module --> render-setup
     modeling-module --> module
     modeling-module --> occara
     modeling-module --> sketch-solver
     viewport --> computegraph
     viewport --> project
     computegraph --> computegraph_macros
+    render-setup --> project
+    render-setup --> module
     project --> module
     occara -. build .-> opencascade-sys
 ```
@@ -496,11 +506,32 @@ the file format.
   (section 2). A log with any entry carrying `seen` replays by the rules
   of `docs/specs/history-semantics.md` instead (`Replay::full_by_rules`):
   `rules.rs` reads each branch's history from what the entries name, the
-  imports it routes and the entries in effect.
+  imports it routes and the entries in effect, and `review.rs` lists the
+  writes that compete (`Project::review_items`, `choose`).
 - `graph.rs` reads what the entries name: the heads of a log, what a list
-  of keys reaches and the root it records. `branches.rs` is the module of
-  the project wide branch list, and `hooks.rs` holds the optional module
-  hooks replay reads, such as the remap of references in a copy.
+  of keys reaches and the root it records.
+- `receive.rs` takes entries of another peer (`Project::receive`): it
+  refuses what the stored form makes invalid and other content at a held
+  key, holds an entry aside until the entries it names are in the log,
+  and reports what a loaded file breaks (`load_reports`). An entry's clock
+  has to be one above what it names, so none can use up the clocks.
+- `private.rs` says what a project may write now (`Access`,
+  `write_refusal`) and keeps the user state of a viewer beside the log,
+  applied to the latest view and written as one entry once the
+  viewer may write. `renumber.rs` makes the copy of `Save a copy`, with
+  the clocks numbered anew where the log has no next one. The shell shows
+  a refusal in the file banner (`edit_project`, `Context::commit`).
+- `beside.rs` writes and reads what a project keeps beside its log over a
+  restart: the entries waiting aside with the refused keys, and a viewer's
+  access and user state (`waiting_to_bytes`, `viewer_to_bytes`).
+  `beside_mark` says when either changed. `receive.rs` bounds what waits
+  and what was refused.
+- `switch_branch` parks the session and the session data of the branch it
+  leaves (`Project::parked`, `parked_data`) and resumes those of the
+  branch it opens, so each branch keeps its Undo and open drafts.
+- `branches.rs` is the module of the project wide branch list and writes
+  forks (`create_branch`), `duplicate.rs` writes the copy of a document,
+  and `hooks.rs` holds the optional module hooks a review and a copy use.
 - `Project::history` (`history.rs`) describes every entry in log order:
   key, its own wall clock, user, branch, undo scope, kind, a label from the
   module's `undo_history_name` or the structural change, the data and
@@ -554,11 +585,13 @@ the file format.
   args through a thread local raw pointer set by `saved::with_registry`
   (`MODULE_REGISTRY`, `module_data.rs`).
 - Collaboration scaffolding: `merge.rs` (`merge_remote`, a set union of two
-  logs by key, no transport, called only to join a log another window
-  saved), `merge_branch`, `switch_branch` and `resume_branch` (no caller
-  outside `project`). `fork_replica` is reached, through `Project::as_new_project`, which `crates/cadara/src/example.rs`
-  calls for the example project. The format carries branches
-  (`NewSession` holds a `BranchId`, `Replay` filters by branch).
+  logs by key through `receive`, no transport, called only to join a log
+  another window saved, tried on a `fork_replica` first since `receive` may
+  leave entries out), `merge_branch`, `switch_branch` and `resume_branch`
+  (no caller outside `project`). `fork_replica` is also reached through
+  `Project::as_new_project`, which `crates/cadara/src/example.rs` calls for
+  the example project. The format carries branches (`NewSession` holds a
+  `BranchId`, `Replay` filters by branch).
   `resolve.rs` is real and runs on every replay and undo. `replica.rs` is
   real but is not the multi-user replica its name suggests: it serializes
   view deltas for the web worker (`ViewChanges`), sending every data some
@@ -571,9 +604,13 @@ saved and undone, `PersistentUserData` saved per user and never undone,
 `SessionData` in memory per session, `SharedData` in memory and meant for
 other users), a UUID and a `version()`. A `DataSection` has an `Args` type
 and `apply(&mut self, args)`, documented as deterministic and infallible.
-Three modules exist: `ModelingModule` (`crates/modeling-module/src/lib.rs`),
+Three modules make documents: `ModelingModule` (`crates/modeling-module/src/lib.rs`),
 `AssemblyModule` (`crates/assembly-module/src/lib.rs`) and `DrawingModule`
-(`crates/drawing-module/src/lib.rs`, `docs/specs/drawings.md`).
+(`crates/drawing-module/src/lib.rs`, `docs/specs/drawings.md`). Two hold data
+beside them: the branch list of `project` (`crates/project/src/branches.rs`)
+and the render setup of a document (`RenderSetupModule`,
+`crates/render-setup/src/lib.rs`), both at ids fixed by their purpose
+(`crates/project/src/fixed.rs`).
 `modules::registry` (`crates/modules/src/lib.rs`) registers them all, and the
 app, its web worker and the tests that need every module call it. The
 module crates' own tests register what they use, and `model-cache` takes
@@ -593,6 +630,31 @@ sheets and views. What the other two keep where:
   (`AssemblySession`, `session.rs`).
 - `SharedData`: neither uses it. `modeling-module/src/shared_data.rs` and
   `AssemblyShared` are empty with `()` args.
+
+**The render setup.** `RenderSetup` (`crates/render-setup/src/data.rs`)
+holds the named views of one document in its persistent data, created by
+`EnsureData` in an entry of its own scope on the first saved view, while
+each view change is a transaction on it written into the tab's scope, so
+the tab's Undo takes it (`render_setup::plan_save`, `plan_change`). A view
+stores the camera, the free area it was saved in and a `KindView`: JSON the
+module of the document's primary data writes and recalls through its
+`ViewKind` (`crates/modeling-module/src/view_state.rs`,
+`crates/assembly-module/src/view_state.rs`), so `render-setup` names no
+kind. A recall is user state only. The model cache never reads the render
+setup, so a view change builds nothing. `FieldWrites` names a view's
+content and name as fields, and a delete competes with both. The data keeps
+what a deleted view held, so a choice in the review can bring it back.
+`kind_view` reads the views ever saved from the project's log, so what a
+recall copied into the user's data is stored as what it copies.
+Both workspaces show the views through `workspace_kit::views::Views` (the
+`View ▾` entries, the Views panel and its row menu), which writes the
+changes into the tab's scope and hands a recall's user changes back to the
+workspace, since a Part also mirrors shown steps and parts in its session.
+The camera of a view is `ModelingViewportState::named_view`, whose frame
+keeps the lens shift by having the target at its center. A recall goes
+through `recall_view`, which draws the same picture in a window of the same
+size whose free area still holds the frame, else fits the frame into the
+free area now, keeping the view's height in the world and zooming out only.
 
 **The draft engine.** `module::draft::Draft<I>` (`crates/module/src/draft.rs`)
 is an item open in its dialog with its own undo: the item, where it comes
@@ -802,6 +864,21 @@ moves nothing, so its part stays at its stored placement. `src/freedom.rs`
 says what a part may still do. Sources are read through the `Sources`
 trait, which the model cache implements so placed parts come from its
 entries.
+
+An exploded view (`src/explosion.rs`, `docs/specs/assembly.md` section
+12) is a list of steps, each moving parts along a line. Which one shows is
+session state (`AssemblySession::exploded`). `build_shown` adds the shifts
+of its steps as the last thing, so the view, picking, sections and meshes
+show the parts apart without knowing about it, and keeps the real places in
+`BuiltAssembly::together`. An occurrence's placement is only where a part
+shows: what stores or exports a place reads `BuiltAssembly::placement`
+(Ground in `src/assembly.rs`, `workspace-kit/src/export.rs`) or a build
+that ignores the session (`ModelCache::built`). Tools that place parts or
+compare places call `AssemblyWorkspace::put_together`
+(`crates/assembly-workspace/src/explode.rs`) first. `src/tool/explode.rs`
+holds the Explode dialog without UI: the step edits, the way a part leaves
+its joint and the arrows of the open step. The workspace keeps those arrows
+(`StepView`) until the draft or the built parts change.
 
 A body instance is built by `select` (`src/build.rs`), which memoizes in a
 process wide `static SELECTED: Mutex<Vec<…>>` so a body keeps the same
@@ -1387,8 +1464,18 @@ through the parts (`overlay_layer/ghosts.rs`).
 - **Recovery.** `crates/storage/src/recovery.rs` reads and writes
   `draft.recovery`, and `ui/recovery.rs` of `workspace-kit` finds the open drafts through the
   workspaces, reopens them and guards a draft whose preview crashed the
-  app (`draft.opening`). Spec:
+  app (`draft.opening`). Autosave writes the drafts of the open branch
+  and keeps those of the other branches as it last wrote them, reopening
+  puts each branch's drafts into that branch's parked session data, and
+  `PreviewGuards` key a guard by folder, branch and data, the branch being
+  the one open in the folder (`PreviewGuards::open_branch`). Spec:
   `docs/specs/saved-format.md` section 7.
+- **Beside the log.** `crates/storage/src/beside.rs` keeps
+  `waiting.entries` and `viewer.state` in the project folder. Autosave
+  writes them after the log and only once the log holds every entry of the
+  project, `ensure_open` reads them before the drafts. A file that no
+  longer reads is dropped with a line in the log. Spec:
+  `docs/specs/saved-format.md` section 14.16.
 - **Import and export.** `project_io.rs` (projects and `.cadara` archives),
   `step_import.rs` (the file picker), and export (STEP, STL, 3MF, OBJ, DXF) in the
   `export.rs` of `workspace-kit`, `part-workspace` and `assembly-workspace`.
@@ -1657,8 +1744,11 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   the session, and the files under `.library/thumbnails`.
 - **Interference results** (`Kept`, `crates/assembly-module/src/interference.rs`),
   one per tab's `Analysis`: the last 1000 pairs compared with their
-  overlaps, and the boxes of the last 1000 sources, both pruned of sources
-  that are gone.
+  overlaps, pruned of sources that are gone.
+- **Boxes of models** (`BuiltModel::enclosing_box`,
+  `crates/modeling-module/src/built_model.rs`): the box around a built model
+  in its own frame, kept with the model from its first use. Interference and
+  the arrows of the Explode dialog turn it into place.
 - **`SELECTED`** (`crates/assembly-module/src/build.rs`): the body models of
   placed bodies, pruned of parts only it holds (section 3.4).
   `rich_mesh::mesh_with`'s `static SOURCES` works the same way in the

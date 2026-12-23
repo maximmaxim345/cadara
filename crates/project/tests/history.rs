@@ -116,6 +116,13 @@ fn registry() -> ModuleRegistry {
     reg
 }
 
+/// Switches `project` to `branch` with a new session there, as switching did before sessions
+/// were parked, so the entries of these tests keep their positions.
+fn switch_ending_the_session(project: &mut Project, branch: BranchId) {
+    project.reset_session();
+    project.switch_branch(branch);
+}
+
 /// A project with one document per name, and the primary data of each.
 fn documents(reg: &ModuleRegistry, names: &[&str]) -> (Project, Vec<DataId>) {
     let mut project = Project::new();
@@ -575,7 +582,7 @@ fn an_entry_of_another_branch_names_its_document() {
         .owner_of(data[0])
         .unwrap();
     edit(&mut project, &reg, &[(data[0], Edit::Set(1))]);
-    project.switch_branch(BranchId::new());
+    switch_ending_the_session(&mut project, BranchId::new());
     let history = project.history(&reg).unwrap();
     assert_eq!(history.entry(2).unwrap().label, "Set to 1");
     assert_eq!(
@@ -910,10 +917,10 @@ fn an_edit_of_another_branch_shows_with_the_merge_that_brought_it() {
     let (mut project, data) = documents(&reg, &["Part"]);
     let main = project.current_branch();
     let side = BranchId::new();
-    project.switch_branch(side);
+    switch_ending_the_session(&mut project, side);
     project.merge_branch(main, side);
     edit(&mut project, &reg, &[(data[0], Edit::Set(1))]);
-    project.switch_branch(main);
+    switch_ending_the_session(&mut project, main);
     project.merge_branch(side, main);
     let history = project.history(&reg).unwrap();
     assert_eq!(
@@ -954,12 +961,12 @@ fn a_branch_shows_the_entries_before_its_fork_through_its_first_merge() {
     edit(&mut project, &reg, &[(leg, Edit::Set(1))]);
     let main = project.current_branch();
     let side = BranchId::new();
-    project.switch_branch(side);
+    switch_ending_the_session(&mut project, side);
     project.merge_branch(main, side);
     edit(&mut project, &reg, &[(leg, Edit::Set(2))]);
-    project.switch_branch(main);
+    switch_ending_the_session(&mut project, main);
     edit(&mut project, &reg, &[(leg, Edit::Set(3))]);
-    project.switch_branch(side);
+    switch_ending_the_session(&mut project, side);
     let history = project.history(&reg).unwrap();
     assert_eq!(
         marks_via(&history, table),
@@ -983,10 +990,10 @@ fn a_merge_that_brought_nothing_used_is_another_mark() {
     let (mut project, data) = documents(&reg, &["Part", "Other"]);
     let main = project.current_branch();
     let side = BranchId::new();
-    project.switch_branch(side);
+    switch_ending_the_session(&mut project, side);
     project.merge_branch(main, side);
     edit(&mut project, &reg, &[(data[1], Edit::Set(1))]);
-    project.switch_branch(main);
+    switch_ending_the_session(&mut project, main);
     project.merge_branch(side, main);
     let history = project.history(&reg).unwrap();
     assert_eq!(
@@ -1009,10 +1016,10 @@ fn an_undo_and_redo_of_a_merge_count_like_the_merge() {
     let (mut project, data) = documents(&reg, &["Part", "Other"]);
     let main = project.current_branch();
     let side = BranchId::new();
-    project.switch_branch(side);
+    switch_ending_the_session(&mut project, side);
     project.merge_branch(main, side);
     edit(&mut project, &reg, &[(data[0], Edit::Set(1))]);
-    project.switch_branch(main);
+    switch_ending_the_session(&mut project, main);
     project.merge_branch(side, main);
     project.undo();
     project.redo();
@@ -1053,7 +1060,7 @@ fn an_undo_on_another_branch_of_a_brought_edit_counts_where_it_lands() {
     let main = a.current_branch();
     let side = BranchId::new();
     let mut b = a.fork_replica(UserId::new());
-    b.switch_branch(side);
+    switch_ending_the_session(&mut b, side);
     b.merge_branch(main, side);
     edit(&mut b, &reg, &[(data[0], Edit::Set(1))]);
     a.merge_remote(&b, &reg).unwrap();
@@ -1092,10 +1099,10 @@ fn undoing_a_merge_takes_out_the_reads_it_brought() {
     let (table, leg) = (data[0], data[1]);
     let main = project.current_branch();
     let side = BranchId::new();
-    project.switch_branch(side);
+    switch_ending_the_session(&mut project, side);
     project.merge_branch(main, side);
     edit(&mut project, &reg, &[(table, Edit::Read(leg))]);
-    project.switch_branch(main);
+    switch_ending_the_session(&mut project, main);
     project.merge_branch(side, main);
     project.undo();
     edit(&mut project, &reg, &[(leg, Edit::Set(1))]);
@@ -1158,12 +1165,12 @@ fn a_merge_brings_only_the_edits_in_effect_then() {
     let (mut project, data) = documents(&reg, &["Part"]);
     let main = project.current_branch();
     let side = BranchId::new();
-    project.switch_branch(side);
+    switch_ending_the_session(&mut project, side);
     project.merge_branch(main, side);
     edit(&mut project, &reg, &[(data[0], Edit::Set(1))]);
     edit(&mut project, &reg, &[(data[0], Edit::Set(2))]);
     project.undo_in(data[0]);
-    project.switch_branch(main);
+    switch_ending_the_session(&mut project, main);
     project.merge_branch(side, main);
     let history = project.history(&reg).unwrap();
     assert_eq!(labels(&history)[4..6], ["Set to 1", "Set to 2"]);
@@ -1181,10 +1188,10 @@ fn an_edit_shows_through_the_merge_still_in_effect() {
     let (mut project, data) = documents(&reg, &["Part"]);
     let main = project.current_branch();
     let side = BranchId::new();
-    project.switch_branch(side);
+    switch_ending_the_session(&mut project, side);
     project.merge_branch(main, side);
     edit(&mut project, &reg, &[(data[0], Edit::Set(1))]);
-    project.switch_branch(main);
+    switch_ending_the_session(&mut project, main);
     project.merge_branch(side, main);
     project.undo();
     project.merge_branch(side, main);
@@ -1208,15 +1215,15 @@ fn marks_on_another_branch_are_those_of_that_branch() {
     let (mut project, data) = documents(&reg, &["Part"]);
     let main = project.current_branch();
     let side = BranchId::new();
-    project.switch_branch(side);
+    switch_ending_the_session(&mut project, side);
     project.merge_branch(main, side);
     edit(&mut project, &reg, &[(data[0], Edit::Set(1))]);
-    project.switch_branch(main);
+    switch_ending_the_session(&mut project, main);
     project.merge_branch(side, main);
     edit(&mut project, &reg, &[(data[0], Edit::Set(2))]);
-    project.switch_branch(side);
+    switch_ending_the_session(&mut project, side);
     let on_side = project.history(&reg).unwrap();
-    project.switch_branch(main);
+    switch_ending_the_session(&mut project, main);
     let on_main = project.history(&reg).unwrap();
     assert_eq!(on_side.marks_on(data[0], main), on_main.marks(data[0]));
     assert_eq!(on_main.marks_on(data[0], side), on_side.marks(data[0]));
@@ -1229,7 +1236,7 @@ fn a_merge_written_on_another_branch_is_not_counted_yet() {
     let (mut project, data) = documents(&reg, &["Part"]);
     let main = project.current_branch();
     let side = BranchId::new();
-    project.switch_branch(side);
+    switch_ending_the_session(&mut project, side);
     project.merge_branch(main, side);
     edit(&mut project, &reg, &[(data[0], Edit::Set(1))]);
     project.merge_branch(side, main);
@@ -1281,7 +1288,7 @@ fn an_undo_on_another_branch_after_main_undid_the_merge_is_not_a_mark() {
     let main = a.current_branch();
     let side = BranchId::new();
     let mut b = a.fork_replica(UserId::new());
-    b.switch_branch(side);
+    switch_ending_the_session(&mut b, side);
     b.merge_branch(main, side);
     edit(&mut b, &reg, &[(data[0], Edit::Set(1))]);
     a.merge_remote(&b, &reg).unwrap();
@@ -1314,7 +1321,7 @@ fn a_redo_on_another_branch_of_an_edit_main_shows_is_a_mark() {
     let main = a.current_branch();
     let side = BranchId::new();
     let mut b = a.fork_replica(UserId::new());
-    b.switch_branch(side);
+    switch_ending_the_session(&mut b, side);
     b.merge_branch(main, side);
     edit(&mut b, &reg, &[(data[0], Edit::Set(1))]);
     b.undo_in(data[0]);

@@ -42,6 +42,7 @@ model-io.workspace = true
 model-mesh.workspace = true
 scene.workspace = true
 modules.workspace = true
+render-setup.workspace = true
 assembly-module.workspace = true
 occara.workspace = true
 serde.workspace = true

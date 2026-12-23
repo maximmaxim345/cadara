@@ -290,6 +290,8 @@ behind it say what goes through (`crates/model-io/src/flat.rs`):
 - An Assembly exports its checked instances where they are placed, each
   instance's solids separate and sub-assemblies flattened in STL, 3MF
   and OBJ, nested in STEP.
+- Parts shown apart in an exploded view export where they are placed
+  (`assembly.md` section 12), without closing the view.
 - A placed sub-assembly exports as it shows, with every instance, since
   what its own tab hides stays in that tab.
 - Exports carry the names the Parts panel shows

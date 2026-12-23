@@ -27,7 +27,10 @@ fn registry(newer: bool) -> ModuleRegistry {
     reg
 }
 
-fn no_drafts(_: &project::ProjectView) -> Result<Vec<KeptDraft>, serde_json::Error> {
+fn no_drafts(
+    _: &project::ProjectView,
+    _: project::BranchId,
+) -> Result<Vec<KeptDraft>, serde_json::Error> {
     Ok(Vec::new())
 }
 

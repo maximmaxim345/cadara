@@ -81,6 +81,7 @@ impl AssemblyWorkspace {
             return;
         }
         self.close_analysis(&cx.read());
+        Self::put_together(cx, "place parts");
         workspace_kit::box_select::end_box_next(cx.viewport);
         self.picker = Some(InsertPicker {
             selected: selected.filter(|d| Self::insertable(&cx.read(), *d).is_ok()),

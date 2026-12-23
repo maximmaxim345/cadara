@@ -1,6 +1,7 @@
-//! Per-session state of an assembly: the open draft and hidden instances.
+//! Per-session state of an assembly: the open draft, hidden instances and the exploded view shown.
 
 use crate::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
+use crate::explosion::{Exploded, Explosion};
 use crate::joint::{Joint, JointChange};
 use crate::number::Numbered;
 use modeling_module::expression::ParameterOverrides;
@@ -13,7 +14,7 @@ use uuid::Uuid;
 /// Per-session editing context, not persisted and not undo-tracked.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AssemblySession {
-    /// Instance or joint open in its dialog, `None` when no dialog is open.
+    /// The item open in its dialog, `None` when no dialog is open.
     pub draft: Option<AssemblyDraft>,
     /// Instances hidden in the 3D view and left out of picking.
     pub hidden: BTreeSet<Uuid>,
@@ -23,6 +24,9 @@ pub struct AssemblySession {
     pub drag: Option<DraftItem>,
     /// The joints an animation plays, at the values it shows now.
     pub animated: Vec<Joint>,
+    /// The exploded view the parts show apart in, `None` while they show together.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exploded: Option<Exploded>,
 }
 
 impl AssemblySession {
@@ -37,6 +41,7 @@ impl AssemblySession {
             drag: self.drag.as_ref(),
             animated: &self.animated,
             hidden: &self.hidden,
+            exploded: self.exploded,
         }
     }
 }
@@ -49,9 +54,10 @@ pub struct ShownSession<'a> {
     pub drag: Option<&'a DraftItem>,
     pub animated: &'a [Joint],
     pub hidden: &'a BTreeSet<Uuid>,
+    pub exploded: Option<Exploded>,
 }
 
-/// An instance or joint open in its dialog, previewed by the build but not in the assembly until accepted.
+/// An item open in its dialog, previewed by the build but not in the assembly until accepted.
 ///
 /// Serialized in the shape recovery files keep (`saved_draft.rs`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -72,6 +78,7 @@ pub type DraftCheckpoint = module::draft::Checkpoint<DraftItem>;
 pub enum DraftItem {
     Instance(Instance),
     Joint(Joint),
+    Explosion(Explosion),
 }
 
 impl Drafted for DraftItem {
@@ -106,14 +113,24 @@ impl DraftItem {
         match self {
             Self::Instance(instance) => instance.id,
             Self::Joint(joint) => joint.id,
+            Self::Explosion(explosion) => explosion.id,
         }
     }
 
-    /// Puts the item into the lists, replacing the item with its id or appended.
+    #[must_use]
+    pub const fn explosion(&self) -> Option<&Explosion> {
+        match self {
+            Self::Explosion(explosion) => Some(explosion),
+            _ => None,
+        }
+    }
+
+    /// Puts an instance or joint into its list, replacing the item with its id or appended.
     pub fn splice_into(&self, instances: &mut Vec<Instance>, joints: &mut Vec<Joint>) {
         match self {
             Self::Instance(instance) => splice(instances, instance, |i| i.id),
             Self::Joint(joint) => splice(joints, joint, |j| j.id),
+            Self::Explosion(_) => {}
         }
     }
 
@@ -122,6 +139,10 @@ impl DraftItem {
         match self {
             Self::Instance(instance) => assembly.instance(instance.id).cloned().map(Self::Instance),
             Self::Joint(joint) => assembly.joint(joint.id).cloned().map(Self::Joint),
+            Self::Explosion(explosion) => assembly
+                .explosion(explosion.id)
+                .cloned()
+                .map(Self::Explosion),
         }
     }
 
@@ -137,6 +158,11 @@ impl DraftItem {
                 if id == joint.id =>
             {
                 joint.apply_change(change);
+            }
+            (Self::Explosion(explosion), AssemblyTransaction::EditExplosion { id, change })
+                if id == explosion.id =>
+            {
+                explosion.apply_change(change);
             }
             _ => {}
         }
@@ -155,6 +181,7 @@ impl DraftItem {
                 joint.expressions.replace_name(from, to);
                 joint.settle();
             }
+            Self::Explosion(_) => {}
         }
     }
 }
@@ -168,7 +195,8 @@ impl AssemblyDraft {
         self.draft.item.splice_into(instances, joints);
     }
 
-    /// The transactions that accept this draft into `assembly` as one entry.
+    /// The transactions that accept this draft into `assembly` as one entry. An exploded view
+    /// deleted while its dialog was open is added again as the dialog has it.
     #[must_use]
     pub fn accept(&self, assembly: &Assembly) -> Vec<AssemblyTransaction> {
         match (&self.draft.origin, &self.draft.item) {
@@ -178,8 +206,14 @@ impl AssemblyDraft {
             (DraftOrigin::New(()), DraftItem::Joint(joint)) => {
                 vec![AssemblyTransaction::AddJoint(joint.clone())]
             }
-            (DraftOrigin::Edit { edits }, item) => match item.committed(assembly) {
-                Some(committed) if committed != *item => edits.clone(),
+            (DraftOrigin::New(()), DraftItem::Explosion(explosion)) => {
+                vec![AssemblyTransaction::AddExplosion(explosion.clone())]
+            }
+            (DraftOrigin::Edit { edits }, item) => match (item.committed(assembly), item) {
+                (Some(committed), _) if committed != *item => edits.clone(),
+                (None, DraftItem::Explosion(explosion)) => {
+                    vec![AssemblyTransaction::AddExplosion(explosion.clone())]
+                }
                 _ => vec![],
             },
         }
@@ -276,6 +310,8 @@ pub enum SessionChange {
     Drag(Option<DraftItem>),
     /// Shows the joints an animation plays at these values, empty when it stops.
     Animate(Vec<Joint>),
+    /// Shows the parts apart in an exploded view, `None` puts them together.
+    Explode(Option<Exploded>),
     /// Puts `to` in place of parameter `from` in the open draft, also in its overrides when `overrides` is set.
     ReplaceParameter {
         from: String,
@@ -330,6 +366,7 @@ impl DataSection for AssemblySession {
             }
             SessionChange::Drag(item) => self.drag = item,
             SessionChange::Animate(joints) => self.animated = joints,
+            SessionChange::Explode(exploded) => self.exploded = exploded,
             SessionChange::ReplaceParameter {
                 from,
                 to,
@@ -355,6 +392,7 @@ impl DataSection for AssemblySession {
             SessionChange::ToggleHidden(_) => "Toggle part visibility",
             SessionChange::Drag(_) => "Drag part",
             SessionChange::Animate(_) => "Animate joints",
+            SessionChange::Explode(_) => "Show exploded view",
             SessionChange::ReplaceParameter { .. } => "Replace parameter",
         }
         .into()

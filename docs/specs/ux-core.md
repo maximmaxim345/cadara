@@ -281,8 +281,8 @@ only navigate once a pen was seen".
   (never the origin or the axes) and only with Select armed, in a Part
   faces and edges, in an Assembly whole parts (`selected_parts`). While a
   field picks, the box always adds its picks to that field, the picks of a
-  field taking several (edges, faces, regions, curves, sketch points, for
-  Profiles planar faces and regions), and the sketch pattern dialog's
+  field taking several (edges, faces, regions, curves, sketch points, whole
+  parts, for Profiles planar faces and regions), and the sketch pattern dialog's
   Curves field passes over what it can't copy. No box takes anything while
   Plane, Axis, Snaps, Measure or Calibrate pick.
 - Cmd drag (Ctrl off macOS) from empty space draws a box without the hold.
@@ -561,6 +561,7 @@ constraints) have their own checks.
 | Any other sketch selection | Construction, Delete |
 | Assembly, nothing selected, no parts | Insert, New part |
 | Assembly, nothing selected, parts placed | Insert, New part, Joint |
+| Assembly, its parts shown apart | Put together, then the tiles of the selection, or Insert, New part and Joint with nothing selected (`assembly.md` section 12) |
 | One part | Joint (greyed with one part placed), Move (Edit joint, with its joint's glyph, for a part a joint places, greyed for a grounded or held one), Ground or Unground, Open, Hide or Show, Edit in place (greyed with its reason, `edit-in-place.md` section 1) |
 | Two parts, or two faces on different parts | Joint (both snaps filled), Measure |
 | A joint row | Edit, Delete |
@@ -651,6 +652,9 @@ One `tool_fits` answer drives four things, so they never disagree:
     Preview finish in Ray traced (see [the live view](ray-traced-view.md))
   - Top, Front, Right, Iso (standard views, for touch where the cube's
     edges and corners are small targets)
+  - Save view and the document's named views by name, greyed in sketch
+    mode and left out in an inline part's tab
+    ([named views](named-views.md) section 1)
   - the Scroll input choices (Automatic, Mouse wheel, Touchpad, 1.3), saved
     for the user in the library state and applied to every tab
 - Home view animates back to the iso view.

@@ -1,6 +1,7 @@
-//! The persistent data of an assembly: its instances, joints and inline parts.
+//! The persistent data of an assembly: its instances, joints, inline parts and exploded views.
 
 use crate::build::BuiltAssembly;
+use crate::explosion::{Explosion, ExplosionChange};
 use crate::joint::{Joint, JointChange};
 use crate::number::{Expressions, Number, Numbered};
 use modeling_module::body::BodyId;
@@ -21,6 +22,8 @@ pub struct Assembly {
     parts: Vec<InlinePart>,
     #[serde(default, skip_serializing_if = "Parameters::is_empty")]
     parameters: Parameters,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    explosions: Vec<Explosion>,
 }
 
 /// One placement of a part or assembly.
@@ -131,6 +134,12 @@ pub enum AssemblyTransaction {
         name: String,
         value: Option<String>,
     },
+    AddExplosion(Explosion),
+    EditExplosion {
+        id: Uuid,
+        change: ExplosionChange,
+    },
+    RemoveExplosion(Uuid),
 }
 
 impl AssemblyTransaction {
@@ -158,6 +167,16 @@ impl AssemblyTransaction {
                     data: earlier_data, ..
                 },
             ) => data == earlier_data,
+            (
+                Self::EditExplosion { id, change },
+                Self::EditExplosion {
+                    id: earlier_id,
+                    change: earlier_change,
+                },
+            ) => {
+                id == earlier_id
+                    && std::mem::discriminant(change) == std::mem::discriminant(earlier_change)
+            }
             _ => false,
         }
     }
@@ -178,6 +197,11 @@ impl Assembly {
     #[must_use]
     pub fn parts(&self) -> &[InlinePart] {
         &self.parts
+    }
+
+    #[must_use]
+    pub fn explosions(&self) -> &[Explosion] {
+        &self.explosions
     }
 
     #[must_use]
@@ -241,6 +265,11 @@ impl Assembly {
         self.joints.iter().find(|j| j.id == id)
     }
 
+    #[must_use]
+    pub fn explosion(&self, id: Uuid) -> Option<&Explosion> {
+        self.explosions.iter().find(|e| e.id == id)
+    }
+
     /// The number a new placement of `source` takes: one past the highest placed.
     #[must_use]
     pub fn next_number(&self, source: DataId) -> u32 {
@@ -260,21 +289,17 @@ impl Assembly {
         AssemblyTransaction::AddInstance(instance)
     }
 
-    /// Grounds or ungrounds `id`, grounding it where `built` shows it so the joints placing it keep holding.
+    /// Grounds or ungrounds `id`, grounding it where `built` places it so the joints placing it keep holding.
     #[must_use]
     pub fn toggle_ground(&self, id: Uuid, built: &BuiltAssembly) -> Vec<AssemblyTransaction> {
         let Some(instance) = self.instance(id) else {
             return Vec::new();
         };
-        let shown = built
-            .model
-            .occurrences
-            .iter()
-            .find(|o| o.id == id)
-            .map(|o| o.placement)
-            .filter(|shown| !instance.grounded && *shown != isometry(&instance.placement));
-        shown
-            .map_or_default(|shown| instance.moved_to(placement(&shown)))
+        let placed = built
+            .placement(id)
+            .filter(|placed| !instance.grounded && *placed != isometry(&instance.placement));
+        placed
+            .map_or_default(|placed| instance.moved_to(placement(&placed)))
             .into_iter()
             .map(|change| AssemblyTransaction::EditInstance { id, change })
             .chain([AssemblyTransaction::EditInstance {
@@ -342,6 +367,17 @@ impl Assembly {
                     self.joints.iter_mut().for_each(Numbered::settle);
                 }
             }
+            AssemblyTransaction::AddExplosion(explosion) => {
+                if self.explosion(explosion.id).is_none() {
+                    self.explosions.push(explosion);
+                }
+            }
+            AssemblyTransaction::EditExplosion { id, change } => {
+                if let Some(explosion) = self.explosions.iter_mut().find(|e| e.id == id) {
+                    explosion.apply_change(change);
+                }
+            }
+            AssemblyTransaction::RemoveExplosion(id) => self.explosions.retain(|e| e.id != id),
         }
     }
 }
@@ -388,6 +424,13 @@ impl DataSection for Assembly {
             AssemblyTransaction::SetParameter(_) => "Set parameter",
             AssemblyTransaction::RenameParameter { .. } => "Rename parameter",
             AssemblyTransaction::DeleteParameter { .. } => "Delete parameter",
+            AssemblyTransaction::AddExplosion(_) => "Add exploded view",
+            AssemblyTransaction::EditExplosion {
+                change: ExplosionChange::Rename(_),
+                ..
+            } => "Rename exploded view",
+            AssemblyTransaction::EditExplosion { .. } => "Edit exploded view",
+            AssemblyTransaction::RemoveExplosion(_) => "Delete exploded view",
         }
         .into()
     }

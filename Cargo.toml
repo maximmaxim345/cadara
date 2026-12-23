@@ -18,6 +18,7 @@ members = [
   "crates/modeling-module",
   "crates/assembly-module",
   "crates/drawing-module",
+  "crates/render-setup",
   "crates/model-cache",
   "crates/model-io",
   "crates/model-mesh",
@@ -51,6 +52,7 @@ modeling-workspace = { path = "crates/modeling-workspace" }
 modeling-module = { path = "crates/modeling-module" }
 assembly-module = { path = "crates/assembly-module" }
 drawing-module = { path = "crates/drawing-module" }
+render-setup = { path = "crates/render-setup" }
 model-cache = { path = "crates/model-cache" }
 model-io = { path = "crates/model-io" }
 model-mesh = { path = "crates/model-mesh" }
