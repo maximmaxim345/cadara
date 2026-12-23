@@ -298,6 +298,9 @@ pub fn contents(file: &Attachment) -> Arc<FileContents> {
 /// what it holds, or why no step can. `None` when `watch` stopped it, which keeps nothing.
 #[must_use]
 pub fn read_ahead(file: &Attachment, watch: &ReadWatch) -> Option<Result<Outline, ImportError>> {
+    if let Some(kept) = file.memoized::<FileContents>() {
+        return Some(solids_of(&kept).map(Outline::new));
+    }
     let read = occara::step::read_tree(file, watch);
     if matches!(read, Err(StepReadError::Stopped)) {
         return None;

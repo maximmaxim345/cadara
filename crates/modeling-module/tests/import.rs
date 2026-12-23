@@ -163,6 +163,10 @@ fn a_file_read_ahead_is_not_read_again() {
     let built = imported(file.id()).build_with(&Files(Arc::clone(&file)));
     assert_eq!(built.bodies.len(), 3);
     assert!(Arc::ptr_eq(&contents(&file), &kept));
+    let stopped = ReadWatch::new();
+    stopped.stop();
+    let again = read_ahead(&file, &stopped).expect("the kept read needs no new one");
+    assert!(again.is_ok(), "{again:?}");
 }
 
 #[test]

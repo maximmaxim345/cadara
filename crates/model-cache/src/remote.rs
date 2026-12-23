@@ -656,14 +656,28 @@ impl Replica {
     /// # Panics
     /// Never, since nothing stops the read and its reply serializes.
     pub fn read(&mut self, file: Vec<u8>, report: fn(u8)) -> Vec<u8> {
-        let file = Arc::new(Attachment::new(file));
+        let file = self.held(Attachment::new(file));
         let read = import::read_ahead(&file, &ReadWatch::reporting(report))
             .expect("nothing stops the read of a replica");
         self.keep_read(file);
         serde_json::to_vec(&read).expect("an outline and an import error serialize to JSON")
     }
 
+    /// The file the replica has with the contents of `file`, which may be read already.
+    fn held(&self, file: Attachment) -> Arc<Attachment> {
+        let id = file.id();
+        let read = self.read.iter().find(|read| read.id() == id);
+        let held = read.or_else(|| self.view.as_ref()?.attachment(id));
+        held.cloned().unwrap_or_else(|| Arc::new(file))
+    }
+
+    /// Keeps a file that was read until a view has it.
     fn keep_read(&mut self, file: Arc<Attachment>) {
+        if let Some(view) = &self.view {
+            if view.attachment(file.id()).is_some() {
+                return;
+            }
+        }
         self.read.retain(|read| read.id() != file.id());
         self.read.truncate(KEPT_READS - 1);
         self.read.push_front(file);
@@ -687,17 +701,9 @@ impl Replica {
         let (replacements, file) = split_headed(rest)?;
         let replacements: Vec<Replacement> = serde_json::from_slice(replacements)?;
         let view = self.change_view(changes, reg)?;
-        let file = Attachment::new(file.to_vec());
-        let held = self.read.iter().find(|read| read.id() == file.id());
-        let file = held
-            .cloned()
-            .or_else(|| view.attachment(file.id()).cloned())
-            .unwrap_or_else(|| {
-                let file = Arc::new(file);
-                // The comparison names why a file can't be read.
-                let _ = import::read_ahead(&file, &ReadWatch::reporting(report));
-                file
-            });
+        let file = self.held(Attachment::new(file.to_vec()));
+        // The comparison names why a file can't be read.
+        let _ = import::read_ahead(&file, &ReadWatch::reporting(report));
         let compared: Vec<_> = replacements
             .iter()
             .map(|replacement| import::compare(&view, replacement, &file))

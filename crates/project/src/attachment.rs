@@ -83,28 +83,41 @@ impl Attachment {
         *self.id.get_or_init(|| AttachmentId::of(&self.bytes))
     }
 
+    /// The value [`Self::memo`] keeps for `T`, `None` before the first call.
+    ///
+    /// # Panics
+    /// Panics when another thread panicked while holding the memo lock.
+    #[must_use]
+    pub fn memoized<T: Any + Send + Sync>(&self) -> Option<Arc<T>> {
+        let memos = self
+            .memos
+            .lock()
+            .expect("no code panics while holding the memo lock");
+        let memo = memos.get(&TypeId::of::<T>()).cloned();
+        drop(memos);
+        memo.map(|memo| {
+            memo.downcast()
+                .expect("memos are keyed by the type they hold")
+        })
+    }
+
     /// The value `compute` makes from the bytes, kept per type `T` as long as the attachment.
     ///
     /// # Panics
     /// Panics when another thread panicked while holding the memo lock.
     pub fn memo<T: Any + Send + Sync>(&self, compute: impl FnOnce(&[u8]) -> T) -> Arc<T> {
         let key = TypeId::of::<T>();
-        let cached = self
-            .memos
-            .lock()
-            .expect("no code panics while holding the memo lock")
-            .get(&key)
-            .cloned();
-        let memo = cached.unwrap_or_else(|| {
-            let computed: Arc<dyn Any + Send + Sync> = Arc::new(compute(&self.bytes));
-            Arc::clone(
-                self.memos
-                    .lock()
-                    .expect("no code panics while holding the memo lock")
-                    .entry(key)
-                    .or_insert(computed),
-            )
-        });
+        if let Some(memo) = self.memoized() {
+            return memo;
+        }
+        let computed: Arc<dyn Any + Send + Sync> = Arc::new(compute(&self.bytes));
+        let memo = Arc::clone(
+            self.memos
+                .lock()
+                .expect("no code panics while holding the memo lock")
+                .entry(key)
+                .or_insert(computed),
+        );
         memo.downcast()
             .expect("memos are keyed by the type they hold")
     }

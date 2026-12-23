@@ -97,6 +97,8 @@ fn memo_computes_once_per_type() {
     };
     assert_eq!(*attachment.memo(len), 3);
     assert_eq!(*attachment.memo(len), 3);
+    assert_eq!(attachment.memoized::<usize>().as_deref(), Some(&3));
+    assert_eq!(attachment.memoized::<Option<u8>>(), None);
     assert_eq!(*attachment.memo(|bytes| bytes.first().copied()), Some(b'a'));
     assert_eq!(runs.load(Ordering::Relaxed), 1);
 }
