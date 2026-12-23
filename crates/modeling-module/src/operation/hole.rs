@@ -2,6 +2,7 @@
 
 use super::extrude::ExtrudeExtent;
 use super::hole_size::HoleSize;
+use super::on_cylinder::OnCylinder;
 use super::sketch::{Point2D, ResolvedFrame, SketchPlane};
 use super::thread::Thread;
 use crate::built_model::BuiltModel;
@@ -14,7 +15,7 @@ use sketch_solver::math;
 use std::hash::{Hash, Hasher};
 use uuid::Uuid;
 
-/// Round holes or pockets drilled at `centers` on `plane`, or at sketch `points`.
+/// Round holes or pockets drilled at `centers` on `plane` or at sketch `points`, or a round hole on a `cylinder`.
 ///
 /// A hole with a `drill` reads `extent` from the plane along its drilling direction:
 /// `Blind` to the depth where the tip starts, `ThroughAll` through every body that way and
@@ -51,6 +52,9 @@ pub struct Hole {
     /// the face it was placed on. The plane's x axis without one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub along: Option<Box<Along>>,
+    /// The place on a cylindrical face the hole drills at, in place of `plane` and `centers`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cylinder: Option<Box<OnCylinder>>,
 }
 
 impl Default for Hole {
@@ -91,6 +95,7 @@ impl Hole {
             thread: None,
             concentric: None,
             along: None,
+            cylinder: None,
         }
     }
 
@@ -145,6 +150,26 @@ impl Hole {
                 self.size = None;
             }
             *flat = value;
+        }
+    }
+
+    /// The diameter of the hole or of its recess, whichever is wider.
+    #[must_use]
+    pub const fn widest(&self) -> f64 {
+        match self.kind {
+            HoleKind::Counterbore {
+                diameter,
+                bore_diameter: recess,
+                ..
+            }
+            | HoleKind::Countersink {
+                diameter,
+                sink_diameter: recess,
+                ..
+            } => diameter.max(recess),
+            HoleKind::Simple { .. } | HoleKind::Hexagon { .. } | HoleKind::DShaft { .. } => {
+                self.diameter()
+            }
         }
     }
 
@@ -297,9 +322,18 @@ impl Hole {
     /// Whether the hole has a center to drill at.
     #[must_use]
     pub fn is_placed(&self) -> bool {
-        self.points
-            .as_ref()
-            .map_or(!self.centers.is_empty(), |p| !p.points.is_empty())
+        self.points.as_ref().map_or_else(
+            || !self.centers.is_empty() || self.on_cylinder().is_some(),
+            |p| !p.points.is_empty(),
+        )
+    }
+
+    /// The place on a cylindrical face the hole drills at.
+    #[must_use]
+    pub fn on_cylinder(&self) -> Option<&OnCylinder> {
+        self.cylinder
+            .as_deref()
+            .filter(|_| self.drill.is_some() && self.points.is_none())
     }
 
     /// The round edge the hole follows, which only a single hole on a face does.
@@ -308,6 +342,7 @@ impl Hole {
         self.concentric
             .as_deref()
             .filter(|_| self.drill.is_some() && self.points.is_none() && self.centers.len() == 1)
+            .filter(|_| self.cylinder.is_none())
     }
 
     /// Like [`Self::followed`], reading what the hole of the edge drills at now from `steps`.
@@ -333,13 +368,10 @@ impl Hole {
             .filter(|_| self.is_pocket() && self.drill.is_some())
     }
 
-    /// The plane a hole placed by clicks sits on.
+    /// The plane a hole placed on a flat face sits on.
     #[must_use]
-    pub const fn face_plane(&self) -> Option<&SketchPlane> {
-        match self.points {
-            None => Some(&self.plane),
-            Some(_) => None,
-        }
+    pub fn face_plane(&self) -> Option<&SketchPlane> {
+        (self.points.is_none() && self.on_cylinder().is_none()).then_some(&self.plane)
     }
 
     /// Whether the hole drills along its plane's normal instead of against it.
@@ -560,6 +592,7 @@ pub enum HoleChange {
     SetThread(Option<Box<Thread>>),
     SetConcentric(Option<Box<TopoRef>>),
     SetAlong(Option<Box<Along>>),
+    SetCylinder(Option<Box<OnCylinder>>),
 }
 
 impl crate::operation::Operation for Hole {
@@ -578,6 +611,7 @@ impl crate::operation::Operation for Hole {
             HoleChange::SetThread(t) => self.thread = t,
             HoleChange::SetConcentric(c) => self.concentric = c,
             HoleChange::SetAlong(a) => self.along = a,
+            HoleChange::SetCylinder(c) => self.cylinder = c,
         }
     }
 
@@ -616,6 +650,9 @@ impl crate::operation::Operation for Hole {
         if self.along != target.along {
             changes.push(HoleChange::SetAlong(target.along.clone()));
         }
+        if self.cylinder != target.cylinder {
+            changes.push(HoleChange::SetCylinder(target.cylinder.clone()));
+        }
         changes
     }
 }
@@ -628,7 +665,7 @@ impl HoleChange {
             Self::SetCenters(_) => "Set centers",
             Self::SetKind(_) => "Set hole kind",
             Self::SetExtent(_) => "Set extent",
-            Self::SetPoints(_) => "Place hole",
+            Self::SetPoints(_) | Self::SetCylinder(_) => "Place hole",
             Self::SetReferences(_) => "Set references",
             Self::SetDrill(_) => "Set drill",
             Self::SetSize(_) => "Set size",

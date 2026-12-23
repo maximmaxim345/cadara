@@ -1,6 +1,9 @@
-use super::{body_is_empty, kernel_point, touches, united, WalkState};
+use super::cylinder::line_at;
+use super::sound_cut::{Cut, Proof, Taken};
+use super::{body_is_empty, kernel_point, touches, united, CutError, WalkState};
 use crate::body::BodyId;
 use crate::operation::pattern::{Pattern, PatternSource};
+use crate::operation::ModelingOperation;
 use crate::step_error::{PatternError, StepNote, StepWarning};
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
@@ -14,6 +17,32 @@ struct PatternDeltas {
     add: Shape,
     sub: Shape,
     sub_mass: f64,
+    /// Whether every copy has to prove its cut.
+    proven: bool,
+}
+
+/// Three slanted lines through every solid of `tools`.
+fn proof_of(tools: &[Shape]) -> Proof {
+    /// Directions as shares of the size of the solid, off its likely planes of symmetry.
+    const WAYS: [[f64; 3]; 3] = [[1.0, 0.83, 0.71], [-0.77, 1.0, 0.89], [0.87, -0.73, 1.0]];
+    let mut proof = Proof {
+        lines: Vec::new(),
+        near: f64::INFINITY,
+    };
+    for (low, high) in tools
+        .iter()
+        .flat_map(Shape::solids)
+        .filter_map(|solid| solid.enclosing_box())
+    {
+        let size = Vector3::from(high) - Vector3::from(low);
+        let middle = Vector3::from(low) + size * 0.5;
+        proof.near = proof.near.min(size.min() * 5e-3);
+        proof.lines.extend(WAYS.map(|way| {
+            let way = size.component_mul(&Vector3::from(way));
+            line_at((middle + way * 0.02).into(), way.normalize())
+        }));
+    }
+    proof
 }
 
 /// Measures of the body kept between pattern copies, `None` once stale.
@@ -223,11 +252,35 @@ impl WalkState<'_> {
             self.fail(step, PatternError::NoMaterial);
             return None;
         }
+        let proven = indices
+            .iter()
+            .any(|&index| self.copies_proven_cut(self.snapshots[index].0));
         Some(PatternDeltas {
+            proven,
             sub_mass: delta_sub.volume(),
             add: delta_add,
             sub: delta_sub,
         })
+    }
+
+    /// Whether `source` is a hole on a cylinder, which proves its cut so that its copies do too, or a
+    /// pattern that repeats one.
+    fn copies_proven_cut(&self, source: Uuid) -> bool {
+        let Some(at) = self.steps.iter().position(|step| step.id == source) else {
+            return false;
+        };
+        match &self.steps[at].operation {
+            ModelingOperation::Hole(hole) => hole.on_cylinder().is_some(),
+            ModelingOperation::Pattern(pattern) => match pattern.source() {
+                PatternSource::Features(sources) => sources.iter().any(|id| {
+                    // A source stands before its pattern, so this ends.
+                    self.steps[..at].iter().any(|step| step.id == *id)
+                        && self.copies_proven_cut(*id)
+                }),
+                PatternSource::Bodies { .. } => false,
+            },
+            _ => false,
+        }
     }
 
     fn apply_feature_pattern(&mut self, step: Uuid, sources: &[Uuid], p: &Pattern) {
@@ -358,7 +411,7 @@ impl WalkState<'_> {
         }
         let before = self.body.clone();
         let mass_before = before.volume();
-        if self.subtract_from_body(step, &copies, names, None).is_err() {
+        if self.cut_copies(step, &copies, names, deltas).is_err() {
             self.fail(step, PatternError::Boolean);
             return None;
         }
@@ -380,6 +433,26 @@ impl WalkState<'_> {
                 .map(|(index, _)| (index + 1).to_string())
                 .collect(),
         )
+    }
+
+    /// Cuts `copies` of what `deltas` removed out of the body.
+    fn cut_copies(
+        &mut self,
+        step: Uuid,
+        copies: &[Shape],
+        names: NameRegistry,
+        deltas: &PatternDeltas,
+    ) -> Result<(), CutError> {
+        if !deltas.proven {
+            return self.subtract_from_body(step, copies, names, None);
+        }
+        let proof = proof_of(copies);
+        let cut = Cut {
+            solids: self.body.solids(),
+            tools: copies.to_vec(),
+            taken: Taken::Tools,
+        };
+        self.subtract_proven(step, &[cut], names, &proof)
     }
 
     /// Applies one transformed copy of the pattern deltas to the body,
@@ -417,7 +490,7 @@ impl WalkState<'_> {
                 }
                 let before = body.mass.unwrap_or_else(|| self.body.volume());
                 if self
-                    .subtract_from_body(step, std::slice::from_ref(&copy), names, None)
+                    .cut_copies(step, std::slice::from_ref(&copy), names, deltas)
                     .is_err()
                 {
                     self.fail(step, PatternError::Boolean);

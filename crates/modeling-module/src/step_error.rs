@@ -572,6 +572,16 @@ pub enum HoleError {
         "The edge the pocket lines up with is gone, so the pocket keeps the direction it was placed in."
     )]
     MissingAlong,
+    #[error("The round face the hole sits on is no longer in the model. Pick it again.")]
+    MissingCylinder,
+    #[error("The face the hole sits on is no longer a cylinder. Pick a flat face or a cylinder.")]
+    NotCylinder,
+    #[error("Hexagon and D shaft are for flat faces. Pick a flat face, or another type.")]
+    PocketOnRound,
+    #[error("There is material over the hole, so no drill can reach it. Enter another distance or angle.")]
+    Buried,
+    #[error("The hole is too wide for the round face it starts on. Enter a smaller diameter.")]
+    WiderThanInside,
 }
 
 /// Why a datum plane at an angle or midway does not build.

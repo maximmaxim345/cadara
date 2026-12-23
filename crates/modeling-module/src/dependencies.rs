@@ -221,6 +221,9 @@ impl ModelingOperation {
             Self::Hole(hole) if hole.followed() == Some(reference) => {
                 HoleError::MissingRound.into()
             }
+            Self::Hole(hole) if hole.on_cylinder().is_some_and(|on| on.face == *reference) => {
+                HoleError::MissingCylinder.into()
+            }
             Self::Hole(hole) if hole.references.iter().any(|r| r.edge == *reference) => {
                 HoleError::MissingEdge.into()
             }
@@ -300,6 +303,7 @@ impl ModelingOperation {
                 if follows {
                     refs.extend(hole.concentric.as_deref_mut());
                 }
+                refs.extend(hole.cylinder.as_deref_mut().map(|on| &mut on.face));
                 refs.extend(hole.references.iter_mut().map(|r| &mut r.edge));
                 if lines_up {
                     refs.extend(hole.along.as_mut().and_then(|along| along.edge.as_mut()));
@@ -476,6 +480,9 @@ fn hole_refs<'a>(hole: &'a Hole, refs: &mut Refs<'a>) {
     }
     if let Some(round) = hole.followed() {
         topo_refs(round, refs);
+    }
+    if let Some(on) = hole.on_cylinder() {
+        topo_refs(&on.face, refs);
     }
     for reference in &hole.references {
         topo_refs(&reference.edge, refs);

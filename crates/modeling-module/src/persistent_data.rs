@@ -3,7 +3,7 @@ use crate::expression::{Expression, Units};
 use crate::number::{Input, Number};
 use crate::operation::{
     chamfer::ChamferTarget, coil::CoilChange, fillet::FilletTarget, hole::HoleChange,
-    ModelingOperation, Operation,
+    on_cylinder::AxisEnd, ModelingOperation, Operation,
 };
 use crate::parameters::Parameters;
 use crate::topo::name::TopoName;
@@ -20,6 +20,7 @@ pub use crate::built_model::{
     ToolPreview, WallThread,
 };
 pub use crate::step_error::{StepError, StepNote, StepWarning};
+pub use crate::walk::CylinderSeat;
 pub use crate::walk::{WalkCache, Walking};
 pub use settled::{Settled, SettledPoint, SettledRadius, SettledStep};
 pub use transaction::{Create, Delete, ModelingTransaction, Rename, RenameBody, Reorder};
@@ -96,8 +97,15 @@ impl Step {
                     )
                 );
                 let edges = self.hole_edges();
+                let end = self.hole_end();
                 self.operation.apply_change(change);
                 self.follow_hole_edges(&edges);
+                // Another cylinder or end leaves nothing of what its numbers were typed for.
+                if end.is_some() && self.hole_end() != end {
+                    self.expressions.retain(|(input, _)| {
+                        !matches!(input, Input::Number(Number::FromEnd | Number::Around))
+                    });
+                }
                 // Switching what sizes a coil or its section drops the expressions of the numbers that stop being typed.
                 if resized {
                     let operation = &self.operation;
@@ -171,6 +179,17 @@ impl Step {
                 .map(|r| r.edge.name.clone())
                 .collect(),
             _ => Vec::new(),
+        }
+    }
+
+    /// The cylinder a hole sits on, with the end its distance counts from.
+    fn hole_end(&self) -> Option<(TopoName, AxisEnd)> {
+        match &self.operation {
+            ModelingOperation::Hole(hole) => hole
+                .cylinder
+                .as_ref()
+                .map(|on| (on.face.name.clone(), on.end)),
+            _ => None,
         }
     }
 

@@ -322,6 +322,44 @@ impl<'a> StepTool<'a> {
             .collect()
     }
 
+    /// The [`Self::edits`] that a pick makes. A hole placed anew on a cylinder drops the
+    /// expressions of its distance and angle, which would move it back.
+    #[must_use]
+    pub fn picked_edits(&self, operation: &ModelingOperation) -> Vec<ModelingTransaction> {
+        let mut edits = self.edits(operation);
+        let cylinder = |operation: &ModelingOperation| match operation {
+            ModelingOperation::Hole(hole) => hole.on_cylinder().cloned(),
+            _ => None,
+        };
+        let Some(draft) = self.draft() else {
+            return edits;
+        };
+        let placed = cylinder(operation);
+        if placed.is_some() && placed != cylinder(&draft.item.operation) {
+            edits.extend(self.without_expressions(&[Number::FromEnd, Number::Around]));
+        }
+        edits
+    }
+
+    /// The edits that drop the expressions the draft's `numbers` have.
+    fn without_expressions(&self, numbers: &[Number]) -> Vec<ModelingTransaction> {
+        let Some(draft) = self.draft() else {
+            return vec![];
+        };
+        let step_id = draft.item.id;
+        numbers
+            .iter()
+            .map(|number| Input::Number(*number))
+            .filter(|input| self.expression_of(step_id, *input).is_some())
+            .map(|input| ModelingTransaction::SetExpression {
+                step_id,
+                input,
+                expression: None,
+                settled: None,
+            })
+            .collect()
+    }
+
     /// Makes `edits` to the draft, as a new undo step unless `batch` continues the batch of the
     /// edit before, showing the preview again with `resume_preview`.
     #[must_use]

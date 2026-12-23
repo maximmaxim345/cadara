@@ -1,6 +1,7 @@
+use super::cylinder::{line_at, tip_height, CylinderSeat, Reach, SeatReach};
+use super::sound_cut::{Cut, Proof, Taken};
 use super::{
-    body_is_empty, kernel_direction, kernel_point, overlaps, pocket, point3, CutError,
-    WalkState,
+    body_is_empty, kernel_direction, kernel_point, overlaps, pocket, point3, CutError, WalkState,
 };
 use crate::built_model::HandleAnchor;
 use crate::number::Number;
@@ -11,12 +12,14 @@ use crate::operation::hole::{
 use crate::operation::sketch::{Point2D, ResolvedFrame, SketchPlane};
 use crate::operation::{ModelingChange, ModelingOperation};
 use crate::persistent_data::{ModelingTransaction, Step, StepWarning};
-use crate::step_error::HoleError;
+use crate::step_error::{HoleError, StepNote};
 use crate::topo::name::{hole_section, NameTag, SubshapeKind, TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
 use nalgebra::{Point3, Vector2, Vector3};
 use occara::geom;
-use occara::shape::{OperationError, Shape};
+use occara::shape::{Line, OperationError, Shape};
+use sketch_solver::math;
+use std::f64::consts::PI;
 use uuid::Uuid;
 
 impl WalkState<'_> {
@@ -34,6 +37,7 @@ impl WalkState<'_> {
             feet,
             lost,
             strayed,
+            seat,
         } = match self.hole_centers(hole) {
             Ok(placed) => placed,
             Err(e) => {
@@ -50,15 +54,29 @@ impl WalkState<'_> {
         let direction = self.drill_direction(hole, drill, &frame);
         let lengths = match self.hole_lengths(hole, &frame, &centers, direction) {
             Ok(lengths) => lengths,
+            Err(e) => return self.fail(step, e),
+        };
+        let seated = seat
+            .map(|seat| self.reach_of(hole, &seat, direction).map(|r| (seat, r)))
+            .transpose();
+        if let Some(first) = centers.first() {
+            let top = seated
+                .as_ref()
+                .map_or(0.0, |seated| seated.map_or(0.0, |(_, reach)| reach.own.top));
+            self.preview_hole(step, hole, &frame, (*first, top), direction, &feet);
+            if let Some(seat) = &seat {
+                self.preview_seat(step, seat);
+            }
+        }
+        let seated = match seated {
+            Ok(seated) => seated,
             Err(e) => {
                 self.fail(step, e);
                 return;
             }
         };
-        if let Some(first) = centers.first() {
-            self.preview_hole(step, hole, &frame, *first, direction, &feet);
-        }
-        if let Err(e) = check_sizes(hole, &lengths) {
+        let reach = seated.map_or_else(Reach::default, |(_, reach)| reach.own);
+        if let Err(e) = check_sizes(hole, &lengths, reach.top) {
             self.fail(step, e);
             return;
         }
@@ -72,6 +90,10 @@ impl WalkState<'_> {
             accept: None,
             pick_again: None,
         }));
+        let stops_short = reach.stop.is_some()
+            && seat.zip(lengths.first()).is_some_and(|(seat, length)| {
+                self.reaches_past(hole, drill.tip, &seat, direction, *length)
+            });
         let bores = Bores {
             hole,
             tip: drill.tip,
@@ -79,26 +101,124 @@ impl WalkState<'_> {
             centers: &centers,
             lengths: &lengths,
             direction,
-        };
-        let Ok(tool_and_names) = bores.tool(step) else {
-            self.fail(step, HoleError::Kernel);
-            return;
-        };
-        let Some((tool, names)) = tool_and_names else {
-            return;
+            reach,
         };
         let body = self.body.clone();
         let before = self.volume_of(&body);
-        match self.subtract_from_body(step, std::slice::from_ref(&tool), names, None) {
-            Ok(()) => {}
+        let volume = match self.cut_bores(step, &bores, seated) {
+            Ok(volume) => volume,
             Err(CutError::RemovesAll) => return self.fail(step, HoleError::RemovesBody),
             Err(CutError::Kernel) => return self.fail(step, HoleError::Kernel),
+        };
+        if stops_short {
+            self.notes.push(StepNote {
+                step,
+                message: "The hole ends in the hollow. Pick All to drill the other side too."
+                    .into(),
+            });
         }
         let body = self.body.clone();
-        if before - self.volume_of(&body) > tool.volume() * 1e-6 {
+        if before - self.volume_of(&body) > volume * 1e-6 {
             return;
         }
-        self.warn_of_no_cut(step, hole, drill, &frame, &centers);
+        self.warn_of_no_cut(step, hole, drill, &frame, &centers, seat);
+    }
+
+    /// Cuts `bores` out of the body and gives the volume of their tool.
+    /// On a cylinder the cut has to prove itself, and another seam of the tool is tried when it doesn't.
+    fn cut_bores(
+        &mut self,
+        step: Uuid,
+        bores: &Bores<'_>,
+        seated: Option<(CylinderSeat, SeatReach)>,
+    ) -> Result<f64, CutError> {
+        let Some((seat, reach)) = seated else {
+            let Some((tool, names)) = bores.tool(step, None)? else {
+                return Ok(0.0);
+            };
+            self.subtract_from_body(step, std::slice::from_ref(&tool), names, None)?;
+            return Ok(tool.volume());
+        };
+        let proof = Proof {
+            lines: bores.lines(),
+            near: bores.widest() * NEAR,
+        };
+        for seam in seat.seams() {
+            let Ok((cuts, names)) = self.seat_cuts(step, bores, (&seat, reach), seam) else {
+                continue;
+            };
+            match self.subtract_proven(step, &cuts, names, &proof) {
+                Err(CutError::Kernel) => {}
+                Err(e) => return Err(e),
+                Ok(()) => {
+                    return Ok(cuts
+                        .iter()
+                        .flat_map(|cut| &cut.tools)
+                        .map(Shape::volume)
+                        .fold(0.0, f64::max))
+                }
+            }
+        }
+        Err(CutError::Kernel)
+    }
+
+    /// What `bores` cut at a seat with the names of their tools: the whole tool out of the solids its
+    /// round face bounds, and what lies of it past that face out of the others it reaches.
+    fn seat_cuts(
+        &self,
+        step: Uuid,
+        bores: &Bores<'_>,
+        (place, reach): (&CylinderSeat, SeatReach),
+        seam: Vector3<f64>,
+    ) -> Result<(Vec<Cut>, NameRegistry), OperationError> {
+        let (own, others) = self.bounded_and_others(bores.hole);
+        let lines = bores.lines();
+        let mut cuts = Vec::new();
+        let mut names = NameRegistry::default();
+        if let Some((tool, tool_names)) = bores.tool(step, Some(seam))? {
+            names = tool_names;
+            cuts.push(Cut {
+                solids: own,
+                tools: vec![tool],
+                taken: Taken::Spans(bores.taken(&lines)),
+            });
+        }
+        let beside = Bores {
+            reach: Reach {
+                start: reach.beside,
+                ..reach.own
+            },
+            ..*bores
+        };
+        let Some((tool, mut tool_names)) = beside.tool(step, Some(seam))? else {
+            return Ok((cuts, names));
+        };
+        let reached: Vec<Shape> = others
+            .into_iter()
+            .filter(|solid| overlaps(solid, &tool))
+            .collect();
+        if !reached.is_empty() {
+            let before = place.before_face(beside.widest(), reach.inward, seam)?;
+            let op = tool.subtract_op(&before);
+            let past = op.shape()?;
+            tool_names.apply_history(&op, &past);
+            names.absorb(tool_names);
+            let from = |line: &Line| {
+                let aside = (Point3::from(line.point) - place.point()).dot(&bores.frame.y_axis);
+                place.past_from(aside, reach.inward)
+            };
+            let taken = lines.iter().zip(beside.taken(&lines)).map(|(line, spans)| {
+                let from = from(line);
+                let past = spans.into_iter().map(|[start, end]| [start.max(from), end]);
+                past.filter(|[start, end]| end > start).collect()
+            });
+            cuts.push(Cut {
+                solids: reached,
+                tools: vec![past],
+                taken: Taken::Spans(taken.collect()),
+            });
+        }
+        Ok((cuts, names))
     }
 
     /// Warns that `hole` removed nothing, and says to flip it when it drills material the other way.
@@ -109,12 +229,13 @@ impl WalkState<'_> {
         drill: Drill,
         frame: &ResolvedFrame,
         centers: &[Point2D],
+        seat: Option<CylinderSeat>,
     ) {
         let flipped = Drill {
             flipped: !drill.flipped,
             ..drill
         };
-        let message = if self.drills_material(step, hole, flipped, frame, centers) {
+        let message = if self.drills_material(step, hole, flipped, frame, centers, seat) {
             "This hole removes nothing. Press Flip to drill the other way."
         } else {
             "This hole removes nothing, since there is no material where it drills."
@@ -225,12 +346,20 @@ impl WalkState<'_> {
         drill: Drill,
         frame: &ResolvedFrame,
         centers: &[Point2D],
+        seat: Option<CylinderSeat>,
     ) -> bool {
         let direction = self.drill_direction(hole, drill, frame);
         let Ok(lengths) = self.hole_lengths(hole, frame, centers, direction) else {
             return false;
         };
-        if check_sizes(hole, &lengths).is_err() {
+        let Ok(seated) = seat
+            .map(|seat| self.reach_of(hole, &seat, direction).map(|r| (seat, r)))
+            .transpose()
+        else {
+            return false;
+        };
+        let reach = seated.map_or_else(Reach::default, |(_, reach)| reach.own);
+        if check_sizes(hole, &lengths, reach.top).is_err() {
             return false;
         }
         let bores = Bores {
@@ -240,14 +369,30 @@ impl WalkState<'_> {
             centers,
             lengths: &lengths,
             direction,
+            reach,
         };
-        let Ok(Some((tool, _))) = bores.tool(step) else {
-            return false;
+        let cuts = match seated {
+            Some((seat, reach)) => self
+                .seat_cuts(step, &bores, (&seat, reach), seat.seams()[0])
+                .map(|(cuts, _)| cuts),
+            None => bores.tool(step, None).map(|tool| {
+                let tools = tool.map(|(tool, _)| tool).into_iter().collect();
+                let solids = self.body.solids();
+                let taken = Taken::Tools;
+                vec![Cut {
+                    solids,
+                    tools,
+                    taken,
+                }]
+            }),
         };
-        self.body
-            .solids()
-            .iter()
-            .any(|solid| overlaps(solid, &tool))
+        cuts.is_ok_and(|cuts| {
+            cuts.iter().any(|cut| {
+                cut.solids
+                    .iter()
+                    .any(|solid| cut.tools.iter().any(|tool| overlaps(solid, tool)))
+            })
+        })
     }
 
     /// The way `drill` drills `hole` from the plane of `frame`.
@@ -306,6 +451,18 @@ impl WalkState<'_> {
                 centers,
                 feet: Vec::new(),
                 strayed: None,
+                seat: None,
+            });
+        }
+        if let Some(placed) = hole.on_cylinder() {
+            let seat = CylinderSeat::resolve(&self.names, placed)?;
+            return Ok(Placed {
+                frame: seat.frame(),
+                centers: vec![Point2D::new(0.0, 0.0)],
+                feet: Vec::new(),
+                lost: 0,
+                strayed: None,
+                seat: Some(seat),
             });
         }
         let frame = self.resolve_sketch_plane(&hole.plane)?;
@@ -331,6 +488,7 @@ impl WalkState<'_> {
             feet,
             lost: 0,
             strayed: followed.err(),
+            seat: None,
         })
     }
 
@@ -388,13 +546,14 @@ impl WalkState<'_> {
             .collect()
     }
 
-    /// Records the handles of the previewed hole, on the hole at `center`.
+    /// Records the handles of the previewed hole, on the hole at `center`, whose recess counts
+    /// from `recess` along `direction`.
     fn preview_hole(
         &mut self,
         step: Uuid,
         hole: &Hole,
         frame: &ResolvedFrame,
-        center: Point2D,
+        (center, recess): (Point2D, f64),
         direction: Vector3<f64>,
         feet: &[Point2D],
     ) {
@@ -408,24 +567,25 @@ impl WalkState<'_> {
             origin: coordinates(at),
             direction: vector(Self::width_direction(hole, frame)),
         };
-        let down = HandleAnchor::Arrow {
-            origin: coordinates(top),
+        let down = |from: Point3<f64>| HandleAnchor::Arrow {
+            origin: coordinates(from),
             direction: vector(direction),
         };
-        let shoulder = hole.recess_depth().max(0.0);
+        let mouth = top + direction * recess;
+        let shoulder = (hole.recess_depth() + recess).max(0.0);
         self.preview.handle = Some(across(top + direction * shoulder));
-        let mut handles = vec![(Number::HoleDepth, down)];
+        let mut handles = vec![(Number::HoleDepth, down(top))];
         match hole.kind {
             HoleKind::Simple { .. } => {}
             HoleKind::Hexagon { .. } | HoleKind::DShaft { .. } => {
                 handles.extend(Self::pocket_handles(hole, frame, center));
             }
             HoleKind::Counterbore { .. } => {
-                handles.push((Number::CounterboreDiameter, across(top)));
-                handles.push((Number::CounterboreDepth, down));
+                handles.push((Number::CounterboreDiameter, across(mouth)));
+                handles.push((Number::CounterboreDepth, down(mouth)));
             }
             HoleKind::Countersink { .. } => {
-                handles.push((Number::CountersinkDiameter, across(top)));
+                handles.push((Number::CountersinkDiameter, across(mouth)));
             }
         }
         for (number, foot) in [Number::FromEdge1, Number::FromEdge2].into_iter().zip(feet) {
@@ -442,20 +602,48 @@ impl WalkState<'_> {
         }
         self.preview.number_handles = handles;
     }
+
+    /// Adds the handles of the numbers that hold the previewed hole at `seat`.
+    fn preview_seat(&mut self, step: Uuid, seat: &CylinderSeat) {
+        if self.preview_step != Some(step) {
+            return;
+        }
+        self.preview.number_handles.extend([
+            (
+                Number::FromEnd,
+                HandleAnchor::Arrow {
+                    origin: seat.end_point().into(),
+                    direction: seat.into.into(),
+                },
+            ),
+            (
+                Number::Around,
+                HandleAnchor::Arc {
+                    origin: seat.center.into(),
+                    axis: seat.axis.into(),
+                    from: (seat.center + seat.zero * seat.radius).into(),
+                    both_ways: false,
+                    range: [-360.0, 360.0],
+                },
+            ),
+        ]);
+    }
 }
 
 /// Where a hole drills: its plane, its centers, the feet of its reference edges, how many sketch
-/// points are gone and why it lost the round edge it follows.
+/// points are gone, why it lost the round edge it follows and the place on a cylinder it has.
 struct Placed {
     frame: ResolvedFrame,
     centers: Vec<Point2D>,
     feet: Vec<Point2D>,
     lost: usize,
     strayed: Option<HoleError>,
+    seat: Option<CylinderSeat>,
 }
 
-/// Checks the sizes of `hole`, whose holes drill `lengths` before they end.
-fn check_sizes(hole: &Hole, lengths: &[f64]) -> Result<(), HoleError> {
+/// Checks the sizes of `hole`, whose holes drill `lengths` before they end and whose recess
+/// counts from `top`.
+fn check_sizes(hole: &Hole, lengths: &[f64], top: f64) -> Result<(), HoleError> {
     if let ExtrudeExtent::Blind { depth } = hole.extent {
         if depth <= 1e-12 {
             return Err(HoleError::Depth);
@@ -463,7 +651,7 @@ fn check_sizes(hole: &Hole, lengths: &[f64]) -> Result<(), HoleError> {
     }
     let shortest = (hole.extent != ExtrudeExtent::ThroughAll)
         .then(|| lengths.iter().copied().fold(f64::INFINITY, f64::min));
-    let too_deep = shortest.is_some_and(|shortest| hole.recess_depth() >= shortest);
+    let too_deep = shortest.is_some_and(|shortest| hole.recess_depth() + top >= shortest);
     match hole.kind {
         HoleKind::Simple { .. } | HoleKind::Hexagon { .. } => {}
         HoleKind::DShaft { diameter, flat, .. } => {
@@ -499,6 +687,9 @@ fn check_sizes(hole: &Hole, lengths: &[f64]) -> Result<(), HoleError> {
     Ok(())
 }
 
+/// How far off a wall of a hole may be, as a share of its widest radius.
+const NEAR: f64 = 5e-3;
+
 /// Everything the tool of a hole step is made from.
 struct Bores<'a> {
     hole: &'a Hole,
@@ -508,15 +699,21 @@ struct Bores<'a> {
     /// How far the hole at each of `centers` drills.
     lengths: &'a [f64],
     direction: Vector3<f64>,
+    reach: Reach,
 }
 
 impl Bores<'_> {
-    /// The fused solid of every hole with its face names.
-    fn tool(&self, step: Uuid) -> Result<Option<(Shape, NameRegistry)>, OperationError> {
+    /// The fused solid of every hole with its face names, the seam of its walls toward `seam` or, without one,
+    /// where the kernel puts it.
+    fn tool(
+        &self,
+        step: Uuid,
+        seam: Option<Vector3<f64>>,
+    ) -> Result<Option<(Shape, NameRegistry)>, OperationError> {
         let mut names = NameRegistry::default();
         let mut tool: Option<Shape> = None;
         for ((index, center), &length) in (0..).zip(self.centers).zip(self.lengths) {
-            for (solid, solid_names) in self.solids(step, index, *center, length)? {
+            for (solid, solid_names) in self.solids(step, index, *center, length, seam)? {
                 tool = Some(match tool {
                     None => {
                         names.merge(solid_names);
@@ -542,6 +739,7 @@ impl Bores<'_> {
         index: u32,
         center: Point2D,
         length: f64,
+        seam: Option<Vector3<f64>>,
     ) -> Result<Vec<(Shape, NameRegistry)>, OperationError> {
         let (hole, frame, direction) = (self.hole, self.frame, self.direction);
         if hole.is_pocket() {
@@ -550,24 +748,99 @@ impl Bores<'_> {
             return Ok(vec![(solid, names)]);
         }
         let top = point3(&frame.lift(center));
-        tool_sections(hole, self.tip, length)
+        let mouth = top + direction * self.reach.start;
+        tool_sections(hole, self.tip, length, self.reach)
             .into_iter()
             .map(|section| {
-                let solid = section.solid(top, direction)?;
-                let names = section_names(step, index, section.name, &solid, top, direction);
+                let solid = section.solid(top, direction, seam)?;
+                let names = section_names(step, index, section.name, &solid, mouth, direction);
                 Ok((solid, names))
+            })
+            .collect()
+    }
+
+    /// The radius at the widest place of the tool.
+    fn widest(&self) -> f64 {
+        self.lengths
+            .iter()
+            .flat_map(|length| tool_sections(self.hole, self.tip, *length, self.reach))
+            .map(|section| section.wide)
+            .fold(0.0, f64::max)
+    }
+
+    /// Lines along every hole: through its bore and what widens it, close to its walls inside and
+    /// outside, all off the planes its walls and those of the body are likely to share.
+    fn lines(&self) -> Vec<Line> {
+        let bore = self.hole.diameter() / 2.0;
+        let (widest, recess) = (self.widest(), self.hole.widest() / 2.0);
+        // Shares of the ring between bore and recess, never on a wall however narrow it is.
+        let between = |share: f64| (recess - bore).mul_add(share, bore);
+        let mut rings = vec![(bore * 0.7, 0.2), (widest * 1.05, 0.65)];
+        if recess > bore {
+            rings.extend([
+                (between(0.5).min(bore * 1.05), 0.9),
+                (between(0.7), 0.35),
+                (between(0.95), 1.1),
+            ]);
+        }
+        let sides = if recess > bore {
+            between(0.95)
+        } else {
+            bore * 0.95
+        };
+        let mut asides = vec![(bore * 0.05, 0.5)];
+        for (aside, turn) in rings {
+            asides.extend([0.0, 0.5, 1.0, 1.5_f64].map(|by| (aside, by.mul_add(PI, turn))));
+        }
+        // Where the hole meets a round face lowest.
+        asides.extend([0.5, 1.5].map(|by| (sides, by * PI)));
+        self.centers
+            .iter()
+            .flat_map(|center| {
+                let top = point3(&self.frame.lift(*center));
+                asides.iter().map(move |(aside, turn)| {
+                    let (sin, cos) = math::sin_cos(*turn);
+                    let off = self.frame.x_axis * cos + self.frame.y_axis * sin;
+                    line_at(top + off * *aside, self.direction)
+                })
+            })
+            .collect()
+    }
+
+    /// What the holes take of each of `lines` along them.
+    fn taken(&self, lines: &[Line]) -> Vec<Vec<[f64; 2]>> {
+        let sections: Vec<(Point3<f64>, Vec<Section>)> = self
+            .centers
+            .iter()
+            .zip(self.lengths)
+            .map(|(center, length)| {
+                let top = point3(&self.frame.lift(*center));
+                (top, tool_sections(self.hole, self.tip, *length, self.reach))
+            })
+            .collect();
+        lines
+            .iter()
+            .map(|line| {
+                let at = Point3::from(line.point);
+                sections
+                    .iter()
+                    .flat_map(|(top, sections)| {
+                        let aside = (at - top).norm();
+                        sections.iter().filter_map(move |s| s.span(aside))
+                    })
+                    .collect()
             })
             .collect()
     }
 }
 
-/// Names the round walls of one section of the hole at `center` and its flat faces below `top`.
+/// Names the round walls of one section of the hole at `center` and its flat faces below `mouth`.
 fn section_names(
     step: Uuid,
     center: u32,
     section: u8,
     solid: &Shape,
-    top: Point3<f64>,
+    mouth: Point3<f64>,
     direction: Vector3<f64>,
 ) -> NameRegistry {
     let mut names = NameRegistry::default();
@@ -576,7 +849,7 @@ fn section_names(
             NameTag::HoleWall { center, section }
         } else if face
             .centroid()
-            .is_some_and(|c| (point3(&c) - top).dot(&direction) > 1e-9)
+            .is_some_and(|c| (point3(&c) - mouth).dot(&direction) > 1e-9)
         {
             NameTag::HoleFloor { center, section }
         } else {
@@ -618,10 +891,31 @@ impl Section {
         }
     }
 
-    fn solid(&self, top: Point3<f64>, direction: Vector3<f64>) -> Result<Shape, OperationError> {
+    /// The part of the section on a line along the hole `aside` of its middle.
+    fn span(&self, aside: f64) -> Option<[f64; 2]> {
+        let height = if aside <= self.narrow {
+            self.height
+        } else if aside < self.wide {
+            self.height * (self.wide - aside) / (self.wide - self.narrow)
+        } else {
+            return None;
+        };
+        Some([self.from, self.from + height])
+    }
+
+    fn solid(
+        &self,
+        top: Point3<f64>,
+        direction: Vector3<f64>,
+        seam: Option<Vector3<f64>>,
+    ) -> Result<Shape, OperationError> {
         let axis =
             kernel_direction(&direction).expect("a resolved frame's normal is a unit vector");
-        let at = geom::PlaneAxis::new(&kernel_point(&(top + direction * self.from)), &axis);
+        let base = kernel_point(&(top + direction * self.from));
+        let across = seam.and_then(|seam| kernel_direction(&seam).ok());
+        let at = across
+            .and_then(|across| geom::PlaneAxis::with_x(&base, &axis, &across).ok())
+            .unwrap_or_else(|| geom::PlaneAxis::new(&base, &axis));
         #[allow(clippy::float_cmp)]
         if self.wide == self.narrow {
             Shape::cylinder(&at, self.wide, self.height)
@@ -631,21 +925,34 @@ impl Section {
     }
 }
 
-/// The sections of one hole that drills `length`, the bore first.
-fn tool_sections(hole: &Hole, tip: HoleTip, length: f64) -> Vec<Section> {
+/// The sections of one hole that drills `length` over its `reach`, the bore first, without those
+/// that end before the hole starts.
+fn tool_sections(hole: &Hole, tip: HoleTip, length: f64, reach: Reach) -> Vec<Section> {
+    let Reach {
+        start,
+        top,
+        flares,
+        stop,
+    } = reach;
     let radius = hole.diameter() / 2.0;
-    let mut sections = vec![Section::cylinder(hole_section::BORE, 0.0, length, radius)];
-    if let (ExtrudeExtent::Blind { .. }, HoleTip::Angle { angle }) = (&hole.extent, tip) {
-        let height = radius / (angle / 2.0).tan();
-        if height > 1e-9 {
-            sections.push(Section {
-                name: hole_section::TIP,
-                from: length,
-                height,
-                wide: radius,
-                narrow: 0.0,
-            });
-        }
+    let stop = stop.unwrap_or(f64::INFINITY);
+    let mut sections = vec![Section::cylinder(
+        hole_section::BORE,
+        start,
+        length.min(stop),
+        radius,
+    )];
+    let height = tip_height(hole, tip);
+    if height > 1e-9 && stop - length > 1e-9 {
+        let cut = height.min(stop - length);
+        let skipped = (start - length).max(0.0);
+        sections.push(Section {
+            name: hole_section::TIP,
+            from: length + skipped,
+            height: cut - skipped,
+            wide: radius * (1.0 - skipped / height),
+            narrow: radius * (1.0 - cut / height),
+        });
     }
     match hole.kind {
         HoleKind::Simple { .. } | HoleKind::Hexagon { .. } | HoleKind::DShaft { .. } => {}
@@ -655,8 +962,8 @@ fn tool_sections(hole: &Hole, tip: HoleTip, length: f64) -> Vec<Section> {
             ..
         } => sections.push(Section::cylinder(
             hole_section::COUNTER,
-            0.0,
-            bore_depth,
+            start,
+            (top + bore_depth).min(stop),
             bore_diameter / 2.0,
         )),
         HoleKind::Countersink {
@@ -664,18 +971,25 @@ fn tool_sections(hole: &Hole, tip: HoleTip, length: f64) -> Vec<Section> {
             angle,
             ..
         } => {
-            let depth = hole.recess_depth().min(length);
-            if depth > 1e-9 {
+            let slope = (angle / 2.0).tan();
+            let from = if flares { start } else { start.max(top) };
+            let to = (top + hole.recess_depth()).min(length).min(stop);
+            let sink = sink_diameter / 2.0;
+            if to - from > 1e-9 {
                 sections.push(Section {
                     name: hole_section::COUNTER,
-                    from: 0.0,
-                    height: depth,
-                    wide: sink_diameter / 2.0,
-                    narrow: (angle / 2.0).tan().mul_add(-depth, sink_diameter / 2.0),
+                    from,
+                    height: to - from,
+                    wide: slope.mul_add(top - from, sink),
+                    narrow: slope.mul_add(top - to, sink),
                 });
+            }
+            if from > start {
+                sections.push(Section::cylinder(hole_section::COUNTER, start, from, sink));
             }
         }
     }
+    sections.retain(|section| section.height > 0.0);
     sections
 }
 

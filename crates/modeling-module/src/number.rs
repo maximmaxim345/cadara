@@ -72,6 +72,10 @@ pub enum Number {
     AcrossFlat,
     /// How far a hexagon or D is turned.
     Turn,
+    /// A hole's distance along the cylinder it sits on, from one of its ends.
+    FromEnd,
+    /// A hole's turn around the cylinder it sits on.
+    Around,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -124,6 +128,8 @@ impl Number {
             Self::SectionSize => "Section size",
             Self::AcrossFlats => "Across flats",
             Self::AcrossFlat => "Across flat",
+            Self::FromEnd => "From end",
+            Self::Around => "Angle around",
         }
     }
 
@@ -134,6 +140,7 @@ impl Number {
             Self::CounterboreDiameter => "Bore",
             Self::CounterboreDepth => "Bore depth",
             Self::CountersinkDiameter => "Sink",
+            Self::Around => "Angle",
             _ => self.label(),
         }
     }
@@ -152,7 +159,8 @@ impl Number {
             | Self::Taper
             | Self::Twist
             | Self::DatumAngle
-            | Self::Turn => Unit::Degree,
+            | Self::Turn
+            | Self::Around => Unit::Degree,
             Self::Count => Unit::Count,
             Self::Revolutions => Unit::Turns,
             Self::Opacity => Unit::Percent,
@@ -177,7 +185,8 @@ impl Number {
             | Self::Height
             | Self::SectionSize
             | Self::AcrossFlats
-            | Self::AcrossFlat => Unit::Millimeter,
+            | Self::AcrossFlat
+            | Self::FromEnd => Unit::Millimeter,
         }
     }
 
@@ -403,13 +412,15 @@ impl Number {
                 _ => &[Self::Diameter],
             };
         };
-        let edges = match hole.points {
-            None => hole.references.len(),
-            Some(_) => 0,
+        let (edges, on_cylinder) = match (&hole.points, &hole.cylinder) {
+            (None, None) => (hole.references.len(), false),
+            (None, Some(_)) => (0, true),
+            (Some(_), _) => (0, false),
         };
         macro_rules! with_edges {
             ($($n:expr),*) => {
                 match edges {
+                    _ if on_cylinder => &[$($n,)* Self::FromEnd, Self::Around],
                     0 => &[$($n),*],
                     1 => &[$($n,)* Self::FromEdge1],
                     _ => &[$($n,)* Self::FromEdge1, Self::FromEdge2],
@@ -518,12 +529,17 @@ impl Number {
             }
             (Self::FromEdge1, ..) => Self::edge_distance(hole, 0),
             (Self::FromEdge2, ..) => Self::edge_distance(hole, 1),
+            (Self::FromEnd | Self::Around, ..) if hole.points.is_none() => match &hole.cylinder {
+                Some(placed) if matches!(self, Self::FromEnd) => Some(placed.distance),
+                Some(placed) => Some(placed.angle.to_degrees()),
+                None => None,
+            },
             _ => None,
         }
     }
 
     const fn edge_distance(hole: &Hole, index: usize) -> Option<f64> {
-        if hole.drill.is_none() || hole.points.is_some() {
+        if hole.drill.is_none() || hole.points.is_some() || hole.cylinder.is_some() {
             return None;
         }
         match (index, hole.references.as_slice()) {
@@ -594,6 +610,16 @@ impl Number {
                     second.distance = value;
                 }
             }
+            (Self::FromEnd, ..) => {
+                if let Some(placed) = &mut hole.cylinder {
+                    placed.distance = value;
+                }
+            }
+            (Self::Around, ..) => {
+                if let Some(placed) = &mut hole.cylinder {
+                    placed.angle = value.to_radians();
+                }
+            }
             _ => {}
         }
     }
@@ -631,12 +657,15 @@ impl Number {
             | Self::Height
             | Self::SectionSize
             | Self::AcrossFlats
-            | Self::AcrossFlat => value > 1e-12,
+            | Self::AcrossFlat
+            | Self::FromEnd => value > 1e-12,
             Self::Revolutions => value > 1e-12 && value <= 100.0,
             Self::CountersinkAngle | Self::TipAngle => (30.0..=170.0).contains(&value),
             Self::Opacity => (0.0..=100.0).contains(&value),
             Self::Angle => value.abs() > 1e-12 && value.abs() <= 360.0,
-            Self::SecondAngle | Self::DatumAngle | Self::Turn => value.abs() <= 360.0,
+            Self::SecondAngle | Self::DatumAngle | Self::Turn | Self::Around => {
+                value.abs() <= 360.0
+            }
             Self::Taper => value.abs() < 89.0 + 1e-9,
             Self::Twist => value.abs() <= 36000.0,
             Self::Offset
@@ -688,7 +717,8 @@ impl Number {
             | Self::Height
             | Self::SectionSize
             | Self::AcrossFlats
-            | Self::AcrossFlat => "Enter a length above 0, like 2 or 0.5 mm.",
+            | Self::AcrossFlat
+            | Self::FromEnd => "Enter a length above 0, like 2 or 0.5 mm.",
             Self::Revolutions => "Enter a number of turns above 0 and up to 100, like 5 or 2.5.",
             Self::CountersinkAngle | Self::TipAngle => {
                 "Enter an angle from 30 to 170, like 90 or 118 deg."
@@ -696,7 +726,9 @@ impl Number {
             Self::Opacity => "Enter a share from 0 to 100, like 50.",
             Self::Angle => "Enter an angle up to 360, like 90 or 180 deg.",
             Self::SecondAngle => "Enter an angle up to 360, like 90 deg.",
-            Self::DatumAngle | Self::Turn => "Enter an angle from -360 to 360, like 45 or -30 deg.",
+            Self::DatumAngle | Self::Turn | Self::Around => {
+                "Enter an angle from -360 to 360, like 45 or -30 deg."
+            }
             Self::Taper => "Enter an angle from -89 to 89, like 5 or -10 deg.",
             Self::Offset | Self::X | Self::Y | Self::Z => "Enter a length, like 10 or -5 mm.",
             Self::RotateX | Self::RotateY | Self::RotateZ | Self::Rotation => {

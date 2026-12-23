@@ -12,6 +12,7 @@ pub mod hole_size;
 pub mod import;
 pub mod loft;
 pub mod move_body;
+pub mod on_cylinder;
 pub mod pattern;
 pub mod reference_image;
 pub mod revolve;

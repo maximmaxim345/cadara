@@ -68,12 +68,12 @@ impl WalkState<'_> {
         self.preview_model = PreviewModel::Made(model.clone(), all);
     }
 
-    /// Records the material `tools` cut out of the body when `step` is the previewed draft.
-    pub(super) fn preview_cuts(&mut self, step: Uuid, tools: &[Shape]) {
+    /// Records the material `tools` cut out of `target` when `step` is the previewed draft.
+    pub(super) fn preview_cuts(&mut self, step: Uuid, target: &Shape, tools: &[Shape]) {
         if self.preview_step != Some(step) {
             return;
         }
-        if let Ok(cut) = self.body.intersect_all_op(tools).shape() {
+        if let Ok(cut) = target.intersect_all_op(tools).shape() {
             self.preview.removed.push(cut);
         }
     }

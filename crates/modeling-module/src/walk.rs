@@ -24,11 +24,13 @@ use uuid::Uuid;
 mod cache;
 mod coil;
 mod combine;
+mod cylinder;
 mod drill;
 mod edge_feature;
 mod extrude;
 mod hole;
 mod overlaps;
+pub use cylinder::{place_on_cylinder, CylinderSeat};
 pub use drill::{drilled_points, edge_line, followed_center, outward, plane_turned};
 mod import;
 mod loft;
@@ -42,6 +44,7 @@ mod references;
 mod revolve;
 mod shell;
 mod sketch;
+mod sound_cut;
 mod sweep;
 
 pub use cache::{WalkCache, Walking};
@@ -795,12 +798,12 @@ impl<'a> WalkState<'a> {
             let defect = |made: &Shape| leaves_two_sided_face(made, &untouched, &body);
             let run = |fuzzy| shared.alongside(fuzzy, || cut(fuzzy));
             let checked = checked_boolean(run, &body, judge, defect, CutError::Kernel)?;
-            self.preview_cuts(step, tools);
+            self.preview_cuts(step, &body, tools);
             self.take_checked(names, checked);
             return Ok(());
         }
         let (op, result) = cut(None)?;
-        self.preview_cuts(step, tools);
+        self.preview_cuts(step, &body, tools);
         self.names.merge(names);
         self.names.apply_history(&op, &result);
         self.body = unify_same_domain(&mut self.names, result, &self.body);

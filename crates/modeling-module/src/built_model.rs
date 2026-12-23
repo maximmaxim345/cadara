@@ -2,6 +2,7 @@ use crate::occurrence::Occurrence;
 use crate::operation::coil::Coil;
 use crate::operation::extrude::RegionSelection;
 use crate::operation::hole::{held_center, Along, Hole, SketchPoints};
+use crate::operation::on_cylinder::OnCylinder;
 use crate::operation::pattern::Axis;
 use crate::operation::sketch::{
     PlaneFrame, Point2D, ResolvedFrame, Sketch, SketchEntity, SketchPlane,
@@ -11,7 +12,7 @@ use crate::profile::ProfileRegion;
 use crate::step_error::{AxisError, ProjectionError, StepError, StepNote, StepWarning};
 use crate::topo::name::{TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
-use crate::walk::{axis_line, face_frame, project_edge, project_vertex};
+use crate::walk::{axis_line, face_frame, project_edge, project_vertex, CylinderSeat};
 use nalgebra::{Point3, Vector3};
 use occara::shape::Shape;
 use std::any::Any;
@@ -550,6 +551,25 @@ impl BuiltModel {
         let (edge, direction) = crate::walk::longest_edge(&self.names, face, &frame)?;
         let edge = self.names.reference(&Shape::from_edge(&edge), &self.shape);
         Some(Along { direction, edge })
+    }
+
+    /// The place of a hole on the cylindrical `face` at `at`, held from the end nearer to it,
+    /// `None` on another face.
+    #[must_use]
+    pub fn place_on_cylinder(&self, face: &TopoRef, at: [f64; 3]) -> Option<OnCylinder> {
+        crate::walk::place_on_cylinder(&self.names, &self.shape, face, at.into())
+    }
+
+    /// Where `placed` lies on the model.
+    ///
+    /// # Errors
+    ///
+    /// Its face is gone or no cylinder any more.
+    pub fn cylinder_seat(
+        &self,
+        placed: &OnCylinder,
+    ) -> Result<CylinderSeat, crate::step_error::HoleError> {
+        CylinderSeat::resolve(&self.names, placed)
     }
 
     /// The flat face a circular edge bounds, with the circle's center.

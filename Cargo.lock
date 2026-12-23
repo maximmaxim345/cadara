@@ -3666,6 +3666,7 @@ dependencies = [
  "modeling-module",
  "module",
  "modules",
+ "occara",
  "project",
  "serde",
  "serde_json",
