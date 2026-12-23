@@ -386,3 +386,28 @@ fn a_parts_note_is_cut_between_its_values() {
     let cut = "from Untitled 1, \u{2026}";
     assert!(shell.shows_text(cut), "{:?}", shell.texts());
 }
+
+/// Whether a finger's tap opens a tip somewhere right of `name` in its row of the side panel, and
+/// whether one on the name does.
+fn taps(shell: &ShellHarness, name: iced::Rectangle) -> (bool, bool) {
+    let opens = |x| {
+        !shell
+            .tips_after_tap(iced::Point::new(x, name.center_y()))
+            .is_empty()
+    };
+    let end = (15_u8..32).map(|x| f32::from(x) * 10.0);
+    (
+        end.filter(|x| *x > name.x + name.width + 20.0).any(opens),
+        opens(name.center_x()),
+    )
+}
+
+#[test]
+fn a_finger_opens_the_error_of_a_step_on_its_mark_only() {
+    let _serial = serial();
+    let mut shell = assembly();
+    enter(&mut shell, LEG_3);
+    let name = |label| shell.text_bounds(label).expect("the Design tree lists it");
+    assert_eq!(taps(&shell, name("Fillet 1")), (true, false));
+    assert_eq!(taps(&shell, name("Extrude 1")), (false, false));
+}

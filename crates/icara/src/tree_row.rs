@@ -65,6 +65,19 @@ pub(crate) fn info_badge<'a, Message: 'a>() -> Element<'a, Message> {
 
 const STATUS_SIZE: f32 = 16.0;
 
+/// How far around a row's status icon a finger hits it: as tall as the row, but not over a
+/// `trailing` control beside it.
+fn mark_reach(trailing: bool) -> iced::Padding {
+    let side = (crate::density::TOUCH_TARGET - STATUS_SIZE) / 2.0;
+    let height = (crate::density::height(ROW_HEIGHT) - STATUS_SIZE) / 2.0;
+    iced::Padding {
+        top: height,
+        bottom: height,
+        left: side,
+        right: if trailing { ICON_GAP / 2.0 } else { side },
+    }
+}
+
 /// A list row: `glyph` icon, a name, and an optional trailing control such as an eye.
 #[must_use]
 pub fn tree_row<'a, Message>(
@@ -79,6 +92,7 @@ pub fn tree_row<'a, Message>(
         error: false,
         warning: false,
         tip: None,
+        mark_tip: None,
         selected: false,
         on_press: None,
         on_double_click: None,
@@ -237,6 +251,7 @@ pub struct TreeRow<'a, Message> {
     error: bool,
     warning: bool,
     tip: Option<String>,
+    mark_tip: Option<String>,
     selected: bool,
     on_press: Option<Message>,
     on_double_click: Option<Message>,
@@ -276,6 +291,13 @@ impl<'a, Message> TreeRow<'a, Message> {
     #[must_use]
     pub fn tip(mut self, tip: impl Into<Option<String>>) -> Self {
         self.tip = tip.into();
+        self
+    }
+
+    /// Shows `tip` below the row for three seconds once a finger taps its error or warning icon.
+    #[must_use]
+    pub fn mark_tip(mut self, tip: impl Into<Option<String>>) -> Self {
+        self.mark_tip = tip.into();
         self
     }
 
@@ -574,6 +596,19 @@ impl<'a, Message: Clone + 'a> From<TreeRow<'a, Message>> for Element<'a, Message
             (NameCell::Noted(label, note), Some(tip)) => Some(format!("{label} {note}\n{tip}")),
             (_, tip) => tip,
         };
+        let mark = if row.error {
+            Some(error_badge())
+        } else {
+            row.warning.then(warning_badge)
+        };
+        let mark = match (mark, row.mark_tip) {
+            (Some(mark), Some(tip)) => Some(crate::press_tip::finger_tip(
+                mark,
+                tip,
+                mark_reach(row.trailing.is_some()),
+            )),
+            (mark, _) => mark,
+        };
         let element = Self::new(Row {
             content: row_content(
                 row.glyph,
@@ -581,11 +616,7 @@ impl<'a, Message: Clone + 'a> From<TreeRow<'a, Message>> for Element<'a, Message
                 tip.is_some(),
                 row.trailing,
                 row.state,
-                if row.error {
-                    Some(error_badge())
-                } else {
-                    row.warning.then(warning_badge)
-                },
+                mark,
             ),
             selected: row.selected,
             on_press: row.on_press,
