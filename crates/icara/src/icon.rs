@@ -62,6 +62,7 @@ pub enum Icon {
     /// A spring seen from the side, its section at the start.
     Coil,
     Hole,
+    Thread,
     Pattern,
     Mirror,
     Move,
@@ -186,6 +187,7 @@ impl Icon {
             Self::Combine => outlines::COMBINE,
             Self::Coil => outlines::COIL,
             Self::Hole => outlines::HOLE,
+            Self::Thread => outlines::THREAD,
             Self::Pattern => outlines::PATTERN,
             Self::Mirror => outlines::MIRROR,
             Self::Move => outlines::MOVE,
