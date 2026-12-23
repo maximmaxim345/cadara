@@ -127,8 +127,10 @@ What grows was measured on 83 made bodies and 61 bodies of saved projects:
   closes (two crossed rods), threads, a loft from a square to a circle, a
   sweep whose profile doesn't stand square to its path, and faces that meet
   at a few degrees without being tangent, above a gap of 0.1 mm.
-- Most tools grow in about a tenth of a second. A spring takes seconds and a
-  thread up to half a minute before it fails.
+- Most tools grow in about a tenth of a second and a spring takes seconds.
+  Most tools that fail do so within half a minute, like a thread, but one
+  tested jar took almost 8 minutes at a gap of 1 mm. The kernel can't be
+  interrupted there. Stop lets go of the build (`pending-nodes.md`).
 
 ## What the user sees, in errors and warnings
 
