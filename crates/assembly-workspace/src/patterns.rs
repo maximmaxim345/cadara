@@ -1204,7 +1204,7 @@ impl AssemblyWorkspace {
                 let edits = self.built(&read);
                 let edits =
                     edits.map_or_default(|built| Self::tool(&read).leave_out(&copies, &built));
-                Self::commit_copies(cx, edits);
+                self.commit_delete(cx, edits);
             }
             RowMessage::TakeOut(id) if editable => {
                 let read = cx.read();
@@ -1222,7 +1222,7 @@ impl AssemblyWorkspace {
             }
             RowMessage::DeletePattern(id) if editable => {
                 if self.removal(&cx.read(), id).is_alone() {
-                    self.commit_delete(cx, AssemblyTransaction::RemovePattern(id));
+                    self.commit_delete(cx, vec![AssemblyTransaction::RemovePattern(id)]);
                 } else {
                     self.confirm_delete = Some(RowTarget::Pattern(id));
                     cx.request(workspace::Request::ShowView);

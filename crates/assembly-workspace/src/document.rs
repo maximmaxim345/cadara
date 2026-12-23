@@ -34,6 +34,16 @@ pub struct KeptFields {
     pattern: Option<PatternDialog>,
 }
 
+/// The notice of an undo or redo that brought or took one of the named items, given before and
+/// after it.
+fn came_or_went<T>(undo: bool, [before, after]: &[Vec<(Uuid, String, T)>; 2]) -> Option<String> {
+    let names = |items: &[(Uuid, String, T)]| -> Vec<(Uuid, String, ())> {
+        let names = items.iter().map(|(id, name, _)| (*id, name.clone(), ()));
+        names.collect()
+    };
+    workspace_kit::history::change_notice(undo, &names(before), &names(after))
+}
+
 impl AssemblyWorkspace {
     pub(crate) fn assembly<'v>(cx: &ViewCx<'v>) -> &'v Assembly {
         cx.view
@@ -173,18 +183,15 @@ impl AssemblyWorkspace {
         cx.shared.deleted_names.extend(names);
     }
 
-    /// Deletes a part, joint or pattern with `removed`, keeping its name for the Undo tip and, in
-    /// the same undo step, the parts this frees or loosens where the view shows them.
-    pub(crate) fn commit_delete(&self, cx: &mut Cx<'_>, removed: AssemblyTransaction) {
-        let kept = self.built(&cx.read()).map_or_default(|built| {
-            Self::assembly(&cx.read()).kept_without(std::slice::from_ref(&removed), &built)
-        });
-        Self::remember_names(cx);
-        Self::commit(cx, |data, cb| {
-            for tx in std::iter::once(removed).chain(kept) {
-                data.apply_persistent(tx, cb);
-            }
-        });
+    /// Deletes parts, joints or patterns or leaves copies out with `removed`, keeping the names for
+    /// the Undo tip and, in the same undo step, the parts this frees or loosens where the view
+    /// shows them.
+    pub(crate) fn commit_delete(&self, cx: &mut Cx<'_>, mut removed: Vec<AssemblyTransaction>) {
+        let read = cx.read();
+        if let Some(built) = self.built(&read) {
+            removed.extend(Self::assembly(&read).kept_without(&removed, &built));
+        }
+        Self::commit_copies(cx, removed);
     }
 
     pub(crate) fn commit_session(cx: &mut Cx<'_>, change: SessionChange) {
@@ -351,9 +358,14 @@ impl AssemblyWorkspace {
         if self.accept_blocker(&cx.read()).is_some() {
             return;
         }
-        let writes = Self::tool(&cx.read()).accept();
+        let mut writes = Self::tool(&cx.read()).accept();
         let id = draft.draft.item.id();
         let built = self.built(&cx.read());
+        if let Some(built) = &built {
+            for tx in Self::assembly(&cx.read()).kept_accepting(&draft.draft.item, built) {
+                writes.persistent(tx);
+            }
+        }
         self.close_dialog_state(cx);
         cx.shared.preview_guards.forget(cx.path, cx.data);
         Self::commit_writes(cx, writes);
@@ -520,22 +532,35 @@ impl AssemblyWorkspace {
                 .collect()
         };
         let undo = !redo;
-        workspace_kit::history::change_notice(
-            undo,
-            &instances(&view_before, &before),
-            &instances(cx.view, after),
-        )
-        .or_else(|| workspace_kit::history::change_notice(undo, &joints(&before), &joints(after)))
-        .or_else(|| {
-            workspace_kit::history::change_notice(undo, &patterns(&before), &patterns(after))
-        })
-        .or_else(|| workspace_kit::history::rename_notice(undo, &view_before, cx.view, cx.data))
-        .or_else(|| {
-            reached
-                .filter(|_| after.parameters() != before.parameters())
-                .map(|name| workspace_kit::history::reached_notice(undo, &name))
-        })
-        .or_else(|| (*after != before).then(|| workspace_kit::history::last_change_notice(undo)))
+        let parts = [instances(&view_before, &before), instances(cx.view, after)];
+        let joints = [joints(&before), joints(after)];
+        let patterns = [patterns(&before), patterns(after)];
+        // What came or went before what changed, as the parts a deletion or a pattern without a
+        // copy frees store where they are.
+        came_or_went(undo, &parts)
+            .or_else(|| came_or_went(undo, &joints))
+            .or_else(|| came_or_went(undo, &patterns))
+            .or_else(|| {
+                let [before, after] = &patterns;
+                workspace_kit::history::change_notice(undo, before, after)
+            })
+            .or_else(|| {
+                let [before, after] = &parts;
+                workspace_kit::history::change_notice(undo, before, after)
+            })
+            .or_else(|| {
+                let [before, after] = &joints;
+                workspace_kit::history::change_notice(undo, before, after)
+            })
+            .or_else(|| workspace_kit::history::rename_notice(undo, &view_before, cx.view, cx.data))
+            .or_else(|| {
+                reached
+                    .filter(|_| after.parameters() != before.parameters())
+                    .map(|name| workspace_kit::history::reached_notice(undo, &name))
+            })
+            .or_else(|| {
+                (*after != before).then(|| workspace_kit::history::last_change_notice(undo))
+            })
     }
 
     /// The part, joint or change Undo, or Redo for `redo`, would reach, as its tip names it.

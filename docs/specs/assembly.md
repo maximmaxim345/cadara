@@ -840,9 +840,16 @@ bolt in every hole.
 - When a copy goes, by a lower count, a lost hole or `Leave out`, the
   joints on it stay and fail with "A part this joint uses is gone or could
   not be placed." until it returns. Deleting the pattern or the copied part
-  deletes them after a question naming them, also those whose copy was gone
-  already, and one Undo brings all back. Only a joint on a copy in a hole
-  that is gone too can stay, while another pattern fills holes.
+  deletes these joints after a question naming them, also those whose copy
+  was gone already, and one Undo brings all back. Only a joint on a copy in
+  a hole that is gone too can stay, while another pattern fills holes.
+- A part joined to a copy that goes stays where it shows, with what is
+  joined to it, already in the preview of the Pattern dialog. In the same undo
+  step it stores its placement, or the angle and offset of a joint that still
+  holds it, as after deleting a joint. This covers a lower count, `Leave out`
+  and deleting the pattern, the copied part or the joint a Holes pattern
+  follows. A hole lost by a change of the part it is in edits nothing in the
+  assembly, so there the part goes back to its stored placement.
 - A grounded part joined to a copy it doesn't lie at fails with "Bolt #4
   holds still and Plate is grounded, so the joint can't move either."
 - A copy moves with the part holding the axis or the holes its pattern

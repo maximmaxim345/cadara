@@ -645,7 +645,7 @@ impl AssemblyWorkspace {
             RowMessage::ToggleHidden(id) => Self::toggle_hidden(cx, id),
             RowMessage::Delete(id) if editable => {
                 if self.removal(&cx.read(), id).is_alone() {
-                    self.commit_delete(cx, AssemblyTransaction::RemoveInstance(id));
+                    self.commit_delete(cx, vec![AssemblyTransaction::RemoveInstance(id)]);
                 } else {
                     self.confirm_delete = Some(RowTarget::Instance(id));
                     cx.request(workspace::Request::ShowView);
@@ -660,7 +660,7 @@ impl AssemblyWorkspace {
                 Some(RowTarget::Instance(id) | RowTarget::Pattern(id)) => {
                     let removal = self.removal(&cx.read(), id);
                     let edits = Self::assembly(&cx.read()).remove(&removal);
-                    Self::commit_copies(cx, edits);
+                    self.commit_delete(cx, edits);
                 }
                 Some(RowTarget::Part(part)) => self.delete_part(cx, part),
                 Some(RowTarget::Joint(_) | RowTarget::Copy(_)) | None => {}
@@ -687,7 +687,7 @@ impl AssemblyWorkspace {
                 if self.selected_joint == Some(id) {
                     self.selected_joint = None;
                 }
-                self.commit_delete(cx, AssemblyTransaction::RemoveJoint(id));
+                self.commit_delete(cx, vec![AssemblyTransaction::RemoveJoint(id)]);
             }
             RowMessage::HoverJoint(id) => self.hovered_joint = id,
             RowMessage::StartRename(target) if editable => {
