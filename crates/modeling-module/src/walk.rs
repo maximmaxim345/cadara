@@ -8,7 +8,7 @@ use crate::operation::sketch::{Point2D, ResolvedFrame, Sketch, SketchRegion};
 use crate::operation::ModelingOperation;
 use crate::persistent_data::{ModelingTransaction, PersistentData, Step};
 use crate::step_error::{InputError, ProfileError, StepError, StepNote, StepWarning, WalkError};
-use crate::topo::name::TopoRef;
+use crate::topo::name::{SubshapeKind, TopoRef};
 use crate::topo::registry::NameRegistry;
 use nalgebra::{Point3, Vector3};
 use occara::geom::{Direction, DirectionError, Point, Vector};
@@ -783,39 +783,65 @@ impl<'a> WalkState<'a> {
             }
         }
         let references = step.operation.topo_references();
-        let repaired: Vec<&TopoRef> = references
-            .iter()
-            .copied()
-            .filter(|r| self.names.repaired_by_neighbors(r))
-            .collect();
-        if let Some(first) = repaired.first() {
-            let pick_again = step.operation.pick_again(first);
-            self.warn_of_repair(step, &repaired, "neighbors", pick_again);
+        let cut = |r: &TopoRef| {
+            !step.operation.takes_every_piece(r) && self.names.resolve_all(r).len() > 1
+        };
+        let (mut by_neighbors, mut by_position) = (Vec::new(), Vec::new());
+        let (mut edges, mut faces) = (Vec::new(), Vec::new());
+        for r in references {
+            let repaired = self.names.repaired_by_neighbors(r);
+            if !repaired && !self.names.found_by_fingerprint(r) {
+                continue;
+            }
+            match (cut(r), repaired) {
+                (true, _) if r.name.kind == SubshapeKind::Face => faces.push(r),
+                (true, _) => edges.push(r),
+                (_, true) => by_neighbors.push(r),
+                (_, false) => by_position.push(r),
+            }
         }
-        let found: Vec<&TopoRef> = references
-            .iter()
-            .copied()
-            .filter(|r| self.names.found_by_fingerprint(r))
-            .collect();
-        if let Some(first) = found.first() {
-            let pick_again = step.operation.pick_again(first);
-            self.warn_of_repair(step, &found, "position", pick_again);
+        for (found, message) in [
+            (
+                by_neighbors,
+                "A pick was repaired from its neighbors, check it.",
+            ),
+            (
+                by_position,
+                "A pick was repaired from its position, check it.",
+            ),
+            (
+                edges,
+                "A picked edge was cut and its nearest piece is used, check it.",
+            ),
+            (
+                faces,
+                "A picked face was cut and its nearest piece is used, check it.",
+            ),
+        ] {
+            if let Some(first) = found.first() {
+                let pick_again = step.operation.pick_again(first);
+                self.warn_of_repair(step, &found, message, pick_again);
+            }
         }
         true
     }
 
-    /// Warns that `step` resolved `repaired` from their `by`, with Looks right storing what they resolve to now.
+    /// Warns with `message` that `step` found `repaired` again, with Looks right storing what they resolve to now.
     fn warn_of_repair(
         &mut self,
         step: &Step,
         repaired: &[&TopoRef],
-        by: &str,
+        message: &str,
         pick_again: Option<WalkError>,
     ) {
         let around = self.names.neighbors(&self.body);
         let mut replacements: Vec<(TopoRef, TopoRef)> = Vec::new();
         for r in repaired {
-            for live in self.names.resolve_all(r) {
+            let mut found = self.names.resolve_all(r);
+            if !step.operation.takes_every_piece(r) {
+                found.truncate(1);
+            }
+            for live in found {
                 if let Some(found) = around.reference(live) {
                     replacements.push(((*r).clone(), around.placed(found, live)));
                 }
@@ -823,7 +849,7 @@ impl<'a> WalkState<'a> {
         }
         self.warnings.push(StepWarning {
             step: step.id,
-            message: format!("A pick was repaired from its {by}, check it."),
+            message: message.into(),
             accept: (!replacements.is_empty()).then_some(ModelingTransaction::ReplaceReferences {
                 step_id: step.id,
                 replacements,

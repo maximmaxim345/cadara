@@ -270,6 +270,15 @@ impl ModelingOperation {
         }
     }
 
+    /// Whether this operation takes every piece of the edge or face at `reference` once it was cut.
+    pub(crate) fn takes_every_piece(&self, reference: &TopoRef) -> bool {
+        match self {
+            Self::Extrude(extrude) => extrude.faces.contains(reference),
+            Self::Fillet(_) | Self::Chamfer(_) | Self::Shell(_) => true,
+            _ => false,
+        }
+    }
+
     /// The lists of edges or faces this operation takes.
     const fn picks_mut(&mut self) -> Option<&mut Vec<TopoRef>> {
         match self {
