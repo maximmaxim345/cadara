@@ -20,7 +20,8 @@ last model stands in.
 - The mesh of a model that just landed is made on another thread too
   (natively on a build thread, on the web in the worker that built it), so
   the frame that shows a new model never waits for its mesh. The old mesh
-  draws until the new one is ready.
+  draws until the new one is ready. On the web the page itself puts the
+  meshes of an assembly's parts into place, in the frame that shows them.
 - A dialog or typed value that frames the scene waits until the drawn mesh
   belongs to the model of the session on screen, then frames against it.
 - A value with nothing to stand in for it computes where it is asked.
@@ -149,22 +150,39 @@ How it works:
   worker builds stays undone, as in a native background build.
 - A built model crosses as bytes: every shape it holds (bodies, preview,
   named subshapes) as the children of one `BinTools` compound per message
-  with its triangles, so subshapes shared within a message stay shared, the
-  rest as JSON naming each shape by its index. A source placed twice crosses
-  once.
-- A build is answered by one message per part and assembly, the parts before
-  what places them. An assembly crosses without its shape: the page puts it
-  together from the parts it has. The page takes in messages for 8 ms per
-  frame, at least one. The longest stop is the last message, which places every
-  part and joins their names, 0.4 to 0.7 s for 54 parts of a 49 MB file on a busy
+  with its triangles and the deflection they were made at, so subshapes
+  shared within a message stay shared and no face is meshed again, the rest
+  as JSON naming each shape by its index. A source placed twice crosses once.
+- An assembly crosses as the list of what it places and where, without a
+  shape, names or a mesh of its own. The page makes its shape and names
+  from those of its parts, as the build did.
+- A model crosses once while both sides keep it. Each model gets one id when
+  it first crosses, and each request lists the ids of the models the page's
+  entries hold. The answer names those the worker still knows too by id and
+  sends every other whole. So a drag, a move, a hidden part or a joint sends
+  placements only, an edited part is the only one sent, and nothing has to
+  be asked for twice: what the page let go is missing from its next list,
+  and a new worker knows none of the ids. The page keeps the models it
+  listed until the answer landed or failed. When a model comes whole though
+  the page has it, such as from the second of two requests sent at once, the
+  page takes its own.
+- Each part that crosses whole ends a message. What the page has already and
+  the assemblies go along with the next one, so an import is answered by a
+  message per part and a drag by one. The page takes in messages for 8 ms per
+  frame, at least one, and with each the mesh of its part where an assembly
+  shows it. The longest stop is a large part, whose shape and mesh are read in
+  one go, 0.6 s of processor time in a 49 MB file of 54 parts on a busy
   computer. A hidden page draws no frames and takes them all at once.
 - Nothing of an answer shows and no entry is kept before its last message. A
   Stop, a closed tab or a worker that dies in between drops what came, and a
   worker that already sent all of the answer goes on to the next request. When
   it dies then, the build is sent to the new one again.
-- The worker meshes each model it builds and sends the mesh along, which
-  the view shows instead of meshing the model again. Thumbnails rasterize
-  that mesh.
+- The worker triangulates each part it builds, and the page reads the
+  triangles off its shape, moves them into place in each assembly and copies
+  the parts that did not move from the mesh it showed before, as a native
+  build does. A placed assembly is a mesh made of its parts' meshes, so a
+  move inside it reads none of them again. Only a part asked for itself comes
+  with the mesh its own tab and thumbnail show.
 - The page never walks while its worker runs: it reads the models the
   worker sent (`ModelCache::built_soon`, `ModelCache::shown_soon`), and
   keeps the kernel only for reads of those models that answer in the same
