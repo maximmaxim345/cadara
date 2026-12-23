@@ -69,7 +69,7 @@ pub use button::{
 };
 pub use card::{card, card_title, display_heading};
 pub use card_row::card_row;
-pub use choice_field::{choice_field, choice_offset, Choice};
+pub use choice_field::{choice_field, choice_offset, Choice, ChoiceTab};
 pub use dialog::{Dialog, DialogChip, SheetHeight};
 pub use dimension_line::dimension_line;
 pub use drop_below::drop_below;
