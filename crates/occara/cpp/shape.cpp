@@ -1258,6 +1258,21 @@ bool Face::revolution_axis(geom::Axis &axis) const {
   return true;
 }
 
+namespace {
+// The point of `face` in the middle of its parameters and the outward normal there.
+void middle_normal(const TopoDS_Face &face, const BRepAdaptor_Surface &surface,
+                   gp_Pnt &point, gp_Vec &normal) {
+  gp_Vec du, dv;
+  surface.D1((surface.FirstUParameter() + surface.LastUParameter()) / 2.0,
+             (surface.FirstVParameter() + surface.LastVParameter()) / 2.0,
+             point, du, dv);
+  normal = du.Crossed(dv);
+  if (face.Orientation() == TopAbs_REVERSED) {
+    normal.Reverse();
+  }
+}
+} // namespace
+
 bool Face::cylinder_span(double *out) const {
   const BRepAdaptor_Surface surface(face);
   if (surface.GetType() != GeomAbs_Cylinder) {
@@ -1274,14 +1289,8 @@ bool Face::cylinder_span(double *out) const {
     out[3 * i + 2] = ends[i].Z();
   }
   gp_Pnt point;
-  gp_Vec du, dv;
-  surface.D1((surface.FirstUParameter() + surface.LastUParameter()) / 2.0,
-             (surface.FirstVParameter() + surface.LastVParameter()) / 2.0,
-             point, du, dv);
-  gp_Vec normal = du.Crossed(dv);
-  if (face.Orientation() == TopAbs_REVERSED) {
-    normal.Reverse();
-  }
+  gp_Vec normal;
+  middle_normal(face, surface, point, normal);
   const gp_Vec offset(axis.Location(), point);
   const gp_Vec radial = offset - along * offset.Dot(along);
   out[6] = normal.Dot(radial) > 0.0 ? 1.0 : 0.0;
