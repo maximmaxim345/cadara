@@ -590,6 +590,15 @@ pub mod ffi {
             out: &mut [u8],
         ) -> Result<bool>;
         #[namespace = "occara::shape"]
+        fn Shape_line_crossings(
+            shape: &Shape,
+            lines: &[f64],
+            tolerance: f64,
+            out: &mut Vec<f64>,
+            ends: &mut Vec<u32>,
+            clean: &mut Vec<u8>,
+        ) -> Result<bool>;
+        #[namespace = "occara::shape"]
         fn Shape_has_two_sided_face(shape: &Shape, step: f64) -> Result<bool>;
         #[namespace = "occara::shape"]
         fn Shape_has_new_two_sided_face(shape: &Shape, before: &Shape, step: f64) -> Result<bool>;
