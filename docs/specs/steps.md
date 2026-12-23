@@ -182,10 +182,12 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   the same wrong end.
 - Looks right on an edge repaired from its neighbors or its position stores
   the corner of the start along with it, so the direction still tells.
-- In a chamfer of two distances the size it names is the most either of
-  them may be, and in one of a distance and an angle the most the distance
-  may be at that angle. An angle at which the cut never reaches the other
-  face names the angle to stay under ("Try an angle below 90 deg.").
+- In a chamfer of two distances the message names the one to lower, like
+  "Try 9 mm or less for Distance 2.", which builds with the other left as it
+  is. It says "for both distances" when lowering neither alone to that size
+  builds. In a chamfer of a distance and an angle the size is the most the
+  distance may be at that angle. An angle at which the cut never reaches the
+  other face names the angle to stay under ("Try an angle below 90 deg.").
 - A chain of tangent edges the kernel refuses from the picked edge builds
   once more from another of its edges.
 - A handle drag skips that retry and the diagnosis until its release, and

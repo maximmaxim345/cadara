@@ -507,6 +507,34 @@ impl FilletError {
     }
 }
 
+/// The distances of a chamfer to lower for it to build.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Distances {
+    /// The one distance of a chamfer without a second.
+    Only,
+    First,
+    Second,
+    Both,
+}
+
+impl Distances {
+    fn advice(self, builds: Length) -> String {
+        match self {
+            Self::Only => format!("Try a distance of {builds} or less."),
+            Self::First => format!("Try {builds} or less for Distance."),
+            Self::Second => format!("Try {builds} or less for Distance 2."),
+            Self::Both => format!("Try {builds} or less for both distances."),
+        }
+    }
+
+    const fn these(self) -> &'static str {
+        match self {
+            Self::Only => "this distance",
+            Self::First | Self::Second | Self::Both => "these distances",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum ChamferError {
     #[error("The picked edges are no longer in the model. Pick the edges again.")]
@@ -515,28 +543,27 @@ pub enum ChamferError {
         "Every picked edge joins its faces smoothly, so there is no corner to cut. Pick a sharp edge instead."
     )]
     SmoothEdge,
-    #[error(
-        "The chamfer is larger than the face beside {edge} allows. Try a distance of {builds} or less."
-    )]
-    TooLarge { edge: PickedEdge, builds: Length },
+    #[error("The chamfer is larger than the face beside {edge} allows. {}", .lower.advice(*.builds))]
+    TooLarge {
+        edge: PickedEdge,
+        lower: Distances,
+        builds: Length,
+    },
     #[error(
         "The face beside {edge} is only {width} wide, too narrow to cut. Change the steps that made that face so it goes away, or pick other edges."
     )]
     NarrowFace { edge: PickedEdge, width: Length },
     #[error("{}", .0.describe("chamfer"))]
     Corner(Corner),
-    #[error(
-        "The chamfers on {edge} and {other} meet across the face between them. Try a distance of {builds} or less."
-    )]
+    #[error("The chamfers on {edge} and {other} meet across the face between them. {}", .lower.advice(*.builds))]
     Meets {
         edge: PickedEdge,
         other: PickedEdge,
+        lower: Distances,
         builds: Length,
     },
-    #[error(
-        "The chamfer could not be built with this distance. Try a distance of {builds} or less."
-    )]
-    Smaller { builds: Length },
+    #[error("The chamfer could not be built with {}. {}", .lower.these(), .lower.advice(*.builds))]
+    Smaller { lower: Distances, builds: Length },
     /// The face the distance lies on is gone, no longer beside the edge or named like the other face there.
     #[error(
         "It is no longer clear which face beside {edge} the distance lies on. Pick that edge again."
