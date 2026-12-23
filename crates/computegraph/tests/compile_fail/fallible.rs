@@ -16,6 +16,12 @@ fn run(&self) -> computegraph::Background<usize> {
     computegraph::Background::new(|| 1)
 }
 
+pub struct Alias;
+#[node(Alias -> ?)]
+fn run(&self) -> std::fmt::Result {
+    Ok(())
+}
+
 pub struct UnnamedTuple;
 #[node(UnnamedTuple -> ?)]
 fn run(&self) -> Result<(usize, usize), String> {

@@ -626,7 +626,7 @@ enum Failure {
 }
 
 const MISSING_RESULT: &str =
-    "a node marked with `?` must return a `Result`, or a `Background` of a `Result`";
+    "a node marked with `?` must return a `Result` with its types written out, or a `Background` of one";
 
 /// What a node returning `ty` outputs when it doesn't fail, `None` if `ty` holds no `Result`.
 fn without_result(ty: &Type) -> Option<(Type, Failure)> {
