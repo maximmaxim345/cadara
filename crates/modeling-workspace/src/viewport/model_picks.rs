@@ -832,6 +832,9 @@ fn apply_model_hit(
             }
             state.view.selected_sketch = None;
             let entry = selected_pick(hit);
+            if state.unpick_repaired(&entry) {
+                return;
+            }
             if let Some(existing) = state
                 .view
                 .selected

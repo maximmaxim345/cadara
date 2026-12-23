@@ -11,7 +11,7 @@ use assembly_module::joint::Snap;
 use model_mesh::mesh_cache::SharedModel;
 use model_mesh::snap::{SnapKind, SnapPoint};
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchConstraint, SketchEntity};
-use modeling_module::persistent_data::BuiltModel;
+use modeling_module::persistent_data::{BuiltModel, ModelingTransaction};
 use modeling_module::persistent_user_data::SavedView;
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::SketchTool;
@@ -47,6 +47,12 @@ impl SelectedPick {
             fingerprint: self.fingerprint,
             adjacency: self.adjacency.clone(),
         }
+    }
+
+    /// Whether [`Self::reference`] is the pick `reference` stores.
+    #[must_use]
+    pub fn stores(&self, reference: &TopoRef) -> bool {
+        self.name == reference.name && self.fingerprint == reference.fingerprint
     }
 }
 
@@ -547,6 +553,53 @@ impl ModelingViewportState {
             || (self.inbox.held_picks.iter()).any(|pick| self.pick_is(pick, name, fingerprint))
     }
 
+    /// The lost references the last build repaired to the subshape `name` and `fingerprint` describe.
+    pub(crate) fn repaired_to(&self, name: &TopoName, fingerprint: &Fingerprint) -> Vec<&TopoRef> {
+        self.repairs()
+            .filter(|(_, to)| to.name == *name && to.fingerprint == *fingerprint)
+            .map(|(from, _)| from)
+            .collect()
+    }
+
+    /// Takes `entry` out of the picks it was repaired for, leaving the other pieces each of them
+    /// was cut into, `false` when it was repaired for none.
+    pub(crate) fn unpick_repaired(&mut self, entry: &SelectedPick) -> bool {
+        let lost: Vec<TopoRef> = (self.repaired_to(&entry.name, &entry.fingerprint))
+            .into_iter()
+            .filter(|from| self.view.selected.iter().any(|pick| pick.stores(from)))
+            .cloned()
+            .collect();
+        if lost.is_empty() {
+            return false;
+        }
+        let pieces: Vec<SelectedPick> = self
+            .repairs()
+            .filter(|(from, to)| lost.contains(from) && !entry.stores(to))
+            .map(|(_, to)| SelectedPick {
+                name: to.name.clone(),
+                kind: to.name.kind,
+                fingerprint: to.fingerprint,
+                planar: true,
+                adjacency: to.adjacency.clone(),
+            })
+            .collect();
+        let selected = &mut self.view.selected;
+        selected.retain(|pick| !lost.iter().any(|from| pick.stores(from)) && pick != entry);
+        selected.extend(pieces);
+        true
+    }
+
+    /// The references the last build repaired, each with what it takes in its place.
+    pub(crate) fn repairs(&self) -> impl Iterator<Item = &(TopoRef, TopoRef)> {
+        let accepts = self.outbox.step_warnings.iter().flat_map(|w| &w.accept);
+        accepts
+            .filter_map(|accept| match accept {
+                ModelingTransaction::ReplaceReferences { replacements, .. } => Some(replacements),
+                _ => None,
+            })
+            .flatten()
+    }
+
     /// Whether some pick of the selection or the picked snaps stands for `name` and `fingerprint`.
     #[must_use]
     pub fn is_selected(&self, name: &TopoName, fingerprint: &Fingerprint) -> bool {
@@ -555,6 +608,10 @@ impl ModelingViewportState {
             .iter()
             .chain(self.view.picked_snaps.iter().map(|snap| &snap.pick))
             .any(|pick| self.pick_is(pick, name, fingerprint))
+            || self
+                .repaired_to(name, fingerprint)
+                .iter()
+                .any(|from| self.view.selected.iter().any(|pick| pick.stores(from)))
     }
 
     /// The `model_picks` that the hover, the armed constraint's picks, a
