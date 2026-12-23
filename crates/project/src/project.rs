@@ -201,6 +201,11 @@ impl ProjectView {
         self.attachments.get(&id)
     }
 
+    /// Every attachment whose bytes are here.
+    pub fn attachments(&self) -> impl Iterator<Item = (AttachmentId, &std::sync::Arc<Attachment>)> {
+        self.attachments.iter().map(|(id, file)| (*id, file))
+    }
+
     /// Opens a read only [`DataView`].
     ///
     /// # Arguments

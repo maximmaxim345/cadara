@@ -1,6 +1,6 @@
 //! Keeping a copy of a project view up to date in another instance of the program, such as a Web Worker.
 
-use crate::attachment::{Attachment, AttachmentId};
+use crate::attachment::{Attachment, AttachmentId, KeptRead};
 use crate::document::{Document, DocumentId};
 use crate::module_data::ErasedData;
 use crate::saved::with_registry;
@@ -15,6 +15,8 @@ use std::sync::Arc;
 pub struct ViewChanges {
     head: Head,
     attachments: Vec<(AttachmentId, Arc<Attachment>)>,
+    /// The kept read of each attachment.
+    reads: Vec<Option<Arc<KeptRead>>>,
 }
 
 /// The owner and purpose of data with a fixed id.
@@ -34,6 +36,8 @@ struct Head {
     reports: Option<Vec<ViewReport>>,
     /// The length of each attachment's bytes, which follow the JSON in this order.
     attachments: Vec<(AttachmentId, usize)>,
+    /// The length of the kept read of each attachment, which follows its bytes, 0 without one.
+    reads: Vec<usize>,
 }
 
 /// Error of [`ViewChanges::from_bytes`].
@@ -76,6 +80,8 @@ impl ProjectView {
             .filter(|(id, _)| old.is_none_or(|old| !old.attachments.contains_key(id)))
             .map(|(id, attachment)| (*id, Arc::clone(attachment)))
             .collect();
+        let kept = attachments.iter();
+        let reads: Vec<_> = kept.map(|(_, attachment)| attachment.kept_read()).collect();
         ViewChanges {
             head: Head {
                 uuid: self.uuid,
@@ -96,8 +102,13 @@ impl ProjectView {
                     .is_none_or(|old| old.reports != self.reports)
                     .then(|| self.reports.clone()),
                 attachments: attachments.iter().map(|(id, a)| (*id, a.len())).collect(),
+                reads: reads
+                    .iter()
+                    .map(|read| read.as_ref().map_or(0, |read| read.len()))
+                    .collect(),
             },
             attachments,
+            reads,
         }
     }
 }
@@ -113,8 +124,11 @@ impl ViewChanges {
         let mut bytes = Vec::with_capacity(8 + json.len());
         bytes.extend_from_slice(&(json.len() as u64).to_le_bytes());
         bytes.extend_from_slice(&json);
-        for (_, attachment) in &self.attachments {
+        for ((_, attachment), read) in self.attachments.iter().zip(&self.reads) {
             bytes.extend_from_slice(attachment);
+            if let Some(read) = read {
+                bytes.extend_from_slice(read);
+            }
         }
         bytes
     }
@@ -134,14 +148,26 @@ impl ViewChanges {
             .ok_or(ReadChangesError::Short)?;
         let head: Head = with_registry(reg, || serde_json::from_slice(json))?;
         let mut attachments = Vec::with_capacity(head.attachments.len());
-        for (id, length) in &head.attachments {
+        let mut take = |length: usize| {
             let (bytes, after) = rest
-                .split_at_checked(*length)
+                .split_at_checked(length)
                 .ok_or(ReadChangesError::Short)?;
-            attachments.push((*id, Arc::new(Attachment::new(bytes.to_vec()))));
             rest = after;
+            Ok::<_, ReadChangesError>(bytes.to_vec())
+        };
+        for ((id, length), read) in head.attachments.iter().zip(&head.reads) {
+            let attachment = Attachment::new(take(*length)?);
+            if *read > 0 {
+                attachment.keep_read(take(*read)?);
+            }
+            attachments.push((*id, Arc::new(attachment)));
         }
-        Ok(Self { head, attachments })
+        let reads = attachments.iter().map(|(_, a)| a.kept_read()).collect();
+        Ok(Self {
+            head,
+            attachments,
+            reads,
+        })
     }
 
     /// Adds `held` in place of an attachment of the same bytes, keeping the values computed from

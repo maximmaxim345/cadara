@@ -72,6 +72,25 @@ type Memo = Arc<dyn Any + Send + Sync>;
 /// The bytes of an attachment as a file of the store holds them.
 struct Deflated(Vec<u8>);
 
+/// What a module made of the bytes of an attachment.
+pub struct KeptRead(Box<[u8]>);
+
+impl std::ops::Deref for KeptRead {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl fmt::Debug for KeptRead {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("KeptRead")
+            .field("len", &self.len())
+            .finish()
+    }
+}
+
 impl Attachment {
     #[must_use]
     pub fn new(bytes: Vec<u8>) -> Self {
@@ -132,6 +151,39 @@ impl Attachment {
             .and_then(|kept| kept.downcast::<Deflated>().ok())
             .and_then(Arc::into_inner)
             .map_or_else(|| crate::format::deflate(self), |kept| kept.0)
+    }
+
+    /// Keeps `read`, what a module made of the bytes and stored beside them, so it need not be
+    /// made again, in place of what was kept before. It crosses to a replica with the attachment.
+    ///
+    /// # Panics
+    /// Panics when another thread panicked while holding the memo lock.
+    pub fn keep_read(&self, read: Vec<u8>) {
+        let read: Memo = Arc::new(KeptRead(read.into_boxed_slice()));
+        self.memos
+            .lock()
+            .expect("no code panics while holding the memo lock")
+            .insert(TypeId::of::<KeptRead>(), Arc::new(OnceLock::from(read)));
+    }
+
+    /// The bytes of [`Self::keep_read`].
+    ///
+    /// # Panics
+    /// Panics when another thread panicked while holding the memo lock.
+    #[must_use]
+    pub fn kept_read(&self) -> Option<Arc<KeptRead>> {
+        self.memoized()
+    }
+
+    /// Drops the bytes of [`Self::keep_read`], as when they turn out damaged.
+    ///
+    /// # Panics
+    /// Panics when another thread panicked while holding the memo lock.
+    pub fn forget_read(&self) {
+        self.memos
+            .lock()
+            .expect("no code panics while holding the memo lock")
+            .remove(&TypeId::of::<KeptRead>());
     }
 
     /// The value `compute` makes from the bytes, kept per type `T` as long as the attachment. Other

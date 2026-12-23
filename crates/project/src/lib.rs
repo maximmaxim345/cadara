@@ -208,7 +208,7 @@ use std::fmt::Debug;
 use std::sync::Arc;
 
 // Public reexports
-pub use attachment::{Attachment, AttachmentId, ParseAttachmentIdError};
+pub use attachment::{Attachment, AttachmentId, KeptRead, ParseAttachmentIdError};
 pub use branch::BranchId;
 pub use branches::{
     BranchLine, BranchList, BranchListArgs, BranchesModule, NoBranchState, OpenBranch,
@@ -821,6 +821,12 @@ impl Project {
     /// The attachments this replica holds.
     pub fn attachments(&self) -> impl Iterator<Item = (AttachmentId, &Arc<Attachment>)> {
         self.attachments.iter().map(|(id, a)| (*id, a))
+    }
+
+    /// The attachment `id`, `None` while its bytes are missing.
+    #[must_use]
+    pub fn attachment(&self, id: AttachmentId) -> Option<&Arc<Attachment>> {
+        self.attachments.get(&id)
     }
 
     /// Stores the bytes of an attachment the log adds without logging anything.
