@@ -6,6 +6,7 @@
 #![allow(clippy::future_not_send)]
 
 use super::{Change, Changed, Entry, GuardedWriteError, MemoryFs, Node, Revision};
+use crate::unused::{id_at, is_old, is_saved, names, SweepError, Swept, FRESH, KEPT_UNUSED};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
@@ -45,6 +46,8 @@ struct State {
     guarded: BTreeMap<PathBuf, GuardedPath>,
     /// Files guarded writes found replaced, not taken yet.
     changed: Vec<Changed>,
+    /// Paths a guarded write found no file at.
+    missing: BTreeSet<PathBuf>,
     /// Files [`create_file`] is storing, or failed to with the error not told yet.
     creating: BTreeMap<PathBuf, Option<String>>,
 }
@@ -110,6 +113,7 @@ impl State {
             guarded: BTreeMap::new(),
             changed: Vec::new(),
             creating: BTreeMap::new(),
+            missing: BTreeSet::new(),
         }
     }
 }
@@ -502,16 +506,36 @@ fn list(dir: &Path) -> io::Result<Vec<Entry>> {
     STATE.with_borrow(|state| state.fs.list(dir))
 }
 
-/// Writes `value` as the blob at `path` in its own transaction, retrying it when that fails.
+/// A transaction writing files and blobs together.
+fn write_both(db: &IdbDatabase) -> Result<web_sys::IdbTransaction, JsValue> {
+    let stores = js_sys::Array::of2(&STORE.into(), &BLOBS.into());
+    db.transaction_with_str_sequence_and_mode(&stores, IdbTransactionMode::Readwrite)
+}
+
+/// Notes in `transaction` the time `now` in an empty file at `path`, since a blob holds no date.
+fn put_date(transaction: &web_sys::IdbTransaction, path: &Path, now: u64) -> Result<(), JsValue> {
+    let date = Node::File {
+        bytes: Vec::new(),
+        modified: now,
+    };
+    transaction
+        .object_store(STORE)?
+        .put_with_key(&encode(&date)?, &key(path))?;
+    Ok(())
+}
+
+/// Writes `value` as the blob at `path` and when that was, as an empty file at the same path, in
+/// one transaction, retrying it when that fails.
 fn put_blob(state: &mut State, path: PathBuf, value: JsValue, retry: bool) {
     let Some(db) = &state.db else {
         return;
     };
     let issued = (|| {
-        let transaction = db.transaction_with_str_and_mode(BLOBS, IdbTransactionMode::Readwrite)?;
+        let transaction = write_both(db)?;
         transaction
             .object_store(BLOBS)?
             .put_with_key(&value, &key(&path))?;
+        put_date(&transaction, &path, crate::layout::now_secs())?;
         Ok::<_, JsValue>(transaction)
     })();
     state.unstored_blobs.insert(path.clone());
@@ -859,14 +883,14 @@ fn start_guarded(state: &mut State, path: PathBuf) {
     let now = crate::layout::now_secs();
     let node = state.fs.node(&path).cloned();
     let issued = (|| {
-        let stores = js_sys::Array::of2(&STORE.into(), &BLOBS.into());
-        let transaction =
-            db.transaction_with_str_sequence_and_mode(&stores, IdbTransactionMode::Readwrite)?;
+        let transaction = write_both(&db)?;
         let files = transaction.object_store(STORE)?;
+        let mut stored = None;
         if let Some(base) = write.base {
             transaction
                 .object_store(BLOBS)?
                 .add_with_key(&JsValue::TRUE, &marker(&path, base))?;
+            stored = Some(files.count_with_key(&key(&path))?);
         }
         if let Some((backup, old)) = &write.backup {
             if let Some(dir) = backup.parent() {
@@ -884,10 +908,10 @@ fn start_guarded(state: &mut State, path: PathBuf) {
         // Without it a page that goes away drops the transaction before its automatic commit.
         #[allow(deprecated)]
         let _ = transaction.commit();
-        Ok::<_, JsValue>(transaction)
+        Ok::<_, JsValue>((transaction, stored))
     })();
-    let transaction = match issued {
-        Ok(transaction) => transaction,
+    let (transaction, stored) = match issued {
+        Ok(issued) => issued,
         Err(e) => {
             guarded_failed(state, &path, write, &describe(&e));
             return;
@@ -903,7 +927,13 @@ fn start_guarded(state: &mut State, path: PathBuf) {
                 guard.in_flight = false;
             }
             match error {
-                None => start_guarded(state, path),
+                None => {
+                    let files = stored.and_then(|count| count.result().ok()?.as_f64());
+                    if files == Some(0.0) {
+                        state.missing.insert(path.clone());
+                    }
+                    start_guarded(state, path);
+                }
                 Some(Some(e)) if e.name() == "ConstraintError" => replaced(state, path, write),
                 Some(e) => {
                     let message =
@@ -1024,6 +1054,180 @@ async fn read_stored(path: &Path) -> io::Result<Vec<u8>> {
     }
 }
 
+/// Whether an attachment under `root` was stored more than a day before `now`, or at an unknown
+/// time, without reading a saved file.
+async fn any_old_attachment(root: &Path, now: u64) -> Result<bool, JsValue> {
+    let dir = crate::layout::attachments_dir(root);
+    let read = |store: &str| {
+        STATE.with_borrow(|state| {
+            let db = state.db.as_ref().ok_or("Browser storage is unavailable")?;
+            // The keys of everything in `dir`, since `0` follows `/`.
+            let dir = dir.to_string_lossy();
+            let inside = web_sys::IdbKeyRange::bound_with_lower_open(
+                &format!("{dir}/").into(),
+                &format!("{dir}0").into(),
+                true,
+            )?;
+            let store = db.transaction_with_str(store)?.object_store(store)?;
+            Ok::<_, JsValue>((store, inside))
+        })
+    };
+    let (blobs, inside) = read(BLOBS)?;
+    let blobs = finish(&blobs.count_with_key(&inside)?).await?;
+    if blobs.as_f64() == Some(0.0) {
+        return Ok(false);
+    }
+    let (files, inside) = read(STORE)?;
+    let dates: js_sys::Array = finish(&files.get_all_with_key(&inside)?)
+        .await?
+        .dyn_into()?;
+    let fresh = dates
+        .iter()
+        .filter(|record| match decode(record) {
+            Some(Node::File { modified, .. }) => !is_old(modified, FRESH, now),
+            _ => false,
+        })
+        .count();
+    Ok(blobs.as_f64() != u32::try_from(fresh).ok().map(f64::from))
+}
+
+/// Notes which attachments under `root` no saved file names and deletes those first found unused
+/// 30 days before `now`. One stored by a build that noted no date gets one instead.
+///
+/// It reads storage itself, past the mirror, in the transaction that deletes, so what another tab
+/// saved counts and nothing lands between. Without an attachment older than a day it reads no
+/// saved file.
+///
+/// # Errors
+/// Returns [`SweepError`] when a saved file can't be read, as one of a newer version, or when
+/// storage fails, and changes nothing then.
+pub async fn sweep_unused(root: &Path, now: u64) -> Result<Swept, SweepError> {
+    let failed = |e: JsValue| io::Error::other(describe(&e));
+    if !any_old_attachment(root, now).await.map_err(failed)? {
+        return Ok(Swept::default());
+    }
+    let transaction = STATE
+        .with_borrow(|state| {
+            let db = state.db.as_ref().ok_or("Browser storage is unavailable")?;
+            write_both(db)
+        })
+        .map_err(failed)?;
+    let (paths, records, blobs) = (|| {
+        let files = transaction.object_store(STORE)?;
+        let blobs = transaction.object_store(BLOBS)?.get_all_keys()?;
+        // Asked for last, so the others have their result when these have theirs.
+        Ok::<_, JsValue>((files.get_all_keys()?, files.get_all()?, blobs))
+    })()
+    .map_err(failed)?;
+    let outcome = std::rc::Rc::new(RefCell::new(None));
+    let decided = outcome.clone();
+    let (root, deciding) = (root.to_path_buf(), transaction.clone());
+    let last = records.clone();
+    // The deletions are asked for inside this callback, while the transaction is still open.
+    let decide = wasm_bindgen::closure::Closure::once_into_js(move || {
+        let result = sweep_read(&deciding, &root, now, [&paths, &records, &blobs]);
+        if result.is_err() {
+            let _ = deciding.abort();
+        }
+        *decided.borrow_mut() = Some(result);
+    });
+    last.set_onsuccess(Some(decide.unchecked_ref()));
+    let ended = js_sys::Promise::new(&mut |resolve, _| {
+        transaction.set_oncomplete(Some(&resolve));
+        transaction.set_onabort(Some(&resolve));
+    });
+    let _ = wasm_bindgen_futures::JsFuture::from(ended).await;
+    let decided = outcome.borrow_mut().take();
+    match (decided, transaction.error()) {
+        (Some(Err(e)), _) => Err(e),
+        (Some(result), None) => result,
+        (_, error) => Err(io::Error::other(
+            error.map_or_else(|| "The sweep was aborted.".into(), |e| e.message()),
+        )
+        .into()),
+    }
+}
+
+/// Asks `transaction` to note or delete the unused attachments among what `requests` read: the
+/// paths and records of the files, and the keys of the blobs.
+fn sweep_read(
+    transaction: &web_sys::IdbTransaction,
+    root: &Path,
+    now: u64,
+    requests: [&IdbRequest; 3],
+) -> Result<Swept, SweepError> {
+    let failed = |e: JsValue| io::Error::other(describe(&e));
+    let read = |request: &IdbRequest| -> io::Result<js_sys::Array> {
+        let result = request.result().map_err(failed)?;
+        result.dyn_into().map_err(failed)
+    };
+    let [paths, records, blobs] = requests;
+    let mut dates: BTreeMap<PathBuf, u64> = BTreeMap::new();
+    let mut named = std::collections::HashSet::new();
+    for (path, record) in read(paths)?.iter().zip(read(records)?.iter()) {
+        let path = PathBuf::from(path.as_string().unwrap_or_default());
+        match decode(&record) {
+            Some(Node::File { bytes, .. }) if is_saved(&path) => {
+                named.extend(names(&path, &bytes)?);
+            }
+            Some(Node::File { modified, .. }) => {
+                dates.insert(path, modified);
+            }
+            Some(Node::Dir) => {}
+            None => {
+                return Err(SweepError::Unreadable {
+                    path,
+                    source: io::ErrorKind::InvalidData.into(),
+                })
+            }
+        }
+    }
+    let delete = |store: &str, path: &Path| -> io::Result<()> {
+        let store = transaction.object_store(store).map_err(failed)?;
+        store.delete(&key(path)).map(drop).map_err(failed)
+    };
+    let stored = crate::layout::attachments_dir(root);
+    let aside = crate::layout::unused_dir(root);
+    let mut swept = Swept::default();
+    // Other keys mark the logs tabs replaced.
+    for path in read(blobs)?.iter().filter_map(|key| key.as_string()) {
+        let path = PathBuf::from(path);
+        let Some(id) = id_at(&path).filter(|_| path.parent() == Some(&stored)) else {
+            continue;
+        };
+        let note = aside.join(id.to_string());
+        let found_unused = dates.get(&note).copied();
+        let Some(date) = dates.get(&path).copied() else {
+            put_date(transaction, &path, now).map_err(failed)?;
+            continue;
+        };
+        if named.contains(&id) {
+            if found_unused.is_some() {
+                delete(STORE, &note)?;
+                swept.taken_back += 1;
+            }
+            continue;
+        }
+        match found_unused {
+            // One stored again since then waits anew.
+            Some(since) if since >= date => {
+                if is_old(since, KEPT_UNUSED, now) {
+                    delete(BLOBS, &path)?;
+                    delete(STORE, &path)?;
+                    delete(STORE, &note)?;
+                    swept.deleted += 1;
+                }
+            }
+            _ if is_old(date, FRESH, now) => {
+                put_date(transaction, &note, now).map_err(failed)?;
+                swept.set_aside += 1;
+            }
+            _ => {}
+        }
+    }
+    Ok(swept)
+}
+
 /// The files of the projects root in the browser's `IndexedDB`, read through a mirror in memory
 /// that [`load`] fills. Writes land later and report through [`poll_writes`] and
 /// [`take_changed`].
@@ -1074,6 +1278,14 @@ impl super::Store for BrowserStore {
         list(dir)
     }
 
+    fn found_missing(&self, path: &Path) -> bool {
+        STATE.with_borrow(|state| state.missing.contains(path))
+    }
+
+    fn forget_missing(&self, path: &Path) {
+        STATE.with_borrow_mut(|state| state.missing.remove(path));
+    }
+
     fn create_dir(&self, path: &Path) -> io::Result<()> {
         create_dir(path)
     }
@@ -1096,6 +1308,10 @@ impl super::Store for BrowserStore {
 
     fn discard_dir(&self, path: &Path) -> io::Result<()> {
         remove_dir_all(path)
+    }
+
+    fn touch(&self, path: &Path) -> io::Result<()> {
+        write_atomic(path, &read(path)?)
     }
 
     fn write_blob(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {

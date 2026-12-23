@@ -318,8 +318,24 @@ impl Autosave {
 
     /// Changes seen by [`Self::poll`] still wait to be written.
     #[must_use]
-    pub const fn pending(&self) -> bool {
-        self.changed.is_some()
+    pub fn pending(&self) -> bool {
+        self.changed.is_some() || crate::fs::store().found_missing(&self.log_path())
+    }
+
+    fn log_path(&self) -> std::path::PathBuf {
+        crate::layout::log_path(&self.path)
+    }
+
+    /// Stores the attachments of `project` again once its log was found deleted and written anew,
+    /// since a sweep may have removed them meanwhile.
+    fn restore_attachments(&mut self, project: &project::Project) -> Result<(), SaveError> {
+        let (store, log) = (crate::fs::store(), self.log_path());
+        if store.found_missing(&log) {
+            self.stored.clear();
+            store_attachments(project, &mut self.stored)?;
+            store.forget_missing(&log);
+        }
+        Ok(())
     }
 
     /// Notes log growth and new views and writes when due, `None` when nothing was written.
@@ -330,6 +346,9 @@ impl Autosave {
         registry: &project::ModuleRegistry,
         now: web_time::Instant,
     ) -> Option<Result<(), SaveError>> {
+        if let Err(e) = self.restore_attachments(project) {
+            return Some(Err(e));
+        }
         let view_changed = !std::ptr::eq(self.seen_view.as_ptr(), std::sync::Arc::as_ptr(view));
         if project.log_len() != self.seen_len || view_changed {
             self.seen_len = project.log_len();
@@ -375,7 +394,11 @@ impl Autosave {
         registry: &project::ModuleRegistry,
     ) -> Result<bool, SaveError> {
         let log_changed = self.log_due(project);
+        self.restore_attachments(project)?;
         if log_changed {
+            if !crate::fs::store().exists(&self.log_path()) {
+                self.stored.clear();
+            }
             store_attachments(project, &mut self.stored)?;
             let bytes = serialize_project(project, registry)?;
             if self.backup_due && self.backup_at.is_none() {
@@ -384,7 +407,7 @@ impl Autosave {
             }
             let backup = self.backup_due.then(|| self.backup_at.clone()).flatten();
             let wrote = crate::fs::store().write_guarded(
-                &crate::layout::log_path(&self.path),
+                &self.log_path(),
                 &bytes,
                 self.base,
                 backup.as_deref(),

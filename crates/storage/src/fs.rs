@@ -13,11 +13,11 @@ mod browser;
 mod disk;
 mod memory;
 
-#[cfg(target_arch = "wasm32")]
-pub use browser::BrowserStore;
 #[cfg(all(target_arch = "wasm32", debug_assertions))]
 #[doc(hidden)]
 pub use browser::{swap_tab, OtherTab};
+#[cfg(target_arch = "wasm32")]
+pub use browser::{sweep_unused, BrowserStore};
 #[cfg(not(target_arch = "wasm32"))]
 pub use disk::DiskStore;
 pub use memory::{Change, MemoryFs, MemoryStore, Node};
@@ -114,6 +114,15 @@ pub trait Store: Send + Sync {
     /// The files guarded writes found replaced since the last call.
     fn take_changed(&self) -> Vec<Changed>;
 
+    /// Whether a guarded write learned after it returned that no file was at `path`, as when
+    /// another tab deleted it, until [`Store::forget_missing`].
+    fn found_missing(&self, _path: &Path) -> bool {
+        false
+    }
+
+    /// Ends what [`Store::found_missing`] says of `path`.
+    fn forget_missing(&self, _path: &Path) {}
+
     fn exists(&self, path: &Path) -> bool;
 
     /// Entries directly inside `dir`.
@@ -121,6 +130,15 @@ pub trait Store: Send + Sync {
     /// # Errors
     /// Returns the [`io::Error`] when `dir` can not be read.
     fn list(&self, dir: &Path) -> io::Result<Vec<Entry>>;
+
+    /// Entries directly inside `dir`, none left out: one that can't be read or followed, and a
+    /// link to an empty folder, as of a drive that is not connected, is an error.
+    ///
+    /// # Errors
+    /// Returns the [`io::Error`] when `dir` or one of its entries can not be read.
+    fn list_whole(&self, dir: &Path) -> io::Result<Vec<Entry>> {
+        self.list(dir)
+    }
 
     /// # Errors
     /// Returns [`io::ErrorKind::AlreadyExists`] when `path` exists, else the [`io::Error`] of
@@ -153,8 +171,14 @@ pub trait Store: Send + Sync {
     /// Returns the [`io::Error`] of the failed removal.
     fn discard_dir(&self, path: &Path) -> io::Result<()>;
 
-    /// Writes a blob that never changes once written, such as an attachment. Later file writes
-    /// are stored only after it.
+    /// Makes now the time of the last write of the file at `path`.
+    ///
+    /// # Errors
+    /// Returns the [`io::Error`] of the failed change.
+    fn touch(&self, path: &Path) -> io::Result<()>;
+
+    /// Writes a blob that never changes once written, such as an attachment, and notes the time
+    /// also when it is there already. Later file writes are stored only after it.
     ///
     /// # Errors
     /// Returns the [`io::Error`] of the failed write.
@@ -188,7 +212,7 @@ pub trait Store: Send + Sync {
 pub struct Entry {
     pub path: std::path::PathBuf,
     pub is_dir: bool,
-    /// Seconds since the epoch of the last write.
+    /// Seconds since the epoch of the last write, [`u64::MAX`] when it can't be read.
     pub modified: u64,
 }
 
