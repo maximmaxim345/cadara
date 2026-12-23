@@ -167,7 +167,7 @@ printf 'shot %s/shot.raw\n' "$S" > "$S/c.tmp" && mv "$S/c.tmp" "$S/cmds"
 ```
 
 `msg newdoc` creates and opens a Part, `msg newassembly` an Assembly and
-`msg newdrawing` a drawing of the Part or Assembly on screen.
+`msg newdrawing` a drawing of the Part, inline part or Assembly on screen.
 Sketches are drafts: `msg add:sketch` asks for a plane, and `msg finish`
 accepts the sketch and leaves sketch editing, so draw before it. The
 rectangle tool takes two clicks (or one drag), one per corner.
@@ -979,11 +979,12 @@ the Assembly, `dump` logs each instance whose part keeps a draft
 
 ## Drawings
 
-`msg newdrawing` makes a drawing of the Part or Assembly on screen like `New
-drawing` in its title menu. In a Drawing: `msg baseview` and `msg sideview`
+`msg newdrawing` makes a drawing of the Part, inline part or Assembly on
+screen like `New drawing` in its title menu. In a Drawing: `msg baseview` and `msg sideview`
 (open the View dialog for a new view), `msg viewlist:<sources|views|scales>`
 (toggles a list of the dialog), `msg viewsource:<n>` (what the view shows, the
-n-th by name), `msg viewfrom:<direction>` (`front`, `back`, `top`, `bottom`,
+n-th of the list, from 0: documents by name, each Assembly followed by its
+inline parts), `msg viewfrom:<direction>` (`front`, `back`, `top`, `bottom`,
 `left`, `right`, `iso`), `msg viewof:<n>` and `msg viewside:<side>` (`right`,
 `above`, `left`, `below`) for a side view, `msg hidden:<on|off>`,
 `msg tangent:<on|off>`, `msg scale:<paper>:<model>` (`msg scale` takes that of

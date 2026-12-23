@@ -10,22 +10,38 @@ the rest.
 
 - `New drawing` in the title menu of a Part or an Assembly makes a Drawing
   named "Bracket drawing" beside its document, in the same folder, and opens
-  it in a tab. A name that is taken gets the next number ("Bracket
+  it in a tab. A part modeled inside an assembly has the entry too, also while
+  it is edited in place. Its drawing is named after the part and lies beside
+  the assembly. A name that is taken gets the next number ("Bracket
   drawing 2"). One undo entry holds the sheet and its first view.
 - The sheet is A4, landscape, in first angle, with one Front view in the
   middle. Its scale is the largest of 10:1, 5:1, 2:1, 1:1, 1:2, 1:5, 1:10,
   1:20, 1:50 and 1:100 at which this view, with one beside it and one below
   it, fills at most 70 % of the sheet's width and height.
 - The entry is greyed with its reason while the model is being built, also
-  again after a change, when it could not be built, when nothing is modeled
-  yet, and for an inline part. A failed step that leaves a shape doesn't grey
+  again after a change, when it could not be built and when nothing is modeled
+  yet. A failed step that leaves a shape doesn't grey
   it. A Drawing has no such entry.
 - `Drawing` in the `+ New document` menu makes a drawing without a sheet. It
   says "Add a view of a part or an assembly." and offers `Base view`. The
   first view adds the sheet by the same rule, in the same undo entry.
-- A row of a drawing on the Projects page shows the icon of the kind in
-  place of a thumbnail. An Assembly doesn't offer drawings in its Insert
-  picker.
+- An Assembly doesn't offer drawings in its Insert picker.
+
+## On the Projects page
+
+- The thumbnail of a drawing is its first sheet: the paper with its border and
+  the lines of its views, drawn as in the tab without what the tab adds to
+  them, such as frames and notes. No line is thinner than a pixel there.
+- It is refreshed like the thumbnails of a Part or an Assembly
+  (`projects.md`), also after a change to what a view shows, made in its own
+  tab or in place, after a part modeled inside an assembly was deleted or came
+  back with Undo, and after a change to a parameter of the assembly it reads.
+- While a step of what it shows fails, or a model or its lines could not be
+  worked out, it keeps its last thumbnail, as a Part does. A view of something
+  deleted or not modeled yet is left out.
+- A drawing without any lines to show has the icon of its kind. So does every
+  drawing where the thumbnail is less than 48 px wide, as in a tab and in
+  search results, since the lines of a sheet don't read there.
 
 ## The sheet on screen
 
@@ -87,7 +103,11 @@ the rest.
   nothing is selected.
 - Deleting a Part or Assembly that a drawing shows, directly or in an
   assembly, asks first and names the drawing. The view stays and can show
-  something else.
+  something else. So does deleting a part modeled inside an assembly that a
+  drawing shows alone, or its assembly.
+- A view of a part modeled inside an assembly shows it with its own values and
+  those of the parameters it reads from the assembly, never with the overrides
+  of one placement. `Move to own document` keeps its views.
 - At an earlier point of History the sheet shows as it was, with the models of
   that point, and nothing on it moves (`history.md`).
 - `Export` is not offered for a drawing.
@@ -95,10 +115,12 @@ the rest.
 ## The View dialog
 
 - `Base view` opens it for a new view, `Edit` for one on the sheet. `Shows`
-  opens the list of the Parts and Assemblies of the project by name, and
-  `Direction` offers Front, Back, Top, Bottom, Left, Right and Iso.
+  opens the list of the Parts and Assemblies of the project by name, below each
+  Assembly the parts modeled inside it, and `Direction` offers Front, Back, Top,
+  Bottom, Left, Right and Iso. The field shows such a part as "Shelf in
+  Cabinet".
 - A new view starts from the front of what the last view shows, or of the only
-  Part or Assembly there is. Otherwise the list is open.
+  Part or Assembly document there is. Otherwise the list is open.
 - `Scale` offers the scale of the sheet and the ones above, or one typed as
   `3:4`, with whole numbers up to 1000. A decimal is taken as the same scale in
   whole numbers, `1:2.5` as 2:5.
@@ -181,9 +203,9 @@ the rest.
 
 ### Views
 
-- A view shows a model, the primary data of a Part or Assembly document,
-  from the front, back, top, bottom, left, right or the Iso corner
-  between front, right and top. Z is up and the front faces -Y, as on the
+- A view shows a model, the primary data of a Part or Assembly document or a
+  part modeled inside an assembly, from the front, back, top, bottom, left,
+  right or the Iso corner between front, right and top. Z is up and the front faces -Y, as on the
   view cube. It stores the place of its middle on the sheet.
 - The middle of a view is the middle of the box around its visible lines, as
   they lie on the paper. Hidden lines don't count, so showing them moves

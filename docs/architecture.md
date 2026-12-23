@@ -1220,8 +1220,14 @@ without, it keeps those on the sheet.
 `failure.rs` then looks for a failed step or a part without a place in the
 model, following an assembly into its parts, and `sizes.rs` keeps the exact box
 of each model, since measuring it is slow.
-A drawing holds no model: `model_cache::DrawingKind` builds an empty one, which
-gives its thumbnail the icon of its kind. The inputs of the View dialog live in
+A drawing holds no model: `model_cache::DrawingKind` builds an empty one. Its
+thumbnail comes from `KindWorkspace::thumbnail` instead (`thumbnail.rs`), which
+waits for the lines through a `Lines` of its own, lays the first sheet out with
+the same `Lines::lay_out` as the tab (`layout.rs`) and draws the same strokes on
+the CPU (`sheet_view/paint/raster.rs`, which follows `sheet.wgsl`, and a test
+compares the two). The project may delete what the drawing shows meanwhile, so a
+thumbnail waits through `model_cache::Awaited`, which gives up on a model the
+cache dropped again, and keeps the models it got. The inputs of the View dialog live in
 the workspace with their own undo, not in session data, so the recovery file
 keeps none.
 
@@ -1638,7 +1644,9 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   of it keeps up to 64 MB (debt 13).
 - **Thumbnails** (`Thumbnails`, `crates/cadara/src/thumbnails.rs`): one
   image handle per data whose thumbnail was loaded or rendered, kept for
-  the session, and the files under `.library/thumbnails`.
+  the session, and the files under `.library/thumbnails`. It shows the model
+  the data builds to, unless `KindWorkspace::thumbnail` draws it, as for a
+  drawing.
 - **Interference results** (`Kept`, `crates/assembly-module/src/interference.rs`),
   one per tab's `Analysis`: the last 1000 pairs compared with their
   overlaps, and the boxes of the last 1000 sources, both pruned of sources
@@ -2338,7 +2346,8 @@ makes its shared state (section 3.8).
   (`crates/modeling-workspace/src/viewport.rs`) serves the Part and the
   Assembly workspace, and a workspace using it takes every `ViewRequest` kind its tools
   produce ("Requests from the view" in section 4). A workspace that shows no
-  model brings a plugin of its own, as `SheetPlugin` of `drawing-workspace`.
+  model brings a plugin of its own, as `SheetPlugin` of `drawing-workspace`,
+  and draws its thumbnail in `KindWorkspace::thumbnail`.
 - `debug_message` and `debug_dump` for the debug driver, documented in
   `docs/debug-driver.md`.
 

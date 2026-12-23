@@ -231,7 +231,8 @@ press outside while the name can't name it.
 ## Thumbnails
 
 - Rendered from the document's viewport: isometric standard view, fit to all
-  visible parts, transparent background, no grid, triad or panels.
+  visible parts, transparent background, no grid, triad or panels. That of a
+  Drawing is its first sheet (`drawings.md`).
 - Refreshed when a document tab is closed, when switching away from its tab,
   and at most once every 60 s after an autosave while it stays open.
 - Documents with no geometry show an outline cube placeholder in
