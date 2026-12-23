@@ -1,9 +1,11 @@
 //! Saving and loading a [`Project`] in the saved [format](mod@crate::format).
 
 use crate::format::{self, DecodeError};
+use crate::history::LogKey;
 use crate::migration;
 use crate::module_data::{ModuleId, ModuleVersions, VersionError, MODULE_REGISTRY};
 use crate::oplog::{Change, LogEntry, LogPayload};
+use crate::replay::names_ahead;
 use crate::{ModuleRegistry, Project};
 use serde::{Deserialize, Serialize};
 
@@ -43,6 +45,10 @@ pub enum FromBytesError {
     Version(#[from] VersionError),
     #[error("The file is not a valid CADara project: {0}.")]
     Json(#[from] serde_json::Error),
+    /// The entry at this key names one with no lower key, which no build writes and no replay
+    /// can follow.
+    #[error("The project file is damaged: an entry of its history names a later one.")]
+    NamesAhead(LogKey),
 }
 
 impl Project {
@@ -67,8 +73,8 @@ impl Project {
     }
 
     /// Loads a project saved by [`Project::to_bytes`], for the local user, on Main and without a
-    /// session. What breaks a rule of the stored form is in [`Project::load_reports`], and the
-    /// project still loads.
+    /// session. What breaks another rule of the stored form than that an entry names only lower
+    /// keys is in [`Project::load_reports`], and the project still loads.
     ///
     /// # Errors
     /// Returns [`FromBytesError`] for files of a newer format or module version, unknown modules
@@ -86,6 +92,9 @@ impl Project {
     /// and damaged files.
     pub fn load(bytes: &[u8], reg: &ModuleRegistry) -> Result<Loaded, FromBytesError> {
         let (body, upgraded): (Body, bool) = read_body(bytes, reg)?;
+        if let Some(entry) = body.log.iter().find(|entry| names_ahead(entry)) {
+            return Err(FromBytesError::NamesAhead(entry.key()));
+        }
         let mut project = Self {
             log: body.log,
             uuid: body.uuid,

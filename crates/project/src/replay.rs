@@ -679,7 +679,7 @@ pub fn names_ahead(entry: &LogEntry) -> bool {
     entry.seen.as_ref().is_some_and(ahead)
         || match &entry.payload {
             LogPayload::MergeBranch { taken, .. } => taken.as_ref().is_some_and(ahead),
-            LogPayload::Changes(changes) => changes.iter().any(
+            LogPayload::Changes(changes) | LogPayload::UserState(changes) => changes.iter().any(
                 |change| matches!(change, Change::DuplicateDocument { taken, .. } if ahead(taken)),
             ),
             _ => false,

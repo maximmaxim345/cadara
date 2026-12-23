@@ -68,7 +68,8 @@ pub enum LoadReport {
     /// lowest clock and go on at consecutive clocks: the file opens, but other peers would hold
     /// the entries after the gap aside.
     GappedSession(SessionId),
-    /// An entry a receiver would refuse, which the load keeps and replays as written.
+    /// An entry a receiver would refuse, which the load keeps and replays as written. An entry
+    /// naming one with no lower key keeps the file from loading instead.
     Invalid(LogKey, Invalid),
     /// A purpose of fixed data this version does not know, which a later one may.
     UnknownPurpose(LogKey, String),
