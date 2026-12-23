@@ -369,6 +369,9 @@ pub struct Sketch {
     /// Fillets and chamfers, whose geometry and constraints the other fields hold.
     #[serde(default)]
     pub fillets: Vec<(Uuid, SketchFillet)>,
+    /// Holds curves that came in at their real size, so its first dimension never scales it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub real_size: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -784,6 +787,8 @@ pub enum SketchChange {
         id: Uuid,
         constraint: SketchConstraint,
     },
+    /// Marks the sketch as holding curves at their real size, until nothing is left in it.
+    KeepSize,
 }
 
 impl Eq for SketchChange {}
@@ -913,6 +918,7 @@ impl Hash for SketchChange {
                 id.hash(state);
                 constraint.hash(state);
             }
+            Self::KeepSize => 26u8.hash(state),
         }
     }
 }
@@ -1571,6 +1577,7 @@ impl crate::operation::Operation for Sketch {
             }
             SketchChange::DeleteFillet { id } => self.delete_fillet(id),
             SketchChange::ReleaseFillet { id } => self.release_fillet(id),
+            SketchChange::KeepSize => self.real_size = true,
         }
         if structural && !self.polygons.is_empty() {
             self.reconcile_polygons();
@@ -1584,6 +1591,9 @@ impl crate::operation::Operation for Sketch {
             self.reconcile_patterns(&copies);
         } else if let Some(id) = moved.filter(|_| !self.patterns.is_empty()) {
             self.place_copies_from(id);
+        }
+        if structural && self.entities.is_empty() && self.points.is_empty() {
+            self.real_size = false;
         }
         let constraints = &self.constraints;
         self.dimension_labels
@@ -1650,6 +1660,7 @@ impl SketchChange {
                 CornerShape::Chamfer(_) => "Chamfer",
             },
             Self::DeleteFillet { .. } => "Del fillet",
+            Self::KeepSize => "Keep size",
         }
     }
 }

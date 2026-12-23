@@ -828,7 +828,8 @@
                         }
                       ]
                     ],
-                    "polygons": []
+                    "polygons": [],
+                    "real_size": true
                   }
                 },
                 "part_number": 1,

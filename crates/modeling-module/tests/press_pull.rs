@@ -57,6 +57,7 @@ fn cube() -> PersistentData {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        real_size: false,
     };
     let mut pd = PersistentData::default();
     add(&mut pd, SKETCH, ModelingOperation::Sketch(sketch));

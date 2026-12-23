@@ -49,6 +49,7 @@ fn square_sketch() -> Sketch {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        real_size: false,
     }
 }
 

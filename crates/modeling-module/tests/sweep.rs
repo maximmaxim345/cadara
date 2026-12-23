@@ -61,6 +61,7 @@ fn profile_sketch() -> Sketch {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        real_size: false,
     }
 }
 
@@ -89,6 +90,7 @@ fn path_sketch(points: Vec<(u128, (f64, f64))>, entity: SketchEntity) -> Sketch 
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        real_size: false,
     }
 }
 

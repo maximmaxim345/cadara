@@ -211,6 +211,7 @@ fn unit_square() -> Sketch {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        real_size: false,
     }
 }
 
