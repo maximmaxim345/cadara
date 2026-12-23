@@ -101,6 +101,10 @@ Builds on: the CRDT log of the `project` crate, attachments
     limits and cylinder end snaps, the flags of section 11, the saved
     view's `window` and `face_view`, the assembly draft's
     `parameters_only`). Version 1 args and drafts read unchanged.
+  - 3: fractions with a unit, whole numbers with a fraction and `"` in the
+    text of an expression (`sketch.md` section 6), which an older build
+    can't read. Every text of versions 1 and 2 that evaluated keeps its
+    value, so there is no migration step.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails

@@ -336,13 +336,13 @@ Rules:
   - when readers take different units,
   - when nothing reads it and the units changed since it was typed.
 - A number in another unit than the document's shows its value beside it:
-  "30 mm", "= 1.181 in" after a switch to inches. A formula shows its value
+  "30 mm", "= 1.1811 in" after a switch to inches. A formula shows its value
   in the document's units, as always.
 - A value without a unit or a name typed into a row, like `2`, `-2`, `1/2`
   or `1 + 1`, is in the document's unit for every reader, also for those
   typed before a switch. Where a reader would take another unit, the row
-  stores the document's with it, "2 in" or "(1/2) in", and the line says
-  "Stored as 2 in, as older steps take a length here."
+  stores the document's with it, "2 in", "1/2 in" or "(1 + 1) in", and
+  the line says "Stored as 2 in, as older steps take a length here."
   - Under a written number, as in `n * 5`, it may be a count, which the app
     can't tell. It is stored as a length too, and the line adds "For a count
     type 5 mm.", which builds what a plain 5 did.
