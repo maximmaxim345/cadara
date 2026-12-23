@@ -60,7 +60,21 @@ pub fn and_list(names: &[String]) -> String {
     }
 }
 
-/// The confirm before the inline part `part` of `assembly` goes, naming the instances and joints that go with it.
+/// The names of the documents besides its own that show `data` itself, not only an assembly
+/// holding it.
+fn shown_in(view: &ProjectView, data: DataId) -> Vec<String> {
+    let own = view.owner_of(data);
+    let mut names: Vec<String> = (view.documents())
+        .filter(|document| Some(document.id) != own)
+        .filter(|document| view.references(document.primary()).contains(&data))
+        .map(|document| document.name().into_owned())
+        .collect();
+    names.sort_by(|a, b| crate::ui::library::name_order(a, b));
+    names
+}
+
+/// The confirm before the inline part `part` of `assembly` goes, naming the instances and joints
+/// that go with it and the drawings showing it.
 pub fn delete_part_question(view: &ProjectView, assembly: DataId, part: DataId) -> String {
     let name = inline_host(view, part).map_or_else(String::new, |(_, n)| n);
     let Some(host) = view.open_data_by_id::<AssemblyModule>(assembly) else {
@@ -88,6 +102,11 @@ pub fn delete_part_question(view: &ProjectView, assembly: DataId, part: DataId) 
     } else {
         let verb = if going.len() == 1 { "goes" } else { "go" };
         format!("Delete {name}? {} {verb} with it.", and_list(&going))
+    };
+    let question = match shown_in(view, part).as_slice() {
+        [] => question,
+        [user] => format!("{question} {user} uses it."),
+        users => format!("{question} {} use it.", and_list(users)),
     };
     with_draft_note(view, &[part], question)
 }

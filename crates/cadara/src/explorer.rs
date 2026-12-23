@@ -1300,7 +1300,8 @@ fn users_outside(view: &project::ProjectView, doomed: &[project::DocumentId]) ->
     let mut names: Vec<String> = doomed
         .iter()
         .filter_map(|id| view.open_document(*id))
-        .flat_map(|d| view.users(d.primary()))
+        .flat_map(|d| d.data().to_vec())
+        .flat_map(|data| view.users(data))
         .filter_map(|user| view.owner_of(user))
         .filter(|owner| !doomed.contains(owner))
         .filter_map(|owner| Some(view.open_document(owner)?.name().into_owned()))

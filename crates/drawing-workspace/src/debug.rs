@@ -44,8 +44,8 @@ impl DrawingWorkspace {
             })),
             "viewsource" => {
                 let documents = Self::drawable(cx);
-                let (_, data, _) = documents.get(arg.parse::<usize>().ok()?)?;
-                view(ViewMessage::Show(*data))
+                let listed = documents.get(arg.parse::<usize>().ok()?)?;
+                view(ViewMessage::Show(listed.data))
             }
             "viewfrom" => {
                 let (_, direction) = DIRECTIONS.iter().find(|(name, _)| named(name))?;

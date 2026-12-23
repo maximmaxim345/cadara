@@ -130,16 +130,10 @@ impl App {
         let mut drawing = None;
         let result = self.edit_project(&path, None, |view, cb| {
             let owner = view.owner_of(source).and_then(|id| view.open_document(id));
-            let (name, folder) = owner.map_or_else(
-                || ("Part".into(), project::FolderPath::Root),
-                |document| {
-                    let folder = document.path().map(project::Path::parent);
-                    (
-                        document.name().into_owned(),
-                        folder.unwrap_or(project::FolderPath::Root),
-                    )
-                },
-            );
+            let folder = (owner.as_ref())
+                .and_then(|document| Some(document.path()?.parent()))
+                .unwrap_or(project::FolderPath::Root);
+            let name = workspace_kit::documents::source_name(view, source);
             let taken: Vec<_> = view.documents().map(|d| d.name().into_owned()).collect();
             let name = std::iter::once(format!("{name} drawing"))
                 .chain((2..=taken.len() + 1).map(|n| format!("{name} drawing {n}")))
@@ -166,9 +160,6 @@ impl App {
         index: usize,
     ) -> Result<std::sync::Arc<modeling_module::persistent_data::BuiltModel>, &'static str> {
         let tab = &self.tabs[index];
-        if self.inline_of(tab).is_some() {
-            return Err("Move the part to its own document first");
-        }
         let built = (self
             .project_view_of(&tab.path)
             .zip(self.model_cache_of(&tab.path)))
