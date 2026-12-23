@@ -389,6 +389,9 @@ pub struct Inbox {
     pub hovered_body: Option<modeling_module::body::BodyId>,
     /// What clicks pick right now (feature parameter panels set this).
     pub pick_mode: PickMode,
+    /// A click on a placed part picks its face or edge at once, not the part first, set by the
+    /// application.
+    pub items_first: bool,
     /// The instance whose faces snap picks pass over, the part of a joint's other snap.
     pub snaps_skip: Option<Uuid>,
     /// An image file picked for a draft, drawn until the project stores it.
@@ -998,6 +1001,7 @@ impl ModelingViewportState {
     pub fn part_click_target(&self, name: &TopoName) -> Option<Uuid> {
         let step = name.step;
         (self.inbox.pick_mode == PickMode::Normal
+            && !self.inbox.items_first
             && self.view.last_active_sketch.is_none()
             && name.tag == NameTag::Inserted
             && !self.view.selected_parts.contains(&step)
