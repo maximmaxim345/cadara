@@ -936,9 +936,10 @@ between them: `1/0` is the first part of what the second instance places,
 `1/0/2` the third part of that. Instances count in the order of the Parts
 panel, copies of patterns after them. `msg inside:<path>` clicks the row of
 such a part, `msg insidefold:<path>` the arrow of a placed Assembly
-(`msg insidefold:1`), `msg insideopen:<path>` opens the part's document and
-`msg insidemenu:<path>` its row's menu. `dump` logs the selected parts inside
-and the unfolded rows (`debug dump inside: selected=["Bolt 2 in Gearbox"]
+(`msg insidefold:1`), `msg insidehide:<path>` its eye, `msg
+insideopen:<path>` opens the part's document and `msg insidemenu:<path>` its
+row's menu. `dump` logs the selected and the hidden parts inside and the
+unfolded rows (`debug dump inside: selected=["Bolt 2 in Gearbox"] hidden=[]
 unfolded=["Gearbox"]`). `msg picklist`, `msg pickhover:<n>` and
 `msg pickchoose:<n>` drive the pick list as in a Part (see Steps), with the
 same `debug dump pick list:` line, and `dump` logs the suggestion bar

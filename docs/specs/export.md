@@ -38,8 +38,9 @@ export in `attachments-and-step-import.md`.
 - An Assembly exports its shown instances where they are placed, each
   instance's solids separate and sub-assemblies flattened in STL and 3MF,
   nested in STEP.
-- A placed sub-assembly exports as it shows, with every instance, since
-  what its own tab hides stays in that tab.
+- A placed sub-assembly exports as it shows, without the parts hidden inside
+  it here (`assembly.md`, section 13). What its own tab hides stays in that
+  tab.
 - The copies of a pattern (`assembly.md`, section 12) export like
   instances, named "Leg #2" after the part they copy.
 - Exports carry the names the Parts panel shows

@@ -109,6 +109,10 @@ Builds on: the CRDT log of the `project` crate, attachments
   - Assembly 3: patterns of placed parts (`AddPattern`, `EditPattern`,
     `RemovePattern` and the drafted pattern). Version 2 args and drafts
     read unchanged.
+  - Assembly 7: the parts a user hid inside placed Assemblies
+    (`SetHiddenInside` in the user data, the ids of the instances from the
+    Assembly down to the part, and whether it is hidden). Args and drafts of
+    older versions read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -344,7 +348,8 @@ step would revert it.
 - With the section rework it also holds the sections (several,
   each with its eye) and the steps and parts the user showed or hid, which
   left `.library/state.json` and now travel with the file and the history.
-  An assembly keeps its sections and hidden instances the same way. Each
+  An assembly keeps its sections, its hidden instances and the parts hidden
+  inside placed Assemblies the same way. Each
   toggle and each saved section is one `UserState` entry, written right
   away, except while the copy of section 3 is due: then user state waits
   for the next real change and is written with it. The session keeps the shown state the build reads, filled from the

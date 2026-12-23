@@ -592,7 +592,8 @@ the registry from its caller. What each keeps where:
   (`Library`, `crates/materials/src/library.rs`).
 - `PersistentUserData`: the camera, the sections, and the shown steps and
   hidden parts of a part (`persistent_user_data.rs`), or the hidden
-  instances of an assembly (`AssemblyUserData`, `user_data.rs`).
+  instances of an assembly and parts hidden inside them
+  (`AssemblyUserData`, `user_data.rs`).
 - `SessionData`: the draft and the sketch pattern, polygon and fillet
   drafts, the rollback bar, the active sketch and tool and the session's
   copy of the visibility of a part (`session_data.rs`), the draft, the live
@@ -836,7 +837,7 @@ the table before it places and joins, recording what can't resolve in
 Move, Joint, Pattern dialogs), the engine of section 3.2 over a `DraftItem` with
 whether only the part's parameters show (`AssemblyDraft`, serialized
 through `src/saved_draft.rs`), the live drag, the animated
-joints and hidden instances. `ItemTool` (`src/tool.rs`, section 3.2) is
+joints, the hidden instances and the parts hidden inside them. `ItemTool` (`src/tool.rs`, section 3.2) is
 the Insert, Move, Joint and Pattern dialogs without UI: opening, edits as undo
 batches, Accept, Cancel, Undo inside the draft and what the build said
 about the drafted item. `src/tool/joint.rs` holds the Joint's inputs
@@ -869,7 +870,11 @@ instance stands for: its id is a UUID v5 of the pattern, its place and the
 copied part (`copy_id`), so hidden parts and selections keep naming it, its
 `Occurrence::copy` names the instance and its number, and
 `BuiltAssembly::copies` lists it with its pattern. The joints never see
-copies. `src/freedom.rs`
+copies. What the session hides inside a placed assembly the build leaves
+out last, after joints and patterns read the whole source: `Occurrence::drawn`
+holds the source without it (`crates/modeling-module/src/occurrence.rs`),
+shared between builds while something shows it, and everything that draws,
+measures or exports reads `Occurrence::shown_source`. `src/freedom.rs`
 says what a part may still do. Sources are read through the `Sources`
 trait, which the model cache implements so placed parts come from its
 entries.
