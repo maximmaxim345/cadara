@@ -25,7 +25,7 @@ use modeling_module::operation::{
     ModelingOperation,
 };
 use modeling_module::placement::Placement;
-use modeling_module::session_data::{Rollback, SessionChange};
+use modeling_module::session_data::SessionChange;
 use modeling_module::tool::extrude::ExtentChoice;
 use modeling_module::topo::name::{NameTag, TopoRef};
 use modeling_workspace::viewport::outbox::ViewRequest;
@@ -164,16 +164,7 @@ impl PartWorkspace {
     /// The step a new step goes before: a rolled-back tree inserts new steps
     /// at the bar, and the bar advances to include them.
     pub(crate) fn new_step_position(cx: &ViewCx<'_>) -> Option<Uuid> {
-        let steps = Self::steps(cx);
-        match Self::session(cx).rollback {
-            Rollback::End => None,
-            Rollback::Start => steps.first().map(|s| s.id),
-            Rollback::After(after) => {
-                let mut it = steps.iter().skip_while(|s| s.id != after);
-                it.next();
-                it.next().map(|s| s.id)
-            }
-        }
+        Self::session(cx).new_step_position(&Self::steps(cx))
     }
 
     /// Parameter-panel message handling: add steps, edit values, pick flows.

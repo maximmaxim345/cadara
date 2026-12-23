@@ -483,9 +483,9 @@ fn bottom_band(
     }
 }
 
-/// Asks the viewport to pan the scene out from under the panels and the suggestion bar of a
-/// just closed dialog, zooming out only when it is too large to fit at a zoom framing chose.
-fn request_closed_fit(viewport: &viewport::Viewport, layout: &workspace::Layout, bar: bool) {
+/// Asks the viewport to pan the scene out from under the panels and the suggestion bar while no
+/// dialog shows, zooming out only when it is too large to fit at a zoom framing chose.
+pub fn request_idle_fit(viewport: &viewport::Viewport, layout: &workspace::Layout, bar: bool) {
     let fit = FitIfCovered {
         covers: idle_covers(viewport, layout, bar),
         pan_first: true,
@@ -613,7 +613,7 @@ impl<K: PartialEq> DialogFrame<K> {
         bar: bool,
     ) {
         if std::mem::take(&mut self.closed) {
-            request_closed_fit(viewport, layout, bar);
+            request_idle_fit(viewport, layout, bar);
         }
         if dialog_height > 0.0 && std::mem::take(&mut self.pending) {
             request_fit(viewport, layout, draft, dialog_height);

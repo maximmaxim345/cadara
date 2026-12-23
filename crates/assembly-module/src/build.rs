@@ -207,14 +207,21 @@ const INSERT_GAP: f64 = 10.0;
 /// A `source` without shape puts its origin there.
 #[must_use]
 pub fn placement_beside(scene: &BuiltModel, source: Option<&BuiltModel>) -> Placement {
+    let corner = source
+        .and_then(|s| s.shape.bounding_box())
+        .map_or([0.0; 3], |(min, _)| min);
+    corner_beside(scene, corner)
+}
+
+/// Where a new instance of a part goes whose box starts at `corner`: the origin, or beside the
+/// parts of `scene` on +X.
+#[must_use]
+pub fn corner_beside(scene: &BuiltModel, corner: [f64; 3]) -> Placement {
     let Some((_, scene_max)) = scene.shape.bounding_box() else {
         return Placement::default();
     };
-    let source_min = source
-        .and_then(|s| s.shape.bounding_box())
-        .map_or([0.0; 3], |(min, _)| min);
     Placement {
-        translation: [scene_max[0] + INSERT_GAP - source_min[0], 0.0, 0.0],
+        translation: [scene_max[0] + INSERT_GAP - corner[0], 0.0, 0.0],
         rotation_deg: [0.0; 3],
     }
 }
