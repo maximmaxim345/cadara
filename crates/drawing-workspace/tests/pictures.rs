@@ -43,17 +43,20 @@ fn hidden(points: &[[f64; 2]], factor: f64) -> Vec<Stroke> {
         ..line(LineKind::Edge, true, [[0.0; 2]; 2])
     };
     let frame = line(LineKind::Edge, false, [[-1.0, -1.0], [1.0, 1.0]]);
-    strokes(&Picture::of(&[curve, frame], factor, true), Pen::Hidden)
+    strokes(
+        &Picture::of(&[curve, frame], factor, true, false),
+        Pen::Hidden,
+    )
 }
 
 #[test]
 fn hidden_lines_come_when_asked_and_hidden_tangent_edges_never() {
-    let without = Picture::of(&lines(), 0.5, false);
+    let without = Picture::of(&lines(), 0.5, false, false);
     let pens = [Pen::Visible, Pen::Smooth, Pen::Hidden];
     assert_eq!(pens.map(|pen| count(&without, pen)), [2, 1, 0]);
     // However long it is on paper, a straight line is one stroke.
     for factor in [0.5, 1000.0] {
-        let picture = Picture::of(&lines(), factor, true);
+        let picture = Picture::of(&lines(), factor, true, false);
         assert_eq!(pens.map(|pen| count(&picture, pen)), [2, 1, 1]);
         assert_eq!(picture.strokes[0].pen, Pen::Hidden, "below the others");
     }
@@ -61,8 +64,8 @@ fn hidden_lines_come_when_asked_and_hidden_tangent_edges_never() {
 
 #[test]
 fn what_else_is_drawn_leaves_the_middle_and_the_size_alone() {
-    let without = Picture::of(&lines(), 2.0, false);
-    let with = Picture::of(&lines(), 2.0, true);
+    let without = Picture::of(&lines(), 2.0, false, false);
+    let with = Picture::of(&lines(), 2.0, true, false);
     assert_eq!((without.size, with.size), ([40.0, 20.0], [40.0, 20.0]));
     let top = |picture: &Picture| strokes(picture, Pen::Visible)[0].ends;
     assert_eq!(top(&without), [[-20.0, 10.0], [20.0, 10.0]]);

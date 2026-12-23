@@ -226,7 +226,7 @@ impl DrawingWorkspace {
                     })
                 }
             };
-            let drawn = self.lines.drawn(view.id, subject, scale, view.hidden);
+            let drawn = self.lines.drawn(view, subject, scale);
             self.troubles.push((view.id, drawn.trouble));
             views.push(PlacedView {
                 id: view.id,
