@@ -37,6 +37,7 @@ pub mod panel;
 pub mod pointer;
 mod press_tip;
 pub mod scroll_lock;
+pub mod scrollable;
 pub mod search;
 mod select_on_focus;
 pub mod selection_field;
@@ -93,6 +94,7 @@ pub use panel::{
     footed_panel, hairline, heading, lone_footer, notice_banner, panel,
 };
 pub use scroll_lock::scroll_lock;
+pub use scrollable::{scrollable, Scrollable};
 pub use search::{
     breadcrumb, results_dropdown, results_list, search_field, SearchField, SearchResult,
 };

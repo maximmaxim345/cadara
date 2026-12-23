@@ -294,7 +294,7 @@ fn rows<'a, Message: Clone + 'a>(
             .into()
     });
     let rows: Element<'a, Message> = if menu_height(items) > max_height {
-        iced::widget::scrollable(crate::finger_tap(column(rows)))
+        crate::scrollable(crate::finger_tap(column(rows)))
             .direction(iced::widget::scrollable::Direction::Vertical(
                 iced::widget::scrollable::Scrollbar::new()
                     .width(4)

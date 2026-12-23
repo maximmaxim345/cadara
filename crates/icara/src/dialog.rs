@@ -8,7 +8,7 @@ use crate::theme::{
     panel_translucent_style, DANGER, DIMMED_INK, OUTLINE, PANEL_OUTLINE, TEXT_BODY, TEXT_SMALL,
     WARNING_INK,
 };
-use iced::widget::{column, container, mouse_area, row, scrollable, space, text};
+use iced::widget::{column, container, mouse_area, row, space, text};
 use iced::{Element, Length};
 
 /// How a bottom sheet shows its inputs.
@@ -176,7 +176,7 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
             return (button, chip.note);
         }
         let body = container(
-            scrollable(container(self.body).padding([10, 12]).width(Length::Fill))
+            crate::scrollable(container(self.body).padding([10, 12]).width(Length::Fill))
                 .width(Length::Fill),
         )
         .padding(iced::Padding::new(POPOVER_INSET).bottom(0))
@@ -276,7 +276,8 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
             4.0,
             on_measure,
         );
-        let inputs = container(scrollable(body).width(Length::Fill)).max_height(height.inputs);
+        let inputs =
+            container(crate::scrollable(body).width(Length::Fill)).max_height(height.inputs);
         container(
             column![
                 crate::drag_bar::drag_bar(on_drag, on_release),
@@ -314,7 +315,7 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
             )
             .push(
                 container(
-                    scrollable(container(self.body).padding([8, 12]).width(Length::Fill))
+                    crate::scrollable(container(self.body).padding([8, 12]).width(Length::Fill))
                         .width(Length::Fill),
                 )
                 .height(height),
@@ -359,7 +360,7 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
             column![
                 head,
                 hairline(OUTLINE),
-                scrollable(container(self.body).padding([8, 12]).width(Length::Fill))
+                crate::scrollable(container(self.body).padding([8, 12]).width(Length::Fill))
                     .height(Length::Fill),
             ]
             .push(self.hint.map(sheet_hint))

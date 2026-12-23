@@ -177,7 +177,7 @@ pub(crate) fn claimed(finger: touch::Finger) -> bool {
 }
 
 /// Ends the claim of the press of `finger`, which lifted.
-fn release_claim(finger: touch::Finger) {
+pub(crate) fn release_claim(finger: touch::Finger) {
     CLAIMED.with(|claimed| {
         if claimed.get().is_some_and(|(claimed, _)| claimed == finger) {
             claimed.set(None);

@@ -580,7 +580,7 @@ impl Analysis {
         map: impl Fn(AnalysisMessage) -> M + 'a,
     ) -> Option<iced::Element<'a, M>> {
         let rows = self.section_rows(sections, locked)?;
-        let body = iced::widget::scrollable(iced::widget::container(rows.map(map)).padding(
+        let body = icara::scrollable(iced::widget::container(rows.map(map)).padding(
             iced::Padding {
                 left: icara::timeline::GUTTER,
                 ..iced::Padding::ZERO

@@ -1005,11 +1005,14 @@ switcher next to the panel button, on the Projects page too (5.6).
 - A tap is a press and release within 10 px and 500 ms. Rows act on tap,
   never on press, so a finger that starts a scroll on a row doesn't select
   it.
-- Rows don't capture a finger press until it becomes a tap or a long press.
-  A drag on a row scrolls the panel, so lists scroll by dragging. To check
-  in the branch whether iced 0.14's `scrollable` scrolls on finger drags
-  once the rows stop capturing them, else the panel's scrollable is wrapped
-  in a small drag-scroll widget.
+- Every scrolled list, panel, drawer and sheet is an `icara::scrollable`,
+  which a finger scrolls from anywhere on it: a row, a button, a row of
+  buttons or a checkbox. Once the finger moves past 10 px the list scrolls
+  and what it pressed lets go, so only a tap presses. Until then the list
+  holds still. A control that takes the finger's moves itself, like a value
+  being dragged or a row picked up by a long press, keeps the finger.
+- A list with nothing more to show the way the finger moves leaves it to the
+  list around it, so a short list in a sheet scrolls the sheet.
 - Long press on a row opens its menu (today a right click). Reordering the
   timeline marker and moving explorer rows starts with a long press, then
   a drag. A mouse drag of a row or the marker held near the top or bottom

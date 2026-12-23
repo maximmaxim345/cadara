@@ -459,7 +459,7 @@ fn row_list<'a>(
     units: Units,
     part_name: &impl Fn(Uuid) -> String,
 ) -> iced::Element<'a, AnalysisMessage> {
-    use iced::widget::{column, container, mouse_area, scrollable, text};
+    use iced::widget::{column, container, mouse_area, text};
     let suffix = units.length.suffix();
     let per_unit = units.length.millimeters();
     let mut list = column![];
@@ -503,7 +503,7 @@ fn row_list<'a>(
                 ))),
         );
     }
-    container(scrollable(list))
+    container(icara::scrollable(list))
         .max_height(icara::density::height(ROWS_SHOWN))
         .into()
 }

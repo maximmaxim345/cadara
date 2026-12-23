@@ -226,7 +226,7 @@ impl AssemblyWorkspace {
     }
 
     pub(crate) fn parts_panel<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
-        use iced::widget::{column, container, scrollable, text};
+        use iced::widget::{column, container, text};
         let hidden = &Self::session(cx).hidden;
         let selected = cx
             .viewport
@@ -293,7 +293,7 @@ impl AssemblyWorkspace {
                 .padding([2, 6]),
             );
         }
-        let body = scrollable(container(rows).padding(iced::Padding {
+        let body = icara::scrollable(container(rows).padding(iced::Padding {
             left: icara::timeline::GUTTER,
             ..iced::Padding::ZERO
         }));
@@ -342,7 +342,7 @@ impl AssemblyWorkspace {
     }
 
     pub(crate) fn joints_panel<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
-        use iced::widget::{column, container, mouse_area, scrollable, text};
+        use iced::widget::{column, container, mouse_area, text};
         let mut rows = column![];
         let joints = Self::joints(cx);
         let drafted = Self::draft_joint(cx).map(|j| j.id);
@@ -391,7 +391,7 @@ impl AssemblyWorkspace {
         } else {
             rows.into()
         };
-        let body = scrollable(container(rows).padding(iced::Padding {
+        let body = icara::scrollable(container(rows).padding(iced::Padding {
             left: icara::timeline::GUTTER,
             ..iced::Padding::ZERO
         }));

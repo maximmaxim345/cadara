@@ -1059,7 +1059,7 @@ impl App {
         page: Page,
         body: iced::Element<'a, Message>,
     ) -> iced::widget::Container<'a, Message> {
-        use iced::widget::{column, container, scrollable};
+        use iced::widget::{column, container};
 
         let phone = page.class == SizeClass::Phone;
         let sides = if page.small() { 16.0 } else { 32.0 };
@@ -1071,7 +1071,7 @@ impl App {
                     }),
                 )
                 .push(
-                    scrollable(icara::scroll_lock(
+                    icara::scrollable(icara::scroll_lock(
                         container(body)
                             .padding(iced::Padding {
                                 top: if phone { 12.0 } else { 18.0 },

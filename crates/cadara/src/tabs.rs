@@ -869,7 +869,7 @@ impl App {
                 Some(index),
             )
         }));
-        let list = container(iced::widget::scrollable(
+        let list = container(icara::scrollable(
             iced::widget::column(rows.collect::<Vec<_>>()).spacing(2),
         ))
         .style(icara::theme::panel_style)

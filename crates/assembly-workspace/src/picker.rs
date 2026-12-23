@@ -185,7 +185,7 @@ impl AssemblyWorkspace {
         &'a self,
         cx: &ViewCx<'a>,
     ) -> Option<iced::Element<'a, Message>> {
-        use iced::widget::{column, container, row, scrollable, text};
+        use iced::widget::{column, container, row, text};
         let picker = self.picker.as_ref()?;
         // Windows that show dialogs as sheets drop the preview.
         let narrow = !matches!(cx.layout.dialog, workspace::DialogPlace::Float { .. });
@@ -242,7 +242,7 @@ impl AssemblyWorkspace {
         } else {
             iced::Length::Fixed(220.0)
         });
-        let mut list = row![scrollable(column(rows).spacing(2))
+        let mut list = row![icara::scrollable(column(rows).spacing(2))
             .height(320)
             .width(iced::Length::Fill)]
         .spacing(12);
