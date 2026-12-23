@@ -439,6 +439,11 @@ fn slider_crank_closed_by_its_slider_builds_as_recorded() {
 }
 
 #[test]
+fn bodies_aligned_by_a_wall_and_by_a_face_build_as_recorded() {
+    check("align");
+}
+
+#[test]
 fn door_held_by_two_hinges_builds_as_recorded() {
     check("door-on-two-hinges");
 }

@@ -323,7 +323,7 @@ macro_rules! recorder {
 
             // At least the newest version a baseline was saved at, or loading refuses it as newer.
             fn version() -> u32 {
-                2
+                3
             }
         }
     };
@@ -385,6 +385,7 @@ macro_rules! baselines {
 baselines!(
     "Drybox-1",
     "Drybox",
+    "align",
     "coil",
     "door-on-two-hinges",
     "example-desk-lamp",

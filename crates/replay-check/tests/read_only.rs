@@ -153,6 +153,7 @@ macro_rules! baselines {
 }
 
 baselines! {
+    align: "align",
     coil: "coil",
     drybox: "Drybox",
     drybox_1: "Drybox-1",

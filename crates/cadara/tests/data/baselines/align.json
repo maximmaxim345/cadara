@@ -1,0 +1,203 @@
+{
+  "assemblies": [],
+  "parts": [
+    {
+      "data": "455395f7-1f1f-4e0f-98c0-747582c08853",
+      "name": "Seated 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 1",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            40.0,
+            30.0,
+            8.0
+          ],
+          "edges": 15,
+          "error": null,
+          "faces": 7,
+          "name": "Extrude 1",
+          "solids": 1,
+          "vertices": 10,
+          "volume": 9197.876140340506,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            40.0,
+            30.0,
+            8.0
+          ],
+          "edges": 15,
+          "error": null,
+          "faces": 7,
+          "name": "Sketch 2",
+          "solids": 1,
+          "vertices": 10,
+          "volume": 9197.876140340506,
+          "warnings": []
+        },
+        {
+          "bodies": 2,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            64.0,
+            30.0,
+            20.0
+          ],
+          "edges": 18,
+          "error": null,
+          "faces": 10,
+          "name": "Extrude 2",
+          "notes": [
+            "Doesn't touch the body, so this becomes a separate part."
+          ],
+          "solids": 2,
+          "vertices": 12,
+          "volume": 10203.18578948924,
+          "warnings": []
+        },
+        {
+          "bodies": 2,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            64.0,
+            30.0,
+            20.0
+          ],
+          "edges": 18,
+          "error": null,
+          "faces": 10,
+          "name": "Sketch 3",
+          "solids": 2,
+          "vertices": 12,
+          "volume": 10203.18578948924,
+          "warnings": []
+        },
+        {
+          "bodies": 3,
+          "bounds": [
+            0.0,
+            -30.0,
+            0.0,
+            64.0,
+            30.0,
+            20.0
+          ],
+          "edges": 30,
+          "error": null,
+          "faces": 16,
+          "name": "Extrude 3",
+          "notes": [
+            "Doesn't touch the body, so this becomes a separate part."
+          ],
+          "solids": 3,
+          "vertices": 20,
+          "volume": 11883.18578948924,
+          "warnings": []
+        },
+        {
+          "bodies": 3,
+          "bounds": [
+            0.0,
+            -30.0,
+            -0.2517380474219326,
+            66.6416206173831,
+            30.0,
+            20.250037415490446
+          ],
+          "edges": 30,
+          "error": null,
+          "faces": 16,
+          "name": "Move 1",
+          "solids": 3,
+          "vertices": 20,
+          "volume": 11883.185789489238,
+          "warnings": []
+        },
+        {
+          "bodies": 3,
+          "bounds": [
+            -0.33093265558859875,
+            -30.0,
+            -0.2517380474219326,
+            66.6416206173831,
+            30.0,
+            21.945105978516942
+          ],
+          "edges": 30,
+          "error": null,
+          "faces": 16,
+          "name": "Move 2",
+          "solids": 3,
+          "vertices": 20,
+          "volume": 11883.18578948924,
+          "warnings": []
+        },
+        {
+          "bodies": 3,
+          "bounds": [
+            -0.33093265558859875,
+            -30.0,
+            -1.0000000000000044,
+            40.0,
+            30.0,
+            21.945105978516942
+          ],
+          "edges": 30,
+          "error": null,
+          "faces": 16,
+          "name": "Move 3",
+          "notes": [
+            "Not seated in a hole"
+          ],
+          "solids": 3,
+          "vertices": 20,
+          "volume": 11883.18578948924,
+          "warnings": []
+        },
+        {
+          "bodies": 3,
+          "bounds": [
+            -10.0,
+            -7.0,
+            -4.000000000000002,
+            40.0,
+            30.0,
+            19.0
+          ],
+          "edges": 30,
+          "error": null,
+          "faces": 16,
+          "name": "Move 4",
+          "solids": 3,
+          "vertices": 20,
+          "volume": 11883.18578948924,
+          "warnings": []
+        }
+      ]
+    }
+  ]
+}
