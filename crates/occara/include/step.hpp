@@ -3,21 +3,26 @@
 #include "shape.hpp"
 #include <TopLoc_Location.hxx>
 #include <gp_Trsf.hxx>
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
 namespace occara::step {
 
+// Red, green and blue as sRGB codes, none where the file gives no color.
+using StepColor = std::optional<std::array<std::uint8_t, 3>>;
+
 struct StepModel {
   std::vector<occara::shape::Shape> solids;
   // Part name of each solid, empty when the file names none.
   std::vector<std::string> names;
-  // Red, green and blue of each solid, linear, empty when the file gives it none as a whole.
-  std::vector<std::vector<double>> colors;
+  // Color of each solid where the file places it.
+  std::vector<StepColor> colors;
   // Shells and faces outside any solid, which are not imported.
   std::size_t skipped = 0;
 };
@@ -28,15 +33,17 @@ struct StepOccurrence {
   // Index into the products of the tree.
   std::size_t product;
   TopLoc_Location placement;
+  // Color of all it places, over what that has itself.
+  StepColor color;
 };
 
 struct StepTreeProduct {
   std::string name;
-  // Linear red, green and blue of the whole part, empty for none.
-  std::vector<double> color;
   bool assembly = false;
   // Solids of a part, where the part has them.
   std::vector<occara::shape::Shape> solids;
+  // Color of each solid: its own, else that of the part, else the one most of its surface has.
+  std::vector<StepColor> colors;
   std::size_t skipped = 0;
   std::vector<StepOccurrence> occurrences;
 };
@@ -66,7 +73,7 @@ struct StepWatch {
 };
 
 std::unique_ptr<StepTree> read_tree(const std::uint8_t *data, std::size_t len,
-                                    const StepWatch &watch, bool as_kernel, bool colors);
+                                    const StepWatch &watch, bool as_kernel);
 
 // Every solid of the tree where the file places it, in file order.
 std::unique_ptr<StepModel> flat(const StepTree &tree);

@@ -851,7 +851,11 @@ one group (a loop) runs the Levenberg-Marquardt pose solver
 moves nothing, so its part stays at its stored placement. `src/freedom.rs`
 says what a part may still do. Sources are read through the `Sources`
 trait, which the model cache implements so placed parts come from its
-entries.
+entries. It also hands out the attached files, from which the build takes the
+color of each imported placement (`Occurrence::file_color`,
+`operation::import::placement_colors`). A body gets its own from the Import
+step (`Body::file_color`), and `materials::Resolved::look` chooses between
+them and the material of the user.
 
 A body instance is built by `select` (`src/build.rs`), which memoizes in a
 process wide `static SELECTED: Mutex<Vec<…>>` so a body keeps the same

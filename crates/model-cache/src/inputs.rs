@@ -200,6 +200,10 @@ impl Sources for Inputs<'_> {
         self.source(data, overrides)
             .map(|shown| Arc::clone(shown.model()))
     }
+
+    fn attachment(&self, id: AttachmentId) -> Option<Arc<Attachment>> {
+        ProjectInputs::attachment(self, id)
+    }
 }
 
 impl ProjectInputs for Inputs<'_> {

@@ -18,6 +18,7 @@ fn placed(id: u128, source: &Arc<BuiltModel>, [x, y, z]: [f64; 3]) -> Occurrence
         placement: Isometry3::translation(x, y, z),
         grounded: false,
         shown: true,
+        file_color: None,
     }
 }
 

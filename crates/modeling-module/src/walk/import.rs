@@ -1,11 +1,12 @@
 use super::{body_is_empty, WalkState};
+use crate::body::{FileColor, Given};
 use crate::operation::import::{self, FilePart, Import};
 use crate::step_error::{ImportError, StepWarning};
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use occara::geom::Transformation;
 use occara::shape::{Compound, Shape};
-use occara::step::{StepTree, TreeContent};
+use occara::step::{StepSolid, StepTree, TreeContent};
 use uuid::Uuid;
 
 impl WalkState<'_> {
@@ -43,7 +44,7 @@ impl WalkState<'_> {
         // Meshing writes into shapes, so every walk gets its own copy of the cached ones.
         let Ok(copies) = solids
             .iter()
-            .map(|(solid, _)| solid.deep_copy())
+            .map(|solid| solid.shape.deep_copy())
             .collect::<Result<Vec<_>, _>>()
         else {
             self.fail(step, ImportError::Kernel);
@@ -53,31 +54,30 @@ impl WalkState<'_> {
         if !body_is_empty(&self.body) {
             compound.add(&self.body);
         }
-        for ((body, (_, label)), shape) in (0..).zip(&solids).zip(copies) {
+        for ((body, solid), shape) in (0..).zip(solids).zip(copies) {
             name_solid(&mut self.names, step, body, &shape);
-            if let Some(label) = label {
-                self.bodies
-                    .label(imported(step, SubshapeKind::Face, body, 0), label.clone());
-            }
+            let given = Given {
+                label: solid.name,
+                color: solid.color.map(|color| FileColor {
+                    color,
+                    file: import.file_name.clone(),
+                }),
+            };
+            self.bodies
+                .give(imported(step, SubshapeKind::Face, body, 0), given);
             compound.add(&shape);
         }
         self.body = compound.build();
     }
 }
 
-/// The solids of an import and the names of their parts.
-type Named = Vec<(Shape, Option<String>)>;
-
 /// Every solid of a file where the file places it.
-fn file_solids(tree: &StepTree) -> Named {
-    let solids = tree.flat.solids.iter();
-    solids
-        .map(|solid| (solid.shape.clone(), solid.name.clone()))
-        .collect()
+fn file_solids(tree: &StepTree) -> Vec<StepSolid> {
+    tree.flat.solids.clone()
 }
 
 /// The solids of `part` where the part has them.
-fn part_solids(tree: &StepTree, part: &FilePart) -> Result<Named, ImportError> {
+fn part_solids(tree: &StepTree, part: &FilePart) -> Result<Vec<StepSolid>, ImportError> {
     let product = part.of(tree).ok_or(ImportError::MissingPart)?;
     let TreeContent::Part { solids, .. } = &product.content else {
         return Err(ImportError::MissingPart);
@@ -89,15 +89,20 @@ fn part_solids(tree: &StepTree, part: &FilePart) -> Result<Named, ImportError> {
         .iter()
         .map(|solid| {
             let shape = if part.scale.is_one() {
-                solid.clone()
+                solid.shape.clone()
             } else {
                 let scaling = Transformation::scaling(part.scale.factor());
                 solid
+                    .shape
                     .transform_op(&scaling)
                     .shape()
                     .map_err(|_| ImportError::Kernel)?
             };
-            Ok((shape, product.name.clone()))
+            Ok(StepSolid {
+                shape,
+                name: product.name.clone(),
+                color: solid.color,
+            })
         })
         .collect()
 }

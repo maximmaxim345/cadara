@@ -862,7 +862,6 @@ pub mod ffi {
             bytes: &[u8],
             watch: &StepWatch,
             as_kernel: bool,
-            colors: bool,
         ) -> Result<UniquePtr<StepTree>>;
         #[namespace = "occara::step"]
         fn StepTree_distorts(tree: &StepTree) -> bool;
@@ -877,6 +876,8 @@ pub mod ffi {
         #[namespace = "occara::step"]
         fn StepTree_solids(tree: &StepTree, product: usize) -> Result<&CxxVector<Shape>>;
         #[namespace = "occara::step"]
+        fn StepTree_solid_color(tree: &StepTree, product: usize, index: usize) -> Result<Vec<u8>>;
+        #[namespace = "occara::step"]
         fn StepTree_skipped(tree: &StepTree, product: usize) -> Result<usize>;
         #[namespace = "occara::step"]
         fn StepTree_occurrences(tree: &StepTree, parent: usize) -> Result<usize>;
@@ -890,6 +891,12 @@ pub mod ffi {
             index: usize,
         ) -> Result<usize>;
         #[namespace = "occara::step"]
+        fn StepTree_occurrence_color(
+            tree: &StepTree,
+            parent: usize,
+            index: usize,
+        ) -> Result<Vec<u8>>;
+        #[namespace = "occara::step"]
         fn StepTree_occurrence_placement(
             tree: &StepTree,
             parent: usize,
@@ -902,7 +909,7 @@ pub mod ffi {
         #[namespace = "occara::step"]
         fn StepModel_name(model: &StepModel, index: usize) -> Result<String>;
         #[namespace = "occara::step"]
-        fn StepModel_color(model: &StepModel, index: usize) -> Result<&CxxVector<f64>>;
+        fn StepModel_color(model: &StepModel, index: usize) -> Result<Vec<u8>>;
         #[namespace = "occara::step"]
         fn StepModel_skipped(model: &StepModel) -> usize;
         #[namespace = "occara::step"]

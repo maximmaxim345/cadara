@@ -641,11 +641,8 @@ fn every_piece_of_a_bar_cut_twice_at_once_weighs_and_follows_the_bar() {
         [grams("1.24 g"), grams("2.232 g"), grams("2.232 g")]
     );
     let pla = materials::srgb8(held(&part, "PLA").look.base_color);
-    let step = occara::step::read_colored(&exported(&mut part, "step")).expect("a STEP file");
-    let colors = step
-        .solids
-        .iter()
-        .map(|solid| solid.color.map(materials::srgb8));
+    let step = occara::step::read(&exported(&mut part, "step")).expect("a STEP file");
+    let colors = step.solids.iter().map(|solid| solid.color);
     assert_eq!(colors.collect::<Vec<_>>(), [Some(pla); 3]);
 }
 
@@ -680,11 +677,11 @@ fn a_part_exports_its_bodies_in_their_materials() {
         ]
     );
 
-    let step = occara::step::read_colored(&exported(&mut part, "step")).expect("a STEP file");
+    let step = occara::step::read(&exported(&mut part, "step")).expect("a STEP file");
     let read: Vec<_> = step
         .solids
         .iter()
-        .map(|solid| (solid.name.as_deref(), solid.color.map(materials::srgb8)))
+        .map(|solid| (solid.name.as_deref(), solid.color))
         .collect();
     assert_eq!(
         read,

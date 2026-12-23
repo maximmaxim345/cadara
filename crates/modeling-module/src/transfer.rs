@@ -5,7 +5,7 @@
 //! the rest as JSON naming each shape by its index among those children,
 //! and what a viewer derived from each model as bytes of their own.
 
-use crate::body::{Body, BodyId};
+use crate::body::{Body, BodyId, FileColor};
 use crate::built_model::{BuiltModel, Derived, HandleAnchor, PlacedImage, ToolPreview};
 use crate::number::Number;
 use crate::occurrence::Occurrence;
@@ -61,6 +61,7 @@ impl Writer {
                 placement: occurrence.placement,
                 grounded: occurrence.grounded,
                 shown: occurrence.shown,
+                file_color: occurrence.file_color.clone(),
             })
             .collect();
         let derived = model.derived.to_bytes().map(|bytes| {
@@ -122,6 +123,7 @@ impl Writer {
                 id: body.id.clone(),
                 number: body.number,
                 label: body.label.clone(),
+                file_color: body.file_color.clone(),
                 shape: self.shape(&body.shape),
                 faces: body.faces.clone(),
             })
@@ -226,6 +228,7 @@ impl Reader {
                     placement: placed.placement,
                     grounded: placed.grounded,
                     shown: placed.shown,
+                    file_color: placed.file_color,
                 })
             })
             .collect::<Option<_>>()?;
@@ -253,6 +256,7 @@ impl Reader {
                         id: body.id,
                         number: body.number,
                         label: body.label,
+                        file_color: body.file_color,
                         shape: shape(body.shape)?,
                         faces: body.faces,
                     })
@@ -336,6 +340,7 @@ struct PlacedSource {
     placement: Isometry3<f64>,
     grounded: bool,
     shown: bool,
+    file_color: Option<FileColor>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -343,6 +348,7 @@ struct WrittenBody {
     id: BodyId,
     number: u32,
     label: Option<String>,
+    file_color: Option<FileColor>,
     shape: usize,
     faces: Vec<TopoName>,
 }

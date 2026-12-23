@@ -2,10 +2,11 @@
 
 use crate::step_error::ImportError;
 use occara::step::{
-    Location, Occurrence, ReadWatch, StepReadError, StepTree, TreeContent, TreeProduct,
+    Location, Occurrence, ReadWatch, Srgb, StepReadError, StepTree, TreeContent, TreeProduct,
 };
 use project::Attachment;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
@@ -231,6 +232,41 @@ pub fn read_ahead(file: &Attachment, watch: &ReadWatch) -> Option<Result<Outline
     }
     let kept = file.memo::<FileContents>(|_| read);
     Some(solids_of(&kept).map(Outline::new))
+}
+
+/// The colors `file` gives what it places in the assembly `part`, outside of any for `None`, by
+/// the name of the placement and how many of the same name lie before it.
+///
+/// None while `file` is not read. That is left to its Import steps, so a build can name the one it
+/// reads in and leave it out.
+#[must_use]
+pub fn placement_colors(
+    file: &Attachment,
+    part: Option<&FilePart>,
+) -> HashMap<(String, u32), Srgb> {
+    let contents = file.memoized::<FileContents>();
+    let Some(Ok(tree)) = contents.as_deref() else {
+        return HashMap::new();
+    };
+    let placed = match part.map(|part| part.of(tree)) {
+        None => &tree.roots,
+        Some(Some(TreeProduct {
+            content: TreeContent::Assembly(placed),
+            ..
+        })) => placed,
+        Some(_) => return HashMap::new(),
+    };
+    let mut same: HashMap<&str, u32> = HashMap::new();
+    let mut colors = HashMap::new();
+    for occurrence in placed {
+        let name = occurrence.name.as_deref().unwrap_or_default();
+        let count = same.entry(name).or_default();
+        if let Some(color) = occurrence.color {
+            colors.insert((name.to_owned(), *count), color);
+        }
+        *count += 1;
+    }
+    colors
 }
 
 /// The contents of a file a step can import.

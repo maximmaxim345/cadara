@@ -1,13 +1,14 @@
 //! Building an assembly: its instances placed and its joints solved.
 
-use crate::assembly::{Assembly, Instance, InstanceTarget};
+use crate::assembly::{Assembly, ImportedFile, Instance, InstanceTarget};
 use crate::joint::{Joint, JointKind, Snap};
 use crate::joint_solver::{self, JointConstraint};
 use crate::number::{Expressions, Numbered};
 use crate::session::{splice, AssemblySession, ShownSession};
-use modeling_module::body::BodyId;
+use modeling_module::body::{BodyId, FileColor};
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::occurrence::{isometry, joined_names, Occurrence};
+use modeling_module::operation::import::placement_colors;
 use modeling_module::persistent_data::{BuiltModel, Derived};
 use modeling_module::placement::Placement;
 use modeling_module::snap::SnapError;
@@ -16,7 +17,8 @@ use modeling_module::topo::registry::NameRegistry;
 use modeling_module::transfer::{ModelIndex, Reader, Writer};
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 use occara::shape::{Compound, Shape};
-use project::DataId;
+use occara::step::Srgb;
+use project::{Attachment, AttachmentId, DataId};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
@@ -33,6 +35,37 @@ pub trait Sources {
         data: DataId,
         overrides: &ParameterOverrides,
     ) -> Result<Arc<BuiltModel>, SourceError>;
+
+    /// The file `id` of the project, `None` when it holds none.
+    fn attachment(&self, _id: AttachmentId) -> Option<Arc<Attachment>> {
+        None
+    }
+}
+
+/// The colors the imported files of an assembly give its instances, each file read once.
+struct FileColors<'a> {
+    files: &'a [ImportedFile],
+    read: HashMap<Uuid, HashMap<(String, u32), Srgb>>,
+}
+
+impl FileColors<'_> {
+    fn of(&mut self, instance: &Instance, sources: &dyn Sources) -> Option<FileColor> {
+        let origin = instance.origin.as_ref()?;
+        let file = self.files.iter().find(|file| file.id == origin.file)?;
+        let colors = self.read.entry(file.id).or_insert_with(|| {
+            sources
+                .attachment(file.attachment)
+                .map_or_default(|contents| placement_colors(&contents, file.part.as_ref()))
+        });
+        if colors.is_empty() {
+            return None;
+        }
+        let color = colors.get(&(origin.occurrence.clone(), origin.nth))?;
+        Some(FileColor {
+            color: *color,
+            file: file.file_name.clone(),
+        })
+    }
 }
 
 /// Why an instance places nothing.
@@ -191,6 +224,15 @@ impl Assembly {
             state.input_errors.extend(error.map(|e| (instance.id, e)));
             state.place(&resolved, sources);
         }
+        // Once every source is built, since the Import steps of the parts read the files.
+        let mut colors = FileColors {
+            files: self.files(),
+            read: HashMap::new(),
+        };
+        let placed: HashMap<Uuid, &Instance> = instances.iter().map(|i| (i.id, i)).collect();
+        for occurrence in &mut state.occurrences {
+            occurrence.file_color = colors.of(placed[&occurrence.id], sources);
+        }
         for joint in &joints {
             let (resolved, error) = joint.resolved(self.parameters());
             state.input_errors.extend(error.map(|e| (joint.id, e)));
@@ -335,6 +377,7 @@ impl BuildState {
                 placement: isometry(&instance.placement),
                 grounded: instance.grounded,
                 shown: false,
+                file_color: None,
             }),
             Err(e) => self.instance_errors.push((instance.id, e)),
         }

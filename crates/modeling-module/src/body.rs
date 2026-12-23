@@ -4,6 +4,7 @@
 use crate::topo::name::{NameTag, TopoName};
 use crate::topo::registry::NameRegistry;
 use occara::shape::Shape;
+use occara::step::Srgb;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use uuid::Uuid;
@@ -25,6 +26,21 @@ pub enum PartId {
     Body(BodyId),
 }
 
+/// A color an imported file gives (`docs/specs/materials.md` section 1, Import).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileColor {
+    pub color: Srgb,
+    /// Name of the file.
+    pub file: String,
+}
+
+/// What a step says of a body it is about to create.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Given {
+    pub label: Option<String>,
+    pub color: Option<FileColor>,
+}
+
 /// One connected solid of the built model.
 #[derive(Debug, Clone)]
 pub struct Body {
@@ -34,6 +50,8 @@ pub struct Body {
     pub number: u32,
     /// Name the imported file gives the body's part.
     pub label: Option<String>,
+    /// Color the imported file gives it, or the body it came from.
+    pub file_color: Option<FileColor>,
     pub shape: Shape,
     /// Sorted untwined names of the body's faces, so body ids match those saved before twins.
     pub(crate) faces: Vec<TopoName>,
@@ -190,8 +208,8 @@ pub(crate) struct BodyTracker {
     taken: BTreeSet<u32>,
     /// Part numbers stored on the steps, which bodies of steps without one skip.
     reserved: BTreeSet<u32>,
-    /// Labels for the new bodies holding these faces.
-    labels: Vec<(TopoName, String)>,
+    /// What steps said of the new bodies holding these faces.
+    given: Vec<(TopoName, Given)>,
     /// Whether a body numbered so far skipped `reserved`.
     read_reserved: bool,
     created: Origins,
@@ -212,7 +230,7 @@ impl BodyTracker {
             bodies: Vec::new(),
             taken: BTreeSet::new(),
             reserved,
-            labels: Vec::new(),
+            given: Vec::new(),
             read_reserved: false,
             created: Origins {
                 created: Vec::new(),
@@ -242,9 +260,9 @@ impl BodyTracker {
         }
     }
 
-    /// Labels the body that holds `face` once a step creates it.
-    pub(crate) fn label(&mut self, face: TopoName, label: String) {
-        self.labels.push((face, label));
+    /// Gives the body that holds `face` its label and color once a step creates it.
+    pub(crate) fn give(&mut self, face: TopoName, given: Given) {
+        self.given.push((face, given));
     }
 
     /// The body `candidate` claims: the body it still is, else the heir or the oldest earlier body it shares a face with.
@@ -328,11 +346,12 @@ impl BodyTracker {
                 .then(a.rank.cmp(&b.rank))
                 .then(a.index.cmp(&b.index))
         });
-        let came_from: Vec<Option<BodyId>> = fresh
+        let came_from: Vec<Option<(BodyId, Option<FileColor>)>> = fresh
             .iter()
             .map(|(candidate, owner)| {
                 let from = owner.or_else(|| self.made_from(step, candidate))?;
-                Some(self.bodies[from].id.clone())
+                let from = &self.bodies[from];
+                Some((from.id.clone(), from.file_color.clone()))
             })
             .collect();
         let mut bodies: Vec<Body> = kept
@@ -343,6 +362,7 @@ impl BodyTracker {
                     id: body.id.clone(),
                     number: body.number,
                     label: body.label.clone(),
+                    file_color: body.file_color.clone(),
                     shape: candidate.shape,
                     faces: candidate.faces,
                 }
@@ -358,9 +378,10 @@ impl BodyTracker {
                 .map_or(0, |p| p.index + 1);
             let id = BodyId { step, seed, index };
             previous = Some(id.clone());
-            if let Some(from) = from {
+            let file_color = from.and_then(|(from, color)| {
                 self.created.came_from.push((id.clone(), from));
-            }
+                color
+            });
             self.read_reserved |= part_number.is_none();
             let number = (wanted..=u32::MAX)
                 .find(|n| {
@@ -369,16 +390,17 @@ impl BodyTracker {
                 .expect("a walk never numbers every u32");
             self.taken.insert(number);
             wanted = number + 1;
-            let label = self
-                .labels
+            let given = self
+                .given
                 .iter()
                 .find(|(face, _)| candidate.faces.binary_search(face).is_ok())
-                .map(|(_, label)| label.clone());
+                .map_or_else(Given::default, |(_, given)| given.clone());
             self.created.created.push((step, candidate.faces.clone()));
             bodies.push(Body {
                 id,
                 number,
-                label,
+                label: given.label,
+                file_color: given.color.or(file_color),
                 shape: candidate.shape,
                 faces: candidate.faces,
             });
