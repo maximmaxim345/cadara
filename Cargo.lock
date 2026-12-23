@@ -5543,6 +5543,7 @@ dependencies = [
 name = "workspace-kit"
 version = "0.1.0"
 dependencies = [
+ "annotations",
  "assembly-module",
  "computegraph",
  "glam 0.33.1",

@@ -25,6 +25,7 @@ module.workspace = true
 modeling-workspace.workspace = true
 modeling-module.workspace = true
 assembly-module.workspace = true
+annotations.workspace = true
 model-cache.workspace = true
 model-io.workspace = true
 model-mesh.workspace = true
