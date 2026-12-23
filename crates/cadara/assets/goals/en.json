@@ -8,6 +8,8 @@
     "part": "This works in a Part. Open one, or make one on the [Projects] page.",
     "assembly": "This works in an Assembly, where parts are put together. Open one, or make one on the [Projects] page.",
     "dialog": "Click [Accept] or [Cancel] in the open dialog first.",
+    "end_sketch": "Click [Done] first to end the new sketch.",
+    "plane": "First click a blue square or a flat face for the sketch to lie on.",
     "leave_sketch": "Click [Finish] first to leave the sketch.",
     "sketch": "This works in a sketch. Double click one in the [Design] list, or click [Sketch] to start one.",
     "solid": "This needs a solid. The goal “Turn a drawing into a solid” says how to make one.",

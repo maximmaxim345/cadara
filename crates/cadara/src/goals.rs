@@ -60,6 +60,8 @@ struct FirstTexts {
     part: Text,
     assembly: Text,
     dialog: Text,
+    end_sketch: Text,
+    plane: Text,
     leave_sketch: Text,
     sketch: Text,
     solid: Text,
@@ -124,6 +126,9 @@ enum First {
     OpenPart,
     OpenAssembly,
     CloseDialog,
+    /// Close a new sketch that has no plane yet.
+    EndSketch,
+    PickPlane,
     LeaveSketch,
     OpenSketch,
     MakeSolid,
@@ -151,10 +156,16 @@ impl Start {
         })
     }
 
-    /// What is left to do in a document of its kind before this start.
-    fn first(self, facts: &Facts) -> Option<First> {
+    /// What is left to do in a document of its kind before this start, for a goal whose steps
+    /// `begin_a_sketch` or not.
+    fn first(self, facts: &Facts, begin_a_sketch: bool) -> Option<First> {
         let sketches = self == Self::Sketch;
-        if facts.drafting {
+        if facts.placing_sketch && sketches {
+            Some(First::PickPlane)
+        } else if facts.placing_sketch && !begin_a_sketch {
+            Some(First::EndSketch)
+        // A sketch waiting for its plane is in the middle of a first step that begins one.
+        } else if facts.drafting && !facts.placing_sketch {
             Some(First::CloseDialog)
         } else if facts.sketching != sketches {
             Some(if sketches {
@@ -180,6 +191,8 @@ pub fn first_names() -> impl Iterator<Item = &'static str> {
         First::OpenPart,
         First::OpenAssembly,
         First::CloseDialog,
+        First::EndSketch,
+        First::PickPlane,
         First::LeaveSketch,
         First::OpenSketch,
         First::MakeSolid,
@@ -196,6 +209,8 @@ impl First {
             Self::OpenPart => &first.part,
             Self::OpenAssembly => &first.assembly,
             Self::CloseDialog => &first.dialog,
+            Self::EndSketch => &first.end_sketch,
+            Self::PickPlane => &first.plane,
             Self::LeaveSketch => &first.leave_sketch,
             Self::OpenSketch => &first.sketch,
             Self::MakeSolid => &first.solid,
@@ -215,6 +230,11 @@ impl Goal {
             }
         }
         names
+    }
+
+    /// Whether its first step opens a new sketch.
+    fn begins_a_sketch(&self) -> bool {
+        self.steps.first().and_then(|step| step.names().next()) == Some("Sketch")
     }
 
     /// The first tools it uses, for its row in the search.
@@ -417,7 +437,8 @@ impl App {
         let elsewhere = goal.start.elsewhere(workspace.kind()).filter(|_| !inside);
         let first = elsewhere.or_else(|| {
             let ahead = !self.goals.started;
-            ahead.then(|| goal.start.first(&workspace.facts(show)))?
+            let facts = ahead.then(|| workspace.facts(show))?;
+            goal.start.first(&facts, goal.begins_a_sketch())
         });
         self.goals.started |= first.is_none();
         self.goals.first = first;

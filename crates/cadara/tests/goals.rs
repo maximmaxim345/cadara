@@ -290,6 +290,25 @@ fn a_goal_says_what_comes_before_its_first_step() {
 }
 
 #[test]
+fn a_sketch_that_waits_for_its_plane_is_no_dialog_to_accept() {
+    let _serial = serial();
+    for size in [DESKTOP, PHONE] {
+        let mut part = open(size, "newdoc");
+        play(&mut part, &["add:sketch"]);
+        // The first step of this goal is under way.
+        ask(&mut part, &["goal:open:Turn a drawing into a solid"]);
+        assert_eq!(part.goal(), "\"Turn a drawing into a solid\"");
+        ask(&mut part, &["goal:open:Set an exact length in a sketch"]);
+        assert!(part.goal().ends_with("first PickPlane"), "{}", part.goal());
+        ask(&mut part, &["goal:open:Make a spring", "goal:show:Done"]);
+        assert!(part.goal().contains("first EndSketch"), "{}", part.goal());
+        let done = part.goal_ring().expect("a ring around Done");
+        part.page_click(done.center());
+        assert_eq!(part.goal(), "\"Make a spring\"");
+    }
+}
+
+#[test]
 fn a_goal_for_two_bodies_or_two_parts_says_what_is_missing() {
     let _serial = serial();
     let mut part = open(DESKTOP, "newdoc");

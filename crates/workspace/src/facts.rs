@@ -15,8 +15,10 @@ pub struct Facts {
     pub sketches: usize,
     /// A sketch is being drawn.
     pub sketching: bool,
-    /// The dialog of a step other than a sketch is open.
+    /// The dialog of a step is open, but no sketch is being drawn.
     pub drafting: bool,
+    /// That step is a new sketch that waits for its plane.
+    pub placing_sketch: bool,
     /// Sketches hold curves, but no closed shape.
     pub loose_curves: bool,
     /// Closed shapes in the sketches.

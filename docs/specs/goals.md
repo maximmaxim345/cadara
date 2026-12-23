@@ -106,6 +106,7 @@ opens, a line above the steps says what to do first:
 |---|---|
 | in the other kind of document | where that kind is made or opened |
 | in a dialog of a step | to accept or cancel it |
+| in a new sketch that waits for its plane | to press `Done`, which ends it |
 | in a sketch, for a goal outside of one | to finish it |
 | not in a sketch, for a goal inside of one | how to open or start one |
 | in a Part without a solid, for a goal that changes one | how to get a solid |
@@ -117,6 +118,10 @@ themselves open dialogs and sketches. Only the line about the kind of document
 comes back whenever the other kind is on screen. A part edited in place counts
 as its Assembly. Where no tab strip shows, `Projects` in that line is a plain
 name.
+
+A new sketch that waits for its plane is the middle of the first step for a goal that begins
+with `Sketch`, so no line about it shows there. For a goal that starts inside of
+a sketch the line says to pick the plane.
 
 ## 4. Texts
 

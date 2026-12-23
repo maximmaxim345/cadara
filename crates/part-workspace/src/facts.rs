@@ -159,6 +159,7 @@ impl PartWorkspace {
             sketching: drawn.is_some(),
             bodies: Self::model_in_view(cx).bodies.len(),
             drafting: session.draft.is_some() && session.active_sketch.is_none(),
+            placing_sketch: self.plane_pick == Some(PlanePick::First),
             deselected: self.deselected_actions(cx),
             front: state
                 .as_ref()
