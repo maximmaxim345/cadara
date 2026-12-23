@@ -5,9 +5,9 @@ mod common;
 use common::hand::{cursor, draw, draw_on, holds, point_at, position};
 use iced::time::Instant;
 use modeling_module::operation::sketch::{
-    Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, ORIGIN, X_AXIS,
+    DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, ORIGIN, X_AXIS,
 };
-use modeling_module::operation::sketch_spline::{arm_changes, held_by_arms};
+use modeling_module::operation::sketch_spline::{arm_changes, back_end, held_by_arms};
 use modeling_module::operation::Operation;
 use modeling_module::session_data::{ConstraintKind, SketchTool};
 use modeling_workspace::viewport::constrain::{evaluate, Fit};
@@ -538,6 +538,147 @@ fn an_arm_end_stands_for_its_arm_in_directions_and_for_a_point_elsewhere() {
         evaluate(ConstraintKind::Coincident, &sketch, &[arm, other]),
         Fit::Complete(c) if matches!(c[..], [SketchConstraint::Coincident { .. }])
     ));
+}
+
+#[test]
+fn a_dimension_takes_the_other_side_of_an_arm_alone() {
+    let (sketch, arm) = armed();
+    let behind = SketchPick::Point(back_end(arm));
+    let own = SketchPick::Point(spline(&sketch).1[1]);
+    let value = sketch
+        .other_side(arm)
+        .expect("the arm has another side")
+        .length;
+    for picks in [vec![behind], vec![behind, own], vec![own, behind]] {
+        assert_eq!(
+            evaluate(ConstraintKind::Dimension, &sketch, &picks),
+            Fit::Complete(vec![SketchConstraint::ArmLength { arm, value }]),
+            "{picks:?}"
+        );
+    }
+    let level = SketchPick::Entity(X_AXIS);
+    for other in [SketchPick::Point(ORIGIN), level] {
+        assert!(matches!(
+            evaluate(ConstraintKind::Dimension, &sketch, &[behind, other]),
+            Fit::Invalid(why) if why.contains("other end")
+        ));
+    }
+    assert!(matches!(
+        evaluate(ConstraintKind::Dimension, &sketch, &[behind, own, level]),
+        Fit::Complete(c) if matches!(c[..], [SketchConstraint::Angle { .. }])
+    ));
+    assert_eq!(
+        evaluate(ConstraintKind::Horizontal, &sketch, &[behind]),
+        Fit::Complete(vec![SketchConstraint::Horizontal { line: arm }])
+    );
+}
+
+#[test]
+fn a_held_side_keeps_its_length_and_shows_where_it_stops() {
+    let (sketch, arm) = armed();
+    let at = position(&sketch, spline(&sketch).1[1]);
+    let length = Uuid::new_v4();
+    let held = apply(
+        &sketch,
+        vec![SketchChange::AddConstraint {
+            id: length,
+            constraint: SketchConstraint::ArmLength { arm, value: 5.0 },
+        }],
+    );
+    let end = arms(&held)
+        .into_iter()
+        .find(|end| end.index == 1 && !end.ahead)
+        .expect("every point has both");
+    let along = Point2D::new(
+        (end.at.x - at.x).mul_add(2.0, at.x),
+        (end.at.y - at.y).mul_add(2.0, at.y),
+    );
+    let locked = |sketch: &Sketch| {
+        let mut drag = PointDrag::pulling(sketch, end).expect("the arm is there");
+        drag.update(sketch, cursor(along), Instant::now())
+            .expect("the drag solves");
+        drag.locked()
+    };
+    let (stays, to) = locked(&held).expect("a dimension holds it");
+    assert!(
+        stays.distance(end.at) < 1e-6,
+        "{stays:?} is not {:?}",
+        end.at
+    );
+    assert_eq!(to, along);
+    let after = pulled(&held, end, along);
+    assert!((after.other_side(arm).expect("the arm stays").length - 5.0).abs() < 1e-9);
+
+    let driven = apply(
+        &held,
+        vec![SketchChange::SetDriven {
+            id: length,
+            driven: true,
+        }],
+    );
+    assert_eq!(locked(&driven), None);
+    let after = pulled(&driven, end, along);
+    assert!((after.other_side(arm).expect("the arm stays").length - 10.0).abs() < 1e-3);
+}
+
+#[test]
+fn a_held_arm_at_a_free_end_shows_the_lock_on_both_sides() {
+    let sketch = wave();
+    let through = spline(&sketch).1;
+    for index in [0, 3] {
+        let at = position(&sketch, through[index]);
+        let end = |sketch: &Sketch, ahead: bool| {
+            let mut all = arms(sketch).into_iter();
+            all.find(|end| end.index == index && end.ahead == ahead)
+                .expect("every point has both")
+        };
+        let to = Point2D::new(at.x + 3.0, at.y + 4.0);
+        let sketch = pulled(&sketch, end(&sketch, true), to);
+        let handle = end(&sketch, true).handle.expect("the arm is stored");
+        let held = apply(
+            &sketch,
+            vec![SketchChange::AddConstraint {
+                id: Uuid::new_v4(),
+                constraint: SketchConstraint::Distance {
+                    a: through[index],
+                    b: handle,
+                    value: 5.0,
+                    axis: DistanceAxis::Aligned,
+                },
+            }],
+        );
+        for ahead in [true, false] {
+            let end = end(&held, ahead);
+            let along = Point2D::new(
+                (end.at.x - at.x).mul_add(2.0, at.x),
+                (end.at.y - at.y).mul_add(2.0, at.y),
+            );
+            let mut drag = PointDrag::pulling(&held, end).expect("the arm is there");
+            drag.update(&held, cursor(along), Instant::now())
+                .expect("the drag solves");
+            let (stays, to) = drag.locked().expect("a dimension holds it");
+            assert!(stays.distance(end.at) < 1e-3, "{index} {ahead}: {stays:?}");
+            assert_eq!(to, along);
+            let after = pulled(&held, end, along);
+            let (next, before) = after.arm_ends(end.spline, index).expect("it stays");
+            for side in [next, before] {
+                assert!((side.distance(at) - 5.0).abs() < 1e-3, "{index} {ahead}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_dimension_picks_each_side_and_other_tools_the_whole_arm() {
+    let (sketch, arm) = armed();
+    let dimension = SketchTool::Constrain(ConstraintKind::Dimension);
+    let level = SketchTool::Constrain(ConstraintKind::Horizontal);
+    for end in arms(&sketch).into_iter().filter(|end| end.index == 1) {
+        let side = if end.ahead { arm } else { back_end(arm) };
+        assert_eq!(end.picked_id(&sketch, dimension), Some(side));
+        assert_eq!(end.picked_id(&sketch, level), Some(arm));
+        assert_eq!(end.picked_id(&sketch, SketchTool::Select), Some(arm));
+    }
 }
 
 #[test]

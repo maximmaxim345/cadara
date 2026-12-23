@@ -189,6 +189,14 @@ impl Ruler {
                     ruler(Measure::Radius, *value, center, rim(1.0))
                 })
             }
+            SketchConstraint::ArmLength { arm, value } => {
+                let from = match sketch.entity(*arm)? {
+                    SketchEntity::Line { start, .. } => sketch.point_position(start)?,
+                    _ => return None,
+                };
+                let to = sketch.other_side(*arm)?.end;
+                Some(ruler(Measure::Length, *value, from, to))
+            }
             SketchConstraint::Angle {
                 a,
                 b,
@@ -386,7 +394,8 @@ impl Ruler {
         let mut constraint = self.constraint.clone();
         match &mut constraint {
             SketchConstraint::Distance { value, .. }
-            | SketchConstraint::PointLineDistance { value, .. } => *value = shown,
+            | SketchConstraint::PointLineDistance { value, .. }
+            | SketchConstraint::ArmLength { value, .. } => *value = shown,
             SketchConstraint::Radius { value, .. } => {
                 *value = if self.measure == Measure::Diameter {
                     shown / 2.0

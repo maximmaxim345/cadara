@@ -16,6 +16,7 @@ use modeling_workspace::viewport::constrain::{self, Fit};
 use modeling_workspace::viewport::dimension_layout;
 use modeling_workspace::viewport::inference::ModelSnaps;
 use modeling_workspace::viewport::outbox::ViewRequest;
+use modeling_workspace::viewport::point_drag::PointDrag;
 use modeling_workspace::viewport::ruler::{self, Ruler};
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -60,6 +61,9 @@ pub struct SketchNotice {
     pub conflicts: Vec<Uuid>,
     pub until: Instant,
 }
+
+/// How large the mark of an arm side a dimension holds is on screen.
+const LOCK_PX: f32 = 20.0;
 
 pub const fn constraint_icon(kind: ConstraintKind) -> Icon {
     match kind {
@@ -585,19 +589,45 @@ impl PartWorkspace {
         icara::ToolGroup::new("Constrain", tools)
     }
 
-    /// Where the cursor tip of `size` sits at `at`, stepped below the value pills it would cover, like the constraint glyphs.
-    fn below_pills(cx: &ViewCx<'_>, mut at: iced::Point, size: iced::Size) -> iced::Point {
-        let pills: Vec<iced::Rectangle> = Self::dimension_labels(cx)
+    /// The screen areas of the values in the edited sketch.
+    fn value_pills(cx: &ViewCx<'_>) -> Vec<iced::Rectangle> {
+        Self::dimension_labels(cx)
             .into_iter()
             .map(|(_, label, pos, _)| {
                 #[allow(clippy::cast_possible_truncation)]
                 let width = dimension_layout::pill_width(&label) as f32;
                 iced::Rectangle::new(
                     pos + crate::dimension::pill_offset(&label),
-                    iced::Size::new(width, 24.0),
+                    iced::Size::new(width, icara::density::height(24.0)),
                 )
             })
-            .collect();
+            .collect()
+    }
+
+    /// Where a mark `side` wide and high goes beside `at`: above and left of it, or in the first other corner clear of the values and best also of the `points`.
+    fn beside(cx: &ViewCx<'_>, at: iced::Point, side: f32, points: &[iced::Point]) -> iced::Point {
+        let pills = Self::value_pills(cx);
+        let (before, after) = (-side - 8.0, 8.0);
+        let corners = [
+            (before, before),
+            (after, before),
+            (before, after),
+            (after, after),
+        ]
+        .map(|(x, y)| iced::Point::new((at.x + x).max(0.0), (at.y + y).max(0.0)));
+        let mark = |corner| iced::Rectangle::new(corner, iced::Size::new(side, side));
+        let mut clear = corners.to_vec();
+        clear.retain(|corner| !pills.iter().any(|pill| pill.intersects(&mark(*corner))));
+        let open = clear.iter().find(|corner| {
+            let near = mark(**corner).expand(4.0);
+            !points.iter().any(|point| near.contains(*point))
+        });
+        *open.or_else(|| clear.first()).unwrap_or(&corners[0])
+    }
+
+    /// Where the cursor tip of `size` sits at `at`, stepped below the value pills it would cover, like the constraint glyphs.
+    fn below_pills(cx: &ViewCx<'_>, mut at: iced::Point, size: iced::Size) -> iced::Point {
+        let pills = Self::value_pills(cx);
         while let Some(pill) = pills.iter().find(|pill| {
             pill.intersects(&iced::Rectangle::new(
                 at + iced::Vector::new(14.0, 18.0),
@@ -716,6 +746,34 @@ impl PartWorkspace {
                     })
                     .into(),
             );
+        }
+        if let Some((end, _)) = drag.and_then(PointDrag::locked) {
+            let on_screen = |pos: Point2D| {
+                let world = state.view.last_sketch_frame.as_ref()?.lift(pos);
+                let world = [world.x(), world.y(), world.z()];
+                let camera = &state.view.camera;
+                camera.world_to_screen(world, cx.viewport.bounds())
+            };
+            let points: Vec<iced::Point> = sketch
+                .iter()
+                .flat_map(Sketch::drawn_points)
+                .filter_map(|(id, _)| on_screen(preview_at(*id)?))
+                .collect();
+            let at = on_screen(end);
+            if let Some(at) = at {
+                let side = LOCK_PX * state.handle_scale();
+                let at = Self::beside(cx, at, side, &points);
+                tips.push(
+                    iced::widget::container(icara::icon_mark(Icon::Lock, side))
+                        .padding(iced::Padding {
+                            top: at.y,
+                            left: at.x,
+                            right: 0.0,
+                            bottom: 0.0,
+                        })
+                        .into(),
+                );
+            }
         }
         (!tips.is_empty()).then(|| iced::widget::Stack::with_children(tips).into())
     }

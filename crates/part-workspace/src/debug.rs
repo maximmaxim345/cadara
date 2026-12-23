@@ -30,6 +30,7 @@ use modeling_module::ModelingModule;
 use modeling_workspace::viewport::constrain;
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
 use modeling_workspace::viewport::sketch_mode::SketchPick;
+use modeling_workspace::viewport::spline_arms::free_ends;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use modeling_workspace::viewport::value_handle::{HandleShape, HandleTarget};
 use uuid::Uuid;
@@ -513,7 +514,7 @@ impl PartWorkspace {
                         named(constraint)
                     ));
                 }
-                lines.push(free_line(&sketch, s.tools.show_free));
+                lines.push(free_line(&sketch, s));
                 if let Some(drag) = s.tools.point_drag.as_ref().filter(|_| s.view.dragging) {
                     let at = s
                         .tools
@@ -535,10 +536,11 @@ impl PartWorkspace {
                         .map(|(_, c)| named(c))
                         .collect();
                     lines.push(format!(
-                        "debug dump drag: point={} at={at:?} gap_px={:.1} tentative={held:?} broken={broken:?} holding={:?} dropping={dropping:?}",
+                        "debug dump drag: point={} at={at:?} gap_px={:.1} tentative={held:?} broken={broken:?} holding={:?} dropping={dropping:?} locked={}",
                         element_name(&sketch, SketchPick::Point(drag.point)),
                         drag.gap_px,
                         drag.holding.as_ref().map(named),
+                        drag.locked().is_some(),
                     ));
                 }
                 if let Some(drag) = s.tools.curve_drag.as_ref().filter(|_| s.view.dragging) {
@@ -1209,6 +1211,7 @@ impl PartWorkspace {
                             SketchConstraint::Distance { .. }
                                 | SketchConstraint::PointLineDistance { .. }
                                 | SketchConstraint::Radius { .. }
+                                | SketchConstraint::ArmLength { .. }
                                 | SketchConstraint::Angle { .. }
                         )
                     })
@@ -1304,8 +1307,11 @@ fn tool_named(name: &str) -> Option<SketchTool> {
     })
 }
 
-/// The free points of `sketch` with where they slide, and the groups that move together.
-fn free_line(sketch: &modeling_module::operation::sketch::Sketch, shown: bool) -> String {
+/// The free points of `sketch` with where they slide, the groups that move together and the marked arm ends.
+fn free_line(
+    sketch: &modeling_module::operation::sketch::Sketch,
+    state: &ModelingViewportState,
+) -> String {
     use modeling_module::operation::sketch_freedom::Slide;
     let slide = |slide: Option<Slide>| match slide {
         Some(Slide::Along(d)) => format!("along ({:.2}, {:.2})", d.x, d.y),
@@ -1318,6 +1324,10 @@ fn free_line(sketch: &modeling_module::operation::sketch::Sketch, shown: bool) -
         .slides
         .iter()
         .map(|(id, s)| format!("{} {}", name(*id), slide(Some(*s))))
+        .collect();
+    let arms: Vec<String> = free_ends(state, sketch, &freedom)
+        .into_iter()
+        .filter_map(|(end, s)| Some(format!("{} {}", name(end.own_id(sketch)?), slide(Some(s)))))
         .collect();
     let groups: Vec<String> = freedom
         .groups
@@ -1333,8 +1343,10 @@ fn free_line(sketch: &modeling_module::operation::sketch::Sketch, shown: bool) -
         })
         .collect();
     format!(
-        "debug dump free: shown={shown} points=[{}] groups=[{}]",
+        "debug dump free: shown={} points=[{}] groups=[{}] arms=[{}]",
+        state.tools.show_free,
         points.join(", "),
-        groups.join(", ")
+        groups.join(", "),
+        arms.join(", ")
     )
 }

@@ -12,7 +12,7 @@ use modeling_module::operation::sketch::{
     Y_AXIS,
 };
 use modeling_module::operation::sketch_solve::touch_point;
-use modeling_module::operation::sketch_spline::tangent_changes;
+use modeling_module::operation::sketch_spline::{tangent_changes, OtherSide};
 use modeling_module::session_data::ConstraintKind;
 use uuid::Uuid;
 
@@ -116,6 +116,32 @@ fn with_spline(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> O
         }
         _ => Fit::Invalid(refusal),
     })
+}
+
+const ARM_SIDE: &str =
+    "Only its own length can be set on this side of an arm. Pick the arm's other end instead.";
+
+/// The arm whose other side a Dimension of `picks` measures: the end toward the point before, alone or with the arm's own point.
+fn other_side_of(sketch: &Sketch, picks: &[SketchPick]) -> Option<Uuid> {
+    let behind = |pick: &SketchPick| match pick {
+        SketchPick::Point(id) => sketch.arm_behind(*id),
+        SketchPick::Entity(_) => None,
+    };
+    let arm = picks.iter().find_map(behind)?;
+    let (own, _) = line_ends(sketch, arm)?;
+    let rest = picks.iter().filter(|pick| behind(pick).is_none());
+    (picks.len() <= 2 && rest.copied().all(|pick| pick == SketchPick::Point(own))).then_some(arm)
+}
+
+/// `picks` with the end of an arm toward the point before as its stored end, which stands for the whole arm.
+fn stored_ends(sketch: &Sketch, picks: &[SketchPick]) -> Vec<SketchPick> {
+    picks
+        .iter()
+        .map(|pick| match pick {
+            SketchPick::Point(id) => SketchPick::Point(sketch.arm_behind(*id).unwrap_or(*id)),
+            SketchPick::Entity(_) => *pick,
+        })
+        .collect()
 }
 
 /// Whether `kind` relates directions, so the end of a spline's arm stands for the arm in it.
@@ -328,7 +354,21 @@ pub fn evaluate(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> 
     if let Some(fit) = with_spline(kind, sketch, picks) {
         return fit;
     }
-    let picks = &arms_as_lines(kind, sketch, picks)[..];
+    if kind == K::Dimension && !repeated {
+        if let Some(arm) = other_side_of(sketch, picks) {
+            return sketch
+                .other_side(arm)
+                .map_or(invalid, |OtherSide { length, .. }| {
+                    Fit::Complete(vec![C::ArmLength { arm, value: length }])
+                });
+        }
+    }
+    let stored = stored_ends(sketch, picks);
+    // An angle turns the arm as a whole, a distance to anything else would measure from its stored end.
+    if kind == K::Dimension && stored != picks && picks.len() < 3 {
+        return Fit::Invalid(ARM_SIDE);
+    }
+    let picks = &arms_as_lines(kind, sketch, &stored)[..];
     let Some(roles) = Roles::of(sketch, picks).filter(|r| !repeated && r.fits_axes(kind)) else {
         return invalid;
     };
@@ -597,13 +637,19 @@ fn parallel_distance(sketch: &Sketch, a: Uuid, b: Uuid) -> Option<SketchConstrai
     })
 }
 
+/// How many points, lines and circles or arcs `picks` give `kind`.
+fn counts(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> (usize, usize, usize) {
+    let picks = arms_as_lines(kind, sketch, &stored_ends(sketch, picks));
+    Roles::of(sketch, &picks).map_or((0, 0, 0), |r| r.counts())
+}
+
 /// What to pick next for an armed constraint, as a dialog prompt.
 #[must_use]
 pub fn prompt(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> String {
     use ConstraintKind as K;
-    let counts =
-        Roles::of(sketch, &arms_as_lines(kind, sketch, picks)).map_or((0, 0, 0), |r| r.counts());
+    let counts = counts(kind, sketch, picks);
     let next = match (kind, counts) {
+        (K::Dimension, _) if other_side_of(sketch, picks).is_some() => "click to place it",
         (K::Dimension, (0, 0, 0)) => "pick a line, circle, arc, or point",
         (K::Dimension, (0, 1, 0)) => "click to place it, or pick a point or curve",
         (K::Dimension, (0, 0, 1)) => "click to place it, or pick another curve",
@@ -645,9 +691,9 @@ pub fn next_picks(
     picks: &[SketchPick],
 ) -> &'static [&'static str] {
     use ConstraintKind as K;
-    let counts =
-        Roles::of(sketch, &arms_as_lines(kind, sketch, picks)).map_or((0, 0, 0), |r| r.counts());
+    let counts = counts(kind, sketch, picks);
     match (kind, counts) {
+        (K::Dimension, _) if other_side_of(sketch, picks).is_some() => &[],
         (K::Dimension, (0, 0, 0)) => &["Curve or point"],
         (K::Dimension, (1, 0, 0)) => &["Point or line"],
         (K::Coincident, (0, 0, 0)) => &["Point or curve", "Point or curve"],
@@ -679,6 +725,7 @@ pub fn next_picks(
 pub fn pick_noun(sketch: &Sketch, pick: SketchPick) -> &'static str {
     match pick {
         SketchPick::Point(id) if id == ORIGIN => "Origin",
+        SketchPick::Point(id) if sketch.arm_behind(id).is_some() => "Arm",
         SketchPick::Point(_) => "Point",
         SketchPick::Entity(id) if id == X_AXIS => "X axis",
         SketchPick::Entity(id) if id == Y_AXIS => "Y axis",

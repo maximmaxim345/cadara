@@ -3,7 +3,7 @@
 use iced::time::Instant;
 use modeling_module::free_curve::Chain;
 use modeling_module::operation::sketch::{
-    Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
+    DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
 };
 use modeling_module::operation::sketch_solve::{
     detached, drag_pinned, solve_drag, turned, DragSolve, Turn,
@@ -76,6 +76,8 @@ struct PulledArm {
     adds: Option<SketchChange>,
     /// How long its side toward the point before is while the drag runs, `None` at a free end of the curve, where both sides are as long.
     back: Option<f64>,
+    /// Where the pulled end stays and where the cursor is while a dimension holds the length of that side.
+    locked: Option<(Point2D, Point2D)>,
 }
 
 impl PulledArm {
@@ -106,6 +108,27 @@ impl PulledArm {
         let shapes = (!same).then_some(shapes);
         self.adds.iter().cloned().chain(shapes).collect()
     }
+}
+
+/// The length a dimension holds the side of the arm ending at `handle` at, the one of its `stored` end or the other.
+fn held_side(sketch: &Sketch, handle: Uuid, stored: bool) -> Option<f64> {
+    let point = sketch
+        .arm_of(handle)
+        .and_then(|arm| Some(sketch.spline_points(arm.spline)?.get(arm.index)?.point))?;
+    sketch.constraints.iter().find_map(|(id, c)| match *c {
+        SketchConstraint::ArmLength { arm, value } if !stored && arm == handle => {
+            (!sketch.is_driven(*id)).then_some(value)
+        }
+        SketchConstraint::Distance {
+            a,
+            b,
+            value,
+            axis: DistanceAxis::Aligned,
+        } if stored && ((a, b) == (point, handle) || (b, a) == (point, handle)) => {
+            (!sketch.is_driven(*id)).then_some(value)
+        }
+        _ => None,
+    })
 }
 
 /// The attachments among `detached` that `sketch` moved more than `slack` apart, with the tangents resting on them.
@@ -364,7 +387,12 @@ impl PointDrag {
         let free = Chain::of_spline(sketch, end.spline)?.is_free_end(end.index);
         let back = (!free).then(|| dist2d(behind, end.from));
         Some(Self {
-            arm: Some(PulledArm { end, adds, back }),
+            arm: Some(PulledArm {
+                end,
+                adds,
+                back,
+                locked: None,
+            }),
             ..Self::new(handle)
         })
     }
@@ -373,6 +401,12 @@ impl PointDrag {
     #[must_use]
     pub fn arm(&self) -> Option<ArmEnd> {
         self.arm.as_ref().map(|arm| arm.end)
+    }
+
+    /// Where the pulled end of an arm stays and where the cursor is, `None` unless a dimension holds that side back.
+    #[must_use]
+    pub fn locked(&self) -> Option<(Point2D, Point2D)> {
+        self.arm.as_ref()?.locked
     }
 
     /// `sketch` with the pulled arm stored.
@@ -419,8 +453,31 @@ impl PointDrag {
                     .unwrap_or(solved);
             }
         }
+        // At a free end the stored end is both sides.
+        let held = held_side(sketch, self.point, ahead || back.is_none());
+        if !ahead {
+            length = length.map(|length| held.unwrap_or(length));
+        }
+        let at = position(&solved, self.point).and_then(|end| {
+            let reach = dist2d(end, from);
+            let along = if ahead {
+                1.0
+            } else {
+                -length.unwrap_or(reach) / reach
+            };
+            (reach > 1e-9).then(|| {
+                Point2D::new(
+                    along.mul_add(end.x - from.x, from.x),
+                    along.mul_add(end.y - from.y, from.y),
+                )
+            })
+        });
         if let Some(arm) = &mut self.arm {
             arm.back = length;
+            arm.locked = held
+                .and(at)
+                .filter(|at| dist2d(*at, cursor.pos) * cursor.px_per_world > TETHER_PX)
+                .map(|at| (at, cursor.pos));
         }
         Some(solved)
     }
