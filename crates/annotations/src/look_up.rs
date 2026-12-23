@@ -25,6 +25,8 @@ pub enum PinState {
     Unsure { at: [f64; 3] },
     /// The face or edge is no longer in the design.
     Gone,
+    /// The part it is on is no longer placed.
+    PartGone,
     /// It is in the design and not in the view: its part is hidden or its step rolled back.
     NotShown,
     /// Not in the model while a step fails, which can be why.
@@ -712,7 +714,7 @@ fn touching<'a>(
 }
 
 /// The distance of `at` from `shape` and the point of `shape` closest to it.
-fn closest(shape: &Shape, at: [f64; 3]) -> Option<(f64, [f64; 3])> {
+pub fn closest(shape: &Shape, at: [f64; 3]) -> Option<(f64, [f64; 3])> {
     let at = Shape::from_vertex(&Vertex::from_point(&Point::new(at[0], at[1], at[2])));
     let found = shape.distance(&at)?;
     Some((found.value, found.on_self))

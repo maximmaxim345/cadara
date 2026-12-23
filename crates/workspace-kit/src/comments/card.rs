@@ -262,6 +262,7 @@ impl Comments {
             PinState::Found { .. } | PinState::Document => return None,
             PinState::Unsure { .. } => line(format!("This may be another {kind} now."), true),
             PinState::Gone => line(format!("Its {kind} is gone."), false),
+            PinState::PartGone => line("Its part is gone.".into(), false),
             PinState::NotShown => icara::StatusLine::info(format!("Its {kind} is not shown now.")),
             PinState::NotBuilt => {
                 icara::StatusLine::info(format!("Its {kind} is missing while a step fails."))

@@ -24,7 +24,10 @@ impl Comments {
             .partition(|(_, thread)| thread.is_resolved());
         let count = open.len();
         let (look, fine): (Vec<_>, Vec<_>) = open.into_iter().partition(|(_, thread)| {
-            matches!(self.state(thread), PinState::Unsure { .. } | PinState::Gone)
+            matches!(
+                self.state(thread),
+                PinState::Unsure { .. } | PinState::Gone | PinState::PartGone
+            )
         });
         let mut rows = column![container(icara::checkbox(
             "Pins shown",
@@ -90,6 +93,7 @@ impl Comments {
         let note = match state {
             PinState::Unsure { .. } => Some((format!("May be on another {kind}"), WARNING_INK)),
             PinState::Gone => Some((format!("Its {kind} is gone"), WARNING_INK)),
+            PinState::PartGone => Some(("Its part is gone".into(), WARNING_INK)),
             PinState::NotShown => Some(("Not shown now".into(), DISABLED_INK)),
             PinState::NotBuilt => Some(("Not built now".into(), DISABLED_INK)),
             PinState::Found { .. } | PinState::Document => None,

@@ -8,14 +8,17 @@
 //!
 //! Each document holds at most one annotations data, at the id fixed by its purpose and the
 //! document, created with the first comment. It reads the names of the design and never changes
-//! it. Where a pin sits is looked up in the finished model by [`PartPins`] and never saved.
+//! it. Where a pin sits is looked up in the finished model by [`PartPins`] or [`AssemblyPins`] and
+//! never saved.
 
 mod data;
 mod look_up;
+mod placed;
 mod writing;
 
 pub use data::{Annotations, AnnotationsChange, Comment, NoState, Pin, Siblings, Target, Thread};
 pub use look_up::{PartPins, PinState};
+pub use placed::{accepted_on_part, pin_on_part, placements, AssemblyPins};
 pub use writing::{
     annotations, annotations_id, plan_change, write_change, PlannedChange, WriteCommentError,
 };

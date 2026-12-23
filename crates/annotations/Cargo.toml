@@ -18,7 +18,9 @@ thiserror.workspace = true
 module.workspace = true
 project.workspace = true
 modeling-module.workspace = true
+assembly-module.workspace = true
 occara.workspace = true
+nalgebra.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
