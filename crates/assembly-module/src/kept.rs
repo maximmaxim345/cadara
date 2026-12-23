@@ -2,7 +2,7 @@
 
 use crate::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
 use crate::build::{AppliedJoint, BuiltAssembly};
-use crate::joint::{Joint, JointChange};
+use crate::joint::Joint;
 use crate::linkage::{Bodies, JointValue};
 use crate::number::{Number, Numbered};
 use modeling_module::occurrence::{isometry, placement, Occurrence};
@@ -136,18 +136,18 @@ impl BuiltAssembly {
                 let Some(joint) = assembly.joint(applied.id) else {
                     continue;
                 };
-                let at = bodies.value(applied);
-                let unbound = |change: &JointChange| {
-                    let turns = matches!(change, JointChange::SetAngle(_));
-                    let number = if turns { Number::Angle } else { Number::Offset };
-                    joint.expressions.get(number).is_none()
-                };
-                let changes = joint.dragged(at.angle_deg, at.offset);
-                kept.extend(changes.into_iter().filter(unbound).map(|change| {
-                    AssemblyTransaction::EditJoint {
-                        id: joint.id,
-                        change,
+                let mut at = bodies.value(applied);
+                for number in Number::JOINT {
+                    if joint.expressions.get(number).is_some() {
+                        if let Some(stored) = joint.value(number) {
+                            *at.number(number) = stored;
+                        }
                     }
+                }
+                let changes = joint.moved_to(&at).into_iter();
+                kept.extend(changes.map(|change| AssemblyTransaction::EditJoint {
+                    id: joint.id,
+                    change,
                 }));
             }
         }

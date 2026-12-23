@@ -74,6 +74,10 @@ pub enum Icon {
     Rigid,
     Revolute,
     Slider,
+    /// A plate seen from the side with arrows on it, for a part sliding on a plane.
+    Planar,
+    /// A ball in its socket with a rod on it, for a part turning every way about a point.
+    Ball,
     /// A pushpin, for grounding and grounded parts.
     Ground,
     /// A padlock, for parts that can't move.
@@ -197,6 +201,8 @@ impl Icon {
             Self::Rigid => outlines::RIGID,
             Self::Revolute => outlines::REVOLUTE,
             Self::Slider => outlines::SLIDER,
+            Self::Planar => outlines::PLANAR,
+            Self::Ball => outlines::BALL,
             Self::Ground => outlines::GROUND,
             Self::Lock => outlines::LOCK,
             Self::Section => outlines::SECTION,

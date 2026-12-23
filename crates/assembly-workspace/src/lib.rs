@@ -76,7 +76,7 @@ pub struct AssemblyWorkspace {
     /// The field the newest draft undo step groups typing in, extended while it continues.
     batch: module::tool::Batches<dialogs::Batch>,
     /// The joint's angle and offset from before the batch typing a limit began.
-    limit_start: Option<(f64, [f64; 3])>,
+    limit_start: Option<(f64, [f64; 3], assembly_module::swing::Swing)>,
     /// Joint row under the pointer, whose snaps and parts show.
     hovered_joint: Option<Uuid>,
     /// Joint row selected by a press, while the view selects nothing.

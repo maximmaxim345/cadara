@@ -11,17 +11,40 @@ use workspace_kit::analysis::{AnalysisMessage, SectionMessage};
 use workspace_kit::parameters::ParamMessage;
 
 use assembly_module::freedom::Freedom;
-use assembly_module::joint::{JointAxis, JointKind, Snap};
+use assembly_module::joint::{Joint, JointAxis, JointKind, JointLimits, Snap};
+use assembly_module::number::Numbered;
+use assembly_module::swing::Swing;
 use modeling_workspace::viewport::part_drag::PartMotion;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use nalgebra::{Isometry3, Vector3};
 
 /// Each number typed as an expression, as `label=text`.
-fn expressions(expressions: &assembly_module::number::Expressions) -> Vec<String> {
-    expressions
+fn expressions(item: &impl Numbered) -> Vec<String> {
+    item.expressions()
         .iter()
-        .map(|(number, expression)| format!("{}={}", number.label(), expression.text))
+        .map(|(number, expression)| format!("{}={}", item.label(*number), expression.text))
         .collect()
+}
+
+/// The limits of `joint`, those a Rigid, Revolute, Slider or Cylindrical joint has not left out for them.
+fn limits_text(joint: &Joint) -> String {
+    if joint.kind.slides_across() || joint.kind.swings() {
+        return format!("{:?}", joint.limits);
+    }
+    let JointLimits { angle, offset, .. } = joint.limits;
+    format!("JointLimits {{ angle: {angle:?}, offset: {offset:?} }}")
+}
+
+/// The tilt and direction of a Ball `joint`, nothing for another.
+fn swing_text(joint: &Joint) -> String {
+    if !joint.kind.swings() {
+        return String::new();
+    }
+    let Swing {
+        tilt_deg,
+        direction_deg,
+    } = joint.swing;
+    format!(" tilt={tilt_deg} direction={direction_deg}")
 }
 
 /// A frame as its origin, X and Z.
@@ -92,6 +115,7 @@ impl AssemblyWorkspace {
             "second" | "2" => Some(SnapField::Second),
             _ => None,
         };
+        let axis = Self::draft_joint(cx).map_or_default(|j| j.axis);
         Some(match head {
             "interference" => Message::Analysis(self.analysis.interference_debug(arg)?),
             "add" if arg == "insert" => Message::Picker(PickerMessage::Open(None)),
@@ -112,6 +136,8 @@ impl AssemblyWorkspace {
                 "revolute" => JointKind::Revolute,
                 "slider" => JointKind::Slider,
                 "cylindrical" => JointKind::Cylindrical,
+                "planar" => JointKind::Planar,
+                "ball" => JointKind::Ball,
                 _ => return None,
             })),
             "jaxis" => Message::Draft(DraftMessage::SetAxis(match arg {
@@ -120,11 +146,11 @@ impl AssemblyWorkspace {
                 "z" => JointAxis::Z,
                 _ => return None,
             })),
-            "jlimit" => Message::Draft(DraftMessage::ToggleLimit(
-                LIMITS
-                    .into_iter()
-                    .find(|n| n.label().eq_ignore_ascii_case(&arg.replace('_', " ")))?,
-            )),
+            "jlimit" => {
+                Message::Draft(DraftMessage::ToggleLimit(LIMITS.into_iter().find(|n| {
+                    n.label(axis).eq_ignore_ascii_case(&arg.replace('_', " "))
+                })?))
+            }
             "jface" => Message::Draft(DraftMessage::OtherFace(field(arg)?)),
             "field" => Message::Draft(DraftMessage::Activate(field(arg)?)),
             "clear" => Message::Draft(DraftMessage::Clear(field(arg)?)),
@@ -141,7 +167,7 @@ impl AssemblyWorkspace {
                 let (name, text) = arg.split_once('=').unwrap_or(("", arg));
                 let draft = Self::draft(cx)?;
                 let number = Number::of(&draft.draft.item).into_iter().find(|n| {
-                    name.is_empty() || n.label().eq_ignore_ascii_case(&name.replace('_', " "))
+                    name.is_empty() || n.label(axis).eq_ignore_ascii_case(&name.replace('_', " "))
                 })?;
                 Message::Draft(DraftMessage::Number(number, text.into()))
             }
@@ -248,6 +274,10 @@ impl AssemblyWorkspace {
                 .as_ref()
                 .map_or("none", |b| match b.freedom(instance.id) {
                     Freedom::Held => "held",
+                    Freedom::Joint {
+                        across: Some(_), ..
+                    } => "turns+slides across",
+                    Freedom::Joint { ball: Some(_), .. } => "turns every way",
                     Freedom::Linkage { .. } => "linkage",
                     Freedom::Free { .. } => "free",
                     Freedom::Joint {
@@ -282,7 +312,7 @@ impl AssemblyWorkspace {
                 instance.grounded,
                 instance.placement,
                 Self::overrides_note(cx, &instance),
-                expressions(&instance.expressions),
+                expressions(&instance),
             ));
         }
         for instance in Self::instances(cx)
@@ -338,17 +368,18 @@ impl AssemblyWorkspace {
                 .moved_by(cx, joint.id)
                 .map(|id| Self::instance_name(cx, id));
             lines.push(format!(
-                "debug dump joint: {} kind={:?} axis={:?} offset={:?} angle={} flip={} limits={:?} first=[{}] second=[{}] moves={moved:?} error={error:?} expressions={:?} together={}",
+                "debug dump joint: {} kind={:?} axis={:?} offset={:?} angle={}{} flip={} limits={} first=[{}] second=[{}] moves={moved:?} error={error:?} expressions={:?} together={}",
                 joint.name,
                 joint.kind,
                 joint.axis,
                 joint.offset,
                 joint.angle_deg,
+                swing_text(&joint),
                 joint.flip,
-                joint.limits,
+                limits_text(&joint),
                 snap(joint.first.as_deref()),
                 snap(joint.second.as_deref()),
-                expressions(&joint.expressions),
+                expressions(&joint),
                 joint.together,
             ));
         }
@@ -395,11 +426,12 @@ impl AssemblyWorkspace {
                         PartMotion::Linkage { joint } => self.linkage_value(joint),
                         _ => None,
                     })
-                    .map(|own| (own.joint, own.angle_deg, own.offset)),
+                    .map(|own| (own.joint, own.angle_deg, own.offset, own.across)),
                 state.tools.part_drag.as_ref().map(|d| (
                     d.instance,
                     d.angle_deg,
                     d.offset,
+                    d.across,
                     d.shift,
                     d.handle
                 )),

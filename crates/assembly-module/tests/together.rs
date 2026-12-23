@@ -92,7 +92,7 @@ impl Fixture {
                 min: Some(min),
                 max: Some(max),
             },
-            offset: Limits::default(),
+            ..JointLimits::default()
         };
         self
     }

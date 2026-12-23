@@ -4,6 +4,7 @@
 use crate::boundary::{DraftMessage, Message};
 use crate::dialogs::{Number, UNITS};
 use crate::{AssemblyWorkspace, Cx, ViewCx};
+use assembly_module::joint::JointAxis;
 use modeling_module::number::Unit;
 use modeling_workspace::viewport::joint_handle::JointHandle;
 use modeling_workspace::viewport::part_drag::PartMotion;
@@ -84,7 +85,7 @@ impl AssemblyWorkspace {
         let unit = UNITS.suffix(Unit::Millimeter);
         if self.offset_box.is_some() {
             return icara::ValueBox::typing(
-                Number::Offset.label(),
+                Number::Offset.label(JointAxis::Z),
                 OFFSET_BOX_FIELD,
                 self.numbers
                     .get(&Number::Offset)
@@ -98,7 +99,7 @@ impl AssemblyWorkspace {
         }
         // A held drag names its limit after the unit, as the part drag's label does.
         icara::ValueBox::reading(
-            Number::Offset.label(),
+            Number::Offset.label(JointAxis::Z),
             workspace_kit::ui::numbers::value_text(UNITS, Unit::Millimeter, value),
             unit,
             Message::Draft(DraftMessage::EditOffsetBox),

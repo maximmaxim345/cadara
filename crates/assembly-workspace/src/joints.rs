@@ -283,6 +283,8 @@ impl AssemblyWorkspace {
 
     pub(crate) fn set_joint_kind(&mut self, cx: &mut Cx<'_>, kind: JointKind) {
         let edits = Self::tool(&cx.read()).with_kind(kind);
+        // A text typed for a number the new motion resets would put it back.
+        self.numbers.clear();
         self.edit_draft(cx, None, edits);
     }
 

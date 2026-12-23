@@ -19,6 +19,12 @@ pub enum Number {
     Offset,
     /// Turn about the joint axis.
     Angle,
+    /// Shift of a Planar joint along one of the two axes across the joint axis, see [`JointAxis::across`].
+    Across(usize),
+    /// How far a Ball joint tilts its part off the joint axis.
+    Tilt,
+    /// Which way about the joint axis a Ball joint tilts its part.
+    Direction,
 }
 
 impl Number {
@@ -31,10 +37,18 @@ impl Number {
         Self::Rotation(2),
     ];
 
-    pub const JOINT: [Self; 2] = [Self::Offset, Self::Angle];
+    pub const JOINT: [Self; 6] = [
+        Self::Offset,
+        Self::Angle,
+        Self::Across(0),
+        Self::Across(1),
+        Self::Tilt,
+        Self::Direction,
+    ];
 
+    /// What the number is called on a joint about `axis`, which names the shifts across it.
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub const fn label(self, axis: JointAxis) -> &'static str {
         match self {
             Self::Position(0) => "X",
             Self::Position(1) => "Y",
@@ -44,14 +58,21 @@ impl Number {
             Self::Rotation(_) => "Rotate Z",
             Self::Offset => "Offset",
             Self::Angle => "Angle",
+            Self::Tilt => "Tilt",
+            Self::Direction => "Direction",
+            Self::Across(i) => match axis.across()[if i == 0 { 0 } else { 1 }] {
+                JointAxis::X => "X offset",
+                JointAxis::Y => "Y offset",
+                JointAxis::Z => "Z offset",
+            },
         }
     }
 
     #[must_use]
     pub const fn unit(self) -> Unit {
         match self {
-            Self::Position(_) | Self::Offset => Unit::Millimeter,
-            Self::Rotation(_) | Self::Angle => Unit::Degree,
+            Self::Position(_) | Self::Offset | Self::Across(_) => Unit::Millimeter,
+            Self::Rotation(_) | Self::Angle | Self::Tilt | Self::Direction => Unit::Degree,
         }
     }
 }
@@ -107,6 +128,11 @@ pub trait Numbered: Clone {
 
     fn set_value(&mut self, number: Number, value: f64);
 
+    /// What `number` is called in the item's dialog.
+    fn label(&self, number: Number) -> &'static str {
+        number.label(JointAxis::Z)
+    }
+
     fn expressions(&self) -> &Expressions;
 
     fn expressions_mut(&mut self) -> &mut Expressions;
@@ -157,7 +183,7 @@ pub trait Numbered: Clone {
                 Err(e) => {
                     if error.is_none() {
                         error = Some(InputError::Expression {
-                            label: number.label(),
+                            label: self.label(*number),
                             error: e,
                         });
                     }
@@ -173,7 +199,7 @@ impl Numbered for Instance {
         match number {
             Number::Position(i) => Some(self.placement.translation[i]),
             Number::Rotation(i) => Some(self.placement.rotation_deg[i]),
-            Number::Offset | Number::Angle => None,
+            _ => None,
         }
     }
 
@@ -181,7 +207,7 @@ impl Numbered for Instance {
         match number {
             Number::Position(i) => self.placement.translation[i] = value,
             Number::Rotation(i) => self.placement.rotation_deg[i] = value,
-            Number::Offset | Number::Angle => {}
+            _ => {}
         }
     }
 
@@ -199,6 +225,13 @@ impl Numbered for Joint {
         match number {
             Number::Offset => Some(self.offset[axis_index(self.axis)]),
             Number::Angle => Some(self.angle_deg),
+            Number::Across(i) => self
+                .across()
+                .get(i)
+                .copied()
+                .filter(|_| self.kind.slides_across()),
+            Number::Tilt => self.kind.swings().then_some(self.swing.tilt_deg),
+            Number::Direction => self.kind.swings().then_some(self.swing.direction_deg),
             Number::Position(_) | Number::Rotation(_) => None,
         }
     }
@@ -207,9 +240,20 @@ impl Numbered for Joint {
         match number {
             Number::Offset => self.offset[axis_index(self.axis)] = value,
             Number::Angle => self.angle_deg = value,
-            Number::Position(_) | Number::Rotation(_) => {}
+            Number::Across(i) if self.kind.slides_across() => {
+                if let Some(axis) = self.axis.across().get(i) {
+                    self.offset[axis_index(*axis)] = value;
+                }
+            }
+            Number::Tilt if self.kind.swings() => self.swing.tilt_deg = value,
+            Number::Direction if self.kind.swings() => self.swing.direction_deg = value,
+            _ => {}
         }
         self.hold_limits();
+    }
+
+    fn label(&self, number: Number) -> &'static str {
+        number.label(self.axis)
     }
 
     fn expressions(&self) -> &Expressions {

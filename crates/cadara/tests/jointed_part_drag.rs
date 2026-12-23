@@ -522,3 +522,255 @@ fn a_joint_that_closes_a_loop_takes_limits_where_it_stands() {
         "{joints:#?}"
     );
 }
+
+fn offsets(harness: &WorkspaceHarness) -> Vec<[f64; 3]> {
+    let view = harness.view();
+    let data = view
+        .open_data_by_id::<AssemblyModule>(harness.data())
+        .expect("the assembly is open");
+    let joints = data.persistent.joints();
+    joints.iter().map(|j| j.offset).collect()
+}
+
+/// A bar of 40 mm lying on a held one by a Planar joint.
+fn sliding_bar() -> WorkspaceHarness {
+    let mut harness = bars(&[LONG, SHORT]);
+    join(
+        &mut harness,
+        "planar",
+        [3.0, 25.0, 5.0],
+        [3.0, 0.0, 5.0],
+        [5.0, 0.0],
+    );
+    harness
+}
+
+#[test]
+fn a_planar_part_slides_on_its_plane_as_one_undo_step() {
+    let mut harness = sliding_bar();
+    let instances = lines(&harness, "debug dump instance:");
+    assert!(
+        instances[1].contains("freedom=turns+slides across"),
+        "{instances:#?}"
+    );
+    let [stored] = offsets(&harness)[..] else {
+        panic!("there is one joint");
+    };
+
+    drag(&mut harness, [20.0, 0.0, 10.0], [50.0, 15.0, 10.0]);
+    harness.release();
+
+    let [slid] = offsets(&harness)[..] else {
+        panic!("there is one joint");
+    };
+    let moved: Vec<f64> = (slid.iter().zip(stored))
+        .map(|(a, b)| (a - b).abs())
+        .collect();
+    assert_eq!(moved, [30.0, 15.0, 0.0], "{stored:?} {slid:?}");
+    assert_eq!(angles(&harness), [0.0]);
+
+    harness.msg("undo");
+    assert_eq!(offsets(&harness), [stored]);
+}
+
+#[test]
+fn the_dialog_of_a_planar_joint_sets_and_limits_its_offsets() {
+    let mut harness = sliding_bar();
+    harness.msg("editjoint:0");
+    harness.msg("value:x_offset=12");
+    harness.msg("value:y_offset=-7");
+    harness.msg("jlimit:maximum_x_offset");
+    harness.msg("value:maximum_x_offset=10");
+    assert_eq!(offsets_of_draft(&harness), "offset=[10.0, -7.0, 5.0]");
+
+    harness.msg("jaxis:x");
+    let axis = offsets_of_draft(&harness);
+    assert_eq!(axis, "offset=[5.0, 10.0, -7.0]");
+    harness.msg("jaxis:z");
+    harness.msg("jtype:slider");
+    assert_eq!(offsets_of_draft(&harness), "offset=[0.0, 0.0, 5.0]");
+}
+
+#[test]
+fn a_motion_switched_there_and_back_forgets_the_typed_offset() {
+    let mut harness = sliding_bar();
+    harness.msg("editjoint:0");
+    harness.msg("value:x_offset=12");
+    harness.msg("jtype:slider");
+    harness.msg("jtype:planar");
+    assert_eq!(offsets_of_draft(&harness), "offset=[0.0, 0.0, 5.0]");
+    assert_eq!(
+        harness.ui_text("X offset: Held at the maximum, 0 mm."),
+        None
+    );
+    harness.ui_key("Tab");
+    assert_eq!(offsets_of_draft(&harness), "offset=[0.0, 0.0, 5.0]");
+    harness.msg("accept");
+    assert_eq!(offsets(&harness), [[0.0, 0.0, 5.0]]);
+}
+
+#[test]
+fn a_planar_part_slid_along_x_keeps_the_expression_of_y() {
+    let mut harness = sliding_bar();
+    harness.msg("editjoint:0");
+    harness.msg("value:y_offset=10+2.3");
+    harness.msg("accept");
+    let bound = |harness: &WorkspaceHarness| {
+        let view = harness.view();
+        let data = view
+            .open_data_by_id::<AssemblyModule>(harness.data())
+            .expect("the assembly is open");
+        data.persistent.joints()[0].expressions.clone()
+    };
+    let expression = bound(&harness);
+    let [before] = offsets(&harness)[..] else {
+        panic!("there is one joint");
+    };
+
+    drag(&mut harness, [20.0, 10.0, 10.0], [50.0, 10.0, 10.0]);
+    harness.release();
+
+    let [slid] = offsets(&harness)[..] else {
+        panic!("there is one joint");
+    };
+    assert_eq!((slid[0] - before[0]).abs(), 30.0);
+    assert_eq!(slid[1], before[1]);
+    assert_eq!(bound(&harness), expression);
+}
+
+/// A bar of 40 mm held at the center of a hole by a Ball joint.
+fn hanging_bar() -> WorkspaceHarness {
+    let mut harness = bars(&[LONG, SHORT]);
+    join(
+        &mut harness,
+        "ball",
+        [3.0, 25.0, 5.0],
+        [3.0, 0.0, 5.0],
+        [5.0, 0.0],
+    );
+    harness
+}
+
+/// The angle, tilt and direction of the first joint.
+fn ball_turn(harness: &WorkspaceHarness) -> [f64; 3] {
+    let view = harness.view();
+    let data = view
+        .open_data_by_id::<AssemblyModule>(harness.data())
+        .expect("the assembly is open");
+    let joint = &data.persistent.joints()[0];
+    let swing = joint.swing;
+    [joint.angle_deg, swing.tilt_deg, swing.direction_deg]
+}
+
+#[test]
+fn a_ball_part_rolls_about_its_center_as_one_undo_step() {
+    let mut harness = hanging_bar();
+    let instances = lines(&harness, "debug dump instance:");
+    assert!(
+        instances[1].contains("freedom=turns every way"),
+        "{instances:#?}"
+    );
+    assert_eq!(ball_turn(&harness), [0.0; 3]);
+    let stored = offsets(&harness);
+
+    // Halfway toward its center on screen the end of the bar stands 60 degrees up.
+    drag(&mut harness, [30.0, 0.0, 10.0], [15.0, 0.0, 10.0]);
+    let shown = lines(&harness, "debug dump part drag:");
+    assert!(shown[0].contains("Tilt 60"), "{shown:?}");
+    harness.release();
+
+    let [angle, tilt, direction] = ball_turn(&harness);
+    assert_eq!((angle, tilt), (0.0, 60.0));
+    assert!((direction.abs() - 180.0).abs() < 1.0, "{direction}");
+    assert_eq!(offsets(&harness), stored);
+
+    harness.msg("undo");
+    assert_eq!(ball_turn(&harness), [0.0; 3]);
+}
+
+#[test]
+fn a_ball_part_stops_at_its_maximum_tilt() {
+    let mut harness = hanging_bar();
+    harness.msg("editjoint:0");
+    harness.msg("jlimit:maximum_tilt");
+    harness.msg("value:maximum_tilt=25");
+    harness.msg("accept");
+
+    drag(&mut harness, [30.0, 0.0, 10.0], [15.0, 0.0, 10.0]);
+    let shown = lines(&harness, "debug dump part drag:");
+    assert!(shown[0].contains("(maximum)"), "{shown:?}");
+    harness.release();
+
+    assert_eq!(ball_turn(&harness)[1], 25.0);
+}
+
+#[test]
+fn the_dialog_of_a_ball_joint_sets_and_limits_its_tilt() {
+    let mut harness = hanging_bar();
+    harness.msg("editjoint:0");
+    harness.msg("value:tilt=30");
+    harness.msg("value:direction=45");
+    harness.msg("value:angle=400");
+    harness.msg("jlimit:maximum_tilt");
+    harness.msg("value:maximum_tilt=20");
+    harness.msg("value:maximum_tilt=200");
+    let joints = lines(&harness, "debug dump joint:");
+    assert!(
+        joints[0].contains("angle=400 tilt=30 direction=45"),
+        "a refused limit gives the tilt back: {joints:?}"
+    );
+    harness.msg("value:maximum_tilt=20");
+    let joints = lines(&harness, "debug dump joint:");
+    assert!(
+        joints[0].contains("angle=400 tilt=20 direction=45"),
+        "{joints:?}"
+    );
+    harness.msg("accept");
+    assert_eq!(ball_turn(&harness), [400.0, 20.0, 45.0]);
+
+    harness.msg("editjoint:0");
+    harness.msg("jtype:revolute");
+    harness.msg("accept");
+    assert_eq!(ball_turn(&harness), [400.0, 0.0, 0.0]);
+}
+
+#[test]
+fn a_ball_switched_to_another_motion_and_back_forgets_the_typed_tilt() {
+    let mut harness = hanging_bar();
+    harness.msg("editjoint:0");
+    harness.msg("value:tilt=30");
+    harness.msg("value:direction=45");
+    harness.msg("jtype:revolute");
+    harness.msg("jtype:ball");
+    harness.ui_key("Tab");
+    assert_eq!(harness.ui_text("Tilt: Held at the maximum, 0°."), None);
+    harness.msg("accept");
+    assert_eq!(ball_turn(&harness), [0.0; 3]);
+}
+
+#[test]
+fn the_offset_arrow_of_a_tilted_ball_stays_on_the_joint_axis() {
+    let mut harness = hanging_bar();
+    harness.msg("editjoint:0");
+    let arrow = |harness: &WorkspaceHarness| {
+        lines(harness, "debug dump offset arrow:")[0]
+            .split("grab=")
+            .nth(1)
+            .expect("the line names where to grab the arrow")
+            .to_owned()
+    };
+    harness.msg("view:front");
+    let upright = arrow(&harness);
+    assert!(upright.starts_with("Some"), "{upright}");
+    harness.msg("value:tilt=60");
+    assert_eq!(arrow(&harness), upright);
+}
+
+/// What the dump says the open joint's offsets are.
+fn offsets_of_draft(harness: &WorkspaceHarness) -> String {
+    let joints = lines(harness, "debug dump joint:");
+    let line = &joints[0];
+    let start = line.find("offset=").expect("the line names the offsets");
+    let end = line[start..].find(']').expect("the offsets end") + start;
+    line[start..=end].to_owned()
+}

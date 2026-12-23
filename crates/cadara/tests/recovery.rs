@@ -463,7 +463,7 @@ fn kept_drafts_the_app_wrote_reopen_and_are_written_back_byte_for_byte() {
         })
     };
     assert_eq!(modules(&written), versions(1, 1));
-    assert_eq!(modules(&again_written), versions(2, 3));
+    assert_eq!(modules(&again_written), versions(2, 5));
 
     let (extrude, sketching, notice) = part_draft(&view, EXTRUDE_PART);
     let ModelingOperation::Extrude(op) = &extrude.item.operation else {

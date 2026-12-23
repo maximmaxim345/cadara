@@ -9,6 +9,7 @@ use workspace::Read;
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceChange};
 use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, JointLimits};
 use assembly_module::session::{DraftItem, DraftOrigin};
+use assembly_module::swing::{Swing, MOST_TILT};
 use modeling_module::expression::{Expression, ExpressionError, Parameter, Units};
 use modeling_module::number::Unit;
 use modeling_module::placement::Placement;
@@ -29,6 +30,15 @@ pub enum Number {
     MaxAngle,
     MinOffset,
     MaxOffset,
+    /// How far a Ball joint tilts its part off the joint axis.
+    Tilt,
+    /// Which way about the joint axis a Ball joint tilts its part.
+    Direction,
+    MaxTilt,
+    /// Shift of a Planar joint along one of the two axes across the joint axis.
+    Across(usize),
+    MinAcross(usize),
+    MaxAcross(usize),
 }
 
 /// What one draft undo step groups.
@@ -45,11 +55,16 @@ pub enum Batch {
 const FOLLOWED: f64 = 1e-6;
 
 /// The joint limits in dialog order.
-pub const LIMITS: [Number; 4] = [
+pub const LIMITS: [Number; 9] = [
+    Number::MaxTilt,
     Number::MinAngle,
     Number::MaxAngle,
     Number::MinOffset,
     Number::MaxOffset,
+    Number::MinAcross(0),
+    Number::MaxAcross(0),
+    Number::MinAcross(1),
+    Number::MaxAcross(1),
 ];
 
 const PLACEMENT: [Number; 6] = [
@@ -68,7 +83,8 @@ pub const UNITS: Units = Units {
 };
 
 impl Number {
-    pub const fn label(self) -> &'static str {
+    /// What the number is called in the dialog of a joint about `axis`, which names the shifts across it.
+    pub const fn label(self, axis: JointAxis) -> &'static str {
         match self {
             Self::Position(0) => "X",
             Self::Position(1) => "Y",
@@ -78,19 +94,43 @@ impl Number {
             Self::Rotation(_) => "Rotate Z",
             Self::Offset => "Offset",
             Self::Angle => "Angle",
+            Self::Tilt => "Tilt",
+            Self::Direction => "Direction",
+            Self::MaxTilt => "Maximum tilt",
             Self::MinAngle => "Minimum angle",
             Self::MaxAngle => "Maximum angle",
             Self::MinOffset => "Minimum offset",
             Self::MaxOffset => "Maximum offset",
+            Self::Across(i) => assembly_module::number::Number::Across(i).label(axis),
+            Self::MinAcross(i) => match axis.across()[i] {
+                JointAxis::X => "Minimum X offset",
+                JointAxis::Y => "Minimum Y offset",
+                JointAxis::Z => "Minimum Z offset",
+            },
+            Self::MaxAcross(i) => match axis.across()[i] {
+                JointAxis::X => "Maximum X offset",
+                JointAxis::Y => "Maximum Y offset",
+                JointAxis::Z => "Maximum Z offset",
+            },
         }
     }
 
     pub(crate) const fn unit(self) -> Unit {
         match self {
-            Self::Position(_) | Self::Offset | Self::MinOffset | Self::MaxOffset => {
-                Unit::Millimeter
-            }
-            Self::Rotation(_) | Self::Angle | Self::MinAngle | Self::MaxAngle => Unit::Degree,
+            Self::Position(_)
+            | Self::Offset
+            | Self::MinOffset
+            | Self::MaxOffset
+            | Self::Across(_)
+            | Self::MinAcross(_)
+            | Self::MaxAcross(_) => Unit::Millimeter,
+            Self::Rotation(_)
+            | Self::Angle
+            | Self::MinAngle
+            | Self::MaxAngle
+            | Self::Tilt
+            | Self::Direction
+            | Self::MaxTilt => Unit::Degree,
         }
     }
 
@@ -98,8 +138,9 @@ impl Number {
     pub fn of(item: &DraftItem) -> Vec<Self> {
         match item {
             DraftItem::Instance(_) => PLACEMENT.to_vec(),
-            DraftItem::Joint(joint) => [Self::Offset, Self::Angle]
-                .into_iter()
+            DraftItem::Joint(joint) => Self::of_motion(joint.kind)
+                .iter()
+                .copied()
                 .chain(
                     LIMITS
                         .into_iter()
@@ -109,11 +150,24 @@ impl Number {
         }
     }
 
+    /// The numbers beside the limits in the dialog of a joint with the motion `kind`.
+    const fn of_motion(kind: JointKind) -> &'static [Self] {
+        if kind.slides_across() {
+            &[Self::Offset, Self::Across(0), Self::Across(1), Self::Angle]
+        } else if kind.swings() {
+            &[Self::Offset, Self::Tilt, Self::Direction, Self::Angle]
+        } else {
+            &[Self::Offset, Self::Angle]
+        }
+    }
+
     /// Whether this is a limit the motion `kind` has.
     pub const fn limits(self, kind: JointKind) -> bool {
         match self {
             Self::MinAngle | Self::MaxAngle => kind.turns(),
             Self::MinOffset | Self::MaxOffset => kind.slides(),
+            Self::MinAcross(_) | Self::MaxAcross(_) => kind.slides_across(),
+            Self::MaxTilt => kind.swings(),
             _ => false,
         }
     }
@@ -125,6 +179,9 @@ impl Number {
             Self::MaxAngle => &mut limits.angle.max,
             Self::MinOffset => &mut limits.offset.min,
             Self::MaxOffset => &mut limits.offset.max,
+            Self::MinAcross(i) => &mut limits.across[i].min,
+            Self::MaxAcross(i) => &mut limits.across[i].max,
+            Self::MaxTilt => &mut limits.tilt,
             _ => return None,
         })
     }
@@ -137,7 +194,16 @@ impl Number {
             Self::Rotation(i) => Bound::Rotation(i),
             Self::Offset => Bound::Offset,
             Self::Angle => Bound::Angle,
-            Self::MinAngle | Self::MaxAngle | Self::MinOffset | Self::MaxOffset => return None,
+            Self::Across(i) => Bound::Across(i),
+            Self::Tilt => Bound::Tilt,
+            Self::Direction => Bound::Direction,
+            Self::MinAngle
+            | Self::MaxAngle
+            | Self::MinOffset
+            | Self::MaxOffset
+            | Self::MinAcross(_)
+            | Self::MaxAcross(_)
+            | Self::MaxTilt => return None,
         })
     }
 
@@ -154,18 +220,26 @@ impl Number {
     pub const fn limited(self) -> Self {
         match self {
             Self::MinOffset | Self::MaxOffset => Self::Offset,
+            Self::MinAcross(i) | Self::MaxAcross(i) => Self::Across(i),
+            Self::MaxTilt => Self::Tilt,
             _ => Self::Angle,
         }
     }
 
-    /// Why `value` can't be this limit of `joint`: it would pass the opposite limit.
+    /// Why `value` can't be this number of `joint`: it would pass the opposite limit or is no tilt.
     fn order_error(self, joint: &Joint, value: f64) -> Option<String> {
+        if matches!(self, Self::Tilt | Self::MaxTilt) && !(0.0..=MOST_TILT).contains(&value) {
+            let most = value_with_unit(self.unit(), MOST_TILT);
+            return Some(format!("Enter an angle from 0\u{b0} to {most}."));
+        }
         let limits = joint.limits;
         let (opposite, minimum) = match self {
             Self::MinAngle => (limits.angle.max, true),
             Self::MaxAngle => (limits.angle.min, false),
             Self::MinOffset => (limits.offset.max, true),
             Self::MaxOffset => (limits.offset.min, false),
+            Self::MinAcross(i) => (limits.across[i].max, true),
+            Self::MaxAcross(i) => (limits.across[i].min, false),
             _ => return None,
         };
         let opposite = opposite?;
@@ -193,6 +267,14 @@ impl Number {
             (Self::MaxAngle, DraftItem::Joint(joint)) => joint.limits.angle.max,
             (Self::MinOffset, DraftItem::Joint(joint)) => joint.limits.offset.min,
             (Self::MaxOffset, DraftItem::Joint(joint)) => joint.limits.offset.max,
+            (Self::Across(i), DraftItem::Joint(joint)) => {
+                Some(joint.offset[axis_index(joint.axis.across()[i])])
+            }
+            (Self::Tilt, DraftItem::Joint(joint)) => Some(joint.swing.tilt_deg),
+            (Self::Direction, DraftItem::Joint(joint)) => Some(joint.swing.direction_deg),
+            (Self::MaxTilt, DraftItem::Joint(joint)) => joint.limits.tilt,
+            (Self::MinAcross(i), DraftItem::Joint(joint)) => joint.limits.across[i].min,
+            (Self::MaxAcross(i), DraftItem::Joint(joint)) => joint.limits.across[i].max,
             _ => None,
         }
     }
@@ -215,8 +297,27 @@ impl Number {
                 offset[axis_index(joint.axis)] = value;
                 edit_joint_unbinding(joint, vec![JointChange::SetOffset(offset)])
             }
+            (Self::Across(i), DraftItem::Joint(joint)) => {
+                let mut offset = joint.offset;
+                offset[axis_index(joint.axis.across()[i])] = value;
+                edit_joint_unbinding(joint, vec![JointChange::SetOffset(offset)])
+            }
             (Self::Angle, DraftItem::Joint(joint)) => {
                 edit_joint_unbinding(joint, vec![JointChange::SetAngle(value)])
+            }
+            (Self::Tilt, DraftItem::Joint(joint)) => {
+                let swing = Swing {
+                    tilt_deg: value,
+                    ..joint.swing
+                };
+                edit_joint_unbinding(joint, vec![JointChange::SetSwing(swing)])
+            }
+            (Self::Direction, DraftItem::Joint(joint)) => {
+                let swing = Swing {
+                    direction_deg: value,
+                    ..joint.swing
+                };
+                edit_joint_unbinding(joint, vec![JointChange::SetSwing(swing)])
             }
             (_, DraftItem::Joint(joint)) => {
                 let mut limits = joint.limits;
@@ -251,7 +352,7 @@ impl Number {
 
 /// The id of `number`'s dialog field.
 fn field_id(number: Number) -> iced::widget::Id {
-    iced::widget::Id::from(format!("assembly-number-{}", number.label()))
+    iced::widget::Id::from(format!("assembly-number-{number:?}"))
 }
 
 pub use assembly_module::number::axis_index;
@@ -300,7 +401,7 @@ pub fn value_with_unit(unit: Unit, value: f64) -> String {
     }
 }
 
-/// The value `text` stands for in `number` of `item`, refused when it would pass the opposite limit.
+/// The value `text` stands for in `number` of `item`, refused when it would pass the opposite limit or is no tilt.
 /// Only numbers that take an expression read `parameters`.
 pub fn value(
     item: &DraftItem,
@@ -418,11 +519,14 @@ impl AssemblyWorkspace {
         if let DraftItem::Joint(joint) = &item {
             if LIMITS.contains(&number) {
                 if self.batch.current() != Some(batch) {
-                    self.limit_start = Some((joint.angle_deg, joint.offset));
+                    self.limit_start = Some((joint.angle_deg, joint.offset, joint.swing));
                 }
-                if let Some((angle, offset)) = self.limit_start {
+                if let Some((angle, offset, swing)) = self.limit_start {
                     edits.push(edit_joint(joint, JointChange::SetAngle(angle)));
                     edits.push(edit_joint(joint, JointChange::SetOffset(offset)));
+                    if joint.kind.swings() {
+                        edits.push(edit_joint(joint, JointChange::SetSwing(swing)));
+                    }
                 }
             }
         }
@@ -539,7 +643,9 @@ impl AssemblyWorkspace {
         } else {
             Vec::new()
         };
-        let field = |text| icara::value_field(number.label(), text, UNITS.suffix(number.unit()));
+        let axis = Self::draft_joint(cx).map_or_default(|j| j.axis);
+        let field =
+            |text| icara::value_field(number.label(axis), text, UNITS.suffix(number.unit()));
         if let Some(reason) = self.idle_reason(cx, number) {
             let text = self.closing_value(cx, number).map_or(text, |value| {
                 workspace_kit::ui::numbers::value_text(UNITS, number.unit(), value)
@@ -562,35 +668,32 @@ impl AssemblyWorkspace {
             .invalid(error.is_some())
             .note(note)
             .keep_note_line(false);
-        icara::drop_below(
+        let field = icara::drop_below(
             field,
             workspace_kit::parameters::suggestion_list(suggestions, move |s| {
                 Message::Draft(DraftMessage::Suggest(number, s))
             }),
-        )
+        );
+        if number == Number::Direction {
+            let [zero, quarter] = axis.leans();
+            let tip = format!("0° leans toward {zero:?}, 90° toward {quarter:?}");
+            return icara::side_tooltip(field, tip);
+        }
+        field
     }
 
     /// Where the other joints hold the open joint, whose `number` they can't follow, `None` when
     /// it stands there and while the build doesn't show it yet.
     fn held_by_others(&self, cx: &ViewCx<'_>, number: Number) -> Option<f64> {
         let joint = Self::draft_joint(cx)?;
-        let free = match number {
-            Number::Angle => joint.kind.turns(),
-            Number::Offset => joint.kind.slides(),
-            _ => false,
-        };
+        let of = number.bound()?;
         let shown = Self::assembly(cx).solves_together()
             && self.idle_reason(cx, number).is_none()
             && self.cache.shown_landed(cx.view, self.data);
-        if !free || !shown {
+        if !joint.kind.leaves(of) || !shown {
             return None;
         }
-        let stands = self.built(cx)?.stands(joint.id)?;
-        let at = if number == Number::Angle {
-            stands.angle_deg
-        } else {
-            stands.offset
-        };
+        let at = self.built(cx)?.stands(joint.id)?.get(of);
         let set = number.get(&Self::draft(cx)?.draft.item)?;
         ((at - set).abs() > FOLLOWED).then_some(at)
     }
@@ -608,7 +711,12 @@ impl AssemblyWorkspace {
             .flatten();
         let error = typed.clone().and_then(Result::err);
         let held = typed
-            .filter(|_| matches!(number, Number::Angle | Number::Offset))
+            .filter(|_| {
+                matches!(
+                    number,
+                    Number::Angle | Number::Offset | Number::Across(_) | Number::Tilt
+                )
+            })
             .and_then(Result::ok)
             .zip(Self::draft(cx).and_then(|d| number.get(&d.draft.item)))
             .filter(|(typed, held)| (typed - held).abs() > 1e-9)
@@ -626,18 +734,15 @@ impl AssemblyWorkspace {
         (error, held)
     }
 
-    /// The angle or offset the other joints give the open joint while it closes a loop.
+    /// The `number` the other joints give the open joint while it closes a loop.
     pub(crate) fn closing_value(&self, cx: &ViewCx<'_>, number: Number) -> Option<f64> {
         let joint = Self::draft_joint(cx)?;
         let built = self.built(cx)?;
         let stands = built
             .stands(joint.id)
             .filter(|_| built.joint_moves.contains(&(joint.id, None)))?;
-        match number {
-            Number::Angle if joint.kind.turns() => Some(stands.angle_deg),
-            Number::Offset if joint.kind.slides() => Some(stands.offset),
-            _ => None,
-        }
+        let free = number.bound().filter(|of| joint.kind.leaves(*of))?;
+        Some(stands.get(free))
     }
 
     /// Why `number` of the open joint does nothing: the free motion of a joint closing a loop follows the other joints.
@@ -654,6 +759,12 @@ impl AssemblyWorkspace {
             }
             Number::Offset if closes && joint.kind.slides() => {
                 Some("This joint closes a loop, so the other joints set its offset.")
+            }
+            Number::Across(_) if closes => {
+                Some("This joint closes a loop, so the other joints set its offsets.")
+            }
+            Number::Tilt | Number::Direction if closes => {
+                Some("This joint closes a loop, so the other joints set its tilt.")
             }
             _ => None,
         }
@@ -821,9 +932,10 @@ impl AssemblyWorkspace {
                 );
             }
         }
+        let axis = Self::draft_joint(cx).map_or_default(|j| j.axis);
         for number in self.live_numbers(cx) {
             let (error, held) = self.number_hints(cx, number, &self.number_text(cx, number));
-            let label = number.label();
+            let label = number.label(axis);
             lines.extend(error.map(|e| icara::StatusLine::error(format!("{label}: {e}"))));
             lines.extend(held.map(|h| icara::StatusLine::warning(format!("{label}: {h}"))));
         }
@@ -929,12 +1041,19 @@ impl AssemblyWorkspace {
         };
         fields = fields.push(icara::caption(
             "Motion",
-            row![
-                kind("Rigid", JointKind::Rigid),
-                kind("Revolute", JointKind::Revolute),
-                kind("Slider", JointKind::Slider),
-                kind("Cylindrical", JointKind::Cylindrical),
-            ],
+            column![
+                row![
+                    kind("Rigid", JointKind::Rigid),
+                    kind("Revolute", JointKind::Revolute),
+                    kind("Slider", JointKind::Slider),
+                ],
+                row![
+                    kind("Cylindrical", JointKind::Cylindrical),
+                    kind("Planar", JointKind::Planar),
+                    kind("Ball", JointKind::Ball),
+                ],
+            ]
+            .spacing(4),
         ));
         let axis = |label, axis: JointAxis| {
             icara::colored_segment_button(
@@ -952,9 +1071,9 @@ impl AssemblyWorkspace {
                 axis("Z", JointAxis::Z)
             ],
         ));
-        fields = fields
-            .push(self.number_field(cx, Number::Offset))
-            .push(self.number_field(cx, Number::Angle));
+        for number in Number::of_motion(joint.kind) {
+            fields = fields.push(self.number_field(cx, *number));
+        }
         fields
             .push(self.limit_fields(cx, joint))
             .push(self.flip_row(cx, joint))
@@ -1008,7 +1127,7 @@ impl AssemblyWorkspace {
             } else {
                 // A greyed field holds the place of the number checking it adds.
                 row![
-                    icara::checkbox(number.label(), false, toggle),
+                    icara::checkbox(number.label(joint.axis), false, toggle),
                     icara::value_field::<Message>("", "", UNITS.suffix(number.unit()))
                 ]
                 .align_y(iced::Alignment::Center)

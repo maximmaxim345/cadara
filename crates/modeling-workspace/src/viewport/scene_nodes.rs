@@ -705,7 +705,9 @@ pub fn run(
                 state.tools.manipulator_drag = None;
                 state.tools.value_drag = None;
                 if let Some(drag) = state.tools.part_drag.take() {
-                    state.outbox.replace(ViewRequest::PartDropped(drag));
+                    state
+                        .outbox
+                        .replace(ViewRequest::PartDropped(Box::new(drag)));
                 }
                 if let Some(drag) = state.tools.dimension_drag.take() {
                     match (drag.at, active_sketch.as_ref()) {

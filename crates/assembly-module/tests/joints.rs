@@ -1091,6 +1091,8 @@ fn freedom_follows_the_joints_holding_a_part() {
         axis,
         turns: true,
         slides: false,
+        across: None,
+        ball: None,
     } = freedom(JointKind::Revolute, &[JOINT])
     else {
         panic!("a revolute joint leaves B the turn");
@@ -1124,6 +1126,7 @@ fn assert_moves_on(f: &Fixture, id: u128, joint: u128, stay: &[u128]) {
         axis,
         turns,
         slides,
+        ..
     } = before.freedom(Uuid::from_u128(id))
     else {
         panic!("{id} moves on {joint}");
@@ -1479,6 +1482,7 @@ fn a_joint_holds_its_angle_and_offset_within_the_limits_of_its_motion() {
             min: Some(-2.0),
             max: None,
         },
+        ..JointLimits::default()
     };
     joint.apply_change(JointChange::SetLimits(limits));
     assert_eq!((joint.angle_deg, joint.offset[2]), (180.0, -5.0));

@@ -311,6 +311,7 @@ macro_rules! baselines {
 }
 
 baselines! {
+    ball_arms: "ball-arms",
     coil: "coil",
     drybox: "Drybox",
     drybox_1: "Drybox-1",
