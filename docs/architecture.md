@@ -733,7 +733,7 @@ splines, projected curves and ellipses to the solver as curves
 point or another curve is held against as a point of the system. The walk turns a projected edge into a
 line, circle, arc or ellipse where it is one (`src/walk/sketch.rs`, `recognize`),
 else into the same cubic pieces (`src/walk/projected_curve.rs`,
-`SketchEntity::Curve`). The geometry of ellipses is in `src/oval.rs`. A text is stored as its words on a line, and
+`SketchEntity::Curve`). The geometry of ellipses is in `src/oval.rs`. `src/moved_curve.rs` moves splines, projected curves and ellipses to their side for Offset. A text is stored as its words on a line, and
 `src/operation/sketch_text.rs` places the outlines `sketch-text` makes of them
 whenever a profile is built or the view draws. Specs: `docs/specs/sketch.md`,
 `drag-constrain.md`, `sketch-splines.md`, `sketch-ellipses.md`, `sketch-text.md`, `sketch-patterns.md`,

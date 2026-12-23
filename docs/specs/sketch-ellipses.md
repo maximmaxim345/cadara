@@ -56,7 +56,6 @@ What the other tools say:
 
 | The user tries | They read |
 | --- | --- |
-| Offset, or a chain with one | "Offset takes lines, arcs and circles. Ellipse 1 is left out." |
 | sketch Fillet or Chamfer at an arc's end | "A corner with an elliptical arc can't be rounded here. Round the edge of the solid with Fillet." |
 | Equal | "Equal can't take an ellipse. Dimension its axes instead." |
 
@@ -107,4 +106,4 @@ Tangents along it).
 
 ## Out of scope
 
-- Offset for now, and a sketch Fillet at the end of an elliptical arc.
+- A sketch Fillet at the end of an elliptical arc.

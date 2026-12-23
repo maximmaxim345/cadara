@@ -127,6 +127,10 @@ Builds on: the CRDT log of the `project` crate, attachments
     Trim replaces the whole list of a spline's points (`SetEntity`), so a
     point another writer added to the curve before seeing the cut stays in the
     sketch as a loose point.
+  - 9, Part module: an offset may copy splines, projected curves and
+    ellipses (`docs/specs/sketch-offset.md`). What is saved is the same
+    pattern, but an older build makes no copy of such a source. Args and
+    drafts of older versions read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -566,7 +570,8 @@ message:
   a sketch length bound to a parameter that was changed and then deleted
   with its value (`settled-sketch`), the same for a sketch angle
   (`settled-angle`), sketch offsets of a rectangle by
-  a parameter, a circle and a slot (`sketch-offset`) and four assemblies whose
+  a parameter, a circle and a slot (`sketch-offset`),
+  offsets of splines and an ellipse (`sketch-offset-curves`) and four assemblies whose
   joints close a loop, two that have to be solved (`four-bar`,
   `slider-crank`), one that already holds (`door-on-two-hinges`) and one
   that can't hold (`joint-conflict`), all in

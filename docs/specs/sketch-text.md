@@ -82,7 +82,7 @@ What a user reads:
 | --- | --- |
 | a letter the font lacks | "Sans has no letter ☃ (U+2603). It is left out." below the text field |
 | Trim, Extend or a constraint on a letter | "The letters of a text move with the line below them. Work on that line instead." |
-| Offset on a letter | "Offset takes lines, arcs and circles. Text 1 is left out." |
+| Offset on a letter | "Offset can't follow letters. Text 1 is left out." |
 | to build a step whose text was deleted | "A picked text was deleted from its sketch. Undo that, or pick the regions again." |
 | Height 0 | "Height: Type a height above 0." above the footer, Accept waits |
 

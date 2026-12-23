@@ -104,7 +104,6 @@ button:
 
 | The user tries | They read |
 | --- | --- |
-| Offset on a spline, or on a chain with one | "Offset takes lines, arcs and circles. Spline 1 is left out." |
 | sketch Fillet or Chamfer at a spline's end | "A corner with a spline can't be rounded here. Round the edge of the solid with Fillet." |
 | one of its own points held on it | "This point already shapes the spline" |
 | Dimension on a spline | "A spline has no single size. Dimension its points." |
