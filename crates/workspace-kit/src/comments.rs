@@ -12,7 +12,7 @@ mod pins;
 
 use annotations::{Annotations, AnnotationsChange, Comment, Pin, PinState, Target, Thread};
 use icara::text_area::{TextAreaChange, TextAreaContent};
-use modeling_module::topo::name::SubshapeKind;
+use modeling_module::topo::name::{SubshapeKind, TopoRef};
 use modeling_workspace::viewport::state::ModelingViewportState;
 use project::{DataId, UserId};
 use std::collections::HashMap;
@@ -21,6 +21,10 @@ use workspace::{Context, Request, ViewContext};
 
 pub use pins::Sight;
 
+/// Why no pick can go to a comment while Section or Measure takes them.
+pub const ANALYSIS_TIP: &str = "Close Section or Measure first";
+/// Stands for the thread of a comment that is not posted yet.
+const UNPOSTED: Uuid = Uuid::nil();
 /// The text field of the open card.
 pub const FIELD: &str = "comment-text";
 /// The comments of a floating card, which scroll once they are tall.
@@ -175,7 +179,51 @@ impl CommentSession {
     }
 }
 
+/// The face or edge picked last in `viewport` as shown, and the point clicked on it.
+#[must_use]
+pub fn picked_item(viewport: &viewport::Viewport) -> Option<(TopoRef, [f64; 3])> {
+    let state = viewport.state.plugin_state::<ModelingViewportState>()?;
+    let view = &state.view;
+    let pick = view
+        .selected
+        .iter()
+        .filter(|pick| matches!(pick.kind, SubshapeKind::Face | SubshapeKind::Edge))
+        .max_by_key(|pick| view.last_pick.as_ref() == Some(&pick.name))?;
+    let at = view
+        .clicked
+        .as_ref()
+        .filter(|(name, _)| *name == pick.name)
+        .map_or(pick.fingerprint.centroid, |(_, at)| {
+            at.to_array().map(f64::from)
+        });
+    Some((pick.reference(), at))
+}
+
+/// What an item of `kind` is called at the start of a title.
+#[must_use]
+pub const fn kind_name(kind: SubshapeKind) -> &'static str {
+    match kind {
+        SubshapeKind::Face => "Face",
+        SubshapeKind::Edge => "Edge",
+        SubshapeKind::Vertex => "Corner",
+    }
+}
+
 impl Comments {
+    /// The `Comment` tool of the Inspect group, greyed with `blocker` as its tip while it is set.
+    #[must_use]
+    pub fn tool(&self, blocker: Option<&'static str>) -> icara::Tool<CommentMessage> {
+        icara::Tool::new(
+            icara::Icon::Comment,
+            "Comment",
+            self.waiting == Some(Waiting::New),
+            blocker.is_none().then_some(CommentMessage::Tool),
+        )
+        .tip(blocker)
+        .search_names(&["note", "annotation", "remark", "review"])
+        .fit(icara::Fit::Partial)
+    }
+
     /// What the next pick in the view is for, `None` while no comment waits for one.
     #[must_use]
     pub const fn waiting(&self) -> Option<Waiting> {
@@ -232,6 +280,7 @@ impl Comments {
     ) -> iced::Task<CommentMessage> {
         self.close();
         self.waiting = None;
+        self.states.remove(&UNPOSTED);
         self.card = Some(Card::New);
         let data = cx.data;
         let shared = cx.shared.comments_mut();
@@ -511,32 +560,52 @@ impl Comments {
         threads(cx).map(|(_, thread)| (thread.id, &thread.pin))
     }
 
+    /// The pin of the comment being written, to look up with the others where the model moves it.
+    #[must_use]
+    pub fn unposted<'v, S: SharesComments>(
+        &self,
+        cx: &ViewContext<'v, S>,
+    ) -> Option<(Uuid, &'v Pin)> {
+        (self.card == Some(Card::New))
+            .then(|| cx.shared.comments().places.get(&cx.data))
+            .flatten()
+            .map(|pin| (UNPOSTED, pin))
+    }
+
     /// Whether the finished model the pins are looked up in is there.
     pub const fn set_model_ready(&mut self, ready: bool) {
         self.model_ready = ready;
     }
 
-    /// Takes what the look-up of every pin found.
+    /// Takes where the look-up found the pins. One left out stays where it was found last.
     pub fn found(&mut self, states: HashMap<Uuid, PinState>) {
-        self.states = states;
+        self.states.extend(states);
     }
 
-    /// Where the pin of `thread` was last found. A pin no finished model was asked about is
-    /// where it was put.
+    /// Where the pin of `thread` was last found.
     fn state(&self, thread: &Thread) -> PinState {
-        self.states
-            .get(&thread.id)
-            .copied()
-            .unwrap_or(match thread.pin.on {
-                Target::Whole => PinState::Document,
-                Target::Placement(_) => PinState::NotShown,
-                Target::Item { at, .. } => PinState::Found { at },
-            })
+        self.pin_state(thread.id, &thread.pin)
+    }
+
+    /// Where `pin` of `thread` was last found. A pin no finished model was asked about is where it
+    /// was put, and one on a placed part nowhere yet.
+    fn pin_state(&self, thread: Uuid, pin: &Pin) -> PinState {
+        self.states.get(&thread).copied().unwrap_or(match pin.on {
+            Target::Whole => PinState::Document,
+            Target::Item {
+                instance: None, at, ..
+            } => PinState::Found { at },
+            Target::Placement(_) | Target::Item { .. } => PinState::NotBuilt,
+        })
     }
 
     /// The point of the model the pin of `thread` sits on.
     fn place(&self, thread: &Thread) -> Option<glam::Vec3> {
-        match self.state(thread) {
+        self.pin_place(thread.id, &thread.pin)
+    }
+
+    fn pin_place(&self, thread: Uuid, pin: &Pin) -> Option<glam::Vec3> {
+        match self.pin_state(thread, pin) {
             PinState::Found { at } | PinState::Unsure { at } => Some(point(at)),
             _ => None,
         }
@@ -558,6 +627,7 @@ fn point(at: [f64; 3]) -> glam::Vec3 {
 fn pinned_kind(pin: &Pin) -> &'static str {
     match &pin.on {
         Target::Item { on, .. } if on.name.kind == SubshapeKind::Edge => "edge",
+        Target::Placement(_) => "part",
         _ => "face",
     }
 }

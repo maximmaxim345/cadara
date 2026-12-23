@@ -1,6 +1,6 @@
 //! The numbered pins over the view, and which of them the model hides.
 
-use super::{point, threads, Card, CommentMessage, Comments, SharesComments};
+use super::{threads, Card, CommentMessage, Comments, SharesComments};
 use annotations::PinState;
 use glam::Vec3;
 use icara::theme;
@@ -180,14 +180,8 @@ impl Comments {
 
     /// Where the pin of the comment being written shows.
     fn new_place<S: SharesComments>(&self, cx: &ViewContext<'_, S>) -> Option<iced::Point> {
-        if self.card != Some(Card::New) {
-            return None;
-        }
-        let annotations::Target::Item { at, .. } = cx.shared.comments().places.get(&cx.data)?.on
-        else {
-            return None;
-        };
-        on_screen(cx, point(at))
+        let (unposted, pin) = self.unposted(cx)?;
+        on_screen(cx, self.pin_place(unposted, pin)?)
     }
 
     /// Where the pin of the open card shows on the screen.

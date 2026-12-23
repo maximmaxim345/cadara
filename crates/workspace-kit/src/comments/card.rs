@@ -1,7 +1,7 @@
 //! The card of a thread: beside its pin, or as a sheet where dialogs are sheets.
 
-use super::{thread, Card, CardHelp, CommentMessage, Comments, SharesComments, FIELD};
-use annotations::{Comment, PinState, Target, Thread};
+use super::{thread, Card, CardHelp, CommentMessage, Comments, SharesComments, FIELD, UNPOSTED};
+use annotations::{Comment, Pin, PinState, Target, Thread};
 use icara::theme::{DISABLED_INK, INK, TEXT_BODY, TEXT_CAPTION, TEXT_SMALL};
 use iced::widget::{column, container, row, scrollable, space, text};
 use iced::{Element, Length};
@@ -13,6 +13,8 @@ const WIDTH: f32 = 290.0;
 const GAP: f32 = 12.0;
 /// Most height the comments of a floating card take before they scroll.
 const THREAD_HEIGHT: f32 = 260.0;
+/// Why nothing is known about a pin yet.
+const BUILDING: &str = "The model is still building";
 const DELETE_QUESTION: &str = "Delete this comment? Its text stays in the history of the project.";
 
 impl Comments {
@@ -146,6 +148,7 @@ impl Comments {
                 let pin = cx.shared.comments().places.get(&cx.data)?;
                 let mut body = column![]
                     .push(sheet.then(|| text(named(pin)).size(TEXT_SMALL).color(DISABLED_INK)))
+                    .push(self.look_up_line(cx, self.pin_state(UNPOSTED, pin), pin, None))
                     .push(self.text_field(cx, "Write a comment")?)
                     .spacing(8);
                 if !sheet {
@@ -191,7 +194,7 @@ impl Comments {
                 let named = (help.named)(&thread.pin);
                 text(named).size(TEXT_SMALL).color(DISABLED_INK)
             }))
-            .push(self.look_up_line(cx, thread, help))
+            .push(self.look_up_line(cx, self.state(thread), &thread.pin, Some(help)))
             .push(written);
         if self.deleting.is_some() {
             return Some(body.push((!sheet).then(delete_question)).into());
@@ -234,20 +237,22 @@ impl Comments {
         Some(body.into())
     }
 
-    /// What is wrong with where the pin sits, with what helps.
+    /// What is wrong with where `pin` sits, with what helps on the card of a thread, `None` on that
+    /// of a new comment.
     fn look_up_line<'a, S>(
         &self,
         cx: &ViewContext<'a, S>,
-        thread: &Thread,
-        help: CardHelp<'_>,
+        state: PinState,
+        pin: &Pin,
+        help: Option<CardHelp<'_>>,
     ) -> Option<Element<'a, CommentMessage>> {
-        let kind = super::pinned_kind(&thread.pin);
+        let kind = super::pinned_kind(pin);
         let line = |message, found| {
             let line = icara::StatusLine::warning(message);
-            if cx.read_only {
+            let Some(help) = help.filter(|_| !cx.read_only) else {
                 return line;
-            }
-            let building = (!self.model_ready).then_some("The model is still building");
+            };
+            let building = (!self.model_ready).then_some(BUILDING);
             let line = match (found, building) {
                 (false, _) => line,
                 (true, None) => line.action("Looks right", Some(CommentMessage::LooksRight)),
@@ -258,12 +263,13 @@ impl Comments {
                 Some(tip) => line.greyed_action("Pick again", tip),
             }
         };
-        let line = match self.state(thread) {
+        let line = match state {
             PinState::Found { .. } | PinState::Document => return None,
             PinState::Unsure { .. } => line(format!("This may be another {kind} now."), true),
             PinState::Gone => line(format!("Its {kind} is gone."), false),
             PinState::PartGone => line("Its part is gone.".into(), false),
             PinState::NotShown => icara::StatusLine::info(format!("Its {kind} is not shown now.")),
+            PinState::NotBuilt if !self.model_ready => icara::StatusLine::info(BUILDING),
             PinState::NotBuilt => {
                 icara::StatusLine::info(format!("Its {kind} is missing while a step fails."))
             }

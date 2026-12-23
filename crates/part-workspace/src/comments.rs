@@ -5,20 +5,16 @@ use crate::{Cx, Message, PartSession, PartWorkspace, ViewCx};
 use annotations::{PartPins, Pin, PinState, Siblings, Target};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::session_data::{Rollback, Splice};
-use modeling_module::topo::name::SubshapeKind;
-use modeling_workspace::viewport::state::ModelingViewportState;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Weak};
 use uuid::Uuid;
 use workspace::Read;
 use workspace_kit::comments::{
-    CardHelp, CommentMessage, CommentSession, Comments, SharesComments, Waiting,
+    CardHelp, CommentMessage, CommentSession, Comments, SharesComments, Waiting, ANALYSIS_TIP,
 };
 
 /// Why the part takes no comment while it is edited in place.
 const IN_PLACE_TIP: &str = "Open the part in its own tab to comment on it";
-/// Why no pick can go to a comment while Section or Measure takes them.
-const ANALYSIS_TIP: &str = "Close Section or Measure first";
 
 /// What decides where the pins sit, to look them up again only when it changed.
 #[derive(Debug)]
@@ -61,25 +57,12 @@ impl SharesComments for PartSession {
 
 /// The face or edge picked last in the view as shown, at the point clicked on it.
 fn picked_pin(cx: &ViewCx<'_>) -> Option<Pin> {
-    let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
-    let view = &state.view;
-    let pick = view
-        .selected
-        .iter()
-        .filter(|pick| matches!(pick.kind, SubshapeKind::Face | SubshapeKind::Edge))
-        .max_by_key(|pick| view.last_pick.as_ref() == Some(&pick.name))?;
-    let at = view
-        .clicked
-        .as_ref()
-        .filter(|(name, _)| *name == pick.name)
-        .map_or(pick.fingerprint.centroid, |(_, at)| {
-            at.to_array().map(f64::from)
-        });
+    let (on, at) = workspace_kit::comments::picked_item(cx.viewport)?;
     Some(Pin {
         data: cx.data,
         on: Target::Item {
             instance: None,
-            on: Box::new(pick.reference()),
+            on: Box::new(on),
             at,
             numbered: Siblings::default(),
             holes: Siblings::default(),
@@ -93,11 +76,7 @@ pub fn named(cx: &ViewCx<'_>, pin: &Pin) -> String {
     let Target::Item { on, .. } = &pin.on else {
         return "Whole document".into();
     };
-    let kind = match on.name.kind {
-        SubshapeKind::Face => "Face",
-        SubshapeKind::Edge => "Edge",
-        SubshapeKind::Vertex => "Corner",
-    };
+    let kind = workspace_kit::comments::kind_name(on.name.kind);
     PartWorkspace::step(cx, on.name.step)
         .map_or_else(|| kind.into(), |step| format!("{kind} of {}", step.name))
 }
@@ -267,17 +246,7 @@ impl PartWorkspace {
         blocker: Option<&'static str>,
     ) -> icara::Tool<Message> {
         let blocker = cx.in_place.map(|_| IN_PLACE_TIP).or(blocker);
-        icara::Tool::new(
-            icara::Icon::Comment,
-            "Comment",
-            self.comments.waiting() == Some(Waiting::New),
-            blocker
-                .is_none()
-                .then_some(Message::Comment(CommentMessage::Tool)),
-        )
-        .tip(blocker)
-        .search_names(&["note", "annotation", "remark", "review"])
-        .fit(icara::Fit::Partial)
+        self.comments.tool(blocker).map(Message::Comment)
     }
 
     /// What the bar offers beside a pick while a new comment waits for one.
