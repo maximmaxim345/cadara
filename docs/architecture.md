@@ -650,9 +650,10 @@ with each other, so touching ones keep the wall between them. A step with
 before that flag gives them as one, since the two ways name faces and edges
 differently. `src/walk/touching.rs` checks the merged result and its volume
 against what the solids and the tool fill together, and takes the other way
-when the first is unsound. It measures with `Shape::accurate_volume`, since
-`Shape::volume` can be off by 1% on a twisted sweep. Failures are data:
-`WalkState::fail` pushes a `StepError`.
+when the first is unsound. `subtract_from_body` cuts touching solids as one
+argument and each on its own only when that check fails. The check measures
+with `Shape::accurate_volume`, since `Shape::volume` can be off by 1% on a
+twisted sweep. Failures are data: `WalkState::fail` pushes a `StepError`.
 
 **The walk cache.** `WalkCache` (`src/walk/cache.rs`) keeps one chain of
 `Link`s per part: for each step of the part's last walk, the resolved step,

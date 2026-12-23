@@ -802,6 +802,28 @@ impl<'a> WalkState<'a> {
             self.measured_volume = Some((self.body.clone(), volume));
             return Ok(());
         }
+        if targets
+            .iter()
+            .any(|target| touching::may_touch(&target.solids()))
+        {
+            let judge = touching::Judge {
+                reached: &reached,
+                untouched: &untouched,
+                expected: touching::Expected::after_cut(&reached, tools),
+            };
+            let (made, sound) = touching::Ways {
+                plain: || cut(None),
+                alone: || cut_from(&reached, None),
+                alone_first: false,
+            }
+            .sound(&body, &judge)?;
+            if !sound {
+                self.warn_of_unsound(step);
+            }
+            self.preview_cuts(step, tools);
+            self.take_made(names, made);
+            return Ok(());
+        }
         let (op, result) = cut(None)?;
         self.preview_cuts(step, tools);
         self.names.merge(names);

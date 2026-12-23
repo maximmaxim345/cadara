@@ -204,6 +204,12 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   fail." While a handle of the Add is dragged, the bodies are fused as one
   shape and the check waits for the release. A Coil has its own check and
   fails in place of that (`coil.md`).
+- A cut over bodies that touch each other checks what it left the same way,
+  against the volume of the bodies without the tool. When that fails, every
+  body is cut on its own, and when that fails too, the first result stays
+  with the same warning. A cutting Coil only has its own check, and fails
+  when that refuses the bodies cut as one shape. A cut that leaves nothing
+  of the model fails, also when the bodies touch.
 
 ## Revolve extent
 

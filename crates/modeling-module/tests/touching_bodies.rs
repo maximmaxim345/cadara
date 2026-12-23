@@ -1,10 +1,11 @@
-//! Steps adding to two bodies that touch each other.
+//! Steps adding to and cutting two bodies that touch each other.
 
 mod common;
 
 use common::{add, rect_sketch, saved_before_joining, saved_part};
 use modeling_module::operation::coil::{Coil, CoilSection, CoilSize};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::operation::hole::{Hole, HoleKind};
 use modeling_module::operation::loft::Loft;
 use modeling_module::operation::pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::revolve::{Revolve, RevolveExtent};
@@ -13,14 +14,16 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::sweep::{CurveChain, Sweep};
 use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::PersistentData;
+use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
+use modeling_module::step_error::{ProfileError, StepError, WalkError};
 use occara::shape::Shape;
 use std::f64::consts::{PI, TAU};
 use uuid::Uuid;
 
 const NEW: ExtrudeMode = ExtrudeMode::NewBody;
 const ADD: ExtrudeMode = ExtrudeMode::Add;
+const CUT: ExtrudeMode = ExtrudeMode::Subtract;
 
 /// How close two faces lie that count as one wall seen from both sides.
 const FLUSH: f64 = 2.5e-5;
@@ -367,14 +370,8 @@ fn an_add_no_fuse_gets_right_says_so() {
     }
 }
 
-/// `data/touching-bodies.log` holds two boxes side by side and a narrower slab across their seam, written by
-/// main at 1b8a3654a, which built the counts and names below.
-#[test]
-fn a_part_saved_before_joining_builds_and_names_as_before() {
-    let pd = saved_part(include_bytes!("data/touching-bodies.log"));
-    let built = pd.build();
-    assert!(built.warnings.is_empty(), "{:?}", built.warnings);
-    assert!(built.shape.has_two_sided_face(FLUSH));
+/// How many solids, faces and edges `built` has, and a hash of the names of its faces and edges.
+fn counts_and_names(built: &BuiltModel) -> (usize, usize, usize, u64) {
     let edges = built.shape.edges().map(|edge| Shape::from_edge(&edge));
     let mut names: Vec<String> = built
         .shape
@@ -391,14 +388,55 @@ fn a_part_saved_before_joining_builds_and_names_as_before() {
         .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
             (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
         });
-    assert_eq!(
-        (
-            built.shape.solids().len(),
-            built.shape.faces().count(),
-            built.shape.edges().count(),
-            hash
+    (
+        built.shape.solids().len(),
+        built.shape.faces().count(),
+        built.shape.edges().count(),
+        hash,
+    )
+}
+
+/// `pd` built, which has to give sound `solids` of `volume` altogether and nothing to warn of.
+fn gives(pd: &PersistentData, solids: usize, volume: f64) {
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert!(built.warnings.is_empty(), "{:?}", built.warnings);
+    assert!(built.shape.is_valid());
+    assert_eq!(built.shape.solids().len(), solids);
+    let made = built.shape.volume();
+    assert!((made - volume).abs() < 1e-6 * volume, "{made} vs {volume}");
+}
+
+#[test]
+fn a_cut_across_two_touching_boxes_of_unlike_height_lowers_both() {
+    let mut pd = PersistentData::default();
+    block(&mut pd, 1, (0.0, 0.0), (2.0, 2.0), (0.0, 2.0), NEW);
+    block(&mut pd, 3, (2.0, 0.0), (4.0, 2.0), (0.0, 3.0), NEW);
+    block(&mut pd, 5, (-1.0, 0.0), (5.0, 2.0), (1.0, 3.0), CUT);
+    gives(&pd, 2, 8.0);
+}
+
+#[test]
+fn a_cut_across_the_tops_of_two_tangent_pins_lowers_both() {
+    let mut pd = two_pins();
+    block(&mut pd, 5, (0.0, -0.5), (4.0, 2.5), (1.0, 2.0), CUT);
+    gives(&pd, 2, 2.0 * PI);
+}
+
+#[test]
+fn a_cut_around_two_tangent_pins_fails_as_it_leaves_nothing() {
+    let mut pd = two_pins();
+    block(&mut pd, 5, (0.0, -0.5), (4.0, 2.5), (0.0, 2.0), CUT);
+    let errors = pd.build().errors;
+    assert!(
+        matches!(
+            errors.as_slice(),
+            [StepError {
+                error: WalkError::Profile(ProfileError::RemovesBody),
+                ..
+            }]
         ),
-        (1, 17, 41, 0xc80c_46c2_bce7_ffae)
+        "{errors:?}"
     );
 }
 
@@ -435,6 +473,78 @@ fn a_handle_drag_leaves_the_check_to_the_release() {
     block(&mut lost, 5, (1.0, 0.0), (3.0, 2.0), (2.0, 3.0), ADD);
     assert_eq!(draft_warnings(two_boxes(1.0), &lost, true), 0);
     assert_eq!(draft_warnings(two_boxes(1.0), &lost, false), 0);
+}
+
+#[test]
+fn a_hole_on_the_seam_of_two_touching_boxes_drills_both() {
+    let mut pd = two_boxes(0.0);
+    add(
+        &mut pd,
+        5,
+        ModelingOperation::Hole(Hole {
+            plane: SketchPlane::World(Plane::XY),
+            centers: vec![Point2D::new(2.0, 1.0)],
+            kind: HoleKind::Simple { diameter: 0.4 },
+            extent: ExtrudeExtent::ThroughAll,
+            points: None,
+            references: Vec::new(),
+            drill: None,
+        }),
+    );
+    gives(&pd, 2, 16.0 - 0.08 * PI);
+}
+
+/// `Shape::volume` is off by 1% on what this cut leaves, which once passed for a wrong cut.
+#[test]
+fn a_twisted_cut_into_two_tangent_pins_keeps_the_names_it_had() {
+    let mut pd = two_pins();
+    let profile = rect_sketch(plane(1.0), 500, (1.2, 0.2), (2.0, 1.1));
+    add(&mut pd, 5, ModelingOperation::Sketch(profile));
+    let mut path = line_sketch(1.0, 600, (2.0, 1.0), (5.0, 1.0));
+    let (sin, cos) = sketch_solver::math::sin_cos(0.5);
+    let start = SketchPoint {
+        pos: Point2D::new(5.0 - 3.0 * cos, 1.0 + 3.0 * sin),
+        fixed: false,
+    };
+    path.points.push((Uuid::from_u128(603), start));
+    path.entities = vec![(
+        Uuid::from_u128(602),
+        SketchEntity::Arc {
+            center: Uuid::from_u128(601),
+            start: Uuid::from_u128(603),
+            end: Uuid::from_u128(600),
+        },
+    )];
+    add(&mut pd, 6, ModelingOperation::Sketch(path));
+    add(
+        &mut pd,
+        7,
+        ModelingOperation::Sweep(Sweep {
+            profile_sketch: Uuid::from_u128(5),
+            path_sketch: Uuid::from_u128(6),
+            path: vec![Uuid::from_u128(602)],
+            chain: true,
+            mode: CUT,
+            start_on_profile: true,
+            twist: 0.6,
+            ..Sweep::default()
+        }),
+    );
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert!(built.warnings.is_empty(), "{:?}", built.warnings);
+    assert_eq!(counts_and_names(&built), (2, 13, 27, 0x0d9b_a40a_87ef_320a));
+}
+
+/// `data/touching-bodies.log` holds two boxes side by side and a narrower slab across their seam, written by
+/// main at 1b8a3654a, which built the counts and names below.
+#[test]
+fn a_part_saved_before_joining_builds_and_names_as_before() {
+    let pd = saved_part(include_bytes!("data/touching-bodies.log"));
+    let built = pd.build();
+    assert!(built.warnings.is_empty(), "{:?}", built.warnings);
+    assert!(built.shape.has_two_sided_face(FLUSH));
+    assert_eq!(counts_and_names(&built), (1, 17, 41, 0xc80c_46c2_bce7_ffae));
 }
 
 #[test]

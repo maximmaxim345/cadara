@@ -21,7 +21,7 @@ pub(super) fn share_argument(reached: &[Shape], arguments: Option<&Arguments>) -
     )
 }
 
-fn may_touch(solids: &[Shape]) -> bool {
+pub(super) fn may_touch(solids: &[Shape]) -> bool {
     if solids.len() < 2 {
         return false;
     }
@@ -45,10 +45,18 @@ pub(super) fn copies(shapes: &[Shape]) -> Option<Vec<Shape>> {
     shapes.iter().map(|shape| shape.deep_copy().ok()).collect()
 }
 
+/// The volume of each of `solids`, `None` when the kernel can't measure one.
+fn volumes(solids: &[Shape]) -> Option<Vec<f64>> {
+    solids.iter().map(Shape::accurate_volume).collect()
+}
+
 /// The volume a boolean should give.
 pub(super) struct Expected {
     volume: f64,
-    slack: f64,
+    /// The volume of the bodies, which the rounding of the measured one grows with.
+    whole: f64,
+    /// The smallest volume that going wrong can lose or double.
+    least: f64,
 }
 
 impl Expected {
@@ -61,12 +69,8 @@ impl Expected {
         }
         let pieces = copies(pieces)?;
         let boxes: Vec<BoundingBox> = pieces.iter().map(Shape::bounding_box).collect();
-        let volumes = bodies
-            .iter()
-            .chain(&pieces)
-            .map(Shape::accurate_volume)
-            .collect::<Option<Vec<f64>>>()?;
-        let whole: f64 = volumes.iter().sum();
+        let sizes = [volumes(&bodies)?, volumes(&pieces)?].concat();
+        let whole: f64 = sizes.iter().sum();
         let mut volume = whole;
         for body in &bodies {
             let bounds = body.bounding_box();
@@ -78,21 +82,54 @@ impl Expected {
                 volume -= body.intersect_op(piece).shape().ok()?.accurate_volume()?;
             }
         }
-        // A boolean that goes wrong loses or doubles whole pieces of a solid, so the smallest one counts.
-        let smallest = volumes.into_iter().fold(f64::INFINITY, f64::min);
         Some(Self {
             volume,
-            slack: (smallest * SHARED_TOLERANCE).max(whole * ROUNDING),
+            whole,
+            least: sizes.into_iter().fold(f64::INFINITY, f64::min),
+        })
+    }
+
+    /// What is left of the `reached` solids, each counted on its own, with the `tools` cut out.
+    pub(super) fn after_cut(reached: &[Shape], tools: &[Shape]) -> Option<Self> {
+        let bodies = copies(reached)?;
+        let pieces = copies(&tools.iter().flat_map(Shape::solids).collect::<Vec<_>>())?;
+        let boxes: Vec<BoundingBox> = pieces.iter().map(Shape::bounding_box).collect();
+        let (whole, tools) = (volumes(&bodies)?, volumes(&pieces)?);
+        let least = whole
+            .iter()
+            .chain(&tools)
+            .copied()
+            .fold(f64::INFINITY, f64::min);
+        let whole: f64 = whole.iter().sum();
+        let mut volume = whole;
+        for body in &bodies {
+            let bounds = body.bounding_box();
+            let near: Vec<Shape> = pieces
+                .iter()
+                .zip(&boxes)
+                .filter(|(_, piece)| !boxes_apart(&bounds, piece))
+                .map(|(piece, _)| piece.clone())
+                .collect();
+            if !near.is_empty() {
+                volume -= body
+                    .intersect_all_op(&near)
+                    .shape()
+                    .ok()?
+                    .accurate_volume()?;
+            }
+        }
+        Some(Self {
+            volume,
+            whole,
+            least,
         })
     }
 
     /// Whether `solids` have the expected volume, `None` when the kernel can't measure them.
     fn met_by(&self, solids: &[Shape]) -> Option<bool> {
-        let volume = solids
-            .iter()
-            .map(Shape::accurate_volume)
-            .sum::<Option<f64>>()?;
-        Some((volume - self.volume).abs() <= self.slack)
+        let slack = (self.least * SHARED_TOLERANCE).max(self.whole * ROUNDING);
+        let volume: f64 = volumes(solids)?.iter().sum();
+        Some((volume - self.volume).abs() <= slack)
     }
 }
 
@@ -116,6 +153,12 @@ impl Judge<'_> {
         self.expected
             .as_ref()
             .map_or(Some(true), |expected| expected.met_by(&solids))
+    }
+
+    fn expects_nothing(&self) -> bool {
+        self.expected
+            .as_ref()
+            .is_some_and(|expected| expected.met_by(&[]) == Some(true))
     }
 }
 
@@ -141,14 +184,12 @@ impl<P, A> Ways<P, A> {
         P: Fn() -> Result<(H, Shape), E>,
         A: Fn() -> Result<(H, Shape), E>,
     {
-        let alone = || {
-            (self.alone)()
-                .ok()
-                .map(|made| Made::new(made, before))
-                .filter(|made| judge.sound(&made.body) == Some(true))
-        };
+        let alone = || (self.alone)().map(|made| Made::new(made, before));
         if self.alone_first {
-            if let Some(made) = alone() {
+            if let Some(made) = alone()
+                .ok()
+                .filter(|made| judge.sound(&made.body) == Some(true))
+            {
                 return Ok((made, true));
             }
         }
@@ -160,8 +201,11 @@ impl<P, A> Ways<P, A> {
             return plain.map(|made| (made, true));
         }
         if !self.alone_first {
-            if let Some(made) = alone() {
-                return Ok((made, true));
+            match alone() {
+                Ok(made) if judge.sound(&made.body) == Some(true) => return Ok((made, true)),
+                // A cut that should leave nothing fails, whatever the plain one left standing.
+                Err(error) if judge.expects_nothing() => return Err(error),
+                _ => {}
             }
         }
         plain.map(|made| (made, false))
