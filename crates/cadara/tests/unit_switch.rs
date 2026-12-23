@@ -125,21 +125,21 @@ fn rows_keep_the_unit_their_numbers_are_read_in() {
             &mut part,
             &[
                 "30 mm",
-                "= 1.181 in",
+                "= 1.1811 in",
                 "(width / 2) mm",
-                "= 0.591 in",
+                "= 0.5906 in",
                 "20 mm",
-                "= 0.787 in",
+                "= 0.7874 in",
                 "2 mm + 3 mm",
             ],
             &["30 in", "20 in", "30"],
         );
         part.msg("undo");
-        assert_shows(&mut part, &millimeters, &["30 in", "= 1.181 in"]);
+        assert_shows(&mut part, &millimeters, &["30 in", "= 1.1811 in"]);
         part.msg("redo");
-        assert_shows(&mut part, &["30 mm", "= 1.181 in"], &["30 in"]);
+        assert_shows(&mut part, &["30 mm", "= 1.1811 in"], &["30 in"]);
         part.msg("units:mm");
-        assert_shows(&mut part, &millimeters, &["30 in", "= 1.181 in"]);
+        assert_shows(&mut part, &millimeters, &["30 in", "= 1.1811 in"]);
     }
 }
 
@@ -329,10 +329,10 @@ fn a_number_under_a_written_one_says_the_unit_it_gets() {
 fn every_text_without_a_name_is_in_the_new_unit() {
     let mut part = block(&["width=30"], "width");
     part.msg("units:in");
-    let line = "Stored as (1/2) in, as older steps take a length here.";
+    let line = "Stored as 1/2 in, as older steps take a length here.";
     type_row(&mut part, "width", "1/2", Some(line));
     assert_height(&part, 12.7);
-    assert_shows(&mut part, &["(1/2) in", "= 0.5 in"], &[]);
+    assert_shows(&mut part, &["1/2 in", "= 0.5 in"], &[]);
     let line = "Stored as (1 + 1) in, as older steps take a length here.";
     type_row(&mut part, "width", "1 + 1", Some(line));
     assert_height(&part, 50.8);
@@ -345,12 +345,12 @@ fn every_text_without_a_name_is_in_the_new_unit() {
 fn a_parameter_read_by_another_alone_keeps_its_unit() {
     let mut part = block(&["width=30", "total=width + 3 mm"], "10");
     part.msg("units:in");
-    assert_shows(&mut part, &["30 mm", "= 1.181 in"], &["30 in"]);
+    assert_shows(&mut part, &["30 mm", "= 1.1811 in"], &["30 in"]);
     let line = "Stored as 2 in, as older steps take a length here.";
     type_row(&mut part, "width", "2", Some(line));
     assert_shows(
         &mut part,
-        &["2 in", "width + 3 mm", "= 2.118 in"],
+        &["2 in", "width + 3 mm", "= 2.1181 in"],
         &["2 mm"],
     );
 }
@@ -359,7 +359,7 @@ fn a_parameter_read_by_another_alone_keeps_its_unit() {
 fn a_formula_typed_into_a_row_says_what_older_steps_read() {
     let mut part = block(&["width=30", "half=width / 2 + 1"], "half");
     part.msg("units:in");
-    assert_shows(&mut part, &["(width / 2 + 1) mm", "= 0.63 in"], &[]);
+    assert_shows(&mut part, &["(width / 2 + 1) mm", "= 0.6299 in"], &[]);
     let note = "Without a unit older steps read this as 17 mm.";
     type_row(&mut part, "half", "width / 2 + 2", Some(note));
     assert_height(&part, 17.0);
@@ -400,7 +400,7 @@ fn a_part_whose_formulas_an_older_app_rewrote_names_the_unit_it_reads() {
     part.msg("openparams");
     assert_shows(
         &mut part,
-        &["30 mm", "= 1.181 in", "(width / 2) mm", "= 0.591 in", "2"],
+        &["30 mm", "= 1.1811 in", "(width / 2) mm", "= 0.5906 in", "2"],
         &["30 in", "2 in"],
     );
 
@@ -446,7 +446,7 @@ fn a_placed_part_reads_an_override_in_its_units() {
         shell.workspace_msg("cancel");
         shell.settle();
     };
-    note(&mut shell, "= 2 in, in Untitled 1: 1.181 in");
+    note(&mut shell, "= 2 in, in Untitled 1: 1.1811 in");
 
     // Back in millimeters the part keeps the 2 inches of its placement.
     shell.msg("opendoc:0");
