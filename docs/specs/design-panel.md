@@ -219,7 +219,12 @@ Sections and Parameters panels of an Assembly.
   else on the first. Up and Down go from row to row and to the panel's own
   buttons, like its title with the chevron, `+ Parameter` or `+ Insert`.
   Home and End go to the first and last. The list scrolls along.
-- A row that gets the ring is selected, as by a click.
+- Tab and F6 only pass a row: it shows the ring, and what is selected in the
+  panels and picked in the view stays. Up, Down, Home and End select the row
+  they lead to, as by a click, also where the ring can't go further. In the
+  list of a dialog, like the Insert picker, Tab selects the row too.
+- Space, Enter, the menu keys, F2, Delete and H act on the row with the ring
+  and select it first, whatever was selected before.
 - Enter does what a double-click does: it edits a step, joint, section or
   parameter, renames a part of a Part and opens a part placed in an Assembly.
 - Space, Shift+F10 and the Menu key open the row's menu under it with the ring
@@ -233,8 +238,9 @@ Sections and Parameters panels of an Assembly.
   with the row after it.
 - While a dialog's field takes rows, like Combine or a Pattern, the ring only
   passes the rows, and Space and Enter pick them. While Measure is open the
-  same holds for the Parts rows, and the ring still selects in the Design tree.
-- Esc takes the ring and leaves the row selected.
+  same holds for the Parts rows, and the arrow keys still select in the Design
+  tree.
+- Esc takes the ring and leaves what is selected.
 - After a click in the Design tree its keys work as above without a ring, and
   Space opens the tool search. After a click in Parts F2 and H do.
 - Moving a step stays a drag.

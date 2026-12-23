@@ -2,6 +2,7 @@
 #![cfg(debug_driver)]
 
 use cadara_lib::harness::{ShellHarness, WorkspaceHarness};
+use iced::Point;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// Keeps the tests of this file from running at the same time in one process.
@@ -34,6 +35,31 @@ fn saved(document: usize) -> ShellHarness {
     shell.msg(&format!("opendoc:{document}"));
     shell.settle();
     shell
+}
+
+/// The part of `tests/data/edit-in-place` from above with its top face picked in the view.
+fn with_a_picked_face() -> ShellHarness {
+    let mut shell = saved(0);
+    shell.workspace_msg("view:top");
+    shell.workspace_msg("fit");
+    shell.settle();
+    shell.click_view(Point::new(720.0, 480.0));
+    assert!(line(&shell, "selected:").contains("Face"));
+    shell
+}
+
+/// Tab and F6 onto a row of each panel, which leaves what is selected and picked.
+fn pass_the_rows(shell: &mut ShellHarness, step: &str) {
+    let selected =
+        |shell: &ShellHarness| ["suggestions:", "parameters:"].map(|name| line(shell, name));
+    let before = selected(shell);
+    for key in ["Tab", "F6"] {
+        for row in [step, "Part 1", "thickness"] {
+            until(shell, key, row);
+            shell.ui_frame();
+            assert_eq!(selected(shell), before, "{key} to {row}");
+        }
+    }
 }
 
 /// Presses `key` until the ring is on `name`.
@@ -159,8 +185,72 @@ fn esc_takes_only_the_ring_and_leaves_the_row_selected() {
     let _serial = serial();
     let mut shell = part();
     until(&mut shell, "Tab", "Datum 1");
+    shell.ui_key("ArrowDown");
     shell.ui_key("Escape");
     assert_eq!(shell.ui_ring(), None);
+    shell.ui_key("Delete");
+    assert_eq!(datums(&shell), ["Datum 1", "Datum 3"]);
+}
+
+#[test]
+fn tab_and_f6_pass_a_row_and_leave_the_picked_face() {
+    let _serial = serial();
+    let mut shell = with_a_picked_face();
+    pass_the_rows(&mut shell, "Extrude 1");
+    until(&mut shell, "Tab", "thickness");
+    shell.ui_key("ArrowUp");
+    shell.ui_key("ArrowDown");
+    shell.ui_frame();
+    assert_eq!(shell.ui_ring().as_deref(), Some("thickness"));
+    let parameters = line(&shell, "parameters:");
+    assert!(parameters.contains("Some(\"thickness\")"), "{parameters}");
+}
+
+#[test]
+fn tab_and_f6_select_no_row_and_an_arrow_does() {
+    let _serial = serial();
+    let mut shell = saved(0);
+    let nothing = line(&shell, "suggestions:");
+    pass_the_rows(&mut shell, "Sketch 1");
+    until(&mut shell, "Tab", "Sketch 1");
+    shell.ui_key("ArrowDown");
+    shell.ui_key("ArrowUp");
+    shell.ui_frame();
+    assert_eq!(shell.ui_ring().as_deref(), Some("Sketch 1"));
+    assert_ne!(line(&shell, "suggestions:"), nothing);
+}
+
+#[test]
+fn enter_on_a_passed_step_edits_that_step() {
+    let _serial = serial();
+    let mut shell = with_a_picked_face();
+    until(&mut shell, "Tab", "Extrude 1");
+    shell.ui_key("Enter");
+    assert!(line(&shell, "draft:").contains("Extrude 1"));
+}
+
+#[test]
+fn delete_and_the_menu_act_on_a_passed_row_and_not_on_the_selected_one() {
+    let _serial = serial();
+    for key in ["Delete", "Space", "Menu"] {
+        let mut shell = saved(1);
+        shell.workspace_msg("part:1");
+        until(&mut shell, "Tab", "Revolute 1");
+        shell.ui_key(key);
+        if key != "Delete" {
+            until(&mut shell, "ArrowDown", "Delete");
+            shell.ui_key("Enter");
+        }
+        assert!(!shell.shows_text("Revolute 1"), "{key}");
+        until(&mut shell, "Tab", "Untitled 1 (2)");
+    }
+}
+
+#[test]
+fn delete_on_a_passed_step_takes_that_step() {
+    let _serial = serial();
+    let mut shell = part();
+    until(&mut shell, "Tab", "Datum 1");
     shell.ui_key("Delete");
     assert_eq!(datums(&shell), ["Datum 2", "Datum 3"]);
 }
@@ -256,11 +346,11 @@ fn a_parameter_is_edited_and_deleted_with_the_ring() {
     let _serial = serial();
     let mut shell = saved(0);
     until(&mut shell, "Tab", "thickness");
-    assert!(line(&shell, "parameters:").contains("thickness"));
     let fields = shell.field_count();
     shell.ui_key("Enter");
     assert_eq!(shell.field_count(), fields + 2);
     shell.ui_key("Escape");
+    assert!(line(&shell, "parameters:").contains("thickness"));
     until(&mut shell, "F6", "thickness");
     shell.ui_key("Delete");
     assert!(shell.shows_text("Cancel"), "a step uses it");

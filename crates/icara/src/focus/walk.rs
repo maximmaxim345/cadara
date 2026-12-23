@@ -578,6 +578,14 @@ impl Walk {
 
     /// Where the arrow or end `key` moves the ring in its menu or its row, `None` outside both.
     pub(super) fn along(&self, key: Named) -> Option<Place> {
+        let place = self.place_along(key)?;
+        Some(Place {
+            along: true,
+            ..place
+        })
+    }
+
+    fn place_along(&self, key: Named) -> Option<Place> {
         let ring = self.ring()?;
         let area = self.stops[ring].area?;
         if self.areas[area].area == Area::Menu {
@@ -711,6 +719,7 @@ impl Walk {
                 last: self.last(index),
             }),
             reached: Reached { number },
+            along: false,
             select: false,
             stops: 0,
             scrolls: 0,
@@ -869,6 +878,8 @@ impl Walk {
 pub struct Place {
     to: Option<Target>,
     reached: Reached,
+    /// An arrow key moves the ring, which chooses a row it reaches.
+    along: bool,
     /// Only selects the text of the field to reach, a second pass since taking the focus undoes it.
     select: bool,
     /// How many stops and scrollables were visited, counted as [`Walk`] counts them.
@@ -893,6 +904,7 @@ impl Place {
         Self {
             to: None,
             reached: Reached { number: None },
+            along: false,
             select: false,
             stops: 0,
             scrolls: 0,
@@ -963,6 +975,7 @@ impl Operation<Reached> for Place {
             let reached = self.next_stop();
             if !self.select {
                 mark.ring = reached;
+                mark.came_along = reached && (mark.came_along || self.along);
             }
             self.inside = true;
         } else if state.is::<EndOfStop>() {

@@ -1000,11 +1000,11 @@ fn next_frame(page: &mut Page<impl Fn() -> Element<'static, &'static str>>) -> V
 fn a_list_starts_on_its_selected_row_and_arrows_select() {
     let (mut page, selected) = lists(false);
     assert_eq!(page.step(Direction::Forward).as_deref(), Some("One"));
-    assert_eq!(next_frame(&mut page), ["select"]);
-    assert!(next_frame(&mut page).is_empty(), "once");
+    assert!(next_frame(&mut page).is_empty(), "Tab only passes it");
     page.key(Named::ArrowDown);
     assert_eq!(page.ring().as_deref(), Some("Two"));
     assert_eq!(next_frame(&mut page), ["select"]);
+    assert!(next_frame(&mut page).is_empty(), "once");
     page.key(Named::ArrowUp);
     page.key(Named::ArrowUp);
     assert_eq!(page.ring().as_deref(), Some("Title"));
@@ -1052,8 +1052,11 @@ fn a_row_keeps_the_keys_of_rows_from_the_page_unless_the_page_selected_it() {
         });
         page.step(Direction::Forward);
         next_frame(&mut page);
+        // The first of them selects a row that Tab only passed.
+        let mut selects = if leaves { vec!["select"] } else { Vec::new() };
         for key in [Named::F2, Named::Delete, Named::Backspace] {
-            assert_eq!(page.send(press(key, false), None), (Vec::new(), status));
+            let sent = page.send(press(key, false), None);
+            assert_eq!(sent, (std::mem::take(&mut selects), status));
         }
         assert_eq!(page.send(hide.clone(), None), (Vec::new(), status));
         let other = page.send(press(Named::F6, false), None).1;

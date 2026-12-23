@@ -304,8 +304,8 @@ impl<'a, Message> TreeRow<'a, Message> {
         self
     }
 
-    /// Leaves F2, H, Delete and Backspace to the page, for a row the page has selected when it gets
-    /// the ring.
+    /// Leaves F2, H, Delete and Backspace to the page, for a row the page has selected once such a
+    /// key acts on it.
     #[must_use]
     pub const fn leaves_keys(mut self) -> Self {
         self.leaves_keys = true;
@@ -628,7 +628,7 @@ impl<'a, Message: Clone + 'a> From<TreeRow<'a, Message>> for Element<'a, Message
         crate::focus::stop(content, name, crate::focus::Role::Row)
             .active(row.selected)
             .on_press_maybe(open)
-            .on_ring_maybe(select)
+            .on_choose_maybe(select)
             .on_menu_maybe(menu.map(|menu| move |at| menu(at)))
             .leaves_keys(row.leaves_keys)
             .on_key(move |key| on_key.as_ref().and_then(|on_key| on_key(key)))
