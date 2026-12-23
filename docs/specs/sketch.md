@@ -668,7 +668,17 @@ Extrude flow B, tool first:
   expression, so a flipped Distance chosen again after To next still runs
   the other way. Until a mode is picked, the mode follows the new sign like
   in Fusion, so a Flip into the body cuts and a Flip out of it adds.
-  Picking Add or Subtract keeps the depth's direction.
+  Picking Add or Subtract keeps the depth's direction, except for a
+  Distance cut of a new step:
+- Picking Subtract for a new step whose Distance runs away from the body,
+  like a sketch on a face extruded outward, turns the depth around into the
+  body, as part of the same undo step, when the cut removes nothing as it
+  runs and removes something the other way (`StepTool::may_turn_cut`). Flip
+  then shows pressed. A depth typed without a minus after that runs into the
+  body too, picking Add or New body turns the depth back out, and an Accept
+  pressed before the build of the cut lands waits for it. Once the user
+  pressed Flip, or dragged the depth of a cut, the depth stays as it is, and
+  so does the depth of a step opened again.
 - Flip on To next is pressed while the extrude runs against the profile
   normal, also when it found the body there without a press. A press looks
   the other way first, so a sketch between two walls reaches either, and
@@ -753,7 +763,8 @@ Extrude flow B, tool first:
   body end where the profile first meets the body.
 - An extrude that changes nothing says so in its dialog: "This cut removes
   nothing." and "This adds nothing.", for Distance followed by a pointer to
-  Flip once a mode is picked. While the depth's sign sets the mode, an add
+  Flip once a mode is picked, for a cut only when it removes something the
+  other way. While the depth's sign sets the mode, an add
   points to Subtract and a Distance cut to Flip, then Subtract, since the
   flipped depth adds. A To next that adds nothing points to Flip when it
   adds something the other way.
