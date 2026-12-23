@@ -245,6 +245,10 @@ before it reads as false. The dialog doesn't show it, and changing a saved
 loft leaves it as it was, so no saved loft changes its shape
 (`saved-format.md` section 11).
 
+And `makes_planes: bool`, handled the same way: every new Loft has it set, one
+saved before it reads as false and keeps the splines its flat sides were made
+of.
+
 `start` and `end` are `LoftEnd::Free` or `LoftEnd::Tangent { weight }`,
 changed by `LoftChange::SetStart` and `LoftChange::SetEnd`, read as free when
 missing and left out while free. A tangent end holds no reference to a face, it
@@ -343,6 +347,34 @@ sections, whose slope at a tangent end comes from the face beside it.
   loft is built with it before it is named.
 - Then it is checked for crossing itself, as a closed loft is. Its faces have the
   names of the same loft with free ends.
+
+The kernel makes every side a spline surface, also one that is flat. A fillet
+between two of those is a spline too, and a Shell over it can run without end.
+So with `makes_planes`, `FlatSides` in occara puts the flat sides on planes as
+the last thing the Loft step does to its own solid, whichever way it was built,
+closed, tangent and along a centerline too. Later steps then see a flat face: a
+fillet between two of them is a cylinder, and a sketch can lie on one.
+
+- A side is flat when no pole of its surface lies more than 1e-7 mm, the
+  kernel's own tolerance, off the plane through the poles furthest apart.
+  Sides that are meant to be flat lie within 1e-14 mm of it and the next ones
+  more than 1e-3 mm off, so nothing comes near the limit. Every other side stays
+  the surface it was.
+- A flat side that folds back over itself, as where a section lies lower than the
+  one before it, keeps its spline too. On a plane its outline would run back
+  on itself, which the kernel lets pass as valid.
+- The edge between two flat faces becomes a line when it is straight, between
+  the same corners. All other edges are kept, a bent one between a flat side and
+  its section too. A flat side and the side beside it share the edge they
+  shared before, so nothing is sewn and no gap can open.
+- A flat ring, as between two circles on one plane, loses its seam, and a flat
+  side that ends at a point loses its edge without length there, since a plane
+  has neither. All other faces, edges and corners keep their names.
+- With `Add`, a flat side level with a side of the body becomes one face with
+  it, as an extrude's does, and so do flat sides of the loft itself that lie on
+  one plane.
+- When the kernel finds the solid with planes invalid, the step keeps the one
+  with splines.
 
 With a centerline the loft builds with `BRepOffsetAPI_MakePipeShell` along
 it, one section per sketch in loft order, instead of

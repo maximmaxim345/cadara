@@ -7,6 +7,10 @@ use std::hash::{Hash, Hasher};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "what a loft does is chosen one by one and saved like that"
+)]
 pub struct Loft {
     /// Section sketch step ids, in loft order.
     pub sections: Vec<Uuid>,
@@ -28,6 +32,10 @@ pub struct Loft {
     /// does. One saved without it keeps the shape it had.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub follows_turns: bool,
+    /// Makes planes of the sides that are flat, which every loft made since does. One saved without it keeps the
+    /// splines the kernel makes of them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub makes_planes: bool,
     /// How the loft leaves its first section.
     #[serde(default, skip_serializing_if = "LoftEnd::is_free")]
     pub start: LoftEnd,
@@ -86,6 +94,7 @@ impl Loft {
     pub fn new() -> Self {
         Self {
             follows_turns: true,
+            makes_planes: true,
             ..Self::default()
         }
     }
@@ -138,6 +147,7 @@ pub enum LoftChange {
     SetFollowsTurns(bool),
     SetStart(LoftEnd),
     SetEnd(LoftEnd),
+    SetMakesPlanes(bool),
 }
 
 impl crate::operation::Operation for Loft {
@@ -154,6 +164,7 @@ impl crate::operation::Operation for Loft {
             LoftChange::SetFollowsTurns(follows) => self.follows_turns = follows,
             LoftChange::SetStart(start) => self.start = start,
             LoftChange::SetEnd(end) => self.end = end,
+            LoftChange::SetMakesPlanes(planes) => self.makes_planes = planes,
         }
     }
 
@@ -186,6 +197,9 @@ impl crate::operation::Operation for Loft {
         if self.end != target.end {
             changes.push(LoftChange::SetEnd(target.end));
         }
+        if self.makes_planes != target.makes_planes {
+            changes.push(LoftChange::SetMakesPlanes(target.makes_planes));
+        }
         changes
     }
 }
@@ -194,7 +208,10 @@ impl LoftChange {
     #[must_use]
     pub const fn undo_name(&self) -> &'static str {
         match self {
-            Self::SetSections(_) | Self::SetPoints(_) | Self::SetFollowsTurns(_) => "Set sections",
+            Self::SetSections(_)
+            | Self::SetPoints(_)
+            | Self::SetFollowsTurns(_)
+            | Self::SetMakesPlanes(_) => "Set sections",
             Self::SetMode(_) | Self::SetOwnsFaces(_) => "Set mode",
             Self::SetCenterline(_) => "Set centerline",
             Self::SetStart(_) => "Set start",

@@ -108,6 +108,7 @@ Builds on: the CRDT log of the `project` crate, attachments
   - 5 of the Part module: `Loft::closed`.
   - 6 of the Part module: `Loft::follows_turns` (section 11).
   - 7 of the Part module: `Loft::start` and `Loft::end`.
+  - 8 of the Part module: `Loft::makes_planes` (section 11).
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -526,6 +527,11 @@ promise covers more than the bytes:
   a saved loft, changing it and accepting it keeps what it was saved with.
   Only a new step gets the flag. Where the sections face less far apart,
   both build the same shape with the same names.
+- Flat sides of a Loft: a loft saved without `makes_planes` keeps them as the
+  splines the kernel makes, with the fillets, shells and offsets that follow from
+  them. A new Loft has the flag, which puts them on planes (`sweep-loft.md`).
+  As with `follows_turns`, only a new step gets it, never a saved one through
+  its dialog.
 - The camera of `SavedView`: yaw, pitch and roll turn as `Camera::front`
   does, and `distance` is the perspective distance at a 60 degree
   vertical lens (`camera::SAVED_FOV`), whatever lens the view draws with,
@@ -619,7 +625,10 @@ message:
 - `crates/modeling-module/tests/loft_turning.rs`: a loft through sections
   facing far apart saved before `follows_turns` builds the volume it did, and
   `crates/cadara/tests/loft_dialog.rs` accepts its dialog without giving it the
-  flag.
+  flag, nor `makes_planes`.
+- `crates/modeling-module/tests/loft_planes.rs`: a loft saved before
+  `makes_planes` keeps its splines and its saved form, and one with it gives
+  its faces, edges and corners the same names.
 - `crates/assembly-module/tests/joints.rs`: a joint on such a body placed in
   an Assembly holds after that later step, and fails without the flag.
 - `crates/modeling-workspace/tests/camera.rs`: a saved view shows as much

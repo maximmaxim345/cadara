@@ -88,7 +88,10 @@ fn a_click_on_a_sketch_point_makes_it_the_last_section() {
     let fields = dumped(&part, "debug dump fields:");
     assert!(fields.contains("1 sketch and 1 point"), "{fields}");
 
-    assert!(loft.follows_turns, "a new loft carries the mark");
+    assert!(
+        loft.follows_turns && loft.makes_planes,
+        "a new loft carries both marks"
+    );
 
     part.msg("accept");
     let view = part.view();
@@ -340,7 +343,8 @@ fn a_loft_of_an_older_build_stays_unmarked_after_its_dialog() {
     let loft = steps(&part) - 1;
     for change in [None, Some("closed"), Some("emode:newbody")] {
         part.msg(&format!("edit:{loft}"));
-        assert!(!drafted(&part).follows_turns);
+        let draft = drafted(&part);
+        assert!(!draft.follows_turns && !draft.makes_planes);
         if let Some(change) = change {
             part.msg(change);
         }
@@ -350,7 +354,10 @@ fn a_loft_of_an_older_build_stays_unmarked_after_its_dialog() {
         let ModelingOperation::Loft(saved) = &data.persistent.steps()[loft].operation else {
             panic!("the last step is the loft");
         };
-        assert!(!saved.follows_turns, "after {change:?}");
+        assert!(
+            !saved.follows_turns && !saved.makes_planes,
+            "after {change:?}"
+        );
     }
 }
 

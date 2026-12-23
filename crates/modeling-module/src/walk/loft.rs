@@ -8,6 +8,7 @@ use crate::step_error::{nth_section, LoftFold, ProfileError, ProfileFeature, Ste
 use crate::topo::name::{CapSide, CurveFragmentKey, NameTag, RegionKey, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use occara::closed_loft::ClosedLoft;
+use occara::flat_sides::FlatSides;
 use occara::pipe_shell::PipeShell;
 use occara::shape::{Edge, Face, LoftError, LoftSection, Shape, ShapeHistory, Vertex, Wire};
 use occara::tangent_loft::{LoftSide, TangentLoft, TangentLoftError};
@@ -296,12 +297,31 @@ impl WalkState<'_> {
             self.fail(step, ProfileError::NoVolume(ProfileFeature::Loft));
             return;
         }
-        let Ok(parts) = self.owned_parts(step, vec![(solid, names)]) else {
+        let built = if l.makes_planes {
+            on_planes(solid, names)
+        } else {
+            (solid, names)
+        };
+        let Ok(parts) = self.owned_parts(step, vec![built]) else {
             self.fail(step, ProfileError::LoftSections);
             return;
         };
         self.merge_feature_tool(step, parts, l.mode, ProfileFeature::Loft, None, None);
     }
+}
+
+/// `solid` with a plane under each side that is flat, or as it is where the kernel takes none.
+fn on_planes(solid: Shape, mut names: NameRegistry) -> (Shape, NameRegistry) {
+    let Some(sides) = FlatSides::of(&solid).ok().filter(FlatSides::any) else {
+        return (solid, names);
+    };
+    let flat = sides.shape();
+    if !flat.is_valid() {
+        log::warn!("A loft keeps splines on its flat sides, with planes it is no valid solid");
+        return (solid, names);
+    }
+    names.apply_history(&sides, &flat);
+    (flat, names)
 }
 
 /// Why a tangent loft has no solid.

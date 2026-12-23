@@ -470,12 +470,13 @@ no section at whose corners its side faces could be found.
 - The edge without length that closes a side at the tip is `EdgeBetween`
   the tip and the side, so it takes no number from the edges between two
   sides.
+- With `makes_planes` (`sweep-loft.md`) a flat side has no such edge.
 - A loft without a point is named as before.
 
 - Saved format: one new `NameTag` variant, `LoftTip`.
 - User sees: a fillet on an edge running into the point survives moving the
   point, changing the profile and adding a corner to it.
-- Tests: `tests/loft_to_point.rs`.
+- Tests: `tests/loft_to_point.rs`, `tests/loft_planes.rs`.
 
 ## 17. A closed loft
 
@@ -486,8 +487,12 @@ the open loft while every section has as many corners, so closing or opening
 a loft keeps the picks on its sides. Where another section cuts a fragment,
 its faces share the name and are told apart by their order along it.
 
+Where a loft puts a flat ring on a plane (`makes_planes`), the seam across the
+ring is gone. The two corners it ran between take their names from the edges
+left at them. Its faces and rims keep theirs.
+
 - User sees: a fillet on an edge along the ring survives a move of a section.
-- Tests: `tests/closed_loft.rs`.
+- Tests: `tests/closed_loft.rs`, `tests/loft_planes.rs`.
 
 ## Tests
 
