@@ -13,7 +13,7 @@ use sketch_solver::math;
 use std::hash::{Hash, Hasher};
 use uuid::Uuid;
 
-/// Round holes drilled at `centers` on `plane`, or at sketch `points`.
+/// Round holes or pockets drilled at `centers` on `plane`, or at sketch `points`.
 ///
 /// A hole with a `drill` reads `extent` from the plane along its drilling direction:
 /// `Blind` to the depth where the tip starts, `ThroughAll` through every body that way and
@@ -46,6 +46,10 @@ pub struct Hole {
     /// that is gone or no longer round.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub concentric: Option<Box<TopoRef>>,
+    /// The direction in the plane the first flat of a pocket runs along at a turn of 0, the
+    /// longest straight edge of the face it was placed on. The plane's x axis without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub along: Option<Box<Point2D>>,
 }
 
 impl Default for Hole {
@@ -85,15 +89,61 @@ impl Hole {
             size: None,
             thread: None,
             concentric: None,
+            along: None,
         }
     }
 
+    /// The diameter, or the width across the flats of a hexagon.
     #[must_use]
     pub const fn diameter(&self) -> f64 {
         match self.kind {
             HoleKind::Simple { diameter }
             | HoleKind::Counterbore { diameter, .. }
-            | HoleKind::Countersink { diameter, .. } => diameter,
+            | HoleKind::Countersink { diameter, .. }
+            | HoleKind::DShaft { diameter, .. }
+            | HoleKind::Hexagon {
+                width: diameter, ..
+            } => diameter,
+        }
+    }
+
+    /// How far a pocket is turned, in radians, `None` for a round hole.
+    #[must_use]
+    pub const fn turn(&self) -> Option<f64> {
+        match self.kind {
+            HoleKind::Hexagon { turn, .. } | HoleKind::DShaft { turn, .. } => Some(turn),
+            _ => None,
+        }
+    }
+
+    /// The shape of a pocket at a turn of 0, `None` for a round hole.
+    #[must_use]
+    pub const fn unturned(&self) -> Option<HoleKind> {
+        match self.kind {
+            HoleKind::Hexagon { width, .. } => Some(HoleKind::Hexagon { width, turn: 0.0 }),
+            HoleKind::DShaft { diameter, flat, .. } => Some(HoleKind::DShaft {
+                diameter,
+                flat,
+                turn: 0.0,
+            }),
+            _ => None,
+        }
+    }
+
+    /// Whether the hole is a hexagon or a D instead of round.
+    #[must_use]
+    pub const fn is_pocket(&self) -> bool {
+        self.turn().is_some()
+    }
+
+    /// Sets how far a D reaches from its round side to its flat, which makes a listed shaft a
+    /// custom one unless it stays.
+    pub fn set_flat(&mut self, value: f64) {
+        if let HoleKind::DShaft { flat, .. } = &mut self.kind {
+            if flat.to_bits() != value.to_bits() {
+                self.size = None;
+            }
+            *flat = value;
         }
     }
 
@@ -105,7 +155,11 @@ impl Hole {
         match &mut self.kind {
             HoleKind::Simple { diameter }
             | HoleKind::Counterbore { diameter, .. }
-            | HoleKind::Countersink { diameter, .. } => *diameter = value,
+            | HoleKind::Countersink { diameter, .. }
+            | HoleKind::DShaft { diameter, .. }
+            | HoleKind::Hexagon {
+                width: diameter, ..
+            } => *diameter = value,
         }
     }
 
@@ -149,7 +203,7 @@ impl Hole {
     #[must_use]
     pub fn recess_depth(&self) -> f64 {
         match self.kind {
-            HoleKind::Simple { .. } => 0.0,
+            HoleKind::Simple { .. } | HoleKind::Hexagon { .. } | HoleKind::DShaft { .. } => 0.0,
             HoleKind::Counterbore { bore_depth, .. } => bore_depth,
             HoleKind::Countersink {
                 diameter,
@@ -361,6 +415,21 @@ pub enum HoleKind {
         /// Full cone angle in radians.
         angle: f64,
     },
+    /// A flat pocket with six sides, for a nut.
+    Hexagon {
+        /// From one flat to the one across.
+        width: f64,
+        /// In radians, counterclockwise from [`Hole::along`].
+        turn: f64,
+    },
+    /// A round pocket with one flat, for the shaft of a motor or knob.
+    DShaft {
+        diameter: f64,
+        /// From the flat to the round side across.
+        flat: f64,
+        /// In radians, counterclockwise from [`Hole::along`].
+        turn: f64,
+    },
 }
 
 impl Eq for HoleKind {}
@@ -391,6 +460,21 @@ impl Hash for HoleKind {
                 diameter.to_bits().hash(state);
                 sink_diameter.to_bits().hash(state);
                 angle.to_bits().hash(state);
+            }
+            Self::Hexagon { width, turn } => {
+                3u8.hash(state);
+                width.to_bits().hash(state);
+                turn.to_bits().hash(state);
+            }
+            Self::DShaft {
+                diameter,
+                flat,
+                turn,
+            } => {
+                4u8.hash(state);
+                diameter.to_bits().hash(state);
+                flat.to_bits().hash(state);
+                turn.to_bits().hash(state);
             }
         }
     }
@@ -443,6 +527,7 @@ pub enum HoleChange {
     SetSize(Option<HoleSize>),
     SetThread(Option<Thread>),
     SetConcentric(Option<Box<TopoRef>>),
+    SetAlong(Option<Box<Point2D>>),
 }
 
 impl crate::operation::Operation for Hole {
@@ -460,6 +545,7 @@ impl crate::operation::Operation for Hole {
             HoleChange::SetSize(s) => self.size = s,
             HoleChange::SetThread(t) => self.thread = t,
             HoleChange::SetConcentric(c) => self.concentric = c,
+            HoleChange::SetAlong(a) => self.along = a,
         }
     }
 
@@ -495,6 +581,9 @@ impl crate::operation::Operation for Hole {
         if self.concentric != target.concentric {
             changes.push(HoleChange::SetConcentric(target.concentric.clone()));
         }
+        if self.along != target.along {
+            changes.push(HoleChange::SetAlong(target.along.clone()));
+        }
         changes
     }
 }
@@ -513,6 +602,7 @@ impl HoleChange {
             Self::SetSize(_) => "Set size",
             Self::SetThread(_) => "Set thread",
             Self::SetConcentric(_) => "Set center",
+            Self::SetAlong(_) => "Line up hole",
         }
     }
 }

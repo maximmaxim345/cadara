@@ -1129,7 +1129,7 @@ fn edge_kind_row<'a>(operation: &ModelingOperation) -> iced::Element<'a, Message
     )
 }
 
-/// The Type, Extent and Tip switches of the hole dialog, the tip greyed for a hole through all or to a face.
+/// The Type, Extent and Tip switches of the hole dialog, the tip greyed for a hole through all or to a face and for a pocket.
 fn hole_rows<'a>(hole: &Hole, to_face: bool) -> iced::Element<'a, Message> {
     use iced::widget::{column, row};
     let seg = |label, active, message| {
@@ -1143,24 +1143,33 @@ fn hole_rows<'a>(hole: &Hole, to_face: bool) -> iced::Element<'a, Message> {
         HoleExtentKind::Distance
     };
     let extent = |label, kind| seg(label, current == kind, DraftMessage::SetHoleExtent(kind));
-    let angled = matches!(hole.tip(), HoleTip::Angle { .. });
+    let angled = !hole.is_pocket() && matches!(hole.tip(), HoleTip::Angle { .. });
     let kind = |label, kind: HoleType| {
         let active = matches!(
             (kind, hole.kind),
             (HoleType::Simple, HoleKind::Simple { .. })
                 | (HoleType::Counterbore, HoleKind::Counterbore { .. })
                 | (HoleType::Countersink, HoleKind::Countersink { .. })
+                | (HoleType::Hexagon, HoleKind::Hexagon { .. })
+                | (HoleType::DShaft, HoleKind::DShaft { .. })
         );
         seg(label, active, DraftMessage::SetHoleType(kind))
     };
     let rows = column![
         caption(
             "Type",
-            row![
-                kind("Simple", HoleType::Simple),
-                kind("Counterbore", HoleType::Counterbore),
-                kind("Countersink", HoleType::Countersink),
-            ],
+            column![
+                row![
+                    kind("Simple", HoleType::Simple),
+                    kind("Counterbore", HoleType::Counterbore),
+                    kind("Countersink", HoleType::Countersink),
+                ],
+                row![
+                    kind("Hexagon", HoleType::Hexagon),
+                    kind("D shaft", HoleType::DShaft),
+                ],
+            ]
+            .spacing(3),
         ),
         caption(
             "Extent",
@@ -1176,17 +1185,23 @@ fn hole_rows<'a>(hole: &Hole, to_face: bool) -> iced::Element<'a, Message> {
         ),
     ]
     .spacing(3);
+    let pointed = current == HoleExtentKind::Distance && !hole.is_pocket();
     // A hole through all or to a face greys the Tip row, so the rows under it stay in place.
     let tip = |label, active, angle| {
         icara::segment_button(
             label,
             active,
-            (current == HoleExtentKind::Distance)
-                .then_some(Message::Draft(DraftMessage::SetHoleAngledTip(angle))),
+            pointed.then_some(Message::Draft(DraftMessage::SetHoleAngledTip(angle))),
         )
     };
     rows.push(caption(
-        "Tip",
+        if pointed {
+            "Tip"
+        } else if hole.is_pocket() {
+            "Tip, always flat for a hexagon or D"
+        } else {
+            "Tip, for a hole with a distance"
+        },
         row![tip("Flat", !angled, false), tip("Angle", angled, true)],
     ))
     .into()

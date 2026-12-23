@@ -18,7 +18,7 @@ use modeling_module::operation::{
     extrude::{Extrude, ExtrudeExtent, ExtrudeMode},
     fillet::Fillet,
     hole::{Drill, Hole, HoleKind, HoleTip},
-    hole_size::{HoleFit, HoleSize, HoleStandard},
+    hole_size::{HoleFit, HoleShape, HoleSize, HoleStandard},
     move_body::{default_pivot, MoveBody},
     revolve::RevolveExtent,
     sketch::{Sketch, SketchChange, SketchPlane},
@@ -112,6 +112,8 @@ pub enum HoleType {
     Simple,
     Counterbore,
     Countersink,
+    Hexagon,
+    DShaft,
 }
 
 /// Draft messages, see `PartWorkspace::update_params`.
@@ -261,58 +263,7 @@ impl PartWorkspace {
                 self.set_plane_field(cx, PickField::SecondPlane, plane.clone());
             }
             DraftMessage::SetEdgeKind(kind) => self.pick_edge_kind(cx, *kind),
-            DraftMessage::SetHoleType(kind) => {
-                let size = Self::drafted_hole(&cx.read()).and_then(|hole| hole.size);
-                // Numbers held for another screw don't fit the head of this one.
-                let same = |hole: &Hole| match (&hole.size, &size) {
-                    (Some(a), Some(b)) => a.same_screw(b),
-                    (a, b) => a.is_none() && b.is_none(),
-                };
-                let bore = Self::drafted_before(&cx.read(), |hole| match hole.kind {
-                    HoleKind::Counterbore {
-                        bore_diameter,
-                        bore_depth,
-                        ..
-                    } if same(hole) => Some((bore_diameter, bore_depth)),
-                    _ => None,
-                });
-                let sink = Self::drafted_before(&cx.read(), |hole| match hole.kind {
-                    HoleKind::Countersink {
-                        sink_diameter,
-                        angle,
-                        ..
-                    } if same(hole) => Some((sink_diameter, angle)),
-                    _ => None,
-                });
-                let depth = Self::tool(&cx.read()).resting_depth();
-                self.edit_hole(cx, |hole| {
-                    let diameter = hole.diameter();
-                    hole.kind = match (kind, hole.kind, bore, sink) {
-                        (HoleType::Simple, ..) => HoleKind::Simple { diameter },
-                        (HoleType::Counterbore, kept @ HoleKind::Counterbore { .. }, ..)
-                        | (HoleType::Countersink, kept @ HoleKind::Countersink { .. }, ..) => kept,
-                        (HoleType::Counterbore, _, Some((bore_diameter, bore_depth)), _) => {
-                            HoleKind::Counterbore {
-                                diameter,
-                                bore_diameter,
-                                bore_depth,
-                            }
-                        }
-                        (HoleType::Countersink, _, _, Some((sink_diameter, angle))) => {
-                            HoleKind::Countersink {
-                                diameter,
-                                sink_diameter,
-                                angle,
-                            }
-                        }
-                        (HoleType::Counterbore, ..) => hole.counterbore(),
-                        (HoleType::Countersink, ..) => hole.countersink(),
-                    };
-                    if let Some(depth) = depth {
-                        hole.seat_recess(depth);
-                    }
-                });
-            }
+            DraftMessage::SetHoleType(kind) => self.set_hole_type(cx, *kind),
             DraftMessage::SetHoleExtent(kind) => self.set_hole_extent(cx, *kind),
             DraftMessage::SetHoleAngledTip(angled) => {
                 let angle = Self::drafted_before(&cx.read(), |hole| match hole.drill?.tip {
@@ -433,6 +384,83 @@ impl PartWorkspace {
                 self.sync_offset_input(&cx.read());
             }
         }
+    }
+
+    /// Switches the drafted hole's type, keeping what was typed for each since it was sized.
+    fn set_hole_type(&mut self, cx: &mut Cx<'_>, kind: HoleType) {
+        let shape = match kind {
+            HoleType::Simple | HoleType::Counterbore | HoleType::Countersink => HoleShape::Round,
+            HoleType::Hexagon => HoleShape::Hexagon,
+            HoleType::DShaft => HoleShape::DShaft,
+        };
+        let reshaped = Self::tool(&cx.read()).reshaped(shape);
+        if shape != HoleShape::Round {
+            if let Some(hole) = reshaped {
+                let edits = Self::tool(&cx.read()).reshape_edits(hole);
+                self.size_hole(cx, edits);
+            }
+            return;
+        }
+        let depth = match reshaped.as_ref().map(|hole| &hole.extent) {
+            Some(ExtrudeExtent::Blind { depth }) => Some(*depth),
+            _ => Self::tool(&cx.read()).resting_depth(),
+        };
+        let Some(mut hole) = reshaped.or_else(|| Self::drafted_hole(&cx.read())) else {
+            return;
+        };
+        let size = hole.size.clone();
+        // Numbers held for another screw don't fit the head of this one.
+        let same = |hole: &Hole| match (&hole.size, &size) {
+            (Some(a), Some(b)) => a.same_screw(b),
+            (a, b) => a.is_none() && b.is_none(),
+        };
+        let bore = Self::drafted_before(&cx.read(), |hole| match hole.kind {
+            HoleKind::Counterbore {
+                bore_diameter,
+                bore_depth,
+                ..
+            } if same(hole) => Some((bore_diameter, bore_depth)),
+            _ => None,
+        });
+        let sink = Self::drafted_before(&cx.read(), |hole| match hole.kind {
+            HoleKind::Countersink {
+                sink_diameter,
+                angle,
+                ..
+            } if same(hole) => Some((sink_diameter, angle)),
+            _ => None,
+        });
+        let diameter = hole.diameter();
+        hole.kind = match (kind, hole.kind, bore, sink) {
+            (HoleType::Counterbore, kept @ HoleKind::Counterbore { .. }, ..)
+            | (HoleType::Countersink, kept @ HoleKind::Countersink { .. }, ..) => kept,
+            (HoleType::Counterbore, _, Some((bore_diameter, bore_depth)), _) => {
+                HoleKind::Counterbore {
+                    diameter,
+                    bore_diameter,
+                    bore_depth,
+                }
+            }
+            (HoleType::Countersink, _, _, Some((sink_diameter, angle))) => HoleKind::Countersink {
+                diameter,
+                sink_diameter,
+                angle,
+            },
+            (HoleType::Counterbore, ..) => hole.counterbore(),
+            (HoleType::Countersink, ..) => hole.countersink(),
+            _ => HoleKind::Simple { diameter },
+        };
+        if let Some(depth) = depth {
+            hole.seat_recess(depth);
+        }
+        let tool = Self::tool(&cx.read());
+        let edits = if Self::drafted_hole(&cx.read()).is_some_and(|hole| hole.is_pocket()) {
+            tool.reshape_edits(hole)
+        } else {
+            tool.edits(&ModelingOperation::Hole(hole))
+        };
+        self.write_draft_edits(cx, None, edits);
+        self.load_numbers();
     }
 
     /// Switches the drafted hole's extent. `To face` waits for a face pick.

@@ -552,6 +552,10 @@ pub enum HoleError {
     BoreTooDeep,
     #[error("The countersink must be wider than the hole. Enter a larger countersink diameter.")]
     SinkTooNarrow,
+    #[error(
+        "The flat must cut into the round side. Enter a width across the flat below the diameter."
+    )]
+    FlatOutside,
     #[error("The hole would remove the whole body. Enter a smaller diameter or move the hole.")]
     RemovesBody,
     #[error("The countersink must be shallower than the hole. Make the hole deeper or enter a smaller countersink diameter.")]

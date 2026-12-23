@@ -1,4 +1,6 @@
-use super::{body_is_empty, kernel_direction, kernel_point, overlaps, point3, CutError, WalkState};
+use super::{
+    body_is_empty, kernel_direction, kernel_point, overlaps, pocket, point3, CutError, WalkState,
+};
 use crate::built_model::HandleAnchor;
 use crate::number::Number;
 use crate::operation::extrude::ExtrudeExtent;
@@ -343,7 +345,7 @@ impl WalkState<'_> {
         let vector = |v: Vector3<f64>| [v.x, v.y, v.z];
         let across = |at: Point3<f64>| HandleAnchor::Arrow {
             origin: coordinates(at),
-            direction: vector(frame.x_axis * 0.5),
+            direction: vector(Self::width_direction(hole, frame)),
         };
         let down = HandleAnchor::Arrow {
             origin: coordinates(top),
@@ -354,6 +356,9 @@ impl WalkState<'_> {
         let mut handles = vec![(Number::HoleDepth, down)];
         match hole.kind {
             HoleKind::Simple { .. } => {}
+            HoleKind::Hexagon { .. } | HoleKind::DShaft { .. } => {
+                handles.extend(Self::pocket_handles(hole, frame, center));
+            }
             HoleKind::Counterbore { .. } => {
                 handles.push((Number::CounterboreDiameter, across(top)));
                 handles.push((Number::CounterboreDepth, down));
@@ -399,7 +404,12 @@ fn check_sizes(hole: &Hole, lengths: &[f64]) -> Result<(), HoleError> {
         .then(|| lengths.iter().copied().fold(f64::INFINITY, f64::min));
     let too_deep = shortest.is_some_and(|shortest| hole.recess_depth() >= shortest);
     match hole.kind {
-        HoleKind::Simple { .. } => {}
+        HoleKind::Simple { .. } | HoleKind::Hexagon { .. } => {}
+        HoleKind::DShaft { diameter, flat, .. } => {
+            if flat <= 1e-9 || flat >= diameter - 1e-9 {
+                return Err(HoleError::FlatOutside);
+            }
+        }
         HoleKind::Counterbore {
             diameter,
             bore_diameter,
@@ -442,8 +452,20 @@ fn hole_tool(
     let mut tool: Option<Shape> = None;
     for ((index, center), &length) in (0..).zip(centers).zip(lengths) {
         let top = point3(&frame.lift(*center));
-        for (section, solid) in tool_sections(top, direction, hole, tip, length)? {
-            let solid_names = section_names(step, index, section, &solid, top, direction);
+        let sections = if hole.is_pocket() {
+            let solid = pocket::solid(hole, frame, *center, direction, length)?;
+            let names = pocket::names(step, index, hole, &solid, frame, *center, direction);
+            vec![(solid, names)]
+        } else {
+            tool_sections(top, direction, hole, tip, length)?
+                .into_iter()
+                .map(|(section, solid)| {
+                    let names = section_names(step, index, section, &solid, top, direction);
+                    (solid, names)
+                })
+                .collect()
+        };
+        for (solid, solid_names) in sections {
             tool = Some(match tool {
                 None => {
                     names.merge(solid_names);
@@ -522,7 +544,7 @@ fn tool_sections(
         }
     }
     match hole.kind {
-        HoleKind::Simple { .. } => {}
+        HoleKind::Simple { .. } | HoleKind::Hexagon { .. } | HoleKind::DShaft { .. } => {}
         HoleKind::Counterbore {
             bore_diameter,
             bore_depth,

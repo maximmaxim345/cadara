@@ -35,6 +35,7 @@ mod loft;
 mod move_body;
 mod naming;
 mod pattern;
+mod pocket;
 mod preview;
 mod reference_image;
 mod references;
@@ -44,6 +45,7 @@ mod sketch;
 mod sweep;
 
 pub use cache::{WalkCache, Walking};
+pub use pocket::{face_under, longest_edge};
 pub use references::{axis_line, face_frame};
 pub use sketch::{project_edge, project_vertex};
 

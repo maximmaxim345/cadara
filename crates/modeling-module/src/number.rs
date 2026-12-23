@@ -66,6 +66,12 @@ pub enum Number {
     Height,
     /// A coil section's diameter or side.
     SectionSize,
+    /// A hexagon's width from one flat to the one across.
+    AcrossFlats,
+    /// How far a D reaches from its flat to the round side across.
+    AcrossFlat,
+    /// How far a hexagon or D is turned.
+    Turn,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,7 +95,7 @@ impl Number {
             Self::Distance => "Distance",
             Self::Thickness => "Thickness",
             Self::Diameter => "Diameter",
-            Self::Angle | Self::DatumAngle => "Angle",
+            Self::Angle | Self::DatumAngle | Self::Turn => "Angle",
             Self::Offset => "Offset",
             Self::Count => "Count",
             Self::Spacing => "Spacing",
@@ -116,6 +122,8 @@ impl Number {
             Self::Pitch => "Pitch",
             Self::Height => "Height",
             Self::SectionSize => "Section size",
+            Self::AcrossFlats => "Across flats",
+            Self::AcrossFlat => "Across flat",
         }
     }
 
@@ -143,7 +151,8 @@ impl Number {
             | Self::TipAngle
             | Self::Taper
             | Self::Twist
-            | Self::DatumAngle => Unit::Degree,
+            | Self::DatumAngle
+            | Self::Turn => Unit::Degree,
             Self::Count => Unit::Count,
             Self::Revolutions => Unit::Turns,
             Self::Opacity => Unit::Percent,
@@ -166,7 +175,9 @@ impl Number {
             | Self::FromEdge2
             | Self::Pitch
             | Self::Height
-            | Self::SectionSize => Unit::Millimeter,
+            | Self::SectionSize
+            | Self::AcrossFlats
+            | Self::AcrossFlat => Unit::Millimeter,
         }
     }
 
@@ -384,7 +395,7 @@ impl Number {
 
     const fn of_hole(hole: &Hole) -> &'static [Self] {
         use ExtrudeExtent::Blind;
-        use HoleKind::{Counterbore, Countersink, Simple};
+        use HoleKind::{Counterbore, Countersink, DShaft, Hexagon, Simple};
         use HoleTip::{Angle, Flat};
         let Some(drill) = hole.drill else {
             return match hole.extent {
@@ -447,12 +458,32 @@ impl Number {
                 Self::CountersinkDiameter,
                 Self::CountersinkAngle
             ),
+            (Hexagon { .. }, Blind { .. }, _) => {
+                with_edges!(Self::AcrossFlats, Self::HoleDepth, Self::Turn)
+            }
+            (Hexagon { .. }, _, _) => with_edges!(Self::AcrossFlats, Self::Turn),
+            (DShaft { .. }, Blind { .. }, _) => with_edges!(
+                Self::Diameter,
+                Self::AcrossFlat,
+                Self::HoleDepth,
+                Self::Turn
+            ),
+            (DShaft { .. }, _, _) => {
+                with_edges!(Self::Diameter, Self::AcrossFlat, Self::Turn)
+            }
         }
     }
 
     const fn get_hole(self, hole: &Hole) -> Option<f64> {
         let drilled = hole.drill.is_some();
         match (self, &hole.extent, hole.kind) {
+            (Self::AcrossFlats, _, HoleKind::Hexagon { width, .. }) => Some(width),
+            (Self::AcrossFlat, _, HoleKind::DShaft { flat, .. }) => Some(flat),
+            (Self::Turn, ..) => match hole.turn() {
+                Some(turn) => Some(turn.to_degrees()),
+                None => None,
+            },
+            (Self::Diameter, _, HoleKind::Hexagon { .. }) => None,
             (Self::Diameter, ..) => Some(hole.diameter()),
             (Self::Depth, &ExtrudeExtent::Blind { depth }, _) if !drilled => Some(depth),
             (Self::HoleDepth, &ExtrudeExtent::Blind { depth }, _) if drilled => Some(depth),
@@ -507,7 +538,11 @@ impl Number {
             return;
         }
         match (self, &mut hole.extent, &mut hole.kind, &mut hole.drill) {
-            (Self::Diameter, ..) => hole.set_diameter(value),
+            (Self::Diameter | Self::AcrossFlats, ..) => hole.set_diameter(value),
+            (Self::AcrossFlat, ..) => hole.set_flat(value),
+            (Self::Turn, _, HoleKind::Hexagon { turn, .. } | HoleKind::DShaft { turn, .. }, _) => {
+                *turn = value.to_radians();
+            }
             (Self::Depth | Self::HoleDepth, ExtrudeExtent::Blind { depth: length }, ..)
             | (
                 Self::CounterboreDepth,
@@ -594,12 +629,14 @@ impl Number {
             | Self::FromEdge2
             | Self::Pitch
             | Self::Height
-            | Self::SectionSize => value > 1e-12,
+            | Self::SectionSize
+            | Self::AcrossFlats
+            | Self::AcrossFlat => value > 1e-12,
             Self::Revolutions => value > 1e-12 && value <= 100.0,
             Self::CountersinkAngle | Self::TipAngle => (30.0..=170.0).contains(&value),
             Self::Opacity => (0.0..=100.0).contains(&value),
             Self::Angle => value.abs() > 1e-12 && value.abs() <= 360.0,
-            Self::SecondAngle | Self::DatumAngle => value.abs() <= 360.0,
+            Self::SecondAngle | Self::DatumAngle | Self::Turn => value.abs() <= 360.0,
             Self::Taper => value.abs() < 89.0 + 1e-9,
             Self::Twist => value.abs() <= 36000.0,
             Self::Offset
@@ -649,7 +686,9 @@ impl Number {
             | Self::FromEdge2
             | Self::Pitch
             | Self::Height
-            | Self::SectionSize => "Enter a length above 0, like 2 or 0.5 mm.",
+            | Self::SectionSize
+            | Self::AcrossFlats
+            | Self::AcrossFlat => "Enter a length above 0, like 2 or 0.5 mm.",
             Self::Revolutions => "Enter a number of turns above 0 and up to 100, like 5 or 2.5.",
             Self::CountersinkAngle | Self::TipAngle => {
                 "Enter an angle from 30 to 170, like 90 or 118 deg."
@@ -657,7 +696,7 @@ impl Number {
             Self::Opacity => "Enter a share from 0 to 100, like 50.",
             Self::Angle => "Enter an angle up to 360, like 90 or 180 deg.",
             Self::SecondAngle => "Enter an angle up to 360, like 90 deg.",
-            Self::DatumAngle => "Enter an angle from -360 to 360, like 45 or -30 deg.",
+            Self::DatumAngle | Self::Turn => "Enter an angle from -360 to 360, like 45 or -30 deg.",
             Self::Taper => "Enter an angle from -89 to 89, like 5 or -10 deg.",
             Self::Offset | Self::X | Self::Y | Self::Z => "Enter a length, like 10 or -5 mm.",
             Self::RotateX | Self::RotateY | Self::RotateZ | Self::Rotation => {

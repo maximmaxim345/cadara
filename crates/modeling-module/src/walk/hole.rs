@@ -120,7 +120,11 @@ fn hole_tool_sections(
     let main_radius = match kind {
         HoleKind::Simple { diameter }
         | HoleKind::Counterbore { diameter, .. }
-        | HoleKind::Countersink { diameter, .. } => diameter / 2.0,
+        | HoleKind::Countersink { diameter, .. }
+        | HoleKind::DShaft { diameter, .. }
+        | HoleKind::Hexagon {
+            width: diameter, ..
+        } => diameter / 2.0,
     };
     let mut sections = vec![Shape::cylinder(
         &axis_at(-behind, false),
@@ -131,7 +135,7 @@ fn hole_tool_sections(
     // direction the hole is drilled.
     let flip = ahead <= 1e-12;
     match kind {
-        HoleKind::Simple { .. } => {}
+        HoleKind::Simple { .. } | HoleKind::Hexagon { .. } | HoleKind::DShaft { .. } => {}
         HoleKind::Counterbore {
             bore_diameter,
             bore_depth,

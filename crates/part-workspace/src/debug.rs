@@ -377,8 +377,21 @@ impl PartWorkspace {
             if let ModelingOperation::Hole(hole) = &draft.item.operation {
                 lines.push(hole.size.as_ref().map_or_else(
                     || "debug dump size: custom".into(),
-                    |size| format!("debug dump size: {} {:?}", size.designation, size.fit),
+                    |size| match size.standard {
+                        HoleStandard::HexNut | HoleStandard::DShaft => {
+                            format!("debug dump size: {size}")
+                        }
+                        _ => format!("debug dump size: {} {:?}", size.designation, size.fit),
+                    },
                 ));
+                if hole.is_pocket() {
+                    lines.push(hole.along.as_ref().map_or_else(
+                        || "debug dump pocket: along=none".into(),
+                        |along| {
+                            format!("debug dump pocket: along=({:.3}, {:.3})", along.x, along.y)
+                        },
+                    ));
+                }
                 lines.push(format!(
                     "debug dump thread: {}",
                     hole.thread
@@ -928,6 +941,8 @@ impl PartWorkspace {
                 "simple" => HoleType::Simple,
                 "counterbore" => HoleType::Counterbore,
                 "countersink" => HoleType::Countersink,
+                "hexagon" => HoleType::Hexagon,
+                "dshaft" => HoleType::DShaft,
                 _ => return None,
             })),
             "hextent" => Message::Draft(DraftMessage::SetHoleExtent(match arg {
@@ -945,11 +960,16 @@ impl PartWorkspace {
             "hsize" => Message::Draft(DraftMessage::SetHoleSize(match arg {
                 "custom" => None,
                 _ => Some(HoleStandard::ALL.into_iter().find_map(|standard| {
+                    // A nut shares its name with the screw it goes on.
+                    let after = match standard {
+                        HoleStandard::HexNut => "nut",
+                        _ => "",
+                    };
                     let typed = arg.replace(' ', "");
-                    let names = standard.designations();
-                    let name = names
-                        .into_iter()
-                        .find(|name| name.replace(' ', "").eq_ignore_ascii_case(&typed))?;
+                    let name = standard.designations().into_iter().find(|name| {
+                        let name = format!("{}{after}", name.replace(' ', ""));
+                        name.eq_ignore_ascii_case(&typed)
+                    })?;
                     Some((standard, name))
                 })?),
             })),
@@ -957,6 +977,7 @@ impl PartWorkspace {
                 "screw" => HoleStandard::IsoMetric,
                 "insert" => HoleStandard::HeatSetInsert,
                 "wood" => HoleStandard::WoodScrew,
+                "nut" => HoleStandard::HexNut,
                 _ => return None,
             }),
             "hfit" => Message::Draft(DraftMessage::SetHoleFit(match arg {

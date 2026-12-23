@@ -8,7 +8,7 @@ use crate::{Cx, Message, PartWorkspace, ViewCx};
 use icara::caption;
 use modeling_module::operation::extrude::ExtrudeExtent;
 use modeling_module::operation::hole::{Hole, HoleKind};
-use modeling_module::operation::hole_size::{HoleFit, HoleSize, HoleStandard};
+use modeling_module::operation::hole_size::{HoleFit, HoleShape, HoleSize, HoleStandard};
 use workspace::Read;
 use workspace_kit::analysis::{AnalysisMessage, SectionMessage};
 
@@ -65,10 +65,10 @@ impl PartWorkspace {
         cx: &ViewCx<'_>,
         hole: &Hole,
     ) -> iced::Element<'a, Message> {
-        let listed = self.size_list.as_ref().map_or_else(
-            || hole_standard(hole).unwrap_or(HoleStandard::IsoMetric),
-            |list| list.standard,
-        );
+        let listed = self
+            .size_list
+            .as_ref()
+            .map_or_else(|| hole_standard(hole), |list| list.standard);
         let fit = listed_size(hole)
             .filter(|size| size.standard == HoleStandard::IsoMetric)
             .map(|size| size.fit);
@@ -107,12 +107,12 @@ impl PartWorkspace {
             _ => size.to_string(),
         }))
         .tabs(
-            HoleStandard::ALL
-                .into_iter()
+            size_groups(hole)
+                .iter()
                 .map(|standard| icara::ChoiceTab {
-                    label: tab_label(standard),
-                    active: standard == listed,
-                    on_pick: Message::ListSizes(standard),
+                    label: tab_label(*standard),
+                    active: *standard == listed,
+                    on_pick: Message::ListSizes(*standard),
                 })
                 .collect(),
         )
@@ -128,7 +128,11 @@ impl PartWorkspace {
         iced::widget::column![
             iced::Element::from(field),
             caption(
-                "Fit",
+                if fit.is_some() {
+                    "Fit"
+                } else {
+                    "Fit and thread, for metric screws"
+                },
                 iced::widget::row![
                     segment("Close", HoleFit::Close),
                     segment("Normal", HoleFit::Normal),
@@ -156,7 +160,7 @@ impl PartWorkspace {
         let Some(hole) = Self::drafted_hole(&cx.read()) else {
             return iced::Task::none();
         };
-        let standard = hole_standard(&hole).unwrap_or(HoleStandard::IsoMetric);
+        let standard = hole_standard(&hole);
         self.size_list = Some(SizeList {
             standard,
             marked: chosen_size(&hole, standard),
@@ -200,9 +204,15 @@ impl PartWorkspace {
                 list.typed.clear();
             }
             Message::Number(NumberMessage::TabKey) => {
-                let all = HoleStandard::ALL;
-                let at = all.iter().position(|s| *s == list.standard).unwrap_or(0);
-                return Some(self.list_sizes(&cx.read(), all[(at + 1) % all.len()]));
+                let standard = list.standard;
+                let groups =
+                    Self::drafted_hole(&cx.read()).map_or(ROUND_GROUPS, |hole| size_groups(&hole));
+                let after = groups.iter().skip_while(|s| **s != standard).nth(1);
+                return Some(
+                    after
+                        .or_else(|| groups.first())
+                        .map_or_else(iced::Task::none, |next| self.list_sizes(&cx.read(), *next)),
+                );
             }
             Message::Step(StepMessage::TreeKey(_))
             | Message::DimensionKey
@@ -240,9 +250,31 @@ fn listed_size(hole: &Hole) -> Option<&HoleSize> {
     hole.size.as_ref().filter(|size| size.numbers().is_some())
 }
 
-/// The group of the size `hole` has.
-fn hole_standard(hole: &Hole) -> Option<HoleStandard> {
-    listed_size(hole).map(|size| size.standard)
+/// The group of the size `hole` has, for a custom one the first its shape fits.
+fn hole_standard(hole: &Hole) -> HoleStandard {
+    listed_size(hole).map_or_else(
+        || match HoleShape::of(&hole.kind) {
+            HoleShape::Round => HoleStandard::IsoMetric,
+            HoleShape::Hexagon => HoleStandard::HexNut,
+            HoleShape::DShaft => HoleStandard::DShaft,
+        },
+        |size| size.standard,
+    )
+}
+
+const ROUND_GROUPS: &[HoleStandard] = &[
+    HoleStandard::IsoMetric,
+    HoleStandard::HeatSetInsert,
+    HoleStandard::WoodScrew,
+    HoleStandard::HexNut,
+];
+
+/// The groups the list of `hole` has tabs for, none for a D, whose sizes are all shafts.
+const fn size_groups(hole: &Hole) -> &'static [HoleStandard] {
+    match HoleShape::of(&hole.kind) {
+        HoleShape::Round | HoleShape::Hexagon => ROUND_GROUPS,
+        HoleShape::DShaft => &[],
+    }
 }
 
 /// The entry `hole` has in the list of `standard`, Custom first.
@@ -262,6 +294,8 @@ const fn tab_label(standard: HoleStandard) -> &'static str {
         HoleStandard::IsoMetric => "Screw",
         HoleStandard::HeatSetInsert => "Insert",
         HoleStandard::WoodScrew => "Wood",
+        HoleStandard::HexNut => "Nut",
+        HoleStandard::DShaft => "Shaft",
     }
 }
 
@@ -269,7 +303,14 @@ const fn tab_label(standard: HoleStandard) -> &'static str {
 fn size_hint(hole: &Hole) -> String {
     let Some(size) = listed_size(hole) else {
         return hole.thread.as_ref().map_or_else(
-            || "Pick a screw or insert to fill the numbers below.".into(),
+            || {
+                match HoleShape::of(&hole.kind) {
+                    HoleShape::Round => "Pick a screw, insert or nut to fill the numbers below.",
+                    HoleShape::Hexagon => "Pick a nut to fill the numbers below.",
+                    HoleShape::DShaft => "Pick a shaft to fill the numbers below.",
+                }
+                .into()
+            },
             |thread| format!("{thread} thread in a hole of its own diameter."),
         );
     };
@@ -277,6 +318,18 @@ fn size_hint(hole: &Hole) -> String {
         HoleStandard::IsoMetric => metric_hint(hole, size),
         HoleStandard::HeatSetInsert => insert_hint(hole),
         HoleStandard::WoodScrew => wood_screw_hint(hole, size),
+        HoleStandard::HexNut => nut_hint(hole),
+        HoleStandard::DShaft => "Common shaft, with 0.25 mm play for a print.".into(),
+    }
+}
+
+fn nut_hint(hole: &Hole) -> String {
+    let play = "ISO 4032 nut, with 0.3 mm play for a print.";
+    match (&hole.extent, hole.size_depth()) {
+        (ExtrudeExtent::Blind { depth }, Some(filled)) if !near(*depth, filled) => {
+            format!("{play} Depth changed by hand.")
+        }
+        _ => play.into(),
     }
 }
 
@@ -313,7 +366,9 @@ fn wood_screw_hint(hole: &Hole, size: &HoleSize) -> String {
     };
     let diameter = format!("Diameter {relation} drill charts");
     match hole.kind {
-        HoleKind::Simple { .. } => format!("{diameter}."),
+        HoleKind::Simple { .. } | HoleKind::Hexagon { .. } | HoleKind::DShaft { .. } => {
+            format!("{diameter}.")
+        }
         HoleKind::Counterbore { .. } => {
             format!("No standard counterbore for a {size}. Check its numbers.")
         }
@@ -336,7 +391,7 @@ fn metric_hint(hole: &Hole, size: &HoleSize) -> String {
     let screw = &size.designation;
     let thread = hole.thread.as_ref().map(ToString::to_string);
     let ([recess, name], head, standard_kind) = match hole.kind {
-        HoleKind::Simple { .. } => {
+        HoleKind::Simple { .. } | HoleKind::Hexagon { .. } | HoleKind::DShaft { .. } => {
             let thread = thread.map_or_else(String::new, |thread| format!("{thread} thread. "));
             let relation = if of_table { "from" } else { "differs from" };
             return format!("{thread}Diameter {relation} {standard}.");

@@ -2551,7 +2551,11 @@ impl PartWorkspace {
 
     /// The model the picks of `field` lie on: before the draft for a hole's placement, whose own
     /// cut may take the edges it is placed on away, else the one in view.
-    fn model_picked_on(&self, cx: &ViewCx<'_>, field: PickField) -> std::sync::Arc<BuiltModel> {
+    pub(crate) fn model_picked_on(
+        &self,
+        cx: &ViewCx<'_>,
+        field: PickField,
+    ) -> std::sync::Arc<BuiltModel> {
         let before = matches!(field, PickField::Centers | PickField::References)
             .then(|| self.model_before_draft(cx))
             .flatten();

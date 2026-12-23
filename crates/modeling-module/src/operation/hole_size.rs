@@ -1,5 +1,5 @@
 //! Sizes of holes for things to buy, which fill the numbers of a hole: metric screws, heat-set
-//! inserts and wood screws.
+//! inserts, wood screws, nuts and shafts.
 //!
 //! A table is read only when a size is picked. The hole stores the numbers it got, so a
 //! change here never moves a saved hole.
@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct HoleSize {
     pub standard: HoleStandard,
-    /// The designation of the size in its standard, like `M5`, `M3 x 5.7` or `4 mm`.
+    /// The designation of the size in its standard, like `M5`, `M3 x 5.7`, `4 mm` or `5 x 4.5 mm`.
     pub designation: String,
     /// The fit of a metric screw, `Normal` for the rest.
     pub fit: HoleFit,
@@ -27,6 +27,10 @@ pub enum HoleStandard {
     HeatSetInsert,
     /// Wood screws with a flat head, by their thread diameter.
     WoodScrew,
+    /// Hexagon nuts, by their thread.
+    HexNut,
+    /// Shafts with one flat, by their diameter and what the flat leaves of it.
+    DShaft,
 }
 
 /// What the diameter of a sized hole leaves for the screw.
@@ -49,7 +53,10 @@ pub struct Counterbore {
 /// The numbers a size fills, in mm, `None` for those it leaves to the hole.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SizeNumbers {
+    /// The diameter, or the width across the flats for a nut.
     pub diameter: f64,
+    /// How far a D reaches from its flat to the round side.
+    pub flat: Option<f64>,
     pub depth: Option<f64>,
     pub counterbore: Option<Counterbore>,
     pub countersink: Option<f64>,
@@ -194,8 +201,92 @@ pub const WOOD_SCREWS: &[WoodScrewSize] = &[
     wood_screw("6 mm", 6.5, 12.0),
 ];
 
+/// A hexagon nut, in mm.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NutSize {
+    pub designation: &'static str,
+    /// The pocket's width across the flats, 0.3 mm wider than the nut.
+    width: f64,
+    /// The pocket's depth, 0.25 mm deeper than the nut.
+    depth: f64,
+}
+
+const fn nut(designation: &'static str, width: f64, height: f64) -> NutSize {
+    NutSize {
+        designation,
+        width: width + 0.3,
+        depth: height + 0.25,
+    }
+}
+
+/// The nuts from M2 to M8, by the greatest width and height ISO 4032 allows.
+#[rustfmt::skip]
+pub const HEX_NUTS: &[NutSize] = &[
+    nut("M2", 4.0, 1.6),
+    nut("M2.5", 5.0, 2.0),
+    nut("M3", 5.5, 2.4),
+    nut("M4", 7.0, 3.2),
+    nut("M5", 8.0, 4.7),
+    nut("M6", 10.0, 5.2),
+    nut("M8", 13.0, 6.8),
+];
+
+/// A shaft with one flat, in mm.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ShaftSize {
+    pub designation: &'static str,
+    /// The hole's diameter, 0.25 mm wider than the shaft.
+    diameter: f64,
+    /// From the hole's flat to its round side, 0.25 mm more than the shaft's.
+    flat: f64,
+}
+
+const fn shaft(designation: &'static str, diameter: f64, flat: f64) -> ShaftSize {
+    ShaftSize {
+        designation,
+        diameter: diameter + 0.25,
+        flat: flat + 0.25,
+    }
+}
+
+/// The shafts of common motors, and the 6 x 4.5 mm one of potentiometers.
+#[rustfmt::skip]
+pub const D_SHAFTS: &[ShaftSize] = &[
+    shaft("3 x 2.5 mm", 3.0, 2.5),
+    shaft("4 x 3.5 mm", 4.0, 3.5),
+    shaft("5 x 4.5 mm", 5.0, 4.5),
+    shaft("6 x 5.5 mm", 6.0, 5.5),
+    shaft("6 x 4.5 mm", 6.0, 4.5),
+    shaft("8 x 7.5 mm", 8.0, 7.5),
+];
+
+/// The outline of a hole.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HoleShape {
+    Round,
+    Hexagon,
+    DShaft,
+}
+
+impl HoleShape {
+    #[must_use]
+    pub const fn of(kind: &HoleKind) -> Self {
+        match kind {
+            HoleKind::Hexagon { .. } => Self::Hexagon,
+            HoleKind::DShaft { .. } => Self::DShaft,
+            _ => Self::Round,
+        }
+    }
+}
+
 impl HoleStandard {
-    pub const ALL: [Self; 3] = [Self::IsoMetric, Self::HeatSetInsert, Self::WoodScrew];
+    pub const ALL: [Self; 5] = [
+        Self::IsoMetric,
+        Self::HeatSetInsert,
+        Self::WoodScrew,
+        Self::HexNut,
+        Self::DShaft,
+    ];
 
     /// The designations of the sizes, smallest first.
     #[must_use]
@@ -204,7 +295,20 @@ impl HoleStandard {
             Self::IsoMetric => ISO_METRIC.iter().map(|row| row.designation).collect(),
             Self::HeatSetInsert => HEAT_SET_INSERTS.iter().map(|row| row.designation).collect(),
             Self::WoodScrew => WOOD_SCREWS.iter().map(|row| row.designation).collect(),
+            Self::HexNut => HEX_NUTS.iter().map(|row| row.designation).collect(),
+            Self::DShaft => D_SHAFTS.iter().map(|row| row.designation).collect(),
         }
+    }
+
+    /// The size whose thread or diameter lies nearest `nominal`, the first of two as near.
+    fn nearest(self, nominal: f64) -> Option<HoleSize> {
+        self.designations()
+            .into_iter()
+            .map(|name| HoleSize::new(self, name, HoleFit::Normal))
+            .min_by(|a, b| {
+                let off = |size: &HoleSize| (size.nominal().unwrap_or(f64::MAX) - nominal).abs();
+                off(a).total_cmp(&off(b))
+            })
     }
 }
 
@@ -231,12 +335,14 @@ impl MetricSize {
     }
 }
 
-/// The size in words, like `M5, normal fit`, `M3 x 5.7 insert` or `4 mm wood screw`.
+/// The size in words, like `M5, normal fit`, `M3 x 5.7 insert`, `4 mm wood screw` or `M3 nut`.
 impl std::fmt::Display for HoleSize {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let fit = match self.standard {
             HoleStandard::HeatSetInsert => return write!(f, "{} insert", self.designation),
             HoleStandard::WoodScrew => return write!(f, "{} wood screw", self.designation),
+            HoleStandard::HexNut => return write!(f, "{} nut", self.designation),
+            HoleStandard::DShaft => return write!(f, "{} D shaft", self.designation),
             HoleStandard::IsoMetric => self.fit,
         };
         let fit = match fit {
@@ -288,6 +394,7 @@ impl HoleSize {
         match self.standard {
             HoleStandard::IsoMetric => self.row().map(|row| SizeNumbers {
                 diameter: row.diameter(self.fit),
+                flat: None,
                 depth: None,
                 counterbore: row.counterbore,
                 countersink: row.countersink,
@@ -297,6 +404,7 @@ impl HoleSize {
                 .find(|row| row.designation == name)
                 .map(|row| SizeNumbers {
                     diameter: row.diameter,
+                    flat: None,
                     depth: Some(row.depth),
                     counterbore: None,
                     countersink: None,
@@ -307,12 +415,43 @@ impl HoleSize {
                     .find(|row| row.designation == name)
                     .map(|row| SizeNumbers {
                         diameter: row.diameter,
+                        flat: None,
                         depth: None,
                         counterbore: None,
                         countersink: Some(row.head),
                     })
             }
+            HoleStandard::HexNut => {
+                HEX_NUTS
+                    .iter()
+                    .find(|row| row.designation == name)
+                    .map(|row| SizeNumbers {
+                        diameter: row.width,
+                        flat: None,
+                        depth: Some(row.depth),
+                        counterbore: None,
+                        countersink: None,
+                    })
+            }
+            HoleStandard::DShaft => {
+                D_SHAFTS
+                    .iter()
+                    .find(|row| row.designation == name)
+                    .map(|row| SizeNumbers {
+                        diameter: row.diameter,
+                        flat: Some(row.flat),
+                        depth: None,
+                        counterbore: None,
+                        countersink: None,
+                    })
+            }
         }
+    }
+
+    /// The thread or diameter the designation starts with, 3 for `M3 x 5.7`.
+    pub(crate) fn nominal(&self) -> Option<f64> {
+        let name = self.designation.trim_start_matches('M');
+        name.split(' ').next()?.parse().ok()
     }
 
     /// Whether both name the same screw or insert, whatever the fit.
@@ -324,9 +463,10 @@ impl HoleSize {
 
 impl Hole {
     /// Sizes the hole for `size`: its diameter, the recess for the screw's head and the depth of
-    /// an insert. A threaded hole takes the thread of a metric screw, or none with a clearance
-    /// fit. The first wood screw countersinks the hole and the first insert makes it a simple
-    /// one. `None` keeps every number and the thread and only drops the size.
+    /// an insert or nut. A threaded hole takes the thread of a metric screw, or none with a
+    /// clearance fit. A nut makes the hole a hexagon and a shaft a D, both turned as before. The
+    /// first wood screw countersinks the hole and the first insert makes it a simple one, as any
+    /// screw makes a pocket. `None` keeps every number and the thread and only drops the size.
     pub fn pick_size(&mut self, size: Option<HoleSize>) {
         let Some(size) = size else {
             self.size = None;
@@ -342,18 +482,49 @@ impl Hole {
             None => self.thread = None,
         }
         let standard = size.standard;
+        let turn = self.turn().unwrap_or(0.0);
         self.size = Some(size);
         self.kind = match (standard, self.kind) {
             (HoleStandard::HeatSetInsert, _) if before != Some(standard) => HoleKind::Simple {
                 diameter: numbers.diameter,
             },
             (HoleStandard::WoodScrew, _) if before != Some(standard) => self.countersink(),
+            (HoleStandard::HexNut, _) => HoleKind::Hexagon {
+                width: numbers.diameter,
+                turn,
+            },
+            (HoleStandard::DShaft, _) => HoleKind::DShaft {
+                diameter: numbers.diameter,
+                flat: numbers.flat.unwrap_or(numbers.diameter),
+                turn,
+            },
+            (_, HoleKind::Hexagon { .. } | HoleKind::DShaft { .. }) => HoleKind::Simple {
+                diameter: numbers.diameter,
+            },
             (_, HoleKind::Simple { .. }) => self.kind,
             (_, HoleKind::Counterbore { .. }) => self.counterbore(),
             (_, HoleKind::Countersink { .. }) => self.countersink(),
         };
         if let (ExtrudeExtent::Blind { depth }, Some(filled)) = (&mut self.extent, numbers.depth) {
             *depth = filled;
+        }
+    }
+
+    /// The size a hole of `shape` starts with in place of this one: the nut or shaft nearest its
+    /// screw or its diameter, and the screw of a nut for a round one.
+    #[must_use]
+    pub fn size_in(&self, shape: HoleShape) -> Option<HoleSize> {
+        let nominal = self.size.as_ref().and_then(HoleSize::nominal);
+        let nearest =
+            |standard: HoleStandard| standard.nearest(nominal.unwrap_or_else(|| self.diameter()));
+        match shape {
+            HoleShape::Hexagon => nearest(HoleStandard::HexNut),
+            HoleShape::DShaft => nearest(HoleStandard::DShaft),
+            HoleShape::Round => self
+                .size
+                .as_ref()
+                .filter(|size| size.standard == HoleStandard::HexNut)
+                .and_then(|_| nearest(HoleStandard::IsoMetric)),
         }
     }
 
