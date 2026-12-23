@@ -21,5 +21,7 @@ serde.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
 zip.workspace = true
+occara.workspace = true
 wasm-bindgen-test.workspace = true
 wasm-libc.workspace = true
+web-time.workspace = true
