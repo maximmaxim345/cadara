@@ -251,11 +251,15 @@ fn an_upgraded_copy_writes_the_entries_of_the_recorded_copy() {
         serde_json::from_slice(&project::format::decode(&baseline_log()).expect("a CADara file"))
             .expect("the body is JSON");
     assert_eq!(copy["modules"], other["modules"]);
+    let current = |module: &str| {
+        let module = serde_json::from_value(serde_json::json!(module)).expect("a module id");
+        reg.version(module)
+    };
     assert!(copy["modules"]
         .as_object()
         .expect("module versions")
-        .values()
-        .all(|version| version == 2));
+        .iter()
+        .all(|(module, version)| *version == serde_json::json!(current(module))));
 
     let (copy, other, old) = (entries(&copy), entries(&other), entries(&baseline));
     assert_eq!(copy.len(), other.len());

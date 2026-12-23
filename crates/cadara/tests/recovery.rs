@@ -459,11 +459,15 @@ fn kept_drafts_the_app_wrote_reopen_and_are_written_back_byte_for_byte() {
         .unwrap()
         .values()
         .all(|v| v == 1));
+    let current = |module: &str| {
+        let module = serde_json::from_value(serde_json::json!(module)).expect("a module id");
+        reg.version(module)
+    };
     assert!(modules(&again_written)
         .as_object()
         .unwrap()
-        .values()
-        .all(|v| v == 2));
+        .iter()
+        .all(|(module, version)| *version == serde_json::json!(current(module))));
 
     let (extrude, sketching, notice) = part_draft(&view, EXTRUDE_PART);
     let ModelingOperation::Extrude(op) = &extrude.item.operation else {
