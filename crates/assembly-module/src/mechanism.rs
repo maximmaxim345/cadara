@@ -686,9 +686,17 @@ impl Mechanism {
         }
     }
 
-    /// How much of a tie's units one count of its values is, see [`Self::scale`].
+    /// How much of a tie's units one count of its values is, see [`Self::scale`]. A held one
+    /// doesn't count, as beside it the other could move too little to show.
     fn weight(&self, tie: &Tie) -> f64 {
-        let parts = [0, 1].map(|i| tie.factors[i] * self.scale(tie.unknowns[i]));
+        let held = tie.unknowns.map(|unknown| self.unknowns[unknown].held);
+        let parts = [0, 1].map(|i| {
+            if held[i] && !held[1 - i] {
+                0.0
+            } else {
+                tie.factors[i] * self.scale(tie.unknowns[i])
+            }
+        });
         parts.iter().map(|part| part * part).sum::<f64>().sqrt()
     }
 

@@ -753,3 +753,19 @@ fn a_link_holds_nothing_while_the_joints_are_not_solved_together() {
         assert_eq!(settled.len(), 1, "the link holds nothing there either");
     }
 }
+
+#[test]
+fn a_fine_thread_turns_exactly_in_a_large_assembly() {
+    let f = Fixture::new(&[GROUND, ONE, TWO])
+        .join(FIRST, (HINGE, Z), [ONE, GROUND], 20.0)
+        .join(SECOND, (SLIDER, JointAxis::X), [TWO, GROUND], 8000.0)
+        .link({
+            let mut fine = link((FIRST, Angle, 360.0), (SECOND, Offset, 0.5));
+            fine.motion = fine.motion.linked_at([Some(0.0), Some(8000.0)]);
+            fine
+        });
+    let to = JointChange::SetOffset([8000.6, 0.0, 0.0]);
+    let built = f.build_editing(SECOND, to);
+    assert_built(&built);
+    assert_stand(&built, &[(FIRST, Angle, 432.0), (SECOND, Offset, 8000.6)]);
+}
