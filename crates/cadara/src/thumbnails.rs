@@ -98,14 +98,17 @@ impl Job {
         }
         let rendered = match unbuilt(&self.cache, &self.view, self.data) {
             Some(rendered) => rendered,
-            None => loop {
-                let landed = workspace_kit::background::landed();
-                match self.cache.built_soon(&self.view, self.data) {
-                    model_cache::Soon::Built(built) => break rendered(built),
-                    model_cache::Soon::Failed => break Rendered::Failed,
-                    model_cache::Soon::Building => landed.await,
+            None => {
+                let mut awaited = model_cache::Awaited::default();
+                loop {
+                    let landed = workspace_kit::background::landed();
+                    match awaited.built_now(&self.cache, &self.view, self.data) {
+                        model_cache::Soon::Built(built) => break rendered(built),
+                        model_cache::Soon::Failed => break Rendered::Failed,
+                        model_cache::Soon::Building => landed.await,
+                    }
                 }
-            },
+            }
         };
         stored(self.data, rendered)
     }

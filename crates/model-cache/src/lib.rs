@@ -12,6 +12,7 @@
 //! what it used.
 
 mod assembly;
+mod awaited;
 mod background;
 mod building;
 mod drawing;
@@ -24,6 +25,7 @@ mod remote;
 
 pub use assembly::AssemblyKind;
 pub use assembly_module::build::SourceError;
+pub use awaited::Awaited;
 pub use background::{Background, Progress};
 pub use drawing::DrawingKind;
 pub use kind::{Kind, KindBuild, Kinds};
