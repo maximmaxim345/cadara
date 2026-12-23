@@ -975,6 +975,7 @@ impl AssemblyWorkspace {
             ))
             .on_press(Message::CloseMenu)
             .on_double_click(Message::Row(RowMessage::EditExplosion(id)))
+            .on_key(move |key| crate::panels::row_key(target, key))
             .on_right_press(move |at| Message::OpenMenu(target, at));
             crate::panels::with_tip(row, (!problems.is_empty()).then(|| problems.join("\n")))
         });

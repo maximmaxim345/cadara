@@ -918,7 +918,7 @@ impl AssemblyWorkspace {
 }
 
 /// What F2, Delete and H do with the keyboard's ring on the row of `target`.
-fn row_key(target: RowTarget, key: &Key) -> Option<Message> {
+pub fn row_key(target: RowTarget, key: &Key) -> Option<Message> {
     let message = match (key.as_ref(), target) {
         (Key::Named(Named::F2), _) => RowMessage::StartRename(target),
         (Key::Named(Named::Delete | Named::Backspace), RowTarget::Instance(id)) => {
@@ -930,7 +930,11 @@ fn row_key(target: RowTarget, key: &Key) -> Option<Message> {
         (Key::Named(Named::Delete | Named::Backspace), RowTarget::Part(data)) => {
             RowMessage::DeletePart(data)
         }
+        (Key::Named(Named::Delete | Named::Backspace), RowTarget::Explosion(id)) => {
+            RowMessage::DeleteExplosion(id)
+        }
         (Key::Character("h"), RowTarget::Instance(id)) => RowMessage::ToggleHidden(id),
+        (Key::Character("h"), RowTarget::Explosion(id)) => RowMessage::ToggleExplosion(id),
         _ => return None,
     };
     Some(Message::Row(message))

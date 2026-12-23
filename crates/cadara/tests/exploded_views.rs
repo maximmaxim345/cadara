@@ -1598,3 +1598,30 @@ fn the_keyboard_moves_the_slider_and_puts_the_parts_together() {
     shell.settle();
     assert!(!shell.shows_text("Put together"));
 }
+
+#[test]
+fn the_keys_of_a_row_hide_rename_and_delete_its_view() {
+    let mut shell = shell();
+    lift(&mut shell);
+    let to_row = |shell: &mut ShellHarness, name: &str| {
+        let mut seen = Vec::new();
+        while shell.ui_ring().as_deref() != Some(name) {
+            assert!(seen.len() < 60, "no key reaches {name}: {seen:?}");
+            let in_panel = shell.ui_ring().as_deref() == Some("Exploded views");
+            shell.ui_key(if in_panel { "ArrowDown" } else { "Tab" });
+            seen.push(shell.ui_ring());
+        }
+    };
+    to_row(&mut shell, "Lid off");
+    for shown in [false, true] {
+        shell.ui_key("h");
+        assert_eq!(shell.shows_text("Put together"), shown);
+    }
+    shell.ui_key("F2");
+    shell.ui_key("x");
+    shell.ui_key("Enter");
+    to_row(&mut shell, "x");
+    shell.ui_key("Delete");
+    assert!(!shell.shows_text("Exploded views"), "{:?}", shell.texts());
+    assert!(!shell.shows_text("Put together"));
+}

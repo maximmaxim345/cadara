@@ -985,7 +985,8 @@ Showing one:
 - The Exploded views panel sits between Joints and Sections once one
   exists. The eye of a row shows its parts apart, one view at a time. The
   row menu has `Edit`, `Rename`, `Duplicate` and `Delete`, and a double
-  click edits. A row whose steps lost their parts or their direction shows
+  click edits. With the keyboard's ring on a row F2 renames, Delete or
+  Backspace deletes and H does what the eye does. A row whose steps lost their parts or their direction shows
   the warning mark with the reason.
 - Controls above the suggestion bar slide the parts while a view shows: its
   name, Play, a slider from `Together` to `Apart` and `Put together`, which
