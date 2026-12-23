@@ -961,7 +961,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   (`history.md`). In History the timeline takes the suggestion bar's place,
   which hides, floating at the bottom on Wide and Medium and as a bottom
   sheet carrying the floating buttons on Compact and Phone, collapsed to
-  its top row above a dialog's bottom sheet. Its `Tools` opens the gallery
+  its top row above a dialog's bottom sheet and, on a Phone held sideways,
+  beside its side sheet. Its `Tools` opens the gallery
   with only the tools History allows. On small screens
   the title box sits at the top of the drawer, so the menu is where a
   desktop user finds it, above Design.

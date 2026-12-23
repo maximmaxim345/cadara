@@ -43,6 +43,9 @@ mod toolbar;
 mod undo;
 #[cfg(target_arch = "wasm32")]
 mod web;
+#[cfg(all(target_arch = "wasm32", feature = "web-harness"))]
+#[doc(hidden)]
+pub mod web_harness;
 #[cfg(target_arch = "wasm32")]
 mod worker;
 pub mod workspaces;
@@ -69,6 +72,8 @@ struct App {
     touchpad_seen: bool,
     /// Physical pixels per logical pixel of the window, once known.
     scale_factor: Option<f32>,
+    /// How long a drag along the timeline of History rests on a point before it builds.
+    drag_rest: iced::time::Duration,
     /// The shell's own notice at the bottom of the document page, shown on the tab of this data until the time it goes.
     shell_notice: Option<(String, iced::time::Instant, Option<project::DataId>)>,
     /// Measured height of the title box, to open its menu below it.
@@ -287,6 +292,7 @@ impl App {
             scroll_input: library_state.scroll_input,
             touchpad_seen: false,
             scale_factor: None,
+            drag_rest: history_mode::REST,
             shell_notice: None,
             title_height: 40.0,
             toolbar_height: 0.0,
@@ -583,7 +589,10 @@ const DIALOG_LEFT: f32 = workspace_kit::view_frame::COLUMN_MARGIN + SIDE_PANEL_W
 /// # Panics
 ///
 /// Panics if `iced::application::run` fails.
-#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(start))]
+#[cfg_attr(
+    all(target_arch = "wasm32", not(feature = "web-harness")),
+    wasm_bindgen::prelude::wasm_bindgen(start)
+)]
 pub fn run_cadara() {
     #[cfg(target_arch = "wasm32")]
     {

@@ -4,16 +4,8 @@ Status: built in step 18 of the foundations plan, with the proposals of
 open points 1 to 5, 7, 8 and 11 to 17 taken. Not built yet:
 - Measure's line naming the model on screen while another point builds
   (section 6). The view's tag names both points meanwhile.
-- Values in the descriptions ("Depth 8 to 12 mm"): a change is named by
-  its step, as the tip of Undo names it.
 - Who made a change (section 2), until the app knows users by name.
-- Phone held sideways (open point 15): the timeline hides while a side
-  sheet shows.
 - A long press on a mark showing its tip (section 8).
-- Dragging the selection past either end of the timeline (section 4):
-  the line scrolls only to show the mark under the pointer and does not
-  scroll on while the pointer rests past the end. The wheel, `‹` and `›`
-  reach the rest.
 - A pinch on the timeline with a touchpad (sections 4 and 8): a pinch
   zooms it with touch, and on macOS a touchpad pinch reaches only the
   view. Ctrl or Cmd with the wheel zooms it there.
@@ -147,9 +139,20 @@ proposal: where the text below depends on one, it names the open point.
     lines (2 px wide, 16 px tall), black or grey by the same rule, so a
     burst of activity reads as a dense patch. Zooming in spreads them back
     into dots.
+  - A mark the pointer rests on draws larger.
   - The selected point: a vertical `ACCENT` blue line through the mark
     with a 12 px blue dot on it. Blue marks nothing else on the timeline.
-- The top row names the selected change: what it did, then "Read only",
+- The line is `INK` up to the selected point, whose changes the view shows,
+  and grey after it.
+- Where half an hour or more passed without a change, the marks stand 28 px
+  further apart and the line breaks between them, less where many such
+  pauses would crowd the marks. How long a pause was changes nothing.
+- A history of few changes starts at the left, under the description, with
+  at most 240 px between its marks.
+- Where the marks stand 96 px or more apart, each carries its change's name
+  above it, without the numbers it set where the whole doesn't fit, and the
+  selected one's in ink. A name that would run into another one's hides.
+- The top row names the selected change as a heading: what it did, then "Read only",
   who made it, its date and time and "Change 14 of 32". Who made it shows
   once the app knows users by name (one id and display name per install,
   plan decision 19), and only the date and time until then. At `Present`
@@ -164,17 +167,41 @@ proposal: where the text below depends on one, it names the open point.
   different points. Edit Bracket, then create an unrelated Shaft: Bracket
   looks the same at its newest mark and at `Present`, but only `Present`
   holds Shaft, which `Branch from here` takes (`branches.md` section 4).
-- What it did names the change as the tip of Undo does (`steps.md`, Undo),
-  in the past tense where that names an action, with the values it set
-  where it set numbers, each with its unit: "Extrude 1 · Depth 8 to 12
-  mm", "Created Bracket", "Renamed to Bracket", "Deleted Fillet 2",
-  "Inserted Plate", "Ungrounded Plate". An Undo or Redo mark names what
-  it took back or brought back: "Undo Extrude 3". A grey mark starts with the name of the part or
-  assembly it changed, followed by the name the same change has on that
-  part's own timeline: "Leg · Length 650 to 680 mm", "Plate · Extrude
-  1".
-- Under the line, the dates (days, then hours as the user zooms in) and
-  `Present` at the right end. A legend names the marks: a black dot with
+- What it did says what was done, by the name the tip of Undo gives the
+  change (`steps.md`, Undo) and in the past tense: "Added Extrude 1",
+  "Edited Sketch 1", "Renamed to Bracket", "Deleted Fillet 2", "Inserted
+  Plate", "Ungrounded Plate". Things go by the name they had right after
+  that change, a deleted one by its last, so a later rename changes only its
+  own mark. Numbers it set follow with their unit:
+  "Added Extrude 1 · Depth 8 mm". An edit that set numbers says so by the
+  numbers alone: "Extrude 1 · Depth 8 to 12 mm". An Undo or Redo mark
+  names what it took back or brought back: "Undo Extrude 3". A grey mark
+  starts with the name of the part or assembly it changed, an inline part
+  by its own name and not that of the Assembly holding it, followed by the
+  name the same change has on that part's own timeline: "Leg · Length 650
+  to 680 mm", "Part 1 · Added Extrude 1".
+- The values a change set show as "from to", a new number's alone and a new
+  one that is 0 not at all:
+  - In a Part, the numbers of the one step it changed, a sketch's distance
+    from its plane and its dimension where it changed one, and the one
+    parameter whose value it set ("Length 650 to 680 mm").
+  - In an Assembly, a joint's offset and angle, a moved part's position
+    where the change set one or two of its numbers, as typing does and a
+    drag doesn't, and the one parameter whose value it set.
+  - Two numbers show, more only as "and 3 more". A change of several steps,
+    joints or parts at once names none.
+  - An Undo or Redo gives the values it went back or on to: "Undo Length ·
+    680 to 650 mm". A parameter renamed and set at once reads "Renamed to
+    Width · 680 to 700 mm".
+  - The unit shows once, a degree sign at each: "Angle 30° to 45°".
+  - They are the values the numbers had then, also where an expression
+    makes them.
+  - In a long history the names and numbers of the selected change, those
+    around it and those with a name over their mark fill in first, any other
+    once it comes into view or the pointer rests on it.
+- Under the line, the dates ("Today", "Yesterday", "Tue 15 Dec", in another
+  year "15 Dec 2025"), the time where work went on after a pause and at each
+  mark as the user zooms in, and `Present` at the last mark. A legend names the marks: a black dot with
   the document's name, and a grey dot "Used parts" in a document that has
   grey marks.
 - A mouse pointer resting on a mark shows its description and time as a
@@ -228,12 +255,19 @@ proposal: where the text below depends on one, it names the open point.
   sideways, as every strip that scrolls sideways does (`ux-core.md`
   section 5.3), and Ctrl or Cmd with the wheel and a pinch zoom it around
   the pointer. Dragging the selection past either end of what shows
-  scrolls it too. Over the view, gestures navigate the camera as usual
+  goes on from mark to mark while the pointer is held there, faster the
+  further out it is, up to the edge of the window, and scrolls the line
+  along. Over the view, gestures navigate the camera as usual
   (`ux-core.md` section 1).
 - Stepping or dragging never waits for a build: the view keeps the model
-  it shows until the selected point's model lands, and a quick drag builds
-  only the point it stops on (`background-rebuild.md`). The view's tag
-  names the point on screen meanwhile (section 5).
+  it shows until the selected point's model lands, and a press or drag
+  builds only the point it rests on for 0.12 s or ends on
+  (`background-rebuild.md`). The view's tag
+  names the point on screen meanwhile (section 5). A point looked at before
+  shows at once, also under a drag, until the last tab of the project leaves
+  History. The points looked at longest ago build again once more than 96
+  models, or more than about 384 MB of them (128 MB on the web), are kept
+  in all projects.
 
 ## 5. What the view shows
 
@@ -273,7 +307,9 @@ proposal: where the text below depends on one, it names the open point.
   its own model with its step errors and its own date. Where no model of
   it came to be, since its build was stopped or failed as a whole, the
   model on screen stays and the tag keeps its date: "Read only
-  · 18 Dec, 09:12 · 17 Dec, 10:38 did not build". On Wide and Medium
+  · 18 Dec, 09:12 · 17 Dec, 10:38 did not build". The tag carries a clock
+  and is filled in `INK` while the view shows or waits for an earlier point,
+  as `Back to present` is, and light at `Present`. On Wide and Medium
   the tag sits right of the floating panel button, on Compact and Phone,
   where that button floats at the bottom left, at the top left itself.
   Where the panels and a floating dialog leave no room for it beside the
@@ -317,10 +353,15 @@ proposal: where the text below depends on one, it names the open point.
   history. Back to present to edit.": the other tools of the toolbar and
   the gallery, Undo and Redo (also floating on Phone), `Rename`, `Move to
   own document`, the units and `Duplicate document` in the title menu,
-  the row menus' writing entries, double clicks that edit, Delete and
-  every shortcut that edits. A shortcut, a double click, a double tap on
+  `+ Insert`, `+ Parameter` and an unplaced part's `Place`, the row menus' writing entries, double
+  clicks that edit, Delete and every shortcut that edits. The bar and the
+  rows of the Design tree don't drag, and a parameter's value opens no
+  field. A shortcut, a double click, a double tap on
   the view or a two-finger tap that would edit shows the tip as a notice
   and changes nothing.
+- An empty Part shows no planes to start a sketch on and no hint to click one
+  in its Design tree, and an empty Assembly no `New part` and `Insert` in the
+  view.
 - Handles are hidden: a picked face offers no extrude arrow, a selected
   part no move gizmo and no joint handles, and parts and joints take no
   drag, since nothing there can change.
@@ -361,8 +402,13 @@ proposal: where the text below depends on one, it names the open point.
   a bottom sheet, with the floating buttons on its top edge and Undo and
   Redo greyed. The description takes one line and ends in an ellipsis,
   "Read only", the date, time and place below it, and the legend hides.
-  `Tools`, `‹`, `›` and `Back to present` stay in its top row.
-- Phone held sideways: open point 15.
+  `Tools` at the left, and `‹`, `›` and `Back to present` at the right stay
+  in its top row, above the description.
+- Phone held sideways (open point 15): the timeline runs the full width at
+  the bottom with the description, "Read only", the date, time and place at
+  the left of its top row and `Tools`, `‹`, `›` and `Back to present` at the
+  right. The line below it has no dates and names. While a side sheet
+  shows, the top row stays beside it.
 - While a dialog (Section, Measure, Export, the merge review) shows as a
   bottom sheet, the timeline collapses to its top row above the sheet,
   and comes back whole when the dialog closes.
@@ -373,7 +419,8 @@ proposal: where the text below depends on one, it names the open point.
   shows its tip. Touch has no hover, so the selected change's description
   is always shown. On the view, a two-finger tap undoes nothing and shows
   the tip of section 6.
-- Turning the phone or resizing the window keeps the selected point.
+- Turning the phone or resizing the window keeps the selected point, and
+  its mark in view.
 
 ## 9. Debug driver
 
@@ -382,6 +429,8 @@ Debug messages (`docs/debug-driver.md`, History):
 - `msg historypoint:<n>` selects change n (1 is the creation, `present`
   the newest), `msg historyprev` and `msg historynext` step like `‹` and
   `›`.
+- `msg historydrag:<n>` passes change n like a drag along the timeline, and
+  `msg historyrest` lets go of it.
 - `msg historyzoom:<factor>` zooms the timeline around the selection.
 - `msg historytools` opens the gallery of `Tools` on Phone.
 - `dump` names the selected point (change n of N, its description and

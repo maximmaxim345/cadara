@@ -18,6 +18,10 @@ const MONTHS: [&str; 12] = [
 ];
 
 impl Local {
+    pub fn now() -> Self {
+        local(i64::try_from(project::now_wall_clock()).unwrap_or(i64::MAX))
+    }
+
     pub fn of(time: SystemTime) -> Self {
         let millis = time
             .duration_since(UNIX_EPOCH)
@@ -33,6 +37,33 @@ impl Local {
     pub fn date(self) -> String {
         let month = MONTHS[(self.month.clamp(1, 12) - 1) as usize];
         format!("{} {month}", self.day)
+    }
+
+    /// The day as a label under the timeline on the day of `today`: "Today", "Yesterday",
+    /// "Tue 15 Dec", or "15 Dec 2025" in another year.
+    pub fn day(self, today: Self) -> String {
+        match today.days() - self.days() {
+            0 => "Today".into(),
+            1 => "Yesterday".into(),
+            _ if self.year == today.year => format!("{} {}", self.weekday(), self.date()),
+            _ => format!("{} {}", self.date(), self.year),
+        }
+    }
+
+    /// The days since 1970, after Howard Hinnant's `days_from_civil`.
+    fn days(self) -> i64 {
+        let (month, day) = (i64::from(self.month), i64::from(self.day));
+        let year = i64::from(self.year) - i64::from(month <= 2);
+        let era = year.div_euclid(400);
+        let of_era = year.rem_euclid(400);
+        let of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+        era * 146_097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year - 719_468
+    }
+
+    fn weekday(self) -> &'static str {
+        // 1970 started on a Thursday.
+        const DAYS: [&str; 7] = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"];
+        DAYS[usize::try_from(self.days().rem_euclid(7)).unwrap_or(0)]
     }
 
     /// Like "10:38".

@@ -5,9 +5,10 @@ mod common;
 
 use common::*;
 use project::{
-    ApplyError, ChangeBuilder, DataId, EntryKind, LogKey, ModuleRegistry, Project, UserId,
-    UserStateAt,
+    ApplyError, ChangeBuilder, DataId, EntryKind, LogKey, ModuleRegistry, Project,
+    TrackedProjectView, UserId, UserStateAt,
 };
+use std::sync::Arc;
 
 fn setup() -> (Project, DataId, ModuleRegistry) {
     let mut reg = ModuleRegistry::new();
@@ -120,6 +121,46 @@ fn only_views_of_a_copy_say_they_are_of_one() {
     assert!(!project.create_view(&reg).unwrap().is_read_only_copy());
     let new = copy.as_new_project();
     assert!(!new.create_view(&reg).unwrap().is_read_only_copy());
+}
+
+#[test]
+fn what_a_copy_read_holds_in_the_project_and_its_copies_while_alike() {
+    let (mut project, data, reg) = setup();
+    edit(&mut project, &reg, data, 3);
+    edit(&mut project, &reg, data, 7);
+    let at = |label: &str| {
+        let point = key_of(&project, &reg, label);
+        let copy = project
+            .read_only_at(&reg, Some(point), UserStateAt::Point)
+            .unwrap();
+        Arc::new(copy.create_view(&reg).unwrap())
+    };
+    let seven = at("Set num to 7");
+    let (tracked, recorder) = TrackedProjectView::new(Arc::clone(&seven));
+    let read = tracked.open_data_by_id::<MinimalTestModule>(data).unwrap();
+    assert_eq!(read.persistent().num, 7);
+    let validator = recorder.freeze();
+    assert!(validator.is_cache_valid(&seven, &at("Set num to 7")));
+    assert!(!validator.is_cache_valid(&seven, &at("Set num to 3")));
+    assert!(validator.is_cache_valid(&seven, &project.create_view(&reg).unwrap()));
+    let other = project.as_new_project();
+    assert!(!validator.is_cache_valid(&seven, &other.create_view(&reg).unwrap()));
+}
+
+#[test]
+fn a_view_right_after_a_change_holds_nothing_later() {
+    let (mut project, data, reg) = setup();
+    edit(&mut project, &reg, data, 3);
+    edit(&mut project, &reg, data, 7);
+    project.undo_in(data);
+    for num in [7, 3] {
+        let point = key_of(&project, &reg, &format!("Set num to {num}"));
+        let view = project.view_right_after(&reg, point).unwrap();
+        let read = view.open_data_by_id::<MinimalTestModule>(data).unwrap();
+        assert_eq!(read.persistent.num, num);
+        assert!(!view.is_read_only_copy());
+    }
+    assert_eq!(read(&project, &reg, data).0, 3);
 }
 
 #[test]

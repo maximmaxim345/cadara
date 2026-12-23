@@ -124,7 +124,7 @@ pub struct Gone {
 /// The data, documents and folders of a [`ProjectView`](crate::ProjectView), with what it could
 /// not apply and the owner and purpose of fixed data.
 pub type ViewParts = (
-    HashMap<DataId, module_data::ErasedData>,
+    HashMap<DataId, Arc<module_data::ErasedData>>,
     HashMap<DocumentId, Document>,
     BTreeSet<Path>,
     Vec<ViewReport>,
@@ -132,30 +132,10 @@ pub type ViewParts = (
 );
 
 impl State {
-    /// A copy of every data, document and folder for a view.
-    pub fn to_view(&self, reg: &ModuleRegistry) -> ViewParts {
-        let mut data = self
-            .data
-            .iter()
-            .map(|(id, data)| (*id, data.as_ref().clone()))
-            .collect();
-        apply_own_user(&mut data, &self.own_user, reg);
-        (
-            data,
-            self.documents.clone(),
-            self.folders.clone(),
-            self.reports.clone(),
-            self.fixed.clone(),
-        )
-    }
-
-    /// The data, documents and folders for a view, copying only data shared with another state.
+    /// The data, documents and folders for a view, which shares each data with this state but those
+    /// the viewer's own user state changes.
     pub fn into_view(self, reg: &ModuleRegistry) -> ViewParts {
-        let mut data = self
-            .data
-            .into_iter()
-            .map(|(id, data)| (id, Arc::unwrap_or_clone(data)))
-            .collect();
+        let mut data = self.data;
         apply_own_user(&mut data, &self.own_user, reg);
         (data, self.documents, self.folders, self.reports, self.fixed)
     }
@@ -195,7 +175,7 @@ impl State {
 
 /// Applies the viewer's own user state on top of the user state written as `local`.
 fn apply_own_user(
-    data: &mut HashMap<DataId, module_data::ErasedData>,
+    data: &mut HashMap<DataId, Arc<module_data::ErasedData>>,
     own: &[(DataId, ErasedUserDataTransactionArgs)],
     reg: &ModuleRegistry,
 ) {
@@ -206,7 +186,7 @@ fn apply_own_user(
         if d.module != args.module {
             continue;
         }
-        if let Err(err) = (entry.apply_user_data_transaction)(d, args) {
+        if let Err(err) = (entry.apply_user_data_transaction)(Arc::make_mut(d), args) {
             error!("Failed to apply Transaction: {err}");
         }
     }

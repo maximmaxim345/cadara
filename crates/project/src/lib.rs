@@ -489,8 +489,8 @@ pub struct Project {
     attachments: AttachmentStore,
     /// Unique identifier to associate a project with its views and [`ChangeBuilder`]s
     uuid: uuid::Uuid,
-    /// Made by [`Project::read_only_at`].
-    read_only_copy: bool,
+    /// The id of the project a copy was made of by [`Project::read_only_at`], else `None`.
+    copy_of: Option<uuid::Uuid>,
     /// What this session can undo and redo, with the log length and session it was read at.
     history: std::sync::Mutex<Option<(usize, SessionId, Arc<resolve::ScopeHistory>)>>,
     /// The replay of the last view of the whole log, without session and shared data.
@@ -520,7 +520,7 @@ impl Default for Project {
             parked_data: HashMap::default(),
             attachments: AttachmentStore::default(),
             uuid: uuid::Uuid::new_v4(),
-            read_only_copy: false,
+            copy_of: None,
             history: std::sync::Mutex::default(),
             replay: std::sync::Mutex::default(),
             snapshots: std::sync::Mutex::default(),
@@ -650,7 +650,7 @@ impl Project {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .put(branch, self.user, line);
         let parts = if latest {
-            let mut state = replay.state.to_view(reg);
+            let mut state = replay.state.clone().into_view(reg);
             self.apply_private(reg, branch, &mut state.0)?;
             *self
                 .replay
@@ -696,7 +696,7 @@ impl Project {
                         .0
                         .get(&session_data.module)
                         .ok_or(ProjectViewError::UnknownModule(session_data.module))?;
-                    if let Err(err) = (entry.replace_session_data)(d, session_data) {
+                    if let Err(err) = (entry.replace_session_data)(Arc::make_mut(d), session_data) {
                         error!("Failed to replace Data::session with SessionData: {err}");
                     }
                 }
@@ -714,7 +714,7 @@ impl Project {
                         .0
                         .get(&shared_data.module)
                         .ok_or(ProjectViewError::UnknownModule(shared_data.module))?;
-                    if let Err(err) = (entry.replace_shared_data)(d, shared_data) {
+                    if let Err(err) = (entry.replace_shared_data)(Arc::make_mut(d), shared_data) {
                         error!("Failed to replace Data::shared with SharedData: {err}");
                     }
                 }
@@ -725,7 +725,17 @@ impl Project {
             }
         }
 
-        Ok(ProjectView {
+        Ok(self.view_of(reg, (data, documents, folders, reports, fixed), viewer))
+    }
+
+    /// The view of this project holding `parts` for `viewer`.
+    fn view_of(
+        &self,
+        reg: &ModuleRegistry,
+        (data, documents, folders, reports, fixed): replay::ViewParts,
+        viewer: UserId,
+    ) -> ProjectView {
+        ProjectView {
             user: viewer,
             data,
             documents,
@@ -733,10 +743,10 @@ impl Project {
             attachments: Arc::clone(&self.attachments),
             references: reg.reference_fns(),
             uuid: self.uuid,
-            read_only_copy: self.read_only_copy,
+            copy_of: self.copy_of,
             reports,
             fixed,
-        })
+        }
     }
 
     /// Creates a new empty project
@@ -782,7 +792,7 @@ impl Project {
             parked_data: HashMap::new(),
             attachments: Arc::clone(&self.attachments),
             uuid: self.uuid,
-            read_only_copy: false,
+            copy_of: None,
             history: std::sync::Mutex::default(),
             replay: std::sync::Mutex::default(),
             snapshots: std::sync::Mutex::default(),
@@ -1511,22 +1521,25 @@ impl Project {
     }
 }
 
-/// Milliseconds since the Unix epoch.
+/// Milliseconds since the Unix epoch by the device's clock, as entries of the log carry them.
 #[cfg(not(target_arch = "wasm32"))]
-fn now_wall_clock() -> u64 {
+#[must_use]
+pub fn now_wall_clock() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
-// wasm32-unknown-unknown has no wall clock, so SystemTime::now() panics. Read
-// the browser clock instead.
+/// Milliseconds since the Unix epoch by the browser's clock, as entries of the log carry them.
+///
+/// `wasm32-unknown-unknown` has no wall clock, so `SystemTime::now()` panics there.
 #[cfg(target_arch = "wasm32")]
+#[must_use]
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "the browser clock is a non-negative whole number of milliseconds"
 )]
-fn now_wall_clock() -> u64 {
+pub fn now_wall_clock() -> u64 {
     js_sys::Date::now().max(0.0) as u64
 }

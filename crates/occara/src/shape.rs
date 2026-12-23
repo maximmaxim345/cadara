@@ -1570,6 +1570,12 @@ impl Face {
         geom::Surface(ffi::Face_surface(&self.0))
     }
 
+    /// How many triangles its triangulation has, 0 without one.
+    #[must_use]
+    pub fn triangle_count(&self) -> usize {
+        ffi::Face_triangle_count(&self.0)
+    }
+
     /// The center of mass, `None` when the kernel can't compute it (a degenerate face).
     #[must_use]
     pub fn centroid(&self) -> Option<geom::Point> {

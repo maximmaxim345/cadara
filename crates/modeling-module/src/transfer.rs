@@ -2,13 +2,14 @@
 //!
 //! A message holds every shape of its models as the children of one kernel
 //! compound, so subshapes shared between them stay shared when read back, and
+//! a model placing others only where, so it shares theirs. It holds
 //! the rest as JSON naming each shape by its index among those children,
 //! and what a viewer derived from each model as bytes of their own.
 
 use crate::body::{Body, BodyId};
 use crate::built_model::{BuiltModel, Derived, HandleAnchor, PlacedImage, ToolPreview};
 use crate::number::Number;
-use crate::occurrence::Occurrence;
+use crate::occurrence::{joined_names, Occurrence};
 use crate::operation::sketch::{ResolvedFrame, Sketch};
 use crate::step_error::{StepError, StepNote, StepWarning};
 use crate::topo::name::{Fingerprint, TopoName};
@@ -18,6 +19,7 @@ use occara::shape::{Compound, OperationError, Shape};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::{BTreeSet, HashMap};
+use std::ops::Not;
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
@@ -65,14 +67,12 @@ impl Writer {
             self.derived.extend_from_slice(&bytes);
             bytes.len()
         });
-        let written = Model {
-            derived,
-            shape: self.shape(&model.shape),
-            occurrences,
-            names: model
-                .names
-                .entries()
-                .iter()
+        let placing = !model.occurrences.is_empty();
+        let names = if placing {
+            Vec::new()
+        } else {
+            let entries = model.names.entries().iter();
+            entries
                 .map(|(name, live)| {
                     let live = live
                         .iter()
@@ -80,7 +80,13 @@ impl Writer {
                         .collect();
                     (name.clone(), live)
                 })
-                .collect(),
+                .collect()
+        };
+        let written = Model {
+            derived,
+            shape: placing.not().then(|| self.shape(&model.shape)),
+            occurrences,
+            names,
             errors: model.errors.clone(),
             warnings: model.warnings.clone(),
             notes: model.notes.clone(),
@@ -179,6 +185,18 @@ impl Reader {
     /// Returns [`ReadError`] when the message is cut short, its JSON is not one
     /// `Writer` writes or the kernel can't read its shapes.
     pub fn read<T: DeserializeOwned>(bytes: &[u8]) -> Result<(Self, T), ReadError> {
+        Self::read_with(bytes, |_| Vec::new())
+    }
+
+    /// Like [`Self::read`], taking the models `held` returns for the content in place of those of
+    /// the message, so what places them shares them.
+    ///
+    /// # Errors
+    /// Returns [`ReadError`] as [`Self::read`] does.
+    pub fn read_with<T: DeserializeOwned>(
+        bytes: &[u8],
+        held: impl FnOnce(&T) -> Vec<(ModelIndex, Arc<BuiltModel>)>,
+    ) -> Result<(Self, T), ReadError> {
         let (length, rest) = bytes.split_first_chunk::<8>().ok_or(ReadError::Short)?;
         let length = usize::try_from(u64::from_le_bytes(*length)).map_err(|_| ReadError::Short)?;
         if rest.len() < length {
@@ -194,9 +212,17 @@ impl Reader {
             derived.push(model.derived.map(|_| bytes));
             rest = after;
         }
+        let mut held: HashMap<usize, Arc<BuiltModel>> = held(&message.content)
+            .into_iter()
+            .map(|(index, model)| (index.0, model))
+            .collect();
         let shapes = Shape::read_binary(rest)?.children();
         let mut reader = Self { models: Vec::new() };
-        for (model, derived) in message.models.into_iter().zip(derived) {
+        for (index, (model, derived)) in message.models.into_iter().zip(derived).enumerate() {
+            if let Some(held) = held.remove(&index) {
+                reader.models.push(held);
+                continue;
+            }
             let mut model = reader.build(model, &shapes).ok_or(ReadError::Index)?;
             if let Some(bytes) = derived {
                 model.derived = Derived::read(bytes.to_vec());
@@ -225,7 +251,7 @@ impl Reader {
                     shown: placed.shown,
                 })
             })
-            .collect::<Option<_>>()?;
+            .collect::<Option<Vec<_>>>()?;
         let names = model
             .names
             .into_iter()
@@ -241,7 +267,11 @@ impl Reader {
                     .collect::<Option<_>>()?;
                 Some((name, live))
             })
-            .collect::<Option<_>>()?;
+            .collect::<Option<Vec<_>>>()?;
+        let (shape_of_all, names) = match model.shape {
+            Some(index) => (shape(index)?, NameRegistry::from_entries(names)),
+            None => placed(&occurrences)?,
+        };
         let read_bodies = |bodies: Vec<WrittenBody>| {
             bodies
                 .into_iter()
@@ -279,9 +309,9 @@ impl Reader {
             None => None,
         };
         Some(BuiltModel {
-            shape: shape(model.shape)?,
+            shape: shape_of_all,
             occurrences,
-            names: NameRegistry::from_entries(names),
+            names,
             errors: model.errors,
             warnings: model.warnings,
             notes: model.notes,
@@ -298,6 +328,18 @@ impl Reader {
     }
 }
 
+/// The shape and names of a model placing `occurrences`, as its build made them.
+fn placed(occurrences: &[Occurrence]) -> Option<(Shape, NameRegistry)> {
+    let mut shape = Compound::builder();
+    let mut names = Vec::new();
+    for occurrence in occurrences.iter().filter(|occurrence| occurrence.shown) {
+        let (placed, placed_names) = occurrence.placed()?;
+        shape.add(&placed);
+        names.push(placed_names);
+    }
+    Some((shape.build(), joined_names(&names)))
+}
+
 #[derive(Serialize, Deserialize)]
 struct Message<T> {
     models: Vec<Model>,
@@ -309,7 +351,8 @@ struct Message<T> {
 struct Model {
     /// The length of the bytes a viewer derived from it.
     derived: Option<usize>,
-    shape: usize,
+    /// `None` for a model placing others, made of theirs with its names.
+    shape: Option<usize>,
     occurrences: Vec<PlacedSource>,
     names: Vec<(TopoName, Vec<(usize, Fingerprint)>)>,
     errors: Vec<StepError>,

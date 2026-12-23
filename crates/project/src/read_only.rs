@@ -6,7 +6,7 @@ use crate::oplog::{LogEntry, LogPayload};
 use crate::private::Private;
 use crate::replay::{Replay, Upto};
 use crate::snapshots::Key;
-use crate::{ModuleRegistry, Project, ProjectViewError};
+use crate::{ModuleRegistry, Project, ProjectView, ProjectViewError};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -26,7 +26,9 @@ impl Project {
     /// Its log holds the entries up to `point` in key order, followed with
     /// [`UserStateAt::Present`] by the per user state entries after it and the sessions that wrote
     /// them. Changes written to the copy never reach this project: the copy has a project id of
-    /// its own, so a [`crate::ChangeBuilder`] planned on one is refused by the other.
+    /// its own, so a [`crate::ChangeBuilder`] planned on one is refused by the other. A result
+    /// made from a view of one holds on a view of the other while what it read is alike in both
+    /// ([`crate::CacheValidator::is_cache_valid`]).
     ///
     /// Copies start from replay snapshots kept for them apart from those of views of this project,
     /// first taken from those, so stepping from one point to the next replays the entries between
@@ -51,29 +53,7 @@ impl Project {
             .cloned()
             .collect();
         log.sort_by_key(key_of);
-        let replay = match cut {
-            Some(cut) => {
-                let mut line = self
-                    .snapshots
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .take_browsing(self.branch, self.user, reg);
-                let replay = Replay::full(
-                    &self.log,
-                    reg,
-                    self.user,
-                    self.branch,
-                    Upto::Key(cut),
-                    &mut line,
-                );
-                self.snapshots
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .put_browsing(self.branch, self.user, line);
-                Some(replay?)
-            }
-            None => None,
-        };
+        let replay = cut.map(|cut| self.replay_browsing(reg, cut)).transpose()?;
         if user_state == UserStateAt::Present {
             let mut later: Vec<LogEntry> = self
                 .log
@@ -115,7 +95,7 @@ impl Project {
             session_data: HashMap::new(),
             attachments: Arc::clone(&self.attachments),
             uuid: uuid::Uuid::new_v4(),
-            read_only_copy: true,
+            copy_of: Some(self.copy_of.unwrap_or(self.uuid)),
             history: Mutex::default(),
             replay: Mutex::new(replay),
             snapshots: Mutex::default(),
@@ -123,6 +103,43 @@ impl Project {
         };
         copy.rebuild_heads();
         Ok(copy)
+    }
+
+    /// A view of this project right after the entry at `point`, with no session and no shared data,
+    /// to compare a point with the one before it. It shares the replay snapshots kept for
+    /// [`Project::read_only_at`] and costs no copy of the log.
+    ///
+    /// # Errors
+    /// Returns an error if a module the log uses is not registered.
+    pub fn view_right_after(
+        &self,
+        reg: &ModuleRegistry,
+        point: LogKey,
+    ) -> Result<ProjectView, ProjectViewError> {
+        let replay = self.replay_browsing(reg, (point.lamport, point.session))?;
+        Ok(self.view_of(reg, replay.state.into_view(reg), self.user))
+    }
+
+    /// Replays the log up to `cut` through the snapshots kept for browsing the history.
+    fn replay_browsing(&self, reg: &ModuleRegistry, cut: Key) -> Result<Replay, ProjectViewError> {
+        let mut line = self
+            .snapshots
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take_browsing(self.branch, self.user, reg);
+        let replay = Replay::full(
+            &self.log,
+            reg,
+            self.user,
+            self.branch,
+            Upto::Key(cut),
+            &mut line,
+        );
+        self.snapshots
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .put_browsing(self.branch, self.user, line);
+        replay
     }
 
     /// Takes over what `from`, a copy at another point, kept for the user past its first

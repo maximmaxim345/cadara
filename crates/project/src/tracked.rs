@@ -1,6 +1,6 @@
 use crate::{
     attachment::{Attachment, AttachmentId},
-    module_data::ModuleId,
+    module_data::{DataCompare, DataTrait, ModuleId},
     ChangeBuilder, DataId, DataView, DocumentId, DocumentView, Path, PlannedData, PlannedDocument,
     ProjectSource, ProjectView,
 };
@@ -66,13 +66,14 @@ impl CacheValidator {
     ///
     /// This effectively determines if a cache based on these accesses is still valid when comparing
     /// a previous project state (`old_view`) to a potentially updated one (`new_view`).
+    /// It never is between two projects, while a read only copy counts as the project it copies.
     ///
     /// # Returns
     /// `true` if the cache is still valid, and `false` otherwise.
     #[must_use]
     #[expect(clippy::too_many_lines)]
     pub fn is_cache_valid(&self, old_view: &ProjectView, new_view: &ProjectView) -> bool {
-        if old_view.uuid != new_view.uuid {
+        if old_view.origin() != new_view.origin() {
             return false;
         }
         for e in &self.0 {
@@ -149,59 +150,28 @@ impl CacheValidator {
                     }
                 }
                 AccessEvent::AccessPesistent(data_id) => {
-                    match (old_view.data.get(data_id), new_view.data.get(data_id)) {
-                        (None, None) => {}
-                        (None, Some(_)) | (Some(_), None) => return false,
-                        (Some(old), Some(new)) => {
-                            if old.module != new.module {
-                                return false;
-                            }
-                            if !old.data.persistent_eq(new.data.as_ref()) {
-                                return false;
-                            }
-                        }
+                    if !same_section(old_view, new_view, *data_id, DataCompare::persistent_eq) {
+                        return false;
                     }
                 }
                 AccessEvent::AccessPesistentUser(data_id) => {
-                    match (old_view.data.get(data_id), new_view.data.get(data_id)) {
-                        (None, None) => {}
-                        (None, Some(_)) | (Some(_), None) => return false,
-                        (Some(old), Some(new)) => {
-                            if old.module != new.module {
-                                return false;
-                            }
-                            if !old.data.persistent_user_eq(new.data.as_ref()) {
-                                return false;
-                            }
-                        }
+                    if !same_section(
+                        old_view,
+                        new_view,
+                        *data_id,
+                        DataCompare::persistent_user_eq,
+                    ) {
+                        return false;
                     }
                 }
                 AccessEvent::AccessShared(data_id) => {
-                    match (old_view.data.get(data_id), new_view.data.get(data_id)) {
-                        (None, None) => {}
-                        (None, Some(_)) | (Some(_), None) => return false,
-                        (Some(old), Some(new)) => {
-                            if old.module != new.module {
-                                return false;
-                            }
-                            if !old.data.shared_eq(new.data.as_ref()) {
-                                return false;
-                            }
-                        }
+                    if !same_section(old_view, new_view, *data_id, DataCompare::shared_eq) {
+                        return false;
                     }
                 }
                 AccessEvent::AccessSession(data_id) => {
-                    match (old_view.data.get(data_id), new_view.data.get(data_id)) {
-                        (None, None) => {}
-                        (None, Some(_)) | (Some(_), None) => return false,
-                        (Some(old), Some(new)) => {
-                            if old.module != new.module {
-                                return false;
-                            }
-                            if !old.data.session_eq(new.data.as_ref()) {
-                                return false;
-                            }
-                        }
+                    if !same_section(old_view, new_view, *data_id, DataCompare::session_eq) {
+                        return false;
                     }
                 }
                 AccessEvent::Attachment(id) => {
@@ -230,6 +200,23 @@ impl CacheValidator {
     #[must_use]
     pub const fn was_accessed(&self) -> bool {
         !self.0.is_empty()
+    }
+}
+
+/// Whether both views hold `data` with a section alike by `eq`, or neither holds it.
+fn same_section(
+    old_view: &ProjectView,
+    new_view: &ProjectView,
+    data: DataId,
+    eq: impl FnOnce(&dyn DataTrait, &dyn DataTrait) -> bool,
+) -> bool {
+    match (old_view.data.get(&data), new_view.data.get(&data)) {
+        (None, None) => true,
+        (None, Some(_)) | (Some(_), None) => false,
+        (Some(old), Some(new)) => {
+            Arc::ptr_eq(old, new)
+                || (old.module == new.module && eq(old.data.as_ref(), new.data.as_ref()))
+        }
     }
 }
 

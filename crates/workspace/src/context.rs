@@ -170,6 +170,16 @@ pub struct ViewContext<'a, S> {
 }
 
 impl<S> ViewContext<'_, S> {
+    /// The `message` a control that writes sends on a press, `None` while
+    /// [`ViewContext::read_only`], which greys the control.
+    ///
+    /// The shell greys what a workspace gives it as tools and menu entries by itself. A control a
+    /// workspace draws in a panel of its own takes its message from here.
+    #[must_use]
+    pub fn writing<M>(&self, message: Option<M>) -> Option<M> {
+        message.filter(|_| !self.read_only)
+    }
+
     /// `items` of a menu with every entry `keep` refuses greyed with [`READ_ONLY_SHORT`] while
     /// [`ViewContext::read_only`].
     #[must_use]

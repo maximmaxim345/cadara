@@ -178,6 +178,10 @@ pub fn key_press<'a>(
         "Tab" => Key::Named(key::Named::Tab),
         "ArrowUp" => Key::Named(key::Named::ArrowUp),
         "ArrowDown" => Key::Named(key::Named::ArrowDown),
+        "ArrowLeft" => Key::Named(key::Named::ArrowLeft),
+        "ArrowRight" => Key::Named(key::Named::ArrowRight),
+        "Home" => Key::Named(key::Named::Home),
+        "End" => Key::Named(key::Named::End),
         "Space" => Key::Named(key::Named::Space),
         c => Key::Character(c.into()),
     };

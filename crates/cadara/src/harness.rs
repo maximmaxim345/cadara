@@ -1655,6 +1655,20 @@ impl ShellHarness {
         assert!(build.join().expect("the build lands"), "a build was held");
     }
 
+    /// What an export of the document on screen carries in its file name, `None` in the present.
+    #[must_use]
+    pub fn export_stamp(&self) -> Option<String> {
+        self.app.export_stamp()
+    }
+
+    /// How many builds are held back since [`Self::hold_builds`].
+    #[must_use]
+    pub fn builds_held(&self) -> usize {
+        self.held.as_ref().map_or(0, |held| {
+            held.work.lock().expect("no held work panics").len()
+        })
+    }
+
     /// Runs the builds held back and tells the shell they landed, without drawing a frame.
     pub fn land_undrawn(&mut self) {
         if let Some(held) = &self.held {
@@ -1740,6 +1754,88 @@ impl ShellHarness {
             }
         }
         false
+    }
+
+    /// Presses the mouse at `from`, drags to `to` and holds it there for `frames` frames 100 ms
+    /// apart, then lets go, running the messages of each step.
+    pub fn drag_and_hold(&mut self, from: iced::Point, to: iced::Point, frames: u32) {
+        use iced::mouse::{Button, Event as Mouse};
+        let mut renderer = headless_renderer();
+        let mut cache = iced_runtime::user_interface::Cache::default();
+        let start = iced::time::Instant::now();
+        let mouse = |event| iced::Event::Mouse(event);
+        let mut steps = vec![
+            (from, mouse(Mouse::CursorMoved { position: from })),
+            (from, mouse(Mouse::ButtonPressed(Button::Left))),
+            (to, mouse(Mouse::CursorMoved { position: to })),
+        ];
+        steps.extend((1..=frames).map(|frame| {
+            let now = start + iced::time::Duration::from_millis(100) * frame;
+            let frame = iced::window::Event::RedrawRequested(now);
+            (to, iced::Event::Window(frame))
+        }));
+        steps.push((to, mouse(Mouse::ButtonReleased(Button::Left))));
+        for (at, event) in steps {
+            let mut messages = Vec::new();
+            let mut ui = iced_runtime::UserInterface::build(
+                self.app.view(),
+                self.app.window,
+                cache,
+                &mut renderer,
+            );
+            let _ = ui.update(
+                &[event],
+                iced::mouse::Cursor::Available(at),
+                &mut renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut messages,
+            );
+            cache = ui.into_cache();
+            for message in messages {
+                self.run(message);
+            }
+        }
+        self.frame();
+    }
+
+    /// Puts a finger down at `from`, then moves it along `path` within one frame, running the
+    /// messages of both.
+    pub fn touch_along_in_a_frame(&mut self, from: iced::Point, path: &[iced::Point]) {
+        let id = iced::touch::Finger(1);
+        let down = iced::touch::Event::FingerPressed { id, position: from };
+        let moves = path
+            .iter()
+            .map(|&position| iced::touch::Event::FingerMoved { id, position });
+        let mut renderer = headless_renderer();
+        let mut cache = iced_runtime::user_interface::Cache::default();
+        for events in [vec![down], moves.collect()] {
+            let events: Vec<_> = events.into_iter().map(iced::Event::Touch).collect();
+            let mut messages = Vec::new();
+            let mut ui = iced_runtime::UserInterface::build(
+                self.app.view(),
+                self.app.window,
+                cache,
+                &mut renderer,
+            );
+            let _ = ui.update(
+                &events,
+                iced::mouse::Cursor::Unavailable,
+                &mut renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut messages,
+            );
+            cache = ui.into_cache();
+            for message in messages {
+                self.run(message);
+            }
+        }
+        self.frame();
+    }
+
+    /// Lets a drag along the timeline of History rest on a point after `rest`, whatever time the
+    /// test takes.
+    pub const fn rest_drags_after(&mut self, rest: std::time::Duration) {
+        self.app.drag_rest = rest;
     }
 
     /// Presses the key `name` like the debug driver's `key NAME` where no widget takes it.
@@ -1972,6 +2068,79 @@ impl ShellHarness {
         self.frame();
     }
 
+    /// What a press on each text, field and button the window shows sends that the tab on screen
+    /// refuses, and the tools that take no press but look pressed: in History, the controls that
+    /// write and are not grey. Runs nothing of what the presses send.
+    #[must_use]
+    pub fn active_refused(&self) -> Vec<String> {
+        fn refused(app: &crate::App, message: &crate::Message) -> bool {
+            match message {
+                crate::Message::Workspace(message) => {
+                    app.tab().is_some_and(|tab| !tab.workspace.allows(message))
+                }
+                crate::Message::MenuPick(message) | crate::Message::GalleryPick(message) => {
+                    refused(app, message)
+                }
+                crate::Message::Title(message) => message.writes(),
+                crate::Message::Undo | crate::Message::Redo => true,
+                _ => false,
+            }
+        }
+        assert!(
+            self.app.shown_history().is_some(),
+            "the tab on screen is not in History, which refuses nothing"
+        );
+        // Asked first, since the presses also reach the view and change its selection.
+        let groups = self.app.toolbar_groups(false);
+        let tools = groups.iter().flat_map(|group| &group.tools);
+        let mut found: Vec<String> = tools
+            .filter(|tool| tool.on_press.is_none() && (tool.pressed || tool.active))
+            .map(|tool| format!("{} looks pressed", tool.label))
+            .collect();
+        let mut shown = Centers(Vec::new());
+        self.operate(&mut shown);
+        let window = iced::Rectangle::with_size(self.app.window);
+        let mut points: Vec<iced::Point> = Vec::new();
+        for at in shown.0.into_iter().filter(|at| window.contains(*at)) {
+            if points.iter().all(|other| other.distance(at) > 6.0) {
+                points.push(at);
+            }
+        }
+        let sent = self.sent_by_presses(&points);
+        let sent = sent.iter().filter(|message| refused(&self.app, message));
+        found.extend(sent.map(|message| format!("{message:?}")));
+        found
+    }
+
+    /// The messages clicks with the left button at each of `points` send, run by nothing.
+    fn sent_by_presses(&self, points: &[iced::Point]) -> Vec<crate::Message> {
+        use iced::mouse::{Button, Event};
+        let mut renderer = headless_renderer();
+        let mut messages = Vec::new();
+        let mut ui = iced_runtime::UserInterface::build(
+            self.app.view(),
+            self.app.window,
+            iced_runtime::user_interface::Cache::default(),
+            &mut renderer,
+        );
+        for &at in points {
+            let events = [
+                Event::CursorMoved { position: at },
+                Event::ButtonPressed(Button::Left),
+                Event::ButtonReleased(Button::Left),
+            ]
+            .map(iced::Event::Mouse);
+            let _ = ui.update(
+                &events,
+                iced::mouse::Cursor::Available(at),
+                &mut renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut messages,
+            );
+        }
+        messages
+    }
+
     /// Whether the window shows the text `label`.
     #[must_use]
     pub fn shows_text(&self, label: &str) -> bool {
@@ -2040,6 +2209,23 @@ impl ShellHarness {
     #[must_use]
     pub const fn log_len(&self) -> usize {
         self.app.project.log_len()
+    }
+
+    /// Whether the view of the tab on screen offers the origin planes to pick.
+    #[must_use]
+    pub fn offers_planes(&self) -> bool {
+        use modeling_workspace::viewport::state::PickMode;
+        self.app
+            .tab()
+            .and_then(|tab| tab.viewport.state.plugin_state::<ModelingViewportState>())
+            .is_some_and(|state| state.inbox.pick_mode == PickMode::Plane)
+    }
+
+    /// How many marks of the tab on screen in History name their change without having looked up
+    /// what it did.
+    #[must_use]
+    pub fn marks_pending(&self) -> usize {
+        self.app.history_marks_pending()
     }
 
     /// The lines the debug driver's `dump` logs for the tab on screen in History, none in the
@@ -2175,6 +2361,19 @@ fn headless_renderer() -> iced::Renderer {
     .expect("tiny-skia renders headless")
 }
 
+/// The label of the year, month and day `date` under the timeline of History on the day `today`.
+#[must_use]
+pub fn history_day(date: (i32, u32, u32), today: (i32, u32, u32)) -> String {
+    let local = |(year, month, day)| crate::history_mode::Local {
+        year,
+        month,
+        day,
+        hour: 0,
+        minute: 30,
+    };
+    local(date).day(local(today))
+}
+
 /// Copies the folder `from` with everything in it to `to`.
 fn copy_folder(from: &std::path::Path, to: &std::path::Path) {
     std::fs::create_dir_all(to).expect("the temporary folder is writable");
@@ -2206,6 +2405,32 @@ impl iced::advanced::widget::Operation for Texts<'_> {
 struct FindText<'a> {
     label: &'a str,
     found: Option<iced::Rectangle>,
+}
+
+/// Collects the middle of every text, field and button of the widget tree.
+struct Centers(Vec<iced::Point>);
+
+impl iced::advanced::widget::Operation for Centers {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation)) {
+        operate(self);
+    }
+
+    fn container(&mut self, _id: Option<&iced::widget::Id>, bounds: iced::Rectangle) {
+        self.0.push(bounds.center());
+    }
+
+    fn text(&mut self, _id: Option<&iced::widget::Id>, bounds: iced::Rectangle, _text: &str) {
+        self.0.push(bounds.center());
+    }
+
+    fn text_input(
+        &mut self,
+        _id: Option<&iced::widget::Id>,
+        bounds: iced::Rectangle,
+        _state: &mut dyn iced::advanced::widget::operation::TextInput,
+    ) {
+        self.0.push(bounds.center());
+    }
 }
 
 impl iced::advanced::widget::Operation for FindText<'_> {

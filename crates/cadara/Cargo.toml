@@ -19,6 +19,8 @@ debug-driver = [
   "part-workspace/debug-driver",
   "assembly-workspace/debug-driver",
 ]
+# Runs the shell without a window in a web build, for the tests of `web-check`.
+web-harness = []
 
 [dependencies]
 iced = { workspace = true, features = ["fira-sans"] }

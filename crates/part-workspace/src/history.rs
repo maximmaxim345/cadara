@@ -1,13 +1,16 @@
 //! Undo and redo of the part on screen and of its open draft.
 
 use crate::{Cx, PartWorkspace, ViewCx};
-use workspace::Read;
+use workspace::{ChangeName, ItemChange, Read};
 
 use crate::selection::PickField;
 use modeling_module::persistent_data::Step;
 use modeling_module::session_data::{SessionChange, SketchTool};
 use modeling_module::tool::StepTool;
+use modeling_module::ModelingModule;
 use modeling_workspace::viewport::state::ModelingViewportState;
+use project::ProjectView;
+use uuid::Uuid;
 
 /// Why Undo does nothing in a sketch without edits of its own.
 pub const SKETCH_UNDO_TIP: &str =
@@ -149,68 +152,77 @@ impl PartWorkspace {
 
     /// The step or change Undo, or Redo for `redo`, would reach, as its tip names it.
     pub(crate) fn history_name(cx: &ViewCx<'_>, redo: bool) -> Option<String> {
-        Self::changes_name(cx, cx.project.history_changes_in(cx.data, redo))
+        Self::changes_name(cx, &[], cx.project.history_changes_in(cx.data, redo))
+            .map(|change| change.name)
     }
 
-    /// What `changes` did to the part, as the tip of Undo names it.
-    pub(crate) fn changes_name(cx: &ViewCx<'_>, changes: &[project::Change]) -> Option<String> {
+    /// What `changes` did to the part, as the tip of Undo names it, with each step by its name in
+    /// the view of `cx`, else in the first of `others` holding it.
+    pub(crate) fn changes_name(
+        cx: &ViewCx<'_>,
+        others: &[&ProjectView],
+        changes: &[project::Change],
+    ) -> Option<ChangeName> {
         use modeling_module::persistent_data::{
             Delete, ModelingTransaction as T, PersistentData, Rename, RenameBody, Reorder,
         };
         use module::DataSection;
-        let steps = Self::steps(cx);
+        let step = |id: Uuid| {
+            std::iter::once(&**cx.view)
+                .chain(others.iter().copied())
+                .filter_map(|view| view.open_data_by_id::<ModelingModule>(cx.data))
+                .find_map(|part| part.persistent.steps().iter().find(|step| step.id == id))
+                .map(|step| step.name.clone())
+        };
         changes
             .iter()
-            .filter_map(|c| c.transaction::<modeling_module::ModelingModule>())
+            .filter_map(|c| c.transaction::<ModelingModule>())
             .find(|(data, _)| *data == cx.data)
             .map(|(_, transaction)| {
-                let step = match transaction {
-                    T::Create(create) => return create.name.clone(),
+                let named = match transaction {
+                    T::Create(create) => Some(ChangeName {
+                        name: create.name.clone(),
+                        item: Some(ItemChange::Added),
+                    }),
                     T::Rename(Rename { new_name, .. })
                     | T::RenameBody(RenameBody { new_name, .. })
                     | T::RenameParameter { to: new_name, .. } => {
-                        return workspace_kit::history::renaming(new_name)
+                        Some(workspace_kit::history::renaming(new_name).into())
                     }
                     T::Delete(Delete { name, .. }) | T::DeleteParameter { name, .. } => {
-                        return workspace_kit::history::deleting(name)
+                        Some(workspace_kit::history::deleting(name).into())
                     }
-                    T::SetParameter(parameter) => {
-                        return workspace_kit::history::setting(
+                    T::SetParameter(parameter) => Some(
+                        workspace_kit::history::setting(
                             &parameter.name,
                             &Self::parameter_expression_text(cx, parameter),
                         )
-                    }
+                        .into(),
+                    ),
                     T::Reorder(Reorder { id, .. }) => {
-                        if let Some(moved) = steps.iter().find(|s| s.id == *id) {
-                            return workspace_kit::history::moving(&moved.name);
-                        }
-                        Some(*id)
+                        step(*id).map(|name| workspace_kit::history::moving(&name).into())
                     }
                     T::Suppress {
-                        step_id: id,
+                        step_id,
                         suppressed,
-                    } => {
-                        if let Some(step) = steps.iter().find(|s| s.id == *id) {
-                            return workspace_kit::history::suppressing(&step.name, *suppressed);
-                        }
-                        Some(*id)
+                    } => step(*step_id)
+                        .map(|name| workspace_kit::history::suppressing(&name, *suppressed).into()),
+                    T::Edit { step_id, .. }
+                    | T::SetExpression { step_id, .. }
+                    | T::ReplaceReferences { step_id, .. } => {
+                        step(*step_id).map(|name| ChangeName {
+                            name,
+                            item: Some(ItemChange::Edited),
+                        })
                     }
-                    T::Edit { step_id: id, .. }
-                    | T::SetExpression { step_id: id, .. }
-                    | T::ReplaceReferences { step_id: id, .. } => Some(*id),
                     T::SetUnits(_) => None,
                 };
-                step.and_then(|id| steps.iter().find(|s| s.id == id))
-                    .map_or_else(
-                        || {
-                            workspace_kit::history::change_name(&PersistentData::undo_history_name(
-                                transaction,
-                            ))
-                        },
-                        |s| s.name.clone(),
-                    )
+                named.unwrap_or_else(|| {
+                    let name = PersistentData::undo_history_name(transaction);
+                    workspace_kit::history::change_name(&name).into()
+                })
             })
-            .or_else(|| workspace_kit::history::rename_name(changes, cx.data))
+            .or_else(|| workspace_kit::history::rename_name(changes, cx.data).map(ChangeName::from))
     }
 
     /// Whether the sketch being edited has no edits of its own to undo.

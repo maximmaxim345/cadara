@@ -1,26 +1,46 @@
-//! The line of the History timeline: one mark per change, the selected point in blue, dates
-//! under it, zoomed and scrolled sideways.
+//! The line of the History timeline: one mark per change, a break where work paused, the
+//! selected point in blue, dates under it, zoomed and scrolled sideways.
 
+use super::local_time::Local;
 use icara::theme::{ACCENT, DIMMED_INK, INK, OUTLINE, PANEL, SEPARATOR, TEXT_CAPTION, TEXT_SMALL};
+use iced::time::{Duration, Instant};
 use iced::widget::canvas::{self, Frame, Geometry, Path, Stroke};
-use iced::{mouse, touch, Point, Rectangle, Renderer, Size, Theme};
+use iced::{mouse, touch, window, Point, Rectangle, Renderer, Size, Theme};
 
 /// Height of the line with its tip row above and dates below.
-pub const HEIGHT: f32 = 58.0;
+pub const HEIGHT: f32 = 64.0;
+/// Height of the line without dates.
+pub const LOW_HEIGHT: f32 = 44.0;
 /// Room left and right of the first and last mark.
 const PAD: f32 = 20.0;
 /// Where the line runs, from the top.
-const LINE_Y: f32 = 28.0;
+const LINE_Y: f32 = 34.0;
+/// Where names and tips start, below a gap that sets them off from the description.
+const NAMES_Y: f32 = 6.0;
 const DOT: f32 = 9.0;
 const SELECTED_DOT: f32 = 12.0;
 /// Below this spacing marks draw as narrow lines.
 const CROWDED: f32 = 12.0;
 /// The widest spacing of marks while the timeline is not zoomed.
-const FIT_MAX: f32 = 120.0;
-/// Least room between two date labels.
-const LABEL_GAP: f32 = 64.0;
+const FIT_MAX: f32 = 240.0;
+/// Room a pause adds between two marks, less where many pauses would crowd the marks.
+const PAUSE: f32 = 28.0;
+/// Most of the line all pauses take together.
+const PAUSES_MOST: f32 = 0.3;
+/// Least length of the line's ends at a pause.
+const LEAST_END: f32 = 20.0;
+/// Least spacing of marks that carry the names of their changes.
+const NAMED: f32 = 96.0;
+/// Least spacing of marks that all carry their clock.
+const CLOCKED: f32 = 64.0;
+/// Least room between two labels.
+const LABEL_GAP: f32 = 12.0;
 /// Most zoom past fitting every mark.
 const MAX_ZOOM: f32 = 64.0;
+/// How often a drag held past an end of the line moves on.
+const PAST_END: Duration = Duration::from_millis(60);
+/// How far past an end a drag moves on by twice the marks, less where the window ends sooner.
+const PAST_END_FASTER: f32 = 40.0;
 
 /// How a mark draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,13 +57,28 @@ pub enum Kind {
 #[derive(Debug, Clone)]
 pub struct Dot {
     pub kind: Kind,
-    /// Date label of the first mark of its day, or its clock label once zoomed in.
-    pub date: String,
-    pub clock: String,
+    /// What the change did, shown at the mark where there is room.
+    pub name: String,
+    /// The same without the numbers it set, for less room.
+    pub short: String,
+    /// Pauses in the work up to this mark, each drawn as a break in the line.
+    pub pauses: u16,
+    /// When it was made, `None` at a separate `Present`.
+    pub at: Option<Local>,
     /// Starts a new day.
     pub new_day: bool,
+    /// Its name is still to be looked up, see [`Event::Hover`].
+    pub pending: bool,
+}
+
+impl Dot {
     /// The tip a pointer resting on it shows.
-    pub tip: String,
+    fn tip(&self) -> String {
+        self.at.map_or_else(
+            || format!("Present · {}", self.name),
+            |at| format!("{} · {}", self.name, at.label()),
+        )
+    }
 }
 
 /// How far the timeline is zoomed and scrolled, and how wide it is.
@@ -71,75 +106,121 @@ impl Scale {
         2.0f32.mul_add(-PAD, self.width).max(1.0)
     }
 
-    /// Pixels between two neighboring marks of `count`.
+    /// Room each pause adds between two of `dots`.
+    fn pause(self, dots: &[Dot]) -> f32 {
+        let pauses = dots.last().map_or(0, |dot| dot.pauses);
+        PAUSE.min(self.inner() * PAUSES_MOST / f32::from(pauses.max(1)))
+    }
+
+    /// Pixels between two neighbors of `dots` without a pause between them.
     #[allow(clippy::cast_precision_loss, reason = "mark counts are small")]
-    pub fn spacing(self, count: usize) -> f32 {
-        let fit = self.inner() / count.saturating_sub(1).max(1) as f32;
+    pub fn spacing(self, dots: &[Dot]) -> f32 {
+        let pauses = f32::from(dots.last().map_or(0, |dot| dot.pauses));
+        let room = pauses.mul_add(-self.pause(dots), self.inner());
+        let fit = room / dots.len().saturating_sub(1).max(1) as f32;
         fit.min(FIT_MAX) * self.zoom
     }
 
-    /// Length of the line from the first to the last of `count` marks.
+    /// How far mark `index` lies from the first.
     #[allow(clippy::cast_precision_loss, reason = "mark counts are small")]
-    fn length(self, count: usize) -> f32 {
-        self.spacing(count) * count.saturating_sub(1) as f32
+    fn along(self, index: usize, dots: &[Dot]) -> f32 {
+        let pauses = f32::from(dots.get(index).map_or(0, |dot| dot.pauses));
+        (index as f32).mul_add(self.spacing(dots), pauses * self.pause(dots))
     }
 
-    /// Where mark `index` of `count` lies across the timeline. A short line keeps to the right
-    /// end, where `Present` is.
-    #[allow(clippy::cast_precision_loss, reason = "mark counts are small")]
-    pub fn x(self, index: usize, count: usize) -> f32 {
-        let shift = (self.inner() - self.length(count)).max(0.0);
-        (index as f32).mul_add(self.spacing(count), PAD + shift) - self.offset
+    /// Length of the line from the first to the last mark.
+    fn length(self, dots: &[Dot]) -> f32 {
+        self.along(dots.len().saturating_sub(1), dots)
+    }
+
+    /// Where mark `index` lies across the timeline.
+    pub fn x(self, index: usize, dots: &[Dot]) -> f32 {
+        PAD + self.along(index, dots) - self.offset
     }
 
     /// The mark nearest to `x` across the timeline.
-    #[allow(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        clippy::cast_precision_loss,
-        reason = "the index is clamped to the marks"
-    )]
-    pub fn nearest(self, x: f32, count: usize) -> usize {
-        let first = self.x(0, count);
-        let index = ((x - first) / self.spacing(count).max(f32::EPSILON)).round();
-        (index.max(0.0) as usize).min(count.saturating_sub(1))
+    pub fn nearest(self, x: f32, dots: &[Dot]) -> usize {
+        let after = self.first_past(x, dots);
+        let Some(before) = after.checked_sub(1) else {
+            return 0;
+        };
+        if after < dots.len() && self.x(after, dots) - x < x - self.x(before, dots) {
+            after
+        } else {
+            before
+        }
+    }
+
+    /// The first mark right of `x`, the number of marks when none is.
+    fn first_past(self, x: f32, dots: &[Dot]) -> usize {
+        let (mut left, mut right) = (0, dots.len());
+        while left < right {
+            let middle = usize::midpoint(left, right);
+            if self.x(middle, dots) <= x {
+                left = middle + 1;
+            } else {
+                right = middle;
+            }
+        }
+        left
+    }
+
+    /// The marks on the line that carry the names of their changes, none where they stand too
+    /// close for any.
+    pub fn named(self, dots: &[Dot]) -> std::ops::Range<usize> {
+        if self.spacing(dots) < NAMED {
+            return 0..0;
+        }
+        self.first_past(0.0, dots)..self.first_past(self.width, dots)
     }
 
     /// The same scale with its offset kept inside the line.
-    pub fn clamped(mut self, count: usize) -> Self {
-        let most = (self.length(count) - self.inner()).max(0.0);
+    pub fn clamped(mut self, dots: &[Dot]) -> Self {
         self.zoom = self.zoom.clamp(1.0, MAX_ZOOM);
+        let most = (self.length(dots) - self.inner()).max(0.0);
         self.offset = self.offset.clamp(0.0, most);
         self
     }
 
-    /// Scrolls just enough to show mark `index` of `count`.
-    pub fn reveal(mut self, index: usize, count: usize) -> Self {
-        let x = self.x(index, count);
+    /// Scrolls just enough to show mark `index`.
+    pub fn reveal(mut self, index: usize, dots: &[Dot]) -> Self {
+        let x = self.x(index, dots);
         if x < PAD {
             self.offset -= PAD - x;
         } else if x > self.width - PAD {
             self.offset += x - (self.width - PAD);
         }
-        self.clamped(count)
+        self.clamped(dots)
     }
 
-    /// Zoomed by `factor` keeping the point at `x` where it is.
-    pub fn zoom_at(mut self, factor: f32, x: f32, count: usize) -> Self {
-        let before = self.spacing(count);
-        let along = x + self.offset - PAD;
-        self.zoom = (self.zoom * factor).clamp(1.0, MAX_ZOOM);
-        let after = self.spacing(count);
-        self.offset = along * after / before.max(f32::EPSILON) - (x - PAD);
-        self.clamped(count)
+    /// Zoomed by `factor` keeping what lies at `x` where it is.
+    pub fn zoom_at(self, factor: f32, x: f32, dots: &[Dot]) -> Self {
+        let mut zoomed = Self {
+            zoom: (self.zoom * factor).clamp(1.0, MAX_ZOOM),
+            ..self
+        };
+        let after = self.first_past(x, dots).clamp(1, dots.len().max(2) - 1);
+        let (left, right) = (self.x(after - 1, dots), self.x(after, dots));
+        // Left of the first mark and right of the last nothing stretches.
+        let part = ((x - left) / (right - left).max(f32::EPSILON)).clamp(0.0, 1.0);
+        let place = |scale: Self| {
+            let (left, right) = (scale.x(after - 1, dots), scale.x(after, dots));
+            part.mul_add(right - left, left)
+        };
+        zoomed.offset += place(zoomed) - place(self);
+        zoomed.clamped(dots)
     }
 }
 
 /// What the timeline sends.
 #[derive(Debug, Clone, Copy)]
 pub enum Event {
-    /// A press or drag selects the mark of this index, the one nearest to the pointer.
-    Pick(usize),
+    /// A press or a drag is at the mark of this index, the one nearest to the pointer.
+    Drag(usize),
+    /// The press or drag ended.
+    Rest,
+    /// The pointer came to rest on the mark of this index, whose name is still to be looked up.
+    Hover(usize),
     /// Scrolling or zooming the line left it at this scale.
     Scaled(Scale),
 }
@@ -149,12 +230,21 @@ pub struct Line<'a> {
     pub dots: &'a [Dot],
     pub selected: usize,
     pub scale: Scale,
+    /// Shows the dates and names, on Phone held sideways the marks alone.
+    pub dates: bool,
+    pub today: Local,
 }
 
 /// Pointer state of the line.
 #[derive(Debug, Default)]
 pub struct State {
     pressed: bool,
+    /// Where across the line the drag is, also past its ends.
+    drag: Option<f32>,
+    /// When a drag held past an end last moved on.
+    moved_on: Option<Instant>,
+    /// The mark the pointer rested on last.
+    hovered: Option<usize>,
     modifiers: iced::keyboard::Modifiers,
     /// Fingers down and where.
     fingers: Vec<(touch::Finger, Point)>,
@@ -162,16 +252,130 @@ pub struct State {
 
 impl<'a> Line<'a> {
     pub fn view<M: 'a>(self, on: impl Fn(Event) -> M + 'a) -> iced::Element<'a, M> {
+        let height = if self.dates { HEIGHT } else { LOW_HEIGHT };
         canvas::Canvas::new(Program { line: self, on })
             .width(iced::Length::Fill)
-            .height(HEIGHT)
+            .height(height)
             .into()
+    }
+}
+
+impl Line<'_> {
+    /// The mark the pointer at `x` across the line rests on.
+    fn hovered(&self, scale: Scale, x: f32) -> Option<usize> {
+        let index = scale.nearest(x, self.dots);
+        let near = scale.spacing(self.dots).max(DOT) / 2.0;
+        ((scale.x(index, self.dots) - x).abs() <= near).then_some(index)
+    }
+
+    /// The mark a drag held `x` across the line in `bounds` moves on to, `None` inside it.
+    fn past_end(&self, x: f32, bounds: Rectangle) -> Option<usize> {
+        let over = if x < 0.0 { -x } else { x - bounds.width };
+        if over <= 0.0 {
+            return None;
+        }
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a window is some thousand pixels wide"
+        )]
+        // The window has as much room right of the line as left of it.
+        let marks = 1 + (over / PAST_END_FASTER.min(bounds.x / 2.0).max(1.0)) as usize;
+        Some(if x < 0.0 {
+            self.selected.saturating_sub(marks)
+        } else {
+            (self.selected + marks).min(self.dots.len().saturating_sub(1))
+        })
+    }
+
+    const fn line_y(&self) -> f32 {
+        if self.dates {
+            LINE_Y
+        } else {
+            LOW_HEIGHT / 2.0
+        }
     }
 }
 
 struct Program<'a, F> {
     line: Line<'a>,
     on: F,
+}
+
+impl<M, F: Fn(Event) -> M> Program<'_, F> {
+    fn publish(&self, event: Event) -> canvas::Action<M> {
+        canvas::Action::publish((self.on)(event)).and_capture()
+    }
+
+    fn drag(&self, scale: Scale, x: f32) -> canvas::Action<M> {
+        let mark = scale.nearest(x.clamp(0.0, scale.width), self.line.dots);
+        self.publish(Event::Drag(mark))
+    }
+
+    fn scroll(&self, scale: Scale, by: f32) -> canvas::Action<M> {
+        let scrolled = Scale {
+            offset: scale.offset + by,
+            ..scale
+        };
+        self.publish(Event::Scaled(scrolled.clamped(self.line.dots)))
+    }
+
+    fn zoom(&self, scale: Scale, factor: f32, x: f32) -> canvas::Action<M> {
+        self.publish(Event::Scaled(scale.zoom_at(factor, x, self.line.dots)))
+    }
+
+    /// One finger moves the selection, two scroll and zoom the line.
+    fn finger(
+        &self,
+        state: &mut State,
+        event: &touch::Event,
+        bounds: Rectangle,
+        scale: Scale,
+    ) -> Option<canvas::Action<M>> {
+        match event {
+            touch::Event::FingerPressed { id, position } => {
+                if !bounds.contains(*position) {
+                    return None;
+                }
+                state.fingers.retain(|(finger, _)| finger != id);
+                state.fingers.push((*id, *position));
+                let one = state.fingers.len() == 1;
+                state.drag = one.then_some(position.x - bounds.x);
+                if one {
+                    return Some(self.drag(scale, position.x - bounds.x));
+                }
+                Some(canvas::Action::capture())
+            }
+            touch::Event::FingerMoved { id, position } => {
+                let before = midpoint_and_spread(&state.fingers);
+                let finger = state.fingers.iter_mut().find(|(finger, _)| finger == id)?;
+                finger.1 = *position;
+                if state.fingers.len() == 1 {
+                    state.drag = Some(position.x - bounds.x);
+                    return Some(self.drag(scale, position.x - bounds.x));
+                }
+                let (mid_before, spread_before) = before?;
+                let (mid, spread) = midpoint_and_spread(&state.fingers)?;
+                if spread_before > 1.0 && (spread / spread_before - 1.0).abs() > 0.01 {
+                    Some(self.zoom(scale, spread / spread_before, mid.x - bounds.x))
+                } else {
+                    Some(self.scroll(scale, mid_before.x - mid.x))
+                }
+            }
+            touch::Event::FingerLifted { id, .. } | touch::Event::FingerLost { id, .. } => {
+                let before = state.fingers.len();
+                state.fingers.retain(|(finger, _)| finger != id);
+                if state.fingers.len() == before {
+                    return None;
+                }
+                state.drag = None;
+                if state.fingers.is_empty() {
+                    return Some(self.publish(Event::Rest));
+                }
+                Some(canvas::Action::capture())
+            }
+        }
+    }
 }
 
 impl<M, F: Fn(Event) -> M> canvas::Program<M> for Program<'_, F> {
@@ -184,28 +388,30 @@ impl<M, F: Fn(Event) -> M> canvas::Program<M> for Program<'_, F> {
         bounds: Rectangle,
         cursor: mouse::Cursor,
     ) -> Option<canvas::Action<M>> {
-        let count = self.line.dots.len();
-        if count == 0 {
+        let dots = self.line.dots;
+        if dots.is_empty() {
             return None;
         }
         let scale = Scale {
             width: bounds.width,
             ..self.line.scale
         }
-        .clamped(count);
-        let publish = |event| Some(canvas::Action::publish((self.on)(event)).and_capture());
-        let pick = |x: f32| publish(Event::Pick(scale.nearest(x, count)));
-        let scroll = |by: f32| {
-            publish(Event::Scaled(
-                Scale {
-                    offset: scale.offset + by,
-                    ..scale
-                }
-                .clamped(count),
-            ))
-        };
-        let zoom = |factor: f32, x: f32| publish(Event::Scaled(scale.zoom_at(factor, x, count)));
+        .clamped(dots);
         match event {
+            iced::Event::Window(window::Event::RedrawRequested(now)) => {
+                let past = self.line.past_end(state.drag?, bounds)?;
+                if past == self.line.selected {
+                    return None;
+                }
+                if state
+                    .moved_on
+                    .is_some_and(|last| now.duration_since(last) < PAST_END)
+                {
+                    return Some(canvas::Action::request_redraw());
+                }
+                state.moved_on = Some(*now);
+                Some(canvas::Action::publish((self.on)(Event::Drag(past))))
+            }
             iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(modifiers)) => {
                 state.modifiers = *modifiers;
                 None
@@ -213,17 +419,28 @@ impl<M, F: Fn(Event) -> M> canvas::Program<M> for Program<'_, F> {
             iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 let at = cursor.position_in(bounds)?;
                 state.pressed = true;
-                pick(at.x)
+                state.drag = Some(at.x);
+                Some(self.drag(scale, at.x))
             }
             iced::Event::Mouse(mouse::Event::CursorMoved { .. }) => {
                 if state.pressed {
                     let at = cursor.position_from(bounds.position())?;
-                    return pick(at.x);
+                    state.drag = Some(at.x);
+                    return Some(self.drag(scale, at.x));
                 }
-                cursor.is_over(bounds).then(canvas::Action::request_redraw)
+                let at = cursor.position_in(bounds)?;
+                let hovered = self.line.hovered(scale, at.x);
+                if std::mem::replace(&mut state.hovered, hovered) != hovered {
+                    if let Some(index) = hovered.filter(|index| dots[*index].pending) {
+                        return Some(canvas::Action::publish((self.on)(Event::Hover(index))));
+                    }
+                }
+                Some(canvas::Action::request_redraw())
             }
             iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
-                std::mem::take(&mut state.pressed).then(|| canvas::Action::request_redraw())
+                state.drag = None;
+                std::mem::take(&mut state.pressed)
+                    .then(|| canvas::Action::publish((self.on)(Event::Rest)))
             }
             iced::Event::Mouse(mouse::Event::WheelScrolled { delta }) => {
                 let at = cursor.position_in(bounds)?;
@@ -232,45 +449,13 @@ impl<M, F: Fn(Event) -> M> canvas::Program<M> for Program<'_, F> {
                     mouse::ScrollDelta::Pixels { x, y } => (x, y),
                 };
                 if workspace_kit::modifiers::primary_held(state.modifiers) {
-                    zoom((y / 200.0).exp(), at.x)
+                    Some(self.zoom(scale, (y / 200.0).exp(), at.x))
                 } else {
                     let along = if x.abs() > y.abs() { x } else { y };
-                    scroll(-along)
+                    Some(self.scroll(scale, -along))
                 }
             }
-            iced::Event::Touch(touch::Event::FingerPressed { id, position }) => {
-                if !bounds.contains(*position) {
-                    return None;
-                }
-                state.fingers.retain(|(finger, _)| finger != id);
-                state.fingers.push((*id, *position));
-                if state.fingers.len() == 1 {
-                    return pick(position.x - bounds.x);
-                }
-                Some(canvas::Action::capture())
-            }
-            iced::Event::Touch(touch::Event::FingerMoved { id, position }) => {
-                let before = midpoint_and_spread(&state.fingers);
-                let finger = state.fingers.iter_mut().find(|(finger, _)| finger == id)?;
-                finger.1 = *position;
-                if state.fingers.len() == 1 {
-                    return pick(position.x - bounds.x);
-                }
-                let (mid_before, spread_before) = before?;
-                let (mid, spread) = midpoint_and_spread(&state.fingers)?;
-                if spread_before > 1.0 && (spread / spread_before - 1.0).abs() > 0.01 {
-                    zoom(spread / spread_before, mid.x - bounds.x)
-                } else {
-                    scroll(mid_before.x - mid.x)
-                }
-            }
-            iced::Event::Touch(
-                touch::Event::FingerLifted { id, .. } | touch::Event::FingerLost { id, .. },
-            ) => {
-                let before = state.fingers.len();
-                state.fingers.retain(|(finger, _)| finger != id);
-                (state.fingers.len() < before).then(canvas::Action::capture)
-            }
+            iced::Event::Touch(event) => self.finger(state, event, bounds, scale),
             _ => None,
         }
     }
@@ -285,81 +470,57 @@ impl<M, F: Fn(Event) -> M> canvas::Program<M> for Program<'_, F> {
     ) -> Vec<Geometry> {
         let mut frame = Frame::new(renderer, bounds.size());
         let line = &self.line;
-        let count = line.dots.len();
-        if count == 0 {
+        let dots = line.dots;
+        if dots.is_empty() {
             return vec![frame.into_geometry()];
         }
         let scale = Scale {
             width: bounds.width,
             ..line.scale
         }
-        .clamped(count);
-        let x = |index| scale.x(index, count);
-        let spacing = scale.spacing(count);
-        let crowded = spacing < CROWDED;
-        let visible = |x: f32| x > -DOT && x < bounds.width + DOT;
-        let from = x(0).max(0.0);
-        let to = x(count - 1).min(bounds.width);
-        frame.stroke(
-            &Path::line(Point::new(from, LINE_Y), Point::new(to, LINE_Y)),
-            Stroke::default().with_color(SEPARATOR).with_width(1.5),
-        );
-        for (index, dot) in line.dots.iter().enumerate() {
-            let at = x(index);
-            if !visible(at) {
-                continue;
-            }
-            let color = if dot.kind == Kind::Own {
-                INK
-            } else {
-                DIMMED_INK
-            };
-            match dot.kind {
-                Kind::Present => frame.fill_rectangle(
-                    Point::new(at - 1.0, LINE_Y - 7.0),
-                    Size::new(2.0, 14.0),
-                    INK,
-                ),
-                _ if crowded => frame.fill_rectangle(
-                    Point::new(at - 1.0, LINE_Y - 8.0),
-                    Size::new(2.0, 16.0),
-                    color,
-                ),
-                Kind::Own => frame.fill(&Path::circle(Point::new(at, LINE_Y), DOT / 2.0), INK),
-                Kind::Used => {
-                    let ring = Path::circle(Point::new(at, LINE_Y), DOT / 2.0 - 1.0);
-                    frame.fill(&ring, PANEL);
-                    frame.stroke(
-                        &ring,
-                        Stroke::default().with_color(DIMMED_INK).with_width(2.0),
-                    );
-                }
-            }
-        }
-        let selected = x(line.selected);
-        if visible(selected) {
-            frame.fill_rectangle(
-                Point::new(selected - 1.0, LINE_Y - 13.0),
-                Size::new(2.0, 26.0),
-                ACCENT,
-            );
-            frame.fill(
-                &Path::circle(Point::new(selected, LINE_Y), SELECTED_DOT / 2.0),
-                ACCENT,
-            );
-        }
-        draw_labels(&mut frame, line.dots, scale, bounds.width);
+        .clamped(dots);
+        let y = line.line_y();
+        let x = |index| scale.x(index, dots);
+        let spacing = scale.spacing(dots);
         let hovered = cursor
             .position_in(bounds)
             .filter(|_| !state.pressed && state.fingers.is_empty())
-            .map(|at| scale.nearest(at.x, count))
-            .filter(|index| {
-                cursor
-                    .position_in(bounds)
-                    .is_some_and(|at| (x(*index) - at.x).abs() <= spacing.max(DOT) / 2.0)
-            });
+            .and_then(|at| line.hovered(scale, at.x));
+        draw_line(&mut frame, line, scale, bounds.width);
+        for (index, dot) in dots.iter().enumerate() {
+            let at = x(index);
+            if at > -DOT && at < bounds.width + DOT {
+                draw_mark(
+                    &mut frame,
+                    dot.kind,
+                    Point::new(at, y),
+                    spacing < CROWDED,
+                    hovered == Some(index),
+                );
+            }
+        }
+        let selected = x(line.selected);
+        if selected > -DOT && selected < bounds.width + DOT {
+            let at = Point::new(selected, y);
+            // Sets the dot off from the marks beside it.
+            frame.fill(&Path::circle(at, SELECTED_DOT / 2.0 + 2.0), PANEL);
+            frame.fill_rectangle(
+                Point::new(selected - 1.0, y - 13.0),
+                Size::new(2.0, 26.0),
+                ACCENT,
+            );
+            frame.fill(&Path::circle(at, SELECTED_DOT / 2.0), ACCENT);
+        }
+        if line.dates {
+            draw_labels(&mut frame, line, scale, bounds.width);
+            if spacing >= NAMED {
+                draw_names(&mut frame, line, scale, bounds.width);
+            }
+        }
         if let Some(index) = hovered {
-            draw_tip(&mut frame, &line.dots[index].tip, x(index), bounds.width);
+            let above = if line.dates { NAMES_Y } else { 0.0 };
+            let at = Point::new(x(index), above);
+            draw_tip(&mut frame, &dots[index].tip(), at, bounds.width);
         }
         vec![frame.into_geometry()]
     }
@@ -389,80 +550,178 @@ fn midpoint_and_spread(fingers: &[(touch::Finger, Point)]) -> Option<(Point, f32
     ))
 }
 
-/// The dates under the line, the clock of each mark once they are far enough apart, and
-/// `Present` at the right end.
-fn draw_labels(frame: &mut Frame, dots: &[Dot], scale: Scale, width: f32) {
-    let count = dots.len();
-    let spacing = scale.spacing(count);
+/// The line itself, ink up to the selected mark, whose changes the view shows, broken at pauses.
+fn draw_line(frame: &mut Frame, line: &Line<'_>, scale: Scale, width: f32) {
+    let y = line.line_y();
+    let mut stroke = |from: f32, to: f32, color| {
+        let (from, to) = (from.max(0.0), to.min(width));
+        if from < to {
+            frame.stroke(
+                &Path::line(Point::new(from, y), Point::new(to, y)),
+                Stroke::default().with_color(color).with_width(2.0),
+            );
+        }
+    };
+    let selected = scale.x(line.selected, line.dots);
+    let mut run = |from: f32, to: f32| {
+        stroke(from, to.min(selected), INK);
+        stroke(from.max(selected), to, SEPARATOR);
+    };
+    let mut from = scale.x(0, line.dots);
+    for (index, pair) in line.dots.windows(2).enumerate() {
+        if pair[0].pauses == pair[1].pauses {
+            continue;
+        }
+        let (before, after) = (scale.x(index, line.dots), scale.x(index + 1, line.dots));
+        // Between marks near each other the ends of the line would look like marks themselves.
+        let end = (after - before) / 2.0 - scale.pause(line.dots) / 4.0;
+        let end = if end < LEAST_END { 0.0 } else { end };
+        run(from, before + end);
+        from = after - end;
+    }
+    run(from, scale.x(line.dots.len() - 1, line.dots));
+}
+
+/// One mark at `at`, larger while the pointer rests on it.
+fn draw_mark(frame: &mut Frame, kind: Kind, at: Point, crowded: bool, hovered: bool) {
+    let grown = if hovered { 1.5 } else { 0.0 };
+    let color = if kind == Kind::Own { INK } else { DIMMED_INK };
+    let mut bar = |half: f32, color| {
+        frame.fill_rectangle(
+            Point::new(at.x - 1.0, at.y - half),
+            Size::new(2.0, 2.0 * half),
+            color,
+        );
+    };
+    match kind {
+        Kind::Present => bar(7.0 + grown, INK),
+        _ if crowded => bar(2.0f32.mul_add(grown, 8.0), color),
+        Kind::Own => frame.fill(&Path::circle(at, DOT / 2.0 + grown), INK),
+        Kind::Used => {
+            let ring = Path::circle(at, DOT / 2.0 - 1.0 + grown);
+            frame.fill(&ring, PANEL);
+            frame.stroke(
+                &ring,
+                Stroke::default().with_color(DIMMED_INK).with_width(2.0),
+            );
+        }
+    }
+}
+
+/// The dates under the line, the clock where work went on after a pause and at each mark once
+/// they are far enough apart, and `Present` at the right end.
+fn draw_labels(frame: &mut Frame, line: &Line<'_>, scale: Scale, width: f32) {
+    let dots = line.dots;
+    let last = dots.len() - 1;
+    let spacing = scale.spacing(dots);
+    let y = LINE_Y + 13.0;
+    let present = scale.x(last, dots);
+    let present_right = (present + icara::text_width("Present", TEXT_SMALL) / 2.0).min(width);
+    let present_left = present_right - icara::text_width("Present", TEXT_SMALL);
+    let shown = present <= width + 1.0;
+    let end = if shown { present_left } else { width };
     let mut last_end = f32::NEG_INFINITY;
-    let mut last_label = "";
-    let present_x = scale.x(count - 1, count);
-    let present_left = present_x - 48.0;
-    for (index, dot) in dots.iter().enumerate().take(count - 1) {
+    let mut last_label = String::new();
+    let mut paused = 0;
+    for (index, dot) in dots.iter().enumerate().take(last) {
+        let resumed = dot.pauses > paused;
+        paused = dot.pauses;
+        let at = scale.x(index, dots) - DOT / 2.0;
+        if at + LABEL_GAP > end {
+            break;
+        }
+        let Some(time) = dot.at.filter(|_| at >= last_end && at >= 0.0) else {
+            continue;
+        };
         let label = if dot.new_day {
-            dot.date.as_str()
-        } else if spacing >= LABEL_GAP {
-            dot.clock.as_str()
+            time.day(line.today)
+        } else if resumed || spacing >= CLOCKED {
+            time.clock()
         } else {
             continue;
         };
-        let at = scale.x(index, count);
-        let repeated = label == last_label;
-        if repeated || at < last_end || at < 0.0 || at > width || at + LABEL_GAP > present_left {
+        let right = at + icara::text_width(&label, TEXT_SMALL);
+        if label == last_label || right + LABEL_GAP > end {
             continue;
         }
+        text(frame, &label, Point::new(at, y), DIMMED_INK);
         last_label = label;
-        text(
-            frame,
-            label,
-            Point::new(at, LINE_Y + 12.0),
-            DIMMED_INK,
-            false,
-        );
-        last_end = at + LABEL_GAP;
+        last_end = right + LABEL_GAP;
     }
-    if present_x <= width + 1.0 {
-        text(
-            frame,
-            "Present",
-            Point::new(present_x, LINE_Y + 12.0),
-            INK,
-            true,
-        );
+    if shown {
+        text(frame, "Present", Point::new(present_left, y), INK);
     }
 }
 
-fn text(frame: &mut Frame, content: &str, at: Point, color: iced::Color, right: bool) {
-    frame.fill_text(canvas::Text {
+/// What each change did above its mark, the selected one's first and in ink, a name too long for
+/// its room without its numbers.
+fn draw_names(frame: &mut Frame, line: &Line<'_>, scale: Scale, width: f32) {
+    let spacing = scale.spacing(line.dots);
+    let others = scale
+        .named(line.dots)
+        .filter(|index| *index != line.selected);
+    let mut taken: Vec<(f32, f32)> = Vec::new();
+    for index in std::iter::once(line.selected).chain(others) {
+        let at = scale.x(index, line.dots);
+        if at < 0.0 || at > width {
+            continue;
+        }
+        let dot = &line.dots[index];
+        let short = icara::cut_to_width(&dot.short, TEXT_CAPTION, spacing - LABEL_GAP);
+        for name in [&dot.name, &short] {
+            let wide = icara::text_width(name, TEXT_CAPTION);
+            let left = (at - wide / 2.0).min(width - wide).max(0.0);
+            let right = left + wide;
+            let free =
+                |(from, to): &(f32, f32)| right + LABEL_GAP <= *from || *to + LABEL_GAP <= left;
+            if wide > spacing - LABEL_GAP || !taken.iter().all(free) {
+                continue;
+            }
+            let color = if index == line.selected {
+                INK
+            } else {
+                DIMMED_INK
+            };
+            frame.fill_text(canvas::Text {
+                size: TEXT_CAPTION.into(),
+                ..label(name, Point::new(left, NAMES_Y), color)
+            });
+            taken.push((left, right));
+            break;
+        }
+    }
+}
+
+/// `content` in the app's sans font, which a canvas does not use by itself.
+fn label(content: &str, at: Point, color: iced::Color) -> canvas::Text {
+    canvas::Text {
         content: content.to_owned(),
         position: at,
         color,
-        size: TEXT_CAPTION.into(),
-        align_x: if right {
-            iced::alignment::Horizontal::Right.into()
-        } else {
-            iced::alignment::Horizontal::Left.into()
+        size: TEXT_SMALL.into(),
+        font: iced::Font {
+            family: icara::theme::SANS,
+            ..iced::Font::DEFAULT
         },
         ..canvas::Text::default()
-    });
+    }
 }
 
-/// The tip of the mark at `x`, above the line and inside the timeline.
-fn draw_tip(frame: &mut Frame, tip: &str, x: f32, width: f32) {
-    let wide = icara::text_width(tip, TEXT_SMALL) + 12.0;
-    let left = (x - wide / 2.0).clamp(0.0, (width - wide).max(0.0));
+fn text(frame: &mut Frame, content: &str, at: Point, color: iced::Color) {
+    frame.fill_text(label(content, at, color));
+}
+
+/// The tip of a mark across from `at`, above the line and inside the timeline.
+fn draw_tip(frame: &mut Frame, tip: &str, at: Point, width: f32) {
+    let tip = icara::cut_to_width(tip, TEXT_SMALL, width - 12.0);
+    let wide = icara::text_width(&tip, TEXT_SMALL) + 12.0;
+    let left = (at.x - wide / 2.0).clamp(0.0, (width - wide).max(0.0));
     let rect = Path::rounded_rectangle(
-        Point::new(left, 0.0),
-        Size::new(wide, 17.0),
+        Point::new(left, at.y + 0.5),
+        Size::new(wide, 18.0),
         icara::theme::RADIUS_XS.into(),
     );
     frame.fill(&rect, PANEL);
     frame.stroke(&rect, Stroke::default().with_color(OUTLINE).with_width(1.0));
-    frame.fill_text(canvas::Text {
-        content: tip.to_owned(),
-        position: Point::new(left + 6.0, 2.0),
-        color: INK,
-        size: TEXT_SMALL.into(),
-        ..canvas::Text::default()
-    });
+    text(frame, &tip, Point::new(left + 6.0, at.y + 1.5), INK);
 }

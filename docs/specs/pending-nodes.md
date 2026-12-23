@@ -144,14 +144,17 @@ How it works:
   checking the record between that page view and a later one answers as if
   the page had built it. An assembly's reply carries the entries of the
   parts it placed too. The page keeps its own entry of a part still valid
-  on that view, else takes the one from the reply. It also keeps its own
+  on that view and built with the same steps left out by a Stop or a crash,
+  else takes the one from the reply, and the assembly places what the page
+  keeps. It also keeps its own
   entry when that holds on the view asked for last, so an undo while the
   worker builds stays undone, as in a native background build.
 - A built model crosses as bytes: every shape it holds (bodies, preview,
-  named subshapes, placed sources) as the children of one `BinTools`
-  compound with its triangles, so shared subshapes stay shared, the rest
-  as JSON naming each shape by its index. A source placed twice crosses
-  once.
+  named subshapes) as the children of one `BinTools` compound with its
+  triangles, so shared subshapes stay shared, the rest as JSON naming each
+  shape by its index. An assembly crosses without shapes or names of its
+  own, which the page makes from those of its sources. A source placed
+  twice crosses once.
 - The worker meshes each model it builds and sends the mesh along, which
   the view shows instead of meshing the model again. Thumbnails rasterize
   that mesh.

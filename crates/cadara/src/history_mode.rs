@@ -10,21 +10,23 @@ mod timeline;
 
 use crate::layout::{Page, SizeClass};
 use crate::{home, App, Message};
-use icara::theme::{DIMMED_INK, INK, TEXT_BODY, TEXT_SMALL};
+use icara::theme::{DIMMED_INK, INK, INVERSE_INK, TEXT_HEADING, TEXT_SMALL};
 use iced::widget::{column, container, row, space, text};
 use iced::Length::Fill;
-use local_time::Local;
+pub use local_time::Local;
 use model_cache::ModelCache;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use project::{
     Change, DataId, EntryDescription, EntryKind, History, LogKey, ModuleRegistry, Project,
-    ProjectSource, ProjectView, Relation, UserStateAt,
+    ProjectView, Relation, UserStateAt,
 };
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::SystemTime;
-use workspace_kit::kinds::WorkspaceState;
+use workspace::{ChangeName, ItemChange, NumbersSet};
+use workspace_kit::kinds::{Show, WorkspaceState};
 use workspace_kit::view_frame::FLOAT_MARGIN;
 
 /// Which per user state an earlier point shows, open point 7 of the spec.
@@ -36,21 +38,39 @@ const IN_PLACE: &str = "Go back to the assembly first";
 /// Inner padding of the timeline.
 const PAD: f32 = 12.0;
 /// Height of the timeline's top row.
-const TOP_ROW: f32 = 40.0;
+const TOP_ROW: f32 = 46.0;
 /// Height of the legend under the line.
 const LEGEND: f32 = 18.0;
 /// Width the buttons of the top row take on the right, `Tools` not counted.
-const BUTTONS: f32 = 210.0;
-/// Height the description adds under the buttons on Phone.
-const PHONE_WORDS: f32 = 40.0;
+const BUTTONS: f32 = 222.0;
+/// Width `Tools` takes in the top row.
+const TOOLS: f32 = 60.0;
+/// Height the description adds under the buttons on Phone held upright.
+const PHONE_WORDS: f32 = 50.0;
 /// Width the tag takes beside the view cube at least, else it goes below it.
 const TAG_ROOM: f32 = 160.0;
+
+/// Time without a change after which the line breaks: work paused.
+const PAUSE: iced::time::Duration = iced::time::Duration::from_mins(30);
+/// How long one frame looks up what changes did before it stops after the one at hand.
+const WORDS_TIME: iced::time::Duration = iced::time::Duration::from_millis(4);
+/// Marks on either side of the selected one whose words are looked up before it moves there.
+const NEAR: usize = 8;
+
+/// How long a drag rests on a point whose model is not kept before it builds.
+pub const REST: iced::time::Duration = iced::time::Duration::from_millis(120);
+
+/// A copy of the project at a point with its view and its log's length before it took over what
+/// the last copy kept for the user.
+type Copied = (Project, Arc<ProjectView>, usize);
 
 /// How far the view is in drawing the selected point.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Landing {
     /// The point on screen is the selected one.
     Landed,
+    /// A drag passes the selected point, whose copy waits in [`HistoryMode::passing`].
+    Passing,
     /// The workspace has not taken up the selected point's copy yet.
     Taking,
     /// The workspace took up the copy with this viewport version.
@@ -70,8 +90,22 @@ pub enum HistoryMessage {
     /// Goes to `Present`, or to the first change while `false`.
     End(bool),
     Timeline(timeline::Event),
+    /// Goes to the point of this index, for the debug driver.
+    #[cfg(debug_driver)]
+    Point(usize),
     /// Opens the gallery of the tools History allows, on Phone.
     Tools,
+}
+
+/// Leads the name of an item a change edited.
+const EDITED: &str = "Edited ";
+
+/// What a mark says its change did.
+#[derive(Debug, Clone)]
+struct Words {
+    label: String,
+    /// The label without the numbers the change set.
+    short: String,
 }
 
 /// One point of the timeline.
@@ -82,10 +116,33 @@ struct Point {
     /// Position of that entry in log order.
     position: usize,
     kind: timeline::Kind,
-    /// What the change did, at a separate `Present` the newest change's.
-    label: String,
+    /// Those of the newest change at a separate `Present`.
+    words: Words,
+    /// The words name things as they are called now and lack the numbers the change set, until
+    /// [`Names::look_up`] compared the project before and after it.
+    pending: bool,
     /// When the change was made, `None` at a separate `Present`.
     time: Option<SystemTime>,
+}
+
+/// The view right after the change looked up last, which the next one starts from.
+#[derive(Debug, Default)]
+struct LastView(Option<(LogKey, Arc<ProjectView>)>);
+
+impl LastView {
+    fn right_after(
+        &mut self,
+        project: &Project,
+        reg: &ModuleRegistry,
+        key: LogKey,
+    ) -> Option<Arc<ProjectView>> {
+        if let Some((_, view)) = self.0.as_ref().filter(|(last, _)| *last == key) {
+            return Some(Arc::clone(view));
+        }
+        let view = Arc::new(project.view_right_after(reg, key).ok()?);
+        self.0 = Some((key, Arc::clone(&view)));
+        Some(view)
+    }
 }
 
 /// The earlier state a tab shows in History.
@@ -93,20 +150,31 @@ pub struct HistoryMode {
     /// The copy of the project at the selected point the tab's workspace reads and writes.
     pub project: Project,
     pub view: Arc<ProjectView>,
+    /// The point the copy was taken at.
+    taken: usize,
     /// Length of the copy's log before it took over what the last copy kept for the user.
     since: usize,
     /// The tab's own workspace and viewport while the copy's show.
     present: Option<(WorkspaceState, viewport::Viewport)>,
     /// Length of the project's log the points were made from.
     log_len: usize,
+    entries: History,
     points: Vec<Point>,
     dots: Vec<timeline::Dot>,
+    /// The words looked up so far by the change's key and position: an entry that joins the log
+    /// before a change can differ what it did.
+    found: HashMap<(LogKey, usize), Words>,
+    last_view: LastView,
+    /// The mark the pointer rested on last.
+    hovered: Option<usize>,
     selected: usize,
     /// The point whose model is on screen.
     on_screen: usize,
-    /// The points selected since that one, with the project ids of their copies: the model of
-    /// one passed on the way can land and show before the selected one's.
-    asked: Vec<(usize, uuid::Uuid)>,
+    /// The points taken up since that one, with the views of their copies: the model of one
+    /// passed on the way can land and show before the selected one's.
+    asked: Vec<(usize, Arc<ProjectView>)>,
+    /// The copy at the selected point while a drag passes it, taken up once the pointer rests.
+    passing: Option<(iced::time::Instant, Copied)>,
     landing: Landing,
     /// The camera and view settings still to take over from the tab's own viewport.
     carry: bool,
@@ -143,13 +211,49 @@ impl HistoryMode {
     }
 
     /// Shows `copy`, taken at `point` with its view and its log's length, once its model lands.
-    fn take(&mut self, point: usize, (project, view, since): (Project, Arc<ProjectView>, usize)) {
-        self.asked.push((point, view.uuid()));
+    fn take(&mut self, point: usize, (project, view, since): Copied) {
+        self.asked.push((point, Arc::clone(&view)));
+        self.passing = None;
         self.project = project;
         self.view = view;
         self.since = since;
         self.selected = point;
+        self.taken = point;
         self.landing = Landing::Taking;
+    }
+
+    /// The next change to look up the words of, one the timeline names or is about to, the
+    /// selected one first.
+    fn wanted(&self) -> Option<usize> {
+        let near = self.selected.saturating_sub(NEAR)..=self.selected + NEAR;
+        // A separate `Present` names the newest change.
+        let newest = self.changes() - 1;
+        std::iter::once(self.selected)
+            .chain(self.hovered)
+            .chain(near)
+            .chain(self.scale.named(&self.dots))
+            .map(move |point| point.min(newest))
+            .find(|point| self.points[*point].pending)
+    }
+
+    /// Takes the `words` looked up for the change at `at`, keeping those it has while `None`.
+    fn put_words(&mut self, at: usize, words: Option<Words>) {
+        let point = &self.points[at];
+        let words = words.unwrap_or_else(|| point.words.clone());
+        self.found
+            .insert((point.key, point.position), words.clone());
+        let last = if self.separate_present() && at + 1 == self.changes() {
+            at + 1
+        } else {
+            at
+        };
+        for index in at..=last {
+            self.dots[index].name.clone_from(&words.label);
+            self.dots[index].short.clone_from(&words.short);
+            self.dots[index].pending = false;
+            self.points[index].words = words.clone();
+            self.points[index].pending = false;
+        }
     }
 
     /// Notes which point the drawn model belongs to, one of `data` in `cache`.
@@ -157,7 +261,7 @@ impl HistoryMode {
         let drawn = self
             .asked
             .iter()
-            .rposition(|(_, copy)| cache.built_from(model, *copy, data));
+            .rposition(|(_, view)| cache.is_shown(model, view, data));
         if let Some(drawn) = drawn {
             self.on_screen = self.asked[drawn].0;
             self.asked.drain(..drawn);
@@ -174,6 +278,11 @@ impl HistoryMode {
             .map_or_else(|| "Present".into(), |time| Local::of(time).label())
     }
 
+    /// Whether the view shows or waits for an earlier state than `Present`.
+    const fn in_past(&self) -> bool {
+        self.on_screen != self.present() || self.selected != self.present()
+    }
+
     /// The tag naming the point on screen, then the selected one while its model is not.
     fn tag(&self) -> String {
         let shown = format!("Read only · {}", self.when(self.on_screen));
@@ -188,103 +297,263 @@ impl HistoryMode {
         }
     }
 
-    /// The date and time the file name of an export of the selected point carries, none at
-    /// `Present` (open point 13).
+    /// The date and time the file name of an export carries, that of the point the exported copy
+    /// was taken at, none at `Present` (open point 13).
     fn stamp(&self) -> Option<String> {
-        (self.selected != self.present())
-            .then(|| self.points[self.selected].time)
+        (self.taken != self.present())
+            .then(|| self.points[self.taken].time)
             .flatten()
             .map(|time| Local::of(time).stamp())
     }
 }
 
-/// The points of the timeline of `data`: its marks at which it exists, then `Present` where the
-/// project's newest change has no mark. `name` names the changes of one entry to the data they change, as the
-/// tip of Undo in that data's own tab does.
-fn points(
-    project: &Project,
-    reg: &ModuleRegistry,
-    data: DataId,
-    name: &dyn Fn(DataId, &[Change]) -> Option<String>,
-) -> Option<Vec<Point>> {
-    let history = project.history(reg).ok()?;
-    let view = project.create_view(reg).ok()?;
-    let mut points: Vec<Point> = history
-        .marks(data)
-        .into_iter()
-        .filter(|mark| history.holds(mark.position, data))
-        .filter_map(|mark| {
-            let entry = history.entry(mark.position)?;
-            let kind = if mark.relation == Relation::Direct {
-                timeline::Kind::Own
-            } else {
-                timeline::Kind::Used
-            };
-            Some(Point {
-                key: entry.key,
-                position: mark.position,
-                kind,
-                label: describe(&history, entry, kind, &view, &|changes| {
-                    name(changed_data(changes).unwrap_or(data), changes)
-                }),
-                time: Some(entry.time),
-            })
-        })
-        .collect();
-    let entries = history.entries();
-    let newest = entries.iter().rposition(|entry| {
-        matches!(
-            entry.kind,
-            EntryKind::Edit { .. }
-                | EntryKind::Undo { .. }
-                | EntryKind::Redo { .. }
-                | EntryKind::Merge { .. }
-        )
-    });
-    let last = points.last()?.clone();
-    if let Some(newest) = newest.filter(|newest| *newest != last.position) {
-        points.push(Point {
-            key: entries[newest].key,
-            position: newest,
-            kind: timeline::Kind::Present,
-            label: last.label,
-            time: None,
-        });
-    }
-    Some(points)
+/// Whether `entry` changes what every user sees of the project.
+const fn changes_project(entry: &EntryDescription) -> bool {
+    matches!(
+        entry.kind,
+        EntryKind::Edit { .. }
+            | EntryKind::Undo { .. }
+            | EntryKind::Redo { .. }
+            | EntryKind::Merge { .. }
+    )
 }
 
-/// What `entry` did as the tip of Undo names it, a change of a used part led by its name.
+/// Says what changes did for a tab in History, by the names of its workspace and of those of the
+/// parts it uses.
+struct Names<'a> {
+    /// The tab as it is now.
+    workspace: &'a WorkspaceState,
+    show: Show<'a>,
+    app: &'a App,
+    /// The workspaces of the other data whose changes it named.
+    others: RefCell<HashMap<DataId, Option<WorkspaceState>>>,
+}
+
+impl<'a> Names<'a> {
+    fn new(app: &'a App, index: usize) -> Option<Self> {
+        let (workspace, show) = app.tab_workspace_now(index)?;
+        Some(Self {
+            workspace,
+            show,
+            app,
+            others: RefCell::default(),
+        })
+    }
+
+    /// What `call` gives for the workspace of `data`, which `view` holds, shown in that view.
+    fn with_workspace<R>(
+        &self,
+        data: DataId,
+        view: &Arc<ProjectView>,
+        call: impl FnOnce(&WorkspaceState, Show<'_>) -> Option<R>,
+    ) -> Option<R> {
+        if data == self.show.data {
+            return call(self.workspace, Show { view, ..self.show });
+        }
+        let mut others = self.others.borrow_mut();
+        let other = others.entry(data).or_insert_with(|| {
+            crate::workspaces::kinds().workspace(view, &self.app.model_cache, data)
+        });
+        let other = other.as_ref()?;
+        let show = Show {
+            document: view.owner_of(data)?,
+            data,
+            view,
+            shared: &**self.app.shared.get(&other.kind().module())?,
+            ..self.show
+        };
+        call(other, show)
+    }
+
+    /// The timeline's points of the tab: the marks at which its data exists, then `Present` where
+    /// the project's newest change has no mark. Their words are pending.
+    fn points(&self) -> Option<(History, Vec<Point>)> {
+        let entries = self.show.project.history(self.show.reg).ok()?;
+        let mut points: Vec<Point> = entries
+            .marks(self.show.data)
+            .into_iter()
+            .filter(|mark| entries.holds(mark.position, self.show.data))
+            .filter_map(|mark| {
+                let entry = entries.entry(mark.position)?;
+                let kind = if mark.relation == Relation::Direct {
+                    timeline::Kind::Own
+                } else {
+                    timeline::Kind::Used
+                };
+                Some(Point {
+                    key: entry.key,
+                    position: mark.position,
+                    kind,
+                    words: self.words(&entries, entry, kind, &[self.show.view], None),
+                    pending: true,
+                    time: Some(entry.time),
+                })
+            })
+            .collect();
+        let newest = entries.entries().iter().rposition(changes_project);
+        let last = points.last()?;
+        if let Some(newest) = newest.filter(|newest| *newest != last.position) {
+            points.push(Point {
+                key: entries.entries()[newest].key,
+                position: newest,
+                kind: timeline::Kind::Present,
+                words: last.words.clone(),
+                pending: false,
+                time: None,
+            });
+        }
+        Some((entries, points))
+    }
+
+    /// What the change of `point` among `entries` did, by the names things had then and with the
+    /// numbers it set.
+    fn look_up(&self, entries: &History, point: &Point, last: &mut LastView) -> Option<Words> {
+        let entry = entries.entry(point.position)?;
+        let earlier = &entries.entries()[..point.position];
+        let mut right_after = |key| last.right_after(self.show.project, self.show.reg, key);
+        let before = earlier
+            .iter()
+            .rfind(|entry| changes_project(entry))
+            .and_then(|entry| right_after(entry.key));
+        let after = right_after(entry.key)?;
+        let numbers = before
+            .as_ref()
+            .zip(changed_by(entries, entry))
+            .filter(|(before, data)| [*before, &after].iter().all(|v| holds(v, *data)))
+            .and_then(|(before, data)| {
+                self.with_workspace(data, &after, |workspace, _| {
+                    workspace.numbers_set(before, &after, data)
+                })
+            });
+        let views: Vec<_> = std::iter::once(&after)
+            .chain(&before)
+            .chain([self.show.view])
+            .collect();
+        Some(self.words(entries, entry, point.kind, &views, numbers))
+    }
+
+    /// What `entry` did, with the `numbers` it set. Things go by their name in the first of
+    /// `views` that holds them.
+    fn words(
+        &self,
+        entries: &History,
+        entry: &EntryDescription,
+        kind: timeline::Kind,
+        views: &[&Arc<ProjectView>],
+        numbers: Option<NumbersSet>,
+    ) -> Words {
+        let lead = lead(entry, changed_by(entries, entry), kind, views);
+        let mut what = describe(entries, entry, &|changes| {
+            let data = changed_data(changes).unwrap_or(self.show.data);
+            let at = views.iter().position(|view| holds(view, data))?;
+            let others: Vec<&ProjectView> = views[at + 1..].iter().map(|view| &***view).collect();
+            self.with_workspace(data, views[at], |workspace, show| {
+                workspace.change_name(show, &others, changes)
+            })
+        });
+        let label = match numbers {
+            None => what.clone(),
+            // The numbers say it was edited.
+            Some(NumbersSet::Of(values)) => {
+                format!("{} · {values}", what.strip_prefix(EDITED).unwrap_or(&what))
+            }
+            Some(NumbersSet::Parameter {
+                name,
+                renamed,
+                values,
+            }) => {
+                what = match entry.kind {
+                    EntryKind::Undo { .. } => format!("Undo {name}"),
+                    EntryKind::Redo { .. } => format!("Redo {name}"),
+                    _ if renamed => format!("Renamed to {name}"),
+                    _ => what,
+                };
+                if renamed || changed_back(entry) {
+                    format!("{what} · {values}")
+                } else {
+                    format!("{name} {values}")
+                }
+            }
+        };
+        Words {
+            label: format!("{lead}{label}"),
+            short: format!("{lead}{what}"),
+        }
+    }
+}
+
+fn holds(view: &ProjectView, data: DataId) -> bool {
+    view.module_of(data).is_some()
+}
+
+/// What `entry` did as the tip of Undo names it.
 fn describe(
     history: &History,
     entry: &EntryDescription,
-    kind: timeline::Kind,
-    view: &ProjectView,
-    name: &dyn Fn(&[Change]) -> Option<String>,
+    name: &dyn Fn(&[Change]) -> Option<ChangeName>,
 ) -> String {
     let position = history.position_of(entry.key);
     let named = |position: Option<usize>| position.and_then(|p| name(history.changes(p)));
-    let what = match entry.kind {
-        EntryKind::Undo { target } => named(target).map(|name| format!("Undo {name}")),
-        EntryKind::Redo { target } => named(target).map(|name| format!("Redo {name}")),
-        _ => named(position).map(|name| done(&name)),
+    match entry.kind {
+        EntryKind::Undo { target } => named(target).map(|what| format!("Undo {}", what.name)),
+        EntryKind::Redo { target } => named(target).map(|what| format!("Redo {}", what.name)),
+        _ => named(position).map(|ChangeName { name, item }| match item {
+            Some(ItemChange::Added) => format!("Added {name}"),
+            Some(ItemChange::Edited) => format!("{EDITED}{name}"),
+            None => done(&name),
+        }),
     }
     .map_or_else(
         || capitalized(&done(&entry.label)),
         |name| capitalized(&name),
-    );
+    )
+}
+
+/// The name of the used part `changed` or `entry` changed that leads its label, nothing for a
+/// change of the document's own.
+fn lead(
+    entry: &EntryDescription,
+    changed: Option<DataId>,
+    kind: timeline::Kind,
+    views: &[&Arc<ProjectView>],
+) -> String {
     if kind != timeline::Kind::Used {
-        return what;
+        return String::new();
     }
-    let name = entry
-        .documents
-        .iter()
-        .find_map(|document| view.open_document(*document))
-        .map(|document| document.name().into_owned());
-    match name {
-        Some(name) => format!("{name} · {what}"),
-        None => what,
-    }
+    let documents = || {
+        views
+            .iter()
+            .flat_map(|view| entry.documents.iter().map(|id| view.open_document(*id)))
+    };
+    changed
+        .and_then(|data| views.iter().find_map(|view| inline_part_name(data, view)))
+        .or_else(|| {
+            let document = documents().find_map(|document| document)?;
+            Some(document.name().into_owned())
+        })
+        .map_or_else(String::new, |name| format!("{name} · "))
+}
+
+/// The name of the inline part `data`, whose document is the assembly holding it.
+fn inline_part_name(data: DataId, view: &ProjectView) -> Option<String> {
+    let holder = view.open_document(view.owner_of(data)?)?.primary();
+    let assembly = view.open_data_by_id::<assembly_module::AssemblyModule>(holder)?;
+    let part = assembly.persistent.parts().iter().find(|p| p.data == data);
+    part.map(|part| part.name.clone())
+}
+
+/// Whether `entry` took back or brought back what another one did.
+const fn changed_back(entry: &EntryDescription) -> bool {
+    matches!(entry.kind, EntryKind::Undo { .. } | EntryKind::Redo { .. })
+}
+
+/// The data whose changes `entry` made, took back or brought back.
+fn changed_by(entries: &History, entry: &EntryDescription) -> Option<DataId> {
+    let position = match entry.kind {
+        EntryKind::Undo { target } | EntryKind::Redo { target } => target?,
+        _ => entries.position_of(entry.key)?,
+    };
+    changed_data(entries.changes(position))
 }
 
 /// The data the first transaction of `changes` changes.
@@ -298,7 +567,7 @@ fn changed_data(changes: &[Change]) -> Option<DataId> {
 /// What the Undo tip words `name` as the change to take back, such as "renaming to Bracket",
 /// or the project's history as a command, such as "Create Bracket", as a change done.
 fn done(name: &str) -> String {
-    const VERBS: [(&str, &str); 16] = [
+    const VERBS: [(&str, &str); 18] = [
         ("Create ", "Created "),
         ("Delete ", "Deleted "),
         ("Rename ", "Renamed "),
@@ -315,6 +584,8 @@ fn done(name: &str) -> String {
         ("turning ", "Turned "),
         ("sliding ", "Slid "),
         ("editing ", "Edited "),
+        ("setting ", "Set "),
+        ("accept ", "Accepted "),
     ];
     VERBS
         .iter()
@@ -332,25 +603,29 @@ fn capitalized(label: &str) -> String {
 
 /// The marks of the timeline as drawn.
 fn dots(points: &[Point]) -> Vec<timeline::Dot> {
-    let mut before: Option<Local> = None;
+    let mut before: Option<(SystemTime, Local)> = None;
+    let mut pauses = 0;
     points
         .iter()
         .map(|point| {
-            let local = point.time.map(Local::of);
-            let new_day = local.is_some_and(|local| before.is_none_or(|b| !local.same_day(b)));
-            if local.is_some() {
-                before = local;
+            let at = point.time.map(|time| (time, Local::of(time)));
+            let mut new_day = false;
+            if let Some((time, local)) = at {
+                new_day = before.is_none_or(|(_, before)| !local.same_day(before));
+                let quiet = before.is_some_and(|(before, _)| {
+                    time.duration_since(before).is_ok_and(|gap| gap >= PAUSE)
+                });
+                pauses += u16::from(quiet);
+                before = at;
             }
-            let tip = local.map_or_else(
-                || format!("Present · {}", point.label),
-                |local| format!("{} · {}", point.label, local.label()),
-            );
             timeline::Dot {
                 kind: point.kind,
-                date: local.map_or_else(String::new, Local::date),
-                clock: local.map_or_else(String::new, Local::clock),
+                name: point.words.label.clone(),
+                short: point.words.short.clone(),
+                pauses,
+                at: at.map(|(_, local)| local),
                 new_day,
-                tip,
+                pending: point.pending,
             }
         })
         .collect()
@@ -363,7 +638,7 @@ fn copy_at(
     reg: &ModuleRegistry,
     key: LogKey,
     from: Option<(&Project, usize)>,
-) -> Option<(Project, Arc<ProjectView>, usize)> {
+) -> Option<Copied> {
     let mut copy = project.read_only_at(reg, Some(key), USER_STATE).ok()?;
     let since = copy.log_len();
     if let Some((from, since)) = from {
@@ -395,19 +670,43 @@ fn carry_view(from: &viewport::Viewport, to: &viewport::Viewport) -> bool {
         .is_some()
 }
 
+/// Phone held sideways: the description and the buttons share one row above a line without dates.
+fn sideways(page: Page) -> bool {
+    page.class == SizeClass::Phone && page.landscape
+}
+
+/// Phone held upright: the description takes a row under the buttons.
+fn upright(page: Page) -> bool {
+    page.class == SizeClass::Phone && !page.landscape
+}
+
+/// Inner padding of the timeline on `page`.
+fn padding(page: Page) -> iced::Padding {
+    if sideways(page) {
+        iced::Padding::from([4.0, PAD])
+    } else {
+        PAD.into()
+    }
+}
+
 /// Height of the whole timeline on `page`.
 pub fn height(page: Page) -> f32 {
-    let legend = if page.class == SizeClass::Phone {
-        0.0
-    } else {
-        LEGEND
+    let below = match (page.class, page.landscape) {
+        (SizeClass::Phone, true) => timeline::LOW_HEIGHT,
+        (SizeClass::Phone, false) => timeline::HEIGHT,
+        _ => timeline::HEIGHT + LEGEND,
     };
-    2.0f32.mul_add(PAD, top_row_height(page) + timeline::HEIGHT + legend)
+    collapsed_height(page) + below
+}
+
+/// Height of the timeline on `page` collapsed to its top row, beside or above a sheet.
+pub fn collapsed_height(page: Page) -> f32 {
+    padding(page).y() + top_row_height(page)
 }
 
 /// Height of the timeline's top row on `page`.
 fn top_row_height(page: Page) -> f32 {
-    if page.class == SizeClass::Phone {
+    if upright(page) {
         TOP_ROW + PHONE_WORDS
     } else {
         TOP_ROW
@@ -518,9 +817,17 @@ impl App {
                 });
                 self.select_point(index, point);
             }
-            HistoryMessage::Timeline(timeline::Event::Pick(point)) => {
-                self.select_point(index, point);
+            HistoryMessage::Timeline(timeline::Event::Drag(point)) => {
+                self.drag_to_point(index, point);
             }
+            HistoryMessage::Timeline(timeline::Event::Rest) => self.take_passed(index),
+            HistoryMessage::Timeline(timeline::Event::Hover(point)) => {
+                if let Some(history) = &mut self.tabs[index].history {
+                    history.hovered = Some(point);
+                }
+            }
+            #[cfg(debug_driver)]
+            HistoryMessage::Point(point) => self.select_point(index, point),
             HistoryMessage::Timeline(timeline::Event::Scaled(scale)) => {
                 if let Some(history) = &mut self.tabs[index].history {
                     history.scale = scale;
@@ -533,27 +840,34 @@ impl App {
         }
     }
 
-    /// The points of the timeline of `data` in the tab at `index`, named by its workspace.
-    fn points_of(&self, index: usize, data: DataId) -> Option<Vec<Point>> {
-        let (workspace, show) = self.tab_workspace_now(index)?;
-        let others = std::cell::RefCell::new(HashMap::new());
-        points(&self.project, &self.reg, data, &|changed, changes| {
-            if changed == data {
-                return workspace.change_name(show, changes);
+    /// Looks up the words the timeline of the tab at `index` wants for a moment.
+    fn look_up_words(&mut self, index: usize) {
+        let wants = |history: &mut Box<HistoryMode>| history.wanted().is_some();
+        let Some(mut history) = self.tabs[index].history.take_if(wants) else {
+            return;
+        };
+        let until = iced::time::Instant::now() + WORDS_TIME;
+        if let Some(names) = Names::new(self, index) {
+            let history = &mut *history;
+            while let Some(at) = history.wanted() {
+                let words = names.look_up(
+                    &history.entries,
+                    &history.points[at],
+                    &mut history.last_view,
+                );
+                history.put_words(at, words);
+                if iced::time::Instant::now() >= until {
+                    break;
+                }
             }
-            let mut others = others.borrow_mut();
-            let other = others.entry(changed).or_insert_with(|| {
-                crate::workspaces::kinds().workspace(&self.project_view, &self.model_cache, changed)
-            });
-            let other = other.as_ref()?;
-            let shown = workspace_kit::kinds::Show {
-                document: self.project_view.owner_of(changed)?,
-                data: changed,
-                shared: &**self.shared.get(&other.kind().module())?,
-                ..show
-            };
-            other.change_name(shown, changes)
-        })
+        }
+        self.tabs[index].history = Some(history);
+    }
+
+    /// Whether the timeline of the tab on screen wants words that are not looked up yet.
+    pub(crate) fn lacks_words(&self) -> bool {
+        self.shown_history()
+            .is_some_and(|history| history.wanted().is_some())
     }
 
     /// Puts the tab at `index` into History at `Present`.
@@ -566,7 +880,8 @@ impl App {
             return;
         }
         let data = self.tabs[index].data;
-        let Some(points) = self.points_of(index, data) else {
+        let Some((entries, points)) = Names::new(self, index).and_then(|names| names.points())
+        else {
             return;
         };
         let selected = points.len() - 1;
@@ -585,11 +900,12 @@ impl App {
         viewport
             .state
             .set_spawner(workspace_kit::background::spawner());
+        let dots = dots(&points);
         let scale = timeline::Scale {
             width: line_width(self.page()),
             ..timeline::Scale::default()
         }
-        .reveal(selected, points.len());
+        .reveal(selected, &dots);
         let tab = &mut self.tabs[index];
         tab.menu = None;
         tab.workspace.side_panels_hidden();
@@ -603,14 +919,20 @@ impl App {
         tab.history = Some(Box::new(HistoryMode {
             project,
             view,
+            taken: selected,
             since,
             present: Some(present),
             log_len: self.project.log_len(),
-            dots: dots(&points),
+            entries,
             points,
+            dots,
+            found: HashMap::new(),
+            last_view: LastView::default(),
+            hovered: None,
             selected,
             on_screen: selected,
             asked: Vec::new(),
+            passing: None,
             landing: Landing::Landed,
             carry: true,
             panels: false,
@@ -640,6 +962,13 @@ impl App {
             tab.viewport = viewport;
         }
         tab.menu = None;
+        let path = tab.path.clone();
+        let browsed = |tab: &crate::tabs::Tab| tab.path == path && tab.history.is_some();
+        if !self.tabs.iter().any(browsed) {
+            if let Some(cache) = self.model_cache_of(&path) {
+                cache.release_copies();
+            }
+        }
         if active {
             self.gallery = None;
             self.tool_search = None;
@@ -672,26 +1001,71 @@ impl App {
 
     /// Shows `point` in the tab at `index`, keeping the model on screen until its own lands.
     fn select_point(&mut self, index: usize, point: usize) {
-        let width = line_width(self.page());
-        let Some(history) = self.tabs[index].history.as_deref_mut() else {
+        if let Some((point, copy)) = self.go_to_point(index, point) {
+            self.take_copy(index, point, copy);
+        } else {
+            self.take_passed(index);
+        }
+    }
+
+    /// Selects `point` while a drag goes on: its model shows at once when it is kept, else it
+    /// builds only once the pointer rests there.
+    fn drag_to_point(&mut self, index: usize, point: usize) {
+        let Some((point, copy)) = self.go_to_point(index, point) else {
             return;
         };
+        let data = self.tabs[index].data;
+        if self.model_cache.shown_landed(&copy.1, data) {
+            self.take_copy(index, point, copy);
+        } else if let Some(history) = &mut self.tabs[index].history {
+            history.selected = point;
+            history.landing = Landing::Passing;
+            history.passing = Some((iced::time::Instant::now(), copy));
+        }
+    }
+
+    /// Scrolls the timeline of the tab at `index` to `point` and copies the project there, `None`
+    /// when the point is selected already.
+    fn go_to_point(&mut self, index: usize, point: usize) -> Option<(usize, Copied)> {
+        let width = line_width(self.page());
+        let history = self.tabs[index].history.as_deref_mut()?;
         let point = point.min(history.present());
         history.scale.width = width;
-        history.scale = history.scale.reveal(point, history.points.len());
+        history.scale = history.scale.reveal(point, &history.dots);
         if point == history.selected {
-            return;
+            return None;
         }
-        let Some(copy) = copy_at(
+        let copy = copy_at(
             &self.project,
             &self.reg,
             history.points[point].key,
             Some((&history.project, history.since)),
-        ) else {
+        )?;
+        Some((point, copy))
+    }
+
+    /// Takes up the selected point in the tab at `index` when a drag left it waiting.
+    fn take_passed(&mut self, index: usize) {
+        let Some(history) = self.tabs[index].history.as_deref_mut() else {
             return;
         };
-        history.take(point, copy);
-        self.with_workspace(WorkspaceState::point_changed);
+        if let Some((_, copy)) = history.passing.take() {
+            let point = history.selected;
+            self.take_copy(index, point, copy);
+        }
+    }
+
+    fn take_copy(&mut self, index: usize, point: usize, copy: Copied) {
+        if let Some(history) = &mut self.tabs[index].history {
+            history.take(point, copy);
+            self.with_workspace(WorkspaceState::point_changed);
+        }
+    }
+
+    /// Whether the tab on screen waits for a drag along the timeline to rest.
+    pub(crate) fn passes_point(&self) -> bool {
+        self.shown_history()
+            .is_some_and(|history| history.passing.is_some())
     }
 
     /// Follows the tab on screen in History: takes the camera over once its view exists,
@@ -709,6 +1083,21 @@ impl App {
             .is_some_and(|history| history.log_len != self.project.log_len())
         {
             self.add_new_points(index);
+        }
+        self.look_up_words(index);
+        let width = line_width(self.page());
+        if let Some(history) = self.tabs[index].history.as_deref_mut() {
+            if (history.scale.width - width).abs() >= 1.0 {
+                history.scale.width = width;
+                history.scale = history.scale.reveal(history.selected, &history.dots);
+            }
+        }
+        let rested = |history: &HistoryMode| {
+            let passing = history.passing.as_ref();
+            passing.is_some_and(|(since, _)| since.elapsed() >= self.drag_rest)
+        };
+        if self.tabs[index].history.as_deref().is_some_and(rested) {
+            self.take_passed(index);
         }
         let building = self.model_cache.building(self.tabs[index].data);
         let tab = &mut self.tabs[index];
@@ -764,22 +1153,32 @@ impl App {
                         Landing::Missing(version)
                     };
             }
-            Landing::Landed => {}
+            Landing::Landed | Landing::Passing => {}
         }
     }
 
     /// Adds the marks of changes made in other tabs, keeping the selection on its point.
     fn add_new_points(&mut self, index: usize) {
-        let data = self.tabs[index].data;
         let log_len = self.project.log_len();
-        let fresh = self.points_of(index, data);
+        let fresh = Names::new(self, index).and_then(|names| names.points());
         let Some(history) = self.tabs[index].history.as_deref_mut() else {
             return;
         };
         history.log_len = log_len;
-        let Some(fresh) = fresh else {
+        let Some((entries, mut fresh)) = fresh else {
             return;
         };
+        for point in &mut fresh {
+            if let Some(words) = history.found.get(&(point.key, point.position)) {
+                point.words = words.clone();
+                point.pending = false;
+            }
+        }
+        if let [.., newest, present] = fresh.as_mut_slice() {
+            if present.kind == timeline::Kind::Present {
+                present.words = newest.words.clone();
+            }
+        }
         let find = |key: LogKey| {
             fresh
                 .iter()
@@ -793,12 +1192,16 @@ impl App {
         for (point, _) in &mut history.asked {
             *point = find(history.points[*point].key);
         }
+        history.taken = find(history.points[history.taken].key);
         history.selected = selected;
         history.on_screen = on_screen;
         history.dots = dots(&fresh);
-        history.scale = history.scale.clamped(fresh.len());
+        history.scale = history.scale.clamped(&history.dots);
         history.points = fresh;
-        if moved {
+        history.entries = entries;
+        history.last_view = LastView::default();
+        history.hovered = None;
+        if moved || history.passing.is_some() {
             let Some(copy) = copy_at(
                 &self.project,
                 &self.reg,
@@ -807,8 +1210,7 @@ impl App {
             ) else {
                 return;
             };
-            history.take(selected, copy);
-            self.with_workspace(WorkspaceState::point_changed);
+            self.take_copy(index, selected, copy);
         }
     }
 
@@ -823,17 +1225,20 @@ impl App {
             dots: &history.dots,
             selected: history.selected,
             scale: history.scale,
+            dates: !sideways(page),
+            today: Local::now(),
         }
         .view(|event| Message::History(HistoryMessage::Timeline(event)));
         let legend = (page.class != SizeClass::Phone).then(|| self.legend(history));
-        let body = column![Self::top_row(page, history), line]
+        let room = 2.0f32.mul_add(-PAD, span(page).1);
+        let body = column![Self::top_row(page, history, room), line]
             .push(legend)
             .spacing(0);
         let (left, width) = span(page);
         if page.small() {
             let sheet = icara::shield(
                 container(body)
-                    .padding(PAD)
+                    .padding(padding(page))
                     .width(Fill)
                     .style(icara::floating::bottom_sheet_style),
             );
@@ -846,7 +1251,7 @@ impl App {
         }
         let panel = icara::shield(
             container(body)
-                .padding(PAD)
+                .padding(padding(page))
                 .width(width)
                 .style(icara::theme::panel_style),
         );
@@ -862,19 +1267,25 @@ impl App {
         )
     }
 
-    /// The timeline's top row alone, above a bottom sheet.
-    pub(crate) fn collapsed_timeline(&self, page: Page) -> Option<iced::Element<'_, Message>> {
+    /// The timeline's top row alone, above a bottom sheet or beside a side sheet `sheet` px wide.
+    pub(crate) fn collapsed_timeline(
+        &self,
+        page: Page,
+        sheet: f32,
+    ) -> Option<iced::Element<'_, Message>> {
         let history = self.shown_history()?;
+        let room = 2.0f32.mul_add(-PAD, page.window.width) - sheet;
         Some(icara::shield(
-            container(Self::top_row(page, history))
-                .padding(PAD)
+            container(Self::top_row(page, history, room))
+                .padding(padding(page))
                 .width(Fill)
                 .style(icara::theme::panel_style),
         ))
     }
 
-    /// What the selected change did, "Read only" with its time and number, and the buttons.
-    fn top_row(page: Page, history: &HistoryMode) -> iced::Element<'_, Message> {
+    /// What the selected change did, "Read only" with its time and number, and the buttons, in
+    /// a row `room` px wide.
+    fn top_row(page: Page, history: &HistoryMode, room: f32) -> iced::Element<'_, Message> {
         let point = &history.points[history.selected];
         let phone = page.class == SizeClass::Phone;
         let at_present = history.selected == history.present();
@@ -892,13 +1303,17 @@ impl App {
                 history.changes()
             ));
         }
-        // On Phone the description takes the width under the buttons.
-        let room = 2.0f32.mul_add(-PAD, span(page).1) - if phone { 0.0 } else { BUTTONS };
+        // On Phone held upright the description takes the width under the buttons.
+        let room = match (upright(page), phone) {
+            (true, _) => room,
+            (false, true) => room - BUTTONS - TOOLS,
+            (false, false) => room - BUTTONS,
+        }
+        .max(40.0);
         let words = column![
-            icara::ellipsized(point.label.clone(), TEXT_BODY, room.max(40.0)),
-            icara::ellipsized(place.join(" · "), TEXT_SMALL, room.max(40.0)),
+            icara::ellipsized_heading(point.words.label.clone(), TEXT_HEADING, room),
+            icara::ellipsized(place.join(" · "), TEXT_SMALL, room),
         ]
-        .spacing(2)
         .width(Fill);
         let step = |glyph, tip: &'static str, enabled: bool, next: bool| {
             icara::tooltip(
@@ -911,29 +1326,41 @@ impl App {
         };
         let tools = phone
             .then(|| icara::pill_button("Tools", Some(Message::History(HistoryMessage::Tools))));
-        let buttons = row![]
-            .push(tools)
-            .push(step(
+        let steps = row![
+            step(
                 icara::Icon::Back,
                 "Previous change",
                 history.selected > 0,
                 false,
-            ))
-            .push(step(icara::Icon::Forward, "Next change", !at_present, true))
-            .push(icara::pill_button(
-                "Back to present",
-                Some(Message::History(HistoryMessage::Close)),
-            ))
-            .spacing(6)
-            .align_y(iced::Alignment::Center);
-        if phone {
-            return column![container(buttons).align_right(Fill), words]
+            ),
+            step(icara::Icon::Forward, "Next change", !at_present, true),
+        ]
+        .spacing(6);
+        let leave = icara::pill_button(
+            "Back to present",
+            Some(Message::History(HistoryMessage::Close)),
+        );
+        let leave = if history.in_past() {
+            leave.style(|_theme, status| icara::theme::ink_style(status, icara::theme::RADIUS_MD))
+        } else {
+            leave
+        };
+        if upright(page) {
+            let buttons = row![].push(tools).push(space().width(Fill)).push(steps);
+            let buttons = buttons
+                .push(leave)
+                .spacing(10)
+                .align_y(iced::Alignment::Center);
+            return column![buttons, words]
                 .spacing(6)
                 .height(top_row_height(page))
                 .into();
         }
-        row![words, buttons]
-            .spacing(6)
+        row![words]
+            .push(tools)
+            .push(steps)
+            .push(leave)
+            .spacing(10)
             .align_y(iced::Alignment::Center)
             .height(top_row_height(page))
             .into()
@@ -967,10 +1394,26 @@ impl App {
         dialog: Option<workspace::DialogPlace>,
     ) -> Option<iced::Element<'_, Message>> {
         let history = self.shown_history()?;
+        // In ink like `Back to present`, which leaves what it names.
+        let past = history.in_past();
+        let ink = if past { INVERSE_INK } else { INK };
         let tag = icara::shield(
-            container(text(history.tag()).size(TEXT_SMALL))
-                .padding([4, 10])
-                .style(icara::theme::panel_style),
+            container(
+                row![
+                    icara::icon(icara::Icon::Recent, 14.0, ink),
+                    text(history.tag()).size(TEXT_SMALL).color(ink),
+                ]
+                .spacing(6)
+                .align_y(iced::Alignment::Center),
+            )
+            .padding([4, 10])
+            .style(move |theme| {
+                let style = icara::theme::panel_style(theme);
+                container::Style {
+                    background: past.then_some(INK.into()).or(style.background),
+                    ..style
+                }
+            }),
         );
         let at = if page.small() {
             let below_chip = matches!(dialog, Some(workspace::DialogPlace::Chip { .. }));
@@ -1029,6 +1472,14 @@ impl App {
     }
 }
 
+#[cfg(all(target_arch = "wasm32", feature = "web-harness"))]
+impl App {
+    pub(crate) fn selected_change(&self) -> Option<String> {
+        let history = self.shown_history()?;
+        Some(history.points[history.selected].words.label.clone())
+    }
+}
+
 /// Whether `message` only means something while the tab is in History.
 const fn message_needs_history(message: &HistoryMessage) -> bool {
     !matches!(message, HistoryMessage::Open)
@@ -1047,19 +1498,31 @@ impl App {
             "historypoint" if arg == "present" => HistoryMessage::End(true),
             "historypoint" => {
                 let point = arg.parse::<usize>().ok()?.checked_sub(1)?;
-                HistoryMessage::Timeline(timeline::Event::Pick(point))
+                HistoryMessage::Point(point)
             }
+            "historydrag" => {
+                let point = arg.parse::<usize>().ok()?.checked_sub(1)?;
+                HistoryMessage::Timeline(timeline::Event::Drag(point))
+            }
+            "historyrest" => HistoryMessage::Timeline(timeline::Event::Rest),
             "historyzoom" => {
                 let history = self.shown_history()?;
                 let factor = arg.parse::<f32>().ok()?;
-                let count = history.points.len();
+                let dots = &history.dots;
                 let scale = history.scale;
-                let at = scale.x(history.selected, count);
-                HistoryMessage::Timeline(timeline::Event::Scaled(scale.zoom_at(factor, at, count)))
+                let at = scale.x(history.selected, dots);
+                HistoryMessage::Timeline(timeline::Event::Scaled(scale.zoom_at(factor, at, dots)))
             }
             _ => return None,
         };
         Some(Message::History(message))
+    }
+
+    /// How many marks of the tab on screen in History still lack their words.
+    pub(crate) fn history_marks_pending(&self) -> usize {
+        self.shown_history().map_or(0, |history| {
+            history.points.iter().filter(|point| point.pending).count()
+        })
     }
 
     /// The `dump` lines of the tab on screen in History.
@@ -1074,11 +1537,21 @@ impl App {
                 format!("change {} of {}", point + 1, history.changes())
             }
         };
+        let names = self.active_doc.and_then(|index| Names::new(self, index));
+        let mut last = LastView::default();
+        let mut label = |point: usize| {
+            let point = &history.points[point.min(history.changes() - 1)];
+            let words = names
+                .as_ref()
+                .filter(|_| point.pending)
+                .and_then(|names| names.look_up(&history.entries, point, &mut last));
+            words.unwrap_or_else(|| point.words.clone()).label
+        };
         let selected = &history.points[history.selected];
         let mut lines = vec![format!(
             "debug dump history: selected {} \"{}\" {} position {} tag \"{}\"",
             name(history.selected),
-            selected.label,
+            label(history.selected),
             history.when(history.selected),
             selected.position,
             history.tag(),
@@ -1088,7 +1561,7 @@ impl App {
             lines.push(format!(
                 "debug dump history: on screen {} \"{}\" {} position {}",
                 name(history.on_screen),
-                shown.label,
+                label(history.on_screen),
                 history.when(history.on_screen),
                 shown.position,
             ));
@@ -1107,9 +1580,15 @@ impl App {
                 index + 1,
                 point.kind,
                 point.position,
-                point.label,
+                label(index),
             )
         }));
+        let kept = self.model_cache.copies().held();
+        lines.push(format!(
+            "debug dump history: keeps {} models of points visited, about {} kB",
+            kept.count,
+            kept.bytes / 1024,
+        ));
         lines
     }
 }

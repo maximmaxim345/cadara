@@ -78,6 +78,43 @@ fn a_source_placed_twice_reads_back_as_one_model() {
     assert_eq!(b.placement, Isometry3::translation(10.0, 0.0, 0.0));
 }
 
+#[test]
+fn a_model_the_reader_holds_takes_the_place_of_the_one_sent() {
+    let source = two_cubes();
+    let held = two_cubes();
+    let place = |x: f64, shown: bool| Occurrence {
+        id: Uuid::new_v4(),
+        source: Arc::clone(&source),
+        placement: Isometry3::translation(x, 0.0, 0.0),
+        grounded: false,
+        shown,
+    };
+    let assembly = Arc::new(BuiltModel {
+        occurrences: vec![place(0.0, true), place(10.0, true), place(50.0, false)],
+        ..(*source).clone()
+    });
+    let mut writer = Writer::new();
+    let indices = [writer.model(&source), writer.model(&assembly)];
+    let bytes = writer.finish(&indices).unwrap();
+
+    let (reader, [_, index]) = Reader::read_with(&bytes, |[source, _]: &[ModelIndex; 2]| {
+        vec![(*source, Arc::clone(&held))]
+    })
+    .unwrap();
+
+    let read = reader.model(index).unwrap();
+    for occurrence in &read.occurrences {
+        assert!(Arc::ptr_eq(&occurrence.source, &held));
+    }
+    // Its own shape and names are those of what it shows.
+    assert_eq!(read.shape.faces().count(), source.shape.faces().count() * 2);
+    let (low, high) = read.shape.bounding_box().unwrap();
+    let (_, high_source) = source.shape.bounding_box().unwrap();
+    assert!(low[0] < 1.0 && (high[0] - high_source[0] - 10.0).abs() < 1e-3);
+    let names = face_names(read, &read.shape);
+    assert!(names.iter().all(Option::is_some));
+}
+
 #[derive(Clone, Debug, PartialEq)]
 struct Faces(Vec<u8>);
 

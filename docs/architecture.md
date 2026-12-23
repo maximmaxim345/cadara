@@ -31,7 +31,7 @@ reaches through hand written C++ wrappers. The app crate `cadara` and the
 workspaces it opens (`part-workspace`, `assembly-workspace`, on
 `workspace-kit`) are the largest. The tests of `crates/occara/tests/`, `crates/replay-check/tests/` and
 `crates/model-io/tests/step_import.rs` also run as `#[wasm_bindgen_test]` in
-the browser.
+Node, those of `crates/web-check/tests/` in a browser.
 
 | Crate | Owns |
 |---|---|
@@ -59,6 +59,7 @@ the browser.
 | `module` | The `Module` and `DataSection` traits, the draft engine both modules share |
 | `modules` | `registry()` and `kinds()`: every module a project may hold data of and the kind the model cache builds it as, registered once |
 | `replay-check` | Tests only: the baseline projects replay on every target as recorded natively |
+| `web-check` | Tests only: the app's shell runs in a browser |
 
 Dependencies, read from every `Cargo.toml` (normal dependencies only, build
 and target dependencies dashed):
@@ -540,7 +541,10 @@ the file format.
   one entry, a full `LogKey`: the entries up to it in key order, with
   `UserStateAt::Present` the per user state entries after it, and no
   session or shared data, so no open draft. The copy has a project id of
-  its own, so nothing planned on one applies to the other, and
+  its own, so nothing planned on one applies to the other. It also knows
+  the project it was made of (`copy_of`), so a validator recorded on the
+  project or one copy of it holds on another while what it read is alike
+  (`CacheValidator::is_cache_valid`), and
   `carry_view_state` hands what one copy kept for the user to the next,
   without its session data, where a draft opened in History would live. It
   replays from a snapshot line kept for copies (`Snapshots::browsing`, by
@@ -775,7 +779,10 @@ work budget (`conflicts.rs`). Profiles and regions come from
 
 **Transfer.** `src/transfer.rs` writes built models as one kernel compound
 plus JSON, so the web worker can hand them to the page with shared
-subshapes kept shared.
+subshapes kept shared. A model placing others is written without a shape and
+names of its own, which the reader makes of theirs, and
+`Reader::read_with` puts models the page already holds in the place of
+those sent, so every state of an assembly shares its parts.
 
 ### 3.4 Assembly module (`crates/assembly-module`)
 
@@ -894,10 +901,19 @@ assembly through `ProjectInputs::outer_parameters`, and its entry keeps
 the names and values it read (`OuterRead`, `src/inputs.rs`), so changing
 an assembly parameter rebuilds only the inline parts that read it. Besides the build of each data used last, the eight older
 builds used most recently across the whole cache stay, so undo finds them
-(`OLDER`, `drop_oldest`). The build the project itself used last stays
-too when read only copies of it (`ProjectView::is_read_only_copy`) used
-later ones, and stands in for the project's next build (`last_used`), so
-browsing History never leaves an earlier model in the present. The shown model a view got stays the answer
+(`OLDER`, `drop_oldest`). Each entry notes when the project used it last
+and when a read only copy of the project (`ProjectView::is_read_only_copy`)
+did, so what copies use changes neither which builds stay for the project
+nor which one stands in for its next (`last_used`), and browsing History
+never leaves an earlier model in the present. The builds only copies used
+stay besides those, so a point of History visited before shows at once,
+within a bound the caches of all projects share (`Copies`,
+`src/copies.rs`, section 3.13). The worker keeps none for copies, since the
+page does. `release_copies` drops them when the last tab of the project
+leaves History, frees them on another thread natively
+(`Background::discard`) and lets go of the builds running for a copy, whose
+results nothing keeps. `retain` drops nothing for a copy, which may lack
+data the project holds, nor what a copy used. The shown model a view got stays the answer
 for that view while the kept and running builds stay as they were
 (`answers`, `generation`), so the places of one frame that ask for it,
 each row of the Parts panel among them, check the kept builds once. The
@@ -1157,10 +1173,13 @@ shared data and turns anything else, and `step_history`, into the notice
 the notice (`Context::refuses`), the
 row menus grey their other entries (`ViewContext::guard_menu`), the
 toolbar, the gallery and the title menu grey them and the shortcuts show
-the notice. `Context::export_stamp` carries the shown point's date and
+the notice. A control a workspace draws in a panel of its own takes its
+message from `ViewContext::writing`, and a test clicking every control the
+window shows in History (`ShellHarness::active_refused`) fails for one that
+forgot. It makes no double click and no drag. `Context::export_stamp` carries the shown point's date and
 time into the name of an exported file, and
 `Workspace::change_name` names one entry's changes as Undo does, for the
-timeline. Spec: `docs/specs/document-kinds.md` section 4.
+timeline, by the names things have in the views it gets. Spec: `docs/specs/document-kinds.md` section 4.
 
 **Dispatch.** A workspace registers as the kind of its module through
 `KindWorkspace` (`crates/workspace-kit/src/kinds.rs`: its module, label,
@@ -1292,19 +1311,32 @@ through the parts (`overlay_layer/ghosts.rs`).
   the copy is dropped with History. Stepping makes a new copy from the
   project and keeps the workspace and viewport. `Workspace::point_changed`
   then hides in the copy's empty session what the user state says is hidden.
-  The model cache is shared, but each copy has a project id of its own, so
-  taking up a point builds it from the walk cache. `poll_history` (after the
+  The model cache is shared, and a build of one point is taken for every
+  other where what it read is alike, so only points not seen before build,
+  from the walk cache. A drag along the timeline takes up a point at once
+  when its model is kept (`ModelCache::shown_landed`), else only once the
+  pointer rests there or lifts (`HistoryMode::passing`), so it never builds
+  the points it passes. `poll_history` (after the
   workspace's refresh) takes the camera of the tab's own viewport over once
   the new one exists, keeps automatic framing off, notes the point on screen
   and adds the marks of changes made in other tabs. The point on screen is
-  the one whose copy the drawn model was built from
-  (`ModelCache::built_from`), the selected one or one passed on the way.
+  the one whose copy shows the drawn model (`ModelCache::is_shown`), the
+  selected one or one passed on the way.
   The selected one landed once the viewport drew its copy
   (`ViewportState::computed_version`) with its own model and not a
   stand-in, and did not build when nothing builds it any more and it has
   no model (`ModelCache::shown_landed`). `leave_tab` (`tabs.rs`) saves the camera of the waiting workspace
   too, and `HistoryMode::panels` keeps the side panels of a tab in History
-  apart from the shell's `panels_shown`. `history_mode/timeline.rs` draws
+  apart from the shell's `panels_shown`. The words of a mark come from the
+  views right before and after its change (`Project::view_right_after`):
+  `Workspace::change_name` names it and `Workspace::numbers_set` compares
+  the two for the numbers it set. Only the marks the timeline names or is
+  about to get theirs (`HistoryMode::wanted`: the selected one, those near
+  it, the one under the pointer and those with room for a name), kept by the
+  change's key and position (`HistoryMode::found`). `poll_history` stops for
+  the frame after the change that takes it past 4 ms, and one change alone
+  can take longer. The view after one change is kept as the one before the
+  next (`LastView`). `history_mode/timeline.rs` draws
   the line on a canvas, `history_mode/local_time.rs` makes the local date
   labels. `Page::history` gives the timeline the suggestion bar's place in
   the layout, so framing counts it as covered.
@@ -1528,6 +1560,13 @@ models directly. `crates/cadara/index.html` refuses browsers without
 wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
 `cargo make test-wasm` (`.github/workflows/test.yml`).
 
+`std::time::SystemTime::now()` and `Instant::now()` panic in the browser. The
+wall clock is `project::now_wall_clock` and a timer `iced::time::Instant`.
+`crates/web-check/tests/` drives the shell in a browser through
+`cadara_lib::web_harness`, which the feature `web-harness` of `cadara` adds in
+place of the page's start function. It is a crate of its own since
+`wasm-pack test` builds every test of a crate and those of `cadara` are native.
+
 ### 3.13 Caches and what bounds them
 
 - **Model cache** (`ModelCache`, `crates/model-cache/src/lib.rs`), one per
@@ -1536,8 +1575,16 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   most recently across the cache (`OLDER`, `drop_oldest`).
   `ModelCache::retain` drops the entries of data the view no longer holds
   and of session states it no longer shows. Each entry keeps the
-  `ProjectView` it was built on, and each view holds its own copy of every
-  data (section 2), so old views live as long as the entries built on them.
+  `ProjectView` it was built on, and views share every data alike in them
+  (section 2), so an old view that lives as long as the entries built on it
+  costs the data changed since.
+- **Builds of visited points** (`Copies`,
+  `crates/model-cache/src/copies.rs`), one bound for all open projects: the
+  builds only History's copies used, at most 96 and at most 384 MB, 128 MB
+  on the web, those used longest ago going first, until the last tab of a
+  project leaves History. A build counts with the faces no other kept build
+  holds, its names and the mesh it arrived with from the worker, estimated
+  from their numbers (`Size`), as the kernel tells no size.
 - **Walk cache** (`WalkCache`, `crates/modeling-module/src/walk/cache.rs`),
   one per part, kept by the model cache: the walk state after each step of
   the part's last walk, so it grows with steps times model size. Dropped
@@ -1806,7 +1853,8 @@ takes grows with every gesture. Fields stay for state both sides read.
 only dependencies, so tools and tests use every other crate without a
 window. `ci/check-layers.sh` checks every other workspace crate, so a new
 crate is checked from the start, and prints the path that brings a UI crate
-in. A new front end, view or workspace crate joins its list of UI crates. `scene` sits
+in. A new front end, view or workspace crate joins its list of UI crates, which
+also names `web-check`, whose tests run the app. `scene` sits
 between them and the core: it is not a UI crate, and the same script fails
 when a crate `scene` is made from (`model-mesh`, `modeling-module` and
 what they use) depends on it, or when the overlay layer of the modeling
@@ -1947,7 +1995,8 @@ Ranked by how likely they bite a user and what they cost a maintainer.
     `project`.
     Placeholder docs in `crates/viewport/src/lib.rs`.
 15. **Global state.** (cosmetic) `SELECTED` in `assembly-module` (an
-    identity memo, section 3.4), `rich_mesh::mesh_with`'s `static SOURCES`
+    identity memo, section 3.4), the bound of the builds of visited points
+    (`Copies::of_all_projects`), `rich_mesh::mesh_with`'s `static SOURCES`
     (`crates/model-mesh/src/rich_mesh.rs`, used in the
     worker), `transfer::label`'s `static LABELS`, which leaks each distinct
     label once (`crates/modeling-module/src/transfer.rs`), the raw pointer
