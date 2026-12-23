@@ -36,7 +36,7 @@ pub enum Freedom {
 impl BuiltAssembly {
     pub(crate) fn jointed(&self) -> Jointed<'_> {
         Jointed {
-            occurrences: &self.model.occurrences,
+            stands: &self.stands,
             applied: &self.applied,
             moves: &self.joint_moves,
             joined: &self.joined,
@@ -69,12 +69,9 @@ impl BuiltAssembly {
     fn find_freedoms(&self) -> HashMap<Uuid, Freedom> {
         let parts = self.jointed();
         let bodies = Bodies::of(parts);
-        let grounded: BTreeSet<Uuid> = self
-            .model
-            .occurrences
-            .iter()
-            .filter(|o| o.grounded)
-            .map(|o| parts.group_of(o.id))
+        let grounded: BTreeSet<Uuid> = (self.stands.iter())
+            .filter(|stand| stand.grounded)
+            .map(|stand| parts.group_of(stand.id))
             .collect();
         // The same bodies move whichever is pulled, unless an expression holds the joint placing it.
         let mut moving: HashMap<(usize, Option<usize>), Vec<Uuid>> = HashMap::new();
@@ -119,10 +116,8 @@ impl BuiltAssembly {
                 fixed
             }
         };
-        self.model
-            .occurrences
-            .iter()
-            .map(|o| (o.id, freedom(o.id)))
+        (self.stands.iter())
+            .map(|stand| (stand.id, freedom(stand.id)))
             .collect()
     }
 }

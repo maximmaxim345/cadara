@@ -3,9 +3,9 @@
 use crate::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
 use crate::build::{AppliedJoint, BuiltAssembly};
 use crate::joint::{Joint, JointChange};
-use crate::linkage::{Bodies, JointValue};
+use crate::linkage::{Bodies, JointValue, Stand};
 use crate::number::{Number, Numbered};
-use modeling_module::occurrence::{isometry, placement, Occurrence};
+use modeling_module::occurrence::{isometry, placement};
 use module::DataSection;
 use nalgebra::Isometry3;
 use std::collections::{HashMap, HashSet};
@@ -81,7 +81,7 @@ impl BuiltAssembly {
         let resolved = |id: Uuid| Some(dropped.joint(id)?.resolved(dropped.parameters()).0);
         // Each part on the one its joint hangs it on, that one first.
         let mut stand: HashMap<Uuid, Isometry3<f64>> = HashMap::new();
-        let mut left: Vec<&Occurrence> = (self.model.occurrences.iter())
+        let mut left: Vec<&Stand> = (self.stands.iter())
             .filter(|part| groups.contains(&jointed.group_of(part.id)))
             .collect();
         let mut before = usize::MAX;
@@ -96,7 +96,7 @@ impl BuiltAssembly {
                     }),
                     Some(joint) => {
                         let on = joint.other(part.id);
-                        let (Some(at), Some(was)) = (stand.get(&on), jointed.occurrence(on)) else {
+                        let (Some(at), Some(was)) = (stand.get(&on), jointed.stand(on)) else {
                             return true;
                         };
                         let joint = turned.contains(&joint.id).then(|| resolved(joint.id));
@@ -108,7 +108,7 @@ impl BuiltAssembly {
                 false
             });
         }
-        (self.model.occurrences.iter())
+        (self.stands.iter())
             .filter_map(|part| lies(dropped.instance(part.id)?, stand.get(&part.id)?))
             .collect()
     }
@@ -156,7 +156,7 @@ impl BuiltAssembly {
                 }));
             }
         }
-        let parts = self.model.occurrences.iter().filter(|o| of(o.id));
+        let parts = self.stands.iter().filter(|part| of(part.id));
         kept.extend(parts.filter_map(|part| lies(assembly.instance(part.id)?, &part.placement)));
         kept
     }

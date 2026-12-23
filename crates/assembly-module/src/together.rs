@@ -155,7 +155,7 @@ impl<'a> Subset<'a> {
 
     fn jointed(&self) -> Jointed<'_> {
         Jointed {
-            occurrences: self.whole.occurrences,
+            stands: self.whole.stands,
             applied: &self.applied,
             moves: &self.moves,
             joined: &self.joined,
