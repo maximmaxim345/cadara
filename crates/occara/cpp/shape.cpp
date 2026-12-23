@@ -22,6 +22,7 @@
 #include <Bnd_Box.hxx>
 #include <BRepLib.hxx>
 #include <BRepAdaptor_Curve.hxx>
+#include <BRepAdaptor_Curve2d.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepClass_FaceClassifier.hxx>
@@ -34,7 +35,10 @@
 #include <Geom_BSplineCurve.hxx>
 #include <Geom_Curve.hxx>
 #include <Geom_Line.hxx>
+#include <Geom_OffsetSurface.hxx>
+#include <Geom_RectangularTrimmedSurface.hxx>
 #include <Geom_Surface.hxx>
+#include <Geom_SweptSurface.hxx>
 #include <Geom_TrimmedCurve.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
@@ -52,12 +56,16 @@
 #include <NCollection_IndexedDataMap.hxx>
 #include <NCollection_List.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
+#include <math.hxx>
+#include <math_Vector.hxx>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <iterator>
 #include <memory>
 #include <sstream>
 #include <string>
+#include <vector>
 
 namespace occara::shape {
 
@@ -582,10 +590,204 @@ bool Shape::is_null() const { return shape.IsNull(); }
 
 bool Shape::is_closed() const { return !shape.IsNull() && shape.Closed(); }
 
+// Whether `surface` runs along a curve of several polynomial pieces.
+static bool runs_along_pieces(Handle(Geom_Surface) surface) {
+  for (;;) {
+    if (const auto trimmed = Handle(Geom_RectangularTrimmedSurface)::DownCast(surface)) {
+      surface = trimmed->BasisSurface();
+    } else if (const auto offset = Handle(Geom_OffsetSurface)::DownCast(surface)) {
+      surface = offset->BasisSurface();
+    } else {
+      break;
+    }
+  }
+  const auto swept = Handle(Geom_SweptSurface)::DownCast(surface);
+  if (swept.IsNull()) {
+    return false;
+  }
+  Handle(Geom_Curve) curve = swept->BasisCurve();
+  while (const auto trimmed = Handle(Geom_TrimmedCurve)::DownCast(curve)) {
+    curve = trimmed->BasisCurve();
+  }
+  const auto pieces = Handle(Geom_BSplineCurve)::DownCast(curve);
+  return !pieces.IsNull() && pieces->NbKnots() > 2;
+}
+
+namespace {
+// Where a curve or surface passes from one polynomial to the next, both ends included.
+using Breaks = std::vector<double>;
+
+// The volume of `shape` and its first moments about `about`, summed over its faces piece by piece.
+struct PiecewiseVolume {
+  gp_Pnt about;
+  double volume = 0.0;
+  gp_XYZ moments = gp_XYZ(0.0, 0.0, 0.0);
+
+  // The sums over one range by Gauss's rule, `at` giving the value of each place in it.
+  template <typename F>
+  static std::array<double, 4> gauss(double from, double to, int order, F at) {
+    static const Rule short_rule(12), long_rule(24);
+    const Rule &rule = order <= 12 ? short_rule : long_rule;
+    const double middle = 0.5 * (from + to), half = 0.5 * (to - from);
+    std::array<double, 4> sums{};
+    for (int i = 1; i <= rule.points.Length(); ++i) {
+      const std::array<double, 4> value = at(middle + half * rule.points(i));
+      for (int k = 0; k < 4; ++k) {
+        sums[k] += value[k] * rule.weights(i) * half;
+      }
+    }
+    return sums;
+  }
+
+  void add_face(const TopoDS_Face &face) {
+    const BRepAdaptor_Surface surface(face);
+    const Breaks by_u = breaks(surface.NbUIntervals(GeomAbs_CN),
+                               [&](NCollection_Array1<double> &at) { surface.UIntervals(at, GeomAbs_CN); });
+    const Breaks by_v = breaks(surface.NbVIntervals(GeomAbs_CN),
+                               [&](NCollection_Array1<double> &at) { surface.VIntervals(at, GeomAbs_CN); });
+    // Each step along an edge sums over a whole strip of the face, so the strips run the way with fewer pieces.
+    const bool up = by_v.size() < by_u.size();
+    const Breaks &across = up ? by_v : by_u, &along = up ? by_u : by_v;
+    // Summing over strips of v goes round the face the other way.
+    const double sign = (face.Orientation() == TopAbs_REVERSED) == up ? 1.0 : -1.0;
+    // The cones from `about` over the strip at `step` between the first place across and `to`.
+    const auto strip = [&](double to, double step) {
+      std::array<double, 4> sums{};
+      const int order = across.size() > 2 ? 12 : 24;
+      const auto cone = [&](double at) {
+        gp_Pnt point;
+        gp_Vec du, dv;
+        surface.D1(up ? step : at, up ? at : step, point, du, dv);
+        const gp_XYZ out = point.XYZ() - about.XYZ();
+        const double third = out.Dot(du.XYZ().Crossed(dv.XYZ())) / 3.0;
+        return std::array<double, 4>{third, 0.75 * third * out.X(), 0.75 * third * out.Y(), 0.75 * third * out.Z()};
+      };
+      for (std::size_t i = 0; i + 1 < across.size(); ++i) {
+        const bool last = i + 2 == across.size();
+        if (to <= across[i] && i > 0) {
+          break;
+        }
+        const std::array<double, 4> part = gauss(across[i], last ? to : std::min(to, across[i + 1]), order, cone);
+        for (int k = 0; k < 4; ++k) {
+          sums[k] += part[k];
+        }
+      }
+      return sums;
+    };
+    const TopoDS_Face forward = TopoDS::Face(face.Oriented(TopAbs_FORWARD));
+    for (TopExp_Explorer edges(forward, TopAbs_EDGE); edges.More(); edges.Next()) {
+      const TopoDS_Edge &edge = TopoDS::Edge(edges.Current());
+      if (edge.Orientation() != TopAbs_FORWARD && edge.Orientation() != TopAbs_REVERSED) {
+        continue;
+      }
+      const BRepAdaptor_Curve2d curve(edge, forward);
+      const double turn = edge.Orientation() == TopAbs_REVERSED ? -sign : sign;
+      const bool line = curve.GetType() == GeomAbs_Line;
+      // A line across takes no step along the face.
+      if (line && std::abs(up ? curve.Line().Direction().X() : curve.Line().Direction().Y()) < 1e-14) {
+        continue;
+      }
+      const auto along_at = [&](double l) {
+        const gp_Pnt2d place = curve.Value(l);
+        return up ? place.X() : place.Y();
+      };
+      const Breaks at = split(breaks(curve.NbIntervals(GeomAbs_CN),
+                                     [&](NCollection_Array1<double> &out) { curve.Intervals(out, GeomAbs_CN); }),
+                              along, along_at);
+      const int order = line && at.size() > 2 ? 12 : 24;
+      for (std::size_t i = 0; i + 1 < at.size(); ++i) {
+        const std::array<double, 4> part = gauss(at[i], at[i + 1], order, [&](double l) {
+          gp_Pnt2d place;
+          gp_Vec2d step;
+          curve.D1(l, place, step);
+          std::array<double, 4> value = up ? strip(place.Y(), place.X()) : strip(place.X(), place.Y());
+          for (double &v : value) {
+            v *= up ? step.X() : step.Y();
+          }
+          return value;
+        });
+        volume += turn * part[0];
+        moments += gp_XYZ(part[1], part[2], part[3]) * turn;
+      }
+    }
+  }
+
+private:
+  struct Rule {
+    math_Vector points, weights;
+    explicit Rule(int order) : points(1, order), weights(1, order) {
+      math::GaussPoints(order, points);
+      math::GaussWeights(order, weights);
+    }
+  };
+
+  template <typename F> static Breaks breaks(int pieces, F read) {
+    NCollection_Array1<double> at(1, pieces + 1);
+    read(at);
+    return Breaks(at.begin(), at.end());
+  }
+
+  // The places `at` along an edge and those between them where `value` passes one of `borders`.
+  template <typename F> static Breaks split(const Breaks &at, const Breaks &borders, F value) {
+    Breaks all{at.front()};
+    double from = value(at.front());
+    for (std::size_t i = 1; i < at.size(); ++i) {
+      const double to = value(at[i]);
+      const auto first = std::upper_bound(borders.begin(), borders.end(), std::min(from, to));
+      const auto last = std::lower_bound(first, borders.end(), std::max(from, to));
+      const std::size_t before = all.size();
+      for (auto border = first; border < last; ++border) {
+        double low = at[i - 1], high = at[i];
+        for (int step = 0; step < 50; ++step) {
+          const double middle = 0.5 * (low + high);
+          ((value(middle) < *border) == (from < to) ? low : high) = middle;
+        }
+        all.push_back(high);
+      }
+      if (from > to) {
+        std::reverse(all.begin() + static_cast<std::ptrdiff_t>(before), all.end());
+      }
+      all.push_back(at[i]);
+      from = to;
+    }
+    return all;
+  }
+};
+} // namespace
+
+// The volume of `shape` in the last and its centroid in the first three numbers of `out`.
+static void measure_volume(const TopoDS_Shape &shape, double *out) {
+  bool pieces = false;
+  for (TopExp_Explorer faces(shape, TopAbs_FACE); faces.More() && !pieces; faces.Next()) {
+    pieces = runs_along_pieces(BRep_Tool::Surface(TopoDS::Face(faces.Current())));
+  }
+  gp_Pnt centroid;
+  if (pieces) {
+    // The kernel's integral takes a whole side for one polynomial, up to 0.2 % off where it runs along several.
+    PiecewiseVolume sum{BRep_Tool::Pnt(TopoDS::Vertex(TopExp_Explorer(shape, TopAbs_VERTEX).Current()))};
+    for (TopExp_Explorer faces(shape, TopAbs_FACE); faces.More(); faces.Next()) {
+      const TopoDS_Face &face = TopoDS::Face(faces.Current());
+      if (face.Orientation() == TopAbs_FORWARD || face.Orientation() == TopAbs_REVERSED) {
+        sum.add_face(face);
+      }
+    }
+    centroid = sum.volume == 0.0 ? sum.about : gp_Pnt(sum.about.XYZ() + sum.moments / sum.volume);
+    out[3] = sum.volume;
+  } else {
+    GProp_GProps props;
+    BRepGProp::VolumeProperties(shape, props);
+    centroid = props.CentreOfMass();
+    out[3] = props.Mass();
+  }
+  out[0] = centroid.X();
+  out[1] = centroid.Y();
+  out[2] = centroid.Z();
+}
+
 double Shape::volume() const {
-  GProp_GProps props;
-  BRepGProp::VolumeProperties(shape, props);
-  return props.Mass();
+  double out[4];
+  measure_volume(shape, out);
+  return out[3];
 }
 
 // A point inside `face`, kept off its boundary, then the surface normal there, in `out`.
@@ -675,15 +877,7 @@ bool Shape::has_two_sided_face(double step, const Shape *before) const {
   return false;
 }
 
-void Shape::centroid_and_volume(double *out) const {
-  GProp_GProps props;
-  BRepGProp::VolumeProperties(shape, props);
-  const gp_Pnt centroid = props.CentreOfMass();
-  out[0] = centroid.X();
-  out[1] = centroid.Y();
-  out[2] = centroid.Z();
-  out[3] = props.Mass();
-}
+void Shape::centroid_and_volume(double *out) const { measure_volume(shape, out); }
 
 double Shape::area() const {
   GProp_GProps props;
