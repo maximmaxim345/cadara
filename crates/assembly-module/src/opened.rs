@@ -1,0 +1,383 @@
+//! Flexible instances whose joints the joints around them move, like a strut that opens the lid of
+//! a placed box: the parts they move and the joints between those are solved with the others.
+
+use crate::assembly::{AssemblyTransaction, Instance, InstanceChange};
+use crate::build::{AppliedJoint, BuildState, BuiltAssembly, Sources};
+use crate::joint::{Joint, JointKind, Snap};
+use crate::kept::near;
+use crate::linkage::{Edited, Jointed, Stand};
+use modeling_module::occurrence::Occurrence;
+use modeling_module::persistent_data::BuiltModel;
+use modeling_module::topo::name::TopoName;
+use nalgebra::Isometry3;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use uuid::Uuid;
+
+/// The id by which the assembly placing the flexible `instance` knows the part or joint `inner` of it.
+fn id_inside(instance: Uuid, inner: Uuid) -> Uuid {
+    Uuid::new_v5(&instance, inner.as_bytes())
+}
+
+/// The id of the part or joint at `path`, the instances from the outer assembly down to it.
+fn id_at(path: &[Uuid]) -> Option<Uuid> {
+    let (last, instances) = path.split_last()?;
+    let id = (instances.iter().rev()).fold(*last, |inner, instance| id_inside(*instance, inner));
+    Some(id)
+}
+
+/// The deepest part of `jointed` that the part at `path` is or is fixed to.
+fn deepest(jointed: Jointed<'_>, path: &[Uuid]) -> Option<Uuid> {
+    (1..=path.len()).rev().find_map(|length| {
+        let id = id_at(&path[..length])?;
+        jointed.stand(id).map(|stand| stand.id)
+    })
+}
+
+/// The parts of a flexible instance that its joints move, in its frame, and these joints.
+struct Opened {
+    instance: Uuid,
+    stands: Vec<Stand>,
+    applied: Vec<AppliedJoint>,
+    moves: Vec<(Uuid, Option<Uuid>)>,
+    /// Per part and joint the instances down to it, itself as the last.
+    paths: Vec<(Uuid, Vec<Uuid>)>,
+}
+
+impl Opened {
+    /// `None` when no joint of `inner`, which the flexible `instance` places, moves a part.
+    fn of(instance: Uuid, inner: &BuiltAssembly) -> Option<Self> {
+        let mut stands = inner.stands.clone();
+        let mut applied = inner.applied.clone();
+        let mut moves = inner.moves.clone();
+        let mut paths = inner.paths.clone();
+        for (nested, built) in &inner.flexible {
+            if inner.opens(*nested) {
+                continue;
+            }
+            let base = inner.jointed().stand(*nested);
+            let Some((base, farther)) = base.zip(Self::of(*nested, built)) else {
+                continue;
+            };
+            stands.extend(farther.stands.into_iter().map(|stand| Stand {
+                placement: base.placement * stand.placement,
+                ..stand
+            }));
+            applied.extend(farther.applied);
+            moves.extend(farther.moves);
+            paths.extend(farther.paths);
+        }
+        let hung: HashSet<Uuid> = moves.iter().filter_map(|(_, moved)| *moved).collect();
+        if hung.is_empty() {
+            return None;
+        }
+        let mut opened = Self {
+            instance,
+            stands: Vec::new(),
+            applied: Vec::new(),
+            moves: Vec::new(),
+            paths: Vec::new(),
+        };
+        let mut add_path = |id: Uuid| {
+            let path = (paths.iter()).find_map(|(inner, path)| (*inner == id).then_some(&path[..]));
+            let path = [&[instance], path.unwrap_or(&[id])].concat();
+            opened.paths.push((id_inside(instance, id), path));
+        };
+        let mut fixed = HashMap::new();
+        for stand in stands {
+            if hung.contains(&stand.id) {
+                add_path(stand.id);
+                opened.stands.push(Stand {
+                    id: id_inside(instance, stand.id),
+                    grounded: false,
+                    ..stand
+                });
+            } else {
+                fixed.insert(stand.id, stand.placement);
+            }
+        }
+        for (mut joint, (_, moved)) in applied.into_iter().zip(moves) {
+            for side in 0..2 {
+                let part = joint.constraint.parts[side];
+                joint.constraint.parts[side] = match fixed.get(&part) {
+                    Some(place) => {
+                        joint.constraint.frames[side] = place * joint.constraint.frames[side];
+                        instance
+                    }
+                    None => id_inside(instance, part),
+                };
+            }
+            let [first, second] = joint.parts();
+            if first != second {
+                add_path(joint.id);
+                joint.id = id_inside(instance, joint.id);
+                let hangs = moved.map(|part| id_inside(instance, part));
+                opened.moves.push((joint.id, hangs));
+                opened.applied.push(joint);
+            }
+        }
+        Some(opened)
+    }
+}
+
+/// Parts that joints connect, each pointing towards the one that stands for all of them.
+#[derive(Default)]
+struct Connected(HashMap<Uuid, Uuid>);
+
+impl Connected {
+    fn root(&self, mut part: Uuid) -> Uuid {
+        while let Some(next) = self.0.get(&part) {
+            part = *next;
+        }
+        part
+    }
+
+    fn connect(&mut self, [a, b]: [Uuid; 2]) {
+        let [a, b] = [self.root(a), self.root(b)];
+        if a != b {
+            self.0.insert(a, b);
+        }
+    }
+}
+
+impl BuildState {
+    /// Adds the moving parts and the joints of each flexible instance that `joints` and the
+    /// grounded parts hold in more than one place, parts fixed to each other as one. The joints around any other can't move the
+    /// joints inside, so it stays one part.
+    pub(crate) fn open_flexible(&mut self, joints: &[Joint], name: &dyn Fn(Uuid) -> String) {
+        let opened: Vec<Opened> = (self.flexible.iter())
+            .filter_map(|(instance, inner)| Opened::of(*instance, inner))
+            .collect();
+        if opened.is_empty() {
+            return;
+        }
+        let ends: Vec<[Uuid; 2]> = (joints.iter())
+            .filter_map(|joint| {
+                let [first, second] = [&joint.first, &joint.second].map(Option::as_deref);
+                let (first, second) = first.zip(second)?;
+                let part = |snap: &Snap| {
+                    let path = self.path_of(snap)?;
+                    let opened = opened.iter().find(|o| o.instance == snap.instance);
+                    let deepest = opened.and_then(|opened| {
+                        let parts = opened.paths.iter();
+                        (parts.filter(|(_, to)| path.starts_with(to)))
+                            .max_by_key(|(_, to)| to.len())
+                            .map(|(part, _)| *part)
+                    });
+                    Some(deepest.unwrap_or(snap.instance))
+                };
+                (first.instance != second.instance).then_some([part(first)?, part(second)?])
+            })
+            .collect();
+        let grounded: Vec<Uuid> = (self.stands.iter().filter(|stand| stand.grounded))
+            .map(|stand| stand.id)
+            .collect();
+        let driven = |own: &Opened| {
+            let mut around = Connected::default();
+            for pair in grounded.windows(2) {
+                around.connect([pair[0], pair[1]]);
+            }
+            for pair in &ends {
+                around.connect(*pair);
+            }
+            for other in opened.iter().filter(|o| o.instance != own.instance) {
+                for joint in &other.applied {
+                    around.connect(joint.parts());
+                }
+            }
+            let mut one = Connected::default();
+            for joint in own.applied.iter().filter(|j| j.kind() == JointKind::Rigid) {
+                one.connect(joint.parts());
+                around.connect(joint.parts());
+            }
+            let mut held = HashSet::new();
+            (own.stands.iter().map(|part| part.id).chain([own.instance]))
+                .filter(|part| one.root(*part) == *part)
+                .any(|part| !held.insert(around.root(part)))
+        };
+        let driven: Vec<bool> = opened.iter().map(driven).collect();
+        for (opened, _) in opened.into_iter().zip(driven).filter(|(_, driven)| *driven) {
+            let base = self.pose(opened.instance);
+            for stand in opened.stands {
+                self.joined.insert(stand.id, opened.instance);
+                self.inside.insert(stand.id, stand.placement);
+                self.stands.push(Stand {
+                    placement: base * stand.placement,
+                    ..stand
+                });
+            }
+            let around = name(opened.instance);
+            let named = opened.applied.into_iter().map(|joint| AppliedJoint {
+                name: format!("{} in {around}", joint.name),
+                ..joint
+            });
+            self.applied.extend(named);
+            self.moves.extend(opened.moves);
+            self.paths.extend(opened.paths);
+        }
+    }
+
+    /// The instances down to the part `snap` lies on, as deep as flexible ones go, `None` for a
+    /// snap that is gone.
+    fn path_of(&self, snap: &Snap) -> Option<Vec<Uuid>> {
+        let occurrence = self.occurrence(snap.instance)?;
+        let mut path = vec![snap.instance];
+        let references = snap.at.references();
+        let Some(reference) = references.first() else {
+            return Some(path);
+        };
+        let names = &occurrence.source.names;
+        let lies = names.resolve_single(&occurrence.placed_reference(reference))?;
+        path.extend(
+            names
+                .name_of(lies)
+                .into_iter()
+                .flat_map(TopoName::instances),
+        );
+        Some(path)
+    }
+
+    /// The part `snap` holds: its instance, or the part of an opened one it lies on.
+    pub(crate) fn part_of(&self, snap: &Snap) -> Uuid {
+        if !(self.paths.iter()).any(|(_, path)| path[0] == snap.instance) {
+            return snap.instance;
+        }
+        (self.path_of(snap))
+            .and_then(|path| deepest(self.jointed(), &path))
+            .unwrap_or(snap.instance)
+    }
+
+    /// The joints inside the opened instance `stored` that the `edits` of its open dialog set.
+    pub(crate) fn edited_inside(
+        &self,
+        stored: &Instance,
+        edits: &[AssemblyTransaction],
+        sources: &dyn Sources,
+    ) -> Vec<Edited> {
+        let set: HashSet<Uuid> = (edits.iter())
+            .filter_map(|edit| match edit {
+                AssemblyTransaction::EditInstance {
+                    id,
+                    change: InstanceChange::SetPosition(position),
+                } => id_at(&[&[*id], &position.path[..], &[position.joint]].concat()),
+                _ => None,
+            })
+            .collect();
+        let before = (self.paths.iter().any(|(_, path)| path[0] == stored.id))
+            .then(|| sources.assembly(stored.source, stored.placed_with()))
+            .flatten()
+            .and_then(|inner| Opened::of(stored.id, &inner));
+        (before.into_iter().flat_map(|before| before.applied))
+            .filter(|was| set.contains(&was.id))
+            .map(|was| Edited {
+                joint: was.id,
+                before: Some(was.stored()),
+            })
+            .collect()
+    }
+
+    /// The opened instances with their parts where the joints put them.
+    pub(crate) fn pose_opened(&mut self) {
+        let mut flexible = std::mem::take(&mut self.flexible);
+        for (instance, inner) in &mut flexible {
+            if !(self.paths.iter()).any(|(_, path)| path[0] == *instance) {
+                continue;
+            }
+            let from = self.pose(*instance).inverse();
+            let at = |part: Uuid| {
+                let stand = self.jointed().stand(id_inside(*instance, part))?;
+                Some(from * stand.placement)
+            };
+            let Some(posed) = inner.posed(&at) else {
+                continue;
+            };
+            let occurrence = self.occurrences.iter_mut().find(|o| o.id == *instance);
+            place_posed(
+                occurrence.expect("a flexible instance is placed"),
+                &posed.model,
+            );
+            *inner = Arc::new(posed);
+        }
+        self.flexible = flexible;
+    }
+}
+
+/// Puts `posed`, the model of `occurrence` with its parts moved, in its place.
+fn place_posed(occurrence: &mut Occurrence, posed: &Arc<BuiltModel>) {
+    let was = std::mem::replace(&mut occurrence.source, Arc::clone(posed));
+    occurrence.document.get_or_insert(was);
+}
+
+impl BuiltAssembly {
+    /// Whether the joints of this assembly are solved with those inside the flexible `instance`.
+    #[must_use]
+    pub fn opens(&self, instance: Uuid) -> bool {
+        self.paths.iter().any(|(_, path)| path[0] == instance)
+    }
+
+    /// The part of this assembly's joints that the instance at `path` is, each inside the one
+    /// before it. `None` for one fixed to a part around it, and inside an instance this does not
+    /// open.
+    #[must_use]
+    pub fn part_at(&self, path: &[Uuid]) -> Option<Uuid> {
+        id_at(path).filter(|id| self.jointed().stand(*id).is_some())
+    }
+
+    /// The applied joint at `path`: the instances down to its assembly, and its id there.
+    pub(crate) fn applied_at(&self, path: &[Uuid]) -> Option<&AppliedJoint> {
+        let id = id_at(path)?;
+        self.applied.iter().find(|joint| joint.id == id)
+    }
+
+    /// The applied joints, with those inside opened instances.
+    pub fn moving_joints(&self) -> impl Iterator<Item = Uuid> + '_ {
+        self.applied.iter().map(|joint| joint.id)
+    }
+
+    /// What a message calls the applied `joint`, one inside an opened instance with its name.
+    #[must_use]
+    pub fn joint_name(&self, joint: Uuid) -> Option<&str> {
+        (self.applied.iter().find(|applied| applied.id == joint)).map(|applied| &*applied.name)
+    }
+
+    /// The way to the applied `joint`: the instances down to the assembly that has it, none for a
+    /// joint of this one, and its id there.
+    #[must_use]
+    pub fn joint_path(&self, joint: Uuid) -> (&[Uuid], Uuid) {
+        (self.paths.iter().find(|(id, _)| *id == joint))
+            .and_then(|(_, path)| path.split_last())
+            .map_or((&[], joint), |(joint, instances)| (instances, *joint))
+    }
+
+    /// The assembly with its parts where `at` has them, those it doesn't name as they are, `None`
+    /// when all lie there.
+    fn posed(&self, at: &dyn Fn(Uuid) -> Option<Isometry3<f64>>) -> Option<Self> {
+        let moved = |stand: &Stand| at(stand.id).filter(|to| !near(&stand.placement, to));
+        let mut stands = self.stands.clone();
+        let mut any = false;
+        for stand in &mut stands {
+            if let Some(to) = moved(stand) {
+                stand.placement = to;
+                any = true;
+            }
+        }
+        let mut occurrences = self.model.occurrences.clone();
+        let mut flexible = self.flexible.clone();
+        for occurrence in &mut occurrences {
+            let stand = stands.iter().find(|stand| stand.id == occurrence.id);
+            occurrence.placement = stand.map_or(occurrence.placement, |stand| stand.placement);
+            let Some((nested, inner)) = flexible.iter_mut().find(|(id, _)| *id == occurrence.id)
+            else {
+                continue;
+            };
+            let from = occurrence.placement.inverse();
+            let within = |part: Uuid| Some(from * at(id_inside(*nested, part))?);
+            if let Some(posed) = inner.posed(&within) {
+                place_posed(occurrence, &posed.model);
+                *inner = Arc::new(posed);
+                any = true;
+            }
+        }
+        any.then(|| self.with_parts(occurrences, stands, flexible))
+    }
+}

@@ -172,10 +172,16 @@ pub struct Beyond {
 pub(crate) struct Before<'a> {
     /// The stored placements, where the last Accept or drag left the parts.
     pub placements: &'a HashMap<Uuid, Isometry3<f64>>,
-    /// The joint open in its dialog.
-    pub edited: Option<Uuid>,
-    /// That joint without the edits, unless it is new.
-    pub unedited: Option<JointValue>,
+    /// The joints whose values the open dialog sets.
+    pub edited: &'a [Edited],
+}
+
+/// A joint whose values the open dialog sets.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Edited {
+    pub joint: Uuid,
+    /// Where it stood without the edits, unless it is new.
+    pub before: Option<JointValue>,
 }
 
 /// The half turn about X, which reverses Z.
@@ -472,7 +478,8 @@ impl<'a> Bodies<'a> {
         let loops = self.mechanism(of, &|_, _| false);
         let beside = BESIDE.min(tried / loops.moving.len().max(1));
         let edited = |moving: &Moving| {
-            moving.places && before.edited == Some(self.parts.applied[moving.joint].id)
+            let joint = self.parts.applied[moving.joint].id;
+            moving.places && before.edited.iter().any(|edited| edited.joint == joint)
         };
         let bound = |moving: &Moving| moving.places && self.bound(moving.joint, moving.turns);
         let given: Vec<f64> = (loops.moving.iter())
@@ -542,8 +549,8 @@ impl<'a> Bodies<'a> {
                 if !moving.places {
                     return *given;
                 }
-                let unedited = before.unedited.filter(|stood| stood.joint == joint.id);
-                if let Some(stood) = unedited {
+                let edited = before.edited.iter().find(|e| e.joint == joint.id);
+                if let Some(stood) = edited.and_then(|edited| edited.before) {
                     return moving.solved(if moving.turns {
                         stood.angle_deg
                     } else {

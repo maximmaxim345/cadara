@@ -38,7 +38,7 @@ impl BuiltAssembly {
         Jointed {
             stands: &self.stands,
             applied: &self.applied,
-            moves: &self.joint_moves,
+            moves: &self.moves,
             joined: &self.joined,
         }
     }
@@ -57,13 +57,23 @@ impl BuiltAssembly {
         self.jointed().grounded(instance)
     }
 
+    /// How far `part` can move, an instance or one of [`Self::part_at`].
     #[must_use]
-    pub fn freedom(&self, instance: Uuid) -> Freedom {
+    pub fn freedom(&self, part: Uuid) -> Freedom {
         self.freedoms
             .get_or_init(|| self.find_freedoms())
-            .get(&instance)
+            .get(&part)
             .copied()
             .unwrap_or(Freedom::Held)
+    }
+
+    /// The instance that the angle and offset of the applied `joint` move, see
+    /// [`Self::joint_moves`], and how the part of it that hangs on the joint can move.
+    #[must_use]
+    pub fn moved_by(&self, joint: Uuid) -> Option<(Uuid, Freedom)> {
+        let (_, instance) = self.joint_moves.iter().find(|(id, _)| *id == joint)?;
+        let (_, part) = self.moves.iter().find(|(id, _)| *id == joint)?;
+        Some(((*instance)?, self.freedom((*part)?)))
     }
 
     fn find_freedoms(&self) -> HashMap<Uuid, Freedom> {

@@ -5,7 +5,7 @@ use crate::flexible::PlacedWith;
 use crate::freedom::Freedom;
 use crate::joint::{Joint, JointKind, JointLimits, Snap};
 use crate::joint_solver::{self, JointConstraint};
-use crate::linkage::{Before, Bodies, JointValue, Jointed, Stand};
+use crate::linkage::{Before, Bodies, Edited, JointValue, Jointed, Stand};
 use crate::number::{Expressions, Number, Numbered};
 use crate::session::{splice, AssemblySession, DraftItem, ShownSession};
 use crate::together::{self, Failure};
@@ -94,14 +94,19 @@ pub struct BuiltAssembly {
     pub joint_moves: Vec<(Uuid, Option<Uuid>)>,
     /// Joints whose cylinder end seats a boss in a hole, see [`Joint::seats_inside`].
     pub seated: Vec<Uuid>,
-    /// What `applied` holds.
+    /// The placed instances, and the parts of opened ones that joints move, see [`Self::opens`].
     pub(crate) stands: Vec<Stand>,
-    /// Instances joined into a group, each pointing towards its group's root.
+    /// Parts joined into a group, each pointing towards its group's root.
     pub(crate) joined: HashMap<Uuid, Uuid>,
-    /// The applied joints in the order of `joint_moves`.
+    /// The applied joints, with those inside the opened instances.
     pub(crate) applied: Vec<AppliedJoint>,
+    /// Per applied joint the part it moves, see `joint_moves`.
+    pub(crate) moves: Vec<(Uuid, Option<Uuid>)>,
+    /// Per part and joint inside an opened instance the instances from that one down to it,
+    /// itself as the last.
+    pub(crate) paths: Vec<(Uuid, Vec<Uuid>)>,
     /// The flexible instances, each with its source as it places it.
-    flexible: Vec<(Uuid, Arc<Self>)>,
+    pub(crate) flexible: Vec<(Uuid, Arc<Self>)>,
     /// How far each instance can move, found when a view first asks.
     pub(crate) freedoms: OnceLock<HashMap<Uuid, Freedom>>,
 }
@@ -163,7 +168,22 @@ impl AppliedJoint {
         frames[1] * rest * facing * frames[0].inverse()
     }
 
-    const fn stored(&self) -> JointValue {
+    /// This joint standing elsewhere, as far as its limits let it.
+    pub fn at(&self, value: JointValue) -> Self {
+        let mut moved = self.clone();
+        moved.angle_deg = self.limits.angle.clamp(value.angle_deg);
+        moved.offset = self.limits.offset.clamp(value.offset);
+        let axis = self.constraint.axis * Vector3::z();
+        moved.constraint.rest = Isometry3::from_parts(
+            Translation3::from(
+                self.constraint.rest.translation.vector + axis * (moved.offset - self.offset),
+            ),
+            UnitQuaternion::from_scaled_axis(axis * moved.angle_deg.to_radians()),
+        );
+        moved
+    }
+
+    pub const fn stored(&self) -> JointValue {
         JointValue {
             joint: self.id,
             angle_deg: self.angle_deg,
@@ -205,6 +225,8 @@ pub struct WrittenAssembly {
     stands: Vec<Stand>,
     joined: Vec<(Uuid, Uuid)>,
     applied: Vec<AppliedJoint>,
+    moves: Vec<(Uuid, Option<Uuid>)>,
+    paths: Vec<(Uuid, Vec<Uuid>)>,
     flexible: Vec<(Uuid, Self)>,
 }
 
@@ -232,6 +254,8 @@ impl BuiltAssembly {
             stands: self.stands.clone(),
             joined: self.joined.iter().map(|(a, b)| (*a, *b)).collect(),
             applied: self.applied.clone(),
+            moves: self.moves.clone(),
+            paths: self.paths.clone(),
             flexible: (self.flexible.iter())
                 .map(|(id, inner)| (*id, inner.write(writer)))
                 .collect(),
@@ -256,6 +280,8 @@ impl WrittenAssembly {
             stands: self.stands,
             joined: self.joined.into_iter().collect(),
             applied: self.applied,
+            moves: self.moves,
+            paths: self.paths,
             flexible: (self.flexible.into_iter())
                 .map(|(id, inner)| Some((id, Arc::new(inner.read(reader)?))))
                 .collect::<Option<_>>()?,
@@ -304,14 +330,24 @@ impl Assembly {
         }
         state.together = self.solves_together();
         if state.together {
+            state.open_flexible(&joints, &|id| around(&instances, id));
             let placed = state.stands.iter();
             state.placements = placed.map(|part| (part.id, part.placement)).collect();
-            if let Some(DraftItem::Joint(joint)) = session.and_then(|s| s.draft) {
-                state.edited = Some(joint.id);
-                state.unedited = (self
-                    .joint(joint.id)
-                    .filter(|before| before.axis == joint.axis))
-                .map(|before| before.resolved(self.parameters()).0.set_to());
+            match session.and_then(|s| s.draft) {
+                Some(DraftItem::Joint(joint)) => {
+                    let before = self.joint(joint.id).filter(|b| b.axis == joint.axis);
+                    state.edited.push(Edited {
+                        joint: joint.id,
+                        before: before.map(|before| before.resolved(self.parameters()).0.set_to()),
+                    });
+                }
+                Some(DraftItem::Instance(instance)) => {
+                    if let Some(stored) = self.instance(instance.id) {
+                        let edits = session.map_or(&[][..], |s| s.positions);
+                        state.edited = state.edited_inside(stored, edits, sources);
+                    }
+                }
+                None => {}
             }
         }
         let mut built = self.joined(&state, joints);
@@ -332,7 +368,9 @@ impl Assembly {
         };
         let built = joined(&joints);
         // Only the state that is shown searches what its joints conflict with.
-        if let Some(edited) = state.edited.filter(|edited| built.others_open(*edited) > 0) {
+        let edited = (state.edited.iter().map(|edited| edited.joint))
+            .find(|edited| joints.iter().any(|joint| joint.id == *edited));
+        if let Some(edited) = edited.filter(|edited| built.others_open(*edited) > 0) {
             // The joint being edited counts as the last, so an edit is to blame, not what it breaks.
             joints.sort_by_key(|joint| joint.id == edited);
             let blamed = joined(&joints);
@@ -346,15 +384,19 @@ impl Assembly {
     /// Where `edited` and the other joints of its loops stand once it replaces the joint with its
     /// id, as the Joint dialog shows it: `edited` keeps its values as near as its loops let it and
     /// the others follow. All joints are solved together, also in an assembly saved without that.
-    /// The parts come from `built`, a build of this assembly with any joint values. Empty when
+    /// The parts come from `built`, a build of this assembly with any joint values, also those
+    /// inside its flexible instances. Empty when
     /// `edited` fails.
     #[must_use]
     pub fn settled(&self, edited: &Joint, built: &BuiltAssembly) -> Vec<JointValue> {
         let mut state = BuildState {
             together: true,
-            edited: Some(edited.id),
-            unedited: (self.joint(edited.id))
-                .map(|before| before.resolved(self.parameters()).0.set_to()),
+            edited: vec![Edited {
+                joint: edited.id,
+                before: (self.joint(edited.id))
+                    .map(|before| before.resolved(self.parameters()).0.set_to()),
+            }],
+            flexible: built.flexible.clone(),
             ..BuildState::default()
         };
         for instance in self.instances() {
@@ -367,12 +409,13 @@ impl Assembly {
                 });
             }
         }
-        let placed = state.stands.iter();
-        state.placements = placed.map(|part| (part.id, part.placement)).collect();
         let mut joints = self.joints().to_vec();
         splice(&mut joints, edited, |j| j.id);
+        state.open_flexible(&joints, &|id| around(self.instances(), id));
+        let placed = state.stands.iter();
+        state.placements = placed.map(|part| (part.id, part.placement)).collect();
         let mut state = self.joined(&state, joints);
-        state.joint_moves = state.jointed().hung();
+        state.moves = state.jointed().hung();
         let bodies = Bodies::of(state.jointed());
         let Some(own) = state.applied.iter().position(|j| j.id == edited.id) else {
             return Vec::new();
@@ -380,6 +423,7 @@ impl Assembly {
         let loops = bodies.loops.iter().find(|l| l.has(own));
         (state.applied.iter().enumerate())
             .filter(|(index, _)| *index == own || loops.is_some_and(|l| l.has(*index)))
+            .filter(|(_, joint)| self.joint(joint.id).is_some())
             .map(|(_, joint)| {
                 if bodies.stands_as_stored(joint) {
                     joint.stored()
@@ -389,6 +433,13 @@ impl Assembly {
             })
             .collect()
     }
+}
+
+/// What a message calls the flexible one of `instances` with `id`, whose joints it names.
+fn around(instances: &[Instance], id: Uuid) -> String {
+    (instances.iter().find(|instance| instance.id == id))
+        .filter(|instance| !instance.name.is_empty())
+        .map_or_else(|| "a sub-assembly".into(), |i| i.name.clone())
 }
 
 /// Gap between a new instance and the parts already in the assembly.
@@ -507,24 +558,23 @@ fn position_failures(
 }
 
 #[derive(Clone, Default)]
-struct BuildState {
+pub(crate) struct BuildState {
     /// Whether every joint is solved with all others, see [`Joint::together`].
     together: bool,
-    /// The joint of the open dialog, in an assembly solved together.
-    edited: Option<Uuid>,
-    /// Where that joint stands without its edits.
-    unedited: Option<JointValue>,
+    /// The joints whose values the open dialog sets, in an assembly solved together.
+    edited: Vec<Edited>,
     /// The stored placements, in an assembly solved together.
     placements: HashMap<Uuid, Isometry3<f64>>,
     /// Placed instances in list order, as the joints find them.
-    occurrences: Vec<Occurrence>,
+    pub occurrences: Vec<Occurrence>,
     /// Where the joints applied so far put them.
-    stands: Vec<Stand>,
-    /// Instances joined so far, each pointing towards its rigid group's root.
-    joined: HashMap<Uuid, Uuid>,
+    pub stands: Vec<Stand>,
+    /// Parts joined so far, each pointing towards its rigid group's root.
+    pub joined: HashMap<Uuid, Uuid>,
     /// Every joint applied so far, its axis found once all parts are placed.
-    applied: Vec<AppliedJoint>,
-    joint_moves: Vec<(Uuid, Option<Uuid>)>,
+    pub applied: Vec<AppliedJoint>,
+    /// Per applied joint the part it moves.
+    pub moves: Vec<(Uuid, Option<Uuid>)>,
     seated: Vec<Uuid>,
     instance_errors: Vec<(Uuid, SourceError)>,
     override_failures: Vec<(Uuid, Uuid)>,
@@ -534,7 +584,11 @@ struct BuildState {
     open: Vec<(usize, LoopParts)>,
     joint_warnings: Vec<(Uuid, usize)>,
     input_errors: Vec<(Uuid, InputError)>,
-    flexible: Vec<(Uuid, Arc<BuiltAssembly>)>,
+    pub flexible: Vec<(Uuid, Arc<BuiltAssembly>)>,
+    /// See [`BuiltAssembly::paths`].
+    pub paths: Vec<(Uuid, Vec<Uuid>)>,
+    /// Where the parts of opened instances lie in them without the joints around.
+    pub inside: HashMap<Uuid, Isometry3<f64>>,
 }
 
 /// Two groups of parts with their joints, or one, whose last joint closes a loop.
@@ -545,8 +599,7 @@ struct LoopParts {
     moves: Vec<(Uuid, Option<Uuid>)>,
     joined: HashMap<Uuid, Uuid>,
     placements: HashMap<Uuid, Isometry3<f64>>,
-    edited: Option<Uuid>,
-    unedited: Option<JointValue>,
+    edited: Vec<Edited>,
 }
 
 /// The loops that did not close lately, with why, since each frame of a drag elsewhere in the
@@ -570,11 +623,10 @@ impl LoopParts {
         }
     }
 
-    const fn before(&self) -> Before<'_> {
+    fn before(&self) -> Before<'_> {
         Before {
             placements: &self.placements,
-            edited: self.edited,
-            unedited: self.unedited,
+            edited: &self.edited,
         }
     }
 
@@ -585,7 +637,6 @@ impl LoopParts {
             && self.joined == other.joined
             && self.placements == other.placements
             && self.edited == other.edited
-            && self.unedited == other.unedited
             && self.stands == other.stands
     }
 
@@ -661,16 +712,16 @@ impl BuildState {
             .count()
     }
 
-    fn jointed(&self) -> Jointed<'_> {
+    pub fn jointed(&self) -> Jointed<'_> {
         Jointed {
             stands: &self.stands,
             applied: &self.applied,
-            moves: &self.joint_moves,
+            moves: &self.moves,
             joined: &self.joined,
         }
     }
 
-    fn occurrence(&self, instance: Uuid) -> Option<&Occurrence> {
+    pub fn occurrence(&self, instance: Uuid) -> Option<&Occurrence> {
         self.occurrences.iter().find(|o| o.id == instance)
     }
 
@@ -678,12 +729,16 @@ impl BuildState {
         self.jointed().group_of(instance)
     }
 
-    fn snap_world_frame(&self, snap: &Snap) -> Result<Isometry3<f64>, JointError> {
+    /// The frame of `snap`, which holds `part`.
+    fn snap_world_frame(&self, snap: &Snap, part: Uuid) -> Result<Isometry3<f64>, JointError> {
         let occurrence = self
             .occurrence(snap.instance)
             .ok_or(JointError::MissingPart)?;
         let placed = Occurrence {
-            placement: self.pose(snap.instance),
+            placement: (self.inside.get(&part)).map_or_else(
+                || self.pose(part),
+                |inside| self.pose(part) * inside.inverse(),
+            ),
             ..occurrence.clone()
         };
         Ok(snap.frame_on(&placed)?)
@@ -711,9 +766,10 @@ impl BuildState {
             self.joint_errors.push((joint.id, JointError::SamePart));
             return;
         }
+        let parts = [first, second].map(|snap| self.part_of(snap));
         let frames = self
-            .snap_world_frame(first)
-            .and_then(|f| Ok((f, self.snap_world_frame(second)?)));
+            .snap_world_frame(first, parts[0])
+            .and_then(|f| Ok((f, self.snap_world_frame(second, parts[1])?)));
         let (first_frame, second_frame) = match frames {
             Ok(frames) => frames,
             Err(e) => {
@@ -730,17 +786,14 @@ impl BuildState {
         if seated {
             self.seated.push(joint.id);
         }
-        let parts = [first.instance, second.instance];
         let frames = [
-            self.pose(first.instance).inverse() * first_frame,
-            self.pose(second.instance).inverse() * second_frame,
+            self.pose(parts[0]).inverse() * first_frame,
+            self.pose(parts[1]).inverse() * second_frame,
         ];
         let applied = AppliedJoint::of(joint, parts, frames, seated);
         let constraint = &applied.constraint;
-        let (mut moving_group, mut fixed_group) = (
-            self.group_of(first.instance),
-            self.group_of(second.instance),
-        );
+        let (mut moving_group, mut fixed_group) =
+            (self.group_of(parts[0]), self.group_of(parts[1]));
         let grounded = [
             self.jointed().group_grounded(moving_group),
             self.jointed().group_grounded(fixed_group),
@@ -749,11 +802,11 @@ impl BuildState {
         if moving_group != fixed_group && !(grounded[0] && grounded[1]) {
             let mut delta =
                 second_frame * constraint.rest * constraint.facing * first_frame.inverse();
-            moved = Some(first.instance);
+            moved = Some(parts[0]);
             if grounded[0] {
                 std::mem::swap(&mut moving_group, &mut fixed_group);
                 delta = delta.inverse();
-                moved = Some(second.instance);
+                moved = Some(parts[1]);
             }
             for index in 0..self.stands.len() {
                 if self.group_of(self.stands[index].id) == moving_group {
@@ -780,7 +833,7 @@ impl BuildState {
         if moving_group != fixed_group {
             self.joined.insert(moving_group, fixed_group);
         }
-        self.joint_moves.push((joint.id, moved));
+        self.moves.push((joint.id, moved));
         self.applied.push(applied);
     }
 
@@ -835,7 +888,7 @@ impl BuildState {
         if first != second {
             self.joined.insert(first, second);
         }
-        self.joint_moves.push((joint.id, None));
+        self.moves.push((joint.id, None));
         self.applied.extend(closing.applied.into_iter().next_back());
     }
 
@@ -855,10 +908,9 @@ impl BuildState {
             placements: (self.placements.iter().filter(|(part, _)| within(**part)))
                 .map(|(part, at)| (*part, *at))
                 .collect(),
-            edited: self.edited,
-            unedited: self.unedited,
+            edited: self.edited.clone(),
         };
-        for (applied, moves) in self.applied.iter().zip(&self.joint_moves) {
+        for (applied, moves) in self.applied.iter().zip(&self.moves) {
             if within(applied.parts()[0]) {
                 parts.applied.push(applied.clone());
                 parts.moves.push(*moves);
@@ -880,8 +932,8 @@ impl BuildState {
         }
     }
 
-    fn pose(&self, instance: Uuid) -> Isometry3<f64> {
-        (self.jointed().stand(instance)).map_or_else(Isometry3::identity, |part| part.placement)
+    pub fn pose(&self, part: Uuid) -> Isometry3<f64> {
+        (self.jointed().stand(part)).map_or_else(Isometry3::identity, |part| part.placement)
     }
 
     fn poses(&self) -> BTreeMap<Uuid, Isometry3<f64>> {
@@ -916,77 +968,120 @@ impl BuildState {
     }
 
     fn into_built(mut self, hidden: Option<&BTreeSet<Uuid>>) -> BuiltAssembly {
-        self.joint_moves = self.jointed().hung();
+        self.moves = self.jointed().hung();
+        self.pose_opened();
         for index in 0..self.occurrences.len() {
             self.occurrences[index].placement = self.pose(self.occurrences[index].id);
         }
-        let applied = self
-            .applied
-            .iter()
-            .zip(&self.joint_moves)
-            .map(|(joint, (_, moved))| {
-                let constraint = &joint.constraint;
-                let mut axis = self.pose(constraint.parts[1])
-                    * constraint.frames[1]
-                    * Isometry3::from_parts(constraint.rest.translation, constraint.axis);
-                if *moved == Some(constraint.parts[1]) {
-                    axis *=
-                        UnitQuaternion::from_axis_angle(&Vector3::x_axis(), std::f64::consts::PI);
-                }
-                AppliedJoint {
-                    axis,
-                    ..joint.clone()
-                }
-            })
+        let around = |part: Uuid| {
+            let path = self.paths.iter().find(|(id, _)| *id == part);
+            path.map_or(part, |(_, path)| path[0])
+        };
+        let joint_moves = (self.moves.iter())
+            .filter(|(joint, _)| around(*joint) == *joint)
+            .map(|(joint, moved)| (*joint, moved.map(around)))
             .collect();
-        let mut shape = Compound::builder();
-        let mut names = Vec::new();
-        for occurrence in &mut self.occurrences {
-            if hidden.is_some_and(|h| h.contains(&occurrence.id)) {
-                continue;
-            }
-            match occurrence.placed() {
-                Some((placed, placed_names)) => {
-                    shape.add(&placed);
-                    names.push(placed_names);
-                    occurrence.shown = true;
-                }
-                None => self
-                    .instance_errors
-                    .push((occurrence.id, SourceError::Placement)),
-            }
-        }
-        BuiltAssembly {
-            model: Arc::new(BuiltModel {
-                shape: shape.build(),
-                occurrences: self.occurrences,
-                names: joined_names(&names),
-                errors: Vec::new(),
-                warnings: Vec::new(),
-                notes: Vec::new(),
-                sketch_frames: Vec::new(),
-                sketches: Vec::new(),
-                datum_frames: Vec::new(),
-                images: Vec::new(),
-                bodies: Vec::new(),
-                unpreviewed_bodies: None,
-                origins: modeling_module::body::Origins::default(),
-                preview: None,
-                derived: Derived::default(),
-            }),
+        let shown = |part: Uuid| hidden.is_none_or(|h| !h.contains(&part));
+        let (model, misplaced) = placed_model(self.occurrences, &shown);
+        self.instance_errors
+            .extend(misplaced.map(|part| (part, SourceError::Placement)));
+        let mut built = BuiltAssembly {
+            model: Arc::new(model),
             instance_errors: self.instance_errors,
             override_failures: self.override_failures,
             position_failures: self.position_failures,
             joint_errors: self.joint_errors,
             joint_warnings: self.joint_warnings,
             input_errors: self.input_errors,
-            joint_moves: self.joint_moves,
+            joint_moves,
             seated: self.seated,
             stands: self.stands,
             joined: self.joined,
-            applied,
+            applied: self.applied,
+            moves: self.moves,
+            paths: self.paths,
             flexible: self.flexible,
             freedoms: OnceLock::new(),
+        };
+        built.find_axes();
+        built
+    }
+}
+
+/// `occurrences` as one compound of those `shown`, and the ones the kernel can't place.
+fn placed_model(
+    mut occurrences: Vec<Occurrence>,
+    shown: &dyn Fn(Uuid) -> bool,
+) -> (BuiltModel, impl Iterator<Item = Uuid>) {
+    let mut shape = Compound::builder();
+    let mut names = Vec::new();
+    let mut misplaced = Vec::new();
+    for occurrence in &mut occurrences {
+        occurrence.shown = false;
+        if !shown(occurrence.id) {
+            continue;
+        }
+        if let Some((placed, placed_names)) = occurrence.placed() {
+            shape.add(&placed);
+            names.push(placed_names);
+            occurrence.shown = true;
+        } else {
+            misplaced.push(occurrence.id);
+        }
+    }
+    let model = BuiltModel {
+        shape: shape.build(),
+        occurrences,
+        names: joined_names(&names),
+        errors: Vec::new(),
+        warnings: Vec::new(),
+        notes: Vec::new(),
+        sketch_frames: Vec::new(),
+        sketches: Vec::new(),
+        datum_frames: Vec::new(),
+        images: Vec::new(),
+        bodies: Vec::new(),
+        unpreviewed_bodies: None,
+        origins: modeling_module::body::Origins::default(),
+        preview: None,
+        derived: Derived::default(),
+    };
+    (model, misplaced.into_iter())
+}
+
+impl BuiltAssembly {
+    /// This assembly without a session, its instances at `occurrences` and their parts at `stands`.
+    pub(crate) fn with_parts(
+        &self,
+        occurrences: Vec<Occurrence>,
+        stands: Vec<Stand>,
+        flexible: Vec<(Uuid, Arc<Self>)>,
+    ) -> Self {
+        let (model, _) = placed_model(occurrences, &|_| true);
+        let mut built = Self {
+            model: Arc::new(model),
+            stands,
+            flexible,
+            freedoms: OnceLock::new(),
+            ..self.clone()
+        };
+        built.find_axes();
+        built
+    }
+
+    /// Finds the axes of the applied joints where the parts lie.
+    fn find_axes(&mut self) {
+        for index in 0..self.applied.len() {
+            let constraint = &self.applied[index].constraint;
+            let second = constraint.parts[1];
+            let mut axis = (self.jointed().stand(second))
+                .map_or_else(Isometry3::identity, |part| part.placement)
+                * constraint.frames[1]
+                * Isometry3::from_parts(constraint.rest.translation, constraint.axis);
+            if self.moves[index].1 == Some(second) {
+                axis *= UnitQuaternion::from_axis_angle(&Vector3::x_axis(), std::f64::consts::PI);
+            }
+            self.applied[index].axis = axis;
         }
     }
 }

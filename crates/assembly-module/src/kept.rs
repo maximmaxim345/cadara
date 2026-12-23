@@ -2,6 +2,7 @@
 
 use crate::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
 use crate::build::{AppliedJoint, BuiltAssembly};
+use crate::flexible::Position;
 use crate::joint::{Joint, JointChange};
 use crate::linkage::{Bodies, JointValue, Stand};
 use crate::number::{Number, Numbered};
@@ -24,7 +25,8 @@ impl BuiltAssembly {
 
     /// The changes to `assembly`, built with the accepted `joint`, that store where the build put
     /// the parts of its group, for when a joint fails later, and the angles and offsets a loop
-    /// gave its joints, so it closes the same way again. A number with an expression keeps it.
+    /// gave its joints, so it closes the same way again. A number with an expression keeps it, and
+    /// a joint inside a flexible instance stands there for that instance alone.
     /// Empty for a joint that failed, and unless all joints are solved together: the solver of
     /// before would move the parts on from there.
     #[must_use]
@@ -35,8 +37,13 @@ impl BuiltAssembly {
         let Some(accepted) = self.applied.iter().find(|applied| applied.id == joint) else {
             return Vec::new();
         };
+        self.kept_around(assembly, accepted.parts()[0])
+    }
+
+    /// Like [`Self::kept`] for the group of `part`, with the accepted positions of an instance.
+    pub(crate) fn kept_around(&self, assembly: &Assembly, part: Uuid) -> Vec<AssemblyTransaction> {
         let jointed = self.jointed();
-        let group = jointed.group_of(accepted.parts()[0]);
+        let group = jointed.group_of(part);
         self.stored(assembly, |part| jointed.group_of(part) == group)
     }
 
@@ -54,9 +61,25 @@ impl BuiltAssembly {
         }
         let mut dropped = assembly.clone();
         let mut turned = HashSet::new();
+        let mut inside: HashMap<Uuid, JointValue> = HashMap::new();
         let mut moved = HashSet::new();
         let mut flexed = HashSet::new();
         for edit in edits {
+            if let AssemblyTransaction::EditInstance {
+                id,
+                change: InstanceChange::SetPosition(position),
+            } = edit
+            {
+                let path = [&[*id], &position.path[..], &[position.joint]].concat();
+                if let Some((joint, to)) = self.applied_at(&path).zip(position.value) {
+                    let value = (inside.entry(joint.id)).or_insert_with(|| joint.stored());
+                    match position.number {
+                        Number::Angle => value.angle_deg = to,
+                        Number::Offset => value.offset = to,
+                        Number::Position(_) | Number::Rotation(_) => {}
+                    }
+                }
+            }
             match edit {
                 AssemblyTransaction::EditJoint { id, .. } => turned.insert(*id),
                 AssemblyTransaction::EditInstance {
@@ -88,7 +111,7 @@ impl BuiltAssembly {
         while left.len() < before {
             before = left.len();
             left.retain(|part| {
-                let hung = (self.joint_moves.iter()).position(|(_, moved)| *moved == Some(part.id));
+                let hung = (self.moves.iter()).position(|(_, moved)| *moved == Some(part.id));
                 let at = match hung.map(|index| &self.applied[index]) {
                     // Not from this build, which may be older than the last move of the part.
                     None => (dropped.instance(part.id)).map_or(part.placement, |instance| {
@@ -99,9 +122,15 @@ impl BuiltAssembly {
                         let (Some(at), Some(was)) = (stand.get(&on), jointed.stand(on)) else {
                             return true;
                         };
-                        let joint = turned.contains(&joint.id).then(|| resolved(joint.id));
-                        let hung = joint.flatten().and_then(|j| self.hung_by(&j, part.id));
-                        at * hung.unwrap_or_else(|| was.placement.inv_mul(&part.placement))
+                        let edited =
+                            (inside.get(&joint.id).map(|to| joint.at(*to))).or_else(|| {
+                                let to = turned.contains(&joint.id).then(|| resolved(joint.id));
+                                to.flatten().map(|to| self.set_to(joint, &to))
+                            });
+                        at * edited.map_or_else(
+                            || was.placement.inv_mul(&part.placement),
+                            |joint| joint.hangs(part.id),
+                        )
                     }
                 };
                 stand.insert(part.id, at);
@@ -138,10 +167,11 @@ impl BuiltAssembly {
                 if !of(applied.parts()[0]) || bodies.stands_as_stored(applied) {
                     continue;
                 }
+                let at = bodies.value(applied);
                 let Some(joint) = assembly.joint(applied.id) else {
+                    kept.extend(self.positions(applied, at));
                     continue;
                 };
-                let at = bodies.value(applied);
                 let unbound = |change: &JointChange| {
                     let turns = matches!(change, JointChange::SetAngle(_));
                     let number = if turns { Number::Angle } else { Number::Offset };
@@ -161,27 +191,62 @@ impl BuiltAssembly {
         kept
     }
 
-    /// Where `part` is in the frame of the other part of `joint`, which holds it at its stored values.
-    fn hung_by(&self, joint: &Joint, part: Uuid) -> Option<Isometry3<f64>> {
-        let applied = self.applied.iter().find(|applied| applied.id == joint.id)?;
-        let parts = applied.parts();
-        let seated = self.seated.contains(&joint.id);
-        let first = AppliedJoint::of(joint, parts, applied.constraint.frames, seated).first();
-        Some(if part == parts[0] {
+    /// The changes storing that `joint`, inside a flexible instance, stands `at` its values.
+    #[allow(clippy::float_cmp, reason = "a value that did not change is the same")]
+    fn positions(
+        &self,
+        joint: &AppliedJoint,
+        at: JointValue,
+    ) -> impl Iterator<Item = AssemblyTransaction> + '_ {
+        let (instances, id) = self.joint_path(joint.id);
+        let was = joint.stored();
+        let [angle, offset] = joint.bound;
+        (instances.split_first().into_iter()).flat_map(move |(instance, path)| {
+            ([(Number::Angle, angle), (Number::Offset, offset)].into_iter())
+                .filter(move |(number, bound)| !bound && at.get(*number) != was.get(*number))
+                .map(move |(number, _)| AssemblyTransaction::EditInstance {
+                    id: *instance,
+                    change: InstanceChange::SetPosition(Position {
+                        path: path.to_vec(),
+                        joint: id,
+                        number,
+                        value: Some(at.get(number)),
+                    }),
+                })
+        })
+    }
+
+    /// The applied `joint` once it is changed to `to`.
+    fn set_to(&self, joint: &AppliedJoint, to: &Joint) -> AppliedJoint {
+        let seated = self.seated.contains(&to.id);
+        AppliedJoint::of(to, joint.parts(), joint.constraint.frames, seated)
+    }
+}
+
+impl AppliedJoint {
+    /// Where `part` is in the frame of the other part, which holds it at the joint's values.
+    fn hangs(&self, part: Uuid) -> Isometry3<f64> {
+        let first = self.first();
+        if part == self.parts()[0] {
             first
         } else {
             first.inverse()
-        })
+        }
     }
+}
+
+/// Whether a part at `from` counts as lying at `to`.
+pub fn near(from: &Isometry3<f64>, to: &Isometry3<f64>) -> bool {
+    let off = from.inv_mul(to);
+    off.translation.vector.norm() < NEAR && off.rotation.angle() < NEAR
 }
 
 /// The change storing that `instance` lies `at`, `None` when it does or an expression places it.
 fn lies(instance: &Instance, at: &Isometry3<f64>) -> Option<AssemblyTransaction> {
     let bound =
         (Number::PLACEMENT.into_iter()).any(|number| instance.expressions().get(number).is_some());
-    let off = isometry(&instance.placement).inv_mul(at);
-    let near = off.translation.vector.norm() < NEAR && off.rotation.angle() < NEAR;
-    (!instance.grounded && !bound && !near).then(|| AssemblyTransaction::EditInstance {
+    let lies = near(&isometry(&instance.placement), at);
+    (!instance.grounded && !bound && !lies).then(|| AssemblyTransaction::EditInstance {
         id: instance.id,
         change: InstanceChange::SetPlacement(placement(at)),
     })
