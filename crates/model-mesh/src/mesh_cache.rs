@@ -1,4 +1,4 @@
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use modeling_module::persistent_data::BuiltModel;
 
@@ -18,13 +18,13 @@ struct Kept {
     sources: Sources,
 }
 
-/// The meshes of the models the meshes made last place, each meshed once.
+/// The meshes of placed models, each meshed once while its model lives, which this doesn't keep.
 #[derive(Debug, Default)]
-pub(crate) struct Sources(Vec<(Arc<BuiltModel>, Arc<SourceMesh>)>);
+pub(crate) struct Sources(Vec<(Weak<BuiltModel>, Arc<SourceMesh>)>);
 
 impl MeshCache {
     /// The mesh each placement of `part` copies, read now unless it is here, so the frame first
-    /// showing an assembly of it need not. Kept while an assembly or the caller keeps `part`.
+    /// showing an assembly of it need not. Found again while anything else keeps `part`.
     ///
     /// # Panics
     /// Panics like [`Self::mesh`].
@@ -34,9 +34,12 @@ impl MeshCache {
     }
 
     fn kept(&self) -> MutexGuard<'_, Kept> {
-        self.0
+        let mut kept = self
+            .0
             .lock()
-            .expect("no code panics while holding the mesh cache lock")
+            .expect("no code panics while holding the mesh cache lock");
+        kept.sources.0.retain(|(part, _)| part.strong_count() > 0);
+        kept
     }
 
     /// The mesh of `model`, meshed unless it is among the meshes used last or a part's was sent with it.
@@ -100,19 +103,24 @@ impl Sources {
     /// The mesh of `built`, which places others, made of their meshes moved into place, those
     /// that did not move copied from the meshes `before`.
     pub(crate) fn placed(&mut self, built: &BuiltModel, before: &[&RichMesh]) -> RichMesh {
-        // A source only this holds can never be placed again.
-        self.0.retain(|(source, _)| Arc::strong_count(source) > 1);
         placed_mesh(built, before, |model| self.source(model))
     }
 
     /// The mesh of a part on its own, of the source mesh assemblies place when it is here.
     fn part(&self, model: &Arc<BuiltModel>) -> RichMesh {
-        let source = self.0.iter().find(|(part, _)| Arc::ptr_eq(part, model));
-        source.map_or_else(|| mesh_of(model), |(_, source)| source.alone(model))
+        let source = self.found(model);
+        source.map_or_else(|| mesh_of(model), |source| source.alone(model))
+    }
+
+    fn found(&self, model: &Arc<BuiltModel>) -> Option<&Arc<SourceMesh>> {
+        // The address of a dead model is not given out again while its weak reference is here.
+        let mut sources = self.0.iter();
+        let found = sources.find(|(source, _)| source.as_ptr() == Arc::as_ptr(model));
+        found.map(|(_, mesh)| mesh)
     }
 
     fn source(&mut self, model: &Arc<BuiltModel>) -> Arc<SourceMesh> {
-        if let Some((_, mesh)) = self.0.iter().find(|(m, _)| Arc::ptr_eq(m, model)) {
+        if let Some(mesh) = self.found(model) {
             return Arc::clone(mesh);
         }
         // Its parts' meshes are at hand, while the kernel would read the whole shape at each move inside.
@@ -121,7 +129,7 @@ impl Sources {
         } else {
             SourceMesh::placing(model, |placed| self.source(placed))
         });
-        self.0.push((Arc::clone(model), Arc::clone(&mesh)));
+        self.0.push((Arc::downgrade(model), Arc::clone(&mesh)));
         mesh
     }
 }

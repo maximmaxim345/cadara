@@ -1503,8 +1503,9 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
 - **Mesh cache** (`MeshCache`,
   `crates/model-mesh/src/mesh_cache.rs`), attached to the
   model cache: the meshes of the models shown last, at most `KEPT`, a mesh
-  whose model nothing else holds dropped, plus the meshes of placed sources
-  while a model placing them lives. A model that only starts or stops
+  whose model nothing else holds dropped, plus the meshes of placed sources,
+  whose models it doesn't keep and whose meshes go with the next mesh asked for once those
+  are gone. A model that only starts or stops
   standing in for a build keeps its mesh and its ids. The pieces of a placed mesh share those
   source meshes (`MeshPiece::mesh`), so the scene reads them without a copy.
   An instance that lies where one of the kept meshes shows it, found by

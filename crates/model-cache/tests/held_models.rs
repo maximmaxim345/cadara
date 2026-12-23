@@ -7,7 +7,7 @@ use assembly_module::freedom::Freedom;
 use assembly_module::joint::{Joint, JointChange, JointKind, Snap};
 use assembly_module::session::{DraftItem, SessionChange};
 use assembly_module::AssemblyModule;
-use model_cache::{ModelCache, Remote, Replica, Shown};
+use model_cache::{Kind, KindBuild, ModelCache, PartKind, Remote, Replica, Shown, SourceError};
 use model_mesh::mesh_cache::{MeshCache, SharedModel};
 use model_mesh::rich_mesh::RichMesh;
 use modeling_module::body::BodyId;
@@ -16,8 +16,9 @@ use modeling_module::placement::Placement;
 use modeling_module::snap::SnapGeometry;
 use modeling_module::topo::name::{RefSelector, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
+use modeling_module::transfer::Reader;
 use occara::shape::Shape;
-use project::DataId;
+use project::{DataId, ModuleId, ProjectView, TrackedProjectView};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use uuid::Uuid;
@@ -586,4 +587,82 @@ fn an_answer_that_stops_between_two_messages_is_taken_from_its_start_again() {
     page.land(&f);
     assert!(page.cache.shown_landed(&f.view(), outer));
     assert_whole(&f, &page, outer);
+}
+
+/// Builds parts like [`PartKind`] and notes the models the page reads from an answer.
+#[derive(Debug, Default)]
+struct Watched(Arc<Mutex<Vec<Weak<BuiltModel>>>>);
+
+impl Kind for Watched {
+    fn module(&self) -> ModuleId {
+        PartKind.module()
+    }
+
+    fn build(&self, build: &KindBuild<'_>) -> Result<Shown, SourceError> {
+        PartKind.build(build)
+    }
+
+    fn plain_session(&self, view: &ProjectView, data: DataId) -> Option<bool> {
+        PartKind.plain_session(view, data)
+    }
+
+    fn same_session(&self, built: &ProjectView, view: &ProjectView, data: DataId) -> bool {
+        PartKind.same_session(built, view, data)
+    }
+
+    fn read(&self, view: &TrackedProjectView, data: DataId, session: bool) {
+        PartKind.read(view, data, session);
+    }
+
+    fn empty(&self) -> Shown {
+        PartKind.empty()
+    }
+
+    fn read_written(&self, written: serde_json::Value, reader: &Reader) -> Option<Shown> {
+        let shown = PartKind.read_written(written, reader)?;
+        self.0.lock().unwrap().push(Arc::downgrade(shown.model()));
+        Some(shown)
+    }
+}
+
+/// How many parts live after two of three landed and the build of their assembly was stopped.
+fn live_after_a_stop(answered: bool) -> usize {
+    let mut f = Fixture::new();
+    let assembly = f.assembly();
+    for (id, x) in (1..).zip([0.0, 1.0, 2.0]) {
+        let part = f.part(x).1;
+        f.place(assembly, id, part, 0.0);
+    }
+    let landed = Watched::default();
+    let live = Arc::clone(&landed.0);
+    let mut page = Page::new();
+    let kinds = modules::kinds().with(landed);
+    page.cache = Arc::new(ModelCache::remote(kinds, page.wire.clone()));
+    page.ask(&f, assembly);
+    let (id, request) = page.wire.sent.lock().unwrap().pop().unwrap();
+    for reply in &page.replies(&f, &request)[..2] {
+        assert!(page.cache.land(id, Some(reply)));
+    }
+    let live = || {
+        live.lock()
+            .unwrap()
+            .iter()
+            .filter(|m| m.strong_count() > 0)
+            .count()
+    };
+    assert_eq!(live(), 2);
+    if answered {
+        page.cache.answered(id);
+    }
+
+    page.cache.stop(assembly);
+
+    assert!(!page.cache.building(assembly));
+    live()
+}
+
+#[test]
+fn a_stop_lets_the_parts_that_landed_go() {
+    assert_eq!(live_after_a_stop(true), 0);
+    assert_eq!(live_after_a_stop(false), 0);
 }
