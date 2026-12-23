@@ -120,14 +120,18 @@ part (`RefSelector::Near`), so snaps repair like every other pick
 (`naming.md` section 10):
 - When the picked side is drawn again, the joint only goes to what lies where
   the snap was picked. Of an edge or face cut into pieces it takes the
-  nearest one, a corner keeps the piece that ends at it, and the dialog and
+  nearest one, or the first ones that meet when it needs two, a corner and
+  the edge that ends at it or an edge and the face beside it. The dialog and
   the Joints row say "Snap 1 was found by its position, check it."
-- When nothing lies there the joint fails with "The edge this joint used is no
+- When nothing lies there, or nothing that meets, as when the corner was cut
+  off, the joint fails with "The edge this joint used is no
   longer in the part. Pick the snap again." (or face, vertex) and never moves
   its part to another side. Rounding or chamfering the picked edge counts as
   that too, its two new edges are other edges.
 - A click on the snap's own marker while its field is active picks it again
   where it is now, which ends the warning.
+- Use the other face stores only the face anew, so an edge found by its
+  position keeps its warning and its way of being repaired.
 - A snap saved before that is repaired as it was, to the best candidate
   however far away, until it is picked again.
 

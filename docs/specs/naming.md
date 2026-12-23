@@ -308,8 +308,9 @@ A field that takes one plane, line or edge reads the nearest piece
 order of `sort_by_fingerprint`. Its warning says "A picked edge was cut and
 its nearest piece is used, check it." (or "face"), and Looks right stores
 that piece. Fillet, Chamfer, Shell and Extrude on faces take every piece.
-A joint snap uses the nearest pieces of its edge, face and corner that touch
-each other (`joint-alignment.md` section 1).
+A joint snap takes one piece of each pick, the first of its edge, face and
+corner that touch each other, and is lost when none do
+(`joint-alignment.md` section 1).
 Two picks lying on one edge, the halves of a side drawn whole again, are
 both found.
 
