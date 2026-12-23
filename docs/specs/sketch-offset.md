@@ -48,7 +48,10 @@ Cancel.
   each alone, and passes over those that would branch.
 - Copies of any pattern, projected edges and the axes are invalid picks:
   the prompt blinks. So is a pick that leaves three picked curves sharing
-  one end, since the offset could not tell how to join them there. A click
+  one end, since the offset could not tell how to join them there, and a
+  curve that moves with the offset's own copies, with the notice "Curves can't
+  move with the copies this pattern makes." for a click, a box and a region
+  (`sketch-patterns.md` section 1). A chain leaves such curves out. A click
   on a projected edge, or in a region only projected edges bound, also says
   in a notice to draw curves over them. A region click that takes curves
   and leaves projected edges out says how many it left out the same way.
