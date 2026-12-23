@@ -89,7 +89,7 @@ Builds on: the CRDT log of the `project` crate, attachments
   file instead of dropping what it does not know and saving the file
   without it, and the sync handshake catches it. Session and shared args
   are never stored, they only matter to the handshake.
-- Module versions so far, the same for both modules up to 2:
+- Module versions so far, the same for both modules where not said otherwise:
   - 1: the user test build of 2026-11-30 (8a68e48ac).
   - 2: everything added after it up to 2026-12-20 (the Combine and Coil
     steps and their names, twin names, Datum planes at an angle and
@@ -105,6 +105,23 @@ Builds on: the CRDT log of the `project` crate, attachments
     args and drafts read unchanged. An assembly joint can hold a gear's
     name too, but the project then holds the part's log, so an older build
     refuses it by its modeling version.
+  - 3, only the Assembly module: `Joint::together`, left out of the file
+    while it is off, and the change `SetTogether`. A joint saved without it
+    keeps the loop solve of version 2 for its whole assembly. Version 2
+    args and drafts read unchanged.
+  - 4, only the Assembly module: `Instance::flexible`, left out of the file
+    for a rigid instance, and the changes `SetFlexible`, on or off, and
+    `SetPosition`, one number of one joint. An instance saved
+    without it is rigid, as before. `Snap::turned`, how the frame of a
+    joint's snap is turned against the one its geometry gives, left out
+    while nothing is. `Make flexible` and `Make rigid` write it
+    (`assembly.md` section 12) with the changes `SetFirst` and `SetSecond`,
+    computed beforehand, so replaying asks the kernel nothing. Version 3
+    args and drafts read unchanged.
+  - 5, only the Assembly module: `Assembly::motion_links`, left out of the
+    file while there are none, the changes `AddMotionLink`,
+    `EditMotionLink` and `RemoveMotionLink`, and the draft of a motion
+    link. Version 4 args and drafts read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -475,6 +492,11 @@ promise covers more than the bytes:
   replays that (section 13), so only changes written before solve again.
   They solve with the `libm` crate, pinned to one version in `Cargo.toml`,
   so a `libm` update changes how old changes replay and is a format change.
+  An assembly solved together (`Joint::together`) closes its loops on every
+  build from the stored placements, angles and offsets, so where a loop
+  closes is covered as well, also after a part of it changed. The baseline
+  `four-bar-together` holds one that has to be solved and that a limit
+  stops.
 - The teeth of a Gear: `gear_tooth.rs` works the outline out from the
   saved numbers with `libm` and a fixed number of steps, to the same bits
   on every platform (`gear.md`, The tooth). Another curve is another
@@ -549,11 +571,13 @@ message:
   a sketch length bound to a parameter that was changed and then deleted
   with its value (`settled-sketch`), the same for a sketch angle
   (`settled-angle`), sketch offsets of a rectangle by
-  a parameter, a circle and a slot (`sketch-offset`), four assemblies whose
-  joints close a loop, two that have to be solved (`four-bar`,
-  `slider-crank`), one that already holds (`door-on-two-hinges`) and one
-  that can't hold (`joint-conflict`) and a part with gears on every kind of
-  center (`gears`), all in
+  a parameter, a circle and a slot (`sketch-offset`), five assemblies whose
+  joints close a loop, three that have to be solved (`four-bar`,
+  `slider-crank` and, solved together, `four-bar-together`), one that
+  already holds (`door-on-two-hinges`) and one that can't hold
+  (`joint-conflict`), a door assembly placed shut and, flexible, open in a
+  kitchen that is placed flexible itself (`flexible-door`) and a part with
+  gears on every kind of center (`gears`), all in
   `tests/data/baselines/`, read
   as Import reads them and build every step of every part (error, warnings,
   bodies, solids, faces, edges, vertices, volume, bounds) and every
@@ -621,8 +645,8 @@ message:
   with its line in the branch list, an import back, a copy of a document)
   opens, shows what it was written to show and saves back to the same
   bytes.
-- `crates/cadara/tests/format_upgrade.rs`: every baseline, a `.cadara`
-  export of version 1, opens and saves as version 2 with its entries and
+- `crates/cadara/tests/format_upgrade.rs`: every baseline of version 1, a
+  `.cadara` export, opens and saves as version 2 with its entries and
   view unchanged and without the open branch and the clock in the body.
 - `crates/project/tests/history_semantics/`: the tests of
   `history-semantics.md` run each scenario against the real stored form

@@ -12,7 +12,8 @@ use workspace_kit::history::Cancelled;
 use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
 use assembly_module::build::BuiltAssembly;
 use assembly_module::joint::{Joint, JointChange};
-use assembly_module::session::{AssemblyDraft, AssemblySession, DraftItem, SessionChange};
+use assembly_module::motion_link::{MotionLink, MotionLinkChange};
+use assembly_module::session::{AssemblyDraft, AssemblySession, DraftItem, Items, SessionChange};
 use assembly_module::tool::joint::JointDialog;
 use assembly_module::tool::ItemTool;
 use assembly_module::user_data::UserChange;
@@ -54,7 +55,15 @@ impl AssemblyWorkspace {
     pub(crate) fn draft_joint<'v>(cx: &ViewCx<'v>) -> Option<&'v Joint> {
         match &Self::draft(cx)?.draft.item {
             DraftItem::Joint(joint) => Some(joint),
-            DraftItem::Instance(_) => None,
+            DraftItem::Instance(_) | DraftItem::MotionLink(_) => None,
+        }
+    }
+
+    /// The drafted motion link, `None` while no Motion link dialog is open.
+    pub(crate) fn draft_link<'v>(cx: &ViewCx<'v>) -> Option<&'v MotionLink> {
+        match &Self::draft(cx)?.draft.item {
+            DraftItem::MotionLink(link) => Some(link),
+            DraftItem::Instance(_) | DraftItem::Joint(_) => None,
         }
     }
 
@@ -62,28 +71,31 @@ impl AssemblyWorkspace {
     pub(crate) fn draft_instance<'v>(cx: &ViewCx<'v>) -> Option<&'v Instance> {
         match &Self::draft(cx)?.draft.item {
             DraftItem::Instance(instance) => Some(instance),
-            DraftItem::Joint(_) => None,
+            DraftItem::Joint(_) | DraftItem::MotionLink(_) => None,
         }
     }
 
     /// The instances as the view shows them, the drafted one in its place.
     pub(crate) fn instances(cx: &ViewCx<'_>) -> Vec<Instance> {
-        let mut instances = Self::assembly(cx).instances().to_vec();
-        let mut joints = Vec::new();
-        if let Some(draft) = Self::draft(cx) {
-            draft.splice_into(&mut instances, &mut joints);
-        }
-        instances
+        Self::items(cx).instances
     }
 
     /// The joints as the view shows them, the drafted one in its place.
     pub(crate) fn joints(cx: &ViewCx<'_>) -> Vec<Joint> {
-        let mut joints = Self::assembly(cx).joints().to_vec();
-        let mut instances = Vec::new();
+        Self::items(cx).joints
+    }
+
+    /// The motion links as the view shows them, the drafted one in its place.
+    pub(crate) fn motion_links(cx: &ViewCx<'_>) -> Vec<MotionLink> {
+        Self::items(cx).motion_links
+    }
+
+    fn items(cx: &ViewCx<'_>) -> Items {
+        let mut items = Items::of(Self::assembly(cx));
         if let Some(draft) = Self::draft(cx) {
-            draft.splice_into(&mut instances, &mut joints);
+            draft.splice_into(&mut items);
         }
-        joints
+        items
     }
 
     /// The assembly as this session shows it, with its errors and which parts its joints moved.
@@ -132,7 +144,7 @@ impl AssemblyWorkspace {
         Self::commit(cx, |data, cb| data.apply_persistent(tx, cb));
     }
 
-    /// Keeps the names of the assembly's parts and joints for the Undo tip once they are deleted.
+    /// Keeps the names of the assembly's parts, joints and motion links for the Undo tip once they are deleted.
     pub(crate) fn remember_names(cx: &mut Cx<'_>) {
         let read = cx.read();
         let assembly = Self::assembly(&read);
@@ -141,6 +153,7 @@ impl AssemblyWorkspace {
             .iter()
             .map(|i| (i.id, instance_name(read.view, assembly.instances(), i.id)))
             .chain(assembly.joints().iter().map(|j| (j.id, j.name.clone())))
+            .chain((assembly.motion_links().iter()).map(|l| (l.id, l.name.clone())))
             .chain(
                 assembly
                     .parts()
@@ -151,7 +164,7 @@ impl AssemblyWorkspace {
         cx.shared.deleted_names.extend(names);
     }
 
-    /// Deletes a part or joint with `tx`, keeping its name for the Undo tip.
+    /// Deletes a part, joint or motion link with `tx`, keeping its name for the Undo tip.
     pub(crate) fn commit_delete(cx: &mut Cx<'_>, tx: AssemblyTransaction) {
         Self::remember_names(cx);
         Self::commit_tx(cx, tx);
@@ -225,7 +238,9 @@ impl AssemblyWorkspace {
         if Self::draft(&cx.read()).is_none() || edits.is_empty() {
             return;
         }
-        let writes = Self::tool(&cx.read()).edit(&mut self.batch, batch, edits);
+        let read = cx.read();
+        let built = self.built(&read);
+        let writes = Self::tool(&read).edit(&mut self.batch, batch, edits, built.as_deref());
         Self::commit_writes(cx, writes);
         self.end_preview_hold(cx);
     }
@@ -289,13 +304,25 @@ impl AssemblyWorkspace {
 
     /// Why the draft can't be accepted yet, `None` when Accept works.
     pub(crate) fn accept_blocker(&self, cx: &ViewCx<'_>) -> Option<String> {
-        if self.has_invalid_number(cx) || self.has_invalid_override(cx) {
+        if self.has_invalid_number(cx)
+            || self.has_invalid_override(cx)
+            || self.has_invalid_position(cx)
+        {
             return Some(String::new());
         }
         match &Self::draft(cx)?.draft.item {
             DraftItem::Instance(_) => None,
             DraftItem::Joint(_) => self.joint_blocker(cx),
+            DraftItem::MotionLink(_) => self.link_blocker(cx),
         }
+    }
+
+    /// The build of the assembly as it is now, `None` while it is not built yet. Stops an
+    /// animation, whose parts do not stand where their joints hold them.
+    pub(crate) fn standing(&mut self, cx: &mut Cx<'_>) -> Option<Arc<BuiltAssembly>> {
+        self.stop_animation(cx);
+        let landed = self.cache.shown_landed(cx.view, self.data);
+        self.built(&cx.read()).filter(|_| landed)
     }
 
     /// Commits the draft as one undo step and closes its dialog.
@@ -306,7 +333,8 @@ impl AssemblyWorkspace {
         if self.accept_blocker(&cx.read()).is_some() {
             return;
         }
-        let writes = Self::tool(&cx.read()).accept();
+        let built = self.standing(cx);
+        let writes = Self::tool(&cx.read()).accept(built.as_deref());
         let id = draft.draft.item.id();
         self.close_dialog_state(cx);
         cx.shared.preview_guards.forget(cx.path, cx.data);
@@ -366,11 +394,14 @@ impl AssemblyWorkspace {
         Self::commit(cx, |data, cb| kept.reopen(data, false, cb));
         self.reopened = Self::draft(&cx.read()).cloned();
         self.numbers = numbers;
-        let empty = Self::draft_joint(&cx.read()).and_then(|joint| {
-            [SnapField::First, SnapField::Second]
-                .into_iter()
-                .find(|field| field.snap(joint).is_none())
-        });
+        let empty = [SnapField::First, SnapField::Second]
+            .into_iter()
+            .find(|field| {
+                let read = cx.read();
+                let snap = Self::draft_joint(&read).is_some_and(|j| field.snap(j).is_none());
+                snap || Self::draft_link(&read)
+                    .is_some_and(|l| l.motion.sides[field.index()].is_none())
+            });
         if let Some(field) = empty {
             self.activate_field(&cx.read(), field);
         }
@@ -389,6 +420,8 @@ impl AssemblyWorkspace {
         self.offset_box = None;
         self.typed_overrides.clear();
         self.typed_override = None;
+        self.typed_positions.clear();
+        self.typed_position = None;
         self.batch.end();
         self.joint_dialog = JointDialog::default();
         self.deactivate_field(&cx.read());
@@ -401,6 +434,7 @@ impl AssemblyWorkspace {
             self.numbers.clear();
             self.offset_box = None;
             self.typed_overrides.clear();
+            self.typed_positions.clear();
             self.end_preview_hold(cx);
             if let Some(field) = self.field {
                 self.activate_field(&cx.read(), field);
@@ -449,20 +483,45 @@ impl AssemblyWorkspace {
                 .map(|j| (j.id, j.name.clone(), j.clone()))
                 .collect()
         };
+        let links = |assembly: &Assembly| -> Vec<_> {
+            let links = assembly.motion_links().iter();
+            links.map(|l| (l.id, l.name.clone(), l.clone())).collect()
+        };
         let undo = !redo;
-        workspace_kit::history::change_notice(
-            undo,
-            &instances(&view_before, &before),
-            &instances(cx.view, after),
-        )
-        .or_else(|| workspace_kit::history::change_notice(undo, &joints(&before), &joints(after)))
-        .or_else(|| workspace_kit::history::rename_notice(undo, &view_before, cx.view, cx.data))
-        .or_else(|| {
-            reached
-                .filter(|_| after.parameters() != before.parameters())
-                .map(|name| workspace_kit::history::reached_notice(undo, &name))
-        })
-        .or_else(|| (*after != before).then(|| workspace_kit::history::last_change_notice(undo)))
+        let parts = || {
+            workspace_kit::history::change_notice(
+                undo,
+                &instances(&view_before, &before),
+                &instances(cx.view, after),
+            )
+        };
+        let joints =
+            || workspace_kit::history::change_notice(undo, &joints(&before), &joints(after));
+        let links = || workspace_kit::history::change_notice(undo, &links(&before), &links(after));
+        // A new or edited joint also stores where it puts the parts, and a motion link where it
+        // puts both, so they name the change first only when one came or went.
+        let part_ids = |assembly: &Assembly| -> Vec<Uuid> {
+            assembly.instances().iter().map(|i| i.id).collect()
+        };
+        let joint_ids =
+            |assembly: &Assembly| -> Vec<Uuid> { assembly.joints().iter().map(|j| j.id).collect() };
+        let notice = if part_ids(&before) != part_ids(after) {
+            parts()
+        } else if joint_ids(&before) == joint_ids(after) {
+            links().or_else(joints).or_else(parts)
+        } else {
+            joints()
+        };
+        notice
+            .or_else(|| workspace_kit::history::rename_notice(undo, &view_before, cx.view, cx.data))
+            .or_else(|| {
+                reached
+                    .filter(|_| after.parameters() != before.parameters())
+                    .map(|name| workspace_kit::history::reached_notice(undo, &name))
+            })
+            .or_else(|| {
+                (*after != before).then(|| workspace_kit::history::last_change_notice(undo))
+            })
     }
 
     /// The part, joint or change Undo, or Redo for `redo`, would reach, as its tip names it.
@@ -499,6 +558,11 @@ impl AssemblyWorkspace {
                 .joint(id)
                 .map_or_else(|| deleted(id, "a joint"), |j| j.name.clone())
         };
+        let link = |id: Uuid| {
+            assembly
+                .motion_link(id)
+                .map_or_else(|| deleted(id, "a motion link"), |l| l.name.clone())
+        };
         let moved_out = |data: DataId| {
             changes.iter().any(
                 |c| matches!(c, project::Change::CreateDocument { primary, .. } if *primary == data),
@@ -513,6 +577,10 @@ impl AssemblyWorkspace {
             }
             | T::EditJoint {
                 change: JointChange::Rename(name),
+                ..
+            }
+            | T::EditMotionLink {
+                change: MotionLinkChange::Rename(name),
                 ..
             }
             | T::RenameInlinePart { name, .. } => Some(workspace_kit::history::renaming(name)),
@@ -554,6 +622,14 @@ impl AssemblyWorkspace {
         })
         .or_else(|| {
             named(&|t| match t {
+                T::AddMotionLink(added) => Some(added.name.clone()),
+                T::EditMotionLink { id, .. } => Some(format!("editing {}", link(*id))),
+                T::RemoveMotionLink(id) => Some(workspace_kit::history::deleting(&link(*id))),
+                _ => None,
+            })
+        })
+        .or_else(|| {
+            named(&|t| match t {
                 T::EditInstance {
                     id,
                     change: InstanceChange::SetGrounded(grounded),
@@ -571,12 +647,50 @@ impl AssemblyWorkspace {
         })
         .or_else(|| {
             named(&|t| match t {
-                T::EditInstance {
-                    id,
-                    change: InstanceChange::SetPlacement(_),
-                } => Some(workspace_kit::history::moving(&part(*id))),
+                T::EditJoint {
+                    change: JointChange::SetTogether(_),
+                    ..
+                } => Some("solving joints together".into()),
                 _ => None,
             })
+        })
+        .or_else(|| {
+            named(&|t| match t {
+                T::EditInstance {
+                    id,
+                    change: InstanceChange::SetFlexible(flexible),
+                } => Some(format!(
+                    "making {} {}",
+                    part(*id),
+                    if *flexible { "flexible" } else { "rigid" }
+                )),
+                _ => None,
+            })
+        })
+        .or_else(|| {
+            // A joint of this assembly moves those inside with it.
+            let own = |t: &&&T| matches!(t, T::EditJoint { .. });
+            let moved = (transactions.iter().take_while(|t| !own(t))).filter_map(|t| match t {
+                T::EditInstance {
+                    id,
+                    change: InstanceChange::SetPosition(to),
+                } => Some((*id, to)),
+                _ => None,
+            });
+            let (id, _) = moved.clone().next()?;
+            let (set, reset): (Vec<_>, Vec<_>) =
+                moved.map(|(_, to)| to).partition(|to| to.value.is_some());
+            // The rest of a loop may stand elsewhere once one of its joints is back.
+            let one = (reset.first()).filter(|first| {
+                (reset.iter()).all(|to| (&to.path, to.joint) == (&first.path, first.joint))
+            });
+            if one.is_none() && !set.is_empty() {
+                return Some(format!("moving parts of {}", part(id)));
+            }
+            let reset = one
+                .and_then(|to| Self::joint_inside(cx, assembly.instance(id)?, &to.path, to.joint))
+                .unwrap_or_else(|| "joints".into());
+            Some(format!("resetting {reset} of {}", part(id)))
         })
         .or_else(|| {
             let id = transactions.iter().find_map(|t| match t {
@@ -603,6 +717,15 @@ impl AssemblyWorkspace {
                 _ => "editing",
             };
             Some(format!("{verb} {}", joint(id)))
+        })
+        .or_else(|| {
+            named(&|t| match t {
+                T::EditInstance {
+                    id,
+                    change: InstanceChange::SetPlacement(_),
+                } => Some(workspace_kit::history::moving(&part(*id))),
+                _ => None,
+            })
         })
         .or_else(|| {
             named(&|t| match t {
@@ -643,6 +766,7 @@ impl AssemblyWorkspace {
 pub fn draft_name(view: &ProjectView, draft: &AssemblyDraft) -> String {
     match &draft.draft.item {
         DraftItem::Joint(joint) => joint.name.clone(),
+        DraftItem::MotionLink(link) => link.name.clone(),
         DraftItem::Instance(instance) => {
             instance_name(view, std::slice::from_ref(instance), instance.id)
         }

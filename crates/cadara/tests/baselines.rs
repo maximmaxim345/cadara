@@ -434,6 +434,17 @@ fn four_bar_closed_by_its_last_joint_builds_as_recorded() {
 }
 
 #[test]
+fn four_bar_solved_together_closes_within_a_limit_as_recorded() {
+    check("four-bar-together");
+}
+
+/// One door assembly placed twice, shut as in its document and open for a flexible placement.
+#[test]
+fn a_flexible_door_stands_open_beside_a_shut_one_as_recorded() {
+    check("flexible-door");
+}
+
+#[test]
 fn gears_on_every_kind_of_center_build_as_recorded() {
     check("gears");
 }

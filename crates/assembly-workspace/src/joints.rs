@@ -1,5 +1,6 @@
 //! Joints between instances: picking their snaps in the view, the face an
-//! edge snap sits on, and what the Joint dialog says about them.
+//! edge snap sits on, and what the Joint dialog says about them. The joint fields of the Motion
+//! link dialog pick by the same field state.
 
 use crate::dialogs::{edit_joint, Number, LIMITS};
 use crate::{AssemblyWorkspace, Cx, ViewCx};
@@ -52,17 +53,13 @@ const fn snap_edge(snap: &Snap) -> Option<&TopoRef> {
     }
 }
 
-/// The faces of `instance`'s source that touch `edge`, as references in the source's names.
+/// The faces of `instance`'s source that touch the stored `edge`, as an instance stores them.
 fn faces_along(model: &BuiltModel, instance: Uuid, edge: &TopoRef) -> Vec<TopoRef> {
-    let Some(source) = model
-        .occurrences
-        .iter()
-        .find(|o| o.id == instance)
-        .map(|o| &o.source)
-    else {
+    let Some(part) = model.occurrences.iter().find(|o| o.id == instance) else {
         return Vec::new();
     };
-    let Some(edge) = source.names.resolve_single(edge) else {
+    let source = &part.source;
+    let Some(edge) = source.names.resolve_single(&part.placed_reference(edge)) else {
         return Vec::new();
     };
     source
@@ -70,6 +67,7 @@ fn faces_along(model: &BuiltModel, instance: Uuid, edge: &TopoRef) -> Vec<TopoRe
         .faces()
         .filter(|f| f.edges().any(|e| Shape::from_edge(&e).is_same(edge)))
         .filter_map(|f| source.names.reference(&Shape::from_face(&f), &source.shape))
+        .map(|face| part.stored_reference(&face))
         .collect()
 }
 
@@ -112,8 +110,13 @@ impl AssemblyWorkspace {
         self.joint_dialog.axis_chosen = true;
     }
 
-    /// Sends snap picks in the view to `field`, the draft's own snaps showing as markers.
+    /// Sends snap picks in the view to `field`, the draft's own snaps showing as markers. A joint
+    /// field of a motion link takes the parts the view selects.
     pub(crate) fn activate_field(&mut self, cx: &ViewCx<'_>, field: SnapField) {
+        if Self::draft_link(cx).is_some() {
+            self.field = Some(field);
+            return;
+        }
         let Some(joint) = Self::draft_joint(cx) else {
             return;
         };
@@ -167,7 +170,10 @@ impl AssemblyWorkspace {
 
     /// Takes a snap clicked in the view into the active field, then moves on to the empty one.
     pub(crate) fn sync_field(&mut self, cx: &mut Cx<'_>) {
-        let Some(field) = self.field else {
+        let Some(field) = self
+            .field
+            .filter(|_| Self::draft_link(&cx.read()).is_none())
+        else {
             return;
         };
         let Some(joint) = Self::draft_joint(&cx.read()).cloned() else {
@@ -214,10 +220,11 @@ impl AssemblyWorkspace {
             }
         } else {
             // A click on the field's own marker picks its snap again, so a snap saved before
-            // `Snap::oriented` reads the face normal from then on. Other markers unpick nothing.
+            // `Snap::oriented` reads the face normal from then on, and a turned one the frame of
+            // its geometry. Other markers unpick nothing.
             let picked_again = field.snap(&joint).filter(|stored| {
                 clicked.is_none()
-                    && !stored.oriented
+                    && (!stored.oriented || stored.turned.is_some())
                     && model
                         .as_deref()
                         .and_then(|m| SnapPick::of(stored, m))
@@ -229,6 +236,7 @@ impl AssemblyWorkspace {
             };
             let change = field.change(Some(Snap {
                 oriented: true,
+                turned: None,
                 ..stored.clone()
             }));
             vec![edit_joint(&joint, change)]
@@ -245,10 +253,14 @@ impl AssemblyWorkspace {
 
     /// Empties `field` and picks into it.
     pub(crate) fn clear_snap(&mut self, cx: &mut Cx<'_>, field: SnapField) {
-        if Self::draft_joint(&cx.read()).is_none() {
+        let read = cx.read();
+        let edits = if Self::draft_link(&read).is_some() {
+            Self::tool(&read).clear_linked(field.index())
+        } else if Self::draft_joint(&read).is_some() {
+            Self::tool(&read).clear_snap(field)
+        } else {
             return;
-        }
-        let edits = Self::tool(&cx.read()).clear_snap(field);
+        };
         self.edit_draft(cx, None, edits);
         self.activate_field(&cx.read(), field);
     }
@@ -273,6 +285,7 @@ impl AssemblyWorkspace {
         };
         let snap = Snap {
             on: Some(other),
+            turned: None,
             ..snap
         };
         self.edit_draft(cx, None, vec![edit_joint(&joint, field.change(Some(snap)))]);
@@ -313,7 +326,9 @@ impl AssemblyWorkspace {
             *n != number.limited() && (!LIMITS.contains(n) || n.limited() != number.limited())
         });
         if bound.take().is_none() {
-            *bound = number.limited().get(&item);
+            *bound = self
+                .closing_value(&cx.read(), number.limited())
+                .or_else(|| number.limited().get(&item));
             self.number_target = Some(number);
         } else if self.number_target == Some(number) {
             self.number_target = None;
@@ -385,20 +400,11 @@ impl AssemblyWorkspace {
         let index = faces_along(&model, snap.instance, snap_edge(snap)?)
             .iter()
             .position(|face| face.name == on.name)?;
-        let source = &model
-            .occurrences
-            .iter()
-            .find(|o| o.id == snap.instance)?
-            .source;
-        let normal = modeling_module::snap::frame_at(
-            &source.names,
-            &source.shape,
-            &snap.at,
-            snap.on.as_ref(),
-            snap.face_normal(),
-        )
-        .ok()
-        .map(|frame| frame * nalgebra::Vector3::z());
+        let part = (model.occurrences.iter()).find(|o| o.id == snap.instance)?;
+        let normal = snap
+            .frame_on(part)
+            .ok()
+            .map(|frame| part.placement.inverse() * frame * nalgebra::Vector3::z());
         Some(normal.map_or_else(
             || format!("face {}", index + 1),
             |n| format!("the {} face", facing(n)),
@@ -437,8 +443,13 @@ impl AssemblyWorkspace {
                 Self::commit_session(cx, SessionChange::SetDraftPreview(!picking));
             }
         }
+        let link = Self::draft_link(&cx.read()).cloned().or_else(|| {
+            let hovered = self.hovered_joint?;
+            Self::assembly(&cx.read()).motion_link(hovered).cloned()
+        });
         let outlined: Vec<Uuid> = match (Self::draft_joint(&cx.read()), self.hovered_joint) {
             (Some(joint), _) => self.moved_by(&cx.read(), joint.id).into_iter().collect(),
+            _ if link.is_some() => link.map_or_default(|link| self.linked_parts(&cx.read(), &link)),
             (None, Some(hovered)) => {
                 Self::assembly(&cx.read())
                     .joint(hovered)

@@ -16,12 +16,15 @@ mod export;
 mod in_place;
 mod inline;
 mod joints;
+mod links;
 mod offset_box;
 mod overlay;
 mod overrides;
 mod panels;
 mod parameters;
 mod picker;
+mod placed;
+mod positions;
 mod suggestions;
 
 pub use boundary::{Message, PickerMessage, OPEN_DIALOG_TIP};
@@ -73,13 +76,17 @@ pub struct AssemblyWorkspace {
     typed_overrides: BTreeMap<Uuid, String>,
     /// The parameter field typed into since it took the focus, whose Enter keeps the value.
     typed_override: Option<Uuid>,
+    /// Text typed into the open dialog's fields of a flexible instance's joints.
+    typed_positions: BTreeMap<positions::Position, String>,
+    /// The joint field with the focus, and whether it was typed into since it took it.
+    typed_position: Option<(positions::Position, bool)>,
     /// The field the newest draft undo step groups typing in, extended while it continues.
     batch: module::tool::Batches<dialogs::Batch>,
     /// The joint's angle and offset from before the batch typing a limit began.
     limit_start: Option<(f64, [f64; 3])>,
-    /// Joint row under the pointer, whose snaps and parts show.
+    /// Joint row under the pointer, whose snaps and parts show, or motion link row.
     hovered_joint: Option<Uuid>,
-    /// Joint row selected by a press, while the view selects nothing.
+    /// Joint or motion link row selected by a press, while the view selects nothing.
     selected_joint: Option<Uuid>,
     /// The saved camera of a newly shown assembly still waits to be shown.
     restore_pending: bool,
@@ -100,6 +107,8 @@ pub struct AssemblyWorkspace {
     joined_fit: bool,
     /// Where the parts were placed before an undo or redo, so the view brings the parts it placed elsewhere into view once they build.
     history_fit: Option<Vec<(Uuid, nalgebra::Isometry3<f64>)>>,
+    /// The live drag of a part through the loops that hold it.
+    linkage: Option<drag::LinkageDragged>,
     /// The joints playing through their motion.
     animation: Option<animation::Animation>,
     params: parameters::ParamsUi,
@@ -128,6 +137,8 @@ impl AssemblyWorkspace {
             focused_number: None,
             typed_overrides: BTreeMap::new(),
             typed_override: None,
+            typed_positions: BTreeMap::new(),
+            typed_position: None,
             batch: module::tool::Batches::default(),
             limit_start: None,
             hovered_joint: None,
@@ -140,6 +151,7 @@ impl AssemblyWorkspace {
             joined_fit: false,
             history_fit: None,
             handle_draft: None,
+            linkage: None,
             animation: None,
             params: parameters::ParamsUi::default(),
         }
@@ -166,6 +178,6 @@ pub struct Shared {
     pub joint_intro_dismissed: bool,
     /// Drafts whose preview crashed the app or still waits for its first drawn build, shared with the Part workspace.
     pub preview_guards: workspace_kit::ui::recovery::PreviewGuards,
-    /// Names of the parts and joints this session deleted, by id, for the Undo tip that brings them back.
+    /// Names of the parts, joints and motion links this session deleted, by id, for the Undo tip that brings them back.
     pub deleted_names: std::collections::HashMap<Uuid, String>,
 }

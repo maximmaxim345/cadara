@@ -17,9 +17,8 @@ views, `modeling-module` inserts and joints as they are today, drafts
 manipulator UX that stays.
 
 Editing a part in place with the rest of the assembly dimmed is in
-`edit-in-place.md`. Not in 0.1: flexible sub-assemblies,
-drawings, parameters in assemblies (see question 2), importing STEP
-assemblies as Assembly documents.
+`edit-in-place.md`. Not in 0.1: drawings, parameters in assemblies (see
+question 2), importing STEP assemblies as Assembly documents.
 
 ## Before this spec
 
@@ -270,8 +269,9 @@ pub struct BuiltAssembly {
 - Sub-assemblies: an instance whose source is an Assembly's primary data
   takes that assembly's built `model` as one rigid part (its own joints
   solved, then frozen). Joints in the outer assembly may snap onto any face
-  of it, the names chain through the inner instance ids. Flexible
-  sub-assemblies come later. `InstanceTarget::Body` is only for parts.
+  of it, the names chain through the inner instance ids. An instance made
+  flexible takes the model built with joint values of its own
+  (`assembly.md` section 12). `InstanceTarget::Body` is only for parts.
 - The first instance of an assembly is grounded on creation (assembly.md
   decision 2, with the toast offering Unground).
 

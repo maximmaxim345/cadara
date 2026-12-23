@@ -1,4 +1,4 @@
-//! The handles of an assembly part placed by one joint: a turn arc with a knob about the
+//! The handles of an assembly part that moves by a joint: a turn arc with a knob about the
 //! joint axis and an arrow along it, for the motion the joint leaves.
 
 use super::camera::Camera;
@@ -195,7 +195,7 @@ pub(super) fn grab_joint_handle(
         return false;
     };
     let mut drag = PartDrag::new(
-        handles.instance,
+        vec![handles.instance],
         handles.motion,
         grab,
         &state.view.camera,

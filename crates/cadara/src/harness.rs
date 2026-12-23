@@ -495,6 +495,30 @@ impl WorkspaceHarness {
         self.settle();
     }
 
+    /// Applies `change` to the assembly on screen outside the workspace, as another person's
+    /// change arrives.
+    ///
+    /// # Panics
+    /// Panics when the data on screen is no assembly or the change does not apply.
+    pub fn change_assembly(&mut self, change: assembly_module::assembly::AssemblyTransaction) {
+        let assembly = self
+            .view
+            .open_data_by_id::<assembly_module::AssemblyModule>(self.data)
+            .expect("the data on screen is an assembly");
+        let mut cb = project::ChangeBuilder::from(&assembly);
+        assembly.apply_persistent(change, &mut cb);
+        self.project
+            .apply_changes(cb, &self.reg)
+            .expect("the change applies");
+        self.view = Arc::new(
+            self.project
+                .create_view(&self.reg)
+                .expect("modules are registered"),
+        );
+        self.refresh();
+        self.settle();
+    }
+
     /// Presses the character `key` no widget takes, which runs the workspace's shortcut for it.
     pub fn key(&mut self, key: &str) {
         let key = iced::keyboard::Key::Character(key.into());
@@ -1418,15 +1442,27 @@ impl ShellHarness {
     /// # Panics
     /// Panics when no tab is on screen.
     pub fn click_view(&mut self, at: iced::Point) {
+        self.drag_view(&[at, iced::Point::new(at.x + 1.0, at.y)]);
+    }
+
+    /// Presses the left button in the view of the tab on screen at the first of `points`, moves
+    /// over the others and releases it at the last, running what the view asks.
+    ///
+    /// # Panics
+    /// Panics when no tab is on screen or `points` is empty.
+    pub fn drag_view(&mut self, points: &[iced::Point]) {
         use iced::mouse::{Button, Event};
         let bounds = iced::Rectangle::with_size(self.app.window);
-        let moved = iced::Point::new(at.x + 1.0, at.y);
-        for (event, cursor) in [
-            (Event::CursorMoved { position: at }, at),
-            (Event::ButtonPressed(Button::Left), at),
-            (Event::CursorMoved { position: moved }, moved),
-            (Event::ButtonReleased(Button::Left), moved),
-        ] {
+        let moved = |position: iced::Point| (Event::CursorMoved { position }, position);
+        let [first, rest @ ..] = points else {
+            panic!("a drag starts somewhere");
+        };
+        let last = rest.last().unwrap_or(first);
+        let events = [moved(*first), (Event::ButtonPressed(Button::Left), *first)]
+            .into_iter()
+            .chain(rest.iter().copied().map(moved))
+            .chain([(Event::ButtonReleased(Button::Left), *last)]);
+        for (event, cursor) in events {
             let changed = self
                 .app
                 .tab()
@@ -1443,6 +1479,17 @@ impl ShellHarness {
             }
         }
         self.frame();
+    }
+
+    /// Where the camera of the tab on screen shows the world point `at` in millimeters.
+    ///
+    /// # Panics
+    /// Panics when no tab is on screen or the point lies behind the camera.
+    #[must_use]
+    pub fn on_screen(&self, at: [f64; 3]) -> iced::Point {
+        let tab = self.app.tab().expect("a tab is on screen");
+        crate::debug_driver::on_screen(&tab.viewport, at)
+            .unwrap_or_else(|e| panic!("where {at:?}: {e}"))
     }
 
     /// The height along Z of what the view of the tab on screen draws of its own model: its

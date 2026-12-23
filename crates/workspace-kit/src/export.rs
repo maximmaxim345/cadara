@@ -117,9 +117,9 @@ pub fn assembly_product(
     let assembly = view
         .open_data_by_id::<assembly_module::AssemblyModule>(data)
         .ok_or(ExportError::Empty)?;
-    let mut instances = assembly.persistent.instances().to_vec();
+    let mut items = assembly_module::session::Items::of(assembly.persistent);
     if let Some(draft) = &assembly.session_data.draft {
-        draft.splice_into(&mut instances, &mut Vec::new());
+        draft.splice_into(&mut items);
     }
     let name = view
         .owner_of(data)
@@ -127,7 +127,7 @@ pub fn assembly_product(
         .map_or_else(|| "Untitled".into(), |d| d.name().into_owned());
     let placed = placed(
         view,
-        &instances,
+        &items.instances,
         &built.model.occurrences,
         &assembly.session_data.hidden,
     );

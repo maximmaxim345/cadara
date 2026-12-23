@@ -1,8 +1,9 @@
 //! The dialogs of an open draft: Insert and Move with the placement fields,
-//! and Joint with its snaps, motion and axis.
+//! Joint with its snaps, motion and axis, and the numbers of a Motion link.
 
 use crate::boundary::{turned_about, DraftMessage, Message};
 use crate::joints::SnapField;
+use crate::links::link_prompt;
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
 
@@ -29,6 +30,10 @@ pub enum Number {
     MaxAngle,
     MinOffset,
     MaxOffset,
+    /// How far a joint of a motion link turns while the other one moves its own.
+    PerAngle(SnapField),
+    /// How far a joint of a motion link slides while the other one moves its own.
+    PerOffset(SnapField),
 }
 
 /// What one draft undo step groups.
@@ -37,9 +42,14 @@ pub enum Batch {
     Typing(Number),
     /// Typing into the field of a parameter, by its id.
     Override(uuid::Uuid),
+    /// Typing into the field of a flexible instance's joint, by its place in the dialog.
+    Position(usize),
     /// One drag of the manipulator.
     Drag,
 }
+
+/// How far off, in degrees and millimeters, a joint still counts as standing at its value.
+pub const FOLLOWED: f64 = 1e-6;
 
 /// The joint limits in dialog order.
 pub const LIMITS: [Number; 4] = [
@@ -65,6 +75,14 @@ pub const UNITS: Units = Units {
 };
 
 impl Number {
+    /// How far the joint in `field` of a motion link moves by its angle or offset, `number`.
+    pub const fn per(field: SnapField, number: assembly_module::number::Number) -> Self {
+        match number {
+            assembly_module::number::Number::Offset => Self::PerOffset(field),
+            _ => Self::PerAngle(field),
+        }
+    }
+
     pub const fn label(self) -> &'static str {
         match self {
             Self::Position(0) => "X",
@@ -79,15 +97,25 @@ impl Number {
             Self::MaxAngle => "Maximum angle",
             Self::MinOffset => "Minimum offset",
             Self::MaxOffset => "Maximum offset",
+            Self::PerAngle(SnapField::First) => "Joint 1 turns",
+            Self::PerAngle(SnapField::Second) => "Joint 2 turns",
+            Self::PerOffset(SnapField::First) => "Joint 1 slides",
+            Self::PerOffset(SnapField::Second) => "Joint 2 slides",
         }
     }
 
     pub(crate) const fn unit(self) -> Unit {
         match self {
-            Self::Position(_) | Self::Offset | Self::MinOffset | Self::MaxOffset => {
-                Unit::Millimeter
-            }
-            Self::Rotation(_) | Self::Angle | Self::MinAngle | Self::MaxAngle => Unit::Degree,
+            Self::Position(_)
+            | Self::Offset
+            | Self::MinOffset
+            | Self::MaxOffset
+            | Self::PerOffset(_) => Unit::Millimeter,
+            Self::Rotation(_)
+            | Self::Angle
+            | Self::MinAngle
+            | Self::MaxAngle
+            | Self::PerAngle(_) => Unit::Degree,
         }
     }
 
@@ -102,6 +130,13 @@ impl Number {
                         .into_iter()
                         .filter(|n| n.limits(joint.kind) && n.get(item).is_some()),
                 )
+                .collect(),
+            DraftItem::MotionLink(link) => [SnapField::First, SnapField::Second]
+                .into_iter()
+                .filter_map(|field| {
+                    let side = link.motion.sides[field.index()]?;
+                    Some(Self::per(field, side.number))
+                })
                 .collect(),
         }
     }
@@ -126,7 +161,8 @@ impl Number {
         })
     }
 
-    /// The number of the stored item this field types, which takes an expression, `None` for a limit.
+    /// The number of the stored item this field types, which takes an expression, `None` for a limit
+    /// or a number of a motion link.
     pub const fn bound(self) -> Option<assembly_module::number::Number> {
         use assembly_module::number::Number as Bound;
         Some(match self {
@@ -134,7 +170,12 @@ impl Number {
             Self::Rotation(i) => Bound::Rotation(i),
             Self::Offset => Bound::Offset,
             Self::Angle => Bound::Angle,
-            Self::MinAngle | Self::MaxAngle | Self::MinOffset | Self::MaxOffset => return None,
+            Self::MinAngle
+            | Self::MaxAngle
+            | Self::MinOffset
+            | Self::MaxOffset
+            | Self::PerAngle(_)
+            | Self::PerOffset(_) => return None,
         })
     }
 
@@ -144,6 +185,7 @@ impl Number {
         match item {
             DraftItem::Instance(instance) => instance.expressions.get(bound),
             DraftItem::Joint(joint) => joint.expressions.get(bound),
+            DraftItem::MotionLink(_) => None,
         }
     }
 
@@ -190,6 +232,12 @@ impl Number {
             (Self::MaxAngle, DraftItem::Joint(joint)) => joint.limits.angle.max,
             (Self::MinOffset, DraftItem::Joint(joint)) => joint.limits.offset.min,
             (Self::MaxOffset, DraftItem::Joint(joint)) => joint.limits.offset.max,
+            (Self::PerAngle(field) | Self::PerOffset(field), DraftItem::MotionLink(link)) => {
+                match link.motion.sides[field.index()] {
+                    Some(side) => Some(side.per),
+                    None => None,
+                }
+            }
             _ => None,
         }
     }
@@ -242,6 +290,7 @@ impl Number {
             DraftItem::Joint(joint) => {
                 edit_joint(joint, JointChange::SetExpression(bound, expression))
             }
+            DraftItem::MotionLink(_) => return None,
         })
     }
 }
@@ -289,7 +338,7 @@ pub fn evaluate(number: Number, text: &str, parameters: &[Parameter]) -> Result<
 }
 
 /// `value` in `unit` as the dialog shows it, with its unit: "110°", "5 mm".
-fn value_with_unit(unit: Unit, value: f64) -> String {
+pub fn value_with_unit(unit: Unit, value: f64) -> String {
     let text = workspace_kit::ui::numbers::value_text(UNITS, unit, value);
     match unit {
         Unit::Degree => format!("{text}\u{b0}"),
@@ -313,7 +362,8 @@ pub fn value(
     let value = evaluate(number, text, parameters)?;
     match item {
         DraftItem::Joint(joint) => number.order_error(joint, value).map_or(Ok(value), Err),
-        DraftItem::Instance(_) => Ok(value),
+        DraftItem::MotionLink(_) if value <= 0.0 => Err("Enter a value above 0.".into()),
+        DraftItem::Instance(_) | DraftItem::MotionLink(_) => Ok(value),
     }
 }
 
@@ -405,9 +455,14 @@ impl AssemblyWorkspace {
         }
         let middle = match &item {
             DraftItem::Instance(instance) => self.part_middle(&cx.read(), instance.id),
-            DraftItem::Joint(_) => Vector3::zeros(),
+            DraftItem::Joint(_) | DraftItem::MotionLink(_) => Vector3::zeros(),
         };
-        let mut edits = number.edit(&item, typed, middle);
+        let mut edits = if let Number::PerAngle(field) | Number::PerOffset(field) = number {
+            let read = cx.read();
+            Self::tool(&read).with_per(field.index(), typed, self.built(&read).as_deref())
+        } else {
+            number.edit(&item, typed, middle)
+        };
         if edits.is_empty() {
             return;
         }
@@ -508,7 +563,11 @@ impl AssemblyWorkspace {
         }
     }
 
-    fn number_field<'a>(&'a self, cx: &ViewCx<'a>, number: Number) -> iced::Element<'a, Message> {
+    pub(crate) fn number_field<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+        number: Number,
+    ) -> iced::Element<'a, Message> {
         let typed = self.number_text(cx, number);
         let (error, held) = self.number_hints(cx, number, &typed);
         // A kept value a limit holds shows as held, while the typed text keeps its note.
@@ -536,10 +595,14 @@ impl AssemblyWorkspace {
         } else {
             Vec::new()
         };
-        let field = icara::value_field(number.label(), text, UNITS.suffix(number.unit()));
+        let field = |text| icara::value_field(number.label(), text, UNITS.suffix(number.unit()));
         if let Some(reason) = self.idle_reason(cx, number) {
-            return icara::side_tooltip(field, reason);
+            let text = self.closing_value(cx, number).map_or(text, |value| {
+                workspace_kit::ui::numbers::value_text(UNITS, number.unit(), value)
+            });
+            return icara::side_tooltip(field(text), reason);
         }
+        let field = field(text);
         let field = field
             .id(field_id(number))
             .on_input(move |text| Message::Draft(DraftMessage::Number(number, text)))
@@ -563,7 +626,32 @@ impl AssemblyWorkspace {
         )
     }
 
-    /// Why the text typed into `number` is no value, and where a limit held the value it reads.
+    /// Where the other joints hold the open joint, whose `number` they can't follow, `None` when
+    /// it stands there and while the build doesn't show it yet.
+    fn held_by_others(&self, cx: &ViewCx<'_>, number: Number) -> Option<f64> {
+        let joint = Self::draft_joint(cx)?;
+        let free = match number {
+            Number::Angle => joint.kind.turns(),
+            Number::Offset => joint.kind.slides(),
+            _ => false,
+        };
+        let shown = Self::assembly(cx).solves_together()
+            && self.idle_reason(cx, number).is_none()
+            && self.cache.shown_landed(cx.view, self.data);
+        if !free || !shown {
+            return None;
+        }
+        let stands = self.built(cx)?.stands(joint.id)?;
+        let at = if number == Number::Angle {
+            stands.angle_deg
+        } else {
+            stands.offset
+        };
+        let set = number.get(&Self::draft(cx)?.draft.item)?;
+        ((at - set).abs() > FOLLOWED).then_some(at)
+    }
+
+    /// Why the text typed into `number` is no value, and what held the value it reads.
     fn number_hints(
         &self,
         cx: &ViewCx<'_>,
@@ -587,10 +675,28 @@ impl AssemblyWorkspace {
                     value_with_unit(number.unit(), held)
                 )
             });
+        let held = held.or_else(|| {
+            let at = value_with_unit(number.unit(), self.held_by_others(cx, number)?);
+            Some(format!("Held at {at} by the other joints."))
+        });
         (error, held)
     }
 
-    /// Why `number` of the open joint does nothing: the free motion of a joint closing a loop, and its limits, follow the other joints.
+    /// The angle or offset the other joints give the open joint while it closes a loop.
+    pub(crate) fn closing_value(&self, cx: &ViewCx<'_>, number: Number) -> Option<f64> {
+        let joint = Self::draft_joint(cx)?;
+        let built = self.built(cx)?;
+        let stands = built
+            .stands(joint.id)
+            .filter(|_| built.joint_moves.contains(&(joint.id, None)))?;
+        match number {
+            Number::Angle if joint.kind.turns() => Some(stands.angle_deg),
+            Number::Offset if joint.kind.slides() => Some(stands.offset),
+            _ => None,
+        }
+    }
+
+    /// Why `number` of the open joint does nothing: the free motion of a joint closing a loop follows the other joints.
     pub(crate) fn idle_reason(&self, cx: &ViewCx<'_>, number: Number) -> Option<&'static str> {
         let joint = Self::draft_joint(cx)?;
         let closes = self
@@ -604,9 +710,6 @@ impl AssemblyWorkspace {
             }
             Number::Offset if closes && joint.kind.slides() => {
                 Some("This joint closes a loop, so the other joints set its offset.")
-            }
-            number if closes && number.limits(joint.kind) => {
-                Some("This joint closes a loop, so the other joints set where it stops.")
             }
             _ => None,
         }
@@ -687,6 +790,15 @@ impl AssemblyWorkspace {
         let draft = Self::draft(cx)?;
         let new = matches!(draft.draft.origin, DraftOrigin::New(()));
         let (title, body) = match &draft.draft.item {
+            DraftItem::Instance(instance)
+                if draft.parameters_only && instance.flexible.is_some() =>
+            {
+                let name = Self::instance_name(cx, instance.id);
+                (
+                    format!("Positions of {name}"),
+                    self.position_fields(cx, instance),
+                )
+            }
             DraftItem::Instance(instance) if draft.parameters_only => {
                 let name = Self::instance_name(cx, instance.id);
                 let fields = self
@@ -708,14 +820,17 @@ impl AssemblyWorkspace {
                 (title, fields.into())
             }
             DraftItem::Joint(joint) => (joint.name.clone(), self.joint_fields(cx, joint)),
+            DraftItem::MotionLink(link) => (link.name.clone(), self.motion_link_fields(cx, link)),
         };
         let blocker = self.accept_blocker(cx);
         // Above the footer, so the inputs stay in place when a status line or the reason comes or goes.
         let lines = self.status_lines(cx);
-        let prompt = matches!(draft.draft.item, DraftItem::Joint(_))
-            .then_some(self.field)
-            .flatten()
-            .map(|field| icara::prompt_line(icara::pointer::tap_word(field.prompt()), false));
+        let prompt = self.field.and_then(|field| match draft.draft.item {
+            DraftItem::Joint(_) => Some(field.prompt()),
+            DraftItem::MotionLink(_) => Some(link_prompt(field)),
+            DraftItem::Instance(_) => None,
+        });
+        let prompt = prompt.map(|line| icara::prompt_line(icara::pointer::tap_word(line), false));
         let reason = blocker.clone().filter(|r| !r.is_empty());
         let below = (!lines.is_empty() || prompt.is_some() || reason.is_some()).then(|| {
             column![icara::status_block(lines)].push(prompt.or_else(|| {
@@ -750,7 +865,7 @@ impl AssemblyWorkspace {
             // Why the overrides fail the part, in place of the bare "builds nothing".
             let failure = match &draft.draft.item {
                 DraftItem::Instance(instance) => self.override_failure(cx, instance),
-                DraftItem::Joint(_) => None,
+                DraftItem::Joint(_) | DraftItem::MotionLink(_) => None,
             };
             let overridden_empty = failure.is_some();
             lines.extend(failure.map(icara::StatusLine::error));
@@ -760,6 +875,9 @@ impl AssemblyWorkspace {
                 lines.push(icara::StatusLine::error(error.to_string()));
             }
             for error in status.joint_errors {
+                lines.push(icara::StatusLine::error(error.to_string()));
+            }
+            for error in status.link_errors {
                 lines.push(icara::StatusLine::error(error.to_string()));
             }
             for error in status.input_errors {
@@ -932,23 +1050,24 @@ impl AssemblyWorkspace {
         .into()
     }
 
-    /// A checkbox per limit of the joint's motion, with its number once checked.
+    /// A checkbox per limit of the joint's motion, with its number once checked. In an assembly
+    /// whose loops close without limits, a joint closing one shows only those it had before,
+    /// which still stop a drag.
     fn limit_fields<'a>(
         &'a self,
         cx: &ViewCx<'a>,
         joint: &Joint,
     ) -> Option<iced::Element<'a, Message>> {
         use iced::widget::{column, row};
-        if self
-            .built(cx)
-            .is_some_and(|b| b.joint_moves.contains(&(joint.id, None)))
-        {
-            return None;
-        }
+        let unlimited = !Self::assembly(cx).solves_together()
+            && self
+                .built(cx)
+                .is_some_and(|b| b.joint_moves.contains(&(joint.id, None)));
         let item = DraftItem::Joint(joint.clone());
         let mut rows = column![].spacing(4);
         let mut any = false;
-        for number in LIMITS.into_iter().filter(|n| n.limits(joint.kind)) {
+        let shown = |n: &Number| n.limits(joint.kind) && (!unlimited || n.get(&item).is_some());
+        for number in LIMITS.into_iter().filter(shown) {
             any = true;
             let toggle = move |_| Message::Draft(DraftMessage::ToggleLimit(number));
             rows = rows.push(if number.get(&item).is_some() {

@@ -11,7 +11,7 @@ use std::io::Read;
 use std::marker::PhantomData;
 
 const MODELING: u32 = 3;
-const ASSEMBLY: u32 = 2;
+const ASSEMBLY: u32 = 5;
 
 /// `M` as a build at its version `V` registered it.
 #[derive(Clone, Default, Debug)]

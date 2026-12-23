@@ -137,7 +137,7 @@ Handles on a selected part:
 - A selected part shows its handles without a dialog, while no dialog, field, menu, Measure or Section is open.
 - A free part shows the manipulator of the Move draft, at the same place, the middle of the part's box. Its rings and typed Rotate values turn the part about that point, also in the Move and Insert drafts. The first travel of a handle opens the Move draft with the drag's value as its opening state, and the dialog stays open after the release.
 - Manipulator drags snap their travel (1 mm, 15 degrees), so a drag released back at the stored placement drops the draft and keeps the selection, like the Part's selection handles. Esc during the drag closes the draft it opened and selects the part again, else puts the part back where the drag found it.
-- A part placed by one joint shows only what the joint leaves free (`viewport/joint_handle.rs`): an `ACCENT` turn arc with a knob about the joint axis for a Revolute, an arrow along it for a Slider, both for a Cylindrical. A drag on one stores only its Angle or Offset as in section 7, as one undo step, and nothing under a hovered or dragged handle hovers.
+- A part placed by a joint, or fixed by Rigid joints to such a part, shows only what the joint leaves free (`viewport/joint_handle.rs`): an `ACCENT` turn arc with a knob about the joint axis for a Revolute, an arrow along it for a Slider, both for a Cylindrical. A drag on one stores only its Angle or Offset as in section 7, as one undo step, and nothing under a hovered or dragged handle hovers.
 - A grounded part and a part held by its joints show no handles and a lock mark, whose tip names what holds the part (`AssemblyWorkspace::move_blocker`), and a part whose group a drag moves shows none.
 - At touch density these handles, the lock mark and the manipulator (`Manipulator::touch_sized`) draw one and a half times as large and take fingers within 22 px of their lines.
 - `Move` is a tool in the Assemble group and the tool gallery, after `Joint`, offered only while the part is free (`BuiltAssembly::freedom`). Otherwise it is greyed and its tip names what holds the part (the joint, the grounding, or a part with no design yet), which M on such a part shows as a notice.
@@ -196,13 +196,54 @@ Rules:
   field, a second Esc cancels the draft unless it has changes.
 - A joint that conflicts with existing joints (cannot be satisfied): the
   preview shows the parts where they would go in `DANGER` tint, Accept disabled,
-  message names the conflicting joint.
+  message names the joints it conflicts with ("This joint conflicts with
+  Rigid 1 and Rigid 3. Edit or delete one of them."), more than three as
+  "Rigid 1, Rigid 2 and 3 more". It can't hold with those together, and
+  would without any one of them (`crates/assembly-module/src/together.rs`).
+  In a loop of more than 30 joints it names only the last one that holds
+  its part.
+- The joint that comes last in the list and can't hold with those before it
+  is the one that fails. While a joint is open in its dialog it counts as
+  the last, so an edit fails the joint being edited, not the one it breaks.
+- Accept of a joint or a move and the drop of a dragged part also store, in
+  the same undo step, where the parts go that they take along
+  (`crates/assembly-module/src/kept.rs`), so a joint that fails later leaves
+  its part there. A placement with an expression stays as it is, and Accept
+  stores nothing while the view still shows an older build.
 - Editing a joint (double-click its row) reopens the dialog with both snaps
   filled, rolled back to that row.
 - A joint between parts other joints already hold closes a loop: the motion
   it leaves free follows those joints, so `Angle` of a turning joint and
   `Offset` of a sliding one are greyed, their tooltip saying the other joints
   set them (`AssemblyWorkspace::idle_reason`), and typing and Tab skip them.
+  They show the values the other joints give.
+- Closing a loop moves its joints as little as it needs to, and they stay
+  within their limits. The joint being edited keeps its Angle and Offset,
+  and so does a number with an expression, unless the loop closes only when
+  they move too. Accept stores the Angle and Offset the loop gave each of
+  its joints, so the next build has nothing to solve.
+- A loop never folds over to its mirrored way of closing. The parts go to an
+  edited number in small steps, like in a drag (section 7), and only bars
+  that stood in one line may fold to either side. An Angle with limits goes
+  the way that stays within them. One without goes the shorter way round, or
+  the longer one where that is stopped, unless another joint would end beyond
+  its limit.
+- An Angle or Offset the other joints can't follow all the way moves the
+  parts as near to it as they go, and the dialog says "Angle: Held at 151.8°
+  by the other joints." Accept then stores the value they reached.
+- Where the joints agree, the order they were made in doesn't change where
+  the parts go.
+- A loop that closes only beyond a limit fails with the joints whose limits
+  stop it: "This joint can't hold within the limits of Revolute 2. Change
+  them or delete this joint.", or "within its own limits".
+- An assembly with a joint made before the app solved joints together closes
+  its loops as it did then, so its parts stay where they were: limits don't
+  count, a conflict names one joint, and Accept and a drag store only the
+  joints and parts they set. A new joint does the same when such a joint is
+  there as it is accepted. The menu of each joint row has `Solve joints
+  together` while that is so, greyed until the build has landed. It moves
+  all joints over in one undo step and stores where the parts stand, so a
+  part moves only where a limit counts now that didn't before.
 - The rows under the snaps keep their place while the dialog shows the
   joint: a snap cleared or picked again with a shorter chip text, or an
   edge snap's "On" line that leaves, leaves its space empty until the
@@ -244,8 +285,9 @@ Rules:
 - A snap whose geometry disappears after a source-part edit: the joint row goes
   to the error state with the reason as its tooltip, and editing it shows the
   empty field ready to repick.
-- A failed joint holds nothing: its parts stay at their Insert placement, and
-  their Parts rows show the error badge with "Revolute 1 failed: " and the
+- A failed joint holds nothing: its parts stay where the last Accept or
+  drag put them, in an assembly not solved together where they were
+  inserted or last moved, and their Parts rows show the error badge with "Revolute 1 failed: " and the
   reason as their tooltip.
 
 ```
@@ -345,8 +387,13 @@ What moves, from `BuiltAssembly::freedom` of the pressed part:
 | Revolute | turns about the joint axis |
 | Slider | slides along the joint axis |
 | Cylindrical | turns about and slides along the joint axis |
+| Rigid on a part of a row above, also through other Rigid joints | as that part, so a handle opens its door |
+| On a loop that leaves motion, like a linkage or a door on two hinges | moves with every other part of the loop |
+| Moved by a joint with a motion link (section 13) | moves with every part linked to it |
 | Free (no joint, not grounded), or in a group with no grounded part | the whole group moves in the view plane |
-| Grounded, Rigid on a grounded group, in a loop | nothing, the drag pans |
+| Grounded, Rigid on a grounded part, held by a loop | nothing, the drag pans |
+| Inside a flexible sub-assembly (section 12), where one of its joints leaves it motion | as in its own assembly, for this instance alone, and with the joints around that hold it |
+| Inside any other placed assembly | the whole assembly, by the row it is in |
 
 A joint's motion wins over the group: a Revolute part in a loose group
 turns, the group's other parts drag the group.
@@ -355,13 +402,43 @@ turns, the group's other parts drag the group.
   on its circle about the axis, its line along the axis, its cylinder, or
   the view plane through it. When the grabbed point sits on the axis, the
   cursor's angle about the axis on screen turns it.
-- Chains: only the joint that placed the dragged part changes. Parts
-  jointed onto it follow, the joints between it and ground stay. A part
-  is draggable along its joint when exactly one joint placed it
-  (`joint_moves` names it) and that joint leaves motion, whatever joints
-  place other parts on it. A part placed by two joints or in a group with
-  a loop doesn't move. Dragging a chain through several joints at once is after
+- Chains: parts fixed to each other by Rigid joints drag as one, and only
+  the joint next to them on the way to ground (in a group with no
+  grounded part, to its root) changes. Parts jointed onto them follow,
+  the joints between that joint and ground stay. The order the joints
+  were made in and which part was Snap 1 make no difference
+  (`joint_moves` names the part each joint moves). A joint between parts
+  that Rigid joints fix to each other or both to ground closes no loop. A
+  part hanging on a loop by a joint of its own turns or slides on that
+  joint alone, from where it stands, also when closing the loop turned it.
+  Dragging a chain through several joints at once is after
   0.1.
+- Loops (`crates/assembly-module/src/linkage.rs`, `mechanism.rs`): the
+  grabbed point follows the cursor as closely as the joints of the loop let
+  it, and all of them move to keep the loop closed. It takes small steps
+  (at most 10 degrees or a tenth of the loop's size), so the parts never
+  jump over to the mirrored way of closing the loop. Where the bars line up
+  and the part would have to turn back, it stops, and dragging the bar that
+  can pass that point goes on through it. Several loops that share a joint
+  move as one. How a part can move is found by trying, not by counting
+  joints, so joints that say the same twice, like two hinges on one line,
+  don't hold it, also when they are out of line by as little as the build
+  accepts (`JOINT_TOLERANCE`). A loop of about 100 joints takes a tenth of
+  a second per move, there is no time limit.
+- A loop drag stores the Angle and Offset of every joint it moved, also of
+  the joint that closes the loop, so the next build has nothing to solve.
+  In a loop the build had to close itself, the first move also stores where
+  the other joints of the group stood. The drop stores where the parts went
+  (section 3).
+- In an assembly not solved together (section 3) closing a loop ignores
+  limits, so it can leave a joint beyond one. Since a
+  joint can't store such a value, the parts then stay as built until the
+  drag has brought the joint back within its limits, and it stays within
+  them from there on. Meanwhile the label beside the cursor says why:
+  "Revolute 1 is past its maximum, 50°".
+- A joint whose number is an expression holds still in a loop. Dragging the
+  part it places replaces the expression, as for a single joint. The joint
+  that closes the loop keeps its expression, which places nothing.
 - A free part or group moves its root instance's placement
   (`EditInstance { SetPlacement }`), translation only. A jointed part
   changes its joint's stored Angle and Offset (`Joint::dragged`, `SetAngle`
@@ -370,10 +447,13 @@ turns, the group's other parts drag the group.
   round step a draft's value handle takes (at most a fifth of the distance
   dragged and a tenth of the value, never finer than 4 px on screen, 8 px
   for a finger). Shift held during the drag drags
-  freely. A free drag never snaps (Move gives exact numbers).
+  freely. A free drag never snaps (Move gives exact numbers). In a loop the
+  joint that places the dragged part snaps, the others follow, and where the
+  loop can't reach the step the part stays unsnapped.
 - Without limits a Slider slides without end and a Revolute turns past
   full turns (the angle keeps its value, 400 degrees stays 400). A joint
-  with limits stops the drag at them, see section 9.
+  with limits stops the drag at them, see section 9, also when it is
+  another joint of the loop.
 - While dragging, the session previews the part and what follows it
   (`AssemblySession::drag`), and nothing reaches the log. Release commits
   one undo step, named like the joint or instance edit. A drag that ends on the values it started from
@@ -381,7 +461,8 @@ turns, the group's other parts drag the group.
 - The view shows the joint axis as in the Joint dialog (dashed `ACCENT`
   line, turn arc, slide arrows) and a label beside the cursor with the
   stored value: "Angle 35°", "Offset 12 mm", both for a Cylindrical. A
-  free drag shows "Moved 24.5 mm". Hovering a part that can be dragged
+  free drag shows "Moved 24.5 mm". In a loop both are those of the joint
+  that places the dragged part. Hovering a part that can be dragged
   outlines it as today.
 - Esc during the drag, or a second finger, puts the part back and stores
   nothing. The second finger then pans and orbits as usual. Undo, or a
@@ -391,10 +472,10 @@ turns, the group's other parts drag the group.
   space or a held part it pans. A long press without travel still opens
   the pick list.
 - `dump` logs the part drag (instance, the angle and offset it sets, or
-  shift).
+  shift, and for a loop the joint that places the part with its values).
 
-After 0.1: dragging through chains and loops with a solver pull (like
-sketch point drags), Planar and Ball, turning a free part by
+After 0.1: dragging through chains with a solver pull (like sketch point
+drags), turn knobs for a part in a loop, Planar and Ball, turning a free part by
 drag, snapping a free drag onto faces.
 
 ## 8. Dragging documents from Projects onto an assembly
@@ -568,11 +649,15 @@ saved without them), changed by
 `Joint::apply_change` clamps the angle and offset after every change.
 Accept makes the whole joint edit one undo step.
 
+A joint that closes a loop takes limits like any other, a checked one at the
+angle or offset where the loop holds it. In an assembly not solved together
+(section 3) the loop solve places parts without limits, so the dialog of such
+a joint shows only the limits it had before, which stop a drag through the
+loop, and lets the user remove them.
+
 Left out: Fusion's Rest position, limits on Rigid, Planar and Ball joints,
-contact and collision, a choice of
-the direction a positive Angle turns, and limits on a joint that closes a
-loop (the loop solve places its parts without them, so its dialog shows no
-Limits and typing and Tab skip them).
+contact and collision, and a choice of
+the direction a positive Angle turns.
 
 ## 10. Animating joints
 
@@ -587,7 +672,7 @@ Starting:
   model` after Edit. `Animate joint` plays that joint, `Animate model` plays
   every joint that can move at once (Fusion's Animate Model).
 - A joint can play when a drag can move along it: it is Revolute, Slider
-  or Cylindrical and it is the one joint placing its part, outside a loop
+  or Cylindrical and nothing else holds the part it moves
   (`BuiltAssembly::freedom` of the part it moves names it). Otherwise the
   entry is greyed with the reason: "Rigid joints don't move", "Both parts
   are grounded" or "Held by other joints". A joint whose limits leave it no
@@ -665,7 +750,7 @@ Where the user sets them:
   which opens the same instance draft with only the `Parameters` group,
   titled "Parameters of Leg 2". It is greyed with "Leg has no
   parameters" for a part without any, and with "Only parts have
-  parameters" for a placed assembly. A held instance (jointed,
+  parameters" for a placed assembly, whose joints section 12 sets. A held instance (jointed,
   grounded) can be configured too, which Move can't do.
 - One value field per parameter of the part, in the part's order,
   labeled with its name and the unit of the part's value, showing the
@@ -767,6 +852,230 @@ Nth instance, `msg override:name=text` types into a parameter field of
 the open instance dialog (empty text resets it), and `dump` lists each
 instance's overrides.
 
+## 12. Flexible sub-assemblies
+
+A placed assembly is one rigid part, its joints standing where its own
+document has them. An instance made flexible moves those joints for
+itself, like SolidWorks' flexible sub-assemblies and Onshape's: in a
+cabinet that places one Door twice, one door can stand open at 90° while
+the other is shut, and the Door document stays as it is.
+
+Where the user sets it:
+- The row menu of a placed assembly has `Make flexible`, one undo step. It
+  is greyed with "No joint in Door can move" when that is so. Every
+  instance is rigid until then, also in projects saved before.
+- Dragging a part of a flexible instance moves it along the joints of its
+  own assembly (section 7), a loop of them too, with the same axis, label,
+  snapping, limits and Esc. The release stores one undo step, "moving
+  parts of Door 2". A part that no joint of its assembly moves drags the
+  instance as before.
+- `Positions` in the row menu, greyed with "Make it flexible first" while
+  the instance is rigid, opens "Positions of Door 2", the instance's draft
+  like `Parameters of Leg 2`. It has one group per joint that can move,
+  with an `Angle`, an `Offset` or both. A value that differs from the
+  document's notes it, "In Door: 0°", with `Reset` beside it. Clearing a
+  field resets it too. A number past a limit says "Held at the maximum,
+  110°.". A joint that closes a loop shows the values the others give it,
+  greyed with the reason of section 3.
+- A value typed for a joint in a loop moves the loop as in the Joint dialog
+  (section 3): that joint keeps it, or says "Held at 84° by the other
+  joints.", and the others follow. Their rows show where they stand, and
+  Accept stores that too, as a drag does. A joint with an expression gives
+  way only when the loop can't reach the typed value otherwise. Its value
+  then wins over the expression, while pulling another joint leaves it alone.
+  Of two values of one loop that can't both hold, the one typed last does.
+- `Reset` takes the loop back the same way. Where the loop can't go back
+  as a whole, since another of its joints stays apart, the reset joint
+  follows the document and the others stand where they fit it.
+- The Parts row notes it before the source: "flexible, from Door",
+  "flexible, 90°, from Door" for one value apart from the document's,
+  "flexible, 2 positions set, from Door" for more.
+- `Make rigid` drops the instance's positions, so its parts go back to
+  where the document has them. A grounded instance can be flexible: its
+  frame stays and its joints move. Both entries are greyed with "The model
+  is building" while the assembly builds.
+
+How it behaves:
+- The instance builds with its positions, so the view, picks, joints,
+  Measure, Section, thumbnails and every export show it as it stands.
+  Joints without a position of their own follow the document, also one that
+  a typed value or `Reset` puts at the value the document has.
+- A position wins over the document's value and over an expression on that
+  joint, and stays within the joint's limits, also when the document
+  narrows them later. A loop closed or a motion link (section 13) added in the
+  document later keeps the positions too, and the joints without one follow.
+  Where two positions no longer fit each other, that of the joint that
+  applies first holds.
+- A part joined to one inside, like a handle on a door's leaf, follows it
+  and turns with it, also when the door's own document moves the leaf. It
+  keeps its place on the leaf when the door becomes flexible or rigid, and
+  the joint keeps its numbers.
+  The release of a drag and Accept store where such parts went (section 3).
+  When that part is the held one, pulling the leaf leaves the leaf where it
+  is and swings the rest of the door, since the joint places the instance
+  by its leaf.
+- Joints around the instance move its own joints where they hold two parts
+  of it that move against each other: a strut from the wall to the leaf of a
+  placed Door, two Doors whose leaves a bar connects, or a leaf jointed to a
+  grounded part while the frame is grounded too. All these joints then
+  close together, within the limits of each, as if the parts of the Door
+  were placed one by one. Dragging the leaf, the strut or the bar moves them
+  all, and the release stores the positions of the instance and the numbers
+  of the joints around it as one undo step. Joints that hold one part of the
+  instance only, its frame or its leaf, move no joint of it, and parts fixed
+  to each other, like a leaf and its handle, count as one.
+  Motion links inside the instance (section 13) hold there too: a strut that
+  turns one of two linked gears turns the other, past full turns as well.
+- Where joints around it hold the instance, a value typed in `Positions`
+  holds against them too: they follow, Accept stores their numbers along,
+  and a value they don't allow says "Held at 84° by the other joints.". So
+  does a value the joint already has while an edit elsewhere, like a longer
+  bar, holds the leaf off it. The same goes for a joint around it typed in
+  the Joint dialog.
+- There the Parts row and the dialog say where the joints stand, not what is
+  stored, and `Reset` is offered wherever that is not the document's value.
+- What fails to close is an error of the joint around the instance, and
+  names a joint or motion link inside with its instance, "Hinge in Door 2".
+- An assembly with a joint saved before joints were solved together
+  (section 3) moves no joint of a flexible instance.
+- A sub-assembly that places a flexible one itself brings that one's
+  joints along: once the outer instance is flexible they drag and show in
+  `Positions` too, named with the whole way, "Cabinet 2, Door, Hinge".
+  An instance that is rigid in its document stays rigid inside.
+- A joint that holds in its document but not at the instance's positions,
+  also one farther down, marks the Parts row with the error badge. The
+  dialog names the first such joint with the way to it, "Hinge fails with
+  these positions.", says why, and "Give it another value or Reset it." So
+  does a motion link that fails there, and one between two positions that
+  don't fit it: "Motion link 1 keeps a joint off its position. Give one of them
+  another value or Reset it."
+- A position of a joint that was deleted, or whose motion no longer has
+  that value, stays stored and does nothing, like an override.
+
+What is stored: `Instance::flexible`, `None` for a rigid instance, else a
+list of positions (`crates/assembly-module/src/flexible.rs`): the instances
+leading to the joint's assembly, the joint's id, and its angle, its offset
+or both. `InstanceChange::SetFlexible` makes an instance flexible, which
+changes nothing on one that is, or rigid, which drops its positions.
+`InstanceChange::SetPosition` gives one number of one joint a value or
+takes it away, and does nothing on a rigid instance. A drag and the dialog
+write one per number that changed, all in one entry. So two people can
+move two doors of one cabinet at once, Undo shuts only the door its person
+opened, and a late change makes no rigid instance flexible again.
+
+Snaps: a snap keeps a fingerprint of its geometry to find it once its name
+is gone. In a flexible instance it is written as the document has the
+part, and read from where the part stands
+(`Occurrence::stored_reference`), so opening a door loses no snap. Where
+the geometry leaves the turn of a snap's frame open, as a face or a circle
+does, a flexible instance reads it from the part the snap lies on and a
+rigid one from the placed assembly, as before (`joint-alignment.md`
+section 1). `Make flexible` and `Make rigid` store the turn between the two
+in `Snap::turned`, in the same undo step (`Assembly::switched`). It is left
+out while nothing is turned, so back to rigid removes it unless the
+document changed in between. Picking the snap again drops it.
+
+Builds: the model cache keys a flexible instance's build by the positions
+that change it, so instances that stand alike share a build, and one with
+no positions shares the document's. Where joints around an instance move
+its joints, the outer build places its parts itself and stores nothing
+until a drag or Accept.
+
+Left out: expressions and
+limits per instance, moving a part inside that no joint moves, and
+Interference between the parts of one flexible instance, which counts as
+one part.
+
+Debug driver: `msg partflexible:N` makes the Nth instance flexible or
+rigid, `msg partpositions:N` opens its `Positions` dialog, `msg
+position:Hinge=90` types into the field of a joint (`Hinge/offset` for its
+offset, `_` for a space, empty text resets it) and `msg
+positionreset:Hinge` is its `Reset`. `dump` logs the positions of each
+flexible instance and how the parts in it drag.
+
+## 13. Motion links
+
+A motion link makes the values of two joints move together by a ratio, like
+Fusion's Motion Link: gears, a rack and pinion, belts, a lead screw. Phase:
+after 0.1.
+
+Making one:
+- `Motion link` in the Assemble group, after `Joint`, and in the menu of a
+  joint row, which then is Joint 1. A selected joint, or the joints that move
+  the selected parts, fill the fields, one that moves several of them once. It
+  is greyed with the reason while there are no two motions to link ("Add two
+  joints that turn or slide first"), and in an assembly not solved together
+  (section 3), where it points to `Solve joints together`.
+- The dialog has two joint fields. While one picks, a click on a joint row, or
+  on a part in the view, fills it: the part stands for the joint that moves it,
+  also through Rigid joints. A part no joint moves is refused with a notice, and
+  so are a Rigid joint and a joint whose only motion the other field has.
+- Each field has a number under them, "Joint 1 turns" in degrees or "Joint 2
+  slides" in mm: how far that joint moves while the other one moves its own.
+  They start at 360° and 10 mm, and must be above 0. They take no
+  expressions.
+- A Cylindrical joint asks which of its motions is meant, `Angle` or `Offset`.
+  Both can be linked to each other, which makes a screw and its nut one
+  joint. Choosing the motion the other field has swaps the two.
+- `Reverse` turns the direction around, as two gears that mesh need.
+- The parts both joints move are outlined.
+- Linking joints, changing a number and `Reverse` move nothing: the link holds
+  from where the joints stand at that time. So teeth that mesh stay so.
+
+What it does:
+- A drag of a part, a typed Angle or Offset, an expression and the positions of
+  a flexible sub-assembly move the linked joints along. Several links chain, and
+  a joint of a loop can be linked too.
+- The limits of all linked joints hold: a drag stops where the first one is
+  reached, and a typed value says "Held at 90° by the other joints.". Both
+  motions of a screw stop at the limit reached first: an Angle of 900° at 2 mm
+  per turn ends at 540° where the Offset may go to 3 mm.
+- Values count past a full turn: 720° of a screw that slides 10 mm per turn is
+  20 mm of its nut.
+- Accept and the drop of a drag store the values of all joints they moved, in
+  one undo step.
+- Linked parts show no turn arc and no arrow when selected, like the parts of a
+  loop (section 7).
+- A link reads the motion of its joints as their numbers. Another `Axis` of a
+  sliding joint makes its Offset another number, so the linked joint moves to
+  where that one says.
+
+In the Joints panel each link has a row under both of its joints, noting the
+other one ("with Slider 1"), its tooltip the ratio ("360° per 10 mm of Slider
+1"). Hovering it outlines the parts it moves. Its menu has `Edit`, `Rename` and
+`Delete`, a double-click edits it, a selected one offers `Edit` and `Delete` in
+the suggestion bar. A deleted joint takes its links along, and the question
+before a part is deleted names them, for a part of the assembly's own also on the
+Projects page.
+
+A link that can't hold does nothing. Its rows show the error badge, its dialog
+says why and Accept is disabled:
+- "This link conflicts with Motion link 1 and Motion link 2. Edit or delete one
+  of them.", which names the joints or links that hold its joints otherwise. A
+  link that fits only where the parts stand now, like a crank and a rocker of a
+  linkage linked 1 to 1, is refused with the same words.
+- "This link can't hold within the limits of Slider 1. Change them or delete
+  this link."
+- a joint is gone, failed, or no longer turns or slides, or joins two parts that
+  are fixed to each other.
+- "This link holds nothing until all joints are solved together. Choose Solve
+  joints together in the menu of a joint.", when an undo of that or a joint of
+  someone who had not seen it took it back (section 3).
+
+As with joints, links hold in the order they were made, after all joints, and the
+one that comes last and can't hold is the one that fails.
+
+Stored: `Assembly::motion_links`, each with its name, two joints with the motion
+meant, how far it moves and where it stood when linked, and `reversed`
+(`crates/assembly-module/src/motion_link.rs`). The solver takes each link as one
+more equation beside the joints that close loops (`mechanism.rs`, `Tie`).
+
+Left out: links between joints of different sub-assemblies, a ratio that follows a
+parameter, teeth counts as an input, turn and slide handles on linked parts.
+
+Debug driver: `msg motionlink` opens the dialog, `docs/debug-driver.md` lists the
+others.
+
 ## icara mapping
 
 Existing: `panel` (Insert, Move, Joint), `segment_button` (motion type),
@@ -806,7 +1115,7 @@ Phase 3: in-context modeling on inserted geometry, motion studies, contact
 sets, exploded views, bill of materials.
 
 Out of scope: inserting from other projects (Notes.md: assemblies only work
-inside one project), flexible sub-assemblies, patterns of inserts.
+inside one project), patterns of inserts.
 
 ## Acceptance criteria
 

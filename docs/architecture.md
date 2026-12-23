@@ -161,6 +161,7 @@ flowchart TD
     assembly-module --> project
     assembly-module --> module
     assembly-module --> occara
+    assembly-module --> sketch-solver
     modeling-module --> project
     modeling-module --> module
     modeling-module --> occara
@@ -736,37 +737,95 @@ instance may hold overrides of its part's parameters, by
 `Parameter::id`, which `Sources::built` passes to the build of its part.
 When that build has errors, the assembly build also asks for the part
 with its own values and records in `BuiltAssembly::override_failures`
-the first step that fails only with the overrides, which the Parts panel
-and the dialog show without building.
+the first step that fails only with the overrides, and in
+`position_failures` the joints that fail only with the positions of a
+flexible instance, also inside one placed in it, which the Parts panel and
+the dialog show without building.
 Instances and joints keep the numbers typed as expressions beside their
 values (`src/number.rs`, `Numbered`), and the build resolves them against
 the table before it places and joins, recording what can't resolve in
 `input_errors`.
 `AssemblySession` (`src/session.rs`) holds the assembly draft (Insert,
-Move, Joint dialogs), the engine of section 3.2 over a `DraftItem` with
+Move, Joint, Motion link dialogs), the engine of section 3.2 over a `DraftItem` with
 whether only the part's parameters show (`AssemblyDraft`, serialized
 through `src/saved_draft.rs`), the live drag, the animated
 joints and hidden instances. `ItemTool` (`src/tool.rs`, section 3.2) is
-the Insert, Move and Joint dialogs without UI: opening, edits as undo
+the Insert, Move, Joint and Motion link dialogs without UI: opening, edits as undo
 batches, Accept, Cancel, Undo inside the draft and what the build said
 about the drafted item. `src/tool/joint.rs` holds the Joint's inputs
 beside its caller's `JointDialog`: a new joint seeded from two selected
 parts, snap picks with the refusal of a second snap on the same part, the
 axis following the second snap until chosen, the type with its default
-name, Flip and what blocks Accept. The numbers of the dialogs and their
+name, Flip and what blocks Accept, and `src/tool/motion_link.rs` those of
+the Motion link. The numbers of the dialogs and their
 limits still live in `crates/assembly-workspace/src/dialogs.rs`, and so does
 refusing a typed one (an offset or angle that does not read, a limit past
 the opposite limit): `ItemTool::edit` writes any value it is given. Tests:
-`tests/joint_tool.rs`. `Assembly::build_shown` (`src/build.rs`)
+`tests/joint_tool.rs` and `tests/motion_link_tool.rs`. `Assembly::build_shown` (`src/build.rs`)
 splices the draft, the drag and the animated joints in, places every
 instance, then applies joints in list order (`BuildState::join`): a joint between two
 groups moves the ungrounded group onto the other, and only a joint inside
-one group (a loop) runs the Levenberg-Marquardt pose solver
-(`src/joint_solver.rs`). A joint that fails is recorded as an error and
-moves nothing, so its part stays at its stored placement. `src/freedom.rs`
-says what a part may still do. Sources are read through the `Sources`
+one group (a loop) is solved. `src/linkage.rs` turns a loop into bodies,
+joint values and closing joints for `src/mechanism.rs`, which knows no
+shapes and gives the same bits on every platform. `src/together.rs` closes
+the loop with it within the limits of all joints and finds which joints
+keep one open. It goes there in small steps from where the parts stood, so
+the loop never folds over to its other side, and `src/build.rs` remembers
+the last loops that stayed open (`OPEN`), so a drag elsewhere doesn't search
+them again. That needs every joint to have `Joint::together`. One joint
+saved without it leaves the assembly to the Levenberg-Marquardt pose solver
+of before (`src/joint_solver.rs`), so saved parts stay where they were.
+Motion links (`src/motion_link.rs`) are applied after all joints, in list
+order. Each adds one equation (`mechanism::Tie`) between two joint values, and
+the joints it links count as one loop, so drags, limits and freedoms take
+them in without a case of their own. An applied joint keeps the angle a link
+gave it, since a part's place doesn't tell whole turns. A
+joint that fails is recorded as an error and
+moves nothing, so its part stays at its stored placement. Accept of a joint
+stores the placements and joint values its build shows, and Accept of a move
+and the drop of a drag the placements of the parts they took along
+(`src/kept.rs`).
+`src/freedom.rs`
+says what a part may still do, found once per build. A part on a loop drags
+by `LinkageDrag` (`src/linkage.rs`): the mechanism moves the values
+toward the cursor and closes the loop after each small step. The drag stores the
+values, so the build has no loop left to solve. Sources are read through the `Sources`
 trait, which the model cache implements so placed parts come from its
 entries.
+
+A flexible instance (`src/flexible.rs`) holds values for joints of the
+assembly it places. `Assembly::flexed` puts them into a copy of that
+assembly, and `Assembly::build_flexed`, with which the cache builds it, holds
+these values while loops and motion links close, so joints without one
+follow. Nothing past the build knows of it. `BuiltAssembly::inside` keeps the inner `BuiltAssembly` for
+the drag, which moves inner joints with the same `freedom` and
+`LinkageDrag`, in the inner assembly's coordinates
+(`crates/assembly-workspace/src/placed.rs`). A value typed in the Positions
+dialog goes through `Assembly::settled`, which solves the inner assembly as
+the Joint dialog does, with the parts of the build at hand, once per typed
+text on the UI thread, so the draft holds the values of the whole loop.
+
+Joints around a flexible instance move its joints where they connect two
+of its bodies (`src/opened.rs`). `BuildState::open_flexible` then adds the
+parts its joints move as stands of their own (`Stand` in `src/linkage.rs`,
+a placement without a shape), beside the instance, which stands for its
+frame, and its joints and motion links to those of the outer assembly, the
+links before any outer joint applies. Their ids derive from the instance's (`id_inside`), and `BuiltAssembly::part_at` and `joint_path`
+translate between an id and the way of instances to it. Everything that
+solves or drags works on stands, so it needs no case for them. After
+solving, `pose_opened` places the parts of the inner build again where they
+moved and gives its joints the angles the links counted. An instance held by one body only is not opened and stays one part.
+A drag inside belongs to the outermost assembly that opens the instance
+(`moving_part` in `crates/assembly-workspace/src/placed.rs`), and
+`src/kept.rs` stores an inner joint as a position of the instance.
+
+`Occurrence::document` keeps the
+model as the document has it. `Occurrence::stored_reference` and
+`placed_reference` carry the fingerprint of a snap between the two.
+`Snap::frame_on` is the only reader of a stored snap's frame: it fixes the
+frame to the inner part in a flexible instance and applies `Snap::turned`,
+which `Assembly::switched` computes when an instance becomes flexible or
+rigid.
 
 A body instance is built by `select` (`src/build.rs`), which memoizes in a
 process wide `static SELECTED: Mutex<Vec<…>>` so a body keeps the same
@@ -807,9 +866,10 @@ the kind built beside it, `BuiltAssembly` for an assembly, read with
 `Shown::output`. Three builds per data: `Built` (to the
 end, ignoring the session), `Shown` (as the session shows it) and
 `BeforeDraft` (the steps before an open draft, for edge picks), plus
-`Overridden` for a part placed with parameter overrides, keyed by an id
-of the overrides that change it, so instances with equal values share
-one build. Two more serve a part edited in its assembly
+`Overridden` for a part placed with parameter overrides or an assembly
+placed with positions of its own, keyed by an id of the values that change
+it, so instances with equal values share one build. Two more serve a part
+edited in its assembly
 (`ModelCache::hosting_tracked`): `Drafted` builds a part with its open
 draft spliced in and every step to the end
 (`PersistentData::build_drafted`), and `Hosting { instance, edited }`
@@ -1854,9 +1914,12 @@ Ranked by how likely they bite a user and what they cost a maintainer.
     set it reads (`project_io.rs` `rescan` handles both).
 12. **Joints apply in order.** (product limit) `BuildState::join`
     (`crates/assembly-module/src/build.rs`) moves one group onto another per
-    joint and solves only loops, so the result depends on joint order, and a
-    failed joint leaves its part at its stored placement (the Insert
-    placement for a jointed part) with an error.
+    joint and solves only loops. Where every joint has `together`, a loop
+    is solved with all its joints (`together.rs`, `mechanism.rs`), so the
+    order matters only for which joint fails when they conflict. One joint
+    without it keeps `joint_solver.rs`, whose result depends on the order,
+    for saved assemblies. A failed joint leaves its part at its stored
+    placement, which Accept and a drag store (`kept.rs`), with an error.
 13. **Replay snapshots have no byte bound.** (user-visible on projects with
     large data) Only their count is bounded (section 3.13), so a project
     pays for about 10 to 25 versions of the data it edits, and up to 257

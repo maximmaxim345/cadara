@@ -41,7 +41,7 @@ fn joint(axis: Vector3<f64>, turns: bool, slides: bool) -> PartMotion {
 fn drag(view: StandardView, motion: PartMotion, grab: Vec3, to: Vec3, fine: bool) -> PartDrag {
     let camera = camera(view);
     let mut drag = PartDrag::new(
-        Uuid::nil(),
+        vec![Uuid::nil()],
         motion,
         grab,
         &camera,
@@ -161,7 +161,7 @@ fn a_drag_back_to_its_start_keeps_the_stored_values() {
     };
     let grab = Vec3::new(0.0, -6.0, 8.0);
     let mut drag = PartDrag::new(
-        Uuid::nil(),
+        vec![Uuid::nil()],
         stored,
         grab,
         &camera,

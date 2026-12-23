@@ -6,12 +6,15 @@ use crate::dialogs::{Number, LIMITS};
 use crate::export::ExportMessage;
 use crate::joints::SnapField;
 use crate::panels::RowTarget;
+use crate::positions::{Position, PositionMessage};
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace_kit::analysis::{AnalysisMessage, SectionMessage};
+use workspace_kit::documents::instance_name;
 use workspace_kit::parameters::ParamMessage;
 
 use assembly_module::freedom::Freedom;
 use assembly_module::joint::{JointAxis, JointKind, Snap};
+use modeling_workspace::viewport::part_drag::PartMotion;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use nalgebra::{Isometry3, Vector3};
 
@@ -74,6 +77,7 @@ impl AssemblyWorkspace {
         let nth = |n: &str| n.parse::<usize>().ok();
         let nth_instance = |n: &str| Some(Self::instances(cx).get(nth(n)?)?.id);
         let nth_joint = |n: &str| Some(Self::assembly(cx).joints().get(nth(n)?)?.id);
+        let nth_link = |n: &str| Some(Self::assembly(cx).motion_links().get(nth(n)?)?.id);
         let nth_part = |n: &str| Some(Self::assembly(cx).parts().get(nth(n)?)?.data);
         let nth_document = |n: &str| {
             let mut docs: Vec<(String, project::DataId)> = cx
@@ -104,6 +108,26 @@ impl AssemblyWorkspace {
                 ),
             }),
             "joint" => Message::AddJoint,
+            "motionlink" => Message::AddMotionLink(nth_joint(arg)),
+            "linkmotion" => {
+                let (side, number) = arg.split_once('=')?;
+                let number = assembly_module::number::Number::JOINT
+                    .into_iter()
+                    .find(|n| n.label().eq_ignore_ascii_case(number))?;
+                Message::Draft(DraftMessage::SetLinked(field(side)?, number))
+            }
+            "reverse" => Message::Draft(DraftMessage::ToggleReverse),
+            "editlink" => Message::Row(RowMessage::EditLink(nth_link(arg)?)),
+            "dellink" => Message::Row(RowMessage::DeleteLink(nth_link(arg)?)),
+            "hoverlink" => Message::Row(RowMessage::HoverJoint(nth_link(arg))),
+            "selectlink" => Message::Row(RowMessage::SelectJoint(nth_link(arg)?)),
+            "linkrename" => Message::Row(RowMessage::StartRename(RowTarget::MotionLink(nth_link(
+                arg,
+            )?))),
+            "linkmenu" => Message::OpenMenu(
+                RowTarget::MotionLink(nth_link(arg)?),
+                iced::Point::new(200.0, 500.0),
+            ),
             "insert" => Message::Picker(PickerMessage::Open(nth_document(arg))),
             "insertsrc" => Message::Picker(PickerMessage::Insert(nth_document(arg)?)),
             "jtype" => Message::Draft(DraftMessage::SetKind(match arg {
@@ -167,6 +191,20 @@ impl AssemblyWorkspace {
                     .id;
                 Message::Draft(DraftMessage::Override(id, text.into()))
             }
+            "partflexible" => Message::Row(RowMessage::ToggleFlexible(nth_instance(arg)?)),
+            "partpositions" => Message::Row(RowMessage::Positions(nth_instance(arg)?)),
+            "position" => {
+                let (name, text) = arg.split_once('=')?;
+                let position = Self::debug_position(cx, name)?;
+                Message::Draft(DraftMessage::Position(PositionMessage::Type(
+                    position,
+                    text.into(),
+                )))
+            }
+            "positionreset" => {
+                let position = Self::debug_position(cx, arg)?;
+                Message::Draft(DraftMessage::Position(PositionMessage::Reset(position)))
+            }
             "part" => Message::Row(RowMessage::Select(nth_instance(arg)?)),
             "parthide" => Message::Row(RowMessage::ToggleHidden(nth_instance(arg)?)),
             "partopen" => Message::Row(RowMessage::Open(nth_instance(arg)?)),
@@ -192,6 +230,7 @@ impl AssemblyWorkspace {
             "editjoint" => Message::Row(RowMessage::EditJoint(nth_joint(arg)?)),
             "hoverjoint" => Message::Row(RowMessage::HoverJoint(nth_joint(arg))),
             "selectjoint" => Message::Row(RowMessage::SelectJoint(nth_joint(arg)?)),
+            "solvetogether" => Message::Row(RowMessage::SolveTogether),
             "deljoint" => Message::Row(RowMessage::DeleteJoint(nth_joint(arg)?)),
             "jointrename" => {
                 Message::Row(RowMessage::StartRename(RowTarget::Joint(nth_joint(arg)?)))
@@ -220,6 +259,69 @@ impl AssemblyWorkspace {
         })
     }
 
+    /// The number of a joint in the open Positions dialog that `name` stands for, `Hinge` its first
+    /// one and `Hinge/offset` a certain one, spaces written as `_`.
+    fn debug_position(cx: &ViewCx<'_>, name: &str) -> Option<Position> {
+        let (joint, number) = name.split_once('/').unwrap_or((name, ""));
+        let moving = Self::moving_joints(cx, Self::draft_instance(cx)?);
+        let joint = (moving.iter()).find(|m| m.name.replace(' ', "_") == joint)?;
+        let position = joint
+            .positions()
+            .find(|p| number.is_empty() || p.number.label().eq_ignore_ascii_case(number));
+        position
+    }
+
+    /// A line per flexible instance with its positions and per part in it with how it moves.
+    fn flexible_lines(&self, cx: &ViewCx<'_>) -> Vec<String> {
+        let mut lines = Vec::new();
+        for instance in Self::instances(cx).iter().filter(|i| i.flexible.is_some()) {
+            let name = Self::instance_name(cx, instance.id);
+            let positions: Vec<String> = (Self::moving_joints(cx, instance).iter())
+                .flat_map(|joint| {
+                    let shown = |position: Position| {
+                        let [own, set] = joint.values(position.number);
+                        let label = position.number.label().to_lowercase();
+                        let said = (self.position_note(cx, instance, joint, &position))
+                            .map_or_else(String::new, |said| format!(" said={said}"));
+                        format!("{} {label}={set} in document={own}{said}", joint.name)
+                    };
+                    joint.positions().map(shown).collect::<Vec<_>>()
+                })
+                .collect();
+            lines.push(format!(
+                "debug dump positions: {name} {positions:?} note={:?} fails={:?}",
+                self.positions_note(cx, instance),
+                self.position_failure(cx, instance)
+            ));
+        }
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>();
+        for (path, motion) in state.iter().flat_map(|s| &s.inbox.part_motions) {
+            let [outer @ .., part] = &path[..] else {
+                continue;
+            };
+            let Some(around) = (!outer.is_empty())
+                .then(|| self.placed_at(cx, outer))
+                .flatten()
+            else {
+                continue;
+            };
+            let name = instance_name(cx.view, around.assembly.instances(), *part);
+            let moves = match motion {
+                PartMotion::Linkage { .. } => "linkage",
+                _ => "joint",
+            };
+            let stands = (around.built.model.occurrences.iter())
+                .find(|o| o.id == *part)
+                .map(|o| frame_text(&(around.placement * o.placement)));
+            lines.push(format!(
+                "debug dump inside: {} {name} moves={moves} {}",
+                Self::instance_name(cx, path[0]),
+                stands.unwrap_or_default()
+            ));
+        }
+        lines
+    }
+
     /// The lines the debug driver logs for `command`.
     #[allow(clippy::too_many_lines)]
     pub(crate) fn debug_lines(&self, cx: &ViewCx<'_>, command: &str) -> Vec<String> {
@@ -246,6 +348,7 @@ impl AssemblyWorkspace {
                 .as_ref()
                 .map_or("none", |b| match b.freedom(instance.id) {
                     Freedom::Held => "held",
+                    Freedom::Linkage { .. } => "linkage",
                     Freedom::Free { .. } => "free",
                     Freedom::Joint {
                         turns: true,
@@ -282,6 +385,7 @@ impl AssemblyWorkspace {
                 expressions(&instance.expressions),
             ));
         }
+        lines.extend(self.flexible_lines(cx));
         for instance in Self::instances(cx)
             .iter()
             .filter(|i| Self::keeps_draft(cx, i))
@@ -335,7 +439,7 @@ impl AssemblyWorkspace {
                 .moved_by(cx, joint.id)
                 .map(|id| Self::instance_name(cx, id));
             lines.push(format!(
-                "debug dump joint: {} kind={:?} axis={:?} offset={:?} angle={} flip={} limits={:?} first=[{}] second=[{}] moves={moved:?} error={error:?} expressions={:?}",
+                "debug dump joint: {} kind={:?} axis={:?} offset={:?} angle={} flip={} limits={:?} first=[{}] second=[{}] moves={moved:?} error={error:?} expressions={:?} together={}",
                 joint.name,
                 joint.kind,
                 joint.axis,
@@ -346,6 +450,27 @@ impl AssemblyWorkspace {
                 snap(joint.first.as_deref()),
                 snap(joint.second.as_deref()),
                 expressions(&joint.expressions),
+                joint.together,
+            ));
+        }
+        for link in Self::motion_links(cx) {
+            let sides: Vec<String> = (link.motion.sides.iter().flatten())
+                .map(|side| {
+                    let joint = Self::assembly(cx).joint(side.joint);
+                    format!(
+                        "{} {} per={} at={}",
+                        joint.map_or("gone", |joint| joint.name.as_str()),
+                        side.number.label(),
+                        side.per,
+                        side.at
+                    )
+                })
+                .collect();
+            lines.push(format!(
+                "debug dump motion link: {} {sides:?} reversed={} error={:?}",
+                link.name,
+                link.motion.reversed,
+                self.link_error(cx, link.id),
             ));
         }
         if let Some(state) = &state {
@@ -384,15 +509,22 @@ impl AssemblyWorkspace {
                 state.inbox.free_frame,
             ));
             lines.push(format!(
-                "debug dump part drag: draggable={} drag={:?}",
+                "debug dump part drag: draggable={} linkage={:?} drag={:?} label={:?}",
                 state.inbox.part_motions.len(),
+                (state.tools.part_drag.as_ref())
+                    .and_then(|d| match d.motion {
+                        PartMotion::Linkage { joint } => self.linkage_value(joint),
+                        _ => None,
+                    })
+                    .map(|own| (own.joint, own.angle_deg, own.offset)),
                 state.tools.part_drag.as_ref().map(|d| (
-                    d.instance,
+                    &d.path,
                     d.angle_deg,
                     d.offset,
                     d.shift,
                     d.handle
                 )),
+                self.part_drag_text(cx),
             ));
             let bounds = cx.viewport.bounds();
             let arrow = self.offset_handle(cx).and_then(|handles| {

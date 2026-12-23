@@ -1,6 +1,9 @@
 mod common;
 
+use assembly_module::build::BuiltAssembly;
 use assembly_module::interference::{Check, Kept, Overlap};
+use assembly_module::linkage::LinkageDrag;
+use assembly_module::mechanism::Mechanism;
 use common::source_cube;
 use modeling_module::occurrence::Occurrence;
 use nalgebra::Isometry3;
@@ -17,6 +20,13 @@ fn interference_types_are_send_and_sync() {
 }
 
 #[test]
+fn built_assemblies_and_linkages_are_send_and_sync() {
+    assert_send_sync::<BuiltAssembly>();
+    assert_send_sync::<LinkageDrag>();
+    assert_send_sync::<Mechanism>();
+}
+
+#[test]
 fn check_runs_on_another_thread_while_this_one_reads_it() {
     let cube = source_cube();
     let parts = [0.0, 0.5, 1.0, 1.5]
@@ -28,6 +38,7 @@ fn check_runs_on_another_thread_while_this_one_reads_it() {
             placement: Isometry3::translation(x, 0.0, 0.0),
             grounded: false,
             shown: true,
+            document: None,
         })
         .collect();
     let check = Arc::new(Check::new(parts, None, &mut Kept::default()));

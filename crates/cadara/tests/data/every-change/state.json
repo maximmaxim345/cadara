@@ -4902,6 +4902,21 @@
                     }
                   ]
                 ],
+                "flexible": {
+                  "values": [
+                    {
+                      "angle_deg": 290.0,
+                      "joint": "1c25cf9c-0c22-567e-6195-0e44ecc44d52"
+                    },
+                    {
+                      "joint": "5a7c1e02-6b1d-4c53-9d0e-2f4b8f6a9c11",
+                      "offset": 12.5,
+                      "path": [
+                        "c3d1f0a4-72be-4e19-8a55-0b9e6d7c2f38"
+                      ]
+                    }
+                  ]
+                },
                 "grounded": true,
                 "id": "87b05e9d-2908-1da1-f5ed-9999d95d45da",
                 "name": "8651b3c0c07ed40093549c85c6c25185bc02d713b3efce5cde2e205d2a8b734f",
@@ -5821,7 +5836,12 @@
                       }
                     },
                     "selector": "All"
-                  }
+                  },
+                  "turned": [
+                    1.5,
+                    -2.25,
+                    -30.0
+                  ]
                 }
               },
               {

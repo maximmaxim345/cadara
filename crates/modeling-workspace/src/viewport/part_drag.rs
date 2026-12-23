@@ -1,7 +1,6 @@
 //! Dragging an assembly part along the motion its joints leave it.
 
 use glam::Vec3;
-use modeling_module::topo::name::NameTag;
 use nalgebra::Isometry3;
 use uuid::Uuid;
 
@@ -38,15 +37,25 @@ pub enum PartMotion {
         angle_range: [f64; 2],
         offset_range: [f64; 2],
     },
+    /// Loops hold the part, which `joint` places: the application solves where the joints of the
+    /// loops go from [`PartDrag::sight`].
+    Linkage { joint: Uuid },
 }
 
 /// A part drag in progress.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PartDrag {
-    pub instance: Uuid,
+    /// The instances from the one the model places down to the dragged part.
+    pub path: Vec<Uuid>,
     pub motion: PartMotion,
     grab: Vec3,
     press: Ray,
+    /// The line of sight through the cursor once it moved.
+    ray: Option<Ray>,
+    /// World millimeters per pixel at the grabbed point.
+    per_px: f32,
+    /// Whether the drag sets values without snapping.
+    fine: bool,
     touch: bool,
     /// The direction off the axis the turn counts from, `None` while the grab and cursor lie on the axis.
     from: Option<Vec3>,
@@ -96,10 +105,10 @@ fn settled(value: f64, stored: f64) -> f64 {
 }
 
 impl PartDrag {
-    /// A drag of `instance` grabbed at the world point `grab` under `cursor`.
+    /// A drag of the part at `path` grabbed at the world point `grab` under `cursor`.
     #[must_use]
     pub fn new(
-        instance: Uuid,
+        path: Vec<Uuid>,
         motion: PartMotion,
         grab: Vec3,
         camera: &Camera,
@@ -111,13 +120,16 @@ impl PartDrag {
             PartMotion::Joint {
                 angle_deg, offset, ..
             } => (angle_deg, offset),
-            PartMotion::Free { .. } => (0.0, 0.0),
+            PartMotion::Free { .. } | PartMotion::Linkage { .. } => (0.0, 0.0),
         };
         Self {
-            instance,
+            path,
             motion,
             grab,
             press: screen_ray(camera, cursor, bounds),
+            ray: None,
+            per_px: camera.world_per_pixel_at(grab, bounds.height),
+            fine: false,
             touch,
             from: None,
             turned: 0.0,
@@ -138,7 +150,9 @@ impl PartDrag {
     ) {
         let ray = screen_ray(camera, cursor, bounds);
         let per_px = camera.world_per_pixel_at(self.grab, bounds.height);
+        (self.ray, self.per_px, self.fine) = (Some(ray), per_px, fine);
         match self.motion {
+            PartMotion::Linkage { .. } => {}
             PartMotion::Free { .. } => {
                 let normal = camera.front();
                 if let (Some(to), Some(from)) = (
@@ -188,6 +202,38 @@ impl PartDrag {
         }
     }
 
+    /// The world point the drag grabbed.
+    #[must_use]
+    pub fn grabbed(&self) -> [f64; 3] {
+        self.grab.to_array().map(f64::from)
+    }
+
+    /// A point on the line of sight through the cursor and its direction, `None` until the cursor moved.
+    #[must_use]
+    pub fn sight(&self) -> Option<[[f64; 3]; 2]> {
+        let ray = self.ray?;
+        Some([ray.origin, ray.dir].map(|v| v.to_array().map(f64::from)))
+    }
+
+    /// `angle_deg` snapped for a point turning `radius` millimeters from its axis, `None` while the drag snaps nothing.
+    #[must_use]
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "the step depends on pixels"
+    )]
+    pub fn snapped_angle(&self, angle_deg: f64, radius: f64) -> Option<f64> {
+        let step = angle_step(radius as f32 / self.per_px);
+        (!self.fine).then(|| (angle_deg / step).round() * step)
+    }
+
+    /// `offset`, dragged from `start`, snapped, `None` while the drag snaps nothing.
+    #[must_use]
+    pub fn snapped_offset(&self, start: f64, offset: f64) -> Option<f64> {
+        let floor = length_floor(f64::from(1.0 / self.per_px), self.touch);
+        let step = length_step(start, offset, floor);
+        (!self.fine).then(|| (offset / step).round() * step)
+    }
+
     /// Turns the grab, slid by `slide` along the axis through `origin` along `z`, toward `ray`.
     #[allow(clippy::too_many_arguments)]
     fn turn_to(
@@ -234,7 +280,8 @@ impl PartDrag {
     }
 }
 
-/// Starts a part drag when the press at the cursor lands on a part the application lets move.
+/// Starts a part drag when the press at the cursor lands on a part the application lets move,
+/// the innermost such one of a part inside others.
 pub(super) fn grab_part(
     state: &mut ModelingViewportState,
     mesh: &RichMesh,
@@ -249,19 +296,17 @@ pub(super) fn grab_part(
     let Some(hit) = face_hit(mesh, &ray, state.clip(mesh)) else {
         return false;
     };
-    let instance = hit.name.step;
-    let motion = state
-        .inbox
-        .part_motions
-        .iter()
-        .find(|(id, _)| hit.name.tag == NameTag::Inserted && *id == instance)
-        .map(|(_, motion)| *motion);
-    let Some(motion) = motion else {
+    let pressed: Vec<Uuid> = hit.name.instances().collect();
+    let innermost = (state.inbox.part_motions.iter())
+        .filter(|(path, _)| pressed.starts_with(path))
+        .max_by_key(|(path, _)| path.len())
+        .cloned();
+    let Some((path, motion)) = innermost else {
         return false;
     };
     let grab = ray.origin + ray.dir * hit.t;
     state.tools.part_drag = Some(PartDrag::new(
-        instance,
+        path,
         motion,
         grab,
         &state.view.camera,

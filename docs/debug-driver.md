@@ -896,6 +896,19 @@ instance, and `msg override:<name>=<text>` types into the field of the
 part parameter `name` in the open Insert, Move or Parameters dialog (empty
 text resets it).
 
+`msg partflexible:<n>` makes the n-th instance, a placed assembly, flexible
+or rigid again. `msg partpositions:<n>` opens the Positions dialog of a
+flexible one, `msg position:<joint>=<text>` types into the field of the
+joint of that name (`_` for a space, `Hinge/offset` for its offset when it
+has an angle too, empty text resets it) and `msg positionreset:<joint>`
+clicks its `Reset`. `dump` logs a line per flexible instance with each
+position and the document's (`debug dump positions: Door 2 ["Hinge
+angle=90 in document=0"] note=Some("flexible, 90°") fails=None`), what the
+open dialog says of a typed value (`said=Held at the maximum, 110°.` after
+the document's) and what `fails` with the positions, and one per part in
+it that drags, with where it stands (`debug dump inside: Door 2 Leaf
+moves=joint origin=...`).
+
 `msg newpart` makes a new inline part placed beside the others and opens it in
 its tab. Inline parts count from 0 at the top of the assembly's own parts:
 `msg place:<n>` opens the Insert draft of the n-th one, `msg inlinemenu:<n>`
@@ -924,12 +937,29 @@ a limit that is on.
 row (`msg hoverjoint` ends it), `msg selectjoint:<n>` selects its row like a
 press (`key Delete` then deletes it), `msg deljoint:<n>` deletes it,
 `msg jointmenu:<n>` and `msg jointrename:<n>` open its menu or rename it.
+`msg solvetogether` picks `Solve joints together` in that menu, and `dump`
+says for each joint whether it has it (`together=true`).
+
+`msg motionlink` opens the Motion link dialog on what is selected,
+`msg motionlink:<n>` on the n-th joint. `msg field:<first|second>` and
+`msg clear:<first|second>` pick into or empty a joint field, and while one
+picks `msg selectjoint:<n>`, or a click on a part the joint moves, fills it.
+`msg value:Joint_1_turns=<deg>` (or `Joint_1_slides=<mm>`, `Joint_2_...`) sets
+how far a joint moves, `msg linkmotion:<first|second>=<angle|offset>` which
+motion of a Cylindrical joint is meant and `msg reverse` toggles Reverse.
+`msg editlink:<n>` opens the n-th link, `msg hoverlink:<n>`,
+`msg selectlink:<n>` and `msg dellink:<n>` hover, select and delete its row,
+`msg linkmenu:<n>` and `msg linkrename:<n>` open its menu or rename it. `dump`
+logs each link with its joints, their motions, values and where they were
+linked (`debug dump motion link: Motion link 1 ["Revolute 1 Angle per=360
+at=0", "Slider 1 Offset per=10 at=0"] reversed=false error=None`).
 
 A part drags with `move`/`press`/`move`/`release` on it while no dialog is
 open (`touch` with one finger the same), `key Escape` cancels the drag.
 A part selected with `msg part:<n>` shows its handles, which drag the same
 way: the manipulator of a free part opens its Move draft, the turn arc,
-knob and arrow of a part placed by one joint set its Angle or Offset.
+knob and arrow of a part that moves by a joint, or is fixed by Rigid
+joints to one that does, set that joint's Angle or Offset.
 
 `msg animate:<n>` plays the n-th joint through its motion (its row menu's
 `Animate joint`), `msg animatemodel` every joint that can move, `msg
@@ -938,14 +968,15 @@ janimate` toggles the Joint dialog's Animate, `msg stopanimation` stops
 any other action stop it too.
 
 `dump` logs each instance with its grounding, freedom (`held`, `free`,
-`turns`, `slides`, `turns+slides`), placement, world bounds, stored
-overrides and the Parts row note they give, and errors, each
+`turns`, `slides`, `turns+slides`, `linkage` on a loop that moves),
+placement, world bounds, stored overrides and the Parts row note they give, and errors, each
 joint with its kind, axis, offset, angle, limits, both snaps (kind, instance, world
 origin, X and Z), the instance it moved and its error, the hovered snap
 candidate with its pick's kind, the kind of what lights up, its distance from
 the cursor in px and its frame, the manipulator, the part drag (how many parts
-drag, the dragged instance, the angle and offset it sets, its shift and the
-joint handle it grabbed), the selected part's joint handles, the hovered one
+drag, for a part on a loop the joint that places it with its angle and
+offset, the dragged instance, the angle and offset it sets, its shift and the
+joint handle it grabbed, and the label beside the cursor), the selected part's joint handles, the hovered one
 and the lock mark with what holds the part, the animation (what plays,
 whether it plays the dialog's joint, and each played joint with the angle
 and offset it shows), the open draft and pick field, the Insert picker's
