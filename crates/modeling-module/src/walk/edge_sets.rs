@@ -159,7 +159,9 @@ impl WalkState<'_> {
             self.fail(step, in_set(at.place, FilletError::UnclearStart.into()));
             return None;
         };
-        if !start.sure {
+        if start.sure {
+            self.keep_corner_of_repair(step, &end.start, &chain, start.at);
+        } else {
             let edge = Shape::from_edge(&set.edges[0]);
             let kept = chain.end(&self.names, &self.body, &edge, start.at);
             self.warn_of_start(step, at, end.radius, kept);
@@ -192,6 +194,40 @@ impl WalkState<'_> {
             },
         ]);
         Some(set)
+    }
+
+    /// Stores the corner at the end `at` of `chain` along with a repair of the edge of `start`. The direction from the
+    /// repaired edge to the old corner would mean nothing.
+    fn keep_corner_of_repair(
+        &mut self,
+        step: Uuid,
+        start: &ChainEnd,
+        chain: &OpenChain,
+        at: usize,
+    ) {
+        let repair = self
+            .warnings
+            .iter_mut()
+            .filter(|warning| warning.step == step)
+            .find_map(|warning| match &mut warning.accept {
+                Some(ModelingTransaction::ReplaceReferences { replacements, .. })
+                    if replacements.iter().any(|(from, _)| *from == start.edge) =>
+                {
+                    Some(replacements)
+                }
+                _ => None,
+            });
+        let Some(replacements) = repair else {
+            return;
+        };
+        let found = self
+            .names
+            .resolve_single(&start.edge)
+            .and_then(|edge| chain.end(&self.names, &self.body, edge, at));
+        // A corner stored as told by its name needs a name that tells it now too.
+        if let Some(found) = found.filter(|found| found.named || !start.named) {
+            replacements.push((start.corner.clone(), found.corner));
+        }
     }
 
     /// Warns that the start radius of the set at `at` may hold at the wrong end, with Looks right storing the end it holds at as `kept`.
