@@ -1341,6 +1341,17 @@ x Height of a rectangle too small for its own pills keeps its own pill
 types into one of them. `pointer.rs` and `system_keyboard.rs` keep
 thread locals. Few tests cover it.
 
+`focus.rs` is the keyboard's ring. A control is a stop with a name and a role
+(`focus/stop.rs`), an area is a part of the page, a dialog or a menu
+(`focus/area.rs`), and `focus/walk.rs` finds them on screen with a widget
+operation, so no list of them is kept. `focus/root.rs` wraps the page and moves
+the ring. The same walk tells a screen reader the page (`focus/walk/seen.rs`,
+`Seen`). On Linux `crates/cadara/src/reader.rs` makes the tree AccessKit hands
+to AT-SPI out of it. AccessKit's own thread listens for a screen reader from the
+start of the app, and its messages come in through a subscription. The page is
+walked after each frame only while an assistive tool asks. `focus/announce.rs`
+picks the notices and errors (`focus::alert`) it says by itself.
+
 ### 3.11 `occara` and `opencascade-sys`
 
 `opencascade-sys` (`src/lib.rs`) clones and builds OpenCASCADE from

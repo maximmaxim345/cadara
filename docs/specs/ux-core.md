@@ -1145,6 +1145,45 @@ Keyboard.
   open dialog and the buttons under the dimmed view are out of reach, and Esc
   closes the drawer.
 
+### 6.5 Screen readers
+
+On Linux a screen reader like Orca reads the page and presses its controls. On
+macOS, on Windows and in the browser it finds nothing yet.
+
+- It is told the areas on screen in the order they are drawn (toolbar, title
+  box, panels, suggestions, the buttons over the view, tabs, dialog, menu), and
+  in each its controls and texts. A dialog or a menu that covers the page is
+  all it is told.
+- A control has the name the keyboard's ring goes by, its kind and its state:
+  greyed, checked, chosen, selected or in use. A field adds what it holds with
+  its unit, like Depth, 10 mm, and a row or a button the texts beside its name,
+  like the volume of an overlap. A greyed control adds the tip that says why it
+  is greyed, and a folded panel says so.
+- A row says in words what only its look shows: failed, warning, suppressed,
+  hidden, rolled back, and in an Assembly grounded, open draft and not placed.
+  Its tip, like why a step failed, follows. While a row is renamed it is the
+  field Name with the typed text.
+- What only the mouse reaches is told where the keyboard has no other way to
+  show it is there, like the cross of a tab, Close Part 1. The arrow and the
+  eye in a row are left out, since keys on the row do the same.
+- The control with the ring or the caret has the focus. Without either it is
+  the dialog or the menu on top, else the window.
+- Pressing a control from the screen reader does what its press does and gives
+  it the ring. A number opens with its text selected. The key and typing habits
+  of the page stay as they are.
+- A notice at the edge of the page, like "Press Cancel to discard the changes",
+  and an error in the status block of a dialog are said by themselves, politely
+  and once while they stay. One that comes during a drag or while text is typed
+  into a field is said after the drag, or once a key such as Tab, Enter or Esc
+  ends the typing, if it still stands. The notice of a long build counts its
+  seconds, so it is only there to be read.
+- What is scrolled out of its list is told without a place on screen.
+- What the 3D view shows is not told, nor where in the text of a field the caret
+  is, nor that a submenu is open. On X11 the places on screen are those in the
+  window, without the position of the window.
+- The app looks at the page for this only while an assistive tool like a screen
+  reader asks for it.
+
 ## 7. Debug driver
 
 - New commands listed in 1.6, plus `msg layout` in `dump`: the size class,
