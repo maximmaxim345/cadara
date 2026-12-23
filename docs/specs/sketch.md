@@ -905,8 +905,12 @@ show no size yet, and the line shows no angle yet.
   `ACCENT` while it takes typing. Tab keeps what was typed and moves typing to the next value
   (height, then back to width). A click or tap on a pill types into it,
   with the on-screen keyboard on touch (`icara::system_keyboard`). The
-  shape holds still while the mouse is over a pill or a panel
-  (`pointer_free`). A value reads units and parameters
+  field keeps its text, its caret and that keyboard when the joined pill
+  splits, the pills join again or Enter moves typing to the next size
+  (`draw_size_overlay` draws it on a layer of its own). A tap on a field
+  that lost the focus selects its text, as in a dialog, so a new number
+  replaces the old one. The shape holds still while the mouse is over a
+  pill or a panel (`pointer_free`). A value reads units and parameters
   like a dimension's field and keeps the number they give.
 - A typed value holds that size on the side of the first point the cursor
   is on, and the cursor sets the rest. While a size is held the second
