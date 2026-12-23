@@ -98,6 +98,7 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   smooth edges (`Shape::is_smooth_edge`), which stay as they are while the
   sharp ones build.
 - Looks right accepts a pick repaired from its neighbors or its position,
+  or the piece used of a cut edge or face,
   and that warning stays while a pick field turns the preview off. A new pick is
   only repaired to something near it that faces alike, else it is lost
   (`naming.md` section 10). Each

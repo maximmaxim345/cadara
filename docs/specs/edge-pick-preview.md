@@ -86,6 +86,8 @@ stored as before, as references to the body before the step.
 - Picking stays on after each edge and the preview updates per pick.
 - Picks land on the original edges, the preview's own edges never pick.
 - Picked edges stay highlighted where they were.
+- Of a pick the step found again, every piece it uses is highlighted, also
+  after Esc and for the edges a Hole keeps its distances to.
 - An edited fillet opens with its edge selection active.
 
 ## Our choices

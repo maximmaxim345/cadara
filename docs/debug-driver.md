@@ -620,7 +620,7 @@ does the same. `dump` logs the selected datums
 and the plane the cursor lights (`debug dump datums: selected=["Datum 1"]
 hover=Some("Datum 1")`).
 `msg looksright` presses Looks right beside the selected step's
-"A pick was repaired from its neighbors" (or "its position") or "A picked region changed, so the
+"A pick was repaired from its neighbors" (or "its position"), "A picked edge was cut and its nearest piece is used" or "A picked region changed, so the
 shape may be wrong" warning, keeping the repaired picks, and `msg looksright:<n>`
 presses the n-th Looks right of the step, counted from 0.
 

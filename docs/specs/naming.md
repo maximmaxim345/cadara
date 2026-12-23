@@ -272,21 +272,43 @@ suppressed or deleted step is lost (`NameRegistry::repair_only`).
 
 A pick with a place only takes what is plausible there. A candidate has to
 face alike, lie between faces that leave it alike (within the repair angle),
-and be near: its middle no farther from the picked one's than the picked
-piece's box is long, a corner within half its shortest edge.
+and be near: across from the picked piece, its middle no farther away than
+that piece's box is long, a corner within half its shortest edge, a whole
+circle or cylinder with its middle inside the old one's box.
 1. Everything lying on the picked line, circle, plane or cylinder with one
    middle inside the other is a piece of it, and the pick stands for all
    pieces: an edge a notch cut in two is both halves. Of faces, only those
    beside a stored neighbor when some are, so a pillar in the gap of a
    picked ring is no piece of it.
-2. With no such piece, the three steps below among the near candidates only.
-3. Nothing near: the pick is lost.
+2. After a resize the picked side lies elsewhere than its stored place, which
+   a build never changes. The candidates the same step made that lie on one
+   line or surface, all of its pieces together, take over when they touch
+   every stored neighbor still in the model and more of them than the pieces
+   of 1. Only the redrawn face itself may be gone from the neighbors of an
+   edge or corner, and more than half of them must be left. So the next
+   riser of a stair, the other wall of a channel and the hole beside a lost
+   one never stand in for it.
+3. Otherwise the pick is lost, also when a resized side was drawn again so
+   that it no longer reaches both of its neighbors. No position alone
+   decides.
 
-A field that takes one plane or line, and an edge projected into a sketch,
-reads it from the nearest piece (`NameRegistry::resolve_nearest`). An edge
-found by step 2 that another pick of the same Fillet or Chamfer holds is not
-the picked one: one of the two counts as found, the other as lost. Two picks
-lying on one edge, the halves of a side drawn whole again, are both found.
+Two shapes look alike to this rule. A side cut back at both corners keeps
+its middle, which lies where the pick lay, so the pieces of 2 only take over
+from pieces on the old place when they do not lie behind it. A side moved
+back and then drawn with a boss that reaches exactly to its old place is
+taken for that, and a side drawn forward at both corners for a moved one
+with a notch.
+
+A field that takes one plane, line or edge reads the nearest piece
+(`NameRegistry::resolve_nearest`), of equally near ones the first in the
+order of `sort_by_fingerprint`. Its warning says "A picked edge was cut and
+its nearest piece is used, check it." (or "face"), and Looks right stores
+that piece. Fillet, Chamfer, Shell and Extrude on faces take every piece.
+Two picks lying on one edge, the halves of a side drawn whole again, are
+both found.
+
+The build keeps what it found for a pick until the names change, and looks
+the faces at an edge up in one index (`Repairs` in `topo/registry.rs`).
 
 A pick without a place (`RefSelector::Single`) is repaired as before places
 were stored, however far away the candidate is:
@@ -304,8 +326,8 @@ hint, and counting them would block reordering and deleting the steps next
 to every pick.
 
 - Saved format: the variant `RefSelector::Near` (modeling version 3).
-- User sees: picks survive edits that move or resize the picked face, as
-  long as its neighbors are still there and it stays near. A pick never
+- User sees: picks survive edits that move or resize the picked face, and
+  one drawn again as long as its neighbors are still there. A pick never
   moves to another side of the part: the step says it is lost.
 
 ## 11. Trim keeps the id and the constraints
@@ -477,8 +499,9 @@ Sections 10 to 12:
   line.
 - Repair by neighbors: a face pick whose name died and whose face moved
   beyond the fingerprint tolerance resolves through its neighbors.
-- Lost picks (`tests/lost_picks.rs`): plates and brackets with one side
-  deleted and drawn again at random, where a picked edge, corner or hole
+- Lost picks (`tests/lost_picks.rs`): plates, brackets and channels with one
+  side deleted and drawn again at random, straight, tilted or as an arc, also
+  after it was moved, where a picked edge, corner or hole
   face never moves to another place, and a pick saved without its place
   is repaired as it was.
 - Picks from `rich_mesh` carry their neighbor names, and a step's
