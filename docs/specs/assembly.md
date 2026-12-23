@@ -889,9 +889,8 @@ NEW (shared with other specs): `dialog_footer`, `value_field`,
 `context_menu`, `empty_state`, `tooltip`.
 
 NEW (this spec):
-- `document_picker`: the project tree plus preview used inside the Insert
-  dialog, rows usable as drag sources (built in `cadara` from `file_row` and
-  `search_field`, not in icara).
+- The document picker: the project tree plus preview used inside the Insert
+  dialog (`crates/assembly-workspace/src/picker.rs`, not in icara).
 - `toast`: transient one-line message at the bottom center with one optional
   action, auto-hides after 5 s (not built yet).
 - Viewport side (render and update nodes, not icara): manipulator arrows,
