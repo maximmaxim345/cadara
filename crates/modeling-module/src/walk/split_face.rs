@@ -21,6 +21,22 @@ pub(super) struct PickedFaces {
     left: Vec<Shape>,
 }
 
+impl PickedFaces {
+    /// Of a single pick, the piece it stands for, `None` when it fits none best, and every piece
+    /// of the face it was made on. `None` when the pick holds no face or several alike.
+    pub(super) fn pieces(self) -> Option<(Option<Shape>, Vec<Shape>)> {
+        if let Some((_, pieces)) = self.whole.into_iter().next() {
+            return Some((None, pieces));
+        }
+        let [face] = self.faces.as_slice() else {
+            return None;
+        };
+        let face = Shape::from_face(face);
+        let pieces = std::iter::once(face.clone()).chain(self.left).collect();
+        Some((Some(face), pieces))
+    }
+}
+
 /// The subshapes a pick stands for.
 struct Found<'r> {
     pick: &'r TopoRef,
@@ -139,21 +155,7 @@ impl WalkState<'_> {
 
     /// The sentences naming the `left` pieces by the parts they lie on.
     fn left_out(&mut self, left: &[Shape], words: &SplitWords) -> String {
-        let bodies = self.bodies.bodies();
-        let parts: Vec<String> = if bodies.len() > 1 {
-            let on_part = |body: &&crate::body::Body| {
-                body.shape
-                    .faces()
-                    .any(|face| holds(left, &Shape::from_face(&face)))
-            };
-            bodies
-                .iter()
-                .filter(on_part)
-                .map(|b| self.part_name(b))
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let parts = self.parts_holding(left);
         let several = left.len() > 1;
         let pieces = if several { "pieces" } else { "piece" };
         let place = match parts.as_slice() {
@@ -161,15 +163,32 @@ impl WalkState<'_> {
             [only] => format!("{pieces} on {only}"),
             [rest @ .., last] => format!("{pieces} on {} and {last}", rest.join(", ")),
         };
-        let (stay, pick) = if several {
-            ("stay", "those pieces to open them")
+        let (spared, pick) = if several {
+            (words.spared[1], ("those pieces", "them"))
         } else {
-            ("stays", "that piece to open it")
+            (words.spared[0], ("that piece", "it"))
         };
         format!(
-            "An earlier step split a picked face, and its {place} {stay} {}. Pick {pick} too.",
-            words.spared
+            "An earlier step split a picked face, and its {place} {spared}. Pick {} to {} {} too.",
+            pick.0, words.act, pick.1
         )
+    }
+
+    /// The names of the parts that hold one of `pieces`, none with a single part in the model.
+    pub(super) fn parts_holding(&mut self, pieces: &[Shape]) -> Vec<String> {
+        let bodies = self.bodies.bodies();
+        if bodies.len() < 2 {
+            return Vec::new();
+        }
+        bodies
+            .iter()
+            .filter(|body| {
+                body.shape
+                    .faces()
+                    .any(|face| holds(pieces, &Shape::from_face(&face)))
+            })
+            .map(|body| self.part_name(body))
+            .collect()
     }
 
     /// `picks` with each one `pieces` knows replaced by references to those pieces as they are now.
@@ -204,8 +223,10 @@ impl WalkState<'_> {
 pub(super) struct SplitWords {
     /// What the pieces it took are.
     pub(super) taken: &'static str,
-    /// What the pieces it left out stay.
-    pub(super) spared: &'static str,
+    /// What one piece it left out does, and what several do.
+    pub(super) spared: [&'static str; 2],
+    /// What picking a piece makes the step do with it.
+    pub(super) act: &'static str,
     pub(super) pick_again: WalkError,
 }
 
@@ -343,6 +364,6 @@ fn covers(pick: &TopoRef, own: Uuid, part: &Piece, other: &Piece) -> bool {
     off(part.size + other.size) < off(part.size)
 }
 
-fn holds(shapes: &[Shape], shape: &Shape) -> bool {
+pub(super) fn holds(shapes: &[Shape], shape: &Shape) -> bool {
     shapes.iter().any(|s| s.is_same(shape))
 }

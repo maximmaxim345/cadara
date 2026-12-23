@@ -1,8 +1,10 @@
+use super::end_face::{up_to_end, EndFace, UpTo};
 use super::naming::{
     cap_edges_along, cap_name, edge_touches_vertex, face_has_edge, insert_told_apart,
     name_prism_caps, name_prism_sides_and_spines,
 };
 use super::references::{choose_regions, ChosenRegions};
+use super::split_face::SplitWords;
 use super::{
     body_is_empty, kernel_point, overlaps, point3, scaled_vector, solid_volume, united, Check,
     CutError, WalkState,
@@ -81,9 +83,11 @@ impl WalkState<'_> {
             self.apply_face_extrude(step, e);
             return;
         }
+        let mut split: Option<StepWarning> = None;
         let extrude = |state: &mut Self, frame: &ResolvedFrame, selected: &[SketchRegion]| {
             let footprint: Vec<&Face> = selected.iter().map(|region| &region.face).collect();
-            let reach = state.resolve_reach(e, frame, selected, &footprint)?;
+            let end = state.end_of(&e.extent)?;
+            let reach = state.resolve_reach(e, end.as_ref(), frame, selected, &footprint)?;
             let normal = frame.normal_dir();
             if let Some(center) = selected[0].face.centroid() {
                 state.preview_depth(step, &e.extent, &center, &normal);
@@ -91,9 +95,15 @@ impl WalkState<'_> {
             let span = match reach {
                 Reach::Span(span) => span,
                 Reach::Target(target) => {
-                    return up_to_target(selected, &target, |region, length| {
-                        extrude_region_to(region, step, &normal, length, &target)
-                    });
+                    let (parts, landing) = up_to_end(&target, end.as_ref(), |target| {
+                        up_to_target(selected, target, |region, length| {
+                            extrude_region_to(region, step, &normal, length, target)
+                        })
+                    })?;
+                    split = end
+                        .zip(landing)
+                        .and_then(|(end, landing)| state.landing_warning(step, &end, &[landing]));
+                    return Ok(parts);
                 }
             };
             selected
@@ -109,6 +119,7 @@ impl WalkState<'_> {
                 .collect::<Result<_, _>>()
                 .map_err(|_| ProfileError::Kernel(ProfileFeature::Extrude))
         };
+        let failures = self.errors.len();
         self.apply_region_feature(
             step,
             ProfileFeature::Extrude,
@@ -117,28 +128,59 @@ impl WalkState<'_> {
             (e.mode(), Turn::of(e)),
             extrude,
         );
+        if self.errors.len() == failures {
+            self.warnings.extend(split);
+        }
     }
 
     /// Extrudes planar body faces along their outward normals, one prism per face.
     fn apply_face_extrude(&mut self, step: Uuid, e: &Extrude) {
-        let mut profiles: Vec<FaceProfile> = Vec::new();
-        for reference in &e.faces {
-            let Some(profile) = self.face_profile(reference, FaceNormal::new(e.faces_oriented))
-            else {
-                self.fail(step, ProfileError::MissingFace);
-                continue;
-            };
-            let sub = Shape::from_face(&profile.face);
-            if profiles
-                .iter()
-                .all(|p| !Shape::from_face(&p.face).is_same(&sub))
-            {
-                profiles.push(profile);
-            }
+        // A pick saved before faces named alike had names of their own can stand for several of
+        // them, and an extrude takes none of those.
+        let (alike, picks): (Vec<TopoRef>, Vec<TopoRef>) = e
+            .faces
+            .iter()
+            .cloned()
+            .partition(|pick| self.names.resolve_all(pick).len() > 1);
+        let picked = self.picked_faces(&picks);
+        let profiles: Vec<FaceProfile> = picked
+            .faces
+            .iter()
+            .filter_map(|face| self.face_profile(face, FaceNormal::new(e.faces_oriented)))
+            .collect();
+        if picked.unresolved || !alike.is_empty() || profiles.len() < picked.faces.len() {
+            self.fail(step, ProfileError::MissingFace);
         }
+        let words = SplitWords {
+            taken: "extruded",
+            spared: ["is left out", "are left out"],
+            act: "extrude",
+            pick_again: ProfileError::MissingFace.into(),
+        };
+        let mut split = self.split_warnings(step, &e.faces, &picked, &words, |faces| {
+            ModelingTransaction::Edit {
+                step_id: step,
+                change: ModelingChange::Extrude(ExtrudeChange::SetFaces(faces)),
+            }
+        });
+        let failures = self.errors.len();
         let mut parts: Vec<(Shape, NameRegistry)> = Vec::new();
+        let end = if profiles.is_empty() {
+            Ok(None)
+        } else {
+            self.end_of(&e.extent)
+        };
+        let end = match end {
+            Ok(end) => end,
+            Err(error) => {
+                self.fail(step, ProfileError::Extent(error));
+                return;
+            }
+        };
+        let mut landings = Vec::new();
         for profile in &profiles {
-            let reach = match self.resolve_reach(e, &profile.frame, &[], &[&profile.face]) {
+            let reach = self.resolve_reach(e, end.as_ref(), &profile.frame, &[], &[&profile.face]);
+            let reach = match reach {
                 Ok(reach) => reach,
                 Err(error) => {
                     self.fail(step, ProfileError::Extent(error));
@@ -153,11 +195,16 @@ impl WalkState<'_> {
                 Reach::Span(span) => extrude_face_profile(profile, step, &normal, span)
                     .map(|part| vec![part])
                     .map_err(kernel_error),
-                Reach::Target(target) => {
-                    up_to_target(std::slice::from_ref(profile), &target, |profile, length| {
-                        extrude_face_profile_to(profile, step, length, &target)
+                Reach::Target(target) => up_to_end(&target, end.as_ref(), |target| {
+                    let profile = std::slice::from_ref(profile);
+                    up_to_target(profile, target, |profile, length| {
+                        extrude_face_profile_to(profile, step, length, target)
                     })
-                }
+                })
+                .map(|(parts, landing)| {
+                    landings.extend(landing);
+                    parts
+                }),
             };
             match built {
                 Ok(built) => parts.extend(built),
@@ -167,6 +214,7 @@ impl WalkState<'_> {
                 }
             }
         }
+        split.extend(end.and_then(|end| self.landing_warning(step, &end, &landings)));
         self.merge_feature_tool(
             step,
             parts,
@@ -175,17 +223,20 @@ impl WalkState<'_> {
             Turn::of(e),
             None,
         );
+        if self.errors.len() == failures {
+            self.warnings.extend(split);
+        }
     }
 
-    /// Resolves a planar body face, framed along its `normal`, and names its edges and vertices
+    /// The planar body face `picked`, framed along its `normal`, with its edges and vertices named
     /// by their neighbor faces.
-    fn face_profile(&self, reference: &TopoRef, normal: FaceNormal) -> Option<FaceProfile> {
-        let single = self.names.resolve_single(reference)?;
+    fn face_profile(&self, picked: &Face, normal: FaceNormal) -> Option<FaceProfile> {
+        let picked = Shape::from_face(picked);
         // The body's own copy carries the orientation the outward normal needs.
         let faces: Vec<Face> = self.body.faces().collect();
         let face = faces
             .iter()
-            .find(|f| Shape::from_face(f).is_same(single))?
+            .find(|f| Shape::from_face(f).is_same(&picked))?
             .clone();
         let normal = normal.of(&face)?;
         let centroid = face.centroid()?;
@@ -196,11 +247,7 @@ impl WalkState<'_> {
             &PlaneFrame::new(centroid, [1.0, 0.0, 0.0]),
         );
         let face_sub = Shape::from_face(&face);
-        let source = self
-            .names
-            .name_of(&face_sub)
-            .cloned()
-            .unwrap_or_else(|| reference.name.clone());
+        let source = self.names.name_of(&face_sub)?.clone();
         let edges: Vec<(TopoName, Edge)> = face
             .edges()
             .map(|edge| {
@@ -409,58 +456,53 @@ impl WalkState<'_> {
         }
     }
 
-    /// How far the extent of `e` reaches along the normal, or for To next, a curved To face and
+    /// The end face of `extent`, when it ends on one.
+    fn end_of(&self, extent: &ExtrudeExtent) -> Result<Option<EndFace>, ExtentError> {
+        match extent {
+            ExtrudeExtent::UpToFace(pick) => self.end_face(pick).map(Some),
+            _ => Ok(None),
+        }
+    }
+
+    /// How far the extent of `e` with the end face `end` reaches along the normal, or for To next, a curved To face and
     /// an end plane tilted against the profiles in `footprint` the shape the extrude ends on.
     fn resolve_reach(
         &self,
         e: &Extrude,
+        end: Option<&EndFace>,
         frame: &ResolvedFrame,
         regions: &[SketchRegion],
         footprint: &[&Face],
     ) -> Result<Reach, ExtentError> {
         let extent = &e.extent;
-        let target = |shape: Shape, misses: ExtentError, unmet: ExtentError, through_wall| {
-            let reach = self.body_reach(frame).ok_or(ExtentError::Unmeasured)?;
-            Ok(Reach::Target(Target {
-                shape,
-                reach,
-                misses,
-                unmet,
-                through_wall,
-            }))
-        };
         match extent {
             ExtrudeExtent::UpToNext => {
                 if body_is_empty(&self.body) {
                     return Err(ExtentError::NoBodyToReach);
                 }
-                target(
-                    self.body.clone(),
-                    ExtentError::MissesBody,
-                    ExtentError::NoHit,
-                    e.mode() == ExtrudeMode::Subtract,
-                )
+                Ok(Reach::Target(Target {
+                    shape: self.body.clone(),
+                    reach: self.body_reach(frame).ok_or(ExtentError::Unmeasured)?,
+                    misses: ExtentError::MissesBody,
+                    unmet: ExtentError::NoHit,
+                    through_wall: e.mode() == ExtrudeMode::Subtract,
+                }))
             }
-            ExtrudeExtent::UpToFace(reference) => {
-                let face = self
-                    .names
-                    .resolve_single(reference)
-                    .and_then(Shape::as_face)
-                    .ok_or(ExtentError::MissingEndFace)?;
-                if let Some(plane) = face.surface().as_plane() {
+            ExtrudeExtent::UpToFace(_) => {
+                let face = end.ok_or(ExtentError::MissingEndFace)?;
+                if let Some(plane) = face.plane() {
                     if !e.ends_on_plane {
-                        return Ok(Reach::Span(self.resolve_extent(extent, frame, regions)?));
+                        return depth_to_plane(frame, plane, EndPlane::FACE).map(Reach::Span);
                     }
-                    let (x, y, z) = plane.axis().get_components();
-                    let end = (point3(&plane.location()), Vector3::new(x, y, z));
-                    return plane_reach(frame, end, footprint, EndPlane::FACE);
+                    return plane_reach(frame, plane, footprint, EndPlane::FACE);
                 }
-                target(
-                    Shape::from_face(&face),
-                    ExtentError::MissesEndFace,
-                    ExtentError::MissesEndFace,
-                    false,
-                )
+                Ok(Reach::Target(Target {
+                    shape: face.shape(),
+                    reach: self.body_reach(frame).ok_or(ExtentError::Unmeasured)?,
+                    misses: ExtentError::MissesEndFace,
+                    unmet: ExtentError::MissesEndFace,
+                    through_wall: false,
+                }))
             }
             ExtrudeExtent::UpToDatum(id) => {
                 let datum = self
@@ -521,18 +563,9 @@ impl WalkState<'_> {
                 })
             }
             ExtrudeExtent::UpToFace(reference) => {
-                let face = self
-                    .names
-                    .resolve_single(reference)
-                    .and_then(Shape::as_face)
-                    .ok_or(ExtentError::MissingEndFace)?;
-                let plane = face
-                    .surface()
-                    .as_plane()
-                    .ok_or(ExtentError::MissingEndFace)?;
-                let (x, y, z) = plane.axis().get_components();
-                let end = (point3(&plane.location()), Vector3::new(x, y, z));
-                depth_to_plane(frame, end, EndPlane::FACE)
+                let face = self.end_face(reference)?;
+                let plane = face.plane().ok_or(ExtentError::MissingEndFace)?;
+                depth_to_plane(frame, plane, EndPlane::FACE)
             }
             ExtrudeExtent::UpToDatum(id) => {
                 let datum = self
@@ -695,6 +728,13 @@ pub(super) struct Target {
     through_wall: bool,
 }
 
+impl Target {
+    /// This target with `shape` to end on.
+    pub(super) const fn with_shape(&self, shape: Shape) -> Self {
+        Self { shape, ..*self }
+    }
+}
+
 /// What an extent resolved to.
 pub(super) enum Reach {
     Span(ExtentSpan),
@@ -717,7 +757,7 @@ fn up_to_target<P>(
     profiles: &[P],
     target: &Target,
     build: impl Fn(&P, f64) -> Result<Meeting, ProfileError>,
-) -> Result<Vec<(Shape, NameRegistry)>, ProfileError> {
+) -> Result<UpTo, ProfileError> {
     let toward = |length: f64| -> Result<Vec<Meeting>, ProfileError> {
         profiles
             .iter()
@@ -726,19 +766,21 @@ fn up_to_target<P>(
     };
     let unmet = |meetings: &[Meeting]| meetings.iter().all(|m| matches!(m, Meeting::Not));
     let mut meetings = toward(target.reach)?;
-    if unmet(&meetings) {
+    let backwards = unmet(&meetings);
+    if backwards {
         meetings = toward(-target.reach)?;
         if unmet(&meetings) {
             return Err(ProfileError::Extent(target.unmet));
         }
     }
-    meetings
+    let parts = meetings
         .into_iter()
         .map(|meeting| match meeting {
             Meeting::Lands(part) => Ok(part),
             Meeting::Partly | Meeting::Not => Err(ProfileError::Extent(target.misses)),
         })
-        .collect()
+        .collect::<Result<_, _>>()?;
+    Ok(UpTo { parts, backwards })
 }
 
 fn kernel_error(_: OperationError) -> ProfileError {

@@ -21,12 +21,7 @@ impl WalkState<'_> {
         if picked.unresolved {
             self.fail(step, ShellError::MissingFace);
         }
-        let words = SplitWords {
-            taken: "open",
-            spared: "closed",
-            pick_again: ShellError::MissingFace.into(),
-        };
-        let split = self.split_warnings(step, &shell.faces, &picked, &words, |faces| {
+        let split = self.split_warnings(step, &shell.faces, &picked, &split_words(), |faces| {
             ModelingTransaction::Edit {
                 step_id: step,
                 change: ModelingChange::Shell(ShellChange::SetFaces(faces)),
@@ -116,6 +111,16 @@ impl WalkState<'_> {
         }
         self.warnings.extend(split);
         self.preview_offset(step, &offsets, shell.thickness.abs());
+    }
+}
+
+/// How a Shell's warnings speak of the pieces of a split face.
+fn split_words() -> SplitWords {
+    SplitWords {
+        taken: "open",
+        spared: ["stays closed", "stay closed"],
+        act: "open",
+        pick_again: ShellError::MissingFace.into(),
     }
 }
 

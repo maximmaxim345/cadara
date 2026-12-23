@@ -26,6 +26,7 @@ mod coil;
 mod combine;
 mod drill;
 mod edge_feature;
+mod end_face;
 mod extrude;
 mod hole;
 mod overlaps;
