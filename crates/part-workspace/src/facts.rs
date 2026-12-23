@@ -1,4 +1,4 @@
-//! What the shell's lessons ask about a part: its sketches, holes, solids and rounded edges.
+//! What the shell's lessons and goals ask about a part: its sketches, holes, solids and rounded edges.
 
 use crate::sketch_plane::PlanePick;
 use crate::{PartWorkspace, ViewCx};
@@ -157,6 +157,7 @@ impl PartWorkspace {
         let mut facts = Facts {
             started: !steps.is_empty() || session.draft.is_some(),
             sketching: drawn.is_some(),
+            bodies: Self::model_in_view(cx).bodies.len(),
             drafting: session.draft.is_some() && session.active_sketch.is_none(),
             deselected: self.deselected_actions(cx),
             front: state
