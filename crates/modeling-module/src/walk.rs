@@ -465,14 +465,13 @@ impl<'a> WalkState<'a> {
         Some((Some(united), volume))
     }
 
-    /// Makes the body the one a checked boolean accepted, with the tool's `names` and the volume it measured.
-    fn take_checked<H: ShapeHistory>(&mut self, names: NameRegistry, checked: Checked<H>) {
+    /// Makes the body the one a boolean `made`, with the tool's `names`.
+    fn take_made<H: ShapeHistory>(&mut self, names: NameRegistry, made: Made<H>) {
         self.names.merge(names);
-        for (history, made) in checked.history() {
-            self.names.apply_history(history, made);
+        for (history, shape) in made.history() {
+            self.names.apply_history(history, shape);
         }
-        self.measured_volume = Some((checked.body.clone(), checked.volume));
-        self.body = checked.body;
+        self.body = made.body;
     }
 
     fn into_built(mut self, hidden: &BTreeSet<PartId>) -> BuiltModel {
@@ -597,13 +596,14 @@ impl<'a> WalkState<'a> {
             Ok((op, with_untouched(fused, &untouched)))
         };
         if let Some(check) = check {
-            let checked =
+            let (made, volume) =
                 self.checked_fuse(&check, &target, &tool, arguments.as_ref(), &untouched, fuse)?;
             if self.preview_adds(step, &tool) {
-                self.keep_preview_model(&checked.body, names, &checked.history());
-                return Ok(checked.body);
+                self.keep_preview_model(&made.body, names, &made.history());
+                return Ok(made.body);
             }
-            self.take_checked(names, checked);
+            self.take_made(names, made);
+            self.measured_volume = Some((self.body.clone(), volume));
             return Ok(self.body.clone());
         }
         let (op, result) = fuse(None)?;
@@ -627,7 +627,7 @@ impl<'a> WalkState<'a> {
         arguments: Option<&overlaps::Arguments>,
         untouched: &[Shape],
         fuse: impl Fn(Option<f64>) -> Result<(ShapeOperation, Shape), OperationError>,
-    ) -> Result<Checked, OperationError> {
+    ) -> Result<(Made, f64), OperationError> {
         let body = self.body.clone();
         let (union, body_volume) = self
             .judged_body(arguments, untouched)
@@ -774,9 +774,10 @@ impl<'a> WalkState<'a> {
             };
             let defect = |made: &Shape| leaves_two_sided_face(made, &untouched, &body);
             let run = |fuzzy| shared.alongside(fuzzy, || cut(fuzzy));
-            let checked = checked_boolean(run, &body, judge, defect, CutError::Kernel)?;
+            let (made, volume) = checked_boolean(run, &body, judge, defect, CutError::Kernel)?;
             self.preview_cuts(step, tools);
-            self.take_checked(names, checked);
+            self.take_made(names, made);
+            self.measured_volume = Some((self.body.clone(), volume));
             return Ok(());
         }
         let (op, result) = cut(None)?;
@@ -1144,16 +1145,38 @@ impl<'a> Shared<'a> {
     }
 }
 
-/// The body a checked boolean accepted, with faces merged when that kept it sound.
-struct Checked<H = ShapeOperation> {
+/// What a boolean made, with the neighboring faces of its `result` merged into `body`.
+struct Made<H = ShapeOperation> {
     op: H,
     result: Shape,
     merge: Option<SameDomainUnion>,
     body: Shape,
-    volume: f64,
 }
 
-impl<H: ShapeHistory> Checked<H> {
+impl<H: ShapeHistory> Made<H> {
+    /// Merges the faces the solids `before` didn't hold, or keeps `result` when the merge fails.
+    fn new((op, result): (H, Shape), before: &Shape) -> Self {
+        let (merge, body) = match merge_faces(&result, before) {
+            Some((merge, body)) => (Some(merge), body),
+            None => (None, result.clone()),
+        };
+        Self {
+            op,
+            result,
+            merge,
+            body,
+        }
+    }
+
+    /// The same with its faces left unmerged.
+    fn unmerged(self) -> Self {
+        Self {
+            body: self.result.clone(),
+            merge: None,
+            ..self
+        }
+    }
+
     /// The operations that made the body, each with the shape it made.
     fn history(&self) -> Vec<(&dyn ShapeHistory, &Shape)> {
         let mut history: Vec<(&dyn ShapeHistory, &Shape)> = vec![(&self.op, &self.result)];
@@ -1167,37 +1190,27 @@ impl<H: ShapeHistory> Checked<H> {
 /// Runs the plain boolean, then its retry with [`BOOLEAN_FUZZY`], and gives the first body `judge` accepts.
 /// A plain body with a `defect` gives way only to a retried body `judge` accepts without one.
 /// Each result is judged with faces merged on `before` first, and `broken` is the error when no boolean failed.
-fn checked_boolean<E, H>(
+fn checked_boolean<E, H: ShapeHistory>(
     run: impl Fn(Option<f64>) -> Result<(H, Shape), E>,
     before: &Shape,
     judge: impl Fn(&Shape, Option<f64>) -> Option<f64>,
     defect: impl Fn(&Shape) -> bool,
     broken: E,
-) -> Result<Checked<H>, E> {
-    let accepted = |fuzzy: Option<f64>, clean: bool| -> Result<Option<Checked<H>>, E> {
-        let (op, result) = run(fuzzy)?;
+) -> Result<(Made<H>, f64), E> {
+    let accepted = |fuzzy: Option<f64>, clean: bool| -> Result<Option<(Made<H>, f64)>, E> {
         let accept = |body: &Shape| judge(body, fuzzy).filter(|_| !clean || !defect(body));
-        if let Some((merge, body)) = merge_faces(&result, before) {
-            if let Some(volume) = accept(&body) {
-                return Ok(Some(Checked {
-                    op,
-                    result,
-                    merge: Some(merge),
-                    body,
-                    volume,
-                }));
-            }
+        let made = Made::new(run(fuzzy)?, before);
+        if let Some(volume) = accept(&made.body) {
+            return Ok(Some((made, volume)));
         }
-        Ok(accept(&result).map(|volume| Checked {
-            op,
-            body: result.clone(),
-            result,
-            merge: None,
-            volume,
-        }))
+        if made.merge.is_none() {
+            return Ok(None);
+        }
+        let made = made.unmerged();
+        Ok(accept(&made.body).map(|volume| (made, volume)))
     };
     match accepted(None, false) {
-        Ok(Some(plain)) if defect(&plain.body) => Ok(accepted(Some(BOOLEAN_FUZZY), true)
+        Ok(Some(plain)) if defect(&plain.0.body) => Ok(accepted(Some(BOOLEAN_FUZZY), true)
             .ok()
             .flatten()
             .unwrap_or(plain)),
