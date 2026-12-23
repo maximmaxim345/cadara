@@ -1,7 +1,7 @@
 //! A labelled line of text in a dialog.
 
 use crate::theme::{DISABLED_INK, INK, OUTLINE, PANEL, RADIUS_SM, TEXT_SMALL};
-use iced::widget::{container, row, text, text_input};
+use iced::widget::{container, row, text, text_input, Id};
 use iced::{Background, Border, Element, Length};
 
 /// Width of the box, that of the chip of a [`selection_field`](crate::selection_field()).
@@ -14,6 +14,7 @@ pub struct TextField<'a, Message> {
     placeholder: String,
     on_input: Box<dyn Fn(String) -> Message + 'a>,
     on_submit: Option<Message>,
+    id: Option<Id>,
 }
 
 /// A field holding `value`, which shows `placeholder` while it is empty.
@@ -29,6 +30,7 @@ pub fn text_field<'a, Message>(
         placeholder: placeholder.into(),
         on_input: Box::new(on_input),
         on_submit: None,
+        id: None,
     }
 }
 
@@ -39,11 +41,18 @@ impl<Message> TextField<'_, Message> {
         self.on_submit = Some(message);
         self
     }
+
+    /// Names the box, so [`system_keyboard::focus`](crate::system_keyboard::focus) finds it.
+    #[must_use]
+    pub fn id(mut self, id: Id) -> Self {
+        self.id = Some(id);
+        self
+    }
 }
 
 impl<'a, Message: Clone + 'a> From<TextField<'a, Message>> for Element<'a, Message> {
     fn from(field: TextField<'a, Message>) -> Self {
-        let input = text_input(&field.placeholder, field.value)
+        let mut input = text_input(&field.placeholder, field.value)
             .on_input(field.on_input)
             .on_submit_maybe(field.on_submit)
             .size(TEXT_SMALL)
@@ -59,6 +68,9 @@ impl<'a, Message: Clone + 'a> From<TextField<'a, Message>> for Element<'a, Messa
                 value: INK,
                 selection: crate::theme::ACCENT,
             });
+        if let Some(id) = field.id {
+            input = input.id(id);
+        }
         let boxed = container(crate::system_keyboard(input, field.value))
             .padding([1, 6])
             .width(BOX_WIDTH)

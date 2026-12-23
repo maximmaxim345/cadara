@@ -51,6 +51,8 @@ pub enum Icon {
     SideView,
     /// A wide box in cells, for the title block of a drawing.
     TitleBlock,
+    /// A letter, for a text on a drawing.
+    Note,
     /// A pencil, for a draft kept for later.
     Draft,
     /// A cross, for closing and clearing.
@@ -184,6 +186,7 @@ impl Icon {
             Self::BaseView => outlines::BASE_VIEW,
             Self::SideView => outlines::SIDE_VIEW,
             Self::TitleBlock => outlines::TITLE_BLOCK,
+            Self::Note => outlines::NOTE,
             Self::Draft => outlines::DRAFT,
             Self::Close => outlines::CLOSE,
             Self::Delete => outlines::DELETE,
