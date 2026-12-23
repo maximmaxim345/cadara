@@ -379,8 +379,8 @@ suggestion bar can never disagree with the toolbar.
   The snap step is not shown, it shows in how the value moves.
 - The box (`crates/part-workspace/src/value_box.rs`) sits 16 px beside the tip, on the side
   away from the arrow's screen direction, and stays inside the viewport,
-  clear of the panels and floating buttons like the Joint's Offset box
-  (`view_frame::box_covers`). On touch it sits above the finger.
+  clear of the panels, the card of a lesson or goal and the floating buttons
+  like the Joint's Offset box (`view_frame::box_covers`). On touch it sits above the finger.
 - Clicking or tapping the box makes it a text field holding the number with
   the dialog field's rules (expressions, parameters, units). Enter commits,
   Esc restores the value it had. The box shows the value the preview
@@ -507,7 +507,9 @@ suggestion bar can never disagree with the toolbar.
   them as numbered chips in pick order in place of the other tiles
   (`constrain::next_picks`): picked ones ticked, the next one outlined in
   `ACCENT`.
-- A two-finger undo notice shows above it.
+- A two-finger undo notice shows above it. The card of a lesson or goal makes
+  room for the notices there and for a sketch's prompt on Phone
+  (`lessons.md` section 4.1).
 - The shell's file banner (file errors, and the notices of `saved-format.md`
   sections 3 and 12) sits above it and the bottom buttons too, where the
   workspace's notices sit, and its message wraps before its close button

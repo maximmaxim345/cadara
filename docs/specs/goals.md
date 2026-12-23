@@ -49,10 +49,12 @@ card and the ring of `Show me` (`lessons.md` section 4) and framing
 ## 3. The card
 
 - It takes the corner of the lesson card: 260 px wide at the right under
-  the view cube and its `View` button, on a phone at the left under the
-  sketch's chip. It never covers a dialog, a sheet, the suggestion bar or
-  the view cube, narrows beside a floating dialog, and its text scrolls
-  where little height is left.
+  the view cube and its `View` button or beside the cube in a low window, on
+  a phone at the left under the sketch's chip and its prompt. It never
+  covers a dialog, a sheet, the suggestion bar or the view cube, narrows
+  beside a floating dialog, and its text scrolls where little height is left.
+  It folds where the lesson card does and makes room for prompts and notices
+  like it (`lessons.md` sections 4 and 4.1).
 - It holds the title and the numbered steps, all of them at once, so
   somebody who knows the first ones can start in the middle.
 - One goal is open at a time. While it is open a running lesson or the offer of
