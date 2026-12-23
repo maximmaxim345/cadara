@@ -31,6 +31,7 @@
 #include <Extrema_ExtCC.hxx>
 #include <Extrema_POnCurv.hxx>
 #include <GeomAdaptor_Curve.hxx>
+#include <Geom_BSplineCurve.hxx>
 #include <Geom_Curve.hxx>
 #include <Geom_Line.hxx>
 #include <Geom_Surface.hxx>
@@ -990,6 +991,33 @@ Shape ShapeOperation::last_shape() const {
 
 Edge Edge::from_curve(const occara::geom::TrimmedCurve &curve) {
   BRepBuilderAPI_MakeEdge maker(curve.curve);
+  return edge_of(maker);
+}
+
+Edge Edge::from_cubics(const double *controls, const double *spans, size_t count) {
+  const int pieces = static_cast<int>(count);
+  NCollection_Array1<gp_Pnt> poles(1, 3 * pieces + 1);
+  for (int i = 0; i <= 3 * pieces; ++i) {
+    poles.SetValue(i + 1, gp_Pnt(controls[3 * i], controls[3 * i + 1], controls[3 * i + 2]));
+  }
+  NCollection_Array1<double> knots(1, pieces + 1);
+  NCollection_Array1<int> multiplicities(1, pieces + 1);
+  knots.SetValue(1, 0.0);
+  multiplicities.Init(3);
+  multiplicities.SetValue(1, 4);
+  multiplicities.SetValue(pieces + 1, 4);
+  for (int i = 1; i <= pieces; ++i) {
+    knots.SetValue(i + 1, knots.Value(i) + spans[i - 1]);
+  }
+  Handle(Geom_BSplineCurve) curve = new Geom_BSplineCurve(poles, knots, multiplicities, 3);
+  // The kernel takes a curve for as smooth as its knots say, and a side face for as smooth as its curve.
+  const double exact = 1e-9;
+  for (int i = pieces; i > 1; --i) {
+    if (!curve->RemoveKnot(i, 1, exact)) {
+      curve->RemoveKnot(i, 2, exact);
+    }
+  }
+  BRepBuilderAPI_MakeEdge maker(curve);
   return edge_of(maker);
 }
 
