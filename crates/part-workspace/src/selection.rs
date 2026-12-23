@@ -221,6 +221,7 @@ impl PickField {
             }
             | WalkError::Rib(
                 RibError::Gap
+                | RibError::Spline
                 | RibError::Closed
                 | RibError::MeetsItself
                 | RibError::EndMeetsCurve

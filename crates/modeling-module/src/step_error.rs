@@ -874,6 +874,8 @@ pub enum CombineError {
 pub enum RibError {
     #[error("The curves don't join end to end. Pick curves that form one chain without branches.")]
     Gap,
+    #[error("A rib can't follow a spline yet. Draw its edge with lines and arcs.")]
+    Spline,
     #[error("The curve is closed. Pick an open curve, or extrude the closed shape.")]
     Closed,
     #[error("The curve crosses itself. Pick curves that don't cross.")]

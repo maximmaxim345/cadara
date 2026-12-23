@@ -100,12 +100,17 @@ impl OpenChain {
     ///
     /// # Errors
     ///
-    /// [`RibError::Gap`] when the curves leave a gap or branch, [`RibError::Closed`] when they close.
+    /// [`RibError::Spline`] when a spline is among the curves, [`RibError::Gap`] when they leave a gap
+    /// or branch, [`RibError::Closed`] when they close.
     pub fn of(sketch: &Sketch, curves: &[Uuid]) -> Result<Self, RibError> {
         if let [only] = curves {
             if matches!(sketch.entity(*only), Some(SketchEntity::Circle { .. })) {
                 return Err(RibError::Closed);
             }
+        }
+        let spline = |id: &Uuid| matches!(sketch.entity(*id), Some(SketchEntity::Spline { .. }));
+        if curves.iter().any(spline) {
+            return Err(RibError::Spline);
         }
         let (path, closed) = sketch.joined_chain(curves).ok_or(RibError::Gap)?;
         if closed {
