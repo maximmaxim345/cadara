@@ -474,6 +474,11 @@ fn sketch_offset_curves_build_as_recorded() {
 }
 
 #[test]
+fn text_on_an_arc_and_a_spline_builds_as_recorded() {
+    check("text-on-curves");
+}
+
+#[test]
 fn sketch_fillet_project_builds_as_recorded() {
     check("sketch-fillets");
 }

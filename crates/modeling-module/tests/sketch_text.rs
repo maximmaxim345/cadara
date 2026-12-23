@@ -45,6 +45,7 @@ fn text(content: &str) -> SketchText {
         align: TextAlign::Left,
         stands: TextPlace::OnLine,
         mirrored: false,
+        turned: false,
     }
 }
 
@@ -467,6 +468,7 @@ fn two_people_change_different_fields_of_one_text() {
             align: TextAlign::Center,
             stands: TextPlace::Under,
             mirrored: false,
+            turned: false,
         })
     );
 }

@@ -6,9 +6,11 @@ use modeling_module::inputs::ProjectInputs;
 use modeling_module::number::{Input, Unit};
 use modeling_module::operation::sketch::{Sketch, SketchChange, SketchEntity};
 use modeling_module::operation::sketch_text::{
-    BuiltInFont, SketchFont, SketchText, TextAlign, TextChange, TextPlace,
+    BuiltInFont, FontError, OwnFont, Sharing, SketchFont, SketchText, TextAlign, TextChange,
+    TextPlace, LARGEST_FILE,
 };
-use modeling_module::operation::Operation;
+use modeling_module::operation::text_path::TextPath;
+use modeling_module::operation::{ModelingOperation, Operation};
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::session_data::{SessionChange, SketchTool, TextDraft};
 use modeling_workspace::viewport::sketch_mode::SketchPick;
@@ -23,9 +25,16 @@ const HEIGHT_FIELD: &str = "sketch-text-height";
 pub enum TextMessage {
     Edit(Uuid),
     Content(String),
-    Font(BuiltInFont),
+    Font(SketchFont),
+    /// Asks for a font file.
+    OpenFont,
+    /// Name and bytes of the font file picked in the browser, no bytes when it is too large.
+    #[cfg(target_arch = "wasm32")]
+    FontPicked(Option<(String, Option<Vec<u8>>)>),
     Align(TextAlign),
     Stands(TextPlace),
+    /// Puts the text on the other side of its curve, running back along it.
+    Turn,
     /// Esc in the text field, which also lets go of the focus.
     LeaveField,
     Accept,
@@ -39,7 +48,7 @@ fn text_name(sketch: &Sketch, id: Uuid) -> String {
 
 /// "Sans has no letter ☃ (U+2603). It is left out.", `None` when the font has them all. The code tells a character no font of the app draws.
 fn missing_letters(text: &SketchText, inputs: &dyn ProjectInputs) -> Option<String> {
-    let SketchFont::BuiltIn(font) = text.font;
+    let font = text.font.name();
     let missing: Vec<String> = text
         .missing(inputs)
         .iter()
@@ -47,13 +56,9 @@ fn missing_letters(text: &SketchText, inputs: &dyn ProjectInputs) -> Option<Stri
         .collect();
     match missing.as_slice() {
         [] => None,
-        [one] => Some(format!(
-            "{} has no letter {one}. It is left out.",
-            font.name()
-        )),
+        [one] => Some(format!("{font} has no letter {one}. It is left out.")),
         [rest @ .., last] => Some(format!(
-            "{} has no letters {} and {last}. They are left out.",
-            font.name(),
+            "{font} has no letters {} and {last}. They are left out.",
             rest.join(", ")
         )),
     }
@@ -68,6 +73,7 @@ fn field_changes(id: Uuid, stored: &SketchText, wanted: &SketchText) -> Vec<Sket
             .then_some(TextChange::Height(wanted.height)),
         (stored.align != wanted.align).then_some(TextChange::Align(wanted.align)),
         (stored.stands != wanted.stands).then_some(TextChange::Stands(wanted.stands)),
+        (stored.turned != wanted.turned).then_some(TextChange::Turned(wanted.turned)),
     ]
     .into_iter()
     .flatten()
@@ -95,9 +101,11 @@ fn placed_changes(
         _ => None,
     };
     let longer = line.and_then(|(end, from, to)| {
-        let [left, right, ..] = text.placed(id, from, to, inputs)?.corners;
+        let placed = text.placed(id, &TextPath::Line(from, to), inputs)?;
         let mut at = from;
-        at.x += left.distance(right).max(text.height);
+        at.x += placed.corners[0]
+            .distance(placed.corners[1])
+            .max(text.height);
         Some((end, at))
     });
     placed
@@ -162,14 +170,20 @@ impl PartWorkspace {
             })
             .map(|(id, _)| text_name(sketch, *id))
             .collect();
+        let straight = sketch.entities.iter().all(|(id, entity)| {
+            !gone(id)
+                || matches!(entity, SketchEntity::Line { .. })
+                || sketch.texts_on(*id).next().is_none()
+        });
         if let Some((last, rest)) = names.split_last() {
             let names = if rest.is_empty() {
                 last.clone()
             } else {
                 format!("{} and {last}", rest.join(", "))
             };
+            let below = if straight { "line" } else { "curve" };
             self.notify(format!(
-                "Deleted {names} with the line below. Undo brings both back."
+                "Deleted {names} with the {below} below. Undo brings both back."
             ));
         }
     }
@@ -185,10 +199,18 @@ impl PartWorkspace {
                 Self::change_text(cx, |edit| edit.text.content = content);
             }
             TextMessage::Font(font) => {
-                Self::change_text(cx, |edit| edit.text.font = SketchFont::BuiltIn(font));
+                Self::change_text(cx, |edit| edit.text.font = font);
+            }
+            TextMessage::OpenFont => return self.pick_font(cx),
+            #[cfg(target_arch = "wasm32")]
+            TextMessage::FontPicked(picked) => {
+                if let Some((name, bytes)) = picked {
+                    self.open_font(cx, name, bytes.ok_or(FontError::TooLarge));
+                }
             }
             TextMessage::Align(align) => Self::change_text(cx, |edit| edit.text.align = align),
             TextMessage::Stands(stands) => Self::change_text(cx, |edit| edit.text.stands = stands),
+            TextMessage::Turn => Self::change_text(cx, |edit| edit.text.turned = !edit.text.turned),
             TextMessage::LeaveField => {
                 if !Self::text_changed(&cx.read()) {
                     self.cancel_text(cx);
@@ -202,6 +224,125 @@ impl PartWorkspace {
             TextMessage::Cancel => self.cancel_text(cx),
         }
         iced::Task::none()
+    }
+
+    /// Asks for the file of a font.
+    fn pick_font(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
+        if Self::text_draft(&cx.read()).is_none() {
+            return iced::Task::none();
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if let Some(path) = rfd::FileDialog::new()
+                .add_filter("Font", &["ttf", "otf", "ttc"])
+                .pick_file()
+            {
+                self.open_font_file(cx, &path);
+            }
+            iced::Task::none()
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = self;
+            iced::Task::perform(
+                workspace_kit::ui::upload::pick_up_to(LARGEST_FILE, Some(".ttf,.otf,.ttc")),
+                |picked| Message::SketchText(TextMessage::FontPicked(picked)),
+            )
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn open_font_file(&mut self, cx: &mut Cx<'_>, path: &std::path::Path) {
+        // The size is asked for first, so a huge file is refused at once.
+        let read = std::fs::metadata(path).and_then(|file| {
+            if file.len() > LARGEST_FILE {
+                return Ok(Err(FontError::TooLarge));
+            }
+            std::fs::read(path).map(Ok)
+        });
+        match read {
+            Ok(bytes) => {
+                let name = path
+                    .file_name()
+                    .map_or_default(|n| n.to_string_lossy().into_owned());
+                self.open_font(cx, name, bytes);
+            }
+            Err(e) => cx.request(workspace::Request::FileError(format!(
+                "Opening the font failed. {}",
+                storage::files::LoadError::from(e)
+            ))),
+        }
+    }
+
+    /// Gives the open text the font file `bytes`, which joins the project once the sketch is accepted.
+    pub(crate) fn open_font(
+        &mut self,
+        cx: &mut Cx<'_>,
+        name: String,
+        bytes: Result<Vec<u8>, FontError>,
+    ) {
+        let read = bytes.and_then(|bytes| Ok((OwnFont::read(&bytes)?.sharing(), bytes)));
+        let refusal = match read {
+            Ok((Sharing::Allowed, bytes)) => {
+                self.use_font(cx, name, bytes);
+                return;
+            }
+            Ok((Sharing::ViewOnly, _)) => "Its maker allows it only for viewing and printing, and a project carries its fonts to everyone who opens it.".to_owned(),
+            Ok((Sharing::Forbidden, _)) => "Its maker doesn't allow passing it on, and a project carries its fonts to everyone who opens it.".to_owned(),
+            Err(e) => e.to_string(),
+        };
+        cx.request(workspace::Request::FileError(format!(
+            "{name} can't be used. {refusal}"
+        )));
+    }
+
+    fn use_font(&mut self, cx: &mut Cx<'_>, name: String, bytes: Vec<u8>) {
+        let file = cx.hold_attachment(bytes);
+        let font = SketchFont::File { file, name };
+        if !self.opened_fonts.contains(&font) {
+            self.opened_fonts.push(font.clone());
+        }
+        Self::change_text(cx, |edit| edit.text.font = font);
+    }
+
+    /// The bytes of the fonts of the sketch `operation` no change added to the project yet.
+    pub(crate) fn new_font_files(cx: &Cx<'_>, operation: &ModelingOperation) -> Vec<Vec<u8>> {
+        let ModelingOperation::Sketch(sketch) = operation else {
+            return Vec::new();
+        };
+        sketch
+            .font_files()
+            .into_iter()
+            .filter(|id| cx.project.is_unlogged(*id))
+            .filter_map(|id| Some(cx.view.attachment(id)?.to_vec()))
+            .collect()
+    }
+
+    /// The own fonts the dialog offers: those of the part's texts and those opened in this tab, each file once.
+    fn own_fonts(&self, cx: &ViewCx<'_>, edit: &TextDraft) -> Vec<SketchFont> {
+        let of_sketch = |sketch: &Sketch| -> Vec<SketchFont> {
+            let texts = sketch.entities.iter();
+            texts
+                .filter_map(|(id, _)| Some(sketch.text(*id)?.font.clone()))
+                .collect()
+        };
+        let mut fonts: Vec<SketchFont> = Vec::new();
+        let offered = Self::steps(cx)
+            .iter()
+            .filter_map(|step| match &step.operation {
+                ModelingOperation::Sketch(sketch) => Some(of_sketch(sketch)),
+                _ => None,
+            })
+            .flatten()
+            .chain(self.opened_fonts.iter().cloned())
+            .chain([edit.opened.font.clone(), edit.text.font.clone()])
+            .collect::<Vec<_>>();
+        for font in offered {
+            if font.file().is_some() && fonts.iter().all(|f| f.file() != font.file()) {
+                fonts.push(font);
+            }
+        }
+        fonts
     }
 
     pub(crate) fn edit_text(&mut self, cx: &mut Cx<'_>, id: Uuid) -> iced::Task<Message> {
@@ -479,8 +620,9 @@ impl PartWorkspace {
                 let font = BuiltInFont::ALL
                     .into_iter()
                     .find(|font| font.name().eq_ignore_ascii_case(arg))?;
-                message(TextMessage::Font(font))
+                message(TextMessage::Font(SketchFont::BuiltIn(font)))
             }
+            "textturn" if open => message(TextMessage::Turn),
             "textalign" if open => message(TextMessage::Align(match arg {
                 "left" => TextAlign::Left,
                 "center" => TextAlign::Center,
@@ -512,13 +654,14 @@ impl PartWorkspace {
             .filter_map(|(id, _)| {
                 let text = sketch.text(*id)?;
                 Some(format!(
-                    "{} {:?} {:?} height={} {:?} {:?}",
+                    "{} {:?} {:?} height={} {:?} {:?} turned={}",
                     text_name(&sketch, *id),
                     text.content,
                     text.font,
                     text.height,
                     text.align,
-                    text.stands
+                    text.stands,
+                    text.turned
                 ))
             })
             .collect();
@@ -532,6 +675,43 @@ impl PartWorkspace {
             )
         });
         format!("texts=[{}] {dialog:?}", texts.join("; "))
+    }
+
+    /// The fonts to pick from and the button that opens one from a file.
+    fn font_choice<'a>(&self, cx: &ViewCx<'a>, edit: &TextDraft) -> iced::Element<'a, Message> {
+        use icara::segment_button;
+        use iced::widget::{column, Row};
+
+        let font_button = |font: SketchFont| {
+            segment_button(
+                font.name().to_owned(),
+                edit.text.font == font,
+                Some(Message::SketchText(TextMessage::Font(font))),
+            )
+            .into()
+        };
+        let own_fonts = self.own_fonts(cx, edit);
+        column![Row::with_children(
+            BuiltInFont::ALL.map(|font| font_button(SketchFont::BuiltIn(font)))
+        )]
+        .push((!own_fonts.is_empty()).then(|| {
+            Row::with_children(own_fonts.into_iter().map(font_button))
+                .wrap()
+                .vertical_spacing(4)
+        }))
+        .push(icara::pill_button(
+            "Open a font file",
+            Some(Message::SketchText(TextMessage::OpenFont)),
+        ))
+        .push(edit.text.font.file().map(|_| {
+            iced::widget::text(
+                "The font is saved in this project and goes to everyone you share it with.",
+            )
+            .size(icara::theme::TEXT_SMALL)
+            .color(icara::theme::DISABLED_INK)
+        }))
+        .spacing(4)
+        .into()
     }
 
     /// The text dialog in place of the Sketch dialog.
@@ -552,14 +732,7 @@ impl PartWorkspace {
             message(TextMessage::LeaveField),
         );
         let missing = missing_letters(&edit.text, &**cx.view).map(icara::StatusLine::warning);
-        let fonts = Row::with_children(BuiltInFont::ALL.map(|font| {
-            segment_button(
-                font.name(),
-                edit.text.font == SketchFont::BuiltIn(font),
-                Some(message(TextMessage::Font(font))),
-            )
-            .into()
-        }));
+        let bent = !matches!(sketch.entity(edit.text.on), Some(SketchEntity::Line { .. }));
         let align = [
             ("Left", TextAlign::Left),
             ("Center", TextAlign::Center),
@@ -582,7 +755,7 @@ impl PartWorkspace {
             column![content]
                 .push(missing.map(|line| icara::status_block(vec![line])))
                 .spacing(4),
-            caption("Font", fonts),
+            caption("Font", self.font_choice(cx, edit)),
             self.number_field(
                 cx,
                 Field::TextHeight,
@@ -591,9 +764,23 @@ impl PartWorkspace {
                 Some(Message::Number(NumberMessage::Submit)),
                 Some(iced::widget::Id::new(HEIGHT_FIELD)),
             ),
-            caption("Align on the dashed line", Row::with_children(align)),
+            caption(
+                if bent {
+                    "Align along the curve"
+                } else {
+                    "Align on the dashed line"
+                },
+                Row::with_children(align)
+            ),
             caption("Stands", Row::with_children(stands)),
         ]
+        .push(bent.then(|| {
+            icara::checkbox(
+                "On the other side of the curve",
+                edit.text.turned,
+                move |_| message(TextMessage::Turn),
+            )
+        }))
         .spacing(8);
         let prompt = blocker.unwrap_or("Set the values, then Accept.");
         let body = column![

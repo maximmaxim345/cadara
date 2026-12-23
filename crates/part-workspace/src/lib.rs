@@ -200,6 +200,8 @@ pub struct PartWorkspace {
     polygon_typing: Option<(u32, Option<String>)>,
     /// What the text dialog's Height held when typing into it started.
     text_typing: Option<(f64, Option<String>)>,
+    /// The font files opened since the tab opened, which the Text dialog keeps offering.
+    opened_fonts: Vec<modeling_module::operation::sketch_text::SketchFont>,
     /// The drag on the selection's handle in progress.
     selection_drag: Option<crate::selection_handle::SelectionDrag>,
     /// How many undo steps the open draft had when the handle drag in progress first moved.
@@ -280,6 +282,7 @@ impl PartWorkspace {
             polygon_focused: false,
             polygon_typing: None,
             text_typing: None,
+            opened_fonts: Vec::new(),
             selection_drag: None,
             zero_rest: None,
             typed_fit_pending: false,

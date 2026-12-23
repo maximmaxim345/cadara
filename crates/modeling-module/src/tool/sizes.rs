@@ -70,7 +70,7 @@ pub fn default_depth(sketch: &Sketch, inputs: &dyn ProjectInputs) -> f64 {
             }
             SketchEntity::Text(_) => {
                 if let Some(text) = sketch.placed_text(*id, inputs) {
-                    extents.extend(text.corners.map(|p| (p, 0.0)));
+                    extents.extend(text.corners.into_iter().map(|p| (p, 0.0)));
                 }
             }
             SketchEntity::Projected { .. } => {}

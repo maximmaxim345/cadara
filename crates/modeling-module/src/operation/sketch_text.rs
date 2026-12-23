@@ -1,4 +1,4 @@
-//! Text in a sketch: letters standing on one of its lines.
+//! Text in a sketch: letters standing on one of its lines, arcs or splines.
 
 // A fused multiply-add rounds differently from one platform to the next.
 #![allow(clippy::suboptimal_flops)]
@@ -6,19 +6,22 @@
 use crate::free_curve::{sampled, Cubic};
 use crate::inputs::ProjectInputs;
 use crate::operation::sketch::{Point2D, Sketch, SketchEntity};
+use crate::operation::text_path::TextPath;
+use crate::step_error::SketchError;
+use project::AttachmentId;
 use serde::{Deserialize, Serialize};
-pub use sketch_text::BuiltInFont;
 use sketch_text::{Area, Edge, Outline, Place, Side};
+pub use sketch_text::{BuiltInFont, FontError, OwnFont, Sharing, LARGEST_FILE};
 use std::hash::{Hash, Hasher};
 use uuid::Uuid;
 
 /// What the height field of a text accepts.
 pub const TEXT_HEIGHT_HINT: &str = "Type a height above 0.";
 
-/// Letters standing on a line of the sketch, which every constraint and dimension of the text goes to.
+/// Letters standing on a line, arc or spline of the sketch, which every constraint and dimension of the text goes to.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SketchText {
-    /// The line the letters stand on, running the way they read.
+    /// The curve the letters stand on, running the way they read. An arc runs counterclockwise.
     pub on: Uuid,
     pub content: String,
     pub font: SketchFont,
@@ -29,6 +32,9 @@ pub struct SketchText {
     /// Reads backwards, as the copy a Mirror makes does. No change stores one.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub mirrored: bool,
+    /// Runs from the end of its curve to the start, on its other side.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub turned: bool,
 }
 
 impl Eq for SketchText {}
@@ -42,22 +48,57 @@ impl Hash for SketchText {
         self.align.hash(state);
         self.stands.hash(state);
         self.mirrored.hash(state);
+        self.turned.hash(state);
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum SketchFont {
     BuiltIn(BuiltInFont),
+    /// A font file attached to the project, `name` being what it was called.
+    File {
+        file: AttachmentId,
+        name: String,
+    },
+}
+
+impl SketchFont {
+    /// "Sans" or "Brand.ttf".
+    #[must_use]
+    pub fn name(&self) -> &str {
+        match self {
+            Self::BuiltIn(font) => font.name(),
+            Self::File { name, .. } => name,
+        }
+    }
+
+    /// The attached file the font is read from, `None` for one every build has.
+    #[must_use]
+    pub const fn file(&self) -> Option<AttachmentId> {
+        match self {
+            Self::BuiltIn(_) => None,
+            Self::File { file, .. } => Some(*file),
+        }
+    }
+}
+
+/// Why the letters of a text can't be drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FontProblem {
+    /// The project doesn't hold the font file, as while a shared one still loads.
+    Missing,
+    Unreadable,
 }
 
 impl SketchFont {
     /// Tells the font from others in the ids of its sides, so the mark of a built in font never changes.
-    const fn mark(&self) -> &'static str {
+    fn mark(&self) -> String {
         match self {
-            Self::BuiltIn(BuiltInFont::Sans) => "sans",
-            Self::BuiltIn(BuiltInFont::Serif) => "serif",
-            Self::BuiltIn(BuiltInFont::Stencil) => "stencil",
-            Self::BuiltIn(BuiltInFont::Mono) => "mono",
+            Self::BuiltIn(BuiltInFont::Sans) => "sans".to_owned(),
+            Self::BuiltIn(BuiltInFont::Serif) => "serif".to_owned(),
+            Self::BuiltIn(BuiltInFont::Stencil) => "stencil".to_owned(),
+            Self::BuiltIn(BuiltInFont::Mono) => "mono".to_owned(),
+            Self::File { file, .. } => file.to_string(),
         }
     }
 }
@@ -95,6 +136,7 @@ pub enum TextChange {
     Height(f64),
     Align(TextAlign),
     Stands(TextPlace),
+    Turned(bool),
 }
 
 impl Eq for TextChange {}
@@ -108,6 +150,7 @@ impl Hash for TextChange {
             Self::Height(height) => height.to_bits().hash(state),
             Self::Align(align) => align.hash(state),
             Self::Stands(stands) => stands.hash(state),
+            Self::Turned(turned) => turned.hash(state),
         }
     }
 }
@@ -130,18 +173,29 @@ const fn side_id(sides: u128, letter: char, nth: u32, number: u32) -> Uuid {
     Uuid::from_u128(sides ^ ((letter as u128) << 32 | (nth as u128) << 16 | number as u128))
 }
 
-/// A text laid out on its line.
+/// A text laid out on its curve.
 pub struct PlacedText {
     pub letters: Vec<PlacedLetter>,
     /// Characters the font lacks.
     pub missing: Vec<char>,
-    /// The corners of a box around the letters, first the one where the text starts, then the one where its line ends.
-    pub corners: [Point2D; 4],
+    /// Points the letters lie between. On a line the corners of a box, first the one where the text starts, then the one where its line ends.
+    pub corners: Vec<Point2D>,
 }
 
 pub struct PlacedLetter {
     /// The areas with their outer outline first, then their holes.
     pub areas: Vec<Vec<PlacedOutline>>,
+}
+
+impl PlacedLetter {
+    /// Points around the letter.
+    fn corners(&self) -> impl Iterator<Item = Point2D> + '_ {
+        let sides = self.areas.iter().flatten().flatten();
+        sides.flat_map(|(_, side)| match side {
+            PlacedSide::Line(from, to) => vec![*from, *to],
+            PlacedSide::Curve(pieces) => pieces.iter().flat_map(|piece| piece.control).collect(),
+        })
+    }
 }
 
 /// The sides of one outline in order, each with the id its faces are named by.
@@ -176,6 +230,7 @@ impl PlacedText {
 }
 
 /// Where a letter's place lands on the sketch.
+#[derive(Clone, Copy)]
 struct Frame {
     origin: Point2D,
     along: (f64, f64),
@@ -228,37 +283,65 @@ impl Frame {
 }
 
 impl SketchText {
-    fn line(&self, _inputs: &dyn ProjectInputs) -> sketch_text::Line {
-        let SketchFont::BuiltIn(font) = self.font;
-        sketch_text::set(font, &self.content)
+    /// The letters in font units.
+    fn line(&self, inputs: &dyn ProjectInputs) -> Result<sketch_text::Line, FontProblem> {
+        match &self.font {
+            SketchFont::BuiltIn(font) => Ok(sketch_text::set(*font, &self.content)),
+            SketchFont::File { file, .. } => {
+                let bytes = inputs.attachment(*file).ok_or(FontProblem::Missing)?;
+                let font = bytes.memo::<Result<OwnFont, FontError>>(OwnFont::read);
+                let font = font
+                    .as_ref()
+                    .as_ref()
+                    .map_err(|_| FontProblem::Unreadable)?;
+                Ok(font.set(&bytes, &self.content))
+            }
+        }
+    }
+
+    /// Why the letters can't be drawn, `None` when the font is there.
+    #[must_use]
+    pub fn font_problem(&self, inputs: &dyn ProjectInputs) -> Option<FontProblem> {
+        self.font.file()?;
+        self.line(inputs).err()
     }
 
     /// The characters the font has no letter for, each once.
     #[must_use]
     pub fn missing(&self, inputs: &dyn ProjectInputs) -> Vec<char> {
-        self.line(inputs).missing
+        self.line(inputs).map_or_default(|line| line.missing)
     }
 
-    /// The letters of text `id` on the line from `start` to `end`, `None` without a direction to stand on or a height.
+    /// The letters of text `id` on `path`, `None` without a height or the font.
     #[must_use]
     pub fn placed(
         &self,
         id: Uuid,
-        start: Point2D,
-        end: Point2D,
+        path: &TextPath,
         inputs: &dyn ProjectInputs,
     ) -> Option<PlacedText> {
-        let length = start.distance(end);
-        if !(length > 1e-9 && self.height > 0.0 && self.height.is_finite()) {
+        if !(self.height > 0.0 && self.height.is_finite()) {
             return None;
         }
-        let along = ((end.x - start.x) / length, (end.y - start.y) / length);
-        let up = if self.mirrored {
-            (along.1, -along.0)
-        } else {
-            (-along.1, along.0)
+        let length = path.length();
+        // A mirrored arc runs the other way round, as every arc is stored counterclockwise.
+        let back = self.turned != (self.mirrored && matches!(path, TextPath::Arc { .. }));
+        let at = |distance: f64| {
+            if back {
+                let (point, along) = path.at(length - distance);
+                (point, (-along.0, -along.1))
+            } else {
+                path.at(distance)
+            }
         };
-        let line = self.line(inputs);
+        let up = |along: (f64, f64)| {
+            if self.mirrored {
+                (along.1, -along.0)
+            } else {
+                (-along.1, along.0)
+            }
+        };
+        let line = self.line(inputs).ok()?;
         let scale = self.height / line.capital;
         let width = line.width * scale;
         let from = match self.align {
@@ -271,29 +354,36 @@ impl SketchText {
             TextPlace::Middle => -self.height / 2.0,
             TextPlace::Under => -self.height,
         };
-        let frame = Frame {
-            origin: start,
+        let frame = |(origin, along): (Point2D, (f64, f64)), start: (f64, f64)| Frame {
+            origin,
             along,
-            up,
-            start: (from, low),
+            up: up(along),
+            start,
             scale,
         };
         let sides = sides_of(id, &self.font);
-        let outline = |letter: char, nth: u32, outline: &Outline| -> PlacedOutline {
-            let side = |edge: &Edge| {
-                let id = side_id(sides, letter, nth, edge.number);
-                (id, frame.side(&edge.shape))
-            };
-            outline.edges.iter().map(side).collect()
-        };
-        let letters = line
+        // On a line every letter has the same frame, so its numbers don't depend on the letters before it.
+        let straight = matches!(path, TextPath::Line(..)).then(|| frame(at(0.0), (from, low)));
+        let letters: Vec<PlacedLetter> = line
             .letters
             .iter()
             .map(|letter| {
+                // A letter keeps its shape on a bent curve and stands upright over its middle.
+                let frame = straight.unwrap_or_else(|| {
+                    let middle = letter.middle * scale;
+                    frame(at(from + middle), (-middle, low))
+                });
+                let outline = |outline: &Outline| -> PlacedOutline {
+                    let side = |edge: &Edge| {
+                        let id = side_id(sides, letter.letter, letter.nth, edge.number);
+                        (id, frame.side(&edge.shape))
+                    };
+                    outline.edges.iter().map(side).collect()
+                };
                 let area = |area: &Area| {
                     std::iter::once(&area.outer)
                         .chain(&area.holes)
-                        .map(|o| outline(letter.letter, letter.nth, o))
+                        .map(outline)
                         .collect()
                 };
                 PlacedLetter {
@@ -302,15 +392,18 @@ impl SketchText {
             })
             .collect();
         let (right, high) = (from + width, low + self.height);
+        let corners = straight.map_or_else(
+            || letters.iter().flat_map(PlacedLetter::corners).collect(),
+            |frame| {
+                [(from, low), (right, low), (right, high), (from, high)]
+                    .map(|(x, y)| frame.at(x, y))
+                    .to_vec()
+            },
+        );
         Some(PlacedText {
             letters,
             missing: line.missing,
-            corners: [
-                frame.at(from, low),
-                frame.at(right, low),
-                frame.at(right, high),
-                frame.at(from, high),
-            ],
+            corners,
         })
     }
 }
@@ -325,22 +418,46 @@ impl Sketch {
         })
     }
 
-    /// The letters of text `id` where they stand, `None` when its line is gone or has no length.
+    /// The attached font files its texts use, each once.
+    #[must_use]
+    pub fn font_files(&self) -> std::collections::BTreeSet<AttachmentId> {
+        self.entities
+            .iter()
+            .filter_map(|(_, entity)| match entity {
+                SketchEntity::Text(text) => text.font.file(),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The letters of text `id` where they stand, `None` when its curve is gone or has no length, or its font is not there.
     #[must_use]
     pub fn placed_text(&self, id: Uuid, inputs: &dyn ProjectInputs) -> Option<PlacedText> {
         let text = self.text(id)?;
-        let SketchEntity::Line { start, end } = self.entity(text.on)? else {
-            return None;
-        };
-        text.placed(
-            id,
-            self.point_position(start)?,
-            self.point_position(end)?,
-            inputs,
-        )
+        let path = TextPath::of(&self.entity(text.on)?, |point| self.point_position(point))?;
+        text.placed(id, &path, inputs)
     }
 
-    /// The texts standing on line `line`.
+    /// What the step of the sketch says of each text whose font can't be read.
+    pub(crate) fn font_errors(&self, inputs: &dyn ProjectInputs) -> Vec<SketchError> {
+        let texts = self.entities.iter().filter_map(|(_, entity)| match entity {
+            SketchEntity::Text(text) => Some(text),
+            _ => None,
+        });
+        texts
+            .zip(1..)
+            .filter_map(|(text, number)| {
+                let problem = text.font_problem(inputs)?;
+                let (font, text) = (text.font.name().to_owned(), format!("Text {number}"));
+                Some(match problem {
+                    FontProblem::Missing => SketchError::MissingFont { font, text },
+                    FontProblem::Unreadable => SketchError::UnreadableFont { font, text },
+                })
+            })
+            .collect()
+    }
+
+    /// The texts standing on the curve `line`.
     pub fn texts_on(&self, line: Uuid) -> impl Iterator<Item = Uuid> + '_ {
         self.entities
             .iter()
@@ -361,11 +478,12 @@ impl Sketch {
             TextChange::Height(height) => text.height = height,
             TextChange::Align(align) => text.align = align,
             TextChange::Stands(stands) => text.stands = stands,
+            TextChange::Turned(turned) => text.turned = turned,
         }
     }
 
-    /// Drops the texts whose line is gone, copies left to their pattern.
-    pub(super) fn drop_loose_texts(&mut self) {
+    /// Drops the texts whose curve is gone, copies left to their pattern, and says whether there were any.
+    pub(super) fn drop_loose_texts(&mut self) -> bool {
         let loose: Vec<Uuid> = self
             .entities
             .iter()
@@ -376,10 +494,11 @@ impl Sketch {
             .map(|(id, _)| *id)
             .collect();
         if loose.is_empty() {
-            return;
+            return false;
         }
         self.entities.retain(|(id, _)| !loose.contains(id));
         self.constraints
             .retain(|(_, c)| !c.refs().iter().any(|r| loose.contains(r)));
+        true
     }
 }

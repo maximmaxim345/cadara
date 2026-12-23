@@ -86,10 +86,16 @@ impl ProjectInputs for project::ProjectView {
 pub struct HeldFiles(Vec<(project::AttachmentId, Arc<project::Attachment>)>);
 
 impl HeldFiles {
-    /// What `sketch` reads from `inputs`, nothing yet.
+    /// The font files of the texts of `sketch` as far as `inputs` has them. Nothing is looked up without one.
     #[must_use]
-    pub fn of(_sketch: &Sketch, _inputs: &dyn ProjectInputs) -> Self {
-        Self::default()
+    pub fn of(sketch: &Sketch, inputs: &dyn ProjectInputs) -> Self {
+        let mut held: Vec<(project::AttachmentId, Arc<project::Attachment>)> = Vec::new();
+        for id in sketch.font_files() {
+            if let Some(file) = inputs.attachment(id) {
+                held.push((id, file));
+            }
+        }
+        Self(held)
     }
 }
 

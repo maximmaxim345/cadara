@@ -681,3 +681,31 @@ fn an_offset_copy_follows_its_source_while_a_point_is_dragged() {
     assert_ne!(drawn(&shown), drawn(&sketch));
     assert_eq!(drawn(&shown), drawn(&after));
 }
+
+#[test]
+fn a_text_stands_on_the_offset_copy_of_a_spline() {
+    let mut sketch = wave();
+    let (source, ..) = spline(&sketch);
+    let offset = Uuid::from_u128(0x0ff);
+    let mut pattern = SketchPattern {
+        sources: vec![source],
+        kind: PatternKind::Offset {
+            distance: 6.0,
+            right: Vec::new(),
+        },
+    };
+    pattern.resolve_offset_sides(&sketch, None);
+    let id = offset;
+    sketch.apply_change(SketchChange::SetPattern { id, pattern });
+    let copy = copy_id(offset, source, 1);
+    let along = entity_strokes(&sketch, copy, &[], &[], &NoProject);
+    let middle = along[0][along[0].len() / 2];
+    let sketch = draw_on(sketch, &[(SketchTool::Text, &[(middle.x, middle.y)])]);
+    let mut texts = sketch
+        .entities
+        .iter()
+        .filter_map(|(id, _)| sketch.text(*id));
+    let text = texts.next().expect("the click places a text");
+    assert_eq!(text.on, copy);
+    assert!(texts.next().is_none(), "one text");
+}

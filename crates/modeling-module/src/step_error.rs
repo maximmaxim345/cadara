@@ -216,6 +216,12 @@ pub enum SketchError {
     ProjectionsUnsolved,
     #[error("The constraints don't solve with these dimension values. Change a value or remove a constraint.")]
     Unsolved,
+    #[error("The font {font} is not here yet, so {text} can't be drawn. If it doesn't arrive, open the file again in the text's dialog.")]
+    MissingFont { font: String, text: String },
+    #[error(
+        "The font {font} can't be read, so {text} can't be drawn. Open another font in its dialog."
+    )]
+    UnreadableFont { font: String, text: String },
 }
 
 /// Why a model edge can't be projected into a sketch.

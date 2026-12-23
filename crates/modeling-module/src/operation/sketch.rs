@@ -1860,6 +1860,10 @@ impl crate::operation::Operation for Sketch {
         }
         if structural {
             self.reconcile_patterns(&copies);
+            // A text on a copy goes with it, and takes its own copies along.
+            while self.drop_loose_texts() {
+                self.reconcile_patterns(&copies);
+            }
         } else if let Some(id) = moved.filter(|_| !self.patterns.is_empty()) {
             self.place_copies_from(id);
         }

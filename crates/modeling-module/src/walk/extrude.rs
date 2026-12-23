@@ -2,7 +2,7 @@ use super::naming::{
     cap_edges_along, cap_name, edge_touches_vertex, face_has_edge, insert_told_apart,
     name_prism_caps, name_prism_sides_and_spines,
 };
-use super::references::{choose_regions, ChosenRegions};
+use super::references::{choose_regions, lacks_font, ChosenRegions};
 use super::{
     body_is_empty, kernel_point, overlaps, point3, scaled_vector, solid_volume, united, Check,
     CutError, WalkState,
@@ -607,6 +607,10 @@ impl WalkState<'_> {
             self.fail_without(step, sketch_id, ProfileError::MissingSketch(feature));
             return;
         };
+        if lacks_font(selection, &sketch.regions, &sketch.sketch, self.sources) {
+            self.fail_without(step, sketch_id, ProfileError::MissingRegion(feature));
+            return;
+        }
         let ChosenRegions {
             chosen,
             missing,

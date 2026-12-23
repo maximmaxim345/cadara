@@ -189,6 +189,25 @@ fn letters_picked<'a>(
     (letters, lost)
 }
 
+/// Whether `selection` picks a text whose font can't be read, so a step would build without its letters.
+pub(super) fn lacks_font(
+    selection: &RegionSelection,
+    regions: &[SketchRegion],
+    sketch: &Sketch,
+    inputs: &dyn ProjectInputs,
+) -> bool {
+    let unread = |id: Uuid| {
+        let text = sketch.text(id);
+        text.is_some_and(|text| text.font_problem(inputs).is_some())
+    };
+    match selection {
+        RegionSelection::Regions(refs) => refs.iter().filter_map(|r| r.key.text()).any(unread),
+        RegionSelection::All => {
+            regions.is_empty() && sketch.entities.iter().any(|(id, _)| unread(*id))
+        }
+    }
+}
+
 /// The regions `selection` picks.
 #[allow(
     clippy::too_many_lines,

@@ -345,11 +345,12 @@ impl PartWorkspace {
         }
         self.release_fields(&cx.read());
         Self::end_preview_hold(cx);
-        self.sizes_to_remember = Some((draft.item.id, draft.item.operation));
         let picked_image = Self::picked_image_file(&cx.read());
+        let new_fonts = Self::new_font_files(cx, &draft.item.operation);
+        self.sizes_to_remember = Some((draft.item.id, draft.item.operation));
         let writes = Self::tool(&cx.read()).accept();
         Self::commit(cx, |data, cb| {
-            if let Some(bytes) = picked_image {
+            for bytes in picked_image.into_iter().chain(new_fonts) {
                 cb.add_attachment(bytes);
             }
             modeling_module::tool::record(writes, data, cb);

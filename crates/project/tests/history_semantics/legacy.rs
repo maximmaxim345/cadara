@@ -404,6 +404,7 @@ baselines!(
     "tester-a",
     "tester-b-limits",
     "tester-b",
+    "text-on-curves",
 );
 
 #[cfg(not(target_arch = "wasm32"))]

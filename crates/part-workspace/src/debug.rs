@@ -780,7 +780,7 @@ impl PartWorkspace {
         arg: &str,
     ) -> Option<iced::Task<Message>> {
         match name {
-            "addparam" | "image" if cx.refuses(false) => {}
+            "addparam" | "image" | "openfont" if cx.refuses(false) => {}
             "addparam" => self.debug_add_parameter(cx, arg),
             "picklist" => {
                 cx.viewport
@@ -790,6 +790,7 @@ impl PartWorkspace {
                     });
             }
             "image" => self.add_reference_image_file(cx, std::path::Path::new(arg)),
+            "openfont" => self.open_font_file(cx, std::path::Path::new(arg)),
             _ => {
                 let message = self.debug_part_message(&cx.read(), name, arg)?;
                 if cx.refuses(Self::reads(&message)) {

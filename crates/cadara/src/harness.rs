@@ -1142,7 +1142,24 @@ impl WorkspaceHarness {
         notice
     }
 
-    /// Takes the notices the workspace asked the shell to show since the last call.
+    /// Gives the project the bytes of an attachment its log names, as storage does while a project loads.
+    ///
+    /// # Panics
+    /// Panics when the log names no such attachment.
+    pub fn receive_attachment(&mut self, bytes: Vec<u8>) {
+        self.project
+            .insert_attachment(project::AttachmentId::of(&bytes), bytes)
+            .expect("the log names the attachment");
+        self.view = Arc::new(
+            self.project
+                .create_view(&self.reg)
+                .expect("modules are registered"),
+        );
+        self.refresh();
+        self.settle();
+    }
+
+    /// Takes the notices and file errors the workspace asked the shell to show since the last call.
     pub fn take_notices(&mut self) -> Vec<String> {
         std::mem::take(&mut self.notices)
     }
@@ -1258,7 +1275,9 @@ impl WorkspaceHarness {
         let result = call(&mut self.workspace, lend);
         self.notices
             .extend(requests.into_iter().filter_map(|request| match request {
-                workspace::Request::Notice(notice) => Some(notice),
+                workspace::Request::Notice(says) | workspace::Request::FileError(says) => {
+                    Some(says)
+                }
                 _ => None,
             }));
         result

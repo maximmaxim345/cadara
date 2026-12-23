@@ -255,7 +255,7 @@ fn extent(
             .map_or_default(|chain| modeling_module::free_curve::sampled(chain.pieces(), 16)),
         SketchEntity::Text(_) => sketch
             .placed_text(id, inputs)
-            .map_or_default(|text| text.corners.to_vec()),
+            .map_or_default(|text| text.corners),
         SketchEntity::Projected { .. } => vec![],
     }
 }

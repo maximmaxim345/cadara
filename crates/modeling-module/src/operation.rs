@@ -32,6 +32,7 @@ pub mod sketch_solve;
 pub mod sketch_spline;
 pub mod sketch_text;
 pub mod sweep;
+pub mod text_path;
 
 pub trait Operation:
     Clone + Debug + Eq + Hash + Serialize + for<'de> Deserialize<'de> + Send + Sync

@@ -84,6 +84,9 @@ impl WalkState<'_> {
                 Vec::new()
             }
         };
+        for error in sketch.font_errors(self.sources) {
+            self.fail(step_id, error);
+        }
         if crate::profile::chain_crosses_itself(sketch) {
             self.warnings.push(StepWarning {
                 step: step_id,

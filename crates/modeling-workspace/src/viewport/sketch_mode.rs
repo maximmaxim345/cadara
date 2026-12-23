@@ -5,6 +5,7 @@ use modeling_module::inputs::{NoProject, ProjectInputs};
 use modeling_module::operation::sketch::{Point2D, ResolvedFrame, Sketch, SketchEntity};
 use modeling_module::operation::sketch_solve::move_to;
 use modeling_module::operation::sketch_text::SketchText;
+use modeling_module::operation::text_path::TextPath;
 use modeling_module::oval::OvalPart;
 use std::f64::consts::TAU;
 use uuid::Uuid;
@@ -136,7 +137,7 @@ pub fn moved_copies(
     Some(moved)
 }
 
-/// The outlines of the letters of `text`, `None` without a line to stand on.
+/// The outlines of the letters of `text`, `None` without a curve to stand on or its font.
 fn text_outlines(
     sketch: &Sketch,
     id: Uuid,
@@ -144,15 +145,9 @@ fn text_outlines(
     overrides: &[(Uuid, Point2D)],
     inputs: &dyn ProjectInputs,
 ) -> Option<Vec<Vec<Point2D>>> {
-    let SketchEntity::Line { start, end } = sketch.entity(text.on)? else {
-        return None;
-    };
-    let placed = text.placed(
-        id,
-        point_pos(sketch, start, overrides)?,
-        point_pos(sketch, end, overrides)?,
-        inputs,
-    )?;
+    let on = sketch.entity(text.on)?;
+    let path = TextPath::of(&on, |point| point_pos(sketch, point, overrides))?;
+    let placed = text.placed(id, &path, inputs)?;
     Some(placed.outlines(LETTER_SEGMENTS))
 }
 
@@ -627,7 +622,7 @@ pub const fn next_click(tool: SketchTool, clicks: usize) -> Option<&'static str>
         (SketchTool::CenterArc, 0) => "Click the arc's center",
         (SketchTool::TangentArc, 0) => "Click the end of a line or arc",
         (SketchTool::Slot, 0) => "Click the first center",
-        (SketchTool::Text, _) => "Click where the text starts",
+        (SketchTool::Text, _) => "Click where the text starts, or an arc or spline to follow",
         (SketchTool::Point, _) => "Click to place a point",
         (SketchTool::Trim, _) => "Click the piece to trim",
         (SketchTool::Extend, _) => "Click near the end to extend",
@@ -1735,6 +1730,22 @@ pub const fn hint(constraint: &SketchConstraint) -> Option<ConstraintKind> {
     })
 }
 
+/// How the preview draws the new shape `id` of `drawn`.
+fn new_strokes(drawn: &Sketch, id: Uuid) -> Vec<(PreviewLine, Vec<Point2D>)> {
+    // A text says nothing yet, so what it will stand on shows.
+    let id = drawn.text(id).map_or(id, |text| text.on);
+    let line = if drawn.construction.contains(&id) {
+        PreviewLine::Construction
+    } else {
+        PreviewLine::Curve
+    };
+    // No shape a tool draws holds letters.
+    entity_strokes(drawn, id, &[], &[], &NoProject)
+        .into_iter()
+        .map(|stroke| (line, stroke))
+        .collect()
+}
+
 /// Shows what a drawing tool's click at `cursor` adds and returns where it would land.
 pub fn tool_hover(
     tool: SketchTool,
@@ -1822,17 +1833,7 @@ pub fn tool_hover(
                     .collect(),
                 _ => vec![],
             })
-            .flat_map(|id| {
-                let line = if drawn.construction.contains(&id) {
-                    PreviewLine::Construction
-                } else {
-                    PreviewLine::Curve
-                };
-                // No shape a tool draws holds letters.
-                entity_strokes(drawn, id, &[], &[], &NoProject)
-                    .into_iter()
-                    .map(move |stroke| (line, stroke))
-            })
+            .flat_map(|id| new_strokes(drawn, id))
             .collect()
     } else if proposal.guide.is_empty() {
         vec![(
@@ -1921,6 +1922,9 @@ pub fn drag_release_changes(
 fn is_bare(sketch: &Sketch, line: Uuid) -> bool {
     sketch.construction.contains(&line)
         && sketch.entity(line).is_some_and(|entity| {
+            if !matches!(entity, SketchEntity::Line { .. }) {
+                return false;
+            }
             let ends = entity.points();
             let used = |id: &Uuid| *id == line || ends.contains(id);
             let others = sketch.entities.iter().filter(|(id, _)| *id != line);

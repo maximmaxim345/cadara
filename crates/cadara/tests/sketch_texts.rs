@@ -1,11 +1,13 @@
 //! Texts in a sketch of the Part workspace, placed, typed, edited again and refused through the view and the Text dialog.
 #![cfg(debug_driver)]
 
-use cadara_lib::harness::WorkspaceHarness;
+use cadara_lib::harness::{Kinds, WorkspaceHarness};
 use modeling_module::inputs::NoProject;
 use modeling_module::operation::extrude::RegionSelection;
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchEntity};
-use modeling_module::operation::sketch_text::{BuiltInFont, SketchFont, SketchText, TextAlign};
+use modeling_module::operation::sketch_text::{
+    BuiltInFont, SketchFont, SketchText, TextAlign, LARGEST_FILE,
+};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::profile::profile_with_texts;
 use modeling_module::ModelingModule;
@@ -248,6 +250,47 @@ fn an_extrude_whose_text_is_deleted_says_so_until_undo() {
     assert_eq!(lines(&part), Vec::<String>::new());
 }
 
+/// What the app says to a font file of these bytes, made `length` long.
+fn says_to_font(bytes: &[u8], length: u64) -> Option<String> {
+    let path = std::env::temp_dir().join(format!("cadara-font-{}", Uuid::new_v4()));
+    let save = || -> std::io::Result<()> {
+        let mut file = std::fs::File::create(&path)?;
+        std::io::Write::write_all(&mut file, bytes)?;
+        file.set_len(length)
+    };
+    save().expect("the file is written");
+    let mut part = start();
+    write(&mut part, "OK");
+    part.take_notices();
+    part.msg(&format!("openfont:{}", path.display()));
+    std::fs::remove_file(&path).expect("the file is there");
+    let name = path.file_name().expect("it has a name").to_string_lossy();
+    let said = part.take_notices().pop();
+    said.map(|said| said.replace(&*name, "Brand.ttf"))
+}
+
+#[test]
+fn a_font_file_that_cannot_be_used_says_why() {
+    let font = include_bytes!("../../sketch-text/fonts/FiraSans-SemiBold.ttf");
+    let size = font.len() as u64;
+    assert_eq!(says_to_font(font, size), None);
+    assert_eq!(
+        says_to_font(font, LARGEST_FILE + 1).as_deref(),
+        Some("Brand.ttf can't be used. It is larger than 50 MB.")
+    );
+    let mut viewed = font.to_vec();
+    let entry = (12..)
+        .step_by(16)
+        .find(|at| &font[*at..*at + 4] == b"OS/2")
+        .expect("the font has the table");
+    let table = font[entry + 8..entry + 12].try_into().expect("four bytes");
+    viewed[u32::from_be_bytes(table) as usize + 9] = 4;
+    assert_eq!(
+        says_to_font(&viewed, size).as_deref(),
+        Some("Brand.ttf can't be used. Its maker allows it only for viewing and printing, and a project carries its fonts to everyone who opens it.")
+    );
+}
+
 #[test]
 fn deleting_the_line_takes_the_text_along_and_says_so() {
     let mut part = start();
@@ -338,4 +381,163 @@ fn tools_that_take_no_letter_say_so_at_the_bottom() {
         assert!(notice.starts_with(says), "{tool}: {notice}");
         assert_eq!(text(&part).1.content, "Label", "{tool}");
     }
+}
+
+/// A font file of the app standing in for one of the user's.
+const OWN_FONT: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../sketch-text/fonts/SourceSerif4-Semibold.ttf"
+);
+
+/// The part as built, with the files of its project.
+fn model(part: &WorkspaceHarness) -> modeling_module::persistent_data::BuiltModel {
+    let view = part.view();
+    let data = view
+        .open_data_by_id::<ModelingModule>(part.data())
+        .expect("the part is open");
+    data.persistent.build_with(&**view)
+}
+
+/// An arch over (20, 0) from (40, 0) to (0, 0) in an open sketch.
+fn arch(part: &mut WorkspaceHarness) {
+    part.msg("tool:arc-center");
+    click(part, (20.0, 0.0));
+    click(part, (40.0, 0.0));
+    part.move_to(part.sketch_on_screen(20.0, 20.0));
+    click(part, (0.0, 0.0));
+    part.msg("tool:select");
+}
+
+#[test]
+fn an_opened_font_draws_at_once_and_joins_the_project_with_the_sketch() {
+    let mut part = start();
+    write(&mut part, "Brand");
+    part.msg(&format!("openfont:{OWN_FONT}"));
+    let (id, written) = text(&part);
+    assert_eq!(written.font.name(), "SourceSerif4-Semibold.ttf");
+    let file = written.font.file().expect("it is an own font");
+    let view = part.view();
+    let placed = sketch(&part).placed_text(id, &**view);
+    assert_eq!(placed.expect("the letters stand").letters.len(), 5);
+    assert!(part.project().attachment_ids().is_empty(), "not saved yet");
+
+    accept(&mut part);
+    press_tile(&mut part, "Finish and extrude");
+    assert_eq!(part.project().attachment_ids(), [file].into());
+    part.msg("accept");
+    assert_eq!(model(&part).bodies.len(), 5, "one for each letter");
+}
+
+#[test]
+fn a_cancelled_font_leaves_nothing_in_the_project() {
+    let mut part = start();
+    write(&mut part, "Brand");
+    part.msg(&format!("openfont:{OWN_FONT}"));
+    part.msg("textfont:mono");
+    accept(&mut part);
+    part.msg("done");
+    assert!(part.project().attachment_ids().is_empty());
+    assert_eq!(part.project().attachments().count(), 0);
+}
+
+#[test]
+fn a_file_that_is_no_font_is_refused_by_name() {
+    let mut part = start();
+    write(&mut part, "Brand");
+    part.msg(&format!(
+        "openfont:{}",
+        concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")
+    ));
+    assert_eq!(text(&part).1.font, SketchFont::default());
+    let said = part.take_notices().join("");
+    assert!(said.contains("Cargo.toml can't be used."), "{said}");
+}
+
+#[test]
+fn letters_show_and_build_once_their_font_file_arrives() {
+    let mut part = start();
+    write(&mut part, "Hi");
+    part.msg(&format!("openfont:{OWN_FONT}"));
+    accept(&mut part);
+    press_tile(&mut part, "Finish and extrude");
+    part.msg("accept");
+    let folder = std::env::temp_dir().join(format!("cadara-fonts-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&folder).expect("the temporary folder is writable");
+    part.save(&folder);
+
+    let mut opened = WorkspaceHarness::load(&folder, part.data());
+    std::fs::remove_dir_all(&folder).expect("the folder is still there");
+    let errors: Vec<String> = model(&opened)
+        .errors
+        .iter()
+        .map(|e| e.error.to_string())
+        .collect();
+    let says = "The font SourceSerif4-Semibold.ttf is not here yet, so Text 1 can't be drawn.";
+    assert!(errors[0].starts_with(says), "{errors:?}");
+    assert!(model(&opened).bodies.is_empty());
+
+    opened.receive_attachment(std::fs::read(OWN_FONT).expect("the font is there"));
+    let built = model(&opened);
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert_eq!(built.bodies.len(), model(&part).bodies.len());
+}
+
+#[test]
+fn a_draft_kept_over_a_crash_asks_for_its_unsaved_font() {
+    let mut part = start();
+    write(&mut part, "Hi");
+    part.msg(&format!("openfont:{OWN_FONT}"));
+    let font = text(&part).1.font;
+    let folder = std::env::temp_dir().join(format!("cadara-fonts-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&folder).expect("the temporary folder is writable");
+    part.save(&folder);
+
+    let mut opened = WorkspaceHarness::load_with(Kinds::default(), &folder, part.data());
+    std::fs::remove_dir_all(&folder).expect("the folder is still there");
+    let (id, written) = text(&opened);
+    assert_eq!(written.font, font, "no other font takes its place");
+    let view = opened.view();
+    assert!(sketch(&opened).placed_text(id, &**view).is_none());
+    assert!(opened
+        .ui_text("The font SourceSerif4-Semibold.ttf is not here yet, so Text 1 can't be drawn. If it doesn't arrive, open the file again in the text's dialog.")
+        .is_some());
+
+    // The same file gives the letters back.
+    opened.msg("edittext:0");
+    opened.msg(&format!("openfont:{OWN_FONT}"));
+    let view = opened.view();
+    assert!(sketch(&opened).placed_text(id, &**view).is_some());
+}
+
+#[test]
+fn a_click_on_an_arc_writes_along_it() {
+    let mut part = start();
+    arch(&mut part);
+    part.msg("tool:text");
+    click(&mut part, (20.0, 20.0));
+    part.msg("text:ROUND");
+    let sketch = self::sketch(&part);
+    let (id, written) = text(&part);
+    assert!(matches!(
+        sketch.entity(written.on),
+        Some(SketchEntity::Arc { .. })
+    ));
+    assert!(written.turned, "it reads from left to right over the arch");
+    assert_eq!(written.align, TextAlign::Center);
+    let center = Point2D::new(20.0, 0.0);
+    let placed = sketch.placed_text(id, &NoProject).expect("they stand");
+    assert!(placed.corners.iter().all(|p| p.distance(center) > 19.5));
+    part.msg("textturn");
+    let placed = self::sketch(&part)
+        .placed_text(id, &NoProject)
+        .expect("they stand");
+    assert!(placed.corners.iter().all(|p| p.distance(center) < 20.5));
+    accept(&mut part);
+
+    // The arc was there before its text and stays without it.
+    let at = in_a_letter(&part);
+    click(&mut part, at);
+    press_tile(&mut part, "Delete");
+    let left = self::sketch(&part);
+    assert!(left.text(id).is_none() && left.entity(written.on).is_some());
 }
