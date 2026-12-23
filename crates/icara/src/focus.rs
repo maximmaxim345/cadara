@@ -319,9 +319,9 @@ struct Back {
 struct Last {
     /// The area it was in.
     area: u64,
-    /// The names of the stops up to it.
-    names: Vec<String>,
-    /// How many stops of the area had its name.
+    /// The names and roles of the stops up to it.
+    stops: Vec<(String, Role)>,
+    /// How many stops of the area had its name and role.
     alike: usize,
     /// The dialog that was open beside the page.
     dialog: Option<u64>,

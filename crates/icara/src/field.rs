@@ -307,36 +307,41 @@ fn named_checkbox<'a, Message: 'a>(
     let press = on_toggle
         .clone()
         .map(|on_toggle| move || on_toggle(!checked));
-    let checkbox = iced::widget::checkbox(checked)
-        .label(label)
-        .on_toggle_maybe(on_toggle.map(|on_toggle| move |checked| on_toggle(checked)))
-        .size(CHECKBOX_SIZE)
-        .text_size(TEXT_SMALL)
-        .style(|_theme, status| {
-            use iced::widget::checkbox::Status;
-            let (checked, hovered, disabled) = match status {
-                Status::Active { is_checked } => (is_checked, false, false),
-                Status::Hovered { is_checked } => (is_checked, true, false),
-                Status::Disabled { is_checked } => (is_checked, false, true),
-            };
-            let ink = if disabled { DISABLED_INK } else { INK };
-            iced::widget::checkbox::Style {
-                background: Background::Color(if checked && !disabled {
-                    crate::theme::ACTIVE_FILL
-                } else if hovered {
-                    crate::theme::HOVER_FILL
-                } else {
-                    PANEL
-                }),
-                icon_color: ink,
-                border: Border {
-                    color: if disabled { DISABLED_OUTLINE } else { OUTLINE },
-                    width: 1.2,
-                    radius: RADIUS_XS.into(),
-                },
-                text_color: Some(ink),
-            }
-        });
+    let checkbox = iced::widget::checkbox(checked);
+    // An empty label would still take the space before it, which the ring goes around.
+    let checkbox = if label.is_empty() {
+        checkbox
+    } else {
+        checkbox.label(label)
+    }
+    .on_toggle_maybe(on_toggle.map(|on_toggle| move |checked| on_toggle(checked)))
+    .size(CHECKBOX_SIZE)
+    .text_size(TEXT_SMALL)
+    .style(|_theme, status| {
+        use iced::widget::checkbox::Status;
+        let (checked, hovered, disabled) = match status {
+            Status::Active { is_checked } => (is_checked, false, false),
+            Status::Hovered { is_checked } => (is_checked, true, false),
+            Status::Disabled { is_checked } => (is_checked, false, true),
+        };
+        let ink = if disabled { DISABLED_INK } else { INK };
+        iced::widget::checkbox::Style {
+            background: Background::Color(if checked && !disabled {
+                crate::theme::ACTIVE_FILL
+            } else if hovered {
+                crate::theme::HOVER_FILL
+            } else {
+                PANEL
+            }),
+            icon_color: ink,
+            border: Border {
+                color: if disabled { DISABLED_OUTLINE } else { OUTLINE },
+                width: 1.2,
+                radius: RADIUS_XS.into(),
+            },
+            text_color: Some(ink),
+        }
+    });
     crate::first_input::input(
         stop(checkbox, name, Role::Check)
             .on_press_maybe(press)
