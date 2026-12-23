@@ -337,6 +337,8 @@ struct ShapeOperation {
   // `solid` with `faces` moved along their outward normals, the faces around them following.
   static ShapeOperation offset_faces(const Shape &solid, const ShapeList &faces,
                                      double distance);
+  // The same, but only `faces` and the ones that touch them go through the kernel, and the rest stays the object it was.
+  static ShapeOperation offset_patch(const Shape &solid, const ShapeList &faces, double distance);
   static ShapeOperation extrude(const Face &face,
                                 const occara::geom::Vector &vector);
   static ShapeOperation revolve(const Face &face, const occara::geom::Axis &axis,

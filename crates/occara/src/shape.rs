@@ -625,6 +625,17 @@ impl Shape {
         ))
     }
 
+    /// Like [`offset_faces_op`](Self::offset_faces_op), but the kernel only sees `faces` and the ones that touch them.
+    /// The rest of the solid can't make it fail and keeps its faces, edges and corners themselves.
+    #[must_use]
+    pub fn offset_patch_op(&self, faces: &[Self], distance: f64) -> ShapeOperation {
+        ShapeOperation::from(ffi::Shape_offset_patch_op(
+            &self.0,
+            &shape_list(faces),
+            distance,
+        ))
+    }
+
     /// This shape without `other` and `other` without this shape, cut from one
     /// intersection, `None` when either cut fails.
     #[must_use]

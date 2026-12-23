@@ -1,4 +1,4 @@
-use occara::geom::{Direction, Point, Vector};
+use occara::geom::{Direction, Point, Transformation, Vector};
 use occara::shape::{AddableToWire, Edge, Shape, ShapeHistory, SurfaceType, Wire};
 use wasm_bindgen_test::*;
 
@@ -27,6 +27,14 @@ fn hole(shape: &Shape) -> Shape {
         .unwrap()
 }
 
+/// The faces, edges and corners of `shape`.
+fn parts(shape: &Shape) -> Vec<Shape> {
+    let mut parts: Vec<Shape> = shape.faces().map(|f| Shape::from_face(&f)).collect();
+    parts.extend(shape.edges().map(|e| Shape::from_edge(&e)));
+    parts.extend(shape.vertices().map(|v| Shape::from_vertex(&v)));
+    parts
+}
+
 #[wasm_bindgen_test(unsupported = test)]
 fn a_moved_hole_wall_changes_the_radius() {
     wasm_libc::init();
@@ -45,12 +53,6 @@ fn every_face_edge_and_corner_becomes_one_of_the_moved_solid() {
     let drilled = drilled_plate();
     let offset = drilled.offset_faces_op(&[hole(&drilled)], 2.0);
     let made = offset.shape().unwrap();
-    let parts = |shape: &Shape| -> Vec<Shape> {
-        let mut parts: Vec<Shape> = shape.faces().map(|f| Shape::from_face(&f)).collect();
-        parts.extend(shape.edges().map(|e| Shape::from_edge(&e)));
-        parts.extend(shape.vertices().map(|v| Shape::from_vertex(&v)));
-        parts
-    };
     let made = parts(&made);
     for part in parts(&drilled) {
         let images = offset.modified(&part);
@@ -75,4 +77,86 @@ fn a_move_the_kernel_cannot_make_is_an_error() {
     let rod = rod.solids().remove(0);
     let offset = rod.offset_faces_op(&[hole(&rod)], 1.0);
     assert!(offset.shape().is_err() || !offset.shape().unwrap().is_valid());
+}
+
+/// The drilled plate with the edges around its top rounded.
+fn rounded_plate() -> Shape {
+    let plate = drilled_plate();
+    let mut fillet = plate.fillet().unwrap();
+    for edge in plate.edges() {
+        let middle = edge.centroid().unwrap();
+        if (middle.z() - 10.0).abs() < 1e-6 && edge.is_line() {
+            fillet.add(2.0, &edge).unwrap();
+        }
+    }
+    fillet.build().unwrap().solids().remove(0)
+}
+
+fn hole_along_z(shape: &Shape) -> Shape {
+    shape
+        .faces()
+        .find(|f| f.cylinder_radius().is_some_and(|r| (r - 5.0).abs() < 1e-6))
+        .map(|f| Shape::from_face(&f))
+        .unwrap()
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_patch_moves_a_hole_beside_rounded_edges_and_keeps_the_rest_itself() {
+    wasm_libc::init();
+    let plate = rounded_plate();
+    let wall = hole_along_z(&plate);
+    let offset = plate.offset_patch_op(&[wall], 2.0);
+    let made = offset.shape().unwrap();
+    assert!(made.is_valid() && made.shells_are_closed());
+    assert!((made.volume() - plate.volume() - 160.0 * std::f64::consts::PI).abs() < 1e-6);
+    let faces: Vec<Shape> = made.faces().map(|f| Shape::from_face(&f)).collect();
+    assert_eq!(faces.len(), plate.faces().count());
+    // Only the wall, the top and the bottom are new.
+    let kept = |f: &occara::shape::Face| faces.iter().any(|m| m.is_same(&Shape::from_face(f)));
+    assert_eq!(plate.faces().filter(kept).count(), faces.len() - 3);
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn every_part_of_a_patched_solid_becomes_one_of_the_moved_solid() {
+    wasm_libc::init();
+    let plate = rounded_plate();
+    let offset = plate.offset_patch_op(&[hole_along_z(&plate)], 2.0);
+    let made = parts(&offset.shape().unwrap());
+    for part in parts(&plate) {
+        let images = offset.modified(&part);
+        assert_eq!(images.len(), 1);
+        assert!(made.iter().any(|m| m.is_same(&images[0])));
+        assert!(!offset.is_deleted(&part));
+    }
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_patch_that_is_the_whole_solid_is_an_error() {
+    wasm_libc::init();
+    let plate = drilled_plate();
+    let faces: Vec<Shape> = plate.faces().map(|f| Shape::from_face(&f)).collect();
+    assert!(plate.offset_patch_op(&faces, 1.0).shape().is_err());
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_patch_moves_a_hole_of_a_solid_that_lies_elsewhere() {
+    wasm_libc::init();
+    let way = Transformation::translation(&Vector::new(7.0, -3.0, 20.0));
+    let plate = rounded_plate().moved_op(&way).shape().unwrap();
+    let offset = plate.offset_patch_op(&[hole_along_z(&plate)], 2.0);
+    let made = offset.shape().unwrap();
+    assert!(made.is_valid() && made.shells_are_closed());
+    assert!((made.volume() - plate.volume() - 160.0 * std::f64::consts::PI).abs() < 1e-6);
+    let (is, was) = (made.bounding_box().unwrap(), plate.bounding_box().unwrap());
+    assert!((0..3).all(|i| (is.0[i] - was.0[i]).abs() < 1e-6));
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_patch_writes_nothing_into_the_solid_it_is_given() {
+    wasm_libc::init();
+    for solid in [drilled_plate(), rounded_plate()] {
+        let before = solid.write_binary().unwrap();
+        let _ = solid.offset_patch_op(&[hole_along_z(&solid)], 2.0);
+        assert!(solid.write_binary().unwrap() == before);
+    }
 }
