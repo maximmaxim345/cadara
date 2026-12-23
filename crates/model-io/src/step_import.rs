@@ -29,6 +29,8 @@ use std::path::Path;
 use std::sync::Arc;
 use uuid::Uuid;
 
+pub mod replace;
+
 /// Records in `cb` a document named after `file` in `folder`, numbered when
 /// the name is taken, whose Import step holds `contents`, read ahead or not.
 /// Returns the new document and its data.
@@ -232,7 +234,7 @@ pub fn add_assembly(
             import.add(cb, &mut names, index)?;
         }
     }
-    let part = import.documents.root.map(|root| import.file_part(root));
+    let part = import.documents.root.map(|root| root.file_part(outline));
     let top = std::mem::take(&mut import.documents.top);
     let missing = outline.missing_files.clone();
     import.add_placing(cb, &top_name, part, missing, &top)
@@ -245,18 +247,40 @@ struct Variant {
     scale: Scale,
 }
 
+impl Variant {
+    fn file_part(self, outline: &Outline) -> FilePart {
+        let product = &outline.products[self.product];
+        FilePart {
+            product: product.name.clone(),
+            nth: product.nth,
+            scale: self.scale,
+        }
+    }
+}
+
 struct Made {
     variant: Variant,
     assembly: bool,
 }
 
 /// A placement of a document in an Assembly.
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 struct Placed {
     name: String,
     nth: u32,
     at: Isometry3<f64>,
     variant: Variant,
+}
+
+impl Placed {
+    fn origin(&self, file: Uuid) -> FileOrigin {
+        FileOrigin {
+            file,
+            occurrence: self.name.clone(),
+            nth: self.nth,
+            placement: placement(&self.at),
+        }
+    }
 }
 
 /// The documents a file becomes. Parts without solids and assemblies of nothing else make none.
@@ -368,15 +392,6 @@ struct Importer<'a> {
 }
 
 impl Importer<'_> {
-    fn file_part(&self, variant: Variant) -> FilePart {
-        let product = &self.outline.products[variant.product];
-        FilePart {
-            product: product.name.clone(),
-            nth: product.nth,
-            scale: variant.scale,
-        }
-    }
-
     /// Records the document listed at `index`, named after its product.
     fn add(
         &mut self,
@@ -400,7 +415,7 @@ impl Importer<'_> {
             name += " (scaled)";
         }
         let name = names.free(&name);
-        let part = self.file_part(variant);
+        let part = variant.file_part(self.outline);
         let data = if let Some(placed) = self.documents.places.remove(&variant) {
             self.add_placing(cb, &name, Some(part), vec![], &placed)?.1
         } else {
@@ -461,32 +476,32 @@ impl Importer<'_> {
         for place in placed {
             let number = numbers.entry(place.variant).or_default();
             *number += 1;
-            let at = placement(&place.at);
-            let product = &self.outline.products[place.variant.product].name;
-            data.apply_persistent(AssemblyTransaction::AddInstance(Instance {
-                id: Uuid::new_v4(),
-                source: self.made[&place.variant],
-                target: InstanceTarget::Whole,
-                // Without a name of its own an instance follows the name of its document.
-                name: if place.name == *product {
-                    String::new()
-                } else {
-                    place.name.clone()
-                },
-                number: *number,
-                placement: at,
-                grounded: true,
-                expressions: Expressions::default(),
-                overrides: ParameterOverrides::new(),
-                origin: Some(Box::new(FileOrigin {
-                    file,
-                    occurrence: place.name.clone(),
-                    nth: place.nth,
-                    placement: at,
-                })),
-            }));
+            let instance = self.instance(file, place, *number);
+            data.apply_persistent(AssemblyTransaction::AddInstance(instance));
         }
         Ok((id, data.into()))
+    }
+
+    /// The instance `place` of the noted `file` makes, the `number`-th of its recorded document.
+    fn instance(&self, file: Uuid, place: &Placed, number: u32) -> Instance {
+        let product = &self.outline.products[place.variant.product].name;
+        Instance {
+            id: Uuid::new_v4(),
+            source: self.made[&place.variant],
+            target: InstanceTarget::Whole,
+            // Without a name of its own an instance follows the name of its document.
+            name: if place.name == *product {
+                String::new()
+            } else {
+                place.name.clone()
+            },
+            number,
+            placement: placement(&place.at),
+            grounded: true,
+            expressions: Expressions::default(),
+            overrides: ParameterOverrides::new(),
+            origin: Some(Box::new(place.origin(file))),
+        }
     }
 }
 
