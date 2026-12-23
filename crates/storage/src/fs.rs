@@ -76,6 +76,22 @@ pub trait Store: Send + Sync {
     /// Returns the [`io::Error`] of the failed write.
     fn write_atomic(&self, path: &Path, bytes: &[u8]) -> io::Result<()>;
 
+    /// Stores `bytes` at `path` unless a file is there, in one step against other windows, and
+    /// gives what the file holds afterwards: `bytes`, or what another window stored first.
+    ///
+    /// A file still holding the bytes of `unusable` counts as missing and is first kept at the
+    /// path beside them. `None` while a store whose writes finish later does not know yet: the
+    /// caller asks again.
+    ///
+    /// # Errors
+    /// Returns the [`io::Error`] of the failed read or write.
+    fn create_file(
+        &self,
+        path: &Path,
+        bytes: &[u8],
+        unusable: Option<(&[u8], &Path)>,
+    ) -> io::Result<Option<Vec<u8>>>;
+
     /// Replaces the file at `path` with `bytes` when it still holds `base`, first keeping what
     /// it holds at `backup`.
     ///

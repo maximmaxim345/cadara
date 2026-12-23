@@ -17,8 +17,8 @@ views, `modeling-module` inserts and joints as they are today, drafts
 manipulator UX that stays.
 
 Editing a part in place with the rest of the assembly dimmed is in
-`edit-in-place.md`. Not in 0.1: flexible sub-assemblies,
-drawings, parameters in assemblies (see question 2), importing STEP
+`edit-in-place.md`, the data of a Drawing in `drawings.md`. Not in 0.1:
+flexible sub-assemblies, drawings, parameters in assemblies (see question 2), importing STEP
 assemblies as Assembly documents.
 
 ## Before this spec

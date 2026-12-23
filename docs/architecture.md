@@ -47,6 +47,7 @@ the browser.
 | `occara` | Safe Rust API over OpenCASCADE |
 | `computegraph` (+ `computegraph_macros`) | Cached DAG of typed nodes, background node outputs |
 | `assembly-module` | Assembly data: instances, joints, inline parts, the assembly build |
+| `drawing-module` | Drawing data: sheets and their views. Nothing registers or opens it yet |
 | `model-cache` | Built models shared by tabs, thumbnails and export, background and worker builds |
 | `model-io` | STL, 3MF and OBJ export of solids, DXF export of flat faces, sketches and views, Measure's quantities and the document a STEP file imports as, without a UI |
 | `storage` | The projects root and its project folders on disk and in the browser's IndexedDB: folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI |
@@ -167,6 +168,8 @@ flowchart TD
     assembly-module --> project
     assembly-module --> module
     assembly-module --> occara
+    drawing-module --> project
+    drawing-module --> module
     modeling-module --> project
     modeling-module --> module
     modeling-module --> occara
@@ -456,11 +459,14 @@ the file format.
   `Replay` of the whole log, replay snapshots, and the undo state of the
   current session.
 - `LogEntry` (`oplog.rs`) carries a Lamport key, a wall clock for display
-  only, an optional `scope` (the data whose undo history holds it) and a
+  only, an optional `scope` (the data whose undo history holds it), from
+  format version 2 the keys its writer had seen (`seen`), and a
   `LogPayload`: `Changes`, `UserState`, `Undo`, `Redo`, `NewSession`,
   `Checkpoint`, `MergeBranch`. A `Change` creates, moves or deletes
   documents, folders and data, or carries a module `Transaction` or
-  `UserTransaction` as type erased args.
+  `UserTransaction` as type erased args, creates data at a fixed id on
+  first use (`EnsureData`, ids from `fixed.rs`), settles a review item
+  (`Resolve`) or copies a document (`DuplicateDocument`).
 - `ProjectView` is the replayed state. `Replay::full` sorts the log by key,
   resolves which entries undo and redo cancel per session (`resolve.rs`,
   `compute_active_keys` in `replay.rs`), filters by branch, and applies
@@ -468,7 +474,14 @@ the file format.
   newest replay snapshot (`snapshots.rs`) whose entries it applies alike.
   `Replay::extend` replays only appended entries when `Replay::continues`
   says they cannot change what was replayed, which excludes Undo and Redo
-  (section 2).
+  (section 2). A log with any entry carrying `seen` replays by the rules
+  of `docs/specs/history-semantics.md` instead (`Replay::full_by_rules`):
+  `rules.rs` reads each branch's history from what the entries name, the
+  imports it routes and the entries in effect.
+- `graph.rs` reads what the entries name: the heads of a log, what a list
+  of keys reaches and the root it records. `branches.rs` is the module of
+  the project wide branch list, and `hooks.rs` holds the optional module
+  hooks replay reads, such as the remap of references in a copy.
 - `Project::history` (`history.rs`) describes every entry in log order:
   key, its own wall clock, user, branch, undo scope, kind, a label from the
   module's `undo_history_name` or the structural change, the data and
@@ -522,9 +535,9 @@ the file format.
   args through a thread local raw pointer set by `saved::with_registry`
   (`MODULE_REGISTRY`, `module_data.rs`).
 - Collaboration scaffolding: `merge.rs` (`merge_remote`, a set union of two
-  logs by key, no transport, no caller in the app), `merge_branch` and
-  `switch_branch` (no caller outside `project`). `fork_replica` is reached,
-  through `Project::as_new_project`, which `crates/cadara/src/example.rs`
+  logs by key, no transport, called only to join a log another window
+  saved), `merge_branch`, `switch_branch` and `resume_branch` (no caller
+  outside `project`). `fork_replica` is reached, through `Project::as_new_project`, which `crates/cadara/src/example.rs`
   calls for the example project. The format carries branches
   (`NewSession` holds a `BranchId`, `Replay` filters by branch).
   `resolve.rs` is real and runs on every replay and undo. `replica.rs` is
@@ -544,7 +557,10 @@ and `AssemblyModule` (`crates/assembly-module/src/lib.rs`).
 `modules::registry` (`crates/modules/src/lib.rs`) registers both, and the
 app, its web worker and the tests that need both modules call it. The
 module crates' own tests register what they use, and `model-cache` takes
-the registry from its caller. What each keeps where:
+the registry from its caller. A third, `DrawingModule`
+(`crates/drawing-module/src/lib.rs`, `docs/specs/drawings.md`), is not
+registered yet, so no project the app opens holds its data. What the two
+registered ones keep where:
 
 - `PersistentData`: the steps, body names, parameters and units of a part
   (`persistent_data.rs`), the instances, joints and inline parts of an
@@ -1249,9 +1265,16 @@ through the parts (`overlay_layer/ghosts.rs`).
   paths inside it). `project_io.rs` polls autosave for every open project
   and `ui/library.rs` of `workspace-kit` lists the Projects page and keeps
   `.library/state.json`, read field by field with an unreadable file kept
-  (`open_state`).
+  (`open_state`). `ui/install_user.rs` keeps the one user of the install in
+  `.library/user.json`: `install_user` reads it or stores a new one, and
+  `CurrentUser` tries again until that worked and is set on every project
+  the shell opens (`write_as`), so its sessions record it and its views
+  show its user state. While the user is not stored, the projects hold user
+  state back from their logs (`Project::hold_user_state`, `private.rs` of
+  `project`) and only the views show it.
 - **Stores.** Every file of the projects root goes through one
   `storage::fs::Store`, a trait over paths: read, the atomic write, the
+  write of a file only while none is there (`create_file`), the
   guarded write of a log with its base `Revision` and backup (`take_changed`
   reports refusals), lists, folders, moves, deletes and the Trash, blobs for
   attachments (`write_blob`, `request_blob` and `take_blobs`, `read_blob`),
@@ -1284,6 +1307,10 @@ through the parts (`overlay_layer/ghosts.rs`).
     it landed or failed, retries a failed write itself and reports the
     failure and the recovery through `poll_writes`. Nothing in the app
     awaits a write.
+  - `create_file` stores a file only while none is there, or one with the
+    bytes the caller names as unusable, which it keeps first. Of several
+    writers one stores and all get its bytes. A store whose writes land
+    later answers `None` until it knows, and the caller asks again.
   - `create_dir` fails with `AlreadyExists` when the path exists, which two
     instances on one root use as a claim.
   - `take_changed` and `take_blobs` report to the caller that wrote: per
@@ -1643,7 +1670,7 @@ stop halfway.
 of every module, documents, folders, attachment ids) in `project.log`,
 attachments in `.library/attachments/`, open drafts in `draft.recovery`
 (outside the compatibility promise), per user app settings in
-`.library/state.json` (outside it too). Per user document state (camera,
+`.library/state.json` and the user id of the install in `.library/user.json` (outside it too). Per user document state (camera,
 sections, shown steps, hidden parts) is `PersistentUserData`
 (`crates/modeling-module/src/persistent_user_data.rs`,
 `crates/assembly-module/src/user_data.rs`), saved through

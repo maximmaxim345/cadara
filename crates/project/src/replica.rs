@@ -5,7 +5,7 @@ use crate::document::{Document, DocumentId};
 use crate::module_data::ErasedData;
 use crate::saved::with_registry;
 use crate::user::UserId;
-use crate::{DataId, ModuleRegistry, Path, ProjectView};
+use crate::{DataId, ModuleRegistry, Path, ProjectView, ViewReport};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
@@ -17,6 +17,9 @@ pub struct ViewChanges {
     attachments: Vec<(AttachmentId, Arc<Attachment>)>,
 }
 
+/// The owner and purpose of data with a fixed id.
+type Purpose = (Option<DocumentId>, String);
+
 #[derive(Debug, Serialize, Deserialize)]
 struct Head {
     uuid: uuid::Uuid,
@@ -26,6 +29,9 @@ struct Head {
     removed: Vec<DataId>,
     documents: Option<HashMap<DocumentId, Document>>,
     folders: Option<BTreeSet<Path>>,
+    /// Each data with a fixed id.
+    fixed: Option<Vec<(DataId, Purpose)>>,
+    reports: Option<Vec<ViewReport>>,
     /// The length of each attachment's bytes, which follow the JSON in this order.
     attachments: Vec<(AttachmentId, usize)>,
 }
@@ -82,6 +88,13 @@ impl ProjectView {
                 folders: old
                     .is_none_or(|old| old.folders != self.folders)
                     .then(|| self.folders.clone()),
+                fixed: old.is_none_or(|old| old.fixed != self.fixed).then(|| {
+                    let fixed = self.fixed.iter();
+                    fixed.map(|(id, of)| (*id, of.clone())).collect()
+                }),
+                reports: old
+                    .is_none_or(|old| old.reports != self.reports)
+                    .then(|| self.reports.clone()),
                 attachments: attachments.iter().map(|(id, a)| (*id, a.len())).collect(),
             },
             attachments,
@@ -144,6 +157,8 @@ impl ViewChanges {
             references: reg.reference_fns(),
             uuid: head.uuid,
             read_only_copy: false,
+            reports: Vec::new(),
+            fixed: HashMap::new(),
         });
         view.user = head.user;
         view.uuid = head.uuid;
@@ -156,6 +171,12 @@ impl ViewChanges {
         }
         if let Some(folders) = head.folders {
             view.folders = folders;
+        }
+        if let Some(fixed) = head.fixed {
+            view.fixed = fixed.into_iter().collect();
+        }
+        if let Some(reports) = head.reports {
+            view.reports = reports;
         }
         if !self.attachments.is_empty() {
             Arc::make_mut(&mut view.attachments).extend(self.attachments);

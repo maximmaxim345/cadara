@@ -1,0 +1,236 @@
+# Builds the baseline project `joint-conflict` with the debug driver (docs/debug-driver.md,
+# Picture comparison):
+#
+#   cargo make shots run --app target/debug/cadara --out /tmp/joint-conflict \
+#     crates/cadara/tests/data/baselines/build/joint-conflict.txt
+#
+# which writes `/tmp/joint-conflict/joint-conflict.cadara`. In it two walls and a shelf
+# between them stand on a floor, held by four rigid joints that agree while the shelf is 100
+# mm long. Its part is then shortened to 98 mm, so the last joint conflicts.
+
+resize 1440 900
+
+msg newproject:Shelf between walls
+wait
+
+msg newdoc
+wait
+
+msg docname:Floor
+msg doccommit
+wait
+
+msg add:sketch
+msg plane:xy
+msg tool:rect
+wait
+
+click sketch -55 -30
+
+click sketch 55 30
+
+msg finish
+wait
+
+msg add:extrude
+wait
+msg value:5
+msg accept
+wait
+
+msg newdoc
+wait
+
+msg docname:Wall
+msg doccommit
+wait
+
+msg add:sketch
+msg plane:xy
+msg tool:rect
+wait
+
+click sketch -2.5 -30
+
+click sketch 2.5 30
+
+msg finish
+wait
+
+msg add:extrude
+wait
+msg value:80
+msg accept
+wait
+
+msg newdoc
+wait
+
+msg docname:Shelf
+msg doccommit
+wait
+
+msg addparam:length=100
+wait
+
+msg add:sketch
+msg plane:yz
+msg tool:rect
+wait
+
+click sketch -30 -2.5
+
+click sketch 30 2.5
+
+msg finish
+wait
+
+msg add:extrude
+wait
+msg value:length
+msg accept
+wait
+
+msg newassembly
+wait
+msg docname:Shelf unit
+msg doccommit
+wait
+
+msg insertsrc:0
+wait
+msg accept
+wait
+
+msg insertsrc:3
+wait
+msg value:x=0
+msg value:y=100
+msg accept
+wait
+
+msg insertsrc:1
+wait
+msg value:x=0
+msg value:y=200
+msg accept
+wait
+
+msg insertsrc:3
+wait
+msg value:x=0
+msg value:y=300
+msg accept
+wait
+
+msg view:left
+wait
+
+msg fit
+wait
+
+msg add:joint
+wait
+tick 3
+click world -2.5 100 1
+tick 5
+click world -55 0 4
+tick 5
+msg jtype:rigid
+tick 3
+msg flip
+msg jaxis:z
+msg value:angle=180
+wait
+msg accept
+wait
+
+msg view:left
+wait
+
+msg fit
+wait
+
+msg add:joint
+wait
+tick 3
+click world 0 200 0
+tick 5
+msg view:right
+wait
+
+click world -50 0 45
+tick 5
+msg jtype:rigid
+tick 3
+wait
+msg accept
+wait
+
+msg view:left
+wait
+
+msg fit
+wait
+
+msg add:joint
+wait
+tick 3
+click world -2.5 300 40
+tick 5
+msg view:right
+wait
+
+click world 50 0 45
+tick 5
+msg jtype:rigid
+tick 3
+wait
+msg accept
+wait
+
+msg view:right
+wait
+
+msg fit
+wait
+
+msg add:joint
+wait
+tick 3
+click world 55 0 6
+tick 5
+click world 55 0 4
+tick 5
+msg jtype:rigid
+tick 3
+msg flip
+msg jaxis:z
+msg value:angle=180
+wait
+msg accept
+wait
+
+msg tab:3
+wait
+
+msg editparamvalue:length
+msg paramexpr:98
+msg paramcommit
+wait
+
+msg tab:4
+wait
+
+msg view:iso
+wait
+
+msg fit
+wait
+
+msg save
+msg home
+wait
+
+msg exportproject:0:{out}/joint-conflict.cadara
+wait

@@ -19,6 +19,15 @@ fn read(path: &Path) -> io::Result<Vec<u8>> {
 /// # Errors
 /// Returns the [`io::Error`] of the failed file operation.
 fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    through_temp(path, bytes, |temp| std::fs::rename(temp, path))
+}
+
+/// Writes `bytes` to a hidden temp file beside `path` and has `place` put it there.
+fn through_temp(
+    path: &Path,
+    bytes: &[u8],
+    place: impl FnOnce(&Path) -> io::Result<()>,
+) -> io::Result<()> {
     use std::io::Write;
     use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -34,12 +43,41 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let written = std::fs::File::create(&temp).and_then(|mut file| {
         file.write_all(bytes)?;
         file.sync_all()?;
-        std::fs::rename(&temp, path)
+        place(&temp)
     });
-    if written.is_err() {
+    if temp.exists() {
         let _ = std::fs::remove_file(&temp);
     }
     written
+}
+
+/// Stores `bytes` at `path` unless a file is there, and gives what it holds afterwards.
+///
+/// The link from the temp file fails when a file is there, so of two processes one wins and
+/// nobody reads a file half written. On a file system without links, and to replace an
+/// unusable file, writers take the lock of [`write_guarded`] instead.
+fn create_file(path: &Path, bytes: &[u8], unusable: Option<(&[u8], &Path)>) -> io::Result<Vec<u8>> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    if unusable.is_none() {
+        match through_temp(path, bytes, |temp| std::fs::hard_link(temp, path)) {
+            Ok(()) => return Ok(bytes.to_vec()),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return read(path),
+            Err(e) => log::warn!("linking {} failed: {e}", path.display()),
+        }
+    }
+    let _lock = lock_beside(path)?;
+    match read(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+        Ok(stored) => match unusable {
+            Some((bad, kept)) if stored == bad => write_atomic(kept, &stored)?,
+            _ => return Ok(stored),
+        },
+    }
+    write_atomic(path, bytes)?;
+    Ok(bytes.to_vec())
 }
 
 /// How long a write waits for another window holding the lock of the same project.
@@ -265,6 +303,15 @@ impl super::Store for DiskStore {
 
     fn write_atomic(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
         write_atomic(path, bytes)
+    }
+
+    fn create_file(
+        &self,
+        path: &Path,
+        bytes: &[u8],
+        unusable: Option<(&[u8], &Path)>,
+    ) -> io::Result<Option<Vec<u8>>> {
+        create_file(path, bytes, unusable).map(Some)
     }
 
     fn write_guarded(

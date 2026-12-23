@@ -21,6 +21,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use workspace_kit::kinds::{Kind, Lend, Show, WorkspaceMessage, WorkspaceState};
+use workspace_kit::ui::install_user::CurrentUser;
 
 /// The window the harness lays the document page out in.
 const WINDOW: iced::Size = iced::Size::new(1280.0, 800.0);
@@ -192,11 +193,12 @@ impl WorkspaceHarness {
     /// Panics when the project does not load or holds no such data.
     #[must_use]
     pub fn load(folder: &std::path::Path, data: DataId) -> Self {
-        Self::open_project(Kinds::default(), |reg| {
+        Self::open_project(Kinds::default(), |reg, user| {
             let log = std::fs::read(storage::layout::log_path(folder))
                 .expect("the project folder holds a log");
-            let project = storage::files::deserialize_project(&log, reg)
+            let mut project = storage::files::deserialize_project(&log, reg)
                 .expect("the project folder holds a project");
+            user.write_as(&mut project);
             let document = project
                 .create_view(reg)
                 .expect("modules are registered")
@@ -217,10 +219,11 @@ impl WorkspaceHarness {
     /// project holds no such data.
     #[must_use]
     pub fn import(archive: &[u8], data: DataId) -> Self {
-        Self::open_project(Kinds::default(), |reg| {
+        Self::open_project(Kinds::default(), |reg, user| {
             let archive = storage::files::unarchive_project(archive).expect("the archive reads");
             let mut project = storage::files::deserialize_project(&archive.project_file, reg)
                 .expect("the archive holds a project");
+            user.write_as(&mut project);
             for (id, bytes) in archive.attachments {
                 project
                     .insert_attachment(id, bytes)
@@ -243,12 +246,12 @@ impl WorkspaceHarness {
     #[must_use]
     pub fn load_with(kinds: Kinds, folder: &std::path::Path, data: DataId) -> Self {
         let workspaces = kinds.workspaces.clone();
-        Self::open_project(kinds, |reg| {
+        Self::open_project(kinds, |reg, user| {
             let log = std::fs::read(storage::layout::log_path(folder))
                 .expect("the project folder holds a log");
             let mut project = storage::files::deserialize_project(&log, reg)
                 .expect("the project folder holds a project");
-            project.reset_session();
+            user.write_as(&mut project);
             let kept = storage::recovery::read(folder, reg).expect("the kept drafts read");
             workspace_kit::ui::recovery::reopen(
                 folder,
@@ -273,8 +276,9 @@ impl WorkspaceHarness {
         kinds: Kinds,
         create: impl FnOnce(&ProjectView, &mut project::ChangeBuilder) -> (DocumentId, DataId),
     ) -> Self {
-        Self::open_project(kinds, |reg| {
+        Self::open_project(kinds, |reg, user| {
             let mut project = Project::new();
+            user.write_as(&mut project);
             let blank = project.create_view(reg).expect("modules are registered");
             let mut cb = project::ChangeBuilder::from(&blank);
             let (document, data) = create(&blank, &mut cb);
@@ -290,7 +294,7 @@ impl WorkspaceHarness {
     /// Panics when the temporary folder cannot be created.
     fn open_project(
         kinds: Kinds,
-        load: impl FnOnce(&ModuleRegistry) -> (Project, DocumentId, DataId),
+        load: impl FnOnce(&ModuleRegistry, &CurrentUser) -> (Project, DocumentId, DataId),
     ) -> Self {
         let root = std::env::temp_dir().join(format!("cadara-harness-{}", uuid::Uuid::new_v4()));
         let path = root.join("Project");
@@ -302,7 +306,10 @@ impl WorkspaceHarness {
             workspaces,
             background,
         } = kinds;
-        let (project, document, data) = load(&reg);
+        let mut user = CurrentUser::default();
+        user.store(&root, iced::time::Instant::now())
+            .expect("the temporary folder is writable");
+        let (project, document, data) = load(&reg, &user);
         let view = Arc::new(project.create_view(&reg).expect("modules are registered"));
         let cache = Arc::new(match background {
             Some(background) => model_cache::ModelCache::in_background(builds, background),
@@ -1628,9 +1635,16 @@ impl ShellHarness {
         }
     }
 
-    /// Closes the window as its close button does, writing what autosave holds first.
-    pub fn close_window(&mut self) {
-        let _ = self.app.close_window(iced::window::Id::unique());
+    /// Closes the window as its close button does, writing what autosave holds first, `false`
+    /// when it stays open.
+    pub fn close_window(&mut self) -> bool {
+        self.app.close_window(iced::window::Id::unique()).units() > 0
+    }
+
+    /// Closes the file banner as its button does.
+    pub fn dismiss_file_banner(&mut self) {
+        self.app
+            .update_files(&crate::project_io::FileMessage::DismissFileError);
     }
 
     /// Runs the build held back, calling `between` once its first model landed and before it goes

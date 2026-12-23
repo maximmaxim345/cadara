@@ -708,6 +708,7 @@ cd ../replay-check
 rustup run nightly wasm-pack test --node
 cd ../project
 rustup run nightly wasm-pack test --node --test history_semantics
+rustup run nightly wasm-pack test --node --test format_2
 cd ../model-io
 rustup run nightly wasm-pack test --node --test step_import
 cd ../view-lines
