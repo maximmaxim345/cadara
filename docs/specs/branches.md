@@ -1,7 +1,9 @@
 # Branches and the merge review
 
-Status: draft for the owner's review (step 25 of the foundations plan).
-Nothing here is built yet.
+Status: agreed (step 25 of the foundations plan). The owner agreed to the
+picks of the open points on 2026-12-23, and the sections below state them.
+Step 26 builds it in two parts: sections 1 to 4 and 8 to 10 first, then
+the merge review (sections 5 to 7). What is built so far is under "Today".
 
 Scope: branches of a project as History shows them, previewing a branch,
 switching the project to it, starting a branch from any point, merging one
@@ -42,8 +44,6 @@ add that a merge is one step of the project's Undo and that a choice in
 the review is a change of the data holding its field, which outlives an
 Undo of the merge. The owner's review of pull request 374 on 2026-12-19
 keeps the source frozen while the review is open (section 5).
-Everything else is a proposal: where the text below depends on one, it
-names the open point.
 
 ## Today
 
@@ -55,21 +55,21 @@ names the open point.
   refused before anything is written. The list names each branch's
   author, the user whose session wrote its fork.
 - Two peers that create branches with the same name ignoring case at the
-  same time keep both: each peer checks the name only against the
-  branches it holds. Every peer lists them in the order of their forks
-  (the fork's clock, then its session), so the list is the same
-  everywhere, and a later create of that name is refused. The debug
-  driver's `branch:switch` and `branch:merge` take the first of them
-  until renaming (open point 12) lets the user tell them apart.
+  same time keep both: each peer checks the name only against the branches
+  it holds. Every peer lists them in the order of their forks (the fork's
+  clock, then its session), so the list is the same everywhere, and a
+  later create of that name is refused. The debug driver's `branch:switch`
+  and `branch:merge` take the first of them until renaming (section 2)
+  lets the user tell them apart.
 - Switching parks the session and the open drafts of the branch left and
   resumes those of the branch opened (section 8). The app reaches it only
   through the debug driver (section 10) until step 26 adds the branch
   menu: every tab of the project is made again from the branch, a tab
-  whose data the branch lacks closes and comes back on switching back
-  (open point 3), and each tab keeps the camera it had (open point 10 as
-  proposed), while a tab that opens fresh on the branch takes the camera
-  last saved there. A switch to the branch already open does nothing. A
-  project opens on the branch its user last had open.
+  whose data the branch lacks closes and comes back on switching back, and
+  each tab keeps the camera it had (section 3), while a tab that opens
+  fresh on the branch takes the camera last saved there. A switch to the
+  branch already open does nothing. A project opens on the branch its user
+  last had open.
 - A switch, also the one after creating a branch, saves the project and
   its drafts first. When that fails, it doesn't happen and no branch is
   made: the project stays on its branch with every draft open and shows
@@ -106,7 +106,7 @@ names the open point.
 - A branch is a named line of work of the whole project: every document,
   folder and inline part, never one document alone. It lives in the
   project and travels with it, in `Export project…` too.
-- Every project starts with one branch, `Main` (open point 13).
+- Every project starts with one branch, named `Main`.
 - A branch has its name, who made it, and the branch and point it started
   from. Every branch shows in the list on every branch, also one started
   from another branch.
@@ -114,15 +114,18 @@ names the open point.
   branch. Which branch is open is the user's own, like the camera: another
   user opening the project stays on theirs.
 - The Projects page shows each project as on the user's open branch: its
-  documents, folders, thumbnails and edit times. A kept draft on another
-  branch is open point 16.
-- Where the open branch shows outside History is open point 14.
+  documents, folders, thumbnails and edit times. The pencil mark of a kept
+  draft shows for a draft on any branch, and for one on another branch its
+  tip names the branch.
+- Outside History the open branch shows in the title box's small line
+  ("Assembly · Tall") and in the tab's tip, once the project has two
+  branches.
 - Undo stays per tab and per session (`steps.md`, Undo), so it reaches
   only changes made on the open branch. Each branch keeps its own open
   drafts with their undo, and switching back to a branch while the
   project stays open resumes Undo and Redo of the changes made on it
   (plan step 24, section 8).
-- Renaming and deleting a branch are open point 12.
+- The branch menu renames and deletes branches (section 2).
 
 ## 2. Branches in History
 
@@ -145,14 +148,16 @@ names the open point.
   branch, the row also holds the branch menu, `All branches`, `Switch
   project` and `Review merge…`.
 - While the open branch has items to review, `Review 1 item` shows in the
-  bottom row too (open point 7), also in a project with one branch, where
-  the items come from two people changing the same thing (section 7).
-- The branch menu (`Main ▾`) lists every branch with its name, who made
-  it and "open" on the open one. Picking one selects its newest point and,
-  in one line, shows that branch's line.
+  bottom row too, also in a project with one branch, where the items come
+  from two people changing the same thing (section 7).
+- The branch menu (`Main ▾`) lists every branch with its name, who made it
+  and "open" on the open one. Picking one selects its newest point and, in
+  one line, shows that branch's line. Each row has a menu with `Rename`
+  and `Delete`, and `Main` can be deleted only while another branch is
+  open.
 - History opens on the open branch as one line. `All branches` expands it
   into one row per branch, named at its left, aligned in time, and then
-  reads `One line` (open point 1).
+  reads `One line`.
 - A branch's row starts where it started, joined to the point of its
   parent's row it came from, and a merge joins the last point it took of
   its source to the merge's mark on its destination. A fork shows in
@@ -168,7 +173,8 @@ names the open point.
 - A document that doesn't exist at the selected point of a branch (made
   later, or deleted there) shows an empty view with "Table doesn't exist
   at this point of Tall." over it, and the timeline keeps working.
-- How to look again at what a past merge brought is open point 15.
+- The merge mark's description offers `Show merge`, which opens the review
+  of that merge read only with the three states as they were.
 
 ## 3. Previewing and switching
 
@@ -181,10 +187,12 @@ names the open point.
   Workshop to Tall?", "Every tab of this project shows the latest state of
   Tall. Your drafts stay on Main.", `Cancel` and `Switch project`.
 - Switching moves every tab of this project to the branch's newest state,
-  even when an earlier point was selected (open point 4). Tabs of other
-  projects stay as they are. The tab leaves History and can edit.
+  even when an earlier point was selected. Tabs of other projects stay as
+  they are. The tab leaves History and can edit.
 - A tab whose document or inline part exists on the branch stays open on
-  it. A tab whose data doesn't exist there is open point 3.
+  it, with the camera it had. A tab whose data doesn't exist there closes
+  and comes back when the user switches back, and the Projects tab shows
+  the project when no tab remains.
 - Open drafts never end on a switch: switching away leaves each draft on
   its branch, and switching back shows it again with its dialog, values,
   picks and undo. A quit keeps them too, and each comes back on its
@@ -195,10 +203,10 @@ names the open point.
   saving it failed." with the reason.
 - Shown and hidden steps, parts and sections are the ones last saved on
   the branch, since per user state belongs to the branch it was saved on
-  (`saved-format.md` section 6). The camera after a switch is open point
-  10.
+  (`saved-format.md` section 6). The camera isn't: a tab keeps the one it
+  had.
 - `Back to present` in a preview of another branch returns to the present
-  of the open branch, and Esc too if `history.md` open point 14 holds.
+  of the open branch, and Esc too (`history.md` section 1).
 - Looking at a branch never needs the right to edit it. Once sessions
   with roles arrive (plan decision 24), a branch the user can't edit
   opens read only after a switch too, with the tools of History.
@@ -228,18 +236,20 @@ names the open point.
   names the branch it starts from and the history of the selected point
   (`saved-format.md` section 14.4).
 - Open drafts stay on the branch they were made on.
-- Undoing the creation of a branch is open point 9.
+- Creating a branch is no step of Undo. Deleting the branch removes it
+  (section 2).
 - Once sessions with roles arrive (plan decision 24), `Branch from here`
   needs the right to make a branch and is greyed with the reason
   otherwise.
 
 ## 5. Merging
 
-- `Review merge…` in the bottom row, while the preview shows
-  another branch, opens the merge review of that branch into the open
-  branch (open point 2). It compares the newest state of both, whatever
-  point of the source is selected. While the source has nothing the open
-  branch lacks it is greyed with "Tall has no changes Main doesn't have."
+- `Review merge…` in the bottom row, while the preview shows another
+  branch, opens the merge review of that branch into the open branch,
+  never into another one: merging into another branch means switching to
+  it first. It compares the newest state of both, whatever point of the
+  source is selected. While the source has nothing the open branch lacks
+  it is greyed with "Tall has no changes Main doesn't have."
 - A merge always completes: every change of both branches is kept,
   applied in log order change by change, and where both branches set the
   same field the change later in the log wins. The plan's repairs are the
@@ -252,11 +262,12 @@ names the open point.
   choice. The review shows what needs a look.
 - What it takes is frozen: the source exactly as the review showed it.
   Changes made on the source after that wait for the next merge, also when
-  they arrive later with an earlier time. Where such a late change shows
-  is open point 17.
+  they arrive later with an earlier time. Such a late change shows on the
+  source's row after the merge's line, with "Not merged into Main yet" in
+  its description.
 - If the open branch changes while the review is open (an edit in another
-  tab), the review updates its result and its items before it can be
-  accepted (open point 8).
+  tab), the review updates its result and its items and shows "Main
+  changed, review the result again." before it can be accepted.
 - A merge changes only the branch it merges into. The source stays as it
   was and can go on and be merged again: the next merge brings what
   changed since, including Undo. A change the source undid since the last
@@ -283,13 +294,12 @@ names the open point.
 - The review is a dialog of the tab, placed like every dialog
   (`ux-core.md` section 5). Its title names the direction, "Merge Tall
   into Main", for as long as it is open.
-- `Main`, `Tall` and `Result` (the branches' names and `Result`) switch the
-  one view between the open branch before the merge, the source and the
-  proposed result. The camera and the selection stay as they are, so a
-  difference shows in place. It opens on `Result` (open point 11). A tag
-  at the top left of the view, in the place of History's tag
-  (`history.md` section 5), names what shows: "Main before merge",
-  "Tall", "Result preview".
+- `Main`, `Tall` and `Result` (the branches' names and `Result`) switch
+  the one view between the open branch before the merge, the source and
+  the proposed result. The camera and the selection stay as they are, so a
+  difference shows in place. It opens on `Result`. A tag at the top left
+  of the view, in the place of History's tag (`history.md` section 5),
+  names what shows: "Main before merge", "Tall", "Result preview".
 - Each of the three builds like any model. While one hasn't landed, its
   tag adds "building" and the build notice shows, and a state that fails
   shows its step errors, never the model of another state under its name.
@@ -332,12 +342,14 @@ names the open point.
   item.
 - The footer: `Cancel` writes nothing and closes the review. `Merge`
   merges, and while items wait for a choice it reads `Merge, 1 left open`
-  and merges the same way, leaving them open. What happens to items that
-  need no choice is open point 6.
+  and merges the same way, leaving them open. Items that need no choice
+  (a repaired pick, a new step error, a skipped joint, a loop) are listed
+  in the review only, don't count as left open, and show afterwards where
+  the app shows them today (the step's error, the snap's warning mark).
 - After a merge a notice says "Merged Tall into Main." or "Merged Tall
-  into Main. 1 item left to review.". The review's choices are written
-  right after the merge, each as a change of the data holding its field
-  (section 8).
+  into Main. 1 item left to review.", followed by "Undo it on the Projects
+  page.". The review's choices are written right after the merge, each as
+  a change of the data holding its field (section 8).
 
 ## 7. Items left to review
 
@@ -353,9 +365,10 @@ names the open point.
   Main", with one state, the branch as it is, which a choice updates at
   once like `Result`. Each input names who made it once the app knows
   users by name (plan decision 19).
-- Open items stay with the branch they were merged into, or made on,
-  also after leaving History, closing the project and a restart. Where
-  the user finds them again is open point 7.
+- Open items stay with the branch they were merged into, or made on, also
+  after leaving History, closing the project and a restart. `Review 1
+  item` in the timeline's bottom row and a count in the title box's small
+  line lead back to them.
 - Reviewing a merge's items later shows the same three states and
   items, with the current value too: "Both branches changed this: 720 mm
   on Main, 900 mm on Tall. Main has 760 mm now."
@@ -398,8 +411,8 @@ say what a session is here and where a merge and its choices undo.
 - A merge is one step of the project's Undo, in the session that pressed
   `Merge`, on the branch it merged into (`history-semantics.md` section
   7). Undo reaches it where it reaches every project change, on the
-  Projects page while it shows the project (open point 5). A tab's Undo
-  never takes back a merge.
+  Projects page while it shows the project. A tab's Undo never takes back
+  a merge.
 - Undo of a merge takes back everything it brought, and the items it
   made go with it. Redo brings back what it took and the items no choice
   settled, except that where a later merge took the same source further,
@@ -418,7 +431,7 @@ say what a session is here and where a merge and its choices undo.
   reaches the merge.
 - Undo on the source after a merge changes the source alone until the
   next merge takes it (section 5).
-- `Create and switch` writes no step of any Undo (open point 9).
+- `Create and switch` writes no step of any Undo.
 
 ## 9. Screen sizes and touch
 
@@ -449,7 +462,7 @@ Today `msg branch:new:<name>` creates a branch from the open one at its
 newest point and switches to it, `msg branch:switch:<name>` switches,
 `msg branch:merge:<name>` merges that branch into the open one, and
 `dump` logs the branches with their authors, the open one marked
-(`docs/debug-driver.md`). The branch menu of step 26 adds, proposed:
+(`docs/debug-driver.md`). The branch menu of step 26 adds:
 - `msg allbranches` toggles `All branches`, `msg branchpick:<name>` picks
   a branch in the branch menu.
 - `msg switchproject` presses `Switch project` and confirms.
@@ -517,9 +530,9 @@ newest point and switches to it, `msg branch:switch:<name>` switches,
   branch, and `Export project…` carries every branch.
 - `attachments-and-step-import.md`: the `.cadara` export holds every
   branch.
-- `design-panel.md`, document title and its menu, and `ux-core.md`
-  section 5: the open branch where open point 14 puts it, the bottom row
-  on each size, and the placement of the review and the confirm.
+- `design-panel.md`, document title and its menu, and `ux-core.md` section
+  5: the open branch in the small line, the bottom row on each size, and
+  the placement of the review and the confirm.
 - `saved-format.md` section 7: kept drafts come back on their branch.
   Sections 6 and "Branches and history": the open branch is the user's
   own. Stored as user state on the branch list since format version 2
@@ -535,81 +548,8 @@ newest point and switches to it, `msg branch:switch:<name>` switches,
 - `materials.md`: library items group under `Materials` in the review.
 - `docs/debug-driver.md`: the messages of section 10.
 
-## Open points
-
-Ordered by how much the first implementation step (plan step 26) waits on
-the answer. The first seven block it.
-
-1. (blocks step 26) Branches in History. Proposal: `All branches`
-   expands the timeline into one row per branch, as the accepted draft
-   showed (pick). Alternative: only the branch menu, one branch's line at
-   a time.
-2. (blocks step 26) Merge direction. Proposal: only into the open branch,
-   so merging into another branch means switching to it first (pick).
-   Alternative: the review lets the user choose the destination.
-3. (blocks step 26) Tabs whose data doesn't exist on the branch switched
-   to. Proposal: they close, and come back when the user switches back,
-   and the Projects tab shows the project when no tab remains (pick).
-   Alternative: they stay open, greyed with "Bracket doesn't exist on
-   Tall."
-4. (blocks step 26) Switching from an earlier point. Proposal: `Switch
-   project` opens the branch's newest state whatever point is selected
-   (pick). Alternative: `Switch project` only at the branch's newest
-   point, greyed elsewhere with "Select the newest point, or use Branch
-   from here".
-5. (blocks step 26) Where the user reaches the project Undo of a merge.
-   Proposal: on the Projects page like every project change, with the
-   notice after a merge adding "Undo it on the Projects page." (pick).
-   Alternative: also `Undo merge` in the merge mark's description in
-   History, which leaves History.
-6. (blocks step 26) Items that need no choice (a repaired pick, a new
-   step error, a skipped joint, a loop). Proposal: listed in the review
-   only, then shown where the app shows them today (the step's error, the
-   snap's warning mark), and not counted in `Merge, 1 left open` (pick).
-   Alternative: they stay in the item list until the user dismisses each.
-7. (blocks step 26) Where open items wait. Proposal: `Review 1 item` in
-   the timeline's bottom row and a count in the title box's small line
-   (pick). Alternative: an item list in the side panels, under Design or
-   Parts.
-8. The open branch changing during the review. Proposal: the review
-   updates and shows "Main changed, review the result again." before
-   accepting (pick). Alternative: accepting merges into the newest state
-   without a second look.
-9. Undoing `Create and switch`. Proposal: not undoable, a branch is
-   removed by deleting it (open point 12), as `history-semantics.md` open
-   point 6 picks (pick). Alternative: Undo right after it removes the
-   branch and switches back.
-10. The camera after a switch. Proposal: each tab keeps the camera it had
-    (pick). Alternative: each tab takes the camera last saved on that
-    branch.
-11. Which state the review opens on. Proposal: `Result` (pick).
-    Alternative: the open branch, so the first switch shows what the merge
-    adds.
-12. Renaming and deleting branches. Proposal: the branch menu's row menu
-    with `Rename` and `Delete`, `Main` deletable only while another branch
-    is open (pick). Alternative: leave both out of the first version.
-13. Name of the first branch. Proposal: `Main` (pick). Alternative: the
-    project's name.
-14. Where the open branch shows outside History. Proposal: the title box's
-    small line ("Assembly · Tall") and the tab's tip, once the project has
-    two branches (pick). Alternative: only in History.
-15. Looking again at a past merge. Proposal: the merge mark's description
-    offers `Show merge`, which opens its review read only with the three
-    states as they were (pick). Alternative: the merge mark shows only the
-    result, like any point.
-16. A kept draft on a branch that isn't open, on the Projects page.
-    Proposal: the pencil mark shows, its tip naming the branch (pick).
-    Alternative: only drafts of the open branch mark.
-17. A change of the source that arrives after a merge with an earlier
-    time (the plan's "not yet merged"). Proposal: it shows on the source's
-    row after the merge's line, with "Not merged into Main yet" in its
-    description (pick). Alternative: it shows where its time puts it, and
-    only the next merge's review lists it.
-
 ## Left to the implementation
 
-Taken from the draft as proposals, with no answer needed from the owner
-unless he wants one:
 - The shapes of fork and merge marks (the draft drew diamonds and
   squares), row heights and where row names cut.
 - The name offered for a new branch (the draft offered "Variant 1").

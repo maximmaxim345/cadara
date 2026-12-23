@@ -1,5 +1,5 @@
 //! A switch of branch keeps the camera of every tab that stays open (`docs/specs/branches.md`
-//! open point 10), while a tab that opens fresh on a branch shows the camera saved there.
+//! section 3), while a tab that opens fresh on a branch shows the camera saved there.
 //!
 //! The shell sets the projects folder process wide, so each test holds [`serial`] while it runs.
 #![cfg(debug_driver)]

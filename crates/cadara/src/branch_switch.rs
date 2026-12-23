@@ -6,8 +6,8 @@
 //! its camera stays saved on the branch it showed, the drafts of the branch
 //! left are written to the recovery file and stay parked in the project, and
 //! the tabs are made again from the branch's view, with the drafts and Undo
-//! kept there. Each tab keeps the camera it had (`docs/specs/branches.md` open
-//! point 10). A tab whose data the branch lacks closes and comes back on
+//! kept there. Each tab keeps the camera it had (`docs/specs/branches.md`
+//! section 3). A tab whose data the branch lacks closes and comes back on
 //! switching back, with the camera last saved on that branch.
 
 use crate::{home, project_io::OpenProject, tabs::Tab, App};
