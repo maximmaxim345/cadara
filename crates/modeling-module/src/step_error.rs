@@ -265,6 +265,17 @@ fn missing_sketch(feature: ProfileFeature) -> String {
     }
 }
 
+fn no_regions(feature: ProfileFeature) -> String {
+    match feature {
+        ProfileFeature::Loft => {
+            "A sketch of this loft has no closed region. Draw a closed shape in it.".into()
+        }
+        feature => {
+            format!("The sketch has no closed regions to {feature}. Draw a closed shape in it.")
+        }
+    }
+}
+
 /// Why an extrude, revolve, sweep or loft could not be applied.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum ProfileError {
@@ -272,7 +283,7 @@ pub enum ProfileError {
     MissingSketch(ProfileFeature),
     #[error("A picked region is no longer in its sketch. Pick the regions again.")]
     MissingRegion(ProfileFeature),
-    #[error("The sketch has no closed regions to {0}. Draw a closed shape in it.")]
+    #[error("{}", no_regions(*.0))]
     NoRegions(ProfileFeature),
     #[error("A picked face is no longer in the model. Pick the faces again.")]
     MissingFace,

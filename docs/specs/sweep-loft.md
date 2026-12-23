@@ -127,6 +127,10 @@ keep their `SweepSide` names from the profile edge and the path curve.
   centerline.
 - A dialog opening on an existing loft picks into Sections, not into the
   empty Centerline field: an optional field never takes the opening pick.
+- A section whose sketch lost its closed shape says "A sketch of this loft
+  has no closed region. Draw a closed shape in it.", one whose sketch has
+  several regions "Each section must be one region of its own sketch. Pick
+  one region per sketch."
 - The Centerline field always picks tangent chains, since the Loft dialog
   has no `Chain selection` checkbox.
 - A centerline the kernel can't follow says "The sections can't be lofted

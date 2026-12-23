@@ -28,7 +28,14 @@ impl WalkState<'_> {
                 return;
             };
             let [region] = output.regions.as_slice() else {
-                self.fail(step, ProfileError::LoftSection);
+                self.fail(
+                    step,
+                    if output.regions.is_empty() {
+                        ProfileError::NoRegions(ProfileFeature::Loft)
+                    } else {
+                        ProfileError::LoftSection
+                    },
+                );
                 return;
             };
             // The caps are named by the sketch's only region, whatever its outline.
