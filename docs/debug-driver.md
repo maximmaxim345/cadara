@@ -917,7 +917,8 @@ row (`msg hoverjoint` ends it), `msg selectjoint:<n>` selects its row like a
 press (`key Delete` then deletes it), `msg deljoint:<n>` deletes it,
 `msg jointmenu:<n>` and `msg jointrename:<n>` open its menu or rename it.
 `msg solvetogether` picks `Solve joints together` in that menu, and `dump`
-says for each joint whether it has it (`together=true`).
+says for each joint whether it has it (`together=true`), and what the warning
+badge of its row says where it has one (`warning="..."`).
 
 A part drags with `move`/`press`/`move`/`release` on it while no dialog is
 open (`touch` with one finger the same), `key Escape` cancels the drag.
