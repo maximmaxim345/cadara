@@ -444,6 +444,29 @@ fn a_nested_assembly_shows_what_meshing_its_placed_shape_shows() {
 }
 
 #[test]
+fn an_assembly_two_levels_down_shows_its_parts_and_counts_its_hidden_ones() {
+    let sources = sources();
+    let post = &sources.0[1];
+    let middle = outer(&assembly(&sources, 1.0, HIDDEN), post, 0.0);
+    let built = outer(&middle, post, 0.0);
+    let compound = BuiltModel {
+        occurrences: Vec::new(),
+        ..(*built).clone()
+    };
+
+    let placed = rich_mesh(&built);
+
+    assert_same(&placed, &rich_mesh(&compound));
+    // Each middle assembly has nine bodies, the hidden plates being 3 and 8.
+    let runs = [
+        BTreeSet::from([0, 1, 2, 4, 5, 6, 7]),
+        BTreeSet::from([9]),
+        BTreeSet::from([10, 11, 12, 14, 15, 16, 17]),
+    ];
+    assert_eq!(piece_bodies(&placed), runs);
+}
+
+#[test]
 fn a_mesh_places_the_source_meshes_read_before() {
     let sources = sources();
     let cache = MeshCache::default();
