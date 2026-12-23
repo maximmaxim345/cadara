@@ -5,7 +5,8 @@ use super::name::{
     SubshapeKind, TopoName, TopoRef,
 };
 use occara::shape::{CurveType, Shape, ShapeHistory, SurfaceType};
-use std::collections::{HashMap, HashSet};
+use sketch_solver::math;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
 use uuid::Uuid;
 
@@ -19,6 +20,16 @@ pub struct NameRegistry {
     by_shape: HashMap<u64, Vec<usize>>,
     /// The steps whose lost names may be repaired, `None` for every step.
     repairable: Option<HashSet<Uuid>>,
+    /// Gathered from `entries` when first asked for.
+    gathered: OnceLock<Box<Gathered>>,
+}
+
+#[derive(Debug, Clone, Default)]
+struct Gathered {
+    /// Positions in the entries by [`TopoName::without_order`].
+    alike: HashMap<TopoName, Vec<usize>>,
+    /// See [`NameRegistry::holes`].
+    holes: HashMap<Uuid, BTreeMap<u32, [f64; 3]>>,
 }
 
 /// One live B-Rep subshape a semantic name currently resolves to.
@@ -68,6 +79,7 @@ impl NameRegistry {
     }
 
     pub(crate) fn insert_live(&mut self, name: TopoName, live: LiveSubshape) {
+        self.gathered.take();
         let hash = live.shape.identity_hash();
         let index = if let Some(&index) = self.by_name.get(&name) {
             let existing = &mut self.entries[index].1;
@@ -102,6 +114,7 @@ impl NameRegistry {
 
     /// Rebuilds the lookups after `entries` changed as a whole.
     fn reindex(&mut self) {
+        self.gathered.take();
         self.by_name.clear();
         self.by_shape.clear();
         for (index, (name, live)) in self.entries.iter().enumerate() {
@@ -609,6 +622,64 @@ impl NameRegistry {
         (live, unresolved)
     }
 
+    /// The live subshapes named like `name` but for an order, see [`TopoName::without_order`], each
+    /// once.
+    #[must_use]
+    pub fn alike(&self, name: &TopoName) -> Vec<&LiveSubshape> {
+        let by_name = &self.gathered().alike;
+        let mut alike: Vec<&LiveSubshape> = Vec::new();
+        let named = by_name.get(&name.without_order()).into_iter().flatten();
+        for live in named.flat_map(|&index| &self.entries[index].1) {
+            if alike.iter().all(|other| !other.shape.is_same(&live.shape)) {
+                alike.push(live);
+            }
+        }
+        alike
+    }
+
+    /// The live subshapes named before and after `name` among those [`Self::alike`] to it.
+    #[must_use]
+    pub fn beside(&self, name: &TopoName) -> [Option<&LiveSubshape>; 2] {
+        let by_name = &self.gathered().alike;
+        let named = by_name.get(&name.without_order()).into_iter().flatten();
+        let named = named.map(|&index| &self.entries[index]);
+        let named: Vec<_> = named.filter(|(_, live)| !live.is_empty()).collect();
+        let before = named.iter().filter(|(other, _)| other < name);
+        let after = named.iter().filter(|(other, _)| other > name);
+        [
+            before.max_by(|(a, _), (b, _)| a.cmp(b)),
+            after.min_by(|(a, _), (b, _)| a.cmp(b)),
+        ]
+        .map(|found| found?.1.first())
+    }
+
+    /// Where the axes of the holes `step` drilled lie, by their position among its centers: the
+    /// point of each closest to the origin, which no change of its depth or width moves. Holes
+    /// without a wall left are missing.
+    #[must_use]
+    pub fn holes(&self, step: Uuid) -> Option<&BTreeMap<u32, [f64; 3]>> {
+        self.gathered().holes.get(&step)
+    }
+
+    fn gathered(&self) -> &Gathered {
+        self.gathered.get_or_init(|| {
+            let mut gathered = Box::<Gathered>::default();
+            for (index, (name, live)) in self.entries.iter().enumerate() {
+                let alike = gathered.alike.entry(name.without_order()).or_default();
+                alike.push(index);
+                let whole = name.whole();
+                let NameTag::HoleWall { center, .. } = whole.tag else {
+                    continue;
+                };
+                if let Some(at) = live.iter().find_map(axis_of) {
+                    let holes = gathered.holes.entry(whole.step).or_default();
+                    holes.entry(center).or_insert(at);
+                }
+            }
+            gathered
+        })
+    }
+
     /// The live subshapes of `name`, else of the twins it once named alike, see [`TopoName::untwins_to`].
     #[must_use]
     pub fn resolve_or_twins(&self, name: &TopoName) -> Vec<&LiveSubshape> {
@@ -836,6 +907,22 @@ impl<'a> Candidates<'a> {
             .map(|(_, c)| c)
             .collect()
     }
+}
+
+/// The point closest to the origin on the axis of a round face.
+fn axis_of(wall: &LiveSubshape) -> Option<[f64; 3]> {
+    let (GeometryKey::Cylinder { axis, .. } | GeometryKey::Cone { axis, .. }) =
+        wall.fingerprint.geometry
+    else {
+        return None;
+    };
+    // The middle of a wall lies on its axis only while nothing cuts it.
+    let span = wall.shape.as_face().and_then(|face| face.cylinder_span());
+    let on = span.map_or(wall.fingerprint.centroid, |span| span.start);
+    let along: f64 = on.iter().zip(axis).map(|(on, axis)| on * axis).sum();
+    Some(std::array::from_fn(|i| {
+        math::mul_add(-along, axis[i], on[i])
+    }))
 }
 
 /// Score under which fingerprint repair accepts a candidate.
