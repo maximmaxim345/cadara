@@ -1,6 +1,7 @@
 //! What a build does not work out, its step failing with a reason instead.
 
 use modeling_module::operation::coil::{Coil, MAX_TURNS};
+use modeling_module::operation::hole::Hole;
 use modeling_module::operation::pattern::{Axis, Pattern, PatternSource, WorldAxis, MAX_COUNT};
 use modeling_module::operation::sketch::{
     ComputeRegionsError, Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
@@ -8,7 +9,9 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::PersistentData;
 use modeling_module::profile::{build_profile, MAX_CROSSINGS};
-use modeling_module::step_error::{CoilError, PatternError, SketchError, StepError, WalkError};
+use modeling_module::step_error::{
+    CoilError, HoleError, PatternError, SketchError, StepError, WalkError,
+};
 use sketch_solver::math;
 use std::f64::consts::TAU;
 use uuid::Uuid;
@@ -113,4 +116,18 @@ fn a_triangle_larger_than_any_part_has_no_region() {
         point.pos = Point2D::new(point.pos.x * 1e18, point.pos.y * 1e18);
     }
     assert!(build_profile(STEP, &sketch).regions.is_empty());
+}
+
+/// The kernel crashes on a bore and its tip where the square of their distance is no number.
+#[test]
+fn a_hole_as_far_out_as_a_number_goes_fails() {
+    let hole = Hole {
+        centers: vec![Point2D::new(f64::MAX, 0.0)],
+        ..Hole::default()
+    };
+    assert!(hole.drill.is_some());
+    assert_eq!(
+        failure(ModelingOperation::Hole(hole)),
+        HoleError::Kernel.into()
+    );
 }
