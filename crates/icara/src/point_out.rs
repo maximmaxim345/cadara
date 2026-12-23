@@ -26,13 +26,20 @@ pub const NO_CONTROL: Id = Id::new("icara-no-control");
 /// Marks a container holding names the user gives, where a control is looked for last.
 pub const USER_NAMES: Id = Id::new("icara-user-names");
 
+/// Marks a container of tools, where [`PointOut::tools`] looks.
+pub const TOOLS: Id = Id::new("icara-tools");
+
 /// Which controls of a page to look for.
+#[derive(Default)]
 pub struct PointOut {
     pub labels: Vec<String>,
     /// Which of the labels on the page to take, starting over after the last one.
     pub turn: usize,
     /// Draws the ring, scrolling the control into view once for each `turn`.
     pub ring: bool,
+    /// The labels are tools, looked for only in the containers marked [`TOOLS`], as a dialog may
+    /// call a field the same.
+    pub tools: bool,
 }
 
 /// What a [`point_out`] tells the app.
@@ -40,6 +47,8 @@ pub struct PointOut {
 pub enum Pointed {
     /// Where the control lies in the window, sent when it changes.
     Found(Option<Rectangle>),
+    /// The page shows none of the controls the ring was asked for, sent once for a ring.
+    Missing,
     /// The user pressed somewhere while the ring was drawn.
     Pressed,
 }
@@ -88,6 +97,7 @@ enum Mark {
     Controls,
     NoControl,
     UserNames,
+    Tools,
 }
 
 struct Find<'w> {
@@ -102,6 +112,8 @@ struct Find<'w> {
     last: Option<(Rectangle, Mark)>,
     /// What is visited lies among the names the user gives.
     user_names: bool,
+    /// What is visited lies among the tools.
+    tools: bool,
     hits: Vec<Hit>,
 }
 
@@ -117,6 +129,7 @@ impl<'w> Find<'w> {
             boxes: Vec::new(),
             last: None,
             user_names: false,
+            tools: false,
             hits: Vec::new(),
         };
         content(&mut find);
@@ -172,12 +185,13 @@ impl Operation for Find<'_> {
         if mark == Some(Mark::NoControl) {
             return;
         }
-        let user_names = self.user_names;
+        let (user_names, tools) = (self.user_names, self.tools);
         self.user_names |= mark == Some(Mark::UserNames);
+        self.tools |= mark == Some(Mark::Tools);
         self.scrolls.extend(inner);
         self.boxes.extend(around.map(|(bounds, _)| bounds));
         operate(self);
-        self.user_names = user_names;
+        (self.user_names, self.tools) = (user_names, tools);
         if around.is_some() {
             self.boxes.pop();
         }
@@ -191,6 +205,7 @@ impl Operation for Find<'_> {
         let mark = match id {
             Some(id) if *id == NO_CONTROL => Mark::NoControl,
             Some(id) if *id == USER_NAMES => Mark::UserNames,
+            Some(id) if *id == TOOLS => Mark::Tools,
             _ => Mark::Controls,
         };
         self.last = Some((bounds, mark));
@@ -214,6 +229,9 @@ impl Operation for Find<'_> {
     }
 
     fn text(&mut self, _id: Option<&Id>, bounds: Rectangle, text: &str) {
+        if self.wanted.tools && !self.tools {
+            return;
+        }
         let Some(label) = self.wanted.labels.iter().position(|label| label == text) else {
             return;
         };
@@ -322,6 +340,8 @@ struct State {
     seen: Option<Rectangle>,
     /// The turn the control was scrolled into view for, `None` without a ring.
     revealed: Option<usize>,
+    /// The app was told that there is nothing to draw the ring around.
+    missing: bool,
 }
 
 impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PointsOut<'_, Message> {
@@ -436,6 +456,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PointsOut<'_, Mes
         let state = tree.state.downcast_mut::<State>();
         if !self.wanted.ring {
             state.revealed = None;
+            state.missing = false;
         }
         match event {
             Event::Window(window::Event::RedrawRequested(_)) => {}
@@ -476,6 +497,10 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PointsOut<'_, Mes
         }
         state.seen = hit.as_ref().and_then(|hit| hit.seen);
         let found = hit.map(|hit| hit.bounds);
+        if self.wanted.ring && found.is_none() && !state.missing {
+            shell.publish((self.on_event)(Pointed::Missing));
+        }
+        state.missing = self.wanted.ring && found.is_none();
         if state.found != found {
             state.found = found;
             shell.publish((self.on_event)(Pointed::Found(found)));

@@ -535,6 +535,7 @@ impl App {
                 self.lessons.asked += 1;
             }
             LessonMessage::Pointed(icara::Pointed::Found(at)) => self.lessons.control = at,
+            LessonMessage::Pointed(icara::Pointed::Missing) => {}
             LessonMessage::Pointed(icara::Pointed::Pressed) => self.lessons.ringed = false,
             LessonMessage::Unfold(unfolded) => self.lessons.unfolded = unfolded,
             LessonMessage::Measured(size) => self.lessons.measured = size.or(self.lessons.measured),

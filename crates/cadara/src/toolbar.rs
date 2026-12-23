@@ -48,6 +48,7 @@ impl App {
         };
         let band = icara::scrolling_toolbar(&groups, inert_unless_free(end), on_open);
         let band = container(band)
+            .id(icara::TOOLS)
             .width(iced::Length::Fill)
             .padding(8)
             .style(icara::theme::header_band_style);

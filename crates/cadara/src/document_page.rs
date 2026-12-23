@@ -260,7 +260,8 @@ impl App {
             (self.gallery != Some(Gallery::Suggestions)).then_some(Gallery::Suggestions),
         );
         let shape = page.bar_place(sheet, false).0;
-        let bar = shield(icara::suggestion_bar(
+        let tools = |tools| shield(container(tools).id(icara::TOOLS));
+        let bar = tools(icara::suggestion_bar(
             icara::SuggestionBar {
                 label: bar.label,
                 detail: bar.detail,
@@ -283,7 +284,7 @@ impl App {
         ));
         if page.small() {
             let strip = (!strip.is_empty()).then(|| {
-                shield(icara::tool_strip(strip, shape.width(), |tool, at| {
+                tools(icara::tool_strip(strip, shape.width(), |tool, at| {
                     Message::OpenMenu(ShellMenu::Strip(tool), at)
                 }))
             });

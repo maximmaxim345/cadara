@@ -428,6 +428,7 @@ impl App {
             labels,
             turn: self.lessons.asked.saturating_sub(1),
             ring: self.lessons.ringed,
+            tools: false,
         };
         icara::point_out(page, wanted, |pointed| {
             Message::Lesson(LessonMessage::Pointed(pointed))

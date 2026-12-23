@@ -1,6 +1,6 @@
 //! Which box around a label `point_out` takes for the control.
 
-use icara::{point_out, PointOut, Pointed, NO_CONTROL, USER_NAMES};
+use icara::{point_out, PointOut, Pointed, NO_CONTROL, TOOLS, USER_NAMES};
 use iced::advanced::renderer::Headless;
 use iced::advanced::widget::Tree;
 use iced::advanced::{clipboard, layout, mouse, Layout, Shell};
@@ -10,19 +10,23 @@ use iced::{window, Element, Event, Font, Pixels, Rectangle, Size};
 
 const WINDOW: Size = Size::new(400.0, 300.0);
 
-/// Where `label` is found on `page`.
-fn found(page: Element<'static, Pointed>, label: &str) -> Option<Rectangle> {
+/// What the app is told of `label` on `page`.
+fn told(page: Element<'static, Pointed>, label: &str) -> Vec<Pointed> {
+    let wanted = PointOut {
+        labels: vec![label.to_owned()],
+        ring: true,
+        ..PointOut::default()
+    };
+    told_of(page, wanted)
+}
+
+fn told_of(page: Element<'static, Pointed>, wanted: PointOut) -> Vec<Pointed> {
     let renderer = iced::futures::executor::block_on(iced::Renderer::new(
         Font::DEFAULT,
         Pixels(16.0),
         Some("tiny-skia"),
     ))
     .expect("tiny-skia renders headless");
-    let wanted = PointOut {
-        labels: vec![label.to_owned()],
-        turn: 0,
-        ring: true,
-    };
     let mut element = point_out(page, wanted, |pointed| pointed);
     let mut tree = Tree::new(&element);
     let limits = layout::Limits::new(Size::ZERO, WINDOW);
@@ -40,9 +44,14 @@ fn found(page: Element<'static, Pointed>, label: &str) -> Option<Rectangle> {
         &mut Shell::new(&mut messages),
         &Rectangle::with_size(WINDOW),
     );
-    messages.into_iter().find_map(|message| match message {
+    messages
+}
+
+/// Where `label` is found on `page`.
+fn found(page: Element<'static, Pointed>, label: &str) -> Option<Rectangle> {
+    told(page, label).into_iter().find_map(|told| match told {
         Pointed::Found(at) => at,
-        Pointed::Pressed => None,
+        Pointed::Pressed | Pointed::Missing => None,
     })
 }
 
@@ -81,6 +90,21 @@ fn a_button_beside_another_in_its_frame_is_found_alone() {
 }
 
 #[test]
+fn a_tool_is_looked_for_among_the_tools_alone() {
+    let tool = || PointOut {
+        labels: vec!["Offset".to_owned()],
+        ring: true,
+        tools: true,
+        ..PointOut::default()
+    };
+    let button = || button(text("Offset")).width(60).height(40);
+    let page = column![button(), container(button()).id(TOOLS)];
+    let at = bounds(0.0, 40.0, 60.0, 40.0);
+    assert_eq!(told_of(page.into(), tool()), [Pointed::Found(at)]);
+    assert_eq!(told_of(button().into(), tool()), [Pointed::Missing]);
+}
+
+#[test]
 fn a_control_scrolls_into_view_past_a_text_that_scrolls_itself() {
     let card = container(scrollable(text("Press Slot")).height(20)).id(NO_CONTROL);
     let tool = |label| button(text(label)).width(300).height(40);
@@ -103,7 +127,7 @@ fn a_link_in_the_header_of_a_panel_is_found_alone() {
 
 #[test]
 fn a_label_that_is_not_on_the_page_is_not_found() {
-    assert_eq!(found(text("Line").into(), "Rect"), None);
+    assert_eq!(told(text("Line").into(), "Rect"), [Pointed::Missing]);
 }
 
 #[test]

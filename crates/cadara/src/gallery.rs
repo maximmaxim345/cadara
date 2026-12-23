@@ -64,6 +64,7 @@ impl App {
             .collect();
         let (field, rows) = self.gallery_search();
         let body = rows.unwrap_or_else(|| icara::tool_gallery(&groups));
+        let body = container(body).id(icara::TOOLS);
         let close = |style: fn(&iced::Theme) -> container::Style| {
             icara::backdrop(
                 container(space()).width(Fill).height(Fill).style(style),
