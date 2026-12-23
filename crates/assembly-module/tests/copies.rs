@@ -10,6 +10,7 @@ use assembly_module::pattern::{
     copy_id, CopyKey, InstancePattern, InstancePatternChange, InstancePatternKind, PatternAxis,
 };
 use assembly_module::session::AssemblySession;
+use assembly_module::tool::pattern::emptied_pattern;
 use assembly_module::tool::ItemTool;
 use common::{at, data_id, drill_at, edge_at, face_at, instance, plate, source_bolt, Fixed};
 use common::{source_cube, source_tube};
@@ -179,6 +180,27 @@ fn a_place_left_out_is_filled_again() {
     cubes.apply(|tool, built| tool.restore_places(&tool.assembly().patterns()[0], built));
     assert_same(&all, &placed(&cubes.build()));
     assert!(cubes.left_out().is_empty());
+}
+
+/// A place holds the copies of the bolt and of its washer, which go together.
+#[test]
+fn leaving_out_every_place_left_empties_the_pattern() {
+    let spots = [(-20.0, 0.0), (0.0, 0.0), (20.0, 0.0)];
+    let mut bolted = Assy::bolted(drilled(&spots), [-20.0, 0.0, 5.0]);
+    let built = bolted.build();
+    let ids: Vec<Uuid> = built.copies.iter().map(|c| c.id).collect();
+    let [bolt, washer, other, _] = ids[..] else {
+        panic!("two copies at each of two places: {ids:?}");
+    };
+    assert_eq!(emptied_pattern(&[bolt], &built), None);
+    assert_eq!(emptied_pattern(&[bolt, washer], &built), None);
+    assert_eq!(emptied_pattern(&[bolt, other], &built), Some(PATTERN));
+    assert_eq!(emptied_pattern(&[bolt, other, PLATE], &built), None);
+
+    bolted.apply(|tool, built| tool.leave_out(&[other], built));
+    let built = bolted.build();
+    assert_eq!(built.copies.len(), 2);
+    assert_eq!(emptied_pattern(&[washer], &built), Some(PATTERN));
 }
 
 #[test]

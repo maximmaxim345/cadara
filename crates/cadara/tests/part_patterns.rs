@@ -647,6 +647,65 @@ fn delete_leaves_the_selected_copies_out() {
     assert_eq!(dumped(&harness, "copy").len(), 5);
 }
 
+/// Whether the first copy shown offers `Leave out` among its tiles and as the second entry of its
+/// menu, where `Take out of pattern` stands without it.
+fn offers_leave_out(harness: &mut WorkspaceHarness) -> bool {
+    harness.msg("copy:0");
+    let tile = dumped(harness, "suggestions")[0].contains(r#""Leave out""#);
+    let height = |entries: usize| {
+        let entries = vec![icara::menu_item("", Some(())); entries];
+        icara::menu::menu_height(&entries)
+    };
+    let parts = assembly(harness).instances().len();
+    harness.msg("copymenu:0");
+    harness.ui_click(iced::Point::new(260.0, 300.0 + height(2) - height(1) / 2.0));
+    let entry = assembly(harness).instances().len() == parts;
+    assert_eq!(dumped(harness, "copy").len(), usize::from(tile), "it ran");
+    harness.msg("undo");
+    assert_eq!(tile, entry, "the tiles and the menu agree");
+    tile
+}
+
+#[test]
+fn the_last_copy_of_a_pattern_is_not_left_out_and_delete_takes_the_pattern() {
+    let mut by_count = six_legs();
+    by_count.msg("editpattern:0");
+    by_count.msg("value:count=3");
+    by_count.msg("accept");
+    assert!(offers_leave_out(&mut by_count), "one of two copies");
+    // The same with the second one left out by hand.
+    let mut by_hand = by_count;
+    by_hand.msg("copyout:1");
+    assert_eq!(dumped(&by_hand, "copy").len(), 1);
+    assert!(!offers_leave_out(&mut by_hand));
+
+    let mut by_count = six_legs();
+    by_count.msg("editpattern:0");
+    by_count.msg("value:count=2");
+    by_count.msg("accept");
+    assert!(!offers_leave_out(&mut by_count));
+
+    let far = [-50.0, 0.0, 5.0];
+    let third = [-25.0, 25.0 * 3f64.sqrt(), 5.0];
+    for (mut harness, at) in [(by_count, far), (by_hand, third)] {
+        for select in ["copy:0", "patternrow:0"] {
+            harness.msg(select);
+            harness.ui_key("Delete");
+            assert!(assembly(&harness).patterns().is_empty(), "{select}");
+            harness.msg("undo");
+            assert_eq!(dumped(&harness, "copy").len(), 1);
+        }
+        // A click on the selected copy selects the face there.
+        harness.msg("copy:0");
+        harness.wait(1000);
+        harness.click_world(at);
+        let view = harness.view_state();
+        assert!(view.view.selected_parts.is_empty() && !view.view.selected.is_empty());
+        harness.ui_key("Delete");
+        assert!(assembly(&harness).patterns().is_empty(), "a face");
+    }
+}
+
 /// The Delete tile sends the message `delpattern` sends.
 #[test]
 fn delete_on_a_selected_pattern_deletes_it_like_its_tile() {

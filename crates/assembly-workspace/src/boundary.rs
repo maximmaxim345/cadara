@@ -1455,7 +1455,7 @@ impl Workspace for AssemblyWorkspace {
             Key::Named(Named::Delete | Named::Backspace) if plain => self
                 .selected_joint(cx)
                 .map(RowMessage::DeleteJoint)
-                .or_else(|| self.selected_pattern(cx).map(RowMessage::DeletePattern))
+                .or_else(|| self.emptied_pattern(cx).map(RowMessage::DeletePattern))
                 .or_else(|| {
                     self.only_copies_selected(cx)
                         .then_some(RowMessage::LeaveOutSelected)
