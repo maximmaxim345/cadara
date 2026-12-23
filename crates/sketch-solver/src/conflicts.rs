@@ -195,6 +195,10 @@ impl System {
                 self.point_slots(near, out);
                 for curve in [first, second] {
                     let (a, b) = match curve {
+                        OffsetCurve::Free { curve, .. } => {
+                            self.curve_slots(curve, out);
+                            continue;
+                        }
                         OffsetCurve::Line { a, b, .. } => (a, b),
                         OffsetCurve::Circle {
                             center, through, ..
@@ -215,6 +219,7 @@ impl System {
                         self.point_slots(b, out);
                     }
                     Contact::Beside { other, .. } => self.curve_slots(other, out),
+                    Contact::End(_) => {}
                 }
             }
         }

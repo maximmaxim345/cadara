@@ -83,6 +83,8 @@ pub enum OffsetCurve {
         through: PointHandle,
         delta: f64,
     },
+    /// The start of `curve`, or with `end` its end. Its shape is moved already.
+    Free { curve: CurveHandle, end: bool },
 }
 
 /// How a scalar gets its value: its own variable, or another scalar plus a constant.
@@ -322,7 +324,7 @@ impl System {
             return along(match contact {
                 Contact::Nearest(p) | Contact::AlongLine { line: (p, _), .. } => self.point(p),
                 Contact::Around { center, .. } => self.point(center),
-                Contact::Beside { .. } => (0.0, 0.0),
+                Contact::Beside { .. } | Contact::End(_) => (0.0, 0.0),
             });
         };
         match contact {
@@ -337,6 +339,7 @@ impl System {
                 || along(placed.at(0.0)[0]),
                 |other| curve::contact(placed, &Against::Curve(other, seeds)),
             ),
+            Contact::End(end) => curve::contact(placed, &Against::End(end)),
         }
     }
 
@@ -412,7 +415,19 @@ impl System {
                 first,
                 second,
             } => {
-                crate::transform::corner(self.point(near), self.offset(first), self.offset(second))
+                let placed = |curve: OffsetCurve| match curve {
+                    OffsetCurve::Free { curve, .. } => self.placed(curve),
+                    OffsetCurve::Line { .. } | OffsetCurve::Circle { .. } => None,
+                };
+                let near = self.point(near);
+                let (own, other) = (placed(first), placed(second));
+                match (
+                    self.offset(first, own.as_deref()),
+                    self.offset(second, other.as_deref()),
+                ) {
+                    (Some(first), Some(second)) => crate::transform::corner(near, first, second),
+                    _ => near,
+                }
             }
             PointDef::OnCurve {
                 curve,
@@ -429,8 +444,13 @@ impl System {
         }
     }
 
-    fn offset(&self, curve: OffsetCurve) -> crate::transform::Offset {
-        match curve {
+    /// `curve` where it is now, `free` holding the shape of a free one. `None` for one that has none.
+    fn offset<'a>(
+        &self,
+        curve: OffsetCurve,
+        free: Option<&'a dyn PlacedCurve>,
+    ) -> Option<crate::transform::Offset<'a>> {
+        Some(match curve {
             OffsetCurve::Line { a, b, distance } => crate::transform::Offset::Line {
                 from: self.point(a),
                 to: self.point(b),
@@ -445,7 +465,8 @@ impl System {
                 through: self.point(through),
                 delta,
             },
-        }
+            OffsetCurve::Free { end, .. } => crate::transform::Offset::Free { curve: free?, end },
+        })
     }
 
     #[must_use]

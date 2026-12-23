@@ -3,7 +3,9 @@
 // Expected values come from the platform's math library, independent of `sketch_solver::math`.
 #![allow(clippy::disallowed_methods)]
 
-use sketch_solver::{Constraint, Contact, Curve, PlacedCurve, SolveStatus, System, Touched};
+use sketch_solver::{
+    Constraint, Contact, Curve, OffsetCurve, PlacedCurve, SolveStatus, System, Touched,
+};
 use std::sync::Arc;
 
 type Vec2 = (f64, f64);
@@ -119,6 +121,80 @@ fn a_circle_touches_the_curve() {
     });
     settle(&mut sys);
     assert!((sys.scalar(radius) - 3.0).abs() < 1e-8);
+}
+
+#[test]
+fn a_corner_lies_where_the_curve_meets_a_line_moved_aside() {
+    let mut sys = System::new();
+    let bottom = sys.add_fixed_point(0.0, 0.0);
+    let bowl = sys.add_curve(vec![bottom], vec![], Arc::new(Bowl));
+    // The bowl ends at (6, 9), going up 3 per unit.
+    let near = sys.add_fixed_point(6.0, 9.0);
+    let far = sys.add_fixed_point(20.0, 9.0);
+    let end = OffsetCurve::Free {
+        curve: bowl,
+        end: true,
+    };
+    for (distance, x) in [(-5.0, 4.0), (3.0, 7.0)] {
+        let line = OffsetCurve::Line {
+            a: near,
+            b: far,
+            distance,
+        };
+        for (first, second) in [(end, line), (line, end)] {
+            let corner = sys.add_corner_point(near, first, second);
+            let at = sys.point(corner);
+            assert!((at.0 - x).abs() < 1e-9, "{at:?}");
+            assert!((at.1 - 9.0 - distance).abs() < 1e-9, "{at:?}");
+        }
+    }
+}
+
+#[test]
+fn a_corner_of_two_curves_follows_both() {
+    let mut sys = System::new();
+    let left = sys.add_fixed_point(0.0, 0.0);
+    let right = sys.add_point(8.0, 0.0);
+    let bowls = [left, right].map(|p| sys.add_curve(vec![p], vec![], Arc::new(Bowl)));
+    let near = sys.add_fixed_point(4.0, 4.0);
+    let corner = sys.add_corner_point(
+        near,
+        OffsetCurve::Free {
+            curve: bowls[0],
+            end: true,
+        },
+        OffsetCurve::Free {
+            curve: bowls[1],
+            end: false,
+        },
+    );
+    let at = sys.point(corner);
+    assert!((at.0 - 4.0).abs() < 1e-9 && (at.1 - 4.0).abs() < 1e-9);
+    // Held elsewhere, the corner pulls the free curve along.
+    let held = sys.add_fixed_point(3.0, 2.25);
+    sys.constrain(Constraint::Coincident(corner, held));
+    settle(&mut sys);
+    let (x, y) = sys.point(right);
+    let rise = (3.0 - x) * (3.0 - x) / 4.0 + y;
+    assert!((rise - 2.25).abs() < 1e-6, "{x} {y}");
+}
+
+#[test]
+fn the_end_of_a_curve_moves_with_it() {
+    let mut sys = System::new();
+    let bottom = sys.add_point(1.0, 2.0);
+    let bowl = sys.add_curve(vec![bottom], vec![], Arc::new(Bowl));
+    let (start, _) = sys.add_contact(bowl, Contact::End(false));
+    let (end, ahead) = sys.add_contact(bowl, Contact::End(true));
+    assert_eq!(sys.point(start), (-5.0, 11.0));
+    assert_eq!(sys.point(end), (7.0, 11.0));
+    let further = sys.point(ahead);
+    assert!((further.1 - 11.0) / (further.0 - 7.0) - 3.0 < 1e-12);
+    let held = sys.add_fixed_point(9.0, 12.0);
+    sys.constrain(Constraint::Coincident(end, held));
+    settle(&mut sys);
+    let (x, y) = sys.point(bottom);
+    assert!((x - 3.0).abs() < 1e-9 && (y - 3.0).abs() < 1e-9);
 }
 
 /// The bowl runs no steeper than 3, so an upright line has nowhere to touch it.

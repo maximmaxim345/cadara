@@ -1,5 +1,6 @@
 //! The placements of computed points, shared with code that places copies outside a solve.
 
+use crate::curve::{beyond, end_of, PlacedCurve};
 use crate::math::{self, mul_add};
 
 type Vec2 = (f64, f64);
@@ -50,8 +51,8 @@ pub fn radial_offset(p: Vec2, center: Vec2, delta: f64) -> Vec2 {
 }
 
 /// A curve moved to the side, as [`corner`] intersects it.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Offset {
+#[derive(Clone, Copy)]
+pub enum Offset<'a> {
     /// The line through `from` and `to` moved `distance` to its left.
     Line { from: Vec2, to: Vec2, distance: f64 },
     /// The circle about `center` through `through`, its radius changed by `delta`.
@@ -60,22 +61,95 @@ pub enum Offset {
         through: Vec2,
         delta: f64,
     },
+    /// The start of `curve`, or with `end` its end. It is moved already, and runs straight on past both.
+    Free {
+        curve: &'a dyn PlacedCurve,
+        end: bool,
+    },
 }
 
-impl Offset {
+impl Offset<'_> {
     /// Where `p` on the source curve lands on the moved one.
     #[must_use]
     pub fn moved(&self, p: Vec2) -> Vec2 {
         match *self {
             Self::Line { from, to, distance } => line_offset(p, (from, to), distance),
             Self::Circle { center, delta, .. } => radial_offset(p, center, delta),
+            Self::Free { curve, end } => beyond(curve, end_of(curve, end))[0],
         }
     }
 }
 
+/// The parameter of `curve` where it meets `other` nearest its start, or with `end` nearest its end, `None` where they miss. The place `near` is where the curves they are moved from meet.
+#[must_use]
+#[allow(
+    clippy::suboptimal_flops,
+    reason = "a fused multiply-add rounds differently from one platform to the next"
+)]
+pub fn meeting(near: Vec2, curve: &dyn PlacedCurve, end: bool, other: Offset<'_>) -> Option<f64> {
+    /// Most one step moves a parameter, so the search stays at this end.
+    const STRIDE: f64 = 0.25;
+    const ROUNDS: usize = 60;
+    /// Farthest apart the two may stay.
+    const APART: f64 = 1e-9;
+    let cross = |a: Vec2, b: Vec2| a.0 * b.1 - a.1 * b.0;
+    let start = other.moved(near);
+    let mut param = end_of(curve, end);
+    let mut theirs = match other {
+        Offset::Free { curve, end } => end_of(curve, end),
+        Offset::Line { .. } | Offset::Circle { .. } => 0.0,
+    };
+    let mut apart = f64::INFINITY;
+    for _ in 0..ROUNDS {
+        let [at, way] = beyond(curve, param);
+        // How far off the other curve the place is, and the step to it.
+        let (off, step, other_step) = match other {
+            Offset::Line { from, to, .. } => {
+                let length = math::hypot(to.0 - from.0, to.1 - from.1).max(1e-12);
+                let along = ((to.0 - from.0) / length, (to.1 - from.1) / length);
+                let off = cross(along, (at.0 - start.0, at.1 - start.1));
+                (off, -off / cross(along, way), 0.0)
+            }
+            Offset::Circle {
+                center,
+                through,
+                delta,
+            } => {
+                let radius = math::hypot(through.0 - center.0, through.1 - center.1) + delta;
+                let out = (at.0 - center.0, at.1 - center.1);
+                let reach = math::hypot(out.0, out.1).max(1e-12);
+                let off = reach - radius;
+                let change = (out.0 * way.0 + out.1 * way.1) / reach;
+                (off, -off / change, 0.0)
+            }
+            Offset::Free { curve, .. } => {
+                let [to, onward] = beyond(curve, theirs);
+                let gap = (to.0 - at.0, to.1 - at.1);
+                let share = cross(way, onward);
+                let off = math::hypot(gap.0, gap.1);
+                (off, cross(gap, onward) / share, cross(gap, way) / share)
+            }
+        };
+        apart = off.abs();
+        if !(step.is_finite() && other_step.is_finite()) {
+            break;
+        }
+        let (step, other_step) = (
+            step.clamp(-STRIDE, STRIDE),
+            other_step.clamp(-STRIDE, STRIDE),
+        );
+        param += step;
+        theirs += other_step;
+        if step.abs().max(other_step.abs()) < 1e-14 {
+            break;
+        }
+    }
+    (apart < APART).then_some(param)
+}
+
 /// Where `first` and `second` meet nearest the two places `near` moves to, their closest point where they miss.
 #[must_use]
-pub fn corner(near: Vec2, first: Offset, second: Offset) -> Vec2 {
+pub fn corner(near: Vec2, first: Offset<'_>, second: Offset<'_>) -> Vec2 {
     let (on_first, on_second) = (first.moved(near), second.moved(near));
     let guess = (
         f64::midpoint(on_first.0, on_second.0),
@@ -90,6 +164,9 @@ pub fn corner(near: Vec2, first: Offset, second: Offset) -> Vec2 {
         }
     };
     match (first, second) {
+        (Offset::Free { curve, end }, other) | (other, Offset::Free { curve, end }) => {
+            meeting(near, curve, end, other).map_or(guess, |param| beyond(curve, param)[0])
+        }
         (
             Offset::Line { from, to, .. },
             Offset::Line {

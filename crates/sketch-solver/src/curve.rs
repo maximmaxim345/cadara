@@ -54,6 +54,8 @@ pub enum Contact {
     Around { center: PointHandle, seed: f64 },
     /// Where the curve and `other` run side by side straight across from each other, found from `seeds`.
     Beside { other: CurveHandle, seeds: Seeds },
+    /// Its start, or with `true` its end.
+    End(bool),
 }
 
 fn cross(a: Vec2, b: Vec2) -> f64 {
@@ -330,6 +332,26 @@ pub enum Against<'a> {
     Line(Vec2, Vec2, f64),
     Center(Vec2, f64),
     Curve(&'a dyn PlacedCurve, Seeds),
+    End(bool),
+}
+
+/// The parameter where `curve` starts, or with `end` where it ends.
+#[must_use]
+pub fn end_of(curve: &dyn PlacedCurve, end: bool) -> f64 {
+    if end {
+        curve.end()
+    } else {
+        0.0
+    }
+}
+
+/// The place of `curve` at `param` with its direction and speed there. An open curve runs straight on past its ends.
+#[must_use]
+pub fn beyond(curve: &dyn PlacedCurve, param: f64) -> [Vec2; 2] {
+    let on = kept(curve, param);
+    let [at, first, _] = curve.at(on);
+    let past = if curve.is_closed() { 0.0 } else { param - on };
+    [(at.0 + first.0 * past, at.1 + first.1 * past), first]
 }
 
 /// The place of a curve in contact with something.
@@ -349,6 +371,7 @@ pub fn contact(curve: &dyn PlacedCurve, against: &Against<'_>) -> Touch {
         Against::Line(a, b, seed) => settled(curve, seed, off_line(from(a, b))),
         Against::Center(center, seed) => settled(curve, seed, off_circle(center)),
         Against::Curve(other, seeds) => nearly_touching(curve, other, seeds).0,
+        Against::End(end) => end_of(curve, end),
     };
     let [at, first, _] = curve.at(param);
     let speed = length(first).max(1e-12);
