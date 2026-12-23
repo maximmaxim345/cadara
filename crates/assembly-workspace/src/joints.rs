@@ -427,6 +427,13 @@ impl AssemblyWorkspace {
         Some(icara::pointer::tap_word(blocker.message()).into())
     }
 
+    /// The part of the drafted joint's first snap while it is grounded itself.
+    pub(crate) fn grounded_first(cx: &ViewCx<'_>) -> Option<Uuid> {
+        let first = Self::draft_joint(cx)?.first.as_ref()?.instance;
+        let assembly = Self::assembly(cx);
+        assembly.instance(first)?.grounded.then_some(first)
+    }
+
     /// Joint snaps, preview and markers follow the open draft after every message.
     pub(crate) fn sync_joint_draft(&self, cx: &mut Cx<'_>) {
         let picking = self.field.is_some();

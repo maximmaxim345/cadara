@@ -760,7 +760,12 @@ impl AssemblyWorkspace {
                 lines.push(icara::StatusLine::error(error.to_string()));
             }
             for error in status.joint_errors {
-                lines.push(icara::StatusLine::error(error.to_string()));
+                let unground = (*error == assembly_module::build::JointError::BothGrounded)
+                    .then(|| Self::grounded_first(cx))
+                    .flatten()
+                    .map(|_| Message::Draft(DraftMessage::UngroundFirst));
+                lines
+                    .push(icara::StatusLine::error(error.to_string()).action("Unground", unground));
             }
             for error in status.input_errors {
                 lines.push(icara::StatusLine::error(error.to_string()));
