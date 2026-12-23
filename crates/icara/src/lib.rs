@@ -35,6 +35,7 @@ pub mod menu;
 mod note_line;
 pub mod overflow;
 pub mod panel;
+mod point_out;
 pub mod pointer;
 mod press_tip;
 pub mod scroll_lock;
@@ -94,6 +95,7 @@ pub use panel::{
     alert_caption, caption, collapsible_panel, dialog_footer, error_banner, folded_panel,
     footed_panel, hairline, heading, lone_footer, notice_banner, panel,
 };
+pub use point_out::{point_out, PointOut, Pointed, NO_CONTROL, USER_NAMES};
 pub use scroll_lock::scroll_lock;
 pub use search::{
     breadcrumb, results_dropdown, results_list, search_field, SearchField, SearchResult,
