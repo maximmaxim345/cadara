@@ -158,7 +158,7 @@ impl AssemblyWorkspace {
         match &self.renaming {
             Some((renaming, text)) if *renaming == target => {
                 icara::NameCell::Editor(icara::commit_outside(
-                    icara::system_keyboard(
+                    icara::name_field(
                         icara::inline_text(
                             RENAME_FIELD,
                             text,

@@ -489,15 +489,19 @@ impl PartWorkspace {
                     )
                 },
                 |text| {
-                    icara::system_keyboard(
-                        icara::inline_text(
-                            DRAW_SIZE_FIELD,
-                            text,
-                            |text| Message::DrawSize(DrawSizeMessage::Text(text)),
-                            Message::DrawSize(DrawSizeMessage::Submit),
-                        )
-                        .width(JOINED_FIELD_WIDTH),
+                    icara::focus::field(
+                        ["Width", "Height"][i],
                         text,
+                        icara::system_keyboard(
+                            icara::inline_text(
+                                DRAW_SIZE_FIELD,
+                                text,
+                                |text| Message::DrawSize(DrawSizeMessage::Text(text)),
+                                Message::DrawSize(DrawSizeMessage::Submit),
+                            )
+                            .width(JOINED_FIELD_WIDTH),
+                            text,
+                        ),
                     )
                 },
             )

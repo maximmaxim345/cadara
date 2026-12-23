@@ -406,14 +406,18 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
                 move |t| wrap(on_input(t)),
                 wrap(ParamMessage::Commit),
             );
-            icara::system_keyboard(
-                icara::select_on_focus(
-                    input.width(iced::Length::FillPortion(portion)),
-                    None,
-                    None,
-                    None,
-                ),
+            icara::focus::field(
+                hint,
                 value,
+                icara::system_keyboard(
+                    icara::select_on_focus(
+                        input.width(iced::Length::FillPortion(portion)),
+                        None,
+                        None,
+                        None,
+                    ),
+                    value,
+                ),
             )
         };
         let fields = icara::tab_to(

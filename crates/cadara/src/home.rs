@@ -1295,7 +1295,11 @@ impl App {
                 forward.then_some(Message::Home(HomeMessage::Forward))
             )
             .name("Forward"),
-            icara::breadcrumb(("All projects", wordmark(), home), segments, menu),
+            icara::breadcrumb(
+                ("All projects", icara::focus::unreachable(wordmark()), home),
+                segments,
+                menu
+            ),
             iced::widget::space().width(iced::Length::Fill),
             icara::pill_button("Import", Some(Message::ImportProject)),
             self.recent_button(),
@@ -1460,7 +1464,7 @@ impl App {
                 .map_or_else(String::new, |mut d| std::mem::take(d.name_mut()));
             return icara::card(
                 icara::commit_outside(
-                    icara::system_keyboard(
+                    icara::name_field(
                         icara::inline_text(
                             DRAFT_ID,
                             &name,
@@ -1513,7 +1517,7 @@ impl App {
             iced::widget::text(format!("in {}", p.collection)).size(icara::theme::TEXT_SMALL);
         let card = if let Some(name) = renaming {
             icara::card(
-                icara::system_keyboard(
+                icara::name_field(
                     icara::inline_text(
                         DRAFT_ID,
                         name,
@@ -1927,7 +1931,7 @@ pub fn card_grid(
 /// The inline field renaming a collection, sized `size`.
 fn collection_name_field<'a>(name: &str, size: f32) -> iced::Element<'a, Message> {
     icara::commit_outside(
-        icara::system_keyboard(
+        icara::name_field(
             icara::inline_text(
                 DRAFT_ID,
                 name,
