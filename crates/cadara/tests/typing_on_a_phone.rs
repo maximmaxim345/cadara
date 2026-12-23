@@ -352,3 +352,41 @@ fn a_polygon_takes_its_side_count_after_its_diameter_with_the_keyboard_open() {
     assert_eq!(phone.held(), ("40".to_owned(), 2..2));
     assert_eq!(phone.log(), ["show"]);
 }
+
+#[test]
+fn a_pattern_box_keeps_the_keyboard_when_its_handle_leaves_the_view() {
+    let phone = Phone::install();
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:rect");
+    part.click_sketch(0.0, 0.0);
+    part.click_sketch(40.0, 25.0);
+    part.msg("tool:select");
+    part.msg("spattern:linear");
+    part.click_sketch(20.0, 0.0);
+    part.msg("spfield:direction");
+    part.click_sketch(40.0, 12.0);
+    let count = part
+        .dump()
+        .into_iter()
+        .find_map(|line| {
+            let at = line
+                .strip_prefix("debug dump pattern handle: Pattern(Count)")?
+                .split_once("box=Some(\"(")?
+                .1
+                .split_once(')')?
+                .0
+                .split_once(", ")?;
+            Some(Point::new(at.0.parse().ok()?, at.1.parse().ok()?))
+        })
+        .expect("the Count box shows beside its handle");
+    part.ui_tap(count);
+    frame(&mut part);
+
+    phone.type_text(&mut part, "40");
+
+    field(&mut part, "pattern-box");
+    assert_eq!(phone.held(), ("40".to_owned(), 2..2));
+    assert_eq!(phone.log(), ["show"]);
+}
