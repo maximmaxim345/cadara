@@ -26,7 +26,7 @@ pub use background::{Background, Progress};
 pub use kind::{Kind, KindBuild, Kinds};
 pub use modeling_module::inputs::{Halt, WalkedStep};
 pub use part::PartKind;
-pub use remote::{Remote, Replica, ServeError, Soon};
+pub use remote::{ReadState, Remote, Replica, ServeError, Soon};
 
 use building::Building;
 pub use inputs::outer_parameters;
