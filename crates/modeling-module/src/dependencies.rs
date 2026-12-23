@@ -16,6 +16,7 @@ use crate::step_error::{
     PatternError, PlaneError, ProfileError, ShellError, SketchError, WalkError,
 };
 use crate::topo::name::TopoRef;
+use std::ops::Range;
 use uuid::Uuid;
 
 impl ModelingOperation {
@@ -382,49 +383,64 @@ fn creates_body(steps: &[Step], index: usize) -> bool {
     }
 }
 
-/// The step before `index` that created the body, `None` with no body or several.
-fn sole_creator(steps: &[Step], index: usize) -> Option<usize> {
-    let mut creators = (0..index).filter(|i| creates_body(steps, *i));
-    let first = creators.next()?;
-    creators.next().is_none().then_some(first)
+/// The places of the steps that create a body.
+fn creators(steps: &[Step]) -> Vec<usize> {
+    (0..steps.len())
+        .filter(|i| creates_body(steps, *i))
+        .collect()
 }
 
-/// Whether the step at `later` builds on the step at `earlier`, by reference
-/// or by acting on the only body, which `earlier` created.
-fn uses(steps: &[Step], later: usize, earlier: usize) -> bool {
-    steps[later]
-        .operation
-        .referenced_steps()
-        .contains(&steps[earlier].id)
-        || (steps[later].operation.acts_on_body() && sole_creator(steps, later) == Some(earlier))
+/// The last of the `creators` before the step at `index` when that step acts on the body and
+/// every one of them is `among` the steps asked about, so it has no other body to act on.
+fn body_from(
+    steps: &[Step],
+    creators: &[usize],
+    index: usize,
+    among: impl Fn(usize) -> bool,
+) -> Option<usize> {
+    if !steps[index].operation.acts_on_body() {
+        return None;
+    }
+    let before = &creators[..creators.partition_point(|i| *i < index)];
+    let last = before.last().copied()?;
+    before.iter().all(|i| among(*i)).then_some(last)
 }
 
 impl PersistentData {
     /// The steps, later then earlier, whose order moving the step at `from`
-    /// into the gap `to` would reverse although the later one uses the earlier.
+    /// into the gap `to` would reverse although the later one uses the earlier,
+    /// by reference or by acting on a body only steps on the other side create.
     #[must_use]
     pub fn order_blocker(&self, from: usize, to: usize) -> Option<(usize, usize)> {
         let steps = self.steps();
+        let to = to.min(steps.len());
         if from >= steps.len() {
             return None;
         }
-        if to < from {
-            (to..from)
+        let creators = creators(steps);
+        let used = |later: usize, among: &Range<usize>| {
+            let named = steps[later].operation.referenced_steps();
+            let referenced = among
+                .clone()
                 .rev()
-                .find(|i| uses(steps, from, *i))
-                .map(|earlier| (from, earlier))
+                .find(|earlier| named.contains(&steps[*earlier].id));
+            referenced.max(body_from(steps, &creators, later, |i| among.contains(&i)))
+        };
+        let moved = from..from + 1;
+        let (mut later, earlier) = if to < from {
+            (moved, to..from)
         } else {
-            (from + 1..to.min(steps.len()))
-                .find(|i| uses(steps, *i, from))
-                .map(|later| (later, from))
-        }
+            (from + 1..to, moved)
+        };
+        later.find_map(|later| Some((later, used(later, &earlier)?)))
     }
 
     /// Unsuppressed steps beside `ids` that build on one of them directly or through other steps,
-    /// in timeline order.
+    /// in timeline order. A step acting on the body builds on them once every body is theirs.
     #[must_use]
     pub fn dependents(&self, ids: &[Uuid]) -> Vec<Uuid> {
         let steps = self.steps();
+        let creators = creators(steps);
         let mut affected = ids.to_vec();
         for (index, step) in steps.iter().enumerate() {
             if !ids.contains(&step.id)
@@ -434,9 +450,8 @@ impl PersistentData {
                     .referenced_steps()
                     .iter()
                     .any(|r| affected.contains(r))
-                    || (step.operation.acts_on_body()
-                        && sole_creator(steps, index)
-                            .is_some_and(|creator| affected.contains(&steps[creator].id))))
+                    || body_from(steps, &creators, index, |i| affected.contains(&steps[i].id))
+                        .is_some())
             {
                 affected.push(step.id);
             }

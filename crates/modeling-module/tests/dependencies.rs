@@ -148,7 +148,8 @@ fn a_feature_after_a_second_body_can_move_above_it() {
 
 #[test]
 fn a_pattern_of_added_material_counts_as_another_body() {
-    let (sketch, base, pattern) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let ids: [Uuid; 4] = std::array::from_fn(|_| Uuid::new_v4());
+    let [sketch, base, pattern, hole] = ids;
     let mut pd = PersistentData::default();
     add(
         &mut pd,
@@ -166,13 +167,52 @@ fn a_pattern_of_added_material_counts_as_another_body() {
             spacing: 2.0,
         }),
     );
+    add(&mut pd, hole, ModelingOperation::Hole(Hole::default()));
+
+    assert_eq!(
+        pd.dependents(&[base]),
+        vec![pattern, hole],
+        "the pattern goes with its base, so the Hole has no body left"
+    );
+    assert!(pd.dependents(&[pattern]).is_empty());
+}
+
+#[test]
+fn a_step_acting_on_the_body_needs_only_one_of_several_bodies() {
+    let ids: [Uuid; 4] = std::array::from_fn(|_| Uuid::new_v4());
+    let [sketch, first, second, cut] = ids;
+    let mut pd = PersistentData::default();
     add(
         &mut pd,
-        Uuid::new_v4(),
-        ModelingOperation::Hole(Hole::default()),
+        sketch,
+        ModelingOperation::Sketch(Sketch::default()),
     );
+    add(&mut pd, first, extrude(sketch, ExtrudeMode::NewBody));
+    add(&mut pd, second, extrude(sketch, ExtrudeMode::NewBody));
+    add(&mut pd, cut, extrude(sketch, ExtrudeMode::Subtract));
 
-    assert_eq!(pd.dependents(&[base]), vec![pattern]);
+    assert_eq!(pd.dependents(&[first, second]), vec![cut]);
+    assert!(pd.dependents(&[first]).is_empty());
+    assert!(pd.dependents(&[second]).is_empty());
+}
+
+#[test]
+fn a_step_acting_on_the_body_stays_after_the_first_of_several_bodies() {
+    let ids: [Uuid; 4] = std::array::from_fn(|_| Uuid::new_v4());
+    let [sketch, first, second, hole] = ids;
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        sketch,
+        ModelingOperation::Sketch(Sketch::default()),
+    );
+    add(&mut pd, first, extrude(sketch, ExtrudeMode::NewBody));
+    add(&mut pd, second, extrude(sketch, ExtrudeMode::NewBody));
+    add(&mut pd, hole, ModelingOperation::Hole(Hole::default()));
+
+    assert_eq!(pd.order_blocker(3, 1), Some((3, 2)));
+    assert_eq!(pd.order_blocker(3, 2), None);
+    assert_eq!(pd.order_blocker(1, 4), None, "the other body stays");
 }
 
 #[test]
