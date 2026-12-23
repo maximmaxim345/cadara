@@ -5,9 +5,10 @@ use crate::sheet_view::SheetState;
 use crate::view_dialog::direction_name;
 use crate::words::words;
 use crate::{DrawingWorkspace, Message, ViewCx};
-use drawing_module::{Drawing, Paper, Scale, Seen, Sheet, Shows, Side, View};
+use drawing_module::{Drawing, Paper, Seen, Sheet, Shows, Side, View};
 use iced::widget::{column, container, pin, scrollable, text};
 use iced::{Element, Length};
+use model_io::sheet::scale_name;
 use uuid::Uuid;
 use workspace::{Panels, Read, Suggestion, SuggestionBar, Workspace};
 
@@ -22,24 +23,15 @@ pub fn note<'a, Message: 'a>(words: impl text::IntoFragment<'a>) -> Element<'a, 
         .into()
 }
 
-const fn paper_name(paper: Paper) -> &'static str {
-    match paper {
-        Paper::A4 => "A4",
-        Paper::A3 => "A3",
-        Paper::A2 => "A2",
-        Paper::A1 => "A1",
-        Paper::A0 => "A0",
-        Paper::AnsiA => "ANSI A",
-        Paper::AnsiB => "ANSI B",
-        Paper::AnsiC => "ANSI C",
-        Paper::AnsiD => "ANSI D",
-        Paper::AnsiE => "ANSI E",
-        Paper::Custom { .. } => "Custom",
-    }
-}
-
-pub fn scale_name(scale: Scale) -> String {
-    format!("{}:{}", scale.paper, scale.model)
+/// What `paper` is called, a size of its own by it.
+pub fn paper_name(paper: Paper) -> String {
+    model_io::sheet::paper_name(paper).map_or_else(
+        || {
+            let [width, height] = paper.size().map(workspace_kit::ui::numbers::format_value);
+            format!("{width} x {height} mm")
+        },
+        str::to_owned,
+    )
 }
 
 /// What `view` of `drawing` is called: the direction it shows, or the side when that turns the

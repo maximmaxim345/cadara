@@ -3,13 +3,12 @@
 
 use crate::dialog::{Dialog, List};
 use crate::lines::{Picture, Trouble};
+use crate::place::fine;
+use crate::sheet_dialog::SheetMessage;
 use crate::sheet_view::{PlacedView, Rail, Sheet, SheetPlugin, SheetRequest, SheetState, Shown};
 use crate::view_dialog::ViewMessage;
 use crate::{Cx, DrawingWorkspace, Shared, ViewCx};
-use drawing_module::{
-    Drawing, DrawingModule, DrawingTransaction, Finite, ProjectionAngle, Scale, Shows, View,
-    ViewChange,
-};
+use drawing_module::{Drawing, DrawingModule, DrawingTransaction, Scale, Shows, View, ViewChange};
 use iced::keyboard::{key::Named, Key, Modifiers};
 use model_io::sheet::Frame;
 use project::{ChangeBuilder, DataId, ProjectView};
@@ -60,7 +59,7 @@ pub enum DialogMessage {
     Scale(Option<Scale>),
     TypeScale(String),
     View(ViewMessage),
-    Angle(ProjectionAngle),
+    Sheet(SheetMessage),
     Cancel,
     Accept,
 }
@@ -150,8 +149,6 @@ impl DrawingWorkspace {
 
     /// Puts the view `id` where a drag dropped it.
     fn place(&mut self, cx: &mut Cx<'_>, id: Uuid, at: [f64; 2]) {
-        // Hundredths of a millimeter are finer than any printer.
-        let fine = |at: f64| Finite::try_from((at * 100.0).round() / 100.0).unwrap_or_default();
         let rail = Self::state(&cx.read())
             .and_then(|state| state.sheet.views.iter().find(|view| view.id == id)?.rail);
         let change = rail.map_or_else(
@@ -286,6 +283,9 @@ impl DrawingWorkspace {
         let fixed = cx.read_only || still;
         Self::on_sheet(cx, |s| {
             if s.sheet != sheet {
+                if s.sheet.size.map(f64::to_bits) != sheet.size.map(f64::to_bits) {
+                    s.eye = None;
+                }
                 s.sheet = sheet;
             }
             s.free = free(s.view_size(), &layout, dialog);
@@ -391,7 +391,13 @@ impl Workspace for DrawingWorkspace {
             icara::ToolGroup::new(
                 "Sheet",
                 vec![paper
-                    .search_names(&["scale", "projection angle", "first angle", "third angle"])
+                    .search_names(&[
+                        "paper",
+                        "scale",
+                        "projection angle",
+                        "first angle",
+                        "third angle",
+                    ])
                     .tip(busy.or_else(|| sheet.is_none().then_some(NO_SHEET_TIP)))],
             ),
         ]

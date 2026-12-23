@@ -27,6 +27,7 @@ mod words;
 
 pub use boundary::{DialogMessage, Message};
 pub use dialog::List;
+pub use sheet_dialog::SheetMessage;
 pub use start::{start, NoShape};
 pub use view_dialog::ViewMessage;
 

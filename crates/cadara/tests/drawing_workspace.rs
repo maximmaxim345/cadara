@@ -10,8 +10,8 @@
 use assembly_module::assembly::{AssemblyTransaction, InstanceChange, InstanceTarget};
 use cadara_lib::harness::ShellHarness;
 use drawing_module::{
-    Direction, Drawing, DrawingModule, DrawingTransaction, ProjectionAngle, Scale, Shows, Side,
-    ViewChange,
+    Direction, Drawing, DrawingModule, DrawingTransaction, Paper, ProjectionAngle, Scale, Shows,
+    Side, ViewChange,
 };
 use iced::{mouse, touch, Point};
 use modeling_module::operation::hole::Hole;
@@ -1321,6 +1321,107 @@ fn a_dialog_names_the_view_on_the_title_block() {
     shell.workspace_msg("cancel");
     shell.workspace_msg("editview:0");
     assert!(shell.shows_text("It lies on the title block."));
+}
+
+#[test]
+fn other_paper_keeps_the_views_in_their_share_of_the_sheet() {
+    let _serial = serial();
+    let mut shell = with_side();
+    let before = [at(&shell, "Front"), at(&shell, "Right")];
+    let asked = asks(&shell);
+    shell.workspace_msg("editsheet");
+    shell.workspace_msg("paper:A3");
+    let sheet = |shell: &ShellHarness| drawing(shell).sheets()[0].clone();
+    // The room of landscape A4 goes from 20, 32 to 287, 200, that of A3 from 20, 32 to 410, 287.
+    let share = |at: f64, from: f64, to: f64, low: f64| (at - low) / from * to + low;
+    let wanted = [
+        share(before[0][0], 267.0, 390.0, 20.0),
+        share(before[0][1], 168.0, 255.0, 32.0),
+    ];
+    let front = at(&shell, "Front");
+    assert!(
+        (0..2).all(|axis| (front[axis] - wanted[axis]).abs() < 0.02),
+        "{front:?}, not {wanted:?}"
+    );
+    // The side view keeps its gap.
+    let gap = before[1][0] - before[0][0];
+    assert!((at(&shell, "Right")[0] - front[0] - gap).abs() < 0.02);
+    assert_eq!(sheet(&shell).paper, Paper::A4, "only previewed");
+
+    shell.workspace_msg("landscape:off");
+    assert!(shell.dump()[0].contains("shown=[297.0, 420.0]"));
+    shell.workspace_msg("landscape:on");
+    shell.workspace_msg("accept");
+    assert_eq!(sheet(&shell).paper, Paper::A3);
+    assert_eq!(at(&shell, "Front"), front);
+    assert_eq!(asks(&shell), asked, "the lines stay the same");
+    assert!(texts(&shell).contains("\"A3\""));
+    shell.msg("undo");
+    assert_eq!(sheet(&shell).paper, Paper::A4);
+    assert_eq!(at(&shell, "Front"), before[0], "one undo takes all back");
+}
+
+#[test]
+fn other_paper_leaves_the_angle() {
+    use ProjectionAngle::{First, Third};
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    for (name, angle) in [("first", First), ("third", Third)] {
+        shell.workspace_msg("editsheet");
+        shell.workspace_msg(&format!("angle:{name}"));
+        shell.workspace_msg("accept");
+        for paper in ["ANSI B", "A3", "custom", "A4"] {
+            shell.workspace_msg("editsheet");
+            shell.workspace_msg("paper:ANSI A");
+            shell.workspace_msg(&format!("paper:{paper}"));
+            shell.workspace_msg("accept");
+            assert_eq!(drawing(&shell).angle(), angle, "{paper}");
+        }
+    }
+}
+
+#[test]
+fn paper_of_its_own_size_is_typed_in_millimeters() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    let size = |shell: &ShellHarness| drawing(shell).sheets()[0].size();
+    shell.workspace_msg("editsheet");
+    shell.workspace_msg("paper:custom");
+    assert!(
+        shell.dump()[0].contains("shown=[297.0, 210.0]"),
+        "as it was"
+    );
+    for typed in ["4", "40", "400", "400,5"] {
+        shell.workspace_msg(&format!("typewidth:{typed}"));
+        assert_eq!(
+            shell.shows_text("A length from 50 to 5000 mm."),
+            typed.len() < 3,
+            "{typed}"
+        );
+    }
+    assert!(shell.dump()[0].contains("shown=[400.5, 210.0]"));
+    shell.workspace_msg("typeheight:5001");
+    shell.workspace_msg("accept");
+    assert_eq!(size(&shell), [297.0, 210.0], "the height is refused");
+    shell.workspace_msg("typeheight:80");
+    shell.workspace_msg("accept");
+    assert_eq!(size(&shell), [400.5, 80.0]);
+    assert!(shell.shows_text("400.5 x 80 mm 1:1"));
+
+    // All typing of one side is one step.
+    shell.workspace_msg("editsheet");
+    shell.workspace_msg("typewidth:3");
+    shell.workspace_msg("typewidth:300");
+    shell.workspace_msg("typeheight:200");
+    shell.msg("undo");
+    assert!(shell.dump()[0].contains("shown=[300.0, 80.0]"));
+    shell.msg("undo");
+    assert!(shell.dump()[0].contains("shown=[400.5, 80.0]"));
+    shell.workspace_msg("paper:A4");
+    assert!(
+        shell.dump()[0].contains("shown=[297.0, 210.0]"),
+        "it lay wide"
+    );
 }
 
 #[test]

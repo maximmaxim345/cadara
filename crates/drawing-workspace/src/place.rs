@@ -1,7 +1,7 @@
 //! Where a new view goes on its sheet, and what a view lies on that it should not.
 
 use crate::sheet_view::Place;
-use drawing_module::{Area, Sheet};
+use drawing_module::{Area, Finite, Sheet};
 
 /// Millimeters of paper between a new view and the others.
 const GAP: f64 = 10.0;
@@ -11,6 +11,12 @@ const INSET: f64 = 5.0;
 /// would have more than [`STEPS`].
 const STEP: f64 = 5.0;
 const STEPS: f64 = 250.0;
+
+/// `at` in hundredths of a millimeter, finer than any printer.
+#[must_use]
+pub fn fine(at: f64) -> Finite {
+    Finite::try_from((at * 100.0).round() / 100.0).unwrap_or_default()
+}
 
 /// What a view lies on that it should not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

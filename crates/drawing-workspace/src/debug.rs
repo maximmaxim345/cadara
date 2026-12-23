@@ -2,10 +2,12 @@
 
 use crate::boundary::DialogMessage;
 use crate::dialog::List;
-use crate::panels::{scale_name, view_name};
+use crate::panels::view_name;
+use crate::sheet_dialog::{SheetMessage, PAPERS};
 use crate::view_dialog::{ViewMessage, DIRECTIONS, SIDES};
 use crate::{DrawingWorkspace, Message, ViewCx};
 use drawing_module::{ProjectionAngle, Scale};
+use model_io::sheet::scale_name;
 use uuid::Uuid;
 
 impl DrawingWorkspace {
@@ -26,6 +28,7 @@ impl DrawingWorkspace {
             )
         };
         let view = |message| Message::Dialog(DialogMessage::View(message));
+        let sheet = |message| Message::Dialog(DialogMessage::Sheet(message));
         let on = || match arg {
             "on" => Some(true),
             "off" => Some(false),
@@ -40,6 +43,7 @@ impl DrawingWorkspace {
                 "sources" => List::Sources,
                 "views" => List::Views,
                 "scales" => List::Scales,
+                "papers" => List::Papers,
                 _ => return None,
             })),
             "viewsource" => {
@@ -66,11 +70,21 @@ impl DrawingWorkspace {
             }
             "typescale" => Message::Dialog(DialogMessage::TypeScale(arg.into())),
             "submitscale" => Message::Dialog(DialogMessage::SubmitScale),
-            "angle" => Message::Dialog(DialogMessage::Angle(match arg {
+            "angle" => sheet(SheetMessage::Angle(match arg {
                 "first" => ProjectionAngle::First,
                 "third" => ProjectionAngle::Third,
                 _ => return None,
             })),
+            "paper" if named("custom") => sheet(SheetMessage::Custom),
+            "paper" => {
+                let paper = PAPERS
+                    .into_iter()
+                    .find(|paper| model_io::sheet::paper_name(*paper).is_some_and(named))?;
+                sheet(SheetMessage::Paper(paper))
+            }
+            "landscape" => sheet(SheetMessage::Landscape(on()?)),
+            "typewidth" => sheet(SheetMessage::TypeSide(0, arg.into())),
+            "typeheight" => sheet(SheetMessage::TypeSide(1, arg.into())),
             "accept" => Message::Dialog(DialogMessage::Accept),
             "cancel" => Message::Dialog(DialogMessage::Cancel),
             "selectview" => Message::SelectView(nth()?),
@@ -97,7 +111,7 @@ impl DrawingWorkspace {
             self.lines.pictures(),
         )];
         if state.sheet.id.is_some() {
-            let texts = state.sheet.texts.iter().map(|text| text.words());
+            let texts = state.sheet.texts.iter().map(model_io::page::Text::words);
             out.push(format!("texts={:?}", texts.collect::<Vec<_>>()));
         }
         for view in &state.sheet.views {

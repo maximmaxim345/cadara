@@ -2,13 +2,14 @@
 //! writes.
 
 use crate::boundary::DialogMessage;
-use crate::panels::{note, scale_name};
+use crate::panels::note;
 use crate::sheet_dialog::{self, SheetDialog};
 use crate::view_dialog::{self, ViewDialog, ViewMessage};
 use crate::{start, Cx, DrawingWorkspace, Message, ViewCx};
 use drawing_module::{Drawing, DrawingModule, DrawingTransaction, Scale};
 use iced::widget::{column, container, row, scrollable};
 use iced::{Element, Length};
+use model_io::sheet::scale_name;
 use module::DataSection;
 use project::ChangeBuilder;
 use std::borrow::Cow;
@@ -52,12 +53,12 @@ impl<C: Copy + PartialEq> Steps<C> {
 
     /// Takes the choice a typed text makes, and the one from before the typing for a text that
     /// is refused. All of the typing is one step.
-    fn type_in(&mut self, choice: Option<C>) {
+    pub fn type_in(&mut self, choice: Option<C>) {
         let before = *self.typing.get_or_insert(self.now);
         self.now = choice.unwrap_or(before);
     }
 
-    fn end_typing(&mut self) {
+    pub fn end_typing(&mut self) {
         if let Some(before) = self.typing.take().filter(|before| *before != self.now) {
             self.undo.push(before);
             self.redo.clear();
@@ -107,6 +108,7 @@ pub enum List {
     /// The views a side view can belong to.
     Views,
     Scales,
+    Papers,
 }
 
 #[derive(Debug)]
@@ -127,7 +129,10 @@ impl Dialog {
         *self.typed() = String::new();
         match self {
             Self::View(dialog) => dialog.choices.step(redo),
-            Self::Sheet(dialog) => dialog.choices.step(redo),
+            Self::Sheet(dialog) => {
+                dialog.side = None;
+                dialog.choices.step(redo)
+            }
         }
     }
 
@@ -177,6 +182,11 @@ impl Dialog {
             Self::View(dialog) => &mut dialog.typed,
             Self::Sheet(dialog) => &mut dialog.typed,
         }
+    }
+
+    /// Whether what is being typed can't be taken.
+    fn refuses(&self) -> bool {
+        self.refuses_scale() || matches!(self, Self::Sheet(dialog) if dialog.refuses_side())
     }
 
     /// Whether the scale being typed is none.
@@ -265,12 +275,10 @@ impl DrawingWorkspace {
                     dialog.update(message);
                 }
             }
-            DialogMessage::Angle(angle) => {
+            DialogMessage::Sheet(message) => {
                 *dialog.list() = None;
                 if let Dialog::Sheet(dialog) = dialog {
-                    let mut choice = dialog.choices.now;
-                    choice.angle = angle;
-                    dialog.choices.set(choice);
+                    dialog.update(message);
                 }
             }
             DialogMessage::Cancel => self.dialog = None,
@@ -297,7 +305,7 @@ impl DrawingWorkspace {
     fn changes(&self, cx: &ViewCx<'_>) -> Vec<DrawingTransaction> {
         match &self.dialog {
             Some(Dialog::View(dialog)) => self.view_changes(cx, dialog),
-            Some(Dialog::Sheet(dialog)) => dialog.changes(),
+            Some(Dialog::Sheet(dialog)) => dialog.changes(Self::drawing(cx.view, self.data)),
             None => Vec::new(),
         }
     }
@@ -317,7 +325,7 @@ impl DrawingWorkspace {
     }
 
     fn can_accept(&self, cx: &ViewCx<'_>) -> bool {
-        self.blocker(cx).is_none() && !self.dialog.as_ref().is_some_and(Dialog::refuses_scale)
+        self.blocker(cx).is_none() && !self.dialog.as_ref().is_some_and(Dialog::refuses)
     }
 
     fn accept(&mut self, cx: &mut Cx<'_>) {

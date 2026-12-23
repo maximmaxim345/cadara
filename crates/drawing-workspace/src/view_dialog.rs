@@ -4,7 +4,7 @@
 use crate::boundary::DialogMessage;
 use crate::dialog::{drop_list, lines, scale_field, segments, Dialog, List, Steps};
 use crate::lines::{Subject, Trouble};
-use crate::panels::{note, scale_name, view_name};
+use crate::panels::{note, view_name};
 use crate::place::{clear_place, over, Over};
 use crate::sheet_view::UNKNOWN;
 use crate::{start, Cx, DrawingWorkspace, Message, ViewCx};
@@ -15,6 +15,7 @@ use drawing_module::{
 use iced::widget::{column, text};
 use iced::Element;
 use model_cache::Soon;
+use model_io::sheet::scale_name;
 use project::DataId;
 use uuid::Uuid;
 use workspace::Read;
