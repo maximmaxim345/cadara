@@ -4230,6 +4230,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "sync"
+version = "0.1.0"
+dependencies = [
+ "model-cache",
+ "modeling-module",
+ "module",
+ "modules",
+ "project",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "uuid",
+ "wasm-bindgen-test",
+ "wasm-libc",
+]
+
+[[package]]
 name = "sys-locale"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

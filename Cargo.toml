@@ -26,6 +26,7 @@ members = [
   "crates/wasm-libc",
   "crates/replay-check",
   "crates/shots",
+  "crates/sync",
 ]
 resolver = "2"
 

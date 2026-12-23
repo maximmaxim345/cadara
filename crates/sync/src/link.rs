@@ -1,0 +1,168 @@
+//! The state of one connection.
+
+use crate::frame::Joined;
+use crate::keys::{Keys, KeysError};
+use crate::message::{Status, Step, Want, Welcome};
+use crate::transport::Channel;
+use crate::unsaved::SlotKey;
+use project::{AttachmentId, LogEntry, LogKey};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+/// The most bytes of entries, as JSON, on their way to a peer that has not said it has them.
+pub const WINDOW: usize = 4 << 20;
+
+/// One connection of a [`Peer`](crate::Peer).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct LinkId(pub(crate) u64);
+
+/// What the other peer said it holds.
+#[derive(Debug, Default)]
+pub struct Theirs {
+    pub stored: Keys,
+    pub held: Keys,
+    pub refused: Keys,
+    pub files: u64,
+}
+
+impl Theirs {
+    /// Whether it would do nothing with the entry at `key`.
+    pub fn has(&self, key: &LogKey) -> bool {
+        self.stored.contains(key) || self.held.contains(key) || self.refused.contains(key)
+    }
+}
+
+/// How far a connection got.
+#[derive(Debug, Default)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each side's steps are taken on their own"
+)]
+pub struct Opening {
+    pub sent_hello: bool,
+    /// Both sides have the same versions.
+    pub agreed: bool,
+    /// The caller lets the project pass.
+    pub share: bool,
+    pub sent_welcome: bool,
+    pub theirs: Option<Welcome>,
+    pub sent_summary: bool,
+    pub got_summary: bool,
+}
+
+impl Opening {
+    /// Both sides know what the other holds.
+    pub const fn done(&self) -> bool {
+        self.sent_summary && self.got_summary
+    }
+
+    /// Which messages the other peer may send now.
+    pub const fn step(&self) -> Step {
+        if !self.agreed {
+            Step::Versions
+        } else if self.theirs.is_none() {
+            Step::Welcome
+        } else if self.done() {
+            Step::Exchange
+        } else if self.sent_welcome && !self.got_summary {
+            Step::Summary
+        } else {
+            Step::Nothing
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct Link {
+    pub opening: Opening,
+    pub joined: Joined,
+    /// The frames of the message being sent.
+    pub frames: VecDeque<(Channel, Vec<u8>)>,
+    pub theirs: Theirs,
+
+    /// How many entries of the log the summary listed as stored.
+    pub summarized: usize,
+    /// The entries of the log up to here are told or in `to_send`.
+    pub cursor: usize,
+    /// Positions in the log of the entries the other peer lacks.
+    pub to_send: VecDeque<usize>,
+    /// The entries sent that the other peer has not spoken of, with their bytes of JSON.
+    pub flying: BTreeMap<LogKey, usize>,
+    pub flying_bytes: usize,
+    /// Entries the other peer let go, to send again once it stored more.
+    pub gone: BTreeSet<LogKey>,
+
+    /// Entries received and not yet handed to the project, since a file of the first is missing,
+    /// with their share of the bytes they came in.
+    pub queue: VecDeque<(LogEntry, usize)>,
+    pub queue_bytes: usize,
+    /// Entries handed to the project the other peer has not been told of.
+    pub fresh: Vec<LogKey>,
+    /// Entries waiting for their history the other peer was told of.
+    pub told_aside: BTreeSet<LogKey>,
+    pub told_refused: Keys,
+    /// What the project held aside and refused, and the length of its log, `told_*` hold for.
+    pub told_at: Option<(Option<(u64, usize)>, usize)>,
+    pub status: Status,
+
+    pub want: VecDeque<Want>,
+    /// Files asked of the other peer that are fetched elsewhere now.
+    pub enough: Vec<AttachmentId>,
+    /// Files the other peer said it can't give.
+    pub lacks: BTreeSet<AttachmentId>,
+    /// Files the other peer asked for, with how far they are sent.
+    pub serve: VecDeque<Want>,
+    /// The bytes of the file being sent when the project does not hold them.
+    pub serving: Option<(AttachmentId, Vec<u8>)>,
+    /// Files the other peer asked for that this one could not give.
+    pub denied: BTreeSet<AttachmentId>,
+    /// The last missing file looked at, while they are more than one pump looks at.
+    pub looked: Option<AttachmentId>,
+    /// How many files the log named and the project lacked when `denied` was looked through.
+    pub denied_at: Option<(usize, usize)>,
+
+    pub unsaved: BTreeSet<SlotKey>,
+    /// Values shown before this connection, which must not be lost on their first way.
+    pub first_unsaved: BTreeSet<SlotKey>,
+}
+
+impl Link {
+    /// Takes what the other peer says changed, giving the entries to send it again. `ours` tells
+    /// the entries of this peer's log.
+    pub fn take_status(
+        &mut self,
+        status: Status,
+        ours: impl Fn(&LogKey) -> bool,
+    ) -> Result<BTreeSet<LogKey>, KeysError> {
+        let Status {
+            stored,
+            held,
+            refused,
+            gone,
+        } = status;
+        self.flying.retain(|key, bytes| {
+            let landed = stored.contains(key) || held.contains(key) || refused.contains(key);
+            if landed {
+                self.flying_bytes -= *bytes;
+            }
+            !landed
+        });
+        let progress = !stored.is_empty();
+        self.theirs.stored.extend(stored)?;
+        self.theirs.held.extend(held)?;
+        self.theirs.refused.extend(refused)?;
+        for key in gone {
+            let bytes = self.flying.remove(&key);
+            self.flying_bytes -= bytes.unwrap_or(0);
+            // Anything else is no entry it got from here.
+            if bytes.is_some() || (ours(&key) && self.theirs.held.contains(&key)) {
+                self.theirs.held.remove(&key);
+                self.gone.insert(key);
+            }
+        }
+        Ok(if progress {
+            std::mem::take(&mut self.gone)
+        } else {
+            BTreeSet::new()
+        })
+    }
+}
