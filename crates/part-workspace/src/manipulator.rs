@@ -6,6 +6,7 @@ use workspace::Read;
 use crate::draft::DraftBatch;
 use crate::numbers::{Input, Number};
 
+use modeling_module::operation::reference_image::{MovedImage, ReferenceImage};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::placement::{differs, MovedNumbers, Placement};
 use modeling_workspace::viewport::manipulator::Manipulator;
@@ -19,10 +20,14 @@ fn place(operation: &mut ModelingOperation, before: &ModelingOperation, placemen
         (ModelingOperation::Move(own), ModelingOperation::Move(before)) => {
             MovedNumbers::between(&before.placement, placement).apply(&mut own.placement);
         }
-        (ModelingOperation::ReferenceImage(own), _) => {
+        (ModelingOperation::ReferenceImage(own), ModelingOperation::ReferenceImage(before)) => {
             let [x, y, _] = placement.translation;
-            own.center = [x, y];
-            own.rotation_deg = placement.rotation_deg[2];
+            let dragged = ReferenceImage {
+                center: [x, y],
+                rotation_deg: placement.rotation_deg[2],
+                ..before.clone()
+            };
+            MovedImage::between(before, &dragged).apply(own);
         }
         _ => {}
     }

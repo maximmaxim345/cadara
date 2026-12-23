@@ -103,9 +103,11 @@ Builds on: the CRDT log of the `project` crate, attachments
     limits and cylinder end snaps, the flags of section 11, the saved
     view's `window` and `face_view`, the assembly draft's
     `parameters_only`). Version 1 args and drafts read unchanged.
-  - 3: moves of a part and of a Move step that hold only the numbers they
-    changed (`MoveNumbers`). `SetPlacement`, which holds the whole placement,
-    stays and applies as before, so version 2 args and drafts read unchanged.
+  - 3: moves of a part, a Move step and a reference image that hold only the
+    numbers they changed (`MoveNumbers`), and the plane and the offset of a
+    sketch apart (`SetBase`, `SetOffset`). `SetPlacement` and `SetPlane`,
+    which hold all of it, stay and apply as before, so version 2 args and
+    drafts read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -271,13 +273,15 @@ step would revert it.
   of its variants set a whole field. `Draft::edit` removes a superseded
   earlier edit before appending the new one. Checkpoints hold copies of
   `edits`, so draft undo is unaffected.
-- A move of a part or a Move step sets only some numbers of a placement, so
-  it replaces an earlier one only when it sets all the numbers of that one.
+- A move of a part, a Move step or a reference image sets only some numbers of
+  where it lies, so it replaces an earlier one only when it sets all the numbers of that one.
   Accept then keeps each number in the last move that sets it, and drops a
   number that ends as it was with the expression it had.
 - Sketch changes never supersede: drags already store once, and later sketch
   changes can read point positions, so dropping an earlier move could change
-  the result.
+  the result. The plane and the offset are the exception, nothing else in the
+  sketch reads them: Accept keeps the last change of each, and none when it
+  ends as it was.
 - Not in `project`: merging persistent entries there would need to know what
   args mean, and accepting a draft is already one entry.
 - Rule for new UI: a continuous interaction previews in session state and

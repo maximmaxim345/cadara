@@ -14,6 +14,9 @@ use assembly_module::AssemblyModule;
 use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::number::Input;
 use modeling_module::operation::move_body::{MoveBody, MoveBodyChange};
+use modeling_module::operation::reference_image::{
+    MovedImage, ReferenceImage, ReferenceImageChange,
+};
 use modeling_module::operation::shell::{Shell, ShellChange};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPlane, SketchPoint,
@@ -28,7 +31,7 @@ use peers::{
     bracket_of, commit_all, create, hexagon, line, plain_rectangle, polygon, sketch_edit, Peer,
     POLYGON, SKETCH,
 };
-use project::{BranchId, DataId, MergeProposal, ModuleRegistry, ReviewItem};
+use project::{AttachmentId, BranchId, DataId, MergeProposal, ModuleRegistry, ReviewItem};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -731,4 +734,89 @@ fn move_steps_along_other_axes_both_stay() {
     }
     let merge = shop().parts(&to(along_x(10.0)), &to(along_x(15.0)));
     assert_eq!(merge.items(), [item("X", ["10 mm", "15 mm"], "15 mm")]);
+}
+
+/// The step `id` in the result of `merge`.
+fn step_after(merge: &Merge, id: Uuid) -> ModelingOperation {
+    let view = merge.proposal.result().create_view(&merge.shop.reg);
+    let view = view.unwrap();
+    let part = view.open_data_by_id::<ModelingModule>(merge.shop.peer.part);
+    let part = part.unwrap();
+    let found = part.persistent.steps().iter().find(|step| step.id == id);
+    found.unwrap().operation.clone()
+}
+
+#[test]
+fn moves_of_a_reference_image_that_differ_all_stay() {
+    let made = ReferenceImage {
+        image: AttachmentId::of(b"image"),
+        pixels: [400, 200],
+        plane: SketchPlane::default(),
+        center: [0.0; 2],
+        rotation_deg: 0.0,
+        width: 100.0,
+        flipped: false,
+        opacity: 50.0,
+    };
+    let shop = || {
+        let made = ModelingOperation::ReferenceImage(made.clone());
+        Workshop::with(vec![create(MOVE, "Image 1", made)])
+    };
+    let to = |change| [step(MOVE, ModelingChange::ReferenceImage(change))];
+    let moves = |center, rotation_deg| {
+        to(ReferenceImageChange::MoveNumbers(MovedImage {
+            center,
+            rotation_deg,
+        }))
+    };
+    let x = moves([Some(10.0), None], None);
+    let rest = moves([None, Some(20.0)], Some(30.0));
+    for (main, tall) in [(&x, &rest), (&rest, &x)] {
+        let merge = shop().parts(main, tall);
+        assert_eq!(merge.items(), []);
+        let ModelingOperation::ReferenceImage(image) = step_after(&merge, MOVE) else {
+            panic!("an image stays one");
+        };
+        assert_eq!((image.center, image.rotation_deg), ([10.0, 20.0], 30.0));
+    }
+
+    // A build before wrote the whole place.
+    let whole = to(ReferenceImageChange::SetPlacement {
+        center: [0.0, 20.0],
+        rotation_deg: 0.0,
+    });
+    let merge = shop().parts(&x, &whole);
+    assert_eq!(merge.items(), [item("X", ["10 mm", "0 mm"], "0 mm")]);
+    assert_eq!(shop().parts(&whole, &x).items(), []);
+}
+
+#[test]
+fn a_new_plane_and_a_new_offset_of_a_sketch_both_stay() {
+    let plane = || SketchChange::SetBase(SketchPlane::World(Plane::XZ));
+    let offset = SketchChange::SetOffset;
+    let there = SketchPlane::World(Plane::XZ).with_offset(10.0);
+    for (main, tall) in [(plane(), offset(10.0)), (offset(10.0), plane())] {
+        let shop = Workshop::new();
+        let merge = shop.parts(&[sketch_edit(main)], &[sketch_edit(tall)]);
+        assert_eq!(merge.items(), []);
+        let ModelingOperation::Sketch(sketch) = step_after(&merge, SKETCH) else {
+            panic!("a sketch stays one");
+        };
+        assert_eq!(sketch.plane, there);
+    }
+
+    let items = sketched(
+        Vec::new(),
+        offset(10.0),
+        offset(20.0),
+        |_, input, sketch| {
+            assert_eq!(format!("{} mm", sketch.plane.offset()), input);
+        },
+    );
+    assert_eq!(items, [item("Offset", ["10 mm", "20 mm"], "20 mm")]);
+
+    // A build before wrote the plane with its offset.
+    let whole = SketchChange::SetPlane(SketchPlane::World(Plane::XZ));
+    let items = sketched(Vec::new(), offset(10.0), whole, |_, _, _| {});
+    assert_eq!(items, [item("Offset", ["10 mm", "0 mm"], "0 mm")]);
 }

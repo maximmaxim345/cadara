@@ -1459,6 +1459,26 @@ fn a_deleted_parameter_stores_the_solve_of_the_sketch_it_reads() {
     );
 }
 
+fn change_parameter(part: &mut WorkspaceHarness, name: &str, value: &str) {
+    part.msg(&format!("editparamvalue:{name}"));
+    part.msg(&format!("paramexpr:{value}"));
+    part.msg("paramcommit");
+}
+
+/// Drags the center of the manipulator, which the parameters put at X 20, up the screen.
+fn drag_up_from_x_20(part: &mut WorkspaceHarness) {
+    let at = part.view_state().inbox.manipulator.expect("it shows");
+    assert_eq!(at.placement.translation, [20.0, 0.0, 0.0]);
+    let grab = part.on_screen(at.origin().to_array().map(f64::from));
+    part.move_to(grab);
+    part.press();
+    for step in 1..=6u8 {
+        part.wait(30);
+        part.move_to(grab - iced::Vector::new(0.0, 10.0 * f32::from(step)));
+    }
+    part.release();
+}
+
 #[test]
 fn a_drag_leaves_a_number_alone_whose_parameter_changed_since() {
     let mut part = WorkspaceHarness::part();
@@ -1469,24 +1489,11 @@ fn a_drag_leaves_a_number_alone_whose_parameter_changed_since() {
     part.msg("value:x=side");
     part.msg("value:rotate_z=tilt");
     part.msg("accept");
-    for (name, value) in [("side", "20"), ("tilt", "15")] {
-        part.msg(&format!("editparamvalue:{name}"));
-        part.msg(&format!("paramexpr:{value}"));
-        part.msg("paramcommit");
-    }
-
+    change_parameter(&mut part, "side", "20");
+    change_parameter(&mut part, "tilt", "15");
     part.msg("view:top");
     part.msg("edit:2");
-    let at = part.view_state().inbox.manipulator.expect("Move shows it");
-    assert_eq!(at.placement.translation, [20.0, 0.0, 0.0]);
-    let grab = part.on_screen(at.origin().to_array().map(f64::from));
-    part.move_to(grab);
-    part.press();
-    for step in 1..=6u8 {
-        part.wait(30);
-        part.move_to(grab - iced::Vector::new(0.0, 10.0 * f32::from(step)));
-    }
-    part.release();
+    drag_up_from_x_20(&mut part);
     part.msg("accept");
 
     let logged = logged_transactions(&part);
@@ -1500,4 +1507,59 @@ fn a_drag_leaves_a_number_alone_whose_parameter_changed_since() {
     assert_eq!((x, z), (None, None), "{moved}");
     let last = logged.last().expect("something is stored");
     assert!(last.get("Edit").is_some(), "the expressions stay: {last}");
+}
+
+#[test]
+fn an_image_drag_leaves_a_number_alone_whose_parameter_changed_since() {
+    let picture = std::env::temp_dir().join(format!("cadara-image-{}.png", uuid::Uuid::new_v4()));
+    let blank = image::RgbImage::new(40, 20);
+    blank.save(&picture).expect("the folder is writable");
+    let mut part = WorkspaceHarness::part();
+    part.msg("addparam:side=12");
+    part.msg("addparam:tilt=10");
+    part.msg(&format!("image:{}", picture.display()));
+    std::fs::remove_file(&picture).expect("it was written");
+    part.msg("plane:xy");
+    part.msg("value:x=side");
+    part.msg("value:rotation=tilt");
+    part.msg("accept");
+    change_parameter(&mut part, "side", "20");
+    change_parameter(&mut part, "tilt", "15");
+    part.msg("view:top");
+    part.msg("edit:0");
+    drag_up_from_x_20(&mut part);
+    part.msg("accept");
+
+    let logged = logged_transactions(&part);
+    let moves = logged
+        .iter()
+        .filter_map(|t| t.pointer("/Edit/change/ReferenceImage"));
+    let moves: Vec<_> = moves.collect();
+    assert_eq!(moves.len(), 1, "{moves:?}");
+    let moved = &moves[0]["MoveNumbers"];
+    assert_eq!(moved["rotation_deg"], serde_json::Value::Null, "{moved}");
+    assert_eq!(moved["center"][0], serde_json::Value::Null, "{moved}");
+    assert!(
+        moved["center"][1].as_f64().is_some_and(|y| y > 1.0),
+        "{moved}"
+    );
+}
+
+#[test]
+fn a_typed_sketch_offset_stores_the_offset_alone() {
+    let mut part = WorkspaceHarness::part();
+    draw_rectangle(&mut part);
+    part.msg("finish");
+    part.msg("edit:0");
+    part.msg("value:offset=12");
+    part.msg("offsetcommit");
+    part.msg("accept");
+
+    let logged = logged_transactions(&part);
+    let change = logged
+        .iter()
+        .filter_map(|t| t.pointer("/Edit/change/Sketch"))
+        .next_back();
+    let expected = serde_json::json!({ "SetOffset": 12.0 });
+    assert_eq!(change, Some(&expected), "{logged:?}");
 }

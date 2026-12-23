@@ -261,7 +261,7 @@ impl PartWorkspace {
         if plane == sketch.plane {
             self.type_draft_expression(cx, None, step.id, Input::SketchOffset, expression);
         } else {
-            Self::edit_sketch(cx, step.id, vec![SketchChange::SetPlane(plane)]);
+            Self::edit_sketch(cx, step.id, vec![SketchChange::SetOffset(distance)]);
             Self::set_step_expression(cx, step.id, Input::SketchOffset, expression);
         }
         self.sync_offset_input(&cx.read());

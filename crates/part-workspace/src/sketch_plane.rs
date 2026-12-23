@@ -214,10 +214,7 @@ impl PartWorkspace {
             return;
         };
         let step_id = draft.item.id;
-        let plane = match &draft.item.operation {
-            ModelingOperation::Sketch(sketch) => sketch.plane.with_base(&for_sketch(plane)),
-            _ => for_sketch(plane),
-        };
+        let plane = for_sketch(plane);
         Self::commit(cx, |data, cb| {
             if pick == PlanePick::Change {
                 data.apply_session(SessionChange::CheckpointDraft, cb);
@@ -225,7 +222,7 @@ impl PartWorkspace {
             data.apply_session(
                 SessionChange::EditDraft(ModelingTransaction::Edit {
                     step_id,
-                    change: ModelingChange::Sketch(SketchChange::SetPlane(plane)),
+                    change: ModelingChange::Sketch(SketchChange::SetBase(plane)),
                 }),
                 cb,
             );

@@ -95,17 +95,18 @@ impl MovedNumbers {
         let mut turned = (3..6).all(stays);
         for moved in moves.rev() {
             for (value, done) in moved.translation.iter_mut().zip(&mut shifted) {
-                let set = value.is_some();
-                if *done {
-                    *value = None;
-                }
-                *done |= set;
+                keep_last(value, done);
             }
-            let set = moved.rotation_deg.is_some();
-            if turned {
-                moved.rotation_deg = None;
-            }
-            turned |= set;
+            keep_last(&mut moved.rotation_deg, &mut turned);
         }
     }
+}
+
+/// Empties `value` when `done` says a later move set it, else notes whether it is set.
+pub(crate) const fn keep_last<T: Copy>(value: &mut Option<T>, done: &mut bool) {
+    let set = value.is_some();
+    if *done {
+        *value = None;
+    }
+    *done |= set;
 }

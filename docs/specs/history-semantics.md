@@ -350,18 +350,20 @@ entry the last write of a field counts. Old entries hold no writes, so an
 old write competes with no write, old or new (section 15, point 8). User state
 holds no writes.
 
-A drag, an arrow or a typed number of a part or a Move step writes only the
-numbers it moved, by more than 1e-9 mm or degrees, so two moves along
+A drag, an arrow or a typed number of a part, a Move step or a reference
+image writes only the numbers it moved, by more than 1e-9 mm or degrees, so two moves along
 different axes made apart both stay and open no item. The three angles only
-mean something together, so a turn writes all three. Accept leaves out a
-number that ends where it was with the expression it had. The writer alone
+mean something together, so a turn of a part or a body writes all three. A
+picked sketch plane and the offset from it are two writes, each leaving the
+other alone. Accept leaves out what ends as it was, a number with the
+expression it had. The writer alone
 decides what moved: applying the change sets exactly what it holds.
 
 Some changes write several fields as a whole, also those their writer left
-alone: the three angles of a turn, the placement of a reference image, the
-plane of a sketch with its offset, a sketch pattern and a polygon, and the
-placement of a part or a Move step as builds before module version 3 wrote
-it and as Ground stores it. A field
+alone: the three angles of a turn, a sketch pattern and a polygon, the
+placement of a part as Ground stores it, and what builds before module
+version 3 wrote: the whole placement of a part, a Move step or a reference
+image and the plane of a sketch with its offset. A field
 written so competes for nothing when it stores what its writer had, which is
 the value of the newest write that was its input, else the one its object was
 made with. A number written so over an expression competes for nothing
@@ -1476,10 +1478,6 @@ again.
   20° about X and Tall turns it 30° about Z, the later turn stands and Rotate
   X offers 20 deg, but choosing it gives 20° about X with 30° about Z, a pose
   nobody made. One item for the whole rotation would offer the two turns.
-- A drag of a reference image writes its whole placement, and picking a plane
-  or moving a sketch along its normal writes the plane with the offset, so
-  the later of two such changes puts back what the other one moved, which
-  opens an item.
 - A history row is a clock in `Project::create_view_at`, not the full key
   section 5 names, so a row at (14, B) also holds (14, C).
   `Project::read_only_at` takes the full key.

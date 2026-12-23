@@ -390,8 +390,8 @@ impl PartWorkspace {
                 if current.base() == plane {
                     return;
                 }
-                let plane = current.with_base(&crate::sketch_plane::for_sketch(plane.clone()));
-                Self::edit_sketch(cx, step_id, vec![SketchChange::SetPlane(plane)]);
+                let plane = crate::sketch_plane::for_sketch(plane.clone());
+                Self::edit_sketch(cx, step_id, vec![SketchChange::SetBase(plane)]);
                 self.sync_offset_input(&cx.read());
             }
         }

@@ -162,20 +162,7 @@ fn each_number(change: &mut ModelingChange, f: Visit) {
                 f(number, value);
             }
         }
-        ModelingChange::ReferenceImage(ReferenceImageChange::SetPlacement {
-            center: [x, y],
-            rotation_deg,
-        }) => {
-            f(Number::X, x);
-            f(Number::Y, y);
-            f(Number::Rotation, rotation_deg);
-        }
-        ModelingChange::ReferenceImage(ReferenceImageChange::SetWidth(width)) => {
-            f(Number::Width, width);
-        }
-        ModelingChange::ReferenceImage(ReferenceImageChange::SetOpacity(opacity)) => {
-            f(Number::Opacity, opacity);
-        }
+        ModelingChange::ReferenceImage(change) => image_numbers(change, f),
         ModelingChange::Coil(change) => match change {
             CoilChange::SetDiameter(diameter) => f(Number::Diameter, diameter),
             CoilChange::SetRevolutions(revolutions) => f(Number::Revolutions, revolutions),
@@ -185,6 +172,35 @@ fn each_number(change: &mut ModelingChange, f: Visit) {
             _ => {}
         },
         _ => {}
+    }
+}
+
+fn image_numbers(change: &mut ReferenceImageChange, f: Visit) {
+    match change {
+        ReferenceImageChange::SetPlacement {
+            center: [x, y],
+            rotation_deg,
+        } => {
+            f(Number::X, x);
+            f(Number::Y, y);
+            f(Number::Rotation, rotation_deg);
+        }
+        ReferenceImageChange::MoveNumbers(moved) => {
+            let [x, y] = &mut moved.center;
+            let numbers = [
+                (Number::X, x),
+                (Number::Y, y),
+                (Number::Rotation, &mut moved.rotation_deg),
+            ];
+            for (number, value) in numbers {
+                if let Some(value) = value {
+                    f(number, value);
+                }
+            }
+        }
+        ReferenceImageChange::SetWidth(width) => f(Number::Width, width),
+        ReferenceImageChange::SetOpacity(opacity) => f(Number::Opacity, opacity),
+        ReferenceImageChange::SetPlane(_) | ReferenceImageChange::SetFlipped(_) => {}
     }
 }
 
@@ -238,6 +254,7 @@ const fn is_only_numbers(change: &ModelingChange) -> bool {
             )
             | ModelingChange::ReferenceImage(
                 ReferenceImageChange::SetPlacement { .. }
+                    | ReferenceImageChange::MoveNumbers(_)
                     | ReferenceImageChange::SetWidth(_)
                     | ReferenceImageChange::SetOpacity(_)
             )
@@ -304,7 +321,7 @@ pub fn shown_dimension(operation: &ModelingOperation, id: Uuid, value: f64) -> f
 }
 
 /// The number `input` of `operation` stores, a dimension as its constraint has it.
-fn stored(operation: &ModelingOperation, input: Input) -> Option<f64> {
+pub fn stored(operation: &ModelingOperation, input: Input) -> Option<f64> {
     match (input, operation) {
         (Input::Number(number), _) => number.get(operation),
         (Input::Dimension(id), ModelingOperation::Sketch(sketch)) => {
@@ -359,6 +376,13 @@ fn sketch_writes(step: &Uuid, change: &SketchChange) -> Vec<FieldWrite> {
     match change {
         SketchChange::SetConstraintValue { id, value } => {
             vec![write(input_of(step, Input::Dimension(*id)), json!(value))]
+        }
+        SketchChange::SetBase(plane) => vec![write(
+            json!({ "step": step, "field": SKETCH_PLANE }),
+            plane_value(plane),
+        )],
+        SketchChange::SetOffset(distance) => {
+            vec![write(input_of(step, Input::SketchOffset), json!(distance))]
         }
         SketchChange::SetPlane(plane) => vec![
             write(
@@ -506,7 +530,10 @@ impl FieldWrites for ModelingModule {
         matches!(
             change,
             ModelingChange::Move(MoveBodyChange::SetPlacement(_) | MoveBodyChange::MoveNumbers(_))
-                | ModelingChange::ReferenceImage(ReferenceImageChange::SetPlacement { .. })
+                | ModelingChange::ReferenceImage(
+                    ReferenceImageChange::SetPlacement { .. }
+                        | ReferenceImageChange::MoveNumbers(_)
+                )
                 | ModelingChange::Sketch(
                     SketchChange::SetPlane(_)
                         | SketchChange::SetPattern { .. }
@@ -578,12 +605,10 @@ impl FieldWrites for ModelingModule {
                         *value = held;
                     }
                 });
-                if let (
-                    ModelingChange::Sketch(SketchChange::SetPlane(plane)),
-                    ModelingOperation::Sketch(sketch),
-                ) = (&mut change, &step.operation)
-                {
-                    *plane = sketch.plane.with_base(plane);
+                if let ModelingChange::Sketch(SketchChange::SetPlane(plane)) = change {
+                    let change = ModelingChange::Sketch(SketchChange::SetBase(plane));
+                    return (field == SKETCH_PLANE)
+                        .then_some(ModelingTransaction::Edit { step_id, change });
                 }
                 (field_name(&change)? == field)
                     .then_some(ModelingTransaction::Edit { step_id, change })

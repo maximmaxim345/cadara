@@ -178,7 +178,9 @@ fn named(data: &PersistentData, id: Uuid) -> String {
 
 fn change_text(data: &PersistentData, change: &ModelingChange) -> Option<String> {
     let text = match change {
-        ModelingChange::Sketch(SketchChange::SetPlane(p)) => return Some(plane(data, p)),
+        ModelingChange::Sketch(SketchChange::SetPlane(p) | SketchChange::SetBase(p)) => {
+            return Some(plane(data, p))
+        }
         ModelingChange::Extrude(change) => match change {
             ExtrudeChange::SetSketchId(id) => return Some(named(data, *id)),
             ExtrudeChange::SetExtent(e) => extent(e),
