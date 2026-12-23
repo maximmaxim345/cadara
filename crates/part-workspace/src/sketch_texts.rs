@@ -2,6 +2,7 @@
 
 use crate::numbers::{Field, NumberMessage};
 use crate::{Cx, Message, PartWorkspace, ViewCx};
+use modeling_module::inputs::ProjectInputs;
 use modeling_module::number::{Input, Unit};
 use modeling_module::operation::sketch::{Sketch, SketchChange, SketchEntity};
 use modeling_module::operation::sketch_text::{
@@ -37,10 +38,10 @@ fn text_name(sketch: &Sketch, id: Uuid) -> String {
 }
 
 /// "Sans has no letter ☃ (U+2603). It is left out.", `None` when the font has them all. The code tells a character no font of the app draws.
-fn missing_letters(text: &SketchText) -> Option<String> {
+fn missing_letters(text: &SketchText, inputs: &dyn ProjectInputs) -> Option<String> {
     let SketchFont::BuiltIn(font) = text.font;
     let missing: Vec<String> = text
-        .missing()
+        .missing(inputs)
         .iter()
         .map(|c| format!("{c} (U+{:04X})", u32::from(*c)))
         .collect();
@@ -80,6 +81,7 @@ fn placed_changes(
     placed: &[SketchChange],
     id: Uuid,
     text: &SketchText,
+    inputs: &dyn ProjectInputs,
 ) -> Vec<SketchChange> {
     let mut drawn = sketch.clone();
     for change in placed {
@@ -93,7 +95,7 @@ fn placed_changes(
         _ => None,
     };
     let longer = line.and_then(|(end, from, to)| {
-        let [left, right, ..] = text.placed(id, from, to)?.corners;
+        let [left, right, ..] = text.placed(id, from, to, inputs)?.corners;
         let mut at = from;
         at.x += left.distance(right).max(text.height);
         Some((end, at))
@@ -290,7 +292,7 @@ impl PartWorkspace {
                 .text(edit.id)
                 .map_or_default(|stored| field_changes(edit.id, stored, &edit.text))
         } else {
-            placed_changes(&sketch, &edit.placed, edit.id, &edit.text)
+            placed_changes(&sketch, &edit.placed, edit.id, &edit.text, &**cx.view)
         };
         let formula = Self::height_formula(&cx.read(), step, &edit);
         let history = Self::draft(&cx.read()).map_or(0, |d| d.history.len());
@@ -526,7 +528,7 @@ impl PartWorkspace {
                 e.text.content,
                 Self::text_height_text(cx),
                 self.text_blocker(cx),
-                missing_letters(&e.text)
+                missing_letters(&e.text, &**cx.view)
             )
         });
         format!("texts=[{}] {dialog:?}", texts.join("; "))
@@ -549,7 +551,7 @@ impl PartWorkspace {
             message(TextMessage::Accept),
             message(TextMessage::LeaveField),
         );
-        let missing = missing_letters(&edit.text).map(icara::StatusLine::warning);
+        let missing = missing_letters(&edit.text, &**cx.view).map(icara::StatusLine::warning);
         let fonts = Row::with_children(BuiltInFont::ALL.map(|font| {
             segment_button(
                 font.name(),

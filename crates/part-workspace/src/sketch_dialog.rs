@@ -379,7 +379,7 @@ impl PartWorkspace {
             .entities
             .iter()
             .filter(|(id, _)| definition.conflicts.is_empty() && !definition.defined.contains(id))
-            .flat_map(|(id, _)| entity_strokes(&sketch, *id, &[], &[]))
+            .flat_map(|(id, _)| entity_strokes(&sketch, *id, &[], &[], &**cx.view))
             .flatten();
         #[allow(clippy::cast_possible_truncation)]
         free_points

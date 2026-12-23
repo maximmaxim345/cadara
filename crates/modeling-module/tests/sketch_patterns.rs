@@ -1,4 +1,5 @@
 use modeling_module::expression::{Expression, Parameter, Units};
+use modeling_module::inputs::NoProject;
 use modeling_module::number::Input;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{
@@ -276,7 +277,13 @@ fn slot_refs(sketch: &Sketch, probes: &[f64]) -> Vec<RegionRef> {
 
 /// References to the regions at the probes, marked by the pattern they cover.
 fn region_refs(sketch: &Sketch, probes: &[Point2D]) -> Vec<RegionRef> {
-    let regions = compute_regions(id(SKETCH), sketch, &ResolvedFrame::world(Plane::XY)).unwrap();
+    let regions = compute_regions(
+        id(SKETCH),
+        sketch,
+        &ResolvedFrame::world(Plane::XY),
+        &NoProject,
+    )
+    .unwrap();
     let profile = build_profile(id(SKETCH), sketch);
     let mut refs: Vec<RegionRef> = probes
         .iter()

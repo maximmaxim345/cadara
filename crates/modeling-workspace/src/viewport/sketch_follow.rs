@@ -5,6 +5,7 @@ use super::sketch_mode::cursor_on_plane;
 use super::state::ModelingViewportState;
 use iced::time::Instant;
 use modeling_module::free_curve::Chain;
+use modeling_module::inputs::ProjectInputs;
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchEntity};
 use modeling_module::oval::OvalPart;
 use std::collections::HashMap;
@@ -73,7 +74,7 @@ pub fn follow(
         state.view.sketch_follow = None;
         return;
     }
-    let view = &mut *state.view;
+    let (view, files) = (&mut *state.view, &state.tools.sketch_files);
     let Some(follow) = &mut view.sketch_follow else {
         return;
     };
@@ -90,7 +91,7 @@ pub fn follow(
     let Some(frame) = view.last_sketch_frame.clone() else {
         return;
     };
-    let (points, anchor) = changed(&follow.before, shown, follow.anchor);
+    let (points, anchor) = changed(&follow.before, shown, follow.anchor, files);
     state.view.sketch_follow = None;
     let screen = |p: Point2D| {
         let world = frame.lift(p);
@@ -172,6 +173,7 @@ fn changed(
     before: &Sketch,
     after: &Sketch,
     anchor: Option<Point2D>,
+    inputs: &dyn ProjectInputs,
 ) -> (Vec<Point2D>, Option<Point2D>) {
     let was: HashMap<Uuid, Point2D> = before.points.iter().map(|(id, p)| (*id, p.pos)).collect();
     let radius: HashMap<Uuid, f64> = before
@@ -206,14 +208,19 @@ fn changed(
                 still = Some((d, at));
             }
         }
-        points.extend(extent(after, *id, entity));
+        points.extend(extent(after, *id, entity, inputs));
     }
     let anchor = anchor.or_else(|| still.map(|(_, at)| at));
     (points, anchor)
 }
 
 /// Points spanning `entity`: a line's ends, the box around a circle or points along other curves.
-fn extent(sketch: &Sketch, id: Uuid, entity: &SketchEntity) -> Vec<Point2D> {
+fn extent(
+    sketch: &Sketch,
+    id: Uuid,
+    entity: &SketchEntity,
+    inputs: &dyn ProjectInputs,
+) -> Vec<Point2D> {
     let at = |id: Uuid| sketch.point_position(id);
     match *entity {
         SketchEntity::Line { start, end } => [at(start), at(end)].into_iter().flatten().collect(),
@@ -247,7 +254,7 @@ fn extent(sketch: &Sketch, id: Uuid, entity: &SketchEntity) -> Vec<Point2D> {
         SketchEntity::Spline { .. } | SketchEntity::Curve(_) => Chain::of(sketch, entity)
             .map_or_default(|chain| modeling_module::free_curve::sampled(chain.pieces(), 16)),
         SketchEntity::Text(_) => sketch
-            .placed_text(id)
+            .placed_text(id, inputs)
             .map_or_default(|text| text.corners.to_vec()),
         SketchEntity::Projected { .. } => vec![],
     }

@@ -4,6 +4,7 @@ mod common;
 
 use common::hand::{cursor, draw, draw_on, holds, point_at, position};
 use iced::time::Instant;
+use modeling_module::inputs::NoProject;
 use modeling_module::operation::sketch::{
     Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, ORIGIN, X_AXIS,
 };
@@ -194,7 +195,8 @@ fn the_curve_is_picked_where_it_runs_and_holds_a_point() {
     let (id, ..) = spline(&sketch);
     let chain = modeling_module::free_curve::Chain::of_spline(&sketch, id).expect("it draws");
     let on = chain.at(1.5);
-    let Snap::OnEntity(hit, at) = snap(&sketch, on, cursor(on).px_per_world, false) else {
+    let Snap::OnEntity(hit, at) = snap(&sketch, on, cursor(on).px_per_world, false, &NoProject)
+    else {
         panic!("the curve is hit");
     };
     assert_eq!(hit, id);
@@ -640,7 +642,7 @@ fn a_spline_takes_a_point_on_it_and_a_tangent_anywhere() {
     let chain = modeling_module::free_curve::Chain::of_spline(&sketch, id).expect("it draws");
     let on = cursor(chain.at(1.5));
     for tool in [SketchTool::Trim, SketchTool::Extend] {
-        assert_eq!(edit_refusal(tool, &sketch, on), None);
+        assert_eq!(edit_refusal(tool, &sketch, on, &NoProject), None);
     }
 }
 
@@ -664,7 +666,8 @@ fn an_offset_copy_follows_its_source_while_a_point_is_dragged() {
         "nothing is dragged"
     );
 
-    let drawn = |sketch: &Sketch| entity_strokes(sketch, copy_id(pattern, id, 1), &[], &[]);
+    let drawn =
+        |sketch: &Sketch| entity_strokes(sketch, copy_id(pattern, id, 1), &[], &[], &NoProject);
     let to = Point2D::new(44.0, 33.0);
     let dragged = [(through[3], to)];
     let shown = moved_copies(&sketch, &dragged, &[]).expect("the copy has no points of its own");

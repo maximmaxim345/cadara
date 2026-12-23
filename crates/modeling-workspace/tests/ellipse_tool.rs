@@ -1,5 +1,6 @@
 //! Drawing, sizing and dragging ellipses and elliptical arcs in a sketch.
 
+use modeling_module::inputs::NoProject;
 use modeling_module::operation::sketch::{
     DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, ORIGIN,
 };
@@ -283,7 +284,7 @@ fn constraints_take_an_ellipse_where_they_can() {
 fn trim_and_extend_take_an_ellipse() {
     let sketch = draw(SketchTool::Ellipse, &[(1.0, 1.0), (3.0, 1.0), (1.0, 2.0)]);
     for tool in [SketchTool::Trim, SketchTool::Extend] {
-        assert_eq!(edit_refusal(tool, &sketch, at(1.0, 2.0)), None);
+        assert_eq!(edit_refusal(tool, &sketch, at(1.0, 2.0), &NoProject), None);
     }
 }
 

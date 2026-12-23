@@ -5,6 +5,7 @@ use super::camera::Camera;
 use super::picking::screen_ray;
 use super::ruler::{self, Measure, Ruler};
 use super::sketch_mode::{cursor_on_plane, LiveSize};
+use modeling_module::inputs::ProjectInputs;
 use modeling_module::operation::sketch::{
     DimensionPlacement, Point2D, ResolvedFrame, Sketch, SketchChange, SketchConstraint,
     SketchEntity,
@@ -144,7 +145,7 @@ impl Rect {
 }
 
 /// The sketch's curves as straight segments.
-fn curve_segments(sketch: &Sketch) -> Vec<(Point2D, Point2D)> {
+fn curve_segments(sketch: &Sketch, inputs: &dyn ProjectInputs) -> Vec<(Point2D, Point2D)> {
     let mut out = vec![];
     let ring = |out: &mut Vec<_>, center: Point2D, radius: f64, start: f64, sweep: f64| {
         let steps = 24;
@@ -164,7 +165,7 @@ fn curve_segments(sketch: &Sketch) -> Vec<(Point2D, Point2D)> {
             | SketchEntity::Spline { .. }
             | SketchEntity::Curve(_)
             | SketchEntity::Text(_) => {
-                for points in super::sketch_mode::entity_strokes(sketch, *id, &[], &[]) {
+                for points in super::sketch_mode::entity_strokes(sketch, *id, &[], &[], inputs) {
                     out.extend(points.windows(2).map(|pair| (pair[0], pair[1])));
                 }
             }
@@ -604,6 +605,7 @@ pub fn layout(
     dragged: Option<(Uuid, Point2D)>,
     covered: &[(Point2D, Point2D)],
     kept: &[(Uuid, usize)],
+    inputs: &dyn ProjectInputs,
 ) -> Vec<Placed> {
     let pill = |at: Point2D, width_px: f64| {
         Rect::pill_sized(at, world_per_px, width_px, pill_height_px / 2.0)
@@ -643,7 +645,7 @@ pub fn layout(
             Some((*id, ruler, spots))
         }))
         .collect();
-    let curves = curve_segments(&moved);
+    let curves = curve_segments(&moved, inputs);
     let covered: Vec<Rect> = covered
         .iter()
         .map(|&(min, max)| Rect { min, max })

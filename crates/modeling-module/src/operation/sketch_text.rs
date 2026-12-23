@@ -4,6 +4,7 @@
 #![allow(clippy::suboptimal_flops)]
 
 use crate::free_curve::{sampled, Cubic};
+use crate::inputs::ProjectInputs;
 use crate::operation::sketch::{Point2D, Sketch, SketchEntity};
 use serde::{Deserialize, Serialize};
 pub use sketch_text::BuiltInFont;
@@ -227,20 +228,26 @@ impl Frame {
 }
 
 impl SketchText {
-    fn line(&self) -> sketch_text::Line {
+    fn line(&self, _inputs: &dyn ProjectInputs) -> sketch_text::Line {
         let SketchFont::BuiltIn(font) = self.font;
         sketch_text::set(font, &self.content)
     }
 
     /// The characters the font has no letter for, each once.
     #[must_use]
-    pub fn missing(&self) -> Vec<char> {
-        self.line().missing
+    pub fn missing(&self, inputs: &dyn ProjectInputs) -> Vec<char> {
+        self.line(inputs).missing
     }
 
     /// The letters of text `id` on the line from `start` to `end`, `None` without a direction to stand on or a height.
     #[must_use]
-    pub fn placed(&self, id: Uuid, start: Point2D, end: Point2D) -> Option<PlacedText> {
+    pub fn placed(
+        &self,
+        id: Uuid,
+        start: Point2D,
+        end: Point2D,
+        inputs: &dyn ProjectInputs,
+    ) -> Option<PlacedText> {
         let length = start.distance(end);
         if !(length > 1e-9 && self.height > 0.0 && self.height.is_finite()) {
             return None;
@@ -251,7 +258,7 @@ impl SketchText {
         } else {
             (-along.1, along.0)
         };
-        let line = self.line();
+        let line = self.line(inputs);
         let scale = self.height / line.capital;
         let width = line.width * scale;
         let from = match self.align {
@@ -320,12 +327,17 @@ impl Sketch {
 
     /// The letters of text `id` where they stand, `None` when its line is gone or has no length.
     #[must_use]
-    pub fn placed_text(&self, id: Uuid) -> Option<PlacedText> {
+    pub fn placed_text(&self, id: Uuid, inputs: &dyn ProjectInputs) -> Option<PlacedText> {
         let text = self.text(id)?;
         let SketchEntity::Line { start, end } = self.entity(text.on)? else {
             return None;
         };
-        text.placed(id, self.point_position(start)?, self.point_position(end)?)
+        text.placed(
+            id,
+            self.point_position(start)?,
+            self.point_position(end)?,
+            inputs,
+        )
     }
 
     /// The texts standing on line `line`.

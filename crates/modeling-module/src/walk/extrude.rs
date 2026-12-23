@@ -612,7 +612,13 @@ impl WalkState<'_> {
             missing,
             text_gone,
             found_again,
-        } = choose_regions(sketch_id, &sketch.regions, selection, &sketch.sketch);
+        } = choose_regions(
+            sketch_id,
+            &sketch.regions,
+            selection,
+            &sketch.sketch,
+            self.sources,
+        );
         // Adjacent picks union into one profile: no interior seams to
         // split faces and hinder later fillets/chamfers.
         let selected = merge_regions(sketch_id, &sketch.sketch, &sketch.frame, chosen);

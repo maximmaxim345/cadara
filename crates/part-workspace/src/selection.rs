@@ -5,6 +5,7 @@ use modeling_module::session_data::StepDraft;
 use workspace::Read;
 
 use modeling_module::body::{Body, BodyId};
+use modeling_module::inputs::ProjectInputs;
 use modeling_module::operation::move_body::default_pivot;
 use modeling_module::operation::{
     chamfer::ChamferTarget,
@@ -626,6 +627,7 @@ impl PickField {
         operation: &ModelingOperation,
         state: &mut ModelingViewportState,
         steps: &[Step],
+        inputs: &dyn ProjectInputs,
         built: &dyn Fn() -> &'a BuiltModel,
     ) {
         match (self, operation) {
@@ -635,7 +637,8 @@ impl PickField {
                     .selected
                     .extend(e.faces.iter().map(|r| to_pick(r, SubshapeKind::Face)));
                 if let RegionSelection::Regions(list) = &e.regions {
-                    state.view.picked_regions = seed_regions(state, e.sketch_id, list, steps);
+                    state.view.picked_regions =
+                        seed_regions(state, e.sketch_id, list, steps, inputs);
                 }
             }
             (
@@ -675,7 +678,8 @@ impl PickField {
             }
             (Self::Profiles, ModelingOperation::Revolve(r)) => {
                 if let RegionSelection::Regions(list) = &r.regions {
-                    state.view.picked_regions = seed_regions(state, r.sketch_id, list, steps);
+                    state.view.picked_regions =
+                        seed_regions(state, r.sketch_id, list, steps, inputs);
                 }
             }
             (Self::Axis, operation) => match axis_of(operation).map(|axis| &axis.reference) {
@@ -713,7 +717,8 @@ impl PickField {
             },
             (Self::Profiles, ModelingOperation::Sweep(s)) => {
                 if let RegionSelection::Regions(list) = &s.regions {
-                    state.view.picked_regions = seed_regions(state, s.profile_sketch, list, steps);
+                    state.view.picked_regions =
+                        seed_regions(state, s.profile_sketch, list, steps, inputs);
                 }
             }
             (Self::Profiles, ModelingOperation::Coil(c)) => {
@@ -722,7 +727,8 @@ impl PickField {
                     regions: RegionSelection::Regions(list),
                 }) = &c.profile
                 {
-                    state.view.picked_regions = seed_regions(state, *sketch_id, list, steps);
+                    state.view.picked_regions =
+                        seed_regions(state, *sketch_id, list, steps, inputs);
                 }
             }
             (Self::Path, ModelingOperation::Sweep(s)) => {
@@ -740,7 +746,7 @@ impl PickField {
                 state.view.picked_regions = l
                     .sections
                     .iter()
-                    .filter_map(|id| Some((*id, first_region(steps, *id)?)))
+                    .filter_map(|id| Some((*id, first_region(steps, *id, inputs)?)))
                     .collect();
             }
             (Self::Features, ModelingOperation::Pattern(p)) => {
@@ -942,7 +948,8 @@ impl PickField {
                     state.view.selected = Shared::default();
                 }
                 if state.view.selected.is_empty() {
-                    let (sketch_id, regions) = read_profiles(state, e.sketch_id, &e.regions, steps);
+                    let (sketch_id, regions) =
+                        read_profiles(state, e.sketch_id, &e.regions, context);
                     extrude::take_regions(e, sketch_id, regions);
                 } else {
                     let faces = refs(state, SubshapeKind::Face, &e.faces);
@@ -950,19 +957,19 @@ impl PickField {
                 }
             }
             (Self::Profiles, ModelingOperation::Revolve(r)) => {
-                (r.sketch_id, r.regions) = read_profiles(state, r.sketch_id, &r.regions, steps);
+                (r.sketch_id, r.regions) = read_profiles(state, r.sketch_id, &r.regions, context);
             }
             (Self::Axis, operation) => read_axis(operation, state, context),
             (Self::Profiles, ModelingOperation::Sweep(s)) => {
                 (s.profile_sketch, s.regions) =
-                    read_profiles(state, s.profile_sketch, &s.regions, steps);
+                    read_profiles(state, s.profile_sketch, &s.regions, context);
             }
             (Self::Profiles, ModelingOperation::Coil(c)) => {
                 let (sketch_id, held) = c.profile.clone().map_or_else(
                     || (Uuid::nil(), RegionSelection::Regions(vec![])),
                     |p| (p.sketch_id, p.regions),
                 );
-                let (sketch_id, regions) = read_profiles(state, sketch_id, &held, steps);
+                let (sketch_id, regions) = read_profiles(state, sketch_id, &held, context);
                 c.profile =
                     (!matches!(&regions, RegionSelection::Regions(list) if list.is_empty()))
                         .then_some(CoilProfile { sketch_id, regions });
@@ -1139,6 +1146,7 @@ impl PickField {
 /// What reading picks into a field may look up.
 struct ReadContext<'a> {
     steps: &'a [Step],
+    inputs: &'a dyn ProjectInputs,
     draft_id: Uuid,
     gives_axis: &'a dyn Fn(&AxisRef) -> bool,
     face_frame: &'a dyn Fn(&TopoRef, &PlaneFrame) -> Option<ResolvedFrame>,
@@ -1712,9 +1720,9 @@ fn read_newest_pick(
 }
 
 /// A reference to the first region of a sketch, to show a loft section, without a boundary while the sketch shows no regions.
-fn first_region(steps: &[Step], sketch_id: Uuid) -> Option<RegionRef> {
+fn first_region(steps: &[Step], sketch_id: Uuid, inputs: &dyn ProjectInputs) -> Option<RegionRef> {
     let sketch = sketch_of(steps, sketch_id)?;
-    if let Some(profile) = modeling_module::profile::shown_profile(sketch_id, sketch) {
+    if let Some(profile) = modeling_module::profile::shown_profile(sketch_id, sketch, inputs) {
         let first = profile.all_regions().next()?;
         return Some(profile.pick(first, first.probe));
     }
@@ -1772,7 +1780,7 @@ fn read_profiles(
     state: &mut ModelingViewportState,
     sketch_id: Uuid,
     held: &RegionSelection,
-    steps: &[Step],
+    context: &ReadContext,
 ) -> (Uuid, RegionSelection) {
     let sketch = state
         .view
@@ -1793,12 +1801,18 @@ fn read_profiles(
         .iter()
         .find(|(id, _, _)| *id == sketch)
         .map(|(_, _, walked)| walked);
-    if let Some(source) = walked.or_else(|| sketch_of(steps, sketch)) {
+    if let Some(source) = walked.or_else(|| sketch_of(context.steps, sketch)) {
         source.mark_pattern_regions(sketch, &mut refs);
     }
     if let (true, RegionSelection::Regions(held)) = (sketch == sketch_id, held) {
         for stored in held {
-            let covered = seed_regions(state, sketch, std::slice::from_ref(stored), steps);
+            let covered = seed_regions(
+                state,
+                sketch,
+                std::slice::from_ref(stored),
+                context.steps,
+                context.inputs,
+            );
             let found_again = covered.iter().all(|(_, r)| r.key != stored.key);
             let kept = |key: &RegionKey| refs.iter().position(|r| r.key == *key);
             if found_again && covered.iter().all(|(_, r)| kept(&r.key).is_some()) {
@@ -1821,6 +1835,7 @@ fn seed_regions(
     sketch_id: Uuid,
     list: &[RegionRef],
     steps: &[Step],
+    inputs: &dyn ProjectInputs,
 ) -> Vec<(Uuid, RegionRef)> {
     let walked = state
         .tools
@@ -1830,7 +1845,7 @@ fn seed_regions(
         .map(|(_, _, walked)| walked);
     let Some(profile) = walked
         .or_else(|| sketch_of(steps, sketch_id))
-        .and_then(|sketch| modeling_module::profile::shown_profile(sketch_id, sketch))
+        .and_then(|sketch| modeling_module::profile::shown_profile(sketch_id, sketch, inputs))
     else {
         return list.iter().map(|r| (sketch_id, r.clone())).collect();
     };
@@ -2217,7 +2232,7 @@ impl PartWorkspace {
                 s.inbox.pick_mode = field.mode(&draft.item.operation);
                 clear_picks(s);
                 if seed_now {
-                    field.seed(&draft.item.operation, s, &steps, &built);
+                    field.seed(&draft.item.operation, s, &steps, &**cx.view, &built);
                 }
             });
         // Only picks made after activation change the field.
@@ -2264,6 +2279,7 @@ impl PartWorkspace {
             operation,
             &ReadContext {
                 steps: &steps,
+                inputs: &**cx.view,
                 draft_id: id,
                 gives_axis: &gives_axis,
                 face_frame: &face_frame,
@@ -2361,7 +2377,7 @@ impl PartWorkspace {
                 }
                 s.view.picked_regions.retain(|(id, region)| {
                     sketch(*id).is_some_and(|sketch| {
-                        modeling_module::profile::shown_profile(*id, sketch)
+                        modeling_module::profile::shown_profile(*id, sketch, &**cx.view)
                             .is_none_or(|profile| !profile.covered_by(region).is_empty())
                     })
                 });
@@ -2403,7 +2419,7 @@ impl PartWorkspace {
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 if read.as_ref() == Some(&pick_snapshot(s)) {
-                    field.seed(&draft.item.operation, s, &steps, &built);
+                    field.seed(&draft.item.operation, s, &steps, &**cx.view, &built);
                 }
             });
         self.read_picks = cx
@@ -2818,6 +2834,7 @@ impl PartWorkspace {
             &mut read,
             &ReadContext {
                 steps: &steps,
+                inputs: &**cx.view,
                 draft_id: draft.item.id,
                 gives_axis: &gives_axis,
                 face_frame: &face_frame,
@@ -2880,7 +2897,8 @@ impl PartWorkspace {
     pub(crate) fn size_to_first_pick(cx: &ViewCx<'_>, operation: &mut ModelingOperation) {
         match operation {
             ModelingOperation::Coil(coil) if coil.section == CoilSection::Sketch => {
-                if let Some(length) = Self::model_in_view(cx).coil_profile_length(coil) {
+                if let Some(length) = Self::model_in_view(cx).coil_profile_length(coil, &**cx.view)
+                {
                     coil.set_pitch(length * 2.0);
                 }
             }
@@ -2898,7 +2916,7 @@ impl PartWorkspace {
                     ModelingOperation::Sketch(sketch) => Some(sketch),
                     _ => None,
                 });
-                extrude::size_to_profiles(e, sketch.as_ref());
+                extrude::size_to_profiles(e, sketch.as_ref(), &**cx.view);
             }
             ModelingOperation::Fillet(f) if cx.shared.last_sizes.fillet.is_none() => {
                 if let FilletTarget::Edges(edges) = &f.target {

@@ -213,7 +213,7 @@ pub struct ViewState {
     /// Every snap the face under the cursor offers, shown as hollow markers.
     pub snap_candidates: Vec<glam::Vec3>,
     /// Profiles of the sketches shown in the 3D view, kept until their sketch changes.
-    pub sketch_profiles: Shared<Vec<(Uuid, Sketch, modeling_module::profile::Profile)>>,
+    pub sketch_profiles: Shared<Vec<super::sketch_picks::ShownProfile>>,
     /// The last build, for queries on its exact geometry.
     pub model: Option<SharedModel>,
     /// World box around the model and visible sketches, `None` when empty.
@@ -310,6 +310,8 @@ pub struct Tools {
     /// Sketches the walk solves as stored and as the last build walked them,
     /// mirrored for the application.
     pub walked_sketches: Shared<Vec<(Uuid, Sketch, Sketch)>>,
+    /// The files the active sketch reads.
+    pub sketch_files: modeling_module::inputs::HeldFiles,
     /// The model geometry the active sketch can snap onto.
     pub projectable: Option<Projectable>,
     /// Model vertices and edges a constraint pick can take, resolved into the

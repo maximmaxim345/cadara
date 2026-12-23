@@ -1,6 +1,7 @@
 // Expected values come from the platform's math library, independent of `sketch_solver::math`.
 #![allow(clippy::disallowed_methods)]
 
+use modeling_module::inputs::NoProject;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{
     compute_regions, DimensionPlacement, Plane, Point2D, ResolvedFrame, Sketch, SketchChange,
@@ -85,7 +86,7 @@ fn construction_rectangle_constrains_but_forms_no_region() {
         });
     }
     let frame = ResolvedFrame::world(Plane::XY);
-    let regions = compute_regions(Uuid::nil(), &sketch, &frame).unwrap();
+    let regions = compute_regions(Uuid::nil(), &sketch, &frame, &NoProject).unwrap();
     assert_eq!(regions.len(), 1, "only the circle encloses a region");
     // The construction lines still participate in solving.
     let solved = solve_sketch(&sketch, None);
@@ -321,7 +322,7 @@ fn trimming_grid_overhangs_leaves_closed_square() {
     // What remains is exactly the unit square: one region, four entities,
     // every endpoint on a corner.
     let frame = ResolvedFrame::world(Plane::XY);
-    let regions = compute_regions(Uuid::nil(), &sketch, &frame).unwrap();
+    let regions = compute_regions(Uuid::nil(), &sketch, &frame, &NoProject).unwrap();
     assert_eq!(regions.len(), 1);
     assert_eq!(sketch.entities.len(), 4);
     let corner = |v: f64| v.abs() < 1e-9 || (v - 1.0).abs() < 1e-9;

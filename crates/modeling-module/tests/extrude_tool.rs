@@ -4,6 +4,7 @@
 mod common;
 use common::rect_sketch;
 use modeling_module::expression::{AngleUnit, LengthUnit, Units};
+use modeling_module::inputs::NoProject;
 use modeling_module::number::Number;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{Plane, SketchPlane};
@@ -114,7 +115,7 @@ impl Part {
         self.act(|tool, dialog| {
             *dialog = StepDialog::default();
             let mut extrude = Extrude::default();
-            extrude::start(&mut extrude, tool.steps());
+            extrude::start(&mut extrude, tool.steps(), &NoProject);
             let mut operation = ModelingOperation::Extrude(extrude);
             tool.seed_only_region(&mut operation);
             let part = tool.part_number(&operation, None, []);
@@ -303,10 +304,10 @@ fn the_first_profiles_size_the_depth() {
         extent: ExtrudeExtent::Blind { depth: 7.0 },
         ..Extrude::default()
     };
-    extrude::size_to_profiles(&mut extrude, Some(&sketch));
+    extrude::size_to_profiles(&mut extrude, Some(&sketch), &NoProject);
     assert_eq!(depth(&extrude), 20.0, "half the sketch");
     extrude::take_faces(&mut extrude, vec![cube_face()]);
-    extrude::size_to_profiles(&mut extrude, Some(&sketch));
+    extrude::size_to_profiles(&mut extrude, Some(&sketch), &NoProject);
     assert_eq!(depth(&extrude), 0.5, "half the face");
 }
 
@@ -328,7 +329,7 @@ fn to_face_refuses_accept_until_its_end_face_is_picked() {
     let mut part = Part::new();
     part.open_extrude();
 
-    let choice = part.read(|tool, _| tool.extent(ExtentKind::UpToFace));
+    let choice = part.read(|tool, _| tool.extent(ExtentKind::UpToFace, &NoProject));
     assert_eq!(choice, Some(ExtentChoice::AwaitsEndFace(true)));
     part.dialog.end_face_pending = true;
     assert_eq!(

@@ -1,11 +1,12 @@
 use super::{kernel_direction, kernel_point, point3, WalkState};
+use crate::inputs::ProjectInputs;
 use crate::operation::extrude::RegionSelection;
 use crate::operation::pattern::{Axis, AxisRef};
 use crate::operation::sketch::{
     PlaneFrame, ResolvedFrame, Sketch, SketchEntity, SketchPlane, SketchRegion,
 };
 use crate::operation::sketch_pattern::PatternRegion;
-use crate::profile::{build_profile, Profile, RegionRef};
+use crate::profile::{profile_with_texts, Profile, RegionRef};
 use crate::snap::FaceNormal;
 use crate::step_error::{AxisError, PlaneError, ProfileError, WalkError};
 use crate::topo::name::{FragmentStart, RegionKey, TopoRef};
@@ -165,6 +166,7 @@ fn letters_picked<'a>(
     r: &RegionRef,
     text: Uuid,
     sketch: &Sketch,
+    inputs: &dyn ProjectInputs,
 ) -> (Vec<&'a SketchRegion>, bool) {
     let family = r
         .pattern
@@ -180,7 +182,7 @@ fn letters_picked<'a>(
         .collect();
     // The letters of a text that says nothing now are no lost pick.
     let says = |text: &Uuid| {
-        let placed = sketch.placed_text(*text);
+        let placed = sketch.placed_text(*text, inputs);
         placed.is_some_and(|placed| !placed.letters.is_empty())
     };
     let lost = letters.is_empty() && texts.iter().any(says);
@@ -197,6 +199,7 @@ pub(super) fn choose_regions(
     regions: &[SketchRegion],
     selection: &RegionSelection,
     sketch: &Sketch,
+    inputs: &dyn ProjectInputs,
 ) -> ChosenRegions {
     let RegionSelection::Regions(refs) = selection else {
         // A text lies over what is drawn, so it is all of a sketch only on its own.
@@ -230,7 +233,7 @@ pub(super) fn choose_regions(
                 text_gone |= !dropped;
                 continue;
             }
-            let (letters, lost) = letters_picked(regions, r, text, sketch);
+            let (letters, lost) = letters_picked(regions, r, text, sketch, inputs);
             for letter in letters {
                 if chosen.iter().all(|(c, _)| c.key != letter.key) {
                     chosen.push((letter.clone(), letter.key.clone()));
@@ -287,13 +290,14 @@ pub(super) fn choose_regions(
             now.push(r.clone());
             vec![key.clone()]
         } else if let Some(traced) = profile
-            .get_or_insert_with(|| build_profile(sketch_id, sketch))
+            .get_or_insert_with(|| profile_with_texts(sketch_id, sketch, inputs))
             .traced_region(sketch, r)
         {
             now.push(r.clone());
             vec![traced.key.clone()]
         } else {
-            let profile = profile.get_or_insert_with(|| build_profile(sketch_id, sketch));
+            let profile =
+                profile.get_or_insert_with(|| profile_with_texts(sketch_id, sketch, inputs));
             let covered: Vec<RegionKey> = profile
                 .covered_by(r)
                 .into_iter()
@@ -330,7 +334,7 @@ pub(super) fn choose_regions(
         .map(|(region, _)| region.key.clone())
         .collect();
     if !areas.is_empty() && areas.len() < chosen.len() {
-        let profile = profile.get_or_insert_with(|| build_profile(sketch_id, sketch));
+        let profile = profile.get_or_insert_with(|| profile_with_texts(sketch_id, sketch, inputs));
         chosen.retain(|(region, _)| {
             region.text.is_none() || !profile.holds_letter(&areas, &region.key)
         });

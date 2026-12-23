@@ -3,6 +3,7 @@
 // A new step's first sizes are stored as values, so they may come from the platform's math library.
 #![allow(clippy::disallowed_methods)]
 
+use crate::inputs::ProjectInputs;
 use crate::operation::sketch::{Point2D, Sketch, SketchEntity};
 use crate::oval::OvalPart;
 use crate::profile::RegionRef;
@@ -17,7 +18,7 @@ pub const DEFAULT_DEPTH: f64 = 10.0;
 
 /// Half the larger extent of the sketch's profile geometry.
 #[must_use]
-pub fn default_depth(sketch: &Sketch) -> f64 {
+pub fn default_depth(sketch: &Sketch, inputs: &dyn ProjectInputs) -> f64 {
     let pos = |id: &Uuid| {
         sketch
             .points
@@ -68,7 +69,7 @@ pub fn default_depth(sketch: &Sketch) -> f64 {
                 );
             }
             SketchEntity::Text(_) => {
-                if let Some(text) = sketch.placed_text(*id) {
+                if let Some(text) = sketch.placed_text(*id, inputs) {
                     extents.extend(text.corners.map(|p| (p, 0.0)));
                 }
             }
@@ -137,7 +138,10 @@ pub fn round_nice(value: f64) -> f64 {
 /// The filled region of a sketch that has exactly one.
 #[must_use]
 pub fn only_region(sketch_id: Uuid, sketch: &Sketch) -> Option<RegionRef> {
-    let profile = crate::profile::shown_profile(sketch_id, sketch)?;
+    if crate::profile::too_busy_for_regions(sketch) {
+        return None;
+    }
+    let profile = crate::profile::build_profile(sketch_id, sketch);
     let [region] = profile.offset_filled_regions(sketch)[..] else {
         return None;
     };

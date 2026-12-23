@@ -1,3 +1,4 @@
+use crate::inputs::ProjectInputs;
 use crate::occurrence::Occurrence;
 use crate::operation::coil::Coil;
 use crate::operation::extrude::RegionSelection;
@@ -297,7 +298,7 @@ impl BuiltModel {
 
     /// How far the picked regions of a coil's profile reach along its axis, `None` before both are picked.
     #[must_use]
-    pub fn coil_profile_length(&self, coil: &Coil) -> Option<f64> {
+    pub fn coil_profile_length(&self, coil: &Coil, inputs: &dyn ProjectInputs) -> Option<f64> {
         let profile = coil.profile.as_ref()?;
         let (_, direction) = self.axis_line(coil.axis.as_ref()?)?;
         let direction = Vector3::from(direction);
@@ -309,7 +310,7 @@ impl BuiltModel {
             .sketch_frames
             .iter()
             .find(|(id, _)| *id == profile.sketch_id)?;
-        let shown = crate::profile::shown_profile(profile.sketch_id, sketch)?;
+        let shown = crate::profile::shown_profile(profile.sketch_id, sketch, inputs)?;
         let regions: Vec<&ProfileRegion> = match &profile.regions {
             RegionSelection::All if shown.regions.is_empty() => shown.all_regions().collect(),
             RegionSelection::All => shown.regions.iter().collect(),

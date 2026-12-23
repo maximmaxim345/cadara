@@ -2,11 +2,12 @@
 #![cfg(debug_driver)]
 
 use cadara_lib::harness::WorkspaceHarness;
+use modeling_module::inputs::NoProject;
 use modeling_module::operation::extrude::RegionSelection;
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchEntity};
 use modeling_module::operation::sketch_text::{BuiltInFont, SketchFont, SketchText, TextAlign};
 use modeling_module::operation::ModelingOperation;
-use modeling_module::profile::build_profile;
+use modeling_module::profile::profile_with_texts;
 use modeling_module::ModelingModule;
 use uuid::Uuid;
 
@@ -98,7 +99,7 @@ fn zoom_in(part: &mut WorkspaceHarness) {
 
 /// A point inside the first letter of the text.
 fn in_a_letter(part: &WorkspaceHarness) -> (f64, f64) {
-    let profile = build_profile(Uuid::nil(), &sketch(part));
+    let profile = profile_with_texts(Uuid::nil(), &sketch(part), &NoProject);
     let probe = profile.texts[0].letters.regions[0].probe;
     (probe.x, probe.y)
 }
@@ -115,7 +116,9 @@ fn a_click_opens_the_dialog_and_every_key_shows_in_the_sketch() {
         let (id, text) = text(&part);
         assert_eq!(text.content, typed);
         let sketch = sketch(&part);
-        let placed = sketch.placed_text(id).expect("the letters stand");
+        let placed = sketch
+            .placed_text(id, &NoProject)
+            .expect("the letters stand");
         assert_eq!(placed.letters.len(), typed.len());
         let [from, to] = ends(&sketch, text.on);
         assert!(from.distance(Point2D::new(START.0, START.1)) < 1e-6);

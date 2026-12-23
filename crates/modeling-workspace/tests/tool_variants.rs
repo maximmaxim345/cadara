@@ -1,4 +1,5 @@
 use iced::time::Instant;
+use modeling_module::inputs::NoProject;
 use modeling_module::operation::sketch::{
     Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
 };
@@ -559,7 +560,7 @@ fn a_small_circumscribed_polygon_takes_clicks_on_its_sides_over_its_circle() {
         &mut sketch,
         &[(0.0, 0.0), (11.5, 0.0)],
     );
-    let part_at = |x: f64, y: f64| match snap(&sketch, Point2D::new(x, y), 4.0, false) {
+    let part_at = |x: f64, y: f64| match snap(&sketch, Point2D::new(x, y), 4.0, false, &NoProject) {
         Snap::OnEntity(id, _) => sketch.polygon_of(id).map(|(_, part)| part),
         _ => None,
     };

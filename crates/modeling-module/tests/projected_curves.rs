@@ -7,6 +7,7 @@ mod common;
 
 use common::add;
 use modeling_module::free_curve::{Chain, FitPoint};
+use modeling_module::inputs::NoProject;
 use modeling_module::operation::datum::{DatumKind, DatumPlane};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::pattern::{Axis, AxisRef, WorldAxis};
@@ -232,7 +233,7 @@ fn samples(chain: &Chain) -> impl Iterator<Item = Point2D> + '_ {
 }
 
 fn areas(sketch: &Sketch, plane: Plane) -> Vec<f64> {
-    compute_regions(id(SKETCH), sketch, &ResolvedFrame::world(plane))
+    compute_regions(id(SKETCH), sketch, &ResolvedFrame::world(plane), &NoProject)
         .expect("the regions build")
         .iter()
         .map(|r| {

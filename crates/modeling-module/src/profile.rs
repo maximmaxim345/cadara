@@ -5,6 +5,7 @@
 
 use crate::curve_crossings::{self, Track};
 use crate::free_curve::{distance_to, sampled, Chain, Cubic};
+use crate::inputs::ProjectInputs;
 use crate::operation::sketch::{Point2D, Sketch, SketchEntity};
 use crate::operation::sketch_pattern::PatternKind;
 use crate::operation::sketch_text::{PlacedSide, PlacedText};
@@ -1215,13 +1216,40 @@ pub fn too_busy_for_regions(sketch: &Sketch) -> bool {
     false
 }
 
-/// [`build_profile`] while `sketch` is not [`too_busy_for_regions`].
+/// [`profile_with_texts`] while `sketch` is not [`too_busy_for_regions`].
 #[must_use]
-pub fn shown_profile(sketch_id: Uuid, sketch: &Sketch) -> Option<Profile> {
-    (!too_busy_for_regions(sketch)).then(|| build_profile(sketch_id, sketch))
+pub fn shown_profile(
+    sketch_id: Uuid,
+    sketch: &Sketch,
+    inputs: &dyn ProjectInputs,
+) -> Option<Profile> {
+    (!too_busy_for_regions(sketch)).then(|| profile_with_texts(sketch_id, sketch, inputs))
 }
 
-/// Builds deterministic curve fragments and regions, coincident curve spans collapsing into one fragment.
+/// [`build_profile`] with the letters of the texts of `sketch`.
+#[must_use]
+pub fn profile_with_texts(sketch_id: Uuid, sketch: &Sketch, inputs: &dyn ProjectInputs) -> Profile {
+    let texts = sketch
+        .entities
+        .iter()
+        .filter(|(id, entity)| {
+            matches!(entity, SketchEntity::Text(_)) && !sketch.construction.contains(id)
+        })
+        .filter_map(|(id, _)| {
+            Some(text_profile(
+                sketch_id,
+                *id,
+                sketch.placed_text(*id, inputs)?,
+            ))
+        })
+        .collect();
+    Profile {
+        texts,
+        ..build_profile(sketch_id, sketch)
+    }
+}
+
+/// Builds deterministic curve fragments and regions, coincident curve spans collapsing into one fragment. Leaves out the texts.
 #[must_use]
 pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
     let geoms: Vec<(Uuid, EntityGeom)> = sketch
@@ -1278,18 +1306,10 @@ pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
     let fragments = dedupe_coincident(fragments);
 
     let regions = assemble_regions(sketch_id, &fragments);
-    let texts = sketch
-        .entities
-        .iter()
-        .filter(|(id, entity)| {
-            matches!(entity, SketchEntity::Text(_)) && !sketch.construction.contains(id)
-        })
-        .filter_map(|(id, _)| Some(text_profile(sketch_id, *id, sketch.placed_text(*id)?)))
-        .collect();
     Profile {
         fragments,
         regions,
-        texts,
+        texts: Vec::new(),
     }
 }
 

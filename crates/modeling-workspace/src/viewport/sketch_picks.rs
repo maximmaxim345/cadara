@@ -6,6 +6,7 @@ use super::picking::{screen_ray, Ray};
 use super::shared::Shared;
 use super::sketch_mode::{cursor_on_plane, entity_strokes};
 use super::sketch_overlay::resolved_sketch;
+use modeling_module::inputs::{HeldFiles, ProjectInputs};
 use modeling_module::operation::sketch::{ResolvedFrame, Sketch, SketchEntity};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::profile::{shown_profile, Profile, RegionRef};
@@ -23,7 +24,17 @@ const POINT_PICK_PX: f32 = 10.0;
 pub struct VisibleSketch {
     pub step_id: Uuid,
     pub sketch: Sketch,
+    pub files: HeldFiles,
     pub frame: ResolvedFrame,
+    pub profile: Profile,
+}
+
+/// The regions of a shown sketch with what they were made from.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShownProfile {
+    pub step_id: Uuid,
+    pub sketch: Sketch,
+    pub files: HeldFiles,
     pub profile: Profile,
 }
 
@@ -32,7 +43,8 @@ pub(super) fn visible_sketches(
     session: &modeling_module::session_data::SessionData,
     steps: &[modeling_module::persistent_data::Step],
     model: &BuiltModel,
-    profiles: &mut Shared<Vec<(Uuid, Sketch, Profile)>>,
+    profiles: &mut Shared<Vec<ShownProfile>>,
+    inputs: &dyn ProjectInputs,
 ) -> Vec<VisibleSketch> {
     if session.active_sketch.is_some() {
         return Vec::new();
@@ -49,16 +61,20 @@ pub(super) fn visible_sketches(
                     .find(|(id, _)| *id == s.id)
                     .map(|(_, f)| f.clone())?;
                 let sketch = resolved_sketch(model, s, sk);
+                let files = HeldFiles::of(&sketch, inputs);
                 let profile = profiles
                     .iter()
-                    .find(|(id, cached, _)| *id == s.id && *cached == sketch)
+                    .find(|shown| {
+                        shown.step_id == s.id && shown.sketch == sketch && shown.files == files
+                    })
                     .map_or_else(
-                        || shown_profile(s.id, &sketch).unwrap_or_default(),
-                        |(_, _, p)| p.clone(),
+                        || shown_profile(s.id, &sketch, &files).unwrap_or_default(),
+                        |shown| shown.profile.clone(),
                     );
                 Some(VisibleSketch {
                     step_id: s.id,
                     sketch,
+                    files,
                     frame,
                     profile,
                 })
@@ -68,14 +84,19 @@ pub(super) fn visible_sketches(
         .collect();
     let cached = sketches
         .iter()
-        .map(|v| (&v.step_id, &v.sketch, &v.profile))
+        .map(|v| (&v.step_id, &v.sketch, &v.files, &v.profile))
         .eq(profiles
             .iter()
-            .map(|(id, sketch, profile)| (id, sketch, profile)));
+            .map(|p| (&p.step_id, &p.sketch, &p.files, &p.profile)));
     if !cached {
         *profiles = sketches
             .iter()
-            .map(|v| (v.step_id, v.sketch.clone(), v.profile.clone()))
+            .map(|v| ShownProfile {
+                step_id: v.step_id,
+                sketch: v.sketch.clone(),
+                files: v.files.clone(),
+                profile: v.profile.clone(),
+            })
             .collect();
     }
     sketches
@@ -214,7 +235,7 @@ pub fn curves_near<'a>(
     for visible in sketches {
         for (entity, _) in visible.sketch.entities.iter().filter(|(_, e)| keep(e)) {
             let mut best: Option<(f32, f32, (Uuid, Uuid))> = None;
-            for polyline in entity_strokes(&visible.sketch, *entity, &[], &[]) {
+            for polyline in entity_strokes(&visible.sketch, *entity, &[], &[], &visible.files) {
                 let points: Vec<glam::Vec3> =
                     polyline.iter().map(|p| world(&visible.frame, *p)).collect();
                 let screen: Vec<Option<glam::Vec2>> = points

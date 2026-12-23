@@ -3,6 +3,7 @@
 // Expected values come from the platform's math library, independent of `sketch_solver::math`.
 #![allow(clippy::disallowed_methods)]
 
+use modeling_module::inputs::NoProject;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::sketch::{
@@ -117,15 +118,20 @@ fn pieces_of(sketch: &Sketch, entity: Uuid) -> usize {
 }
 
 fn region_areas(sketch: &Sketch) -> Vec<f64> {
-    let mut areas: Vec<f64> = compute_regions(id(1000), sketch, &ResolvedFrame::world(Plane::XY))
-        .expect("the regions build")
-        .iter()
-        .map(|r| {
-            Shape::from_face(&r.face)
-                .area()
-                .expect("a flat face has an area")
-        })
-        .collect();
+    let mut areas: Vec<f64> = compute_regions(
+        id(1000),
+        sketch,
+        &ResolvedFrame::world(Plane::XY),
+        &NoProject,
+    )
+    .expect("the regions build")
+    .iter()
+    .map(|r| {
+        Shape::from_face(&r.face)
+            .area()
+            .expect("a flat face has an area")
+    })
+    .collect();
     areas.sort_by(f64::total_cmp);
     areas
 }

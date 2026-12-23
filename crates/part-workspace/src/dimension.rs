@@ -571,6 +571,7 @@ impl PartWorkspace {
             state.tools.dimension_drag.and_then(|d| Some((d.id, d.at?))),
             &covered,
             &state.tools.dimension_spots,
+            &**cx.view,
         )
     }
 

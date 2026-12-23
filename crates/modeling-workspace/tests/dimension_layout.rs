@@ -1,3 +1,4 @@
+use modeling_module::inputs::NoProject;
 use modeling_module::operation::sketch::{
     DimensionPlacement, DistanceAxis, Point2D, Sketch, SketchConstraint, SketchEntity, SketchPoint,
 };
@@ -35,6 +36,7 @@ fn layout(
         dragged,
         covered,
         kept,
+        &NoProject,
     )
 }
 
@@ -385,7 +387,18 @@ fn placed_values_keep_apart_at_the_height_they_draw() {
     let sketch = rectangles(1);
     let world_per_px = 0.2;
     let height = pill_height_px(true);
-    let placed = layout_sized(&sketch, &[], &[], world_per_px, &[], height, None, &[], &[]);
+    let placed = layout_sized(
+        &sketch,
+        &[],
+        &[],
+        world_per_px,
+        &[],
+        height,
+        None,
+        &[],
+        &[],
+        &NoProject,
+    );
     let (a, b) = (placed[0].at.unwrap(), placed[1].at.unwrap());
     let half = |px: f64| px / 2.0 * world_per_px;
     assert!(

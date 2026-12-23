@@ -4,6 +4,7 @@ mod common;
 
 use common::{add, rect_sketch};
 use modeling_module::expression::{Expression, Units};
+use modeling_module::inputs::NoProject;
 use modeling_module::number::Input;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{
@@ -15,7 +16,7 @@ use modeling_module::operation::sketch_text::{
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData};
-use modeling_module::profile::{build_profile, Profile, RegionRef};
+use modeling_module::profile::{profile_with_texts, Profile, RegionRef};
 use modeling_module::topo::name::TopoName;
 use module::DataSection;
 use occara::shape::Shape;
@@ -82,7 +83,7 @@ fn level(text: SketchText) -> Sketch {
 }
 
 fn profile(sketch: &Sketch) -> Profile {
-    build_profile(id(SKETCH), sketch)
+    profile_with_texts(id(SKETCH), sketch, &NoProject)
 }
 
 /// The pick a click at the middle of the first letter of text `of` makes.
@@ -192,7 +193,7 @@ fn set(change: TextChange) -> SketchChange {
 
 fn letters_area(sketch: &Sketch) -> f64 {
     let frame = modeling_module::operation::sketch::ResolvedFrame::world(Plane::XY);
-    modeling_module::operation::sketch::compute_regions(id(SKETCH), sketch, &frame)
+    modeling_module::operation::sketch::compute_regions(id(SKETCH), sketch, &frame, &NoProject)
         .expect("the letters are areas")
         .iter()
         .filter(|r| r.text == Some(TEXT))
@@ -563,7 +564,7 @@ fn a_height_follows_its_parameter() {
 
 #[test]
 fn a_letter_the_font_lacks_is_told() {
-    assert_eq!(text("a\u{2603}").missing(), ['\u{2603}']);
+    assert_eq!(text("a\u{2603}").missing(&NoProject), ['\u{2603}']);
 }
 
 fn row(direction: Uuid, count: u32, spacing: f64) -> PatternRow {

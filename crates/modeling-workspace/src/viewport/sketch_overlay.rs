@@ -1,4 +1,5 @@
 use computegraph::node;
+use modeling_module::inputs::{HeldFiles, ProjectInputs};
 use modeling_module::operation::sketch::{
     compute_regions, projection_points, ResolvedFrame, Sketch, SketchEntity,
 };
@@ -93,6 +94,8 @@ pub struct ActiveSketchDraw {
     pub definition: SketchDefinition,
     /// How the free points move, worked out once per sketch on the first [`ActiveSketchDraw::freedom`].
     freedom: Arc<OnceLock<SketchFreedom>>,
+    /// The files `sketch` reads.
+    pub files: HeldFiles,
     /// Projected entities and their points.
     pub projected: Vec<Uuid>,
 }
@@ -157,7 +160,7 @@ fn run(
         let Some(frame) = model.0.sketch_frames.iter().find(|(id, _)| *id == step.id) else {
             continue;
         };
-        match region_meshes(step.id, sk, &frame.1) {
+        match region_meshes(step.id, sk, &frame.1, &**project) {
             Some(meshes) => idle_regions.extend(meshes.into_iter().map(|mesh| (step.id, mesh))),
             None => regions_hidden.push(step.id),
         }
@@ -166,7 +169,7 @@ fn run(
         }
         idle_lone.extend(sk.lone_points().into_iter().map(|point| (step.id, point)));
         for (entity_id, _) in &sk.entities {
-            for polyline in entity_strokes(sk, *entity_id, &[], &[]) {
+            for polyline in entity_strokes(sk, *entity_id, &[], &[], &**project) {
                 idle_curve_ids.push((step.id, *entity_id));
                 idle_construction.push(sk.construction.contains(entity_id));
                 idle_curves.push(polyline.iter().map(|p| lifted(&frame.1, *p)).collect());
@@ -215,7 +218,7 @@ fn run(
     else {
         return idle(idle_curves);
     };
-    let active = ActiveSketchDraw::new(step, frame, sketch, &model.0, definition);
+    let active = ActiveSketchDraw::new(step, frame, sketch, &model.0, definition, &**project);
     SketchDrawData {
         regions_hidden: active
             .region_meshes
@@ -241,6 +244,7 @@ impl ActiveSketchDraw {
         stored: &Sketch,
         model: &BuiltModel,
         definition: &SketchDefinition,
+        inputs: &dyn ProjectInputs,
     ) -> Self {
         let step_id = step.id;
         let projected = stored
@@ -250,8 +254,9 @@ impl ActiveSketchDraw {
             .flat_map(|(id, _)| std::iter::once(*id).chain(projection_points(*id)))
             .collect();
         let sketch = resolved_sketch(model, step, stored);
+        let files = HeldFiles::of(&sketch, inputs);
         let started = web_time::Instant::now();
-        let region_meshes = region_meshes(step_id, &sketch, &frame);
+        let region_meshes = region_meshes(step_id, &sketch, &frame, &files);
         Self {
             step_id,
             region_meshes,
@@ -260,6 +265,7 @@ impl ActiveSketchDraw {
             freedom: Arc::default(),
             frame,
             sketch,
+            files,
             projected,
         }
     }
@@ -320,11 +326,16 @@ pub(super) fn resolved_sketch(
 }
 
 /// Shaded triangles of every enclosed region, none for a broken sketch, `None` for one [`too_busy_for_regions`].
-fn region_meshes(step_id: Uuid, sketch: &Sketch, frame: &ResolvedFrame) -> Option<Vec<RegionMesh>> {
+fn region_meshes(
+    step_id: Uuid,
+    sketch: &Sketch,
+    frame: &ResolvedFrame,
+    inputs: &dyn ProjectInputs,
+) -> Option<Vec<RegionMesh>> {
     if too_busy_for_regions(sketch) {
         return None;
     }
-    let regions = compute_regions(step_id, sketch, frame).unwrap_or_default();
+    let regions = compute_regions(step_id, sketch, frame, inputs).unwrap_or_default();
     let mut compound = occara::shape::Compound::builder();
     for region in &regions {
         compound.add(&occara::shape::Shape::from_face(&region.face));

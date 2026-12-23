@@ -1,5 +1,6 @@
 use computegraph::{node, Background};
 use model_mesh::mesh_cache::{MeshCache, SharedModel};
+use modeling_module::inputs::HeldFiles;
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::topo::name::SubshapeKind;
 use modeling_module::ModelingModule;
@@ -63,7 +64,7 @@ fn run(
     points.extend(sketch.datum_planes.iter().map(|q| (q[0] + q[2]) / 2.0));
     if let Some(active) = &sketch.sketch {
         let curves = active.sketch.entities.iter().flat_map(|(entity_id, _)| {
-            entity_strokes(&active.sketch, *entity_id, &[], &[])
+            entity_strokes(&active.sketch, *entity_id, &[], &[], &active.files)
                 .into_iter()
                 .flatten()
         });
@@ -442,7 +443,11 @@ pub fn run(
         persistent.steps(),
         &model.0,
         &mut state.view.sketch_profiles,
+        &**project,
     );
+    state.tools.sketch_files = active_sketch
+        .as_ref()
+        .map_or_default(|(_, sketch, _)| HeldFiles::of(sketch, &**project));
     let outer = session
         .draft
         .as_ref()
@@ -913,6 +918,7 @@ fn dimension_spots(
         state.tools.dimension_drag.and_then(|d| Some((d.id, d.at?))),
         &covered,
         &state.tools.dimension_spots,
+        &state.tools.sketch_files,
     )
     .into_iter()
     .filter_map(|placed| Some((placed.id, placed.spot?)))

@@ -1,6 +1,7 @@
 //! Pure sketch-mode logic: tessellation, plane math, snapping, tools.
 
 use modeling_module::free_curve::{sampled, Chain};
+use modeling_module::inputs::{NoProject, ProjectInputs};
 use modeling_module::operation::sketch::{Point2D, ResolvedFrame, Sketch, SketchEntity};
 use modeling_module::operation::sketch_solve::move_to;
 use modeling_module::operation::sketch_text::SketchText;
@@ -106,6 +107,7 @@ pub fn entity_strokes(
     id: Uuid,
     overrides: &[(Uuid, Point2D)],
     radii: &[(Uuid, f64)],
+    inputs: &dyn ProjectInputs,
 ) -> Vec<Vec<Point2D>> {
     sketch.text(id).map_or_else(
         || {
@@ -113,7 +115,7 @@ pub fn entity_strokes(
                 .into_iter()
                 .collect()
         },
-        |text| text_outlines(sketch, id, text, overrides).unwrap_or_default(),
+        |text| text_outlines(sketch, id, text, overrides, inputs).unwrap_or_default(),
     )
 }
 
@@ -140,6 +142,7 @@ fn text_outlines(
     id: Uuid,
     text: &SketchText,
     overrides: &[(Uuid, Point2D)],
+    inputs: &dyn ProjectInputs,
 ) -> Option<Vec<Vec<Point2D>>> {
     let SketchEntity::Line { start, end } = sketch.entity(text.on)? else {
         return None;
@@ -148,6 +151,7 @@ fn text_outlines(
         id,
         point_pos(sketch, start, overrides)?,
         point_pos(sketch, end, overrides)?,
+        inputs,
     )?;
     Some(placed.outlines(LETTER_SEGMENTS))
 }
@@ -258,7 +262,7 @@ pub(super) fn dist2d(a: Point2D, b: Point2D) -> f64 {
     (a.x - b.x).hypot(a.y - b.y)
 }
 
-/// Closest point on an entity's curve, `None` for dangling entities.
+/// Closest point on an entity's curve, `None` for dangling entities and texts.
 pub(super) fn closest_on_entity(
     sketch: &Sketch,
     entity: &SketchEntity,
@@ -308,11 +312,7 @@ pub(super) fn closest_on_entity(
             let chain = spline_chain(sketch, entity, &[])?;
             Some(chain.at(chain.nearest(cursor).0))
         }
-        // Which text it is only names the sides, which nothing asks for here.
-        SketchEntity::Text(text) => {
-            closest_on_letters(&text_outlines(sketch, Uuid::nil(), text, &[])?, cursor)
-        }
-        SketchEntity::Projected { .. } => None,
+        SketchEntity::Text(_) | SketchEntity::Projected { .. } => None,
     }
 }
 
@@ -373,7 +373,13 @@ fn centered_at(sketch: &Sketch, entity: &SketchEntity, at: Point2D, tolerance: f
 ///
 /// A rim nearer than its center wins over it outside the center's dot zone, wider for a `touch`, a drawn curve over a projected one as near, and a polygon's side near the cursor over its circle.
 #[must_use]
-pub fn snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64, touch: bool) -> Snap {
+pub fn snap(
+    sketch: &Sketch,
+    cursor: Point2D,
+    px_per_world: f64,
+    touch: bool,
+    inputs: &dyn ProjectInputs,
+) -> Snap {
     let px_per_world = px_per_world.max(1e-9);
     let point_radius = POINT_SNAP_PX / px_per_world;
     let best_point = sketch
@@ -399,21 +405,31 @@ pub fn snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64, touch: bool) ->
             None => Snap::Point(id, pos),
         };
     }
-    curve_snap(sketch, cursor, px_per_world)
+    curve_snap(sketch, cursor, px_per_world, inputs)
 }
 
 /// Snaps a cursor position to the nearest curve within its pixel radius, passing over points.
 ///
 /// A drawn curve wins over a projected one as near, a polygon's side near the cursor over its circle, and every curve over the letters of a text.
 #[must_use]
-pub fn curve_snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64) -> Snap {
+pub fn curve_snap(
+    sketch: &Sketch,
+    cursor: Point2D,
+    px_per_world: f64,
+    inputs: &dyn ProjectInputs,
+) -> Snap {
     let px_per_world = px_per_world.max(1e-9);
     let entity_radius = ENTITY_SNAP_PX / px_per_world;
     let mut near: Vec<(Uuid, Point2D, f64)> = sketch
         .entities
         .iter()
         .filter_map(|(id, e)| {
-            let p = closest_on_entity(sketch, e, cursor)?;
+            let p = match e {
+                SketchEntity::Text(text) => {
+                    closest_on_letters(&text_outlines(sketch, *id, text, &[], inputs)?, cursor)
+                }
+                _ => closest_on_entity(sketch, e, cursor),
+            }?;
             Some((*id, p, dist2d(cursor, p)))
         })
         .filter(|(_, _, d)| *d <= entity_radius)
@@ -498,8 +514,13 @@ pub(super) const LETTERS_MOVE: &str =
 
 /// Why Trim and Extend leave the text alone that lies nearest under `cursor`, `None` over every other curve.
 #[must_use]
-pub fn edit_refusal(tool: SketchTool, sketch: &Sketch, cursor: Cursor) -> Option<&'static str> {
-    let Snap::OnEntity(id, _) = curve_snap(sketch, cursor.pos, cursor.px_per_world) else {
+pub fn edit_refusal(
+    tool: SketchTool,
+    sketch: &Sketch,
+    cursor: Cursor,
+    inputs: &dyn ProjectInputs,
+) -> Option<&'static str> {
+    let Snap::OnEntity(id, _) = curve_snap(sketch, cursor.pos, cursor.px_per_world, inputs) else {
         return None;
     };
     let cuts = matches!(tool, SketchTool::Trim | SketchTool::Extend);
@@ -1807,7 +1828,8 @@ pub fn tool_hover(
                 } else {
                     PreviewLine::Curve
                 };
-                entity_strokes(drawn, id, &[], &[])
+                // No shape a tool draws holds letters.
+                entity_strokes(drawn, id, &[], &[], &NoProject)
                     .into_iter()
                     .map(move |stroke| (line, stroke))
             })

@@ -105,12 +105,13 @@ fn region_anchor(
     sketch_frames: &[(uuid::Uuid, ResolvedFrame)],
 ) -> Option<(Vec3, Vec3)> {
     let (sketch, region) = state.view.picked_regions.last()?;
-    let (_, _, profile) = state
+    let shown = state
         .view
         .sketch_profiles
         .iter()
-        .find(|(id, ..)| id == sketch)?;
-    let probe = profile
+        .find(|shown| shown.step_id == *sketch)?;
+    let probe = shown
+        .profile
         .covered_by(region)
         .first()
         .map_or(region.probe, |r| r.probe);

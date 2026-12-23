@@ -229,7 +229,7 @@ impl PartWorkspace {
         let size = |fraction| Self::body_fraction(cx, fraction);
         match operation {
             ModelingOperation::Extrude(extrude) => {
-                modeling_module::tool::extrude::start(extrude, Self::tool(cx).steps());
+                modeling_module::tool::extrude::start(extrude, Self::tool(cx).steps(), &**cx.view);
             }
             ModelingOperation::Revolve(revolve) => {
                 if let Some((sketch_id, _)) = &last_sketch {

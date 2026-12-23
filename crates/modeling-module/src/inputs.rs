@@ -1,5 +1,6 @@
 //! What a walk reads from the rest of its project.
 
+use crate::operation::sketch::Sketch;
 use crate::persistent_data::Step;
 use serde::{Deserialize, Serialize};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -75,6 +76,41 @@ pub struct NoProject;
 impl ProjectInputs for NoProject {}
 
 impl ProjectInputs for project::ProjectView {
+    fn attachment(&self, id: project::AttachmentId) -> Option<Arc<project::Attachment>> {
+        Self::attachment(self, id).cloned()
+    }
+}
+
+/// The files a sketch reads, kept to draw it away from its project. Equal while the project holds the same ones.
+#[derive(Debug, Clone, Default)]
+pub struct HeldFiles(Vec<(project::AttachmentId, Arc<project::Attachment>)>);
+
+impl HeldFiles {
+    /// What `sketch` reads from `inputs`, nothing yet.
+    #[must_use]
+    pub fn of(_sketch: &Sketch, _inputs: &dyn ProjectInputs) -> Self {
+        Self::default()
+    }
+}
+
+impl PartialEq for HeldFiles {
+    fn eq(&self, other: &Self) -> bool {
+        let ids = |files: &Self| files.0.iter().map(|(id, _)| *id).collect::<Vec<_>>();
+        ids(self) == ids(other)
+    }
+}
+
+impl Eq for HeldFiles {}
+
+impl ProjectInputs for HeldFiles {
+    fn attachment(&self, id: project::AttachmentId) -> Option<Arc<project::Attachment>> {
+        let (_, file) = self.0.iter().find(|(held, _)| *held == id)?;
+        Some(Arc::clone(file))
+    }
+}
+
+/// Notes what it reads, so a viewport node runs again once a file it missed arrives.
+impl ProjectInputs for project::TrackedProjectView {
     fn attachment(&self, id: project::AttachmentId) -> Option<Arc<project::Attachment>> {
         Self::attachment(self, id).cloned()
     }

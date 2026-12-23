@@ -77,7 +77,7 @@ impl WalkState<'_> {
         let sketch = &self.resolve_projected_edges(step_id, sketch, &frame, solve);
         // A failed region build still outputs the sketch, so the drawn
         // curves stay visible while the user repairs them.
-        let regions = match compute_regions(step_id, sketch, &frame) {
+        let regions = match compute_regions(step_id, sketch, &frame, self.sources) {
             Ok(regions) => regions,
             Err(e) => {
                 self.fail(step_id, SketchError::Regions(e));

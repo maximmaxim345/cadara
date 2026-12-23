@@ -245,6 +245,7 @@ fn overlay_line_list(
             *id,
             &state.tools.drag_preview,
             &state.tools.drag_radii,
+            &active.files,
         );
         let stroke = entity_stroke(active, state, *id);
         let width = if state.tools.show_free && stroke == Stroke::Free {
@@ -566,6 +567,7 @@ fn dimension_strokes(
         state.tools.dimension_drag.and_then(|d| Some((d.id, d.at?))),
         covered,
         &state.tools.dimension_spots,
+        &active.files,
     );
     let covered = &with_values(covered, &values, f64::from(world_per_px), state);
     let mut out: Vec<(Stroke, Vec<Segment>)> = values

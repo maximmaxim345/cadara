@@ -1,11 +1,12 @@
 use crate::free_curve::{Cubic, FixedCurve};
+use crate::inputs::ProjectInputs;
 use crate::operation::sketch_fillet::{CornerShape, SketchFillet};
 use crate::operation::sketch_pattern::{PatternKind, SketchPattern};
 use crate::operation::sketch_polygon::{PolygonPart, SketchPolygon};
 use crate::operation::sketch_spline::SplinePoint;
 use crate::operation::sketch_text::{SketchText, TextChange};
 use crate::oval::{Oval, OvalPart};
-use crate::profile::{build_profile, FragmentCurve, Profile, ProfileLoop};
+use crate::profile::{build_profile, profile_with_texts, FragmentCurve, Profile, ProfileLoop};
 use crate::topo::name::{CurveFragmentKey, FragmentStart, RegionKey, SubshapeKind, TopoRef};
 use nalgebra::{Point3, Vector3};
 use occara::geom::{Direction, Point, Transformable, Transformation};
@@ -2344,8 +2345,9 @@ pub fn compute_regions(
     sketch_id: Uuid,
     sketch: &Sketch,
     frame: &ResolvedFrame,
+    inputs: &dyn ProjectInputs,
 ) -> Result<Vec<SketchRegion>, ComputeRegionsError> {
-    let profile = build_profile(sketch_id, sketch);
+    let profile = profile_with_texts(sketch_id, sketch, inputs);
     std::iter::once(&profile)
         .chain(profile.texts.iter().map(|text| &text.letters))
         .flat_map(|part| part.regions.iter().map(move |region| (part, region)))

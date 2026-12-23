@@ -17,6 +17,7 @@ use crate::{Cx, Message, PartWorkspace, ViewCx};
 use icara::suggestion_bar::{PickChip, PickState};
 use icara::Icon;
 use modeling_module::body::{BodyId, PartId};
+use modeling_module::inputs::ProjectInputs;
 use modeling_module::operation::extrude::RegionSelection;
 use modeling_module::operation::pattern::{Axis, AxisRef, Pattern};
 use modeling_module::operation::sketch::{
@@ -398,6 +399,7 @@ impl PartWorkspace {
                 &state.tools.sketch_selection,
                 used,
                 state.tools.show_free,
+                &**cx.view,
             );
             return Some((label, candidates));
         }
@@ -826,7 +828,7 @@ impl PartWorkspace {
                 let Some((sketch, shown)) = Self::active_sketch(&cx.read()) else {
                     return iced::Task::none();
                 };
-                let regions = closed_regions(sketch, &shown);
+                let regions = closed_regions(sketch, &shown, &**cx.view);
                 let task = self.handle(cx, Message::Step(StepMessage::AcceptStep));
                 if Self::session(&cx.read()).active_sketch.is_none() && !regions.is_empty() {
                     self.add_step(
@@ -899,7 +901,7 @@ fn region_candidates(cx: &ViewCx<'_>, state: &ModelingViewportState) -> Vec<Cand
     let mut candidates = vec![Candidate::Tool(StepKind::Extrude, "Extrude")];
     if let (Some(sketch), true) = (sketch, one_sketch) {
         let line = PartWorkspace::step(cx, sketch).and_then(|step| match &step.operation {
-            ModelingOperation::Sketch(shown) => revolve_line(shown),
+            ModelingOperation::Sketch(shown) => revolve_line(shown, &**cx.view),
             _ => None,
         });
         if let Some(line) = line {
@@ -935,7 +937,7 @@ fn curve_candidates(state: &ModelingViewportState) -> Vec<Candidate> {
 }
 
 /// The first construction line of `sketch`, else its first line with the whole sketch on one side.
-fn revolve_line(sketch: &Sketch) -> Option<Uuid> {
+fn revolve_line(sketch: &Sketch, inputs: &dyn ProjectInputs) -> Option<Uuid> {
     let lines: Vec<(Uuid, [f64; 2], [f64; 2])> = sketch
         .entities
         .iter()
@@ -955,12 +957,12 @@ fn revolve_line(sketch: &Sketch) -> Option<Uuid> {
     }
     lines
         .iter()
-        .find(|(_, a, b)| one_side(sketch, *a, *b))
+        .find(|(_, a, b)| one_side(sketch, *a, *b, inputs))
         .map(|(id, ..)| *id)
 }
 
 /// Whether every point and circle of `sketch` lies on one side of the line through `a` and `b`.
-fn one_side(sketch: &Sketch, a: [f64; 2], b: [f64; 2]) -> bool {
+fn one_side(sketch: &Sketch, a: [f64; 2], b: [f64; 2], inputs: &dyn ProjectInputs) -> bool {
     let along = [b[0] - a[0], b[1] - a[1]];
     let length = along[0].hypot(along[1]);
     if length <= 1e-9 {
@@ -991,7 +993,9 @@ fn one_side(sketch: &Sketch, a: [f64; 2], b: [f64; 2]) -> bool {
             | SketchEntity::Spline { .. }
             | SketchEntity::Curve(_)
             | SketchEntity::Text(_) => {
-                let sides = entity_strokes(sketch, *id, &[], &[]).into_iter().flatten();
+                let sides = entity_strokes(sketch, *id, &[], &[], inputs)
+                    .into_iter()
+                    .flatten();
                 extents.extend(sides.map(|p| {
                     let s = side([p.x, p.y]);
                     (s, s)
@@ -1011,8 +1015,8 @@ fn one_side(sketch: &Sketch, a: [f64; 2], b: [f64; 2]) -> bool {
 }
 
 /// The filled regions of `sketch`, for an extrude of all of it that keeps its holes.
-fn closed_regions(id: Uuid, sketch: &Sketch) -> Vec<RegionRef> {
-    let Some(profile) = modeling_module::profile::shown_profile(id, sketch) else {
+fn closed_regions(id: Uuid, sketch: &Sketch, inputs: &dyn ProjectInputs) -> Vec<RegionRef> {
+    let Some(profile) = modeling_module::profile::shown_profile(id, sketch, inputs) else {
         return Vec::new();
     };
     profile.drawn_filled_regions(sketch).into_iter().fold(
@@ -1077,6 +1081,7 @@ fn sketch_candidates(
     selection: &[SketchPick],
     used: bool,
     shown: bool,
+    inputs: &dyn ProjectInputs,
 ) -> (String, Vec<Candidate>) {
     use ConstraintKind as K;
     if selection.is_empty() {
@@ -1094,7 +1099,7 @@ fn sketch_candidates(
             _ => "Over defined".into(),
         };
         let closed = !used
-            && modeling_module::profile::shown_profile(Uuid::nil(), sketch)
+            && modeling_module::profile::shown_profile(Uuid::nil(), sketch, inputs)
                 .is_some_and(|profile| profile.all_regions().next().is_some());
         let free = !shown
             && solved.status == SolveStatus::Converged
