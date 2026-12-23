@@ -237,3 +237,28 @@ fn a_window_resized_during_a_press_leaves_the_cross_under_the_finger() {
     assert!(shell.shows_text("Jig"), "the typed tag is not added");
     assert!(!shell.shows_text("PLA"), "the press missed the cross");
 }
+
+#[test]
+fn the_arrow_keys_reach_the_cross_of_a_tag_and_space_takes_it_off() {
+    let mut shell = on_the_page_of("Vase");
+    tag(&mut shell, &["PLA", "Gift"]);
+    let mut seen = Vec::new();
+    'parts: for _ in 0..10 {
+        shell.ui_key("Tab");
+        for _ in 0..20 {
+            let ring = shell.ui_ring();
+            if ring.as_deref() == Some("Remove Gift") {
+                break 'parts;
+            }
+            let ends = seen.last() == Some(&ring);
+            seen.push(ring);
+            if ends {
+                break;
+            }
+            shell.ui_key("ArrowRight");
+        }
+    }
+    assert_eq!(shell.ui_ring().as_deref(), Some("Remove Gift"), "{seen:?}");
+    shell.ui_key("Space");
+    assert!(!shell.shows_text("Gift") && shell.shows_text("PLA"));
+}

@@ -403,6 +403,7 @@ pub struct GlyphButton<Message> {
     selected: bool,
     alert: bool,
     muted: bool,
+    name: String,
     on_press: Option<Message>,
 }
 
@@ -425,11 +426,19 @@ pub const fn glyph_button<Message>(glyph: Icon, on_press: Option<Message>) -> Gl
         selected: false,
         alert: false,
         muted: false,
+        name: String::new(),
         on_press,
     }
 }
 
 impl<Message> GlyphButton<Message> {
+    /// Names the button for the keyboard, which doesn't reach it without a name.
+    #[must_use]
+    pub fn name(mut self, name: impl Into<String>) -> Self {
+        self.name = name.into();
+        self
+    }
+
     #[must_use]
     pub const fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
@@ -458,6 +467,7 @@ impl<'a, Message: Clone + 'a> From<GlyphButton<Message>> for Element<'a, Message
             selected,
             alert,
             muted,
+            name,
             on_press,
         } = glyph;
         button(inline_icon(glyph, 16.0))
@@ -486,6 +496,7 @@ impl<'a, Message: Clone + 'a> From<GlyphButton<Message>> for Element<'a, Message
                 }
             })
             .padding([1, 4])
+            .name(name)
             .on_press_maybe(on_press)
             .into()
     }

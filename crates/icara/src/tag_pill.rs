@@ -37,13 +37,12 @@ pub fn removable_tag<'a, Message: Clone + 'a>(
     tag: impl Into<String>,
     on_remove: Message,
 ) -> Element<'a, Message> {
+    let tag = tag.into();
+    let cross = crate::glyph_button(Icon::Close, Some(on_remove)).name(format!("Remove {tag}"));
     outlined(
-        row![
-            crate::ellipsized(tag, TEXT_BODY, MAX_WIDTH),
-            crate::glyph_button(Icon::Close, Some(on_remove)),
-        ]
-        .spacing(2)
-        .align_y(iced::Alignment::Center),
+        row![crate::ellipsized(tag, TEXT_BODY, MAX_WIDTH), cross]
+            .spacing(2)
+            .align_y(iced::Alignment::Center),
         iced::Padding::from([density::padding(2.0, CROSS), 4.0]).left(10.0),
     )
 }

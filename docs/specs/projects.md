@@ -374,6 +374,8 @@ Tab and F6 go from part to part in `ux-core.md` 6.4.
   Space its menu, F2 and Delete work on the selected row, also after a click.
 - On the name of a collection or project in the heading Enter or F2 renames it
   and Space opens its menu.
+- In the `Project` panel the arrows reach the cross of each tag, and Space or
+  Enter takes the tag off.
 - Tab leaves the filter and search fields. Out of the header's `Search` it, or
   F6, also clears the text, which closes the results. It closes the recent
   documents like a menu. A name being typed keeps the caret until Enter or Esc.
