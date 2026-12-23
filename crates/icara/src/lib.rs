@@ -37,6 +37,7 @@ pub mod overflow;
 pub mod panel;
 pub mod pointer;
 mod press_tip;
+mod rows_in_view;
 pub mod scroll_lock;
 pub mod search;
 mod select_on_focus;
@@ -96,6 +97,7 @@ pub use panel::{
     alert_caption, caption, collapsible_panel, dialog_footer, error_banner, folded_panel,
     footed_panel, hairline, heading, lone_footer, notice_banner, panel,
 };
+pub use rows_in_view::rows_in_view;
 pub use scroll_lock::scroll_lock;
 pub use search::{
     breadcrumb, results_dropdown, results_list, search_field, SearchField, SearchResult,
