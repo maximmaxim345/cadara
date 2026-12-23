@@ -447,6 +447,42 @@
                         "length": "Centimeter"
                       }
                     }
+                  ],
+                  [
+                    {
+                      "Number": "LipHeight"
+                    },
+                    {
+                      "text": "70d93bdd8cbe14849095c00b358e53d448af4e136b62e02ec9ab17c309a90e4d",
+                      "units": {
+                        "angle": "Radian",
+                        "length": "Centimeter"
+                      }
+                    }
+                  ],
+                  [
+                    {
+                      "Number": "LipThickness"
+                    },
+                    {
+                      "text": "2f3dc8ba6be601ea04caa02fd557c9c36e7daffe5904f295b060e9a265472233",
+                      "units": {
+                        "angle": "Degree",
+                        "length": "Inch"
+                      }
+                    }
+                  ],
+                  [
+                    {
+                      "Number": "Gap"
+                    },
+                    {
+                      "text": "1217b6c47f504f73175f03cc9e3422a32b5eb0a4b0b07d5a188f38336a029e1a",
+                      "units": {
+                        "angle": "Radian",
+                        "length": "Millimeter"
+                      }
+                    }
                   ]
                 ],
                 "id": "cfb418ca-8700-4849-6941-a4902e277a99",
@@ -4480,6 +4516,123 @@
                   }
                 },
                 "part_number": null,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "b6fd83c2-a6a1-3ea7-bff9-8456c643351a",
+                "name": "be7dfce7515479407e13852ddba8cc743f48c25f638a277f67111ef46eaefd2a",
+                "operation": {
+                  "Lid": {
+                    "gap": 2.25,
+                    "lip_height": 10.0,
+                    "lip_thickness": 3.0,
+                    "rim": {
+                      "adjacency": [
+                        {
+                          "kind": "Face",
+                          "parents": [],
+                          "step": "d484828c-7a87-5840-0bd2-f69fa54c46f0",
+                          "tag": "ChamferFace"
+                        }
+                      ],
+                      "fingerprint": {
+                        "centroid": [
+                          10.0,
+                          2.75,
+                          9.25
+                        ],
+                        "geometry": "Point",
+                        "size": 6.5
+                      },
+                      "name": {
+                        "kind": "Edge",
+                        "parents": [
+                          {
+                            "kind": "Vertex",
+                            "parents": [],
+                            "step": "569d6610-9ff6-a0e2-6da0-e5fffd3b3523",
+                            "tag": {
+                              "HoleFloor": {
+                                "center": 2,
+                                "section": 3
+                              }
+                            }
+                          }
+                        ],
+                        "step": "f8ddc4b4-0b5b-c88c-e662-4a097494dc1d",
+                        "tag": {
+                          "SweepSide": {
+                            "path": {
+                              "entity": "a184641d-0975-dc87-b82e-61b8387cf6fe",
+                              "start": {
+                                "Cut": {
+                                  "by": "810d5395-11f3-a4b2-37b9-69166d592f7b",
+                                  "nth": 1
+                                }
+                              }
+                            },
+                            "profile": {
+                              "entity": "65cc8c51-932c-ef9a-933e-fecc474810c5",
+                              "start": "Own"
+                            }
+                          }
+                        }
+                      },
+                      "selector": {
+                        "Fragment": {
+                          "index": 3
+                        }
+                      }
+                    },
+                    "thickness": 5.75
+                  }
+                },
+                "part_number": 2,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "dab1b066-f3ac-a956-c4fa-94598b436584",
+                "name": "e39d0bd53faa8b3ed80954ce30714305bf818399eedae8104c36025a2d9cdb0a",
+                "operation": {
+                  "Combine": {
+                    "keep_tools": false,
+                    "mode": "Join",
+                    "target": {
+                      "index": 3,
+                      "seed": {
+                        "kind": "Edge",
+                        "parents": [],
+                        "step": "bbf604da-5663-cf64-528f-932aa02451fa",
+                        "tag": {
+                          "HoleFloor": {
+                            "center": 2,
+                            "section": 2
+                          }
+                        }
+                      },
+                      "step": "8429225c-e611-b9d1-56e5-a2f0714dcee2"
+                    },
+                    "tools": [
+                      {
+                        "index": 3,
+                        "seed": {
+                          "kind": "Face",
+                          "parents": [],
+                          "step": "1d4aeee7-654d-72b5-1c83-83519cade510",
+                          "tag": {
+                            "Lid": {
+                              "part": "Ceiling"
+                            }
+                          }
+                        },
+                        "step": "1337fcdc-c23a-236a-95d0-5ee52a03cdac"
+                      }
+                    ]
+                  }
+                },
+                "part_number": 3,
                 "suppressed": false
               }
             ],
