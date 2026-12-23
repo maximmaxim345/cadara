@@ -858,6 +858,31 @@ fn a_drag_past_the_edge_of_a_phone_gets_faster_the_further_out_it_is() {
 }
 
 #[test]
+fn the_legend_stands_in_the_top_row_where_it_has_room() {
+    let _serial = serial();
+    let mut shell = part_with_a_draft();
+    shell.resize(1280.0, 800.0);
+    shell.msg("newassembly");
+    shell.workspace_msg("insertsrc:0");
+    shell.workspace_msg("accept");
+    shell.msg("tab:1");
+    shell.workspace_msg("cancel");
+    add_datum(&mut shell);
+    shell.msg("tab:2");
+    shell.msg("history");
+    let legend = shell.text_bounds("Used parts").expect("the legend");
+    let leave = leave_button(&shell);
+    assert!(
+        (legend.center_y() - leave.center_y()).abs() < 2.0 && legend.x < leave.x,
+        "{legend:?} {leave:?}"
+    );
+    shell.resize(610.0, 900.0);
+    assert!(!shell.shows_text("Used parts"), "the description needs it");
+    shell.resize(390.0, 844.0);
+    assert!(!shell.shows_text("Used parts"), "on Phone");
+}
+
+#[test]
 fn a_phone_held_sideways_keeps_the_timeline_beside_a_sheet() {
     let _serial = serial();
     let mut shell = part_with_a_draft();

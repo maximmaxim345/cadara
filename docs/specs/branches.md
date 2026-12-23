@@ -99,8 +99,9 @@ names the open point.
 ```
 
 - The timeline of `history.md` gets a bottom row in every project, with
-  `Branch from here` (section 4) and the legend moved to its right end
-  (hidden on Phone). So a project with only `Main` starts its first branch
+  `Branch from here` (section 4) and the legend at its right end, moved
+  there from the right of the top row (`history.md` section 2) and still
+  hidden on Phone. So a project with only `Main` starts its first branch
   the way it starts every other. Once the project has more than one
   branch, the row also holds the branch menu, `All branches`, `Switch
   project` and `Review merge…`.

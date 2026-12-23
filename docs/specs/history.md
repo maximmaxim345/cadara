@@ -112,11 +112,10 @@ proposal: where the text below depends on one, it names the open point.
 
 ```
  ┌──────────────────────────────────────────────────────────────────────┐
- │ Leg · Length 680 to 720 mm                         [‹] [›]  Back to  │
+ │ Leg · Length 680 to 720 mm  ● Table   ○ Used parts  [‹] [›]  Back to │
  │ 17 Dec, 10:38 · Change 14 of 32                             present  │
  │ ──●────○──●──||||||──○───●──────○──┃──●──||||──○──●───────────○──●── │
  │ 16 Dec               17 Dec             18 Dec               Present │
- │ ● Table   ○ Used parts                                               │
  └──────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -201,9 +200,11 @@ proposal: where the text below depends on one, it names the open point.
     once it comes into view or the pointer rests on it.
 - Under the line, the dates ("Today", "Yesterday", "Tue 15 Dec", in another
   year "15 Dec 2025"), the time where work went on after a pause and at each
-  mark as the user zooms in, and `Present` at the last mark. A legend names the marks: a black dot with
-  the document's name, and a grey dot "Used parts" in a document that has
-  grey marks.
+  mark as the user zooms in, and `Present` at the last mark.
+- At the right of the top row, before the buttons, a legend names the marks:
+  a black dot with the document's name, cut short past 120 px, and a grey
+  dot "Used parts" in a document that has grey marks. It hides where it would
+  leave the description less than 220 px, and on Phone (section 8).
 - A mouse pointer resting on a mark shows its description and time as a
   tip.
 

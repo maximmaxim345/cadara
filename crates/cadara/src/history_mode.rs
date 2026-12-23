@@ -39,8 +39,12 @@ const IN_PLACE: &str = "Go back to the assembly first";
 const PAD: f32 = 12.0;
 /// Height of the timeline's top row.
 const TOP_ROW: f32 = 46.0;
-/// Height of the legend under the line.
-const LEGEND: f32 = 18.0;
+/// Gap between the parts of the top row.
+const TOP_GAP: f32 = 10.0;
+/// Most width of the document's name in the legend.
+const LEGEND_NAME: f32 = 120.0;
+/// Least width of the description beside the legend, which hides below it.
+const WORDS_LEAST: f32 = 220.0;
 /// Width the buttons of the top row take on the right, `Tools` not counted.
 const BUTTONS: f32 = 222.0;
 /// Width `Tools` takes in the top row.
@@ -693,8 +697,7 @@ fn padding(page: Page) -> iced::Padding {
 pub fn height(page: Page) -> f32 {
     let below = match (page.class, page.landscape) {
         (SizeClass::Phone, true) => timeline::LOW_HEIGHT,
-        (SizeClass::Phone, false) => timeline::HEIGHT,
-        _ => timeline::HEIGHT + LEGEND,
+        _ => timeline::HEIGHT,
     };
     collapsed_height(page) + below
 }
@@ -1229,11 +1232,8 @@ impl App {
             today: Local::now(),
         }
         .view(|event| Message::History(HistoryMessage::Timeline(event)));
-        let legend = (page.class != SizeClass::Phone).then(|| self.legend(history));
         let room = 2.0f32.mul_add(-PAD, span(page).1);
-        let body = column![Self::top_row(page, history, room), line]
-            .push(legend)
-            .spacing(0);
+        let body = column![self.top_row(page, history, room), line];
         let (left, width) = span(page);
         if page.small() {
             let sheet = icara::shield(
@@ -1276,16 +1276,21 @@ impl App {
         let history = self.shown_history()?;
         let room = 2.0f32.mul_add(-PAD, page.window.width) - sheet;
         Some(icara::shield(
-            container(Self::top_row(page, history, room))
+            container(self.top_row(page, history, room))
                 .padding(padding(page))
                 .width(Fill)
                 .style(icara::theme::panel_style),
         ))
     }
 
-    /// What the selected change did with its time and number, and the buttons, in a row `room` px
-    /// wide.
-    fn top_row(page: Page, history: &HistoryMode, room: f32) -> iced::Element<'_, Message> {
+    /// What the selected change did with its time and number, the legend and the buttons, in a
+    /// row `room` px wide.
+    fn top_row<'a>(
+        &'a self,
+        page: Page,
+        history: &'a HistoryMode,
+        room: f32,
+    ) -> iced::Element<'a, Message> {
         let point = &history.points[history.selected];
         let phone = page.class == SizeClass::Phone;
         let at_present = history.selected == history.present();
@@ -1306,6 +1311,11 @@ impl App {
             (false, false) => room - BUTTONS,
         }
         .max(40.0);
+        let (legend, room) = if phone {
+            (None, room)
+        } else {
+            self.legend(history, room)
+        };
         let words = column![
             icara::ellipsized_heading(point.words.label.clone(), TEXT_HEADING, room),
             icara::ellipsized(place.join(" · "), TEXT_SMALL, room),
@@ -1353,34 +1363,48 @@ impl App {
                 .into();
         }
         row![words]
+            .push(legend)
             .push(tools)
             .push(steps)
             .push(leave)
-            .spacing(10)
+            .spacing(TOP_GAP)
             .align_y(iced::Alignment::Center)
             .height(top_row_height(page))
             .into()
     }
 
-    /// The marks named: a black dot with the document's name, a grey one "Used parts".
-    fn legend<'a>(&'a self, history: &'a HistoryMode) -> iced::Element<'a, Message> {
+    /// The marks named: a black dot with the document's name, a grey one "Used parts", and what
+    /// they leave the description of its `room` px. `None` where that is too little.
+    fn legend<'a>(
+        &self,
+        history: &HistoryMode,
+        room: f32,
+    ) -> (Option<iced::Element<'a, Message>>, f32) {
+        const GAP: f32 = 4.0;
+        const BETWEEN: f32 = 16.0;
         let used = history
             .points
             .iter()
             .any(|point| point.kind == timeline::Kind::Used);
-        let entry = |glyph: &'static str, label: String, color| {
-            row![
+        let entry = |glyph: &'static str, label: &str, color| {
+            let label = icara::cut_to_width(label, TEXT_SMALL, LEGEND_NAME);
+            let width = [glyph, &label].map(|part| icara::text_width(part, TEXT_SMALL));
+            let entry = row![
                 text(glyph).size(TEXT_SMALL).color(color),
                 text(label).size(TEXT_SMALL).color(DIMMED_INK),
             ]
-            .spacing(4)
+            .spacing(GAP);
+            (entry, width[0] + GAP + width[1])
         };
-        row![entry("●", self.document_name(), INK)]
-            .push(used.then(|| entry("○", "Used parts".into(), DIMMED_INK)))
-            .spacing(16)
-            .height(LEGEND)
-            .align_y(iced::Alignment::End)
-            .into()
+        let (own, own_width) = entry("●", &self.document_name(), INK);
+        let used = used.then(|| entry("○", "Used parts", DIMMED_INK));
+        let used_width = used.as_ref().map_or(0.0, |(_, width)| BETWEEN + width);
+        let left = room - own_width - used_width - TOP_GAP;
+        if left < WORDS_LEAST {
+            return (None, room);
+        }
+        let legend = row![own].push(used.map(|(used, _)| used)).spacing(BETWEEN);
+        (Some(legend.into()), left)
     }
 
     /// The tag naming the point on screen at the top left of the view.
