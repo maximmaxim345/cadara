@@ -35,7 +35,7 @@ use modeling_workspace::viewport::state::ModelingViewportState;
 
 impl PartWorkspace {
     /// Keeps the picks of the selected step's `n`-th warning with Looks right, as one undo step.
-    pub(crate) fn accept_repair(&self, cx: &mut Cx<'_>, n: usize) {
+    pub(crate) fn accept_repair(&mut self, cx: &mut Cx<'_>, n: usize) {
         let Some(step_id) = self.selected_step else {
             return;
         };
@@ -59,6 +59,10 @@ impl PartWorkspace {
                 data.apply_session(SessionChange::CheckpointDraft, cb);
                 data.apply_session(SessionChange::EditDraft(tx), cb);
             });
+            // The view still holds the old pick, which the next click would write back.
+            if let Some(field) = self.active_field {
+                self.activate_field(cx, field);
+            }
         } else if Self::draft(&cx.read()).is_none() {
             Self::commit_tx(cx, tx);
         }
