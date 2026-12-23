@@ -131,6 +131,16 @@ Builds on: the CRDT log of the `project` crate, attachments
     ellipses (`docs/specs/sketch-offset.md`). What is saved is the same
     pattern, but an older build makes no copy of such a source. Args and
     drafts of older versions read unchanged.
+  - 10, Part module: a text may use a font file attached to the project
+    (`SketchFont::File`), stand on an arc or a spline and be turned to its
+    other side (`SketchText::turned`, left out while false, and
+    `TextChange::Turned`) (`docs/specs/sketch-text.md`). A text not turned
+    runs the way its curve is stored and stands on the left of it: a line
+    from its start to its end, an arc counterclockwise and so on the inside,
+    a spline from its first point on. A turned one runs the other way and
+    stands on the right. The build only reads the field, it never works the
+    side out from where the curve lies. Args and drafts of older versions
+    read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -533,6 +543,9 @@ promise covers more than the bytes:
   does, and `distance` is the perspective distance at a 60 degree
   vertical lens (`camera::SAVED_FOV`), whatever lens the view draws with,
   that shows as much as the orthographic view.
+- What a letter and a text may ask of a font (`LETTER` and `TEXT` in
+  `crates/sketch-text/src/work.rs`): a lower limit takes letters out of saved
+  parts.
 - Numbers: a value written reads back bit for bit, which `serde_json`
   does only with its `float_roundtrip` feature.
 
@@ -571,10 +584,11 @@ message:
   with its value (`settled-sketch`), the same for a sketch angle
   (`settled-angle`), sketch offsets of a rectangle by
   a parameter, a circle and a slot (`sketch-offset`),
-  offsets of splines and an ellipse (`sketch-offset-curves`) and four assemblies whose
+  offsets of splines and an ellipse (`sketch-offset-curves`), four assemblies whose
   joints close a loop, two that have to be solved (`four-bar`,
   `slider-crank`), one that already holds (`door-on-two-hinges`) and one
-  that can't hold (`joint-conflict`), all in
+  that can't hold (`joint-conflict`), and a text over an arc on its other side
+  and one along a spline (`text-on-curves`), all in
   `tests/data/baselines/`, read
   as Import reads them and build every step of every part (error, warnings,
   bodies, solids, faces, edges, vertices, volume, bounds) and every

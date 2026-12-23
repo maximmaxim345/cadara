@@ -836,6 +836,7 @@ count removes (`drops`) (`debug dump polygons:`).
 Texts: `msg tool:text` arms the Text tool and a click opens the dialog.
 `msg text:<words>` types into its text field, `msg value:height=<text>` into
 Height, `msg textfont:<sans|serif|stencil|mono>`,
+`msg openfont:<path>` with the font file at `path`, `msg textturn`,
 `msg textalign:<left|center|right>` and `msg textstands:<on|middle|under>`
 press the choices, and `msg edittext:<n>` opens the dialog of the n-th text
 (from 0). `dump` logs the texts and the open dialog's blocker and missing

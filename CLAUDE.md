@@ -151,7 +151,7 @@ The project is organized as a Cargo workspace with the following key crates:
 - **`modeling-workspace`**: The modeling viewport plugin (rendering, picking, camera, manipulators) the Part workspace draws with
 - **`icara`**: Widget library and design language of the UI (light paper theme, outlined floating panels, serif headings, pill/tab/segment buttons). The look follows `docs/mockups/*.png`; new UI goes through `icara` styles, not ad-hoc iced styling
 - **`sketch-solver`**: Levenberg-Marquardt constraint solver for 2D sketches
-- **`sketch-text`**: The outlines of letters in the four built in fonts, without a UI crate. `icara` takes its semibold fonts from it
+- **`sketch-text`**: The outlines of letters in the four built in fonts and in font files, without a UI crate. `icara` takes its semibold fonts from it
 - **`shots`**: `cargo make shots`, which turns debug driver shots into PNG files, compares two sets of shots and runs a driver script that takes a set (`docs/debug-driver.md`, Picture comparison)
 - **`replay-check`**: Tests only, the baseline projects replay to the saved data recorded natively, each floating point number within 1e-6 of its size (within 1e-6 below a size of 1) and everything else exactly, on every platform and on the web (`cargo make test-wasm`)
 - **`wasm-libc`**: The libc and libc++ functions `wasm32-unknown-unknown-libcxx` leaves to the wasm build
@@ -416,7 +416,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `sketch-polygons.md`: regular polygons that stay editable
 - `sketch-splines.md`: splines through points, their arms and Tangent at their ends
 - `sketch-ellipses.md`: ellipses and elliptical arcs, their sizes and what takes them
-- `sketch-text.md`: texts on a line, their dialog, fonts and how their letters build
+- `sketch-text.md`: texts on a line, an arc or a spline, their dialog, fonts, own font files and how their letters build
 - `sketch-trim.md`: the sketch Trim and Extend tools
 - `steps.md`: what every dialog shares: Esc, the status block, failures, undo and previews, and the Datum types
 - `sweep-loft.md`: sweep twist, taper, orientation and guide rail, and the loft centerline
