@@ -815,9 +815,6 @@ impl AssemblyWorkspace {
                 input
             });
         }
-        if let Some(left_out) = self.left_out_field(pattern) {
-            fields = fields.push(left_out);
-        }
         if let Some(line) = self.taken_out_line(cx) {
             fields = fields.push(iced::widget::text(line).size(icara::theme::TEXT_SMALL));
         }
@@ -842,21 +839,14 @@ impl AssemblyWorkspace {
     }
 
     /// How many places `pattern` leaves out, with a button filling them again.
-    fn left_out_field<'a>(&self, pattern: &InstancePattern) -> Option<iced::Element<'a, Message>> {
-        use iced::widget::{row, text};
+    pub(crate) fn left_out_line(
+        &self,
+        pattern: &InstancePattern,
+    ) -> Option<icara::StatusLine<'static, Message>> {
         let left_out = self.holes.as_ref()?.left_out;
         (left_out > 0 && !pattern.skipped.is_empty()).then(|| {
-            row![
-                text(format!("{left_out} left out")).size(icara::theme::TEXT_SMALL),
-                icara::segment_button(
-                    "Restore",
-                    false,
-                    Some(Message::Draft(DraftMessage::RestorePlaces)),
-                ),
-            ]
-            .spacing(8)
-            .align_y(iced::Alignment::Center)
-            .into()
+            icara::StatusLine::info(format!("{left_out} left out"))
+                .action("Restore", Some(Message::Draft(DraftMessage::RestorePlaces)))
         })
     }
 

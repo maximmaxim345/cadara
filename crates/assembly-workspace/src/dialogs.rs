@@ -808,7 +808,8 @@ impl AssemblyWorkspace {
         )
     }
 
-    /// The errors of the drafted item, the hints of its typed numbers and the draft's notice.
+    /// The errors of the drafted item, the hints of its typed numbers, the draft's notice and what a
+    /// pattern leaves out.
     pub(crate) fn status_lines(&self, cx: &ViewCx<'_>) -> Vec<icara::StatusLine<'static, Message>> {
         let mut lines = Vec::new();
         if let (Some(draft), Some(built)) = (Self::draft(cx), self.built(cx)) {
@@ -863,6 +864,7 @@ impl AssemblyWorkspace {
         {
             lines.push(icara::StatusLine::warning(notice));
         }
+        lines.extend(Self::draft_pattern(cx).and_then(|pattern| self.left_out_line(pattern)));
         lines
     }
 

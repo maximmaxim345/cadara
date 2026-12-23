@@ -915,7 +915,9 @@ of its copies, "Leg #2" to "Leg #6", numbered from the copied part on.
   copies or by a click on a copy while the dialog is open and no field
   picks, in a new pattern too, leaves its place empty. With several copied parts everything at
   that place goes. The other copies keep their numbers and ids. The dialog
-  says "2 left out" with `Restore`, which fills these places again.
+  says "2 left out" with `Restore`, which fills these places again, on an
+  info line of its status block (`steps.md`), so it stays in sight above the
+  footer of a phone's sheet.
 - `Take out of pattern` makes the copy, and what the pattern copies with
   it, parts of their own where they lie. They keep their ids, so a hidden
   one stays hidden, and take the next free number, or the copy's name when
