@@ -1319,9 +1319,7 @@ impl Workspace for AssemblyWorkspace {
                 .is_none()
                 .then(|| Self::history_name(cx, true))
                 .flatten(),
-            export: draft
-                .is_none()
-                .then_some(Message::Export(ExportMessage::Open)),
+            export: Some(Message::Export(ExportMessage::Open)),
             export_tip: self.export_blocker(cx),
             finish: None,
             can_finish: false,

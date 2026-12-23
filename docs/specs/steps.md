@@ -339,7 +339,7 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   move in an Assembly, and a selection handle drag released at zero in a
   Part, close their draft without keeping it.
 - The history group is labeled `Document` in model mode and in an
-  Assembly, with Export (in an Assembly only while no dialog is open), and
+  Assembly, with Export (in an Assembly greyed while a dialog is open), and
   `Sketch` with the sketch's own history in sketch mode.
   `History::undo_name` and `redo_name` name what the tips of Undo and Redo
   reach, and the tips read plain while a draft is open.

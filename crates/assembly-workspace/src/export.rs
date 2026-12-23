@@ -70,8 +70,11 @@ impl AssemblyWorkspace {
                 .is_some_and(|built| !built.model.occurrences.iter().any(|o| has_body(&o.source)))
     }
 
-    /// Why the assembly has nothing to export.
+    /// Why Export can't open: an open dialog, or nothing to export.
     pub(crate) fn export_blocker(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
+        if Self::draft(cx).is_some() {
+            return Some(crate::OPEN_DIALOG_TIP);
+        }
         let instances = Self::assembly(cx).instances();
         if instances.is_empty() {
             return Some("Insert a part first");

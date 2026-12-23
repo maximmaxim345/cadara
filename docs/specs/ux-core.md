@@ -664,7 +664,9 @@ Export is in the document menu (5.4) on every size and in the tool
 gallery's Document group (5.3) on Compact and Phone. There is no `⋯` menu.
 While the document has nothing shown to export (no body, no placed part or
 none with a body, or every one hidden) Export is greyed with what to do as
-its tip.
+its tip. While a dialog is open in an Assembly Export stays in its place,
+greyed with "Press Accept or Cancel in the open dialog first", so no
+button of the toolbar moves when a dialog opens or closes.
 
 A window moving between Wide or Medium and Compact or Phone shows the
 panels by its default. The shell places the workspace's dialog
