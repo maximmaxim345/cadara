@@ -310,6 +310,30 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   a point, and tangent to a cylinder. An origin plane as the end of To
   face.
 
+## Start sizes
+
+A new step starts with a size that fits what it was opened on: half the
+sketch or face for an Extrude, a tenth of the shortest edge for a Fillet or
+Chamfer. It is rounded down to 1, 2 or 5 times a power of ten in the unit of
+the document, inches in a document in inches and millimeters in all others.
+Where nothing gives a scale it is fixed:
+
+| Size | mm, cm, m | in |
+|---|---|---|
+| Extrude depth | 10 mm | 0.5 in |
+| Fillet radius, Chamfer distance | 1 mm | 0.05 in |
+| Shell thickness | 0.1 mm | 0.005 in |
+| Hole diameter, half its depth | 5 mm | 0.25 in |
+| Coil diameter, pitch, section | 20, 5 and 2 mm | 1, 0.25 and 0.1 in |
+| Distance of a sketch Offset | 5 mm | 0.25 in |
+| Spacing of a sketch pattern | 10 mm | 0.5 in |
+| Sketch fillet and chamfer | 2 mm | 0.1 in |
+
+Fillet, Chamfer, Shell and Hole start with the size last accepted since the
+app started. Documents in inches and all others remember their own, as a
+round size of one is none in the other. A linear pattern spreads its copies
+in whole millimeters or twentieths of an inch.
+
 ## Undo
 
 - Undo inside a draft steps the draft's own history, Accept (Finish for a
