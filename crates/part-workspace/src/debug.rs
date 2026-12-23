@@ -7,6 +7,7 @@ use crate::numbers::NumberMessage;
 use crate::parameters::ParamMessage;
 use crate::params::{
     CoilSizeKind, DraftMessage, ExtentKind, HoleExtentKind, HoleType, RevolveExtentKind,
+    SweepExtentKind,
 };
 use crate::parts_panel::PanelMessage;
 use crate::pick_list::PickListMessage;
@@ -916,6 +917,12 @@ impl PartWorkspace {
             {
                 Message::Draft(DraftMessage::FlipHole)
             }
+            "flip"
+                if Self::draft(cx)
+                    .is_some_and(|d| matches!(d.item.operation, ModelingOperation::Sweep(_))) =>
+            {
+                Message::Draft(DraftMessage::FlipSweep)
+            }
             "htype" => Message::Draft(DraftMessage::SetHoleType(match arg {
                 "simple" => HoleType::Simple,
                 "counterbore" => HoleType::Counterbore,
@@ -1184,6 +1191,12 @@ impl PartWorkspace {
             "sweepprofile" => Message::Draft(DraftMessage::SetSweepRound(match arg {
                 "sketch" => false,
                 "round" => true,
+                _ => return None,
+            })),
+            "sweepextent" => Message::Draft(DraftMessage::SetSweepExtent(match arg {
+                "whole" => SweepExtentKind::WholePath,
+                "distance" => SweepExtentKind::Distance,
+                "share" => SweepExtentKind::Share,
                 _ => return None,
             })),
             "hollow" => Message::Draft(DraftMessage::ToggleSweepHollow),

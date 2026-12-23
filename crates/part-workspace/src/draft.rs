@@ -363,6 +363,7 @@ impl PartWorkspace {
             return;
         }
         self.release_fields(&cx.read());
+        self.keep_path_start(cx);
         Self::end_preview_hold(cx);
         self.sizes_to_remember = Some((draft.item.id, draft.item.operation));
         let picked_image = Self::picked_image_file(&cx.read());
