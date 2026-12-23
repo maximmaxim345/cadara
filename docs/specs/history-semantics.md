@@ -1119,10 +1119,12 @@ left.
   format 1: undone flags and what an import brings come from the clock
   bound, not from what each entry had seen. It agrees for every log a user
   has today, which holds no import. Steps 17 and 25 move it.
-- No module has the hooks yet (field writes, taken histories, the remap
-  of a copy), so no data has review items, a copy keeps its references
-  where section 9 remaps them, and only the branch list is project wide.
-  Each hook lands with the module that needs it.
+- No module has the hook for field writes yet, so no data has review
+  items, and only the branch list is project wide. The Assembly module
+  has the hooks for taken histories and for the remap of a copy, which
+  its kept versions need (`assembly.md` section 12). A copied Part keeps
+  its references where section 9 remaps them. Each hook lands with the
+  module that needs it.
 - A history row is a clock in `Project::create_view_at`, not the full key
   section 5 names, so a row at (14, B) also holds (14, C).
   `Project::read_only_at` takes the full key.

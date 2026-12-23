@@ -42,6 +42,8 @@ under "Departures".
 - It works for a placed Part document and for an inline part alike.
 - `Edit in place` is greyed with its reason:
   - on a placed assembly: "Open Pedestal to edit its parts in place",
+  - on a placement that keeps an earlier version of its part
+    (`assembly.md` section 12): "Follow changes first",
   - while the Assembly has a draft open, like `Move` and `Ground`,
   - on a placement whose source is missing, with the reason its Parts row
     shows,

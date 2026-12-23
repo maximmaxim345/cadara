@@ -900,7 +900,10 @@ both only while that instance is free (its menu names what holds it).
 document. `msg partparams:<n>` opens the Parameters dialog of the n-th
 instance, and `msg override:<name>=<text>` types into the field of the
 part parameter `name` in the open Insert, Move or Parameters dialog (empty
-text resets it).
+text resets it). `msg partkeep:<n>` keeps the version of the part the n-th
+instance places, or updates the kept one, and `msg partfollow:<n>` makes it
+follow changes again. `dump` gives each instance's `version=`: `latest`,
+`kept` or `kept, changed since`.
 
 `msg newpart` makes a new inline part placed beside the others and opens it in
 its tab. Inline parts count from 0 at the top of the assembly's own parts:

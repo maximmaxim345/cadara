@@ -493,7 +493,18 @@ the file format.
 - `branches.rs` is the module of the project wide branch list, writes
   forks (`create_branch_at`) and lists the branches with their authors
   (`branches`), `duplicate.rs` writes the copy of a document, and
-  `hooks.rs` holds the optional module hooks a review and a copy use.
+  `hooks.rs` holds the optional module hooks a review, a copy and a kept
+  version use.
+- `kept.rs` holds the versions of data other data keeps, such as a part an
+  assembly places as it was (`docs/specs/assembly.md` section 12).
+  `finish_view` adds each version the persistent data keeps, with
+  everything it reads, to `ProjectView::kept` under ids derived from the
+  live id, the branch and the heads (`kept_id`), with its references
+  remapped to those ids. So the model cache, the web worker, thumbnails and
+  exports build a version like any other data. Such data opens by its id
+  but is not listed with the documents and data of the project, and its ids
+  are never saved. The versions of the last views stay in memory
+  (`Project::kept`), and a new one replays from the snapshots of its branch.
 - `Project::history` (`history.rs`) describes every entry in log order:
   key, its own wall clock, user, branch, undo scope, kind, a label from the
   module's `undo_history_name` or the structural change, the data and

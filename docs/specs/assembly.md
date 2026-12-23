@@ -767,6 +767,97 @@ Nth instance, `msg override:name=text` types into a parameter field of
 the open instance dialog (empty text resets it), and `dump` lists each
 instance's overrides.
 
+## 12. Keeping a version of an inserted part
+
+An inserted part or assembly follows its document: every change of it
+shows in every assembly placing it. An instance can instead keep the
+version it has, so a finished assembly stays as it is while its parts go
+on changing. Onshape fixes an insert to a version and shows a badge once
+a newer one exists, Fusion shows a linked component as out of date until
+`Get Latest`. CADara needs no named version: what is kept is the part as
+it is at that moment. The app never calls it a pin, since the pin glyph
+means grounded.
+
+Where the user sets it:
+- The row menu of an instance in the Parts panel has `Keep this version`.
+  An instance that keeps one has two entries instead: `Update to latest`,
+  greyed with "No changes since" while there are none, and `Follow
+  changes`, which makes it follow its document again.
+- The row note says so: "kept, from Leg". A clock before the
+  grounded mark says the same on hover: "Keeps the version of Leg it has.
+  Later changes don't reach it."
+- Once the part, or a part it holds, changed, the row shows `Update`, with
+  "Leg changed since" on hover. It does what `Update to latest` does.
+  Changing the part back takes the offer away, and a new name of its
+  document is no change.
+- Only what lies in its own document can be kept. The menu of a part in
+  this assembly has none of these entries.
+- They are greyed while the assembly has a draft open and in History.
+  `Follow changes` and `Keep this version` are greyed with "It contains
+  this assembly" where following would place an assembly in itself.
+- Each instance has its own version. Two instances of a part can keep
+  different ones, or one keep and one follow. A new insert follows.
+
+What the user sees:
+- The instance builds the kept version everywhere: the view, picking,
+  joints, Measure, Section, Interference, thumbnails and exports. Its
+  `Parameters` are those the kept version has, and its overrides apply to
+  them.
+- A kept assembly holds its own parts as they were then, also those it
+  followed, and those it kept itself stay at the version it kept.
+- An open draft of the part is no part of the version, only what was
+  accepted.
+- `Open` opens the document as it is now. `Edit in place` is greyed with
+  "Follow changes first", and an edit of the part in place at another
+  instance does not preview at this one.
+- The name follows the document while it exists.
+- Joints hold as after any change of the part: `Update` and `Follow
+  changes` look their faces up by name in the version placed then, and a
+  face it lacks shows the same error as after an edit of the part.
+- Deleting the document leaves the instance as it is, under the name the
+  document had in the kept version. `Open`, `Edit in place`, `Update to
+  latest` and `Follow changes` are greyed with "Its document was
+  deleted", which a double click on the row says too. The row of an
+  instance that followed the document greys `Open`, `Edit in place` and
+  `Keep this version` with the same words.
+
+Undo takes each back as one step, "Keep part version" and "Follow part
+changes".
+
+What is stored:
+- `Instance::kept`, `None` for an instance that follows: the open branch
+  and the heads of the writer's history, a `TakenHistory`
+  (`history-semantics.md` sections 2 and 9). `InstanceChange::SetKept`
+  sets it. The instance's `source` stays the document's data.
+- Those heads name the same entries for good. A change that arrives late
+  with an older clock, an Undo in the part's document and a merge into the
+  branch do not reach them, and a version kept on a branch is still the
+  one of that branch after a merge into Main.
+- Nothing of the part is copied into the assembly. The log holds
+  everything the kept version is made of.
+- A version that is not in the project, which only a damaged file holds,
+  shows on the row as "The version this row keeps can't be found. Choose
+  Follow changes in its menu.", or as any other missing part once its
+  document is deleted.
+
+Builds: a view of the project holds each kept version beside the live
+data, with the documents and data it reads, under ids derived from the
+live id, the branch and the heads (`project::kept_id`). So the model
+cache builds a part at two histories at once, each once, and a change of
+the part builds the kept one no second time. `Keep this version` and
+`Update` take over the history another instance of the assembly keeps
+while the part is still the same, so instances kept one after the other
+share one build and one mesh. The Projects page lists documents without
+the kept versions (`Project::create_view_without_kept`).
+
+Left out: named versions and picking an older one from a list, keeping or
+updating every instance at once, a picture of what an update would change,
+and keeping a version from the Insert dialog.
+
+Debug driver: `msg partkeep:N` keeps the version of the Nth instance now,
+also as its update, `msg partfollow:N` makes it follow changes, and `dump`
+gives each instance's `version`: `latest`, `kept` or `kept, changed since`.
+
 ## icara mapping
 
 Existing: `panel` (Insert, Move, Joint), `segment_button` (motion type),

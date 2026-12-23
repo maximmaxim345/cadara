@@ -91,7 +91,7 @@ Builds on: the CRDT log of the `project` crate, attachments
   file instead of dropping what it does not know and saving the file
   without it, and the sync handshake catches it. Session and shared args
   are never stored, they only matter to the handshake.
-- Module versions so far, the same for both modules:
+- Module versions so far, the same for both modules up to 2:
   - 1: the user test build of 2026-11-30 (8a68e48ac).
   - 2: everything added after it up to 2026-12-20 (the Combine and Coil
     steps and their names, twin names, Datum planes at an angle and
@@ -103,6 +103,9 @@ Builds on: the CRDT log of the `project` crate, attachments
     limits and cylinder end snaps, the flags of section 11, the saved
     view's `window` and `face_view`, the assembly draft's
     `parameters_only`). Version 1 args and drafts read unchanged.
+  - 3, assembly only: `Instance::kept` and `InstanceChange::SetKept`, the
+    version an instance keeps (`assembly.md` section 12). Args and drafts
+    of version 2 read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -1212,14 +1215,16 @@ module that does not have it:
   a target and the stored value, and the args that write a chosen value.
   The review derives competing writes from it (`history-semantics.md`
   section 6). No module of the app has it yet (steps 22 and 25).
-- the histories its args take: for a pin, the branch and the `taken`
-  list, which receiving checks against `seen` (`history-semantics.md`
-  section 3). No module has it yet (step 36). The module that adds it
-  also has to rename those keys where a copy numbers the clocks anew
-  (14.11).
-- the remap of the references inside its persistent data for a copy, the
-  map of `DuplicateDocument`. No module has it yet (Duplicate, which adds
-  it to Assembly for inline parts and joints).
+- the histories its args take: for a version an instance keeps, the branch
+  and the `taken` list, which receiving checks against `seen`
+  (`history-semantics.md` section 3). With it come the renaming of those
+  keys where a copy numbers the clocks anew (14.11) and the versions its
+  persistent data keeps, which a view holds beside the live data. Assembly
+  has it.
+- the remap of the references inside its persistent data, for the map of
+  `DuplicateDocument` and for the derived ids of a kept version. Assembly
+  has it, for its placements and inline parts. It leaves what a version is
+  kept of alone.
 - whether its data is project wide. Branches has it, a module can never
   change it once files exist.
 - `Module::migrate_target`, the step of a `Resolve` target, beside
