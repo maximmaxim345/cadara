@@ -10,6 +10,10 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 use view_lines::Direction;
 
+use assembly_module::explosion::Exploded;
+use assembly_module::session::SessionChange;
+use assembly_module::AssemblyModule;
+
 mod common;
 use common::{walked, Fixture};
 
@@ -213,6 +217,20 @@ fn a_view_of_an_assembly_shows_its_instances_in_place() {
     let seen = |parts| across(&ask(&cache, &view, assembly, parts).get().unwrap());
     assert_eq!(seen(instances(&[1, 2])), [5.0, 10.0]);
     assert_eq!(seen(instances(&[2])), [9.0, 10.0]);
+
+    let id = uuid::Uuid::from_u128(30);
+    f.change(assembly, common::pulled_apart(id, 2, [7.0, 0.0, 0.0]));
+    let exploded = Exploded {
+        explosion: id,
+        until: None,
+    };
+    f.session::<AssemblyModule>(assembly, SessionChange::Explode(Some(exploded)));
+    let view = f.view();
+    let shown = cache.shown_ready(&view, assembly).unwrap();
+    let x = |place: usize| shown.model().occurrences[place].placement.translation.x;
+    assert_eq!(x(1), 16.0, "the session shows them apart");
+    let lines = ask(&cache, &view, assembly, instances(&[1, 2])).get();
+    assert_eq!(across(&lines.unwrap()), [5.0, 10.0]);
 }
 
 #[test]

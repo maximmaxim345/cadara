@@ -2,8 +2,10 @@
 //! in the replica that built the model, or where asked.
 
 use crate::remote::{Remote, ServeError};
-use crate::{shown_build, Build, Halt, ModelCache, PartStep, Replica, Soon};
+use crate::{shown_build, Build, Halt, ModelCache, PartStep, Replica, Shown, Soon};
+use assembly_module::build::BuiltAssembly;
 use modeling_module::body::BodyId;
+use modeling_module::occurrence::Occurrence;
 use modeling_module::persistent_data::BuiltModel;
 use occara::shape::Shape;
 use occara::step::{Location, IDENTITY};
@@ -34,7 +36,8 @@ pub enum ViewParts {
     All,
     /// Bodies of a part built to its end.
     Bodies(Vec<BodyId>),
-    /// Instances of an assembly where its session shows them.
+    /// Instances of an assembly where its session places them, together also while it shows an
+    /// exploded view.
     Instances(Vec<Uuid>),
 }
 
@@ -55,13 +58,20 @@ impl ViewParts {
         }
     }
 
-    /// Their shapes in `model` and where each of them stands.
-    fn placed(&self, model: &BuiltModel) -> Vec<(Shape, Vec<Location>)> {
+    /// Their shapes in `shown` and where each of them stands.
+    fn placed(&self, shown: &Shown) -> Vec<(Shape, Vec<Location>)> {
+        let model = shown.model();
         match self {
             Self::All if model.occurrences.is_empty() => bodies(model, |_| true),
-            Self::All => instances(model, |_| true),
+            Self::All => instances(&model.occurrences, |_| true),
             Self::Bodies(ids) => bodies(model, |id| ids.contains(id)),
-            Self::Instances(ids) => instances(model, |id| ids.contains(id)),
+            Self::Instances(ids) => {
+                let standing = shown
+                    .output::<BuiltAssembly>()
+                    .map(|built| built.standing());
+                let occurrences = standing.as_ref().unwrap_or(&model.occurrences);
+                instances(occurrences, |id| ids.contains(id))
+            }
         }
     }
 }
@@ -73,9 +83,12 @@ fn bodies(model: &BuiltModel, wanted: impl Fn(&BodyId) -> bool) -> Vec<(Shape, V
         .collect()
 }
 
-fn instances(model: &BuiltModel, wanted: impl Fn(&Uuid) -> bool) -> Vec<(Shape, Vec<Location>)> {
+fn instances(
+    occurrences: &[Occurrence],
+    wanted: impl Fn(&Uuid) -> bool,
+) -> Vec<(Shape, Vec<Location>)> {
     let mut sources: Vec<(&Arc<BuiltModel>, Vec<Location>)> = Vec::new();
-    for occurrence in model.occurrences.iter().filter(|o| wanted(&o.id)) {
+    for occurrence in occurrences.iter().filter(|o| wanted(&o.id)) {
         let (source, location) = (&occurrence.source, occurrence.location());
         match sources.iter_mut().find(|(s, _)| Arc::ptr_eq(s, source)) {
             Some((_, places)) => places.push(location),
@@ -222,7 +235,7 @@ impl ModelCache {
         }
         let answer = Arc::clone(&asked.answer);
         let task = LinesTask {
-            parts: Some(parts.placed(shown.model())),
+            parts: Some(parts.placed(&shown)),
             from,
             smooth,
         };
@@ -386,7 +399,7 @@ impl Replica {
         self.leave_out(question.halts);
         let shown = self.build(&view, (question.data, question.build));
         Ok(LinesTask {
-            parts: shown.map(|shown| question.parts.placed(shown.model())),
+            parts: shown.map(|shown| question.parts.placed(&shown)),
             from: question.from,
             smooth: question.smooth,
         })
