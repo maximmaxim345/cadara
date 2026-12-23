@@ -5,6 +5,12 @@ use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use occara::shape::{Compound, Face, Shape, ShapeHistory, ShellBuilder, SurfaceType};
 use uuid::Uuid;
 
+/// How near an inner wall may come to a face it stands behind, as a share of the thickness.
+const LEAST_WALL: f64 = 0.99;
+/// How far behind a rounded edge or chamfer the inner walls beside it may meet, in thicknesses. Two walls at a right
+/// angle meet within 1.42, three within 1.74 and two at 40 degrees within 2.93.
+const SWALLOWED: f64 = 3.0;
+
 impl WalkState<'_> {
     pub(super) fn apply_shell(&mut self, step: Uuid, shell: &Shell) {
         if shell.faces.is_empty() {
@@ -42,7 +48,7 @@ impl WalkState<'_> {
                 *solid = self.body.clone();
             }
         }
-        // A handle drag rebuilds every frame, so the other joins wait for its release.
+        // A handle drag rebuilds every frame, so the sharp joins wait for its release.
         let retry = !self.handle_drag;
         let mut hollowed = Vec::new();
         for (solid, faces) in &groups {
@@ -103,7 +109,7 @@ impl WalkState<'_> {
     }
 }
 
-/// `solid` hollowed with `faces` opened, also with the other joins when `retry`, `None` when the kernel builds no walls or broken ones.
+/// `solid` hollowed with `faces` opened, also with the sharp joins when `retry`, `None` when the kernel builds no walls or broken ones.
 fn hollow(
     solid: &Shape,
     faces: &[&Face],
@@ -111,7 +117,7 @@ fn hollow(
     retry: bool,
 ) -> Option<(ShellBuilder, Shape)> {
     joined(solid, faces, thickness, false, false)
-        .or_else(|| retry.then(|| rejoined(solid, faces, thickness)).flatten())
+        .or_else(|| rejoined(solid, faces, thickness, retry))
 }
 
 /// `solid` hollowed with `faces` opened by the kernel with the given joins.
@@ -131,34 +137,83 @@ fn joined(
     hollowed(builder, solid, thickness)
 }
 
-/// `solid` hollowed with the joins other than the default.
-fn rejoined(solid: &Shape, faces: &[&Face], thickness: f64) -> Option<(ShellBuilder, Shape)> {
+/// `solid` hollowed with the joins other than the default, without `retry` only where the thickness swallows an edge.
+fn rejoined(
+    solid: &Shape,
+    faces: &[&Face],
+    thickness: f64,
+    retry: bool,
+) -> Option<(ShellBuilder, Shape)> {
     // The default refuses some inward walls, as of a cone or of sides that are one arc and one line, which the other joins build.
     if thickness >= 0.0 {
         return None;
     }
-    [(true, false), (false, true)]
-        .into_iter()
-        .find_map(|(sharp_joins, intersect_all)| {
-            joined(solid, faces, thickness, sharp_joins, intersect_all)
-                .filter(|(builder, _)| walls_every_face(builder, solid, faces))
-        })
+    // Only intersecting all walls can leave out the wall of a rounded edge that the thickness swallows. The sharp joins
+    // fold that wall over, so they come second.
+    let mut every_wall = None;
+    if let Some((builder, hollow)) = joined(solid, faces, thickness, false, true) {
+        let left_out = left_out(&builder, solid, faces);
+        if left_out.is_empty() {
+            every_wall = Some((builder, hollow));
+        } else if swallowed(&left_out, &builder, solid, thickness) {
+            return Some((builder, hollow));
+        }
+    }
+    if !retry {
+        return None;
+    }
+    joined(solid, faces, thickness, true, false)
+        .filter(|(builder, _)| left_out(builder, solid, faces).is_empty())
+        .or(every_wall)
 }
 
-/// Whether `builder` made an inner wall of every face of `solid` it kept, which a result
-/// the other joins make without hollowing the solid lacks.
-fn walls_every_face(builder: &ShellBuilder, solid: &Shape, opened: &[&Face]) -> bool {
+/// The faces of `solid` kept beside the `opened` ones that `builder` made no inner wall of.
+fn left_out(builder: &ShellBuilder, solid: &Shape, opened: &[&Face]) -> Vec<Shape> {
     let opened: Vec<Shape> = opened.iter().map(|face| Shape::from_face(face)).collect();
     solid
         .faces()
         .map(|face| Shape::from_face(&face))
         .filter(|face| opened.iter().all(|o| !o.is_same(face)))
-        .all(|face| {
-            builder
-                .generated(&face)
-                .iter()
-                .any(|made| made.as_face().is_some())
-        })
+        .filter(|face| inner_walls(builder, face).next().is_none())
+        .collect()
+}
+
+/// The inner walls `builder` made of `face`.
+fn inner_walls(builder: &ShellBuilder, face: &Shape) -> impl Iterator<Item = Shape> {
+    let made = builder.generated(face).into_iter();
+    made.filter(|made| made.as_face().is_some())
+}
+
+/// Whether the inner walls beside each of the faces `left_out` meet right behind it with the full `thickness` between, as
+/// at a rounded edge or a chamfer smaller than the thickness. In a result that lacks a wall it needs they come nearer,
+/// in one that hollows only a part of `solid` they end far away.
+fn swallowed(left_out: &[Shape], builder: &ShellBuilder, solid: &Shape, thickness: f64) -> bool {
+    let mut corners: Vec<Shape> = Vec::new();
+    for face in solid.faces() {
+        for wall in inner_walls(builder, &Shape::from_face(&face)) {
+            for corner in corners_or_whole(&wall) {
+                if corners.iter().all(|c| !c.is_same(&corner)) {
+                    corners.push(corner);
+                }
+            }
+        }
+    }
+    left_out.iter().all(|face| {
+        let gaps = corners.iter().filter_map(|corner| corner.distance(face));
+        let nearest = gaps.map(|gap| gap.value).min_by(f64::total_cmp);
+        nearest.is_some_and(|gap| (LEAST_WALL..=SWALLOWED).contains(&(gap / thickness.abs())))
+    })
+}
+
+/// The corners of `wall`, or `wall` itself when it has none. A face to face distance is slow on a wall parallel to its
+/// face, so the corners stand for it.
+fn corners_or_whole(wall: &Shape) -> Vec<Shape> {
+    let corners: Vec<Shape> = wall.vertices().map(|v| Shape::from_vertex(&v)).collect();
+    if corners.is_empty() {
+        vec![wall.clone()]
+    } else {
+        corners
+    }
 }
 
 /// What `builder` makes of `solid`, `None` when it builds no walls or broken ones.
@@ -182,21 +237,16 @@ fn hollowed(
 /// Whether no inner wall `builder` made of a face of `solid` comes nearer to that face than
 /// `thickness`, as the wall of a round face offset past its axis does.
 fn walls_at_thickness(builder: &ShellBuilder, solid: &Shape, thickness: f64) -> bool {
-    let least = thickness.abs() * 0.99;
-    let far = |from: &Shape, face: &Shape| from.distance(face).is_none_or(|d| d.value >= least);
     // A plane's offset lies at the thickness everywhere, so only curved faces can fail.
     solid
         .faces()
         .filter(|face| !matches!(face.surface_type(), Some(SurfaceType::Plane { .. })))
         .all(|face| {
             let face = Shape::from_face(&face);
-            builder.generated(&face).iter().all(|wall| {
-                // A face to face distance is slow on a wall parallel to its face, so its corners stand for it.
-                let mut corners = wall.vertices().peekable();
-                if corners.peek().is_none() {
-                    return far(wall, &face);
-                }
-                corners.all(|corner| far(&Shape::from_vertex(&corner), &face))
+            let walls = builder.generated(&face);
+            walls.iter().flat_map(corners_or_whole).all(|corner| {
+                let gap = corner.distance(&face);
+                gap.is_none_or(|gap| gap.value >= thickness.abs() * LEAST_WALL)
             })
         })
 }
@@ -217,7 +267,7 @@ fn shell_error(solid: &Shape, faces: &[&Face], thickness: f64, retry: bool) -> S
     } else if faces.iter().any(|face| face.has_holes()) {
         // The kernel builds no wall around a blind hole or boss in an opened face.
         ShellError::FaceWithHoles
-    } else if retry && rejoined(solid, faces, thin).is_some() {
+    } else if retry && rejoined(solid, faces, thin, true).is_some() {
         ShellError::TooThick
     } else {
         ShellError::Kernel

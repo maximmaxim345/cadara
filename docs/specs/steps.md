@@ -177,12 +177,23 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 - A Shell saved before this check that built such a bore now shows as a
   failed step with that message and the body before it. Nothing in the
   project changes.
-- Inward walls the kernel's default refuses, as of a cone or of sides that
-  are one arc and one line, are tried with sharp joins and then with every
-  face intersected, and such a result counts only when every kept face got
-  its inner wall. A Thickness handle drag tries only the default until its
-  release, so a body only the other joins hollow shows the shell's error
-  while the handle is held.
+- Inward walls as thick as the radius of a rounded edge or thicker swallow
+  the rounding, and the hollow gets a sharp edge there. The same goes for a
+  chamfer. The kernel builds that only with every face intersected, which is
+  tried when its default fails. Such a result may leave out the inner wall of
+  a face when the hollow comes no nearer to that face than the thickness and
+  no farther than three times the thickness.
+- Other inward walls the kernel's default refuses, as of a cone or of sides
+  that are one arc and one line, are tried with sharp joins and then with
+  every face intersected, and such a result counts only when every kept face
+  got its inner wall. A Thickness handle drag leaves these two out until its
+  release, so a body only they hollow shows the shell's error while the
+  handle is held.
+- Known limits: a thickness of exactly the radius of a rounded edge fails as
+  too thick, a little more or less builds. On a loft with rounded edges the
+  kernel can run for many minutes at single thicknesses above the radius,
+  such as 7 mm with a radius of 5 mm, until Stop or Cancel ends the build. A
+  slightly different thickness builds.
 
 ## Bodies that overlap each other
 

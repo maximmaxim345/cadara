@@ -1,6 +1,7 @@
 // Expected values come from the platform's math library, independent of `sketch_solver::math`.
 #![allow(clippy::disallowed_methods)]
 
+use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::loft::Loft;
@@ -18,6 +19,7 @@ use modeling_module::step_error::{ShellError, WalkError};
 use modeling_module::topo::name::{
     CapSide, Fingerprint, GeometryKey, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
 };
+use modeling_module::topo::registry::NameRegistry;
 use module::DataSection;
 use occara::shape::Shape;
 use uuid::Uuid;
@@ -100,12 +102,7 @@ fn top_cap_ref(built: &BuiltModel) -> TopoRef {
                     ..
                 }
             )
-            .then(|| {
-                (
-                    name.clone(),
-                    modeling_module::topo::registry::NameRegistry::fingerprint(&sub),
-                )
-            })
+            .then(|| (name.clone(), NameRegistry::fingerprint(&sub)))
         })
         .expect("the box has a named top cap");
     TopoRef {
@@ -240,12 +237,7 @@ fn shell_errors_of_filleted_top(mut pd: PersistentData) -> Vec<WalkError> {
                     ..
                 }
             )
-            .then(|| {
-                (
-                    name.clone(),
-                    modeling_module::topo::registry::NameRegistry::fingerprint(&sub),
-                )
-            })
+            .then(|| (name.clone(), NameRegistry::fingerprint(&sub)))
         })
         .expect("the box has a named top edge");
     add(
@@ -629,18 +621,33 @@ fn shell_hollows_a_lofted_cone() {
 }
 
 #[test]
-fn a_handle_drag_tries_the_other_joins_only_on_release() {
-    let pd = extruded(half_disc());
+fn a_handle_drag_tries_the_sharp_joins_only_on_release() {
+    let errors = |handle_drag| drafted_shell(half_disc(), 0.5, handle_drag);
+    assert_eq!(errors(true), [WalkError::Shell(ShellError::Kernel)]);
+    assert_eq!(errors(false), []);
+}
+
+#[test]
+fn a_handle_drag_past_the_radius_of_the_edges_builds() {
+    for handle_drag in [true, false] {
+        let errors = drafted_shell(rounded_rectangle(40.0, 30.0, 2.0), 3.0, handle_drag);
+        assert_eq!(errors, []);
+    }
+}
+
+/// The errors of a drafted shell `thickness` thick inward that opens the top of `sketch` extruded 10.
+fn drafted_shell(sketch: Sketch, thickness: f64, handle_drag: bool) -> Vec<WalkError> {
+    let pd = extruded(sketch);
     let face = top_cap_ref(&pd.build());
-    let session = |handle_drag| SessionData {
+    let session = SessionData {
         handle_drag,
         draft: Some(Draft {
             item: Step {
                 id: Uuid::from_u128(SHELL),
                 name: String::new(),
                 operation: ModelingOperation::Shell(Shell {
-                    thickness: -0.5,
-                    faces: vec![face.clone()],
+                    thickness: -thickness,
+                    faces: vec![face],
                 }),
                 part_number: None,
                 expressions: vec![],
@@ -653,15 +660,8 @@ fn a_handle_drag_tries_the_other_joins_only_on_release() {
         }),
         ..SessionData::default()
     };
-    let errors = |handle_drag| -> Vec<WalkError> {
-        pd.build_session(&session(handle_drag))
-            .errors
-            .into_iter()
-            .map(|e| e.error)
-            .collect()
-    };
-    assert_eq!(errors(true), [WalkError::Shell(ShellError::Kernel)]);
-    assert_eq!(errors(false), []);
+    let built = pd.build_session(&session);
+    built.errors.into_iter().map(|e| e.error).collect()
 }
 
 /// A cylinder of radius 20 and height 30 on the XY plane, its top opened by a shell `thickness` thick inward.
@@ -794,6 +794,65 @@ fn shell_walls_inside_and_outside_rounded_corners_build() {
             built.shape.faces().count(),
             if wall > 0.0 { 19 } else { 27 }
         );
+    }
+}
+
+/// Asserts that `built` is a box 40 x 30 x 10 of volume `outer`, whose walls are `wall` thick and meet in sharp edges inside.
+fn assert_sharp_inside(built: &BuiltModel, outer: f64, wall: f64) {
+    assert!(built.errors.is_empty(), "{wall}: {:?}", built.errors);
+    let inside = 2.0f64.mul_add(-wall, 40.0) * 2.0f64.mul_add(-wall, 30.0) * (10.0 - wall);
+    let volume = built.shape.volume();
+    assert!(
+        (volume - (outer - inside)).abs() < 1e-6 * outer,
+        "{wall}: {volume} against {}",
+        outer - inside
+    );
+    let faces = built.shape.faces().map(|f| Shape::from_face(&f));
+    let names = faces.filter_map(|f| built.names.name_of(&f).cloned());
+    let inner = names.filter(|name| name.tag == NameTag::ShellInnerFace);
+    assert_eq!(inner.count(), 5, "{wall}");
+}
+
+#[test]
+fn shell_walls_thicker_than_the_radius_of_the_edges_meet_in_sharp_edges() {
+    let outer = std::f64::consts::PI
+        .mul_add(4.0, -16.0)
+        .mul_add(10.0, 12000.0);
+    for wall in [2.1, 3.0, 7.0] {
+        let built = shelled_top(rounded_rectangle(40.0, 30.0, 2.0), wall);
+        assert_sharp_inside(&built, outer, wall);
+    }
+}
+
+#[test]
+fn shell_walls_that_swallow_a_chamfer_meet_in_sharp_edges() {
+    let mut pd = extruded(rect_sketch(
+        SketchPlane::World(Plane::XY),
+        0,
+        (0.0, 0.0),
+        (40.0, 30.0),
+    ));
+    let built = pd.build();
+    let edges = built.shape.edges().map(|e| Shape::from_edge(&e));
+    let edges = edges
+        .filter(|e| (NameRegistry::fingerprint(e).centroid[2] - 5.0).abs() < 1e-6)
+        .map(|e| built.names.reference(&e, &built.shape).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(edges.len(), 4);
+    let chamfer = Chamfer {
+        distance: 1.0,
+        target: ChamferTarget::Edges(edges),
+    };
+    add(&mut pd, FILLET, ModelingOperation::Chamfer(chamfer));
+    let face = top_cap_ref(&pd.build());
+    for wall in [1.8, 3.0] {
+        let mut pd = pd.clone();
+        let shell = Shell {
+            thickness: -wall,
+            faces: vec![face.clone()],
+        };
+        add(&mut pd, SHELL, ModelingOperation::Shell(shell));
+        assert_sharp_inside(&pd.build(), 12000.0 - 20.0, wall);
     }
 }
 
