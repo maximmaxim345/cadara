@@ -35,7 +35,7 @@ pub struct JointConstraint {
 impl JointConstraint {
     /// How far the first snap sits from where the second snap wants it, in
     /// the rest frame turned so its Z is the joint axis, when the parts are at `poses`.
-    fn error(&self, poses: &BTreeMap<Uuid, Isometry3<f64>>) -> Isometry3<f64> {
+    pub fn error(&self, poses: &BTreeMap<Uuid, Isometry3<f64>>) -> Isometry3<f64> {
         let [first, second] = self.parts.map(|p| poses[&p]);
         let first = first * self.frames[0];
         let second = second * self.frames[1];

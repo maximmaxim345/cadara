@@ -94,7 +94,10 @@ pub fn new_inline_part(
 }
 
 /// Plans deleting the inline part `part` of `assembly` with its instances
-/// and every joint on them, as one entry.
+/// and every joint on them, as one entry. The parts those joints held stay
+/// where `built` shows them, see [`Assembly::kept_without`].
+///
+/// [`Assembly::kept_without`]: crate::assembly::Assembly::kept_without
 ///
 /// # Errors
 /// Returns [`DeletePartError::NotInlinePart`] when `part` is not an inline part of `assembly`.
@@ -117,8 +120,10 @@ pub fn delete_inline_part(
         .ok_or(DeletePartError::NotInlinePart)?;
     let instances = host.persistent.placements_of(part);
     let removal = host.persistent.removal(&instances, built);
-    for edit in host.persistent.remove(&removal) {
-        host.apply_persistent(edit, cb);
+    let removed = host.persistent.remove(&removal);
+    let kept = built.map_or_default(|built| host.persistent.kept_without(&removed, built));
+    for tx in removed.into_iter().chain(kept) {
+        host.apply_persistent(tx, cb);
     }
     host.apply_persistent(AssemblyTransaction::RemoveInlinePart(part), cb);
     data.delete(cb);

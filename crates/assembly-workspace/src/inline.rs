@@ -47,7 +47,8 @@ impl AssemblyWorkspace {
         }
     }
 
-    /// Deletes the inline part `part` with its instances and the joints on them, as one undo step.
+    /// Deletes the inline part `part` with its instances and the joints on them, keeping the parts
+    /// these held where the view shows them, as one undo step.
     pub(crate) fn delete_part(&self, cx: &mut Cx<'_>, part: project::DataId) {
         let view = Arc::clone(cx.view);
         let built = self.built(&cx.read());

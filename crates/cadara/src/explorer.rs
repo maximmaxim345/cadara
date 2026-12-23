@@ -7,6 +7,7 @@ use assembly_module::assembly::InlinePart;
 use assembly_module::AssemblyModule;
 use project::{FolderPath, Path as DocPath};
 use std::path::Path;
+use std::sync::Arc;
 use workspace_kit::kinds::Kind;
 use workspace_kit::ui::library::name_order;
 
@@ -329,7 +330,7 @@ impl App {
                 return self.start_draft(Draft::Rename { item, name });
             }
             E::MoveTo(document, folder) => self.move_document(&path, document, folder),
-            E::AskDelete(item) => self.home.confirm_delete = Some(item),
+            E::AskDelete(item) => self.ask_delete(&path, item),
             E::CancelDelete => self.home.confirm_delete = None,
             E::ConfirmDelete => {
                 if let Some(item) = self.home.confirm_delete.take() {
@@ -552,7 +553,31 @@ impl App {
         }
     }
 
-    /// Deletes the inline part `part` with its instances and the joints on them, into the project's undo history.
+    /// Opens the delete confirm for `item`.
+    fn ask_delete(&mut self, path: &Path, item: Item) {
+        if let Item::Part(part) = item {
+            // The build the delete reads runs while the question is read.
+            let _ = self.host_as_built(path, part);
+        }
+        self.home.confirm_delete = Some(item);
+    }
+
+    /// The assembly holding the inline part `part` as built without its session, the build of an
+    /// older version or an empty one standing in while it still runs.
+    fn host_as_built(
+        &self,
+        path: &Path,
+        part: project::DataId,
+    ) -> Option<Arc<assembly_module::build::BuiltAssembly>> {
+        let view = self.project_view_of(path)?;
+        let (host, _) = workspace_kit::documents::inline_host(view, part)?;
+        self.model_cache_of(path)?
+            .committed_ready(view, host)?
+            .output()
+    }
+
+    /// Deletes the inline part `part` with its instances and the joints on them, keeping the parts
+    /// these held in place, into the project's undo history.
     fn delete_inline_part(&mut self, path: &Path, part: project::DataId) {
         while let Some(index) = self
             .tabs
@@ -568,8 +593,9 @@ impl App {
         let Some((host, _)) = host else {
             return;
         };
+        let built = self.host_as_built(path, part);
         let result = self.edit_project(path, None, |view, cb| {
-            assembly_module::delete_inline_part(view, cb, host, part, None)
+            assembly_module::delete_inline_part(view, cb, host, part, built.as_deref())
         });
         match result {
             Err(e) => self.report_file_error(format!("Deleting the part failed. {e}")),
