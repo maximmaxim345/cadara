@@ -94,6 +94,10 @@ pub struct PartWorkspace {
     dialog: modeling_module::tool::StepDialog,
     /// Typed distance of the drafted image's calibration, `None` while it is not calibrating.
     calibration: Option<crate::reference_images::CalibrationInput>,
+    /// Typed teeth of the other gear in the Gear dialog's calculator, which no step holds.
+    partner_teeth: String,
+    /// What `partner_teeth` held before the typing into it began.
+    partner_before: String,
     /// Row selected in the Design panel.
     tree_selected: Option<Uuid>,
     /// Body row selected in the Parts panel.
@@ -230,6 +234,8 @@ impl PartWorkspace {
             left_draft: None,
             dialog: modeling_module::tool::StepDialog::default(),
             calibration: None,
+            partner_teeth: crate::dialogs::PARTNER_TEETH.into(),
+            partner_before: String::new(),
             tree_selected: None,
             body_selected: None,
             origin_planes: false,

@@ -27,6 +27,7 @@ mod combine;
 mod drill;
 mod edge_feature;
 mod extrude;
+mod gear;
 mod hole;
 mod overlaps;
 pub use drill::edge_line;
@@ -899,6 +900,7 @@ impl<'a> WalkState<'a> {
             ModelingOperation::Import(i) => self.apply_import(step.id, i),
             ModelingOperation::Combine(c) => self.apply_combine(step.id, c),
             ModelingOperation::Coil(c) => self.apply_coil(step.id, c),
+            ModelingOperation::Gear(g) => self.apply_gear(step.id, g),
         }
         if let Some(name) = step
             .operation

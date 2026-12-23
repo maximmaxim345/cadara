@@ -89,7 +89,7 @@ Builds on: the CRDT log of the `project` crate, attachments
   file instead of dropping what it does not know and saving the file
   without it, and the sync handshake catches it. Session and shared args
   are never stored, they only matter to the handshake.
-- Module versions so far, the same for both modules:
+- Module versions so far, the same for both modules up to 2:
   - 1: the user test build of 2026-11-30 (8a68e48ac).
   - 2: everything added after it up to 2026-12-20 (the Combine and Coil
     steps and their names, twin names, Datum planes at an angle and
@@ -101,6 +101,10 @@ Builds on: the CRDT log of the `project` crate, attachments
     limits and cylinder end snaps, the flags of section 11, the saved
     view's `window` and `face_view`, the assembly draft's
     `parameters_only`). Version 1 args and drafts read unchanged.
+  - 3, the modeling module only: the Gear step and its names. Version 2
+    args and drafts read unchanged. An assembly joint can hold a gear's
+    name too, but the project then holds the part's log, so an older build
+    refuses it by its modeling version.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -471,6 +475,11 @@ promise covers more than the bytes:
   replays that (section 13), so only changes written before solve again.
   They solve with the `libm` crate, pinned to one version in `Cargo.toml`,
   so a `libm` update changes how old changes replay and is a format change.
+- The teeth of a Gear: `gear_tooth.rs` works the outline out from the
+  saved numbers with `libm` and a fixed number of steps, to the same bits
+  on every platform (`gear.md`, The tooth). Another curve is another
+  choice in the file. Its first tooth points along the X
+  `ResolvedFrame::on_plane` gives, the X of a sketch on the same face.
 - Topological names: `TopoName`, `NameTag` and the rule numbering names
   among equal parents. A change to how a name is built is a format change
   even when the JSON still parses, since old names then resolve to another
@@ -540,10 +549,11 @@ message:
   a sketch length bound to a parameter that was changed and then deleted
   with its value (`settled-sketch`), the same for a sketch angle
   (`settled-angle`), sketch offsets of a rectangle by
-  a parameter, a circle and a slot (`sketch-offset`) and four assemblies whose
+  a parameter, a circle and a slot (`sketch-offset`), four assemblies whose
   joints close a loop, two that have to be solved (`four-bar`,
   `slider-crank`), one that already holds (`door-on-two-hinges`) and one
-  that can't hold (`joint-conflict`), all in
+  that can't hold (`joint-conflict`) and a part with gears on every kind of
+  center (`gears`), all in
   `tests/data/baselines/`, read
   as Import reads them and build every step of every part (error, warnings,
   bodies, solids, faces, edges, vertices, volume, bounds) and every
@@ -555,6 +565,10 @@ message:
   web under `cargo make test-wasm`, and again with each of its solves
   stored as this build writes it (section 13), as does the copy of
   `settled-sketch` that `upgrade.rs` upgraded.
+- `crates/replay-check/tests/gear.rs`: the outlines of 40 gears have the
+  bits recorded natively on every platform and on the web, and pairs of
+  every number of teeth turn through a whole pitch without an overlap and
+  with the play asked for.
 - `crates/replay-check/tests/upgrade.rs`: a copy of `settled-sketch`
   upgraded on this platform and given new changes that solve writes the
   entries of the copy recorded natively, bit for bit, the old ones

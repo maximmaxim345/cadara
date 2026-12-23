@@ -30,6 +30,8 @@ pub enum Field {
     SketchFillet(modeling_module::operation::sketch_fillet::FilletValue),
     /// The real distance between the calibration points of a reference image.
     Calibration,
+    /// The teeth of the other gear in the Gear dialog's calculator.
+    PartnerTeeth,
     /// The side count of the open polygon dialog or of the polygon being drawn.
     PolygonSides,
 }
@@ -73,7 +75,7 @@ impl PartWorkspace {
                 Unit::Millimeter
             }
             Field::SketchPattern(value) => value.number().unit(),
-            Field::PolygonSides => Unit::Count,
+            Field::PolygonSides | Field::PartnerTeeth => Unit::Count,
             Field::SketchFillet(value) => crate::sketch_fillets::fillet_unit(value),
         }
     }
@@ -104,6 +106,7 @@ impl PartWorkspace {
             Field::PolygonSides => {
                 modeling_module::operation::sketch_polygon::SketchPolygon::accepts_sides(value)
             }
+            Field::PartnerTeeth => Number::Teeth.accepts(value),
             Field::SketchFillet(fillet) => {
                 value > 0.0
                     && (fillet != modeling_module::operation::sketch_fillet::FilletValue::Angle
@@ -134,6 +137,7 @@ impl PartWorkspace {
             Field::Step(number) => number.hint(),
             Field::SketchPattern(value) => value.hint(),
             Field::PolygonSides => "Enter a whole number from 3 to 100.",
+            Field::PartnerTeeth => Number::Teeth.hint(),
             _ if self.field_unit(field) == Unit::Degree => "Enter an angle above 0, like 30.",
             Field::Dimension | Field::Calibration | Field::DrawSize | Field::SketchFillet(_) => {
                 "Enter a length above 0, like 5 or 5 mm."
@@ -372,6 +376,7 @@ impl PartWorkspace {
                 | Field::SketchFillet(_)
                 | Field::PolygonSides
                 | Field::SketchOffset
+                | Field::PartnerTeeth
         ) {
             input.invalid(error.is_some())
         } else {
@@ -411,6 +416,7 @@ impl PartWorkspace {
             Field::DrawSize => self.set_draw_size_text(&cx.read(), text),
             Field::PolygonSides => self.polygon_sides_input(cx, text),
             Field::SketchFillet(value) => self.fillet_number_input(cx, value, text),
+            Field::PartnerTeeth => self.partner_teeth = text,
             Field::Calibration => {
                 if let Some(calibration) = &mut self.calibration {
                     calibration.distance = Some(text);
@@ -505,6 +511,7 @@ impl PartWorkspace {
             Field::SketchFillet(value) => Self::fillet_field_text(cx, value),
             Field::Calibration => self.calibration.as_ref()?.distance.clone(),
             Field::DrawSize => self.draw_size_text(),
+            Field::PartnerTeeth => Some(self.partner_teeth.clone()),
             Field::PolygonSides => Self::polygon_sides_text(cx),
         }
     }
@@ -626,6 +633,9 @@ impl PartWorkspace {
                         self.params.typing = None;
                         self.apply_sketch_offset(cx);
                     }
+                    Field::PartnerTeeth if self.params.typing == Some(field) => {
+                        self.params.typing = None;
+                    }
                     _ => {}
                 }
                 self.apply_typed_numbers(cx);
@@ -641,6 +651,9 @@ impl PartWorkspace {
                     Field::SketchPattern(value) => self.note_pattern_edit(&cx.read(), value),
                     Field::PolygonSides => self.note_polygon_typing(&cx.read()),
                     Field::SketchFillet(value) => self.note_fillet_typing(&cx.read(), value),
+                    Field::PartnerTeeth if self.params.typing != Some(field) => {
+                        self.partner_before.clone_from(&self.partner_teeth);
+                    }
                     _ => {}
                 }
                 self.update_number_text(cx, field, text);

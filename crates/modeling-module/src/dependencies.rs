@@ -5,6 +5,7 @@ use crate::operation::coil::{Coil, CoilSection};
 use crate::operation::datum::DatumKind;
 use crate::operation::extrude::{ExtrudeExtent, ExtrudeMode};
 use crate::operation::fillet::FilletTarget;
+use crate::operation::gear::{Gear, GearCenter};
 use crate::operation::loft::Loft;
 use crate::operation::pattern::{AxisRef, Pattern, PatternSource};
 use crate::operation::sketch::{SketchEntity, SketchPlane};
@@ -12,7 +13,7 @@ use crate::operation::sweep::Sweep;
 use crate::operation::ModelingOperation;
 use crate::persistent_data::{PersistentData, Step};
 use crate::step_error::{
-    AxisError, ChamferError, CoilError, DatumError, ExtentError, FilletError, HoleError,
+    AxisError, ChamferError, CoilError, DatumError, ExtentError, FilletError, GearError, HoleError,
     PatternError, PlaneError, ProfileError, ShellError, SketchError, WalkError,
 };
 use crate::topo::name::TopoRef;
@@ -43,7 +44,7 @@ impl ModelingOperation {
         }
     }
 
-    /// Sketches this operation reads: the ones it builds from and the sketch of a line it turns about or moves along.
+    /// Sketches this operation reads: the ones it builds from and the sketch of a point it sits on or a line it turns about or moves along.
     #[must_use]
     pub fn read_sketches(&self) -> Vec<Uuid> {
         let axis = match self {
@@ -64,6 +65,14 @@ impl ModelingOperation {
         if let Some(AxisRef::SketchLine { sketch, .. }) = axis.map(|axis| &axis.reference) {
             sketches.push(*sketch);
         }
+        // A gear only sits on its point, so the sketch stays shown for a second gear and the bore.
+        if let Self::Gear(Gear {
+            center: GearCenter::Point { sketch, .. },
+            ..
+        }) = self
+        {
+            sketches.push(*sketch);
+        }
         sketches
     }
 
@@ -72,6 +81,7 @@ impl ModelingOperation {
         self.references().topo
     }
 
+    #[allow(clippy::too_many_lines)]
     fn references(&self) -> Refs<'_> {
         let mut refs = Refs::default();
         match self {
@@ -171,6 +181,13 @@ impl ModelingOperation {
                     axis_refs(&axis.reference, &mut refs);
                 }
             }
+            Self::Gear(gear) => match &gear.center {
+                GearCenter::Origin => {}
+                GearCenter::Face(reference) | GearCenter::Edge(reference) => {
+                    topo_refs(reference, &mut refs);
+                }
+                GearCenter::Point { sketch, .. } => refs.steps.push(*sketch),
+            },
         }
         refs
     }
@@ -232,6 +249,11 @@ impl ModelingOperation {
             Self::Hole(hole) if hole.drill.is_some() => HoleError::MissingEndFace.into(),
             Self::Revolve(_) => ProfileError::Axis(AxisError::MissingEdge).into(),
             Self::Coil(_) => CoilError::Axis(AxisError::MissingEdge).into(),
+            Self::Gear(Gear {
+                center: GearCenter::Edge(_),
+                ..
+            }) => GearError::MissingEdge.into(),
+            Self::Gear(_) => GearError::MissingFace.into(),
             Self::Pattern(Pattern::Mirror { .. }) => {
                 PatternError::Plane(PlaneError::MissingFace).into()
             }
@@ -313,6 +335,11 @@ impl ModelingOperation {
                     axis_refs_mut(&mut axis.reference, &mut refs);
                 }
             }
+            Self::Gear(gear) => {
+                if let GearCenter::Face(center) | GearCenter::Edge(center) = &mut gear.center {
+                    refs.push(center);
+                }
+            }
             Self::Pattern(pattern) => match pattern {
                 Pattern::Mirror { plane, .. } => plane_refs_mut(plane, &mut refs),
                 Pattern::Linear {
@@ -342,6 +369,7 @@ impl ModelingOperation {
             Self::Sweep(sweep) => Some(sweep.mode),
             Self::Loft(loft) => Some(loft.mode),
             Self::Coil(coil) => Some(coil.mode),
+            Self::Gear(gear) => Some(gear.mode()),
             _ => None,
         }
     }

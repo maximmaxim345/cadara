@@ -372,6 +372,13 @@ impl PartWorkspace {
                 })
                 .collect();
             lines.push(format!("debug dump numbers: {}", numbers.join(" ")));
+            if let Some(gear) = Self::resolved_gear(cx) {
+                lines.push(format!(
+                    "debug dump gear: outside={} partner={:?}",
+                    Self::value_text(cx, crate::numbers::Unit::Millimeter, gear.outside()),
+                    self.partner_line(cx, &gear)
+                ));
+            }
         }
         let fits: Vec<String> = self
             .tool_fits(cx)
@@ -833,6 +840,7 @@ impl PartWorkspace {
                 "sweep" => StepKind::Sweep,
                 "loft" => StepKind::Loft,
                 "coil" => StepKind::Coil,
+                "gear" => StepKind::Gear,
                 "pattern" => StepKind::Pattern,
                 "move" => StepKind::Move,
                 "combine" => StepKind::Combine,
@@ -1082,6 +1090,10 @@ impl PartWorkspace {
                     arg["offset=".len()..].into(),
                 ))
             }
+            "partnerteeth" => Message::Number(NumberMessage::NumberText(
+                crate::numbers::Field::PartnerTeeth,
+                arg.into(),
+            )),
             "offsetcommit" => Message::Sketch(SketchMessage::CommitSketchOffset),
             "drawsize" => {
                 Message::DrawSize(crate::draw_size::DrawSizeMessage::Edit(arg.parse().ok()?))
@@ -1123,6 +1135,7 @@ impl PartWorkspace {
                     "edges" => PickField::Edges,
                     "faces" => PickField::OpenFaces,
                     "axis" => PickField::Axis,
+                    "center" => PickField::Center,
                     "centers" => PickField::Centers,
                     "references" => PickField::References,
                     "features" => PickField::Features,

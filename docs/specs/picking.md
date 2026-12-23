@@ -203,7 +203,9 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
 - The End face field of a To face Extrude takes flat and curved faces
   and shown datum planes. A Hole's takes flat faces and datum planes only,
   and a click on a curved face says so in a notice.
-- The End face field of a To face Extrude and the Body field of Move
+- The Center field of a Gear takes a flat face, a round edge or a sketch
+  point (`gear.md`).
+- The End face field of a To face Extrude, the Center of a Gear and the Body field of Move
   (`PickField::takes_one`) end picking once a pick fills them, also a pick
   of what they hold, like Plane and Axis, so the preview their picking
   hides shows again.
@@ -232,6 +234,8 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   sketch regions are selected (`coil.md`, A section drawn in a sketch).
 - Extrude turns to To face when one datum is selected with sketch
   regions or flat faces, the datum ending it (Datum planes above).
+- A selected flat face, round edge or sketch circle seeds the Center of
+  Gear, the circle by its center.
 - The selection, the Parts row included, ends once the tool opens.
 - The dialog then picks into its first empty required field, else into its
   first field when picking there keeps the preview (regions, sketch curves

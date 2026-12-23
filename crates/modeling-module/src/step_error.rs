@@ -72,6 +72,8 @@ pub enum WalkError {
     #[error(transparent)]
     Coil(#[from] CoilError),
     #[error(transparent)]
+    Gear(#[from] GearError),
+    #[error(transparent)]
     Halted(#[from] crate::inputs::Halt),
     /// A sketch the step builds from failed, so it gave nothing to build from.
     #[error("{input} failed, so {step} can't build.")]
@@ -233,6 +235,7 @@ pub enum ProfileFeature {
     Sweep,
     Loft,
     Coil,
+    Gear,
 }
 
 impl std::fmt::Display for ProfileFeature {
@@ -243,6 +246,7 @@ impl std::fmt::Display for ProfileFeature {
             Self::Sweep => "sweep",
             Self::Loft => "loft",
             Self::Coil => "coil",
+            Self::Gear => "gear",
         })
     }
 }
@@ -261,6 +265,7 @@ fn missing_sketch(feature: ProfileFeature) -> String {
         ProfileFeature::Loft => {
             "A sketch of this loft was deleted. Pick the sections again.".into()
         }
+        ProfileFeature::Gear => "The sketch of this gear was deleted. Pick another center.".into(),
         feature => format!("The sketch of this {feature} was deleted. Pick other regions."),
     }
 }
@@ -663,4 +668,27 @@ pub enum CombineError {
         "Each tool overlaps the target, but no part of it lies in all of them, so nothing would be left. Pick tools that overlap each other inside the target."
     )]
     NoCommonPart,
+}
+
+/// Why a gear could not be built.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum GearError {
+    #[error("The face at the center is no longer in the model. Pick another center.")]
+    MissingFace,
+    #[error(
+        "The face at the center is not flat. Pick a flat face, a round edge or a sketch point."
+    )]
+    CurvedFace,
+    #[error("The edge at the center is no longer in the model. Pick another center.")]
+    MissingEdge,
+    #[error(
+        "The edge at the center is not round. Pick a round edge, a flat face or a sketch point."
+    )]
+    StraightEdge,
+    #[error("The sketch point at the center is gone. Pick another center.")]
+    MissingPoint,
+    #[error("The play leaves the teeth no tip. Enter less play or a larger module.")]
+    NoTip,
+    #[error("The gear could not be built. Try other sizes.")]
+    Kernel,
 }

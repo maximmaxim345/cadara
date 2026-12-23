@@ -199,6 +199,7 @@ impl<'a> StepTool<'a> {
                 | ModelingOperation::Sweep(_)
                 | ModelingOperation::Loft(_)
                 | ModelingOperation::Coil(_)
+                | ModelingOperation::Gear(_)
                 | ModelingOperation::Pattern(_)
         ) {
             return None;
@@ -317,6 +318,10 @@ impl<'a> StepTool<'a> {
             ModelingOperation::Sweep(s) => s.mode = mode,
             ModelingOperation::Loft(l) => l.mode = mode,
             ModelingOperation::Coil(c) => c.mode = mode,
+            // A hole in the shape of a gear is no ring gear, so a gear never subtracts.
+            ModelingOperation::Gear(g) if mode != ExtrudeMode::Subtract => {
+                g.new_body = mode == ExtrudeMode::NewBody;
+            }
             _ => {}
         }
         Some(operation)

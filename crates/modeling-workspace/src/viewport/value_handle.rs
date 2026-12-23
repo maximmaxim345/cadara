@@ -151,7 +151,7 @@ pub struct ValueDragged {
     pub signed: bool,
 }
 
-/// The handle of the drafted `step` on `wanted` where the walk placed one, else on its first number.
+/// The handle of the drafted `step` on `wanted` where the walk placed one, else on its [`Number::main_handle`].
 #[must_use]
 pub fn value_handle(
     step: Uuid,
@@ -168,7 +168,7 @@ pub fn value_handle(
         });
     let (number, anchor) = match placed {
         Some(placed) => placed,
-        None => (*Number::of(operation).first()?, preview.handle?),
+        None => (Number::main_handle(operation)?, preview.handle?),
     };
     let value = number.get(operation)?;
     let shape = match anchor {

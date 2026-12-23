@@ -265,6 +265,8 @@ impl ResolvedFrame {
     }
 
     /// A frame on a planar face, oriented like the standard view facing it.
+    ///
+    /// Saved sketches and gears are placed by it, so its bits never change.
     #[must_use]
     pub fn on_plane(origin_on_plane: Point3<f64>, normal: Vector3<f64>, hint: &PlaneFrame) -> Self {
         let normal = normal / normal.norm().max(1e-12);

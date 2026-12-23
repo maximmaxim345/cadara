@@ -12,6 +12,7 @@ use modeling_module::operation::{
     datum::{DatumKind, DatumPlane},
     extrude::{Extrude, ExtrudeExtent, RegionSelection},
     fillet::FilletTarget,
+    gear::{Gear, GearCenter},
     hole::{held_center, EdgeDistance, EdgeLine, Hole, SketchPoints},
     pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis},
     sketch::{Plane, PlaneFrame, ResolvedFrame, SketchEntity, SketchPlane},
@@ -44,6 +45,8 @@ pub enum PickField {
     OpenFaces,
     /// The axis of a Revolve or Coil, or the axis or direction of a Pattern.
     Axis,
+    /// Where a Gear sits.
+    Center,
     Centers,
     /// The edges a face hole's center keeps its distances to.
     References,
@@ -82,6 +85,7 @@ impl PickField {
             Self::Edges | Self::References => PickMode::Edges,
             Self::Axis => PickMode::Axis,
             Self::Path | Self::GuideRail | Self::Centerline => PickMode::Curves,
+            Self::Center => PickMode::Center,
             Self::Centers => PickMode::Points,
         }
     }
@@ -90,8 +94,8 @@ impl PickField {
     #[allow(clippy::too_many_lines)]
     pub const fn failed(error: &WalkError, operation: &ModelingOperation) -> Option<Self> {
         use modeling_module::step_error::{
-            ChamferError, CoilError, CombineError, DatumError, ExtentError, FilletError, HoleError,
-            MoveError, PatternError, ProfileError, ProfileFeature, ShellError,
+            ChamferError, CoilError, CombineError, DatumError, ExtentError, FilletError, GearError,
+            HoleError, MoveError, PatternError, ProfileError, ProfileFeature, ShellError,
         };
         Some(match error {
             WalkError::Fillet(
@@ -176,6 +180,18 @@ impl PickField {
                 missing: ProfileError::Axis(_),
                 ..
             } => Self::Axis,
+            WalkError::Gear(
+                GearError::MissingFace
+                | GearError::CurvedFace
+                | GearError::MissingEdge
+                | GearError::StraightEdge
+                | GearError::MissingPoint,
+            )
+            | WalkError::Profile(ProfileError::MissingSketch(ProfileFeature::Gear))
+            | WalkError::InputFailed {
+                missing: ProfileError::MissingSketch(ProfileFeature::Gear),
+                ..
+            } => Self::Center,
             WalkError::Profile(
                 ProfileError::MissingSketch(_)
                 | ProfileError::MissingRegion(_)
@@ -242,7 +258,10 @@ impl PickField {
 
     /// Whether one pick fills the field and ends picking into it.
     pub(crate) const fn takes_one(self) -> bool {
-        matches!(self, Self::EndFace | Self::MoveBody | Self::Target)
+        matches!(
+            self,
+            Self::EndFace | Self::MoveBody | Self::Target | Self::Center
+        )
     }
 
     /// Whether the field picks whole bodies, by a face or their Parts row.
@@ -278,6 +297,7 @@ impl PickField {
                 "Direction"
             }
             Self::Axis => "Axis",
+            Self::Center => "Center",
             Self::Centers => "Centers",
             Self::References => "References",
             Self::Features => "Features",
@@ -311,6 +331,7 @@ impl PickField {
             Self::Edges => "Pick edges",
             Self::OpenFaces => "Pick faces",
             Self::Axis => "Pick a line, edge or face",
+            Self::Center => "Pick a face, round edge or point",
             Self::Centers => "Pick a face or sketch points",
             Self::References => "Pick straight edges",
             Self::MoveBody => "Pick a face of the body to move",
@@ -337,6 +358,7 @@ impl PickField {
                 }
                 _ => "Pick the edges to round, or faces for all their edges.",
             },
+            Self::Center => "Pick a flat face, round edge or sketch point for the gear.",
             Self::Centers => "Pick a face or sketch points for the hole.",
             Self::References => "Pick up to two straight edges to place the hole from.",
             Self::Path => "Pick the path to sweep along.",
@@ -395,6 +417,7 @@ impl PickField {
                 vec![Self::Axis, Self::Profiles]
             }
             ModelingOperation::Coil(_) => vec![Self::Axis],
+            ModelingOperation::Gear(_) => vec![Self::Center],
             ModelingOperation::Sweep(s) if s.guide.is_some() => {
                 vec![Self::Profiles, Self::Path, Self::GuideRail]
             }
@@ -483,6 +506,15 @@ impl PickField {
                 PatternSource::Features(_) => None,
             },
             (Self::Axis, operation) => axis_of(operation).map(|axis| axis_summary(&axis.reference)),
+            (Self::Center, ModelingOperation::Gear(g)) => Some(
+                match g.center {
+                    GearCenter::Origin => "Origin",
+                    GearCenter::Face(_) => "1 face",
+                    GearCenter::Edge(_) => "1 edge",
+                    GearCenter::Point { .. } => "1 point",
+                }
+                .into(),
+            ),
             (Self::Centers, ModelingOperation::Hole(h)) => match &h.points {
                 Some(points) => count(points.points.len(), "point", "points"),
                 None if h.drill.is_some() => {
@@ -567,6 +599,7 @@ impl PickField {
                     ..
                 }),
             ) => *second = None,
+            (Self::Center, ModelingOperation::Gear(g)) => g.center = GearCenter::Origin,
             (Self::Centers, ModelingOperation::Hole(h)) => {
                 h.centers.clear();
                 h.points = None;
@@ -779,6 +812,27 @@ impl PickField {
                         .map(|face| to_pick(&face, SubshapeKind::Face)),
                 );
             }
+            (Self::Center, ModelingOperation::Gear(g)) => match &g.center {
+                GearCenter::Origin => {}
+                GearCenter::Face(face) => {
+                    state
+                        .view
+                        .selected
+                        .insert(to_pick(face, SubshapeKind::Face));
+                }
+                GearCenter::Edge(edge) => {
+                    state
+                        .view
+                        .selected
+                        .insert(to_pick(edge, SubshapeKind::Edge));
+                }
+                GearCenter::Point { sketch, point } => {
+                    state.view.picked_points = vec![PointPick::Sketch {
+                        sketch: *sketch,
+                        point: *point,
+                    }];
+                }
+            },
             (Self::Centers, ModelingOperation::Hole(h)) => {
                 state.view.picked_points = seed_centers(h, built);
             }
@@ -839,6 +893,9 @@ impl PickField {
                 .filter_map(|p| (context.circle_center)(&p.reference()))
                 .collect();
             picks.view.picked_points.extend(centers);
+        }
+        // A circle of a sketch stands for its center.
+        if matches!(self, Self::Center | Self::Centers) {
             let sketch_centers: Vec<PointPick> = picks
                 .view
                 .picked_curves
@@ -868,6 +925,11 @@ impl PickField {
             PickMode::Faces | PickMode::FacesOrDatums => p.kind == SubshapeKind::Face,
             PickMode::Axis => matches!(p.kind, SubshapeKind::Edge | SubshapeKind::Face),
             PickMode::Profiles | PickMode::Plane => p.kind == SubshapeKind::Face && p.planar,
+            PickMode::Center => match p.kind {
+                SubshapeKind::Face => p.planar,
+                SubshapeKind::Edge => (context.is_round)(&p.reference()),
+                SubshapeKind::Vertex => false,
+            },
             _ => false,
         });
         if !matches!(
@@ -886,7 +948,7 @@ impl PickField {
         if !matches!(mode, PickMode::Curves | PickMode::Axis) {
             picks.view.picked_curves.clear();
         }
-        if mode != PickMode::Points {
+        if !matches!(mode, PickMode::Points | PickMode::Center) {
             picks.view.picked_points.clear();
         }
         if mode != PickMode::Snaps {
@@ -1013,6 +1075,7 @@ impl PickField {
                 };
                 read_bodies(bodies, state, context);
             }
+            (Self::Center, ModelingOperation::Gear(g)) => read_center(g, state),
             (Self::Centers, ModelingOperation::Hole(h)) => read_centers(h, state, context),
             (Self::References, ModelingOperation::Hole(h)) => read_references(h, state, context),
             (Self::Plane, operation) => {
@@ -1142,6 +1205,8 @@ struct ReadContext<'a> {
     face_frame: &'a dyn Fn(&TopoRef, &PlaneFrame) -> Option<ResolvedFrame>,
     /// A straight edge flattened onto a face hole's plane.
     hole_edge: &'a dyn Fn(&TopoRef, &ResolvedFrame) -> Option<EdgeLine>,
+    /// Whether an edge is a circle or a part of one.
+    is_round: &'a dyn Fn(&TopoRef) -> bool,
     /// The center of a circular edge on the flat face it bounds.
     circle_center: &'a dyn Fn(&TopoRef) -> Option<PointPick>,
     body_of: &'a dyn Fn(&TopoName) -> Option<Body>,
@@ -1326,6 +1391,16 @@ impl Preselection {
             left.view
                 .picked_snaps
                 .retain(|p| !picks.view.picked_snaps.contains(p));
+            if field == PickField::Center {
+                left.view.picked_curves.retain(|&(sketch, curve)| {
+                    curve_center(context.steps, sketch, curve).is_none_or(|point| {
+                        !picks
+                            .view
+                            .picked_points
+                            .contains(&PointPick::Sketch { sketch, point })
+                    })
+                });
+            }
             if field == PickField::Centers {
                 left.view.selected.retain(|p| {
                     p.kind != SubshapeKind::Edge
@@ -1924,6 +1999,50 @@ fn curve_center(steps: &[Step], sketch: Uuid, curve: Uuid) -> Option<Uuid> {
     }
 }
 
+/// Puts the gear on the pick it does not hold yet and drops the others.
+fn read_center(gear: &mut Gear, state: &mut ModelingViewportState) {
+    let points = state.view.picked_points.iter().filter_map(|p| match p {
+        PointPick::Sketch { sketch, point } => Some(GearCenter::Point {
+            sketch: *sketch,
+            point: *point,
+        }),
+        PointPick::Face { .. } => None,
+    });
+    let picks = state.view.selected.iter().filter_map(|p| match p.kind {
+        SubshapeKind::Face => Some(GearCenter::Face(p.reference())),
+        SubshapeKind::Edge => Some(GearCenter::Edge(p.reference())),
+        SubshapeKind::Vertex => None,
+    });
+    let centers: Vec<GearCenter> = points.chain(picks).collect();
+    let Some(center) = centers
+        .iter()
+        .find(|center| !same_center(center, &gear.center))
+        .or_else(|| centers.first())
+        .cloned()
+    else {
+        return;
+    };
+    state.view.picked_points.retain(|p| {
+        matches!((p, &center), (PointPick::Sketch { point: a, .. }, GearCenter::Point { point: b, .. }) if a == b)
+    });
+    state.view.selected.retain(
+        |p| matches!(&center, GearCenter::Face(r) | GearCenter::Edge(r) if *r == p.reference()),
+    );
+    if !same_center(&center, &gear.center) {
+        gear.center = center;
+    }
+}
+
+/// Whether two centers are the same place. The pieces of a split face share its name.
+fn same_center(a: &GearCenter, b: &GearCenter) -> bool {
+    match (a, b) {
+        (GearCenter::Face(a), GearCenter::Face(b)) | (GearCenter::Edge(a), GearCenter::Edge(b)) => {
+            a.name == b.name && a.fingerprint.matches(&b.fingerprint)
+        }
+        _ => a == b,
+    }
+}
+
 /// Hole placement from the points picked: the latest face point alone, or the points of the latest pick's sketch.
 fn read_centers(hole: &mut Hole, state: &mut ModelingViewportState, context: &ReadContext) {
     let Some(last) = state.view.picked_points.last().cloned() else {
@@ -2251,6 +2370,13 @@ impl PartWorkspace {
         let steps = Self::steps(cx);
         let face_frame = |reference: &TopoRef, hint: &PlaneFrame| model.face_frame(reference, hint);
         let hole_edge = |edge: &TopoRef, frame: &ResolvedFrame| model.hole_edge(edge, frame).ok();
+        let is_round = |edge: &TopoRef| {
+            model
+                .names
+                .resolve_single(edge)
+                .and_then(|shape| shape.as_edge()?.circle_axis())
+                .is_some()
+        };
         let circle_center = |edge: &TopoRef| {
             model.circle_seat(edge).map(|(face, at)| PointPick::Face {
                 face: Box::new(to_pick(&face, SubshapeKind::Face)),
@@ -2275,6 +2401,7 @@ impl PartWorkspace {
                 gives_axis: &gives_axis,
                 face_frame: &face_frame,
                 hole_edge: &hole_edge,
+                is_round: &is_round,
                 circle_center: &circle_center,
                 body_of: &body_of,
                 body_faces: &body_faces,
@@ -2643,6 +2770,21 @@ impl PartWorkspace {
         }
     }
 
+    /// What the Center field of a gear shows.
+    pub(crate) fn center_label(cx: &ViewCx<'_>, operation: &ModelingOperation) -> String {
+        let ModelingOperation::Gear(Gear { center, .. }) = operation else {
+            return String::new();
+        };
+        let (what, step) = match center {
+            GearCenter::Origin => return "Origin".into(),
+            GearCenter::Face(face) => ("Face", face.name.step),
+            GearCenter::Edge(edge) => ("Edge", edge.name.step),
+            GearCenter::Point { sketch, .. } => ("Point", *sketch),
+        };
+        let step = Self::step(cx, step).map_or_else(|| "a deleted step".into(), |s| s.name);
+        format!("{what} of {step}")
+    }
+
     /// Whether the step holding `axis` is gone.
     pub(crate) fn axis_deleted(cx: &ViewCx<'_>, axis: &AxisRef) -> bool {
         let step = match axis {
@@ -2758,7 +2900,12 @@ impl PartWorkspace {
     /// Empties `field` of the draft and picks into it.
     pub(crate) fn clear_field(&mut self, cx: &mut Cx<'_>, field: PickField) {
         self.edit_draft(cx, |op| field.clear(op));
-        self.activate_field(cx, field);
+        // A cleared Center holds the origin, and picking on would hide the gear there.
+        if field == PickField::Center {
+            self.deactivate_field(cx);
+        } else {
+            self.activate_field(cx, field);
+        }
     }
 
     /// Copies the active field's viewport picks into the draft.
@@ -2797,6 +2944,13 @@ impl PartWorkspace {
         let built = Self::model_in_view(&cx.read());
         let face_frame = |reference: &TopoRef, hint: &PlaneFrame| built.face_frame(reference, hint);
         let hole_edge = |edge: &TopoRef, frame: &ResolvedFrame| built.hole_edge(edge, frame).ok();
+        let is_round = |edge: &TopoRef| {
+            built
+                .names
+                .resolve_single(edge)
+                .and_then(|shape| shape.as_edge()?.circle_axis())
+                .is_some()
+        };
         let circle_center = |edge: &TopoRef| {
             built.circle_seat(edge).map(|(face, at)| PointPick::Face {
                 face: Box::new(to_pick(&face, SubshapeKind::Face)),
@@ -2829,6 +2983,7 @@ impl PartWorkspace {
                 gives_axis: &gives_axis,
                 face_frame: &face_frame,
                 hole_edge: &hole_edge,
+                is_round: &is_round,
                 circle_center: &circle_center,
                 body_of: &body_of,
                 body_faces: &body_faces,

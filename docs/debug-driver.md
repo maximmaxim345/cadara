@@ -216,6 +216,9 @@ Mirror or Image), `secondplane` (the Second plane of a Midway datum), `features`
 rail), `sections`, `centerline` (a loft's Centerline), `body`, `target` and
 `tools`.
 
+`msg field:center` picks into a Gear's Center, and `msg clear:center` puts
+it back on the origin.
+
 `dump` logs what each pick field of the open dialog holds as the dialog
 shows it (`debug dump fields: Profiles=Some("2 profiles")`, `None` while
 empty), and the text of its number fields as they show it (`debug dump
@@ -561,7 +564,7 @@ edited, so a set shot on another day can differ there.
 ## Steps
 
 `msg add:NAME` takes `sketch`, `extrude`, `fillet`, `chamfer`, `hole`,
-`datum`, `shell`, `combine`, `revolve`, `sweep`, `loft`, `coil`, `pattern` and `move`. The Move dialog starts on the picked or only body,
+`datum`, `shell`, `combine`, `revolve`, `sweep`, `loft`, `coil`, `gear`, `pattern` and `move`. The Move dialog starts on the picked or only body,
 `msg field:body` then takes the body of the next face clicked, and the
 manipulator or `msg value:x=<mm>` / `msg value:rotate_z=<deg>` place it.
 `msg plane:<xy|yz|xz|face>` puts the sketch being placed, or else the open
@@ -589,6 +592,11 @@ Coil, Pattern or Angle datum, and `msg flip` presses the field's Flip.
 its Profiles (`msg field:profiles`, regions picked by clicks). Its numbers type by label,
 such as `msg value:revolutions=10` or `msg value:section_size=1.5`, and
 `msg emode:<add|subtract|newbody>` sets its Operation.
+A Gear's numbers type by label, such as `msg value:teeth=40` or
+`msg value:play=0.3`, `msg emode:<add|newbody>` sets its Operation and
+`msg partnerteeth:<n>` types the teeth of the second gear. `dump` logs the
+width across its tips and the line about the second gear (`debug dump gear:
+outside=44 partner=Some("Put its center ...")`).
 `msg rextent:<oneside|symmetric|twosides>` sets the Revolve Extent, and
 `msg value:second_angle=<deg>` types its Second angle. `dump` logs the drafted
 axis, the axis drawn in the view (`shown`) and the one under the cursor

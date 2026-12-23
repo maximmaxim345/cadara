@@ -7,6 +7,7 @@ pub mod combine;
 pub mod datum;
 pub mod extrude;
 pub mod fillet;
+pub mod gear;
 pub mod hole;
 pub mod import;
 pub mod loft;
@@ -56,6 +57,7 @@ pub enum ModelingOperation {
     Import(import::Import),
     Combine(combine::Combine),
     Coil(coil::Coil),
+    Gear(gear::Gear),
 }
 
 /// A change to the operation of one step.
@@ -80,6 +82,7 @@ pub enum ModelingChange {
     ToFillet,
     Combine(combine::CombineChange),
     Coil(coil::CoilChange),
+    Gear(gear::GearChange),
 }
 
 impl ModelingChange {
@@ -103,6 +106,7 @@ impl ModelingChange {
             Self::ToFillet => "Make fillet",
             Self::Combine(c) => c.undo_name(),
             Self::Coil(c) => c.undo_name(),
+            Self::Gear(c) => c.undo_name(),
         }
     }
 
@@ -128,6 +132,7 @@ impl ModelingChange {
             (Self::ReferenceImage(a), Self::ReferenceImage(b)) => kind(a) == kind(b),
             (Self::Combine(a), Self::Combine(b)) => kind(a) == kind(b),
             (Self::Coil(a), Self::Coil(b)) => kind(a) == kind(b),
+            (Self::Gear(a), Self::Gear(b)) => kind(a) == kind(b),
             _ => false,
         }
     }
@@ -153,6 +158,7 @@ impl Operation for ModelingOperation {
             (Self::ReferenceImage(op), ModelingChange::ReferenceImage(c)) => op.apply_change(c),
             (Self::Combine(op), ModelingChange::Combine(c)) => op.apply_change(c),
             (Self::Coil(op), ModelingChange::Coil(c)) => op.apply_change(c),
+            (Self::Gear(op), ModelingChange::Gear(c)) => op.apply_change(c),
             (operation @ Self::Fillet(_), ModelingChange::ToChamfer) => {
                 if let Self::Fillet(fillet) = &*operation {
                     if let Some(chamfer) = fillet.to_chamfer() {
@@ -192,6 +198,7 @@ impl Operation for ModelingOperation {
             }
             (Self::Combine(a), Self::Combine(b)) => wrap(a.changes_to(b), ModelingChange::Combine),
             (Self::Coil(a), Self::Coil(b)) => wrap(a.changes_to(b), ModelingChange::Coil),
+            (Self::Gear(a), Self::Gear(b)) => wrap(a.changes_to(b), ModelingChange::Gear),
             (Self::Fillet(a), Self::Chamfer(b)) => a.to_chamfer().map_or_else(Vec::new, |a| {
                 std::iter::once(ModelingChange::ToChamfer)
                     .chain(wrap(a.changes_to(b), ModelingChange::Chamfer))
@@ -215,6 +222,7 @@ impl ModelingOperation {
             Self::Sweep(s) => Some(s.mode),
             Self::Loft(l) => Some(l.mode),
             Self::Coil(c) => Some(c.mode),
+            Self::Gear(g) => Some(g.mode()),
             _ => None,
         }
     }

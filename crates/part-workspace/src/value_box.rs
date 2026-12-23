@@ -380,6 +380,11 @@ impl PartWorkspace {
             self.sync_offset_input(&cx.read());
             return;
         }
+        if self.params.typing == Some(Field::PartnerTeeth) {
+            self.params.typing = None;
+            self.partner_teeth = std::mem::take(&mut self.partner_before);
+            return;
+        }
         if self.cancel_fillet_typing(cx) {
             self.params.typing = None;
             return;
