@@ -1,0 +1,180 @@
+# Wall bracket, a starter design. `tests/starter_designs.rs` plays these driver lines to
+# record `assets/starters/wall-bracket.log`.
+
+msg addparam:arm_out=60 mm
+msg addparam:arm_up=60 mm
+msg addparam:width=25 mm
+msg addparam:thickness=5 mm
+msg addparam:screw_hole=4.5 mm
+
+# The two arms, lying on their side.
+msg add:sketch
+msg plane:xy
+msg snap:off
+msg snap
+msg tool:line
+click sketch 0 0
+click sketch 60 0
+click sketch 60 -15
+click sketch 15 -15
+click sketch 15 -60
+click sketch 0 -60
+click sketch 0 0
+msg done
+msg constraint:dimension
+click sketch 30 0
+click sketch 30 8
+msg dimval:arm_out
+msg dimcommit
+click sketch 0 -30
+click sketch -8 -30
+msg dimval:arm_up
+msg dimcommit
+click sketch 60 -7.5
+click sketch 72 -9
+msg dimval:thickness
+msg dimcommit
+click sketch 7.5 -60
+click sketch 9 -72
+msg dimval:thickness
+msg dimcommit
+msg done
+msg finish
+msg add:extrude
+msg value:width
+msg accept
+
+# The rib that stiffens the corner lies on the bed.
+msg add:sketch
+msg plane:xy
+msg snap:off
+msg snap
+msg tool:line
+click sketch 80 -10
+click sketch 128 -10
+click sketch 80 -58
+click sketch 80 -10
+msg done
+msg constraint:dimension
+click sketch 104 -10
+click sketch 104 4
+msg dimval:arm_out*4/5
+msg dimcommit
+click sketch 80 -34
+click sketch 70 -34
+msg dimval:arm_up*4/5
+msg dimcommit
+msg done
+msg constraint:coincident
+click sketch 80 -10
+click sketch 0 0
+msg done
+msg finish
+msg add:extrude
+msg value:width/5
+msg accept
+
+# Screw holes beside the rib, two through each arm.
+msg add:sketch
+msg plane:xz
+msg snap:off
+msg tool:point
+click sketch 18.75 15
+click sketch 46.25 15
+msg done
+msg constraint:horizontal
+click sketch 18.75 15
+click sketch 46.25 15
+msg done
+msg constraint:dimension
+click sketch 0 0
+click sketch 18.75 15
+click sketch 9 -8
+msg dimval:thickness+(arm_out-thickness)/4
+msg dimcommit
+click sketch 0 0
+click sketch 46.25 15
+click sketch 30 -14
+msg dimval:arm_out-(arm_out-thickness)/4
+msg dimcommit
+click sketch 0 0
+click sketch 18.75 15
+click sketch -10 9
+msg dimval:width*3/5
+msg dimcommit
+msg done
+msg finish
+msg add:hole
+click world 18.75 0 15
+click world 46.25 0 15
+msg value:diameter=screw_hole
+msg hextent:all
+msg flip
+msg accept
+msg view:left
+msg add:sketch
+msg plane:yz
+msg snap:off
+msg tool:point
+click sketch -18.75 15
+click sketch -46.25 15
+msg done
+msg constraint:horizontal
+click sketch -18.75 15
+click sketch -46.25 15
+msg done
+msg constraint:dimension
+click sketch 0 0
+click sketch -18.75 15
+click sketch -9 -8
+msg dimval:thickness+(arm_up-thickness)/4
+msg dimcommit
+click sketch 0 0
+click sketch -46.25 15
+click sketch -30 -14
+msg dimval:arm_up-(arm_up-thickness)/4
+msg dimcommit
+click sketch 0 0
+click sketch -18.75 15
+click sketch 10 9
+msg dimval:width*3/5
+msg dimcommit
+msg done
+msg finish
+msg add:hole
+click world 0 -18.75 15
+click world 0 -46.25 15
+msg value:diameter=screw_hole
+msg hextent:all
+msg flip
+msg accept
+msg view:iso
+
+# Names for the Design tree and the Parts panel.
+msg rename:0
+msg renametext:Arms outline
+msg renamecommit
+msg rename:1
+msg renametext:Arms
+msg renamecommit
+msg rename:2
+msg renametext:Rib outline
+msg renamecommit
+msg rename:3
+msg renametext:Rib
+msg renamecommit
+msg rename:4
+msg renametext:Lower screw points
+msg renamecommit
+msg rename:5
+msg renametext:Lower screw holes
+msg renamecommit
+msg rename:6
+msg renametext:Upper screw points
+msg renamecommit
+msg rename:7
+msg renametext:Upper screw holes
+msg renamecommit
+msg partrename:0
+msg renametext:Wall bracket
+msg renamecommit

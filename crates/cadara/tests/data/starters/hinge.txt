@@ -1,0 +1,399 @@
+# Print-in-place hinge, a starter design. `tests/starter_designs.rs` plays these driver lines to
+# record `assets/starters/hinge.log`.
+
+msg addparam:length=50 mm
+msg addparam:leaf=25 mm
+msg addparam:thickness=4 mm
+msg addparam:pin=4 mm
+msg addparam:play=0.3 mm
+msg addparam:screw_hole=4 mm
+msg addparam:barrel=pin+play*2+thickness*3/2
+
+# The leaf with the two inner knuckles.
+msg add:sketch
+msg plane:xy
+msg snap:off
+msg tool:rect
+click sketch 5.6 0
+click sketch 30.6 50
+msg done
+msg constraint:dimension
+click sketch 17.6 0
+click sketch 17.6 -8
+msg dimval:leaf
+msg dimcommit
+click sketch 30.6 25
+click sketch 38.6 26
+msg dimval:length
+msg dimcommit
+click sketch 0 0
+click sketch 5.6 0
+click sketch 3 -14
+msg dimval:barrel/2+play
+msg dimcommit
+msg done
+msg constraint:horizontal
+click sketch 0 0
+click sketch 5.6 0
+msg done
+msg finish
+msg add:extrude
+msg value:thickness
+msg accept
+msg add:sketch
+msg plane:xy
+msg snap:off
+msg tool:rect
+click sketch 45 10.06
+click sketch 56.85 19.82
+msg done
+msg constraint:dimension
+click sketch 50.925 19.82
+click sketch 50.925 26.82
+msg dimval:barrel/2+play+leaf/4
+msg dimcommit
+click sketch 56.85 14.94
+click sketch 63.85 15.94
+msg dimval:(length+play)/5-play
+msg dimcommit
+click sketch 0 0
+click sketch 45 10.06
+click sketch -9 4.03
+msg dimval:(length+play)/5
+msg dimcommit
+msg done
+msg constraint:vertical
+click sketch 0 0
+click sketch 45 10.06
+msg done
+msg finish
+msg add:extrude
+msg value:thickness
+msg accept
+msg view:front
+msg add:sketch
+click world 3 10.06 2
+msg snap:off
+msg tool:circle
+click sketch -20 34
+click sketch -14.7 34
+msg done
+msg constraint:dimension
+click sketch -16.2523 37.7477
+click sketch -8 46
+msg dimval:barrel
+msg dimcommit
+msg done
+msg constraint:vertical
+click sketch 0 0
+click sketch -20 34
+msg done
+msg constraint:dimension
+click sketch 0 0
+click sketch 0 34
+click sketch -12 16
+msg dimval:barrel/2
+msg dimcommit
+msg done
+msg finish
+msg add:extrude
+msg value:(length+play)/5-play
+msg flip
+msg accept
+msg add:pattern
+msg ptype:linear
+msg psource:features
+msg row:3
+msg row:5
+msg axis:y
+msg value:count=2
+msg value:spacing=(length+play)/5*2
+msg accept
+
+# The bore turns around the pin with the play on every side.
+msg add:sketch
+msg plane:xz
+msg snap:off
+msg tool:circle
+click sketch -20 34
+click sketch -17.7 34
+msg done
+msg constraint:dimension
+click sketch -18.3737 35.6263
+click sketch -8 46
+msg dimval:pin+play*2
+msg dimcommit
+msg done
+msg constraint:vertical
+click sketch 0 0
+click sketch -20 34
+msg done
+msg constraint:dimension
+click sketch 0 0
+click sketch 0 34
+click sketch -12 16
+msg dimval:barrel/2
+msg dimcommit
+msg done
+msg finish
+msg add:extrude
+msg emode:subtract
+msg extent:through
+msg accept
+
+# The leaf with the three outer knuckles and the pin.
+msg view:iso
+msg add:sketch
+msg plane:xy
+msg snap:off
+msg tool:rect
+click sketch -30.6 0
+click sketch -5.6 50
+msg done
+msg constraint:dimension
+click sketch -18.6 0
+click sketch -18.6 -8
+msg dimval:leaf
+msg dimcommit
+click sketch -30.6 25
+click sketch -38.6 26
+msg dimval:length
+msg dimcommit
+click sketch 0 0
+click sketch -5.6 0
+click sketch -3 -14
+msg dimval:barrel/2+play
+msg dimcommit
+msg done
+msg constraint:horizontal
+click sketch 0 0
+click sketch -5.6 0
+msg done
+msg finish
+msg add:extrude
+msg emode:newbody
+msg value:thickness
+msg accept
+msg add:sketch
+msg plane:xy
+msg snap:off
+msg tool:rect
+click sketch -56.85 60
+click sketch -45 69.76
+msg done
+msg constraint:dimension
+click sketch -50.925 69.76
+click sketch -50.925 76.76
+msg dimval:barrel/2+play+leaf/4
+msg dimcommit
+click sketch -56.85 64.88
+click sketch -63.85 65.88
+msg dimval:(length+play)/5-play
+msg dimcommit
+msg done
+msg constraint:coincident
+click sketch -45 60
+click sketch 0 0
+msg done
+msg finish
+msg add:extrude
+msg value:thickness
+msg accept
+msg view:front
+msg add:sketch
+msg plane:xz
+msg snap:off
+msg tool:circle
+click sketch -20 34
+click sketch -14.7 34
+msg done
+msg constraint:dimension
+click sketch -16.2523 37.7477
+click sketch -8 46
+msg dimval:barrel
+msg dimcommit
+msg done
+msg constraint:vertical
+click sketch 0 0
+click sketch -20 34
+msg done
+msg constraint:dimension
+click sketch 0 0
+click sketch 0 34
+click sketch -12 16
+msg dimval:barrel/2
+msg dimcommit
+msg done
+msg finish
+msg add:extrude
+msg value:(length+play)/5-play
+msg flip
+msg accept
+msg add:pattern
+msg ptype:linear
+msg psource:features
+msg row:12
+msg row:14
+msg axis:y
+msg value:count=3
+msg value:spacing=(length+play)/5*2
+msg accept
+msg add:sketch
+msg plane:xz
+msg snap:off
+msg tool:circle
+click sketch -20 34
+click sketch -18 34
+msg done
+msg constraint:dimension
+click sketch -18.5858 35.4142
+click sketch -8 46
+msg dimval:pin
+msg dimcommit
+msg done
+msg constraint:vertical
+click sketch 0 0
+click sketch -20 34
+msg done
+msg constraint:dimension
+click sketch 0 0
+click sketch 0 34
+click sketch -12 16
+msg dimval:barrel/2
+msg dimcommit
+msg done
+msg finish
+msg add:extrude
+msg value:length
+msg flip
+msg accept
+
+# Countersunk screw holes, open to the side where the leaves meet.
+msg view:top
+msg add:sketch
+click world 20 25 4
+msg snap:off
+msg tool:point
+click sketch 18.1 10
+click sketch 18.1 40
+click sketch -18.1 10
+click sketch -18.1 40
+msg done
+msg constraint:vertical
+click sketch 18.1 10
+click sketch 18.1 40
+msg done
+msg constraint:vertical
+click sketch -18.1 10
+click sketch -18.1 40
+msg done
+msg constraint:horizontal
+click sketch 18.1 10
+click sketch -18.1 10
+msg done
+msg constraint:horizontal
+click sketch 18.1 40
+click sketch -18.1 40
+msg done
+msg constraint:dimension
+click sketch 0 0
+click sketch 18.1 10
+click sketch 9 -9
+msg dimval:barrel/2+play+leaf/2
+msg dimcommit
+click sketch 0 0
+click sketch -18.1 10
+click sketch -9 -9
+msg dimval:barrel/2+play+leaf/2
+msg dimcommit
+click sketch 0 0
+click sketch 18.1 10
+click sketch 38 5
+msg dimval:length/5
+msg dimcommit
+click sketch 18.1 10
+click sketch 18.1 40
+click sketch 38 26
+msg dimval:length*3/5
+msg dimcommit
+msg done
+msg finish
+msg add:hole
+click world 18.1 10 4
+click world 18.1 40 4
+click world -18.1 10 4
+click world -18.1 40 4
+msg value:diameter=screw_hole
+msg htype:countersink
+msg value:countersink_diameter=screw_hole*2
+msg hextent:all
+msg accept
+msg view:iso
+
+# Names for the Design tree and the Parts panel.
+msg rename:0
+msg renametext:Inner leaf outline
+msg renamecommit
+msg rename:1
+msg renametext:Inner leaf
+msg renamecommit
+msg rename:2
+msg renametext:Inner tab outline
+msg renamecommit
+msg rename:3
+msg renametext:Inner tab
+msg renamecommit
+msg rename:4
+msg renametext:Inner knuckle outline
+msg renamecommit
+msg rename:5
+msg renametext:Inner knuckle
+msg renamecommit
+msg rename:6
+msg renametext:Both inner knuckles
+msg renamecommit
+msg rename:7
+msg renametext:Bore outline
+msg renamecommit
+msg rename:8
+msg renametext:Bore
+msg renamecommit
+msg rename:9
+msg renametext:Outer leaf outline
+msg renamecommit
+msg rename:10
+msg renametext:Outer leaf
+msg renamecommit
+msg rename:11
+msg renametext:Outer tab outline
+msg renamecommit
+msg rename:12
+msg renametext:Outer tab
+msg renamecommit
+msg rename:13
+msg renametext:Outer knuckle outline
+msg renamecommit
+msg rename:14
+msg renametext:Outer knuckle
+msg renamecommit
+msg rename:15
+msg renametext:All outer knuckles
+msg renamecommit
+msg rename:16
+msg renametext:Pin outline
+msg renamecommit
+msg rename:17
+msg renametext:Pin
+msg renamecommit
+msg rename:18
+msg renametext:Screw points
+msg renamecommit
+msg rename:19
+msg renametext:Screw holes
+msg renamecommit
+msg partrename:0
+msg renametext:Inner leaf
+msg renamecommit
+msg partrename:1
+msg renametext:Outer leaf
+msg renamecommit

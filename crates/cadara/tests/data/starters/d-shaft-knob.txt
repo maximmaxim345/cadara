@@ -1,0 +1,133 @@
+# Knob for a D shaft, a starter design. `tests/starter_designs.rs` plays these driver lines to
+# record `assets/starters/d-shaft-knob.log`.
+
+msg addparam:diameter=30 mm
+msg addparam:height=16 mm
+msg addparam:shaft=6 mm
+msg addparam:shaft_flat=shaft*3/4
+msg addparam:play=0.1 mm
+
+msg add:sketch
+msg plane:xy
+msg snap:off
+msg snap
+msg tool:circle
+click sketch 0 0
+click sketch 15 0
+msg done
+msg constraint:dimension
+click sketch 10.6066 10.6066
+click sketch 20 20
+msg dimval:diameter
+msg dimcommit
+msg done
+msg finish
+msg add:extrude
+msg value:height
+msg accept
+msg add:chamfer
+click world 10.6066 -10.6066 16
+click world 10.6066 -10.6066 0
+msg value:diameter/30
+msg accept
+
+# The bore for the shaft starts at the top and leaves a floor.
+msg add:sketch
+click world 8 3 16
+msg snap:off
+msg tool:arc
+click sketch 31.6 2.65518
+click sketch 31.6 -2.65518
+click sketch 26.9 0
+msg done
+msg tool:line
+msg snap
+click sketch 31.6 2.65518
+click sketch 31.6 -2.65518
+msg done
+msg constraint:dimension
+click sketch 27.808 2.19203
+click sketch 20 8
+msg dimval:shaft/2+play
+msg dimcommit
+click sketch 31.6 1
+click sketch 30 0
+click sketch 31 -7
+msg dimval:shaft_flat-shaft/2+play
+msg dimcommit
+msg done
+msg constraint:coincident
+click sketch 30 0
+click sketch 0 0
+msg done
+msg finish
+msg add:extrude
+msg emode:subtract
+msg value:height*4/5
+msg flip
+msg accept
+
+# One flute, cut twelve times around.
+msg add:sketch
+msg plane:xy
+msg snap:off
+msg tool:circle
+click sketch 30 0
+click sketch 35 0
+msg done
+msg constraint:dimension
+click sketch 30 5
+click sketch 36 9
+msg dimval:diameter/8
+msg dimcommit
+click sketch 0 0
+click sketch 30 0
+click sketch 15 -19
+msg dimval:diameter/2
+msg dimcommit
+msg done
+msg constraint:horizontal
+click sketch 0 0
+click sketch 15 0
+msg done
+msg finish
+msg add:extrude
+msg emode:subtract
+msg extent:through
+msg accept
+msg add:pattern
+msg ptype:circular
+msg psource:features
+msg row:6
+msg axis:z
+msg value:count=12
+msg accept
+
+# Names for the Design tree and the Parts panel.
+msg rename:0
+msg renametext:Knob outline
+msg renamecommit
+msg rename:1
+msg renametext:Knob
+msg renamecommit
+msg rename:2
+msg renametext:Softened edges
+msg renamecommit
+msg rename:3
+msg renametext:Shaft outline
+msg renamecommit
+msg rename:4
+msg renametext:Shaft bore
+msg renamecommit
+msg rename:5
+msg renametext:Flute outline
+msg renamecommit
+msg rename:6
+msg renametext:Flute
+msg renamecommit
+msg rename:7
+msg renametext:Flutes around
+msg renamecommit
+msg partrename:0
+msg renametext:Knob
+msg renamecommit

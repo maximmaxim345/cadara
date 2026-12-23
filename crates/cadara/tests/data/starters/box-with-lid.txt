@@ -1,0 +1,182 @@
+# Box with loose lid, a starter design. `tests/starter_designs.rs` plays these driver lines to
+# record `assets/starters/box-with-lid.log`.
+
+msg addparam:inside_width=60 mm
+msg addparam:inside_depth=40 mm
+msg addparam:inside_height=30 mm
+msg addparam:wall=2 mm
+msg addparam:lid_play=0.2 mm
+
+# The box, hollowed from its open top.
+msg add:sketch
+msg plane:xy
+msg snap:off
+msg snap
+msg tool:rect
+click sketch 0 0
+click sketch 64 44
+msg done
+msg constraint:dimension
+click sketch 32 0
+click sketch 32 -8
+msg dimval:inside_width+wall*2
+msg dimcommit
+click sketch 64 22
+click sketch 76 24
+msg dimval:inside_depth+wall*2
+msg dimcommit
+msg done
+msg sfillet:fillet
+msg sfcorner:0
+msg sfcorner:1
+msg sfcorner:2
+msg sfcorner:3
+msg sfvalue:radius=wall*3/2
+msg sfaccept
+msg finish
+msg add:extrude
+msg value:inside_height+wall
+msg accept
+msg add:shell
+msg field:faces
+click world 32 22 32
+msg value:wall
+msg accept
+
+# The lid lies beside the box, its lip up.
+msg add:sketch
+msg plane:xy
+msg snap:off
+msg tool:rect
+click sketch 74 10
+click sketch 138 54
+msg done
+msg constraint:dimension
+click sketch 106 10
+click sketch 106 3
+msg dimval:inside_width+wall*2
+msg dimcommit
+click sketch 138 32
+click sketch 150 34
+msg dimval:inside_depth+wall*2
+msg dimcommit
+click sketch 0 0
+click sketch 74 10
+click sketch 37 -12
+msg dimval:inside_width+wall*2+10 mm
+msg dimcommit
+msg done
+msg constraint:horizontal
+click sketch 0 0
+click sketch 74 10
+msg done
+msg sfillet:fillet
+msg sfcorner:0
+msg sfcorner:1
+msg sfcorner:2
+msg sfcorner:3
+msg sfvalue:radius=wall*3/2
+msg sfaccept
+msg finish
+msg add:extrude
+msg emode:newbody
+msg value:wall
+msg accept
+
+# The lip is a ring that fits inside the box with the play on every side.
+msg view:top
+msg add:sketch
+click world 106 22 2
+msg snap:off
+msg tool:rect
+click sketch 80 60
+click sketch 139.6 99.6
+msg done
+msg tool:rect
+click sketch 82 62
+click sketch 137.6 97.6
+msg done
+msg constraint:dimension
+click sketch 110 60
+click sketch 110 52
+msg dimval:inside_width-lid_play*2
+msg dimcommit
+click sketch 139.6 80
+click sketch 150 82
+msg dimval:inside_depth-lid_play*2
+msg dimcommit
+click sketch 110 62
+click sketch 110 70
+msg dimval:inside_width-lid_play*2-wall*2
+msg dimcommit
+click sketch 137.6 80
+click sketch 130 82
+msg dimval:inside_depth-lid_play*2-wall*2
+msg dimcommit
+click sketch 80 75
+click sketch 82 75
+click sketch 72 90
+msg dimval:wall
+msg dimcommit
+click sketch 100 60
+click sketch 100 62
+click sketch 120 50
+msg dimval:wall
+msg dimcommit
+click sketch 0 0
+click sketch 80 60
+click sketch 40 -12
+msg dimval:inside_width+wall*3+lid_play+10 mm
+msg dimcommit
+msg done
+msg constraint:dimension
+click sketch 0 0
+click sketch 76.2 60
+click sketch -12 30
+msg dimval:wall+lid_play
+msg dimcommit
+msg done
+msg sfillet:fillet
+msg sfcorner:0
+msg sfcorner:1
+msg sfcorner:2
+msg sfcorner:3
+msg sfvalue:radius=wall/2
+msg sfaccept
+msg finish
+msg add:extrude
+msg clear:profiles
+msg field:profiles
+click world 77.2 20 2
+msg value:wall*3/2
+msg accept
+msg view:iso
+
+# Names for the Design tree and the Parts panel.
+msg rename:0
+msg renametext:Box outline
+msg renamecommit
+msg rename:1
+msg renametext:Box
+msg renamecommit
+msg rename:2
+msg renametext:Hollow
+msg renamecommit
+msg rename:3
+msg renametext:Lid outline
+msg renamecommit
+msg rename:4
+msg renametext:Lid
+msg renamecommit
+msg rename:5
+msg renametext:Lip outline
+msg renamecommit
+msg rename:6
+msg renametext:Lip
+msg renamecommit
+msg partrename:0
+msg renametext:Box
+msg renamecommit
+msg partrename:1
+msg renametext:Lid
+msg renamecommit

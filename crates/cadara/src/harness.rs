@@ -1922,6 +1922,31 @@ impl ShellHarness {
         self.press_at(at, iced::mouse::Button::Left, 1);
     }
 
+    /// Puts a finger down at the first window point of `path`, moves it over the others and lifts
+    /// it at the last, runs the messages that sends and what their tasks send at once, then draws
+    /// a frame. One point is a tap.
+    ///
+    /// # Panics
+    /// Panics when `path` has no point.
+    pub fn touch(&mut self, path: &[iced::Point]) {
+        use iced::touch::Event;
+        let id = iced::touch::Finger(1);
+        let (&from, &to) = path
+            .first()
+            .zip(path.last())
+            .expect("a finger lands somewhere");
+        icara::pointer::note_kind(icara::pointer::Kind::Touch);
+        let mut events = vec![Event::FingerPressed { id, position: from }];
+        events.extend(
+            path[1..]
+                .iter()
+                .map(|&position| Event::FingerMoved { id, position }),
+        );
+        events.push(Event::FingerLifted { id, position: to });
+        let events: Vec<iced::Event> = events.into_iter().map(iced::Event::Touch).collect();
+        self.window_events(&events, from);
+    }
+
     /// Clicks the middle of the text `label` with the right button, as to open its menu.
     ///
     /// # Panics
@@ -1934,6 +1959,22 @@ impl ShellHarness {
     /// messages it sends and what their tasks send at once, then draws a frame.
     fn press_at(&mut self, at: iced::Point, button: iced::mouse::Button, times: usize) {
         use iced::mouse::Event;
+        let events: Vec<iced::Event> = std::iter::once(Event::CursorMoved { position: at })
+            .chain(
+                std::iter::repeat_n(
+                    [Event::ButtonPressed(button), Event::ButtonReleased(button)],
+                    times,
+                )
+                .flatten(),
+            )
+            .map(iced::Event::Mouse)
+            .collect();
+        self.window_events(&events, at);
+    }
+
+    /// Hands `events` to the window with the pointer `at`, runs the messages they send and what
+    /// their tasks send at once, then draws a frame.
+    fn window_events(&mut self, events: &[iced::Event], at: iced::Point) {
         let mut renderer = headless_renderer();
         let mut messages = Vec::new();
         {
@@ -1943,18 +1984,8 @@ impl ShellHarness {
                 iced_runtime::user_interface::Cache::default(),
                 &mut renderer,
             );
-            let events: Vec<iced::Event> = std::iter::once(Event::CursorMoved { position: at })
-                .chain(
-                    std::iter::repeat_n(
-                        [Event::ButtonPressed(button), Event::ButtonReleased(button)],
-                        times,
-                    )
-                    .flatten(),
-                )
-                .map(iced::Event::Mouse)
-                .collect();
             let _ = ui.update(
-                &events,
+                events,
                 iced::mouse::Cursor::Available(at),
                 &mut renderer,
                 &mut iced::advanced::clipboard::Null,
