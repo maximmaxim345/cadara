@@ -38,10 +38,10 @@ pub fn close(parts: Jointed<'_>, before: Before<'_>) -> Option<HashMap<Uuid, Iso
 }
 
 /// Why the joint applied last can't [`close`] its loop.
-pub fn why_open(parts: Jointed<'_>, names: &[String], before: Before<'_>) -> Failure {
+pub fn why_open(parts: Jointed<'_>, before: Before<'_>) -> Failure {
     let around = Bodies::of(parts).around(parts.applied.len() - 1);
-    limits(parts, &around, names, before).map_or_else(
-        || Failure::Conflict(conflict(parts, &around, names, before)),
+    limits(parts, &around, before).map_or_else(
+        || Failure::Conflict(conflict(parts, &around, before)),
         Failure::Limits,
     )
 }
@@ -55,12 +55,7 @@ fn closes(parts: Jointed<'_>, before: Before<'_>, tried: usize) -> bool {
 
 /// The limits the joint applied last can't hold with, of itself and of those `around` its loops,
 /// `None` when it holds with no limits either.
-fn limits(
-    parts: Jointed<'_>,
-    around: &[usize],
-    names: &[String],
-    before: Before<'_>,
-) -> Option<String> {
+fn limits(parts: Jointed<'_>, around: &[usize], before: Before<'_>) -> Option<String> {
     let last = parts.applied.len() - 1;
     let without = |lifted: &[usize], tried| {
         let mut applied = parts.applied.to_vec();
@@ -89,7 +84,7 @@ fn limits(
     }
     let own = lifted.contains(&last);
     lifted.retain(|index| *index != last);
-    let others = named(&lifted, names);
+    let others = named(&lifted, parts.applied);
     Some(match (own, others) {
         (true, None) => "its own limits".into(),
         (true, Some(others)) => format!("its own limits and those of {others}"),
@@ -99,12 +94,7 @@ fn limits(
 
 /// Joints of those `around` its loops the joint applied last can't hold with, none of which can be
 /// left out. Found by dropping one after the other, so another choice may have fewer.
-fn conflict(
-    parts: Jointed<'_>,
-    around: &[usize],
-    names: &[String],
-    before: Before<'_>,
-) -> Option<String> {
+fn conflict(parts: Jointed<'_>, around: &[usize], before: Before<'_>) -> Option<String> {
     if around.len() > MOST_SEARCHED {
         return None;
     }
@@ -116,12 +106,14 @@ fn conflict(
             fighting = fewer;
         }
     }
-    named(&fighting, names)
+    named(&fighting, parts.applied)
 }
 
 /// "Rigid 1", "Rigid 1 and Rigid 3" or "Rigid 1, Rigid 3 and 2 more", `None` without a joint.
-fn named(joints: &[usize], names: &[String]) -> Option<String> {
-    let mut listed: Vec<String> = joints.iter().map(|index| names[*index].clone()).collect();
+fn named(joints: &[usize], applied: &[AppliedJoint]) -> Option<String> {
+    let mut listed: Vec<String> = (joints.iter())
+        .map(|index| applied[*index].name.clone())
+        .collect();
     if listed.len() > MOST_NAMED {
         let more = listed.len() + 1 - MOST_NAMED;
         listed.truncate(MOST_NAMED - 1);

@@ -108,6 +108,7 @@ pub struct BuiltAssembly {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct AppliedJoint {
     pub id: Uuid,
+    pub name: String,
     pub constraint: JointConstraint,
     pub angle_deg: f64,
     /// Shift along the joint axis.
@@ -126,6 +127,7 @@ impl AppliedJoint {
     pub fn of(joint: &Joint, parts: [Uuid; 2], frames: [Isometry3<f64>; 2], seated: bool) -> Self {
         Self {
             id: joint.id,
+            name: joint.name.clone(),
             constraint: JointConstraint {
                 kind: joint.kind,
                 parts,
@@ -513,8 +515,6 @@ struct BuildState {
     joined: HashMap<Uuid, Uuid>,
     /// Every joint applied so far, its axis found once all parts are placed.
     applied: Vec<AppliedJoint>,
-    /// The names of the applied joints.
-    names: Vec<String>,
     joint_moves: Vec<(Uuid, Option<Uuid>)>,
     seated: Vec<Uuid>,
     instance_errors: Vec<(Uuid, SourceError)>,
@@ -536,7 +536,6 @@ struct LoopParts {
     /// Where each part is and whether it is grounded.
     stand: Vec<(Uuid, Isometry3<f64>, bool)>,
     applied: Vec<AppliedJoint>,
-    names: Vec<String>,
     moves: Vec<(Uuid, Option<Uuid>)>,
     joined: HashMap<Uuid, Uuid>,
     placements: HashMap<Uuid, Isometry3<f64>>,
@@ -576,7 +575,6 @@ impl LoopParts {
     /// Whether the solver gives the same for `other`.
     fn same(&self, other: &Self) -> bool {
         self.applied == other.applied
-            && self.names == other.names
             && self.moves == other.moves
             && self.joined == other.joined
             && self.placements == other.placements
@@ -594,7 +592,7 @@ impl LoopParts {
 
     /// Finds why its last joint doesn't close its loop, naming `holding` where that takes too long.
     fn why_open(mut self, holding: String) -> JointError {
-        let why = match together::why_open(self.jointed(), &self.names, self.before()) {
+        let why = match together::why_open(self.jointed(), self.before()) {
             Failure::Limits(limits) => JointError::Limits(limits),
             Failure::Conflict(joints) => JointError::Conflict(joints.unwrap_or(holding)),
         };
@@ -770,7 +768,6 @@ impl BuildState {
         }
         self.joint_moves.push((joint.id, moved));
         self.applied.push(applied);
-        self.names.push(joint.name.clone());
     }
 
     /// The name of the last joint that holds one of the `parts` two joints fight over.
@@ -787,7 +784,7 @@ impl BuildState {
                         .any(|p| parts.contains(p) && !self.jointed().grounded(*p))
             })
             .expect("a part of the pair that is not grounded was joined by an earlier joint");
-        self.names[holding].clone()
+        self.applied[holding].name.clone()
     }
 
     /// Applies `joint`, which closes a loop, moving the parts of the loop so that all joints hold
@@ -800,7 +797,7 @@ impl BuildState {
             self.joint_errors.push((joint.id, JointError::BothGrounded));
             return;
         }
-        let closing = self.with(applied, joint.name.clone());
+        let closing = self.with(applied);
         let known = closing.known();
         let places = if known.is_none() {
             together::close(closing.jointed(), closing.before())
@@ -826,11 +823,10 @@ impl BuildState {
         }
         self.joint_moves.push((joint.id, None));
         self.applied.extend(closing.applied.into_iter().next_back());
-        self.names.push(joint.name.clone());
     }
 
     /// The groups of the parts of `closing` with their joints and it as the last.
-    fn with(&self, closing: AppliedJoint, name: String) -> LoopParts {
+    fn with(&self, closing: AppliedJoint) -> LoopParts {
         let groups = closing.parts().map(|part| self.group_of(part));
         let within = |part: Uuid| groups.contains(&self.group_of(part));
         let occurrences = self.occurrences.iter().filter(|o| within(o.id));
@@ -840,7 +836,6 @@ impl BuildState {
                 .map(|o| (o.id, o.placement, o.grounded))
                 .collect(),
             applied: Vec::new(),
-            names: Vec::new(),
             moves: Vec::new(),
             joined: (self.joined.iter().filter(|(part, _)| within(**part)))
                 .map(|(part, on)| (*part, *on))
@@ -851,18 +846,14 @@ impl BuildState {
             edited: self.edited,
             unedited: self.unedited,
         };
-        for ((applied, name), moves) in
-            (self.applied.iter().zip(&self.names)).zip(&self.joint_moves)
-        {
+        for (applied, moves) in self.applied.iter().zip(&self.joint_moves) {
             if within(applied.parts()[0]) {
                 parts.applied.push(applied.clone());
-                parts.names.push(name.clone());
                 parts.moves.push(*moves);
             }
         }
         parts.moves.push((closing.id, None));
         parts.applied.push(closing);
-        parts.names.push(name);
         parts.moves = parts.jointed().hung();
         parts
     }
