@@ -9,6 +9,7 @@ use super::sketch_scale::{first_dimension_scale, scaled};
 use super::sketch_solve::{
     classify_addition, classify_typed, converged_moves, defining_driven, driving_changes, implied,
     implying_automatic, polygon_moves, solve_typed, taking_freedom, typed_moves, Addition,
+    TOO_LARGE_TO_SOLVE,
 };
 use super::Operation;
 use crate::session_data::ConstraintKind;
@@ -29,6 +30,8 @@ pub enum EditError {
 pub enum ValueError {
     #[error("The other constraints cannot reach this value.")]
     Unreachable,
+    #[error("{TOO_LARGE_TO_SOLVE}")]
+    TooLarge,
 }
 
 /// Why a driven dimension does not turn driving.
@@ -49,6 +52,8 @@ pub enum AddError {
     Inconsistent,
     #[error("These constraints contradict others of the sketch.")]
     Conflicts(Vec<Uuid>),
+    #[error("{TOO_LARGE_TO_SOLVE}")]
+    TooLarge,
 }
 
 /// What adding constraints writes.
@@ -193,7 +198,7 @@ pub fn followed_changes(stored: &Sketch, walked: &Sketch) -> Vec<SketchChange> {
 /// The changes giving dimension `id` the typed `value`.
 ///
 /// # Errors
-/// [`ValueError::Unreachable`] when the sketch does not solve with the value.
+/// A [`ValueError`] when the sketch does not solve with the value.
 pub fn set_dimension_value(
     sketch: &Sketch,
     id: Uuid,
@@ -202,10 +207,10 @@ pub fn set_dimension_value(
     let change = SketchChange::SetConstraintValue { id, value };
     let mut valued = sketch.clone();
     valued.apply_change(change.clone());
-    if solve_typed(&valued).status == SolveStatus::Converged {
-        Ok(vec![change])
-    } else {
-        Err(ValueError::Unreachable)
+    match solve_typed(&valued).status {
+        SolveStatus::Converged => Ok(vec![change]),
+        SolveStatus::Inconsistent => Err(ValueError::Unreachable),
+        SolveStatus::TooLarge => Err(ValueError::TooLarge),
     }
 }
 
@@ -331,6 +336,7 @@ pub fn add_constraints(
         Addition::Implied => implying(),
         Addition::Inconsistent => Err(AddError::Inconsistent),
         Addition::Conflicts(conflicts) => Err(AddError::Conflicts(conflicts)),
+        Addition::TooLarge => Err(AddError::TooLarge),
     }
 }
 

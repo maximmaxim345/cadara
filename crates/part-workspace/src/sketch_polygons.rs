@@ -280,8 +280,7 @@ impl PartWorkspace {
         }
         let (_, sketch) = Self::active_sketch(cx)?;
         let solved = modeling_module::operation::sketch_solve::solve_sketch(&sketch, None);
-        (solved.status != sketch_solver::SolveStatus::Converged)
-            .then_some("This would over define the sketch.")
+        crate::sketch_dialog::unsolved(solved.status)
     }
 
     /// The sketch the open polygon dialog started from, while its preview changed it.

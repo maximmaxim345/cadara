@@ -9,6 +9,7 @@ use crate::topo::name::SubshapeKind;
 use nalgebra::{Point3, Vector3};
 use occara::geom::Point;
 use occara::shape::{Edge, Shape, Vertex};
+use sketch_solver::SolveStatus;
 use std::collections::HashSet;
 use std::f64::consts::TAU;
 use uuid::Uuid;
@@ -218,12 +219,15 @@ impl WalkState<'_> {
         out.place_copies(&patterns);
         if solve && !out.constraints.is_empty() {
             let solved = crate::operation::sketch_solve::solve_typed(&out);
-            if solved.status == sketch_solver::SolveStatus::Converged {
-                crate::operation::sketch_solve::apply_solution(&mut out, &solved);
-            } else if sketch.has_projections() {
-                self.fail(step, SketchError::ProjectionsUnsolved);
-            } else {
-                self.fail(step, SketchError::Unsolved);
+            match solved.status {
+                SolveStatus::Converged => {
+                    crate::operation::sketch_solve::apply_solution(&mut out, &solved);
+                }
+                SolveStatus::Inconsistent if sketch.has_projections() => {
+                    self.fail(step, SketchError::ProjectionsUnsolved);
+                }
+                SolveStatus::Inconsistent => self.fail(step, SketchError::Unsolved),
+                SolveStatus::TooLarge => self.fail(step, SketchError::TooLarge),
             }
         }
         out

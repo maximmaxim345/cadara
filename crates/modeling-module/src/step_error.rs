@@ -216,6 +216,8 @@ pub enum SketchError {
     ProjectionsUnsolved,
     #[error("The constraints don't solve with these dimension values. Change a value or remove a constraint.")]
     Unsolved,
+    #[error("{}", crate::operation::sketch_solve::TOO_LARGE_TO_SOLVE)]
+    TooLarge,
 }
 
 /// Why a model edge can't be projected into a sketch.

@@ -511,7 +511,9 @@ pub fn solve_sketch(sketch: &Sketch, drag: Option<(Uuid, Point2D)>) -> SolvedSke
     }
 
     let result = translated.sys.solve();
-    let state = (result.status == SolveStatus::Converged).then(|| translated.sys.analyze());
+    let state = (result.status == SolveStatus::Converged)
+        .then(|| translated.sys.analyze())
+        .flatten();
     let (positions, radii) = read_solution(sketch, &translated);
     SolvedSketch {
         status: result.status,
@@ -526,7 +528,8 @@ pub fn solve_sketch(sketch: &Sketch, drag: Option<(Uuid, Point2D)>) -> SolvedSke
 pub fn solve_typed(sketch: &Sketch) -> SolvedSketch {
     let plain = solve_sketch(sketch, None);
     let turned = turned_lines(sketch, &plain);
-    if plain.status == SolveStatus::Converged && turned == 0 {
+    let settled = plain.status == SolveStatus::Converged && turned == 0;
+    if settled || plain.status == SolveStatus::TooLarge {
         return plain;
     }
     let mut translated = translate(sketch, &HashSet::new());
@@ -545,7 +548,7 @@ pub fn solve_typed(sketch: &Sketch) -> SolvedSketch {
     let (positions, radii) = read_solution(sketch, &translated);
     let shaped = SolvedSketch {
         status: SolveStatus::Converged,
-        state: Some(translated.sys.analyze()),
+        state: translated.sys.analyze(),
         positions,
         radii,
     };
@@ -872,7 +875,13 @@ pub enum Addition {
     Conflicts(Vec<Uuid>),
     /// The sketch already contradicts itself.
     Inconsistent,
+    /// Solving the sketch with them takes more than [`sketch_solver::MAX_WORK`].
+    TooLarge,
 }
+
+/// What a sketch that takes more work to solve than [`sketch_solver::MAX_WORK`] says.
+pub const TOO_LARGE_TO_SOLVE: &str =
+    "This sketch is too large to solve. Split it into several sketches.";
 
 /// Solves the sketch and returns `MovePoint`s for the converged positions.
 #[must_use]
@@ -954,15 +963,21 @@ fn plain(sketch: &Sketch) -> SolvedSketch {
     solve_sketch(sketch, None)
 }
 
-/// Degrees of freedom left, `None` when the constraints contradict.
-fn freedom(sketch: &Sketch, solve: fn(&Sketch) -> SolvedSketch) -> Option<usize> {
+/// Why the degrees of freedom left in a sketch are not known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Unsolved {
+    Contradicts,
+    TooLarge,
+}
+
+/// Degrees of freedom left.
+fn freedom(sketch: &Sketch, solve: fn(&Sketch) -> SolvedSketch) -> Result<usize, Unsolved> {
     let solved = solve(sketch);
-    if solved.status != SolveStatus::Converged {
-        return None;
-    }
-    match solved.state? {
-        ConstraintState::UnderConstrained { dof } => Some(dof),
-        ConstraintState::FullyConstrained | ConstraintState::Redundant => Some(0),
+    match (solved.status, solved.state) {
+        (SolveStatus::Converged, Some(ConstraintState::UnderConstrained { dof })) => Ok(dof),
+        (SolveStatus::Converged, Some(_)) => Ok(0),
+        (SolveStatus::Inconsistent, _) => Err(Unsolved::Contradicts),
+        (SolveStatus::Converged, None) | (SolveStatus::TooLarge, _) => Err(Unsolved::TooLarge),
     }
 }
 
@@ -973,20 +988,24 @@ enum Trial {
     Implied,
     Conflicts,
     Inconsistent,
+    TooLarge,
 }
 
 /// How adding `changes` one after another affects the degrees of freedom, solving with `solve`.
 fn trial(sketch: &Sketch, changes: &[SketchChange], solve: fn(&Sketch) -> SolvedSketch) -> Trial {
-    let Some(mut left) = freedom(sketch, solve) else {
-        return Trial::Inconsistent;
+    let mut left = match freedom(sketch, solve) {
+        Ok(left) => left,
+        Err(Unsolved::Contradicts) => return Trial::Inconsistent,
+        Err(Unsolved::TooLarge) => return Trial::TooLarge,
     };
     let mut trial = sketch.clone();
     for change in changes {
         trial.apply_change(change.clone());
         match freedom(&trial, solve) {
-            None => return Trial::Conflicts,
-            Some(next) if next >= left => return Trial::Implied,
-            Some(next) => left = next,
+            Err(Unsolved::Contradicts) => return Trial::Conflicts,
+            Err(Unsolved::TooLarge) => return Trial::TooLarge,
+            Ok(next) if next >= left => return Trial::Implied,
+            Ok(next) => left = next,
         }
     }
     Trial::Constrains
@@ -1007,7 +1026,7 @@ pub fn implied(sketch: &Sketch, changes: &[SketchChange]) -> bool {
 /// `changes` without those that follow from the sketch and the changes kept before them, and whether a kept one contradicts the sketch, which [`classify_addition`] then reports. Every kept change takes freedom when none contradicts.
 #[must_use]
 pub fn taking_freedom(sketch: &Sketch, changes: Vec<SketchChange>) -> (Vec<SketchChange>, bool) {
-    let Some(mut left) = freedom(sketch, plain) else {
+    let Ok(mut left) = freedom(sketch, plain) else {
         return (changes, true);
     };
     let mut trial = sketch.clone();
@@ -1017,9 +1036,9 @@ pub fn taking_freedom(sketch: &Sketch, changes: Vec<SketchChange>) -> (Vec<Sketc
         let mut next = trial.clone();
         next.apply_change(change.clone());
         match freedom(&next, plain) {
-            Some(after) if after >= left => continue,
-            Some(after) => left = after,
-            None => contradicts = true,
+            Ok(after) if after >= left => continue,
+            Ok(after) => left = after,
+            Err(_) => contradicts = true,
         }
         trial = next;
         kept.push(change);
@@ -1050,7 +1069,7 @@ pub fn implying_automatic(sketch: &Sketch, changes: &[SketchChange]) -> Vec<Uuid
         }
         matches!(
             (freedom(&base, plain), freedom(&added, plain)),
-            (Some(before), Some(after)) if after >= before
+            (Ok(before), Ok(after)) if after >= before
         )
     };
     let automatic: Vec<Uuid> = sketch
@@ -1079,6 +1098,7 @@ pub fn classify_addition(sketch: &Sketch, changes: &[SketchChange]) -> Addition 
         Trial::Constrains => Addition::Constrains,
         Trial::Implied => Addition::Implied,
         Trial::Inconsistent => Addition::Inconsistent,
+        Trial::TooLarge => Addition::TooLarge,
         Trial::Conflicts => {
             let mut added = sketch.clone();
             for change in changes {
@@ -1589,7 +1609,7 @@ pub fn detached(sketch: &Sketch, point: Uuid) -> Vec<Uuid> {
 }
 
 /// Whether adding `change` takes freedom from `sketch`, judged on the
-/// geometry it connects to. `None` when that geometry already contradicts itself.
+/// geometry it connects to. `None` when that geometry already contradicts itself or is too large to solve.
 #[must_use]
 pub fn takes_freedom(sketch: &Sketch, change: &SketchChange) -> Option<bool> {
     let local = match change {
@@ -1599,7 +1619,7 @@ pub fn takes_freedom(sketch: &Sketch, change: &SketchChange) -> Option<bool> {
     match trial(&local, std::slice::from_ref(change), plain) {
         Trial::Constrains => Some(true),
         Trial::Implied | Trial::Conflicts => Some(false),
-        Trial::Inconsistent => None,
+        Trial::Inconsistent | Trial::TooLarge => None,
     }
 }
 
@@ -2049,8 +2069,9 @@ pub struct SketchDefinition {
 fn consistent(sketch: &Sketch) -> Option<Translated> {
     let mut translated = translate(sketch, &HashSet::new());
     let status = translated.sys.solve().status;
-    (status == SolveStatus::Converged && translated.sys.analyze() != ConstraintState::Redundant)
-        .then_some(translated)
+    (status == SolveStatus::Converged
+        && translated.sys.analyze() != Some(ConstraintState::Redundant))
+    .then_some(translated)
 }
 
 /// Where the free points of a consistent sketch slide and which of them only move together, empty for a sketch that does not solve.

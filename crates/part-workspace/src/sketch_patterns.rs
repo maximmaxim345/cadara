@@ -885,8 +885,8 @@ impl PartWorkspace {
         if sketch.too_many_copies() {
             return Some("The patterns of this sketch would make too many copies.");
         }
-        if solve_sketch(&sketch, None).status != sketch_solver::SolveStatus::Converged {
-            return Some("This would over define the sketch.");
+        if let Some(why) = crate::sketch_dialog::unsolved(solve_sketch(&sketch, None).status) {
+            return Some(why);
         }
         if sketch.offset_too_large(edit.id).is_some() {
             return Some("The distance is too large for a curve.");

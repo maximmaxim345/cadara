@@ -69,12 +69,50 @@ pub enum OffsetCurve {
     },
 }
 
+impl PointDef {
+    /// The points this one is computed from.
+    pub(crate) fn operands(&self) -> impl Iterator<Item = PointHandle> {
+        let curve = |curve| match curve {
+            OffsetCurve::Line { a, b, .. } => [a, b],
+            OffsetCurve::Circle {
+                center, through, ..
+            } => [center, through],
+        };
+        let points = match *self {
+            Self::Var(_) => [None; 5],
+            Self::Translated { base, along, .. } => {
+                [Some(base), Some(along.0), Some(along.1), None, None]
+            }
+            Self::Rotated { base, center, .. } | Self::RadialOffset { base, center, .. } => {
+                [Some(base), Some(center), None, None, None]
+            }
+            Self::Mirrored { base, axis } => [Some(base), Some(axis.0), Some(axis.1), None, None],
+            Self::LineOffset { base, line, .. } => {
+                [Some(base), Some(line.0), Some(line.1), None, None]
+            }
+            Self::Corner {
+                near,
+                first,
+                second,
+            } => {
+                let ([a, b], [c, d]) = (curve(first), curve(second));
+                [near, a, b, c, d].map(Some)
+            }
+        };
+        points.into_iter().flatten()
+    }
+}
+
 /// How a scalar gets its value: its own variable, or another scalar plus a constant.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ScalarDef {
     Var(usize),
     Offset { base: ScalarHandle, delta: f64 },
 }
+
+/// The most points one computed point may read, counting one as often as it is read. Copies of
+/// copies multiply it, and one that would read more holds still where it is.
+const MAX_READS: u32 = 1_000;
 
 /// A 2D constraint system: variables plus constraints between them.
 #[derive(Debug, Clone, Default)]
@@ -84,6 +122,8 @@ pub struct System {
     /// Var indices that must not move (fixed points, driven scalars).
     pub(crate) frozen: Vec<bool>,
     points: Vec<PointDef>,
+    /// How many points each point reads, itself included.
+    reads: Vec<u32>,
     scalars: Vec<ScalarDef>,
     pub(crate) constraints: Vec<Constraint>,
 }
@@ -299,7 +339,23 @@ impl System {
     }
 
     fn push_def(&mut self, def: PointDef) -> PointHandle {
+        let reads = 1 + def.operands().map(|p| self.reads[p.0]).sum::<u32>();
         self.points.push(def);
-        PointHandle(self.points.len() - 1)
+        self.reads.push(reads);
+        let handle = PointHandle(self.points.len() - 1);
+        if reads > MAX_READS {
+            let (x, y) = self.point(handle);
+            self.points[handle.0] = PointDef::Var(self.vars.len());
+            self.reads[handle.0] = 1;
+            self.vars.push(x);
+            self.vars.push(y);
+            self.frozen.extend([true, true]);
+        }
+        handle
+    }
+
+    /// How many points evaluating `h` reads, itself included.
+    pub(crate) fn reads_of(&self, h: PointHandle) -> u32 {
+        self.reads[h.0]
     }
 }
