@@ -984,7 +984,8 @@ sets the numbers and `msg flip` toggles Flip. Once it has a plane, the draft
 shows the manipulator in the image's plane: its two arrows, the ring about
 the normal and the center square drag with `move`/`press`/`move`/`release`.
 `msg calibrate` starts or stops calibrating: two clicks on the image's plane,
-then `msg value:distance=<mm>` and `key Enter` scale the image about the first
+then `msg value:distance=<mm>` (or `key` lines with the digits, since the
+Distance field has the focus) and `key Enter` scale the image about the first
 click. `dump` logs each image's corners and opacity and the calibration's
 points and measured distance.
 

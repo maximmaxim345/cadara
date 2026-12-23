@@ -367,7 +367,8 @@ suggestion bar can never disagree with the toolbar.
   opens (`PartWorkspace::typing_target`). It takes typing while a pick
   field picks, so Extrude opens with
   Profiles picking and its Depth ready. While an Image calibrates no number
-  takes typing, and Enter waits for the measured distance.
+  takes typing until both points are clicked, then the calibration's Distance
+  does, and Enter waits for it.
 - That number shows it: its value box is outlined in the accent color, or
   its dialog field when no box shows for it (no handle on screen yet, like
   before a profile is picked, or a number without a handle).

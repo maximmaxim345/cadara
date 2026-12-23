@@ -206,9 +206,18 @@ Dialog (draft and later edits):
 - Calibrate: a prompt asks for two points, a click on the image's plane
   places the first, a line follows the cursor, and a second click ends it.
   The manipulator hides meanwhile, and the button reads Stop calibrating. A
-  Distance field then opens in the dialog, filled with the measured length. Enter applies it: the width scales by typed over
-  measured, about the first point, so that spot stays where the user
-  clicked. Esc leaves calibration without a change. Calibration edits are
+  Distance field then opens in the dialog, filled with the measured length,
+  which is selected and has the keyboard, so typing replaces it. After a tap
+  the system keyboard opens. A sheet (`ux-core.md` section 5.2) shows only the
+  prompt or the Distance field and Stop calibrating meanwhile, so they never
+  lie below its visible part and the image shows, and opens when it was
+  collapsed. A digit
+  typed after a press elsewhere goes to the field too. Enter applies it: the
+  width scales by typed over measured, about the first point, so that spot
+  stays where the user clicked. Enter on the length as it was filled in ends
+  the calibration too and says "The image keeps its size", and on text that
+  is no distance the field stays open with the reason. Esc, also in the field,
+  leaves calibration without a change. Calibration edits are
   part of the draft, so Accept makes the whole dialog one undo entry.
 - Accept commits the step, Cancel removes a new image and leaves no history.
 
@@ -226,7 +235,8 @@ through the image. An image is selected from its row.
 - `msg image:<path>` opens an Image draft with the file at `path`, without
   the file picker.
 - `msg calibrate` starts calibration, then two clicks (`move`, `press`,
-  `release`), then `msg value:distance=<mm>` and `key Enter`.
+  `release`), then `msg value:distance=<mm>` or the digits as `key` lines,
+  and `key Enter`.
 - `msg flip`, `msg value:width=<mm>`, `msg value:opacity=<percent>`,
   `msg value:x=`, `msg value:y=`, `msg value:rotation=`, and
   `msg field:plane`.
