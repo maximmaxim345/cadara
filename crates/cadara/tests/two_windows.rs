@@ -124,3 +124,50 @@ fn an_older_window_meeting_an_upgraded_log_keeps_its_edits_as_a_copy() {
     assert_eq!(copies.len(), 1, "one copy beside it: {copies:?}");
     assert!(stored_body(&copies[0]).contains("Bracket older"));
 }
+
+/// The expressions of the step dialog open in the shell's tab.
+fn drafted_expressions(shell: &ShellHarness) -> Vec<String> {
+    let data = shell.tab_data().expect("a document tab is shown");
+    let view = shell.project_view().expect("a project is open");
+    let part = view
+        .open_data_by_id::<modeling_module::ModelingModule>(data)
+        .expect("the tab shows a Part");
+    let draft = part.session_data.draft.as_ref().expect("a dialog is open");
+    draft
+        .item
+        .expressions
+        .iter()
+        .map(|(_, expression)| expression.text.clone())
+        .collect()
+}
+
+#[test]
+fn a_kept_dialog_reads_a_parameter_renamed_in_another_window_by_its_new_name() {
+    let mut first = ShellHarness::new();
+    first.resize(1280.0, 800.0);
+    first.msg("newproject:Personal");
+    first.msg("newdoc");
+    first.driver_msg("addparam:depth=12");
+    first.msg("save");
+
+    let mut second = first.another_window();
+    second.resize(1280.0, 800.0);
+    second.msg("openproject:0");
+    second.msg("opendoc:0");
+
+    first.driver_msg("add:extrude");
+    first.driver_msg("value:depth");
+    assert_eq!(drafted_expressions(&first), ["depth"]);
+    first.quit();
+
+    second.driver_msg("editparam:depth");
+    second.driver_msg("paramname:height");
+    second.driver_msg("paramcommit");
+    second.msg("save");
+
+    first.restart();
+    first.resize(1280.0, 800.0);
+    first.msg("openproject:0");
+    first.msg("opendoc:0");
+    assert_eq!(drafted_expressions(&first), ["height"]);
+}
