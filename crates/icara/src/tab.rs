@@ -75,19 +75,8 @@ pub fn tab<'a, Message: Clone + 'a>(
 pub const TAB_MIN_WIDTH: f32 = 120.0;
 /// Widest a [`document_tab`] grows to.
 pub const TAB_MAX_WIDTH: f32 = 240.0;
-
-/// `label` shortened to about `max` characters by eliding its middle.
-#[must_use]
-pub(crate) fn ellipsize_middle(label: &str, max: usize) -> String {
-    let count = label.chars().count();
-    if count <= max || max < 5 {
-        return label.to_string();
-    }
-    let keep = max - 3;
-    let head: String = label.chars().take(keep - keep / 2).collect();
-    let tail: String = label.chars().skip(count - keep / 2).collect();
-    format!("{head}...{tail}")
-}
+/// Narrowest a [`document_tab`] still shows its lead, whose room goes to the name below that.
+const LEAD_MIN_WIDTH: f32 = 150.0;
 
 /// A closable document tab, built with [`document_tab`].
 pub struct DocumentTab<'a, Message> {
@@ -126,7 +115,7 @@ pub fn document_tab<'a, Message>(
 }
 
 impl<'a, Message> DocumentTab<'a, Message> {
-    /// Shows `lead` before the label, like a document preview.
+    /// Shows `lead` before the label, like a document preview, while the tab is wide enough for both.
     #[must_use]
     pub fn lead(mut self, lead: impl Into<Element<'a, Message>>) -> Self {
         self.lead = Some(lead.into());
@@ -190,12 +179,6 @@ impl<'a, Message: Clone + 'a> From<DocumentTab<'a, Message>> for Element<'a, Mes
             on_exit,
             on_close,
         } = tab;
-        #[allow(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "tab widths are small positive pixel counts"
-        )]
-        let max_chars = ((width - 70.0) / 7.5).max(4.0) as usize;
         let close = button(crate::icon(crate::Icon::Close, 14.0, INK))
             .style(|theme, status| button::Style {
                 background: matches!(status, button::Status::Hovered | button::Status::Pressed)
@@ -205,14 +188,9 @@ impl<'a, Message: Clone + 'a> From<DocumentTab<'a, Message>> for Element<'a, Mes
             .padding([1, 5])
             .on_press(on_close.clone());
         let content = iced::widget::row![]
-            .push(lead)
+            .push(lead.filter(|_| width >= LEAD_MIN_WIDTH))
             .push(kept.then(|| crate::icon(crate::Icon::Draft, 14.0, INK)))
-            .push(
-                text(ellipsize_middle(&label, max_chars))
-                    .size(TEXT_ROW)
-                    .color(INK),
-            )
-            .push(iced::widget::space().width(iced::Length::Fill))
+            .push(container(crate::ellipsized_middle(label, TEXT_ROW)).width(iced::Length::Fill))
             .push(close)
             .spacing(6)
             .align_y(iced::Alignment::Center);
