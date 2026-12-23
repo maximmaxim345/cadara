@@ -14,7 +14,7 @@ use modeling_module::operation::{
     fillet::FilletTarget,
     hole::{EdgeDistance, EdgeLine, Hole, SketchPoints},
     pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis},
-    sketch::{Plane, PlaneFrame, Point2D, ResolvedFrame, SketchEntity, SketchPlane},
+    sketch::{Plane, PlaneFrame, Point2D, ResolvedFrame, Sketch, SketchEntity, SketchPlane},
     sweep::CurveChain,
     ModelingOperation,
 };
@@ -857,7 +857,7 @@ impl PickField {
                 .picked_curves
                 .iter()
                 .filter_map(|&(sketch, curve)| {
-                    let point = curve_center(context.steps, sketch, curve)?;
+                    let point = curve_center(context, sketch, curve)?;
                     Some(PointPick::Sketch { sketch, point })
                 })
                 .collect();
@@ -1150,6 +1150,8 @@ impl PickField {
 /// What reading picks into a field may look up.
 struct ReadContext<'a> {
     steps: &'a [Step],
+    /// The sketches as the model solved them, with their projections.
+    sketches: &'a [(Uuid, Sketch)],
     draft_id: Uuid,
     gives_axis: &'a dyn Fn(&AxisRef) -> bool,
     face_frame: &'a dyn Fn(&TopoRef, &PlaneFrame) -> Option<ResolvedFrame>,
@@ -1346,9 +1348,9 @@ impl Preselection {
                     p.kind != SubshapeKind::Edge
                         || (context.circle_center)(&p.reference(), None).is_none()
                 });
-                left.view.picked_curves.retain(|&(sketch, curve)| {
-                    curve_center(context.steps, sketch, curve).is_none()
-                });
+                left.view
+                    .picked_curves
+                    .retain(|&(sketch, curve)| curve_center(context, sketch, curve).is_none());
             }
             if field.picks_bodies() {
                 body = None;
@@ -1919,16 +1921,24 @@ fn chain_picks(chain: &CurveChain) -> Vec<(Uuid, Uuid)> {
     chain.curves.iter().map(|c| (chain.sketch, *c)).collect()
 }
 
-fn sketch_of(steps: &[Step], id: Uuid) -> Option<&modeling_module::operation::sketch::Sketch> {
+fn sketch_of(steps: &[Step], id: Uuid) -> Option<&Sketch> {
     steps.iter().find_map(|s| match &s.operation {
         ModelingOperation::Sketch(sketch) if s.id == id => Some(sketch),
         _ => None,
     })
 }
 
-/// The center point of a sketch circle or arc.
-fn curve_center(steps: &[Step], sketch: Uuid, curve: Uuid) -> Option<Uuid> {
-    match sketch_of(steps, sketch)?
+/// Sketch `id` with its projections as the model solved it, else as stored.
+fn solved_sketch<'a>(context: &ReadContext<'a>, id: Uuid) -> Option<&'a Sketch> {
+    let solved = context.sketches.iter().find(|(s, _)| *s == id);
+    solved
+        .map(|(_, sketch)| sketch)
+        .or_else(|| sketch_of(context.steps, id))
+}
+
+/// The center point of a drawn or projected sketch circle or arc.
+fn curve_center(context: &ReadContext, sketch: Uuid, curve: Uuid) -> Option<Uuid> {
+    match solved_sketch(context, sketch)?
         .entities
         .iter()
         .find(|(id, _)| *id == curve)?
@@ -2002,7 +2012,7 @@ fn read_centers(hole: &mut Hole, state: &mut ModelingViewportState, context: &Re
     match last {
         PointPick::Sketch { sketch, .. } => {
             let has = |point: &Uuid| {
-                sketch_of(context.steps, sketch)
+                solved_sketch(context, sketch)
                     .is_some_and(|s| s.points.iter().any(|(id, _)| id == point))
             };
             state.view.picked_points.retain(
@@ -2343,6 +2353,7 @@ impl PartWorkspace {
             operation,
             &ReadContext {
                 steps: &steps,
+                sketches: &model.sketches,
                 draft_id: id,
                 gives_axis: &gives_axis,
                 face_frame: &face_frame,
@@ -2757,7 +2768,9 @@ impl PartWorkspace {
         if let ModelingOperation::Hole(hole) = &mut operation {
             if let Some(points) = &mut hole.points {
                 let sketch = Self::step(cx, points.sketch).and_then(|s| match s.operation {
-                    ModelingOperation::Sketch(sketch) => Some(sketch),
+                    ModelingOperation::Sketch(sketch) => {
+                        Some(Self::shown_sketch(cx, points.sketch, sketch))
+                    }
                     _ => None,
                 });
                 points.points.retain(|id| {
@@ -2930,6 +2943,7 @@ impl PartWorkspace {
             &mut read,
             &ReadContext {
                 steps: &steps,
+                sketches: &built.sketches,
                 draft_id: draft.item.id,
                 gives_axis: &gives_axis,
                 face_frame: &face_frame,

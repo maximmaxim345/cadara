@@ -495,3 +495,50 @@ fn a_hole_on_a_rim_stays_when_the_hole_of_the_rim_moves_to_sketch_points() {
     };
     assert_near([at[0], at[1]], place, 1e-6);
 }
+
+/// The plate with the boss and, 10 mm above it, a sketch that holds only its projected top edge.
+fn boss_with_projected_edge() -> WorkspaceHarness {
+    let mut part = plate_with_boss();
+    part.msg("add:datum");
+    part.msg("plane:xy");
+    part.msg("value:offset=30");
+    part.msg("accept");
+    part.msg("row:4");
+    part.msg("add:sketch");
+    part.msg("tool:project");
+    part.click_world(RIM);
+    part.msg("finish");
+    part
+}
+
+#[test]
+fn a_hole_takes_the_center_of_a_projected_circle_and_follows_it() {
+    let mut part = boss_with_projected_edge();
+    part.msg("add:hole");
+    part.click_world([10.0, 5.0, 30.0]);
+    part.msg("value:diameter=6");
+    part.msg("hextent:all");
+    part.msg("accept");
+    assert_near(axes(&data(&part).build(), 3.0)[0], [10.0, 5.0], 1e-6);
+    drag_boss(&mut part);
+    let moved = axes(&data(&part).build(), 3.0)[0];
+    assert!(moved[0] > 12.0, "{moved:?}");
+    part.msg("edit:6");
+    assert!(
+        fields(&part).contains("Centers=Some(\"1 point\")"),
+        "{}",
+        fields(&part)
+    );
+}
+
+#[test]
+fn a_selected_projected_circle_places_a_hole_at_its_center() {
+    let mut part = boss_with_projected_edge();
+    part.click_world([RIM[0], RIM[1], 30.0]);
+    part.msg("add:hole");
+    assert!(
+        fields(&part).contains("Centers=Some(\"1 point\")"),
+        "{}",
+        fields(&part)
+    );
+}
