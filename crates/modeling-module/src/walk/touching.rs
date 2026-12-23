@@ -1,13 +1,11 @@
-//! Fuses that reach bodies touching each other.
+//! Booleans that reach bodies touching each other.
 //!
 //! A boolean doesn't compare the solids of one argument with each other, so bodies that touch inside one
 //! keep the faces and edges they share, which leaves some fuses unsound.
 
 use super::overlaps::{boxes_apart, Arguments, BoundingBox};
 use super::{changed_solids, united, Made, SHARED_TOLERANCE};
-use occara::shape::{OperationError, Shape, ShapeOperation};
-
-type Fused = Result<(ShapeOperation, Shape), OperationError>;
+use occara::shape::{Shape, ShapeHistory};
 
 /// How far apart two boxes may lie for their solids to count as touching.
 const TOUCHING: f64 = 1e-6;
@@ -47,7 +45,7 @@ pub(super) fn copies(shapes: &[Shape]) -> Option<Vec<Shape>> {
     shapes.iter().map(|shape| shape.deep_copy().ok()).collect()
 }
 
-/// The volume a fuse should have.
+/// The volume a boolean should give.
 pub(super) struct Expected {
     volume: f64,
     slack: f64,
@@ -80,7 +78,7 @@ impl Expected {
                 volume -= body.intersect_op(piece).shape().ok()?.accurate_volume()?;
             }
         }
-        // A fuse that goes wrong loses or doubles whole pieces of a solid, so the smallest one counts.
+        // A boolean that goes wrong loses or doubles whole pieces of a solid, so the smallest one counts.
         let smallest = volumes.into_iter().fold(f64::INFINITY, f64::min);
         Some(Self {
             volume,
@@ -98,7 +96,7 @@ impl Expected {
     }
 }
 
-/// What tells whether a fuse of the `reached` solids is sound.
+/// What tells whether a boolean of the `reached` solids is sound.
 pub(super) struct Judge<'a> {
     pub(super) reached: &'a [Shape],
     pub(super) untouched: &'a [Shape],
@@ -121,7 +119,7 @@ impl Judge<'_> {
     }
 }
 
-/// The two ways to fuse a tool with bodies which may touch each other.
+/// The two ways to run a boolean of a tool on bodies which may touch each other.
 pub(super) struct Ways<P, A> {
     /// With the bodies that touch in one argument, which can leave the wall between them in the result.
     pub(super) plain: P,
@@ -130,18 +128,23 @@ pub(super) struct Ways<P, A> {
     pub(super) alone_first: bool,
 }
 
-impl<P: Fn() -> Fused, A: Fn() -> Fused> Ways<P, A> {
+impl<P, A> Ways<P, A> {
     /// The merged result of the first way `judge` finds sound, else the plain one and `false`.
     /// In doubt the plain one stays, since a saved step names its faces.
-    pub(super) fn sound(
+    pub(super) fn sound<H, E>(
         &self,
         before: &Shape,
         judge: &Judge<'_>,
-    ) -> Result<(Made, bool), OperationError> {
+    ) -> Result<(Made<H>, bool), E>
+    where
+        H: ShapeHistory,
+        P: Fn() -> Result<(H, Shape), E>,
+        A: Fn() -> Result<(H, Shape), E>,
+    {
         let alone = || {
             (self.alone)()
                 .ok()
-                .map(|fused| Made::new(fused, before))
+                .map(|made| Made::new(made, before))
                 .filter(|made| judge.sound(&made.body) == Some(true))
         };
         if self.alone_first {
@@ -149,7 +152,7 @@ impl<P: Fn() -> Fused, A: Fn() -> Fused> Ways<P, A> {
                 return Ok((made, true));
             }
         }
-        let plain = (self.plain)().map(|fused| Made::new(fused, before));
+        let plain = (self.plain)().map(|made| Made::new(made, before));
         if plain
             .as_ref()
             .is_ok_and(|made| judge.sound(&made.body) != Some(false))
