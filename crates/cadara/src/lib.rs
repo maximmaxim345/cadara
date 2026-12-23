@@ -19,6 +19,7 @@ mod gallery;
 #[cfg(debug_driver)]
 #[doc(hidden)]
 pub mod harness;
+mod history_mode;
 mod home;
 mod in_place;
 mod keys;
@@ -53,6 +54,8 @@ struct App {
     /// The built parts and assemblies of the project the App fields edit.
     model_cache: Arc<model_cache::ModelCache>,
     reg: project::ModuleRegistry,
+    /// The user this install writes every project as.
+    user: workspace_kit::ui::install_user::CurrentUser,
     /// What the tabs of each kind share, by the kind's module.
     shared: std::collections::HashMap<project::ModuleId, Box<dyn std::any::Any>>,
     /// Drafts whose preview crashed the app or still waits for its first drawn build, shared with the workspaces.
@@ -97,6 +100,8 @@ struct App {
     thumbnails: thumbnails::Thumbnails,
     /// Last failed file operation, whether its banner was dismissed and where it shows.
     file_error: Option<(String, bool, project_io::ErrorOn)>,
+    /// Whether closing kept the window open because of a failed save, so closing again closes.
+    close_refused: bool,
     /// The window's logical size inside its safe area, zero until the window reports it.
     window: iced::Size,
     /// The edges of the window the notch and the home indicator cover, which the pages keep clear.
@@ -167,6 +172,7 @@ enum Message {
     HoverMenu(Option<usize>),
     Escape,
     Title(title::TitleMessage),
+    History(history_mode::HistoryMessage),
     Home(home::HomeMessage),
     Tab(tabs::TabMessage),
     File(project_io::FileMessage),
@@ -264,6 +270,7 @@ impl App {
             project_view,
             model_cache,
             reg,
+            user: workspace_kit::ui::install_user::CurrentUser::default(),
             shared: workspaces::kinds().shared(&library_state, &preview_guards),
             preview_guards,
             menu_submenu: None,
@@ -285,6 +292,7 @@ impl App {
             tab_strip: tabs::TabStrip::default(),
             thumbnails: thumbnails::Thumbnails::default(),
             file_error: None,
+            close_refused: false,
             window: iced::Size::ZERO,
             safe_area: iced::Padding::ZERO,
             panels_shown: true,
@@ -300,6 +308,7 @@ impl App {
         if let Some(reset) = state_reset {
             app.report_file_error(reset.to_string());
         }
+        app.poll_user();
         app.rescan();
         if let Some(path) = example {
             if app.ensure_open(&path) {
@@ -332,9 +341,9 @@ impl App {
     fn update(&mut self, message: Message) -> iced::Task<Message> {
         #[cfg(target_arch = "wasm32")]
         let _builds = model_cache::NoBuildsHere::enter();
-        let panels_shown = self.panels_shown;
+        let panels_shown = self.panels_shown();
         let task = self.handle(message);
-        if panels_shown && !self.panels_shown {
+        if panels_shown && !self.panels_shown() {
             if let Some(tab) = self.tab_mut() {
                 tab.workspace.side_panels_hidden();
             }
@@ -356,9 +365,9 @@ impl App {
             Message::Poll | Message::ViewportChanged | Message::ModelLanded => {}
             Message::StopBuild => self.stop_build(),
             Message::Touched => icara::density::set_touched(true),
-            Message::TogglePanels => self.panels_shown = !self.panels_shown,
+            Message::TogglePanels => self.show_panels(!self.panels_shown()),
             Message::BackToHost => self.back_to_host(),
-            Message::CloseDrawer => self.panels_shown = false,
+            Message::CloseDrawer => self.show_panels(false),
             Message::Gallery(gallery) => {
                 self.gallery = gallery;
                 self.tool_search = self.gallery_tool_search();
@@ -432,6 +441,7 @@ impl App {
                 }
             }
             Message::Title(message) => return self.update_title(message),
+            Message::History(message) => self.update_history(message),
             Message::Home(message) => return self.update_home(message),
             Message::Tab(
                 tabs::TabMessage::CloseActive

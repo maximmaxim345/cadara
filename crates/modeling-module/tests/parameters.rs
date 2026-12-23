@@ -1,3 +1,6 @@
+// Expected values come from the platform's math library, independent of `sketch_solver::math`.
+#![allow(clippy::disallowed_methods)]
+
 use modeling_module::expression::{
     self, AngleUnit, Expression, ExpressionError, LengthUnit, Parameter, Units,
 };
@@ -31,6 +34,7 @@ fn with_depth(pd: &mut PersistentData, text: &str) {
         step_id: Uuid::from_u128(EXTRUDE),
         input: Input::Number(Number::Depth),
         expression: Some(Expression::new(text, Units::default())),
+        settled: None,
     });
 }
 
@@ -123,6 +127,7 @@ fn parameter_uses_follow_parameters_and_skip_inputs_the_step_lost() {
     pd.apply(ModelingTransaction::DeleteParameter {
         name: "a".into(),
         value: None,
+        settled: None,
     });
     pd.apply(ModelingTransaction::Edit {
         step_id: Uuid::from_u128(EXTRUDE),
@@ -192,6 +197,7 @@ fn deleting_a_used_parameter_keeps_its_value_where_it_was_used() {
     pd.apply(ModelingTransaction::DeleteParameter {
         name: "d".into(),
         value,
+        settled: None,
     });
     assert!(pd.steps().iter().all(|s| s.expressions.is_empty()));
     assert!(pd.build().errors.is_empty());
@@ -248,6 +254,7 @@ fn dimensioned(sketch: Sketch, text: &str, parameters: &[(&str, &str)]) -> Persi
         step_id: Uuid::from_u128(SKETCH),
         input: Input::Dimension(Uuid::from_u128(100)),
         expression: Some(Expression::new(text, Units::default())),
+        settled: None,
     });
     pd
 }

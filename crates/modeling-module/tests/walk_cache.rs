@@ -33,6 +33,7 @@ fn set_depth(pd: &mut PersistentData, extrude: u128, text: &str) {
         step_id: Uuid::from_u128(extrude),
         input: Input::Number(Number::Depth),
         expression: Some(Expression::new(text, Units::default())),
+        settled: None,
     });
 }
 

@@ -464,8 +464,8 @@ impl ModelCache {
     /// built, `None` before its first build lands. Starts no build.
     #[must_use]
     pub fn hosted(&self, host: DataId, instance: Uuid, edited: DataId) -> Option<Shown> {
-        self.last_used((host, Build::Hosting { instance, edited }))?
-            .ok()
+        let key = (host, Build::Hosting { instance, edited });
+        self.lock().get(&key)?.first()?.value.clone().ok()
     }
 
     /// The builds of `edited` to its end with its open draft that the last build of [`Self::hosted`]
@@ -892,12 +892,18 @@ impl ModelCache {
     }
 }
 
-/// Drops the builds used longest ago until at most [`OLDER`] are left
-/// besides the one used last of each data.
+/// Drops the builds used longest ago until at most [`OLDER`] are left besides the one used
+/// last of each data and the one its project used last, which stands in for the project's next.
 fn drop_oldest(entries: &mut HashMap<(DataId, Build), Vec<Entry>>) {
+    let own = |kept: &[Entry]| kept.iter().position(|e| !e.view.is_read_only_copy());
     let mut older: Vec<u64> = entries
         .values()
-        .flat_map(|kept| kept.iter().skip(1).map(|entry| entry.used))
+        .flat_map(|kept| {
+            let own = own(kept);
+            let spare = kept.iter().enumerate().skip(1);
+            spare.filter(move |(index, _)| Some(*index) != own)
+        })
+        .map(|(_, entry)| entry.used)
         .collect();
     if older.len() <= OLDER {
         return;
@@ -905,8 +911,12 @@ fn drop_oldest(entries: &mut HashMap<(DataId, Build), Vec<Entry>>) {
     older.sort_unstable();
     let oldest_kept = older[older.len() - OLDER];
     for kept in entries.values_mut() {
-        let mut first = true;
-        kept.retain(|entry| std::mem::take(&mut first) || entry.used >= oldest_kept);
+        let own = own(kept);
+        let mut index = 0..;
+        kept.retain(|entry| {
+            let index = index.next();
+            index == Some(0) || index == own || entry.used >= oldest_kept
+        });
     }
 }
 

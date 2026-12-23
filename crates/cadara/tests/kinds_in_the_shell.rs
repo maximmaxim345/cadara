@@ -47,6 +47,19 @@ fn the_empty_project_creates_the_kind_clicked() {
 }
 
 #[test]
+fn a_tab_of_either_kind_closes_once_its_document_is_gone() {
+    let _serial = serial();
+    for kind in ["newdoc", "newassembly"] {
+        let mut shell = empty_project();
+        shell.msg(kind);
+        shell.msg("home");
+        shell.msg("undo");
+        shell.msg("tab:1");
+        assert_eq!(shell.tab_kind(), None, "{kind}");
+    }
+}
+
+#[test]
 fn the_new_menu_creates_the_kind_clicked() {
     let _serial = serial();
     let mut shell = empty_project();

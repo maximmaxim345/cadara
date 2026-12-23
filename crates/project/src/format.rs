@@ -3,7 +3,7 @@
 use std::io::{Read, Write};
 
 /// Version of the prefix, compression, body and log entry encoding.
-pub const FORMAT_VERSION: u16 = 1;
+pub const FORMAT_VERSION: u16 = 2;
 
 const MAGIC: &[u8; 6] = b"CADARA";
 const PREFIX_LEN: usize = MAGIC.len() + 2;

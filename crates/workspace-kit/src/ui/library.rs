@@ -241,6 +241,23 @@ pub fn load_state(root: &Path) -> LibraryState {
     open_state(root).0
 }
 
+/// A free path in `.library` to keep the unreadable `NAME.json` at.
+pub(crate) fn free_unreadable(root: &Path, name: &str) -> PathBuf {
+    let mut n = 1;
+    loop {
+        let suffix = if n == 1 {
+            String::new()
+        } else {
+            format!("-{n}")
+        };
+        let candidate = library_dir(root).join(format!("{name}.unreadable{suffix}.json"));
+        if !storage::fs::store().exists(&candidate) {
+            return candidate;
+        }
+        n += 1;
+    }
+}
+
 /// Reads the library state, defaulting each field that is missing or unreadable.
 ///
 /// A file that does not decode whole is renamed to a free `state.unreadable*.json`
@@ -258,19 +275,7 @@ pub fn open_state(root: &Path) -> (LibraryState, Option<StateReset>) {
     if !lossy {
         return (state, None);
     }
-    let mut n = 1;
-    let kept = loop {
-        let suffix = if n == 1 {
-            String::new()
-        } else {
-            format!("-{n}")
-        };
-        let candidate = library_dir(root).join(format!("state.unreadable{suffix}.json"));
-        if !storage::fs::store().exists(&candidate) {
-            break candidate;
-        }
-        n += 1;
-    };
+    let kept = free_unreadable(root, "state");
     let reset = match storage::fs::store().rename(&path, &kept) {
         Ok(()) => {
             if let Err(e) = save_state(root, &state) {
@@ -369,7 +374,7 @@ pub fn save_state(root: &Path, state: &LibraryState) -> Result<(), SaveStateErro
     Ok(())
 }
 
-fn relative(root: &Path, path: &Path) -> String {
+pub(crate) fn relative(root: &Path, path: &Path) -> String {
     path.strip_prefix(root)
         .unwrap_or(path)
         .to_string_lossy()

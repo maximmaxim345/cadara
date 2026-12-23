@@ -12,9 +12,10 @@ use modeling_module::topo::registry::NameRegistry;
 use occara::shape::Shape;
 use std::f64::consts::PI;
 use uuid::Uuid;
+use web_time::Instant;
 
 mod common;
-use common::{add, rect_sketch};
+use common::{add, rect_sketch, Stopped};
 
 /// A 2 x 2 x 2 box standing on the XY plane.
 fn cube() -> PersistentData {
@@ -120,7 +121,7 @@ fn a_fillet_draft_outside_the_preview_still_reports_its_failure() {
         target: FilletTarget::Edges(vec![edge]),
     }));
     session.draft.as_mut().expect("drafting").preview = false;
-    let built = pd.build_session(&session);
+    let built = pd.build_session_with(&session, &Stopped(Instant::now()));
     let [StepError { step, error, .. }] = built.errors.as_slice() else {
         panic!("{:?}", built.errors);
     };

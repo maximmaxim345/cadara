@@ -143,7 +143,15 @@ impl PartWorkspace {
                     cb,
                 );
             }
-            data.apply_persistent(ModelingTransaction::DeleteParameter { name, value }, cb);
+            crate::draft::record_persistent(
+                data,
+                cb,
+                vec![ModelingTransaction::DeleteParameter {
+                    name,
+                    value,
+                    settled: None,
+                }],
+            );
         });
         self.clear_parameter_selection();
     }
@@ -392,6 +400,7 @@ impl PartWorkspace {
             on_menu: |name, at| Message::OpenMenu(MenuTarget::Parameter(name), at),
             toggle: Message::Panel(PanelMessage::ToggleParamsPanel),
             escape: Message::Escape,
+            read_only: cx.read_only,
         }
         .view()
     }

@@ -202,6 +202,10 @@ impl AssemblyWorkspace {
         new: bool,
         parameters_only: bool,
     ) {
+        // History refuses its messages first, this catches what the view starts.
+        if cx.refuses(false) {
+            return;
+        }
         self.cancelled = None;
         self.reopened = None;
         self.close_dialog_state(cx);
@@ -462,10 +466,14 @@ impl AssemblyWorkspace {
     }
 
     /// The part, joint or change Undo, or Redo for `redo`, would reach, as its tip names it.
-    #[allow(clippy::too_many_lines)]
     pub(crate) fn history_name(cx: &ViewCx<'_>, redo: bool) -> Option<String> {
+        Self::changes_name(cx, cx.project.history_changes_in(cx.data, redo))
+    }
+
+    /// What `changes` did to the assembly, as the tip of Undo names it.
+    #[allow(clippy::too_many_lines)]
+    pub(crate) fn changes_name(cx: &ViewCx<'_>, changes: &[project::Change]) -> Option<String> {
         use AssemblyTransaction as T;
-        let changes = cx.project.history_changes_in(cx.data, redo);
         let assembly = Self::assembly(cx);
         let instances = assembly.instances();
         let transactions: Vec<&T> = changes

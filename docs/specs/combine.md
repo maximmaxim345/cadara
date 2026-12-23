@@ -183,7 +183,7 @@ pub enum CombineChange {
     SetTools(Vec<BodyId>),
     SetMode(CombineMode),
     SetKeepTools(bool),
-    SetGap(f64),                  // appended, modeling module version 2
+    SetGap(f64),                  // appended, Part module version 3
 }
 ```
 

@@ -6,6 +6,7 @@ use crate::step_error::HoleError;
 use crate::topo::name::{GeometryKey, TopoRef};
 use nalgebra::{Point3, Vector2, Vector3};
 use serde::{Deserialize, Serialize};
+use sketch_solver::math;
 use std::hash::{Hash, Hasher};
 use uuid::Uuid;
 
@@ -478,8 +479,8 @@ pub fn held_center(
                 return Err(HoleError::ParallelEdges);
             }
             Vector2::new(
-                ra.mul_add(nb.y, -(rb * na.y)) / det,
-                na.x.mul_add(rb, -(nb.x * ra)) / det,
+                math::mul_add(ra, nb.y, -(rb * na.y)) / det,
+                math::mul_add(na.x, rb, -(nb.x * ra)) / det,
             )
         }
         _ => at,

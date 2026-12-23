@@ -1,3 +1,6 @@
+// Expected values come from the platform's math library, independent of `sketch_solver::math`.
+#![allow(clippy::disallowed_methods)]
+
 mod common;
 use common::{add, rect_sketch};
 use modeling_module::body::BodyId;
@@ -345,6 +348,7 @@ fn leaving_cut_drops_the_expression_of_the_gap_and_keeps_its_value() {
         step_id: Uuid::from_u128(COMBINE),
         input,
         expression: Some(expression),
+        settled: None,
     });
     let left = volume_of(&pd.build(), &target);
     assert!(

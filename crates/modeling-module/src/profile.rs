@@ -1,5 +1,8 @@
 //! Sketch curves split at their intersections into fragments, assembled into regions with stable identity.
 
+// Builds and the sketch tools read regions, replay never does, so they may use the platform's math library.
+#![allow(clippy::disallowed_methods)]
+
 use crate::operation::sketch::{Point2D, Sketch, SketchEntity};
 use crate::operation::sketch_pattern::PatternKind;
 use crate::topo::name::{CurveFragmentKey, FragmentStart, RegionKey};

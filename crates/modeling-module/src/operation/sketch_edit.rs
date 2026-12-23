@@ -8,6 +8,7 @@ use super::sketch::{Point2D, Sketch, SketchChange, SketchConstraint, SketchEntit
 use super::sketch_solve::taking_freedom;
 use crate::operation::Operation;
 use crate::profile::{circle_crossings, pieces, segment_crossings, FragmentCurve, Piece};
+use sketch_solver::math;
 use std::f64::consts::TAU;
 use uuid::Uuid;
 
@@ -449,24 +450,32 @@ pub fn extend_changes(sketch: &Sketch, entity: Uuid, endpoint: Uuid) -> Option<V
             };
             let (base, tip) = (pos(anchor)?, pos(endpoint)?);
             let dir = Point2D::new(tip.x - base.x, tip.y - base.y);
-            let length = dir.x.hypot(dir.y);
+            let length = math::hypot(dir.x, dir.y);
             if length <= 1e-12 {
                 return None;
             }
             let scale = reach(sketch, tip) / length;
-            let far = Point2D::new(dir.x.mul_add(scale, tip.x), dir.y.mul_add(scale, tip.y));
+            let far = Point2D::new(
+                math::mul_add(dir.x, scale, tip.x),
+                math::mul_add(dir.y, scale, tip.y),
+            );
             // Ray parameter of a hit, 1 at the tip.
             let t = others()
                 .flat_map(|other| segment_crossings(sketch, tip, far, other))
-                .map(|p| (p.x - base.x).mul_add(dir.x, (p.y - base.y) * dir.y) / (length * length))
+                .map(|p| {
+                    math::mul_add(p.x - base.x, dir.x, (p.y - base.y) * dir.y) / (length * length)
+                })
                 .filter(|t| *t > 1.0 + 1e-9)
                 .min_by(f64::total_cmp)?;
-            Point2D::new(dir.x.mul_add(t, base.x), dir.y.mul_add(t, base.y))
+            Point2D::new(
+                math::mul_add(dir.x, t, base.x),
+                math::mul_add(dir.y, t, base.y),
+            )
         }
         SketchEntity::Arc { center, start, end } => {
             let (c, s, e) = (pos(center)?, pos(start)?, pos(end)?);
             let radius = c.distance(s);
-            let angle = |p: Point2D| (p.y - c.y).atan2(p.x - c.x);
+            let angle = |p: Point2D| math::atan2(p.y - c.y, p.x - c.x);
             let gap = TAU - (angle(e) - angle(s)).rem_euclid(TAU);
             // Counterclockwise past the end, clockwise past the start.
             let turn = if endpoint == end {
@@ -482,8 +491,11 @@ pub fn extend_changes(sketch: &Sketch, entity: Uuid, endpoint: Uuid) -> Option<V
                 .map(|p| ((angle(p) - from) * turn).rem_euclid(TAU))
                 .filter(|a| *a > 1e-9 && *a < gap - 1e-9)
                 .min_by(f64::total_cmp)?;
-            let to = turn.mul_add(swing, from);
-            Point2D::new(radius.mul_add(to.cos(), c.x), radius.mul_add(to.sin(), c.y))
+            let to = math::mul_add(turn, swing, from);
+            Point2D::new(
+                math::mul_add(radius, math::cos(to), c.x),
+                math::mul_add(radius, math::sin(to), c.y),
+            )
         }
         SketchEntity::Circle { .. } | SketchEntity::Projected { .. } => return None,
     };

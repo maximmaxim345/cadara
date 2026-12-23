@@ -1,11 +1,12 @@
 //! Navigation chrome: breadcrumbs, search fields and their results.
 
+use crate::button::{self, button};
 use crate::icon::{icon, Icon};
 use crate::theme::{
     ghost_button_style, panel_style, ACTIVE_FILL, DISABLED_INK, INK, OUTLINE, PANEL, RADIUS_LG,
     RADIUS_XL, TEXT_BODY, TEXT_CAPTION, TEXT_GLYPH, TEXT_LARGE, TEXT_ROW, TEXT_SMALL,
 };
-use iced::widget::{button, column, container, row, text, text_input};
+use iced::widget::{column, container, row, text, text_input};
 use iced::{Background, Border, Element, Length, Shadow};
 
 /// Clickable path segments after a `root` crumb, the last one is plain text.

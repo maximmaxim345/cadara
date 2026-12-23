@@ -776,6 +776,7 @@ fn radius_expression(id: Uuid, text: Option<&str>) -> ModelingTransaction {
         step_id: id,
         input: Input::Number(Number::Radius),
         expression: text.map(|text| Expression::new(text, Units::default())),
+        settled: None,
     }
 }
 
@@ -902,6 +903,7 @@ fn an_edited_fillet_converted_to_a_chamfer_commits_its_edges_size_and_expression
             step_id: id,
             input: Input::Number(Number::Radius),
             expression: Some(Expression::new("r", Units::default())),
+            settled: None,
         },
     ));
     f.accept();

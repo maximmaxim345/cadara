@@ -10,7 +10,8 @@
 //! then fails so a recording run never passes. A commit that changes a
 //! record says in its message why the recorded result was wrong, since a
 //! saved project that builds differently breaks the promise of
-//! `docs/specs/saved-format.md`.
+//! `docs/specs/saved-format.md`. `data/baselines/build` holds the debug driver
+//! scripts that built the four projects with joint loops.
 
 mod common;
 
@@ -425,6 +426,26 @@ fn sweep_along_single_curves_builds_as_recorded() {
 #[test]
 fn pin_seated_by_cylinder_ends_builds_as_recorded() {
     check("pin-in-hole");
+}
+
+#[test]
+fn four_bar_closed_by_its_last_joint_builds_as_recorded() {
+    check("four-bar");
+}
+
+#[test]
+fn slider_crank_closed_by_its_slider_builds_as_recorded() {
+    check("slider-crank");
+}
+
+#[test]
+fn door_held_by_two_hinges_builds_as_recorded() {
+    check("door-on-two-hinges");
+}
+
+#[test]
+fn joint_a_shorter_shelf_breaks_fails_as_recorded() {
+    check("joint-conflict");
 }
 
 #[test]

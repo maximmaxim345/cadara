@@ -2,6 +2,7 @@ use crate::body::BodyId;
 use crate::expression::{Expression, Parameter, Units};
 use crate::number::Input;
 use crate::operation::{ModelingChange, ModelingOperation};
+use crate::persistent_data::{Settled, SettledStep};
 use crate::topo::name::TopoRef;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -27,6 +28,10 @@ pub enum ModelingTransaction {
         step_id: Uuid,
         input: Input,
         expression: Option<Expression>,
+        /// What the sketch solve settled on when the change was made, which replay applies
+        /// instead of solving. `None` solves, as every change before modeling version 2 does.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        settled: Option<Settled>,
     },
     /// Adds a parameter, or changes the expression of the one with its name.
     SetParameter(Parameter),
@@ -40,6 +45,10 @@ pub enum ModelingTransaction {
         name: String,
         /// Text of the parameter's value when deleted, `None` leaves its uses unresolved.
         value: Option<String>,
+        /// What the solve of each sketch it solved moved, as for `SetExpression`, empty for one that
+        /// moved nothing. A sketch left out was not solved and moves nothing.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        settled: Option<Vec<SettledStep>>,
     },
     SetUnits(Units),
     /// Puts each second reference in place of the first wherever the step holds it.
@@ -102,6 +111,22 @@ impl ModelingTransaction {
             | Self::DeleteParameter { .. }
             | Self::SetUnits(_) => None,
         }
+    }
+
+    /// Whether applying this transaction may run the sketch solver without a stored result.
+    pub(crate) const fn may_solve(&self) -> bool {
+        matches!(
+            self,
+            Self::SetExpression {
+                expression: Some(_),
+                settled: None,
+                ..
+            } | Self::DeleteParameter {
+                value: Some(_),
+                settled: None,
+                ..
+            }
+        )
     }
 
     /// Whether this transaction makes `earlier` redundant: both set the same field of the same step.

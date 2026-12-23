@@ -1,10 +1,11 @@
 //! Document tabs: rounded-top outlined tabs.
 
+use crate::button::{self, button};
 use crate::theme::{
     ghost_button_style, ACCENT, ACTIVE_FILL, INK, OUTLINE, PANEL, RADIUS_LG, STRIP, TEXT_ROW,
 };
 use iced::border::Radius;
-use iced::widget::{button, container, text};
+use iced::widget::{container, text};
 use iced::{Background, Border, Element, Shadow, Theme};
 
 /// Height of a tab above the edge of the content below it.

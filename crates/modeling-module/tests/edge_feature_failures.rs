@@ -1,3 +1,6 @@
+// Expected values come from the platform's math library, independent of `sketch_solver::math`.
+#![allow(clippy::disallowed_methods)]
+
 use modeling_module::inputs::ProjectInputs;
 use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
@@ -20,7 +23,7 @@ use uuid::Uuid;
 use web_time::{Duration, Instant};
 
 mod common;
-use common::{add, rect_sketch, saved_part, saved_part_at};
+use common::{add, rect_sketch, saved_part, saved_part_at, Stopped};
 
 const PROBE: u128 = 900;
 
@@ -102,15 +105,6 @@ fn edge_at(pd: &PersistentData, at: [f64; 3]) -> TopoRef {
     })
     .pop()
     .expect("an edge sits there")
-}
-
-/// A clock that stands still, so the trial builds explaining a failure never run out of time.
-struct Stopped(Instant);
-
-impl ProjectInputs for Stopped {
-    fn now(&self) -> Instant {
-        self.0
-    }
 }
 
 fn probe_errors(mut pd: PersistentData, operation: ModelingOperation) -> Vec<WalkError> {
@@ -442,7 +436,7 @@ fn a_fillet_the_kernel_builds_broken_fails_and_later_adds_keep_the_model() {
             .unwrap_or_else(|| panic!("the enclosure has {name}"))
             .id
     };
-    let built = pd.build_until(Rollback::After(step("Fillet 3")));
+    let built = pd.build_until_with(Rollback::After(step("Fillet 3")), &Stopped(Instant::now()));
     let error = built
         .errors
         .iter()

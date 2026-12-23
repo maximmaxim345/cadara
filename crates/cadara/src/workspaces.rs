@@ -55,16 +55,21 @@ impl App {
     ) -> Option<R> {
         let index = self.active_doc?;
         let layout = self.page().layout();
+        let stamp = self.export_stamp();
         let mut requests = Vec::new();
         let result = {
             let tab = &mut self.tabs[index];
             let in_place = tab.in_place();
+            let (project, view) = match tab.history.as_deref_mut() {
+                Some(history) => (&mut history.project, &mut history.view),
+                None => (&mut self.project, &mut self.project_view),
+            };
             let lend = Lend {
                 path: &tab.path,
                 document: tab.document,
                 data: tab.data,
-                project: &mut self.project,
-                view: &mut self.project_view,
+                project,
+                view,
                 reg: &self.reg,
                 viewport: &mut tab.viewport,
                 shared: &mut **self
@@ -77,6 +82,8 @@ impl App {
                 layout,
                 in_place,
                 requests: &mut requests,
+                read_only: tab.workspace.read_only(),
+                export_stamp: stamp.as_deref(),
             };
             call(&mut tab.workspace, lend)
         };
@@ -103,8 +110,20 @@ impl App {
 
     /// The workspace of the tab at `index` with what the shell lends it to draw.
     pub(crate) fn tab_workspace(&self, index: usize) -> Option<(&WorkspaceState, Show<'_>)> {
+        self.tab_workspace_in(index, true)
+    }
+
+    /// The workspace of the tab at `index` with the project as it is now, also in History.
+    pub(crate) fn tab_workspace_now(&self, index: usize) -> Option<(&WorkspaceState, Show<'_>)> {
+        self.tab_workspace_in(index, false)
+    }
+
+    fn tab_workspace_in(&self, index: usize, history: bool) -> Option<(&WorkspaceState, Show<'_>)> {
         let tab = self.tabs.get(index)?;
-        let (project, view) = self.project_of(&tab.path)?;
+        let (project, view) = match tab.history.as_deref().filter(|_| history) {
+            Some(history) => (&history.project, &history.view),
+            None => self.project_of(&tab.path)?,
+        };
         let show = Show {
             path: &tab.path,
             document: tab.document,
@@ -122,6 +141,7 @@ impl App {
             shown: self.active_doc == Some(index) && self.active_tab == home::ActiveTab::Document,
             layout: self.page().layout(),
             in_place: tab.in_place(),
+            read_only: tab.workspace.read_only(),
         };
         Some((&tab.workspace, show))
     }
@@ -162,7 +182,7 @@ impl App {
                 self.sheet
                     .update(self.page(), crate::layout::SheetMessage::Set(false));
             }
-            Request::ShowView if self.page().small() => self.panels_shown = false,
+            Request::ShowView if self.page().small() => self.show_panels(false),
             Request::ShowDialogInputs | Request::ShowView => {}
             Request::HideDialogPopover => self.sheet.chip_open = false,
             Request::EditInPlace { instance } => self.edit_in_place(instance),

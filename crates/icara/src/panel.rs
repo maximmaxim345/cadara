@@ -1,11 +1,12 @@
 //! Floating panels: framed, titled surfaces.
 
+use crate::button::{self, button, Button};
 use crate::theme::{
     error_banner_style, panel_style, INK, OUTLINE, PANEL_OUTLINE, RADIUS_SM, RADIUS_XL, SERIF,
     TEXT_BODY, TEXT_HEADING,
 };
 use iced::border::Radius;
-use iced::widget::{button, column, container, rule, text};
+use iced::widget::{column, container, rule, text};
 use iced::{Element, Font, Padding};
 
 fn heading_rule(theme: &iced::Theme) -> rule::Style {
@@ -78,12 +79,13 @@ pub fn footed_panel<'a, Message: 'a>(
     .padding(PANEL_OUTLINE)
 }
 
-/// A titled panel whose body collapses behind a chevron, with an optional heading `action`.
+/// A titled panel whose body collapses behind a chevron, with an optional heading `action`:
+/// its label, its message, and the tip it shows while greyed without one.
 pub fn collapsible_panel<'a, Message: Clone + 'a>(
     title: impl text::IntoFragment<'a>,
     collapsed: bool,
     on_toggle: Message,
-    action: Option<(&'a str, Message)>,
+    action: Option<(&'a str, Option<Message>, &'a str)>,
     content: impl Into<Element<'a, Message>>,
 ) -> container::Container<'a, Message> {
     let chevron = if collapsed {
@@ -95,7 +97,15 @@ pub fn collapsible_panel<'a, Message: Clone + 'a>(
         container::Container::new(heading(title)).padding([2, 8]),
         iced::widget::space().width(iced::Length::Fill),
     ]
-    .push(action.map(|(label, message)| crate::button::link_button(label, Some(message))))
+    .push(action.map(|(label, message, tip)| {
+        let greyed = message.is_none();
+        let button = crate::button::link_button(label, message);
+        if greyed {
+            crate::tooltip(button, tip)
+        } else {
+            button.into()
+        }
+    }))
     .push(crate::button::icon_button(chevron, Some(on_toggle)))
     .align_y(iced::Alignment::Center);
     let mut body = column![header];
@@ -212,7 +222,7 @@ pub(crate) fn footer_button<'a, Message: Clone + 'a>(
     content: impl Into<Element<'a, Message>>,
     on_press: Option<Message>,
     radius: Radius,
-) -> button::Button<'a, Message> {
+) -> Button<'a, Message> {
     button(content)
         .style(move |_theme, status| {
             let mut style = crate::theme::button_style(status, false, 0.0, 0.0);

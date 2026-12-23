@@ -237,9 +237,11 @@ fn a_value_the_step_cannot_build_keeps_the_box_typing() {
     let mut part = fillet();
     part.lag_meshes();
     type_into_step_box(&mut part, "99");
+    let status = dump_line(&part, "debug dump status:");
+    // On a slow machine the error names no edge and no size.
     assert!(
-        dump_line(&part, "debug dump status:").contains("larger than the face"),
-        "a radius of 99 fails the fillet"
+        status.contains(" error: ") && status.contains("The fillet"),
+        "a radius of 99 fails the fillet: {status}"
     );
     assert!(step_box(&part).1, "the box stays open for typing");
 

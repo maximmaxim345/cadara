@@ -1,6 +1,7 @@
 //! Curves and closed loops a solve shrinks to nothing.
 
 use super::sketch::{Point2D, Sketch, SketchConstraint, SketchEntity};
+use sketch_solver::math;
 use std::collections::HashMap;
 use std::f64::consts::TAU;
 use uuid::Uuid;
@@ -61,16 +62,17 @@ impl Sketch {
                             let (from, to, sharp) =
                                 (position(far)?, position(side.end)?, position(corner.sharp)?);
                             let span = (sharp.x - from.x, sharp.y - from.y);
-                            let length = span.0.mul_add(span.0, span.1 * span.1);
+                            let length = math::mul_add(span.0, span.0, span.1 * span.1);
                             if length < COLLAPSE_TOLERANCE * COLLAPSE_TOLERANCE {
                                 return None;
                             }
-                            (to.x - from.x).mul_add(span.0, (to.y - from.y) * span.1) / length
+                            math::mul_add(to.x - from.x, span.0, (to.y - from.y) * span.1) / length
                         }
                         SketchEntity::Arc { center, start, end } => {
                             let c = position(center)?;
-                            let angle =
-                                |id| position(id).map(|p: Point2D| (p.y - c.y).atan2(p.x - c.x));
+                            let angle = |id| {
+                                position(id).map(|p: Point2D| math::atan2(p.y - c.y, p.x - c.x))
+                            };
                             let far_is_start = end == side.end;
                             let far = if far_is_start { start } else { end };
                             let (from, to, sharp) =
@@ -201,8 +203,8 @@ impl Sketch {
             return true;
         }
         let (dx, dy) = ((far.x - first.x) / length, (far.y - first.y) / length);
-        points
-            .iter()
-            .all(|p| dx.mul_add(p.y - first.y, -(dy * (p.x - first.x))).abs() < COLLAPSE_TOLERANCE)
+        points.iter().all(|p| {
+            math::mul_add(dx, p.y - first.y, -(dy * (p.x - first.x))).abs() < COLLAPSE_TOLERANCE
+        })
     }
 }

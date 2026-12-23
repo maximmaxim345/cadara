@@ -11,6 +11,7 @@
 
 use crate::number::Unit;
 use serde::{Deserialize, Serialize};
+use sketch_solver::math;
 use std::ops::Range;
 use uuid::Uuid;
 
@@ -524,7 +525,7 @@ impl Parser<'_> {
             let next = self.product()?;
             let (a, b) = self.promote((total, left), (next, next_start..self.at))?;
             total = Quantity {
-                value: sign.mul_add(b.value, a.value),
+                value: math::mul_add(sign, b.value, a.value),
                 ..a
             };
         }

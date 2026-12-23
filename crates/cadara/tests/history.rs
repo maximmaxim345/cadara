@@ -1,0 +1,1032 @@
+//! History shows earlier states of a document read only and writes nothing
+//! (`docs/specs/history.md`).
+//!
+//! Touch density is process wide, so each test holds [`serial`] while it runs.
+#![cfg(debug_driver)]
+
+use cadara_lib::harness::{ShellHarness, WorkspaceHarness};
+use modeling_workspace::viewport::navigation::view_cube::{PHONE_VIEW_CUBE_SIZE, VIEW_CUBE_MARGIN};
+use part_workspace::PartWorkspace;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use workspace_kit::kinds::WorkspaceMessage;
+use workspace_kit::parameters::ParamMessage;
+
+/// Keeps the tests of this file from running at the same time in one process.
+fn serial() -> MutexGuard<'static, ()> {
+    static SERIAL: Mutex<()> = Mutex::new(());
+    SERIAL.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+const READ_ONLY: &str = "Viewing history. Back to present to edit.";
+
+fn has(dump: &[String], text: &str) -> bool {
+    dump.iter().any(|line| line.contains(text))
+}
+
+/// Adds an offset datum on the XY plane and accepts it.
+fn add_datum(shell: &mut ShellHarness) {
+    shell.workspace_msg("add:datum");
+    shell.workspace_msg("plane:xy");
+    shell.workspace_msg("accept");
+}
+
+/// A Part named Bracket with two datums and an open draft of a third.
+fn part_with_a_draft() -> ShellHarness {
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("newproject:History test");
+    shell.msg("newdoc");
+    shell.msg("docrename");
+    shell.msg("docname:Bracket");
+    shell.msg("doccommit");
+    add_datum(&mut shell);
+    add_datum(&mut shell);
+    shell.workspace_msg("add:datum");
+    shell.workspace_msg("plane:xy");
+    assert!(has(&shell.dump(), "draft: Some("), "{:?}", shell.dump());
+    // Leaving the tab once saves its camera, so leaving it again writes nothing. Before the first
+    // model landed the view is the one an empty Part opens with, which is not saved.
+    shell.settle();
+    shell.msg("home");
+    shell.msg("tab:1");
+    shell
+}
+
+#[test]
+fn history_writes_no_entry_not_even_the_camera_or_a_section() {
+    let _serial = serial();
+    let mut shell = part_with_a_draft();
+    let before = shell.log_len();
+    let camera = shell.camera();
+    shell.msg("history");
+    assert!(!shell.history_dump().is_empty());
+    shell.msg("historypoint:1");
+    shell.msg("historynext");
+    shell.workspace_msg("projection");
+    shell.workspace_msg("section");
+    shell.workspace_msg("section:ok");
+    shell.msg("present");
+    assert!(shell.history_dump().is_empty());
+    assert_eq!(shell.camera(), camera, "the camera from before History");
+    shell.msg("home");
+    shell.msg("tab:1");
+    assert_eq!(shell.log_len(), before);
+}
+
+#[test]
+fn an_earlier_state_shows_no_draft_and_the_draft_is_back_in_the_present() {
+    let _serial = serial();
+    let mut shell = part_with_a_draft();
+    shell.msg("history");
+    assert!(has(&shell.dump(), "draft: None"), "{:?}", shell.dump());
+    shell.msg("historypoint:3");
+    assert!(has(&shell.dump(), "draft: None"), "{:?}", shell.dump());
+    shell.msg("present");
+    assert!(
+        has(&shell.dump(), "draft: Some((\"Datum 3\""),
+        "{:?}",
+        shell.dump()
+    );
+}
+
+#[test]
+fn the_draft_is_kept_after_a_restart_in_history() {
+    let _serial = serial();
+    let mut shell = part_with_a_draft();
+    shell.msg("history");
+    shell.msg("historypoint:2");
+    shell.msg("save");
+    shell.restart();
+    shell.resize(1280.0, 800.0);
+    shell.msg("openproject:0");
+    shell.msg("opendoc:0");
+    assert!(shell.history_dump().is_empty(), "opens in the present");
+    assert!(
+        has(&shell.dump(), "draft: Some((\"Datum 3\""),
+        "{:?}",
+        shell.dump()
+    );
+}
+
+#[test]
+fn the_timeline_steps_from_the_creation_to_present() {
+    let _serial = serial();
+    let mut shell = part_with_a_draft();
+    shell.msg("history");
+    let dump = shell.history_dump();
+    assert!(has(&dump, "selected present"), "{dump:?}");
+    assert!(has(&dump, "mark 1: Own"), "{dump:?}");
+    assert!(has(&dump, "\"Renamed to Bracket\""), "{dump:?}");
+    assert!(has(&dump, "\"Datum 2\""), "{dump:?}");
+    assert!(!has(&dump, "\"Datum 3\""), "a draft has no mark: {dump:?}");
+    shell.msg("historypoint:1");
+    shell.msg("historyprev");
+    assert!(has(&shell.history_dump(), "selected change 1 of 4"));
+    shell.msg("historynext");
+    assert!(has(&shell.history_dump(), "selected change 2 of 4"));
+    shell.msg("historypoint:present");
+    assert!(has(&shell.history_dump(), "selected present"));
+    shell.msg("historynext");
+    assert!(has(&shell.history_dump(), "selected present"));
+}
+
+#[test]
+fn a_point_without_a_body_stops_drawing_once_nothing_changes() {
+    let _serial = serial();
+    let mut shell = part_with_a_draft();
+    assert!(shell.comes_to_rest(), "the present");
+    shell.msg("history");
+    assert!(shell.comes_to_rest(), "Present in History");
+    shell.msg("historypoint:1");
+    assert!(shell.comes_to_rest(), "the creation");
+}
+
+#[test]
+fn a_body_that_appears_while_stepping_keeps_the_camera() {
+    let _serial = serial();
+    let mut shell = pin_in_hole(0);
+    shell.msg("history");
+    shell.msg("historypoint:1");
+    shell.settle_view();
+    assert!(shell.comes_to_rest(), "the creation");
+    look_down(&mut shell);
+    let camera = shell.camera();
+    shell.msg("historypoint:present");
+    shell.settle_view();
+    assert!(shell.comes_to_rest(), "Present in History");
+    assert_eq!(shell.camera(), camera);
+}
+
+#[test]
+fn present_is_a_point_of_its_own_after_a_change_of_another_document() {
+    let _serial = serial();
+    let mut shell = part_with_a_draft();
+    shell.msg("history");
+    assert!(has(&shell.history_dump(), "separate false"));
+    shell.msg("newdoc");
+    shell.msg("tab:1");
+    let dump = shell.history_dump();
+    assert!(has(&dump, "separate true"), "{dump:?}");
+    assert!(has(&dump, "mark 5: Present"), "{dump:?}");
+}
+
+#[test]
+fn writing_shows_why_and_changes_nothing() {
+    let _serial = serial();
+    let mut shell = part_with_a_draft();
+    let before = shell.log_len();
+    shell.msg("history");
+    shell.msg("historypoint:3");
+    shell.key("Delete");
+    assert_eq!(shell.notice().as_deref(), Some(READ_ONLY));
+    shell.msg("undo");
+    shell.key("e");
+    shell.msg("docrename");
+    assert_eq!(shell.notice().as_deref(), Some(READ_ONLY));
+    assert!(has(&shell.history_dump(), "selected change 3 of 4"));
+    shell.msg("present");
+    assert_eq!(shell.log_len(), before);
+}
+
+#[test]
+fn esc_returns_to_the_present_once_nothing_else_takes_it() {
+    let _serial = serial();
+    let mut shell = part_with_a_draft();
+    shell.msg("history");
+    shell.workspace_msg("measure");
+    shell.msg("escape");
+    assert!(!shell.history_dump().is_empty(), "Esc closes Measure first");
+    assert!(
+        !has(&shell.dump(), "pick_mode=Measure"),
+        "{:?}",
+        shell.dump()
+    );
+    shell.msg("escape");
+    assert!(shell.history_dump().is_empty());
+}
+
+#[test]
+fn history_waits_while_a_sketch_is_open() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("newproject:History test");
+    shell.msg("newdoc");
+    shell.workspace_msg("add:sketch");
+    shell.workspace_msg("plane:xy");
+    shell.msg("history");
+    assert!(shell.history_dump().is_empty());
+    assert_eq!(shell.notice().as_deref(), Some("Finish the sketch first"));
+}
+
+#[test]
+fn history_and_editing_in_place_keep_each_other_out() {
+    let _serial = serial();
+    let projects =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/edit-in-place");
+    let mut shell = ShellHarness::with_projects(&projects);
+    shell.resize(1280.0, 800.0);
+    shell.msg("openproject:0");
+    shell.msg("opendoc:1");
+    shell.settle_view();
+    shell.workspace_msg("partinplace:1");
+    assert!(shell.in_place().is_some());
+    shell.msg("history");
+    assert!(shell.history_dump().is_empty());
+    assert_eq!(
+        shell.notice().as_deref(),
+        Some("Go back to the assembly first")
+    );
+    shell.msg("backtohost");
+    shell.msg("history");
+    assert!(!shell.history_dump().is_empty());
+    shell.workspace_msg("partinplace:1");
+    assert_eq!(shell.in_place(), None);
+    assert_eq!(shell.notice().as_deref(), Some(READ_ONLY));
+}
+
+/// History on `part_with_a_draft` with the side panels shown.
+fn history_with_panels() -> ShellHarness {
+    let mut shell = part_with_a_draft();
+    shell.msg("history");
+    shell.msg("drawer");
+    shell
+}
+
+#[test]
+fn a_row_menu_greys_edit_so_it_opens_no_draft() {
+    let _serial = serial();
+    let mut shell = history_with_panels();
+    shell.workspace_msg("menu:0");
+    // The first greyed entry is Edit, its reason the line under its label.
+    shell.click_text("Read only in History");
+    assert!(has(&shell.dump(), "draft: None"), "{:?}", shell.dump());
+}
+
+#[test]
+fn esc_closes_a_row_menu_before_it_leaves_history() {
+    let _serial = serial();
+    let mut shell = history_with_panels();
+    shell.workspace_msg("menu:0");
+    assert!(shell.shows_text("Read only in History"));
+    shell.msg("escape");
+    assert!(
+        !shell.history_dump().is_empty(),
+        "Esc closes the menu first"
+    );
+    assert!(!shell.shows_text("Read only in History"));
+    // The row whose menu it was stays selected.
+    shell.msg("escape");
+    shell.msg("escape");
+    assert!(shell.history_dump().is_empty());
+}
+
+#[test]
+fn a_double_click_on_a_row_shows_why_and_opens_no_draft() {
+    let _serial = serial();
+    let mut shell = history_with_panels();
+    shell.double_click_text("Datum 1");
+    assert!(has(&shell.dump(), "draft: None"), "{:?}", shell.dump());
+    assert_eq!(shell.notice().as_deref(), Some(READ_ONLY));
+}
+
+#[test]
+fn plus_parameter_greys_so_it_opens_no_field() {
+    let _serial = serial();
+    let mut shell = history_with_panels();
+    let fields = shell.field_count();
+    shell.click_text("+ Parameter");
+    assert_eq!(shell.field_count(), fields);
+    assert_eq!(shell.notice(), None, "a greyed button sends nothing");
+}
+
+#[test]
+fn no_draft_opens_in_history_nor_follows_to_another_point() {
+    let _serial = serial();
+    let mut shell = part_with_a_draft();
+    shell.msg("history");
+    shell.workspace_msg("edit:0");
+    assert_eq!(shell.notice().as_deref(), Some(READ_ONLY));
+    shell.msg("historyprev");
+    assert!(has(&shell.dump(), "draft: None"), "{:?}", shell.dump());
+}
+
+#[test]
+fn the_tool_search_lists_only_what_history_allows() {
+    let _serial = serial();
+    let mut shell = part_with_a_draft();
+    shell.msg("history");
+    let found = shell.found_tools("e");
+    assert!(found.iter().all(|(_, enabled)| *enabled), "{found:?}");
+    assert!(
+        found.iter().any(|(label, _)| label == "Measure"),
+        "{found:?}"
+    );
+    assert!(
+        !found.iter().any(|(label, _)| label == "Extrude"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn hiding_the_page_in_history_saves_the_camera_from_before_it() {
+    let _serial = serial();
+    let mut shell = part_with_a_draft();
+    shell.workspace_msg("projection");
+    let before = shell.log_len();
+    shell.msg("history");
+    shell.workspace_msg("projection");
+    shell.page_hidden();
+    assert!(
+        shell.log_len() > before,
+        "the camera moved before History is saved"
+    );
+    shell.msg("present");
+    let camera = shell.camera();
+    shell.page_hidden();
+    shell.msg("home");
+    shell.msg("tab:1");
+    assert_eq!(shell.camera(), camera);
+}
+
+#[test]
+fn a_mark_names_its_change_as_done_and_a_used_part_as_its_own_timeline_does() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("newproject:History test");
+    shell.msg("newdoc");
+    shell.msg("docrename");
+    shell.msg("docname:Plate");
+    shell.msg("doccommit");
+    add_datum(&mut shell);
+    // Leaving the Part may save its camera after the creation.
+    let created = shell.log_len();
+    shell.msg("newassembly");
+    shell.workspace_msg("insertsrc:0");
+    shell.workspace_msg("accept");
+    shell.workspace_msg("ground:0");
+    shell.msg("tab:1");
+    add_datum(&mut shell);
+    let datum = shell.log_len() - 1;
+    shell.msg("tab:2");
+    shell.msg("history");
+    let dump = shell.history_dump();
+    assert!(
+        has(
+            &dump,
+            &format!("mark 1: Own position {created} \"Created Untitled 1\"")
+        ),
+        "{dump:?}"
+    );
+    assert!(has(&dump, "\"Inserted Plate\""), "{dump:?}");
+    assert!(has(&dump, "\"Ungrounded Plate\""), "{dump:?}");
+    assert!(
+        has(&dump, &format!("Used position {datum} \"Plate · Datum 2\"")),
+        "{dump:?}"
+    );
+    shell.msg("present");
+    shell.msg("tab:1");
+    shell.msg("history");
+    assert!(has(
+        &shell.history_dump(),
+        &format!("Own position {datum} \"Datum 2\"")
+    ));
+}
+
+/// A Part with a finished 40 x 25 mm rectangle sketch on the XY plane, which shows.
+fn sketched_part() -> WorkspaceHarness {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:rect");
+    part.click_sketch(0.0, 0.0);
+    part.click_sketch(40.0, 25.0);
+    part.msg("finish");
+    assert!(has(&part.dump(), "sketch=None"), "{:?}", part.dump());
+    part
+}
+
+#[test]
+fn enter_on_a_sketch_row_opens_no_sketch_in_history() {
+    let _serial = serial();
+    let mut part = sketched_part();
+    part.msg("row:0");
+    part.ui_key("Enter");
+    assert!(!has(&part.dump(), "sketch=None"), "Enter opens the sketch");
+    part.msg("finish");
+    part.read_only();
+    part.msg("row:0");
+    part.take_notices();
+    part.ui_key("Enter");
+    assert!(has(&part.dump(), "sketch=None"), "{:?}", part.dump());
+    assert_eq!(part.take_notices(), [READ_ONLY]);
+}
+
+#[test]
+fn a_double_click_on_a_sketch_in_the_view_opens_no_sketch_in_history() {
+    let _serial = serial();
+    let mut part = sketched_part();
+    part.double_click_world([20.0, 0.0, 0.0]);
+    assert!(!has(&part.dump(), "sketch=None"), "a double click opens it");
+    part.msg("finish");
+    part.read_only();
+    part.take_notices();
+    part.double_click_world([20.0, 0.0, 0.0]);
+    assert!(has(&part.dump(), "sketch=None"), "{:?}", part.dump());
+    assert!(part.take_notices().contains(&READ_ONLY.to_owned()));
+}
+
+/// [`sketched_part`] extruded 8 mm.
+fn extruded_part() -> WorkspaceHarness {
+    let mut part = sketched_part();
+    part.msg("add:extrude");
+    part.msg("value:8");
+    part.msg("accept");
+    part
+}
+
+#[test]
+fn a_picked_face_offers_no_extrude_arrow_in_history() {
+    let _serial = serial();
+    let mut part = extruded_part();
+    part.click_world([20.0, 12.0, 8.0]);
+    assert!(
+        part.view_state().inbox.handle_offer.is_some(),
+        "the present offers it"
+    );
+    part.read_only();
+    part.click_world([20.0, 12.0, 8.0]);
+    assert_eq!(part.view_state().inbox.handle_offer, None);
+}
+
+#[test]
+fn a_free_instance_shows_no_move_gizmo_in_history() {
+    let _serial = serial();
+    let folder = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/data/recovery/four-drafts"
+    );
+    let data = serde_json::from_value(serde_json::json!("f8b3a074-f46e-4b7b-b138-817cc65131fd"))
+        .expect("a data id");
+    let mut assembly = WorkspaceHarness::load(std::path::Path::new(folder), data);
+    assembly.msg("cancel");
+    assembly.msg("part:1");
+    assert!(
+        assembly.view_state().inbox.manipulator.is_some(),
+        "the present shows it"
+    );
+    assembly.read_only();
+    assembly.msg("part:1");
+    assert_eq!(assembly.view_state().inbox.manipulator, None);
+    assert!(assembly.view_state().inbox.part_motions.is_empty());
+}
+
+#[test]
+fn a_writing_message_only_the_root_refuses_opens_nothing() {
+    let _serial = serial();
+    let add = || {
+        WorkspaceMessage::of::<PartWorkspace>(part_workspace::Message::Params(ParamMessage::Add))
+    };
+    let mut shell = part_with_a_draft();
+    shell.msg("history");
+    shell.msg("drawer");
+    let fields = shell.field_count();
+    shell.send(add());
+    assert_eq!(shell.field_count(), fields, "no row opens");
+    assert_eq!(shell.notice().as_deref(), Some(READ_ONLY));
+    shell.msg("present");
+    let fields = shell.field_count();
+    shell.send(add());
+    assert!(shell.field_count() > fields, "the present opens a new row");
+}
+
+/// Opens document `doc` of the baseline "Pin in hole": a Bushing, a Pin, or 2, the Assembly
+/// Pinned with changes 3, 4 and 6 inserting Plate, Pin and Bushing.
+fn pin_in_hole(doc: usize) -> ShellHarness {
+    let mut shell = ShellHarness::new();
+    let archive = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/data/baselines/pin-in-hole.cadara");
+    shell.add_project(
+        "Pin in hole",
+        &std::fs::read(archive).expect("the baseline is readable"),
+    );
+    shell.resize(1280.0, 800.0);
+    shell.click_text("Pin in hole");
+    shell.msg(&format!("opendoc:{doc}"));
+    shell.settle();
+    shell
+}
+
+/// How many solids Export writes for the document on screen, `None` where it refuses.
+fn exported(shell: &mut ShellHarness) -> Option<usize> {
+    let file = shell
+        .projects_dir()
+        .join(format!("{}.step", uuid::Uuid::new_v4()));
+    shell.workspace_msg(&format!("export:step:{}", file.display()));
+    let text = std::fs::read_to_string(file).ok()?;
+    Some(text.matches("MANIFOLD_SOLID_BREP(").count())
+}
+
+#[test]
+fn a_hidden_instance_stays_hidden_and_out_of_the_export_at_every_point() {
+    let _serial = serial();
+    let mut shell = pin_in_hole(2);
+    shell.workspace_msg("parthide:1");
+    assert_eq!(exported(&mut shell), Some(2), "Plate and Bushing");
+    shell.msg("history");
+    assert!(!has(&shell.dump(), "hidden={}"), "{:?}", shell.dump());
+    for (point, solids) in [(6, 2), (4, 1), (7, 2)] {
+        shell.msg(&format!("historypoint:{point}"));
+        shell.settle_view();
+        assert!(!has(&shell.dump(), "hidden={}"), "{:?}", shell.dump());
+        assert_eq!(exported(&mut shell), Some(solids), "at change {point}");
+    }
+    // An eye clicked in History holds at the next point too.
+    shell.workspace_msg("parthide:1");
+    shell.msg("historypoint:6");
+    shell.settle_view();
+    assert_eq!(exported(&mut shell), Some(3));
+    shell.msg("present");
+    assert_eq!(exported(&mut shell), Some(2), "the present keeps its own");
+}
+
+#[test]
+fn a_hidden_part_and_step_stay_hidden_at_every_point() {
+    let _serial = serial();
+    let mut shell = pin_in_hole(0);
+    add_datum(&mut shell);
+    shell.workspace_msg("eye:2");
+    shell.workspace_msg("parthide:0");
+    let hidden = |shell: &ShellHarness| {
+        let dump = shell.dump();
+        let line = dump.iter().find(|line| line.contains("dump hidden: "));
+        line.expect("a Part lists what is hidden").clone()
+    };
+    let both = |line: &str| line.contains("\"Datum 1\"") && line.contains("\"Part 1\"");
+    assert!(both(&hidden(&shell)), "{}", hidden(&shell));
+    add_datum(&mut shell);
+    shell.msg("history");
+    assert!(both(&hidden(&shell)), "{}", hidden(&shell));
+    shell.msg("historyprev");
+    shell.settle_view();
+    assert!(both(&hidden(&shell)), "{}", hidden(&shell));
+    assert_eq!(exported(&mut shell), None, "nothing visible to export");
+    shell.msg("historypoint:4");
+    shell.settle_view();
+    let earlier = hidden(&shell);
+    assert!(earlier.contains("\"Part 1\""), "{earlier}");
+    assert!(!earlier.contains("\"Datum 1\""), "not made yet: {earlier}");
+}
+
+/// A Part in History at Present, with the model of its third change never built and the builds
+/// asked for from now on held back. A change of another document gives Present its own point.
+fn part_holding_its_builds() -> ShellHarness {
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("newproject:History test");
+    shell.msg("newdoc");
+    shell.hold_builds();
+    shell.msg("newdoc");
+    // Drawing the draft of the fourth datum builds the state before it, not the one before that.
+    for _ in 0..4 {
+        add_datum(&mut shell);
+    }
+    shell.msg("tab:1");
+    add_datum(&mut shell);
+    shell.msg("tab:2");
+    shell.land_builds();
+    shell.msg("history");
+    shell.land_builds();
+    shell
+}
+
+/// What the tag at the top left of the view reads.
+fn tag(shell: &ShellHarness) -> String {
+    shell.history_dump()[0]
+        .split_once(" tag ")
+        .expect("the first line ends in the tag")
+        .1
+        .to_owned()
+}
+
+#[test]
+fn the_tag_keeps_the_point_on_screen_until_the_model_of_the_selected_one_lands() {
+    let _serial = serial();
+    let mut shell = part_holding_its_builds();
+    assert_eq!(tag(&shell), "\"Read only · Present\"");
+    shell.msg("historypoint:3");
+    shell.settle_view();
+    let building = tag(&shell);
+    assert!(
+        building.starts_with("\"Read only · Present · Building "),
+        "{building}"
+    );
+    shell.land_builds();
+    let landed = tag(&shell);
+    assert!(!landed.contains("Present"), "{landed}");
+    assert!(!landed.contains("Building"), "{landed}");
+}
+
+#[test]
+fn the_tag_keeps_the_point_on_screen_after_a_stop_outside_a_step() {
+    let _serial = serial();
+    let mut shell = part_holding_its_builds();
+    shell.msg("historypoint:2");
+    shell.land_builds();
+    let landed = tag(&shell);
+    shell.msg("historypoint:3");
+    shell.settle_view();
+    shell.msg("build:stop");
+    shell.settle_view();
+    let stopped = tag(&shell);
+    assert!(
+        stopped.starts_with(&format!("{} · ", landed.trim_end_matches('"'))),
+        "{stopped}"
+    );
+    assert!(stopped.ends_with(" did not build\""), "{stopped}");
+    assert!(has(&shell.history_dump(), "on screen change 2 "));
+    shell.resize(390.0, 844.0);
+    let shown = shell
+        .text_bounds(tag(&shell).trim_matches('"'))
+        .expect("the tag shows on Phone");
+    assert!(
+        shown.x + shown.width <= 390.0 - PHONE_VIEW_CUBE_SIZE - VIEW_CUBE_MARGIN,
+        "clear of the view cube: {shown:?}"
+    );
+    shell.msg("historypoint:present");
+    shell.land_builds();
+    assert_eq!(tag(&shell), "\"Read only · Present\"");
+}
+
+#[test]
+fn the_tag_names_a_point_passed_on_the_way_while_its_model_shows() {
+    let _serial = serial();
+    let mut shell = part_holding_its_builds();
+    shell.msg("historypoint:2");
+    shell.settle_view();
+    shell.msg("historypoint:3");
+    shell.settle_view();
+    shell.land_first_build(|shell| {
+        shell.settle_view();
+        assert!(
+            has(&shell.history_dump(), "on screen change 2 "),
+            "{:?}",
+            shell.history_dump()
+        );
+        assert!(!tag(shell).contains("Present"), "{}", tag(shell));
+        assert!(tag(shell).contains(" · Building "), "{}", tag(shell));
+        // The passed point stays named when the one behind it never lands.
+        shell.msg("build:stop");
+        shell.settle_view();
+        assert!(has(&shell.history_dump(), "on screen change 2 "));
+        assert!(tag(shell).ends_with(" did not build\""), "{}", tag(shell));
+    });
+}
+
+#[test]
+fn the_tag_waits_for_the_mesh_of_the_selected_model() {
+    let _serial = serial();
+    let mut shell = part_holding_its_builds();
+    shell.msg("historypoint:3");
+    shell.settle_view();
+    shell.land_undrawn();
+    let undrawn = tag(&shell);
+    assert!(
+        undrawn.starts_with("\"Read only · Present · Building "),
+        "{undrawn}"
+    );
+    shell.settle_view();
+    let drawn = tag(&shell);
+    assert!(!drawn.contains("Present"), "{drawn}");
+    assert!(!drawn.contains("Building"), "{drawn}");
+}
+
+#[test]
+fn a_document_gone_while_in_history_closes_its_tab() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("newproject:History test");
+    shell.msg("newdoc");
+    shell.msg("history");
+    shell.msg("home");
+    shell.msg("undo");
+    shell.msg("tab:1");
+    assert_eq!(shell.tab_kind(), None, "the tab is gone");
+}
+
+#[test]
+fn a_document_another_window_deletes_closes_its_tab_in_history() {
+    let _serial = serial();
+    let mut first = ShellHarness::new();
+    first.resize(1280.0, 800.0);
+    first.msg("newproject:History test");
+    first.msg("newdoc");
+    first.msg("newdoc");
+    first.msg("save");
+    let mut second = first.another_window();
+    second.resize(1280.0, 800.0);
+    second.msg("openproject:0");
+    second.msg("deldoc:0");
+    second.msg("confirmdel");
+    second.msg("save");
+
+    // A save with nothing to write reads no log.
+    add_datum(&mut first);
+    first.msg("tab:1");
+    first.msg("history");
+    first.msg("save");
+    assert!(first.history_dump().is_empty(), "the tab is gone");
+    first.msg("tab:1");
+    assert_eq!(first.tab_kind(), Some("Part"), "the other tab is left");
+    assert!(first.shows_text("Datum 1"), "{:?}", first.texts());
+}
+
+#[test]
+fn a_document_deleted_and_brought_back_has_no_point_without_it() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("newproject:History test");
+    shell.msg("newdoc");
+    add_datum(&mut shell);
+    shell.msg("home");
+    shell.msg("deldoc:0");
+    shell.msg("confirmdel");
+    shell.msg("undo");
+    shell.msg("opendoc:0");
+    shell.msg("history");
+    let dump = shell.history_dump();
+    let points = dump.iter().filter(|line| line.contains(" mark ")).count();
+    for point in 1..=points {
+        shell.msg(&format!("historypoint:{point}"));
+        shell.settle_view();
+        assert!(has(&shell.history_dump(), "dump history: selected"));
+    }
+    assert!(!has(&dump, "\"Deleted "), "{dump:?}");
+    assert_eq!(points, 3, "created, datum, delete undone: {dump:?}");
+}
+
+#[test]
+fn present_stays_selected_when_only_a_camera_was_saved() {
+    let _serial = serial();
+    let mut shell = two_parts();
+    shell.msg("history");
+    let at_present = |shell: &ShellHarness| {
+        let dump = shell.history_dump();
+        assert!(has(&dump, "separate true"), "{dump:?}");
+        assert!(has(&dump, "selected present"), "{dump:?}");
+        assert_eq!(tag(shell), "\"Read only · Present\"");
+    };
+    at_present(&shell);
+    let before = shell.log_len();
+    shell.msg("tab:2");
+    shell.settle_view();
+    look_down(&mut shell);
+    shell.msg("tab:1");
+    assert!(shell.log_len() > before, "the other tab saved its camera");
+    shell.settle_view();
+    at_present(&shell);
+}
+
+/// Turns the view on screen to look down and waits until it rests there.
+fn look_down(shell: &mut ShellHarness) {
+    let start = shell.camera();
+    shell.workspace_msg("view:top");
+    let turned = (0..500).any(|_| {
+        let last = shell.camera();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        shell.settle_view();
+        last != start && shell.camera() == last
+    });
+    assert!(turned, "the camera came to rest looking down");
+}
+
+/// Two Parts of a project in tabs 1 and 2, tab 1 on screen, with the camera of both saved.
+fn two_parts() -> ShellHarness {
+    let mut shell = part_with_a_draft();
+    shell.msg("newdoc");
+    shell.settle();
+    shell.msg("tab:1");
+    shell.msg("tab:2");
+    shell.msg("tab:1");
+    shell
+}
+
+#[test]
+fn a_tab_left_in_history_keeps_the_camera_from_before_it() {
+    let _serial = serial();
+    for close in ["closetab:1", "quit"] {
+        let mut shell = two_parts();
+        shell.workspace_msg("projection");
+        let moved = shell.camera().map(|camera| camera.is_orthographic());
+        assert_eq!(moved, Some(true));
+        shell.msg("history");
+        shell.msg("historypoint:2");
+        shell.workspace_msg("projection");
+        shell.msg("tab:2");
+        if close == "quit" {
+            shell.close_window();
+            shell.restart();
+            shell.resize(1280.0, 800.0);
+            shell.msg("openproject:0");
+        } else {
+            shell.msg(close);
+            shell.msg("tab:0");
+        }
+        shell.msg("opendoc:0");
+        shell.settle_view();
+        assert!(has(&shell.dump(), "Datum 3"), "Bracket shows");
+        let camera = shell.camera().map(|camera| camera.is_orthographic());
+        assert_eq!(camera, moved, "{close}");
+    }
+}
+
+#[test]
+fn leaving_a_tab_in_history_writes_nothing_for_a_view_that_did_not_change() {
+    let _serial = serial();
+    let mut shell = two_parts();
+    let before = shell.log_len();
+    shell.msg("history");
+    shell.msg("historypoint:2");
+    shell.workspace_msg("projection");
+    shell.msg("tab:2");
+    assert_eq!(shell.log_len(), before);
+    shell.msg("tab:1");
+    shell.msg("home");
+    assert_eq!(shell.log_len(), before);
+    shell.page_hidden();
+    shell.close_window();
+    assert_eq!(shell.log_len(), before);
+}
+
+#[test]
+fn esc_clears_a_selected_row_before_it_leaves_history() {
+    let _serial = serial();
+    let mut shell = part_with_a_draft();
+    shell.workspace_msg("addparam:width=10 mm");
+    let parameter = WorkspaceMessage::of::<PartWorkspace>(part_workspace::Message::Params(
+        ParamMessage::Select("width".into()),
+    ));
+    shell.msg("history");
+    shell.msg("drawer");
+    for select in ["datum", "parameter"] {
+        if select == "datum" {
+            shell.click_text("Datum 1");
+        } else {
+            shell.send(parameter.clone());
+        }
+        shell.msg("escape");
+        assert!(!shell.history_dump().is_empty(), "Esc clears the {select}");
+    }
+    // What an earlier point doesn't have is no selection there.
+    for select in ["datum", "parameter"] {
+        if select == "datum" {
+            shell.click_text("Datum 2");
+        } else {
+            shell.msg("history");
+            shell.send(parameter.clone());
+        }
+        shell.msg("historypoint:3");
+        shell.msg("escape");
+        assert!(shell.history_dump().is_empty(), "no {select} at change 3");
+    }
+    shell.msg("history");
+    shell.msg("escape");
+    assert!(shell.history_dump().is_empty());
+}
+
+#[test]
+fn esc_clears_what_an_assembly_selects_before_it_leaves_history() {
+    let _serial = serial();
+    let mut shell = pin_in_hole(2);
+    shell.workspace_msg("addparam:width=10 mm");
+    let parameter = WorkspaceMessage::of::<assembly_workspace::AssemblyWorkspace>(
+        assembly_workspace::Message::Params(ParamMessage::Select("width".into())),
+    );
+    shell.msg("history");
+    shell.settle_view();
+    for select in ["part:0", "selectjoint:0", "parameter"] {
+        if select == "parameter" {
+            shell.send(parameter.clone());
+        } else {
+            shell.workspace_msg(select);
+        }
+        shell.msg("escape");
+        assert!(!shell.history_dump().is_empty(), "Esc clears {select}");
+    }
+    // A part an earlier point doesn't have is no selection there.
+    shell.workspace_msg("part:2");
+    shell.msg("historypoint:4");
+    shell.msg("escape");
+    assert!(shell.history_dump().is_empty());
+}
+
+#[test]
+fn a_change_another_window_made_before_the_selected_one_joins_the_point_on_screen() {
+    let _serial = serial();
+    let mut first = ShellHarness::new();
+    first.resize(1280.0, 800.0);
+    first.msg("newproject:History test");
+    first.msg("newdoc");
+    first.msg("newdoc");
+    first.msg("save");
+    let mut second = first.another_window();
+    second.resize(1280.0, 800.0);
+    second.msg("openproject:0");
+    second.msg("opendoc:0");
+    add_datum(&mut second);
+
+    first.msg("tab:1");
+    for _ in 0..5 {
+        add_datum(&mut first);
+    }
+    first.msg("history");
+    first.msg("drawer");
+    first.msg("historypoint:5");
+    let named = |shell: &ShellHarness| shell.texts().iter().filter(|t| *t == "Datum 1").count();
+    assert_eq!(named(&first), 1);
+
+    second.msg("save");
+    // A save with nothing to write reads no log.
+    first.msg("tab:2");
+    add_datum(&mut first);
+    first.msg("save");
+    first.msg("tab:1");
+    first.settle_view();
+    let dump = first.history_dump();
+    assert!(has(&dump, "selected change 6 of 7 \"Datum 4\""), "{dump:?}");
+    assert_eq!(named(&first), 2, "{:?}", first.texts());
+}
+
+#[test]
+fn hovering_a_row_in_history_shows_no_notice() {
+    let _serial = serial();
+    let mut shell = history_with_panels();
+    shell.workspace_msg("hoverrow:0");
+    shell.workspace_msg("hoverrow:off");
+    assert_eq!(shell.notice(), None);
+}
+
+#[test]
+fn history_hides_the_side_panels_of_its_own_tab_alone() {
+    let _serial = serial();
+    let mut shell = two_parts();
+    assert!(shell.panels_shown());
+    shell.msg("history");
+    assert!(!shell.panels_shown());
+    shell.msg("tab:2");
+    assert!(shell.panels_shown(), "the other tab keeps its panels");
+    shell.msg("drawer");
+    shell.msg("tab:1");
+    assert!(!shell.panels_shown());
+    shell.msg("drawer");
+    assert!(shell.panels_shown(), "its panel button shows them");
+    shell.msg("present");
+    assert!(
+        !shell.panels_shown(),
+        "as the tabs in the present have them"
+    );
+}
+
+#[test]
+fn looking_at_the_history_of_a_version_1_project_leaves_its_file_as_it_is() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    std::fs::remove_dir_all(shell.projects_dir().join("Examples")).unwrap();
+    shell.add_project("Old", include_bytes!("data/baselines/holes.cadara"));
+    shell.resize(1280.0, 800.0);
+    shell.msg("openproject:0");
+    shell.msg("opendoc:0");
+    let log = storage::layout::log_path(&shell.projects_dir().join("Old"));
+    let old = std::fs::read(&log).unwrap();
+    assert_eq!(&old[..8], b"CADARA\x01\x00");
+    let own = |shell: &ShellHarness| -> Vec<String> {
+        let dump = shell.history_dump();
+        let own = dump.into_iter().filter(|line| line.contains(": Own "));
+        own.collect()
+    };
+
+    shell.msg("history");
+    let before = own(&shell);
+    assert!(before.len() > 3, "{before:?}");
+    for point in 1..=before.len() {
+        shell.msg(&format!("historypoint:{point}"));
+        shell.settle_view();
+    }
+    shell.msg("present");
+    shell.msg("save");
+    assert!(std::fs::read(&log).unwrap() == old, "nothing was written");
+
+    shell.msg("docrename");
+    shell.msg("docname:Bracket");
+    shell.msg("doccommit");
+    shell.msg("history");
+    let after = own(&shell);
+    assert_eq!(after[..before.len()], before, "the old changes stay");
+    assert_eq!(after.len(), before.len() + 1);
+    shell.msg("present");
+    shell.msg("save");
+    assert_eq!(&std::fs::read(&log).unwrap()[..8], b"CADARA\x02\x00");
+}

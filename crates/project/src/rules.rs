@@ -1,0 +1,373 @@
+//! What a branch shows at a history, by the rules of `docs/specs/history-semantics.md`: the
+//! routes by which each session reaches a branch, the walk of Undo and Redo in each session, the
+//! effective entries and the project wide data.
+
+use crate::branch::BranchId;
+use crate::graph::Index;
+use crate::history::LogKey;
+use crate::module_data::{ModuleId, ModuleRegistry};
+use crate::oplog::{Change, LogEntry, LogPayload};
+use crate::replay::Upto;
+use crate::user::{SessionId, UserId};
+use crate::{resolve, DataId};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::rc::Rc;
+
+/// A history: a set of entries holding every entry its entries name.
+#[derive(Debug)]
+pub struct History {
+    pub keys: BTreeSet<LogKey>,
+    /// The clocks of each session's entries in it, sorted.
+    pub sessions: BTreeMap<SessionId, Rc<Vec<u64>>>,
+    pub id: blake3::Hash,
+}
+
+impl History {
+    fn new(keys: BTreeSet<LogKey>) -> Rc<Self> {
+        let mut sessions: BTreeMap<SessionId, Vec<u64>> = BTreeMap::new();
+        let mut hasher = blake3::Hasher::new();
+        for key in &keys {
+            sessions.entry(key.session).or_default().push(key.lamport);
+            hasher.update(&key.lamport.to_le_bytes());
+            hasher.update(key.session.uuid().as_bytes());
+        }
+        Rc::new(Self {
+            keys,
+            sessions: sessions
+                .into_iter()
+                .map(|(s, clocks)| (s, Rc::new(clocks)))
+                .collect(),
+            id: hasher.finalize(),
+        })
+    }
+
+    pub fn contains(&self, key: &LogKey) -> bool {
+        self.keys.contains(key)
+    }
+}
+
+/// How one route brings a session into a branch: its entries in `clocks`, below the clock
+/// `bound` of a merge of format version 1 (`u64::MAX` for every other route).
+#[derive(Clone, Debug)]
+struct Route {
+    clocks: Rc<Vec<u64>>,
+    bound: u64,
+}
+
+type Routes = BTreeMap<SessionId, Vec<Route>>;
+
+/// A branch at a history, as one import or the view reaches it, with the clock bound of a merge
+/// of format version 1.
+type Context = (BranchId, Rc<History>, u64);
+
+#[derive(Default)]
+struct Memo {
+    walk: HashMap<(SessionId, blake3::Hash), Rc<BTreeSet<u64>>>,
+    effective: HashMap<(BranchId, blake3::Hash), Rc<BTreeSet<LogKey>>>,
+    reached: HashMap<Vec<LogKey>, Rc<History>>,
+}
+
+/// The entries of a log with what the rules read of them. Every result is a function of these
+/// entries alone.
+pub struct Rules<'a> {
+    pub index: Index<'a>,
+    /// The starts of each session by clock, each with its user and branch. The lowest declares.
+    starts: HashMap<SessionId, BTreeMap<u64, (UserId, BranchId)>>,
+    merges_into: HashMap<BranchId, BTreeSet<LogKey>>,
+    wide_modules: HashSet<ModuleId>,
+    /// The root of fixed ids the log records.
+    pub root: Option<uuid::Uuid>,
+    memo: RefCell<Memo>,
+}
+
+impl<'a> Rules<'a> {
+    pub fn new(log: &'a [LogEntry], reg: &ModuleRegistry) -> Self {
+        let mut starts: HashMap<SessionId, BTreeMap<u64, (UserId, BranchId)>> = HashMap::new();
+        let mut merges_into: HashMap<BranchId, BTreeSet<LogKey>> = HashMap::new();
+        for entry in log {
+            match &entry.payload {
+                LogPayload::NewSession { user, branch, .. } => {
+                    starts
+                        .entry(entry.session)
+                        .or_default()
+                        .insert(entry.lamport, (*user, *branch));
+                }
+                LogPayload::MergeBranch { into, .. } => {
+                    merges_into.entry(*into).or_default().insert(entry.key());
+                }
+                _ => {}
+            }
+        }
+        Self {
+            index: Index::new(log),
+            starts,
+            merges_into,
+            wide_modules: reg
+                .0
+                .iter()
+                .filter(|(_, entry)| entry.hooks.project_wide)
+                .map(|(id, _)| *id)
+                .collect(),
+            root: crate::graph::recorded_root(log),
+            memo: RefCell::default(),
+        }
+    }
+
+    fn declared(&self, session: SessionId) -> Option<&(UserId, BranchId)> {
+        self.starts.get(&session)?.values().next()
+    }
+
+    /// The branch a session declares: that of its start with the lowest key.
+    pub fn branch_of(&self, session: SessionId) -> Option<BranchId> {
+        self.declared(session).map(|(_, b)| *b)
+    }
+
+    /// The user a session declares: that of its start with the lowest key.
+    pub fn user_of(&self, session: SessionId) -> Option<UserId> {
+        self.declared(session).map(|(u, _)| *u)
+    }
+
+    pub fn entry(&self, key: &LogKey) -> &'a LogEntry {
+        self.index.entries[key]
+    }
+
+    /// Every entry `upto` reads.
+    pub fn up_to(&self, upto: Upto) -> Rc<History> {
+        History::new(
+            self.index
+                .entries
+                .keys()
+                .filter(|k| upto.admits_key(**k))
+                .copied()
+                .collect(),
+        )
+    }
+
+    /// The history `heads` reach.
+    pub fn reached(&self, heads: &[LogKey]) -> Rc<History> {
+        if let Some(h) = self.memo.borrow().reached.get(heads) {
+            return Rc::clone(h);
+        }
+        let history = History::new(self.index.reached(heads));
+        self.memo
+            .borrow_mut()
+            .reached
+            .insert(heads.to_vec(), Rc::clone(&history));
+        history
+    }
+
+    /// The clocks of the `Changes` and merges of `session` active after its entries `clocks`.
+    pub fn walk(&self, session: SessionId, clocks: &[u64]) -> Rc<BTreeSet<u64>> {
+        let mut hasher = blake3::Hasher::new();
+        for c in clocks {
+            hasher.update(&c.to_le_bytes());
+        }
+        let memo_key = (session, hasher.finalize());
+        if let Some(w) = self.memo.borrow().walk.get(&memo_key) {
+            return Rc::clone(w);
+        }
+        let entries: Vec<&LogEntry> = clocks
+            .iter()
+            .map(|&lamport| self.entry(&LogKey { lamport, session }))
+            .collect();
+        let active: BTreeSet<u64> = resolve::per_session_active_set(&entries)
+            .into_iter()
+            .map(|i| entries[i].lamport)
+            .collect();
+        let w = Rc::new(active);
+        self.memo.borrow_mut().walk.insert(memo_key, Rc::clone(&w));
+        w
+    }
+
+    fn open(
+        &self,
+        ctx: Context,
+        contexts: &mut Vec<Context>,
+        opened: &mut HashSet<(BranchId, blake3::Hash, u64)>,
+        routes: &mut Routes,
+        pending: &mut BTreeMap<LogKey, Vec<usize>>,
+    ) {
+        let (branch, history, bound) = &ctx;
+        if !opened.insert((*branch, history.id, *bound)) {
+            return;
+        }
+        for (s, clocks) in &history.sessions {
+            if self.branch_of(*s) == Some(*branch) {
+                routes.entry(*s).or_default().push(Route {
+                    clocks: Rc::clone(clocks),
+                    bound: *bound,
+                });
+            }
+        }
+        for key in self.merges_into.get(branch).into_iter().flatten() {
+            if history.contains(key) && key.lamport < *bound {
+                pending.entry(*key).or_default().push(contexts.len());
+            }
+        }
+        contexts.push(ctx);
+    }
+
+    /// The routes by which each session reaches `branch` at `history`. Imports are decided from
+    /// the newest down: an import counts when it is active in the walk of its session at the
+    /// furthest position any route so far includes (1.3A for imports).
+    fn routes(&self, branch: BranchId, history: &Rc<History>) -> Routes {
+        let mut contexts: Vec<Context> = Vec::new();
+        let mut opened = HashSet::new();
+        let mut routes = Routes::new();
+        let mut pending: BTreeMap<LogKey, Vec<usize>> = BTreeMap::new();
+        self.open(
+            (branch, Rc::clone(history), u64::MAX),
+            &mut contexts,
+            &mut opened,
+            &mut routes,
+            &mut pending,
+        );
+        while let Some((m, found)) = pending.pop_last() {
+            let s = m.session;
+            let mut furthest: BTreeSet<u64> = BTreeSet::new();
+            for route in routes.get(&s).into_iter().flatten() {
+                furthest.extend(route.clocks.iter().copied());
+            }
+            for &i in &found {
+                if let Some(clocks) = contexts[i].1.sessions.get(&s) {
+                    furthest.extend(clocks.iter().copied());
+                }
+            }
+            let furthest: Vec<u64> = furthest.into_iter().collect();
+            if !self.walk(s, &furthest).contains(&m.lamport) {
+                continue;
+            }
+            let LogPayload::MergeBranch { from, taken, .. } = &self.entry(&m).payload else {
+                unreachable!("only merges wait to be decided");
+            };
+            let next: Vec<Context> = taken.as_ref().map_or_else(
+                || {
+                    found
+                        .iter()
+                        .map(|&i| (*from, Rc::clone(&contexts[i].1), m.lamport))
+                        .collect()
+                },
+                |heads| vec![(*from, self.reached(heads), u64::MAX)],
+            );
+            for ctx in next {
+                self.open(ctx, &mut contexts, &mut opened, &mut routes, &mut pending);
+            }
+        }
+        routes
+    }
+
+    /// The `Changes` and user state entries `branch` applies at `history`. A session counts
+    /// once, at the furthest position any of its routes includes, with the Undo up to there.
+    /// User state counts wherever a route covers it.
+    pub fn effective(&self, branch: BranchId, history: &Rc<History>) -> Rc<BTreeSet<LogKey>> {
+        let memo_key = (branch, history.id);
+        if let Some(e) = self.memo.borrow().effective.get(&memo_key) {
+            return Rc::clone(e);
+        }
+        let mut keys = BTreeSet::new();
+        for (s, rs) in self.routes(branch, history) {
+            let mut furthest: BTreeSet<u64> = BTreeSet::new();
+            for route in &rs {
+                furthest.extend(route.clocks.iter().copied());
+            }
+            let furthest: Vec<u64> = furthest.into_iter().collect();
+            let walk = self.walk(s, &furthest);
+            for &c in &furthest {
+                let covered = rs
+                    .iter()
+                    .any(|r| c < r.bound && r.clocks.binary_search(&c).is_ok());
+                if !covered {
+                    continue;
+                }
+                let key = LogKey {
+                    lamport: c,
+                    session: s,
+                };
+                match self.entry(&key).payload {
+                    LogPayload::Changes(_) if walk.contains(&c) => {
+                        keys.insert(key);
+                    }
+                    LogPayload::UserState(_) => {
+                        keys.insert(key);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let keys = Rc::new(keys);
+        self.memo
+            .borrow_mut()
+            .effective
+            .insert(memo_key, Rc::clone(&keys));
+        keys
+    }
+
+    /// The ids of project wide data created inside `history`.
+    pub fn wide_ids(&self, history: &History) -> HashSet<DataId> {
+        let mut out = HashSet::new();
+        for key in &history.keys {
+            if let LogPayload::Changes(changes) = &self.entry(key).payload {
+                for change in changes {
+                    match change {
+                        Change::CreateData { id, module, .. }
+                        | Change::EnsureData { id, module, .. }
+                            if self.wide_modules.contains(module) =>
+                        {
+                            out.insert(*id);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// The entries whose changes to project wide data apply at `history`: the `Changes` active
+    /// in the walk of their session there, and all user state.
+    pub fn wide_active(&self, history: &History) -> HashSet<LogKey> {
+        let mut out = HashSet::new();
+        for (s, clocks) in &history.sessions {
+            let walk = self.walk(*s, clocks);
+            for &c in clocks.iter() {
+                let key = LogKey {
+                    lamport: c,
+                    session: *s,
+                };
+                match self.entry(&key).payload {
+                    LogPayload::Changes(_) if walk.contains(&c) => {
+                        out.insert(key);
+                    }
+                    LogPayload::UserState(_) => {
+                        out.insert(key);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        out
+    }
+}
+
+/// The data a change writes to, for telling project wide data apart.
+pub const fn target(change: &Change) -> Option<DataId> {
+    match change {
+        Change::CreateData { id, .. }
+        | Change::EnsureData { id, .. }
+        | Change::DeleteData(id)
+        | Change::MoveData { id, .. }
+        | Change::Transaction { id, .. }
+        | Change::UserTransaction { id, .. } => Some(*id),
+        Change::Resolve { id, .. } => *id,
+        Change::CreateDocument { .. }
+        | Change::DeleteDocument(_)
+        | Change::RenameDocument { .. }
+        | Change::MoveDocument { .. }
+        | Change::MoveFolder { .. }
+        | Change::CreateFolder(_)
+        | Change::DeleteFolder(_)
+        | Change::AddAttachment(_)
+        | Change::DuplicateDocument { .. } => None,
+    }
+}

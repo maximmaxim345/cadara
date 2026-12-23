@@ -7,6 +7,7 @@ use nalgebra::{Point3, Vector3};
 use occara::geom::{Direction, Point, Transformable, Transformation};
 use occara::shape::{Edge, Face, OperationError, Shape, ShapeHistory, Wire};
 use serde::{Deserialize, Serialize};
+use sketch_solver::math;
 use std::collections::HashSet;
 use std::f64::consts::TAU;
 use std::hash::{Hash, Hasher};
@@ -26,7 +27,7 @@ impl Point2D {
 
     #[must_use]
     pub fn distance(self, other: Self) -> f64 {
-        (self.x - other.x).hypot(self.y - other.y)
+        math::hypot(self.x - other.x, self.y - other.y)
     }
 }
 
@@ -1261,11 +1262,11 @@ impl SketchConstraint {
             } => {
                 let (p, (a, b)) = (pos(*point)?, line(*l)?);
                 let (dx, dy) = (b.x - a.x, b.y - a.y);
-                let length = dx.hypot(dy);
+                let length = math::hypot(dx, dy);
                 if length <= 1e-12 {
                     return None;
                 }
-                *value = dx.mul_add(p.y - a.y, -(dy * (p.x - a.x))).abs() / length;
+                *value = math::mul_add(dx, p.y - a.y, -(dy * (p.x - a.x))).abs() / length;
             }
             Self::Radius { entity, value } => {
                 *value = match sketch.entity(*entity)? {
@@ -1283,9 +1284,9 @@ impl SketchConstraint {
                 let ((a0, a1), (b0, b1)) = (line(*a)?, line(*b)?);
                 let (b0, b1) = if *reversed { (b1, b0) } else { (b0, b1) };
                 let (da, db) = ((a1.x - a0.x, a1.y - a0.y), (b1.x - b0.x, b1.y - b0.y));
-                let cross = da.0.mul_add(db.1, -(da.1 * db.0));
-                let dot = da.0.mul_add(db.0, da.1 * db.1);
-                *radians = cross.atan2(dot);
+                let cross = math::mul_add(da.0, db.1, -(da.1 * db.0));
+                let dot = math::mul_add(da.0, db.0, da.1 * db.1);
+                *radians = math::atan2(cross, dot);
             }
             _ => return None,
         }
@@ -1746,8 +1747,8 @@ pub(crate) fn fragment_edge(curve: &FragmentCurve, frame: &ResolvedFrame) -> Opt
             }
             let at = |angle: f64| {
                 Point2D::new(
-                    radius.mul_add(angle.cos(), center.x),
-                    radius.mul_add(angle.sin(), center.y),
+                    math::mul_add(*radius, math::cos(angle), center.x),
+                    math::mul_add(*radius, math::sin(angle), center.y),
                 )
             };
             if sweep >= TAU - 1e-9 {
@@ -1800,8 +1801,8 @@ fn directed_curve(curve: &FragmentCurve, forward: bool) -> DirectedCurve {
 
 fn arc_point(center: Point2D, radius: f64, angle: f64) -> Point2D {
     Point2D::new(
-        radius.mul_add(angle.cos(), center.x),
-        radius.mul_add(angle.sin(), center.y),
+        math::mul_add(radius, math::cos(angle), center.x),
+        math::mul_add(radius, math::sin(angle), center.y),
     )
 }
 
@@ -1816,9 +1817,9 @@ fn join_curves(first: &DirectedCurve, second: &DirectedCurve) -> Option<Directed
             }
             let d1 = (b.x - a.x, b.y - a.y);
             let d2 = (d.x - c.x, d.y - c.y);
-            let cross = d1.0.mul_add(d2.1, -(d1.1 * d2.0));
-            let dot = d1.0.mul_add(d2.0, d1.1 * d2.1);
-            let len = d1.0.hypot(d1.1) * d2.0.hypot(d2.1);
+            let cross = math::mul_add(d1.0, d2.1, -(d1.1 * d2.0));
+            let dot = math::mul_add(d1.0, d2.0, d1.1 * d2.1);
+            let len = math::hypot(d1.0, d1.1) * math::hypot(d2.0, d2.1);
             (dot > 0.0 && cross.abs() < 1e-9 * len.max(1e-12))
                 .then_some(DirectedCurve::Seg { a, b: d })
         }

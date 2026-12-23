@@ -88,6 +88,7 @@ CADara's interface is designed with a focus on simplicity and efficiency while m
 ### What Works Today
 
 - Projects with folders, Part and Assembly documents, autosave and undo and redo of every change
+- [History](docs/specs/history.md): a timeline of a document's changes to open any earlier state read only, measure, section and export it
 - Sketches with lines, rectangles, circles, arcs, slots and polygons, constraints and dimensions solved as you draw, trim and extend, fillets and chamfers, offsets and mirror, linear and circular patterns
 - Part steps: Extrude, Revolve, Sweep, Loft, Coil (springs and helical cuts), Fillet, Chamfer, Hole, Shell, Combine (join, cut with a gap for printed fits, intersect), Pattern (mirror, linear, circular), Move, datum planes and reference images, all editable afterwards, with stable references to the faces and edges they use
 - Parameters and expressions in step values and sketch dimensions
@@ -101,7 +102,7 @@ CADara's interface is designed with a focus on simplicity and efficiency while m
 ### Not There Yet
 
 - Collaboration: the project log is built for it, but projects are single user and nothing syncs between devices
-- Branching and merging in the app, and a history list to browse earlier versions
+- Branching and merging in the app
 - Assembly features beyond joints, such as planar and ball joints or flexible sub-assemblies
 - Drawings, bills of materials and scripting
 

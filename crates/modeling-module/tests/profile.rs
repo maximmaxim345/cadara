@@ -1,3 +1,6 @@
+// Expected values come from the platform's math library, independent of `sketch_solver::math`.
+#![allow(clippy::disallowed_methods)]
+
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchEntity, SketchPoint};
 use modeling_module::profile::build_profile;
 use uuid::Uuid;
