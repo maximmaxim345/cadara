@@ -1055,10 +1055,11 @@ and the view's tag (`debug dump history: selected change 3 of 11 "Sketch
 1" 20 Dec, 01:15 position 3 tag "Read only · 20 Dec, 01:15"`), the point
 whose model is on screen while another one builds (`debug dump history: on
 screen ...`), the log position of `Present` and whether it is a point of
-its own, the timeline's zoom and offset, and each mark with its kind (`Own`,
-`Used` or `Present`), log position and description (`debug dump history
-mark 2: Own position 2 "Renamed to Bracket"`). In the present it logs no
-History lines.
+its own, the timeline's zoom and offset, what such a `Present` holds beyond
+the newest mark (`debug dump history: present Includes later changes of
+other documents`), and each mark with its kind (`Own`, `Used` or
+`Present`), log position and description (`debug dump history mark 2: Own
+position 2 "Renamed to Bracket"`). In the present it logs no History lines.
 
 ## Parameters
 

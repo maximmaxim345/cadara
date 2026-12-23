@@ -364,6 +364,9 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   ("Undid setting width to 32 mm", "Undid deleting width").
 - A sketch with nothing of its own to undo greys out Undo, and Ctrl+Z only
   shows a notice.
+- With nothing left to undo or redo, in a document or on the Projects page,
+  the buttons, keys and gestures change nothing and write nothing into the
+  project.
 
 ## Previews
 
