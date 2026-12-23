@@ -255,7 +255,8 @@ keeps the source frozen while the review is open (section 5).
   project`. It asks in a confirm, an opaque box in the middle at every
   size like the Delete confirmation (`ux-core.md` section 5.2): "Switch
   Workshop to Tall?", "Every tab of this project shows the latest state of
-  Tall. Your drafts stay on Main.", `Cancel` and `Switch project`. Enter
+  Tall. Your drafts stay on Main.", `Cancel` and `Switch project`. The
+  sentence about drafts shows only while the open branch has one. Enter
   confirms it and the question before a deletion, Esc cancels.
 - Switching moves every tab of this project to the branch's newest state,
   even when an earlier point was selected. Tabs of other projects stay as
@@ -293,7 +294,8 @@ keeps the source frozen while the review is open (section 5).
   newest mark gives a branch without the Shaft created after it,
   `Present` one with Shaft.
 - Its dialog names what it starts from: "Starts the whole Workshop project
-  from Main at 16 Dec, 10:38. Your drafts stay on Main." A `Branch name`
+  from Main at 16 Dec, 10:38. Your drafts stay on Main.", the last
+  sentence only while the open branch has a draft. A `Branch name`
   field holds a free name ("Variant 1"), selected for typing, above
   `Cancel` and `Create and switch`. The dialog follows the timeline: at
   another point it names that one. At `Present` it names the branch alone.

@@ -185,6 +185,34 @@ fn another_branch_is_a_preview_until_the_project_switches() {
 }
 
 #[test]
+fn the_questions_name_drafts_only_while_the_open_branch_has_one() {
+    let _serial = serial();
+    let mut shell = with_tall();
+    // A draft on the other branch stays there whatever is asked on this one.
+    shell.workspace_msg("add:datum");
+    shell.msg("branch:switch:Main");
+    for draft in [false, true] {
+        let stay = if draft {
+            shell.workspace_msg("add:datum");
+            " Your drafts stay on Main."
+        } else {
+            ""
+        };
+        shell.msg("history");
+        shell.click_text("Branch from here");
+        let new = format!("Starts the whole New project project from Main.{stay}");
+        assert!(shell.shows_text(&new), "{new} {:?}", shell.texts());
+        shell.msg("branchcancel");
+        shell.msg("branchpick:Tall");
+        shell.click_text("Switch project");
+        let switch = format!("Every tab of this project shows the latest state of Tall.{stay}");
+        assert!(shell.shows_text(&switch), "{switch} {:?}", shell.texts());
+        shell.msg("branchcancel");
+        shell.msg("present");
+    }
+}
+
+#[test]
 fn all_branches_show_a_row_each_and_a_name_picks_its_branch() {
     let _serial = serial();
     let mut shell = with_tall();

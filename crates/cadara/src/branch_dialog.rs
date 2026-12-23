@@ -164,6 +164,16 @@ impl App {
         }
     }
 
+    /// What a question adds about the drafts of the open branch `open`, nothing while it has none.
+    fn drafts_stay_on(&self, open: &str) -> String {
+        let drafts = self.project_path().map(|path| self.card_drafts(path));
+        if drafts.is_some_and(|drafts| drafts.iter().any(|draft| draft.branch.is_none())) {
+            format!(" Your drafts stay on {open}.")
+        } else {
+            String::new()
+        }
+    }
+
     /// The dialog asking for the name of a new branch or of a renamed one.
     pub(crate) fn branch_name_dialog(&self) -> Option<workspace::Dialog<'_, Message>> {
         let dialog = self.branch_dialog.as_ref()?;
@@ -174,9 +184,8 @@ impl App {
                 let (_, from, when) = history.fork_point();
                 let at = when.map_or_else(String::new, |when| format!(" at {when}"));
                 let open = name_of(history.branches(), history.open_branch());
-                let starts = format!(
-                    "Starts the whole {project} project from {from}{at}. Your drafts stay on {open}."
-                );
+                let drafts = self.drafts_stay_on(&open);
+                let starts = format!("Starts the whole {project} project from {from}{at}.{drafts}");
                 (
                     "Branch from here".to_owned(),
                     Some(starts),
@@ -236,9 +245,9 @@ impl App {
                 let project = library::project_name(self.project_path()?);
                 let to = name_of(branches, branch);
                 let open = name_of(branches, self.shown_history()?.open_branch());
-                let explained = format!(
-                    "Every tab of this project shows the latest state of {to}. Your drafts stay on {open}."
-                );
+                let drafts = self.drafts_stay_on(&open);
+                let explained =
+                    format!("Every tab of this project shows the latest state of {to}.{drafts}");
                 (
                     format!("Switch {project} to {to}?"),
                     explained,
