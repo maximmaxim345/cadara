@@ -404,6 +404,7 @@ baselines! {
     door_on_two_hinges: "door-on-two-hinges",
     example: "example",
     example_desk_lamp: "example-desk-lamp",
+    flat_loft: "flat-loft",
     four_bar: "four-bar",
     holes: "holes",
     joint_conflict: "joint-conflict",

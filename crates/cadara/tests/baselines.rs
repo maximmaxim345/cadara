@@ -11,7 +11,7 @@
 //! record says in its message why the recorded result was wrong, since a
 //! saved project that builds differently breaks the promise of
 //! `docs/specs/saved-format.md`. `data/baselines/build` holds the debug driver
-//! scripts that built the four projects with joint loops.
+//! scripts that built the four projects with joint loops and `flat-loft`.
 
 mod common;
 
@@ -520,6 +520,11 @@ fn closed_lofts_build_as_recorded() {
 #[test]
 fn tangent_lofts_build_as_recorded() {
     check("tangent-loft");
+}
+
+#[test]
+fn a_loft_on_planes_builds_as_recorded() {
+    check("flat-loft");
 }
 
 #[test]
