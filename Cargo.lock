@@ -3981,6 +3981,7 @@ dependencies = [
  "harfrust",
  "serde",
  "skrifa 0.37.0",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

@@ -4,6 +4,7 @@ BRepBuilderAPI_LineThroughIdenticPoints = "BRepBuilderAPI_LineThroughIdenticPoin
 flate2 = "flate2"
 
 [default.extend-words]
+loca = "loca"
 metalness = "metalness"
 
 [files]

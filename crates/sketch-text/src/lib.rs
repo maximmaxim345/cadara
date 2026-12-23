@@ -3,8 +3,8 @@
 #![allow(clippy::module_name_repetitions)]
 #![allow(clippy::cognitive_complexity)]
 
-//! The letters of a text in a sketch: the fonts every build carries, how far their letters stand
-//! apart and the curves around them.
+//! The letters of a text in a sketch: the fonts every build carries and those read from a file, how
+//! far their letters stand apart and the curves around them.
 //!
 //! Font files hold whole numbers, and only `+`, `-`, `*` and `/` work on them here, so a text has
 //! the same bits on every platform. A shipped font file never changes, a better one is a new
@@ -23,6 +23,10 @@
 //! ```
 
 mod outline;
+mod own;
+mod work;
+
+pub use own::{FontError, OwnFont, Sharing, LARGEST_FILE};
 
 use harfrust::{Direction, Feature, ShaperData, Tag, UnicodeBuffer};
 use outline::Pen;
@@ -30,6 +34,7 @@ use serde::{Deserialize, Serialize};
 use skrifa::instance::{LocationRef, Size};
 use skrifa::outline::DrawSettings;
 use skrifa::{FontRef, GlyphId, MetadataProvider};
+use work::Work;
 
 /// `Fira Sans SemiBold`.
 pub const FIRA_SANS_SEMIBOLD: &[u8] = include_bytes!("../fonts/FiraSans-SemiBold.ttf");
@@ -86,7 +91,7 @@ pub struct Line {
     pub width: f64,
     /// The height of a capital letter.
     pub capital: f64,
-    /// Characters the font has no letter for, each once. They take no room.
+    /// Characters the font has no letter for, or one of so many parts that it is left out, each once. They take no room.
     pub missing: Vec<char>,
 }
 
@@ -96,6 +101,8 @@ pub struct Letter {
     pub letter: char,
     /// How many of the same letter stand before it.
     pub nth: u32,
+    /// Halfway along the room it takes on the line, whatever stands beside it.
+    pub middle: f64,
     pub areas: Vec<Area>,
 }
 
@@ -132,10 +139,20 @@ pub enum Side {
 #[allow(clippy::missing_panics_doc, reason = "the built in fonts are whole")]
 pub fn set(font: BuiltInFont, content: &str) -> Line {
     let file = font.open();
+    let capital = capital(&file)
+        .ok()
+        .flatten()
+        .expect("the built in fonts have an H");
+    lay(&file, capital, content)
+}
+
+/// The letters of `content` in the font `file`, whose capital letters are `capital` high.
+fn lay(file: &FontRef, capital: f64, content: &str) -> Line {
     let charmap = file.charmap();
     let glyphs = file.outline_glyphs();
+    let rooms = file.glyph_metrics(Size::unscaled(), LocationRef::default());
     let mut line = Line {
-        capital: capital(&file),
+        capital,
         ..Line::default()
     };
     let known: String = content
@@ -156,22 +173,43 @@ pub fn set(font: BuiltInFont, content: &str) -> Line {
     buffer.guess_segment_properties();
     buffer.set_direction(Direction::LeftToRight);
     let apart = [b"liga", b"clig", b"calt", b"dlig"].map(|tag| Feature::new(Tag::new(tag), 0, ..));
-    let shaped = ShaperData::new(&file)
-        .shaper(&file)
+    let shaped = ShaperData::new(file)
+        .shaper(file)
         .build()
         .shape(buffer, &apart);
 
     let mut at = (0.0, 0.0);
     let mut last_cluster = None;
+    let mut asked = Work::default();
     for (info, step) in shaped.glyph_infos().iter().zip(shaped.glyph_positions()) {
         let from = [
             at.0 + f64::from(step.x_offset),
             at.1 + f64::from(step.y_offset),
         ];
+        let glyph = GlyphId::new(info.glyph_id);
+        let letter = known[info.cluster as usize..]
+            .chars()
+            .next()
+            .expect("a cluster starts at a character");
+        // Reading an outline takes as long as its file likes, so it is counted before.
+        let sum = glyphs
+            .format()
+            .and_then(|format| work::of_letter(file, format, glyph))
+            .and_then(|work| asked.and(work.parts, work.points, work::TEXT));
+        let Some(sum) = sum else {
+            if !line.missing.contains(&letter) {
+                line.missing.push(letter);
+            }
+            continue;
+        };
+        asked = sum;
+        // The step also holds how far the next letter moves closer.
+        let room = rooms.advance_width(glyph).unwrap_or_default();
+        let middle = at.0 + f64::from(room) / 2.0;
         at.0 += f64::from(step.x_advance);
         at.1 += f64::from(step.y_advance);
         let mut pen = Pen::new(from);
-        if let Some(glyph) = glyphs.get(GlyphId::new(info.glyph_id)) {
+        if let Some(glyph) = glyphs.get(glyph) {
             let settings = DrawSettings::unhinted(Size::unscaled(), LocationRef::default());
             if glyph.draw(settings, &mut pen).is_err() {
                 continue;
@@ -191,14 +229,11 @@ pub fn set(font: BuiltInFont, content: &str) -> Line {
             continue;
         }
         last_cluster = Some(info.cluster);
-        let letter = known[info.cluster as usize..]
-            .chars()
-            .next()
-            .expect("a cluster starts at a character");
         let before = line.letters.iter().filter(|l| l.letter == letter).count();
         line.letters.push(Letter {
             letter,
             nth: u32::try_from(before).unwrap_or(u32::MAX),
+            middle,
             areas,
         });
     }
@@ -216,19 +251,20 @@ fn edge_count(letter: &Letter) -> u32 {
     u32::try_from(edges).unwrap_or(u32::MAX)
 }
 
-/// How high an H stands.
-fn capital(font: &FontRef) -> f64 {
+/// How high an H stands, `None` in a font without one.
+///
+/// # Errors
+/// Returns [`FontError::TooMuch`] when its H asks for more work than a letter may.
+fn capital(font: &FontRef) -> Result<Option<f64>, FontError> {
+    let glyphs = font.outline_glyphs();
+    let Some((glyph, format)) = font.charmap().map('H').zip(glyphs.format()) else {
+        return Ok(None);
+    };
+    work::of_letter(font, format, glyph).ok_or(FontError::TooMuch)?;
     let mut pen = Pen::new([0.0, 0.0]);
-    let glyph = font
-        .charmap()
-        .map('H')
-        .and_then(|glyph| font.outline_glyphs().get(glyph))
-        .expect("the built in fonts have an H");
-    glyph
-        .draw(
-            DrawSettings::unhinted(Size::unscaled(), LocationRef::default()),
-            &mut pen,
-        )
-        .expect("the built in fonts are whole");
-    pen.top()
+    let settings = DrawSettings::unhinted(Size::unscaled(), LocationRef::default());
+    let is_drawn = glyphs
+        .get(glyph)
+        .is_some_and(|glyph| glyph.draw(settings, &mut pen).is_ok());
+    Ok(Some(pen.top()).filter(|top| is_drawn && *top > 0.0))
 }

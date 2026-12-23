@@ -119,11 +119,14 @@ impl Pen {
                 (size.abs(), Area { outer, holes })
             })
             .collect();
+        let around: Vec<Vec<Place>> = areas.iter().map(|(_, a)| polygon(&a.outer)).collect();
         for (_, hole) in holes {
             let inside = start_of(&hole);
             let around = areas
                 .iter_mut()
-                .filter(|(_, area)| contains(&area.outer, inside))
+                .zip(&around)
+                .filter(|(_, places)| contains(places, inside))
+                .map(|(area, _)| area)
                 .min_by(|(a, _), (b, _)| a.total_cmp(b));
             if let Some((_, area)) = around {
                 area.holes.push(hole);
@@ -258,8 +261,7 @@ fn signed_area(outline: &Outline) -> f64 {
         / 2.0
 }
 
-fn contains(outline: &Outline, p: Place) -> bool {
-    let places = polygon(outline);
+fn contains(places: &[Place], p: Place) -> bool {
     let next = places.iter().cycle().skip(1);
     let crossed = places
         .iter()
