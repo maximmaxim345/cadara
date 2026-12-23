@@ -611,6 +611,7 @@ pub fn run_cadara() {
             let store = storage::fs::platform();
             store.load().await;
             install_store(store);
+            wasm_bindgen_futures::spawn_local(sweep_unused());
             run_app();
         });
     }
@@ -619,6 +620,7 @@ pub fn run_cadara() {
     {
         tracing_subscriber::fmt::init();
         install_store(storage::fs::platform());
+        std::thread::spawn(sweep_unused);
         run_app();
         workspace_kit::background::exit();
     }
@@ -628,6 +630,30 @@ pub fn run_cadara() {
 fn install_store(store: Box<dyn storage::fs::Store>) {
     if storage::fs::install(store).is_err() {
         log::error!("a store was in use before the app started, keeping it");
+    }
+}
+
+/// Removes imported files no project names any more, once per start.
+#[cfg(not(target_arch = "wasm32"))]
+fn sweep_unused() {
+    let root = storage::layout::projects_root();
+    let now = storage::layout::now_secs();
+    log_sweep(storage::unused::sweep(storage::fs::store(), &root, now));
+}
+
+/// Removes imported files no project names any more, once per start.
+#[cfg(target_arch = "wasm32")]
+async fn sweep_unused() {
+    let root = storage::layout::projects_root();
+    let now = storage::layout::now_secs();
+    log_sweep(storage::fs::sweep_unused(&root, now).await);
+}
+
+fn log_sweep(swept: Result<storage::unused::Swept, storage::unused::SweepError>) {
+    match swept {
+        Ok(swept) if swept == storage::unused::Swept::default() => {}
+        Ok(swept) => log::info!("swept unused imported files: {swept:?}"),
+        Err(e) => log::warn!("{e}"),
     }
 }
 

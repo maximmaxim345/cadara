@@ -380,7 +380,7 @@ impl App {
         let root = storage::layout::projects_root();
         for id in missing {
             if self.loading_attachments.insert(id) {
-                storage::fs::store().request_blob(&storage::layout::attachment_path(&root, id));
+                storage::layout::request_attachment(&root, id);
             }
         }
         self.close_vanished_tabs();
@@ -594,8 +594,7 @@ impl App {
                 let root = storage::layout::projects_root();
                 for id in project.missing_attachments() {
                     if self.loading_attachments.insert(id) {
-                        storage::fs::store()
-                            .request_blob(&storage::layout::attachment_path(&root, id));
+                        storage::layout::request_attachment(&root, id);
                     }
                 }
                 self.open_projects.push(OpenProject {
@@ -858,8 +857,7 @@ impl App {
                     let mut read = Vec::new();
                     let mut missing = 0;
                     for id in contents.missing {
-                        let path = storage::layout::attachment_path(&root, id);
-                        let blob = storage::fs::store().read_blob(&path).await;
+                        let blob = storage::layout::read_attachment(&root, id).await;
                         match blob.and_then(|stored| storage::layout::stored_attachment(&stored)) {
                             Ok(bytes) if project::AttachmentId::of(&bytes) == id => {
                                 read.push((id, bytes));
