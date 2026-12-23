@@ -361,6 +361,7 @@ fn turn_body(pd: &mut PersistentData, rotation_deg: [f64; 3]) {
                 translation: [0.0; 3],
                 rotation_deg,
             },
+            align: None,
         }),
     );
 }

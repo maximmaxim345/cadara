@@ -3,7 +3,7 @@ use crate::expression::{Expression, Units};
 use crate::number::{Input, Number};
 use crate::operation::{
     chamfer::ChamferTarget, coil::CoilChange, fillet::FilletTarget, hole::HoleChange,
-    ModelingOperation, Operation,
+    move_body::MoveBodyChange, ModelingOperation, Operation,
 };
 use crate::parameters::Parameters;
 use crate::topo::name::TopoName;
@@ -95,6 +95,14 @@ impl Step {
                     )
                 );
                 let edges = self.hole_edges();
+                // Leaving Align drops its Offset, typed or as an expression.
+                if matches!(
+                    change,
+                    crate::operation::ModelingChange::Move(MoveBodyChange::SetAlign(None))
+                ) {
+                    self.expressions
+                        .retain(|(input, _)| *input != Input::Number(Number::Offset));
+                }
                 self.operation.apply_change(change);
                 self.follow_hole_edges(&edges);
                 // Switching what sizes a coil or its section drops the expressions of the numbers that stop being typed.

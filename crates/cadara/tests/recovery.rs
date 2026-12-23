@@ -1,9 +1,11 @@
+use assembly_module::AssemblyModule;
 use cadara_lib::workspaces::kinds;
 use modeling_module::operation::sketch::Sketch;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::Step;
 use modeling_module::session_data::{Draft, DraftOrigin, SessionChange};
 use modeling_module::ModelingModule;
+use module::Module;
 use std::sync::Arc;
 use storage::files::{deserialize_project, write_project, Autosave};
 use storage::layout::{log_path, opening_path, recovery_path};
@@ -176,7 +178,6 @@ fn an_open_joint_draft_of_an_assembly_is_kept_and_reopened() {
     use assembly_module::session::{
         AssemblyDraft, DraftItem, DraftOrigin, ItemDraft, SessionChange,
     };
-    use assembly_module::AssemblyModule;
     let reg = modules::registry();
     let mut project = project::Project::new();
     let view = project.create_view(&reg).unwrap();
@@ -459,11 +460,13 @@ fn kept_drafts_the_app_wrote_reopen_and_are_written_back_byte_for_byte() {
         .unwrap()
         .values()
         .all(|v| v == 1));
-    assert!(modules(&again_written)
-        .as_object()
-        .unwrap()
-        .values()
-        .all(|v| v == 2));
+    assert_eq!(
+        modules(&again_written),
+        serde_json::json!({
+            ModelingModule::uuid().to_string(): ModelingModule::version(),
+            AssemblyModule::uuid().to_string(): AssemblyModule::version(),
+        })
+    );
 
     let (extrude, sketching, notice) = part_draft(&view, EXTRUDE_PART);
     let ModelingOperation::Extrude(op) = &extrude.item.operation else {

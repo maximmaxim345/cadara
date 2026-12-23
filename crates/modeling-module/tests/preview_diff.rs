@@ -191,6 +191,7 @@ fn a_previewed_move_shows_where_the_body_goes_and_what_it_leaves() {
                 translation: [1.0, 0.0, 0.0],
                 rotation_deg: [0.0; 3],
             },
+            align: None,
         }),
     );
     let preview = built.preview.expect("the session previews its draft");

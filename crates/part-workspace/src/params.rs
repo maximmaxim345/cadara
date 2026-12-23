@@ -929,6 +929,7 @@ impl PartWorkspace {
                 .unwrap_or_default(),
             body: body.map(|b| b.id),
             placement: Placement::default(),
+            align: None,
         }
     }
 

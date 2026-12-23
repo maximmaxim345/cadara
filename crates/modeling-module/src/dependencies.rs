@@ -6,13 +6,14 @@ use crate::operation::datum::DatumKind;
 use crate::operation::extrude::{ExtrudeExtent, ExtrudeMode};
 use crate::operation::fillet::FilletTarget;
 use crate::operation::loft::Loft;
+use crate::operation::move_body::{AlignTo, MoveBody};
 use crate::operation::pattern::{AxisRef, Pattern, PatternSource};
 use crate::operation::sketch::{SketchEntity, SketchPlane};
 use crate::operation::sweep::Sweep;
 use crate::operation::ModelingOperation;
 use crate::persistent_data::{PersistentData, Step};
 use crate::step_error::{
-    AxisError, ChamferError, CoilError, DatumError, ExtentError, FilletError, HoleError,
+    AxisError, ChamferError, CoilError, DatumError, ExtentError, FilletError, HoleError, MoveError,
     PatternError, PlaneError, ProfileError, ShellError, SketchError, WalkError,
 };
 use crate::topo::name::TopoRef;
@@ -161,7 +162,7 @@ impl ModelingOperation {
                 }
             }
             Self::Import(_) => {}
-            Self::Move(m) => refs.steps.extend(m.body.as_ref().map(|body| body.step)),
+            Self::Move(m) => move_refs(m, &mut refs),
             Self::Combine(c) => refs
                 .steps
                 .extend(c.target.iter().chain(&c.tools).map(|body| body.step)),
@@ -236,6 +237,14 @@ impl ModelingOperation {
                 PatternError::Plane(PlaneError::MissingFace).into()
             }
             Self::Pattern(_) => PatternError::Axis(AxisError::MissingEdge).into(),
+            Self::Move(m) => {
+                let from = m.align.as_ref()?.from.as_ref();
+                if from.is_some_and(|from| from.references().contains(&reference)) {
+                    MoveError::MissingFrom.into()
+                } else {
+                    MoveError::MissingTo.into()
+                }
+            }
             _ => return None,
         })
     }
@@ -320,8 +329,19 @@ impl ModelingOperation {
                 }
                 | Pattern::Circular { axis, .. } => axis_refs_mut(&mut axis.reference, &mut refs),
             },
-            Self::Sweep(_) | Self::Loft(_) | Self::Import(_) | Self::Move(_) | Self::Combine(_) => {
+            Self::Move(m) => {
+                if let Some(align) = &mut m.align {
+                    if let Some(from) = &mut align.from {
+                        refs.extend(from.references_mut());
+                    }
+                    match &mut align.to {
+                        Some(AlignTo::Snap(to)) => refs.extend(to.references_mut()),
+                        Some(AlignTo::Plane(plane)) => plane_refs_mut(plane, &mut refs),
+                        None => {}
+                    }
+                }
             }
+            Self::Sweep(_) | Self::Loft(_) | Self::Import(_) | Self::Combine(_) => {}
         }
         refs
     }
@@ -451,6 +471,21 @@ fn axis_refs<'a>(axis: &'a AxisRef, refs: &mut Refs<'a>) {
         AxisRef::Datum(id) => refs.steps.push(*id),
         AxisRef::SketchLine { sketch, .. } => refs.steps.push(*sketch),
         AxisRef::Edge(reference) | AxisRef::Face(reference) => topo_refs(reference, refs),
+    }
+}
+
+fn move_refs<'a>(m: &'a MoveBody, refs: &mut Refs<'a>) {
+    refs.steps.extend(m.body.as_ref().map(|body| body.step));
+    let Some(align) = &m.align else {
+        return;
+    };
+    if let Some(from) = &align.from {
+        refs.topo.extend(from.references());
+    }
+    match &align.to {
+        Some(AlignTo::Snap(to)) => refs.topo.extend(to.references()),
+        Some(AlignTo::Plane(plane)) => plane_refs(plane, refs),
+        None => {}
     }
 }
 

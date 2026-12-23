@@ -439,6 +439,7 @@ fn changes_to_reproduce_every_changed_field() {
                     translation: [4.0, 0.0, 0.0],
                     rotation_deg: [0.0, 0.0, 45.0],
                 },
+                align: None,
             }),
         ),
     ];
