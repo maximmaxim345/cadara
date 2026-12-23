@@ -10,7 +10,7 @@ mod debug;
 mod panel;
 mod pins;
 
-use annotations::{Annotations, AnnotationsChange, Comment, Pin, PinState, Target, Thread};
+use annotations::{AnnotationsChange, Comment, Pin, PinState, Target, Thread};
 use icara::text_area::{TextAreaChange, TextAreaContent};
 use modeling_module::topo::name::{SubshapeKind, TopoRef};
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -153,18 +153,11 @@ impl CommentMessage {
     }
 }
 
-/// The comments of the document of `cx`.
-fn of<'v, S>(cx: &ViewContext<'v, S>) -> Option<&'v Annotations> {
-    annotations::annotations(cx.view, cx.document)
-}
-
 /// The numbered threads about the data of `cx`, in order.
 fn threads<'v, S>(cx: &ViewContext<'v, S>) -> impl Iterator<Item = (usize, &'v Thread)> {
-    let data = cx.data;
-    of(cx)
+    annotations::threads_about(cx.view, cx.data)
         .into_iter()
-        .flat_map(Annotations::threads)
-        .filter(move |(_, thread)| thread.pin.data == data)
+        .map(|listed| (listed.number, listed.thread))
 }
 
 fn thread<'v, S>(cx: &ViewContext<'v, S>, id: Uuid) -> Option<(usize, &'v Thread)> {
@@ -646,7 +639,16 @@ fn first_line(thread: &Thread) -> &str {
 /// Writes `change` outside the undo of every tab, `false` when it was not taken, which a notice
 /// says.
 fn write<S>(cx: &mut Context<'_, S>, change: AnnotationsChange) -> bool {
-    match annotations::plan_change(cx.project, cx.view, cx.document, change) {
+    // A thread stays where it is saved, which a moved part left behind.
+    let saved_in = annotations::threads_about(cx.view, cx.data)
+        .into_iter()
+        .find(|listed| listed.thread.id == change.thread())
+        .map(|listed| listed.saved_in);
+    let planned = match saved_in {
+        Some(data) => annotations::plan_change_in(cx.view, data, change),
+        None => annotations::plan_change(cx.project, cx.view, cx.document, change),
+    };
+    match planned {
         Ok(planned) => {
             let data = planned.data;
             planned.ensure.is_none_or(|cb| cx.commit_in(cb, data))
