@@ -3663,12 +3663,14 @@ name = "replay-check"
 version = "0.1.0"
 dependencies = [
  "assembly-module",
+ "libm",
  "modeling-module",
  "module",
  "modules",
  "project",
  "serde",
  "serde_json",
+ "sketch-solver",
  "uuid",
  "wasm-bindgen-test",
  "wasm-libc",
