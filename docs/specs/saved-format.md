@@ -105,6 +105,11 @@ Builds on: the CRDT log of the `project` crate, attachments
     `parameters_only`). Version 1 args and drafts read unchanged.
   - 3: the bounds on the work of a replay (section 11). Args and drafts of
     version 2 read unchanged.
+  - 4: the bounds on what a change of another peer may hold (`sync.md`
+    section 7), and two more on a replay (section 11): a rename leaves no
+    expression longer than that, and one that follows a rename made apart
+    names the parameter as gone where the new name would. Args and drafts
+    of version 3 read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -574,6 +579,8 @@ refused, it applies less:
 |---|---|---|
 | Parentheses inside each other in an expression | 256 (`MAX_NESTING`) | the expression has no value, its field says why |
 | Text of all expressions of a document after a parameter is renamed, or deleted with its value | 4 MiB (`MAX_REPLACED_TEXT`), or what it was before | the change applies nothing |
+| One expression after a parameter is renamed, or deleted with its value | 64 KiB (`MAX_TEXT` in `project`), or what it was before | the change applies nothing |
+| One expression written apart from a rename or a deletion it follows | 64 KiB, or what its writer typed | the names it follows read as gone, `w?`, and where that is too long as well, `?` (`history-semantics.md`) |
 | Points and curves the patterns of one sketch make | 100,000 (`MAX_COPIES`) | the first pattern past it and those after it make none (`sketch-patterns.md`) |
 | Points one computed point of a sketch reads, a polygon on a copy of a polygon on a copy and so on, or radii one radius reads, an offset of an offset and so on | 1,000 (`MAX_READS` in `sketch-solver`) | the point or radius holds still in the solve |
 | One solve of a sketch | 10,000,000,000 multiplications (`sketch_solver::MAX_WORK`), counted from the structure of its equations, about a minute on a laptop | the sketch stays as it was (`sketch.md`) |
@@ -600,7 +607,8 @@ such a migration, as the one exception to the promise above: a project
 saved before them opens, and what lies past a bound builds differently
 from then on. A pattern of 499 copies of an outline of 101 lines, for
 example, makes more than 100,000 points and curves, so its copies are gone
-and its step warns. No known project comes near.
+and its step warns. The two bounds on one expression came with version 4 of
+both modules in the same way. No known project comes near.
 
 Outside the promise: `draft.recovery` (a kept draft that no longer reads
 is reported and dropped, the project still opens), `waiting.entries` and
@@ -721,6 +729,9 @@ message:
   a child that arrived before its parent joins the log after a restart
   between them, a lost or damaged file lets a resend in, the bounds hold
   against a flood, and a viewer reopens as a viewer with their view.
+- `crates/project/tests/bounds.rs`: an entry past a bound on receipt is
+  refused from another peer and kept from the project's own file and
+  copies, and a build with other versions judges a refused one again.
 - `crates/cadara/tests/recovery.rs`: two drafts of one document on two
   branches both come back after a quit, and a recovery file and marker of
   version 1 open on Main.
@@ -1179,6 +1190,9 @@ entry replays as written:
 - A `DuplicateDocument` whose `data` names a data twice on either side.
 - Other content at a key the receiver holds, in its log, aside or
   refused. Content compares as the entry's JSON bytes.
+- From another peer only: a text or a number past the bounds of
+  `sync.md` section 7. The project's own entries, those of a copy of its
+  file and those read back from `waiting.entries` are never refused for it.
 
 An entry waiting aside is kept whole. A receiver that knew only its key
 and a hash could neither replay it once its history arrives nor take it
@@ -1333,7 +1347,7 @@ in a `.cadara` export or copied to a project under another id. Both have
 the prefix, compression and `modules` of `project.log`, so what they hold
 migrates with the same steps, and a body `version` of their own, 1:
 
-    waiting.entries  {"version":1,"modules":{...},"uuid":"P","log":[<entry>,...],"refused":[[[14,"B"],"<hash>"],...]}
+    waiting.entries  {"version":1,"modules":{...},"uuid":"P","log":[<entry>,...],"refused":[[[14,"B"],"<hash>"],...],"judged_by":{...}}
     viewer.state     {"version":1,"modules":{...},"uuid":"P","user":"U","access":"View",
                       "log":[{"branch":"<nil>","payload":{"UserState":[...]}},{"branch":null,"payload":{"UserState":[...]}}]}
 
@@ -1345,6 +1359,10 @@ migrates with the same steps, and a body `version` of their own, 1:
   checks of receiving, so an entry the log holds by now is dropped and
   one whose history it holds joins it once it is replayed
   (`history-semantics.md` section 3).
+- `judged_by` holds the versions of the format and the modules that refused
+  the keys, as `{"format":2,"modules":{...}}`. A build with other versions,
+  and one reading a file without it, forgets the refused keys, since it may
+  judge them otherwise, and a peer sends their entries again.
 - An entry that crashes its replay stays in the file and is tried once
   more each time the project opens. On the web such a crash ends the page,
   so there the file leaves out the entries that only wait for their

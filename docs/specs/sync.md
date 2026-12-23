@@ -227,7 +227,57 @@ can't be shared: its sender ends the connection and names it, and so does a
 receiver that is sent one, without naming it. A larger file
 counts as one the sender doesn't have.
 
-## 7. Limits
+## 7. What an entry may hold
+
+Little is refused, since an entry that is takes everything its writer did
+after it along. Work that small entries make grow is bounded where it
+happens instead:
+
+1. **On receipt**, an entry past a bound below is refused, like one that
+   breaks a rule of the stored form (`saved-format.md` section 14.11).
+2. **On replay**, a change past a bound applies less
+   (`saved-format.md` section 11).
+3. **In the build**, a step, a joint or an instance past a bound fails or is
+   not shown, with a reason, and can be corrected by anyone (`steps.md`,
+   `assembly.md`). So no count is ever refused, however high.
+
+| What an entry holds | Bound on receipt |
+|---|---|
+| Any text: a name, an expression, a path, the name of a file | 64 KiB |
+| A parameter's name, and the value left where a deleted one was used | 1 KiB, since each use repeats it, and 32 bytes for the number a merge puts behind a name that is taken |
+| A number | finite |
+
+The bounds on receipt read the entry alone, so every peer refuses the same
+entries in every order of arrival. The ones on replay read what the entries
+before it in key order left. Neither counts time or memory.
+
+They hold for what another peer sends. Opening a project, a second window,
+joining two copies of a file and reading back what waited never refuse for
+them, and a load only reports such an entry. An entry this device refused
+from a peer before stays refused when a copy of the file holding it is
+joined, and what builds on it waits. The app's own fields stop at
+them, "Create parameter" is offered up to them, and a rename or a change of
+units that would write a longer text does nothing and says so
+(`design-panel.md`), so only a project from before the bounds, or one written by another
+tool, holds such an entry. Sharing it ends the connection on its sender's
+side, before the entry goes out, with "A change of this project holds a
+text or number that can't be shared."
+
+**Changing a bound.** Peers of one session have equal versions of the format
+and of every module (section 3), so moving a bound raises one: that of the
+module, or of the format for the bounds every entry has.
+
+- One on receipt may only rise. A peer with a lower one would refuse
+  what others hold already.
+- One on replay comes with a migration that keeps what older changes did.
+- One in the build may move freely, also between native and web, since it
+  only changes what is shown.
+
+A project remembers which versions refused an entry
+(`saved-format.md` section 14.16). A build with others forgets it, so a peer
+sends the entry again and it is judged anew.
+
+## 8. Limits
 
 - The summary compares keys, not content. Two peers that already stored
   different content under one key, which no build writes, don't find out.
@@ -251,7 +301,7 @@ counts as one the sender doesn't have.
   are connected. A status that survives a restart ("1 change waiting",
   `sessions.md` section 6) needs the app to keep it.
 
-## 8. Checks
+## 9. Checks
 
 With several peers in memory, natively and on the web
 (`crates/sync/tests/`):
@@ -288,3 +338,9 @@ With several peers in memory, natively and on the web
    it from a slow one that has it.
 10. A file arrives beside more files nobody has than one call looks at, and
     asking for any number of those ends no connection.
+11. Entries no build wrote (`crates/modules/tests/received_entries.rs`):
+    args of every kind made from a seed, and those of the baselines with
+    their numbers, texts, ids and lists changed. Two peers receive them in
+    different orders. Nothing crashes, both refuse, hold aside and show the
+    same, and so does a saved copy. No baseline holds an entry past a bound.
+    A longer run by hand also builds what comes out.

@@ -326,8 +326,11 @@ Rules:
   "Too many values use “d” for a name this long. Enter a shorter one."
   Deleting a parameter whose value would do the same keeps it, with the
   notice "“d” stays, too many values use it to write its value into each."
-  The same holds for an assembly and the inline parts reading its
-  parameters.
+  The same holds for an assembly, its overrides, the inline parts reading
+  its parameters and the open dialog.
+- A change of the document's units that would make an expression too long is
+  not made, with the notice "The units stay, an expression is too long to
+  write them into it."
 - How Parameters folds when the column is short is in `ux-core.md`
   section 5.1.
 

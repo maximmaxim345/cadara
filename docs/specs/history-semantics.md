@@ -196,6 +196,8 @@ Read at ff8cdea23.
   peer sends it again (`sync.md`). The same entry arriving again is a
   duplicate. An entry naming a refused entry in its `seen` waits aside
   like any entry whose history has not arrived.
+- An entry of another peer holding a text or number past the bounds of
+  `sync.md` section 7 is refused the same way, judged from the entry alone.
 - After an exchange that left nothing missing on either side, the peer
   reports the entries still waiting aside: those naming a refused entry
   with that refusal, the others as waiting for entries no peer sent.
@@ -1209,6 +1211,10 @@ Names of parameters:
   added later. The field says "The parameter w is gone. Type a value or
   another parameter." The other names in the text go on following renames and
   deletions.
+- An expression that following a rename or a deletion would make longer than
+  64 KiB, and longer than it was typed, reads all the names it follows as
+  gone instead (`saved-format.md` section 11). Where the `?` make it too
+  long as well, a `?` alone stands for each.
 - A value or name given to a parameter that is gone has no effect. So has a
   rename or a deletion of a name no parameter had for its writer.
 - A value set under a name its writer knew no parameter by makes a new one,

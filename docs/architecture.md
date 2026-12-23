@@ -412,7 +412,8 @@ The complete list found, since it is the part most likely to matter:
   is swapped. The first arrival also copies the project (`Follower::new`).
   The replay itself runs here too on the web, which has no threads, and
   natively once the user's edits threw every replay away for a second
-  (`PATIENCE`), where none can come in between. Then it rests for nine times
+  (`PATIENCE`) and the last one took under a second (`SHORT`), where none can
+  come in between. Then it rests for nine times
   its length (`REST`, `crates/cadara/src/arrivals.rs`).
 - Autosave serializing and rewriting the whole log (`write_changes`).
 - Natively, waiting for a build just started before the model built last
@@ -501,6 +502,10 @@ the file format.
   key, holds an entry aside until the entries it names are in the log,
   and reports what a loaded file breaks (`load_reports`). An entry's clock
   has to be one above what it names, so none can use up the clocks.
+  `bounds.rs` refuses an entry of another peer for a text or number no app
+  writes: it walks the entry as it serializes, so a new field is looked at
+  too, and asks `DataSection::check` of its module for the rest
+  (`docs/specs/sync.md` section 7).
 - `follower.rs` replays what arrived away from the project the user works
   in. A project that defers its arrivals (`Project::defer_arrivals`, off by
   default) leaves them all aside, except those a log it joins holds
@@ -618,6 +623,8 @@ saved and undone, `PersistentUserData` saved per user and never undone,
 `SessionData` in memory per session, `SharedData` in memory and meant for
 other users), a UUID and a `version()`. A `DataSection` has an `Args` type
 and `apply(&mut self, args)`, documented as deterministic and infallible.
+`check(args)`, which takes everything by default, is asked only for args of
+another peer. It refuses what no app writes and what would make others grow.
 Two modules exist: `ModelingModule` (`crates/modeling-module/src/lib.rs`)
 and `AssemblyModule` (`crates/assembly-module/src/lib.rs`).
 `modules::registry` (`crates/modules/src/lib.rs`) registers both, and the
@@ -1317,7 +1324,7 @@ through the parts (`overlay_layer/ghosts.rs`).
   least 100 ms apart (`PACE`), so all that arrives in between shows as one
   update, and the view keeps what it shows until then. An edit of the user
   during a replay makes it start again with both, after a second of that on
-  the UI thread. What no replay gets past is left out with a notice, and a
+  the UI thread, unless the last replay took a second or more. What no replay gets past is left out with a notice, and a
   replay that fails as a whole is tried again only when something new
   arrived. Only tests and the `session` bench hand the app entries today,
   and the entries saved beside a log.
@@ -1499,7 +1506,8 @@ handle's box and a sketch tool's drawn size of one number use. The Width
 x Height of a rectangle too small for its own pills keeps its own pill
 (`crates/part-workspace/src/draw_size.rs` `joined_size_layer`), which shows both numbers and
 types into one of them. `pointer.rs` and `system_keyboard.rs` keep
-thread locals. Few tests cover it.
+thread locals. Every field stops at a length (`MAX_INPUT`, and `MAX_NAME` for
+a name), below what other peers refuse. Few tests cover it.
 
 ### 3.11 `occara` and `opencascade-sys`
 
