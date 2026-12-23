@@ -8,6 +8,9 @@
 //! reaches fails the test until a line uses it. An enum that only sits in
 //! fields every line leaves empty goes unchecked.
 //!
+//! Every line read and written again keeps each field and value it has. It gains only the fields
+//! `gained` names, which a type got after the line was written.
+//!
 //! With `CADARA_RECORD=1`
 //! (`CADARA_RECORD=1 cargo nextest run -p cadara --test every_change`) the
 //! test adds lines using the variants the log lacks, writes the replayed
@@ -1024,6 +1027,78 @@ fn the_log_holds_every_variant_and_replays_as_recorded() {
         out.is_empty(),
         "{} differences:\n{}",
         out.len(),
+        out.join("\n")
+    );
+}
+
+/// The fields an old line gains when it is written again, by the type that holds them, with the
+/// default they read as. Each came after the line and is always written.
+fn gained() -> [(&'static str, &'static str, Value); 7] {
+    let open = json!({ "min": null, "max": null });
+    [
+        ("Hole", "drill", Value::Null),
+        ("Hole", "points", Value::Null),
+        ("Hole", "references", json!([])),
+        ("Joint", "limits", json!({ "offset": open, "angle": open })),
+        ("Sketch", "fillets", json!([])),
+        ("Sketch", "polygons", json!([])),
+        ("Sweep", "chain", json!(true)),
+    ]
+}
+
+/// The type of the value under `key`, which mostly is a variant named like the type it holds.
+fn type_under(key: &str) -> &str {
+    match key {
+        "AddJoint" => "Joint",
+        key => key,
+    }
+}
+
+/// What `now`, written from what was read of `line`, lost, changed or gained beyond [`gained`].
+/// Both lie under `key`.
+fn rewritten(at: &str, key: &str, line: &Value, now: &Value, out: &mut Vec<String>) {
+    match (line, now) {
+        (Value::Object(line), Value::Object(now)) => {
+            for (field, value) in line {
+                let at = format!("{at}.{field}");
+                match now.get(field) {
+                    Some(now) => rewritten(&at, field, value, now, out),
+                    None => out.push(format!("{at}: lost {value}")),
+                }
+            }
+            for (field, value) in now.iter().filter(|(field, _)| !line.contains_key(*field)) {
+                let holder = type_under(key);
+                if !gained().contains(&(holder, field, value.clone())) {
+                    out.push(format!("{at}: {holder} gained `{field}` as {value}"));
+                }
+            }
+        }
+        (Value::Array(line), Value::Array(now)) if line.len() == now.len() => {
+            for (n, (line, now)) in line.iter().zip(now).enumerate() {
+                rewritten(&format!("{at}[{n}]"), key, line, now, out);
+            }
+        }
+        (line, now) if line != now => out.push(format!("{at}: was {line}, now {now}")),
+        _ => {}
+    }
+}
+
+#[test]
+fn every_line_is_written_again_as_it_was() {
+    let log = read_log();
+    let project =
+        project::Project::from_bytes(&saved(&log), &modules::registry()).expect("the log loads");
+    assert_eq!(project.log().len(), log.len());
+    let mut out = Vec::new();
+    for (n, (line, entry)) in parsed(&log).iter().zip(project.log()).enumerate() {
+        let now = serde_json::to_value(entry).expect("an entry serializes");
+        rewritten(&format!("line {}", n + 1), "", line, &now, &mut out);
+    }
+    assert!(
+        out.is_empty(),
+        "Reading and writing the log changes it. A field it gained is new and always written: \
+         give it a serde default and add it to `gained` with its type and that default. A field \
+         it lost or a value that changed loses what people saved.\n{}",
         out.join("\n")
     );
 }
