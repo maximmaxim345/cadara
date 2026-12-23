@@ -513,6 +513,26 @@ impl WorkspaceHarness {
         self.settle();
     }
 
+    /// Taps the point `x`, `y` in millimeters of the sketch being edited with a finger, which is
+    /// gone afterwards, like `touch 1 down` then `touch 1 up` there.
+    ///
+    /// # Panics
+    /// Panics when no sketch is being edited or the point lies behind the camera.
+    pub fn tap_sketch(&mut self, x: f64, y: f64) {
+        use iced::touch::{Event, Finger};
+        let position = self.sketch_on_screen(x, y);
+        let id = Finger(1);
+        for event in [
+            Event::FingerPressed { id, position },
+            Event::FingerLifted { id, position },
+        ] {
+            self.event(&iced::Event::Touch(event), position);
+        }
+        // Later than a double tap.
+        self.wait(1_000);
+        self.settle();
+    }
+
     /// Clicks the world point `at` in millimeters where the camera on screen shows it.
     ///
     /// # Panics

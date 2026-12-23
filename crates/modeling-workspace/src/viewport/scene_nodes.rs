@@ -866,21 +866,23 @@ pub fn run(
         active_sketch.as_ref(),
         event.bounds,
     );
-    // The camera moved under a resting pointer, what covered it went, the regions under it were
-    // found or its last move was skipped, so the hover names what lies under it now.
+    // The camera moved under a resting mouse, what covered it went, the regions under it were found
+    // or its last move was skipped, so the hover names what lies under it now. A finger lights only
+    // what it touches, so nothing lights where it was lifted.
     let behind = std::mem::take(&mut state.view.hover_behind);
     let found = state.view.hover_regions != sketch.regions;
     if found {
         state.view.hover_regions = sketch.regions.clone();
     }
-    if (uncovered
-        || behind
-        || found
-        || state
-            .view
-            .hover_camera
-            .as_ref()
-            .is_some_and(|camera| *camera != state.view.camera))
+    if !state.view.pointer_touch
+        && (uncovered
+            || behind
+            || found
+            || state
+                .view
+                .hover_camera
+                .as_ref()
+                .is_some_and(|camera| *camera != state.view.camera))
         && state.view.pointer_free
         && state.tools.pick_list.is_none()
         && state.tools.dimension_drag.is_none()
