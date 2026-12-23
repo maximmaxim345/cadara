@@ -10,7 +10,7 @@ use super::{
 use crate::built_model::{NextSide, Turned};
 use crate::operation::coil::{CoilChange, CoilProfile};
 use crate::operation::extrude::{
-    Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
+    Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection, CUTS_FLIPPED,
 };
 use crate::operation::revolve::RevolveChange;
 use crate::operation::sketch::{merge_regions, PlaneFrame, ResolvedFrame, SketchRegion};
@@ -51,8 +51,8 @@ impl From<Vec<(Shape, NameRegistry)>> for RegionTools {
 /// What the dialog offers to turn around an extrude that changes nothing.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Turn<'a> {
-    /// Flip runs the depth the other way and keeps the picked mode.
-    Flip,
+    /// Flip runs the depth of this extrude the other way and keeps the picked mode.
+    Flip(&'a Extrude),
     /// The depth's sign picks the mode, `flips` telling whether Flip runs the depth the other way.
     SignedMode { flips: bool },
     /// Flip runs this To next extrude to the body the other way, if one lies there.
@@ -67,7 +67,7 @@ impl<'a> Turn<'a> {
         let flips = matches!(e.extent, ExtrudeExtent::Blind { .. });
         match e.picked_mode {
             None => Some(Self::SignedMode { flips }),
-            Some(_) => flips.then_some(Self::Flip),
+            Some(_) => flips.then_some(Self::Flip(e)),
         }
     }
 }
@@ -249,48 +249,70 @@ impl WalkState<'_> {
         });
     }
 
-    /// Whether the To next extrude `e` would add material to the body after Flip.
+    /// Whether the extrude `e` would add material to the body after Flip.
     fn adds_flipped(&self, step: Uuid, e: &Extrude) -> bool {
-        let mut other = e.clone();
-        other.flip();
-        let target = |frame: &ResolvedFrame| match self.resolve_reach(&other, frame, &[], &[]) {
-            Ok(Reach::Target(target)) => Some(target),
-            Ok(Reach::Span(_)) | Err(_) => None,
-        };
-        let parts = if e.faces.is_empty() {
-            self.sketch_outputs.get(&e.sketch_id).and_then(|sketch| {
-                let chosen =
-                    choose_regions(e.sketch_id, &sketch.regions, &e.regions, &sketch.sketch).chosen;
-                let selected = merge_regions(e.sketch_id, &sketch.sketch, &sketch.frame, chosen);
-                let normal = sketch.frame.normal_dir();
-                let target = target(&sketch.frame)?;
-                let landed = up_to_target(&selected, &target, |region, length| {
-                    extrude_region_to(region, step, &normal, length, &target)
-                });
-                Some(landed.ok()?.parts)
-            })
-        } else {
-            e.faces
-                .iter()
-                .map(|face| {
-                    let profile = self.face_profile(face, FaceNormal::new(e.faces_oriented))?;
-                    let target = target(&profile.frame)?;
-                    let landed = up_to_target(&[profile], &target, |profile, length| {
-                        extrude_face_profile_to(profile, step, length, &target)
-                    });
-                    Some(landed.ok()?.parts)
-                })
-                .collect::<Option<Vec<_>>>()
-                .map(|parts| parts.into_iter().flatten().collect())
-        };
         let body = self.body.solids();
-        parts.is_some_and(|parts| {
+        self.flipped_parts(step, e).is_some_and(|parts| {
             parts.iter().any(|(part, _)| {
                 part.subtract_all_op(&body)
                     .shape()
                     .is_ok_and(|outside| outside.volume() > part.volume() * 1e-6)
             })
         })
+    }
+
+    /// Whether the extrude `e` would cut into the body after Flip.
+    fn cuts_flipped(&self, step: Uuid, e: &Extrude) -> bool {
+        let body = self.body.solids();
+        self.flipped_parts(step, e).is_some_and(|parts| {
+            parts
+                .iter()
+                .any(|(part, _)| body.iter().any(|solid| overlaps(solid, part)))
+        })
+    }
+
+    /// The solids the Distance or To next extrude `e` makes after Flip, `None` when it fails that way.
+    fn flipped_parts(&self, step: Uuid, e: &Extrude) -> Option<Vec<(Shape, NameRegistry)>> {
+        let mut other = e.clone();
+        other.flip();
+        let reach = |frame: &ResolvedFrame| self.resolve_reach(&other, frame, &[], &[]).ok();
+        if e.faces.is_empty() {
+            let sketch = self.sketch_outputs.get(&e.sketch_id)?;
+            let chosen =
+                choose_regions(e.sketch_id, &sketch.regions, &e.regions, &sketch.sketch).chosen;
+            let selected = merge_regions(e.sketch_id, &sketch.sketch, &sketch.frame, chosen);
+            let normal = sketch.frame.normal_dir();
+            return match reach(&sketch.frame)? {
+                Reach::Span(ExtentSpan::OneSided(depth)) => selected
+                    .iter()
+                    .map(|region| extrude_region(region, step, &scaled_vector(&normal, depth)).ok())
+                    .collect(),
+                Reach::Span(ExtentSpan::TwoSided { .. }) => None,
+                Reach::Target(target) => {
+                    let landed = up_to_target(&selected, &target, |region, length| {
+                        extrude_region_to(region, step, &normal, length, &target)
+                    });
+                    Some(landed.ok()?.parts)
+                }
+            };
+        }
+        let parts = e.faces.iter().map(|face| {
+            let profile = self.face_profile(face, FaceNormal::new(e.faces_oriented))?;
+            match reach(&profile.frame)? {
+                Reach::Span(span) => {
+                    let normal = profile.frame.normal_dir();
+                    let part = extrude_face_profile(&profile, step, &normal, span).ok()?;
+                    Some(vec![part])
+                }
+                Reach::Target(target) => {
+                    let landed = up_to_target(&[profile], &target, |profile, length| {
+                        extrude_face_profile_to(profile, step, length, &target)
+                    });
+                    Some(landed.ok()?.parts)
+                }
+            }
+        });
+        Some(parts.collect::<Option<Vec<_>>>()?.concat())
     }
 
     /// Resolves a planar body face, framed along its `normal`, and names its edges and vertices
@@ -464,7 +486,7 @@ impl WalkState<'_> {
                     };
                     if !adds {
                         let hint = match turn {
-                            Some(Turn::Flip) => " Press Flip to extrude the other way.",
+                            Some(Turn::Flip(_)) => " Press Flip to extrude the other way.",
                             Some(Turn::ToNext(e)) if self.adds_flipped(step, e) => {
                                 " Press Flip to extrude the other way."
                             }
@@ -489,14 +511,16 @@ impl WalkState<'_> {
                 return;
             }
             ExtrudeMode::Subtract => {
-                let hint = match turn {
-                    Some(Turn::Flip) => " Press Flip to cut the other way.",
+                let removes_nothing = |state: &Self| {
+                    match turn {
+                    Some(Turn::Flip(e)) if state.cuts_flipped(step, e) => CUTS_FLIPPED.to_owned(),
                     Some(Turn::SignedMode { flips: true }) => {
-                        " Press Flip, then pick Subtract, to cut the other way."
+                        "This cut removes nothing. Press Flip, then pick Subtract, to cut the other way."
+                            .into()
                     }
-                    Some(Turn::SignedMode { flips: false } | Turn::ToNext(_)) | None => "",
+                    _ => "This cut removes nothing.".into(),
+                }
                 };
-                let removes_nothing = format!("This cut removes nothing.{hint}");
                 // A checked cut tells from the volume it removed, since the overlap test is a boolean that can fail on its own.
                 let before = check.is_some().then(|| self.volume_of(&self.body.clone()));
                 if before.is_none()
@@ -506,7 +530,8 @@ impl WalkState<'_> {
                         .iter()
                         .any(|solid| overlaps(solid, &tool))
                 {
-                    warn(&mut self.warnings, removes_nothing.clone());
+                    let message = removes_nothing(self);
+                    warn(&mut self.warnings, message);
                 }
                 match self.subtract_from_body(step, std::slice::from_ref(&tool), new_names, check) {
                     Err(CutError::RemovesAll) => {
@@ -516,7 +541,8 @@ impl WalkState<'_> {
                     Ok(()) => {
                         if let (Some(body), Some(tool_volume)) = (before, checked_volume) {
                             if body - self.volume_of(&self.body.clone()) <= tool_volume * 1e-6 {
-                                warn(&mut self.warnings, removes_nothing);
+                                let message = removes_nothing(self);
+                                warn(&mut self.warnings, message);
                             }
                         }
                         Ok(())
