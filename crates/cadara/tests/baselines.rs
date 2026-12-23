@@ -419,6 +419,11 @@ fn an_import_saved_with_mirrored_and_scaled_parts_builds_as_recorded() {
 }
 
 #[test]
+fn step_files_imported_as_assemblies_build_as_recorded() {
+    check("step-assembly");
+}
+
+#[test]
 fn pin_seated_by_cylinder_ends_builds_as_recorded() {
     check("pin-in-hole");
 }

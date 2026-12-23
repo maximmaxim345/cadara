@@ -156,6 +156,7 @@ baselines! {
     sketch_fillets: "sketch-fillets",
     sketch_offset: "sketch-offset",
     slider_crank: "slider-crank",
+    step_assembly: "step-assembly",
     step_import: "step-import",
     step_import_mirrored: "step-import-mirrored",
     sweep_chain: "sweep-chain",

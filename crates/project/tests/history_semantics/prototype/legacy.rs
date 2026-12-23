@@ -23,8 +23,8 @@ fn op(change: &Json) -> Option<Op> {
         .and_then(|o| o.iter().next())
         .expect("a change is a one key object");
     Some(match kind.as_str() {
-        // The bytes of a file lie beside the documents, which the prototype replays alone.
-        "AddAttachment" => return None,
+        // Files and folders lie beside the documents, which the prototype replays alone.
+        "AddAttachment" | "CreateFolder" => return None,
         "CreateDocument" => Op::CreateDocument {
             doc: text(&body["id"]),
             path: text(&body["path"]),
