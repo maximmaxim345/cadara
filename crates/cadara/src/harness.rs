@@ -1524,6 +1524,12 @@ impl ShellHarness {
         self.frame();
     }
 
+    /// Reads the STEP `file` as the new file of the Assembly on screen, without the picker.
+    pub fn replace_assembly(&mut self, file: &std::path::Path) {
+        self.app.debug_replace_file(file);
+        self.frame();
+    }
+
     /// The shell's notice, as the tab on screen shows it.
     #[must_use]
     pub fn notice(&self) -> Option<String> {

@@ -1,11 +1,13 @@
-//! The dialog that asks whether a STEP file with several parts becomes an Assembly or one Part.
-//! It shows on the page of the project the file is read for, or on the Assembly it is imported
-//! into. Elsewhere a notice opens it.
+//! The dialog that asks whether a STEP file with several parts becomes an Assembly or one Part,
+//! or shows what a new file does to an imported Assembly (`replace_file.rs`). It shows on the page
+//! of the project the file is read for, or on the document it goes to. Elsewhere a notice opens it.
 
 use crate::home::{ActiveTab, HomeView};
 use crate::layout::{SheetMessage, SizeClass};
+use crate::replace_file::FileReplace;
 use crate::step_import::{Place, StepTarget};
 use crate::{App, Message};
+use model_io::step_import::replace::GoneItem;
 use model_io::step_import::{self, Counts};
 use project::FolderPath;
 use uuid::Uuid;
@@ -18,13 +20,20 @@ const MANY_PARTS: usize = 200;
 /// Width of the floating dialog.
 const WIDTH: f32 = 420.0;
 
-/// A file with several parts, read and waiting for how to import it.
+/// A file read and waiting for the user.
 pub struct StepImport {
     pub id: Uuid,
     pub target: StepTarget,
-    file: StepFile,
-    counts: Counts,
-    as_assembly: bool,
+    pub file: StepFile,
+    pub asks: Asks,
+}
+
+/// What the dialog of a file asks.
+pub enum Asks {
+    /// How to import its parts.
+    How { counts: Counts, as_assembly: bool },
+    /// Whether it takes the place of the file of an Assembly.
+    Replace(Box<FileReplace>),
 }
 
 impl StepImport {
@@ -34,8 +43,18 @@ impl StepImport {
             id: Uuid::new_v4(),
             target,
             file,
-            counts,
-            as_assembly: counts.parts <= MANY_PARTS,
+            asks: Asks::How {
+                counts,
+                as_assembly: counts.parts <= MANY_PARTS,
+            },
+        }
+    }
+
+    /// Whether Accept has what it needs.
+    fn ready(&self) -> bool {
+        match &self.asks {
+            Asks::How { .. } => true,
+            Asks::Replace(replace) => replace.ready(),
         }
     }
 }
@@ -47,7 +66,11 @@ pub enum StepImportMessage {
     /// Drops a read file without importing it.
     Cancel(Uuid),
     AsAssembly(bool),
-    /// Imports the file of the dialog on screen.
+    /// Checks what a new file no longer holds for removal, or keeps it.
+    Remove(GoneItem, bool),
+    /// Has a step with a file of its own take the new one, or keep its own.
+    Take((project::DataId, Uuid), bool),
+    /// Imports or replaces the file of the dialog on screen.
     Accept,
 }
 
@@ -57,29 +80,49 @@ impl App {
             StepImportMessage::Open(id) => self.open_step_import(id),
             StepImportMessage::Cancel(id) => self.step_imports.retain(|import| import.id != id),
             StepImportMessage::AsAssembly(as_assembly) => {
-                let shown = self.shown_step_import().map(|import| import.id);
-                let mut imports = self.step_imports.iter_mut();
-                if let Some(import) = imports.find(|import| Some(import.id) == shown) {
-                    import.as_assembly = as_assembly;
+                if let Some(Asks::How { as_assembly: a, .. }) = self.shown_asks_mut() {
+                    *a = as_assembly;
+                }
+            }
+            StepImportMessage::Remove(item, remove) => {
+                if let Some(Asks::Replace(replace)) = self.shown_asks_mut() {
+                    replace.choose(item, remove);
+                }
+            }
+            StepImportMessage::Take(step, take) => {
+                if let Some(Asks::Replace(replace)) = self.shown_asks_mut() {
+                    replace.take(step, take);
                 }
             }
             StepImportMessage::Accept => {
-                let Some(id) = self.shown_step_import().map(|import| import.id) else {
+                self.poll_file_replaces();
+                let shown = self.shown_step_import().filter(|import| import.ready());
+                let Some(id) = shown.map(|import| import.id) else {
                     return;
                 };
                 let index = self.step_imports.iter().position(|import| import.id == id);
                 let import = self
                     .step_imports
                     .remove(index.expect("the shown one is listed"));
-                self.import_step(import.target, import.file, import.as_assembly);
+                let StepImport { target, file, .. } = import;
+                match import.asks {
+                    Asks::How { as_assembly, .. } => self.import_step(target, file, as_assembly),
+                    Asks::Replace(replace) => self.replace_file(&target, file, &replace),
+                }
             }
         }
     }
 
-    /// Asks how to import a file just read, unless another dialog is on screen.
+    fn shown_asks_mut(&mut self) -> Option<&mut Asks> {
+        let shown = self.shown_step_import()?.id;
+        let mut imports = self.step_imports.iter_mut();
+        Some(&mut imports.find(|import| import.id == shown)?.asks)
+    }
+
+    /// Asks about a file just read, unless another dialog is on screen.
     pub(crate) fn ask_step_import(&mut self, import: StepImport) {
         let id = import.id;
-        let over_dialog = matches!(import.target.place, Place::Document(_))
+        let over_dialog = import.target.place.data().is_some()
             && self
                 .shown_workspace()
                 .is_some_and(|(workspace, show)| workspace.panels(show).dialog.is_some());
@@ -106,7 +149,7 @@ impl App {
                 }
                 self.home.menu = None;
             }
-            Place::Document(data) => self.go_to_data(&path, data),
+            Place::Document(data) | Place::Replace(data) => self.go_to_data(&path, data),
         }
         self.ask_about(id);
     }
@@ -159,7 +202,7 @@ impl App {
                 self.active_tab == ActiveTab::Projects
                     && self.home_view.project_path() == Some(path)
             }
-            Place::Document(data) => self.shows_data(path, data),
+            Place::Document(data) | Place::Replace(data) => self.shows_data(path, data),
         };
         shown.then_some(import)
     }
@@ -181,18 +224,20 @@ impl App {
             .map(|import| import.id)
     }
 
-    pub(crate) fn step_dialog(&self) -> Option<iced::Element<'_, Message>> {
-        use iced::widget::{column, container, row, text};
-        use iced::Length::Fill;
+    /// The dialog asking how to import the parts of `import`.
+    fn how_dialog(
+        &self,
+        import: &StepImport,
+        counts: Counts,
+        as_assembly: bool,
+    ) -> icara::Dialog<'_, Message> {
+        use iced::widget::{column, row, text};
 
-        let import = self.shown_step_import()?;
-        let choice = |label, as_assembly| {
+        let choice = |label, becomes| {
             icara::segment_button(
                 label,
-                import.as_assembly == as_assembly,
-                Some(Message::StepImport(StepImportMessage::AsAssembly(
-                    as_assembly,
-                ))),
+                as_assembly == becomes,
+                Some(Message::StepImport(StepImportMessage::AsAssembly(becomes))),
             )
         };
         let line = |line: String| {
@@ -207,19 +252,19 @@ impl App {
                 "Import as",
                 row![choice("Assembly", true), choice("One Part", false)].spacing(4),
             ),
-            line(contained(import.counts)),
+            line(contained(counts)),
             line(format!("Size {x} x {y} x {z} mm")),
         ]
         .spacing(8);
         body = body.extend(left_out(outline).into_iter().map(|out| line(out).into()));
-        body = body.push(line(self.made(import)));
-        let slow = (import.as_assembly && import.counts.parts > MANY_PARTS).then(|| {
+        body = body.push(line(self.made(import, counts, as_assembly)));
+        let slow = (as_assembly && counts.parts > MANY_PARTS).then(|| {
             icara::status_block(vec![icara::StatusLine::warning(format!(
                 "{} different parts. As an Assembly this will be slow.",
-                import.counts.parts
+                counts.parts
             ))])
         });
-        let dialog = icara::Dialog::new(format!("Import {}", import.target.file_name()), body)
+        icara::Dialog::new(format!("Import {}", import.target.file_name()), body)
             .hint(slow)
             .actions(
                 (
@@ -230,7 +275,21 @@ impl App {
                     "Import",
                     Some(Message::StepImport(StepImportMessage::Accept)),
                 ),
-            );
+            )
+    }
+
+    pub(crate) fn step_dialog(&self) -> Option<iced::Element<'_, Message>> {
+        use iced::widget::container;
+        use iced::Length::Fill;
+
+        let import = self.shown_step_import()?;
+        let dialog = match &import.asks {
+            Asks::How {
+                counts,
+                as_assembly,
+            } => self.how_dialog(import, *counts, *as_assembly),
+            Asks::Replace(replace) => self.replace_dialog(import, replace),
+        };
         let page = self.modal_page();
         if page.class != SizeClass::Phone {
             return Some(
@@ -261,7 +320,7 @@ impl App {
     }
 
     /// What importing the file as chosen adds to the project.
-    fn made(&self, import: &StepImport) -> String {
+    fn made(&self, import: &StepImport, counts: Counts, as_assembly: bool) -> String {
         let StepTarget {
             project,
             place,
@@ -269,10 +328,10 @@ impl App {
         } = &import.target;
         let placed = match place {
             Place::Folder(_) => "",
-            Place::Document(_) => ", placed here once",
+            Place::Document(_) | Place::Replace(_) => ", placed here once",
         };
-        if !import.as_assembly {
-            let bodies = counted(import.counts.bodies, "body", "bodies");
+        if !as_assembly {
+            let bodies = counted(counts.bodies, "body", "bodies");
             return format!("Makes one Part with {bodies}{placed}.");
         }
         let view = self.project_view_of(project);
@@ -280,15 +339,17 @@ impl App {
             .and_then(|view| {
                 let folder = match place {
                     Place::Folder(folder) => folder.clone(),
-                    Place::Document(data) => step_import::folder_of(view, *data)?,
+                    Place::Document(data) | Place::Replace(data) => {
+                        step_import::folder_of(view, *data)?
+                    }
                 };
                 step_import::free_folder(view, &folder, file).ok()
             })
             .map_or_default(|path| format!(" \"{}\"", path.get_name()));
         format!(
             "Makes the folder{folder} with {} and {}{placed}.",
-            counted(import.counts.parts, "Part", "Parts"),
-            counted(import.counts.assemblies, "Assembly", "Assemblies"),
+            counted(counts.parts, "Part", "Parts"),
+            counted(counts.assemblies, "Assembly", "Assemblies"),
         )
     }
 }
@@ -333,6 +394,6 @@ fn left_out(outline: &modeling_module::operation::import::Outline) -> Vec<String
     lines
 }
 
-fn counted(count: usize, one: &str, many: &str) -> String {
+pub fn counted(count: usize, one: &str, many: &str) -> String {
     format!("{count} {}", if count == 1 { one } else { many })
 }

@@ -42,6 +42,18 @@ pub enum Place {
     Folder(FolderPath),
     /// Into the Part or Assembly holding the data.
     Document(DataId),
+    /// In place of the file the Assembly holding the data was imported from.
+    Replace(DataId),
+}
+
+impl Place {
+    /// The data of the open document it goes to, `None` for a folder.
+    pub const fn data(&self) -> Option<DataId> {
+        match self {
+            Self::Folder(_) => None,
+            Self::Document(data) | Self::Replace(data) => Some(*data),
+        }
+    }
 }
 
 /// A file being read for its import.
@@ -145,10 +157,16 @@ impl App {
             };
             let target = self.step_reads.remove(index).target;
             match outcome {
+                Ok(file) if matches!(target.place, Place::Replace(_)) => {
+                    self.ask_file_replace(target, file);
+                }
                 Ok(file) if self.asks_how(&target, &file.outline) => {
                     self.ask_step_import(StepImport::new(target, file));
                 }
                 Ok(file) => self.import_step(target, file, false),
+                Err(e) if matches!(target.place, Place::Replace(_)) => {
+                    self.report_file_error(format!("{} can't be used. {e}", target.file_name()));
+                }
                 Err(e) => {
                     self.report_file_error(format!("Importing {} failed. {e}", target.file_name()));
                 }
@@ -245,6 +263,7 @@ impl App {
                 });
             }
             Place::Document(data) => self.import_into(&target, *data, file, as_assembly),
+            Place::Replace(_) => {}
         }
     }
 
@@ -446,10 +465,15 @@ impl App {
                 let ask = |message: fn(Uuid) -> StepImportMessage| {
                     Message::StepImport(message(import.id))
                 };
+                let name = import.target.file_name();
+                let (waits, open) = match import.target.place {
+                    Place::Replace(_) => (format!("{name} is ready to compare."), "Open"),
+                    _ => (format!("{name} is ready to import."), "Import\u{2026}"),
+                };
                 notice(
-                    format!("{} is ready to import.", import.target.file_name()),
+                    waits,
                     vec![
-                        answer("Import\u{2026}", ask(StepImportMessage::Open)),
+                        answer(open, ask(StepImportMessage::Open)),
                         answer("Cancel", ask(StepImportMessage::Cancel)),
                     ],
                 )

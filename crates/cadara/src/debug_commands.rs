@@ -509,6 +509,8 @@ impl App {
                     self.debug_import_step(std::path::Path::new(file));
                 } else if let Some(file) = name.strip_prefix("importinto:") {
                     self.debug_import_into(std::path::Path::new(file));
+                } else if let Some(file) = name.strip_prefix("replaceassembly:") {
+                    self.debug_replace_file(std::path::Path::new(file));
                 } else if let Some(file) = name.strip_prefix("importproject:") {
                     match std::fs::read(file) {
                         Ok(bytes) => self.import_project_bytes(std::path::Path::new(file), &bytes),
@@ -658,6 +660,15 @@ impl App {
         };
         let folder = folder.map_or(project::FolderPath::Root, project::FolderPath::Path);
         self.read_step(&path, Place::Folder(folder), file);
+    }
+
+    /// Reads the STEP `file` as the new file of the Assembly on screen.
+    pub(crate) fn debug_replace_file(&mut self, file: &std::path::Path) {
+        let Some((path, data)) = self.tab().map(|tab| (tab.path.clone(), tab.data)) else {
+            log::error!("debug replaceassembly: no document is shown");
+            return;
+        };
+        self.read_step(&path, Place::Replace(data), file);
     }
 
     /// Imports the STEP `file` into the document on screen.
@@ -1024,6 +1035,16 @@ impl App {
                 "accept" => StepImportMessage::Accept,
                 "open" => StepImportMessage::Open(self.waiting_step_import()?),
                 "cancel" => StepImportMessage::Cancel(self.waiting_step_import()?),
+                _ if arg.starts_with("gone=") => {
+                    let index = arg.strip_prefix("gone=")?.parse().ok()?;
+                    let (item, removed) = self.nth_gone(index)?;
+                    StepImportMessage::Remove(item, !removed)
+                }
+                _ if arg.starts_with("take=") => {
+                    let index = arg.strip_prefix("take=")?.parse().ok()?;
+                    let (step, taken) = self.nth_kept(index)?;
+                    StepImportMessage::Take(step, !taken)
+                }
                 _ => return None,
             }),
             _ => return None,
