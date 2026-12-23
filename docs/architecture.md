@@ -390,6 +390,9 @@ The complete list found, since it is the part most likely to matter:
   by `WORK_BUDGET` in `crates/sketch-solver/src/conflicts.rs`).
 - A drag solve on every pointer move of a point or curve drag
   (`solve_drag` from `viewport/point_drag.rs`, inside `UpdateStateNode`).
+  For each spline points are held on, the system remembers its last two
+  placements and where on it each point was found, which saves time and
+  changes no result (`crates/sketch-solver/src/placements.rs`).
 - The sketch solve of every committed edit (`sketch_commit::solve_edit`).
 - Face picking against every triangle (`picking.rs`, `face_hit`).
 - View creation on every commit, which clones the persistent data of every
