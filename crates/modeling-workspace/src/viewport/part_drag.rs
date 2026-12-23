@@ -234,14 +234,15 @@ impl PartDrag {
     }
 }
 
-/// Starts a part drag when the press at the cursor lands on a part the application lets move.
+/// Starts a part drag when the press at the cursor lands on a part the application lets move. A part
+/// it doesn't is noted as held and stops drawing hovered, as the drag then pans.
 pub(super) fn grab_part(
     state: &mut ModelingViewportState,
     mesh: &RichMesh,
     bounds: iced::Rectangle,
     touch: bool,
 ) -> bool {
-    if state.inbox.part_motions.is_empty() || state.inbox.pick_mode != PickMode::Normal {
+    if state.inbox.pick_mode != PickMode::Normal {
         return false;
     }
     let cursor = state.view.cursor_position;
@@ -249,14 +250,22 @@ pub(super) fn grab_part(
     let Some(hit) = face_hit(mesh, &ray, state.clip(mesh)) else {
         return false;
     };
+    if hit.name.tag != NameTag::Inserted {
+        return false;
+    }
     let instance = hit.name.step;
     let motion = state
         .inbox
         .part_motions
         .iter()
-        .find(|(id, _)| hit.name.tag == NameTag::Inserted && *id == instance)
+        .find(|(id, _)| *id == instance)
         .map(|(_, motion)| *motion);
     let Some(motion) = motion else {
+        // Kept, so the pointer hovers what lies under it again after the drag.
+        let hover_camera = state.view.hover_camera.take();
+        state.clear_hover();
+        state.view.hover_camera = hover_camera;
+        state.tools.held_press = Some(instance);
         return false;
     };
     let grab = ray.origin + ray.dir * hit.t;

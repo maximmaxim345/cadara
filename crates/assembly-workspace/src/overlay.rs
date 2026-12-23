@@ -443,10 +443,10 @@ impl AssemblyWorkspace {
 const LOCK_PX: f32 = 32.0;
 
 impl AssemblyWorkspace {
-    /// The selected part while it shows a lock mark, and what holds it. A part a joint turns or
-    /// slides, or whose group a drag moves, shows none.
-    pub(crate) fn held_selection(&self, cx: &ViewCx<'_>) -> Option<(Uuid, String)> {
-        let id = Self::selected_instance(cx)?;
+    /// The part under a drag that pans, else the selected one, while it shows a lock mark, and what
+    /// holds it. A part a joint turns or slides, or whose group a drag moves, shows none.
+    pub(crate) fn held_part(&self, cx: &ViewCx<'_>) -> Option<(Uuid, String)> {
+        let id = Self::held_press(cx).or_else(|| Self::selected_instance(cx))?;
         let built = self.built(cx)?;
         let moves = match built.freedom(id) {
             Freedom::Joint { .. } => true,
@@ -459,9 +459,15 @@ impl AssemblyWorkspace {
         Some((id, self.move_blocker(cx, id)?))
     }
 
-    /// The lock mark on the selected part while nothing lets it move, its tip naming what holds it.
+    /// The part that can't move under the press of a drag that pans.
+    fn held_press(cx: &ViewCx<'_>) -> Option<Uuid> {
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
+        state.tools.held_press
+    }
+
+    /// The lock mark on [`Self::held_part`], its tip naming what holds it, except while a drag pans.
     pub(crate) fn lock_mark<'a>(&self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
-        let (id, reason) = self.held_selection(cx)?;
+        let (id, reason) = self.held_part(cx)?;
         let built = self.built(cx)?;
         let center = built
             .model
@@ -479,18 +485,21 @@ impl AssemblyWorkspace {
             .camera
             .world_to_screen([center.x, center.y, center.z], cx.viewport.bounds())?;
         let side = LOCK_PX * state.handle_scale();
+        let mark = icara::icon_mark(icara::Icon::Lock, side);
+        let mark = if Self::held_press(cx).is_some() {
+            mark
+        } else {
+            icara::tooltip(mark, reason)
+        };
         Some(
-            iced::widget::container(icara::tooltip(
-                icara::icon_mark(icara::Icon::Lock, side),
-                reason,
-            ))
-            .padding(iced::Padding {
-                top: (at.y - side / 2.0).max(0.0),
-                left: (at.x - side / 2.0).max(0.0),
-                right: 0.0,
-                bottom: 0.0,
-            })
-            .into(),
+            iced::widget::container(mark)
+                .padding(iced::Padding {
+                    top: (at.y - side / 2.0).max(0.0),
+                    left: (at.x - side / 2.0).max(0.0),
+                    right: 0.0,
+                    bottom: 0.0,
+                })
+                .into(),
         )
     }
 }
