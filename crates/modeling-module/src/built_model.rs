@@ -224,9 +224,9 @@ impl BuiltModel {
     pub fn placed_at(&self, path: &[Uuid]) -> Option<Leaf<'_>> {
         let mut placed: Option<Leaf<'_>> = None;
         for id in path {
-            let occurrences = placed
-                .as_ref()
-                .map_or(&self.occurrences, |p| &p.occurrence().source.occurrences);
+            let occurrences = placed.as_ref().map_or(&self.occurrences, |p| {
+                &p.occurrence().shown_source().occurrences
+            });
             let occurrence = occurrences.iter().find(|o| o.id == *id)?;
             placed = Some(match placed {
                 None => Leaf {
@@ -278,7 +278,7 @@ impl BuiltModel {
         for placed in &self.occurrences {
             // The shape holds what it shows one after another, moving a shape keeps its solids.
             if placed.shown {
-                let bodies = placed.source.solid_bodies();
+                let bodies = placed.shown_source().solid_bodies();
                 solids.extend(bodies.into_iter().map(|body| Some(first + body?)));
             }
             first += placed.source.body_count();

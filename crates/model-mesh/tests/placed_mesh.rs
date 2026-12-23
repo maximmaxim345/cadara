@@ -361,6 +361,24 @@ fn a_part_of_a_nested_assembly_has_the_path_of_the_instances_placing_it() {
 }
 
 #[test]
+fn a_part_hidden_inside_a_placed_assembly_leaves_its_mesh_and_renumbers_no_body() {
+    let whole = nested(HIDDEN);
+    let hide = |outer: u128, inner: u128| {
+        let mut occurrences = whole.occurrences.clone();
+        let placed = (occurrences.iter_mut()).find(|o| o.id == Uuid::from_u128(outer));
+        placed.unwrap().hide_inside(&[vec![Uuid::from_u128(inner)]]);
+        rich_mesh(&BuiltModel {
+            occurrences,
+            ..(*whole).clone()
+        })
+    };
+    let drawn = |mesh: &RichMesh| mesh.bodies.iter().copied().collect::<BTreeSet<u32>>();
+    assert_eq!(drawn(&rich_mesh(&whole)), [0, 1, 2, 4, 5, 6, 7].into());
+    assert_eq!(drawn(&hide(11, 2)), [0, 2, 4, 5, 6, 7].into());
+    assert_eq!(drawn(&hide(13, 1)), [0, 1, 2, 4, 6, 7].into());
+}
+
+#[test]
 fn a_path_reaches_a_placed_part_and_the_assembly_between() {
     let built = nested(HIDDEN);
     let ids = |path: &[u128]| {

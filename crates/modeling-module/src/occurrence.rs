@@ -1,15 +1,16 @@
 //! Placed instances: the source model in its own frame, and where it sits.
 
+use crate::model_names::ModelNames;
 use crate::persistent_data::BuiltModel;
 use crate::placement::Placement;
 use crate::snap::{frame_at, FaceNormal, SnapError, SnapGeometry};
 use crate::topo::name::TopoRef;
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 use occara::geom::{self, Direction, Point, Vector};
-use occara::shape::Shape;
+use occara::shape::{Compound, Shape};
 use project::DataId;
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, Weak};
 use uuid::Uuid;
 
 /// One placed instance: its model in the source's frame, placed by `placement`.
@@ -20,6 +21,9 @@ pub struct Occurrence {
     /// The part or assembly `source` was built from.
     pub data: DataId,
     pub source: Arc<BuiltModel>,
+    /// `source` without what is hidden inside it, `None` while all of it shows. Read it with
+    /// [`Self::shown_source`].
+    pub drawn: Option<Arc<BuiltModel>>,
     pub placement: Isometry3<f64>,
     pub grounded: bool,
     /// Whether the shape of the model placing it holds it, false while hidden or when the kernel can't place it.
@@ -118,19 +122,106 @@ pub(crate) fn kernel_steps(isometry: &Isometry3<f64>) -> Vec<geom::Transformatio
     steps
 }
 
+/// An assembly, the paths hidden inside it and the model without them, none of them kept alive.
+type Hidden = (Weak<BuiltModel>, Vec<Vec<Uuid>>, Weak<BuiltModel>);
+
+static HIDDEN: Mutex<Vec<Hidden>> = Mutex::new(Vec::new());
+
+fn hidden() -> std::sync::MutexGuard<'static, Vec<Hidden>> {
+    HIDDEN
+        .lock()
+        .expect("no code panics while holding the models with hidden parts")
+}
+
+/// The model [`without`] made of `source` and `paths` before, while something still shows it.
+fn kept_without(source: &Arc<BuiltModel>, paths: &[Vec<Uuid>]) -> Option<Arc<BuiltModel>> {
+    let mut hidden = hidden();
+    hidden.retain(|(source, _, drawn)| source.strong_count() > 0 && drawn.strong_count() > 0);
+    // A `Weak` keeps the address from being reused.
+    hidden
+        .iter()
+        .find(|(model, hid, _)| std::ptr::eq(model.as_ptr(), Arc::as_ptr(source)) && hid == paths)
+        .and_then(|(_, _, drawn)| drawn.upgrade())
+}
+
+/// `source` with what the instances of each of `paths` place left out of its shape and names, the
+/// same model while it is shown. `None` when no path leads to a part of it.
+fn without(source: &Arc<BuiltModel>, paths: &[Vec<Uuid>]) -> Option<Arc<BuiltModel>> {
+    if let Some(kept) = kept_without(source, paths) {
+        return Some(kept);
+    }
+    let mut occurrences = source.occurrences.clone();
+    let mut found = false;
+    for occurrence in &mut occurrences {
+        let (own, below): (Vec<_>, Vec<_>) = paths
+            .iter()
+            .filter_map(|path| path.split_first())
+            .filter(|(id, _)| **id == occurrence.id)
+            .map(|(_, below)| below.to_vec())
+            .partition(Vec::is_empty);
+        occurrence.shown &= own.is_empty();
+        occurrence.hide_inside(&below);
+        found |= !own.is_empty() || occurrence.drawn.is_some();
+    }
+    if !found {
+        return None;
+    }
+    let mut shape = Compound::builder();
+    let mut placed = Vec::new();
+    for occurrence in occurrences.iter().filter(|occurrence| occurrence.shown) {
+        // What the kernel can't move was left out of the source already.
+        if let Some(moved) = occurrence.placed_shape() {
+            shape.add(&moved);
+            placed.push((occurrence.clone(), moved));
+        }
+    }
+    let drawn = Arc::new(BuiltModel {
+        shape: shape.build(),
+        occurrences,
+        names: ModelNames::placed(placed),
+        ..(**source).clone()
+    });
+    hidden().push((
+        Arc::downgrade(source),
+        paths.to_vec(),
+        Arc::downgrade(&drawn),
+    ));
+    Some(drawn)
+}
+
 impl Occurrence {
+    /// Leaves out what `paths` lead to, each the instances from one its source places down to the
+    /// hidden one. A path to something gone hides nothing.
+    pub fn hide_inside(&mut self, paths: &[Vec<Uuid>]) {
+        self.drawn = if paths.is_empty() {
+            None
+        } else {
+            without(&self.source, paths)
+        };
+    }
+
+    /// Its source as it shows, without what is hidden inside it.
+    ///
+    /// The shape to draw, measure and export. Names and snaps read `source`, so a joint holds on
+    /// to a hidden part.
+    #[must_use]
+    pub fn shown_source(&self) -> &Arc<BuiltModel> {
+        self.drawn.as_ref().unwrap_or(&self.source)
+    }
+
     /// The parts it places, itself when its source is one, hidden ones included, each assembly's
     /// in the order it places them.
     #[must_use]
     pub fn leaves(&self) -> Vec<Leaf<'_>> {
-        if self.source.occurrences.is_empty() {
+        let source = self.shown_source();
+        if source.occurrences.is_empty() {
             return vec![Leaf {
                 path: vec![self],
                 placement: self.placement,
                 shown: self.shown,
             }];
         }
-        let mut leaves = self.source.leaves();
+        let mut leaves = source.leaves();
         for leaf in &mut leaves {
             leaf.path.insert(0, self);
             leaf.placement = self.placement * leaf.placement;
@@ -153,10 +244,10 @@ impl Occurrence {
         Ok(self.placement * frame_at(&self.source.names, &self.source.shape, at, on, normal)?)
     }
 
-    /// The source shape moved into place, sharing its geometry and triangulation, `None` when the kernel fails.
+    /// The shown source's shape moved into place, sharing its geometry and triangulation, `None` when the kernel fails.
     #[must_use]
     pub fn placed_shape(&self) -> Option<Shape> {
-        let mut shape = self.source.shape.clone();
+        let mut shape = self.shown_source().shape.clone();
         for transformation in kernel_steps(&self.placement) {
             shape = shape.moved_op(&transformation).shape().ok()?;
         }
