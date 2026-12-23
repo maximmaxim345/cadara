@@ -9,7 +9,7 @@ use crate::oplog::{Change, LogEntry, LogPayload, FIELD};
 use crate::saved::entry_modules;
 use crate::user::SessionId;
 use crate::{ModuleRegistry, Project, FORKS_SCOPE};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 /// The highest clock an entry may carry.
 pub const MAX_CLOCK: u64 = 1 << 53;
@@ -29,21 +29,32 @@ pub const MAX_REFUSED: usize = 10_000;
 pub struct Aside {
     pub entry: LogEntry,
     bytes: usize,
+    /// This build has every module it holds data of.
+    known: bool,
 }
 
 impl Aside {
-    fn new(entry: LogEntry) -> Self {
+    fn new(entry: LogEntry, reg: &ModuleRegistry) -> Self {
         let bytes = json(&entry).len();
-        Self { entry, bytes }
+        let known = entry_modules(&entry).all(|m| reg.version(m).is_some());
+        Self {
+            entry,
+            bytes,
+            known,
+        }
     }
 }
 
 /// Entries waiting for their history and refused keys, beside the file and outside the format.
 #[derive(Debug, Default, Clone)]
 pub struct Received {
+    /// Entries wait aside until [`Project::take_caught_up`], which brings the replay with them.
+    pub deferred: bool,
     /// Moves with every change to what waits and what was refused.
     pub mark: u64,
     pub aside: BTreeMap<LogKey, Aside>,
+    /// Entries a replay crashed on, which stay aside until the project opens again.
+    pub unreadable: BTreeSet<LogKey>,
     /// The refused keys with a hash of the content refused.
     pub refused: BTreeMap<LogKey, blake3::Hash>,
     /// The refused keys in the order they were reported, each once.
@@ -325,15 +336,36 @@ impl Project {
     /// its `seen` reaches, that reads a branch at a history without its fork, or that creates
     /// data at an id not fixed under the root of its history is refused then.
     /// Receiving writes no entry.
+    ///
+    /// After [`Project::defer_arrivals`] all of them wait aside for a [`Follower`](crate::Follower).
     pub fn receive(&mut self, entries: &[LogEntry], reg: &ModuleRegistry) -> Delivery {
-        let mut out = self.put_aside(entries);
-        out.refused += self.expose_ready(reg, &mut out.exposed);
+        let mut out = self.put_aside(entries, reg);
+        if !self.received.deferred {
+            out.refused += self.expose_ready(reg, None, &mut out.exposed);
+        }
         self.bound_received();
         out
     }
 
+    /// [`Project::receive`] of the entries of `log` missing here, which do not wait for a
+    /// [`Follower`](crate::Follower). What else waits for one goes on waiting.
+    pub(crate) fn receive_log(
+        &mut self,
+        missing: &[LogEntry],
+        log: &[LogEntry],
+        reg: &ModuleRegistry,
+    ) {
+        self.put_aside(missing, reg);
+        let keys: Option<HashSet<LogKey>> = self
+            .received
+            .deferred
+            .then(|| log.iter().map(LogEntry::key).collect());
+        self.expose_ready(reg, keys.as_ref(), &mut 0);
+        self.bound_received();
+    }
+
     /// Checks `entries` alone and puts those aside this project holds nowhere yet.
-    fn put_aside(&mut self, entries: &[LogEntry]) -> Delivery {
+    fn put_aside(&mut self, entries: &[LogEntry], reg: &ModuleRegistry) -> Delivery {
         let mut out = Delivery::default();
         self.index_log();
         for entry in entries {
@@ -366,7 +398,8 @@ impl Project {
                     self.refuse(key, content_hash(entry));
                 }
                 None => {
-                    self.received.aside.insert(key, Aside::new(entry.clone()));
+                    let aside = Aside::new(entry.clone(), reg);
+                    self.received.aside.insert(key, aside);
                     self.received.mark += 1;
                 }
             }
@@ -374,18 +407,24 @@ impl Project {
         out
     }
 
-    /// Moves the entries waiting aside whose history is there into the log, counting them in
-    /// `exposed`, and returns how many it refused.
-    fn expose_ready(&mut self, reg: &ModuleRegistry, exposed: &mut usize) -> usize {
+    /// Moves the entries waiting aside whose history is there into the log, only those of `keys`
+    /// when given, counting them in `exposed`, and returns how many it refused.
+    fn expose_ready(
+        &mut self,
+        reg: &ModuleRegistry,
+        keys: Option<&HashSet<LogKey>>,
+        exposed: &mut usize,
+    ) -> usize {
         let mut refused = 0;
         self.index_log();
         // Every entry names only lower keys, so one pass in key order exposes all it can.
         for (key, aside) in std::mem::take(&mut self.received.aside) {
-            let entry = &aside.entry;
             // A view of data of a module this build lacks would fail, so such an entry waits for
             // a build that has it.
-            if !ready(entry, &self.positions)
-                || entry_modules(entry).any(|m| reg.version(m).is_none())
+            if !aside.known
+                || !ready(&aside.entry, |key| self.positions.contains_key(key))
+                || self.received.unreadable.contains(&key)
+                || keys.is_some_and(|keys| !keys.contains(&key))
             {
                 self.received.aside.insert(key, aside);
                 continue;
@@ -405,7 +444,7 @@ impl Project {
     }
 
     /// Brings [`Project::positions`] up to the end of the log.
-    fn index_log(&mut self) {
+    pub(crate) fn index_log(&mut self) {
         for (at, entry) in self.log.iter().enumerate().skip(self.indexed) {
             self.positions.insert(entry.key(), at);
         }
@@ -477,6 +516,34 @@ impl Project {
         self.received.aside.values().map(|aside| &aside.entry)
     }
 
+    /// The entries waiting aside only for a [`Follower`](crate::Follower) to replay them, none
+    /// while the project does not defer its arrivals.
+    #[must_use]
+    pub fn awaiting_replay(&self) -> BTreeSet<LogKey> {
+        let mut out = BTreeSet::new();
+        if !self.received.deferred {
+            return out;
+        }
+        // Every entry names only lower keys, so those before it are decided.
+        for (key, aside) in &self.received.aside {
+            let there = |named: &LogKey| {
+                self.positions.contains_key(named)
+                    || out.contains(named)
+                    || self.log[self.indexed..].iter().any(|e| e.key() == *named)
+            };
+            if aside.known && !self.received.unreadable.contains(key) && ready(&aside.entry, there)
+            {
+                out.insert(*key);
+            }
+        }
+        out
+    }
+
+    /// The entries waiting aside because a replay crashed on them.
+    pub fn unreadable(&self) -> impl Iterator<Item = LogKey> + '_ {
+        self.received.unreadable.iter().copied()
+    }
+
     /// The entries of this project's log that `other` holds in neither its log nor aside and
     /// has not refused: what a summary of `other`'s holdings asks for.
     #[must_use]
@@ -499,19 +566,19 @@ impl Project {
     }
 }
 
-/// Whether `entry` can be exposed: every entry its `seen` names is in the log, or for an entry
+/// Whether `entry` can be exposed: every entry its `seen` names is `there`, or for an entry
 /// of format version 1 the entry one clock below it in its session, unless it starts its session.
-fn ready(entry: &LogEntry, in_log: &HashMap<LogKey, usize>) -> bool {
+fn ready(entry: &LogEntry, there: impl Fn(&LogKey) -> bool) -> bool {
     entry.seen.as_ref().map_or_else(
         || {
             matches!(entry.payload, LogPayload::NewSession { .. })
                 || entry.lamport.checked_sub(1).is_some_and(|lamport| {
-                    in_log.contains_key(&LogKey {
+                    there(&LogKey {
                         lamport,
                         session: entry.session,
                     })
                 })
         },
-        |seen| seen.iter().all(|k| in_log.contains_key(k)),
+        |seen| seen.iter().all(&there),
     )
 }

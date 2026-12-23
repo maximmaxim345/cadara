@@ -33,6 +33,11 @@ fn test_send_sync() {
     assert_send_sync::<SessionId>();
     assert_send_sync::<CheckpointId>();
 
+    assert_send_sync::<Follower>();
+    assert_send_sync::<News>();
+    assert_send_sync::<CaughtUp>();
+    assert_send_sync::<NotCaughtUp>();
+
     assert_send_sync::<AttachmentId>();
     assert_send_sync::<Attachment>();
 }

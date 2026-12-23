@@ -104,6 +104,36 @@ fn a_child_that_arrived_before_its_parent_joins_the_log_after_a_restart_between_
     assert_eq!(host.waiting_to_bytes(&reg).unwrap(), None, "nothing waits");
 }
 
+/// A replay that crashes ends the page on the web, so there no file brings back what waits for one.
+#[wasm_bindgen_test(unsupported = test)]
+fn an_entry_that_only_waits_for_its_replay_is_kept_except_on_the_web() {
+    let reg = registry();
+    let (mut host, mut guest, data) = host_and_guest(&reg);
+    host.defer_arrivals(true);
+    edit(&mut guest, &reg, data, 6);
+    let first = guest.missing_in(&host);
+    edit(&mut guest, &reg, data, 7);
+    edit(&mut guest, &reg, data, 8);
+    let last = guest.missing_in(&host).pop().unwrap();
+    host.receive(&first, &reg);
+    host.receive(std::slice::from_ref(&last), &reg);
+
+    let mut kept: Vec<_> = first.iter().map(LogEntry::key).collect();
+    if cfg!(target_arch = "wasm32") {
+        kept.clear();
+    }
+    kept.push(last.key());
+    let again = restarted(&host, &reg);
+    let held = again.waiting().chain(again.log()).map(LogEntry::key);
+    let held: Vec<_> = held.filter(|key| kept.contains(key)).collect();
+    assert_eq!(held.len(), kept.len());
+    assert_eq!(
+        guest.missing_in(&again).len(),
+        guest.missing_in(&reopened(&host, &reg)).len() - kept.len(),
+        "a peer sends the rest again"
+    );
+}
+
 #[wasm_bindgen_test(unsupported = test)]
 fn a_waiting_entry_is_asked_for_again_once_its_file_is_lost() {
     let reg = registry();

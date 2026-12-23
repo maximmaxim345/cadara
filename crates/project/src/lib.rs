@@ -179,6 +179,7 @@ mod document;
 mod duplicate;
 pub mod fixed;
 mod folder;
+mod follower;
 pub mod format;
 mod graph;
 mod history;
@@ -237,6 +238,7 @@ pub use document::PathCreationError;
 pub use document::PlannedDocument;
 pub use duplicate::DuplicateDocumentError;
 pub use folder::{CreateFolderError, MoveDocumentError, MoveFolderError};
+pub use follower::{CatchUpError, CaughtUp, Follower, News, NotCaughtUp};
 pub use history::{
     ChangeDescription, EntryDescription, EntryKind, History, HistoryError, LogKey, Mark, Relation,
 };
@@ -623,6 +625,27 @@ impl Project {
         as_of: u64,
     ) -> Result<ProjectView, ProjectViewError> {
         let latest = as_of == u64::MAX;
+        let replay = self.replayed(reg, branch, as_of)?;
+        let parts = if latest {
+            let mut state = replay.state.to_view(reg);
+            self.apply_private(reg, branch, &mut state.0)?;
+            self.keep_replay(replay);
+            state
+        } else {
+            replay.state.into_view(reg)
+        };
+        self.finish_view(reg, parts, self.user)
+    }
+
+    /// The replay [`Project::create_view_at`] shows, which with `as_of` `u64::MAX` goes on from the
+    /// one kept and leaves none.
+    fn replayed(
+        &self,
+        reg: &ModuleRegistry,
+        branch: BranchId,
+        as_of: u64,
+    ) -> Result<replay::Replay, ProjectViewError> {
+        let latest = as_of == u64::MAX;
         let cached = if latest {
             self.replay
                 .lock()
@@ -654,18 +677,15 @@ impl Project {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .put(branch, self.user, line);
-        let parts = if latest {
-            let mut state = replay.state.to_view(reg);
-            self.apply_private(reg, branch, &mut state.0)?;
-            *self
-                .replay
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(replay);
-            state
-        } else {
-            replay.state.into_view(reg)
-        };
-        self.finish_view(reg, parts, self.user)
+        Ok(replay)
+    }
+
+    /// Keeps `replay` of the whole log for the next view to go on from.
+    fn keep_replay(&self, replay: replay::Replay) {
+        *self
+            .replay
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(replay);
     }
 
     /// The view of `branch` at the history `heads` reach, as `viewer` sees it, by the rules of
@@ -776,7 +796,10 @@ impl Project {
             positions: HashMap::new(),
             indexed: 0,
             heads: self.heads.clone(),
-            received: self.received.clone(),
+            received: receive::Received {
+                deferred: false,
+                ..self.received.clone()
+            },
             load_reports: Vec::new(),
             private: private::Private {
                 held: self.private.held,

@@ -12,6 +12,7 @@ use crate::saved::{entry_modules, payload_modules, read_body, FromBytesError, To
 use crate::user::UserId;
 use crate::{BranchId, ModuleRegistry, Project};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 /// Version of the body of both files.
 const BESIDE_VERSION: u32 = 1;
@@ -73,11 +74,20 @@ impl Project {
 
     /// The entries waiting for their history and the refused keys, `None` when there are none.
     ///
+    /// On the web, where a replay that crashes ends the page, entries waiting only for theirs are
+    /// left out, so none can crash the project each time it opens. A peer sends them again.
+    ///
     /// # Errors
     /// Returns [`ToBytesError`] when an entry fails to serialize.
     pub fn waiting_to_bytes(&self, reg: &ModuleRegistry) -> Result<Option<Vec<u8>>, ToBytesError> {
+        let unsafe_to_keep = if cfg!(target_arch = "wasm32") {
+            self.awaiting_replay()
+        } else {
+            BTreeSet::new()
+        };
         let log: Vec<LogEntry> = self
             .waiting()
+            .filter(|entry| !unsafe_to_keep.contains(&entry.key()))
             .filter(|entry| entry_modules(entry).all(|m| reg.version(m).is_some()))
             .cloned()
             .collect();
@@ -103,7 +113,8 @@ impl Project {
     }
 
     /// Takes back what [`Project::waiting_to_bytes`] wrote, by the rules of
-    /// [`Project::receive`]: an entry whose history the log holds by now joins it.
+    /// [`Project::receive`]: an entry whose history the log holds by now joins it, or waits for
+    /// a replay when the project defers its arrivals.
     ///
     /// # Errors
     /// Returns [`ReadBesideError`] and takes nothing when `bytes` are damaged, of a newer build
