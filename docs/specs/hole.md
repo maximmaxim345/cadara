@@ -101,11 +101,16 @@ frames (sketch.md).
    (`PartWorkspace::drafted_before`).
 7. The hole drills into the face, or against the sketch plane's normal.
    Flip drills the other way, along the face normal (`Hole::drill`).
-8. Size, above Diameter, sizes the hole for a metric screw. Its list opens
-   under the field at the size the hole has, with Custom first and then M1.6
-   to M36, each with the diameter it gives. Fit under it chooses the
+8. Size, above Diameter, sizes the hole for something bought. Its list opens
+   under the field at the size the hole has, with Custom first and then the
+   sizes of one group, each with the diameter it gives. The tabs over the
+   list choose the group: Screw, metric screws from M1.6 to M36, Insert,
+   heat-set inserts from M2 to M5 named by thread and length like
+   "M3 x 5.7", and Wood, wood screws from 3 to 6 mm. The rest of this item
+   is about metric screws, item 9 about the other groups. Fit under it
+   chooses the
    clearance, Close, Normal or Loose, or Tap drill for the hole a coarse
-   thread is cut into, and is greyed while the size is Custom. A size picked
+   thread is cut into, and is greyed for anything but a metric screw. A size picked
    first is Normal. Picking a size fills Diameter, and for a Counterbore or
    Countersink the recess that takes the head of a socket head or a socket
    countersunk screw flush, dropping the expressions of the numbers it fills
@@ -126,15 +131,27 @@ frames (sketch.md).
    brings the first Depth back (`StepTool::unchosen_depth`). A Depth typed,
    dragged or saved before stays.
    While the list is open it takes the keys: digits mark the first size they
-   start, so `8` finds M8 and `1` `2` M12, the arrows move the mark, Enter
-   picks the marked size, and Esc closes the list and nothing else, like a
+   start, so `8` finds M8 and `1` `2` M12, the arrows move the mark, Tab
+   goes to the next group, Enter picks the marked size, and Esc closes the list and nothing else, like a
    press outside. The next new hole starts with the size and fit of the last
    one. While the hole's Design tree row is
    selected the suggestion bar names its size under the step's name, like
    "M5, normal fit".
-9. Threaded, a checkbox under Fit, gives the hole the coarse thread of its
+9. An insert fills Diameter with the hole its makers ask for and Depth with
+   1 mm more than the insert is long, room for the plastic it pushes down.
+   The Depth goes in place of a typed one and of its expression, since the
+   length is what was picked, and a hole through all or to a face keeps its
+   extent. A Depth changed after stays and keeps the size, and the line
+   under Size says "Depth changed by hand." The first insert makes the hole
+   a Simple one. A wood screw fills Diameter with its clearance hole, and
+   the first one makes the hole a Countersink as wide as the screw's head,
+   at 90 degrees. The type changed after stays with the next size of the
+   same group. Both take the thread away and grey Threaded and Fit. A screw
+   picked after an insert brings the Depth from before the insert back,
+   unless one was typed.
+10. Threaded, a checkbox under Fit, gives the hole the coarse thread of its
    screw and switches Fit to Tap drill (`Hole::set_threaded`). It is greyed
-   on a Custom hole without a thread. The line under Size then names the
+   without a metric size, unless the hole has a thread. The line under Size then names the
    thread, like "M5 x 0.8 thread", and so does the suggestion bar for a
    selected hole row. The model stays a plain hole: the view draws the
    thread as a right-hand helix on the wall and three quarters of a circle
@@ -146,7 +163,7 @@ frames (sketch.md).
    Another size brings its own thread, a clearance fit takes the thread
    away, and a typed diameter keeps it, so a printed hole can be drilled a
    little wider. The next new hole is threaded like the last one.
-10. Every number has its label and unit in the dialog. Diameter takes
+11. Every number has its label and unit in the dialog. Diameter takes
    typing first, and Tab moves typing on to the next number like other
    steps. The drag handle and its value box sit on the number that takes
    typing (or is typed into, `ToolPreview::number_handles`,
@@ -160,9 +177,9 @@ frames (sketch.md).
    hole), so a drag can go back. The angles have no handle. They are typed, from 30 to 170
    degrees, and another value shows "Enter an angle from 30 to 170, like 90
    or 118 deg."
-11. The preview draws what the hole removes in red, like a cut extrude,
+12. The preview draws what the hole removes in red, like a cut extrude,
    with the helix of its thread.
-12. Errors show in the dialog's status block. A missing face, sketch point
+13. Errors show in the dialog's status block. A missing face, sketch point
    or edge offers Pick again on its field.
 
 ## What the user sees, in errors and warnings
@@ -266,7 +283,7 @@ pub struct EdgeDistance { pub edge: TopoRef, pub distance: f64 }
 pub struct Drill { pub tip: HoleTip, pub flipped: bool, #[serde(default)] pub oriented: bool }
 pub enum HoleTip { Flat, Angle { angle: f64 } }
 pub struct HoleSize { pub standard: HoleStandard, pub designation: String, pub fit: HoleFit }
-pub enum HoleStandard { IsoMetric }
+pub enum HoleStandard { IsoMetric, HeatSetInsert, WoodScrew } // the last two appended
 pub enum HoleFit { Close, Normal, Loose, TapDrill }
 pub struct Thread { pub standard: HoleStandard, pub designation: String, pub diameter: f64, pub pitch: f64 }
 
@@ -296,8 +313,8 @@ edge is gone or its hole drills at `points`. A step with several `centers`,
 which the app no longer makes, ignores it. A hole saved without it, also one
 placed by "Hole at center" before, stays where it was placed.
 
-`size` only names the screw the numbers were filled for: a hole builds from
-`kind` alone, and the tables (`hole_size::ISO_METRIC`) are read when a size
+`size` only names what the numbers were filled for: a hole builds from
+`kind` and `extent` alone, and the tables (`operation/hole_size.rs`) are read when a size
 is picked, so a corrected table never moves a saved hole. A designation this
 version doesn't list shows as Custom.
 
@@ -406,6 +423,19 @@ has no floor.
     same way, without a modeled thread. The thread is stored apart from the
     size with its own diameter and pitch, so a hole drilled wider keeps it.
 
+14. The groups of sizes are tabs over one list. Rejected: one long list with
+    headings, where the inserts start 22 rows down and nobody sees them, and
+    a second field for the group, one more row in a full dialog.
+15. An insert's hole is the one its makers give for the finished part. Both
+    CNC Kitchen and ruthex are named by their numbers only: where they
+    differ, by 0.1 mm at M4 and M5, the hole is the middle. Printers whose
+    holes come out small need 0.1 to 0.25 mm more, typed into Diameter.
+16. "M3 x 5 x 4" is the wide M3 insert many printer kits use, 5 mm across and
+    4 mm long. It is listed beside "M3 x 4", which needs a 0.4 mm smaller
+    hole, so nobody takes the one for the other.
+17. Wood screws have no pilot hole and no fit: the hole is for the part the
+    screw goes through, not the one it holds in.
+
 ## Size tables
 
 | Numbers | Standard |
@@ -414,6 +444,10 @@ has no floor.
 | Tap drill and pitch of the thread | ISO 2306:1972, table 1, coarse pitch |
 | Counterbore | DIN 974-1:2008-02, row 1, for ISO 4762 screws without a washer |
 | Countersink | DIN 74:2003-04, form F, for ISO 10642 screws |
+| Insert, hole | The middle of CNC Kitchen's and ruthex's data sheets, for the finished hole |
+| Insert, depth | The insert's length and 1 mm, both makers |
+| Wood screw, clearance | The middle of two drill charts: 0.4 mm more than the screw, 0.5 mm from 5 mm up |
+| Wood screw, countersink | DIN 7505 form A, the widest head: twice the screw's diameter, 90 degrees |
 
 A number is listed only when two independent sources agree on it. That
 leaves out the counterbore below M3, for M3.5, M7, M18 and M22 and from M27
@@ -423,6 +457,7 @@ and M18.
 
 ## Left out
 
+- Pilot holes for wood screws, inserts above M5 and inch sizes of either.
 - Modeled threads, a thread depth, threads in a STEP file, fine pitches, inch sizes and counterbores for a
   washer or a hexagon head.
 - To a curved face or a body, an offset from the To face, holes on curved
