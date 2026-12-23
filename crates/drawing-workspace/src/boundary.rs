@@ -2,6 +2,7 @@
 //! the drawing.
 
 use crate::dialog::{Dialog, List};
+use crate::export::{ExportDialog, ExportMessage};
 use crate::lines::{Picture, Trouble};
 use crate::place::fine;
 use crate::sheet_dialog::SheetMessage;
@@ -21,7 +22,7 @@ use workspace::{DialogPlace, Embedding, History, Panels, Read, RestoreError, Wor
 use workspace_kit::history::{change_name, draft_notice, reached_notice};
 use workspace_kit::view_frame::{bottom_with_suggestion_bar, MARGIN};
 
-const OPEN_DIALOG_TIP: &str = "Press Accept or Cancel in the open dialog first";
+pub const OPEN_DIALOG_TIP: &str = "Press Accept or Cancel in the open dialog first";
 const NO_SHEET_TIP: &str = "Add a view first, which brings the sheet";
 
 #[derive(Debug, Clone)]
@@ -49,7 +50,20 @@ pub enum Message {
     Fit,
     Confirm,
     Dialog(DialogMessage),
+    Export(ExportMessage),
     DialogResized(f32),
+}
+
+impl From<DialogMessage> for Message {
+    fn from(message: DialogMessage) -> Self {
+        Self::Dialog(message)
+    }
+}
+
+impl From<ExportMessage> for Message {
+    fn from(message: ExportMessage) -> Self {
+        Self::Export(message)
+    }
 }
 
 /// Messages of the open dialog.
@@ -110,6 +124,7 @@ impl DrawingWorkspace {
             Message::Confirm => self.update_dialog(cx, DialogMessage::Accept),
             Message::DialogResized(height) => self.dialog_height = height,
             Message::Dialog(message) => self.update_dialog(cx, message),
+            Message::Export(message) => self.update_export(cx, message),
         }
     }
 
@@ -277,6 +292,11 @@ impl DrawingWorkspace {
         self.dialog
             .take_if(|dialog| read_only || !dialog.applies_to(drawing));
         let read = cx.read();
+        let nothing = self.export_blocker(&read).is_some();
+        self.export.take_if(|_| nothing);
+        if let Some(export) = &mut self.export {
+            export.view.take_if(|id| drawing.view(*id).is_none());
+        }
         let mut drawing = self.preview(&read);
         let mut shown = self.views_on_screen(&drawing);
         let wanted: Vec<_> = (shown.iter())
@@ -453,8 +473,8 @@ impl Workspace for DrawingWorkspace {
             redo_tip: held(true),
             undo_name: dialog.is_none().then(|| name(false)).flatten(),
             redo_name: dialog.is_none().then(|| name(true)).flatten(),
-            export: None,
-            export_tip: None,
+            export: Some(Message::Export(ExportMessage::Open)),
+            export_tip: self.export_blocker(cx),
             finish: None,
             can_finish: false,
         }
@@ -476,6 +496,10 @@ impl Workspace for DrawingWorkspace {
 
     fn shortcut(&self, cx: &ViewCx<'_>, key: &Key, modifiers: Modifiers) -> Option<Message> {
         let plain = modifiers.is_empty();
+        if self.export.is_some() {
+            let enter = matches!(key, Key::Named(Named::Enter));
+            return enter.then_some(Message::Export(ExportMessage::Save));
+        }
         match key.as_ref() {
             Key::Named(Named::Enter) if self.dialog.is_some() => Some(Message::Confirm),
             Key::Named(Named::Delete | Named::Backspace) if plain && self.dialog.is_none() => {
@@ -513,7 +537,11 @@ impl Workspace for DrawingWorkspace {
     }
 
     fn escape(&mut self, cx: &mut Cx<'_>) -> bool {
-        let dropped = Self::on_sheet(cx, |s| s.drag.take().is_some()) == Some(true);
+        if self.export.as_mut().is_some_and(ExportDialog::close_list) {
+            return true;
+        }
+        let dropped = self.export.take().is_some()
+            || Self::on_sheet(cx, |s| s.drag.take().is_some()) == Some(true);
         if dropped || self.menu.take().is_some() || self.escape_dialog(cx) {
             return true;
         }

@@ -14,6 +14,7 @@ mod boundary;
 #[cfg(debug_driver)]
 mod debug;
 mod dialog;
+mod export;
 mod failure;
 pub mod lines;
 mod panels;
@@ -28,6 +29,7 @@ mod words;
 
 pub use boundary::{DialogMessage, Message};
 pub use dialog::List;
+pub use export::ExportMessage;
 pub use sheet_dialog::SheetMessage;
 pub use start::{start, NoShape};
 pub use view_dialog::ViewMessage;
@@ -59,6 +61,7 @@ pub struct DrawingWorkspace {
     /// The sheet on screen, the first one while it is `None` or gone.
     sheet: Option<Uuid>,
     dialog: Option<dialog::Dialog>,
+    export: Option<export::ExportDialog>,
     dialog_height: f32,
     /// The open menu of a view's row and where it opens.
     menu: Option<(Uuid, iced::Point)>,
@@ -82,6 +85,7 @@ impl DrawingWorkspace {
             troubles: Vec::new(),
             sheet: None,
             dialog: None,
+            export: None,
             dialog_height: 0.0,
             menu: None,
         }

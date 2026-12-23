@@ -1487,6 +1487,16 @@ impl ShellHarness {
         [history.undo_tip, history.redo_tip]
     }
 
+    /// Why Export of the tab on screen is off, `None` when it is on.
+    ///
+    /// # Panics
+    /// Panics when no tab is on screen.
+    #[must_use]
+    pub fn export_tip(&self) -> Option<&'static str> {
+        let (workspace, show) = self.app.shown_workspace().expect("a tab is on screen");
+        workspace.history(show).export_tip
+    }
+
     /// Pinches the view of the tab on screen by `magnification` on the touchpad, as macOS reports it.
     pub fn pinch(&mut self, magnification: f32) {
         self.app.pinch(magnification);

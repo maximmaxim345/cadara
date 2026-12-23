@@ -1484,6 +1484,239 @@ fn the_title_dialog_names_letters_the_font_lacks() {
     assert!(shell.shows_text(says));
 }
 
+/// A file of its own, gone with this.
+struct Written(std::path::PathBuf);
+
+impl Written {
+    fn new(extension: &str) -> Self {
+        let name = format!("cadara-{}.{extension}", uuid::Uuid::new_v4());
+        Self(std::env::temp_dir().join(name))
+    }
+
+    /// Exports into it.
+    fn export(&self, shell: &mut ShellHarness) {
+        let extension = self.0.extension().expect("it has one").to_string_lossy();
+        shell.workspace_msg(&format!("export:{extension}:{}", self.0.display()));
+    }
+
+    fn read(&self) -> String {
+        std::fs::read_to_string(&self.0).expect("the file was written")
+    }
+}
+
+impl Drop for Written {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// Width and height of what the DXF file `dxf` holds on the layer `VISIBLE`.
+fn drawn_size(dxf: &str) -> [f64; 2] {
+    let lines: Vec<_> = dxf.lines().map(str::trim).collect();
+    let mut on_layer = false;
+    let (mut low, mut high) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    let entities = lines.iter().position(|line| *line == "ENTITIES").unwrap();
+    for pair in lines[entities + 1..].as_chunks::<2>().0 {
+        let axis = match pair[0] {
+            "8" => {
+                on_layer = pair[1] == "VISIBLE";
+                continue;
+            }
+            "10" | "11" => 0,
+            "20" | "21" => 1,
+            _ => continue,
+        };
+        if on_layer {
+            let at: f64 = pair[1].parse().unwrap();
+            low[axis] = low[axis].min(at);
+            high[axis] = high[axis].max(at);
+        }
+    }
+    [high[0] - low[0], high[1] - low[1]]
+}
+
+fn assert_size(got: [f64; 2], wanted: [f64; 2]) {
+    let near = (0..2).all(|axis| (got[axis] - wanted[axis]).abs() < 1e-6);
+    assert!(near, "{got:?}, not {wanted:?}");
+}
+
+/// The shell with a new drawing of the plate at 1:2 with its front view only, 80 x 8 mm.
+fn at_half() -> ShellHarness {
+    let mut shell = showing("Plate");
+    shell.msg("newdrawing");
+    shell.settle();
+    shell.workspace_msg("editsheet");
+    shell.workspace_msg("scale:1:2");
+    shell.workspace_msg("accept");
+    shell
+}
+
+#[test]
+fn a_sheet_exports_in_paper_size_and_a_view_at_full_size() {
+    let _serial = serial();
+    let mut shell = at_half();
+    let dxf = Written::new("dxf");
+    dxf.export(&mut shell);
+    let sheet = dxf.read();
+    assert_size(drawn_size(&sheet), [40.0, 4.0]);
+    assert!(sheet.contains("Plate drawing 2") && sheet.contains("BORDER"));
+
+    shell.workspace_msg("export");
+    shell.workspace_msg("exportformat:dxf");
+    shell.workspace_msg("exporttext:lines");
+    dxf.export(&mut shell);
+    assert!(
+        !dxf.read().contains("Plate drawing 2"),
+        "its letters are lines"
+    );
+
+    shell.workspace_msg("export");
+    shell.workspace_msg("exportformat:dxf");
+    shell.workspace_msg("exportcontents:0");
+    assert!(shell.shows_text("Plate drawing 2 Front.dxf, 80 x 8 mm at full size."));
+    dxf.export(&mut shell);
+    assert_size(drawn_size(&dxf.read()), [80.0, 8.0]);
+    assert!(!dxf.read().contains("BORDER"));
+
+    let pdf = Written::new("pdf");
+    pdf.export(&mut shell);
+    let written = std::fs::read(&pdf.0).expect("the file was written");
+    assert!(written.starts_with(b"%PDF"));
+    assert!(!shell.shows_text("Cancel"), "the dialog closes");
+}
+
+#[test]
+fn export_names_a_view_without_lines_and_warns_of_a_failed_step() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    let part = source_of(&shell, "Plate");
+    shell.workspace_msg("export");
+    assert!(shell.shows_text("Plate drawing.pdf, A4, 297 x 210 mm."));
+    add_failing_hole(&mut shell, part);
+    shell.settle();
+    let warns = |shell: &mut ShellHarness, words: &str| {
+        shell.texts().iter().any(|text| text.contains(words))
+    };
+    assert!(warns(&mut shell, "so the view may miss something"));
+    let pdf = Written::new("pdf");
+    delete(&mut shell, part);
+    shell.settle();
+    assert!(warns(
+        &mut shell,
+        "Front shows no lines. What this view showed was deleted."
+    ));
+    pdf.export(&mut shell);
+    assert!(!pdf.0.exists(), "a sheet that lacks a view is not written");
+    assert!(warns(&mut shell, "Export failed. Front shows no lines."));
+}
+
+#[test]
+fn export_names_the_failed_step_that_left_no_shape() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    let part = source_of(&shell, "Plate");
+    add_failing_hole(&mut shell, part);
+    shell.change_project(|view, cb| {
+        let part = view.open_data_by_id::<ModelingModule>(part).unwrap();
+        for step in part.persistent.steps().iter().rev() {
+            if step.name != "Hole 1" {
+                let (id, name) = (step.id, step.name.clone());
+                part.apply_persistent(ModelingTransaction::Delete(Delete { id, name }), cb);
+            }
+        }
+    });
+    shell.settle();
+    let said = "Hole 1 of Plate failed, so the view may miss something. Open Plate to see why.";
+    shell.workspace_msg("export");
+    let refused = format!("Front shows no lines. {said}");
+    assert!(shell.shows_text(&refused), "{:#?}", shell.texts());
+    shell.workspace_msg("cancel");
+    shell.workspace_msg("editview:0");
+    assert!(shell.shows_text(said), "as the view says it");
+}
+
+#[test]
+fn export_waits_for_the_lines() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    let part = source_of(&shell, "Plate");
+    shell.hold_builds();
+    shell.msg("closetab:1");
+    shell.msg("home");
+    pick(&mut shell, "Plate drawing");
+    shell.land_builds();
+    shell.settle();
+    shell.workspace_msg("export");
+    add_failing_hole(&mut shell, part);
+    shell.settle_view();
+    let waits = "The lines are still being worked out.";
+    assert!(shell.shows_text(waits), "{:#?}", shell.texts());
+    let pdf = Written::new("pdf");
+    pdf.export(&mut shell);
+    assert!(!pdf.0.exists() && shell.shows_text(waits));
+    shell.land_builds();
+    shell.settle();
+    assert!(
+        shell.shows_text("Plate drawing.pdf, A4, 297 x 210 mm."),
+        "nothing is left of the wait: {:#?}",
+        shell.texts()
+    );
+}
+
+#[test]
+fn esc_closes_the_open_list_of_views_first() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    shell.workspace_msg("export");
+    shell.workspace_msg("exportformat:dxf");
+    shell.workspace_msg("exportlist");
+    assert!(shell.shows_text("Front, full size"));
+    shell.msg("escape");
+    assert!(!shell.shows_text("Front, full size") && shell.shows_text("Format"));
+    shell.msg("escape");
+    assert!(!shell.shows_text("Format"));
+}
+
+#[test]
+fn export_waits_for_a_view_and_for_the_open_dialog() {
+    let _serial = serial();
+    let mut shell = showing("Plate");
+    let tip = |shell: &ShellHarness| shell.export_tip();
+    shell.msg("newemptydrawing");
+    shell.settle();
+    assert_eq!(tip(&shell), Some("Add a view first"));
+    shell.msg("home");
+    open(&mut shell, "Plate drawing");
+    assert_eq!(tip(&shell), None);
+    shell.workspace_msg("editview:0");
+    assert_eq!(
+        tip(&shell),
+        Some("Press Accept or Cancel in the open dialog first")
+    );
+    shell.workspace_msg("export");
+    shell.workspace_msg("cancel");
+    assert!(!shell.shows_text("Cancel"), "only one dialog was open");
+}
+
+#[test]
+fn an_earlier_state_exports_with_its_date() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    let before = drawing(&shell);
+    shell.msg("history");
+    shell.msg("historypoint:1");
+    shell.settle();
+    shell.workspace_msg("export");
+    let named = |text: &String| text.starts_with("Plate drawing 20") && text.contains(".pdf, A4");
+    assert!(shell.texts().iter().any(named), "{:#?}", shell.texts());
+    let pdf = Written::new("pdf");
+    pdf.export(&mut shell);
+    assert!(pdf.0.exists());
+    shell.msg("historypoint:present");
+    shell.settle();
+    assert_eq!(drawing(&shell), before);
+}
+
 #[test]
 fn only_the_pictures_on_the_sheet_are_kept() {
     let _serial = serial();

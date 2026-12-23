@@ -114,6 +114,9 @@ struct Held {
     pictures: Vec<((Scale, bool), Arc<Picture>)>,
 }
 
+/// Lines and what failed in their model.
+type Settled = (Option<Arc<Vec<ViewLine>>>, Option<Failure>);
+
 /// The lines of every view of the sheet on screen.
 #[derive(Debug, Default)]
 pub struct Lines {
@@ -158,10 +161,7 @@ impl Lines {
         Drawn {
             picture: self.last.get(&id).cloned(),
             waiting: held.waiting,
-            trouble: match (held.trouble, held.failure) {
-                (None | Some(Trouble::Empty), Some(failure)) => Some(Trouble::Part(failure)),
-                (trouble, _) => trouble,
-            },
+            trouble: held.trouble(),
         }
     }
 
@@ -170,6 +170,22 @@ impl Lines {
     pub fn size_of(&self, subject: Subject, scale: Scale) -> Option<[f64; 2]> {
         let size = self.held.get(&subject)?.size?;
         Some(size.map(|side| side * scale.factor()))
+    }
+
+    /// The lines of `subject` with what failed in its model, `None` for the lines while newer ones
+    /// are worked out.
+    ///
+    /// # Errors
+    /// Returns why it shows none.
+    pub(crate) fn settled(&self, subject: Subject) -> Result<Settled, Trouble> {
+        let Some(held) = self.held.get(&subject) else {
+            return Ok((None, None));
+        };
+        if let Some(trouble) = held.trouble.and_then(|_| held.trouble()) {
+            return Err(trouble);
+        }
+        let lines = held.lines.clone().filter(|_| !held.waiting);
+        Ok((lines, held.failure))
     }
 
     /// Drops the pictures no view shows any more, such as those of the scales tried before.
@@ -192,6 +208,14 @@ impl Lines {
 }
 
 impl Held {
+    /// What is wrong, a failed step rather than the shape it left missing.
+    const fn trouble(&self) -> Option<Trouble> {
+        match (self.trouble, self.failure) {
+            (None | Some(Trouble::Empty), Some(failure)) => Some(Trouble::Part(failure)),
+            (trouble, _) => trouble,
+        }
+    }
+
     /// Takes the lines that landed and asks for new ones once `source` is another model, `true`
     /// when it asked.
     fn follow(

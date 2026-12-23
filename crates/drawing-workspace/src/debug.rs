@@ -2,14 +2,22 @@
 
 use crate::boundary::DialogMessage;
 use crate::dialog::List;
+use crate::export::{ExportMessage, Format};
 use crate::panels::view_name;
 use crate::sheet_dialog::{SheetMessage, PAPERS};
 use crate::title_dialog::FIELDS;
 use crate::view_dialog::{ViewMessage, DIRECTIONS, SIDES};
 use crate::{DrawingWorkspace, Message, ViewCx};
 use drawing_module::{ProjectionAngle, Scale, TitleField};
+use model_io::page::TextAs;
 use model_io::sheet::scale_name;
 use uuid::Uuid;
+
+fn format_named(extension: &str) -> Option<Format> {
+    [Format::Pdf, Format::Dxf]
+        .into_iter()
+        .find(|format| format.extension() == extension)
+}
 
 impl DrawingWorkspace {
     /// Maps a debug command name to a message of the drawing. Views count from 0 over all sheets.
@@ -93,6 +101,20 @@ impl DrawingWorkspace {
             }
             "typewidth" => sheet(SheetMessage::TypeSide(0, arg.into())),
             "typeheight" => sheet(SheetMessage::TypeSide(1, arg.into())),
+            "export" => Message::Export(match arg.split_once(':') {
+                None => ExportMessage::Open,
+                Some((format, path)) => ExportMessage::SaveTo(format_named(format)?, path.into()),
+            }),
+            "exportformat" => Message::Export(ExportMessage::Format(format_named(arg)?)),
+            "exportcontents" if arg == "sheet" => Message::Export(ExportMessage::View(None)),
+            "exportcontents" => Message::Export(ExportMessage::View(Some(nth()?))),
+            "exportlist" => Message::Export(ExportMessage::List),
+            "exporttext" => Message::Export(ExportMessage::Text(match arg {
+                "text" => TextAs::Text,
+                "lines" => TextAs::Lines,
+                _ => return None,
+            })),
+            "cancel" if self.export.is_some() => Message::Export(ExportMessage::Close),
             "accept" => Message::Dialog(DialogMessage::Accept),
             "cancel" => Message::Dialog(DialogMessage::Cancel),
             "selectview" => Message::SelectView(nth()?),

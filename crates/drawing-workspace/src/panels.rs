@@ -84,7 +84,7 @@ impl DrawingWorkspace {
             side: vec![self.sheets_panel(cx)],
             side_folded: None,
             view_controls: None,
-            dialog: self.dialog_panel(cx),
+            dialog: self.export_dialog(cx).or_else(|| self.dialog_panel(cx)),
             overlays: self.menu_layer(cx).into_iter().collect(),
             title_menu: Vec::new(),
             bar: self.dialog.is_none().then(|| self.bar(cx)),

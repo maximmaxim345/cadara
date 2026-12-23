@@ -422,17 +422,26 @@ pub fn drop_list<'a>(
     rows: impl FnOnce() -> Vec<Element<'a, Message>>,
     foot: Option<Element<'a, Message>>,
 ) -> Element<'a, Message> {
-    let dropped = (open == Some(list)).then(|| {
+    let toggle = DialogMessage::List(list).into();
+    drop_down(field, toggle, open == Some(list), rows, foot)
+}
+
+/// `field` that sends `toggle`, with `rows` and `foot` below it while they are `open`.
+pub fn drop_down<'a>(
+    field: icara::SelectionField<'a, Message>,
+    toggle: Message,
+    open: bool,
+    rows: impl FnOnce() -> Vec<Element<'a, Message>>,
+    foot: Option<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let dropped = open.then(|| {
         let rows = container(scrollable(column(rows())).height(Length::Shrink)).max_height(230);
         container(column![rows].push(foot).spacing(4))
             .style(icara::theme::panel_style)
             .padding(4)
             .into()
     });
-    icara::drop_below(
-        field.on_activate(Message::Dialog(DialogMessage::List(list))),
-        dropped,
-    )
+    icara::drop_below(field.on_activate(toggle), dropped)
 }
 
 /// The Scale row of a dialog, which shows `now`. `follows` names what it takes its scale from
@@ -503,14 +512,14 @@ fn refused(typed: &str) -> bool {
 }
 
 /// A captioned row of buttons of which one is chosen, one without a message being off.
-pub fn segments<'a, T: Copy + PartialEq>(
+pub fn segments<'a, T: Copy + PartialEq, M: Into<Message>>(
     label: &'static str,
     now: T,
     choices: impl IntoIterator<Item = (&'static str, T)>,
-    message: impl Fn(T) -> Option<DialogMessage>,
+    message: impl Fn(T) -> Option<M>,
 ) -> Element<'a, Message> {
     let buttons = choices.into_iter().map(|(name, choice)| {
-        let pressed = message(choice).map(Message::Dialog);
+        let pressed = message(choice).map(Into::into);
         icara::segment_button(name, now == choice, pressed).into()
     });
     icara::caption(
