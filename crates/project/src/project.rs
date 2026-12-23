@@ -2,7 +2,7 @@ use crate::{
     attachment::{Attachment, AttachmentId, AttachmentStore},
     data::{DataId, DataView},
     document::{Document, DocumentId, DocumentView, PlannedDocument},
-    module_data::{ErasedData, ModuleId},
+    module_data::{ErasedData, ModuleId, ModuleRegistry},
     user::UserId,
     Change, ChangeBuilder, Path, PendingChange, ProjectSource,
 };
@@ -168,6 +168,60 @@ impl ProjectView {
     #[must_use]
     pub fn module_of(&self, data: DataId) -> Option<ModuleId> {
         self.data.get(&data).map(|d| d.module)
+    }
+
+    /// How `object` inside the data `data` reads, see [`Module::object_name`].
+    #[must_use]
+    pub fn object_name(
+        &self,
+        reg: &ModuleRegistry,
+        data: DataId,
+        object: &serde_json::Value,
+    ) -> Option<String> {
+        let data = self.data.get(&data)?;
+        (reg.0.get(&data.module)?.describe.object_name)(data, object)
+    }
+
+    /// The label of the field `target` of the data `data`, see [`Module::field_name`].
+    #[must_use]
+    pub fn field_name(
+        &self,
+        reg: &ModuleRegistry,
+        data: DataId,
+        target: &serde_json::Value,
+    ) -> Option<String> {
+        let data = self.data.get(&data)?;
+        (reg.0.get(&data.module)?.describe.field_name)(data, target)
+    }
+
+    /// `value` of the field `target` of the data `data` with its unit, see
+    /// [`Module::value_text`].
+    #[must_use]
+    pub fn value_text(
+        &self,
+        reg: &ModuleRegistry,
+        data: DataId,
+        target: &serde_json::Value,
+        value: &serde_json::Value,
+    ) -> Option<String> {
+        let data = self.data.get(&data)?;
+        (reg.0.get(&data.module)?.describe.value_text)(data, target, value)
+    }
+
+    /// Whether two values of the field `target` of the data `data` are the same input, see
+    /// [`crate::FieldWrites::same_value`].
+    #[must_use]
+    pub fn same_value(
+        &self,
+        reg: &ModuleRegistry,
+        data: DataId,
+        target: &serde_json::Value,
+        a: &serde_json::Value,
+        b: &serde_json::Value,
+    ) -> bool {
+        let module = self.data.get(&data).map(|data| data.module);
+        let fields = module.and_then(|module| reg.hooks(module).fields);
+        fields.map_or_else(|| a == b, |fields| (fields.same)(target, a, b))
     }
 
     /// The document holding the data `data`, `None` when no document does.

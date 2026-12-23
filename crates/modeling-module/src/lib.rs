@@ -6,6 +6,7 @@
 pub mod body;
 mod built_model;
 mod dependencies;
+mod describe;
 pub mod expression;
 mod fields;
 mod history_hooks;
@@ -54,5 +55,21 @@ impl module::Module for ModelingModule {
     // Version 2 only added fields with defaults and variants, so version 1 args and drafts read unchanged.
     fn version() -> u32 {
         2
+    }
+
+    fn object_name(data: &Self::PersistentData, object: &serde_json::Value) -> Option<String> {
+        describe::object_name(data, object)
+    }
+
+    fn field_name(data: &Self::PersistentData, target: &serde_json::Value) -> Option<String> {
+        describe::field_name(data, target)
+    }
+
+    fn value_text(
+        data: &Self::PersistentData,
+        target: &serde_json::Value,
+        value: &serde_json::Value,
+    ) -> Option<String> {
+        describe::value_text(data, target, value)
     }
 }
