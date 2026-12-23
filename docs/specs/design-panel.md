@@ -307,6 +307,10 @@ Rules:
   black one a little lighter so its lines stay readable, and stays an
   outline on a part without a material. The tip of the row names the
   material and its density ("PLA, 1.24 g/cm³", "No material").
+- The tip of a row here, in Design and in an Assembly's Parts and Joints
+  opens right of the panel at the height of its row, so it covers no row
+  (`icara::row_tooltip`). Where the window has no room there, as on a phone,
+  it opens above its row.
 - Context menu: `Rename`, `Material…`, `Show`/`Hide`, `Isolate` and
   `Export…`. `Material…` opens the Material dialog (`materials.md` section
   1) for the parts picked with this one, or for this one alone when it is
