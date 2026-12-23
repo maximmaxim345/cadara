@@ -489,21 +489,21 @@ impl<'a> WalkState<'a> {
             errors: self.errors,
             warnings: self.warnings,
             notes: self.notes,
-            sketch_frames: self
-                .sketch_outputs
-                .iter()
-                .map(|(id, out)| (*id, out.frame.clone()))
-                .collect(),
-            sketches: self
-                .sketch_outputs
-                .iter()
-                .map(|(id, out)| (*id, out.sketch.clone()))
-                .collect(),
-            datum_frames: self
-                .datum_frames
-                .iter()
-                .map(|(id, frame)| (*id, frame.clone()))
-                .collect(),
+            sketch_frames: by_step(
+                self.sketch_outputs
+                    .iter()
+                    .map(|(id, out)| (*id, out.frame.clone())),
+            ),
+            sketches: by_step(
+                self.sketch_outputs
+                    .iter()
+                    .map(|(id, out)| (*id, out.sketch.clone())),
+            ),
+            datum_frames: by_step(
+                self.datum_frames
+                    .iter()
+                    .map(|(id, frame)| (*id, frame.clone())),
+            ),
             images: self.images,
             bodies,
             unpreviewed_bodies,
@@ -1338,6 +1338,13 @@ fn keeps_flush_apart(made: &Shape, untouched: &[Shape]) -> bool {
             .iter()
             .any(|other| flush_with(solid, other))
     })
+}
+
+/// What steps made in the order of their ids, so two builds of the same part compare equal.
+fn by_step<T>(made: impl IntoIterator<Item = (Uuid, T)>) -> Vec<(Uuid, T)> {
+    let mut made: Vec<(Uuid, T)> = made.into_iter().collect();
+    made.sort_unstable_by_key(|(id, _)| *id);
+    made
 }
 
 fn body_is_empty(shape: &Shape) -> bool {

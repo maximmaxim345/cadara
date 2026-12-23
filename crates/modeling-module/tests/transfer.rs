@@ -80,6 +80,28 @@ fn an_assembly_read_with_its_part_kept_places_the_kept_one() {
     }
 }
 
+#[test]
+fn a_part_with_many_sketches_is_kept_when_it_is_sent_again() {
+    let build = || {
+        let mut pd = PersistentData::default();
+        for i in 0..6_u32 {
+            common::cube(&mut pd, 3.0 * f64::from(i), 1 + 2 * u128::from(i));
+        }
+        Arc::new(pd.build())
+    };
+    let kept = build();
+    let mut writer = Writer::new();
+    let index = writer.model(&build());
+    let message = writer.finish(&index).unwrap();
+
+    let (reader, index) = Reader::read_sharing(&message, |index: &ModelIndex| {
+        [(*index, Arc::clone(&kept))].into()
+    })
+    .unwrap();
+
+    assert!(Arc::ptr_eq(reader.model(index).unwrap(), &kept));
+}
+
 fn face_names(model: &BuiltModel, shape: &Shape) -> Vec<Option<String>> {
     shape
         .faces()
