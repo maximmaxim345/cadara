@@ -208,7 +208,8 @@ impl AssemblyWorkspace {
         let id = instance.id;
         let eye = icara::eye_toggle(hidden, Some(Message::Row(RowMessage::ToggleHidden(id))));
         let mark: Option<iced::Element<'_, Message>> = if instance.grounded {
-            Some(icara::icon(icara::Icon::Ground, 14.0, icara::theme::INK))
+            let icon = icara::icon(icara::Icon::Ground, 14.0, icara::theme::INK);
+            Some(icara::focus::said("grounded", icon))
         } else if self.move_blocker(cx, id).is_none() {
             let free = text("free").size(icara::theme::TEXT_SMALL);
             Some(free.color(icara::theme::DISABLED_INK).into())
@@ -216,7 +217,8 @@ impl AssemblyWorkspace {
             None
         };
         let kept = Self::keeps_draft(cx, instance)
-            .then(|| icara::icon(icara::Icon::Draft, 14.0, icara::theme::INK));
+            .then(|| icara::icon(icara::Icon::Draft, 14.0, icara::theme::INK))
+            .map(|icon| icara::focus::said("open draft", icon));
         row![]
             .push(kept)
             .push(mark)
@@ -332,6 +334,7 @@ impl AssemblyWorkspace {
                     ),
                 )
                 .state(icara::RowState::RolledBack)
+                .says(Some("not placed"))
                 .trailing(iced::Element::from(icara::link_button(
                     "Place",
                     free.then_some(Message::Row(RowMessage::Place(data))),

@@ -934,6 +934,8 @@ impl PartWorkspace {
             .state(state)
             .error(error.is_some())
             .warning(warning.is_some())
+            .says((step.suppressed && mark != RailMark::Draft).then_some("suppressed"))
+            .says((mark == RailMark::RolledBack).then_some("rolled back"))
             .selected(if feature_pick {
                 Self::draft(cx).is_some_and(|d| match &d.item.operation {
                     ModelingOperation::Pattern(p) => p.source_steps().contains(&step.id),

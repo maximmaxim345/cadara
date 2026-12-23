@@ -580,10 +580,13 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
                 .padding([4, 6]),
             );
             for row in &outer.rows {
-                rows = rows.push(icara::tree_row(
-                    icara::RowIcon::Icon(icara::Icon::Parameter),
-                    icara::NameCell::Editor(Self::line(row, name_column, None).into()),
-                ));
+                rows = rows.push(
+                    icara::tree_row(
+                        icara::RowIcon::Icon(icara::Icon::Parameter),
+                        icara::NameCell::Editor(Self::line(row, name_column, None).into()),
+                    )
+                    .control(row.name.clone()),
+                );
             }
         }
         icara::collapsible_panel(
