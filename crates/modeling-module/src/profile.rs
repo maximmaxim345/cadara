@@ -724,6 +724,11 @@ fn meet_apart(a: &EntityGeom, b: &EntityGeom) -> bool {
                 .any(|(end, _)| end.distance(p) < POINT_TOLERANCE)
         })
     };
+    meetings(a, b).into_iter().any(|p| !shared(p))
+}
+
+/// Where two curves cross and where one ends on the other.
+fn meetings(a: &EntityGeom, b: &EntityGeom) -> Vec<Point2D> {
     let crossings = intersections(a, b).into_iter().filter(|p| {
         a.param_of(*p, POINT_TOLERANCE).is_some() && b.param_of(*p, POINT_TOLERANCE).is_some()
     });
@@ -737,7 +742,7 @@ fn meet_apart(a: &EntityGeom, b: &EntityGeom) -> bool {
                 .filter(|(end, _)| a.touch_param(*end).is_some()),
         )
         .map(|(end, _)| end);
-    crossings.chain(touches).any(|p| !shared(p))
+    crossings.chain(touches).collect()
 }
 
 /// Orders the two crossings of full circles by the side of the line from `own` to `other` they lie on.
