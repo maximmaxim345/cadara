@@ -5,7 +5,7 @@ use crate::assembly::{AssemblyTransaction, Instance, InstanceChange};
 use crate::build::{AppliedJoint, BuildState, BuiltAssembly, Sources};
 use crate::joint::{Joint, JointKind, Snap};
 use crate::kept::near;
-use crate::linkage::{Edited, Jointed, Stand};
+use crate::linkage::{AppliedLink, Edited, Jointed, Stand};
 use modeling_module::occurrence::Occurrence;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::topo::name::TopoName;
@@ -15,7 +15,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 /// The id by which the assembly placing the flexible `instance` knows the part or joint `inner` of it.
-fn id_inside(instance: Uuid, inner: Uuid) -> Uuid {
+pub fn id_inside(instance: Uuid, inner: Uuid) -> Uuid {
     Uuid::new_v5(&instance, inner.as_bytes())
 }
 
@@ -40,6 +40,7 @@ struct Opened {
     stands: Vec<Stand>,
     applied: Vec<AppliedJoint>,
     moves: Vec<(Uuid, Option<Uuid>)>,
+    links: Vec<AppliedLink>,
     /// Per part and joint the instances down to it, itself as the last.
     paths: Vec<(Uuid, Vec<Uuid>)>,
 }
@@ -50,6 +51,7 @@ impl Opened {
         let mut stands = inner.stands.clone();
         let mut applied = inner.applied.clone();
         let mut moves = inner.moves.clone();
+        let mut links = inner.motion_links.clone();
         let mut paths = inner.paths.clone();
         for (nested, built) in &inner.flexible {
             if inner.opens(*nested) {
@@ -65,6 +67,7 @@ impl Opened {
             }));
             applied.extend(farther.applied);
             moves.extend(farther.moves);
+            links.extend(farther.links);
             paths.extend(farther.paths);
         }
         let hung: HashSet<Uuid> = moves.iter().filter_map(|(_, moved)| *moved).collect();
@@ -76,6 +79,10 @@ impl Opened {
             stands: Vec::new(),
             applied: Vec::new(),
             moves: Vec::new(),
+            links: links
+                .into_iter()
+                .map(|link| link.inside(instance))
+                .collect(),
             paths: Vec::new(),
         };
         let mut add_path = |id: Uuid| {
@@ -117,6 +124,17 @@ impl Opened {
             }
         }
         Some(opened)
+    }
+}
+
+impl AppliedLink {
+    /// The link as the assembly placing the flexible `instance` knows it.
+    fn inside(mut self, instance: Uuid) -> Self {
+        self.id = id_inside(instance, self.id);
+        for side in self.motion.sides.iter_mut().flatten() {
+            side.joint = id_inside(instance, side.joint);
+        }
+        self
     }
 }
 
@@ -213,6 +231,11 @@ impl BuildState {
             });
             self.applied.extend(named);
             self.moves.extend(opened.moves);
+            let named = opened.links.into_iter().map(|link| AppliedLink {
+                name: format!("{} in {around}", link.name),
+                ..link
+            });
+            self.motion_links.extend(named);
             self.paths.extend(opened.paths);
         }
     }
@@ -288,7 +311,11 @@ impl BuildState {
                 let stand = self.jointed().stand(id_inside(*instance, part))?;
                 Some(from * stand.placement)
             };
-            let Some(posed) = inner.posed(&at) else {
+            let counted = |joint: Uuid| {
+                let id = id_inside(*instance, joint);
+                self.applied.iter().find(|j| j.id == id)?.counted_deg
+            };
+            let Some(posed) = inner.posed(&at, &counted) else {
                 continue;
             };
             let occurrence = self.occurrences.iter_mut().find(|o| o.id == *instance);
@@ -349,9 +376,13 @@ impl BuiltAssembly {
             .map_or((&[], joint), |(joint, instances)| (instances, *joint))
     }
 
-    /// The assembly with its parts where `at` has them, those it doesn't name as they are, `None`
-    /// when all lie there.
-    fn posed(&self, at: &dyn Fn(Uuid) -> Option<Isometry3<f64>>) -> Option<Self> {
+    /// The assembly with its parts where `at` has them, those it doesn't name as they are, and its
+    /// joints at the angles a motion link `counted`. `None` when all parts lie there.
+    fn posed(
+        &self,
+        at: &dyn Fn(Uuid) -> Option<Isometry3<f64>>,
+        counted: &dyn Fn(Uuid) -> Option<f64>,
+    ) -> Option<Self> {
         let moved = |stand: &Stand| at(stand.id).filter(|to| !near(&stand.placement, to));
         let mut stands = self.stands.clone();
         let mut any = false;
@@ -372,12 +403,17 @@ impl BuiltAssembly {
             };
             let from = occurrence.placement.inverse();
             let within = |part: Uuid| Some(from * at(id_inside(*nested, part))?);
-            if let Some(posed) = inner.posed(&within) {
+            let turned = |joint: Uuid| counted(id_inside(*nested, joint));
+            if let Some(posed) = inner.posed(&within, &turned) {
                 place_posed(occurrence, &posed.model);
                 *inner = Arc::new(posed);
                 any = true;
             }
         }
-        any.then(|| self.with_parts(occurrences, stands, flexible))
+        let mut applied = self.applied.clone();
+        for joint in &mut applied {
+            joint.counted_deg = counted(joint.id).or(joint.counted_deg);
+        }
+        any.then(|| self.with_parts(occurrences, stands, applied, flexible))
     }
 }

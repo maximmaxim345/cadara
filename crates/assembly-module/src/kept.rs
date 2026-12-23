@@ -20,13 +20,19 @@ impl BuiltAssembly {
     #[must_use]
     pub fn stands(&self, joint: Uuid) -> Option<JointValue> {
         let applied = self.applied.iter().find(|applied| applied.id == joint)?;
-        Some(Bodies::of(self.jointed()).value(applied))
+        let bodies = Bodies::of(self.jointed());
+        Some(if bodies.stands_as_stored(applied) {
+            applied.value()
+        } else {
+            bodies.value(applied)
+        })
     }
 
     /// The changes to `assembly`, built with the accepted `joint`, that store where the build put
-    /// the parts of its group, for when a joint fails later, and the angles and offsets a loop
-    /// gave its joints, so it closes the same way again. A number with an expression keeps it, and
-    /// a joint inside a flexible instance stands there for that instance alone.
+    /// the parts of its group and of those linked with it, for when a joint fails later, and the
+    /// angles and offsets a loop or a motion link gave its joints, so it closes the same way
+    /// again. A number with an expression keeps it, and a joint inside a flexible instance stands
+    /// there for that instance alone.
     /// Empty for a joint that failed, and unless all joints are solved together: the solver of
     /// before would move the parts on from there.
     #[must_use]
@@ -43,8 +49,8 @@ impl BuiltAssembly {
     /// Like [`Self::kept`] for the group of `part`, with the accepted positions of an instance.
     pub(crate) fn kept_around(&self, assembly: &Assembly, part: Uuid) -> Vec<AssemblyTransaction> {
         let jointed = self.jointed();
-        let group = jointed.group_of(part);
-        self.stored(assembly, |part| jointed.group_of(part) == group)
+        let groups = jointed.linked_groups(vec![jointed.group_of(part)]);
+        self.stored(assembly, |part| groups.contains(&jointed.group_of(part)))
     }
 
     /// The changes to `assembly` that store where the parts go that `edits`, which move a part, set

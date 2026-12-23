@@ -935,6 +935,20 @@ press (`key Delete` then deletes it), `msg deljoint:<n>` deletes it,
 says for each joint whether it has it (`together=true`), and what the warning
 badge of its row says where it has one (`warning="..."`).
 
+`msg motionlink` opens the Motion link dialog on what is selected,
+`msg motionlink:<n>` on the n-th joint. `msg field:<first|second>` and
+`msg clear:<first|second>` pick into or empty a joint field, and while one
+picks `msg selectjoint:<n>`, or a click on a part the joint moves, fills it.
+`msg value:Joint_1_turns=<deg>` (or `Joint_1_slides=<mm>`, `Joint_2_...`) sets
+how far a joint moves, `msg linkmotion:<first|second>=<angle|offset>` which
+motion of a Cylindrical joint is meant and `msg reverse` toggles Reverse.
+`msg editlink:<n>` opens the n-th link, `msg hoverlink:<n>`,
+`msg selectlink:<n>` and `msg dellink:<n>` hover, select and delete its row,
+`msg linkmenu:<n>` and `msg linkrename:<n>` open its menu or rename it. `dump`
+logs each link with its joints, their motions, values and where they were
+linked (`debug dump motion link: Motion link 1 ["Revolute 1 Angle per=360
+at=0", "Slider 1 Offset per=10 at=0"] reversed=false error=None`).
+
 A part drags with `move`/`press`/`move`/`release` on it while no dialog is
 open (`touch` with one finger the same), `key Escape` cancels the drag.
 A part selected with `msg part:<n>` shows its handles, which drag the same

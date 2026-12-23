@@ -78,6 +78,8 @@ pub enum Icon {
     Planar,
     /// A ball in its socket with a rod on it, for a part turning every way about a point.
     Ball,
+    /// Two meshing gears, for joints that move together.
+    MotionLink,
     /// A pushpin, for grounding and grounded parts.
     Ground,
     /// A padlock, for parts that can't move.
@@ -203,6 +205,7 @@ impl Icon {
             Self::Slider => outlines::SLIDER,
             Self::Planar => outlines::PLANAR,
             Self::Ball => outlines::BALL,
+            Self::MotionLink => outlines::MOTION_LINK,
             Self::Ground => outlines::GROUND,
             Self::Lock => outlines::LOCK,
             Self::Section => outlines::SECTION,

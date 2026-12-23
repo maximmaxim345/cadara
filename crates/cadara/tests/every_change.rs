@@ -853,6 +853,9 @@ fn aim(log: &[Value], found: &mut [(Target, Value)]) {
     let joint = named(Target::Assembly, "AddJoint", Some("id"))
         .first()
         .cloned();
+    let link = named(Target::Assembly, "AddMotionLink", Some("id"))
+        .first()
+        .cloned();
     let inline = named(Target::Assembly, "AddInlinePart", Some("data"))
         .first()
         .cloned();
@@ -893,6 +896,8 @@ fn aim(log: &[Value], found: &mut [(Target, Value)]) {
             (Target::Assembly, "RemoveInstance") => set(inner, instance.as_ref()),
             (Target::Assembly, "EditJoint") => set(&mut inner["id"], joint.as_ref()),
             (Target::Assembly, "RemoveJoint") => set(inner, joint.as_ref()),
+            (Target::Assembly, "EditMotionLink") => set(&mut inner["id"], link.as_ref()),
+            (Target::Assembly, "RemoveMotionLink") => set(inner, link.as_ref()),
             (Target::Assembly, "RenameInlinePart") => set(&mut inner["data"], inline.as_ref()),
             (Target::Assembly, "RemoveInlinePart") => set(inner, inline.as_ref()),
             _ => {}
@@ -935,7 +940,12 @@ fn lines(log: &[Value], mut found: Vec<(Target, Value)>) -> Vec<String> {
     found.sort_by_key(|(_, v)| {
         matches!(
             kind(v),
-            "Delete" | "DeleteParameter" | "RemoveInstance" | "RemoveJoint" | "RemoveInlinePart"
+            "Delete"
+                | "DeleteParameter"
+                | "RemoveInstance"
+                | "RemoveJoint"
+                | "RemoveMotionLink"
+                | "RemoveInlinePart"
         )
     });
     let lamport = last_lamport(log);

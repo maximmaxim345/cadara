@@ -6,6 +6,9 @@ use assembly_module::flexible::Position;
 use assembly_module::freedom::Freedom;
 use assembly_module::joint::{JointAxis, JointChange, JointKind, JointLimits, Limits};
 use assembly_module::linkage::LinkageDrag;
+use assembly_module::motion_link::{
+    LinkError, LinkedMotion, LinkedValue, MotionLink, MotionLinkChange,
+};
 use assembly_module::number::Number;
 use assembly_module::session::{AssemblySession, DraftItem, SessionChange};
 use assembly_module::tool::ItemTool;
@@ -853,4 +856,341 @@ fn a_box_held_by_its_lid_swings_below_it() {
 fn near(one: &Isometry3<f64>, other: &Isometry3<f64>) -> bool {
     let off = one.inv_mul(other);
     off.translation.vector.norm() < 1e-6 && off.rotation.angle() < 1e-6
+}
+
+/// Hinged on the base 100 mm to the other side.
+const GEAR: u128 = 903;
+/// Fixed to the end of the gear.
+const TOOTH: u128 = 904;
+const GEAR_HINGE: u128 = 20;
+const LINK: u128 = 22;
+/// The angle of the gear while the lid is at 50 degrees.
+const GEAR_AT: f64 = 20.0;
+
+/// The lid of 50 degrees with a gear beside it, which turns by `ratio` for each degree of the lid,
+/// the other way when that is negative.
+fn geared(documents: &Documents, ratio: f64) -> Assembly {
+    let mut geared = documents.lid(50.0);
+    for (part, x) in [(GEAR, 30.0), (TOOTH, 35.0)] {
+        let part = instance(part, documents.cube.0, x, false);
+        geared.apply(AssemblyTransaction::AddInstance(part));
+    }
+    let hinge = (GEAR_HINGE, JointKind::Revolute);
+    let ends: [&[u128]; 2] = [&[GEAR], &[BASE]];
+    documents.join(&mut geared, hinge, ends, [-100.0, 0.0], GEAR_AT);
+    let ends: [&[u128]; 2] = [&[TOOTH], &[GEAR]];
+    documents.join(&mut geared, (21, JointKind::Rigid), ends, [40.0, 0.0], 0.0);
+    let side = |joint, per, at| {
+        Some(LinkedValue {
+            joint: id(joint),
+            number: Number::Angle,
+            per,
+            at,
+        })
+    };
+    geared.apply(AssemblyTransaction::AddMotionLink(MotionLink {
+        id: id(LINK),
+        name: "Motion link 1".into(),
+        motion: LinkedMotion {
+            sides: [
+                side(HINGE, 1.0, 50.0),
+                side(GEAR_HINGE, ratio.abs(), GEAR_AT),
+            ],
+            reversed: ratio < 0.0,
+        },
+    }));
+    geared
+}
+
+/// The angles of the lid and the gear in `built`, whole turns counted.
+fn gears(built: &BuiltAssembly) -> [f64; 2] {
+    [HINGE, GEAR_HINGE].map(|joint| built.stands(id(joint)).unwrap().angle_deg)
+}
+
+/// Checks that the gear turned by `ratio` for each degree of the lid.
+fn assert_geared([lid, gear]: [f64; 2], ratio: f64) {
+    let off = gear - GEAR_AT - ratio * (lid - 50.0);
+    assert!(off.abs() < 1e-5, "{gear} at a lid of {lid}");
+}
+
+/// The edit turning the arm in `room` to 102 degrees, which opens the lid to about 90.
+fn turning_arm(room: &Assembly) -> AssemblySession {
+    let arm = room.joint(id(ARM_JOINT)).unwrap().clone();
+    let to = AssemblyTransaction::EditJoint {
+        id: arm.id,
+        change: JointChange::SetAngle(102.0),
+    };
+    editing(DraftItem::Joint(arm), to)
+}
+
+#[test]
+fn a_joint_around_turns_linked_gears_inside_past_half_a_turn() {
+    let mut documents = Documents::new();
+    let mut flat = geared(&documents, 5.0);
+    strut(&documents, &mut flat, &[]);
+    let box_ = documents.add(geared(&documents, 5.0));
+    let mut room = placing(BOX, box_, 7.0);
+    strut(&documents, &mut room, &[BOX]);
+    let cabinet = documents.add(placing(BOX, box_, 7.0));
+    let mut nested = placing(CABINET, cabinet, 3.0);
+    strut(&documents, &mut nested, &[CABINET, BOX]);
+
+    let shown_flat = flat.build(Some(&turning_arm(&flat)), &documents);
+    for (assembly, path, x) in [
+        (&mut room, &[BOX][..], 7.0),
+        (&mut nested, &[CABINET, BOX][..], 10.0),
+    ] {
+        let inside = |built: &BuiltAssembly| {
+            let first = Arc::clone(built.inside(id(path[0])).unwrap());
+            (path[1..].iter()).fold(first, |built, part| {
+                Arc::clone(built.inside(id(*part)).unwrap())
+            })
+        };
+        let session = turning_arm(assembly);
+        let shown = assembly.build(Some(&session), &documents);
+        assert_as_flat(&shown, &shown_flat, x);
+        let [lid, gear] = gears(&inside(&shown));
+        assert!(gear > 180.0, "{gear} at a lid of {lid}");
+        assert_geared([lid, gear], 5.0);
+
+        accept(&documents, assembly, &session);
+        let accepted = documents.build(assembly);
+        assert_built(&accepted);
+        assert_same_places(&accepted, &shown);
+        assert_geared(gears(&inside(&accepted)), 5.0);
+        let placed = assembly.instance(id(path[0])).unwrap();
+        let positions = placed.flexible.as_ref().unwrap();
+        let below: Vec<Uuid> = path[1..].iter().map(|part| id(*part)).collect();
+        let stored = positions.get(&below, id(GEAR_HINGE), Number::Angle);
+        assert!((stored.unwrap() - gear).abs() < 1e-5, "{stored:?}");
+    }
+}
+
+/// Holds the lid of the box at 90 degrees with a bar from its end to a post, then the gear alike.
+fn pegged(documents: &Documents) -> Assembly {
+    let source = documents.assemblies.keys().next().unwrap();
+    let mut room = placing(BOX, *source, 0.0);
+    let cube = documents.cube.0;
+    for (bar, end, x) in [(940, HANDLE, 30.0), (941, TOOTH, -70.0)] {
+        let post = bar + 10;
+        for (part, x, grounded) in [(bar, 50.0, false), (post, x, true)] {
+            let part = instance(part, cube, x, grounded);
+            room.apply(AssemblyTransaction::AddInstance(part));
+        }
+        let revolute = |joint| (joint, JointKind::Revolute);
+        let ends: [&[u128]; 2] = [&[bar], &[BOX, end]];
+        documents.join(&mut room, revolute(2 * bar), ends, [0.0, 0.0], -130.0);
+        let ends: [&[u128]; 2] = [&[post], &[bar]];
+        documents.join(&mut room, revolute(2 * bar + 1), ends, [50.0, -4.0], 0.0);
+    }
+    room
+}
+
+#[test]
+fn a_joint_around_that_fights_a_link_inside_names_it() {
+    let mut documents = Documents::new();
+    let source = documents.add(geared(&documents, 1.0));
+    let mut room = pegged(&documents);
+    room.apply(AssemblyTransaction::EditInstance {
+        id: id(BOX),
+        change: InstanceChange::Rename("Box".into()),
+    });
+    let built = documents.build(&room);
+    let errors = format!("{:?}", built.joint_errors);
+    let [(failed, JointError::Conflict(others))] = &built.joint_errors[..] else {
+        panic!("{errors}");
+    };
+    assert_eq!(*failed, id(2 * 941 + 1));
+    assert!(others.starts_with("Motion link 1 in Box"), "{others}");
+    let inner = built.inside(id(BOX)).unwrap();
+    let lid = gears(inner)[0];
+    assert!((lid - 90.0).abs() < 1e-5, "the first one holds: {lid}");
+    assert_geared(gears(inner), 1.0);
+
+    // Without the link both hold.
+    let mut loose = documents.assemblies[&source].clone();
+    loose.apply(AssemblyTransaction::RemoveMotionLink(id(LINK)));
+    documents.edit(source, loose);
+    let built = documents.build(&room);
+    assert_built(&built);
+    let [lid, gear] = gears(built.inside(id(BOX)).unwrap());
+    assert!((lid - 90.0).abs() < 1e-5 && (gear - 90.0).abs() < 1e-5);
+}
+
+#[test]
+fn a_joint_around_names_the_limit_of_a_gear_only_a_link_reaches() {
+    let mut documents = Documents::new();
+    let source = documents.add(geared(&documents, 1.0));
+    let mut limited = documents.assemblies[&source].clone();
+    limited.apply(AssemblyTransaction::EditJoint {
+        id: id(GEAR_HINGE),
+        change: JointChange::SetLimits(JointLimits {
+            angle: Limits {
+                min: None,
+                max: Some(40.0),
+            },
+            ..JointLimits::default()
+        }),
+    });
+    documents.edit(source, limited);
+    let mut room = pegged(&documents);
+    room.apply(AssemblyTransaction::RemoveInstance(id(941)));
+    let built = documents.build(&room);
+    let limits = format!("the limits of Joint {GEAR_HINGE} in a sub-assembly");
+    let expected = (id(2 * 940 + 1), JointError::Limits(limits));
+    assert_eq!(built.joint_errors, [expected]);
+}
+
+#[test]
+fn a_link_that_does_not_fit_the_positions_of_an_instance_fails_there() {
+    let mut documents = Documents::new();
+    let source = documents.add(geared(&documents, 1.0));
+    let mut room = placing(BOX, source, 0.0);
+    room.apply(turned(Vec::new(), HINGE, 90.0));
+    let built = documents.build(&room);
+    assert_eq!(built.position_failures, []);
+    assert_geared(gears(built.inside(id(BOX)).unwrap()), 1.0);
+
+    room.apply(turned(Vec::new(), GEAR_HINGE, 10.0));
+    let built = documents.build(&room);
+    let failure = (vec![id(BOX)], id(LINK));
+    assert_eq!(built.position_failures, [failure]);
+    let at = gears(built.inside(id(BOX)).unwrap());
+    assert!((at[0] - 90.0).abs() < 1e-5, "the first joint keeps its own");
+    assert_geared(at, 1.0);
+
+    // A link of nothing leaves both positions alone.
+    let mut broken = documents.assemblies[&source].clone();
+    broken.apply(AssemblyTransaction::EditMotionLink {
+        id: id(LINK),
+        change: MotionLinkChange::SetMotion(LinkedMotion {
+            sides: [None, None],
+            reversed: false,
+        }),
+    });
+    documents.edit(source, broken);
+    let built = documents.build(&room);
+    assert_eq!(built.position_failures, []);
+}
+
+/// A second copy of the box, which nothing around it joins.
+const COPY: u128 = 921;
+
+#[test]
+fn copies_of_linked_gears_turn_apart_also_past_minus_half_a_turn() {
+    let mut documents = Documents::new();
+    let source = documents.add(geared(&documents, -6.0));
+    let mut room = placing(BOX, source, 7.0);
+    strut(&documents, &mut room, &[BOX]);
+    room.apply(AssemblyTransaction::AddInstance(instance(
+        COPY, source, 300.0, true,
+    )));
+    room.apply(flexible(COPY));
+    let both =
+        |built: &BuiltAssembly| [BOX, COPY].map(|part| gears(built.inside(id(part)).unwrap()));
+    let [_, still] = both(&documents.build(&room));
+
+    let session = turning_arm(&room);
+    accept(&documents, &mut room, &session);
+    let accepted = documents.build(&room);
+    assert_built(&accepted);
+    let [turned, copy] = both(&accepted);
+    assert!(turned[1] < -180.0, "{turned:?}");
+    assert_geared(turned, -6.0);
+    assert_eq!(copy, still);
+
+    room.apply(AssemblyTransaction::EditInstance {
+        id: id(COPY),
+        change: InstanceChange::SetPosition(Position {
+            path: Vec::new(),
+            joint: id(HINGE),
+            number: Number::Angle,
+            value: Some(95.0),
+        }),
+    });
+    let built = documents.build(&room);
+    assert_built(&built);
+    let [box_, copy] = both(&built);
+    assert_eq!(box_, turned);
+    assert!((copy[1] - (GEAR_AT - 270.0)).abs() < 1e-5, "{copy:?}");
+}
+
+#[test]
+fn a_link_that_can_not_hold_at_the_positions_of_an_instance_fails_there() {
+    let mut documents = Documents::new();
+    let mut held = geared(&documents, 1.0);
+    // A bar to a post holds the lid at 90 degrees, or at -90 below it.
+    let cube = documents.cube.0;
+    for (part, x, grounded) in [(STRUT, 50.0, false), (PIN, 30.0, true)] {
+        let part = instance(part, cube, x, grounded);
+        held.apply(AssemblyTransaction::AddInstance(part));
+    }
+    let revolute = |joint| (joint, JointKind::Revolute);
+    let ends: [&[u128]; 2] = [&[STRUT], &[HANDLE]];
+    documents.join(&mut held, revolute(STRUT_JOINT), ends, [0.0, 0.0], -130.0);
+    let ends: [&[u128]; 2] = [&[PIN], &[STRUT]];
+    documents.join(&mut held, revolute(CLOSING), ends, [50.0, -4.0], 0.0);
+    held.apply(AssemblyTransaction::EditJoint {
+        id: id(GEAR_HINGE),
+        change: JointChange::SetLimits(JointLimits {
+            angle: Limits {
+                min: Some(0.0),
+                max: Some(70.0),
+            },
+            ..JointLimits::default()
+        }),
+    });
+    let source = documents.add(held);
+    assert_built(&documents.document(source));
+    assert_geared(gears(&documents.document(source)), 1.0);
+
+    let mut room = placing(BOX, source, 0.0);
+    room.apply(turned(Vec::new(), HINGE, -90.0));
+    room.apply(turned(Vec::new(), STRUT_JOINT, 143.0));
+    let built = documents.build(&room);
+    let inner = built.inside(id(BOX)).unwrap();
+    assert_eq!(inner.joint_errors, []);
+    assert!((gears(inner)[0] + 90.0).abs() < 1e-5, "{:?}", gears(inner));
+    let [(link, LinkError::Limits(limits))] = &inner.link_errors[..] else {
+        panic!("{:?} {:?}", inner.link_errors, inner.displacing);
+    };
+    assert_eq!(*link, id(LINK));
+    assert!(limits.contains("Joint 20"), "{limits}");
+    assert_eq!(built.position_failures, [(vec![id(BOX)], id(LINK))]);
+}
+
+#[test]
+fn a_gear_linked_after_its_values_were_stored_starts_where_it_stands() {
+    const ELBOW: u128 = 913;
+    let mut documents = Documents::new();
+    let source = documents.add(geared(&documents, 1.0));
+    let mut room = placing(BOX, source, 7.0);
+    strut(&documents, &mut room, &[BOX]);
+    // One more bar leaves the lid free while the arm turns.
+    room.apply(AssemblyTransaction::RemoveJoint(id(CLOSING)));
+    let elbow = instance(ELBOW, documents.cube.0, 30.0, false);
+    room.apply(AssemblyTransaction::AddInstance(elbow));
+    let revolute = |joint| (joint, JointKind::Revolute);
+    let ends: [&[u128]; 2] = [&[ELBOW], &[STRUT]];
+    documents.join(&mut room, revolute(7), ends, [90.0, 0.0], 100.0);
+    room.apply(AssemblyTransaction::EditJoint {
+        id: id(PIN_JOINT),
+        change: JointChange::SetOffset([70.0, 0.0, 3.0]),
+    });
+    let ends: [&[u128]; 2] = [&[PIN], &[ELBOW]];
+    documents.join(&mut room, revolute(CLOSING), ends, [20.0, 0.0], 0.0);
+    // Set before the link was there, so the gear still has the angle of the document.
+    room.apply(turned(Vec::new(), HINGE, 90.0));
+    let stale = room.build(Some(&turning_arm(&room)), &documents);
+    room.apply(turned(Vec::new(), GEAR_HINGE, GEAR_AT + 40.0));
+    let stored = room.build(Some(&turning_arm(&room)), &documents);
+    for built in [&stale, &stored] {
+        assert_built(built);
+        assert_geared(gears(built.inside(id(BOX)).unwrap()), 1.0);
+    }
+    let stored = cubes(&stored);
+    for (cube, at) in cubes(&stale) {
+        let off = (stored[&cube].translation.vector - at.translation.vector).norm();
+        assert!(off < 1e-4, "{cube} is off by {off}");
+    }
 }

@@ -2,6 +2,7 @@
 
 use crate::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
 use crate::joint::{Joint, JointChange};
+use crate::motion_link::MotionLink;
 use crate::number::Numbered;
 use modeling_module::expression::ParameterOverrides;
 use module::draft::Drafted;
@@ -13,7 +14,7 @@ use uuid::Uuid;
 /// Per-session editing context, not persisted and not undo-tracked.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AssemblySession {
-    /// Instance or joint open in its dialog, `None` when no dialog is open.
+    /// Instance, joint or motion link open in its dialog, `None` when no dialog is open.
     pub draft: Option<AssemblyDraft>,
     /// Instances hidden in the 3D view and left out of picking.
     pub hidden: BTreeSet<Uuid>,
@@ -51,7 +52,7 @@ pub struct ShownSession<'a> {
     pub hidden: &'a BTreeSet<Uuid>,
 }
 
-/// An instance or joint open in its dialog, previewed by the build but not in the assembly until accepted.
+/// An instance, joint or motion link open in its dialog, previewed by the build but not in the assembly until accepted.
 ///
 /// Serialized in the shape recovery files keep (`saved_draft.rs`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -69,10 +70,30 @@ pub type DraftOrigin = module::draft::Origin<DraftItem>;
 
 pub type DraftCheckpoint = module::draft::Checkpoint<DraftItem>;
 
+/// What an assembly builds from, with the items of a session in place of its own.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Items {
+    pub instances: Vec<Instance>,
+    pub joints: Vec<Joint>,
+    pub motion_links: Vec<MotionLink>,
+}
+
+impl Items {
+    #[must_use]
+    pub fn of(assembly: &Assembly) -> Self {
+        Self {
+            instances: assembly.instances().to_vec(),
+            joints: assembly.joints().to_vec(),
+            motion_links: assembly.motion_links().to_vec(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum DraftItem {
     Instance(Instance),
     Joint(Joint),
+    MotionLink(MotionLink),
 }
 
 impl Drafted for DraftItem {
@@ -107,14 +128,16 @@ impl DraftItem {
         match self {
             Self::Instance(instance) => instance.id,
             Self::Joint(joint) => joint.id,
+            Self::MotionLink(link) => link.id,
         }
     }
 
     /// Puts the item into the lists, replacing the item with its id or appended.
-    pub fn splice_into(&self, instances: &mut Vec<Instance>, joints: &mut Vec<Joint>) {
+    pub fn splice_into(&self, into: &mut Items) {
         match self {
-            Self::Instance(instance) => splice(instances, instance, |i| i.id),
-            Self::Joint(joint) => splice(joints, joint, |j| j.id),
+            Self::Instance(instance) => splice(&mut into.instances, instance, |i| i.id),
+            Self::Joint(joint) => splice(&mut into.joints, joint, |j| j.id),
+            Self::MotionLink(link) => splice(&mut into.motion_links, link, |l| l.id),
         }
     }
 
@@ -123,6 +146,7 @@ impl DraftItem {
         match self {
             Self::Instance(instance) => assembly.instance(instance.id).cloned().map(Self::Instance),
             Self::Joint(joint) => assembly.joint(joint.id).cloned().map(Self::Joint),
+            Self::MotionLink(link) => assembly.motion_link(link.id).cloned().map(Self::MotionLink),
         }
     }
 
@@ -138,6 +162,11 @@ impl DraftItem {
                 if id == joint.id =>
             {
                 joint.apply_change(change);
+            }
+            (Self::MotionLink(link), AssemblyTransaction::EditMotionLink { id, change })
+                if id == link.id =>
+            {
+                link.apply_change(change);
             }
             _ => {}
         }
@@ -156,17 +185,18 @@ impl DraftItem {
                 joint.expressions.replace_name(from, to);
                 joint.settle();
             }
+            Self::MotionLink(_) => {}
         }
     }
 }
 
 impl AssemblyDraft {
     /// Puts the draft into the lists as the build sees them: appended when new, replacing its item when edited.
-    pub fn splice_into(&self, instances: &mut Vec<Instance>, joints: &mut Vec<Joint>) {
+    pub fn splice_into(&self, into: &mut Items) {
         if !self.draft.preview {
             return;
         }
-        self.draft.item.splice_into(instances, joints);
+        self.draft.item.splice_into(into);
     }
 
     /// The edits of a flexible instance, which move joints inside it, also back to where they are
@@ -196,6 +226,9 @@ impl AssemblyDraft {
                     together: assembly.solves_together(),
                     ..joint.clone()
                 })]
+            }
+            (DraftOrigin::New(()), DraftItem::MotionLink(link)) => {
+                vec![AssemblyTransaction::AddMotionLink(link.clone())]
             }
             (DraftOrigin::Edit { edits }, item) => match item.committed(assembly) {
                 Some(committed) if committed != *item => edits.clone(),

@@ -48,6 +48,8 @@ pub enum Message {
     /// Makes a new part of this assembly and opens it.
     NewPart,
     AddJoint,
+    /// Opens a new motion link of a joint, else of what is selected.
+    AddMotionLink(Option<Uuid>),
     /// Grounds or ungrounds the selected instance.
     Ground,
     /// Opens the Move dialog of the selected instance.
@@ -113,6 +115,10 @@ pub enum DraftMessage {
     SetKind(JointKind),
     SetAxis(JointAxis),
     ToggleFlip,
+    /// Links the angle or the offset of a joint of the motion link.
+    SetLinked(SnapField, assembly_module::number::Number),
+    /// Turns the direction of the motion link around.
+    ToggleReverse,
     /// Turns a joint limit on at the joint's current value, or off.
     ToggleLimit(Number),
     Activate(SnapField),
@@ -158,11 +164,16 @@ pub enum RowMessage {
     ConfirmDelete,
     CancelDelete,
     EditJoint(Uuid),
+    /// Selects the row of a joint or motion link, or picks the joint into the open Motion link
+    /// dialog.
     SelectJoint(Uuid),
     EndJointSelection,
     DeleteJoint(Uuid),
+    EditLink(Uuid),
+    DeleteLink(Uuid),
     /// Moves an assembly saved before all joints were solved together over to that.
     SolveTogether,
+    /// The pointer rests on the row of a joint or motion link.
     HoverJoint(Option<Uuid>),
     StartRename(RowTarget),
     RenameInput(String),
@@ -315,6 +326,7 @@ impl AssemblyWorkspace {
         }
     }
 
+    #[expect(clippy::too_many_lines, reason = "one arm per message")]
     pub(crate) fn handle(&mut self, cx: &mut Cx<'_>, message: Message) -> iced::Task<Message> {
         if stops_animation(&message) {
             self.stop_animation(cx);
@@ -367,6 +379,7 @@ impl AssemblyWorkspace {
             }
             Message::NewPart => self.new_part(cx),
             Message::AddJoint => self.add_joint(cx),
+            Message::AddMotionLink(from) => self.add_link(cx, from),
             Message::Ground => {
                 if let Some(id) = Self::selected_instance(&cx.read()) {
                     if Self::draft(&cx.read()).is_none() {
@@ -489,6 +502,8 @@ impl AssemblyWorkspace {
             DraftMessage::SetKind(kind) => self.set_joint_kind(cx, kind),
             DraftMessage::SetAxis(axis) => self.set_joint_axis(cx, axis),
             DraftMessage::ToggleFlip => self.toggle_joint_flip(cx),
+            DraftMessage::SetLinked(field, number) => self.set_linked_number(cx, field, number),
+            DraftMessage::ToggleReverse => self.toggle_link_reverse(cx),
             DraftMessage::ToggleLimit(number) => self.toggle_joint_limit(cx, number),
             DraftMessage::Activate(field) if self.field == Some(field) => {
                 self.deactivate_field(&cx.read());
@@ -845,6 +860,7 @@ impl AssemblyWorkspace {
         let free = Self::draft(cx).is_none();
         let busy_tip = (!free).then_some(OPEN_DIALOG_TIP);
         let instances = Self::assembly(cx).instances();
+        let link_refusal = Self::tool(cx).link_refusal();
         let selected = Self::selected_instance(cx);
         let several = Self::several_selected(cx);
         let grounded = selected
@@ -899,6 +915,27 @@ impl AssemblyWorkspace {
                     None
                 } else {
                     busy_tip
+                }),
+                Tool::new(
+                    icara::Icon::MotionLink,
+                    "Motion link",
+                    Self::draft_link(cx).is_some(),
+                    (free && link_refusal.is_none()).then_some(Message::AddMotionLink(None)),
+                )
+                .search_names(&[
+                    "gear",
+                    "rack and pinion",
+                    "belt",
+                    "screw",
+                    "relation",
+                    "couple",
+                ])
+                .tip(if free {
+                    link_refusal.map(|refusal| refusal.message())
+                } else if Self::draft_link(cx).is_some() {
+                    None
+                } else {
+                    busy_tip.map(String::from)
                 }),
                 Tool::new(
                     icara::Icon::Move,
@@ -1108,6 +1145,7 @@ impl AssemblyWorkspace {
         }
         self.frame_history_step(cx);
         self.sync_field(cx);
+        self.sync_link_field(cx);
         self.sync_joint_draft(cx);
         self.sync_manipulator(&cx.read());
         self.sync_part_motions(&cx.read());
@@ -1251,6 +1289,7 @@ impl AssemblyWorkspace {
         match target {
             RowTarget::Instance(id) => assembly.instance(id).is_some(),
             RowTarget::Joint(id) => assembly.joint(id).is_some(),
+            RowTarget::MotionLink(id) => assembly.motion_link(id).is_some(),
             RowTarget::Part(data) => assembly.parts().iter().any(|p| p.data == data),
         }
     }
@@ -1383,7 +1422,14 @@ impl Workspace for AssemblyWorkspace {
             }
             Key::Named(Named::Delete | Named::Backspace) if plain => self
                 .selected_joint(cx)
-                .map(|id| Message::Row(RowMessage::DeleteJoint(id))),
+                .map(|id| {
+                    if Self::assembly(cx).motion_link(id).is_some() {
+                        RowMessage::DeleteLink(id)
+                    } else {
+                        RowMessage::DeleteJoint(id)
+                    }
+                })
+                .map(Message::Row),
             Key::Character("i") if plain => Some(Message::Picker(PickerMessage::Open(None))),
             Key::Character("j") if plain => Some(Message::AddJoint),
             Key::Character("g") if plain => Some(Message::Ground),

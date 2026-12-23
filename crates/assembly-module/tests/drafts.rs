@@ -1,7 +1,7 @@
 use assembly_module::assembly::{Assembly, AssemblyTransaction, InstanceChange};
 use assembly_module::number::Number;
 use assembly_module::session::{
-    AssemblyDraft, AssemblySession, DraftItem, DraftOrigin, ItemDraft, SessionChange,
+    AssemblyDraft, AssemblySession, DraftItem, DraftOrigin, ItemDraft, Items, SessionChange,
 };
 use modeling_module::expression::{Expression, ParameterOverrides, Units};
 use module::DataSection;
@@ -135,9 +135,9 @@ fn an_edit_draft_replaces_its_instance_in_place() {
         },
         parameters_only: false,
     };
-    let (mut instances, mut joints) = (assembly.instances().to_vec(), vec![]);
-    draft.splice_into(&mut instances, &mut joints);
-    assert_eq!(instances, [edited, assembly.instances()[1].clone()]);
+    let mut items = Items::of(&assembly);
+    draft.splice_into(&mut items);
+    assert_eq!(items.instances, [edited, assembly.instances()[1].clone()]);
 }
 
 #[test]
@@ -152,9 +152,9 @@ fn a_draft_without_preview_leaves_the_assembly_as_committed() {
         },
         parameters_only: false,
     };
-    let (mut instances, mut joints) = (vec![], vec![]);
-    draft.splice_into(&mut instances, &mut joints);
-    assert!(instances.is_empty());
+    let mut items = Items::default();
+    draft.splice_into(&mut items);
+    assert!(items.instances.is_empty());
 }
 
 #[test]

@@ -56,9 +56,10 @@ impl Sources for Documents {
         let key = (data, flexible.filter(|flexible| !flexible.is_empty()));
         let known = self.built.lock().unwrap().get(&key).cloned();
         Some(known.unwrap_or_else(|| {
-            let flexed = (key.1.as_ref())
-                .map_or_else(|| assembly.clone(), |f| assembly.flexed(f).into_owned());
-            let built = Arc::new(flexed.build(None, self));
+            let built = Arc::new((key.1.as_ref()).map_or_else(
+                || assembly.build(None, self),
+                |flexible| assembly.build_flexed(flexible, None, self),
+            ));
             self.built.lock().unwrap().insert(key, Arc::clone(&built));
             built
         }))

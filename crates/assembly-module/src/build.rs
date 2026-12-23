@@ -1,14 +1,15 @@
 //! Building an assembly: its instances placed and its joints solved.
 
 use crate::assembly::{Assembly, Instance, InstanceTarget};
-use crate::flexible::PlacedWith;
+use crate::flexible::{Flexible, PlacedWith};
 use crate::freedom::Freedom;
 use crate::held::HeldNumber;
 use crate::joint::{Joint, JointAxis, JointKind, JointLimits, Limits, Snap};
 use crate::joint_solver::{self, JointConstraint};
-use crate::linkage::{Before, Bodies, Edited, JointValue, Jointed, Stand};
+use crate::linkage::{AppliedLink, Before, Bodies, Closed, Edited, JointValue, Jointed, Stand};
+use crate::motion_link::{LinkError, MotionLink};
 use crate::number::{axis_index, Expressions, Number, Numbered};
-use crate::session::{splice, AssemblySession, DraftItem, ShownSession};
+use crate::session::{splice, AssemblySession, DraftItem, Items, ShownSession};
 use crate::swing::{BallTurn, Swing, MOST_TILT};
 use crate::together::{self, Failure};
 use modeling_module::body::BodyId;
@@ -84,9 +85,13 @@ pub struct BuiltAssembly {
     /// Instances whose source fails only with the values they set, each with the step that does.
     pub override_failures: Vec<(Uuid, Uuid)>,
     /// The joints that hold in their document but not at the positions of a flexible instance,
-    /// each with the instances from that one down to the assembly holding the joint.
+    /// each with the instances from that one down to the assembly holding the joint. Also the
+    /// motion links that don't hold there, or only with a joint off its position.
     pub position_failures: Vec<(Vec<Uuid>, Uuid)>,
     pub joint_errors: Vec<(Uuid, JointError)>,
+    pub link_errors: Vec<(Uuid, LinkError)>,
+    /// The motion links that hold only with a joint off the position it has for a flexible instance.
+    pub displacing: Vec<Uuid>,
     /// Joints with a snap found by its position instead of its name, which may be the wrong one, each with that snap's index.
     pub joint_warnings: Vec<(Uuid, usize)>,
     /// Instances and joints with an expression that does not evaluate, which keep their stored value.
@@ -107,6 +112,8 @@ pub struct BuiltAssembly {
     /// Per part and joint inside an opened instance the instances from that one down to it,
     /// itself as the last.
     pub(crate) paths: Vec<(Uuid, Vec<Uuid>)>,
+    /// The motion links that hold.
+    pub(crate) motion_links: Vec<AppliedLink>,
     /// The flexible instances, each with its source as it places it.
     pub(crate) flexible: Vec<(Uuid, Arc<Self>)>,
     /// How far each instance can move, found when a view first asks.
@@ -123,6 +130,8 @@ pub(crate) struct AppliedJoint {
     pub constraint: JointConstraint,
     pub angle_deg: f64,
     pub swing: Swing,
+    /// The angle a motion link turned it to, which tells its whole turns.
+    pub counted_deg: Option<f64>,
     /// Shift along the joint axis.
     pub offset: f64,
     pub limits: JointLimits,
@@ -190,6 +199,7 @@ impl AppliedJoint {
                 axis: joint.axis_frame(),
             },
             angle_deg: joint.angle_deg,
+            counted_deg: None,
             swing: joint.swing,
             offset: joint.offset[axis_index(joint.axis)],
             limits: joint.limits,
@@ -217,6 +227,7 @@ impl AppliedJoint {
         let mut moved = self.clone();
         moved.angle_deg = self.limits.angle.clamp(value.angle_deg);
         moved.offset = self.limits.offset.clamp(value.offset);
+        moved.counted_deg = None;
         let mut shift = self.constraint.rest.translation.vector;
         shift[axis_index(self.along)] = moved.offset;
         if self.kind().slides_across() {
@@ -314,6 +325,8 @@ pub struct WrittenAssembly {
     override_failures: Vec<(Uuid, Uuid)>,
     position_failures: Vec<(Vec<Uuid>, Uuid)>,
     joint_errors: Vec<(Uuid, JointError)>,
+    link_errors: Vec<(Uuid, LinkError)>,
+    displacing: Vec<Uuid>,
     joint_warnings: Vec<(Uuid, usize)>,
     input_errors: Vec<(Uuid, InputError)>,
     joint_moves: Vec<(Uuid, Option<Uuid>)>,
@@ -323,6 +336,7 @@ pub struct WrittenAssembly {
     applied: Vec<AppliedJoint>,
     moves: Vec<(Uuid, Option<Uuid>)>,
     paths: Vec<(Uuid, Vec<Uuid>)>,
+    motion_links: Vec<AppliedLink>,
     flexible: Vec<(Uuid, Self)>,
 }
 
@@ -343,6 +357,8 @@ impl BuiltAssembly {
             override_failures: self.override_failures.clone(),
             position_failures: self.position_failures.clone(),
             joint_errors: self.joint_errors.clone(),
+            link_errors: self.link_errors.clone(),
+            displacing: self.displacing.clone(),
             joint_warnings: self.joint_warnings.clone(),
             input_errors: self.input_errors.clone(),
             joint_moves: self.joint_moves.clone(),
@@ -352,6 +368,7 @@ impl BuiltAssembly {
             applied: self.applied.clone(),
             moves: self.moves.clone(),
             paths: self.paths.clone(),
+            motion_links: self.motion_links.clone(),
             flexible: (self.flexible.iter())
                 .map(|(id, inner)| (*id, inner.write(writer)))
                 .collect(),
@@ -369,6 +386,8 @@ impl WrittenAssembly {
             override_failures: self.override_failures,
             position_failures: self.position_failures,
             joint_errors: self.joint_errors,
+            link_errors: self.link_errors,
+            displacing: self.displacing,
             joint_warnings: self.joint_warnings,
             input_errors: self.input_errors,
             joint_moves: self.joint_moves,
@@ -378,6 +397,7 @@ impl WrittenAssembly {
             applied: self.applied,
             moves: self.moves,
             paths: self.paths,
+            motion_links: self.motion_links,
             flexible: (self.flexible.into_iter())
                 .map(|(id, inner)| Some((id, Arc::new(inner.read(reader)?))))
                 .collect::<Option<_>>()?,
@@ -403,13 +423,35 @@ impl Assembly {
         session: Option<ShownSession<'_>>,
         sources: &dyn Sources,
     ) -> BuiltAssembly {
-        let mut instances = self.instances().to_vec();
-        let mut joints = self.joints().to_vec();
+        self.build_standing(session, Vec::new(), sources)
+    }
+
+    /// Like [`Self::build_shown`] as an instance with `flexible` places it, see [`Self::flexed`].
+    /// The joints keep the values it gives them where a loop or a motion link leaves them there,
+    /// those that apply first before the others, and joints without one follow.
+    #[must_use]
+    pub fn build_flexed(
+        &self,
+        flexible: &Flexible,
+        session: Option<ShownSession<'_>>,
+        sources: &dyn Sources,
+    ) -> BuiltAssembly {
+        let positions = flexible.effective(self).numbers().collect();
+        (self.flexed(flexible)).build_standing(session, positions, sources)
+    }
+
+    fn build_standing(
+        &self,
+        session: Option<ShownSession<'_>>,
+        positions: Vec<(Uuid, Number)>,
+        sources: &dyn Sources,
+    ) -> BuiltAssembly {
+        let mut items = Items::of(self);
         if let Some(draft) = session.and_then(|s| s.draft) {
-            draft.splice_into(&mut instances, &mut joints);
+            draft.splice_into(&mut items);
         }
         for dragged in session.iter().flat_map(|s| s.drag) {
-            dragged.splice_into(&mut instances, &mut joints);
+            dragged.splice_into(&mut items);
         }
         for played in session.iter().flat_map(|s| s.animated) {
             // An animation shows the values it plays, not those its expressions give.
@@ -417,17 +459,20 @@ impl Assembly {
                 expressions: Expressions::default(),
                 ..played.clone()
             };
-            splice(&mut joints, &played, |j| j.id);
+            splice(&mut items.joints, &played, |j| j.id);
         }
-        let mut state = BuildState::default();
-        for instance in &instances {
+        let mut state = BuildState {
+            positions,
+            ..BuildState::default()
+        };
+        for instance in &items.instances {
             let (resolved, error) = instance.resolved(self.parameters());
             state.input_errors.extend(error.map(|e| (instance.id, e)));
             state.place(&resolved, sources);
         }
         state.together = self.solves_together();
         if state.together {
-            state.open_flexible(&joints, &|id| around(&instances, id));
+            state.open_flexible(&items.joints, &|id| around(&items.instances, id));
             let placed = state.stands.iter();
             state.placements = placed.map(|part| (part.id, part.placement)).collect();
             match session.and_then(|s| s.draft) {
@@ -444,22 +489,30 @@ impl Assembly {
                         state.edited = state.edited_inside(stored, edits, sources);
                     }
                 }
-                None => {}
+                Some(DraftItem::MotionLink(_)) | None => {}
             }
         }
-        let mut built = self.joined(&state, joints);
+        let mut built = self.joined(&state, items.joints, &items.motion_links);
         built.name_conflicts();
         built.into_built(session.map(|s| s.hidden))
     }
 
-    /// `state` with all `joints` applied to its parts.
-    fn joined(&self, state: &BuildState, mut joints: Vec<Joint>) -> BuildState {
+    /// `state` with all `joints` applied to its parts, then all `links` between them.
+    fn joined(
+        &self,
+        state: &BuildState,
+        mut joints: Vec<Joint>,
+        links: &[MotionLink],
+    ) -> BuildState {
         let joined = |joints: &[Joint]| {
             let mut state = state.clone();
             for joint in joints {
                 let (resolved, error) = joint.resolved(self.parameters());
                 state.input_errors.extend(error.map(|e| (joint.id, e)));
                 state.join(&resolved);
+            }
+            for link in links {
+                state.link(link, joints);
             }
             state
         };
@@ -511,7 +564,12 @@ impl Assembly {
         state.open_flexible(&joints, &|id| around(self.instances(), id));
         let placed = state.stands.iter();
         state.placements = placed.map(|part| (part.id, part.placement)).collect();
-        let mut state = self.joined(&state, joints);
+        let links = if self.solves_together() {
+            self.motion_links()
+        } else {
+            &[]
+        };
+        let mut state = self.joined(&state, joints, links);
         state.moves = state.jointed().hung();
         let bodies = Bodies::of(state.jointed());
         let Some(own) = state.applied.iter().position(|j| j.id == edited.id) else {
@@ -632,14 +690,18 @@ fn override_failure(
         .map(|e| e.step)
 }
 
-/// The joints of the flexible `instance`'s assembly, and of flexible ones farther down, that hold
-/// in its document but not in `inner`, see [`BuiltAssembly::position_failures`].
+/// The joints and motion links of the flexible `instance`'s assembly, and of flexible ones farther
+/// down, that hold in its document but not in `inner`, see [`BuiltAssembly::position_failures`].
 fn position_failures(
     instance: &Instance,
     inner: &BuiltAssembly,
     sources: &dyn Sources,
 ) -> Vec<(Vec<Uuid>, Uuid)> {
-    if inner.joint_errors.is_empty() && inner.position_failures.is_empty() {
+    if inner.joint_errors.is_empty()
+        && inner.link_errors.is_empty()
+        && inner.displacing.is_empty()
+        && inner.position_failures.is_empty()
+    {
         return Vec::new();
     }
     let Some(own) = sources.assembly(instance.source, PlacedWith::NOTHING) else {
@@ -648,10 +710,15 @@ fn position_failures(
     let here = (inner.joint_errors.iter())
         .filter(|(joint, _)| own.joint_errors.iter().all(|(failed, _)| failed != joint))
         .map(|(joint, _)| (vec![instance.id], *joint));
+    let links = (inner.link_errors.iter())
+        .filter(|(link, _)| own.link_errors.iter().all(|(failed, _)| failed != link))
+        .map(|(link, _)| link)
+        .chain(&inner.displacing)
+        .map(|link| (vec![instance.id], *link));
     let farther = (inner.position_failures.iter())
         .filter(|failure| !own.position_failures.contains(failure))
         .map(|(path, joint)| ([&[instance.id], &path[..]].concat(), *joint));
-    here.chain(farther).collect()
+    here.chain(links).chain(farther).collect()
 }
 
 #[derive(Clone, Default)]
@@ -660,6 +727,8 @@ pub(crate) struct BuildState {
     together: bool,
     /// The joints whose values the open dialog sets, in an assembly solved together.
     edited: Vec<Edited>,
+    /// The numbers of joints a flexible instance gives values of its own.
+    positions: Vec<(Uuid, Number)>,
     /// The stored placements, in an assembly solved together.
     placements: HashMap<Uuid, Isometry3<f64>>,
     /// Placed instances in list order, as the joints find them.
@@ -677,6 +746,12 @@ pub(crate) struct BuildState {
     override_failures: Vec<(Uuid, Uuid)>,
     position_failures: Vec<(Vec<Uuid>, Uuid)>,
     joint_errors: Vec<(Uuid, JointError)>,
+    /// The motion links applied so far.
+    pub motion_links: Vec<AppliedLink>,
+    link_errors: Vec<(Uuid, LinkError)>,
+    displacing: Vec<Uuid>,
+    /// The motion links that did not hold, as places in `link_errors`, whose cause isn't found yet.
+    loose: Vec<(usize, LoopParts)>,
     /// The joints that closed no loop, as places in `joint_errors`, whose cause isn't found yet.
     open: Vec<(usize, LoopParts)>,
     joint_warnings: Vec<(Uuid, usize)>,
@@ -693,19 +768,23 @@ pub(crate) struct BuildState {
 struct LoopParts {
     stands: Vec<Stand>,
     applied: Vec<AppliedJoint>,
+    links: Vec<AppliedLink>,
+    /// Whether the last of `links` is to hold, else the last joint.
+    linking: bool,
     moves: Vec<(Uuid, Option<Uuid>)>,
     joined: HashMap<Uuid, Uuid>,
     placements: HashMap<Uuid, Isometry3<f64>>,
     edited: Vec<Edited>,
+    positions: Vec<(Uuid, Number)>,
 }
 
 /// The loops that did not close lately, with why, since each frame of a drag elsewhere in the
 /// assembly builds them again.
-static OPEN: Mutex<VecDeque<(LoopParts, JointError)>> = Mutex::new(VecDeque::new());
+static OPEN: Mutex<VecDeque<(LoopParts, Failure)>> = Mutex::new(VecDeque::new());
 /// The most loops [`OPEN`] keeps.
 const MOST_OPEN: usize = 16;
 
-fn open() -> std::sync::MutexGuard<'static, VecDeque<(LoopParts, JointError)>> {
+fn open() -> std::sync::MutexGuard<'static, VecDeque<(LoopParts, Failure)>> {
     OPEN.lock()
         .expect("no code panics while holding the open loops")
 }
@@ -717,6 +796,7 @@ impl LoopParts {
             applied: &self.applied,
             moves: &self.moves,
             joined: &self.joined,
+            links: &self.links,
         }
     }
 
@@ -724,31 +804,36 @@ impl LoopParts {
         Before {
             placements: &self.placements,
             edited: &self.edited,
+            positions: &self.positions,
         }
     }
 
     /// Whether the solver gives the same for `other`.
     fn same(&self, other: &Self) -> bool {
         self.applied == other.applied
+            && self.links == other.links
+            && self.linking == other.linking
             && self.moves == other.moves
             && self.joined == other.joined
             && self.placements == other.placements
             && self.edited == other.edited
+            && self.positions == other.positions
             && self.stands == other.stands
     }
 
-    /// Why its last joint doesn't close its loop, if that was found lately.
-    fn known(&self) -> Option<JointError> {
+    /// Why its last joint or motion link doesn't hold, if that was found lately.
+    fn known(&self) -> Option<Failure> {
         (open().iter())
             .find(|(parts, _)| parts.same(self))
             .map(|(_, why)| why.clone())
     }
 
-    /// Finds why its last joint doesn't close its loop, naming `holding` where that takes too long.
-    fn why_open(self, holding: String) -> JointError {
-        let why = match together::why_open(self.jointed(), self.before()) {
-            Failure::Limits(limits) => JointError::Limits(limits),
-            Failure::Conflict(joints) => JointError::Conflict(joints.unwrap_or(holding)),
+    /// Finds why its last joint or motion link doesn't hold.
+    fn why_open(self) -> Failure {
+        let why = if self.linking {
+            together::why_loose(self.jointed(), self.before())
+        } else {
+            together::why_open(self.jointed(), self.before())
         };
         let mut open = open();
         open.truncate(MOST_OPEN - 1);
@@ -815,6 +900,7 @@ impl BuildState {
             applied: &self.applied,
             moves: &self.moves,
             joined: &self.joined,
+            links: &self.motion_links,
         }
     }
 
@@ -963,41 +1049,147 @@ impl BuildState {
         }
         let closing = self.with(applied);
         let known = closing.known();
-        let places = if known.is_none() {
+        let goes = if known.is_none() {
             together::close(closing.jointed(), closing.before())
         } else {
             None
         };
-        let Some(places) = places else {
-            let why = known.unwrap_or_else(|| {
+        let Some(goes) = goes else {
+            let holding = self.holding(parts);
+            let why = if let Some(known) = known {
+                known.of_joint(holding)
+            } else {
                 self.open.push((self.joint_errors.len(), closing));
-                JointError::Conflict(self.holding(parts))
-            });
+                JointError::Conflict(holding)
+            };
             self.joint_errors.push((joint.id, why));
             return;
         };
-        for stand in &mut self.stands {
-            if let Some(place) = places.get(&stand.id) {
-                stand.placement = *place;
-            }
-        }
         let [first, second] = parts.map(|part| self.group_of(part));
         if first != second {
             self.joined.insert(first, second);
         }
         self.moves.push((joint.id, None));
         self.applied.extend(closing.applied.into_iter().next_back());
+        self.go(goes);
+    }
+
+    fn go(&mut self, goes: Closed) {
+        for stand in &mut self.stands {
+            if let Some(place) = goes.places.get(&stand.id) {
+                stand.placement = *place;
+            }
+        }
+        for (joint, angle) in goes.angles {
+            let applied = self.applied.iter_mut().find(|j| j.id == joint);
+            applied.expect("a loop turns applied joints").counted_deg = Some(angle);
+        }
+    }
+
+    /// Applies `link`, moving the parts of its joints so that it holds with all of them within
+    /// their limits. Leaves them where they were when they can't.
+    fn link(&mut self, link: &MotionLink, joints: &[Joint]) {
+        if link.motion.both().is_none() {
+            return;
+        }
+        if !self.together {
+            self.link_errors.push((link.id, LinkError::NotTogether));
+            return;
+        }
+        if let Err(e) = self.try_link(link, joints) {
+            self.link_errors.push((link.id, e));
+        }
+    }
+
+    fn try_link(&mut self, link: &MotionLink, joints: &[Joint]) -> Result<(), LinkError> {
+        let mut groups = Vec::new();
+        for side in link.motion.sides.iter().flatten() {
+            let joint = joints.iter().find(|joint| joint.id == side.joint);
+            let joint = joint.ok_or(LinkError::MissingJoint)?;
+            if !joint.frees(side.number) {
+                return Err(match side.number {
+                    Number::Offset => LinkError::NoOffset(joint.name.clone()),
+                    _ => LinkError::NoAngle(joint.name.clone()),
+                });
+            }
+            let applied = self.applied.iter().position(|j| j.id == side.joint);
+            let applied = applied.ok_or_else(|| LinkError::FailedJoint(joint.name.clone()))?;
+            if Bodies::of(self.jointed()).between_fixed(applied) {
+                return Err(LinkError::Fixed(joint.name.clone()));
+            }
+            if !(side.per.is_finite() && side.per > 0.0) {
+                return Err(LinkError::Ratio);
+            }
+            groups.push(self.group_of(self.applied[applied].parts()[0]));
+        }
+        if let Some([first, second]) = link.motion.both() {
+            if (first.joint, first.number) == (second.joint, second.number) {
+                return Err(LinkError::SameMotion);
+            }
+        }
+        let mut parts = self.of_groups(groups);
+        parts.links.push(AppliedLink {
+            id: link.id,
+            name: link.name.clone(),
+            motion: link.motion.clone(),
+        });
+        parts.linking = true;
+        let known = parts.known();
+        let goes = if known.is_none() {
+            together::link(parts.jointed(), parts.before())
+        } else {
+            None
+        };
+        let Some(goes) = goes else {
+            return Err(known.map_or_else(
+                || {
+                    self.loose.push((self.link_errors.len(), parts));
+                    Failure::Conflict(None).of_link()
+                },
+                Failure::of_link,
+            ));
+        };
+        let stood = self.at_positions();
+        self.go(goes);
+        let stand = self.at_positions();
+        if stood.iter().any(|position| !stand.contains(position)) {
+            self.displacing.push(link.id);
+        }
+        self.motion_links.extend(parts.links.pop());
+        Ok(())
+    }
+
+    /// The positions a flexible instance gives joints that they stand at.
+    fn at_positions(&self) -> Vec<(Uuid, Number)> {
+        let bodies = Bodies::of(self.jointed());
+        let stands = |(joint, number): &(Uuid, Number)| {
+            let applied = self.applied.iter().find(|applied| applied.id == *joint);
+            applied.is_some_and(|applied| bodies.number_as_stored(applied, *number))
+        };
+        self.positions.iter().copied().filter(stands).collect()
     }
 
     /// The groups of the parts of `closing` with their joints and it as the last.
     fn with(&self, closing: AppliedJoint) -> LoopParts {
         let groups = closing.parts().map(|part| self.group_of(part));
+        let mut parts = self.of_groups(groups.to_vec());
+        parts.moves.push((closing.id, None));
+        parts.applied.push(closing);
+        parts.moves = parts.jointed().hung();
+        parts
+    }
+
+    /// `groups` and those motion links hold with them, with their joints and links.
+    fn of_groups(&self, groups: Vec<Uuid>) -> LoopParts {
+        let groups = self.jointed().linked_groups(groups);
         let within = |part: Uuid| groups.contains(&self.group_of(part));
         let mut parts = LoopParts {
             stands: (self.stands.iter().filter(|part| within(part.id)))
                 .cloned()
                 .collect(),
             applied: Vec::new(),
+            links: Vec::new(),
+            linking: false,
             moves: Vec::new(),
             joined: (self.joined.iter().filter(|(part, _)| within(**part)))
                 .map(|(part, on)| (*part, *on))
@@ -1006,6 +1198,7 @@ impl BuildState {
                 .map(|(part, at)| (*part, *at))
                 .collect(),
             edited: self.edited.clone(),
+            positions: self.positions.clone(),
         };
         for (applied, moves) in self.applied.iter().zip(&self.moves) {
             if within(applied.parts()[0]) {
@@ -1013,19 +1206,27 @@ impl BuildState {
                 parts.moves.push(*moves);
             }
         }
-        parts.moves.push((closing.id, None));
-        parts.applied.push(closing);
+        for link in &self.motion_links {
+            let sides = link.motion.sides.iter().flatten();
+            if (parts.applied.iter()).any(|joint| sides.clone().any(|s| s.joint == joint.id)) {
+                parts.links.push(link.clone());
+            }
+        }
         parts.moves = parts.jointed().hung();
         parts
     }
 
-    /// Finds which joints or limits each joint that closed no loop can't hold with.
+    /// Finds which joints or limits each joint that closed no loop and each motion link that
+    /// moved nothing can't hold with.
     fn name_conflicts(&mut self) {
         for (index, parts) in std::mem::take(&mut self.open) {
             if let JointError::Conflict(holding) = &mut self.joint_errors[index].1 {
                 let holding = std::mem::take(holding);
-                self.joint_errors[index].1 = parts.why_open(holding);
+                self.joint_errors[index].1 = parts.why_open().of_joint(holding);
             }
+        }
+        for (index, parts) in std::mem::take(&mut self.loose) {
+            self.link_errors[index].1 = parts.why_open().of_link();
         }
     }
 
@@ -1088,6 +1289,8 @@ impl BuildState {
             override_failures: self.override_failures,
             position_failures: self.position_failures,
             joint_errors: self.joint_errors,
+            link_errors: self.link_errors,
+            displacing: self.displacing,
             joint_warnings: self.joint_warnings,
             input_errors: self.input_errors,
             joint_moves,
@@ -1097,6 +1300,7 @@ impl BuildState {
             applied: self.applied,
             moves: self.moves,
             paths: self.paths,
+            motion_links: self.motion_links,
             flexible: self.flexible,
             freedoms: OnceLock::new(),
             held: OnceLock::new(),
@@ -1153,12 +1357,14 @@ impl BuiltAssembly {
         &self,
         occurrences: Vec<Occurrence>,
         stands: Vec<Stand>,
+        applied: Vec<AppliedJoint>,
         flexible: Vec<(Uuid, Arc<Self>)>,
     ) -> Self {
         let (model, _) = placed_model(occurrences, &|_| true);
         let mut built = Self {
             model: Arc::new(model),
             stands,
+            applied,
             flexible,
             freedoms: OnceLock::new(),
             held: OnceLock::new(),

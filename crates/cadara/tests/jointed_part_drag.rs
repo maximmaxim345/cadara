@@ -1274,13 +1274,18 @@ fn turns(harness: &WorkspaceHarness, index: usize) -> Vec<f64> {
 
 /// The angle at which the first joint of the second instance stands.
 fn crank_stands(harness: &WorkspaceHarness) -> f64 {
+    stands_inside(harness, 0)
+}
+
+/// The angle the joint `index` of the flexible instance stands at.
+fn stands_inside(harness: &WorkspaceHarness, index: usize) -> f64 {
     let cache = ModelCache::new(modules::kinds());
     let shown = cache.shown(harness.view(), harness.data()).unwrap();
     let built = shown.output::<assembly_module::build::BuiltAssembly>();
     let id = assembly(harness).instances()[1].id;
-    let crank = assembly_inside(harness, 1).joints()[0].id;
+    let joint = assembly_inside(harness, 1).joints()[index].id;
     let built = built.unwrap();
-    let stands = built.inside(id).unwrap().stands(crank);
+    let stands = built.inside(id).unwrap().stands(joint);
     stands.unwrap().angle_deg
 }
 
@@ -1309,13 +1314,18 @@ fn the_angle_a_joint_has_stored_can_be_typed_where_its_loop_no_longer_closes() {
     let rocker = assembly_inside(&harness, 1).joints()[2].id;
     turn_alone(&mut harness, 1, Vec::new(), rocker, -80.0);
     let stands = crank_stands(&harness);
-    assert!((stands - 90.0).abs() > 0.1, "the crank stands at {stands}");
+    assert!((stands - 90.0).abs() < 1e-6, "the crank stands at {stands}");
+    let stands = stands_inside(&harness, 2);
+    assert!((stands + 80.0).abs() > 0.1, "the rocker stands at {stands}");
 
     harness.msg("partpositions:1");
-    harness.msg("position:Revolute_1=90");
+    harness.msg("position:Revolute_3=-80");
     harness.msg("accept");
-    let stands = crank_stands(&harness);
-    assert!((stands - 90.0).abs() < 1e-6, "the crank stands at {stands}");
+    let stands = stands_inside(&harness, 2);
+    assert!(
+        (stands + 80.0).abs() < 1e-6,
+        "the rocker stands at {stands}"
+    );
 }
 
 #[test]
@@ -1709,4 +1719,148 @@ fn a_leaf_moved_by_an_edit_around_it_goes_back_when_asked_and_its_row_says_where
         harness.msg("undo");
         assert_eq!(assembly(&harness), start);
     }
+}
+
+/// Two bars of 40 mm hinged on the holes of a held one, the first at 30 degrees, and the Motion
+/// link dialog open.
+fn linking() -> WorkspaceHarness {
+    let mut harness = door();
+    harness.msg("insertsrc:2");
+    harness.msg("value:x=0");
+    harness.msg("value:y=50");
+    harness.msg("accept");
+    let (moved, onto) = ([3.0, 50.0, 5.0], [103.0, 0.0, 5.0]);
+    join(&mut harness, "revolute", moved, onto, [5.0, 0.0]);
+    harness.msg("motionlink");
+    harness
+}
+
+/// [`linking`] with the second bar turning back by 2 degrees for each of the first.
+fn geared() -> WorkspaceHarness {
+    let mut harness = linking();
+    harness.msg("selectjoint:0");
+    harness.msg("selectjoint:1");
+    harness.msg("value:Joint_1_turns=180");
+    harness.msg("reverse");
+    harness.msg("accept");
+    harness
+}
+
+#[test]
+fn a_motion_link_turns_both_bars_as_one_undo_step() {
+    let mut harness = geared();
+    let before = assembly(&harness);
+    assert_eq!(before.motion_links().len(), 1);
+    assert_eq!(angles(&harness), [30.0, 0.0], "linking moves nothing");
+    let entries = harness.project().log_len();
+    let (x, y) = (10.0 * 3f64.sqrt(), 10.0);
+
+    // The middle of the first bar, from 30 to 60 degrees.
+    drag(&mut harness, [x, y, 10.0], [y, x, 10.0]);
+    assert_eq!(harness.project().log_len(), entries);
+    harness.release();
+
+    let dragged = angles(&harness);
+    assert!((dragged[0] - 60.0).abs() < 1.0, "{dragged:?}");
+    let second = -2.0 * (dragged[0] - 30.0);
+    assert!((dragged[1] - second).abs() < 1e-6, "{dragged:?}");
+    assert!((turned(&harness)[2] - second).abs() < 1e-6);
+    assert_eq!(
+        harness.history_names().0.as_deref(),
+        Some("turning Revolute 1")
+    );
+    harness.msg("undo");
+    assert_eq!(assembly(&harness), before);
+
+    // The middle of the second bar, from 0 to 90 degrees.
+    drag(&mut harness, [120.0, 0.0, 10.0], [100.0, 20.0, 10.0]);
+    harness.release();
+    let dragged = angles(&harness);
+    assert!((dragged[1] - 90.0).abs() < 1.0, "{dragged:?}");
+    let first = 30.0 - dragged[1] / 2.0;
+    assert!((dragged[0] - first).abs() < 1e-6, "{dragged:?}");
+}
+
+#[test]
+fn a_part_clicked_in_the_view_links_the_joint_that_moves_it() {
+    let mut harness = linking();
+    harness.click_world([50.0, 0.0, 5.0]);
+    assert_eq!(
+        harness.take_notices(),
+        ["No joint moves Long. Pick another part."]
+    );
+    harness.click_world([120.0, 0.0, 10.0]);
+    harness.click_world([10.0 * 3f64.sqrt(), 10.0, 10.0]);
+    let link = lines(&harness, "debug dump motion link:");
+    let sides = "[\"Revolute 2 Angle per=360 at=0\", \"Revolute 1 Angle per=360 at=30\"]";
+    assert!(link[0].contains(sides), "{link:?}");
+    harness.msg("accept");
+    assert_eq!(assembly(&harness).motion_links().len(), 1);
+}
+
+#[test]
+fn a_motion_link_that_fights_another_says_so_and_waits() {
+    let mut harness = geared();
+    harness.msg("motionlink");
+    harness.msg("selectjoint:1");
+    harness.msg("selectjoint:0");
+    let status = lines(&harness, "debug dump status:");
+    let says = "This link conflicts with Motion link 1. Edit or delete one of them.";
+    assert!(status.iter().any(|line| line.contains(says)), "{status:#?}");
+    harness.msg("accept");
+    assert_eq!(assembly(&harness).motion_links().len(), 1);
+    harness.msg("cancel");
+    assert_eq!(assembly(&harness).motion_links().len(), 1);
+}
+
+#[test]
+fn a_motion_link_is_renamed_edited_and_deleted_by_its_row() {
+    let mut harness = geared();
+    assert_eq!(
+        harness.undo_notice(false).as_deref(),
+        Some("Undid Motion link 1")
+    );
+    assert!(assembly(&harness).motion_links().is_empty());
+    harness.msg("redo");
+
+    harness.msg("editlink:0");
+    harness.msg("value:Joint_2_turns=90");
+    harness.msg("accept");
+    let link = assembly(&harness).motion_links()[0].clone();
+    assert_eq!(
+        link.motion.both().unwrap().map(|side| side.per),
+        [180.0, 90.0]
+    );
+    assert_eq!(angles(&harness), [30.0, 0.0], "a new ratio moves nothing");
+    assert_eq!(
+        harness.undo_notice(false).as_deref(),
+        Some("Undid the change to Motion link 1")
+    );
+
+    harness.msg("dellink:0");
+    assert!(assembly(&harness).motion_links().is_empty());
+    harness.msg("undo");
+    assert_eq!(assembly(&harness).motion_links().len(), 1);
+
+    harness.msg("deljoint:1");
+    assert!(assembly(&harness).motion_links().is_empty());
+    harness.msg("undo");
+    assert_eq!(assembly(&harness).motion_links().len(), 1);
+}
+
+#[test]
+fn an_assembly_saved_before_asks_to_solve_its_joints_together_first() {
+    let mut harness = linking();
+    harness.msg("cancel");
+    for joint in assembly(&harness).joints() {
+        harness.change_assembly(AssemblyTransaction::EditJoint {
+            id: joint.id,
+            change: JointChange::SetTogether(false),
+        });
+    }
+    harness.msg("motionlink");
+    assert!(!harness.has_dialog());
+    harness.msg("solvetogether");
+    harness.msg("motionlink");
+    assert!(harness.has_dialog());
 }

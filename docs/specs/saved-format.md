@@ -118,6 +118,10 @@ Builds on: the CRDT log of the `project` crate, attachments
     (`assembly.md` section 12) with the changes `SetFirst` and `SetSecond`,
     computed beforehand, so replaying asks the kernel nothing. Older
     args and drafts read unchanged.
+  - 7, only the Assembly module: `Assembly::motion_links`, left out of the
+    file while there are none, the changes `AddMotionLink`,
+    `EditMotionLink` and `RemoveMotionLink`, and the draft of a motion
+    link. Older args and drafts read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails

@@ -5,6 +5,7 @@ use crate::boundary::{PickerMessage, RowMessage};
 use crate::panels::joint_icon;
 use crate::{AssemblyWorkspace, Message, ViewCx};
 use assembly_module::joint::Joint;
+use assembly_module::motion_link::MotionLink;
 use icara::Icon;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use workspace::{Suggestion, SuggestionBar};
@@ -32,10 +33,15 @@ impl AssemblyWorkspace {
         }
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let assembly = Self::assembly(cx);
-        let joint = self.selected_joint(cx).and_then(|id| assembly.joint(id));
+        let row = self.selected_joint(cx);
+        let joint = row.and_then(|id| assembly.joint(id));
+        let link = row.and_then(|id| assembly.motion_link(id));
         let parts = state.view.selected_parts.len();
         let (label, suggestions) = match (joint, Self::selected_instance(cx)) {
             (Some(joint), _) => (joint.name.clone(), joint_suggestions(joint)),
+            (None, None) if link.is_some() => {
+                link.map_or_default(|link| (link.name.clone(), link_suggestions(link)))
+            }
             (None, Some(id)) => (Self::instance_name(cx, id), self.part_suggestions(cx, id)),
             (None, None) if parts > 1 => (format!("{parts} parts"), parts_suggestions(parts)),
             (None, None) => ("Nothing selected".to_owned(), Self::empty_suggestions(cx)),
@@ -158,6 +164,22 @@ fn joint_suggestions(joint: &Joint) -> Vec<Suggestion<Message>> {
             "Delete",
             Icon::Delete,
             Message::Row(RowMessage::DeleteJoint(joint.id)),
+        ),
+    ]
+}
+
+/// What the motion link row's menu offers: Edit and Delete.
+fn link_suggestions(link: &MotionLink) -> Vec<Suggestion<Message>> {
+    vec![
+        tile(
+            "Edit",
+            Icon::MotionLink,
+            Message::Row(RowMessage::EditLink(link.id)),
+        ),
+        tile(
+            "Delete",
+            Icon::Delete,
+            Message::Row(RowMessage::DeleteLink(link.id)),
         ),
     ]
 }

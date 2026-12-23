@@ -746,21 +746,22 @@ values (`src/number.rs`, `Numbered`), and the build resolves them against
 the table before it places and joins, recording what can't resolve in
 `input_errors`.
 `AssemblySession` (`src/session.rs`) holds the assembly draft (Insert,
-Move, Joint dialogs), the engine of section 3.2 over a `DraftItem` with
+Move, Joint, Motion link dialogs), the engine of section 3.2 over a `DraftItem` with
 whether only the part's parameters show (`AssemblyDraft`, serialized
 through `src/saved_draft.rs`), the live drag, the animated
 joints and hidden instances. `ItemTool` (`src/tool.rs`, section 3.2) is
-the Insert, Move and Joint dialogs without UI: opening, edits as undo
+the Insert, Move, Joint and Motion link dialogs without UI: opening, edits as undo
 batches, Accept, Cancel, Undo inside the draft and what the build said
 about the drafted item. `src/tool/joint.rs` holds the Joint's inputs
 beside its caller's `JointDialog`: a new joint seeded from two selected
 parts, snap picks with the refusal of a second snap on the same part, the
 axis following the second snap until chosen, the type with its default
-name, Flip and what blocks Accept. The numbers of the dialogs and their
+name, Flip and what blocks Accept, and `src/tool/motion_link.rs` those of
+the Motion link. The numbers of the dialogs and their
 limits still live in `crates/assembly-workspace/src/dialogs.rs`, and so does
 refusing a typed one (an offset or angle that does not read, a limit past
 the opposite limit): `ItemTool::edit` writes any value it is given. Tests:
-`tests/joint_tool.rs`. `Assembly::build_shown` (`src/build.rs`)
+`tests/joint_tool.rs` and `tests/motion_link_tool.rs`. `Assembly::build_shown` (`src/build.rs`)
 splices the draft, the drag and the animated joints in, places every
 instance, then applies joints in list order (`BuildState::join`): a joint between two
 groups moves the ungrounded group onto the other, and only a joint inside
@@ -775,7 +776,12 @@ the loop never folds over to its other side, and `src/build.rs` remembers
 the last loops that stayed open (`OPEN`), so a drag elsewhere doesn't search
 them again. That needs every joint to have `Joint::together`. One joint
 saved without it leaves the assembly to the Levenberg-Marquardt pose solver
-of before (`src/joint_solver.rs`), so saved parts stay where they were. A
+of before (`src/joint_solver.rs`), so saved parts stay where they were.
+Motion links (`src/motion_link.rs`) are applied after all joints, in list
+order. Each adds one equation (`mechanism::Tie`) between two joint values, and
+the joints it links count as one loop, so drags, limits and freedoms take
+them in without a case of their own. An applied joint keeps the angle a link
+gave it, since a part's place doesn't tell whole turns. A
 joint that fails is recorded as an error and
 moves nothing, so its part stays at its stored placement. Accept of a joint
 stores the placements and joint values its build shows, and Accept of a move
@@ -793,8 +799,9 @@ entries.
 
 A flexible instance (`src/flexible.rs`) holds values for joints of the
 assembly it places. `Assembly::flexed` puts them into a copy of that
-assembly, which the cache builds like any other, so nothing past the build
-knows of it. `BuiltAssembly::inside` keeps the inner `BuiltAssembly` for
+assembly, and `Assembly::build_flexed`, with which the cache builds it, holds
+these values while loops and motion links close, so joints without one
+follow. Nothing past the build knows of it. `BuiltAssembly::inside` keeps the inner `BuiltAssembly` for
 the drag, which moves inner joints with the same `freedom` and
 `LinkageDrag`, in the inner assembly's coordinates
 (`crates/assembly-workspace/src/placed.rs`). A value typed in the Positions
@@ -806,12 +813,12 @@ Joints around a flexible instance move its joints where they connect two
 of its bodies (`src/opened.rs`). `BuildState::open_flexible` then adds the
 parts its joints move as stands of their own (`Stand` in `src/linkage.rs`,
 a placement without a shape), beside the instance, which stands for its
-frame, and its joints to those of the outer assembly. Their ids derive from
-the instance's (`id_inside`), and `BuiltAssembly::part_at` and `joint_path`
+frame, and its joints and motion links to those of the outer assembly, the
+links before any outer joint applies. Their ids derive from the instance's (`id_inside`), and `BuiltAssembly::part_at` and `joint_path`
 translate between an id and the way of instances to it. Everything that
 solves or drags works on stands, so it needs no case for them. After
 solving, `pose_opened` places the parts of the inner build again where they
-moved. An instance held by one body only is not opened and stays one part.
+moved and gives its joints the angles the links counted. An instance held by one body only is not opened and stays one part.
 A drag inside belongs to the outermost assembly that opens the instance
 (`moving_part` in `crates/assembly-workspace/src/placed.rs`), and
 `src/kept.rs` stores an inner joint as a position of the instance.

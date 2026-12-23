@@ -61,8 +61,8 @@ impl JointBlocker {
     }
 }
 
-/// A snap input of the Joint dialog.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A snap input of the Joint dialog, or a joint input of the Motion link dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SnapField {
     First,
     Second,
@@ -76,6 +76,15 @@ impl SnapField {
             Self::First
         } else {
             Self::Second
+        }
+    }
+
+    /// Its place, 0 for the first.
+    #[must_use]
+    pub const fn index(self) -> usize {
+        match self {
+            Self::First => 0,
+            Self::Second => 1,
         }
     }
 
