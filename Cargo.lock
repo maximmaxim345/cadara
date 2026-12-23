@@ -4665,6 +4665,7 @@ dependencies = [
  "computegraph",
  "iced",
  "project",
+ "serde",
  "thiserror 2.0.21",
 ]
 

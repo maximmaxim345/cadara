@@ -74,6 +74,7 @@ use std::sync::{Arc, Mutex};
 mod backdrop;
 #[cfg(debug_driver)]
 pub mod frame_timing;
+pub mod gesture;
 mod pipeline;
 
 /// Times `stage` until the end of the scope, where the debug driver is compiled.

@@ -9,7 +9,7 @@ pub mod camera;
 pub mod constrain;
 pub mod curve_drag;
 pub mod dimension_layout;
-pub mod gesture;
+pub use ::viewport::gesture;
 pub mod inference;
 pub mod joint_handle;
 pub mod manipulator;
