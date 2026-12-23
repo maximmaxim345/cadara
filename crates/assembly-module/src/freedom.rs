@@ -30,6 +30,9 @@ pub enum Freedom {
     Linkage {
         /// The joint that places it on the part nearer to its group's grounded part or root.
         joint: Uuid,
+        /// The axis of that joint when a drag turns the part about it and nothing else, `None`
+        /// where it slides too or the loops carry the axis along.
+        turns_about: Option<Isometry3<f64>>,
     },
 }
 
@@ -100,6 +103,7 @@ impl BuiltAssembly {
                 return fixed;
             };
             let applied = &self.applied[own];
+            let turns_only = applied.kind().turns() && !applied.kind().slides();
             let of = bodies.loops.iter().position(|l| l.places(own));
             let Some(of) = of else {
                 return if bodies.stands_as_stored(applied) {
@@ -112,7 +116,10 @@ impl BuiltAssembly {
                 } else if bodies.storable(own, root) {
                     // The next build would return it to its values unless the drag stores where
                     // the loops beside it put it and the others.
-                    Freedom::Linkage { joint: applied.id }
+                    Freedom::Linkage {
+                        joint: applied.id,
+                        turns_about: turns_only.then_some(applied.axis),
+                    }
                 } else {
                     fixed
                 };
@@ -122,7 +129,11 @@ impl BuiltAssembly {
                 .entry((of, pulled))
                 .or_insert_with(|| bodies.moving(&bodies.loops[of], own));
             if moving.contains(&body) {
-                Freedom::Linkage { joint: applied.id }
+                let still = (bodies.parent(own)).is_none_or(|parent| !moving.contains(&parent));
+                Freedom::Linkage {
+                    joint: applied.id,
+                    turns_about: (turns_only && still).then_some(applied.axis),
+                }
             } else {
                 fixed
             }

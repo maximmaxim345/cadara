@@ -273,8 +273,17 @@ fn around(at: [f64; 3], degrees: f64) -> [f64; 2] {
     [0.5 + x * cos - y * sin, 0.5 + x * sin + y * cos]
 }
 
-fn linkage(joint: u128) -> Freedom {
-    Freedom::Linkage { joint: id(joint) }
+/// The joint that places a part its loops let move.
+fn linkage(freedom: Freedom) -> Option<Uuid> {
+    match freedom {
+        Freedom::Linkage { joint, .. } => Some(joint),
+        _ => None,
+    }
+}
+
+/// Whether a drag turns a part of a loop about an axis that stays where it is.
+fn turns_in_place(freedom: Freedom) -> bool {
+    matches!(freedom, Freedom::Linkage { turns_about, .. } if turns_about.is_some())
 }
 
 #[test]
@@ -284,10 +293,12 @@ fn every_bar_of_a_four_bar_moves_and_the_ground_is_held() {
     let freedom = |part| built.freedom(id(part));
 
     assert_eq!(freedom(GROUND), Freedom::Held);
-    assert_eq!(freedom(CRANK), linkage(CRANK_JOINT));
-    assert_eq!(freedom(COUPLER), linkage(COUPLER_JOINT));
-    assert_eq!(freedom(ROCKER), linkage(ROCKER_JOINT));
-    assert_eq!(freedom(PIN), linkage(ROCKER_JOINT));
+    assert_eq!(linkage(freedom(CRANK)), Some(id(CRANK_JOINT)));
+    assert_eq!(linkage(freedom(COUPLER)), Some(id(COUPLER_JOINT)));
+    assert_eq!(linkage(freedom(ROCKER)), Some(id(ROCKER_JOINT)));
+    assert_eq!(linkage(freedom(PIN)), Some(id(ROCKER_JOINT)));
+    let in_place = [CRANK, COUPLER, ROCKER, PIN].map(|part| turns_in_place(freedom(part)));
+    assert_eq!(in_place, [true, false, true, true]);
 
     let mut writer = Writer::new();
     let written = built.write(&mut writer);
@@ -295,7 +306,7 @@ fn every_bar_of_a_four_bar_moves_and_the_ground_is_held() {
     let (reader, written) = Reader::read(&bytes).unwrap();
     let written: assembly_module::build::WrittenAssembly = written;
     let read = written.read(&reader).unwrap();
-    assert_eq!(read.freedom(id(PIN)), linkage(ROCKER_JOINT));
+    assert_eq!(linkage(read.freedom(id(PIN))), Some(id(ROCKER_JOINT)));
 }
 
 #[test]
@@ -431,7 +442,11 @@ fn a_door_turns_on_hinges_as_far_out_of_line_as_the_build_accepts() {
         f.join(CLOSING, hinge, [PIN, FLAG], [0.0, 0.0], 0.0);
         let built = f.build();
         assert_built(&built);
-        assert_eq!(built.freedom(id(CRANK)), linkage(CRANK_JOINT), "{off}");
+        assert_eq!(
+            linkage(built.freedom(id(CRANK))),
+            Some(id(CRANK_JOINT)),
+            "{off}"
+        );
 
         let grab = arm(&built, CRANK);
         let mut drag = LinkageDrag::new(&built, id(CRANK), grab).unwrap();
@@ -466,7 +481,7 @@ fn a_joint_with_an_expression_stands_still_unless_its_own_part_is_dragged() {
 
     assert_eq!(built.freedom(id(ROCKER)), Freedom::Held);
     assert_eq!(built.freedom(id(COUPLER)), Freedom::Held);
-    assert_eq!(built.freedom(id(CRANK)), linkage(CRANK_JOINT));
+    assert_eq!(linkage(built.freedom(id(CRANK))), Some(id(CRANK_JOINT)));
 
     let grab = center(&built, CRANK);
     let grab = [grab[0] + 10.0, grab[1], grab[2]];
@@ -495,7 +510,7 @@ fn an_expression_of_the_closing_joint_holds_nothing_and_stays() {
     );
     let built = f.build();
     assert_built(&built);
-    assert_eq!(built.freedom(id(ROCKER)), linkage(ROCKER_JOINT));
+    assert_eq!(linkage(built.freedom(id(ROCKER))), Some(id(ROCKER_JOINT)));
 
     let grab = arm(&built, CRANK);
     let mut drag = LinkageDrag::new(&built, id(CRANK), grab).unwrap();
@@ -548,7 +563,7 @@ fn a_part_hanging_on_a_loop_turns_on_its_own_joint() {
         panic!("the flag turns on its hinge alone");
     };
     assert_eq!(joint, id(FLAG_JOINT));
-    assert_eq!(built.freedom(id(ROCKER)), linkage(ROCKER_JOINT));
+    assert_eq!(linkage(built.freedom(id(ROCKER))), Some(id(ROCKER_JOINT)));
 }
 
 #[test]
@@ -556,7 +571,7 @@ fn a_part_the_loop_turned_on_its_own_joint_drags_from_where_it_stands() {
     let mut f = four_bar_closed_by_the_build(true);
     let start = f.build();
     assert_built(&start);
-    assert_eq!(start.freedom(id(FLAG)), linkage(FLAG_JOINT));
+    assert_eq!(linkage(start.freedom(id(FLAG))), Some(id(FLAG_JOINT)));
 
     let grab = arm(&start, FLAG);
     let mut drag = LinkageDrag::new(&start, id(FLAG), grab).unwrap();

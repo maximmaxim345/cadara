@@ -192,3 +192,102 @@ fn a_free_part_follows_the_cursor_in_the_view_plane() {
         assert!((got - want).abs() < 1e-3, "{:?}", moved.shift);
     }
 }
+
+/// A point `right` and `up` px from the origin of the view from above.
+fn px(camera: &Camera, [right, up]: [f32; 2]) -> Vec3 {
+    Vec3::new(right, up, 0.0) * camera.world_per_pixel_at(Vec3::ZERO, 800.0)
+}
+
+/// Drags a part turning about Z, seen from above, by the first of `points` through the others.
+/// Returns the drag after each of them.
+fn dragged_over(motion: PartMotion, points: &[[f32; 2]], touch: bool) -> Vec<PartDrag> {
+    let camera = camera(StandardView::Top);
+    let at = |point| screen(&camera, px(&camera, point));
+    let grab = px(&camera, points[0]);
+    let path = vec![Uuid::nil()];
+    let mut drag = PartDrag::new(path, motion, grab, &camera, bounds(), at(points[0]), touch);
+    (points[1..].iter())
+        .map(|point| {
+            drag.update(&camera, bounds(), at(*point), true);
+            drag.clone()
+        })
+        .collect()
+}
+
+/// From the right rim of a part 10 px across over its axis, once around below it and to the top.
+const ACROSS: [[f32; 2]; 5] = [
+    [5.0, 0.0],
+    [-8.0, -1.0],
+    [-20.0, 0.0],
+    [0.0, -20.0],
+    [20.0, 0.0],
+];
+
+fn assert_turned(drags: &[PartDrag], expected: &[f64]) {
+    assert_eq!(drags.len(), expected.len());
+    for (drag, expected) in drags.iter().zip(expected) {
+        let turned = drag.angle_deg;
+        assert!((turned - expected).abs() < 0.5, "{turned} for {expected}");
+    }
+}
+
+#[test]
+fn a_finger_turns_a_small_part_only_once_clear_of_its_axis() {
+    let drags = dragged_over(joint(Vector3::z(), true, false), &ACROSS, true);
+    assert_turned(&drags, &[0.0, 0.0, 90.0, 180.0]);
+}
+
+#[test]
+fn a_mouse_turns_a_small_part_from_its_first_move() {
+    let drags = dragged_over(joint(Vector3::z(), true, false), &ACROSS, false);
+    assert_turned(&drags, &[-172.9, -180.0, -90.0, 0.0]);
+}
+
+#[test]
+fn a_finger_beside_the_axis_turns_a_part_from_where_it_grabbed_it() {
+    let points = [[30.0, 0.0], [30.0, 10.0], [0.0, 30.0]];
+    let drags = dragged_over(joint(Vector3::z(), true, false), &points, true);
+    assert_turned(&drags, &[18.4, 90.0]);
+}
+
+#[test]
+fn a_finger_on_a_thin_part_seen_from_its_side_turns_it_from_its_first_move() {
+    let camera = camera(StandardView::Front);
+    let unit = camera.world_per_pixel_at(Vec3::ZERO, 800.0);
+    let grab = Vec3::NEG_Y * 10.0 * unit;
+    let path = vec![Uuid::nil()];
+    let motion = joint(Vector3::z(), true, false);
+    let press = screen(&camera, grab);
+    let mut drag = PartDrag::new(path, motion, grab, &camera, bounds(), press, true);
+    let beside = iced::Point::new(press.x + 5.0, press.y);
+    drag.update(&camera, bounds(), beside, true);
+    assert!((drag.angle_deg - 30.0).abs() < 1.0, "{}", drag.angle_deg);
+}
+
+#[test]
+fn a_finger_holds_a_linked_part_by_the_point_it_leaves_the_axis_at() {
+    let turning = |turns_about| PartMotion::Linkage {
+        joint: Uuid::nil(),
+        turns_about,
+    };
+    let about_z = Some(Isometry3::identity());
+    let camera = camera(StandardView::Top);
+    let held = |drag: &PartDrag| Vec3::from_array(drag.grabbed().map(|c| c as f32));
+    let near = |a: Vec3, b: Vec3| a.distance(b) < 0.1 * camera.world_per_pixel_at(a, 800.0);
+
+    let drags = dragged_over(turning(about_z), &ACROSS, true);
+    assert!(near(held(&drags[0]), px(&camera, ACROSS[0])));
+    assert_eq!(drags[0].sight(), None, "on the axis nothing moves");
+    for drag in &drags[1..] {
+        assert!(near(held(drag), px(&camera, ACROSS[2])));
+        assert!(drag.sight().is_some());
+    }
+
+    // A mouse, and a part the loop carries along, pull by the point they grabbed.
+    for (motion, touch) in [(turning(about_z), false), (turning(None), true)] {
+        for drag in dragged_over(motion, &ACROSS, touch) {
+            assert!(near(held(&drag), px(&camera, ACROSS[0])));
+            assert!(drag.sight().is_some());
+        }
+    }
+}

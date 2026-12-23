@@ -13,6 +13,7 @@ use super::outbox::ViewRequest;
 use super::picking::{screen_ray, Ray};
 use super::sketch_picks::to_screen;
 use super::state::ModelingViewportState;
+use super::turn_start::finger_on_axis;
 use glam::{Quat, Vec3};
 use model_mesh::rich_mesh::{point, RichMesh};
 use modeling_module::number::{Number, Unit};
@@ -320,6 +321,21 @@ impl ValueHandle {
         }
     }
 
+    /// The point of the axis an arc or count knob turns about beside the knob, `None` for a length.
+    fn hub(&self) -> Option<Vec3> {
+        let (HandleShape::Arc {
+            center, axis, from, ..
+        }
+        | HandleShape::Steps {
+            center, axis, from, ..
+        }) = self.shape
+        else {
+            return None;
+        };
+        let axis = axis.try_normalize()?;
+        Some(center + axis * axis.dot(from - center))
+    }
+
     /// How an arrow or knob runs on screen at its value, `None` for an arc or where the view gives it no length.
     fn travel(&self, camera: &Camera, bounds: iced::Rectangle) -> Option<Travel> {
         let (HandleShape::Arrow { direction, .. } | HandleShape::Knob { direction, .. }) =
@@ -468,6 +484,8 @@ pub struct ValueDrag {
     moved: bool,
     /// Degrees turned since the press, unsnapped and without wrapping.
     turned: f64,
+    /// A finger that pressed near the axis of an arc or count knob has not left it yet.
+    on_axis: bool,
     /// The step the zoom allowed when the drag started, see [`ValueHandle::floor`].
     floor: f64,
     /// The step the value snapped to last, `None` while it moves without snapping.
@@ -492,12 +510,15 @@ impl ValueDrag {
             .travel(camera, bounds)
             .filter(|_| touch && handle.number.unit() == Unit::Millimeter)
             .map(|travel| (cursor, travel));
+        let on_axis =
+            touch && (handle.hub()).is_some_and(|hub| finger_on_axis(camera, bounds, hub, cursor));
         Self {
             handle,
             press: screen_ray(camera, cursor, bounds),
             value: handle.value,
             moved: false,
             turned: 0.0,
+            on_axis,
             floor,
             step: Some(handle.step_at(handle.value, floor)),
             touch,
@@ -516,6 +537,14 @@ impl ValueDrag {
         previous: Option<ValueDragged>,
     ) -> Option<ValueDragged> {
         let ray = screen_ray(camera, cursor, bounds);
+        if self.on_axis {
+            let hub = self.handle.hub()?;
+            if finger_on_axis(camera, bounds, hub, cursor) {
+                return None;
+            }
+            // The turn counts from where the finger leaves the axis.
+            (self.on_axis, self.press) = (false, ray);
+        }
         let start = self.handle.value;
         let raw = match self.handle.shape {
             HandleShape::Arrow { .. } | HandleShape::Knob { .. } if self.finger.is_some() => {

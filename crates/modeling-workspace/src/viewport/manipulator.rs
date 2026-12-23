@@ -7,6 +7,7 @@ use super::outbox::ViewRequest;
 use super::picking::{screen_ray, Ray};
 use super::sketch_picks::to_screen;
 use super::state::ModelingViewportState;
+use super::turn_start::finger_on_axis;
 use glam::Vec3;
 use modeling_module::placement::Placement;
 use nalgebra::{UnitQuaternion, Vector3};
@@ -92,6 +93,8 @@ pub struct Drag {
     moved: bool,
     /// Ring angle of the previous update, unsnapped and without wrapping.
     turned: f64,
+    /// A finger that pressed near the axis of a ring has not left it yet.
+    on_axis: bool,
     /// Rotation of the previous update.
     rotation: [f64; 3],
 }
@@ -234,7 +237,19 @@ impl Drag {
             value: 0.0,
             moved: false,
             turned: 0.0,
+            on_axis: false,
             rotation: manipulator.placement.rotation_deg,
+        }
+    }
+
+    /// The drag of a finger that pressed at `cursor`, which turns a ring only once clear of its axis.
+    #[must_use]
+    pub fn by_finger(self, camera: &Camera, bounds: iced::Rectangle, cursor: iced::Point) -> Self {
+        let center = origin(self.pivot, &self.start, self.axes);
+        Self {
+            on_axis: matches!(self.handle, Handle::Ring(_))
+                && finger_on_axis(camera, bounds, center, cursor),
+            ..self
         }
     }
 
@@ -250,6 +265,13 @@ impl Drag {
     ) -> Option<Moved> {
         let ray = screen_ray(camera, cursor, bounds);
         let at = origin(self.pivot, &self.start, self.axes);
+        if self.on_axis {
+            if finger_on_axis(camera, bounds, at, cursor) {
+                return None;
+            }
+            // The turn counts from where the finger leaves the axis.
+            (self.on_axis, self.press) = (false, ray);
+        }
         let mut placement = self.start;
         match self.handle {
             Handle::Arrow(i) => {
@@ -370,7 +392,7 @@ fn rotated(start: &Placement, axis: usize, angle: f64, near: [f64; 3]) -> [f64; 
 pub(super) fn grab_manipulator(
     state: &mut ModelingViewportState,
     bounds: iced::Rectangle,
-    grab_px: f32,
+    touch: bool,
 ) -> bool {
     let Some(manipulator) = state.inbox.manipulator else {
         return false;
@@ -382,18 +404,18 @@ pub(super) fn grab_manipulator(
         bounds,
         &manipulator,
         cursor,
-        grab_px,
+        state.grab_px(touch),
         scale,
     ) else {
         return false;
     };
-    state.tools.manipulator_drag = Some(Drag::new(
-        handle,
-        &manipulator,
-        &state.view.camera,
-        bounds,
-        cursor,
-    ));
+    let camera = &state.view.camera;
+    let drag = Drag::new(handle, &manipulator, camera, bounds, cursor);
+    state.tools.manipulator_drag = Some(if touch {
+        drag.by_finger(camera, bounds, cursor)
+    } else {
+        drag
+    });
     // The press belongs to the manipulator, so its release neither picks nor pans.
     state.view.press_position = None;
     state.view.dragging = false;

@@ -69,6 +69,9 @@ fn same_start(a: &PartMotion, b: &PartMotion) -> bool {
             (joint, turns, slides, angle_deg, offset)
                 == (other, other_turns, other_slides, other_angle, other_offset)
         }
+        (PartMotion::Linkage { joint, .. }, PartMotion::Linkage { joint: other, .. }) => {
+            joint == other
+        }
         _ => a == b,
     }
 }
@@ -194,7 +197,10 @@ impl Motions<'_, '_> {
             Freedom::Free { .. } if path.len() > 1 => None,
             Freedom::Held => None,
             Freedom::Free { root } => Some(PartMotion::Free { root }),
-            Freedom::Linkage { joint } => Some(PartMotion::Linkage { joint }),
+            Freedom::Linkage { joint, turns_about } => Some(PartMotion::Linkage {
+                joint,
+                turns_about: turns_about.map(|axis| around.placement * axis),
+            }),
             Freedom::Joint {
                 joint,
                 axis,
@@ -678,7 +684,7 @@ impl AssemblyWorkspace {
                 let offset = slides.then_some((drag.offset, offset_range));
                 joint_label(angle, offset)
             }
-            PartMotion::Linkage { joint } => {
+            PartMotion::Linkage { joint, .. } => {
                 if let Some(waits) = self.linkage_waits() {
                     return Some(waits);
                 }

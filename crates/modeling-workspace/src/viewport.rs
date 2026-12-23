@@ -40,6 +40,7 @@ pub mod sketch_mode;
 pub mod sketch_overlay;
 pub mod sketch_picks;
 pub mod state;
+pub mod turn_start;
 pub mod value_handle;
 
 /// The WGSL modules the viewport hands to wgpu on every device, by label, glued as the app

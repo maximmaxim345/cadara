@@ -513,7 +513,7 @@ impl AssemblyWorkspace {
                 state.inbox.part_motions.len(),
                 (state.tools.part_drag.as_ref())
                     .and_then(|d| match d.motion {
-                        PartMotion::Linkage { joint } => self.linkage_value(joint),
+                        PartMotion::Linkage { joint, .. } => self.linkage_value(joint),
                         _ => None,
                     })
                     .map(|own| (own.joint, own.angle_deg, own.offset)),

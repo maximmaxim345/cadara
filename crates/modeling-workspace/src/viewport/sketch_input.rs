@@ -53,7 +53,7 @@ pub(super) fn start_drag(
     state.tools.value_handle_hover = false;
     if !in_sketch_mode
         && state.inbox.pick_mode != PickMode::Calibrate
-        && (grab_manipulator(state, bounds, state.grab_px(touch))
+        && (grab_manipulator(state, bounds, touch)
             || grab_joint_handle(state, bounds, touch)
             || grab_value_handle(state, bounds, state.grab_px(touch), touch))
     {

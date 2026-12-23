@@ -374,7 +374,7 @@ impl AssemblyWorkspace {
                 turns,
                 slides,
             } => (joint, Some(axis), turns, slides),
-            Freedom::Linkage { joint } => {
+            Freedom::Linkage { joint, .. } => {
                 let kind = of(joint).and_then(|at| Some(at.joint()?.kind));
                 let axis = kind.and_then(|_| around.built.joint_axis(joint));
                 let free = |frees: fn(JointKind) -> bool| kind.is_some_and(frees);

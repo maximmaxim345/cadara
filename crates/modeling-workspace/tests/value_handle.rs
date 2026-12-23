@@ -499,3 +499,32 @@ fn a_count_dragged_far_below_two_in_one_move_stops_at_two() {
     let (_, value) = drag_to(&camera, handle, -3.0, false);
     assert_eq!(value, Some(2.0));
 }
+
+#[test]
+fn a_finger_turns_a_small_arc_only_once_clear_of_its_axis() {
+    let mut camera = iso();
+    camera.set_view(StandardView::Top);
+    let unit = camera.world_per_pixel_at(Vec3::ZERO, bounds().height);
+    let at = |right: f32, up: f32| screen(&camera, Vec3::new(right, up, 0.0) * unit);
+    let handle = ValueHandle {
+        target: HandleTarget::Step(Uuid::nil()),
+        number: Number::Angle,
+        value: 135.0,
+        shape: HandleShape::Arc {
+            center: Vec3::ZERO,
+            axis: Vec3::Z,
+            from: Vec3::NEG_Y * 5.0 * unit,
+            both_ways: false,
+            range: [-360.0, 360.0],
+        },
+    };
+    let turned = |touch| {
+        let mut drag = ValueDrag::new(handle, &camera, bounds(), at(5.0, 0.0), touch);
+        [(-8.0, -1.0), (-20.0, 0.0), (0.0, -20.0)].map(|(right, up)| {
+            let _ = drag.update(&camera, bounds(), at(right, up), false, None);
+            drag.value
+        })
+    };
+    assert_eq!(turned(true), [135.0, 135.0, 225.0]);
+    assert_eq!(turned(false), [-45.0, -45.0, 45.0]);
+}
