@@ -38,6 +38,17 @@ fn a_closed_curve_makes_a_solid_with_one_side() {
         .unwrap();
     assert!(solid.is_valid());
     assert_eq!(solid.faces().count(), 3);
+    // Four cubic pieces enclose a little more than the circle they follow.
+    let (k, h) = (0.552_284_749_830_793_4_f64, 2.0);
+    let quarter = 0.5 + (0.6 * k) - (0.15 * k * k);
+    let volume = 4.0 * quarter * h;
+    assert!(
+        (solid.volume() / volume - 1.0).abs() < 1e-9,
+        "{} {volume}",
+        solid.volume()
+    );
+    let (centroid, _) = solid.centroid_and_volume().unwrap();
+    assert!(centroid[0].abs() < 1e-9 && (centroid[2] - 1.0).abs() < 1e-9);
 }
 
 #[wasm_bindgen_test(unsupported = test)]
