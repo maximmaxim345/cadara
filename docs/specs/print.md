@@ -4,7 +4,8 @@ Scope: the Print dialog of a Part and an Assembly, which lays the parts flat
 on the plate of a 3D printer and hands them to a slicer. How its file is
 made, stopped and announced is `export.md`, "While an export runs". Laying
 and arranging is `crates/model-io/src/print.rs`, the dialog
-`crates/workspace-kit/src/export/print.rs`.
+`crates/workspace-kit/src/export/print.rs`, which bodies stay together
+`crates/model-io/src/interlock.rs`.
 
 ## What the user does
 
@@ -32,9 +33,10 @@ a time.
 - With more than one part the dialog lists them as Export does, with the
   same rules for which start checked ("Choosing parts" there). Resting the
   pointer on a row highlights the part in the picture and in the view.
-- Every body lies on its own and is one object in the file. A placed part
-  with three bodies, or a placed sub-assembly, comes out as its bodies side
-  by side: printed as placed they would fuse where they touch.
+- Every body lies on its own and is one object in the file, except the ones
+  under "Bodies that stay together". A placed part with three bodies, or a
+  placed sub-assembly, comes out as its bodies side by side: printed as
+  placed they would fuse where they touch.
 - A placed part prints with the overrides of its placement.
 - While a changed model builds, the last parts stay in the picture and the
   button is greyed: "The model is still building." The picture keeps where
@@ -43,6 +45,65 @@ a time.
   says "Lid can't be meshed, so it is left out of the print." and, when no
   checked one is left, "None of the checked parts can be printed." Only
   checked parts are looked at.
+
+## Bodies that stay together
+
+- Bodies of one part that no straight pull takes apart are one piece: a hinge
+  with its captive pin, a ball in its socket, a chain. The piece is laid
+  down, turned and moved as a whole. Any of its faces can go down, and the
+  last one clicked counts for all of it.
+- A box and its lid, a bolt in a hole, a hinge whose pin slides out and a
+  frame of legs and rails come apart and lie side by side, also when several
+  bodies have to leave together.
+- A line under the picture names each piece ("Kept together: Pin, Leaf") with
+  `Lay apart` beside it, which lays its bodies side by side. The line then
+  says "Laid apart: Pin, Leaf" and has `Keep together`. With more than three
+  pieces one line speaks for all ("Kept together: 12 pieces").
+- The choice belongs to the bodies: it lasts while the dialog is open, also
+  while one of them is unchecked. The last choice made for any body of a piece
+  counts for all of it, so a body checked later changes nothing. A body whose
+  shape an Undo or Redo changes loses its choice.
+- `Lay apart` is the way out where the shape can't tell what was meant:
+  - A lid that snaps in lies closed on its box, like any part held for good.
+  - A button or a bolt put in from the inside takes two moves to come out, so
+    it counts as held.
+  - Bodies modeled into each other are one piece, since nothing comes out of
+    what it is inside of.
+- A screw and its nut lie apart, although no pull takes them out of each
+  other. Two bodies that hold each other where one of them has a face that is
+  neither flat nor round, like the flank of a thread, may turn out of each
+  other, so they are not taken for one piece. What holds other bodies of the
+  same part stays together.
+- Only checked bodies count. With the pin of a hinge unchecked its leaves may
+  come apart.
+- Bodies of different placed parts never stay together.
+- When it would take too long to tell, the pieces found by then stay, the
+  other bodies lie apart, and the dialog says "Some bodies of Lamp could not
+  be checked for holding each other, so they lie apart." In a Part it says
+  "Some parts".
+- In the file a piece is one object that holds its bodies with their names,
+  as an export writes it (`export.md`, "What a 3MF keeps together"). It is
+  named after its bodies, in an Assembly after the placed part.
+
+How it is found:
+
+- Only bodies whose boxes reach into each other are looked at. They are pulled
+  along the part's own axes, the axes of the round faces where two bodies meet
+  and the directions the largest flat faces there look at, 12 directions at
+  most. When the bodies together have more round axes than that, every two of
+  them are pulled along their own first, so a chain along an arc is one piece.
+  What stays unsure then counts as not checked.
+- In each direction a body is blocked by the ones over it. Bodies that block
+  each other in a circle can only move as one, and everything else comes away
+  from them. What is left together is looked at again in every direction,
+  until none takes it apart.
+- Less than 0.05 mm in the way does not block. Something in the way that is
+  smaller than about a hundredth of the area two bodies share may be missed,
+  so those come apart.
+- A way out in any other direction is not found, so those bodies stay
+  together.
+- The limit is one for all bodies of a part and about 0.2 s. It counts work
+  and not time, so a part prints the same everywhere.
 
 ## Which side goes down
 
@@ -139,7 +200,8 @@ Lamp.3mf. Open it in your slicer."
 
 ## The file
 
-- 3MF, in millimeters as the file says, one object per body with its name.
+- 3MF, in millimeters as the file says, one object per body with its name,
+  or per piece of bodies that stay together.
   Two bodies of one name keep it. Refinement is Medium, as Export starts
   with. No colors.
 - Its origin is the front left corner of the plate, as 3MF asks, and the
@@ -165,8 +227,16 @@ Lamp.3mf. Open it in your slicer."
 - **A side counts by its area, a stand by what it spans.** The largest area
   sticks best and prints without supports. Whether it stands depends on
   where its outermost points are.
-- **Every body is one object.** The program that slices can then move, drop
-  or repeat each.
+- **Every body is one object unless others hold it.** The program that slices
+  can then move, drop or repeat each. Bodies that hold each other can't be
+  put together after printing, so laid apart they are worth nothing.
+- **A snap lid lies closed until `Lay apart`.** Its bead lies under the ridge
+  of the box as a captive pin lies under its head, so the shape can't tell
+  the two apart. Bodies wrongly laid apart are found out after hours of
+  printing, a closed box is seen in the picture.
+- **Print pulls, Export only compares boxes.** Export keeps every body where
+  it is, so joining a box and its lid costs a click in the slicer. Print
+  would leave the lid on the box, printed closed.
 - **The folder `prints` rather than a temporary one.** Slicers offer the
   folder of the opened file for the G-code, and some run in a sandbox that
   sees no temporary folder of the system.

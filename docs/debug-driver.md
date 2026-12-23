@@ -1054,7 +1054,9 @@ They work the same in an Assembly tab, which exports its instances in place.
 
 `msg print` opens the Print dialog and `msg cancel` closes it. In it
 `msg printface:<body>:<face>` puts a face down like a click in the picture,
-`msg printflat` presses `Lay flat`, `msg printsize:<width|depth|height>:<text>`
+`msg printflat` presses `Lay flat`, `msg printapart:<bodies>` and
+`msg printtogether:<bodies>` lay bodies that hold each other side by side or
+as one again (`printapart:0,1`), `msg printsize:<width|depth|height>:<text>`
 types a size and `msg printtyped` leaves the field, `msg printsizes` and
 `msg printsizes:hide` show and hide the common sizes, `msg exportpart:<n>`
 and `msg exportparts:<all|none>` check parts, and `msg printopen` presses
@@ -1064,7 +1066,10 @@ without the file picker, without a path like `Forget`. Under the driver the
 system's program is never started: there is none until
 `msg printsystem:<path>` names a program that stands in for it. `dump` logs the printer, how each body lies
 (`debug dump print body: "Part 1" down=Some(4) chosen=false size=60 x 40 x 8
-at=72.5, 87.5 ...`, `flat` its flat faces) and every warning.
+at=72.5, 87.5 ...`, `flat` its flat faces, and `in` the piece of a body that
+others hold, whose size and place the line then gives), what holds each other
+(`debug dump print held: Kept together: Pin, Leaf bodies=[0, 1]`) and every
+warning.
 
 ## History
 

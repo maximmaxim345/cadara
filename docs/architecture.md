@@ -1296,7 +1296,8 @@ through the parts (`overlay_layer/ghosts.rs`).
   choices and saves. Print is the same dialog with a `Print`
   (`export/print.rs`): it holds the bodies with the side each lies on, read
   from the triangles the view made (`Printable`, `crates/model-io/src/print.rs`,
-  which also picks sides and arranges the plate), draws them in software on a
+  which also picks sides and arranges the plate), lays the ones as one that
+  no straight pull takes apart (`crates/model-io/src/interlock.rs`), draws them in software on a
   canvas whose pixels know their face (`export/picture.rs`) and hands the
   file to a program (`export/slicer.rs`). `export/files.rs` names the files of an export per part
   and writes them into a folder, or into one zip on the web. The STL, 3MF and
