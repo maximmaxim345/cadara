@@ -13,6 +13,7 @@
 //! its record file to exist before it compiles, `{}` will do. The copy of a baseline
 //! that `tests/upgrade.rs` upgraded is checked the same way.
 
+use annotations::AnnotationsModule;
 use assembly_module::AssemblyModule;
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
 use modeling_module::ModelingModule;
@@ -254,8 +255,13 @@ fn replay(log: &[u8]) -> Replay {
                         replay.fields(&persistent, setup.persistent),
                         replay.part(&user, Value::Null),
                     )
+                } else if let Some(comments) = view.open_data_by_id::<AnnotationsModule>(*data) {
+                    (
+                        replay.fields(&persistent, comments.persistent),
+                        replay.part(&user, Value::Null),
+                    )
                 } else {
-                    panic!("{name} is neither a part, an assembly nor a render setup");
+                    panic!("{name} is neither a part, an assembly, a render setup nor comments");
                 };
             let entry = serde_json::json!({
                 "data": data.uuid(),
@@ -404,6 +410,7 @@ macro_rules! baselines {
 
 baselines! {
     coil: "coil",
+    comments: "comments",
     drybox: "Drybox",
     drybox_1: "Drybox-1",
     door_on_two_hinges: "door-on-two-hinges",

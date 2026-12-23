@@ -1,0 +1,265 @@
+//! Comments on the app's own kinds through the core crates: what a save, a reload, a `.cadara`
+//! archive, a copy of the document and an older build do with them, and that they build nothing
+//! (`docs/specs/comments.md` sections 2 and 3).
+
+#[path = "common/outside_tool.rs"]
+mod outside_tool;
+
+use annotations::{
+    annotations, annotations_id, Annotations, AnnotationsChange, Comment, PartPins, Pin, PinState,
+    Siblings, Target,
+};
+use model_cache::ModelCache;
+use modeling_module::session_data::{Rollback, ShownSession};
+use modeling_module::ModelingModule;
+use occara::geom::Point;
+use occara::shape::{Shape, Vertex};
+use outside_tool::{archive, bracket, built, deepen, open, DEEPENED};
+use project::fixed::{ANNOTATIONS, ANNOTATIONS_MODULE};
+use project::{DataId, DocumentId, ModuleRegistry, Project};
+use std::collections::BTreeSet;
+use std::sync::Arc;
+use uuid::Uuid;
+
+const THREAD: Uuid = Uuid::from_u128(1000);
+
+fn document_of(project: &Project, part: DataId) -> DocumentId {
+    let view = project.create_view(&modules::registry()).unwrap();
+    view.owner_of(part).unwrap()
+}
+
+fn comments(project: &Project, document: DocumentId) -> Annotations {
+    let view = project.create_view(&modules::registry()).unwrap();
+    annotations(&view, document).cloned().unwrap_or_default()
+}
+
+fn write(project: &mut Project, document: DocumentId, change: AnnotationsChange) {
+    annotations::write_change(project, &modules::registry(), document, change).unwrap();
+}
+
+fn comment(project: &Project, text: &str) -> Comment {
+    Comment::new(project.user(), 1_766_500_000_000, text.into())
+}
+
+/// The bracket of the outside tool with a comment on the top of its Extrude, 10 mm up.
+fn commented() -> (Project, DocumentId, DataId) {
+    let (mut project, part) = bracket();
+    let document = document_of(&project, part);
+    let at = [55.0, 6.0, 10.0];
+    let model = built(&project, part);
+    let point = Shape::from_vertex(&Vertex::from_point(&Point::new(at[0], at[1], at[2])));
+    let top = model
+        .shape
+        .faces()
+        .map(|face| Shape::from_face(&face))
+        .find(|face| face.distance(&point).is_some_and(|d| d.value < 1e-6))
+        .unwrap();
+    let on = Box::new(model.names.reference(&top, &model.shape).unwrap());
+    let comment = comment(&project, "Too thin for an M6 screw");
+    let pin = Pin {
+        data: part,
+        on: Target::Item {
+            instance: None,
+            on,
+            at,
+            numbered: Siblings::default(),
+            holes: Siblings::default(),
+            copies: Vec::new(),
+        },
+    };
+    write(
+        &mut project,
+        document,
+        AnnotationsChange::AddThread {
+            thread: THREAD,
+            pin,
+            comment,
+        },
+    );
+    (project, document, part)
+}
+
+/// How high the comment of `document` sits on its face.
+fn height(project: &Project, document: DocumentId) -> f64 {
+    let view = project.create_view(&modules::registry()).unwrap();
+    let pin = &annotations(&view, document)
+        .unwrap()
+        .thread(THREAD)
+        .unwrap()
+        .pin;
+    let part = view.open_data_by_id::<ModelingModule>(pin.data).unwrap();
+    let model = built(project, pin.data);
+    let shown = ShownSession {
+        draft: None,
+        rollback: Rollback::End,
+        hidden_parts: &BTreeSet::new(),
+        handle_drag: false,
+    };
+    match PartPins::new(part.persistent, &model, shown).state(pin) {
+        PinState::Found { at } => at[2],
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn comments_survive_a_reload_and_a_cadara_archive() {
+    let (project, document, _) = commented();
+    let reg = modules::registry();
+    let saved = comments(&project, document);
+    assert_eq!(saved.threads().count(), 1);
+    let reloaded = Project::from_bytes(&project.to_bytes(&reg).unwrap(), &reg).unwrap();
+    let imported = open(&archive(&project));
+    for project in [reloaded, imported] {
+        assert_eq!(comments(&project, document), saved);
+        assert_eq!(
+            annotations_id(&project.create_view(&reg).unwrap(), document),
+            Some(project.fixed_id(Some(document), ANNOTATIONS))
+        );
+    }
+}
+
+#[test]
+fn a_copy_of_the_document_has_the_comments_pinned_to_its_own_part() {
+    let (mut project, document, part) = commented();
+    let reg = modules::registry();
+    let copy = project
+        .duplicate_document(document, "/Bracket (2)".try_into().unwrap(), &reg)
+        .unwrap();
+    let view = project.create_view(&reg).unwrap();
+    assert_eq!(
+        annotations_id(&view, copy),
+        Some(project.fixed_id(Some(copy), ANNOTATIONS))
+    );
+    let copied = comments(&project, copy);
+    let thread = copied.thread(THREAD).unwrap();
+    assert_eq!(thread.pin.data, view.open_document(copy).unwrap().primary());
+
+    deepen(&mut project, part);
+    assert!((height(&project, document) - DEEPENED).abs() < 1e-6);
+    assert!((height(&project, copy) - 10.0).abs() < 1e-6);
+    write(&mut project, copy, thread.resolve());
+    assert!(!comments(&project, document)
+        .thread(THREAD)
+        .unwrap()
+        .is_resolved());
+}
+
+/// The registry of a build from before comments.
+fn older() -> ModuleRegistry {
+    let mut reg = ModuleRegistry::new();
+    reg.register::<ModelingModule>();
+    reg.register_references::<assembly_module::AssemblyModule>();
+    render_setup::register(&mut reg);
+    reg
+}
+
+#[test]
+fn a_build_without_comments_refuses_a_project_holding_one_and_reads_every_other() {
+    let reg = modules::registry();
+    let (without, _) = bracket();
+    let bytes = without.to_bytes(&reg).unwrap();
+    assert_eq!(
+        bytes,
+        without.to_bytes(&older()).unwrap(),
+        "a project without comments saves as before"
+    );
+    assert!(Project::from_bytes(&bytes, &older()).is_ok());
+
+    let (project, ..) = commented();
+    let refused = Project::from_bytes(&project.to_bytes(&reg).unwrap(), &older()).unwrap_err();
+    assert!(
+        matches!(
+            refused,
+            project::FromBytesError::Version(project::VersionError::Unknown(module))
+                if module == ANNOTATIONS_MODULE
+        ),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn writing_comments_builds_nothing_and_marks_nothing_on_the_timeline() {
+    let (mut project, part) = bracket();
+    let document = document_of(&project, part);
+    let reg = modules::registry();
+    let cache = ModelCache::new(modules::kinds());
+    let model = |project: &Project| {
+        let view = Arc::new(project.create_view(&reg).unwrap());
+        cache.built(&view, part).unwrap()
+    };
+    let before = model(&project);
+    let marks = project.history(&reg).unwrap().marks(part).len();
+    let whole = Pin {
+        data: part,
+        on: Target::Whole,
+    };
+    let first = comment(&project, "Which screw is this for?");
+    let answer = comment(&project, "M6");
+    let changes = [
+        AnnotationsChange::AddThread {
+            thread: THREAD,
+            pin: whole.clone(),
+            comment: first.clone(),
+        },
+        AnnotationsChange::Answer {
+            thread: THREAD,
+            comment: answer.clone(),
+        },
+        AnnotationsChange::EditText {
+            thread: THREAD,
+            comment: answer.id,
+            text: "M6, 20 mm long".into(),
+        },
+        AnnotationsChange::SetPin {
+            thread: THREAD,
+            pin: whole,
+        },
+        AnnotationsChange::Resolve {
+            thread: THREAD,
+            settles: BTreeSet::from([first.id, answer.id]),
+        },
+        AnnotationsChange::Reopen { thread: THREAD },
+        AnnotationsChange::DeleteComment {
+            thread: THREAD,
+            comment: answer.id,
+        },
+    ];
+    for change in changes {
+        let what = format!("{change:?}");
+        write(&mut project, document, change);
+        assert!(Arc::ptr_eq(&model(&project), &before), "{what} built it");
+        assert_eq!(
+            project.history(&reg).unwrap().marks(part).len(),
+            marks,
+            "{what}"
+        );
+    }
+}
+
+#[test]
+fn every_baseline_but_the_one_saved_with_comments_opens_without_any() {
+    let reg = modules::registry();
+    let dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../cadara/tests/data/baselines"
+    );
+    let mut opened = 0;
+    for file in std::fs::read_dir(dir).unwrap() {
+        let path = file.unwrap().path();
+        if path.extension().is_none_or(|e| e != "cadara") {
+            continue;
+        }
+        let unpacked = storage::files::unarchive_project(&std::fs::read(&path).unwrap()).unwrap();
+        let project = Project::from_bytes(&unpacked.project_file, &reg).unwrap();
+        let view = project.create_view(&reg).unwrap();
+        let commented = view
+            .data_ids()
+            .filter(|id| view.module_of(*id) == Some(ANNOTATIONS_MODULE))
+            .count();
+        let with_comments = path.file_stem().is_some_and(|stem| stem == "comments");
+        // A part, the assembly and the copy of the part.
+        assert_eq!(commented, if with_comments { 3 } else { 0 }, "{path:?}");
+        opened += 1;
+    }
+    assert!(opened > 0, "no baseline found");
+}

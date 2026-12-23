@@ -3,6 +3,7 @@
 //! natively and on the web, whether the copies are made from the start to the tip, back again or
 //! in jumps, so each starts from snapshots that copies at other points left.
 
+use annotations::AnnotationsModule;
 use assembly_module::AssemblyModule;
 use modeling_module::ModelingModule;
 use module::Module;
@@ -34,18 +35,20 @@ fn same(a: &ProjectView, b: &ProjectView) -> bool {
                 view.open_data_by_id::<ModelingModule>(*id).is_some()
                     || view.open_data_by_id::<AssemblyModule>(*id).is_some()
                     || view.open_data_by_id::<RenderSetupModule>(*id).is_some()
+                    || view.open_data_by_id::<AnnotationsModule>(*id).is_some()
             })
         })
     };
     assert!(
         only_known_modules(a) && only_known_modules(b),
-        "every data is a part, an assembly or a render setup"
+        "every data is a part, an assembly, a render setup or comments"
     );
     a.folders() == b.folders()
         && documents(a) == documents(b)
         && data_of::<ModelingModule>(a) == data_of::<ModelingModule>(b)
         && data_of::<AssemblyModule>(a) == data_of::<AssemblyModule>(b)
         && data_of::<RenderSetupModule>(a) == data_of::<RenderSetupModule>(b)
+        && data_of::<AnnotationsModule>(a) == data_of::<AnnotationsModule>(b)
 }
 
 fn check(name: &str, archive: &[u8]) {
@@ -157,6 +160,7 @@ macro_rules! baselines {
 
 baselines! {
     coil: "coil",
+    comments: "comments",
     drybox: "Drybox",
     drybox_1: "Drybox-1",
     door_on_two_hinges: "door-on-two-hinges",
