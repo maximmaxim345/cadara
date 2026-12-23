@@ -5,7 +5,7 @@ use iced::advanced::renderer::Headless;
 use iced::advanced::widget::Tree;
 use iced::advanced::{clipboard, layout, mouse, Layout, Shell};
 use iced::time::Instant;
-use iced::widget::{button, column, container, row, scrollable, space, text};
+use iced::widget::{button, column, container, row, scrollable, space, stack, text};
 use iced::{window, Element, Event, Font, Pixels, Rectangle, Size};
 
 const WINDOW: Size = Size::new(400.0, 300.0);
@@ -102,6 +102,20 @@ fn a_tool_is_looked_for_among_the_tools_alone() {
     let at = bounds(0.0, 40.0, 60.0, 40.0);
     assert_eq!(told_of(page.into(), tool()), [Pointed::Found(at)]);
     assert_eq!(told_of(button().into(), tool()), [Pointed::Missing]);
+}
+
+#[test]
+fn a_button_is_found_before_a_field_of_the_same_name_in_its_dialog() {
+    let segment = || button(text("Angle")).width(60).height(40);
+    let field = || container(text("Angle")).width(200).height(30);
+    let dialog = container(column![segment(), field()]).width(200);
+    let page = container(dialog).width(WINDOW.width).height(WINDOW.height);
+    assert_eq!(found(page.into(), "Angle"), bounds(0.0, 0.0, 60.0, 40.0));
+    // Of two layers the one on top counts.
+    let layer = |content| container(content).width(WINDOW.width).height(WINDOW.height);
+    let below = layer(container(segment()).width(80));
+    let page = stack![below, layer(field())];
+    assert_eq!(found(page.into(), "Angle"), bounds(0.0, 0.0, 200.0, 30.0));
 }
 
 #[test]

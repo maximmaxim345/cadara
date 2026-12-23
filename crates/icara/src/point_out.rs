@@ -89,6 +89,15 @@ struct Hit {
     /// It lies among the names the user gives.
     user_named: bool,
     scrolls: Vec<Scroll>,
+    /// The boxes around it that are smaller than the page, by their place among those met.
+    panels: Vec<usize>,
+}
+
+impl Hit {
+    /// Whether one panel holds both, such as a dialog.
+    fn shares_panel(&self, other: &Self) -> bool {
+        self.panels.iter().any(|panel| other.panels.contains(panel))
+    }
 }
 
 /// What a container's text is.
@@ -109,6 +118,11 @@ struct Find<'w> {
     next: Option<Scroll>,
     /// The boxes around what is visited.
     boxes: Vec<Rectangle>,
+    /// Those of them smaller than the page, by their place among the boxes met.
+    panels: Vec<usize>,
+    boxes_met: usize,
+    /// The size of the page, which its layers have too.
+    page: Option<Size>,
     last: Option<(Rectangle, Mark)>,
     /// What is visited lies among the names the user gives.
     user_names: bool,
@@ -119,7 +133,8 @@ struct Find<'w> {
 
 impl<'w> Find<'w> {
     /// The control the page shows for `wanted`: one the app names before one the user does, one
-    /// in view before one scrolled out of it, and the topmost of those.
+    /// in view before one scrolled out of it, and the topmost of those, where a button comes
+    /// before a field named like it in the same dialog.
     fn on(content: &mut dyn FnMut(&mut dyn Operation), wanted: &'w PointOut) -> Option<Hit> {
         let mut find = Self {
             wanted,
@@ -127,6 +142,9 @@ impl<'w> Find<'w> {
             met: 0,
             next: None,
             boxes: Vec::new(),
+            panels: Vec::new(),
+            boxes_met: 0,
+            page: None,
             last: None,
             user_names: false,
             tools: false,
@@ -136,8 +154,11 @@ impl<'w> Find<'w> {
         let labels: BTreeSet<_> = find.hits.iter().map(|hit| hit.label).collect();
         let turn = wanted.turn.checked_rem(labels.len())?;
         let label = labels.into_iter().nth(turn)?;
-        let hits = find.hits.into_iter().filter(|hit| hit.label == label);
-        hits.max_by_key(|hit| (!hit.user_named, hit.shown))
+        let hits = || find.hits.iter().filter(|hit| hit.label == label);
+        let rank = |hit: &&Hit| (!hit.user_named, hit.shown);
+        let topmost = hits().max_by_key(rank)?;
+        let beside = |hit: &&Hit| rank(hit) == rank(&topmost) && hit.shares_panel(topmost);
+        Some(hits().find(beside).unwrap_or(topmost).clone())
     }
 
     /// The box of the control whose label lies at `label`.
@@ -189,8 +210,17 @@ impl Operation for Find<'_> {
         self.user_names |= mark == Some(Mark::UserNames);
         self.tools |= mark == Some(Mark::Tools);
         self.scrolls.extend(inner);
-        self.boxes.extend(around.map(|(bounds, _)| bounds));
+        let panels = self.panels.len();
+        if let Some((bounds, _)) = around {
+            self.boxes.push(bounds);
+            self.boxes_met += 1;
+            let size = bounds.size();
+            if *self.page.get_or_insert(size) != size {
+                self.panels.push(self.boxes_met);
+            }
+        }
         operate(self);
+        self.panels.truncate(panels);
         (self.user_names, self.tools) = (user_names, tools);
         if around.is_some() {
             self.boxes.pop();
@@ -250,6 +280,7 @@ impl Operation for Find<'_> {
             shown: seen.is_some_and(|seen| seen.area() >= control.area() * 0.9),
             user_named: self.user_names,
             scrolls: self.scrolls.clone(),
+            panels: self.panels.clone(),
         });
     }
 }
