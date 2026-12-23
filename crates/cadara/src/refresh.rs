@@ -134,7 +134,8 @@ impl App {
         }
     }
 
-    /// Something waits for time to pass: an autosave, a menu or folder delay, or browser storage.
+    /// Something waits for time to pass: an autosave, storing the user of the install, a menu or
+    /// folder delay, or browser storage.
     pub(crate) fn waits_on_time(&self) -> bool {
         self.autosave
             .as_ref()
@@ -143,6 +144,7 @@ impl App {
                 .open_projects
                 .iter()
                 .any(|open| open.autosave.pending())
+            || !self.user.stored()
             || !self.loading_attachments.is_empty()
             || storage::fs::store().busy()
             || self

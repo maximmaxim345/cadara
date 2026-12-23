@@ -408,11 +408,11 @@ inline double Shape_accurate_volume(const Shape& s, double relative) {
     return s.accurate_volume(relative);
 }
 
-inline void Shape_centroid_and_volume(const Shape& s, rust::Slice<double> out) {
-    if (out.size() != 4) {
-        throw std::invalid_argument("Shape_centroid_and_volume takes four numbers");
+inline void Shape_measures(const Shape& s, rust::Slice<double> out) {
+    if (out.size() != 5) {
+        throw std::invalid_argument("Shape_measures takes five numbers");
     }
-    s.centroid_and_volume(out.data());
+    s.measures(out.data());
 }
 
 inline double Shape_area(const Shape& s) {

@@ -189,7 +189,8 @@ fn saved(project: &Project, reg: &ModuleRegistry) -> Value {
         .expect("the body is JSON")
 }
 
-/// The entries of `saved`, each without its session and wall clock, which differ by copy.
+/// The entries of `saved`, each without its wall clock, its session and those its `seen` names,
+/// which differ by copy.
 fn entries(saved: &Value) -> Vec<String> {
     saved["log"]
         .as_array()
@@ -200,6 +201,14 @@ fn entries(saved: &Value) -> Vec<String> {
             let fields = entry.as_object_mut().expect("an entry is a map");
             fields.remove("session");
             fields.remove("wall_clock");
+            for key in fields
+                .get_mut("seen")
+                .and_then(Value::as_array_mut)
+                .into_iter()
+                .flatten()
+            {
+                key.as_array_mut().expect("a key is a pair").truncate(1);
+            }
             serde_json::to_string(&entry).expect("JSON serializes")
         })
         .collect()

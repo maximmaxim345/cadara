@@ -305,12 +305,21 @@ impl Shape {
         logged(ffi::Shape_accurate_volume(&self.0, 1e-6))
     }
 
-    /// The centroid of the shape's volume and the volume, `None` when the kernel can't compute them.
+    /// The area, the volume and its center, right to about eight digits, `None` when the kernel can't
+    /// compute them.
+    ///
+    /// [`Self::volume`] and [`Self::area`] take a fixed number of points per face, which misses a coil cut
+    /// across its wire by up to a tenth.
     #[must_use]
-    pub fn centroid_and_volume(&self) -> Option<([f64; 3], f64)> {
-        let mut out = [0.0; 4];
-        logged(ffi::Shape_centroid_and_volume(&self.0, &mut out))?;
-        Some(([out[0], out[1], out[2]], out[3]))
+    pub fn measures(&self) -> Option<Measures> {
+        let mut out = [0.0; 5];
+        logged(ffi::Shape_measures(&self.0, &mut out))?;
+        let [area, volume, x, y, z] = out;
+        Some(Measures {
+            area,
+            volume,
+            center: [x, y, z],
+        })
     }
 
     /// The summed area of the shape's faces, `None` when the kernel can't compute it.
@@ -671,6 +680,14 @@ pub enum PointState {
     On,
     Outside,
     Unknown,
+}
+
+/// What [`Shape::measures`] finds. A shape without a solid has a volume of 0 and its center at the origin.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Measures {
+    pub area: f64,
+    pub volume: f64,
+    pub center: [f64; 3],
 }
 
 /// The minimum distance between two shapes and where it is reached.

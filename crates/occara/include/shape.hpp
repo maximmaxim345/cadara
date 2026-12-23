@@ -140,7 +140,8 @@ struct Shape {
   // Integrates each face until its part changes by less than `relative`, which
   // has to be below 0.001 for the kernel to do so.
   double accurate_volume(double relative) const;
-  void centroid_and_volume(double *out) const;
+  // Area, volume and center of the volume in `out`.
+  void measures(double *out) const;
   bool has_two_sided_face(double step, const Shape *before) const;
   double area() const;
   bool bounding_box(double *out) const;

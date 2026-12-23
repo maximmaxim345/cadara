@@ -14,6 +14,10 @@
 //! state to `state.json` and fails, so a recording run never passes. A commit that changes the state recorded for
 //! existing lines says in its message why it was wrong, since replaying a
 //! saved change differently changes saved projects.
+//!
+//! `state-v1.json` is the state recorded for the lines written before format version 2, which
+//! a file of version 1 holding only them replays to on the path of version 1. It is never
+//! recorded again.
 
 mod common;
 
@@ -31,8 +35,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 /// Variants the app never writes, which the log leaves out.
-const NEVER_WRITTEN: &[(&str, &str)] =
-    &[("LogPayload", "Checkpoint"), ("LogPayload", "MergeBranch")];
+const NEVER_WRITTEN: &[(&str, &str)] = &[("LogPayload", "Checkpoint")];
 
 /// The part and the assembly the log's own lines create, which added lines change.
 const PART: &str = "da7a0000-0000-4000-8000-000000000001";
@@ -69,8 +72,28 @@ fn assembly() -> String {
     <AssemblyModule as module::Module>::uuid().to_string()
 }
 
-/// The log as a saved project, both modules at the version 1 they had when the log was written.
+fn branches() -> String {
+    <project::BranchesModule as module::Module>::uuid().to_string()
+}
+
+/// The log as a saved project, every module at the version 1 it had when the log was written.
 fn saved(log: &[String]) -> Vec<u8> {
+    let head = json!({
+        "modules": { modeling(): 1, assembly(): 1, branches(): 1 },
+        "uuid": "7e57da7a-0000-4000-8000-000000000001",
+    })
+    .to_string();
+    let body = format!(
+        "{},\"log\":[{}]}}",
+        head.trim_end_matches('}'),
+        log.join(",")
+    );
+    project::format::encode(body.as_bytes())
+}
+
+/// The lines written before format version 2, as a file of version 1 saved them: prefix
+/// version 1 and the open branch in the body.
+fn saved_version_1(log: &[String]) -> Vec<u8> {
     let head = json!({
         "modules": { modeling(): 1, assembly(): 1 },
         "uuid": "7e57da7a-0000-4000-8000-000000000001",
@@ -83,7 +106,10 @@ fn saved(log: &[String]) -> Vec<u8> {
         head.trim_end_matches('}'),
         log.join(",")
     );
-    project::format::encode(body.as_bytes())
+    let mut out = b"CADARA".to_vec();
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend(project::format::deflate(body.as_bytes()));
+    out
 }
 
 fn state(view: &project::ProjectView) -> Value {
@@ -94,12 +120,20 @@ fn state(view: &project::ProjectView) -> Value {
             json!({ "id": id, "part": part.persistent, "user": part.persistent_user })
         } else if let Some(assembly) = view.open_data_by_id::<AssemblyModule>(id) {
             json!({ "id": id, "assembly": assembly.persistent, "user": assembly.persistent_user })
+        } else if let Some(list) = view.open_data_by_id::<project::BranchesModule>(id) {
+            json!({ "id": id, "branches": list.persistent, "user": list.persistent_user })
         } else {
             panic!("data {id:?} is neither a part nor an assembly")
         }
     };
+    let mut outside: Vec<project::DataId> = view
+        .data_ids()
+        .filter(|id| view.owner_of(*id).is_none())
+        .collect();
+    outside.sort();
     json!({
         "folders": view.folders(),
+        "outside": outside.iter().map(|id| data(*id)).collect::<Vec<_>>(),
         "documents": documents.iter().map(|d| json!({
             "id": d.id,
             "path": d.path(),
@@ -366,6 +400,20 @@ fn trace_entry(seen: &Seen, entry: &Value) -> Result<(), String> {
             Some((kind, inner)) if kind == "Transaction" || kind == "UserTransaction" => {
                 (kind.as_str(), &inner["args"])
             }
+            // A choice traces as a change without its args, which then trace as a transaction.
+            Some((kind, inner)) if kind == "Resolve" => {
+                let mut bare = change.clone();
+                bare["Resolve"]
+                    .as_object_mut()
+                    .expect("a choice is an object")
+                    .remove("args");
+                seen.trace::<project::Change>(&bare)
+                    .map_err(|e| format!("change: {e}"))?;
+                if inner["args"].is_null() {
+                    continue;
+                }
+                ("Transaction", &inner["args"])
+            }
             _ => {
                 seen.trace::<project::Change>(change)
                     .map_err(|e| format!("change: {e}"))?;
@@ -389,6 +437,12 @@ fn trace_entry(seen: &Seen, entry: &Value) -> Result<(), String> {
             ("UserTransaction", m) if m == assembly() => seen
                 .trace::<assembly_module::user_data::UserChange>(data)
                 .map(drop),
+            ("Transaction", m) if m == branches() => {
+                seen.trace::<project::BranchListArgs>(data).map(drop)
+            }
+            ("UserTransaction", m) if m == branches() => {
+                seen.trace::<project::OpenBranchArgs>(data).map(drop)
+            }
             _ => return Err(format!("{kind} of unknown module {module}")),
         };
         traced.map_err(|e| format!("{kind}: {e}"))?;
@@ -962,6 +1016,43 @@ fn the_log_holds_every_variant_and_replays_as_recorded() {
     }
     let recorded: Value = serde_json::from_slice(
         &std::fs::read(&state_path).expect("the state exists, CADARA_RECORD=1 writes it"),
+    )
+    .expect("the state is JSON");
+    let mut out = Vec::new();
+    common::differences("state", &recorded, &now, 0.0, &mut out);
+    assert!(
+        out.is_empty(),
+        "{} differences:\n{}",
+        out.len(),
+        out.join("\n")
+    );
+}
+
+#[test]
+fn the_lines_of_version_1_replay_on_its_path_as_recorded_before_version_2() {
+    let log = read_log();
+    let old: Vec<String> = log
+        .iter()
+        .zip(parsed(&log))
+        .take_while(|(_, entry)| entry.get("seen").is_none())
+        .map(|(line, _)| line.clone())
+        .collect();
+    assert_eq!(old.len(), 272, "the lines older builds wrote");
+    let reg = modules::registry();
+    let project =
+        project::Project::from_bytes(&saved_version_1(&old), &reg).expect("the old lines load");
+    let mut now = state(&project.create_view(&reg).expect("the old lines replay"));
+    let outside = now
+        .as_object_mut()
+        .expect("the state is an object")
+        .remove("outside");
+    assert_eq!(
+        outside,
+        Some(json!([])),
+        "no data outside a document before version 2"
+    );
+    let recorded: Value = serde_json::from_slice(
+        &std::fs::read(path("state-v1.json")).expect("the state of version 1 exists"),
     )
     .expect("the state is JSON");
     let mut out = Vec::new();
