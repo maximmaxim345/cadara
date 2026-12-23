@@ -11,6 +11,7 @@ use crate::tabs::TabMessage;
 use crate::title::TitleMessage;
 use crate::tool_search::ToolSearchMessage;
 use crate::{App, Message};
+use modeling_module::expression::LengthUnit;
 use modeling_module::operation::sketch::Point2D;
 use modeling_workspace::viewport::appearance::RenderStatus;
 use modeling_workspace::viewport::navigation::{view_cube, PivotKind};
@@ -1032,6 +1033,11 @@ impl App {
             "stepimport" => Message::StepImport(match arg {
                 "assembly" => StepImportMessage::AsAssembly(true),
                 "part" => StepImportMessage::AsAssembly(false),
+                _ if arg.starts_with("unit=") => {
+                    let unit = arg.strip_prefix("unit=")?;
+                    let mut units = LengthUnit::ALL.into_iter();
+                    StepImportMessage::Unit(units.find(|u| u.suffix() == unit)?)
+                }
                 "accept" => StepImportMessage::Accept,
                 "open" => StepImportMessage::Open(self.waiting_step_import()?),
                 "cancel" => StepImportMessage::Cancel(self.waiting_step_import()?),

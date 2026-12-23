@@ -1,8 +1,9 @@
-//! Importing STEP files as new documents of a project, or into an open one: as a step of a Part,
+//! Importing STEP and STL files as new documents of a project, or into an open one: as a step of a Part,
 //! or as documents placed in an Assembly. A file is read away from the drawing thread first
 //! (natively on a thread, on the web in the worker of its project), under a notice that counts it
 //! and stops it, and the project changes only once it is read. A file with several parts asks
-//! first whether to import them as an Assembly (`step_dialog.rs`), except into a Part.
+//! first whether to import them as an Assembly (`step_dialog.rs`), except into a Part, and an STL
+//! file asks for its unit.
 
 use crate::home::ActiveTab;
 use crate::project_io::ErrorOn;
@@ -97,7 +98,7 @@ fn add_documents(
 }
 
 impl App {
-    /// Asks for a STEP file to import at `place` of the project at `path`.
+    /// Asks for a STEP or STL file to import at `place` of the project at `path`.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn pick_step(&mut self, path: &Path, place: Place) -> iced::Task<Message> {
         if let Some(file) = step_file::pick() {
@@ -106,7 +107,7 @@ impl App {
         iced::Task::none()
     }
 
-    /// Asks for a STEP file to import at `place` of the project at `path`.
+    /// Asks for a STEP or STL file to import at `place` of the project at `path`.
     #[cfg(target_arch = "wasm32")]
     pub(crate) fn pick_step(&mut self, path: &Path, place: Place) -> iced::Task<Message> {
         let path = path.to_path_buf();
@@ -157,8 +158,20 @@ impl App {
             };
             let target = self.step_reads.remove(index).target;
             match outcome {
+                Ok(file)
+                    if matches!(target.place, Place::Replace(_))
+                        && !file.outline.format.is_step() =>
+                {
+                    self.report_file_error(format!(
+                        "{} can't be used. Pick a STEP file, an STL file holds no assembly.",
+                        target.file_name()
+                    ));
+                }
                 Ok(file) if matches!(target.place, Place::Replace(_)) => {
                     self.ask_file_replace(target, file);
+                }
+                Ok(file) if !file.outline.format.is_step() => {
+                    self.ask_step_import(StepImport::without_unit(target, file));
                 }
                 Ok(file) if self.asks_how(&target, &file.outline) => {
                     self.ask_step_import(StepImport::new(target, file));
@@ -242,9 +255,13 @@ impl App {
 
     /// Whether the parts of the file may become documents of their own, which a Part can't hold.
     fn asks_how(&self, target: &StepTarget, outline: &Outline) -> bool {
-        let into_part = matches!(target.place, Place::Document(data)
-            if self.module_at(target, data) == Some(ModuleId::from_module::<ModelingModule>()));
-        !into_part && step_import::counts(outline).placed > 1
+        !self.goes_into_part(target) && step_import::counts(outline).placed > 1
+    }
+
+    /// Whether the file becomes a step of an open Part.
+    pub(crate) fn goes_into_part(&self, target: &StepTarget) -> bool {
+        matches!(target.place, Place::Document(data)
+            if self.module_at(target, data) == Some(ModuleId::from_module::<ModelingModule>()))
     }
 
     fn module_at(&self, target: &StepTarget, data: DataId) -> Option<ModuleId> {
@@ -303,7 +320,7 @@ impl App {
             Ok::<(), PathCreationError>(())
         });
         if let Err(e) = result {
-            self.report_file_error(format!("Importing the STEP file failed. {e}"));
+            self.report_file_error(format!("Importing the file failed. {e}"));
         }
         if let FolderPath::Path(folder) = folder {
             self.home
@@ -371,7 +388,7 @@ impl App {
             Ok::<(), PathCreationError>(())
         });
         if let Err(e) = result {
-            self.report_file_error(format!("Importing the STEP file failed. {e}"));
+            self.report_file_error(format!("Importing the file failed. {e}"));
             return;
         }
         if self.shows_data(&target.project, data) {

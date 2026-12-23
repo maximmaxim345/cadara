@@ -1671,7 +1671,7 @@ impl App {
                 let mut items = new_document_items(&crate::workspaces::kinds(), &here, true);
                 items.extend([
                     menu_item("New folder here", explorer(E::StartNewFolder(here.clone()))),
-                    menu_item("Import STEP here\u{2026}", explorer(E::ImportStep(here))),
+                    import_item(here),
                 ]);
                 items
             }
@@ -1681,7 +1681,7 @@ impl App {
                 let mut items = new_document_items(&crate::workspaces::kinds(), &here, true);
                 items.extend([
                     menu_item("New folder here", explorer(E::StartNewFolder(here.clone()))),
-                    menu_item("Import STEP here\u{2026}", explorer(E::ImportStep(here))),
+                    import_item(here),
                     menu_item("Open folder", explorer(E::OpenFolder(folder.clone()))),
                     menu_item("Rename", explorer(E::StartRename(item.clone()))).shortcut("F2"),
                     menu_item("Delete", explorer(E::AskDelete(item))).shortcut("Del"),
@@ -1776,6 +1776,14 @@ fn new_document_menu(
             }
         })
         .collect()
+}
+
+fn import_item(here: project::FolderPath) -> icara::MenuItem<Message> {
+    let import = crate::explorer::ExplorerMessage::ImportStep(here);
+    icara::menu_item(
+        "Import STEP or STL here\u{2026}",
+        Some(Message::Home(HomeMessage::Explorer(import))),
+    )
 }
 
 /// Entries creating a document of each of `kinds` in `folder`, labelled `New part here` while `here`.

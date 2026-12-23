@@ -5,6 +5,7 @@
 use assembly_module::assembly::Instance;
 use assembly_module::AssemblyModule;
 use cadara_lib::harness::ShellHarness;
+use model_io::mesh_export::{stl, Refinement, Triangles};
 use occara::geom::{Direction, Point, Vector};
 use occara::shape::{AddableToWire, Edge, Shape, Wire};
 use occara::step::{Content, Location, Product, IDENTITY};
@@ -183,6 +184,19 @@ fn a_file_that_is_no_step_file_is_refused() {
     assert_eq!(
         shell.file_banner(),
         Some("rig_b.step can't be used. The imported file is not a readable STEP or STL file.")
+    );
+    assert_eq!(names(&shell), ["Lid", "Pin", "Rig", "Slab"]);
+}
+
+#[test]
+fn a_mesh_is_refused_in_place_of_an_assembly() {
+    let mut shell = imported();
+    let mesh = Triangles::of(&slab(), Refinement::Low).unwrap();
+    replace(&mut shell, &stl(&[mesh]));
+    assert!(!shell.shows_text("Replace file"));
+    assert_eq!(
+        shell.file_banner(),
+        Some("rig_b.step can't be used. Pick a STEP file, an STL file holds no assembly.")
     );
     assert_eq!(names(&shell), ["Lid", "Pin", "Rig", "Slab"]);
 }

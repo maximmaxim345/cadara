@@ -43,23 +43,26 @@ pub type ReadOutcome = Result<StepFile, String>;
 /// What a file changes of each import it was compared with, or why it can't be told.
 pub type CompareOutcome = Vec<Result<Revision, String>>;
 
-/// Asks for a STEP file.
+/// Asks for a STEP or STL file.
 #[cfg(not(target_arch = "wasm32"))]
 #[must_use]
 pub fn pick() -> Option<std::path::PathBuf> {
     rfd::FileDialog::new()
-        .add_filter("STEP", &["step", "stp", "STEP", "STP"])
+        .add_filter(
+            "STEP and STL",
+            &["step", "stp", "stl", "STEP", "STP", "STL"],
+        )
         .pick_file()
 }
 
-/// Name and bytes of the STEP file the user picks, `None` when they cancel or reading it fails.
+/// Name and bytes of the STEP or STL file the user picks, `None` when they cancel or reading it fails.
 #[cfg(target_arch = "wasm32")]
 #[expect(
     clippy::future_not_send,
     reason = "JS values are bound to the browser thread"
 )]
 pub async fn pick() -> Option<(String, Vec<u8>)> {
-    crate::ui::upload::pick(Some(".step,.stp")).await
+    crate::ui::upload::pick(Some(".step,.stp,.stl")).await
 }
 
 pub use away::{Comparing, Reading};

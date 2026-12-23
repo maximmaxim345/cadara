@@ -55,7 +55,7 @@ const fn search_names(kind: StepKind) -> &'static [&'static str] {
         StepKind::Move => &["transform", "translate", "rotate"],
         StepKind::Datum => &["plane", "work plane", "construction plane"],
         StepKind::Image => &["canvas", "picture", "photo", "reference image"],
-        StepKind::Import => &["step file", "stp", "insert file"],
+        StepKind::Import => &["step file", "stp", "stl", "insert file"],
         StepKind::Sketch | StepKind::Loft => &[],
     }
 }

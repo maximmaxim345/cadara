@@ -1,5 +1,5 @@
 //! The dialog that asks whether a STEP file with several parts becomes an Assembly or one Part,
-//! or shows what a new file does to an imported Assembly (`replace_file.rs`). It shows on the page
+//! asks for the unit of an STL file or shows what a new file does to an imported Assembly (`replace_file.rs`). It shows on the page
 //! of the project the file is read for, or on the document it goes to. Elsewhere a notice opens it.
 
 use crate::home::{ActiveTab, HomeView};
@@ -9,6 +9,8 @@ use crate::step_import::{Place, StepTarget};
 use crate::{App, Message};
 use model_io::step_import::replace::GoneItem;
 use model_io::step_import::{self, Counts};
+use modeling_module::expression::LengthUnit;
+use modeling_module::operation::import::FileFormat;
 use project::FolderPath;
 use uuid::Uuid;
 use workspace_kit::step_file::StepFile;
@@ -32,6 +34,8 @@ pub struct StepImport {
 pub enum Asks {
     /// How to import its parts.
     How { counts: Counts, as_assembly: bool },
+    /// The unit of a file without one, which its outline holds.
+    Unit,
     /// Whether it takes the place of the file of an Assembly.
     Replace(Box<FileReplace>),
 }
@@ -50,10 +54,18 @@ impl StepImport {
         }
     }
 
+    /// Asks for the unit of `file`, which names none.
+    pub fn without_unit(target: StepTarget, file: StepFile) -> Self {
+        Self {
+            asks: Asks::Unit,
+            ..Self::new(target, file)
+        }
+    }
+
     /// Whether Accept has what it needs.
     fn ready(&self) -> bool {
         match &self.asks {
-            Asks::How { .. } => true,
+            Asks::How { .. } | Asks::Unit => true,
             Asks::Replace(replace) => replace.ready(),
         }
     }
@@ -66,6 +78,7 @@ pub enum StepImportMessage {
     /// Drops a read file without importing it.
     Cancel(Uuid),
     AsAssembly(bool),
+    Unit(LengthUnit),
     /// Checks what a new file no longer holds for removal, or keeps it.
     Remove(GoneItem, bool),
     /// Has a step with a file of its own take the new one, or keep its own.
@@ -82,6 +95,13 @@ impl App {
             StepImportMessage::AsAssembly(as_assembly) => {
                 if let Some(Asks::How { as_assembly: a, .. }) = self.shown_asks_mut() {
                     *a = as_assembly;
+                }
+            }
+            StepImportMessage::Unit(unit) => {
+                let shown = self.shown_step_import().map(|import| import.id);
+                let mut imports = self.step_imports.iter_mut();
+                if let Some(import) = imports.find(|import| Some(import.id) == shown) {
+                    import.file.outline = import.file.outline.clone().in_unit(unit);
                 }
             }
             StepImportMessage::Remove(item, remove) => {
@@ -107,6 +127,7 @@ impl App {
                 let StepImport { target, file, .. } = import;
                 match import.asks {
                     Asks::How { as_assembly, .. } => self.import_step(target, file, as_assembly),
+                    Asks::Unit => self.import_step(target, file, false),
                     Asks::Replace(replace) => self.replace_file(&target, file, &replace),
                 }
             }
@@ -278,6 +299,46 @@ impl App {
             )
     }
 
+    /// The dialog asking for the unit of `import`.
+    fn unit_dialog(&self, import: &StepImport) -> icara::Dialog<'_, Message> {
+        use iced::widget::{column, row, text};
+
+        let outline = &import.file.outline;
+        let units = LengthUnit::ALL.map(|unit| {
+            icara::segment_button(
+                unit.suffix(),
+                outline.format == FileFormat::Stl(unit),
+                Some(Message::StepImport(StepImportMessage::Unit(unit))),
+            )
+            .into()
+        });
+        let line = |line: String| {
+            text(line)
+                .size(icara::theme::TEXT_BODY)
+                .wrapping(text::Wrapping::WordOrGlyph)
+        };
+        let [x, y, z] = outline.size.map(extent);
+        let faces = counted(outline.faces, "face", "faces");
+        let body = column![
+            icara::caption("Unit", row(units).spacing(4)),
+            line(format!("Size {x} x {y} x {z} mm")),
+            line(format!("{faces}. Round areas stay many small flat ones.")),
+        ]
+        .spacing(8)
+        .extend(left_out(outline).into_iter().map(|out| line(out).into()))
+        .push(line(self.made(import, step_import::counts(outline), false)));
+        icara::Dialog::new(format!("Import {}", import.target.file_name()), body).actions(
+            (
+                "Cancel",
+                Some(Message::StepImport(StepImportMessage::Cancel(import.id))),
+            ),
+            (
+                "Import",
+                Some(Message::StepImport(StepImportMessage::Accept)),
+            ),
+        )
+    }
+
     pub(crate) fn step_dialog(&self) -> Option<iced::Element<'_, Message>> {
         use iced::widget::container;
         use iced::Length::Fill;
@@ -288,6 +349,7 @@ impl App {
                 counts,
                 as_assembly,
             } => self.how_dialog(import, *counts, *as_assembly),
+            Asks::Unit => self.unit_dialog(import),
             Asks::Replace(replace) => self.replace_dialog(import, replace),
         };
         let page = self.modal_page();
@@ -332,6 +394,9 @@ impl App {
         };
         if !as_assembly {
             let bodies = counted(counts.bodies, "body", "bodies");
+            if self.goes_into_part(&import.target) {
+                return format!("Adds {bodies} to this Part.");
+            }
             return format!("Makes one Part with {bodies}{placed}.");
         }
         let view = self.project_view_of(project);
@@ -384,6 +449,9 @@ fn left_out(outline: &modeling_module::operation::import::Outline) -> Vec<String
     let mut lines = Vec::new();
     match outline.skipped {
         0 => {}
+        _ if !outline.format.is_step() => {
+            lines.push("Surfaces too thin for a body are left out.".into());
+        }
         1 => lines.push("1 loose surface is left out.".into()),
         n => lines.push(format!("{n} loose surfaces are left out.")),
     }

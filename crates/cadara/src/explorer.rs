@@ -803,7 +803,7 @@ impl App {
                     Some(Message::ExportProject(path.to_path_buf()))
                 ),
                 icara::pill_button(
-                    "Import STEP\u{2026}",
+                    "Import STEP or STL\u{2026}",
                     Some(explorer(ExplorerMessage::ImportStep(root.clone())))
                 ),
             ]
