@@ -23,6 +23,16 @@ struct Kept {
 pub(crate) struct Sources(Vec<(Arc<BuiltModel>, Arc<SourceMesh>)>);
 
 impl MeshCache {
+    /// The mesh each placement of `part` copies, read now unless it is here, so the frame first
+    /// showing an assembly of it need not. Kept while an assembly or the caller keeps `part`.
+    ///
+    /// # Panics
+    /// Panics like [`Self::mesh`].
+    #[must_use]
+    pub fn source(&self, part: &Arc<BuiltModel>) -> Arc<SourceMesh> {
+        self.kept().sources.source(part)
+    }
+
     fn kept(&self) -> MutexGuard<'_, Kept> {
         self.0
             .lock()

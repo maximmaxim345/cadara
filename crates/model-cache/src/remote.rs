@@ -20,12 +20,13 @@ use crate::reads::Read;
 use crate::PartStep;
 use crate::{Build, Built, Entry, Kinds, ModelCache, Shown};
 use assembly_module::build::SourceError;
+use model_mesh::mesh_cache::MeshCache;
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::inputs::Halt;
 use modeling_module::operation::import::{self, Outline, Replacement, Revision};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::step_error::ImportError;
-use modeling_module::transfer::{Crossed, Held, ReadError, Reader, Writer};
+use modeling_module::transfer::{Crossed, Held, ModelIndex, ReadError, Reader, Writer};
 use occara::step::ReadWatch;
 use project::{
     Attachment, CacheValidator, DataId, ModuleRegistry, ProjectView, ReadChangesError, ViewChanges,
@@ -168,6 +169,8 @@ struct Answer {
     parts: usize,
     /// Entries with what [`crate::Kind::write`] of the data's kind wrote.
     landed: Vec<(Landed, Result<serde_json::Value, SourceError>)>,
+    /// The parts of this message an assembly of the answer shows, whose meshes the page then needs.
+    placed: Vec<ModelIndex>,
 }
 
 /// One entry a replica built, without its value.
@@ -208,13 +211,15 @@ impl Taken {
         (self.count > 0 && self.parts > 1).then_some((self.count.min(self.parts), self.parts))
     }
 
-    /// Takes in the next message of an answer built on `view`.
+    /// Takes in the next message of an answer built on `view`, and reads the meshes of the parts
+    /// it brings into `meshes`, so the frame that first shows them all need not.
     fn add(
         &mut self,
         kinds: &Kinds,
         view: &ProjectView,
         message: &[u8],
         crossed: &mut Crossed,
+        meshes: &MeshCache,
     ) -> Result<(), ReadError> {
         let answer: Answer = self.reader.take(message, crossed)?;
         self.count += 1;
@@ -229,6 +234,9 @@ impl Taken {
                 Err(error) => Err(error),
             };
             self.landed.push((landed, value));
+        }
+        for index in answer.placed {
+            let _ = meshes.source(self.reader.model(index).ok_or(ReadError::Index)?);
         }
         Ok(())
     }
@@ -456,9 +464,10 @@ impl ModelCache {
             return false;
         };
         let mut taken = std::mem::take(&mut run.taken);
-        let added = reply
-            .zip(self.remote.as_ref())
-            .map(|(reply, link)| taken.add(&self.kinds, &run.view, reply, &mut link.crossed()));
+        let added = reply.zip(self.remote.as_ref()).map(|(reply, link)| {
+            let meshes = self.attached::<MeshCache>();
+            taken.add(&self.kinds, &run.view, reply, &mut link.crossed(), &meshes)
+        });
         if matches!(added, Some(Ok(()))) && taken.count < taken.messages {
             run.taken = taken;
             running.insert(key, run);
@@ -935,13 +944,16 @@ impl Replica {
             .collect();
         let parts = lacking.len();
         let messages = parts + usize::from(ends.last() != Some(&true));
+        let shown_parts = shown_parts(&landed);
         let mut bodies = single_bodies(&landed);
         let mut message = Vec::new();
-        let mut send = |writer: &mut Writer, landed| -> Result<(), ServeError> {
+        let mut placed = Vec::new();
+        let mut send = |writer: &mut Writer, landed, placed| -> Result<(), ServeError> {
             answer(writer.message(&Answer {
                 messages,
                 parts,
                 landed,
+                placed,
             })?);
             Ok(())
         };
@@ -952,7 +964,11 @@ impl Replica {
                 let singles = model.bodies.iter();
                 let singles = singles.filter_map(|b| bodies.remove(&b.shape.identity_hash()));
                 for model in std::iter::once(Arc::clone(model)).chain(singles.flatten()) {
-                    writer.model(&model);
+                    let lacks = !writer.has(&model);
+                    let index = writer.model(&model);
+                    if lacks && shown_parts.contains(&Arc::as_ptr(&model)) {
+                        placed.push(index);
+                    }
                 }
                 let kind = self.cache.kinds.of_data(view, landed.key.0);
                 kind.expect("only data of a known kind has an entry")
@@ -960,11 +976,15 @@ impl Replica {
             });
             message.push((landed, value));
             if ends {
-                send(writer, std::mem::take(&mut message))?;
+                send(
+                    writer,
+                    std::mem::take(&mut message),
+                    std::mem::take(&mut placed),
+                )?;
             }
         }
         if messages > parts {
-            send(writer, message)?;
+            send(writer, message, placed)?;
         }
         Ok(())
     }
@@ -1001,6 +1021,16 @@ impl Replica {
         };
         landed.push((landed_here, value));
     }
+}
+
+/// The parts and single bodies the assemblies of `landed` show.
+fn shown_parts(landed: &[(Landed, Built)]) -> HashSet<*const BuiltModel> {
+    let models = landed.iter().flat_map(|(_, value)| value).map(Shown::model);
+    models
+        .flat_map(|model| &model.occurrences)
+        .filter(|placed| placed.shown && placed.source.occurrences.is_empty())
+        .map(|placed| Arc::as_ptr(&placed.source))
+        .collect()
 }
 
 /// The models of one body the assemblies of `landed` place, which are no entries themselves, by

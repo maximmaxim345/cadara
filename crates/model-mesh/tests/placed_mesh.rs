@@ -444,6 +444,19 @@ fn a_nested_assembly_shows_what_meshing_its_placed_shape_shows() {
 }
 
 #[test]
+fn a_mesh_places_the_source_meshes_read_before() {
+    let sources = sources();
+    let cache = MeshCache::default();
+    let [plate, post] = [&sources.0[0].1, &sources.0[1].1].map(|part| cache.source(part));
+
+    let mesh = cache.mesh(&SharedModel(assembly(&sources, 0.0, HIDDEN), true));
+
+    let placed = |piece: usize| mesh.pieces[piece].mesh.as_ref().unwrap();
+    assert!(Arc::ptr_eq(placed(0), &plate));
+    assert!(Arc::ptr_eq(placed(2), &post));
+}
+
+#[test]
 fn an_assembly_sent_from_a_worker_copies_the_unmoved_instances_the_page_shows() {
     let sources = sources();
     let page = MeshCache::default();
