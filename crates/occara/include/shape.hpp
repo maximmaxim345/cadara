@@ -61,6 +61,7 @@ struct Vertex {
 };
 
 struct FilletBuilder {
+  TopoDS_Shape body;
   BRepFilletAPI_MakeFillet make_fillet;
 
   FilletBuilder clone() const;

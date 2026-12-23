@@ -1,5 +1,6 @@
 #include "shape.hpp"
 #include "failure.hpp"
+#include "fillet_corner.hpp"
 #include "BRepAlgoAPI_Common.hxx"
 #include "BRepBuilderAPI_Copy.hxx"
 #include "BRepAlgoAPI_Cut.hxx"
@@ -243,7 +244,11 @@ void FilletBuilder::add_edge(double radius, const Edge &edge) {
   make_fillet.Add(radius, edge.edge);
 }
 
-Shape FilletBuilder::build() { return built_shape(make_fillet); }
+Shape FilletBuilder::build() {
+  Shape result = built_shape(make_fillet);
+  unwind_corner_edges(body, result.shape);
+  return result;
+}
 
 // ChamferBuilder
 
@@ -302,7 +307,7 @@ Shape Shape::deep_copy() const {
 }
 
 FilletBuilder Shape::fillet() const {
-  return FilletBuilder{BRepFilletAPI_MakeFillet(shape)};
+  return FilletBuilder{shape, BRepFilletAPI_MakeFillet(shape)};
 }
 
 ChamferBuilder Shape::chamfer() const {
