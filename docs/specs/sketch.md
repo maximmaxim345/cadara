@@ -900,6 +900,12 @@ show no size yet, and the line shows no angle yet.
   reaches 10 px, for the same reason (`ToolState::size_side`). It takes another side only while a
   panel covers it. Right after the first click, before the
   cursor moves, they read 0 x 0 beside that point.
+- A finger's tap leaves no cursor to follow, so the next corner may land
+  anywhere around the first point. Until a finger draws the shape or a size
+  is typed, the sizes sit with their names in a row on the left end of the
+  suggestion bar (`Length 0 mm`, `Width 0 mm` `Height 0 mm`), on its right
+  end while the first point lies within 100 px of the left one, and a tap
+  on one types into it.
 - Typing (`crates/part-workspace/src/draw_size.rs`): a digit, `.` or `-` that no field takes
   types into the first value (length, width, diameter), which is outlined in
   `ACCENT` while it takes typing. Tab keeps what was typed and moves typing to the next value
