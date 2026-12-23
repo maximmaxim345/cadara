@@ -750,6 +750,34 @@ fn an_empty_assembly_offers_no_parts_in_history() {
 }
 
 #[test]
+fn the_toolbar_holds_only_the_tools_that_work_in_history() {
+    let _serial = serial();
+    let mut shell = part_with_a_draft();
+    let held = |shell: &ShellHarness, labels: &[&str]| -> Vec<String> {
+        let shown = labels.iter().filter(|label| shell.shows_text(label));
+        shown.map(ToString::to_string).collect()
+    };
+    let works = [
+        "Document", "Export", "Inspect", "Select", "Section", "Measure",
+    ];
+    let gone = ["Undo", "Redo", "Create", "Sketch", "Fillet", "All tools"];
+    // Wide, Medium and Compact.
+    for (width, height) in [(1280.0, 800.0), (1000.0, 700.0), (700.0, 900.0)] {
+        shell.resize(width, height);
+        shell.msg("history");
+        assert_eq!(held(&shell, &works), works, "at {width}");
+        assert_eq!(held(&shell, &gone), [""; 0], "at {width}");
+        shell.msg("present");
+        assert!(shell.shows_text("Undo") && shell.shows_text("Create"));
+    }
+    let mut shell = pin_in_hole(2);
+    shell.msg("history");
+    assert_eq!(held(&shell, &works), works);
+    assert!(shell.shows_text("Interference"));
+    assert_eq!(held(&shell, &["Assemble", "Insert", "Joint"]), [""; 0]);
+}
+
+#[test]
 fn a_zoomed_line_keeps_showing_the_selected_mark_in_a_resized_window() {
     let _serial = serial();
     let mut shell = part_with_a_draft();

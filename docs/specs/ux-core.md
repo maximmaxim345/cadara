@@ -831,6 +831,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   of its own, at the right, since it opens every group, not more of one.
   It shows on Medium and Compact even when every tool fits, and Wide has
   Search there alone. Phone shows no toolbar.
+- In History the toolbar and the gallery hold only the tools that work there,
+  without `All tools` (`history.md` section 6).
 - A group that doesn't fit scrolls its own tools sideways inside its
   border (`icara::side_scroll`): a swipe on touch, a sideways swipe on a
   touchpad, the wheel with a mouse. Groups give up width in proportion to

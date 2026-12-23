@@ -1122,8 +1122,8 @@ shared data and turns anything else, and `step_history`, into the notice
 (`crates/workspace-kit/src/kinds.rs`) refuses every other message with
 the notice (`Context::refuses`), the
 row menus grey their other entries (`ViewContext::guard_menu`), the
-toolbar, the gallery and the title menu grey them and the shortcuts show
-the notice. A control a workspace draws in a panel of its own takes its
+title menu greys them, the shell's toolbar and gallery leave the tools out
+(`App::toolbar_groups`) and the shortcuts show the notice. A control a workspace draws in a panel of its own takes its
 message from `ViewContext::writing`, and a test clicking every control the
 window shows in History (`ShellHarness::active_refused`) fails for one that
 forgot. It makes no double click and no drag. `Context::export_stamp` carries the shown point's date and

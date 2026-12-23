@@ -343,22 +343,23 @@ proposal: where the text below depends on one, it names the open point.
   model is still building. Export again once it shows."). Its file name
   is open point 13. `Export project…` on the project page always writes
   the whole project with its history, whatever a tab shows.
-- Where the toolbar shows (Wide, Medium, Compact), Section, Measure and
-  Export take presses there. On Phone, which has no toolbar, the
-  timeline's top row holds `Tools`, which opens the tool gallery
-  (`ux-core.md` section 5.3) with only the tools History allows (open
-  point 2).
+- Where the toolbar shows (Wide, Medium, Compact), it holds only the tools
+  that work here: Export, then Select, Section and Measure, and in an
+  Assembly with two parts Interference. Export stays in the toolbar while
+  there is nothing to export or the model still builds, greyed with its
+  reason. `All tools` has nothing to add and goes, Search stays. On Phone,
+  which has no toolbar, the timeline's top row holds `Tools`, which opens
+  the tool gallery (`ux-core.md` section 5.3) with only the tools that work.
 - Interference in an Assembly: open point 8.
 - Everything that writes the project is greyed, with the tip "Viewing
-  history. Back to present to edit.": the other tools of the toolbar and
-  the gallery, Undo and Redo (also floating on Phone), `Rename`, `Move to
-  own document`, the units and `Duplicate document` in the title menu,
-  `+ Insert`, `+ Parameter` and an unplaced part's `Place`, the row menus' writing entries, double
-  clicks that edit, Delete and every shortcut that edits. The bar and the
-  rows of the Design tree don't drag, and a parameter's value opens no
-  field. A shortcut, a double click, a double tap on
-  the view or a two-finger tap that would edit shows the tip as a notice
-  and changes nothing.
+  history. Back to present to edit.": Undo and Redo floating on Phone,
+  `Rename`, `Move to own document`, the units and `Duplicate document` in the title menu, `+ Insert`,
+  `+ Parameter` and an unplaced part's `Place`, the row menus' writing
+  entries, double clicks that edit, Delete and every shortcut that edits.
+  The bar and the rows of the Design tree don't drag, and a parameter's
+  value opens no field. A shortcut, a double click, a double tap on the
+  view or a two-finger tap that would edit shows the tip as a notice and
+  changes nothing.
 - An empty Part shows no planes to start a sketch on and no hint to click one
   in its Design tree, and an empty Assembly no `New part` and `Insert` in the
   view.
@@ -394,7 +395,7 @@ proposal: where the text below depends on one, it names the open point.
 
 - Wide and Medium: the timeline floats across the bottom of the view, 16
   px from its edges, beside the left column while the panels show. The
-  header keeps its toolbar with the writing tools greyed.
+  header keeps its height with only the tools that work (section 6).
 - Compact: the same, with the floating panel button and document switcher
   riding on the timeline's top edge as on a bottom sheet (`ux-core.md`
   section 5.5).
