@@ -1,5 +1,6 @@
 //! Autosaving, opening, and importing projects.
 
+use crate::lessons::around::AroundMessage;
 use crate::{App, Message};
 use std::sync::Arc;
 use workspace_kit::kinds::WorkspaceState;
@@ -1069,20 +1070,25 @@ impl App {
         ]
         .spacing(6)
         .align_y(iced::Alignment::Center);
+        let measured = |size| Message::Around(AroundMessage::Banner(size));
         let banner = iced::widget::column![above, icara::shield(banner)]
             .spacing(8)
             .align_x(iced::Alignment::Center);
         Some(
-            iced::widget::container(banner)
-                .width(iced::Length::Fill)
-                .height(iced::Length::Fill)
-                .align_x(iced::alignment::Horizontal::Center)
-                .align_y(iced::alignment::Vertical::Bottom)
-                .padding(iced::Padding {
-                    bottom,
-                    ..iced::Padding::new(16.0)
-                })
-                .into(),
+            iced::widget::container(
+                iced::widget::sensor(banner)
+                    .on_show(measured)
+                    .on_resize(measured),
+            )
+            .width(iced::Length::Fill)
+            .height(iced::Length::Fill)
+            .align_x(iced::alignment::Horizontal::Center)
+            .align_y(iced::alignment::Vertical::Bottom)
+            .padding(iced::Padding {
+                bottom,
+                ..iced::Padding::new(16.0)
+            })
+            .into(),
         )
     }
 }

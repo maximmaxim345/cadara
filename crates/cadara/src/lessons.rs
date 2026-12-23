@@ -3,6 +3,7 @@
 //! A lesson runs in an ordinary document. Its steps look at the part as it stands, so any way of
 //! reaching a step's goal counts, and only what passes is saved in the library state.
 
+pub mod around;
 pub mod card;
 mod list;
 mod text;
@@ -131,8 +132,11 @@ pub enum LessonMessage {
     Pointed(icara::Pointed),
     /// Opens the card on a phone, or folds it to its line.
     Unfold(bool),
-    /// The card got this size, `None` where the view isn't framed beside it.
-    Measured(Option<iced::Size>),
+    /// The card lies here, and the view is framed beside it where it `covers` the view.
+    Measured {
+        card: iced::Rectangle,
+        covers: bool,
+    },
     /// Ends the finished lesson.
     Done,
     /// Offers the lesson as a first launch does.
@@ -538,7 +542,12 @@ impl App {
             LessonMessage::Pointed(icara::Pointed::Missing) => {}
             LessonMessage::Pointed(icara::Pointed::Pressed) => self.lessons.ringed = false,
             LessonMessage::Unfold(unfolded) => self.lessons.unfolded = unfolded,
-            LessonMessage::Measured(size) => self.lessons.measured = size.or(self.lessons.measured),
+            LessonMessage::Measured { card, covers } => {
+                self.around.card = Some(card);
+                if covers {
+                    self.lessons.measured = Some(card.size());
+                }
+            }
             LessonMessage::Done => {
                 let Some((path, document, data)) = self.lesson_place() else {
                     return;

@@ -1,13 +1,13 @@
 //! The card of the open goal, in the corner of the lesson card.
 
 use super::{texts, First, Goal, GoalMessage};
-use crate::layout::{Page, SizeClass};
+use crate::layout::Page;
+use crate::lessons::around::Room;
 use crate::lessons::card::{framed, step_title, Place, CARD_ID};
 use crate::{App, Message};
 use icara::theme;
 use iced::widget::{column, container, row};
 use iced::{Element, Length};
-use workspace::DialogPlace;
 
 /// Width of the number before a step.
 const NUMBER: f32 = 14.0;
@@ -70,18 +70,13 @@ fn close<'a>() -> Element<'a, Message> {
 }
 
 impl App {
-    /// The card of the open goal in its corner of the document page, under every dialog and menu,
-    /// ending above the open `dialog` and `above_bar` px of the window's bottom.
-    pub(crate) fn goal_layer(
-        &self,
-        page: Page,
-        dialog: Option<DialogPlace>,
-        above_bar: f32,
-    ) -> Option<Element<'_, Message>> {
+    /// The card of the open goal in its corner of the document page, in the `room` left to it and
+    /// under every dialog and menu.
+    pub(crate) fn goal_layer(&self, page: Page, room: &Room) -> Option<Element<'_, Message>> {
         let goal = self.goals.open.filter(|_| !page.history)?;
-        let phone = page.class == SizeClass::Phone;
-        let place = Place::of(page, dialog, self.sheet_height(page, dialog), above_bar);
-        let folded = phone && !self.goals.unfolded;
+        let foldable = page.folds_card();
+        let place = Place::of(page, room);
+        let folded = foldable && (!self.goals.unfolded || place.cramped);
         let unfold = |unfolded| Message::Goal(GoalMessage::Unfold(unfolded));
         let card = if folded {
             container(icara::floating_button(
@@ -94,7 +89,7 @@ impl App {
             .max_width(place.width)
         } else {
             let title = container(step_title(goal.title.clone())).width(Length::Fill);
-            let title: Element<'_, Message> = if phone {
+            let title: Element<'_, Message> = if foldable {
                 icara::tap_area(title).on_press(unfold(false)).into()
             } else {
                 title.into()
@@ -117,21 +112,23 @@ impl App {
         };
         // The names in the card are not the controls the ring looks for.
         let card = container(card.id(icara::NO_CONTROL)).id(CARD_ID);
-        let covers = !phone;
-        let measured = move |size| Message::Goal(GoalMessage::Measured(covers.then_some(size)));
+        let covers = !foldable;
+        let key = (folded, covers, place.key());
+        let measured = move |size| {
+            Message::Goal(GoalMessage::Measured {
+                card: place.bounds(size),
+                covers,
+            })
+        };
         let card = iced::widget::sensor(icara::shield(card))
-            .key((folded, covers))
+            .key(key)
             .on_show(measured)
             .on_resize(measured);
-        let card: Element<'_, Message> = if phone && !folded {
+        let card: Element<'_, Message> = if foldable && !folded {
             icara::press_outside(card, unfold(false))
         } else {
             card.into()
         };
-        Some(
-            container(card)
-                .padding(iced::Padding::ZERO.top(place.at.y).left(place.at.x))
-                .into(),
-        )
+        Some(place.put(card))
     }
 }

@@ -7,7 +7,7 @@ use modeling_module::persistent_user_data::SavedView;
 use modeling_workspace::viewport::manipulator::Handle;
 use modeling_workspace::viewport::navigation::view_cube::{VIEW_CUBE_MARGIN, VIEW_CUBE_SIZE};
 use modeling_workspace::viewport::state::{FitIfCovered, ModelingViewportState};
-use workspace::DialogPlace;
+use workspace::{Card, DialogPlace};
 
 /// Gap between the floating panels and the window edge.
 pub const MARGIN: f32 = 10.0;
@@ -36,6 +36,14 @@ fn view_controls() -> f32 {
 #[must_use]
 pub fn below_cube(layout: &workspace::Layout) -> f32 {
     layout.top + layout.cube + view_controls()
+}
+
+/// The card the view is framed beside.
+fn framed_card(layout: &workspace::Layout) -> Option<iced::Rectangle> {
+    layout
+        .card
+        .filter(|card| card.framed)
+        .map(|Card { at, .. }| at)
 }
 
 /// Viewport margins under the floating header, the side panels, the floating buttons and the view cube.
@@ -90,14 +98,14 @@ fn around_cube(layout: &workspace::Layout) -> [iced::Padding; 2] {
     [
         iced::Padding {
             right: VIEW_CUBE_MARGIN
-                + layout
-                    .card
-                    .map_or(layout.cube, |card| card.width.max(layout.cube))
+                + framed_card(layout).map_or(layout.cube, |card| card.width.max(layout.cube))
                 + MARGIN,
             ..open
         },
         iced::Padding {
-            top: below_cube(layout) + MARGIN + layout.card.map_or(0.0, |card| card.height + MARGIN),
+            top: below_cube(layout)
+                + MARGIN
+                + framed_card(layout).map_or(0.0, |card| card.height + MARGIN),
             ..open
         },
     ]
@@ -367,14 +375,7 @@ fn panel_covers(viewport: &viewport::Viewport, layout: &workspace::Layout) -> Ve
             layout.cube,
             layout.cube + view_controls(),
         )])
-        .chain(layout.card.map(|card| {
-            fraction(
-                bounds.width - VIEW_CUBE_MARGIN - card.width,
-                below_cube(layout) + MARGIN,
-                card.width,
-                card.height,
-            )
-        }))
+        .chain(framed_card(layout).map(|card| fraction(card.x, card.y, card.width, card.height)))
         .chain(safe_strips(view, safe))
         .collect()
 }
@@ -715,6 +716,14 @@ pub fn box_covers(
             layout.bottom,
         ));
     }
+    let card = layout.card.map(|Card { at: card, .. }| {
+        let origin = glam::Vec2::new(
+            bounds.x + layout.safe_area.left,
+            bounds.y + layout.safe_area.top,
+        );
+        let min = origin + glam::Vec2::new(card.x, card.y);
+        (min, min + glam::Vec2::new(card.width, card.height))
+    });
     covers
         .into_iter()
         .map(|f| {
@@ -727,6 +736,7 @@ pub fn box_covers(
                 min + glam::Vec2::new(f.width * bounds.width, f.height * bounds.height),
             )
         })
+        .chain(card)
         .collect()
 }
 

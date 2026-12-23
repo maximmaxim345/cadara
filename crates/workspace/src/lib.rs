@@ -20,7 +20,7 @@ mod panels;
 pub use context::{Context, Read, Request, ViewContext, READ_ONLY, READ_ONLY_SHORT};
 pub use embedding::{DrawMode, Embedding, Hosting, InPlace};
 pub use facts::Facts;
-pub use layout::{Column, DialogPlace, Layout};
+pub use layout::{Card, Column, DialogPlace, Layout};
 pub use panels::{Dialog, History, Panels, Suggestion, SuggestionBar};
 
 use iced::keyboard::{Key, Modifiers};

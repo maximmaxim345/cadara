@@ -2,6 +2,7 @@
 //! the workspace's panels and dialogs floating above it.
 
 use crate::layout::{Gallery, Page, SheetMessage, SizeClass, STRIP_GAP};
+use crate::lessons::around::{AroundMessage, Hints, Room};
 use crate::tabs::ShellMenu;
 use crate::{App, Message};
 use icara::floating::FLOATING_HEIGHT;
@@ -25,7 +26,7 @@ const BACK_WIDTH: f32 = 96.0;
 /// Most width of the panel button and the document switcher at the bottom left.
 pub const FLOATING_LEFT: f32 = 264.0;
 /// Gap between a dialog's chip and its popover or note.
-const CHIP_GAP: f32 = 6.0;
+pub const CHIP_GAP: f32 = 6.0;
 
 /// Gap between the suggestion bar and the row of floating buttons under it.
 const FLOATING_GAP: f32 = 8.0;
@@ -57,7 +58,8 @@ impl App {
         // panels, headers, and disabled buttons never reach the viewport.
         let empty = panels
             .empty_state
-            .map(|empty| container(map(empty)).center(Fill));
+            .map(|empty| container(around(map(empty), AroundMessage::Start)).center(Fill));
+        let start = empty.is_some();
         let below = panels
             .annotations
             .into_iter()
@@ -78,6 +80,12 @@ impl App {
             Some(workspace::DialogPlace::Side { width, .. }) => width,
             _ => 0.0,
         };
+        // The prompt lies under the chip while its popover is closed.
+        let chip = panels
+            .dialog
+            .as_ref()
+            .and_then(|dialog| dialog.content.chip.as_ref());
+        let prompt = !self.sheet.chip_open && chip.is_some_and(|chip| chip.note.is_some());
         let strip: Vec<icara::Tool<Message>> = panels
             .strip
             .into_iter()
@@ -94,9 +102,6 @@ impl App {
         } else {
             SUGGESTION_BAR_GAP
         } + layout.bottom;
-        let guide = self
-            .goal_layer(page, place, notice_bottom)
-            .or_else(|| self.lesson_layer(page, place, notice_bottom));
         let candidates = self.gallery_candidates(panels.bar.as_ref());
         let menu = self.menu_layer(title_entries, &strip);
         let (suggestions, bar) =
@@ -122,7 +127,25 @@ impl App {
         // The open drawer would cover a notice, often the one its own rows asked for, so the
         // notice draws above it, unshielded so taps reach the rows under it.
         let above_drawer = drawer.is_some() && banner.is_none() && !sheet_shown;
-        let notice = self.notice(panels.notice, !above_drawer);
+        let notice = self
+            .notice(panels.notice, !above_drawer)
+            .map(|notice| around(notice, AroundMessage::Notice));
+        let room = Room::new(
+            page,
+            place,
+            self.sheet_height(page, place),
+            notice_bottom,
+            Hints {
+                prompt,
+                notice: notice.is_some() && (sheet_shown || banner.is_none()),
+                banner: banner.is_some(),
+                start,
+            },
+            &self.around,
+        );
+        let guide = self
+            .goal_layer(page, &room)
+            .or_else(|| self.lesson_layer(page, &room));
         let (notice, sheet_notice) = if sheet_shown {
             (None, notice)
         } else {
@@ -733,7 +756,13 @@ impl App {
             sheet: false,
         };
         let chip = column![measured_dialog(shield(chip), key, true, shown, resized)]
-            .push(below.map(shield))
+            .push(below.map(shield).map(|below| {
+                if self.sheet.chip_open {
+                    below
+                } else {
+                    around(below, AroundMessage::Prompt)
+                }
+            }))
             .spacing(CHIP_GAP);
         let chip = container(chip).padding(iced::Padding {
             top: at.y,
@@ -751,6 +780,18 @@ impl App {
         };
         iced::widget::stack![outside, chip].into()
     }
+}
+
+/// `hint` telling the size it takes, which the card of a lesson or goal keeps clear of.
+fn around(
+    hint: iced::Element<'_, Message>,
+    message: fn(iced::Size) -> AroundMessage,
+) -> iced::Element<'_, Message> {
+    let measured = move |size| Message::Around(message(size));
+    iced::widget::sensor(hint)
+        .on_show(measured)
+        .on_resize(measured)
+        .into()
 }
 
 /// Where `dialog` shows: as its chip where the window shows chips, else where the page puts dialogs.

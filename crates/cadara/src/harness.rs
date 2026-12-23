@@ -333,6 +333,7 @@ impl WorkspaceHarness {
             safe_area: iced::Padding::ZERO,
             history: false,
             card: None,
+            card_at: None,
         }
         .layout();
         let shared = workspaces.shared(

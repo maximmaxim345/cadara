@@ -1,5 +1,6 @@
 //! The lesson card: the offer, the step on screen and the end, in the form the window has room for.
 
+use super::around::Room;
 use super::text::{texts, LessonText, StepText, Words};
 pub use super::CARD_ID;
 use super::{lesson, Guide, LessonMessage, Shown, FIRST};
@@ -21,7 +22,7 @@ const LEAST_WIDTH: f32 = 180.0;
 /// The least height the card keeps above the suggestion bar or a sheet.
 const LEAST_HEIGHT: f32 = 96.0;
 /// Gap between the card and what lies beside, above or below it.
-const GAP: f32 = 8.0;
+pub(super) const GAP: f32 = 8.0;
 
 /// How much of itself the card shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -34,18 +35,32 @@ enum Form {
     Line,
 }
 
+/// Where a card of `size` lies under the view cube of the `window`.
+pub fn corner(layout: &workspace::Layout, window: iced::Size, size: iced::Size) -> iced::Rectangle {
+    let left = window.width - VIEW_CUBE_MARGIN - size.width;
+    iced::Rectangle::new(iced::Point::new(left, below_cube(layout) + MARGIN), size)
+}
+
 /// Where the card lies in the window.
+#[derive(Debug, Clone, Copy)]
 pub struct Place {
     pub at: iced::Point,
     pub width: f32,
-    /// Most height, which keeps the card clear of the suggestion bar and a sheet.
+    /// Most height, which keeps the card clear of the suggestion bar, a sheet and the hints there.
     pub height: f32,
+    /// A hint below leaves an open card no room, so where it folds it shows its line until that
+    /// goes.
+    pub cramped: bool,
+    /// The card keeps to the right end of `width`, as its line is narrower.
+    right: bool,
 }
 
 impl Place {
-    /// On a phone at the left under the sketch's chip, elsewhere at the right under the view
-    /// cube, `above_bar` px of the window's bottom left to the suggestion bar.
-    pub fn of(page: Page, dialog: Option<DialogPlace>, sheet: f32, above_bar: f32) -> Self {
+    /// On a phone at the left under the sketch's chip and its prompt, elsewhere at the right
+    /// under the view cube or in a low window beside it, ending above whatever `room` holds
+    /// below it.
+    pub fn of(page: Page, room: &Room) -> Self {
+        let dialog = room.dialog;
         let cube = page.layout().cube + VIEW_CUBE_MARGIN + GAP;
         let (left, top, width) = if page.class == SizeClass::Phone {
             let left = match dialog {
@@ -53,28 +68,66 @@ impl Place {
                 _ => FLOAT_MARGIN,
             };
             let chip = match dialog {
-                Some(DialogPlace::Chip { .. }) => icara::floating::FLOATING_HEIGHT + GAP,
+                Some(DialogPlace::Chip { .. }) => {
+                    icara::floating::FLOATING_HEIGHT + room.prompt + GAP
+                }
                 _ => 0.0,
             };
-            let room = page.window.width - left - cube;
-            (left, page.top() + chip, room.min(WIDTH))
+            let beside = page.window.width - left - cube;
+            (left, page.top() + chip, beside.min(WIDTH))
         } else {
             let beside = match dialog {
                 Some(DialogPlace::Float { at, width }) => at.x + width + GAP,
                 Some(DialogPlace::Side { width, .. }) => width + GAP,
                 _ => 0.0,
             };
-            let room = page.window.width - VIEW_CUBE_MARGIN - beside;
-            let width = room.clamp(LEAST_WIDTH, WIDTH);
-            let left = page.window.width - VIEW_CUBE_MARGIN - width;
-            (left, below_cube(&page.layout()) + MARGIN, width)
+            let right = page.window.width - if page.low() { cube } else { VIEW_CUBE_MARGIN };
+            let width = (right - beside).clamp(LEAST_WIDTH, WIDTH);
+            if page.low() {
+                (right - width, page.top(), width)
+            } else {
+                let size = iced::Size::new(width, 0.0);
+                let at = corner(&page.layout(), page.window, size);
+                (at.x, at.y, width)
+            }
         };
-        let below = above_bar + GAP + sheet;
+        let right = page.class != SizeClass::Phone;
+        let at = iced::Point::new(left, top);
+        let (end, hint_ends_it) = room.end_below(at, width);
         Self {
-            at: iced::Point::new(left, top),
+            at,
             width,
-            height: (page.window.height - below - top).max(LEAST_HEIGHT),
+            height: (end - top).max(LEAST_HEIGHT),
+            cramped: hint_ends_it && end - top < LEAST_HEIGHT,
+            right,
         }
+    }
+
+    /// The card's bounds once it is `size` large.
+    pub fn bounds(&self, size: iced::Size) -> iced::Rectangle {
+        let beside = if self.right {
+            self.width - size.width
+        } else {
+            0.0
+        };
+        iced::Rectangle::new(self.at + iced::Vector::new(beside, 0.0), size)
+    }
+
+    /// `card` at its place on the page.
+    pub fn put<'a>(&self, card: Element<'a, Message>) -> Element<'a, Message> {
+        let side = if self.right {
+            iced::alignment::Horizontal::Right
+        } else {
+            iced::alignment::Horizontal::Left
+        };
+        container(container(card).width(self.width).align_x(side))
+            .padding(iced::Padding::ZERO.top(self.at.y).left(self.at.x))
+            .into()
+    }
+
+    /// Changes when the card moves.
+    pub const fn key(&self) -> (u32, u32) {
+        (self.at.x.to_bits(), self.at.y.to_bits())
     }
 }
 
@@ -333,7 +386,7 @@ fn full<'a>(said: &Said<'a>, named: bool) -> Element<'a, Message> {
     )
 }
 
-/// The card without the lesson's name and marks, whose title folds it on a phone. The number
+/// The card without the lesson's name and marks, whose title folds it on a small page. The number
 /// alone leaves room for `Show me`.
 fn short<'a>(said: &Said<'a>, folds: bool, named: bool) -> Element<'a, Message> {
     let title = if named {
@@ -463,21 +516,17 @@ impl App {
         }
     }
 
-    /// The card in its corner of the document page, under every dialog and menu. It ends above
-    /// the open `dialog` and `above_bar`, the room of the suggestion bar at the window's bottom.
-    pub(crate) fn lesson_layer(
-        &self,
-        page: Page,
-        dialog: Option<DialogPlace>,
-        above_bar: f32,
-    ) -> Option<Element<'_, Message>> {
+    /// The card in its corner of the document page, in the `room` left to it and under every
+    /// dialog and menu.
+    pub(crate) fn lesson_layer(&self, page: Page, room: &Room) -> Option<Element<'_, Message>> {
         let shown = self.lessons.shown.as_ref()?;
-        let place = Place::of(page, dialog, self.sheet_height(page, dialog), above_bar);
-        let phone = page.class == SizeClass::Phone;
+        let dialog = room.dialog;
+        let place = Place::of(page, room);
+        let foldable = page.folds_card();
         let form = match shown {
-            _ if phone && self.lessons.unfolded => Form::Short,
+            _ if foldable && self.lessons.unfolded && !place.cramped => Form::Short,
             Shown::Offer => Form::Short,
-            _ if phone => Form::Line,
+            _ if foldable => Form::Line,
             Shown::Step { facts, .. } if dialog.is_some() || facts.sketching => Form::Short,
             Shown::End { .. } if dialog.is_some() => Form::Short,
             _ => Form::Full,
@@ -485,7 +534,7 @@ impl App {
         let named = self.lessons.control.is_some();
         let card = Said::of(shown, page, named).map_or_else(offer, |said| match form {
             Form::Full => full(&said, named),
-            Form::Short => short(&said, phone, named),
+            Form::Short => short(&said, foldable, named),
             Form::Line => line(&said, place.width),
         });
         let card = container(card).id(CARD_ID);
@@ -495,22 +544,24 @@ impl App {
             card.width(place.width).max_height(place.height)
         };
         let sketching = matches!(shown, Shown::Step { facts, .. } if facts.sketching);
-        let covers = !phone && !sketching;
-        let measured = move |size| Message::Lesson(LessonMessage::Measured(covers.then_some(size)));
+        let covers = !foldable && !sketching;
+        let key = (form, covers, place.key());
+        let measured = move |size| {
+            Message::Lesson(LessonMessage::Measured {
+                card: place.bounds(size),
+                covers,
+            })
+        };
         let card = iced::widget::sensor(icara::shield(card))
-            .key((form, covers))
+            .key(key)
             .on_show(measured)
             .on_resize(measured);
-        let folds = phone && form == Form::Short && !matches!(shown, Shown::Offer);
+        let folds = foldable && form == Form::Short && !matches!(shown, Shown::Offer);
         let card: Element<'_, Message> = if folds {
             icara::press_outside(card, Message::Lesson(LessonMessage::Unfold(false)))
         } else {
             card.into()
         };
-        Some(
-            container(card)
-                .padding(iced::Padding::ZERO.top(place.at.y).left(place.at.x))
-                .into(),
-        )
+        Some(place.put(card))
     }
 }

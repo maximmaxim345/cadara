@@ -360,8 +360,11 @@ pub enum GoalMessage {
     Missing,
     /// Opens the card on a phone, or folds it to its line.
     Unfold(bool),
-    /// The card got this size, `None` where the view isn't framed beside it.
-    Measured(Option<iced::Size>),
+    /// The card lies here, and the view is framed beside it where it `covers` the view.
+    Measured {
+        card: iced::Rectangle,
+        covers: bool,
+    },
 }
 
 /// The message the debug driver's `msg goal:NAME` sends.
@@ -448,7 +451,12 @@ impl App {
             GoalMessage::Pressed => self.goals.end_ring(),
             GoalMessage::Missing => return self.reveal(),
             GoalMessage::Unfold(unfolded) => self.goals.unfolded = unfolded,
-            GoalMessage::Measured(size) => self.goals.measured = size.or(self.goals.measured),
+            GoalMessage::Measured { card, covers } => {
+                self.around.card = Some(card);
+                if covers {
+                    self.goals.measured = Some(card.size());
+                }
+            }
         }
         iced::Task::none()
     }

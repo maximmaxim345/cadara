@@ -218,6 +218,8 @@ pub struct Page {
     pub history: bool,
     /// The size of the card of a lesson or goal the view is framed beside.
     pub card: Option<iced::Size>,
+    /// Where the card of a lesson or goal lies, on every size of window.
+    pub card_at: Option<iced::Rectangle>,
 }
 
 impl Page {
@@ -234,6 +236,16 @@ impl Page {
     /// The side panels open as a drawer that dims the view, and buttons float at the bottom.
     pub fn small(self) -> bool {
         self.class <= SizeClass::Compact
+    }
+
+    /// The window has no room for the card of a lesson or goal under the view cube.
+    pub fn low(self) -> bool {
+        self.window.height < SHORT_WINDOW
+    }
+
+    /// The card of a lesson or goal folds to one line, as an open one takes much of the view.
+    pub fn folds_card(self) -> bool {
+        self.class == SizeClass::Phone || self.small() && self.low()
     }
 
     /// The open drawer dims the view behind it.
@@ -314,7 +326,7 @@ impl Page {
             workspace::DialogPlace::Side { width, .. } => width,
             _ => 0.0,
         };
-        workspace::Layout {
+        let mut layout = workspace::Layout {
             safe_area: self.safe_area,
             top: self.top(),
             column: (self.panels && !self.small()).then_some(workspace::Column {
@@ -334,7 +346,7 @@ impl Page {
             } else {
                 VIEW_CUBE_SIZE
             },
-            card: self.card,
+            card: None,
             bar: bar_size(0.0),
             bar_beside_sheet: bar_size(sheet),
             strip: if self.class == SizeClass::Phone {
@@ -345,7 +357,19 @@ impl Page {
             bar_between: between(0.0, false),
             bar_between_beside_sheet: between(sheet, false),
             strip_between: between(0.0, true),
-        }
+        };
+        let framed = self
+            .card
+            .filter(|_| !self.low())
+            .map(|size| workspace::Card {
+                at: crate::lessons::card::corner(&layout, self.window, size),
+                framed: true,
+            });
+        layout.card = framed.or_else(|| {
+            let at = self.card_at?;
+            Some(workspace::Card { at, framed: false })
+        });
+        layout
     }
 
     /// The suggestion bar's shape, and whether on Compact and Phone it sits
@@ -419,6 +443,10 @@ impl App {
                 self.lessons.cover()
             }
             .filter(|_| class != SizeClass::Phone && self.shown_history().is_none()),
+            card_at: self.around.card.filter(|_| {
+                (self.goals.is_open() || self.lessons.shown.is_some())
+                    && self.shown_history().is_none()
+            }),
         }
     }
 

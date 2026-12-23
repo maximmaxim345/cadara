@@ -76,6 +76,8 @@ struct App {
     title_height: f32,
     /// Measured height of the toolbar header without tabs, on Compact.
     toolbar_height: f32,
+    /// What the page shows around the card of a lesson or goal.
+    around: lessons::around::Around,
     /// Which top-level tab is showing.
     active_tab: home::ActiveTab,
     /// Page inside the Projects tab.
@@ -158,6 +160,8 @@ enum Message {
     HeaderResized(iced::Size),
     /// The left column of the document tab on screen got this size.
     ColumnResized(iced::Size),
+    /// A hint that shares the page with the card of a lesson or goal got its size.
+    Around(lessons::around::AroundMessage),
     Workspace(workspace_kit::kinds::WorkspaceMessage),
     /// A key press no widget captured.
     Key(iced::keyboard::Key, iced::keyboard::Modifiers),
@@ -289,6 +293,7 @@ impl App {
             shell_notice: None,
             title_height: 40.0,
             toolbar_height: 0.0,
+            around: lessons::around::Around::default(),
             active_tab: home::ActiveTab::Projects,
             home_view: home::HomeView::default(),
             home: home::HomeState::default(),
@@ -411,6 +416,7 @@ impl App {
             Message::Sheet(message) => self.sheet.update(self.page(), message),
             Message::Lesson(message) => self.update_lesson(&message),
             Message::Goal(message) => return self.update_goal(&message),
+            Message::Around(message) => self.around.update(message),
             Message::ModalSheet(message) => self.modal_sheet.update(self.modal_page(), message),
             Message::WindowResized(size) => self.resize_window(size),
             #[cfg(debug_driver)]
