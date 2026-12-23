@@ -166,7 +166,8 @@ sleep 0.6
 printf 'shot %s/shot.raw\n' "$S" > "$S/c.tmp" && mv "$S/c.tmp" "$S/cmds"
 ```
 
-`msg newdoc` creates and opens a Part, `msg newassembly` an Assembly.
+`msg newdoc` creates and opens a Part, `msg newassembly` an Assembly and
+`msg newdrawing` a drawing of the Part or Assembly on screen.
 Sketches are drafts: `msg add:sketch` asks for a plane, and `msg finish`
 accepts the sketch and leaves sketch editing, so draw before it. The
 rectangle tool takes two clicks (or one drag), one per corner.
@@ -685,7 +686,8 @@ or why the target refuses it.
 `msg newproject:<collection>` (creates and shows an empty project),
 `msg newdoc` (new Part in the shown project, opened in a tab,
 `msg newdoc:<folder>` inside that folder), `msg newassembly` and
-`msg newassembly:<folder>` (the same for a new Assembly), `msg newdocmenu` and `msg newdocmenu:<folder>` (open the
+`msg newassembly:<folder>` (the same for a new Assembly), `msg newemptydrawing`
+and `msg newemptydrawing:<folder>` (the same for a new Drawing without a sheet), `msg newdocmenu` and `msg newdocmenu:<folder>` (open the
 `+ New document` menu at the cursor, Enter then picks Part), `msg openproject:<n>` (n-th listed
 project, a fresh projects folder lists the example project `Examples`), `msg renameproject:<n>` (starts renaming the n-th listed project,
 then `msg draft:<name>` and `msg submitdraft`), `msg projectmenu:<n>` (opens the
@@ -974,6 +976,29 @@ fails. ...`) and the notes under each row of the Parameters panel (`debug
 dump in place parameter: length: Leg 2 (this one) uses 80 mm`). Back in
 the Assembly, `dump` logs each instance whose part keeps a draft
 (`debug dump kept draft: Leg 2 under Leg`).
+
+## Drawings
+
+`msg newdrawing` makes a drawing of the Part or Assembly on screen like `New
+drawing` in its title menu. In a Drawing: `msg baseview` (opens the View dialog
+for a new view), `msg viewsource` (toggles its list of what the view can show),
+`msg viewsource:<n>` (picks the n-th by name), `msg viewfrom:<direction>`
+(`front`, `back`, `top`, `bottom`, `left`, `right`, `iso`), `msg accept`,
+`msg cancel`, `msg selectview:<n>`, `msg editview:<n>`, `msg deleteview:<n>`,
+`msg opensource:<n>` (opens what the n-th view shows, views count from 0 over
+all sheets) and `msg fit`. Mouse and touch lines drag views and pan the sheet.
+
+`dump` prints the number of sheets, the size of the one on screen in
+millimeters, the zoom in pixels per millimeter and how often the tab asked for
+lines, which dragging a view must not raise:
+
+    sheets=1 shown=[297.0, 210.0] zoom=3.271 line asks=1
+
+and a line per view of that sheet with its scale, its middle and size in
+millimeters of paper, its number of strokes, where its middle shows in the
+window, and `selected` or `trouble=` where they apply:
+
+    view Front scale=2:1 at=(148.50, 105.00) size=(80.00, 40.00) strokes=14 screen=(800.0, 450.0)
 
 ## Reference images
 

@@ -89,7 +89,10 @@ Builds on: the CRDT log of the `project` crate, attachments
   file instead of dropping what it does not know and saving the file
   without it, and the sync handshake catches it. Session and shared args
   are never stored, they only matter to the handshake.
-- Module versions so far, the same for both modules:
+- Module versions so far. The Drawing module is at version 1
+  (`drawings.md`), and a project lists only the modules whose data it holds,
+  so one without a drawing still opens in builds without that module. The
+  Part and the Assembly module share their versions:
   - 1: the user test build of 2026-11-30 (8a68e48ac).
   - 2: everything added after it up to 2026-12-20 (the Combine and Coil
     steps and their names, twin names, Datum planes at an angle and
@@ -543,11 +546,13 @@ message:
   a parameter, a circle and a slot (`sketch-offset`) and four assemblies whose
   joints close a loop, two that have to be solved (`four-bar`,
   `slider-crank`), one that already holds (`door-on-two-hinges`) and one
-  that can't hold (`joint-conflict`), all in
+  that can't hold (`joint-conflict`), and drawings of a part with holes and
+  of an assembly (`drawing`), all in
   `tests/data/baselines/`, read
   as Import reads them and build every step of every part (error, warnings,
   bodies, solids, faces, edges, vertices, volume, bounds) and every
-  assembly's placements and joint errors and warnings as recorded, and the
+  assembly's placements and joint errors and warnings as recorded, hold every
+  sheet and view as recorded, and the
   Jar of `tester-a` gives the names it numbers by fingerprint order to the
   subshapes recorded.
 - `crates/replay-check/tests/replay.rs`: every baseline replays to the
@@ -607,8 +612,8 @@ message:
   with its line in the branch list, an import back, a copy of a document)
   opens, shows what it was written to show and saves back to the same
   bytes.
-- `crates/cadara/tests/format_upgrade.rs`: every baseline, a `.cadara`
-  export of version 1, opens and saves as version 2 with its entries and
+- `crates/cadara/tests/format_upgrade.rs`: every baseline that is a `.cadara`
+  export of version 1 opens and saves as version 2 with its entries and
   view unchanged and without the open branch and the clock in the body.
 - `crates/project/tests/history_semantics/`: the tests of
   `history-semantics.md` run each scenario against the real stored form

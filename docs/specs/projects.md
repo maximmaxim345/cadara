@@ -287,7 +287,7 @@ Two search surfaces, as the mockups draw both:
 ## Unified documents
 
 Replaced by `document-kinds.md` sections 1 and 5: a document has a kind,
-Part or Assembly, set by the module of its primary data.
+Part, Assembly or Drawing, set by the module of its primary data.
 
 ## icara mapping
 
