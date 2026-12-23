@@ -643,9 +643,16 @@ impl<'a> Bodies<'a> {
                 moving.solved(moving.stored).max(low).min(high)
             })
             .collect();
-        let stood = loops.build().measured(&self.stood(&loops, &given, before));
+        let mut stood = loops.build().measured(&self.stood(&loops, &given, before));
         let changed = (loops.moving.iter().zip(stood.iter().zip(&given)))
             .any(|(moving, (from, to))| moving.places && (from - to).abs() > SETTLED);
+        // A link added after its joints were stored moved them off those values already.
+        if loops.ties.iter().any(|tie| tie.off(&stood).abs() > SETTLED) {
+            let stand = (loops.moving.iter().zip(&loops.values)).zip(&mut stood);
+            for ((_, at), value) in stand.filter(|((moving, _), _)| moving.tied) {
+                *value = *at;
+            }
+        }
         let starts = if changed {
             vec![stood, loops.values.clone()]
         } else {

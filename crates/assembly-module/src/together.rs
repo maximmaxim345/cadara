@@ -5,7 +5,6 @@ use crate::build::{AppliedJoint, JointError};
 use crate::joint::{JointLimits, Limits};
 use crate::linkage::{AppliedLink, Before, Bodies, Closed, Jointed};
 use crate::motion_link::LinkError;
-use nalgebra::Isometry3;
 use std::collections::{BTreeSet, HashMap};
 use uuid::Uuid;
 
@@ -50,14 +49,13 @@ impl Failure {
 
 /// Where the parts that move go so that the joint applied last, which closes a loop, holds with
 /// all others, see [`Bodies::closed`].
-pub fn close(parts: Jointed<'_>, before: Before<'_>) -> Option<HashMap<Uuid, Isometry3<f64>>> {
+pub fn close(parts: Jointed<'_>, before: Before<'_>) -> Option<Closed> {
     let last = parts.applied.len() - 1;
     let bodies = Bodies::of(parts);
     if bodies.holds(last) {
-        return Some(HashMap::new());
+        return Some(Closed::default());
     }
-    let closed = bodies.closed(last, before, TRIED);
-    closed.map(|closed| closed.places)
+    bodies.closed(last, before, TRIED)
 }
 
 /// Where the parts that move go so that the last motion link holds with all joints and the links
@@ -143,9 +141,20 @@ pub fn why_loose(parts: Jointed<'_>, before: Before<'_>) -> Failure {
 
 /// Why the joint applied last can't [`close`] its loop.
 pub fn why_open(parts: Jointed<'_>, before: Before<'_>) -> Failure {
-    let around = Bodies::of(parts).around(parts.applied.len() - 1);
+    let last = parts.applied.len() - 1;
+    let bodies = Bodies::of(parts);
+    let mut around = bodies.around(last);
+    let of = bodies.loops.iter().find(|l| l.closings().contains(&last));
+    let ties = of.map_or(&[][..], |of| of.ties());
+    if let Some(of) = of.filter(|_| !ties.is_empty()) {
+        let linked = of.closings().iter().flat_map(|joint| bodies.around(*joint));
+        around.extend(linked.chain(of.joints()));
+        around.sort_unstable();
+        around.dedup();
+        around.retain(|joint| *joint != last);
+    }
     limits(parts, &around, before).map_or_else(
-        || Failure::Conflict(conflict(parts, &around, before)),
+        || Failure::Conflict(conflict(parts, ties, &around, before)),
         Failure::Limits,
     )
 }
@@ -207,17 +216,30 @@ fn lifted(
     Some(lifted)
 }
 
-/// Joints of those `around` its loops the joint applied last can't hold with, none of which can be
-/// left out. Found by dropping one after the other, so another choice may have fewer.
-fn conflict(parts: Jointed<'_>, around: &[usize], before: Before<'_>) -> Option<String> {
-    if around.len() > MOST_SEARCHED {
+/// The motion links of `ties` and the joints of those `around` its loops that the joint applied
+/// last can't hold with, none of which can be left out. Found by dropping one after the other, so
+/// another choice may have fewer.
+fn conflict(
+    parts: Jointed<'_>,
+    ties: &[usize],
+    around: &[usize],
+    before: Before<'_>,
+) -> Option<String> {
+    if ties.len() + around.len() > MOST_SEARCHED {
         return None;
     }
-    let last = parts.applied.len() - 1;
-    let mut fighting = around.to_vec();
-    for index in around {
-        let fewer: Vec<usize> = fighting.iter().copied().filter(|i| i != index).collect();
-        if !Subset::of(parts, fewer.iter().copied().chain([last])).last_holds(before) {
+    let offset = parts.applied.len();
+    let mut fighting: Vec<usize> = (ties.iter().map(|link| offset + link))
+        .chain(around.iter().copied())
+        .collect();
+    for item in fighting.clone() {
+        let fewer: Vec<usize> = fighting.iter().copied().filter(|i| *i != item).collect();
+        let joints = fewer.iter().copied().filter(|item| *item < offset);
+        let links = fewer.iter().filter_map(|item| item.checked_sub(offset));
+        if !Subset::of(parts, joints.chain([offset - 1]))
+            .with_links(links)
+            .last_holds(before)
+        {
             fighting = fewer;
         }
     }

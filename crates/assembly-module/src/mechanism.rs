@@ -102,7 +102,8 @@ pub struct Tie {
 
 impl Tie {
     /// How far `values` are off, in the units of `rest`.
-    fn off(&self, values: &[f64]) -> f64 {
+    #[must_use]
+    pub fn off(&self, values: &[f64]) -> f64 {
         let [first, second] = self.unknowns.map(|unknown| values[unknown]);
         self.factors[0] * first + self.factors[1] * second - self.rest
     }

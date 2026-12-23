@@ -5,7 +5,7 @@ use crate::flexible::{Flexible, PlacedWith};
 use crate::freedom::Freedom;
 use crate::joint::{Joint, JointKind, JointLimits, Snap};
 use crate::joint_solver::{self, JointConstraint};
-use crate::linkage::{AppliedLink, Before, Bodies, Edited, JointValue, Jointed, Stand};
+use crate::linkage::{AppliedLink, Before, Bodies, Closed, Edited, JointValue, Jointed, Stand};
 use crate::motion_link::{LinkError, MotionLink};
 use crate::number::{Expressions, Number, Numbered};
 use crate::session::{splice, AssemblySession, DraftItem, Items, ShownSession};
@@ -650,7 +650,7 @@ pub(crate) struct BuildState {
     position_failures: Vec<(Vec<Uuid>, Uuid)>,
     joint_errors: Vec<(Uuid, JointError)>,
     /// The motion links applied so far.
-    motion_links: Vec<AppliedLink>,
+    pub motion_links: Vec<AppliedLink>,
     link_errors: Vec<(Uuid, LinkError)>,
     displacing: Vec<Uuid>,
     /// The motion links that did not hold, as places in `link_errors`, whose cause isn't found yet.
@@ -952,12 +952,12 @@ impl BuildState {
         }
         let closing = self.with(applied);
         let known = closing.known();
-        let places = if known.is_none() {
+        let goes = if known.is_none() {
             together::close(closing.jointed(), closing.before())
         } else {
             None
         };
-        let Some(places) = places else {
+        let Some(goes) = goes else {
             let holding = self.holding(parts);
             let why = if let Some(known) = known {
                 known.of_joint(holding)
@@ -968,20 +968,24 @@ impl BuildState {
             self.joint_errors.push((joint.id, why));
             return;
         };
-        self.go(&places);
         let [first, second] = parts.map(|part| self.group_of(part));
         if first != second {
             self.joined.insert(first, second);
         }
         self.moves.push((joint.id, None));
         self.applied.extend(closing.applied.into_iter().next_back());
+        self.go(goes);
     }
 
-    fn go(&mut self, places: &HashMap<Uuid, Isometry3<f64>>) {
+    fn go(&mut self, goes: Closed) {
         for stand in &mut self.stands {
-            if let Some(place) = places.get(&stand.id) {
+            if let Some(place) = goes.places.get(&stand.id) {
                 stand.placement = *place;
             }
+        }
+        for (joint, angle) in goes.angles {
+            let applied = self.applied.iter_mut().find(|j| j.id == joint);
+            applied.expect("a loop turns applied joints").counted_deg = Some(angle);
         }
     }
 
@@ -1049,11 +1053,7 @@ impl BuildState {
             ));
         };
         let stood = self.at_positions();
-        self.go(&goes.places);
-        for (joint, angle) in goes.angles {
-            let applied = self.applied.iter_mut().find(|j| j.id == joint);
-            applied.expect("a link turns applied joints").counted_deg = Some(angle);
-        }
+        self.go(goes);
         let stand = self.at_positions();
         if stood.iter().any(|position| !stand.contains(position)) {
             self.displacing.push(link.id);
@@ -1259,12 +1259,14 @@ impl BuiltAssembly {
         &self,
         occurrences: Vec<Occurrence>,
         stands: Vec<Stand>,
+        applied: Vec<AppliedJoint>,
         flexible: Vec<(Uuid, Arc<Self>)>,
     ) -> Self {
         let (model, _) = placed_model(occurrences, &|_| true);
         let mut built = Self {
             model: Arc::new(model),
             stands,
+            applied,
             flexible,
             freedoms: OnceLock::new(),
             ..self.clone()
