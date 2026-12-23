@@ -1,3 +1,7 @@
+mod counterpart;
+
+pub use counterpart::NoCounterpart;
+
 use crate::{Pin, Siblings, Target};
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::session_data::{Rollback, ShownSession, Splice};
@@ -45,6 +49,8 @@ pub struct PartPins<'a> {
     copied: OnceLock<Families<'a>>,
     /// How many copies each pattern made.
     copies: OnceLock<HashMap<Uuid, u32>>,
+    /// The points each Hole step on a sketch drills at with these values, by the hole's number.
+    drilled: HashMap<Uuid, Vec<Uuid>>,
     /// Saved middles compared with a family, by where that lies and the hash of the middles.
     /// Pins made on one model hold the same ones.
     compared: Mutex<HashMap<(usize, u64), Arc<Compared>>>,
@@ -89,6 +95,7 @@ impl<'a> PartPins<'a> {
             alike: OnceLock::new(),
             copied: OnceLock::new(),
             copies: OnceLock::new(),
+            drilled: counterpart::drilled(part, built),
             compared: Mutex::default(),
             boxes: Mutex::default(),
             active: part
@@ -128,7 +135,7 @@ impl<'a> PartPins<'a> {
         {
             return PinState::NotShown;
         }
-        let at = moved(on, *at, seat.shape, &seat.fingerprint);
+        let at = moved(&on.fingerprint, *at, seat.shape, &seat.fingerprint);
         if seat.sure {
             PinState::Found { at }
         } else {
@@ -152,7 +159,8 @@ impl<'a> PartPins<'a> {
         let Seat {
             shape, fingerprint, ..
         } = self.seat(&pin.on)?;
-        self.pin(pin.data, shape, moved(on, *at, shape, &fingerprint))
+        let at = moved(&on.fingerprint, *at, shape, &fingerprint);
+        self.pin(pin.data, shape, at)
     }
 
     /// A pin of `data` at `at` on `shape`, a face or edge of the part, `None` when it has no name.
@@ -728,13 +736,12 @@ fn on_it(shape: &Shape, at: &[f64; 3]) -> bool {
 /// which stray from curved faces.
 const ON_FACE: f64 = 2.0 * modeling_module::VIEW_DEFLECTION;
 
-/// Where the point `at`, clicked on what `on` measured, lies on `shape`, which
+/// Where the point `at`, clicked on what measured `then`, lies on `shape`, which
 /// measures `now`.
 ///
 /// A face of the same size moved as a whole, so its point moved along. On a resized face the
 /// point stays while the face still covers it, else it moves as far as the middle of the face.
-fn moved(on: &TopoRef, at: [f64; 3], shape: &Shape, now: &Fingerprint) -> [f64; 3] {
-    let then = &on.fingerprint;
+fn moved(then: &Fingerprint, at: [f64; 3], shape: &Shape, now: &Fingerprint) -> [f64; 3] {
     let resized = (now.size - then.size).abs() > 1e-6 * then.size.max(1.0);
     if resized {
         if let Some((_, here)) = closest(shape, at).filter(|(apart, _)| *apart <= ON_FACE) {
