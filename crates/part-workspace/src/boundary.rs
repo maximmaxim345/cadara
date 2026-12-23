@@ -502,6 +502,10 @@ impl Workspace for PartWorkspace {
         self.menu.take().is_some() || self.analysis.close_section_menu()
     }
 
+    fn asks(&self) -> bool {
+        self.confirms_delete()
+    }
+
     fn side_panels_hidden(&mut self) {
         self.forget_hovered_rows();
     }
