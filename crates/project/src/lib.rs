@@ -1365,22 +1365,25 @@ impl Project {
     }
 }
 
-/// Milliseconds since the Unix epoch.
+/// Milliseconds since the Unix epoch by the device's clock, as entries of the log carry them.
 #[cfg(not(target_arch = "wasm32"))]
-fn now_wall_clock() -> u64 {
+#[must_use]
+pub fn now_wall_clock() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
-// wasm32-unknown-unknown has no wall clock, so SystemTime::now() panics. Read
-// the browser clock instead.
+/// Milliseconds since the Unix epoch by the browser's clock, as entries of the log carry them.
+///
+/// `wasm32-unknown-unknown` has no wall clock, so `SystemTime::now()` panics there.
 #[cfg(target_arch = "wasm32")]
+#[must_use]
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "the browser clock is a non-negative whole number of milliseconds"
 )]
-fn now_wall_clock() -> u64 {
+pub fn now_wall_clock() -> u64 {
     js_sys::Date::now().max(0.0) as u64
 }
