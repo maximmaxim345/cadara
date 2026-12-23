@@ -1301,10 +1301,29 @@ through the parts (`overlay_layer/ghosts.rs`).
     awaits a write. `busy` also stays true until `take_changed` gave what
     the write found.
   - What `set_aside` keeps is there for other windows when it returns, and
-    follows its folder. `Autosave::leave` calls it while `unsettled` says
+    follows its project once a move of that landed. `Autosave::leave` calls it while `unsettled` says
     that a write may not land, `join_aside` takes it in, and `Autosave`
     drops it once a log holding its edits landed. A store whose writes are
     over when they return keeps the defaults, which do nothing.
+  - `rename` and `remove_dir_all` of a folder act on what storage holds,
+    also what another window wrote there that this one does not know. A
+    guarded write to a folder another window moved or deleted leaves
+    storage as it is, returns `false` or reports later, and
+    `take_folders` tells once what became of the folder. `busy` stays true
+    and `unsettled` says that the write did not land until then. A moved
+    folder's log is handed to `take_changed` under its new path. The disk
+    has no such report yet, so there the write fails.
+  - A project is the one with its id, `project::format::project_id`, not the
+    one at its path, since another may have the name by now. The browser's
+    folder writes (`fs/browser/folders.rs`) check it in the transaction that
+    moves, deletes or looks, and those of one place run in the order they
+    were asked for, also after one failed.
+  - `create_folder` makes a folder with its first file in one step or not at
+    all, and never where one is: it takes the next free number and returns
+    the path. In the browser the number may come later, through
+    `take_folders`.
+  - `find_aside` looks for the projects of what was set aside where they are
+    not any more, and `take_folders` tells what it found.
   - `create_file` stores a file only while none is there, or one with the
     bytes the caller names as unusable, which it keeps first. Of several
     writers one stores and all get its bytes. A store whose writes land

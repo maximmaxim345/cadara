@@ -455,11 +455,16 @@ deterministic across native and wasm, which one math library gives
   with it when a tab opens the project, or when a tab that has it open
   hides or shows. One that holds nothing new is removed, one that does not
   join (a newer CADara made it) stays. Until then the Projects page and
-  its search show the project without it. It moves with a renamed project
-  folder and goes with a deleted one. What is left for a place without a
-  project (its tab closed after the project was deleted elsewhere) goes when
-  the app starts or when a project is created there, so it never joins a
-  later one.
+  its search show the project without it. Once a move or a deletion of its
+  project landed, it moves along or goes. When the app starts and when a tab
+  hides or shows, it looks for logs set aside where their project, known by
+  its id, is not any more (`Store::find_aside`). Such a log follows a
+  project another tab moved (section 12). For a project deleted meanwhile it
+  is stored again, with the notice "“<name>” was deleted while another
+  window still had changes to it, so it is back.", which ends in "so it is
+  back as “<name> (2)”." where another project has the name by then. A log
+  with no change beyond the view (its name ends in `-view`) or that is no
+  log is dropped, and one of a newer CADara stays for that.
 - Seen in headless Chrome 158 (closing and reloading a tab) and Firefox 162
   (closing one) with logs of 50 KB to 4.5 MB, also while another tab had
   stored its own log first. Not checked in Safari. Still lost: a log for
@@ -692,10 +697,9 @@ write checks that it replaces what its window read.
   the write's revision (a project deleted and made again from the same
   file), the write stores again. The read and that write are one transaction,
   so another tab doing the same finds the log this one stored. The check is on
-  markers, not on the stored bytes: a log stored without a marker (by a
-  tab of a build before this one, or a project made again at the same
-  place from another file) is overwritten, and those older tabs still
-  write without a check. In Firefox a tab of a build that adds the marker
+  markers, not on the stored bytes: a log a tab of a build before this one
+  stored without a marker is overwritten, and those older tabs still write
+  without a check. In Firefox a tab of a build that adds the marker
   first still overwrites what another tab stored.
 - A write that finds another log leaves it as it is. The window reads it and
   joins it into the open project (`merge_remote`), so the edits of both
@@ -718,6 +722,56 @@ write checks that it replaces what its window read.
   after the write ends, so a tab that goes away right then (a reload, a
   closed tab) sets its log aside for the next one (section 10), and the
   other tab's log stays.
+
+Renaming, moving and deleting a project or a collection in the browser
+(`crates/storage/src/fs/browser/folders.rs`). A tab knows only what storage
+held when it loaded:
+
+- A move takes what storage holds in the folder by then, read and written
+  in one transaction, so it also takes along what another tab saved. Where
+  that differs from what the tab held, the tab joins it as above.
+- The move leaves a record `moved <project id> <old path>` with the new
+  path in the `blobs` store for each project in the folder, and a marker for
+  its log at the old place, which refuses the next write of a tab that still
+  has the project there. That tab follows the records to the new place,
+  joins the log there, moves its tabs, drafts and recents along and says:
+  "Another window renamed “<old>” to “<new>”. Its changes and yours are both
+  kept." For another collection: "Another window moved “<name>” to the
+  collection <collection>." When its copy could not be joined there, only
+  the notice of that shows.
+- A name may belong to another project by then. A tab compares the id at the
+  start of the log it finds, goes on along the records of its project until
+  a place holds it, and otherwise treats it as deleted. It never writes to,
+  moves or deletes the other project, and lists it from then on. A moved
+  collection leaves a record `moved <old path>`, which counts only where the
+  new place holds a project the tab knows.
+- When another tab already has a folder of the new name, the moved one gets
+  the next free number: "Another window already uses the name “<new>”, so
+  this is “<new> (2)”." A project created, brought back, imported or kept as
+  a copy gets it in the same way: its folder and log are stored in one
+  transaction that fails when the folder exists.
+- Deleting takes out what storage holds in the folder and leaves the
+  markers. When storage has no room for them it deletes without, and adds
+  them after. A tab that has the project open learns of it when it hides or
+  shows or with its next write. When it has changes it does not know to be
+  stored, or a draft open, it stores the project again: "Another window
+  deleted “<name>”. It had changes of yours, so it is kept.", or "so it is
+  kept as “<name> (2)”." Otherwise its tabs close: "Another window deleted
+  “<name>”." A changed camera or section alone brings nothing back.
+- A tab whose write meets no marker and finds the folder gone, since a build
+  before this one renamed or deleted the project, lists the project again
+  and says that it is back (section 10).
+- Deleting a collection leaves a project another tab put there that this
+  one did not know, and lists it. Deleting a project another tab moved
+  leaves it at its new place and says so.
+- A creation, move or deletion that fails is tried again before any later
+  one of the same place, and looks at the project ids again.
+- A record is about 100 bytes, and nothing removes it. A tab of a build
+  before this one still moves what it held and writes to the old place.
+- A tab learns of a rename in the same way, and only of a project it has
+  open, so until then its Projects page shows the old name.
+- On the desktop a window whose project another one renamed or deleted does
+  not follow it yet: its autosave fails, and closing it keeps a copy.
 
 The recovery file (section 7) is shared by the windows as well:
 
@@ -768,11 +822,15 @@ also when one lets the project go and when only autosave writes, an older window
 as a copy, and sketches open in two windows reopening after one quit and one
 crashed), `crates/cadara/tests/going_away.rs` (the app sets a log aside as
 its page goes away and takes it in when it opens or shows the project),
+`crates/cadara/tests/folders_of_two_windows.rs` (one window renames,
+moves or deletes what another has open),
 `crates/cadara/tests/closing.rs` (closing the window after
 only looking leaves an older file and a read only project, closing with
 a blocked save keeps a copy) and `crates/storage/tests/browser_store.rs`
 (two tabs editing in turn and at the same moment, also over a stale marker, a tab that goes away with
-its write refused, what is set aside with little room and for a project that is gone, two tabs across an upgrade with the held writes, a project
+its write refused, what is set aside with little room and for a project that is gone, one tab renaming,
+moving or deleting what another edits, also where the name is another project's by then, two tabs
+creating one name, a folder change that fails, a deletion without room for markers, two tabs across an upgrade with the held writes, a project
 deleted and made again from the same file, and the open drafts of two tabs,
 in a real `IndexedDB`, run by `cargo make test-wasm` in headless Chrome. Only
 Firefox fails the first one when the marker is not the last request, so a
