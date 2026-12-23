@@ -2,7 +2,7 @@
 //! makes a hole a custom one, the thread it gets and the size a new hole starts with.
 #![cfg(debug_driver)]
 
-use cadara_lib::harness::WorkspaceHarness;
+use cadara_lib::harness::{ShellHarness, WorkspaceHarness};
 
 /// The `dump` line starting with `start`, without it.
 fn dumped(part: &WorkspaceHarness, start: &str) -> String {
@@ -413,4 +413,29 @@ fn enter_in_a_group_without_the_size_of_the_hole_changes_nothing() {
     part.ui_key("4");
     part.ui_key("Enter");
     assert_eq!(size(&part), "4 mm Normal", "the list stayed open");
+}
+
+#[test]
+fn the_tool_search_finds_hole_by_what_it_fits() {
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("newproject:Search");
+    shell.msg("newdoc");
+    for word in [
+        "nut",
+        "insert",
+        "heat-set insert",
+        "hexagon",
+        "D shaft",
+        "shaft",
+        "wood screw",
+        "potentiometer",
+    ] {
+        let found = shell.found_tools(word);
+        assert_eq!(
+            found.first().map(|tool| tool.0.as_str()),
+            Some("Hole"),
+            "{word}: {found:?}"
+        );
+    }
 }
