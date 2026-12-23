@@ -1,0 +1,291 @@
+//! Where a picked subshape lay, which a repair of a lost pick holds to.
+
+use super::name::{Fingerprint, GeometryKey, SubshapeKind};
+use super::registry::REPAIR_COS_ANGLE;
+use nalgebra::{Point3, Vector3};
+use occara::shape::{Edge, Face, Shape, Vertex};
+use serde::{Deserialize, Serialize};
+use std::cmp::Ordering;
+use std::hash::{Hash, Hasher};
+
+/// The box around a picked subshape and how the faces at it lay.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Place {
+    pub min: [f64; 3],
+    pub max: [f64; 3],
+    /// The faces an edge lay between, or which side of a cylinder a face was. Empty for other
+    /// subshapes and where the kernel could not tell.
+    pub sides: Vec<Side>,
+}
+
+/// How a face lies at a picked edge, along and across the axis of a circle and in space for other curves.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Side {
+    /// Out of the material.
+    pub normal: [f64; 3],
+    /// From the edge into the face, zero for the face itself.
+    pub inward: [f64; 3],
+}
+
+/// How far off the old line, circle or surface a subshape lying on it may be, for each mm of the old one's box.
+const ON_PLACE: f64 = 1e-4;
+
+/// Whether two unit vectors are apart by at most the angle a repair allows, or both are zero.
+fn alike(a: &[f64; 3], b: &[f64; 3]) -> bool {
+    let (a, b) = (Vector3::from(*a), Vector3::from(*b));
+    a == b || a.dot(&b) >= REPAIR_COS_ANGLE
+}
+
+impl Place {
+    /// The place of `sub`, whose `fingerprint` measures it, among the `faces` around it.
+    pub(crate) fn of<'a>(
+        sub: &Shape,
+        fingerprint: &Fingerprint,
+        faces: impl IntoIterator<Item = &'a Face>,
+    ) -> Option<Self> {
+        let (mut min, mut max) = sub.bounding_box()?;
+        let sides = if let Some(edge) = sub.as_edge() {
+            edge_sides(&edge, &fingerprint.geometry, faces)
+        } else if let Some(face) = sub.as_face() {
+            cylinder_side(&face).into_iter().collect()
+        } else {
+            // A corner has no size, so it reaches as far as half its shortest edge.
+            let reach = faces
+                .into_iter()
+                .flat_map(Face::edges)
+                .filter(|e| {
+                    let is_sub = |v: &Vertex| Shape::from_vertex(v).is_same(sub);
+                    e.endpoints()
+                        .is_some_and(|(start, end)| is_sub(&start) || is_sub(&end))
+                })
+                .filter_map(|e| e.centroid_and_length())
+                .map(|(_, length)| length / 2.0)
+                .reduce(f64::min)?;
+            min = min.map(|c| c - reach);
+            max = max.map(|c| c + reach);
+            Vec::new()
+        };
+        Some(Self { min, max, sides })
+    }
+
+    fn size(&self) -> f64 {
+        (Vector3::from(self.max) - Vector3::from(self.min)).norm()
+    }
+
+    fn holds(&self, point: &[f64; 3], slack: f64) -> bool {
+        (0..3).all(|i| point[i] >= self.min[i] - slack && point[i] <= self.max[i] + slack)
+    }
+
+    /// Whether `sides`, turned like `geometry`, face as the sides at this place of `old` do.
+    pub(crate) fn faced_alike(
+        &self,
+        old: &GeometryKey,
+        sides: &[Side],
+        geometry: &GeometryKey,
+    ) -> bool {
+        if self.sides.is_empty() {
+            return true;
+        }
+        let turned = matches!((old, geometry),
+            (GeometryKey::Circle { axis: a, .. }, GeometryKey::Circle { axis: b, .. })
+                if Vector3::from(*a).dot(&Vector3::from(*b)) < 0.0);
+        let sides: Vec<Side> = sides
+            .iter()
+            .map(|s| if turned { s.upside_down() } else { *s })
+            .collect();
+        let found = |s: &Side, among: &[Side]| {
+            (among.iter()).any(|o| alike(&s.normal, &o.normal) && alike(&s.inward, &o.inward))
+        };
+        self.sides.len() == sides.len()
+            && self.sides.iter().all(|s| found(s, &sides))
+            && sides.iter().all(|s| found(s, &self.sides))
+    }
+
+    /// Whether `sub` is near enough to stand in for the subshape of `old` that lay here.
+    pub(crate) fn is_near(&self, kind: SubshapeKind, old: &Fingerprint, sub: &Fingerprint) -> bool {
+        if kind == SubshapeKind::Vertex {
+            return self.holds(&sub.centroid, 0.0);
+        }
+        let apart = Vector3::from(sub.centroid) - Vector3::from(old.centroid);
+        apart.norm() <= self.size()
+    }
+
+    /// Whether `shape` lies on the same line, circle or surface as the subshape of `old` that lay
+    /// here, the middle of one within the other.
+    pub(crate) fn lies_on(&self, old: &Fingerprint, shape: &Shape, sub: &Fingerprint) -> bool {
+        let slack = ON_PLACE * self.size();
+        let (was, is) = (Point3::from(old.centroid), Point3::from(sub.centroid));
+        let apart = is - was;
+        let close = |a: f64, b: f64| (a - b).abs() <= slack;
+        // How far the ends of a piece `long` leave the direction of the old one.
+        let straight = |a: &[f64; 3], b: &[f64; 3], long: f64| {
+            Vector3::from(*a).cross(&Vector3::from(*b)).norm() * long <= slack
+        };
+        match (&old.geometry, &sub.geometry) {
+            (GeometryKey::Line { direction: a }, GeometryKey::Line { direction: b }) => {
+                let along = apart.dot(&Vector3::from(*a));
+                straight(a, b, sub.size)
+                    && (apart - Vector3::from(*a) * along).norm() <= slack
+                    && along.abs() <= old.size.max(sub.size) / 2.0
+            }
+            (
+                GeometryKey::Circle { axis: a, radius },
+                GeometryKey::Circle {
+                    axis: b,
+                    radius: other,
+                },
+            ) => {
+                let center = (shape.as_edge())
+                    .and_then(|e| e.circle_axis())
+                    .map(|axis| axis.location());
+                let Some(center) = center.map(|c| Point3::new(c.x(), c.y(), c.z())) else {
+                    return false;
+                };
+                let (half, other_half) = (old.size / radius / 2.0, sub.size / other / 2.0);
+                let (to_old, to_sub) = (was - center, is - center);
+                let around = to_old.norm() * to_sub.norm();
+                // The middle of a whole circle is its center, so any arc of it lies on it.
+                let turned = if around <= slack * slack {
+                    0.0
+                } else {
+                    sketch_solver::math::acos((to_old.dot(&to_sub) / around).clamp(-1.0, 1.0))
+                };
+                straight(a, b, 2.0 * radius)
+                    && close(*radius, *other)
+                    && to_old.dot(&Vector3::from(*a)).abs() <= slack
+                    && close(
+                        to_old.norm(),
+                        (radius * sketch_solver::math::sin(half) / half).abs(),
+                    )
+                    && turned <= half.max(other_half)
+            }
+            (GeometryKey::Plane { normal: a }, GeometryKey::Plane { normal: b }) => {
+                straight(a, b, self.size())
+                    && apart.dot(&Vector3::from(*a)).abs() <= slack
+                    && self.shares_middle(old, shape, sub, slack)
+            }
+            (
+                GeometryKey::Cylinder { axis: a, radius },
+                GeometryKey::Cylinder {
+                    axis: b,
+                    radius: other,
+                },
+            ) => {
+                straight(a, b, self.size())
+                    && close(*radius, *other)
+                    && self.shares_middle(old, shape, sub, slack)
+            }
+            _ => false,
+        }
+    }
+
+    fn shares_middle(
+        &self,
+        old: &Fingerprint,
+        shape: &Shape,
+        sub: &Fingerprint,
+        slack: f64,
+    ) -> bool {
+        let [x, y, z] = old.centroid;
+        self.holds(&sub.centroid, slack)
+            || shape
+                .as_face()
+                .is_some_and(|f| f.contains_point(&occara::geom::Point::new(x, y, z)))
+    }
+}
+
+/// How the `faces` that `edge` lies between leave it, the edge measured as `geometry`.
+pub(super) fn edge_sides<'a>(
+    edge: &Edge,
+    geometry: &GeometryKey,
+    faces: impl IntoIterator<Item = &'a Face>,
+) -> Vec<Side> {
+    let Some((vertex, _)) = edge.endpoints() else {
+        return Vec::new();
+    };
+    let at = vertex.point();
+    let from_center = edge.circle_axis().map(|axis| {
+        let center = axis.location();
+        Vector3::new(
+            at.x() - center.x(),
+            at.y() - center.y(),
+            at.z() - center.z(),
+        )
+    });
+    let local = |v: Vector3<f64>| match (geometry, from_center) {
+        (GeometryKey::Circle { axis, radius }, Some(out)) => {
+            let (axis, out) = (Vector3::from(*axis), out / *radius);
+            [v.dot(&axis), v.dot(&out), v.dot(&axis.cross(&out))]
+        }
+        _ => v.into(),
+    };
+    faces
+        .into_iter()
+        .filter_map(|face| {
+            let along = Vector3::from(face.edge_tangent(edge, &vertex)?);
+            let (x, y, z) = face.normal_at(&at)?.get_components();
+            let normal = Vector3::new(x, y, z);
+            Some(Side {
+                normal: local(normal),
+                inward: local(normal.cross(&along)),
+            })
+        })
+        .collect()
+}
+
+/// Whether a cylindrical face is a boss or the wall of a hole, as its side toward the axis.
+pub(super) fn cylinder_side(face: &Face) -> Option<Side> {
+    let out = if face.cylinder_span()?.boss {
+        1.0
+    } else {
+        -1.0
+    };
+    Some(Side {
+        normal: [0.0, out, 0.0],
+        inward: [0.0; 3],
+    })
+}
+
+impl Side {
+    /// The side seen from the other end of the circle's axis.
+    fn upside_down(self) -> Self {
+        let turn = |[along, out, around]: [f64; 3]| [-along, out, -around];
+        Self {
+            normal: turn(self.normal),
+            inward: turn(self.inward),
+        }
+    }
+}
+
+impl Place {
+    /// Its numbers, in the order [`Self::cmp`] compares them.
+    fn numbers(&self) -> impl Iterator<Item = f64> + '_ {
+        let sides = self.sides.iter().flat_map(|s| [s.normal, s.inward]);
+        [self.min, self.max].into_iter().chain(sides).flatten()
+    }
+}
+
+impl Eq for Place {}
+
+impl Hash for Place {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.numbers().for_each(|x| x.to_bits().hash(state));
+    }
+}
+
+impl Ord for Place {
+    fn cmp(&self, other: &Self) -> Ordering {
+        (self.sides.len().cmp(&other.sides.len())).then_with(|| {
+            (self.numbers().zip(other.numbers()))
+                .map(|(a, b)| a.total_cmp(&b))
+                .find(|o| o.is_ne())
+                .unwrap_or(Ordering::Equal)
+        })
+    }
+}
+
+impl PartialOrd for Place {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}

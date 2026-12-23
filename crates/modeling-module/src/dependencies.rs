@@ -4,7 +4,7 @@ use crate::operation::chamfer::ChamferTarget;
 use crate::operation::coil::{Coil, CoilSection};
 use crate::operation::datum::DatumKind;
 use crate::operation::extrude::{ExtrudeExtent, ExtrudeMode};
-use crate::operation::fillet::FilletTarget;
+use crate::operation::fillet::{Fillet, FilletTarget};
 use crate::operation::loft::Loft;
 use crate::operation::pattern::{AxisRef, Pattern, PatternSource};
 use crate::operation::sketch::{SketchEntity, SketchPlane};
@@ -15,7 +15,7 @@ use crate::step_error::{
     AxisError, ChamferError, CoilError, DatumError, ExtentError, FilletError, HoleError,
     PatternError, PlaneError, ProfileError, ShellError, SketchError, WalkError,
 };
-use crate::topo::name::TopoRef;
+use crate::topo::name::{RefSelector, TopoRef};
 use uuid::Uuid;
 
 impl ModelingOperation {
@@ -240,11 +240,74 @@ impl ModelingOperation {
         })
     }
 
-    /// Puts `to` in place of every reference equal to `from`.
-    pub(crate) fn replace_reference(&mut self, from: &TopoRef, to: &TopoRef) {
+    /// Puts each second reference in place of every one equal to the first, further ones for the
+    /// same reference behind it in the lists holding it.
+    pub(crate) fn replace_references(&mut self, replacements: &[(TopoRef, TopoRef)]) {
+        for (index, (from, to)) in replacements.iter().enumerate() {
+            if replacements[..index]
+                .iter()
+                .any(|(earlier, _)| earlier == from)
+            {
+                continue;
+            }
+            if let Some(list) = self.picks_mut() {
+                if let Some(at) = list.iter().position(|r| r == from) {
+                    let further: Vec<TopoRef> = replacements[index + 1..]
+                        .iter()
+                        .filter(|(f, t)| f == from && t != to && !list.contains(t))
+                        .map(|(_, t)| t.clone())
+                        .collect();
+                    let after = list.split_off(at + 1);
+                    list.extend(further);
+                    list.extend(after);
+                }
+            }
+            for reference in self.topo_references_mut() {
+                if reference == from {
+                    reference.clone_from(to);
+                }
+            }
+        }
+    }
+
+    /// The lists of edges or faces this operation takes.
+    const fn picks_mut(&mut self) -> Option<&mut Vec<TopoRef>> {
+        match self {
+            Self::Extrude(extrude) => Some(&mut extrude.faces),
+            Self::Fillet(Fillet {
+                target: FilletTarget::Edges(edges),
+                ..
+            }) => Some(edges),
+            Self::Chamfer(chamfer) => {
+                let ChamferTarget::Edges(edges) = &mut chamfer.target;
+                Some(edges)
+            }
+            Self::Shell(shell) => Some(&mut shell.faces),
+            _ => None,
+        }
+    }
+
+    /// Has `place` hold the repair of each pick `before` lacks to where it lies, while every other
+    /// pick keeps the rule it was saved with.
+    pub fn place_new_picks(
+        &mut self,
+        before: Option<&Self>,
+        place: impl Fn(&TopoRef) -> Option<TopoRef>,
+    ) {
+        let held = before.map_or_else(Vec::new, Self::topo_references);
         for reference in self.topo_references_mut() {
-            if reference == from {
-                reference.clone_from(to);
+            if reference.selector != RefSelector::Single {
+                continue;
+            }
+            let same = |held: &&&TopoRef| {
+                held.name == reference.name
+                    && held.fingerprint == reference.fingerprint
+                    && held.adjacency == reference.adjacency
+            };
+            if let Some(held) = held.iter().find(same) {
+                reference.selector.clone_from(&held.selector);
+            } else if let Some(placed) = place(reference) {
+                *reference = placed;
             }
         }
     }

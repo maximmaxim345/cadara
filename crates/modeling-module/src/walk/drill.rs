@@ -153,7 +153,7 @@ impl WalkState<'_> {
             return false;
         };
         self.names
-            .resolve_single(reference)
+            .resolve_nearest(reference)
             .and_then(Shape::as_face)
             .and_then(|face| face.normal_at(&kernel_point(&frame.origin)))
             .is_some_and(|normal| {
@@ -229,7 +229,7 @@ impl WalkState<'_> {
             ExtrudeExtent::UpToFace(reference) => {
                 let face = self
                     .names
-                    .resolve_single(reference)
+                    .resolve_nearest(reference)
                     .and_then(Shape::as_face)
                     .ok_or(HoleError::MissingEndFace)?;
                 let plane = face.surface().as_plane().ok_or(HoleError::CurvedEndFace)?;
@@ -515,7 +515,7 @@ pub fn edge_line(
     frame: &ResolvedFrame,
 ) -> Result<EdgeLine, HoleError> {
     let edge = names
-        .resolve_single(edge)
+        .resolve_nearest(edge)
         .and_then(Shape::as_edge)
         .ok_or(HoleError::MissingEdge)?;
     if !edge.is_line() {

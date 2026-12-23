@@ -224,7 +224,7 @@ impl WalkState<'_> {
             AxisRef::Face(reference) => {
                 let face = self
                     .names
-                    .resolve_single(reference)
+                    .resolve_nearest(reference)
                     .and_then(Shape::as_face)
                     .ok_or(AxisError::MissingFace)?;
                 face.surface()
@@ -234,7 +234,7 @@ impl WalkState<'_> {
             }
             AxisRef::Edge(reference) => Some(
                 self.names
-                    .resolve_single(reference)
+                    .resolve_nearest(reference)
                     .ok_or(AxisError::MissingEdge)?
                     .clone(),
             ),

@@ -6,11 +6,12 @@ use crate::operation::sketch::{PlaneFrame, Point2D, ResolvedFrame, Sketch, Sketc
 use crate::profile::ProfileRegion;
 use crate::step_error::{AxisError, ProjectionError, StepError, StepNote, StepWarning};
 use crate::topo::name::{TopoName, TopoRef};
-use crate::topo::registry::NameRegistry;
+use crate::topo::registry::{LiveSubshape, NameRegistry};
 use crate::walk::{axis_line, face_frame, project_edge, project_vertex};
 use nalgebra::{Point3, Vector3};
 use occara::shape::Shape;
 use std::any::Any;
+use std::cell::OnceCell;
 use std::sync::{Arc, OnceLock};
 use uuid::Uuid;
 
@@ -539,6 +540,19 @@ impl BuiltModel {
             }
         }
         refs
+    }
+
+    /// Gives a reference just picked in this model the place it lies at, which its later repair
+    /// holds to, `None` when the model lacks it.
+    pub fn placing(&self) -> impl Fn(&TopoRef) -> Option<TopoRef> + '_ {
+        let around = OnceCell::new();
+        move |reference| {
+            let apart = |l: &&LiveSubshape| l.fingerprint.distance(&reference.fingerprint);
+            let live = self.names.resolve(&reference.name).iter();
+            let picked = live.min_by(|a, b| apart(a).total_cmp(&apart(b)))?;
+            let around = around.get_or_init(|| self.names.neighbors(&self.shape));
+            Some(around.placed(reference.clone(), &picked.shape))
+        }
     }
 
     /// A semantic reference to one face made by `step`, `None` when none is left.

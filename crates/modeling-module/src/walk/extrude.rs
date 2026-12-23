@@ -444,7 +444,7 @@ impl WalkState<'_> {
             ExtrudeExtent::UpToFace(reference) => {
                 let face = self
                     .names
-                    .resolve_single(reference)
+                    .resolve_nearest(reference)
                     .and_then(Shape::as_face)
                     .ok_or(ExtentError::MissingEndFace)?;
                 if let Some(plane) = face.surface().as_plane() {
@@ -523,7 +523,7 @@ impl WalkState<'_> {
             ExtrudeExtent::UpToFace(reference) => {
                 let face = self
                     .names
-                    .resolve_single(reference)
+                    .resolve_nearest(reference)
                     .and_then(Shape::as_face)
                     .ok_or(ExtentError::MissingEndFace)?;
                 let plane = face

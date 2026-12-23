@@ -1113,7 +1113,68 @@
                 "operation": {
                   "Fillet": {
                     "radius": 10.0,
-                    "target": "WholeBody"
+                    "target": {
+                      "Edges": [
+                        {
+                          "adjacency": [
+                            {
+                              "kind": "Edge",
+                              "parents": [],
+                              "step": "088b238f-f270-d927-3cd7-fd77482c9155",
+                              "tag": {
+                                "LoftSide": {
+                                  "boundary": {
+                                    "entity": "ffe2fdf6-6506-e85b-b374-a3cf33eb934b",
+                                    "start": {
+                                      "Cut": {
+                                        "by": "7bb2cb6f-41e3-4a00-18b1-80f197da0c94",
+                                        "nth": 1
+                                      }
+                                    }
+                                  },
+                                  "section": 2
+                                }
+                              }
+                            }
+                          ],
+                          "fingerprint": {
+                            "centroid": [
+                              9.5,
+                              3.25,
+                              5.75
+                            ],
+                            "geometry": "Unknown",
+                            "size": 1.0
+                          },
+                          "name": {
+                            "kind": "Face",
+                            "parents": [],
+                            "step": "2ac7cbc1-2c76-4e6f-f13e-6572c816d933",
+                            "tag": {
+                              "HoleFloor": {
+                                "center": 1,
+                                "section": 1
+                              }
+                            }
+                          },
+                          "selector": {
+                            "Near": {
+                              "max": [
+                                8.5,
+                                5.25,
+                                2.5
+                              ],
+                              "min": [
+                                2.0,
+                                7.25,
+                                3.25
+                              ],
+                              "sides": []
+                            }
+                          }
+                        }
+                      ]
+                    }
                   }
                 },
                 "part_number": 1,

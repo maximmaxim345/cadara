@@ -812,13 +812,15 @@ impl<'a> WalkState<'a> {
         by: &str,
         pick_again: Option<WalkError>,
     ) {
-        let replacements: Vec<(TopoRef, TopoRef)> = repaired
-            .iter()
-            .filter_map(|r| {
-                let live = self.names.resolve_single(r)?;
-                Some(((*r).clone(), self.names.reference(live, &self.body)?))
-            })
-            .collect();
+        let around = self.names.neighbors(&self.body);
+        let mut replacements: Vec<(TopoRef, TopoRef)> = Vec::new();
+        for r in repaired {
+            for live in self.names.resolve_all(r) {
+                if let Some(found) = around.reference(live) {
+                    replacements.push(((*r).clone(), around.placed(found, live)));
+                }
+            }
+        }
         self.warnings.push(StepWarning {
             step: step.id,
             message: format!("A pick was repaired from its {by}, check it."),

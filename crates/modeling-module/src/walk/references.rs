@@ -110,7 +110,7 @@ pub fn axis_line(
         }
         AxisRef::Edge(reference) => {
             let edge = names
-                .resolve_single(reference)
+                .resolve_nearest(reference)
                 .and_then(Shape::as_edge)
                 .ok_or(AxisError::MissingEdge)?;
             if let Some(axis) = edge.circle_axis() {
@@ -128,7 +128,7 @@ pub fn axis_line(
         }
         AxisRef::Face(reference) => {
             let face = names
-                .resolve_single(reference)
+                .resolve_nearest(reference)
                 .and_then(Shape::as_face)
                 .ok_or(AxisError::MissingFace)?;
             // An axis keeps the plane axis saved axes read, and Flip turns it.
@@ -310,7 +310,7 @@ pub fn face_frame(
     reference: &TopoRef,
     hint: &PlaneFrame,
 ) -> Option<ResolvedFrame> {
-    let face = names.resolve_single(reference)?.as_face()?;
+    let face = names.resolve_nearest(reference)?.as_face()?;
     let location = face.surface().as_plane()?.location();
     Some(ResolvedFrame::on_plane(
         Point3::new(location.x(), location.y(), location.z()),

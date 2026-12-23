@@ -1,5 +1,6 @@
 //! The vocabulary of topological names, serializable and orderable.
 
+use super::place::Place;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::hash::{Hash, Hasher};
@@ -519,7 +520,7 @@ impl PartialOrd for Fingerprint {
 }
 
 /// How a [`TopoRef`] chooses among the live fragments its name resolves to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum RefSelector {
     /// Select every live subshape currently produced by this semantic name.
     All,
@@ -527,6 +528,9 @@ pub enum RefSelector {
     Single,
     /// Select one fragment by index into the deterministically sorted live list.
     Fragment { index: u32 },
+    /// Like `Single`, but once the name is gone only what lies where the pick lay is taken, every
+    /// piece of it, else the one subshape near it that faces alike.
+    Near(Box<Place>),
 }
 
 /// A user-held reference: semantic name plus enough context to choose a live fragment.
