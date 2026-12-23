@@ -81,6 +81,8 @@ pub struct AssemblyWorkspace {
     hovered_joint: Option<Uuid>,
     /// Joint row selected by a press, while the view selects nothing.
     selected_joint: Option<Uuid>,
+    /// The part Insert placed last, until something else is selected or a dialog opens.
+    inserted: Option<Uuid>,
     /// The saved camera of a newly shown assembly still waits to be shown.
     restore_pending: bool,
     /// The draft Cancel closed last, which Undo opens again.
@@ -132,6 +134,7 @@ impl AssemblyWorkspace {
             limit_start: None,
             hovered_joint: None,
             selected_joint: None,
+            inserted: None,
             restore_pending: true,
             cancelled: None,
             reopened: None,

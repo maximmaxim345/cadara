@@ -70,3 +70,27 @@ fn an_opened_sheet_keeps_the_parts_clear_of_the_buttons_on_its_edge() {
     let buttons = title.y - 90.0;
     assert!(parts.y + parts.height < buttons, "{parts:?} {buttons}");
 }
+
+/// The tiles of the suggestion bar before `More`.
+fn tiles(shell: &ShellHarness) -> Vec<String> {
+    let mut texts = shell.texts();
+    let more = texts.iter().rposition(|text| text == "More");
+    texts.truncate(more.expect("the bar shows"));
+    texts.split_off(texts.len() - 3)
+}
+
+#[test]
+fn insert_leads_the_bar_until_something_else_is_selected() {
+    let mut shell = framed(1, PHONE);
+    shell.workspace_msg("insertsrc:0");
+    rests(&mut shell);
+    shell.workspace_msg("accept");
+    rests(&mut shell);
+    assert_eq!(tiles(&shell), ["Insert", "Joint", "Move"]);
+
+    for part in ["part:1", "part:2"] {
+        shell.workspace_msg(part);
+        rests(&mut shell);
+        assert_eq!(tiles(&shell)[0], "Joint", "{part}");
+    }
+}

@@ -61,14 +61,7 @@ impl AssemblyWorkspace {
     }
 
     fn empty_suggestions(cx: &ViewCx<'_>) -> Vec<Suggestion<Message>> {
-        let mut suggestions = vec![
-            tile(
-                "Insert",
-                Icon::Insert,
-                Message::Picker(PickerMessage::Open(None)),
-            ),
-            tile("New part", Icon::NewPart, Message::NewPart),
-        ];
+        let mut suggestions = vec![insert(), tile("New part", Icon::NewPart, Message::NewPart)];
         if Self::assembly(cx).instances().len() >= 2 {
             suggestions.push(tile("Joint", Icon::Joint, Message::AddJoint));
         }
@@ -76,7 +69,8 @@ impl AssemblyWorkspace {
     }
 
     /// Joint, Move or Edit joint, Ground or Unground, Open, Hide or Show, and Edit in place, each in its own
-    /// slot whatever the part's state, so a second press never lands on another action.
+    /// slot whatever the part's state, so a second press never lands on another action. Insert comes before
+    /// them for the part it just placed.
     fn part_suggestions(&self, cx: &ViewCx<'_>, id: uuid::Uuid) -> Vec<Suggestion<Message>> {
         let assembly = Self::assembly(cx);
         let grounded = assembly.instance(id).is_some_and(|i| i.grounded);
@@ -127,8 +121,20 @@ impl AssemblyWorkspace {
         };
         let hide = tile(label, icon, Message::Row(RowMessage::ToggleHidden(id)));
         // Edit in place goes last, so it is the tile a short row moves behind More.
-        vec![joint, moves, ground, open, hide, in_place]
+        let mut suggestions = vec![joint, moves, ground, open, hide, in_place];
+        if self.inserted == Some(id) {
+            suggestions.insert(0, insert());
+        }
+        suggestions
     }
+}
+
+fn insert() -> Suggestion<Message> {
+    tile(
+        "Insert",
+        Icon::Insert,
+        Message::Picker(PickerMessage::Open(None)),
+    )
 }
 
 /// Joint between the origins of two selected parts and Measure between them.

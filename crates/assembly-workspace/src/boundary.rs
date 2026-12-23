@@ -1147,6 +1147,8 @@ impl AssemblyWorkspace {
             self.renaming = None;
         }
         self.selected_joint = self.selected_joint(&cx.read());
+        let selected = Self::selected_instance(&cx.read()).filter(|_| !drafting);
+        self.inserted = self.inserted.filter(|id| selected == Some(*id));
     }
 
     /// Once an undo or redo built, brings the parts it placed elsewhere into view when they lie under a panel, the suggestion bar or out of the view.

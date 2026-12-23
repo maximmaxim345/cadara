@@ -12,7 +12,9 @@ use workspace_kit::history::Cancelled;
 use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
 use assembly_module::build::BuiltAssembly;
 use assembly_module::joint::{Joint, JointChange};
-use assembly_module::session::{AssemblyDraft, AssemblySession, DraftItem, SessionChange};
+use assembly_module::session::{
+    AssemblyDraft, AssemblySession, DraftItem, DraftOrigin, SessionChange,
+};
 use assembly_module::tool::joint::JointDialog;
 use assembly_module::tool::ItemTool;
 use assembly_module::user_data::UserChange;
@@ -313,6 +315,7 @@ impl AssemblyWorkspace {
         Self::commit_writes(cx, writes);
         if matches!(draft.draft.item, DraftItem::Instance(_)) {
             Self::select_instance(&cx.read(), Some(id));
+            self.inserted = matches!(draft.draft.origin, DraftOrigin::New(())).then_some(id);
         }
     }
 
