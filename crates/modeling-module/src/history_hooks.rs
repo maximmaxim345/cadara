@@ -4,6 +4,7 @@
 //! (`docs/specs/history-semantics.md` sections 6 and 16).
 
 use crate::expression::{self, Expression, Parameter};
+use crate::number::Input;
 use crate::operation::sketch::{
     projected_point_ids, Sketch, SketchChange, SketchConstraint, SketchEntity, ORIGIN, X_AXIS,
     Y_AXIS,
@@ -17,8 +18,8 @@ use crate::persistent_data::{
 };
 use crate::ModelingModule;
 use project::{
-    Around, BuiltOn, EditsObjects, FieldWrite, FieldWrites, Followed, Naming, Put, StandIn,
-    StandIns, TakenObject, TextAt, Went,
+    Around, BuiltOn, EditsObjects, FieldWrite, FieldWrites, Followed, Naming, Put, SolvesParts,
+    StandIn, StandIns, TakenObject, TextAt, Went,
 };
 use serde_json::{json, Value};
 use std::borrow::Cow;
@@ -1056,5 +1057,96 @@ impl EditsObjects for ModelingModule {
             }
             _ => Followed::Same,
         }
+    }
+}
+
+/// The sketch `args` changes a solve of, or where it only sits, looks or shows its dimensions
+/// `None`.
+const fn solved_step(args: &ModelingTransaction) -> Option<&Uuid> {
+    match args {
+        ModelingTransaction::Edit {
+            step_id,
+            change: ModelingChange::Sketch(change),
+        } if !matches!(
+            change,
+            SketchChange::SetPlane(_)
+                | SketchChange::PlaceDimension { .. }
+                | SketchChange::SetConstruction { .. }
+        ) =>
+        {
+            Some(step_id)
+        }
+        ModelingTransaction::SetExpression {
+            step_id,
+            input: Input::Dimension(_) | Input::SketchPattern { .. },
+            ..
+        } => Some(step_id),
+        _ => None,
+    }
+}
+
+/// What every deletion of a parameter changes: it puts a value into the sketches that use it.
+fn deletions() -> Value {
+    json!("deleted parameters")
+}
+
+impl SolvesParts for ModelingModule {
+    fn changes(args: &ModelingTransaction) -> Vec<Value> {
+        if let ModelingTransaction::DeleteParameter { settled, .. } = args {
+            let settled = settled.iter().flatten().map(|settled| step(&settled.step));
+            return std::iter::once(deletions()).chain(settled).collect();
+        }
+        solved_step(args).map(step).into_iter().collect()
+    }
+
+    fn solved(
+        data: &PersistentData,
+        args: &ModelingTransaction,
+        rewritten: bool,
+    ) -> Vec<(Value, Vec<Value>)> {
+        let sketches = data.steps().iter();
+        let mut sketches =
+            sketches.filter(|step| matches!(step.operation, ModelingOperation::Sketch(_)));
+        if let ModelingTransaction::DeleteParameter { name, settled, .. } = args {
+            let solves = |sketch: &&Step| {
+                let listed = settled.iter().flatten().any(|s| s.step == sketch.id);
+                listed
+                    || (sketch.solves_expressions()
+                        && sketch
+                            .live_expressions()
+                            .any(|(_, e)| expression::names(&e.text).contains(name)))
+            };
+            return sketches
+                .filter(solves)
+                .map(|sketch| (step(&sketch.id), vec![step(&sketch.id), deletions()]))
+                .collect();
+        }
+        let Some(sketch) =
+            solved_step(args).and_then(|id| sketches.find(|sketch| sketch.id == *id))
+        else {
+            return Vec::new();
+        };
+        let mut read = vec![step(&sketch.id)];
+        // A deletion put its value into the text, which nobody solved for.
+        if rewritten
+            && matches!(args, ModelingTransaction::SetExpression { expression: Some(e), .. }
+                if e.is_plain())
+        {
+            read.push(deletions());
+        }
+        vec![(step(&sketch.id), read)]
+    }
+
+    fn solve_again(data: &mut PersistentData, part: &Value) {
+        let id = uuid_at(part, "step");
+        if let Some(step) = data.steps.iter_mut().find(|step| Some(step.id) == id) {
+            step.merged = true;
+        }
+    }
+
+    fn solves_again(data: &PersistentData, part: &Value) -> bool {
+        let id = uuid_at(part, "step");
+        let mut steps = data.steps().iter();
+        steps.any(|step| step.merged && Some(step.id) == id)
     }
 }

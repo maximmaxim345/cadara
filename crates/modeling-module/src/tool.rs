@@ -154,6 +154,7 @@ impl<'a> StepTool<'a> {
                 part_number,
                 expressions: vec![],
                 suppressed: false,
+                merged: false,
             },
             origin: DraftOrigin::New(before),
             preview: true,
