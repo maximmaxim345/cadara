@@ -432,11 +432,9 @@ pub struct Inbox {
     pub held_plane: Option<PlaneCandidate>,
     /// The axis of the open step dialog, set by the application.
     pub shown_axis: Option<ShownAxis>,
-    /// The reference edges of the open Hole, drawn picked, set by the application.
-    pub held_edges: Vec<TopoName>,
-    /// The picked edges of the open Fillet or Chamfer while its field is idle, drawn picked, set by the application.
+    /// The picked edges of the open Fillet or Chamfer while its field is idle and the reference edges of the open Hole, drawn picked, set by the application.
     pub held_picks: Vec<SelectedPick>,
-    /// Lines from those edges to the hole center, set by the application.
+    /// Lines from those reference edges to the hole center, set by the application.
     pub guide_lines: Vec<[glam::Vec3; 2]>,
     /// Part of the view not covered by floating panels, in fractions of
     /// its size, `None` until the application reports it.
@@ -551,8 +549,7 @@ impl ModelingViewportState {
         fingerprint: &Fingerprint,
         model: Option<&SharedModel>,
     ) -> bool {
-        self.inbox.held_edges.contains(name)
-            || (self.inbox.held_picks.iter()).any(|pick| pick.stands_for(name, fingerprint, model))
+        (self.inbox.held_picks.iter()).any(|pick| pick.stands_for(name, fingerprint, model))
     }
 
     /// Whether some pick of the selection or the picked snaps stands for `name` and `fingerprint` in `model`.

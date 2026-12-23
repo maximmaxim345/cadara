@@ -1389,7 +1389,7 @@ fn picked_fillet_edges_stay_drawn_once_the_field_is_idle() {
     }
 }
 
-/// The middles of the edges the view outlines as picked over the previewed Fillet of `part`, by x.
+/// The middles of the edges the view outlines as picked over the previewed Fillet or Hole of `part`, by x.
 fn outlined_over_the_preview(part: &WorkspaceHarness) -> Vec<f64> {
     use model_mesh::mesh_cache::SharedModel;
     use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction};
@@ -1406,7 +1406,7 @@ fn outlined_over_the_preview(part: &WorkspaceHarness) -> Vec<f64> {
         })
     };
     let before = mesh(data.persistent.build());
-    let Draft { item, .. } = draft(part).expect("a Fillet dialog");
+    let Draft { item, .. } = draft(part).expect("an open dialog");
     let mut previewed = data.persistent.clone();
     previewed.apply(ModelingTransaction::Create(Create {
         id: item.id,
@@ -1432,9 +1432,8 @@ fn outlined_over_the_preview(part: &WorkspaceHarness) -> Vec<f64> {
     middles
 }
 
-/// The rounded piece is gone from the previewed model, which holds only the other piece of its name.
-#[test]
-fn a_rounded_piece_of_a_split_edge_leaves_the_other_piece_unpicked() {
+/// A box 60 mm long whose top a slot splits, leaving two pieces of its front top edge.
+fn slotted_box() -> WorkspaceHarness {
     let mut part = WorkspaceHarness::part();
     part.msg("add:sketch");
     part.msg("plane:xy");
@@ -1445,7 +1444,6 @@ fn a_rounded_piece_of_a_split_edge_leaves_the_other_piece_unpicked() {
     part.msg("add:extrude");
     part.msg("value:10");
     part.msg("accept");
-    // A slot across the box leaves two pieces of its front top edge.
     part.msg("add:sketch");
     part.msg("plane:xz");
     part.msg("tool:rect");
@@ -1457,6 +1455,13 @@ fn a_rounded_piece_of_a_split_edge_leaves_the_other_piece_unpicked() {
     part.msg("emode:subtract");
     part.msg("value:60");
     part.msg("accept");
+    part
+}
+
+/// The rounded piece is gone from the previewed model, which holds only the other piece of its name.
+#[test]
+fn a_rounded_piece_of_a_split_edge_leaves_the_other_piece_unpicked() {
+    let mut part = slotted_box();
 
     part.msg("add:fillet");
     part.msg("value:2");
@@ -1467,6 +1472,18 @@ fn a_rounded_piece_of_a_split_edge_leaves_the_other_piece_unpicked() {
     assert_eq!(outlined_over_the_preview(&part), [-18.0, 18.0]);
     part.click_world([-20.0, -10.0, 10.0]);
     assert_eq!(outlined_over_the_preview(&part), [18.0]);
+}
+
+#[test]
+fn a_hole_marks_only_the_picked_piece_of_a_split_edge() {
+    let mut part = slotted_box();
+    part.msg("add:hole");
+    part.click_world([-20.0, 0.0, 10.0]);
+    part.msg("field:references");
+    part.click_world([-20.0, -10.0, 10.0]);
+    assert_eq!(outlined_over_the_preview(&part), [-18.0]);
+    part.msg("escape");
+    assert_eq!(outlined_over_the_preview(&part), [-18.0]);
 }
 
 /// The modeling transactions of the saved log of `part`, as JSON, oldest first.
