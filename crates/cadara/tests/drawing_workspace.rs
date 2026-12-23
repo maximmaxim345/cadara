@@ -914,6 +914,103 @@ fn a_side_view_shows_the_side_in_line_with_its_view() {
     assert_eq!(drawing(&shell).sheets()[0].views().len(), 1);
 }
 
+/// The new drawing of the plate in a window of 1440 x 900.
+fn new_drawing() -> ShellHarness {
+    let mut shell = showing("Plate");
+    shell.resize(1440.0, 900.0);
+    shell.msg("newdrawing");
+    shell.settle();
+    shell
+}
+
+/// The new drawing with the dialog of a side view of its front open, laid out.
+fn side_dialog() -> ShellHarness {
+    let mut shell = new_drawing();
+    shell.workspace_msg("sideview");
+    lay_out(&mut shell);
+    shell
+}
+
+/// Draws the window until the dialog has its height and the sheet lies as it asks.
+fn lay_out(shell: &mut ShellHarness) {
+    assert!(shell.comes_to_rest(), "the window comes to rest");
+    shell.settle();
+}
+
+/// The left edge of the view `name` on screen.
+fn left_edge(shell: &ShellHarness, name: &str) -> f64 {
+    let half = size(shell, name)[0] / 2.0 * number(&shell.dump()[0], "zoom=");
+    f64::from(on_screen(shell, name).x) - half
+}
+
+/// The right edge of the floating dialog, whose footer the two buttons fill.
+fn dialog_edge(shell: &ShellHarness) -> f64 {
+    let accept = shell.text_bounds("Accept").expect("the dialog is open");
+    let cancel = shell.text_bounds("Cancel").expect("the dialog is open");
+    f64::from(accept.center_x() + (accept.center_x() - cancel.center_x()) / 2.0)
+}
+
+#[test]
+fn a_new_side_view_shows_beside_the_dialog_and_the_sheet_stays_there() {
+    let _serial = serial();
+    let mut shell = new_drawing();
+    let (front, zoom) = (
+        on_screen(&shell, "Front"),
+        number(&shell.dump()[0], "zoom="),
+    );
+    shell.workspace_msg("sideview");
+    lay_out(&mut shell);
+    assert!(
+        left_edge(&shell, "draft") >= dialog_edge(&shell),
+        "{} under the dialog that ends at {}",
+        left_edge(&shell, "draft"),
+        dialog_edge(&shell)
+    );
+    let moved = on_screen(&shell, "Front");
+    assert!(moved.x > front.x, "{moved:?} was {front:?}");
+    assert_near([0.0, moved.y], [0.0, front.y], "only as far as needed");
+    assert!((number(&shell.dump()[0], "zoom=") - zoom).abs() < 1e-9);
+
+    shell.workspace_msg("accept");
+    lay_out(&mut shell);
+    assert_near(travel(&shell, "Front", moved), [0.0, 0.0], "Accept");
+}
+
+#[test]
+fn a_new_view_clear_of_the_dialog_leaves_the_sheet_alone() {
+    let _serial = serial();
+    let mut shell = new_drawing();
+    let front = on_screen(&shell, "Front");
+    shell.workspace_msg("baseview");
+    lay_out(&mut shell);
+    assert!(left_edge(&shell, "draft") >= dialog_edge(&shell));
+    assert_near(travel(&shell, "Front", front), [0.0, 0.0], "a base view");
+}
+
+#[test]
+fn a_sheet_moved_or_a_view_dragged_beside_the_dialog_stays_where_it_was_put() {
+    let _serial = serial();
+    let mut shell = side_dialog();
+    // Dropped half under the dialog.
+    let from = on_screen(&shell, "draft");
+    swipe(&mut shell, false, from, [-150.0, 0.0], false);
+    lay_out(&mut shell);
+    assert_near(travel(&shell, "draft", from), [-150.0, 0.0], "the view");
+
+    let mut shell = side_dialog();
+    let front = on_screen(&shell, "Front");
+    let beside = Point::new(front.x, front.y - 100.0);
+    swipe(&mut shell, false, beside, [-120.0, 0.0], false);
+    lay_out(&mut shell);
+    assert_near(travel(&shell, "Front", front), [-120.0, 0.0], "the sheet");
+    // The view goes elsewhere and back, both times placed by the dialog.
+    for side in ["above", "right"] {
+        shell.workspace_msg(&format!("viewside:{side}"));
+        lay_out(&mut shell);
+    }
+    assert_near(travel(&shell, "Front", front), [-120.0, 0.0], "the sheet");
+}
+
 #[test]
 fn sides_move_along_with_their_view_and_alone_only_toward_it() {
     let _serial = serial();

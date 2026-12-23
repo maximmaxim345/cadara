@@ -296,6 +296,18 @@ pub fn covers(
     layout: &workspace::Layout,
     dialog_height: f32,
 ) -> Vec<iced::Rectangle> {
+    let mut covers = panel_covers(viewport, layout);
+    covers.push(dialog_cover(viewport, layout, dialog_height));
+    covers
+}
+
+/// The open dialog of `dialog_height`, in fractions of the view's size.
+#[must_use]
+pub fn dialog_cover(
+    viewport: &viewport::Viewport,
+    layout: &workspace::Layout,
+    dialog_height: f32,
+) -> iced::Rectangle {
     let (view, safe) = (viewport.bounds(), layout.safe_area);
     let bounds = safe_size(viewport, layout);
     let fraction = |x: f32, y: f32, width: f32, height: f32| iced::Rectangle {
@@ -304,7 +316,7 @@ pub fn covers(
         width: width / view.width,
         height: height / view.height,
     };
-    let dialog = match shown_place(layout) {
+    match shown_place(layout) {
         DialogPlace::Float { at, width } => fraction(at.x, at.y, width, dialog_height),
         DialogPlace::Bottom { .. } => fraction(
             0.0,
@@ -314,10 +326,7 @@ pub fn covers(
         ),
         DialogPlace::Side { width, .. } => fraction(0.0, 0.0, width, bounds.height),
         DialogPlace::Chip { at } => fraction(0.0, 0.0, bounds.width, at.y + dialog_height),
-    };
-    let mut covers = panel_covers(viewport, layout);
-    covers.push(dialog);
-    covers
+    }
 }
 
 /// The floating panels over the view while no dialog is open, in fractions of the view's size.

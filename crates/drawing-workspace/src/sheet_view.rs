@@ -155,6 +155,8 @@ pub struct SheetState {
     pub only: Option<Uuid>,
     /// `None` shows the whole sheet in [`Self::free`].
     pub eye: Option<Eye>,
+    /// The user moved or zoomed the sheet since the open dialog showed.
+    pub by_hand: bool,
     /// What the panels leave free of the view, from its top left corner.
     pub free: Rectangle,
     pub requests: Vec<SheetRequest>,
@@ -192,6 +194,12 @@ impl SheetState {
             ],
             zoom,
         }
+    }
+
+    /// Shows the whole sheet, as the user asked.
+    pub const fn fit(&mut self) {
+        self.eye = None;
+        self.by_hand = true;
     }
 
     /// The place on the sheet under `at` of the view.
@@ -255,7 +263,33 @@ impl SheetState {
         self.sheet.title.is_some_and(|title| title.holds(&under))
     }
 
+    /// Moves the sheet by as little as brings `area` of it into `free` when `cover` lies over it.
+    /// Along an axis where it is larger than `free` it covers `free` instead.
+    pub fn uncover(&mut self, area: &Area, cover: Rectangle, free: Rectangle) {
+        let (low, high) = (self.on_screen(area.low), self.on_screen(area.high));
+        let shown = Rectangle::new(
+            Point::new(low.x, high.y),
+            Size::new(high.x - low.x, low.y - high.y),
+        );
+        if !shown.intersects(&cover) {
+            return;
+        }
+        let shown = shown.expand(FRAME_GAP);
+        let shift = |low: f32, size: f32, free_low: f32, free_size: f32| {
+            let before = free_low - low;
+            let after = before + free_size - size;
+            0.0_f32.clamp(before.min(after), before.max(after))
+        };
+        let mut eye = self.looking();
+        let x = shift(shown.x, shown.width, free.x, free.width);
+        let y = shift(shown.y, shown.height, free.y, free.height);
+        eye.middle[0] -= f64::from(x) / eye.zoom;
+        eye.middle[1] += f64::from(y) / eye.zoom;
+        self.eye = Some(eye);
+    }
+
     fn pan(&mut self, by: Vector) {
+        self.by_hand = true;
         let mut eye = self.looking();
         let by = [-by.x, by.y].map(|by| f64::from(by) / eye.zoom);
         for ((middle, size), by) in eye.middle.iter_mut().zip(self.sheet.size).zip(by) {
@@ -266,6 +300,7 @@ impl SheetState {
     }
 
     fn zoom(&mut self, at: Point, factor: f64) {
+        self.by_hand = true;
         let place = self.under(at);
         let smallest = self.whole().zoom * SMALLEST;
         let mut eye = self.looking();
@@ -326,7 +361,7 @@ impl SheetState {
                     self.requests.push(SheetRequest::Open(view));
                 }
                 None if self.on_title(at) => self.requests.push(SheetRequest::OpenTitle),
-                None => self.eye = None,
+                None => self.fit(),
             },
             GestureKind::DragStart { from } => {
                 self.drag = self.grabbed(from - corner, gesture.pointer);

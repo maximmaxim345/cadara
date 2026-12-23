@@ -6,7 +6,9 @@ use crate::export::{ExportDialog, ExportMessage};
 use crate::lines::{Picture, Trouble};
 use crate::place::fine;
 use crate::sheet_dialog::SheetMessage;
-use crate::sheet_view::{PlacedView, Rail, Sheet, SheetPlugin, SheetRequest, SheetState, Shown};
+use crate::sheet_view::{
+    Place, PlacedView, Rail, Sheet, SheetPlugin, SheetRequest, SheetState, Shown,
+};
 use crate::view_dialog::ViewMessage;
 use crate::{Cx, DrawingWorkspace, Shared, ViewCx};
 use drawing_module::{
@@ -20,7 +22,7 @@ use uuid::Uuid;
 use viewport::gesture::Pointer;
 use workspace::{DialogPlace, Embedding, History, Panels, Read, RestoreError, Workspace};
 use workspace_kit::history::{change_name, draft_notice, reached_notice};
-use workspace_kit::view_frame::{bottom_with_suggestion_bar, MARGIN};
+use workspace_kit::view_frame::{bottom_with_suggestion_bar, dialog_cover, MARGIN};
 
 pub const OPEN_DIALOG_TIP: &str = "Press Accept or Cancel in the open dialog first";
 const NO_SHEET_TIP: &str = "Add a view first, which brings the sheet";
@@ -84,6 +86,16 @@ pub enum DialogMessage {
     Accept,
 }
 
+/// Where the view of the open dialog was last placed.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ViewPlace {
+    view: Uuid,
+    /// `None` for a new view that isn't on the sheet yet.
+    at: Option<Place>,
+    /// The dialog showed since it opened, so its height is its own.
+    measured: bool,
+}
+
 impl DrawingWorkspace {
     fn handle(&mut self, cx: &mut Cx<'_>, message: Message) {
         if !matches!(message, Message::Poll | Message::DialogResized(_)) {
@@ -119,10 +131,15 @@ impl DrawingWorkspace {
             Message::OpenMenu(id, at) => self.menu = Some((id, at)),
             Message::ToggleSheets => cx.shared.sheets_collapsed = !cx.shared.sheets_collapsed,
             Message::Fit => {
-                Self::on_sheet(cx, |s| s.eye = None);
+                Self::on_sheet(cx, SheetState::fit);
             }
             Message::Confirm => self.update_dialog(cx, DialogMessage::Accept),
-            Message::DialogResized(height) => self.dialog_height = height,
+            Message::DialogResized(height) => {
+                self.dialog_height = height;
+                if let Some(placed) = &mut self.view_place {
+                    placed.measured = true;
+                }
+            }
             Message::Dialog(message) => self.update_dialog(cx, message),
             Message::Export(message) => self.update_export(cx, message),
         }
@@ -265,6 +282,7 @@ impl DrawingWorkspace {
 
     fn catch_up(&mut self, cx: &mut Cx<'_>) {
         let requests = Self::on_sheet(cx, |s| std::mem::take(&mut s.requests)).unwrap_or_default();
+        let dropped = (requests.iter()).any(|request| matches!(request, SheetRequest::Moved(..)));
         for request in requests {
             match request {
                 SheetRequest::Undo => {
@@ -330,11 +348,65 @@ impl DrawingWorkspace {
             s.selected
                 .take_if(|id| views.iter().all(|view| view.id != *id));
         });
+        self.show_placed(cx, dropped);
+    }
+
+    /// Moves the sheet when the open dialog covers its view where the workspace just placed it.
+    /// The place of a drag that was `dropped` stays, and so does a sheet the user moved.
+    fn show_placed(&mut self, cx: &Cx<'_>, dropped: bool) {
+        let Some(id) = self.dialog.as_ref().and_then(Dialog::view) else {
+            self.view_place = None;
+            return;
+        };
+        let new = self.dialog.as_ref().is_some_and(Dialog::is_new_view);
+        let state = Self::state(&cx.read());
+        let view = (state.iter()).find_map(|s| s.sheet.views.iter().find(|view| view.id == id));
+        let at = view.map(|view| view.at);
+        if self.view_place.is_none_or(|placed| placed.view != id) {
+            self.view_place = Some(ViewPlace {
+                view: id,
+                at: at.filter(|_| !new),
+                measured: false,
+            });
+            Self::on_sheet(cx, |s| s.by_hand = false);
+        }
+        let (Some(placed), Some(view)) = (&mut self.view_place, view) else {
+            return;
+        };
+        if placed.at == at || !(placed.measured || dropped) {
+            return;
+        }
+        placed.at = at;
+        if dropped {
+            return;
+        }
+        let area = view.area();
+        let cover = dialog_cover(cx.viewport, &cx.layout, self.dialog_height);
+        let floats = matches!(cx.layout.dialog, DialogPlace::Float { .. });
+        Self::on_sheet(cx, |s| {
+            if s.by_hand || s.drag.is_some() {
+                return;
+            }
+            let size = s.view_size();
+            let cover = iced::Rectangle {
+                x: cover.x * size.width,
+                y: cover.y * size.height,
+                width: cover.width * size.width,
+                height: cover.height * size.height,
+            };
+            let mut free = s.free;
+            if floats {
+                let left = cover.x + cover.width + MARGIN;
+                free.width = (free.x + free.width - left).max(1.0);
+                free.x = left;
+            }
+            s.uncover(&area, cover, free);
+        });
     }
 }
 
-/// What the floating panels leave of a view of `size`. A floating dialog lies over the sheet, so
-/// the sheet stays put when one opens, and only one along a window edge takes room.
+/// What the floating panels leave of a view of `size`. A floating dialog lies over the sheet, which
+/// [`DrawingWorkspace::show_placed`] moves when needed, and only one along a window edge takes room.
 fn free(size: iced::Size, layout: &workspace::Layout, dialog: Option<f32>) -> iced::Rectangle {
     let safe = layout.safe_area;
     let mut left = (layout.column).map_or(MARGIN, |column| column.left + column.width + MARGIN);
