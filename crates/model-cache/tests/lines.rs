@@ -106,7 +106,17 @@ fn ask(
     data: DataId,
     parts: ViewParts,
 ) -> model_cache::AskedLines {
-    match cache.view_lines(view, data, parts, Direction::Front) {
+    ask_from(cache, view, data, parts, Direction::Front)
+}
+
+fn ask_from(
+    cache: &Arc<ModelCache>,
+    view: &Arc<ProjectView>,
+    data: DataId,
+    parts: ViewParts,
+    from: Direction,
+) -> model_cache::AskedLines {
+    match cache.view_lines(view, data, parts, from.frame(), true) {
         Some(Soon::Built(Ok(asked))) => asked,
         other => panic!("the model is built, not {other:?}"),
     }
@@ -220,15 +230,20 @@ fn everything_of_a_model_shows_alike_here_and_from_a_replica() {
     for (data, wide) in [(part, [0.0, 4.0]), (assembly, [5.0, 13.0])] {
         here.built_ready(&view, data).unwrap();
         cache.built_ready(&view, data).unwrap();
-        let own = ask(&here, &view, data, ViewParts::All).get().unwrap();
-        assert_eq!(across(&own), wide);
+        for from in [Direction::Front, Direction::Iso] {
+            let own = ask_from(&here, &view, data, ViewParts::All, from);
+            let own = own.get().unwrap();
+            if from == Direction::Front {
+                assert_eq!(across(&own), wide);
+            }
 
-        let asked = ask(&cache, &view, data, ViewParts::All);
-        let (id, request) = take(&wire.drawn);
-        let task = replica.lines(&request, f.registry()).unwrap();
-        let lines = run(task, || true).unwrap();
-        cache.land_lines(id, &LinesTask::reply(Some(&lines)));
-        assert_eq!(asked.get(), Some(own));
+            let asked = ask_from(&cache, &view, data, ViewParts::All, from);
+            let (id, request) = take(&wire.drawn);
+            let task = replica.lines(&request, f.registry()).unwrap();
+            let lines = run(task, || true).unwrap();
+            cache.land_lines(id, &LinesTask::reply(Some(&lines)));
+            assert_eq!(asked.get(), Some(own));
+        }
     }
 }
 

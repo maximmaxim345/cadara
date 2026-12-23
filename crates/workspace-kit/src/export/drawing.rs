@@ -131,7 +131,8 @@ impl DrawingCache {
             other => {
                 // The old lines stop before the new ones start.
                 *other = None;
-                let lines = landed(cache.view_lines(view, data, parts.clone(), from))?;
+                let lines =
+                    landed(cache.view_lines(view, data, parts.clone(), from.frame(), false))?;
                 other.insert(Asked {
                     model: Arc::downgrade(&model),
                     parts,

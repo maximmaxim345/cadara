@@ -188,7 +188,8 @@ impl Held {
         if !std::ptr::eq(self.model.as_ptr(), Arc::as_ptr(&model)) {
             // The lines of the old model stop before the new ones start.
             self.asked = None;
-            match cache.view_lines(view, source, ViewParts::All, frame_of(direction)) {
+            let from = frame_of(direction).frame();
+            match cache.view_lines(view, source, ViewParts::All, from, false) {
                 Some(Soon::Built(Ok(lines))) => {
                     self.model = Arc::downgrade(&model);
                     self.asked = Some(lines);

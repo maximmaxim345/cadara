@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 /// The model's directions that point right and up on the sheet, at length 1 and square to each
 /// other. The viewer sits along `right` x `up`.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Frame {
     right: V3,
     up: V3,
