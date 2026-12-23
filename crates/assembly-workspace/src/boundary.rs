@@ -82,6 +82,8 @@ pub enum PickerMessage {
     InsertAt(DataId, iced::Point),
     Filter(String),
     ToggleFolder(project::Path),
+    /// Asks for a file to import and place instead.
+    FromFile,
     Close,
 }
 

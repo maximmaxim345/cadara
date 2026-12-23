@@ -263,6 +263,9 @@ impl PartWorkspace {
             Message::Draft(DraftMessage::AddStep(StepKind::Image)) => {
                 return self.pick_reference_image(cx);
             }
+            Message::Draft(DraftMessage::AddStep(StepKind::Import)) => {
+                cx.request(workspace::Request::ImportFile { data: cx.data });
+            }
             Message::ReferenceImage(message) => self.update_reference_image(cx, &message),
             Message::File(message) => return self.update_file(cx, message),
             Message::Draft(message) => self.update_params(cx, &message),

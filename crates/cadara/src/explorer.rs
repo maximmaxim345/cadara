@@ -1,6 +1,7 @@
 //! The project page: a file explorer tree of folders and documents.
 
 use crate::home::{Draft, HomeMessage, HomeView, MenuTarget, DRAFT_ID};
+use crate::step_import::Place;
 use crate::workspaces::PART;
 use crate::{App, Message};
 use assembly_module::assembly::InlinePart;
@@ -290,7 +291,7 @@ impl App {
                 }
             }
             E::NewDocument(folder, kind) => return self.new_document(&path, &folder, kind),
-            E::ImportStep(folder) => return self.pick_step(&path, &folder),
+            E::ImportStep(folder) => return self.pick_step(&path, Place::Folder(folder)),
             E::StartNewFolder(parent) => {
                 let taken = |name: &str| {
                     self.project_view_of(&path).is_some_and(|view| {

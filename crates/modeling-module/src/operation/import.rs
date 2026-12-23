@@ -153,6 +153,8 @@ pub struct Outline {
     pub roots: Vec<PlacedProduct>,
     /// Extent of all solids along X, Y and Z in mm.
     pub size: [f64; 3],
+    /// Least X, Y and Z of all solids in mm.
+    pub corner: [f64; 3],
     /// Shells and faces outside any solid, counted where the file places them.
     pub skipped: usize,
     /// Names of the other files parts of this one lie in.
@@ -234,6 +236,7 @@ impl Outline {
             products: products.collect(),
             roots: placed(&tree.roots),
             size: std::array::from_fn(|axis| (high[axis] - low[axis]).max(0.0)),
+            corner: low.map(|least| if least.is_finite() { least } else { 0.0 }),
             skipped: tree.flat.skipped,
             missing_files: tree.missing_files.clone(),
         }

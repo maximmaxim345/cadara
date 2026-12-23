@@ -1,7 +1,8 @@
 //! STEP files imported as new documents of a project.
 //!
 //! A file becomes one Part with every solid, or an Assembly for each assembly of the file and a
-//! Part for each of its parts.
+//! Part for each of its parts. It also imports into an open document, as a step of a Part or as
+//! documents placed in an Assembly.
 
 use assembly_module::assembly::{
     AssemblyTransaction, FileOrigin, ImportedFile, Instance, InstanceTarget,
@@ -15,6 +16,8 @@ use modeling_module::operation::import::{
 };
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction};
+use modeling_module::placement::Placement;
+use modeling_module::session_data::{Rollback, SessionChange};
 use modeling_module::ModelingModule;
 use nalgebra::{Isometry3, Matrix3, Rotation3, Translation3, UnitQuaternion};
 use project::{
@@ -28,7 +31,7 @@ use uuid::Uuid;
 
 /// Records in `cb` a document named after `file` in `folder`, numbered when
 /// the name is taken, whose Import step holds `contents`, read ahead or not.
-/// Returns the id of the new document.
+/// Returns the new document and its data.
 ///
 /// # Errors
 /// Returns [`PathCreationError`] when no document path can be made of the
@@ -42,26 +45,90 @@ pub fn add_document(
     folder: &FolderPath,
     file: &Path,
     contents: Arc<Attachment>,
-) -> Result<DocumentId, PathCreationError> {
+) -> Result<(DocumentId, DataId), PathCreationError> {
     let name = Names::of(view).free(&stem(file));
     let attachment = cb.add_shared_attachment(contents);
     let mut doc = view.create_document::<ModelingModule>(cb, DocPath::in_folder(folder, &name)?);
     let id = doc.id;
-    doc.primary_data::<ModelingModule>()
-        .apply_persistent(ModelingTransaction::Create(Create {
-            id: Uuid::new_v4(),
-            before: None,
-            name: file_name(file),
-            operation: ModelingOperation::Import(Import {
-                attachment,
-                file_name: file_name(file),
-                placed_as_written: true,
-                part: None,
-                names: None,
-            }),
-            part_number: None,
-        }));
-    Ok(id)
+    let mut data = doc.primary_data::<ModelingModule>();
+    let step = import_step(Uuid::new_v4(), None, file, attachment);
+    data.apply_persistent(step);
+    Ok((id, data.into()))
+}
+
+/// Creates the step `id` importing every solid of `attachment` before the step `before`.
+fn import_step(
+    id: Uuid,
+    before: Option<Uuid>,
+    file: &Path,
+    attachment: AttachmentId,
+) -> ModelingTransaction {
+    ModelingTransaction::Create(Create {
+        id,
+        before,
+        name: file_name(file),
+        operation: ModelingOperation::Import(Import {
+            attachment,
+            file_name: file_name(file),
+            placed_as_written: true,
+            part: None,
+            names: None,
+        }),
+        part_number: None,
+    })
+}
+
+/// Records in `cb` an Import step of `contents` where the history marker of the Part `part`
+/// stands, which moves past it. Returns the id of the step, `None` without such a Part.
+///
+/// # Panics
+/// If a [`ChangeBuilder`] of a different project was passed.
+pub fn add_step(
+    view: &ProjectView,
+    cb: &mut ChangeBuilder,
+    part: DataId,
+    file: &Path,
+    contents: Arc<Attachment>,
+) -> Option<Uuid> {
+    let data = view.open_data_by_id::<ModelingModule>(part)?;
+    let id = Uuid::new_v4();
+    let before = data.session_data.new_step_position(data.persistent.steps());
+    let attachment = cb.add_shared_attachment(contents);
+    data.apply_persistent(import_step(id, before, file, attachment), cb);
+    if data.session_data.rollback != Rollback::End {
+        data.apply_session(SessionChange::SetRollback(Rollback::After(id)), cb);
+    }
+    Some(id)
+}
+
+/// Records in `cb` an instance of `source`, new in the same change, in the Assembly `assembly`,
+/// grounded when it is the first. Returns its id, `None` without such an Assembly.
+///
+/// # Panics
+/// If a [`ChangeBuilder`] of a different project was passed.
+pub fn add_instance(
+    view: &ProjectView,
+    cb: &mut ChangeBuilder,
+    assembly: DataId,
+    source: DataId,
+    placement: Placement,
+) -> Option<Uuid> {
+    let data = view.open_data_by_id::<AssemblyModule>(assembly)?;
+    let id = Uuid::new_v4();
+    let instance = Instance {
+        id,
+        source,
+        target: InstanceTarget::Whole,
+        name: String::new(),
+        number: data.persistent.next_number(source),
+        placement,
+        grounded: data.persistent.instances().is_empty(),
+        expressions: Expressions::default(),
+        overrides: ParameterOverrides::new(),
+        origin: None,
+    };
+    data.apply_persistent(AssemblyTransaction::AddInstance(instance), cb);
+    Some(id)
 }
 
 /// What importing a file as an Assembly makes.
@@ -95,6 +162,13 @@ pub fn counts(outline: &Outline) -> Counts {
     }
 }
 
+/// The folder of the document holding `data`, `None` when no document does.
+#[must_use]
+pub fn folder_of(view: &ProjectView, data: DataId) -> Option<FolderPath> {
+    let document = view.open_document(view.owner_of(data)?)?;
+    Some(document.path().map_or(FolderPath::Root, DocPath::parent))
+}
+
 /// The folder [`add_assembly`] makes for `file` in `folder`, numbered when something lies there.
 ///
 /// # Errors
@@ -117,7 +191,7 @@ pub fn free_folder(
 /// Records in `cb` a folder in `folder` named after `file`, a Part for each part of the file and
 /// an Assembly for each assembly placing them grounded.
 ///
-/// All of them read `contents`. Returns the id of the top Assembly.
+/// All of them read `contents`. Returns the top Assembly and its data.
 ///
 /// # Errors
 /// Returns [`PathCreationError`] when no path can be made in `folder`.
@@ -131,7 +205,7 @@ pub fn add_assembly(
     file: &Path,
     contents: Arc<Attachment>,
     outline: &Outline,
-) -> Result<DocumentId, PathCreationError> {
+) -> Result<(DocumentId, DataId), PathCreationError> {
     let mut names = Names::of(view);
     let stem = stem(file);
     let inside = free_folder(view, folder, file)?;
@@ -161,8 +235,7 @@ pub fn add_assembly(
     let part = import.documents.root.map(|root| import.file_part(root));
     let top = std::mem::take(&mut import.documents.top);
     let missing = outline.missing_files.clone();
-    let (id, _) = import.add_placing(cb, &top_name, part, missing, &top)?;
-    Ok(id)
+    import.add_placing(cb, &top_name, part, missing, &top)
 }
 
 /// A product as the file scales it, which is a document of its own.

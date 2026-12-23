@@ -1503,6 +1503,27 @@ impl ShellHarness {
         self.frame();
     }
 
+    /// Opens `data` of the project of the tab on screen in its own tab, or shows that tab.
+    ///
+    /// # Panics
+    /// Panics when no tab is on screen or no document holds `data`.
+    pub fn open_data(&mut self, data: DataId) {
+        let path = self.app.tab().expect("a tab is on screen").path.clone();
+        let document = self
+            .app
+            .project_view_of(&path)
+            .and_then(|view| view.owner_of(data))
+            .expect("a document holds the data");
+        self.app.open_data(&path, document, data);
+        self.frame();
+    }
+
+    /// Imports the STEP `file` into the document on screen, without the picker.
+    pub fn import_into(&mut self, file: &std::path::Path) {
+        self.app.debug_import_into(file);
+        self.frame();
+    }
+
     /// The shell's notice, as the tab on screen shows it.
     #[must_use]
     pub fn notice(&self) -> Option<String> {

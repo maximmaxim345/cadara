@@ -6,6 +6,7 @@ use crate::home::HomeMessage;
 use crate::project_io::FileMessage;
 use crate::search::SearchMessage;
 use crate::step_dialog::StepImportMessage;
+use crate::step_import::Place;
 use crate::tabs::TabMessage;
 use crate::title::TitleMessage;
 use crate::tool_search::ToolSearchMessage;
@@ -167,6 +168,9 @@ impl App {
         }
         if workspace_kit::step_file::working() {
             running.push("a STEP file being read or compared".into());
+        }
+        if !self.step_placings.is_empty() {
+            running.push("a STEP file waiting for its assembly".into());
         }
         if workspace_kit::analysis::measure_computing() {
             running.push("a measured body".into());
@@ -503,6 +507,8 @@ impl App {
                     self.debug_attach(std::path::Path::new(file));
                 } else if let Some(file) = name.strip_prefix("importstep:") {
                     self.debug_import_step(std::path::Path::new(file));
+                } else if let Some(file) = name.strip_prefix("importinto:") {
+                    self.debug_import_into(std::path::Path::new(file));
                 } else if let Some(file) = name.strip_prefix("importproject:") {
                     match std::fs::read(file) {
                         Ok(bytes) => self.import_project_bytes(std::path::Path::new(file), &bytes),
@@ -651,7 +657,16 @@ impl App {
             return;
         };
         let folder = folder.map_or(project::FolderPath::Root, project::FolderPath::Path);
-        self.read_step(&path, &folder, file);
+        self.read_step(&path, Place::Folder(folder), file);
+    }
+
+    /// Imports the STEP `file` into the document on screen.
+    pub(crate) fn debug_import_into(&mut self, file: &std::path::Path) {
+        let Some((path, data)) = self.tab().map(|tab| (tab.path.clone(), tab.data)) else {
+            log::error!("debug importinto: no document is shown");
+            return;
+        };
+        self.read_step(&path, Place::Document(data), file);
     }
 
     /// Adds the bytes of `file` as an attachment of the project the Projects tab shows.

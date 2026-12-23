@@ -21,7 +21,9 @@ fn import(project: &mut Project, folder: &FolderPath, file: &str, bytes: &[u8]) 
     let view = project.create_view(&reg).unwrap();
     let mut cb = ChangeBuilder::from(&view);
     let contents = Arc::new(Attachment::new(bytes.to_vec()));
-    let id = add_document(&view, &mut cb, folder, Path::new(file), contents).unwrap();
+    let id = add_document(&view, &mut cb, folder, Path::new(file), contents)
+        .unwrap()
+        .0;
     project.apply_changes(cb, &reg).unwrap();
     id
 }

@@ -1,9 +1,10 @@
 //! The dialog that asks whether a STEP file with several parts becomes an Assembly or one Part.
-//! It shows on the page of the project the file is read for, elsewhere a notice opens it.
+//! It shows on the page of the project the file is read for, or on the Assembly it is imported
+//! into. Elsewhere a notice opens it.
 
 use crate::home::{ActiveTab, HomeView};
 use crate::layout::{SheetMessage, SizeClass};
-use crate::step_import::StepTarget;
+use crate::step_import::{Place, StepTarget};
 use crate::{App, Message};
 use model_io::step_import::{self, Counts};
 use project::FolderPath;
@@ -41,7 +42,7 @@ impl StepImport {
 
 #[derive(Debug, Clone, Copy)]
 pub enum StepImportMessage {
-    /// Shows the dialog of a waiting file on the page of its project.
+    /// Shows the dialog of a waiting file where it is imported.
     Open(Uuid),
     /// Drops a read file without importing it.
     Cancel(Uuid),
@@ -70,18 +71,20 @@ impl App {
                 let import = self
                     .step_imports
                     .remove(index.expect("the shown one is listed"));
-                let StepFile { contents, outline } = import.file;
-                let outline = import.as_assembly.then_some(&outline);
-                self.import_step(&import.target, contents, outline);
+                self.import_step(import.target, import.file, import.as_assembly);
             }
         }
     }
 
-    /// Asks how to import a file just read, unless the dialog of another one is on screen.
+    /// Asks how to import a file just read, unless another dialog is on screen.
     pub(crate) fn ask_step_import(&mut self, import: StepImport) {
         let id = import.id;
+        let over_dialog = matches!(import.target.place, Place::Document(_))
+            && self
+                .shown_workspace()
+                .is_some_and(|(workspace, show)| workspace.panels(show).dialog.is_some());
         self.step_imports.push(import);
-        if self.shown_step_import().is_none() {
+        if self.shown_step_import().is_none() && !over_dialog {
             self.ask_about(id);
         }
     }
@@ -91,16 +94,49 @@ impl App {
             return;
         };
         let path = import.target.project.clone();
-        let folder = match &import.target.folder {
-            FolderPath::Root => None,
-            FolderPath::Path(folder) => Some(folder.clone()),
-        };
-        self.show_projects_page();
-        if self.home_view.project_path() != Some(path.as_path()) {
-            self.navigate(HomeView::Project { path, folder });
+        match import.target.place.clone() {
+            Place::Folder(folder) => {
+                let folder = match folder {
+                    FolderPath::Root => None,
+                    FolderPath::Path(folder) => Some(folder),
+                };
+                self.show_projects_page();
+                if self.home_view.project_path() != Some(path.as_path()) {
+                    self.navigate(HomeView::Project { path, folder });
+                }
+                self.home.menu = None;
+            }
+            Place::Document(data) => self.go_to_data(&path, data),
         }
-        self.home.menu = None;
         self.ask_about(id);
+    }
+
+    /// Shows `data` of the project at `path` as it is now, out of History and of a part edited in
+    /// place.
+    fn go_to_data(&mut self, path: &std::path::Path, data: project::DataId) {
+        self.leave_history_of(path, data);
+        if self.shows_data(path, data) {
+            return;
+        }
+        let owner = self
+            .project_view_of(path)
+            .and_then(|view| view.owner_of(data));
+        if let Some(document) = owner {
+            self.open_data(path, document, data);
+        }
+        self.leave_history_of(path, data);
+        if self.tab().is_some_and(|tab| tab.home().1 == data) {
+            self.back_to_host();
+        }
+    }
+
+    fn leave_history_of(&mut self, path: &std::path::Path, data: project::DataId) {
+        if let Some(index) = self.active_doc.filter(|index| {
+            let tab = &self.tabs[*index];
+            tab.path == path && (tab.data == data || tab.home().1 == data)
+        }) {
+            self.close_history(index);
+        }
     }
 
     fn ask_about(&mut self, id: Uuid) {
@@ -115,10 +151,17 @@ impl App {
 
     /// The file whose dialog is on screen.
     pub(crate) fn shown_step_import(&self) -> Option<&StepImport> {
-        let page = (self.active_tab == ActiveTab::Projects).then_some(&self.home_view)?;
         let mut imports = self.step_imports.iter();
         let import = imports.find(|import| Some(import.id) == self.step_asked)?;
-        (page.project_path() == Some(import.target.project.as_path())).then_some(import)
+        let path = import.target.project.as_path();
+        let shown = match import.target.place {
+            Place::Folder(_) => {
+                self.active_tab == ActiveTab::Projects
+                    && self.home_view.project_path() == Some(path)
+            }
+            Place::Document(data) => self.shows_data(path, data),
+        };
+        shown.then_some(import)
     }
 
     /// Drops the file whose dialog is on screen, `false` when there is none.
@@ -219,21 +262,31 @@ impl App {
 
     /// What importing the file as chosen adds to the project.
     fn made(&self, import: &StepImport) -> String {
-        if !import.as_assembly {
-            let bodies = counted(import.counts.bodies, "body", "bodies");
-            return format!("Makes one Part with {bodies}.");
-        }
         let StepTarget {
             project,
-            folder,
+            place,
             file,
         } = &import.target;
-        let folder = self
-            .project_view_of(project)
-            .and_then(|view| step_import::free_folder(view, folder, file).ok())
+        let placed = match place {
+            Place::Folder(_) => "",
+            Place::Document(_) => ", placed here once",
+        };
+        if !import.as_assembly {
+            let bodies = counted(import.counts.bodies, "body", "bodies");
+            return format!("Makes one Part with {bodies}{placed}.");
+        }
+        let view = self.project_view_of(project);
+        let folder = view
+            .and_then(|view| {
+                let folder = match place {
+                    Place::Folder(folder) => folder.clone(),
+                    Place::Document(data) => step_import::folder_of(view, *data)?,
+                };
+                step_import::free_folder(view, &folder, file).ok()
+            })
             .map_or_default(|path| format!(" \"{}\"", path.get_name()));
         format!(
-            "Makes the folder{folder} with {} and {}.",
+            "Makes the folder{folder} with {} and {}{placed}.",
             counted(import.counts.parts, "Part", "Parts"),
             counted(import.counts.assemblies, "Assembly", "Assemblies"),
         )

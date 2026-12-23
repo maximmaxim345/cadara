@@ -29,6 +29,7 @@ impl App {
             return iced::Task::none();
         };
         self.poll_history();
+        self.frame_import();
         self.sync_retained_images();
         task.map(Message::Workspace)
     }

@@ -1,6 +1,7 @@
 //! Keyboard shortcuts of the shell and how Escape backs out.
 
 use crate::project_io::FileMessage;
+use crate::step_dialog::StepImportMessage;
 use crate::tool_search::ToolSearchMessage;
 use crate::{home, App, Message};
 use iced::keyboard::{Key, Modifiers};
@@ -17,6 +18,7 @@ impl App {
         if self.home.drag.take().is_some()
             || self.gallery.take().is_some()
             || std::mem::take(&mut self.tab_strip.switcher)
+            || self.cancel_shown_step_import()
             || std::mem::take(&mut self.sheet.chip_open)
         {
             return iced::Task::none();
@@ -53,6 +55,15 @@ impl App {
     pub(crate) fn key(&mut self, key: &Key, modifiers: Modifiers) -> iced::Task<Message> {
         if self.tool_search.is_some() {
             return self.tool_search_key(key, modifiers);
+        }
+        if self.active_tab == home::ActiveTab::Document && self.shown_step_import().is_some() {
+            return match key {
+                Key::Named(iced::keyboard::key::Named::Enter) => {
+                    self.handle(Message::StepImport(StepImportMessage::Accept))
+                }
+                Key::Named(iced::keyboard::key::Named::Escape) => self.escape_key(),
+                _ => iced::Task::none(),
+            };
         }
         let renaming = self.tab().is_some_and(|tab| tab.doc_rename.is_some());
         if let Some(message) = self.history_key(key).filter(|_| !renaming) {

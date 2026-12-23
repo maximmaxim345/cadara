@@ -99,10 +99,16 @@ struct App {
     tab_strip: tabs::TabStrip,
     /// STEP files being read for their import, oldest first.
     step_reads: Vec<step_import::StepRead>,
+    /// Files read for an Assembly that still builds.
+    step_placings: Vec<step_import::StepPlacing>,
     /// Files read that wait for the user to say how to import them.
     step_imports: Vec<step_dialog::StepImport>,
-    /// The one of `step_imports` its dialog asks about on the page of its project.
+    /// The one of `step_imports` its dialog asks about where it is imported.
     step_asked: Option<uuid::Uuid>,
+    /// The project and data the workspace on screen asked a file for.
+    file_wanted: Option<(std::path::PathBuf, project::DataId)>,
+    /// The document a file was imported into, whose view frames the scene once it is built.
+    import_fit: Option<project::DataId>,
     /// Document previews for tabs and the Projects tab.
     thumbnails: thumbnails::Thumbnails,
     /// Last failed file operation, whether its banner was dismissed and where it shows.
@@ -199,11 +205,11 @@ enum Message {
     /// The archive of an export to download under this name, and how many attachments it lacks.
     #[cfg(target_arch = "wasm32")]
     ProjectArchived(String, Result<Vec<u8>, String>, usize),
-    /// Name and bytes of the STEP file picked in the browser for a project folder.
+    /// Name and bytes of the STEP file picked in the browser for a place in a project.
     #[cfg(target_arch = "wasm32")]
     StepPicked(
         std::path::PathBuf,
-        project::FolderPath,
+        step_import::Place,
         Option<(String, Vec<u8>)>,
     ),
     Thumbnails(thumbnails::Event),
@@ -301,8 +307,11 @@ impl App {
             active_doc: None,
             tab_strip: tabs::TabStrip::default(),
             step_reads: Vec::new(),
+            step_placings: Vec::new(),
             step_imports: Vec::new(),
             step_asked: None,
+            file_wanted: None,
+            import_fit: None,
             thumbnails: thumbnails::Thumbnails::default(),
             file_error: None,
             close_refused: false,
@@ -477,8 +486,8 @@ impl App {
             #[cfg(debug_driver)]
             Message::ExportProjectTo(path, target) => self.export_project_to(&path, &target),
             #[cfg(target_arch = "wasm32")]
-            Message::StepPicked(path, folder, Some((name, bytes))) => {
-                self.read_step(&path, &folder, std::path::Path::new(&name), bytes);
+            Message::StepPicked(path, place, Some((name, bytes))) => {
+                self.read_step(&path, place, std::path::Path::new(&name), bytes);
             }
             #[cfg(target_arch = "wasm32")]
             Message::StepPicked(_, _, None) => {}
