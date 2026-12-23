@@ -17,6 +17,8 @@ pub enum Cause {
     Refused(LogKey),
     /// It builds on this entry, which no peer sent.
     Missing(LogKey),
+    /// Replaying it crashed here, or it builds on this entry, whose replay did.
+    Unreadable(LogKey),
     /// It holds data of a module this build does not have.
     Module,
 }
@@ -28,28 +30,36 @@ pub struct Stuck {
     pub cause: Cause,
 }
 
-/// The entries of `project` that wait aside with what keeps each, in key order. While entries are
-/// on their way that is nothing to report, so a peer looks once an exchange is
-/// [settled](crate::Peer::settled).
+/// The entries of `project` that wait aside with what keeps each, in key order.
+///
+/// While entries are on their way that is nothing to report, so a peer looks once an exchange is
+/// [settled](crate::Peer::settled). Those that only wait for their replay
+/// ([`Project::awaiting_replay`]) are left out, since they join the log on their own.
 #[must_use]
 pub fn stuck(project: &Project) -> Vec<Stuck> {
     let waiting: Vec<&LogEntry> = project.waiting().collect();
     if waiting.is_empty() {
         return Vec::new();
     }
-    let log: HashSet<LogKey> = project.log().iter().map(LogEntry::key).collect();
+    let replays = project.awaiting_replay();
+    let mut there: HashSet<LogKey> = project.log().iter().map(LogEntry::key).collect();
+    there.extend(&replays);
+    let unreadable: HashSet<LogKey> = project.unreadable().collect();
     let refused: HashSet<LogKey> = project.refused().iter().copied().collect();
     let mut causes: HashMap<LogKey, Cause> = HashMap::new();
     let mut out = Vec::new();
     // In key order, so what an entry names is looked at before it.
     for entry in waiting {
         let key = entry.key();
+        if replays.contains(&key) {
+            continue;
+        }
         let before = || LogKey {
             lamport: key.lamport.saturating_sub(1),
             session: key.session,
         };
         let named = entry.seen().map_or_else(|| vec![before()], <[_]>::to_vec);
-        let causes_of = named.iter().filter(|key| !log.contains(key)).map(|key| {
+        let causes_of = named.iter().filter(|key| !there.contains(key)).map(|key| {
             causes.get(key).copied().unwrap_or_else(|| {
                 if refused.contains(key) {
                     Cause::Refused(*key)
@@ -61,7 +71,13 @@ pub fn stuck(project: &Project) -> Vec<Stuck> {
         let all: Vec<Cause> = causes_of.collect();
         let refusal = all.iter().find(|cause| matches!(cause, Cause::Refused(_)));
         let cause = refusal.or_else(|| all.first()).copied();
-        let cause = cause.unwrap_or(Cause::Module);
+        let cause = cause.unwrap_or_else(|| {
+            if unreadable.contains(&key) {
+                Cause::Unreadable(key)
+            } else {
+                Cause::Module
+            }
+        });
         causes.insert(key, cause);
         out.push(Stuck { key, cause });
     }
