@@ -1,5 +1,5 @@
 //! Competing writes to one field and the review items every peer derives from the log alone
-//! (`docs/specs/history-semantics.md` section 7).
+//! (`docs/specs/history-semantics.md` section 6).
 
 use crate::branch::BranchId;
 use crate::history::LogKey;
@@ -13,6 +13,7 @@ use crate::{DataId, Project, ProjectViewError};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// An open review item: one field with competing writes no explicit choice settled.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -84,12 +85,16 @@ fn writes(
             let at = (*key, i);
             match change {
                 Change::Transaction { id, args } => {
-                    let Some((field_writes, _, _)) = reg.hooks(args.module).field_writes else {
+                    let Some(fields) = reg.hooks(args.module).fields else {
                         continue;
                     };
-                    for write in named(at, *id, args).iter().flat_map(field_writes) {
+                    for write in named(at, *id, args).iter().flat_map(fields.writes) {
+                        let field = (*id, write.target.to_string());
+                        if write.value.is_null() && last.contains_key(&field) {
+                            continue;
+                        }
                         last.insert(
-                            (*id, write.target.to_string()),
+                            field,
                             (
                                 write.target,
                                 Write {
@@ -108,15 +113,17 @@ fn writes(
                     settles,
                     args: Some(args),
                 } if kind == FIELD => {
-                    let Some((field_writes, _, _)) = reg.hooks(args.module).field_writes else {
+                    let Some(fields) = reg.hooks(args.module).fields else {
                         continue;
                     };
-                    let chosen = field_writes(args).iter().position(|w| w.target == *target);
+                    let chosen = (fields.writes)(args)
+                        .iter()
+                        .position(|w| w.target == *target);
                     let Some(chosen) = chosen else {
                         continue;
                     };
                     for args in named(at, *id, args) {
-                        let write = field_writes(&args).swap_remove(chosen);
+                        let write = (fields.writes)(&args).swap_remove(chosen);
                         last.insert(
                             (*id, write.target.to_string()),
                             (
@@ -177,11 +184,16 @@ fn items(
                 .filter(|&j| !concurrent.iter().any(|&k| k != j && before(j, k)))
                 .collect()
         };
+        let same = |a: &Value, b: &Value| {
+            hooks
+                .fields
+                .map_or_else(|| a == b, |fields| (fields.same)(&target, a, b))
+        };
         let rivals: Vec<Vec<usize>> = (0..n).map(rivals).collect();
         let mut keys: Vec<LogKey> = Vec::new();
         for i in 0..n {
             for &j in &rivals[i] {
-                if j <= i || !rivals[j].contains(&i) || writes[i].value == writes[j].value {
+                if j <= i || !rivals[j].contains(&i) || same(&writes[i].value, &writes[j].value) {
                     continue;
                 }
                 let settled = writes.iter().any(|w| {
@@ -207,9 +219,9 @@ fn items(
                 Some((*k, write.value.clone()))
             })
             .collect();
-        let current = hooks.field_writes.and_then(|(_, _, field_value)| {
-            field_value(current_data, &target, &writes.last()?.value)
-        });
+        let current = hooks
+            .fields
+            .and_then(|fields| (fields.value)(current_data, &target, &writes.last()?.value));
         items.push(ReviewItem {
             branch,
             data,
@@ -233,10 +245,19 @@ impl Project {
         reg: &ModuleRegistry,
         branch: BranchId,
     ) -> Result<Vec<ReviewItem>, ProjectViewError> {
+        self.review(reg, branch).map(|(items, _)| items)
+    }
+
+    /// The open review items of `branch` with the state it shows.
+    fn review(
+        &self,
+        reg: &ModuleRegistry,
+        branch: BranchId,
+    ) -> Result<(Vec<ReviewItem>, State), ProjectViewError> {
         let rules = Rules::new(&self.log, reg);
-        let history = rules.up_to(crate::replay::Upto::Tip);
+        let history = rules.up_to(replay::Upto::Tip);
         let state = replay::state_at(&rules, reg, self.user, branch, &history)?;
-        Ok(items(&rules, reg, branch, &history, &state))
+        Ok((items(&rules, reg, branch, &history, &state), state))
     }
 
     /// Settles `item` of the open branch with `value`, in one undoable entry of the scope of its
@@ -251,30 +272,45 @@ impl Project {
         item: &ReviewItem,
         value: &Value,
     ) -> Result<LogKey, StaleChoice> {
-        if self.write_refusal().is_some()
-            || item.branch != self.branch
-            || !self
-                .review_items(reg, self.branch)
-                .is_ok_and(|items| items.contains(item))
-        {
-            return Err(StaleChoice);
-        }
-        let module = self
-            .create_view(reg)
-            .ok()
-            .and_then(|view| view.data.get(&item.data).map(|d| d.module))
-            .ok_or(StaleChoice)?;
-        let (_, write_field, _) = reg.hooks(module).field_writes.ok_or(StaleChoice)?;
-        let args = write_field(&item.target, value).ok_or(StaleChoice)?;
-        Ok(self.write_entry(
-            Some(item.data),
-            LogPayload::Changes(vec![Change::Resolve {
-                kind: FIELD.to_string(),
-                id: Some(item.data),
-                target: Some(item.target.clone()),
-                settles: item.keys.clone(),
-                args: Some(args),
-            }]),
-        ))
+        let mut settled = self.choose_all(reg, &[(item.clone(), value.clone())]);
+        settled.pop().unwrap_or(Err(StaleChoice))
+    }
+
+    /// Settles each item with its value like [`Project::choose`], reading the review once.
+    pub fn choose_all(
+        &mut self,
+        reg: &ModuleRegistry,
+        choices: &[(ReviewItem, Value)],
+    ) -> Vec<Result<LogKey, StaleChoice>> {
+        let shown = match self.write_refusal() {
+            None if !choices.is_empty() => self.review(reg, self.branch).ok(),
+            _ => None,
+        };
+        let Some((items, state)) = shown else {
+            return vec![Err(StaleChoice); choices.len()];
+        };
+        let mut data = state.data;
+        let settled = choices.iter().map(|(item, value)| {
+            if !items.contains(item) {
+                return Err(StaleChoice);
+            }
+            let held = data.get_mut(&item.data).ok_or(StaleChoice)?;
+            let entry = reg.0.get(&held.module).ok_or(StaleChoice)?;
+            let fields = entry.hooks.fields.ok_or(StaleChoice)?;
+            let args = (fields.write)(held, &item.target, value).ok_or(StaleChoice)?;
+            // The next choice in this data is written on top of this one.
+            (entry.apply_data_transaction)(Arc::make_mut(held), &args).map_err(|_| StaleChoice)?;
+            Ok(self.write_entry(
+                Some(item.data),
+                LogPayload::Changes(vec![Change::Resolve {
+                    kind: FIELD.to_string(),
+                    id: Some(item.data),
+                    target: Some(item.target.clone()),
+                    settles: item.keys.clone(),
+                    args: Some(args),
+                }]),
+            ))
+        });
+        settled.collect()
     }
 }

@@ -1,9 +1,8 @@
-//! What the history rules read of the transactions of a part: the fields they set, which two
-//! writers who had not seen each other's edits can set to different values, and the objects
-//! they edit, which a writer who had not seen the edit can remove
-//! (`docs/specs/history-semantics.md` sections 6 and 16).
+//! The objects the transactions of a part edit, which a writer who had not seen the edit can
+//! remove (`docs/specs/history-semantics.md` section 16).
 
 use crate::expression::{self, Expression, Parameter};
+use crate::fields::held_as;
 use crate::number::Input;
 use crate::operation::sketch::{
     projected_point_ids, Sketch, SketchChange, SketchConstraint, SketchEntity, ORIGIN, X_AXIS,
@@ -18,8 +17,8 @@ use crate::persistent_data::{
 };
 use crate::ModelingModule;
 use project::{
-    Around, BuiltOn, EditsObjects, FieldWrite, FieldWrites, Followed, Naming, Put, SolvesParts,
-    StandIn, StandIns, TakenObject, TextAt, Went,
+    Around, BuiltOn, EditsObjects, Followed, Naming, Put, SolvesParts, StandIn, StandIns,
+    TakenObject, TextAt, Went,
 };
 use serde_json::{json, Value};
 use std::borrow::Cow;
@@ -28,40 +27,6 @@ use uuid::Uuid;
 
 /// How far a point moves at least, as a solve that moves it less writes no move.
 const MOVED: f64 = 1e-12;
-
-/// The name of the field `change` sets, `None` for a change that sets no single field.
-fn field_name(change: &ModelingChange) -> Option<String> {
-    let Value::Object(kind) = serde_json::to_value(change).ok()? else {
-        return None;
-    };
-    let (kind, inner) = kind.into_iter().next()?;
-    let field = match inner {
-        Value::Object(inner) => inner.into_iter().next()?.0,
-        Value::String(field) => field,
-        _ => return None,
-    };
-    Some(format!("{kind}.{field}"))
-}
-
-/// The change that sets `field` of `operation` to what it holds, told from `written`, a change
-/// that sets it to any value.
-fn setting(operation: &ModelingOperation, field: &str, written: &Value) -> Option<Value> {
-    let kind = serde_json::to_value(operation).ok()?;
-    let change: ModelingChange = read(written)?;
-    if kind.as_object()?.keys().next()? != field.split('.').next()? {
-        return None;
-    }
-    let mut changed = operation.clone();
-    changed.apply_change(change);
-    let back = changed
-        .changes_to(operation)
-        .into_iter()
-        .find(|change| field_name(change).as_deref() == Some(field));
-    back.map_or_else(
-        || Some(written.clone()),
-        |change| serde_json::to_value(change).ok(),
-    )
-}
 
 /// The points, entities and constraints of a sketch `change` edits, which must exist for it
 /// to take effect.
@@ -332,149 +297,12 @@ fn since(whole: &Sketch, sketch: &Sketch, edited: &Sketch) -> Vec<SketchChange> 
     changes
 }
 
-fn read<T: serde::de::DeserializeOwned>(value: &Value) -> Option<T> {
+pub fn read<T: serde::de::DeserializeOwned>(value: &Value) -> Option<T> {
     serde_json::from_value(value.clone()).ok()
 }
 
-fn uuid_at(object: &Value, key: &str) -> Option<Uuid> {
+pub fn uuid_at(object: &Value, key: &str) -> Option<Uuid> {
     read(object.get(key)?)
-}
-
-impl FieldWrites for ModelingModule {
-    fn field_writes(args: &ModelingTransaction) -> Vec<FieldWrite> {
-        let (target, value) = match args {
-            ModelingTransaction::Edit {
-                step_id,
-                change: ModelingChange::Sketch(SketchChange::SetConstraintValue { id, value }),
-            } => (json!({ "step": step_id, "dimension": id }), json!(value)),
-            ModelingTransaction::Edit {
-                change: ModelingChange::Sketch(_),
-                ..
-            } => return Vec::new(),
-            ModelingTransaction::Edit { step_id, change } => {
-                let (Some(field), Ok(value)) = (field_name(change), serde_json::to_value(change))
-                else {
-                    return Vec::new();
-                };
-                (json!({ "step": step_id, "field": field }), value)
-            }
-            ModelingTransaction::SetExpression {
-                step_id,
-                input,
-                expression,
-                ..
-            } => (
-                json!({ "step": step_id, "input": input }),
-                json!(expression),
-            ),
-            ModelingTransaction::Rename(Rename { id, new_name }) => {
-                (json!({ "step": id, "field": "name" }), json!(new_name))
-            }
-            ModelingTransaction::Suppress {
-                step_id,
-                suppressed,
-            } => (
-                json!({ "step": step_id, "field": "suppressed" }),
-                json!(suppressed),
-            ),
-            ModelingTransaction::SetParameter(Parameter {
-                name, expression, ..
-            }) => (json!({ "parameter": name }), json!(expression)),
-            ModelingTransaction::SetUnits(units) => (json!({ "field": "units" }), json!(units)),
-            _ => return Vec::new(),
-        };
-        vec![FieldWrite { target, value }]
-    }
-
-    fn write_field(target: &Value, value: &Value) -> Option<ModelingTransaction> {
-        if let Some(name) = target.get("parameter") {
-            return Some(ModelingTransaction::SetParameter(Parameter {
-                id: Uuid::new_v4(),
-                name: name.as_str()?.to_string(),
-                expression: read(value)?,
-            }));
-        }
-        let Some(step_id) = uuid_at(target, "step") else {
-            return (target.get("field")? == "units")
-                .then(|| read(value).map(ModelingTransaction::SetUnits))
-                .flatten();
-        };
-        if let Some(id) = uuid_at(target, "dimension") {
-            return Some(ModelingTransaction::Edit {
-                step_id,
-                change: ModelingChange::Sketch(SketchChange::SetConstraintValue {
-                    id,
-                    value: value.as_f64()?,
-                }),
-            });
-        }
-        if let Some(input) = target.get("input") {
-            return Some(ModelingTransaction::SetExpression {
-                step_id,
-                input: read(input)?,
-                expression: read(value)?,
-                settled: None,
-            });
-        }
-        match target.get("field")?.as_str()? {
-            "name" => Some(ModelingTransaction::Rename(Rename {
-                id: step_id,
-                new_name: value.as_str()?.to_string(),
-            })),
-            "suppressed" => Some(ModelingTransaction::Suppress {
-                step_id,
-                suppressed: value.as_bool()?,
-            }),
-            field => {
-                let change: ModelingChange = read(value)?;
-                (field_name(&change)? == field)
-                    .then_some(ModelingTransaction::Edit { step_id, change })
-            }
-        }
-    }
-
-    fn field_value(data: &PersistentData, target: &Value, written: &Value) -> Option<Value> {
-        if let Some(name) = target.get("parameter") {
-            return data
-                .parameters()
-                .iter()
-                .find(|p| json!(p.name) == *name)
-                .map(|p| json!(p.expression));
-        }
-        let Some(step_id) = uuid_at(target, "step") else {
-            return (target.get("field")? == "units").then(|| json!(data.units()));
-        };
-        let step = data.steps().iter().find(|s| s.id == step_id)?;
-        if let Some(id) = uuid_at(target, "dimension") {
-            let ModelingOperation::Sketch(sketch) = &step.operation else {
-                return None;
-            };
-            return sketch.constraints.iter().find_map(|(i, c)| match c {
-                SketchConstraint::Distance { value, .. }
-                | SketchConstraint::PointLineDistance { value, .. }
-                | SketchConstraint::Radius { value, .. }
-                | SketchConstraint::Angle { radians: value, .. }
-                    if *i == id =>
-                {
-                    Some(json!(value))
-                }
-                _ => None,
-            });
-        }
-        if let Some(input) = target.get("input") {
-            let expression = step
-                .expressions
-                .iter()
-                .find(|(i, _)| json!(i) == *input)
-                .map(|(_, e)| e);
-            return Some(json!(expression));
-        }
-        match target.get("field")?.as_str()? {
-            "name" => Some(json!(step.name)),
-            "suppressed" => Some(json!(step.suppressed)),
-            field => setting(&step.operation, field, written),
-        }
-    }
 }
 
 fn step(id: &Uuid) -> Value {
@@ -569,7 +397,12 @@ impl EditsObjects for ModelingModule {
         let Some(step) = data.steps().iter().find(|s| s.id == step_id) else {
             return false;
         };
-        let Some(id) = uuid_at(object, "sketch").or_else(|| uuid_at(object, "dimension")) else {
+        if let Some(input) = object.get("input") {
+            return read(input).is_some_and(|input: Input| {
+                held_as(&step.operation, input).is_in(&step.operation)
+            });
+        }
+        let Some(id) = uuid_at(object, "sketch") else {
             return true;
         };
         let ModelingOperation::Sketch(sketch) = &step.operation else {
