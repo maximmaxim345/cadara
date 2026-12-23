@@ -825,7 +825,39 @@ fn write_guarded(
     })
 }
 
-/// The files guarded writes found replaced since the last call.
+/// Reads storage past the mirror and reports the file at `path` by a later [`take_changed`] when
+/// another tab replaced it. `true` when that was found before and not taken in yet. A write of
+/// `path` on its way makes the same comparison, so none is started then.
+fn report_replaced(path: &Path, base: Revision) -> bool {
+    STATE.with_borrow_mut(|state| {
+        let guard = state.guarded.entry(path.to_path_buf()).or_default();
+        match guard.refused {
+            Some(Refused::Stored(stored)) => return base != stored,
+            Some(Refused::Reading) => return true,
+            None if state.db.is_none() || guard.in_flight || guard.next.is_some() => return false,
+            None => {}
+        }
+        // Busy until storage was read.
+        state.writes_in_flight += 1;
+        let path = path.to_path_buf();
+        wasm_bindgen_futures::spawn_local(async move {
+            let stored = read_stored(&path).await;
+            STATE.with_borrow_mut(|state| {
+                state.writes_in_flight -= 1;
+                let guard = state.guarded.entry(path.clone()).or_default();
+                let idle = guard.refused.is_none() && !guard.in_flight && guard.next.is_none();
+                if let (true, Ok(stored), Ok(mirrored)) = (idle, stored, state.fs.read(&path)) {
+                    if stored != mirrored {
+                        refuse(state, path, stored);
+                    }
+                }
+            });
+        });
+        false
+    })
+}
+
+/// The files guarded writes and comparisons found replaced since the last call.
 #[must_use]
 fn take_changed() -> Vec<Changed> {
     STATE.with_borrow_mut(|state| std::mem::take(&mut state.changed))
@@ -947,17 +979,10 @@ fn replaced(state: &mut State, path: PathBuf, write: GuardedWrite) {
                     retry_stale(state, path, write);
                 }
                 Ok(stored) => {
-                    let guard = state.guarded.entry(path.clone()).or_default();
-                    guard.next = None;
-                    guard.refused = Some(Refused::Stored(Revision::of(&stored)));
                     if let Some((backup, _)) = &write.backup {
                         let _ = state.fs.remove_file(backup);
                     }
-                    let now = crate::layout::now_secs();
-                    if let Err(e) = state.fs.write(&path, &stored, now) {
-                        log::error!("mirroring what another tab stored failed: {e}");
-                    }
-                    state.changed.push(Changed { path, stored });
+                    refuse(state, path, stored);
                 }
                 // Issued again on the next retry, which meets the marker and reads again.
                 Err(e) => {
@@ -974,6 +999,19 @@ fn replaced(state: &mut State, path: PathBuf, write: GuardedWrite) {
             }
         });
     });
+}
+
+/// Holds back the writes of `path` until the window takes in `stored`, which another tab put
+/// there, and reports it.
+fn refuse(state: &mut State, path: PathBuf, stored: Vec<u8>) {
+    let guard = state.guarded.entry(path.clone()).or_default();
+    guard.next = None;
+    guard.refused = Some(Refused::Stored(Revision::of(&stored)));
+    let now = crate::layout::now_secs();
+    if let Err(e) = state.fs.write(&path, &stored, now) {
+        log::error!("mirroring what another tab stored failed: {e}");
+    }
+    state.changed.push(Changed { path, stored });
 }
 
 /// Removes the stale marker `write` met at `path` and issues it again, after the removal.
@@ -1060,6 +1098,10 @@ impl super::Store for BrowserStore {
         backup: Option<&Path>,
     ) -> Result<bool, GuardedWriteError> {
         write_guarded(path, bytes, base, backup)
+    }
+
+    fn report_replaced(&self, path: &Path, base: Revision) -> bool {
+        report_replaced(path, base)
     }
 
     fn take_changed(&self) -> Vec<Changed> {

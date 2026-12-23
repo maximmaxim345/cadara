@@ -825,10 +825,7 @@ fn a_draft_of_a_branch_that_is_gone_is_reported_and_the_others_open() {
     let drafts = gone.into_iter().chain(on_main).collect();
     let error = recovery::reopen(&p.dir, &mut reopened, &p.reg, &kinds(), drafts, &mut guards);
     let error = error.expect_err("one of the two is gone");
-    assert!(matches!(
-        error.reason,
-        recovery::ReopenFailure::DocumentGone
-    ));
+    assert!(matches!(error.reason, recovery::ReopenFailure::BranchGone));
     assert_eq!(error.dropped, [(gone_branch, data)]);
     assert_eq!(
         draft_of(&reopened, &p.reg, data).unwrap().item.name,

@@ -158,7 +158,10 @@ Read at ff8cdea23.
   previewed branch, which lie strictly inside `seen` (section 5).
 - Receiving, viewing, deriving review items and replay write nothing.
   Only a user's action writes an entry, so two peers never answer each
-  other's records.
+  other's records. One exception: a window that joins another's log in which
+  a branch is deleted that it has a draft on writes one entry that lists the
+  branch again (`branches.md` section 2). It answers a user's deletion, and
+  the window that deleted has no draft there, so no entry follows it.
 
 ## 3. Receiving entries
 

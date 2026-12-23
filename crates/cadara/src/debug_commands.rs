@@ -1122,7 +1122,8 @@ impl App {
     }
 }
 
-/// Maps `branch:<new|switch|merge>:<name>`, `_` typing a space, to its message.
+/// Maps `branch:<new|switch|merge|delete>:<name>` and `branch:rename:<name>=<new name>`, `_`
+/// typing a space, to its message.
 fn debug_branch_message(arg: &str) -> Option<Message> {
     use crate::branch_switch::BranchMessage;
     let (action, name) = arg.split_once(':')?;
@@ -1131,6 +1132,11 @@ fn debug_branch_message(arg: &str) -> Option<Message> {
         "new" => BranchMessage::New(name),
         "switch" => BranchMessage::Switch(name),
         "merge" => BranchMessage::Merge(name),
+        "rename" => {
+            let (from, to) = name.split_once('=')?;
+            BranchMessage::Rename(from.to_owned(), to.to_owned())
+        }
+        "delete" => BranchMessage::Delete(name),
         _ => return None,
     }))
 }

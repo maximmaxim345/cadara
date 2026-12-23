@@ -59,8 +59,8 @@ keeps the source frozen while the review is open (section 5).
   it holds. Every peer lists them in the order of their forks (the fork's
   clock, then its session), so the list is the same everywhere, and a
   later create of that name is refused. The debug driver's `branch:switch`
-  and `branch:merge` take the first of them until renaming (section 2)
-  lets the user tell them apart.
+  and `branch:merge` take the first of them, and a rename (section 2)
+  tells them apart.
 - Switching parks the session and the open drafts of the branch left and
   resumes those of the branch opened (section 8). The app reaches it only
   through the debug driver (section 10) until step 26 adds the branch
@@ -80,11 +80,13 @@ keeps the source frozen while the review is open (section 5).
   branch left.
 - Renaming a project or moving it to another collection keeps the
   drafts of every branch and the tabs a switch closed.
-- The Projects page shows the open branch of a project only while the
-  project is open in the app. The card of a project that isn't open
-  shows its documents, folders and edit times on Main, and a thumbnail is
-  one picture per data, showing the branch that drew it last, until step
-  26 (section 1).
+- The Projects page shows every project on the user's open branch, with
+  the edit times and thumbnails of that branch and a pencil mark for a
+  draft on any branch (section 1). A thumbnail the branch never drew shows
+  the placeholder until the tab or the project page shows its document.
+- The project renames and deletes branches, `Project::rename_branch` and
+  `delete_branch`, which only the debug driver reaches until the branch
+  menu (section 2).
 - Undo of the project's own changes (scope `None`) is reached only on the
   Projects page while it shows the project (`route_undo_redo`,
   `crates/cadara/src/undo.rs:11`). A tab's Undo steps its own data.
@@ -153,8 +155,53 @@ keeps the source frozen while the review is open (section 5).
 - The branch menu (`Main ▾`) lists every branch with its name, who made it
   and "open" on the open one. Picking one selects its newest point and, in
   one line, shows that branch's line. Each row has a menu with `Rename`
-  and `Delete`, and `Main` can be deleted only while another branch is
-  open.
+  and `Delete`. The open branch can't be deleted, `Main` or another: its
+  `Delete` is greyed with "Switch to another branch first."
+- `Rename` follows the rule for names of `Branch from here` (section 4):
+  not empty, and none another branch has, ignoring case. It is no step of
+  Undo.
+- `Delete` asks first: "Delete the branch Tall?", "Its drafts are
+  dropped. What was merged into other branches stays there.", `Cancel`
+  and `Delete`. The drafts kept on the branch end with it, and its name is
+  free again. Its entries stay in the project, so a merge it took part in
+  stays as it is and its mark keeps the branch's name. It is no step of
+  Undo.
+- Nobody's work leaves the list unseen: a change made on the branch that
+  the deletion hadn't seen, in another window or on another device, brings
+  the branch back (`history-semantics.md` section 14). The drafts this
+  window kept on it are dropped at once, so it comes back without them.
+- Two windows showing one project each keep the branch they have open
+  when the other switches, and learn of a new, renamed or deleted branch
+  when they save after the other did (`saved-format.md` section 12). A
+  window whose open branch the other deleted goes to the branch it started
+  from, else the first of the list, and its notice adds "Tall was deleted
+  there, so the project shows Main now." When saving fails the window can't
+  leave it, and the notice says that it still shows Tall. A branch the user
+  starts from Tall in that moment starts from Tall all the same, and the
+  notice names the new branch instead of Main.
+- A draft of this window brings a branch the other window deleted back,
+  also without any other change on it: "Tall was deleted there, and stays
+  since this window has an open draft on it.", or "keeps a draft on it."
+  when Tall isn't the open branch. When another branch took the name since,
+  Tall gets the next free number: "and stays as Tall 2 since". A switch takes
+  in what the other window saved before it leaves the branch, so the draft
+  left there counts too, and so does one made on a deleted branch that a
+  failed save kept open ("Tall was deleted in another window, and stays").
+- With a draft, open or kept, a window also looks for what another one saved
+  before it lets the project go (its last tab closes) or closes, even when
+  it has nothing to save itself. In the browser it looks when the project
+  goes, a page that closes has no time for it.
+- The window that deleted Tall says when it is back: "Tall is back, since
+  another window has a draft on it. Delete it there.", or "Tall is back,
+  since another window changed it." In the browser it can't see the other
+  tab's drafts and always says the second.
+- Limit: when the app crashes, or the page closes in the browser, after
+  another window deleted the branch and before this one took that in, the
+  draft doesn't come back. The next open says "A step dialog kept from last
+  time could not reopen because its branch was deleted." For that notice a
+  window takes only drafts it made or ended itself out of the recovery file
+  (`saved-format.md` section 7), so it also shows once for a draft from an
+  earlier run whose branch was deleted here.
 - History opens on the open branch as one line. `All branches` expands it
   into one row per branch, named at its left, aligned in time, and then
   reads `One line`.

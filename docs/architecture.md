@@ -1268,7 +1268,13 @@ through the parts (`overlay_layer/ghosts.rs`).
   and camera, lets the tab on screen leave,
   flushes autosave so the drafts of the branch left are in the recovery
   file, and stops there when that write fails, since autosave writes only
-  the open branch's drafts again. It then opens the branch in the project
+  the open branch's drafts again. A write held back since another window
+  saved first joins that log and leaves again, as the join may have deleted
+  a branch (`follow_deleted_branches`, which lists a deleted branch again
+  when this window has a draft on it). While `App::starting_branch` is set
+  the project stays on a deleted branch until the new one started from it.
+  It then opens the branch in the
+  project
   and makes every tab of the project
   again from its view (`Tab::new`), so each tab shows the drafts and Undo
   kept on that branch. Each keeps the camera it had in `Tab::kept_view`,
@@ -1378,6 +1384,9 @@ through the parts (`overlay_layer/ghosts.rs`).
     hands the stored bytes once to `take_changed`. Of two writers replacing
     the same content, at most one lands (a lock beside the log on disk, a
     marker record in the browser).
+  - `report_replaced` compares the file with `base` without writing and
+    hands a replaced one to `take_changed` like `write_guarded`. The browser
+    reads storage for it, `busy` until then.
   - The copy at `backup` is stored before the new bytes or in the same
     transaction. When it can not be kept, nothing is written and the write
     returns `GuardedWriteError::Backup`. A retry with the same backup path
@@ -1400,7 +1409,9 @@ through the parts (`overlay_layer/ghosts.rs`).
   `draft.recovery`, and `ui/recovery.rs` of `workspace-kit` finds the open drafts through the
   workspaces, reopens them and guards a draft whose preview crashed the
   app (`draft.opening`). Autosave writes the drafts of the open branch
-  and keeps those of the other branches as it last wrote them, reopening
+  and keeps those of the other branches as it last wrote them, and leaves
+  the drafts in the file that this window neither wrote nor ended
+  (`Autosave::own` and `read`), reopening
   puts each branch's drafts into that branch's parked session data, and
   `PreviewGuards` key a guard by folder, branch and data, the branch being
   the one open in the folder (`PreviewGuards::open_branch`). Spec:
@@ -1678,7 +1689,8 @@ place of the page's start function. It is a crate of its own since
 - **Thumbnails** (`Thumbnails`, `crates/cadara/src/thumbnails.rs`): one
   image handle per data whose thumbnail was loaded or rendered, showing the
   branch its project has open and dropped when the project switches, and the
-  files under `.library/thumbnails`, one per data and branch.
+  files under `.library/thumbnails`, one per data and branch, removed with
+  the branch.
 - **Card facts** (`CardFacts`, `crates/cadara/src/card_facts.rs`): per open
   project when each document was last edited and which have a draft, read
   from the whole log once per `ProjectView` for the Projects page.

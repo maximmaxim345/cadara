@@ -109,6 +109,8 @@ struct App {
         (std::path::PathBuf, project::BranchId),
         Vec<(project::DocumentId, project::DataId)>,
     >,
+    /// The branch being started, whose project does not leave a deleted open branch before it.
+    starting_branch: Option<String>,
     /// Tab on screen, or behind the Projects page.
     active_doc: Option<usize>,
     /// Tab drag and close confirmation.
@@ -312,6 +314,7 @@ impl App {
             loading_attachments: std::collections::BTreeSet::new(),
             tabs: Vec::new(),
             closed_by_switch: std::collections::HashMap::new(),
+            starting_branch: None,
             active_doc: None,
             tab_strip: tabs::TabStrip::default(),
             thumbnails: thumbnails::Thumbnails::default(),

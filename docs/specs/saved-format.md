@@ -362,7 +362,13 @@ step would revert it.
   whose write fails doesn't happen (`branches.md` section 3), so no draft
   is left unwritten on a branch that isn't open. A draft whose document,
   data or branch is gone is reported and dropped, the others open. Deleting
-  a branch drops the drafts kept on it (`branches.md` section 2). It
+  a branch drops the drafts kept on it, and one that another window deleted
+  comes back when this window has a draft on it (`branches.md` section 2).
+  Two windows on one project write one file, so a write keeps the drafts in
+  it that this window neither made nor ended. Drafts it read from the file
+  stay there also when it deletes their branch, since another window may
+  have them open, and the next open reports and drops them. Two tabs of a
+  browser each write the file as they know it. The file
   is written on the autosave timing when a draft changes, kept on quit and
   when a tab closes, and loses an entry on that draft's Accept (Finish for
   a sketch) or Cancel (the file goes with the last one). The draft a tab
@@ -722,6 +728,12 @@ write checks that it replaces what its window read.
   tab of a build before this one, or a project made again at the same
   place from another file) is overwritten, and those older tabs still
   write without a check.
+- A draft is no entry of the log, so with nothing but a draft no write
+  would find another log. So a window that lets a project go or closes with
+  a draft, open or kept, compares the stored log with its revision
+  (`Store::report_replaced`) and goes on as after a held write when it
+  differs. In the browser the answer comes later, so a page that closes
+  doesn't get it.
 - A write that finds another log leaves it as it is. The window reads it and
   joins it into the open project (`merge_remote`), so the edits of both
   windows are kept in one history, writes the joined log, and the banner

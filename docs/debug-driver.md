@@ -690,7 +690,9 @@ that project to the branch, closing those whose data it lacks until the
 branch they came from opens again, and `msg branch:merge:<name>` merges
 that branch into the open one, one step of the project's Undo
 (`docs/specs/branches.md`). Each tab that stays open keeps its camera.
-Names ignore case, two branches of one name take the first listed, and
+`msg branch:rename:<name>=<new>` renames a branch and
+`msg branch:delete:<name>` deletes one that isn't open, with the drafts
+kept on it. Names ignore case, two branches of one name take the first listed, and
 `_` types a space.
 `dump` logs the branches with their authors, the open one starred
 (`debug dump branches: Main by -, *Tall by Robin`, `-` for no display

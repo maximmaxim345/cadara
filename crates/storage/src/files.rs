@@ -198,10 +198,16 @@ pub struct Autosave {
     stored: BTreeSet<project::AttachmentId>,
     saved_len: usize,
     seen_len: usize,
-    /// Drafts in the recovery file.
+    /// The drafts this window has, open or kept.
     kept: Vec<crate::recovery::KeptDraft>,
-    /// The recovery file doesn't hold exactly `kept` yet.
+    /// The recovery file doesn't hold `kept` yet.
     kept_due: bool,
+    /// The drafts of the recovery file this window wrote or ended, which it may take out of it.
+    /// It leaves the others, since another window may have them open.
+    own: BTreeSet<(project::BranchId, project::DataId)>,
+    /// The drafts read from the recovery file and not ended here since. Showing one changes it,
+    /// so it can be in `own` too.
+    read: BTreeSet<(project::BranchId, project::DataId)>,
     /// [`project::Project::beside_mark`] of what the files beside the log hold.
     saved_beside: (u64, u64),
     seen_beside: (u64, u64),
@@ -219,7 +225,7 @@ pub struct Autosave {
     backed_up: Option<std::path::PathBuf>,
     /// Where the copy that is due goes, chosen once so a retry keeps no second copy.
     backup_at: Option<std::path::PathBuf>,
-    /// The last log write was held back, since another writer replaced the log first.
+    /// Another writer replaced the log, which the last write or comparison found.
     held: bool,
 }
 
@@ -265,6 +271,8 @@ impl Autosave {
             seen_len: project.log_len(),
             kept: Vec::new(),
             kept_due: false,
+            own: BTreeSet::new(),
+            read: BTreeSet::new(),
             saved_beside: project.beside_mark(),
             seen_beside: project.beside_mark(),
             seen_view: std::sync::Weak::new(),
@@ -313,6 +321,16 @@ impl Autosave {
         self.held
     }
 
+    /// With a draft, open or kept, looks for a log another writer saved in place of the one this
+    /// autosave expects, which [`crate::fs::Store::take_changed`] then reports. A draft is no
+    /// entry of the log, so no write finds that log for it.
+    pub fn compare_stored(&mut self) {
+        if let (false, false, Some(base)) = (self.held, self.kept.is_empty(), self.base) {
+            let log = crate::layout::log_path(&self.path);
+            self.held = crate::fs::store().report_replaced(&log, base);
+        }
+    }
+
     /// The log has entries not written yet that call for a write. While the stored log waits
     /// for its copy, entries of per-user state alone (the camera) wait for a real change, so
     /// opening and closing an older project leaves its file as it was.
@@ -351,16 +369,30 @@ impl Autosave {
         kept.retain(|draft| !dropped.contains(&(draft.branch, draft.data)));
         self.kept = kept;
         self.kept_due = !dropped.is_empty();
+        self.own.extend(dropped);
+        self.read = self.kept.iter().map(|d| (d.branch, d.data)).collect();
     }
 
-    /// Drops the drafts kept on the branches `keep` refuses, after they were deleted.
+    /// Drops the drafts kept on the branches `keep` refuses, after they were deleted. Those this
+    /// window read from the recovery file stay in it, since another window may have them open.
     pub fn keep_drafts_on(&mut self, keep: impl Fn(project::BranchId) -> bool) {
         let before = self.kept.len();
         self.kept.retain(|draft| keep(draft.branch));
+        let (read, left) = std::mem::take(&mut self.read)
+            .into_iter()
+            .partition(|(branch, _)| keep(*branch));
+        self.read = read;
+        self.own = self.own.difference(&left).copied().collect();
         self.kept_due |= self.kept.len() != before;
     }
 
-    /// The drafts the recovery file holds, those of the open branch as last written.
+    /// Writes the drafts again with the next write, since another window may have written the
+    /// recovery file without them.
+    pub const fn write_drafts_again(&mut self) {
+        self.kept_due = true;
+    }
+
+    /// The drafts this window has, those of the open branch as last written.
     #[must_use]
     pub fn kept(&self) -> &[crate::recovery::KeptDraft] {
         &self.kept
@@ -468,9 +500,7 @@ impl Autosave {
         kept.extend(self.kept.iter().filter(|k| k.branch != open).cloned());
         let kept_changed = self.kept_due || kept != self.kept;
         if kept_changed {
-            crate::recovery::write(&self.path, &kept, registry)?;
-            self.kept = kept;
-            self.kept_due = false;
+            self.write_kept(kept, registry)?;
         }
         // Only once the log is stored, so an entry that waited is in one of the files at any
         // moment. A browser has only queued that write by now.
@@ -487,5 +517,37 @@ impl Autosave {
         self.changed = None;
         self.retry = None;
         Ok(log_changed || kept_changed || beside_changed)
+    }
+
+    /// Writes `kept` to the recovery file beside the drafts in it that this window neither wrote
+    /// nor ended.
+    fn write_kept(
+        &mut self,
+        kept: Vec<crate::recovery::KeptDraft>,
+        registry: &project::ModuleRegistry,
+    ) -> Result<(), SaveError> {
+        let key = |draft: &crate::recovery::KeptDraft| (draft.branch, draft.data);
+        let holds =
+            |drafts: &[crate::recovery::KeptDraft], own| drafts.iter().any(|d| key(d) == own);
+        let changed = kept.iter().filter(|d| !self.kept.contains(d));
+        self.own.extend(changed.map(key));
+        for ended in self.kept.iter().map(key).filter(|k| !holds(&kept, *k)) {
+            self.own.insert(ended);
+            self.read.remove(&ended);
+        }
+        let stored = crate::recovery::read(&self.path, registry).unwrap_or_default();
+        self.own
+            .extend(kept.iter().map(key).filter(|k| !holds(&stored, *k)));
+        let written: Vec<_> = kept
+            .iter()
+            .filter(|d| self.own.contains(&key(d)))
+            .chain(stored.iter().filter(|d| !self.own.contains(&key(d))))
+            .cloned()
+            .collect();
+        crate::recovery::write(&self.path, &written, registry)?;
+        self.own.retain(|own| holds(&kept, *own));
+        self.kept = kept;
+        self.kept_due = false;
+        Ok(())
     }
 }

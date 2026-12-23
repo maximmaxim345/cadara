@@ -308,6 +308,7 @@ impl App {
                 view,
                 cache,
                 autosave,
+                compared: false,
             });
         }
         true
@@ -348,6 +349,7 @@ impl App {
                 view: old_view,
                 cache: old_cache,
                 autosave,
+                compared: false,
             });
         }
         self.active_doc = None;

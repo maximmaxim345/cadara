@@ -36,7 +36,7 @@ fn copy_beside(path: &std::path::Path) -> std::path::PathBuf {
 }
 
 /// Times a flush joins a log another window saved and writes again, in case it keeps saving.
-const MAX_JOINS: usize = 3;
+pub const MAX_JOINS: usize = 3;
 
 /// Error editing an open project.
 #[derive(Debug, thiserror::Error)]
@@ -64,6 +64,8 @@ pub struct OpenProject {
     pub view: Arc<project::ProjectView>,
     pub cache: Arc<model_cache::ModelCache>,
     pub autosave: storage::files::Autosave,
+    /// The stored log was compared since a tab or page last showed the project, so it can go.
+    pub compared: bool,
 }
 
 /// File messages, see `App::update_files`.
@@ -275,7 +277,7 @@ impl App {
     }
 
     /// Writes pending changes of every open project right away, also after joining a log
-    /// another window saved in between.
+    /// another window saved in between, which a project with nothing but a draft looks for too.
     pub(crate) fn flush_autosave(&mut self) -> Result<(), storage::files::SaveError> {
         if !self.user.stored() {
             let root = storage::layout::projects_root();
@@ -303,10 +305,13 @@ impl App {
 
     fn flush_open_projects(&mut self) -> Result<(), storage::files::SaveError> {
         let mut result = self.autosave.as_mut().map_or(Ok(()), |a| {
-            a.flush(&self.project, &self.project_view, &self.reg)
+            let flushed = a.flush(&self.project, &self.project_view, &self.reg);
+            a.compare_stored();
+            flushed
         });
         for open in &mut self.open_projects {
             let flushed = open.autosave.flush(&open.project, &open.view, &self.reg);
+            open.autosave.compare_stored();
             if result.is_ok() {
                 result = flushed;
             }
@@ -317,7 +322,7 @@ impl App {
     /// Tells of the old logs the last writes kept before an upgrade, and takes in the logs
     /// another window saved in place of those the open projects expected, `true` when it took
     /// in any.
-    fn receive_saves(&mut self) -> bool {
+    pub(crate) fn receive_saves(&mut self) -> bool {
         let backups: Vec<std::path::PathBuf> = self
             .autosave
             .iter_mut()
@@ -361,6 +366,7 @@ impl App {
     /// beside it as a copy.
     fn take_in_stored(&mut self, path: &std::path::Path, stored: &[u8]) {
         let reg = self.reg.clone();
+        let gone = self.gone_branches(path);
         let Some((project, view, autosave)) = self.open_project_mut(path) else {
             return;
         };
@@ -404,12 +410,14 @@ impl App {
             }
         }
         self.close_vanished_tabs();
-        self.rescan();
-        self.report_error_on(
+        let mut told = vec![
             "This project was also saved from another window. Its changes and yours are both kept."
-                .into(),
-            ErrorOn::Notice,
-        );
+                .to_string(),
+        ];
+        told.extend(self.tell_returned_branches(path, &gone));
+        told.extend(self.follow_deleted_branches(path));
+        self.rescan();
+        self.report_error_on(told.join(" "), ErrorOn::Notice);
     }
 
     /// The autosave of every open project.
@@ -638,6 +646,7 @@ impl App {
                     view,
                     cache: crate::builds::model_cache(),
                     autosave,
+                    compared: false,
                 });
                 self.receive_attachments();
                 if let Some(full) = full {
@@ -800,15 +809,19 @@ impl App {
             let used = shown.as_ref() == Some(&path)
                 || self.tabs.iter().any(|t| t.path == path)
                 || self.open_projects[index].project.holds_user_state();
+            let open = &mut self.open_projects[index];
             if used {
+                open.compared = false;
                 index += 1;
                 continue;
             }
-            let open = &mut self.open_projects[index];
             if let Err(e) = open.autosave.flush(&open.project, &open.view, &self.reg) {
                 self.report_error_on(format!("Autosave failed. {e}"), ErrorOn::Saving);
                 index += 1;
                 continue;
+            }
+            if !std::mem::replace(&mut open.compared, true) {
+                open.autosave.compare_stored();
             }
             // A log another window saved is joined and written before the project goes.
             if joins < MAX_JOINS && self.receive_saves() {
@@ -830,12 +843,14 @@ impl App {
         self.report_error_on(message, ErrorOn::Shell);
     }
 
-    /// Shows `message` where `on` says.
+    /// Shows `message` where `on` says, a dismissed one again only when it tells of a new event.
     pub(crate) fn report_error_on(&mut self, message: String, on: ErrorOn) {
-        if self
-            .file_error
-            .as_ref()
-            .is_some_and(|(shown, _, shown_on)| *shown == message && *shown_on == on)
+        let repeats = on != ErrorOn::Notice;
+        if repeats
+            && self
+                .file_error
+                .as_ref()
+                .is_some_and(|(shown, _, shown_on)| *shown == message && *shown_on == on)
         {
             return;
         }

@@ -55,6 +55,8 @@ pub enum ReopenFailure {
         "A step dialog kept from last time could not reopen because its document was deleted."
     )]
     DocumentGone,
+    #[error("A step dialog kept from last time could not reopen because its branch was deleted.")]
+    BranchGone,
     #[error("The kept drafts are damaged: {0}.")]
     Damaged(serde_json::Error),
 }
@@ -93,7 +95,17 @@ pub fn reopen(
     let mut held = Vec::new();
     let mut dropped = Vec::new();
     let mut reasons = Vec::new();
+    let listed = project
+        .branches(registry)
+        .expect("modules of a loaded project are registered");
     for (branch, drafts) in by_branch {
+        if !listed.iter().any(|b| b.id == branch) {
+            for kept in drafts {
+                dropped.push((branch, kept.data));
+                reasons.push(ReopenFailure::BranchGone);
+            }
+            continue;
+        }
         project.switch_branch(branch);
         let (branch_held, failed) = restore(project, registry, kinds, drafts, &crashed);
         held.extend(branch_held.into_iter().map(|data| (branch, data)));
@@ -230,6 +242,17 @@ impl PreviewGuards {
     /// their drafts in the marker until those end.
     pub fn open_branch(&mut self, folder: &Path, branch: project::BranchId) {
         self.lock().open.insert(folder.to_path_buf(), branch);
+    }
+
+    /// Forgets the guards of `folder` on the branches `keep` refuses, after they were deleted.
+    pub fn keep_branches(&mut self, folder: &Path, keep: impl Fn(project::BranchId) -> bool) {
+        self.change(folder, |state| {
+            let before = state.map.len();
+            state
+                .map
+                .retain(|(f, branch, _), _| f != folder || keep(*branch));
+            state.map.len() != before
+        });
     }
 
     #[must_use]

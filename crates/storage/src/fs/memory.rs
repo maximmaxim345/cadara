@@ -300,6 +300,19 @@ impl super::Store for MemoryStore {
         Ok(true)
     }
 
+    fn report_replaced(&self, path: &Path, base: Revision) -> bool {
+        let mut state = self.state();
+        let Ok(stored) = state.fs.read(path) else {
+            return false;
+        };
+        let replaced = Revision::of(&stored) != base;
+        if replaced {
+            let path = path.to_path_buf();
+            state.changed.push(Changed { path, stored });
+        }
+        replaced
+    }
+
     fn take_changed(&self) -> Vec<Changed> {
         std::mem::take(&mut self.state().changed)
     }

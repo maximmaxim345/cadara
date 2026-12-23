@@ -129,6 +129,21 @@ impl Job {
     }
 }
 
+/// Removes the stored thumbnails of the deleted `branch`. Those of Main carry no branch, so they
+/// stay.
+pub fn remove_of_branch(branch: project::BranchId) {
+    let store = storage::fs::store();
+    let root = storage::layout::projects_root();
+    let end = format!("-{}.png", branch.uuid());
+    let listed = store.list(&storage::layout::thumbnails_dir(&root));
+    for entry in listed.unwrap_or_default() {
+        let name = entry.path.file_name().and_then(std::ffi::OsStr::to_str);
+        if name.is_some_and(|name| name.ends_with(&end)) {
+            let _ = store.remove_file(&entry.path);
+        }
+    }
+}
+
 fn stored(data: project::DataId, branch: project::BranchId, rendered: Rendered) -> Event {
     if let Rendered::Image(pixels) = &rendered {
         if let Err(e) = store(data, branch, pixels) {
