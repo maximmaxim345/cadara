@@ -232,8 +232,11 @@ pub struct ViewState {
     pub framed_zoom: Option<f32>,
     /// The camera the last automatic framing left, another one is a view the user placed.
     pub framed_camera: Option<Camera>,
-    /// The framed camera before a resized window moved it, which every further size starts from.
-    pub before_resize: Option<Camera>,
+    /// The size of the view that camera was framed in.
+    pub framed_size: iced::Size,
+    /// The framed camera before a resized window moved it, and the size of the view it was framed
+    /// in, which every further size starts from.
+    pub before_resize: Option<(Camera, iced::Size)>,
     /// The active sketch waits for the free part of the view to look onto its plane.
     pub sketch_view_pending: bool,
     /// The face or edge picked last, where the selection's handle sits.
@@ -771,6 +774,7 @@ impl ModelingViewportState {
     pub(super) fn note_framed(&mut self) {
         self.view.framed_zoom = Some(self.view.camera.view_height());
         self.view.framed_camera = Some(self.view.camera.clone());
+        self.view.framed_size = self.inbox.view_size;
         self.view.before_resize = None;
     }
 
@@ -816,6 +820,7 @@ impl ModelingViewportState {
         let from = self.view.camera.clone();
         self.view.camera.pan(-dx * scale, dy * scale);
         self.view.framed_camera = Some(self.view.camera.clone());
+        self.view.framed_size = self.inbox.view_size;
         self.view.before_resize = None;
         self.animate_to(from);
     }
@@ -1096,10 +1101,8 @@ impl ModelingViewportState {
         view.view_animation = None;
         view.restored = None;
         view.camera.moved_by(rotation, translation);
-        for framed in [&mut view.framed_camera, &mut view.before_resize]
-            .into_iter()
-            .flatten()
-        {
+        let before = view.before_resize.as_mut().map(|(camera, _)| camera);
+        for framed in view.framed_camera.iter_mut().chain(before) {
             framed.moved_by(rotation, translation);
         }
         if let Some((saved, _)) = &mut view.view_before_sketch {
@@ -1222,13 +1225,18 @@ impl ModelingViewportState {
         if self.view.scene_bounds.is_some() {
             self.fit_camera_to_scene();
         } else {
-            if let Some(height) = self.empty_sketch_height() {
-                self.view.camera.projection = super::camera::Projection::Orthographic { height };
-            }
-            let frame = self.fit_frame();
-            self.view.camera.center_in(frame);
-            self.note_framed();
+            self.frame_empty_sketch();
         }
+    }
+
+    /// Centers the camera's target in the free area, at the zoom of an empty sketch.
+    pub(super) fn frame_empty_sketch(&mut self) {
+        if let Some(height) = self.empty_sketch_height() {
+            self.view.camera.projection = super::camera::Projection::Orthographic { height };
+        }
+        let frame = self.fit_frame();
+        self.view.camera.center_in(frame);
+        self.note_framed();
     }
 
     /// The view height at which the shorter side of the free area spans

@@ -1731,16 +1731,29 @@ impl ShellHarness {
     /// Draws the window without input until a frame sends no message, whether it gets there within
     /// 50 frames.
     pub fn comes_to_rest(&mut self) -> bool {
+        self.draw_frames(self.app.window, 50)
+    }
+
+    /// Resizes the window to `width` by `height` in the order iced does: the widgets draw up to
+    /// three frames in the new size before the shell hears of it. Then draws until the camera
+    /// stands.
+    pub fn turn(&mut self, width: f32, height: f32) {
+        let size = iced::Size::new(width, height);
+        self.draw_frames(size, 3);
+        self.run(crate::Message::WindowResized(size));
+        self.draw_frames(size, 50);
+        self.settle();
+    }
+
+    /// Draws the window at `size` without input until a frame sends no message, whether it gets
+    /// there within `most` frames.
+    fn draw_frames(&mut self, size: iced::Size, most: usize) -> bool {
         let mut renderer = headless_renderer();
         let mut cache = iced_runtime::user_interface::Cache::default();
-        for _ in 0..50 {
+        for _ in 0..most {
             let mut messages = Vec::new();
-            let mut ui = iced_runtime::UserInterface::build(
-                self.app.view(),
-                self.app.window,
-                cache,
-                &mut renderer,
-            );
+            let mut ui =
+                iced_runtime::UserInterface::build(self.app.view(), size, cache, &mut renderer);
             let frame = iced::window::Event::RedrawRequested(iced::time::Instant::now());
             let _ = ui.update(
                 &[iced::Event::Window(frame)],
