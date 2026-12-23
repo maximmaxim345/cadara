@@ -4,11 +4,13 @@ use super::sketch::{
     axis_ends, projected_point_ids, DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint,
     SketchEntity, SketchPoint, ORIGIN, X_AXIS, Y_AXIS,
 };
-use crate::operation::sketch_freedom::{nudge, rigid_groups, slide, Moving, SketchFreedom};
+use crate::operation::sketch_freedom::{
+    behind_motions, nudge, rigid_groups, slide, Moving, SketchFreedom,
+};
 use crate::operation::sketch_offset::{OffsetCurve, OffsetPoint};
 use crate::operation::sketch_pattern::{copy_id, linear_instance, row_counts, PatternKind};
 use crate::operation::sketch_polygon::{polygon_part, PolygonFit, PolygonPart};
-use crate::operation::sketch_spline::carry_arms;
+use crate::operation::sketch_spline::{back_end, carry_arms};
 use crate::operation::Operation;
 use sketch_solver::math;
 use sketch_solver::{
@@ -66,7 +68,7 @@ fn round_handles(
 struct Translated {
     sys: System,
     points: HashMap<Uuid, PointHandle>,
-    /// Radius scalar of every circle and arc.
+    /// Radius scalar of every circle and arc, and the length of the other side of every arm that has its own.
     scalars: HashMap<Uuid, ScalarHandle>,
     /// The solver constraint index of each translated sketch constraint, in sketch order.
     constraints: Vec<(Uuid, usize)>,
@@ -155,6 +157,13 @@ fn translate(sketch: &Sketch, fixed_radii: &HashSet<Uuid>) -> Translated {
         points
             .entry(*id)
             .or_insert_with(|| sys.add_fixed_point(p.pos.x, p.pos.y));
+    }
+
+    // Nothing else reads these lengths, so they only count as free sizes.
+    for (arm, length) in sketch.other_sides() {
+        if !copies.contains(&arm) {
+            scalars.insert(arm, sys.add_scalar(length));
+        }
     }
 
     // Constraints referencing missing ids are skipped, data may be mid-edit.
@@ -681,6 +690,11 @@ fn translate_constraint(
         }
         SketchConstraint::Radius { entity, value } => {
             if let Some(&scalar) = scalars.get(&entity) {
+                sys.constrain(Constraint::ScalarValue(scalar, value));
+            }
+        }
+        SketchConstraint::ArmLength { arm, value } => {
+            if let Some(&scalar) = scalars.get(&arm) {
                 sys.constrain(Constraint::ScalarValue(scalar, value));
             }
         }
@@ -2071,7 +2085,7 @@ pub struct SketchDefinition {
     pub lone: Vec<Uuid>,
     /// The constraints that over define the sketch, see [`System::conflicts`].
     pub conflicts: Vec<Uuid>,
-    /// Every point that can still move, sorted.
+    /// Every point that can still move, sorted, with the [`back_end`] of the arms whose other side no dimension holds.
     pub free_points: Vec<Uuid>,
 }
 
@@ -2086,7 +2100,13 @@ fn consistent(sketch: &Sketch) -> Option<Translated> {
 /// Where the free points of a consistent sketch slide and which of them only move together, empty for a sketch that does not solve.
 #[must_use]
 pub fn sketch_freedom(sketch: &Sketch) -> SketchFreedom {
-    let Some(Translated { sys, points, .. }) = consistent(sketch) else {
+    let Some(Translated {
+        sys,
+        points,
+        scalars,
+        ..
+    }) = consistent(sketch)
+    else {
         return SketchFreedom::default();
     };
     let determined = sys.determined();
@@ -2125,6 +2145,19 @@ pub fn sketch_freedom(sketch: &Sketch) -> SketchFreedom {
     let slides = free
         .iter()
         .filter_map(|(_, m)| Some((m.id, slide(m.motions.iter().copied())?)))
+        .chain(sketch.used_arms().into_iter().filter_map(|(point, arm)| {
+            if scalars.get(&arm).is_none_or(|h| determined.scalar(*h)) {
+                return None;
+            }
+            let motions = |id: Uuid| Some(determined.motions(*points.get(&id)?));
+            let moves = behind_motions(
+                sketch.point_position(point)?,
+                sketch.point_position(arm)?,
+                sketch.other_side(arm)?.length,
+                motions(point)?.into_iter().zip(motions(arm)?),
+            )?;
+            Some((back_end(arm), slide(moves)?))
+        }))
         .collect();
     let mix = nudge(
         free.iter().map(|(_, m)| &m.motions[..]),
@@ -2191,6 +2224,7 @@ pub fn sketch_definition(sketch: &Sketch) -> SketchDefinition {
     let determined = sys.determined();
     let point = |id: &Uuid| points.get(id).is_some_and(|h| determined.point(*h));
     let radius = |id: &Uuid| scalars.get(id).is_some_and(|h| determined.scalar(*h));
+    let loose = |arm: &Uuid| scalars.get(arm).is_some_and(|h| !determined.scalar(*h));
     let defined = sketch
         .entities
         .iter()
@@ -2200,7 +2234,13 @@ pub fn sketch_definition(sketch: &Sketch) -> SketchDefinition {
             SketchEntity::Arc { center, start, end } => {
                 point(center) && point(start) && point(end) && radius(id)
             }
-            SketchEntity::Spline { .. } => entity.points().iter().all(point),
+            SketchEntity::Spline { through, .. } => {
+                entity.points().iter().all(point)
+                    && through
+                        .iter()
+                        .filter_map(|p| p.handle)
+                        .all(|arm| !loose(&arm))
+            }
             SketchEntity::Projected { .. } => true,
         })
         .map(|(id, _)| *id)
@@ -2211,6 +2251,13 @@ pub fn sketch_definition(sketch: &Sketch) -> SketchDefinition {
         .iter()
         .map(|(id, _)| *id)
         .filter(|id| points.get(id).is_some_and(|h| !determined.point(*h)))
+        .chain(
+            sketch
+                .other_sides()
+                .into_iter()
+                .filter(|(arm, _)| loose(arm))
+                .map(|(arm, _)| back_end(arm)),
+        )
         .collect();
     free_points.sort_unstable();
     SketchDefinition {

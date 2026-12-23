@@ -4616,6 +4616,128 @@
                 },
                 "part_number": 2,
                 "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "f9e0c203-b79c-4a19-0b50-48dc7738d4cd",
+                "name": "8e939134f3dc994f507038e930355d34fdcb641e820d32091ac3d13ec3b231a2",
+                "operation": {
+                  "Sketch": {
+                    "automatic": [
+                      [
+                        "5f3e679e-61a6-bbb4-f311-f786d43b9bc3",
+                        "12cda741-5c65-7c34-28c1-17dc1f9c3bcc"
+                      ]
+                    ],
+                    "constraints": [
+                      [
+                        "e882129b-999c-885c-2d52-7267141e264c",
+                        {
+                          "ArmLength": {
+                            "arm": "c9165abe-0fe6-a512-32ad-a59087426cd8",
+                            "value": 2.75
+                          }
+                        }
+                      ]
+                    ],
+                    "construction": [
+                      "ee8af115-5fcd-e3fd-a57b-7eb37481277a"
+                    ],
+                    "dimension_labels": [
+                      [
+                        "c8216eaf-26a2-70bb-22e0-5fa76b507a9a",
+                        {
+                          "across": 9.5,
+                          "along": 6.0
+                        }
+                      ]
+                    ],
+                    "driven": [
+                      "d4f425c3-fe39-816a-d58d-4da11658e8e8"
+                    ],
+                    "entities": [
+                      [
+                        "d080741d-4d0e-8e91-6bb0-11cdca7d17cc",
+                        {
+                          "Spline": {
+                            "closed": false,
+                            "through": []
+                          }
+                        }
+                      ]
+                    ],
+                    "fillets": [
+                      [
+                        "0927dc74-7fc3-440a-f11a-1ff20f688002",
+                        {
+                          "corners": [
+                            {
+                              "constraints": [],
+                              "curve": "b9c8815a-97c9-c8b1-80b9-c70047425760",
+                              "sharp": "14d52de8-e0a0-9521-7334-f65e7376bc4b",
+                              "sides": [
+                                {
+                                  "curve": "60a54d2c-8250-23f3-712a-4a9875ca1f74",
+                                  "end": "541aebf2-755a-9f9c-d151-45db0fa24da3",
+                                  "was": "555b5e38-d8dc-d64a-c5b3-748a7e5dbd66"
+                                },
+                                {
+                                  "curve": "18d7c153-1b6a-01f8-53c8-16bd7015abfb",
+                                  "end": "439af47d-ffe5-9dba-df03-fc82bec87801",
+                                  "was": "5e20f20e-8638-1e6c-81f9-cd70fc5e7550"
+                                }
+                              ]
+                            }
+                          ],
+                          "shape": "Fillet"
+                        }
+                      ]
+                    ],
+                    "patterns": [
+                      [
+                        "47a8a312-1921-6339-b881-c7afc652cfbf",
+                        {
+                          "kind": {
+                            "Linear": {
+                              "first": {
+                                "count": 2,
+                                "direction": "0994f118-cff5-d7a0-98f7-f4e011f5d40f",
+                                "spacing": 4.25
+                              },
+                              "second": null
+                            }
+                          },
+                          "sources": [
+                            "2f427e2f-9f5a-65e0-65f8-365c0817a92b"
+                          ]
+                        }
+                      ]
+                    ],
+                    "plane": {
+                      "Offset": {
+                        "base": {
+                          "World": "XZ"
+                        },
+                        "distance": 3.5
+                      }
+                    },
+                    "points": [
+                      [
+                        "eeaf9d98-a108-2545-7c73-1d7d5e75c44f",
+                        {
+                          "fixed": true,
+                          "pos": {
+                            "x": 6.25,
+                            "y": 6.25
+                          }
+                        }
+                      ]
+                    ],
+                    "polygons": []
+                  }
+                },
+                "part_number": 3,
+                "suppressed": false
               }
             ],
             "units": {

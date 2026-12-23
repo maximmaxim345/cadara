@@ -726,6 +726,7 @@ impl Input {
                             SketchConstraint::Distance { .. }
                                 | SketchConstraint::PointLineDistance { .. }
                                 | SketchConstraint::Radius { .. }
+                                | SketchConstraint::ArmLength { .. }
                                 | SketchConstraint::Angle { .. }
                         )
                 })

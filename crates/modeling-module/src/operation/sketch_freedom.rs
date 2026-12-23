@@ -27,7 +27,7 @@ pub struct FreeGroup {
 /// How the points of a sketch that can still move do so.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SketchFreedom {
-    /// Every point that can still move, with where it slides.
+    /// Every point that can still move, and the end of every arm whose other side no dimension holds, with where it slides.
     pub slides: Vec<(Uuid, Slide)>,
     /// The free points that only move together.
     pub groups: Vec<FreeGroup>,
@@ -117,6 +117,30 @@ pub(crate) fn slide(motions: impl IntoIterator<Item = (f64, f64)>) -> Option<Sli
         sign * x / length,
         sign * y / length,
     )))
+}
+
+/// The velocities of the end of an arm behind its point at `from`, `length` away and opposite the end at `to`, where both move by each of `motions` and that length changes on its own. `None` for an arm of no length.
+pub(crate) fn behind_motions(
+    from: Point2D,
+    to: Point2D,
+    length: f64,
+    motions: impl Iterator<Item = ((f64, f64), (f64, f64))>,
+) -> Option<Vec<(f64, f64)>> {
+    let ahead = from.distance(to);
+    if ahead <= NOISE {
+        return None;
+    }
+    let (x, y) = ((to.x - from.x) / ahead, (to.y - from.y) / ahead);
+    let turned = motions.map(|(point, end)| {
+        let (dx, dy) = (end.0 - point.0, end.1 - point.1);
+        // Only the part square to the arm turns it.
+        let across = math::mul_add(dy, x, -(dx * y)) * length / ahead;
+        (
+            math::mul_add(across, y, point.0),
+            math::mul_add(-across, x, point.1),
+        )
+    });
+    Some(turned.chain(std::iter::once((x, y))).collect())
 }
 
 /// Whether no motion of the sketch changes the distance between `a` and `b`, in a sketch of `size`.

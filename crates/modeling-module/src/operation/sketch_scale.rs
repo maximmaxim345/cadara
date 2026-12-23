@@ -88,7 +88,8 @@ const fn length(dimension: &SketchConstraint) -> Option<f64> {
     match dimension {
         SketchConstraint::Distance { value, .. }
         | SketchConstraint::PointLineDistance { value, .. }
-        | SketchConstraint::Radius { value, .. } => Some(*value),
+        | SketchConstraint::Radius { value, .. }
+        | SketchConstraint::ArmLength { value, .. } => Some(*value),
         _ => None,
     }
 }

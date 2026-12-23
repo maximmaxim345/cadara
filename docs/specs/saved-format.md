@@ -89,8 +89,8 @@ Builds on: the CRDT log of the `project` crate, attachments
   file instead of dropping what it does not know and saving the file
   without it, and the sync handshake catches it. Session and shared args
   are never stored, they only matter to the handshake.
-- Module versions so far, 1 and 2 the same for both modules, 3 of the Part
-  module only:
+- Module versions so far, 1 and 2 the same for both modules, 3 and 4 of
+  the Part module only:
   - 1: the user test build of 2026-11-30 (8a68e48ac).
   - 2: everything added after it up to 2026-12-20 (the Combine and Coil
     steps and their names, twin names, Datum planes at an angle and
@@ -105,6 +105,9 @@ Builds on: the CRDT log of the `project` crate, attachments
   - 3, Part module: splines in sketches with their points and both ends of
     their arms (`docs/specs/sketch-splines.md`). Version 1 and 2 args and
     drafts read unchanged.
+  - 4, Part module: the dimension on the other side of a spline's arm
+    (`docs/specs/sketch-splines.md`). Version 1 to 3 args and drafts read
+    unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails

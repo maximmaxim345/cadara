@@ -1,6 +1,8 @@
 //! Splines of a sketch: their points, arms and the changes that edit them.
 
-use super::sketch::{Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint};
+use super::sketch::{
+    DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint,
+};
 use super::sketch_pattern::PatternCopy;
 use super::sketch_solve::arms_tied;
 use super::Operation;
@@ -88,11 +90,27 @@ fn holds_place(constraint: &SketchConstraint, arm: Uuid) -> bool {
         | SketchConstraint::Parallel { .. }
         | SketchConstraint::Perpendicular { .. }
         | SketchConstraint::Tangent { .. }
-        | SketchConstraint::Angle { .. } => false,
+        | SketchConstraint::Angle { .. }
+        | SketchConstraint::ArmLength { .. } => false,
         SketchConstraint::PointLineDistance { point, .. }
         | SketchConstraint::PointOnEntity { point, .. } => *point == arm,
         other => other.refs().contains(&arm),
     }
+}
+
+/// The side of an arm toward the point before, which lies opposite its stored end.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OtherSide {
+    pub end: Point2D,
+    /// How far the end lies from the arm's point, in millimeters.
+    pub length: f64,
+}
+
+/// The id that stands for the end of the arm `handle` toward the point before, which no sketch stores.
+#[must_use]
+pub const fn back_end(handle: Uuid) -> Uuid {
+    const SALT: u128 = 0x5be0_cd19_137e_2179_1f83_d9ab_fb41_bd6b;
+    Uuid::from_u128(handle.as_u128() ^ SALT)
 }
 
 impl Sketch {
@@ -121,6 +139,76 @@ impl Sketch {
             let index = through.iter().position(|p| p.handle == Some(handle))?;
             Some(ArmOf { spline, index })
         })
+    }
+
+    /// The used arm whose [`back_end`] is `id`.
+    #[must_use]
+    pub fn arm_behind(&self, id: Uuid) -> Option<Uuid> {
+        // Salting twice gives the first id back.
+        let handle = back_end(id);
+        self.arm_of(handle).map(|_| handle)
+    }
+
+    /// The other side of the used arm ending at `handle`, `None` at a free end of the curve, where it stays as long as the arm.
+    #[must_use]
+    pub fn other_side(&self, handle: Uuid) -> Option<OtherSide> {
+        let arm = self.arm_of(handle)?;
+        let length = self.other_length(arm)?;
+        let (_, end) = self.arm_ends(arm.spline, arm.index)?;
+        Some(OtherSide { end, length })
+    }
+
+    /// How long the other side of the used `arm` is, `None` at a free end of the curve.
+    fn other_length(&self, arm: ArmOf) -> Option<f64> {
+        if self.is_curve_end(arm.spline, arm.index) {
+            return None;
+        }
+        let own = self.spline_points(arm.spline)?.get(arm.index)?;
+        usable_length(own.back).or_else(|| {
+            let (_, end) = self.arm_ends(arm.spline, arm.index)?;
+            Some(end.distance(self.point_position(own.point)?))
+        })
+    }
+
+    /// The used arms with a length of their own on the other side, each with that length, those of pattern copies among them.
+    pub(super) fn other_sides(&self) -> Vec<(Uuid, f64)> {
+        self.splines()
+            .flat_map(|(spline, through)| {
+                let handles = through.iter().enumerate();
+                handles.filter_map(move |(index, p)| Some((p.handle?, ArmOf { spline, index })))
+            })
+            .filter_map(|(handle, arm)| Some((handle, self.other_length(arm)?)))
+            .collect()
+    }
+
+    /// Gives the arms the lengths their dimensions hold, and drops the dimensions of arms without another side of their own.
+    pub(super) fn hold_arms(&mut self) {
+        let lengths: Vec<(Uuid, Uuid, f64)> = self
+            .constraints
+            .iter()
+            .filter_map(|(id, c)| match *c {
+                SketchConstraint::ArmLength { arm, value } => Some((*id, arm, value)),
+                _ => None,
+            })
+            .collect();
+        for (id, handle, length) in lengths {
+            let Some(ArmOf { spline, index }) = self.arm_of(handle).filter(|arm| {
+                self.other_length(*arm).is_some() && self.pattern_copy(arm.spline).is_none()
+            }) else {
+                self.constraints.retain(|(c, _)| *c != id);
+                continue;
+            };
+            let held = usable_length(Some(length)).filter(|_| !self.is_driven(id));
+            let Some((_, SketchEntity::Spline { through, .. })) =
+                self.entities.iter_mut().find(|(i, _)| *i == spline)
+            else {
+                continue;
+            };
+            if held.is_some() && through[index].back != held {
+                through[index].back = held;
+                self.place_copies_from(spline);
+            }
+        }
     }
 
     /// A used arm as the line from its point to its end, which its end's id stands for in constraints.
@@ -353,18 +441,45 @@ impl Sketch {
             // The curve before the last point ends on the other side of its arm, which the stored end sets from now on.
             if let Some(was) = was.filter(|was| free && !was.free && index > 0) {
                 self.reach_arm(own.point, handle, was.behind);
+                self.hold_whole_arm(own.point, handle, was.behind);
             }
         }
     }
 
-    /// Moves the end `handle` of the arm at `point` along it until it is `length` long, without the constraints that hold it elsewhere.
+    /// Turns the dimensions on the other side of the arm at `point`, which was `length` long, into ones of the arm itself, whose sides are one from now on.
+    fn hold_whole_arm(&mut self, point: Uuid, handle: Uuid, length: f64) {
+        for (id, constraint) in &mut self.constraints {
+            let value = match *constraint {
+                SketchConstraint::ArmLength { arm, value } if arm == handle => value,
+                _ => continue,
+            };
+            *constraint = SketchConstraint::Distance {
+                a: point,
+                b: handle,
+                value,
+                axis: DistanceAxis::Aligned,
+            };
+            // It is measured the other way round now, so its value stays on the same side of the arm.
+            for (_, at) in self.dimension_labels.iter_mut().filter(|(i, _)| i == id) {
+                at.along = at.along.map(|along| -(length + along));
+                at.across = -at.across;
+            }
+        }
+    }
+
+    /// Moves the end `handle` of the arm at `point` along it until it is `length` long, without the constraints that hold it elsewhere or besides a dimension of that length.
     fn reach_arm(&mut self, point: Uuid, handle: Uuid, length: f64) {
         let (Some(at), Some(end)) = (self.point_position(point), self.point_position(handle))
         else {
             return;
         };
         let reach = end.distance(at);
-        if usable_length(Some(reach)).is_none() || (reach - length).abs() <= 1e-9 {
+        let held = self.constraints.iter().any(|(id, c)| {
+            matches!(c, SketchConstraint::ArmLength { arm, .. } if *arm == handle)
+                && !self.is_driven(*id)
+        });
+        let as_long = (reach - length).abs() <= 1e-9;
+        if usable_length(Some(reach)).is_none() || (as_long && !held) {
             return;
         }
         let along = |at: f64, end: f64| math::mul_add(end - at, length / reach, at);

@@ -98,6 +98,7 @@ pub const fn constraint_label(constraint: &SketchConstraint) -> &'static str {
             "Distance"
         }
         SketchConstraint::Radius { .. } => "Radius",
+        SketchConstraint::ArmLength { .. } => "Arm length",
         SketchConstraint::Parallel { .. } => "Parallel",
         SketchConstraint::Perpendicular { .. } => "Perpendicular",
         SketchConstraint::Angle { .. } => "Angle",

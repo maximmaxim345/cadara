@@ -562,6 +562,11 @@ pub enum SketchConstraint {
         a: [Uuid; 2],
         b: [Uuid; 2],
     },
+    /// The side of the used spline arm ending at `arm` that lies toward the point before, from the arm's point.
+    ArmLength {
+        arm: Uuid,
+        value: f64,
+    },
 }
 
 impl Eq for SketchConstraint {}
@@ -681,6 +686,11 @@ impl Hash for SketchConstraint {
                 a.hash(state);
                 b.hash(state);
             }
+            Self::ArmLength { arm, value } => {
+                20u8.hash(state);
+                arm.hash(state);
+                value.to_bits().hash(state);
+            }
         }
     }
 }
@@ -729,7 +739,7 @@ pub enum SketchChange {
     DeleteConstraint {
         id: Uuid,
     },
-    /// Updates the value of Distance/Radius/Angle constraints, ignored for others.
+    /// Updates the value of a dimension, ignored for other constraints.
     SetConstraintValue {
         id: Uuid,
         value: f64,
@@ -1037,7 +1047,7 @@ impl Sketch {
             .collect()
     }
 
-    /// Position of a stored point, of [`ORIGIN`], or of a fixed axis point.
+    /// Position of a stored point, of [`ORIGIN`], of a fixed axis point, or of an arm's end by its [`back_end`](super::sketch_spline::back_end).
     #[must_use]
     pub fn point_position(&self, id: Uuid) -> Option<Point2D> {
         if id == ORIGIN {
@@ -1050,6 +1060,7 @@ impl Sketch {
             .iter()
             .find(|(i, _)| *i == id)
             .map(|(_, p)| p.pos)
+            .or_else(|| Some(self.other_side(self.arm_behind(id)?)?.end))
     }
 
     /// A stored entity, the line of a sketch axis, or a used spline arm by the id of its end.
@@ -1142,6 +1153,7 @@ impl Sketch {
             (C::Horizontal { line }, C::Horizontal { line: l2 })
             | (C::Vertical { line }, C::Vertical { line: l2 }) => line == l2,
             (C::Radius { entity, .. }, C::Radius { entity: e2, .. }) => entity == e2,
+            (C::ArmLength { arm, .. }, C::ArmLength { arm: arm2, .. }) => arm == arm2,
             (
                 C::PointOnEntity { point, entity },
                 C::PointOnEntity {
@@ -1207,7 +1219,8 @@ impl Sketch {
         };
         match constraint {
             SketchConstraint::Distance { value, .. }
-            | SketchConstraint::PointLineDistance { value, .. } => *value = shown,
+            | SketchConstraint::PointLineDistance { value, .. }
+            | SketchConstraint::ArmLength { value, .. } => *value = shown,
             SketchConstraint::Radius { value, .. } => {
                 *value = if diameter { shown / 2.0 } else { shown };
             }
@@ -1216,6 +1229,7 @@ impl Sketch {
             }
             _ => {}
         }
+        self.hold_arms();
     }
 
     #[must_use]
@@ -1354,6 +1368,7 @@ impl SketchConstraint {
                     | SketchEntity::Projected { .. } => return None,
                 };
             }
+            Self::ArmLength { arm, value } => *value = sketch.other_side(*arm)?.length,
             Self::Angle {
                 a,
                 b,
@@ -1389,6 +1404,7 @@ impl SketchConstraint {
             | Self::VerticalPoints { a, b } => vec![*a, *b],
             Self::Horizontal { line } | Self::Vertical { line } => vec![*line],
             Self::Radius { entity, .. } => vec![*entity],
+            Self::ArmLength { arm, .. } => vec![*arm],
             Self::PointOnEntity { point, entity } => vec![*point, *entity],
             Self::Symmetric { a, b, axis } => vec![*a, *b, *axis],
             Self::MidpointBetween { point, a, b } => vec![*point, *a, *b],
@@ -1417,6 +1433,7 @@ impl SketchConstraint {
             | Self::VerticalPoints { a, b } => vec![a, b],
             Self::Horizontal { line } | Self::Vertical { line } => vec![line],
             Self::Radius { entity, .. } => vec![entity],
+            Self::ArmLength { arm, .. } => vec![arm],
             Self::PointOnEntity { point, entity } => vec![point, entity],
             Self::Symmetric { a, b, axis } => vec![a, b, axis],
             Self::MidpointBetween { point, a, b } => vec![point, a, b],
@@ -1600,6 +1617,7 @@ impl crate::operation::Operation for Sketch {
                     SketchConstraint::Distance { value: v, .. }
                     | SketchConstraint::PointLineDistance { value: v, .. }
                     | SketchConstraint::Radius { value: v, .. }
+                    | SketchConstraint::ArmLength { value: v, .. }
                     | SketchConstraint::Angle { radians: v, .. },
                 )) = self.constraints.iter_mut().find(|(i, _)| *i == id)
                 {
@@ -1709,6 +1727,7 @@ impl crate::operation::Operation for Sketch {
         } else if let Some(id) = moved.filter(|_| !self.patterns.is_empty()) {
             self.place_copies_from(id);
         }
+        self.hold_arms();
         let constraints = &self.constraints;
         self.dimension_labels
             .retain(|(id, _)| constraints.iter().any(|(i, _)| i == id));
