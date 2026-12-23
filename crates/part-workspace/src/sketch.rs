@@ -433,6 +433,25 @@ impl PartWorkspace {
         groups
     }
 
+    /// Drops what the running tool starts from once the sketch no longer holds it, however it went.
+    pub(crate) fn forget_missing_points(cx: &ViewCx<'_>) {
+        let drawing = cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .is_some_and(|s| !s.tools.tool_state.pending.is_empty());
+        if !drawing {
+            return;
+        }
+        if let Some((_, sketch)) = Self::active_sketch(cx) {
+            cx.viewport
+                .state
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                    s.tools.tool_state.forget_missing(&sketch);
+                });
+        }
+    }
+
     /// The sketch tools of the strip on the suggestion bar, none outside sketch mode or without the bar.
     pub(crate) fn tool_strip(&self, cx: &ViewCx<'_>) -> Vec<icara::Tool<Message>> {
         let session = Self::session(cx);

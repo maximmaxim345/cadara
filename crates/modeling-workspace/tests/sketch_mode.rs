@@ -321,6 +321,31 @@ fn an_undone_first_segment_restarts_the_chain() {
 }
 
 #[test]
+fn a_shape_started_on_a_curve_that_is_gone_restarts() {
+    let mut sketch = Sketch::default();
+    let mut state = ToolState::default();
+    for click in [free(0.0, 0.0), free(10.0, 4.0)] {
+        let out = tool_click(SketchTool::Line, &mut state, click, &sketch);
+        apply_all(&mut sketch, &out.changes);
+    }
+    state.end_chain();
+    let _ = tool_click(SketchTool::Circle, &mut state, free(5.0, 2.0), &sketch);
+    assert!(
+        state.pending[0]
+            .changes
+            .iter()
+            .any(|c| matches!(c, SketchChange::AddConstraint { .. })),
+        "the center snaps onto the line"
+    );
+    state.forget_missing(&sketch);
+    assert_eq!(state.pending.len(), 1, "the line is still there");
+
+    state.forget_missing(&Sketch::default());
+
+    assert!(state.pending.is_empty());
+}
+
+#[test]
 fn closing_click_reuses_snapped_point() {
     let mut sketch = Sketch::default();
     let mut state = ToolState::default();

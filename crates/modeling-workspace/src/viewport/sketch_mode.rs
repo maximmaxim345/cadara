@@ -563,10 +563,20 @@ impl ToolState {
                 .find(|(p, _)| *p == id)
                 .map(|(_, p)| p.pos)
         };
+        let shown = self.carried.onto(sketch);
+        let holds = |id: Uuid| {
+            shown.point_position(id).is_some()
+                || shown.entity(id).is_some()
+                || self.pending.iter().any(|p| p.point == id)
+        };
         let lost = self
             .pending
             .iter()
             .any(|p| p.changes.is_empty() && position(p.point).is_none())
+            || self.pending.iter().flat_map(|p| &p.changes).any(|c| {
+                matches!(c, SketchChange::AddConstraint { constraint, .. }
+                    if !constraint.refs().iter().all(|id| holds(*id)))
+            })
             || self.chain_start.is_some_and(|id| position(id).is_none());
         if !lost {
             return;
