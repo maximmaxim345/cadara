@@ -8,7 +8,7 @@ use crate::pattern::{
     copy_id, held_elsewhere, CopyKey, InstancePattern, InstancePatternKind, PatternError,
     PlacedCopy, MAX_COPIES,
 };
-use crate::session::{splice, AssemblySession, ShownSession};
+use crate::session::{splice, AssemblySession, DraftItem, ShownSession};
 use modeling_module::body::BodyId;
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::holes::ModelHoles;
@@ -216,11 +216,38 @@ impl Assembly {
             };
             splice(&mut joints, &played, |j| j.id);
         }
+        let state = self.assemble(&instances, &joints, &patterns, |state, instance| {
+            state.place(instance, sources);
+        });
+        if let Some((next, session)) = session.and_then(|shown| {
+            let next = self.kept_beside(shown.draft?, &state)?;
+            Some((
+                next,
+                ShownSession {
+                    draft: None,
+                    ..shown
+                },
+            ))
+        }) {
+            return next.build_shown(Some(session), sources);
+        }
+        state.find_holes(&joints);
+        state.into_built(session.map(|s| s.hidden))
+    }
+
+    /// Puts `instances` in with `place`, applies `joints` in creation order and fills `patterns`.
+    fn assemble(
+        &self,
+        instances: &[Instance],
+        joints: &[Joint],
+        patterns: &[InstancePattern],
+        place: impl Fn(&mut BuildState, &Instance),
+    ) -> BuildState {
         let mut state = BuildState::default();
-        for instance in &instances {
+        for instance in instances {
             let (resolved, error) = instance.resolved(self.parameters());
             state.input_errors.extend(error.map(|e| (instance.id, e)));
-            state.place(&resolved, sources);
+            place(&mut state, &resolved);
         }
         // Joints on copies wait for the pattern placing them.
         let on_instances = |joint: &Joint| {
@@ -229,7 +256,7 @@ impl Assembly {
             on.all(|id| instances.iter().any(|i| i.id == id))
         };
         let mut waiting = Vec::new();
-        for joint in &joints {
+        for joint in joints {
             let (resolved, error) = joint.resolved(self.parameters());
             state.input_errors.extend(error.map(|e| (joint.id, e)));
             if patterns.is_empty() || on_instances(joint) {
@@ -238,10 +265,10 @@ impl Assembly {
                 waiting.push(resolved);
             }
         }
-        for pattern in &patterns {
+        for pattern in patterns {
             let (resolved, error) = pattern.resolved(self.parameters());
             state.input_errors.extend(error.map(|e| (pattern.id, e)));
-            if let Err(error) = state.fill(&resolved, &instances, &joints) {
+            if let Err(error) = state.fill(&resolved, instances, joints) {
                 state.pattern_errors.push((pattern.id, error));
             }
             waiting.retain(|joint| {
@@ -255,8 +282,7 @@ impl Assembly {
         for joint in &waiting {
             state.join(joint);
         }
-        state.find_holes(&joints);
-        state.into_built(session.map(|s| s.hidden))
+        state
     }
 }
 
@@ -278,12 +304,12 @@ fn moved(old: f64, new: f64, noise: f64) -> f64 {
 }
 
 impl Assembly {
-    /// The changes that keep the parts where `built` shows them that `removed`, which deletes
-    /// instances or joints, frees or loosens. The joints left are applied again to the parts left
-    /// of those `built` places. Where a joint then holds its two parts otherwise to each other than
-    /// shown, it stores the angle and offset that hold them so, and a group without a grounded part
-    /// stores the placement of the part it hangs on. A value past its joint's limit stores the
-    /// limit. Empty when no joint goes.
+    /// The changes that keep the parts where `built` shows them that `removed` frees or loosens,
+    /// by deleting instances, joints or patterns or by leaving copies out. The joints left are
+    /// applied again to the parts left of those `built` places. Where a joint then holds its two
+    /// parts otherwise to each other than shown, it stores the angle and offset that hold them so,
+    /// and a group without a grounded part stores the placement of the part it hangs on. A value
+    /// past its joint's limit stores the limit. Empty when no joint goes or loses its copy.
     ///
     /// `built` is what the view shows, which is the build of an older version of this assembly
     /// while a slow one runs.
@@ -297,30 +323,94 @@ impl Assembly {
         for tx in removed {
             next.apply(tx.clone());
         }
-        if next.joints().len() == self.joints().len() {
-            return Vec::new();
+        let placed = &built.model.occurrences;
+        next.kept_as(&Shown::of(placed, &built.joint_moves), placed)
+    }
+
+    /// The changes that keep the parts where this assembly has them that accepting `item` frees,
+    /// an edited pattern that no longer places their copies. The parts come from `built`.
+    #[must_use]
+    pub fn kept_accepting(
+        &self,
+        item: &DraftItem,
+        built: &BuiltAssembly,
+    ) -> Vec<AssemblyTransaction> {
+        let kept = self.kept_with(item, &built.model.occurrences);
+        kept.map_or_default(|(_, kept)| kept)
+    }
+
+    /// This assembly with `item` and what keeps the parts it frees, `None` when it frees none.
+    /// `state` is the assembly with `item` as it builds without that.
+    fn kept_beside(&self, item: &DraftItem, state: &BuildState) -> Option<Self> {
+        let lost = |(_, error): &(Uuid, JointError)| *error == JointError::MissingPart;
+        if !state.joint_errors.iter().any(lost) {
+            return None;
         }
-        let shown: BTreeMap<Uuid, Isometry3<f64>> = built
-            .model
-            .occurrences
-            .iter()
-            .map(|o| (o.id, o.placement))
-            .collect();
+        let (mut next, kept) = self.kept_with(item, &state.occurrences)?;
+        if kept.is_empty() {
+            return None;
+        }
+        for tx in kept {
+            next.apply(tx);
+        }
+        Some(next)
+    }
+
+    /// This assembly with the edited pattern `item`, and the changes that keep the parts it frees.
+    fn kept_with(
+        &self,
+        item: &DraftItem,
+        placed: &[Occurrence],
+    ) -> Option<(Self, Vec<AssemblyTransaction>)> {
+        let DraftItem::Pattern(pattern) = item else {
+            return None;
+        };
+        let next = self.with_pattern(pattern)?;
+        let before = self.joined_as_stored(placed);
+        let shown = Shown::of(&before.occurrences, &before.joint_moves);
+        let kept = next.kept_as(&shown, placed);
+        Some((next, kept))
+    }
+
+    /// The changes that keep this assembly's parts where they are `shown`, empty when every joint
+    /// that held there still does. The parts come from `placed`.
+    fn kept_as(&self, shown: &Shown, placed: &[Occurrence]) -> Vec<AssemblyTransaction> {
+        let mut next = self.clone();
         let mut kept = Vec::new();
-        // A joint that failed in `built` held nothing, so what it does next is its own.
-        let mut open: BTreeSet<Uuid> = built.joint_moves.iter().map(|(joint, _)| *joint).collect();
+        // A joint that failed as shown held nothing, so what it does next is its own.
+        let mut open = shown.held.clone();
+        let mut state = next.joined_as_stored(placed);
+        let holds = |id: &Uuid| state.joint_moves.iter().any(|(joint, _)| joint == id);
+        if shown.held.iter().all(holds) {
+            return kept;
+        }
+        let mut apply = |next: &mut Self, changes: Vec<AssemblyTransaction>| {
+            for change in &changes {
+                next.apply(change.clone());
+            }
+            kept.extend(changes);
+        };
+        // Copies follow the parts their pattern reads, so those go back first.
+        if !next.patterns().is_empty() {
+            let roots = next.roots_as_shown(&state, &shown.parts);
+            apply(&mut next, roots);
+            state = next.joined_as_stored(placed);
+        }
         // The values of a loop are only where its solve starts, so they stay unless a part of its
         // group still lies elsewhere once the joints that hold otherwise stored theirs.
         let mut whole_groups = false;
         loop {
-            let state = next.joined_as_shown(built);
             let joints = || state.joint_moves.iter().zip(&state.joints);
             let as_shown = |constraint: &JointConstraint| {
                 let [first, second] = constraint.parts;
-                near(
-                    &state.pose(second).inv_mul(&state.pose(first)),
-                    &shown[&second].inv_mul(&shown[&first]),
-                )
+                // A copy that wasn't there holds its part as it does now.
+                let parts = shown.parts.get(&first).zip(shown.parts.get(&second));
+                parts.is_none_or(|(on_first, on_second)| {
+                    near(
+                        &state.pose(second).inv_mul(&state.pose(first)),
+                        &on_second.inv_mul(on_first),
+                    )
+                })
             };
             let group = |constraint: &JointConstraint| state.group_of(constraint.parts[0]);
             let off: BTreeSet<Uuid> = joints()
@@ -333,7 +423,7 @@ impl Assembly {
                     !as_shown(constraint) || whole_groups && off.contains(&group(constraint))
                 })
                 .flat_map(|((joint, _), (_, constraint))| {
-                    next.held_as_shown(*joint, constraint, &shown)
+                    next.held_as_shown(*joint, constraint, &shown.parts)
                         .into_iter()
                         .map(|change| (*joint, change))
                 })
@@ -343,35 +433,33 @@ impl Assembly {
                 continue;
             }
             if turned.is_empty() {
-                kept.extend(next.roots_as_shown(&state, &shown));
+                let roots = next.roots_as_shown(&state, &shown.parts);
+                apply(&mut next, roots);
                 return kept;
             }
-            for (id, change) in turned {
+            let changes = turned.into_iter().map(|(id, change)| {
                 open.remove(&id);
-                let change = AssemblyTransaction::EditJoint { id, change };
-                next.apply(change.clone());
-                kept.push(change);
-            }
+                AssemblyTransaction::EditJoint { id, change }
+            });
+            let changes = changes.collect();
+            apply(&mut next, changes);
+            state = next.joined_as_stored(placed);
         }
     }
 
-    /// The parts `built` places, back at their stored placements, with this assembly's joints applied.
-    fn joined_as_shown(&self, built: &BuiltAssembly) -> BuildState {
-        let mut state = BuildState::default();
-        for instance in self.instances() {
-            if let Some(shown) = built.model.occurrences.iter().find(|o| o.id == instance.id) {
-                let (resolved, _) = instance.resolved(self.parameters());
+    /// The parts of `placed` at their stored placements, with this assembly's joints applied and
+    /// its patterns filled.
+    fn joined_as_stored(&self, placed: &[Occurrence]) -> BuildState {
+        let place = |state: &mut BuildState, instance: &Instance| {
+            if let Some(shown) = placed.iter().find(|o| o.id == instance.id) {
                 state.occurrences.push(Occurrence {
-                    placement: isometry(&resolved.placement),
+                    placement: isometry(&instance.placement),
+                    grounded: instance.grounded,
                     ..shown.clone()
                 });
             }
-        }
-        for joint in self.joints() {
-            let (resolved, _) = joint.resolved(self.parameters());
-            state.join(&resolved);
-        }
-        state
+        };
+        self.assemble(self.instances(), self.joints(), self.patterns(), place)
     }
 
     /// The changes of `joint`'s angle and offset that hold its parts to each other as `shown`.
@@ -385,6 +473,9 @@ impl Assembly {
             return Vec::new();
         };
         let (joint, _) = joint.resolved(self.parameters());
+        if !constraint.parts.iter().all(|part| shown.contains_key(part)) {
+            return Vec::new();
+        }
         let step = constraint.error(shown);
         let along: f64 = joint
             .offset
@@ -410,11 +501,13 @@ impl Assembly {
         state
             .occurrences
             .iter()
-            .filter(|o| state.group_of(o.id) == o.id && !state.group_held(o.id))
-            .filter(|o| !near(&o.placement, &shown[&o.id]))
+            .filter(|o| state.group_of(o.id) == o.id && !state.group_grounded(o.id))
             .filter_map(|o| {
+                let shown = shown
+                    .get(&o.id)
+                    .filter(|shown| !near(&o.placement, shown))?;
                 let (instance, _) = self.instance(o.id)?.resolved(self.parameters());
-                let (old, new) = (instance.placement, placement(&shown[&o.id]));
+                let (old, new) = (instance.placement, placement(shown));
                 let kept = |old: [f64; 3], new: [f64; 3], noise| {
                     std::array::from_fn(|i| moved(old[i], new[i], noise))
                 };
@@ -430,6 +523,22 @@ impl Assembly {
             })
             .flatten()
             .collect()
+    }
+}
+
+/// Where the view has the parts, and what holds them there.
+struct Shown {
+    parts: BTreeMap<Uuid, Isometry3<f64>>,
+    /// The joints that hold.
+    held: BTreeSet<Uuid>,
+}
+
+impl Shown {
+    fn of(parts: &[Occurrence], joint_moves: &[(Uuid, Option<Uuid>)]) -> Self {
+        Self {
+            parts: parts.iter().map(|o| (o.id, o.placement)).collect(),
+            held: joint_moves.iter().map(|(joint, _)| *joint).collect(),
+        }
     }
 }
 
@@ -604,6 +713,14 @@ impl BuildState {
             instance = *parent;
         }
         instance
+    }
+
+    /// Whether `group` holds a grounded instance. A copy holds still too, but goes along with the
+    /// parts its pattern reads.
+    fn group_grounded(&self, group: Uuid) -> bool {
+        self.occurrences
+            .iter()
+            .any(|o| o.grounded && o.copy.is_none() && self.group_of(o.id) == group)
     }
 
     /// Whether `group` holds a part nothing moves.

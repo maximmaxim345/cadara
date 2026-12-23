@@ -277,6 +277,13 @@ impl Assembly {
         self.patterns.iter().find(|p| p.id == id)
     }
 
+    /// This assembly with `pattern` in place of the one with its id, `None` when it has none.
+    pub(crate) fn with_pattern(&self, pattern: &InstancePattern) -> Option<Self> {
+        let mut next = self.clone();
+        *next.patterns.iter_mut().find(|p| p.id == pattern.id)? = pattern.clone();
+        Some(next)
+    }
+
     /// The patterns that go with `ids`, instances or patterns: those copying nothing else,
     /// directly or through another one of them, and the ones among `ids` themselves.
     #[must_use]
