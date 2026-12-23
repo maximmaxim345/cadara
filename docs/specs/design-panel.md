@@ -340,9 +340,9 @@ Replaces the always-visible text input.
   - `Units: Millimeters ▸` submenu (mm, cm, m, in). Phase 2, shown greyed in
     phase 1 with tooltip "Coming soon"
   - `History` after `Export` (`history.md`), greyed with "Finish the sketch
-    first" while a sketch is open, and `Back to present` in its place while
-    the tab is in History, where the title box's small line reads "Read
-    only" after the kind or "in Table"
+    first" while a sketch is open. In History `Back to present` takes its
+    place, at `Present` `Close History`, and the title box's small line
+    reads "Read only" after the kind or "in Table"
   - separator
   - `Show in project` (switches to the Projects tab, reveals and selects the
     document)

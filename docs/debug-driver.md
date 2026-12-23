@@ -1057,9 +1057,9 @@ place.
 
 `msg history` opens History on the tab on screen, like `History` in the
 title menu (it shows "Finish the sketch first" while a sketch is open),
-and `msg present` leaves it like `Back to present`. `msg historypoint:<n>`
-selects change n (1 is the document's creation) and `msg
-historypoint:present` goes to `Present`. `msg historyprev` and `msg
+and `msg present` leaves it like `Back to present` or `Close History`.
+`msg historypoint:<n>` selects change n (1 is the document's creation) and
+`msg historypoint:present` goes to `Present`. `msg historyprev` and `msg
 historynext` step like the timeline's arrows. `msg historydrag:<n>` passes
 change n like a drag along the line, which builds a model not kept only
 once it rests there, and `msg historyrest` lets go. `msg historyzoom:<factor>`

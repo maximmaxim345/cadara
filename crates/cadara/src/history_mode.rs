@@ -39,14 +39,18 @@ const IN_PLACE: &str = "Go back to the assembly first";
 const PAD: f32 = 12.0;
 /// Height of the timeline's top row.
 const TOP_ROW: f32 = 46.0;
-/// Height of the legend under the line.
-const LEGEND: f32 = 18.0;
-/// Width the buttons of the top row take on the right, `Tools` not counted.
-const BUTTONS: f32 = 222.0;
-/// Width `Tools` takes in the top row.
-const TOOLS: f32 = 60.0;
-/// Height the description adds under the buttons on Phone held upright.
-const PHONE_WORDS: f32 = 50.0;
+/// Gap between the parts of the top row.
+const TOP_GAP: f32 = 10.0;
+/// Most width of the document's name in the legend.
+const LEGEND_NAME: f32 = 120.0;
+/// Least width of the description beside the legend, which hides below it.
+const WORDS_LEAST: f32 = 220.0;
+/// Gap beside an arrow that steps.
+const STEP_GAP: f32 = 6.0;
+/// Most width the button that leaves History takes.
+const LEAVE: f32 = 126.0;
+/// The labels of the button that leaves History, at an earlier point and at `Present`.
+const LEAVE_LABELS: [&str; 2] = ["Back to present", "Close History"];
 /// Width the tag takes beside the view cube at least, else it goes below it.
 const TAG_ROOM: f32 = 160.0;
 
@@ -281,6 +285,11 @@ impl HistoryMode {
     /// Whether the view shows or waits for an earlier state than `Present`.
     const fn in_past(&self) -> bool {
         self.on_screen != self.present() || self.selected != self.present()
+    }
+
+    /// What leaving History is called: at `Present` it leads nowhere back.
+    pub const fn leave_label(&self) -> &'static str {
+        LEAVE_LABELS[if self.in_past() { 0 } else { 1 }]
     }
 
     /// The tag naming the point on screen, then the selected one while its model is not.
@@ -675,8 +684,8 @@ fn sideways(page: Page) -> bool {
     page.class == SizeClass::Phone && page.landscape
 }
 
-/// Phone held upright: the description takes a row under the buttons.
-fn upright(page: Page) -> bool {
+/// Phone held upright: the arrows stand at the ends of the line, where the top row lacks width.
+fn arrows_beside_line(page: Page) -> bool {
     page.class == SizeClass::Phone && !page.landscape
 }
 
@@ -693,24 +702,14 @@ fn padding(page: Page) -> iced::Padding {
 pub fn height(page: Page) -> f32 {
     let below = match (page.class, page.landscape) {
         (SizeClass::Phone, true) => timeline::LOW_HEIGHT,
-        (SizeClass::Phone, false) => timeline::HEIGHT,
-        _ => timeline::HEIGHT + LEGEND,
+        _ => timeline::HEIGHT,
     };
     collapsed_height(page) + below
 }
 
 /// Height of the timeline on `page` collapsed to its top row, beside or above a sheet.
 pub fn collapsed_height(page: Page) -> f32 {
-    padding(page).y() + top_row_height(page)
-}
-
-/// Height of the timeline's top row on `page`.
-fn top_row_height(page: Page) -> f32 {
-    if upright(page) {
-        TOP_ROW + PHONE_WORDS
-    } else {
-        TOP_ROW
-    }
+    padding(page).y() + TOP_ROW
 }
 
 /// Left edge and width of the timeline on `page`.
@@ -727,9 +726,41 @@ pub fn span(page: Page) -> (f32, f32) {
     (left, (page.window.width - left - gap).max(0.0))
 }
 
-/// Width of the line inside the timeline on `page`.
+/// Width of the line inside the timeline on `page`, between the arrows where they stand beside it.
 fn line_width(page: Page) -> f32 {
-    2.0f32.mul_add(-PAD, span(page).1).max(1.0)
+    let beside = if arrows_beside_line(page) {
+        PAD + icara::ICON_PILL_WIDTH + STEP_GAP
+    } else {
+        PAD
+    };
+    2.0f32.mul_add(-beside, span(page).1).max(1.0)
+}
+
+/// `‹`, or `›` for the `next` change.
+fn step_button(history: &HistoryMode, next: bool) -> iced::Element<'_, Message> {
+    let (glyph, tip, enabled) = if next {
+        let enabled = history.selected != history.present();
+        (icara::Icon::Forward, "Next change", enabled)
+    } else {
+        (icara::Icon::Back, "Previous change", history.selected > 0)
+    };
+    let step = Message::History(HistoryMessage::Step(next));
+    icara::tooltip(icara::icon_pill_button(glyph, enabled.then_some(step)), tip)
+}
+
+/// The button that leaves History, in ink while an earlier state shows.
+fn leave_button(history: &HistoryMode) -> icara::Button<'_, Message> {
+    // As wide at `Present`, so the arrows beside it stay under the pointer.
+    let leave = icara::steady_pill_button(
+        history.leave_label(),
+        &LEAVE_LABELS,
+        Some(Message::History(HistoryMessage::Close)),
+    );
+    if history.in_past() {
+        leave.style(|_theme, status| icara::theme::ink_style(status, icara::theme::RADIUS_MD))
+    } else {
+        leave
+    }
 }
 
 impl App {
@@ -1221,19 +1252,12 @@ impl App {
         floating: Option<iced::Element<'a, Message>>,
     ) -> Option<iced::Element<'a, Message>> {
         let history = self.shown_history()?;
-        let line = timeline::Line {
-            dots: &history.dots,
-            selected: history.selected,
-            scale: history.scale,
-            dates: !sideways(page),
-            today: Local::now(),
-        }
-        .view(|event| Message::History(HistoryMessage::Timeline(event)));
-        let legend = (page.class != SizeClass::Phone).then(|| self.legend(history));
         let room = 2.0f32.mul_add(-PAD, span(page).1);
-        let body = column![Self::top_row(page, history, room), line]
-            .push(legend)
-            .spacing(0);
+        let steps = !arrows_beside_line(page);
+        let body = column![
+            self.top_row(page, history, room, steps),
+            Self::line_row(page, history),
+        ];
         let (left, width) = span(page);
         if page.small() {
             let sheet = icara::shield(
@@ -1267,7 +1291,7 @@ impl App {
         )
     }
 
-    /// The timeline's top row alone, above a bottom sheet or beside a side sheet `sheet` px wide.
+    /// The timeline's top row alone with the arrows, above a bottom sheet or beside a side sheet `sheet` px wide.
     pub(crate) fn collapsed_timeline(
         &self,
         page: Page,
@@ -1276,115 +1300,122 @@ impl App {
         let history = self.shown_history()?;
         let room = 2.0f32.mul_add(-PAD, page.window.width) - sheet;
         Some(icara::shield(
-            container(Self::top_row(page, history, room))
+            container(self.top_row(page, history, room, true))
                 .padding(padding(page))
                 .width(Fill)
                 .style(icara::theme::panel_style),
         ))
     }
 
-    /// What the selected change did, "Read only" with its time and number, and the buttons, in
-    /// a row `room` px wide.
-    fn top_row(page: Page, history: &HistoryMode, room: f32) -> iced::Element<'_, Message> {
+    /// What the selected change did with its time and number, the legend and the buttons, in a
+    /// row `room` px wide. The arrows are left out where they stand beside the line.
+    fn top_row<'a>(
+        &'a self,
+        page: Page,
+        history: &'a HistoryMode,
+        room: f32,
+        steps: bool,
+    ) -> iced::Element<'a, Message> {
         let point = &history.points[history.selected];
-        let phone = page.class == SizeClass::Phone;
-        let at_present = history.selected == history.present();
-        let mut place = vec!["Read only".to_owned()];
-        if at_present {
-            place.push("Present".into());
-            if history.separate_present() {
-                place.push("Includes later changes of other documents".into());
+        let mut place = vec![history.when(history.selected)];
+        if history.selected != history.present() {
+            if steps && arrows_beside_line(page) {
+                // Collapsed there is no width for both, and the tag in the view says the time.
+                place.clear();
             }
-        } else {
-            place.push(history.when(history.selected));
             place.push(format!(
                 "Change {} of {}",
                 history.selected + 1,
                 history.changes()
             ));
+        } else if history.separate_present() {
+            place.push("Includes later changes of other documents".into());
         }
-        // On Phone held upright the description takes the width under the buttons.
-        let room = match (upright(page), phone) {
-            (true, _) => room,
-            (false, true) => room - BUTTONS - TOOLS,
-            (false, false) => room - BUTTONS,
-        }
-        .max(40.0);
+        let steps_room = if steps {
+            2.0f32.mul_add(icara::ICON_PILL_WIDTH, STEP_GAP) + TOP_GAP
+        } else {
+            0.0
+        };
+        let room = (room - LEAVE - TOP_GAP - steps_room).max(40.0);
+        let (legend, room) = if page.class == SizeClass::Phone {
+            (None, room)
+        } else {
+            self.legend(history, room)
+        };
         let words = column![
             icara::ellipsized_heading(point.words.label.clone(), TEXT_HEADING, room),
             icara::ellipsized(place.join(" · "), TEXT_SMALL, room),
         ]
         .width(Fill);
-        let step = |glyph, tip: &'static str, enabled: bool, next: bool| {
-            icara::tooltip(
-                icara::icon_pill_button(
-                    glyph,
-                    enabled.then_some(Message::History(HistoryMessage::Step(next))),
-                ),
-                tip,
-            )
-        };
-        let tools = phone
-            .then(|| icara::pill_button("Tools", Some(Message::History(HistoryMessage::Tools))));
-        let steps = row![
-            step(
-                icara::Icon::Back,
-                "Previous change",
-                history.selected > 0,
-                false,
-            ),
-            step(icara::Icon::Forward, "Next change", !at_present, true),
-        ]
-        .spacing(6);
-        let leave = icara::pill_button(
-            "Back to present",
-            Some(Message::History(HistoryMessage::Close)),
-        );
-        let leave = if history.in_past() {
-            leave.style(|_theme, status| icara::theme::ink_style(status, icara::theme::RADIUS_MD))
-        } else {
-            leave
-        };
-        if upright(page) {
-            let buttons = row![].push(tools).push(space().width(Fill)).push(steps);
-            let buttons = buttons
-                .push(leave)
-                .spacing(10)
-                .align_y(iced::Alignment::Center);
-            return column![buttons, words]
-                .spacing(6)
-                .height(top_row_height(page))
-                .into();
-        }
+        let steps = steps.then(|| {
+            row![step_button(history, false), step_button(history, true)].spacing(STEP_GAP)
+        });
         row![words]
-            .push(tools)
+            .push(legend)
             .push(steps)
-            .push(leave)
-            .spacing(10)
+            .push(leave_button(history))
+            .spacing(TOP_GAP)
             .align_y(iced::Alignment::Center)
-            .height(top_row_height(page))
+            .height(TOP_ROW)
             .into()
     }
 
-    /// The marks named: a black dot with the document's name, a grey one "Used parts".
-    fn legend<'a>(&'a self, history: &'a HistoryMode) -> iced::Element<'a, Message> {
+    /// The line with its marks, between the arrows where they stand beside it.
+    fn line_row(page: Page, history: &HistoryMode) -> iced::Element<'_, Message> {
+        let line = timeline::Line {
+            dots: &history.dots,
+            selected: history.selected,
+            scale: history.scale,
+            dates: !sideways(page),
+            today: Local::now(),
+        };
+        let arrow = |next| {
+            let height = icara::density::TOUCH_TARGET;
+            container(step_button(history, next)).padding(iced::Padding {
+                top: line.line_y() - height / 2.0,
+                ..iced::Padding::ZERO
+            })
+        };
+        let arrows = arrows_beside_line(page).then(|| (arrow(false), arrow(true)));
+        let line = line.view(|event| Message::History(HistoryMessage::Timeline(event)));
+        match arrows {
+            Some((back, on)) => row![back, line, on].spacing(STEP_GAP).into(),
+            None => line,
+        }
+    }
+
+    /// The marks named: a black dot with the document's name, a grey one "Used parts", and what
+    /// they leave the description of its `room` px. `None` where that is too little.
+    fn legend<'a>(
+        &self,
+        history: &HistoryMode,
+        room: f32,
+    ) -> (Option<iced::Element<'a, Message>>, f32) {
+        const GAP: f32 = 4.0;
+        const BETWEEN: f32 = 16.0;
         let used = history
             .points
             .iter()
             .any(|point| point.kind == timeline::Kind::Used);
-        let entry = |glyph: &'static str, label: String, color| {
-            row![
+        let entry = |glyph: &'static str, label: &str, color| {
+            let label = icara::cut_to_width(label, TEXT_SMALL, LEGEND_NAME);
+            let width = [glyph, &label].map(|part| icara::text_width(part, TEXT_SMALL));
+            let entry = row![
                 text(glyph).size(TEXT_SMALL).color(color),
                 text(label).size(TEXT_SMALL).color(DIMMED_INK),
             ]
-            .spacing(4)
+            .spacing(GAP);
+            (entry, width[0] + GAP + width[1])
         };
-        row![entry("●", self.document_name(), INK)]
-            .push(used.then(|| entry("○", "Used parts".into(), DIMMED_INK)))
-            .spacing(16)
-            .height(LEGEND)
-            .align_y(iced::Alignment::End)
-            .into()
+        let (own, own_width) = entry("●", &self.document_name(), INK);
+        let used = used.then(|| entry("○", "Used parts", DIMMED_INK));
+        let used_width = used.as_ref().map_or(0.0, |(_, width)| BETWEEN + width);
+        let left = room - own_width - used_width - TOP_GAP;
+        if left < WORDS_LEAST {
+            return (None, room);
+        }
+        let legend = row![own].push(used.map(|(used, _)| used)).spacing(BETWEEN);
+        (Some(legend.into()), left)
     }
 
     /// The tag naming the point on screen at the top left of the view.

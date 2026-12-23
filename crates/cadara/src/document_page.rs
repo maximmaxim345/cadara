@@ -376,6 +376,21 @@ impl App {
     }
 }
 
+/// The floating button on Phone opening the gallery of the tools History allows, in the place of
+/// Undo and Redo, taking no press under a modal dialog while `history_only`.
+fn tools_button<'a>(history_only: bool) -> iced::Element<'a, Message> {
+    let tools = shield(icara::floating_button(
+        iced::widget::text("Tools").size(icara::theme::TEXT_BODY),
+        false,
+        Some(Message::History(crate::history_mode::HistoryMessage::Tools)),
+    ));
+    if history_only {
+        icara::inert(tools)
+    } else {
+        tools
+    }
+}
+
 /// A layer of the document page, kept in its slot while `None`.
 type Layer<'a> = Option<iced::Element<'a, Message>>;
 
@@ -546,7 +561,10 @@ impl App {
         } else {
             left.into()
         };
-        let history = (page.class == SizeClass::Phone && !upright_drawer).then(|| {
+        let right = (page.class == SizeClass::Phone && !upright_drawer).then(|| {
+            if page.history {
+                return tools_button(history_only);
+            }
             let button = |glyph, enabled: bool, message| {
                 let ink = if enabled {
                     icara::theme::INK
@@ -581,14 +599,15 @@ impl App {
                 .push(button(icara::Icon::Undo, history.can_undo, Message::Undo))
                 .push(button(icara::Icon::Redo, history.can_redo, Message::Redo))
                 .spacing(8)
+                .into()
         });
         let row = row![left].spacing(8).align_y(iced::Alignment::End);
         match middle {
             Some(middle) if page.class == SizeClass::Phone => {
-                row.push(container(middle).center_x(Fill)).push(history)
+                row.push(container(middle).center_x(Fill)).push(right)
             }
-            Some(middle) => row.push(container(middle).width(Fill)).push(history),
-            None => row.push(container(history).align_right(Fill)),
+            Some(middle) => row.push(container(middle).width(Fill)).push(right),
+            None => row.push(container(right).align_right(Fill)),
         }
     }
 

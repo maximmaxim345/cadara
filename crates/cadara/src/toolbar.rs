@@ -36,7 +36,8 @@ impl App {
             Message::ToolSearch(ToolSearchMessage::Open),
         ))
         .id(SEARCH_BUTTON_ID);
-        let end = if page.class == SizeClass::Wide {
+        // In History the toolbar holds every tool there is.
+        let end = if page.class == SizeClass::Wide || page.history {
             search.into()
         } else {
             let open = self.gallery == Some(Gallery::Toolbar);
@@ -60,30 +61,13 @@ impl App {
         }
     }
 
-    /// The groups the gallery and the tool search list: all of them, in History only the
-    /// tools and search entries it allows.
-    pub(crate) fn listed_groups(&self) -> Vec<ToolGroup<Message>> {
-        let groups = self.toolbar_groups(true);
-        if self.shown_history().is_none() {
-            return groups;
-        }
-        groups
-            .into_iter()
-            .filter_map(|mut group| {
-                group.tools.retain(|tool| tool.on_press.is_some());
-                for tool in &mut group.tools {
-                    tool.search_entries.retain(icara::MenuItem::is_enabled);
-                }
-                (!group.tools.is_empty()).then_some(group)
-            })
-            .collect()
-    }
-
-    /// The history group, then the groups of the workspace on screen.
+    /// The history group, then the groups of the workspace on screen, those of the `gallery` and
+    /// the tool search or of the toolbar. In History only the tools that work there.
     pub(crate) fn toolbar_groups(&self, gallery: bool) -> Vec<ToolGroup<Message>> {
         let Some((workspace, show)) = self.shown_workspace() else {
             return Vec::new();
         };
+        let read_only = self.shown_history().is_some();
         let history = workspace.history(show);
         let tool = |glyph, label, shortcut: String, message, enabled: bool, tip: Option<&str>| {
             Tool::new(glyph, label, false, enabled.then_some(message)).tip(if gallery {
@@ -96,7 +80,7 @@ impl App {
         let named = |verb: &str, name: Option<&String>| {
             name.map_or_else(|| verb.into(), |name| format!("{verb} {name}"))
         };
-        let mut tools = vec![
+        let undo_redo = [
             tool(
                 icara::Icon::Undo,
                 "Undo",
@@ -120,7 +104,14 @@ impl App {
                 history.redo_tip.or(Some("Nothing to redo")),
             ),
         ];
-        if let Some(export) = history.export.filter(|_| gallery || !self.page().small()) {
+        let mut tools: Vec<_> = undo_redo.into_iter().filter(|_| !read_only).collect();
+        let shows_export = if read_only {
+            // The toolbar keeps it greyed, so its other tools stay in place from point to point.
+            !gallery || history.export_tip.is_none()
+        } else {
+            gallery || !self.page().small()
+        };
+        if let Some(export) = history.export.filter(|_| shows_export) {
             tools.push(
                 Tool::new(
                     icara::Icon::Export,
@@ -135,10 +126,14 @@ impl App {
                 .tip(history.export_tip),
             );
         }
+        let mut groups = workspace.toolbar(show);
+        if read_only {
+            groups = working(groups);
+        }
         std::iter::once(ToolGroup::new(history.label, tools).pinned())
+            .filter(|group| !group.tools.is_empty())
             .chain(
-                workspace
-                    .toolbar(show)
+                groups
                     .into_iter()
                     .map(|group| group.map(Message::Workspace)),
             )
@@ -198,4 +193,27 @@ impl App {
             Message::CloseMenu,
         ))
     }
+}
+
+/// The tools and search entries of `groups` that take a press. What is left of a group that lost
+/// tools leads the next one, whose name still fits.
+fn working<M: Clone>(groups: Vec<ToolGroup<M>>) -> Vec<ToolGroup<M>> {
+    let mut kept: Vec<ToolGroup<M>> = Vec::new();
+    let mut left = Vec::new();
+    let last = groups.len().saturating_sub(1);
+    for (index, mut group) in groups.into_iter().enumerate() {
+        let all = group.tools.len();
+        group.tools.retain(|tool| tool.on_press.is_some());
+        for tool in &mut group.tools {
+            tool.search_entries.retain(icara::MenuItem::is_enabled);
+        }
+        let shrunk = group.tools.len() < all;
+        group.tools.splice(0..0, std::mem::take(&mut left));
+        if shrunk && index < last {
+            left = group.tools;
+        } else if !group.tools.is_empty() {
+            kept.push(group);
+        }
+    }
+    kept
 }

@@ -81,10 +81,10 @@ proposal: where the text below depends on one, it names the open point.
   point (open point 1). Only this tab hides them: a tab in the present
   shows its own as before. On Compact and Phone the drawer that `History`
   was opened from closes and stays closed after `Back to present`.
-- "Read only" shows in two places that stay visible: the timeline's top
-  row and a tag at the top left of the view (section 5). While the panels
-  show, the title box's small line reads "Read only" too, after the kind or
-  "in Table" where there is one.
+- "Read only" shows in a tag at the top left of the view (section 5), which
+  stays at every point and size. While the panels show, the title box's
+  small line reads "Read only" too, after the kind or "in Table" where there
+  is one.
 - History opens on the newest point, `Present`, showing the committed
   model of today (open point 5). Selecting a point shows the state right
   after that change.
@@ -94,10 +94,12 @@ proposal: where the text below depends on one, it names the open point.
   point, today's included. Opening History never accepts or cancels it.
 - The camera stays where it was when History opened. Opening and leaving
   History never frame the scene.
-- `Back to present` in the timeline's top row leaves History. So does Esc
-  once nothing else takes it (open point 14): the Esc ladder of `steps.md`
-  first drops Measure's picks, closes Measure and Section and clears the
-  selection, as in the present.
+- `Back to present` in the timeline's top row leaves History. It reads
+  `Close History` while the view shows `Present`, where it leads nowhere
+  back, and keeps its width. The entry in the title menu reads the same.
+  Esc leaves too once nothing else takes it (open point 14): the Esc ladder
+  of `steps.md` first drops Measure's picks, closes Measure and Section and
+  clears the selection, as in the present.
 - Back in the present the tab is as it was before History: the camera from
   before History, the open draft with its dialog, values, picks and its
   own undo, the selection where it still exists, the shown and hidden
@@ -112,11 +114,10 @@ proposal: where the text below depends on one, it names the open point.
 
 ```
  ┌──────────────────────────────────────────────────────────────────────┐
- │ Leg · Length 680 to 720 mm                         [‹] [›]  Back to  │
- │ Read only · 17 Dec, 10:38 · Change 14 of 32                 present  │
+ │ Leg · Length 680 to 720 mm  ● Table   ○ Used parts  [‹] [›]  Back to │
+ │ 17 Dec, 10:38 · Change 14 of 32                             present  │
  │ ──●────○──●──||||||──○───●──────○──┃──●──||||──○──●───────────○──●── │
  │ 16 Dec               17 Dec             18 Dec               Present │
- │ ● Table   ○ Used parts                                               │
  └──────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -152,7 +153,7 @@ proposal: where the text below depends on one, it names the open point.
 - Where the marks stand 96 px or more apart, each carries its change's name
   above it, without the numbers it set where the whole doesn't fit, and the
   selected one's in ink. A name that would run into another one's hides.
-- The top row names the selected change as a heading: what it did, then "Read only",
+- The top row names the selected change as a heading: what it did, then
   who made it, its date and time and "Change 14 of 32". Who made it shows
   once the app knows users by name (one id and display name per install,
   plan decision 19), and only the date and time until then. At `Present`
@@ -201,9 +202,11 @@ proposal: where the text below depends on one, it names the open point.
     once it comes into view or the pointer rests on it.
 - Under the line, the dates ("Today", "Yesterday", "Tue 15 Dec", in another
   year "15 Dec 2025"), the time where work went on after a pause and at each
-  mark as the user zooms in, and `Present` at the last mark. A legend names the marks: a black dot with
-  the document's name, and a grey dot "Used parts" in a document that has
-  grey marks.
+  mark as the user zooms in, and `Present` at the last mark.
+- At the right of the top row, before the buttons, a legend names the marks:
+  a black dot with the document's name, cut short past 120 px, and a grey
+  dot "Used parts" in a document that has grey marks. It hides where it would
+  leave the description less than 220 px, and on Phone (section 8).
 - A mouse pointer resting on a mark shows its description and time as a
   tip.
 
@@ -243,10 +246,10 @@ proposal: where the text below depends on one, it names the open point.
 - A press on the timeline selects the nearest mark, and dragging along it
   moves the selection from mark to mark, with a mouse, a touchpad or a
   finger. The view follows (section 5).
-- `‹` and `›` in the top row (tips "Previous change" and "Next change")
-  step one change, also inside a dense run, so every change is reachable
-  however far the timeline is zoomed out. `‹` greys at the first change,
-  `›` at `Present`. Where `Present` and the newest mark differ (section
+- `‹` and `›` in the top row, on a Phone held upright at the ends of the
+  line (tips "Previous change" and "Next change"), step one change, also
+  inside a dense run, so every change is reachable however far the timeline
+  is zoomed out. `‹` greys at the first change, `›` at `Present`. Where `Present` and the newest mark differ (section
   2), `›` on the newest mark goes on to `Present` and `‹` from `Present`
   comes back to it.
 - The Left and Right arrow keys step like `‹` and `›`, Home goes to the
@@ -343,22 +346,24 @@ proposal: where the text below depends on one, it names the open point.
   model is still building. Export again once it shows."). Its file name
   is open point 13. `Export project…` on the project page always writes
   the whole project with its history, whatever a tab shows.
-- Where the toolbar shows (Wide, Medium, Compact), Section, Measure and
-  Export take presses there. On Phone, which has no toolbar, the
-  timeline's top row holds `Tools`, which opens the tool gallery
-  (`ux-core.md` section 5.3) with only the tools History allows (open
-  point 2).
+- Where the toolbar shows (Wide, Medium, Compact), it holds only the tools
+  that work here: Export, then Select, Section and Measure, and in an
+  Assembly with two parts Interference. Export stays in the toolbar while
+  there is nothing to export or the model still builds, greyed with its
+  reason. `All tools` has nothing to add and goes, Search stays. On Phone,
+  which has no toolbar, `Tools` floats at the right above the timeline
+  (section 8) and opens the tool gallery (`ux-core.md` section 5.3) with
+  only the tools that work.
 - Interference in an Assembly: open point 8.
 - Everything that writes the project is greyed, with the tip "Viewing
-  history. Back to present to edit.": the other tools of the toolbar and
-  the gallery, Undo and Redo (also floating on Phone), `Rename`, `Move to
-  own document`, the units and `Duplicate document` in the title menu,
-  `+ Insert`, `+ Parameter` and an unplaced part's `Place`, the row menus' writing entries, double
-  clicks that edit, Delete and every shortcut that edits. The bar and the
-  rows of the Design tree don't drag, and a parameter's value opens no
-  field. A shortcut, a double click, a double tap on
-  the view or a two-finger tap that would edit shows the tip as a notice
-  and changes nothing.
+  history. Back to present to edit.": `Rename`, `Move to own document`, the
+  units and `Duplicate document` in the title menu, `+ Insert`,
+  `+ Parameter` and an unplaced part's `Place`, the row menus' writing
+  entries, double clicks that edit, Delete and every shortcut that edits.
+  The bar and the rows of the Design tree don't drag, and a parameter's
+  value opens no field. A shortcut, a double click, a double tap on the
+  view or a two-finger tap that would edit shows the tip as a notice and
+  changes nothing.
 - An empty Part shows no planes to start a sketch on and no hint to click one
   in its Design tree, and an empty Assembly no `New part` and `Insert` in the
   view.
@@ -394,24 +399,27 @@ proposal: where the text below depends on one, it names the open point.
 
 - Wide and Medium: the timeline floats across the bottom of the view, 16
   px from its edges, beside the left column while the panels show. The
-  header keeps its toolbar with the writing tools greyed.
+  header keeps its height with only the tools that work (section 6).
 - Compact: the same, with the floating panel button and document switcher
   riding on the timeline's top edge as on a bottom sheet (`ux-core.md`
   section 5.5).
 - Phone held upright: the timeline runs the full width at the bottom like
-  a bottom sheet, with the floating buttons on its top edge and Undo and
-  Redo greyed. The description takes one line and ends in an ellipsis,
-  "Read only", the date, time and place below it, and the legend hides.
-  `Tools` at the left, and `‹`, `›` and `Back to present` at the right stay
-  in its top row, above the description.
-- Phone held sideways (open point 15): the timeline runs the full width at
-  the bottom with the description, "Read only", the date, time and place at
-  the left of its top row and `Tools`, `‹`, `›` and `Back to present` at the
-  right. The line below it has no dates and names. While a side sheet
-  shows, the top row stays beside it.
+  a bottom sheet, with the floating buttons on its top edge and `Tools`
+  floating at the right in the place of Undo and Redo, which would never
+  work here. The top row holds the description, one line that ends in an
+  ellipsis with the date, time and place below it, and `Back to present`
+  beside it. `‹` and `›` stand at the two ends of the line, level with its
+  marks, and the legend hides.
+- Phone held sideways (open point 15): the same over the full width, the
+  line without dates and names. `‹` and `›` stand before `Back to present`
+  in the top row, which has the width, since the low line right under it
+  would put `›` against that button. While a side sheet shows, the top row
+  stays beside it.
 - While a dialog (Section, Measure, Export, the merge review) shows as a
   bottom sheet, the timeline collapses to its top row above the sheet,
-  and comes back whole when the dialog closes.
+  and comes back whole when the dialog closes. On a Phone held upright the
+  collapsed row holds `‹` and `›` before `Back to present`, so stepping
+  goes on beside Measure's values, and leaves the date to the tag.
 - The buttons take the touch target sizes of `ux-core.md` section 5, 44
   px on Compact and Phone.
 - Touch: one finger along the timeline moves the selection, a pinch on it
@@ -509,11 +517,11 @@ the answer. The first seven block it.
 
 1. (blocks step 18) Side panels in History. Proposal: hidden with the
    title box, the panel button shows them read only, and "Read only"
-   shows in the timeline's top row and the view's tag (pick). Alternative:
+   shows in the view's tag (pick). Alternative:
    the title box stays in view alone, above the floating panel button,
    carrying "Read only".
 2. (blocks step 18) Tools on Phone. Proposal: the suggestion bar hides
-   everywhere, and on Phone the timeline's top row holds `Tools`, which
+   everywhere, and on Phone `Tools` in the place of Undo and Redo
    opens the gallery with Measure, Section, Export and, in an Assembly,
    Interference if open point 8 holds (pick). Alternative: on Phone the
    suggestion bar stays above the timeline, offering only the tools
@@ -549,8 +557,9 @@ the answer. The first seven block it.
 11. Switching tabs. Proposal: the tab stays in History until `Back to
     present` or its closing, and comes back to the same point (pick).
     Alternative: leaving the tab returns it to the present.
-12. Undo and Redo on Phone in History. Proposal: greyed in place (pick).
-    Alternative: hidden, giving the timeline the bottom row.
+12. Undo and Redo on Phone in History. Proposal: greyed in place.
+    Alternative: hidden, giving the timeline the bottom row. The owner
+    decided on 2026-12-23: hidden, with `Tools` in their place.
 13. Export file name. Proposal: the document's name with the point's date
     and time, "Bracket 2026-12-16 10-38.step" (pick). Alternative: the
     document's name alone, as in the present.

@@ -57,7 +57,7 @@ impl App {
         let groups: Vec<_> = selection
             .into_iter()
             .chain(
-                self.listed_groups()
+                self.toolbar_groups(true)
                     .into_iter()
                     .map(|group| group.map(pick)),
             )

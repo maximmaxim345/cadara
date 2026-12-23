@@ -23,6 +23,14 @@ fn has(dump: &[String], text: &str) -> bool {
     dump.iter().any(|line| line.contains(text))
 }
 
+/// Where the label of the button that leaves History stands.
+fn leave_button(shell: &ShellHarness) -> iced::Rectangle {
+    ["Close History", "Back to present"]
+        .iter()
+        .find_map(|label| shell.text_bounds(label))
+        .expect("the timeline shows the button")
+}
+
 /// Adds an offset datum on the XY plane and accepts it.
 fn add_datum(shell: &mut ShellHarness) {
     shell.workspace_msg("add:datum");
@@ -750,6 +758,34 @@ fn an_empty_assembly_offers_no_parts_in_history() {
 }
 
 #[test]
+fn the_toolbar_holds_only_the_tools_that_work_in_history() {
+    let _serial = serial();
+    let mut shell = part_with_a_draft();
+    let held = |shell: &ShellHarness, labels: &[&str]| -> Vec<String> {
+        let shown = labels.iter().filter(|label| shell.shows_text(label));
+        shown.map(ToString::to_string).collect()
+    };
+    let works = [
+        "Document", "Export", "Inspect", "Select", "Section", "Measure",
+    ];
+    let gone = ["Undo", "Redo", "Create", "Sketch", "Fillet", "All tools"];
+    // Wide, Medium and Compact.
+    for (width, height) in [(1280.0, 800.0), (1000.0, 700.0), (700.0, 900.0)] {
+        shell.resize(width, height);
+        shell.msg("history");
+        assert_eq!(held(&shell, &works), works, "at {width}");
+        assert_eq!(held(&shell, &gone), [""; 0], "at {width}");
+        shell.msg("present");
+        assert!(shell.shows_text("Undo") && shell.shows_text("Create"));
+    }
+    let mut shell = pin_in_hole(2);
+    shell.msg("history");
+    assert_eq!(held(&shell, &works), works);
+    assert!(shell.shows_text("Interference"));
+    assert_eq!(held(&shell, &["Assemble", "Insert", "Joint"]), [""; 0]);
+}
+
+#[test]
 fn a_zoomed_line_keeps_showing_the_selected_mark_in_a_resized_window() {
     let _serial = serial();
     let mut shell = part_with_a_draft();
@@ -781,7 +817,7 @@ fn a_drag_held_past_an_end_of_the_line_goes_on() {
     let selected = |shell: &ShellHarness| shell.history_dump()[0].clone();
     assert!(selected(&shell).contains("selected present"));
     let line = shell
-        .text_bounds("Back to present")
+        .text_bounds("Close History")
         .expect("the button shows")
         .center()
         + iced::Vector::new(0.0, 50.0);
@@ -809,17 +845,95 @@ fn a_drag_past_the_edge_of_a_phone_gets_faster_the_further_out_it_is() {
     shell.resize(390.0, 844.0);
     shell.msg("history");
     shell.msg("historyzoom:8");
-    let line = shell
-        .text_bounds("Read only · Present")
-        .expect("the description shows")
-        .center()
-        + iced::Vector::new(0.0, 40.0);
+    let line = iced::Point::new(195.0, leave_button(&shell).center_y() + 57.0);
     let mut reached = |x: f32| {
         shell.msg("historypoint:present");
         shell.drag_and_hold(line, iced::Point::new(x, line.y), 2);
         shell.history_dump()[0].clone()
     };
-    assert_ne!(reached(1.0), reached(11.0));
+    assert_ne!(reached(1.0), reached(45.0));
+}
+
+#[test]
+fn the_button_that_leaves_history_leads_back_only_from_an_earlier_point() {
+    let _serial = serial();
+    let mut shell = part_with_a_draft();
+    shell.msg("history");
+    assert!(shell.shows_text("Close History"));
+    assert!(!shell.shows_text("Back to present"));
+    shell.msg("historyprev");
+    shell.settle_view();
+    assert!(!shell.shows_text("Close History"));
+    shell.click_text("Back to present");
+    assert!(shell.history_dump().is_empty());
+}
+
+#[test]
+fn the_legend_stands_in_the_top_row_where_it_has_room() {
+    let _serial = serial();
+    let mut shell = part_with_a_draft();
+    shell.resize(1280.0, 800.0);
+    shell.msg("newassembly");
+    shell.workspace_msg("insertsrc:0");
+    shell.workspace_msg("accept");
+    shell.msg("tab:1");
+    shell.workspace_msg("cancel");
+    add_datum(&mut shell);
+    shell.msg("tab:2");
+    shell.msg("history");
+    let legend = shell.text_bounds("Used parts").expect("the legend");
+    let leave = leave_button(&shell);
+    assert!(
+        (legend.center_y() - leave.center_y()).abs() < 2.0 && legend.x < leave.x,
+        "{legend:?} {leave:?}"
+    );
+    shell.resize(610.0, 900.0);
+    assert!(!shell.shows_text("Used parts"), "the description needs it");
+    shell.resize(390.0, 844.0);
+    assert!(!shell.shows_text("Used parts"), "on Phone");
+}
+
+#[test]
+fn the_arrows_of_a_phone_stand_beside_the_line_or_in_the_top_row() {
+    let _serial = serial();
+    let mut shell = part_with_a_draft();
+    let present = |shell: &ShellHarness| has(&shell.history_dump(), "selected present");
+    for (width, height) in [(390.0, 844.0), (844.0, 390.0)] {
+        shell.resize(width, height);
+        shell.msg("history");
+        assert!(shell.shows_text("Tools"));
+        let leave = leave_button(&shell);
+        let beside_leave = iced::Point::new(leave.x - 74.0, leave.center_y());
+        let (back, next) = if width < height {
+            let line = leave.center_y() + 57.0;
+            (
+                iced::Point::new(28.0, line),
+                iced::Point::new(width - 28.0, line),
+            )
+        } else {
+            (beside_leave, beside_leave + iced::Vector::new(38.0, 0.0))
+        };
+        shell.click_at(back);
+        assert!(!present(&shell), "the left arrow, {width} wide");
+        assert!(shell.shows_text("Back to present"));
+        shell.click_at(next);
+        assert!(present(&shell), "the right arrow, {width} wide");
+        shell.workspace_msg("section");
+        assert!(shell.shows_text("Tools"));
+        let leave = leave_button(&shell);
+        let back = iced::Point::new(leave.x - 74.0, leave.center_y());
+        shell.click_at(back);
+        assert!(!present(&shell), "the left arrow beside a sheet");
+        assert_eq!(
+            shell.texts().iter().any(|text| text.starts_with("Change ")),
+            width < height,
+            "only an upright phone leaves the date to the tag"
+        );
+        shell.click_at(back + iced::Vector::new(38.0, 0.0));
+        assert!(present(&shell), "the right arrow beside a sheet");
+        shell.msg("escape");
+        shell.msg("present");
+    }
 }
 
 #[test]
@@ -828,17 +942,15 @@ fn a_phone_held_sideways_keeps_the_timeline_beside_a_sheet() {
     let mut shell = part_with_a_draft();
     shell.resize(844.0, 390.0);
     shell.msg("history");
-    let back = shell.text_bounds("Back to present").expect("the button");
-    let words = shell
-        .text_bounds("Read only · Present")
-        .expect("the description");
+    let back = shell.text_bounds("Close History").expect("the button");
+    let words = shell.text_bounds("Present").expect("the description");
     assert!(
         (words.y - back.y).abs() < 22.0,
         "in one row: {words:?} {back:?}"
     );
     shell.workspace_msg("section");
     let beside = shell
-        .text_bounds("Back to present")
+        .text_bounds("Close History")
         .expect("beside the sheet");
     assert!(beside.x > 320.0, "{beside:?}");
     assert!(beside.y > back.y, "only the top row stays: {beside:?}");
@@ -1171,13 +1283,9 @@ fn a_drag_along_the_timeline_builds_only_the_point_it_ends_on() {
 /// Where change `number` of the document on screen lies on the timeline of a wide window, whose
 /// few marks start at the left, 240 px apart.
 fn on_timeline(shell: &ShellHarness, number: f32) -> iced::Point {
-    let words = shell
-        .text_bounds("Read only · Present")
-        .expect("the description");
-    let back = shell.text_bounds("Back to present").expect("the button");
     iced::Point::new(
-        240.0f32.mul_add(number - 1.0, words.x + 20.0),
-        back.center_y() + 50.0,
+        240.0f32.mul_add(number - 1.0, 48.0),
+        leave_button(shell).center_y() + 50.0,
     )
 }
 

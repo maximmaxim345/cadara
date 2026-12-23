@@ -129,7 +129,7 @@ names the open point.
 ```
  ┌───────────────────────────────────────────────────────────────────────────┐
  │ Tall · Top · Thickness 24 to 48 mm                       [‹] [›]  Back to │
- │ Read only · Alex · 18 Dec, 10:14 · Change 9 of 12                 present │
+ │ Alex · 18 Dec, 10:14 · Change 9 of 12                             present │
  │ Preview only. The project is still on Main.                               │
  │ Main   ──●──○──◆──────●──────────────○──────────■──                       │
  │ Tall               ╰────────┃─────────○───────╯                           │
@@ -138,8 +138,9 @@ names the open point.
 ```
 
 - The timeline of `history.md` gets a bottom row in every project, with
-  `Branch from here` (section 4) and the legend moved to its right end
-  (hidden on Phone). So a project with only `Main` starts its first branch
+  `Branch from here` (section 4) and the legend at its right end, moved
+  there from the right of the top row (`history.md` section 2) and still
+  hidden on Phone. So a project with only `Main` starts its first branch
   the way it starts every other. Once the project has more than one
   branch, the row also holds the branch menu, `All branches`, `Switch
   project` and `Review merge…`.
@@ -425,8 +426,9 @@ say what a session is here and where a merge and its choices undo.
   than fit in the timeline's height scroll in it, the open branch's row
   first.
 - On Phone the bottom row of buttons scrolls sideways like the tool strip
-  (`ux-core.md` section 5.5), `Back to present` and `Tools` staying in the
-  top row, and row names end in an ellipsis.
+  (`ux-core.md` section 5.5), `Back to present` staying in the top row, `‹`
+  and `›` where `history.md` section 8 puts them and `Tools` floating above
+  the timeline, and row names end in an ellipsis.
 - The confirm of `Switch project` is an opaque box in the middle (section
   3). The `Branch from here` dialog and the merge review are dialogs, so
   the shell places them by size: floating on Wide and Medium, a bottom

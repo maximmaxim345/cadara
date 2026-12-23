@@ -233,7 +233,8 @@ impl App {
             let history = workspace.history(show);
             history.export.map(|export| (export, history.export_tip))
         });
-        let read_only = self.shown_history().is_some();
+        let shown = self.shown_history();
+        let read_only = shown.is_some();
         let writes = |item: icara::MenuItem<Message>| {
             if read_only {
                 item.greyed_unless(&|_| false, workspace::READ_ONLY_SHORT)
@@ -241,25 +242,14 @@ impl App {
                 item
             }
         };
-        let history = if read_only {
-            menu_item(
-                "Back to present",
-                Some(Message::MenuPick(Box::new(Message::History(
-                    HistoryMessage::Close,
-                )))),
-            )
-        } else {
-            self.history_blocked().map_or_else(
-                || {
-                    menu_item(
-                        "History",
-                        Some(Message::MenuPick(Box::new(Message::History(
-                            HistoryMessage::Open,
-                        )))),
-                    )
-                },
-                |reason| menu_item("History", None).detail(reason),
-            )
+        let history_item = |label, message| {
+            let pick = Message::MenuPick(Box::new(Message::History(message)));
+            menu_item(label, Some(pick))
+        };
+        let history = match (shown, self.history_blocked()) {
+            (Some(shown), _) => history_item(shown.leave_label(), HistoryMessage::Close),
+            (None, None) => history_item("History", HistoryMessage::Open),
+            (None, Some(reason)) => menu_item("History", None).detail(reason),
         };
         let inline_entries = inline
             .then(|| {
