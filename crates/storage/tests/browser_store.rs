@@ -1309,11 +1309,14 @@ async fn what_is_set_aside_moves_and_goes_only_with_its_project() {
     while fs::store().poll_writes().is_none() {
         pause().await;
     }
+    assert_eq!(aside(&new), 1, "this tab finds it at the new name");
+    fs::swap_tab(&mut other);
     assert_eq!(
         (aside(&old), aside(&new)),
         (1, 0),
         "the project is still there"
     );
+    fs::swap_tab(&mut other);
     stored_or_told().await;
     assert_eq!((aside(&old), aside(&new)), (0, 1));
 
