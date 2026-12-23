@@ -232,7 +232,16 @@ impl<'a, Message: Clone + 'a> From<DocumentTab<'a, Message>> for Element<'a, Mes
             reason = "tab widths are small positive pixel counts"
         )]
         let max_chars = ((width - 70.0) / 7.5).max(4.0) as usize;
+        let name = match (&on_key_press, alike) {
+            (None, _) => String::new(),
+            (_, 0) => label.clone(),
+            (_, alike) => format!("{label}, {}", alike + 1),
+        };
         let close = button(crate::icon(crate::Icon::Close, 14.0, INK))
+            .spoken(format!(
+                "Close {}",
+                if name.is_empty() { &label } else { &name }
+            ))
             .style(|theme, status| button::Style {
                 background: matches!(status, button::Status::Hovered | button::Status::Pressed)
                     .then_some(Background::Color(ACTIVE_FILL)),
@@ -277,11 +286,6 @@ impl<'a, Message: Clone + 'a> From<DocumentTab<'a, Message>> for Element<'a, Mes
         if let Some(message) = on_exit {
             area = area.on_exit(message);
         }
-        let name = match (&on_key_press, alike) {
-            (None, _) => String::new(),
-            (_, 0) => label,
-            (_, alike) => format!("{label}, {}", alike + 1),
-        };
         let stop = stop(area, name, Role::Button)
             .active(active)
             .on_press_maybe(on_key_press.map(|message| move || message.clone()))

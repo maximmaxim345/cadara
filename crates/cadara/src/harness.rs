@@ -995,6 +995,7 @@ impl WorkspaceHarness {
                 .width(iced::Length::Fill)
                 .height(iced::Length::Fill),
         )
+        .into()
     }
 
     /// Replays `event` into the page, passes it on where no widget took it like the shell, and

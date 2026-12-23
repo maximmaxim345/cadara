@@ -1,6 +1,7 @@
 //! Tips a press opens for a few seconds, such as why a greyed tool is greyed, and tips under the
 //! keyboard's ring.
 
+use crate::focus::{EndOfTip, Tip};
 use crate::theme::{panel_style, TEXT_SMALL};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree};
@@ -23,6 +24,7 @@ pub fn press_tip<'a, Message: 'a>(
         content: content.into(),
         tip: tip_panel(tip),
         opens: Opens::Press,
+        told: None,
     })
 }
 
@@ -32,8 +34,10 @@ pub fn ring_tip<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
     tip: impl text::IntoFragment<'a>,
 ) -> Element<'a, Message> {
+    let tip = tip.into_fragment();
     Element::new(PressTip {
         content: content.into(),
+        told: Some(Tip(tip.to_string())),
         tip: tip_panel(tip),
         opens: Opens::Ring,
     })
@@ -57,6 +61,8 @@ struct PressTip<'a, Message> {
     content: Element<'a, Message>,
     tip: Element<'a, Message>,
     opens: Opens,
+    /// What a screen reader is told of the tip.
+    told: Option<Tip>,
 }
 
 /// Finds whether a control in a content has the ring.
@@ -149,9 +155,15 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PressTip<'_, Mess
         renderer: &iced::Renderer,
         operation: &mut dyn Operation,
     ) {
+        if let Some(tip) = &mut self.told {
+            operation.custom(None, layout.bounds(), tip);
+        }
         self.content
             .as_widget_mut()
             .operate(&mut tree.children[0], layout, renderer, operation);
+        if self.told.is_some() {
+            operation.custom(None, layout.bounds(), &mut EndOfTip);
+        }
     }
 
     fn update(

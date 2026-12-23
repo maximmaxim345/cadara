@@ -22,12 +22,14 @@ type SharedStyle<'a> = Rc<dyn Fn(&Theme, Status) -> Style + 'a>;
 /// Every button of the app is one of these, built like iced's button of the same name. Once it
 /// has a name it is a [`stop`](crate::focus::stop()) for the keyboard, which those built from a
 /// label name after it.
+#[allow(clippy::struct_excessive_bools)]
 pub struct Button<'a, Message> {
     inner: iced::widget::Button<'a, Message>,
     name: Cow<'a, str>,
     role: Role,
     active: bool,
     greyed_too: bool,
+    spoken: bool,
     takes_enter: bool,
     on_press: Option<Message>,
     on_ring: Option<Message>,
@@ -43,6 +45,7 @@ pub fn button<'a, Message>(content: impl Into<Element<'a, Message>>) -> Button<'
         role: Role::Button,
         active: false,
         greyed_too: false,
+        spoken: false,
         takes_enter: false,
         on_press: None,
         on_ring: None,
@@ -96,6 +99,12 @@ impl<'a, Message> Button<'a, Message> {
         self
     }
 
+    /// Names the button to a screen reader only, where the keyboard has another way to do the same.
+    pub(crate) fn spoken(mut self, name: impl Into<Cow<'a, str>>) -> Self {
+        self.spoken = true;
+        self.name(name)
+    }
+
     /// Keeps the button in the keyboard's reach while greyed.
     pub(crate) const fn greyed_too(mut self, greyed_too: bool) -> Self {
         self.greyed_too = greyed_too;
@@ -128,6 +137,13 @@ impl<'a, Message> Button<'a, Message> {
         self
     }
 
+    /// Makes the button turn something on or off, which is on while `checked`.
+    pub(crate) const fn check(mut self, checked: bool) -> Self {
+        self.role = Role::Check;
+        self.active = checked;
+        self
+    }
+
     /// Makes the button one choice of a row, `active` while it is the chosen one.
     const fn choice(mut self, active: bool) -> Self {
         self.role = Role::Choice;
@@ -147,6 +163,7 @@ impl<'a, Message: Clone + 'a> From<Button<'a, Message>> for Element<'a, Message>
         stop(inner, button.name, button.role)
             .active(button.active)
             .greyed_too(button.greyed_too)
+            .spoken(button.spoken)
             .takes_enter(button.takes_enter)
             .on_press_maybe(button.on_press.map(|message| move || message.clone()))
             .on_ring_maybe(button.on_ring.map(|message| move || message.clone()))
@@ -309,10 +326,30 @@ pub fn icon_button<'a, Message: Clone + 'a>(
     glyph: Icon,
     on_press: Option<Message>,
 ) -> Button<'a, Message> {
-    button(inline_icon(glyph, 18.0))
+    icon_button_of(inline_icon(glyph, 18.0), on_press)
+}
+
+fn icon_button_of<'a, Message: Clone + 'a>(
+    icon: impl Into<Element<'a, Message>>,
+    on_press: Option<Message>,
+) -> Button<'a, Message> {
+    button(icon)
         .style(|_theme, status| button_style(status, false, 0.0, RADIUS_SM))
         .padding([density::padding(2.0, 18.0), 6.0])
         .on_press_maybe(on_press)
+}
+
+/// The [`icon_button`] that opens a panel while it is `folded` and folds it otherwise.
+pub(crate) fn fold_button<'a, Message: Clone + 'a>(
+    folded: bool,
+    on_press: Message,
+) -> Button<'a, Message> {
+    let icon: Element<'a, Message> = if folded {
+        crate::focus::said("folded", inline_icon(Icon::ChevronDown, 18.0))
+    } else {
+        inline_icon(Icon::ChevronUp, 18.0)
+    };
+    icon_button_of(icon, Some(on_press))
 }
 
 /// Bare annotation icon rendered over the viewport, built with [`glyph_button`].

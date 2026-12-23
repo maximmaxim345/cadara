@@ -267,9 +267,12 @@ fn rows<'a, Message: Clone + 'a>(
             .push(space().width(Length::Fill))
             .push(trailing)
             .align_y(iced::Alignment::Center);
-        let entry = button(content)
-            .name(item.label.clone())
-            .active(open_submenu == Some(index))
+        let entry = button(content).name(item.label.clone());
+        let entry = match item.checked {
+            Some(checked) => entry.check(checked),
+            None => entry.active(open_submenu == Some(index)),
+        };
+        let entry = entry
             .on_ring_maybe(item.on_enter.clone())
             .style(row_style(enabled, fill_highlighted && item.highlighted))
             .padding([

@@ -34,6 +34,7 @@ pub fn stop<'a, Message>(
         active: false,
         enabled: false,
         greyed_too: false,
+        spoken: false,
         takes_enter: false,
         leaves_keys: false,
         press: None,
@@ -63,6 +64,7 @@ pub struct Stop<'a, Message> {
     active: bool,
     enabled: bool,
     greyed_too: bool,
+    spoken: bool,
     takes_enter: bool,
     leaves_keys: bool,
     press: Option<Box<dyn Fn() -> Message + 'a>>,
@@ -115,6 +117,13 @@ impl<'a, Message> Stop<'a, Message> {
     #[must_use]
     pub const fn greyed_too(mut self, greyed_too: bool) -> Self {
         self.greyed_too = greyed_too;
+        self
+    }
+
+    /// Keeps the control from the keyboard, which has another way, and names it to a screen reader.
+    #[must_use]
+    pub const fn spoken(mut self, spoken: bool) -> Self {
+        self.spoken = spoken;
         self
     }
 
@@ -172,9 +181,15 @@ pub struct Mark {
     pub role: Role,
     pub active: bool,
     pub enabled: bool,
+    /// It takes no press, also where the ring reaches it.
+    pub greyed: bool,
+    /// Only a screen reader is told of it.
+    pub spoken: bool,
     pub ring: bool,
     /// Its message for having the ring was sent.
     told: bool,
+    /// A screen reader pressed it.
+    pub asked: bool,
 }
 
 /// What an operation gets after the content of a stop.
@@ -266,8 +281,11 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Stop<'_, Message>
             role: self.role,
             active: self.active,
             enabled: self.reached(),
+            greyed: !self.enabled,
+            spoken: self.spoken,
             ring: false,
             told: false,
+            asked: false,
         })
     }
 
@@ -281,10 +299,14 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Stop<'_, Message>
             mark.name = self.name.to_string();
             mark.role = self.role;
             mark.ring = false;
+            mark.asked = false;
         }
         mark.active = self.active;
         mark.enabled = self.reached();
+        mark.greyed = !self.enabled;
+        mark.spoken = self.spoken;
         mark.ring &= mark.enabled;
+        mark.asked &= self.enabled;
         tree.diff_children(std::slice::from_ref(&self.content));
     }
 
@@ -387,6 +409,15 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Stop<'_, Message>
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
+        let mark = tree.state.downcast_mut::<Mark>();
+        if std::mem::take(&mut mark.asked) {
+            if self.role == Role::Number {
+                self.open_field(&mut tree.children[0], layout, renderer);
+                shell.request_redraw();
+            } else if let Some(press) = &self.press {
+                shell.publish(press());
+            }
+        }
         let mark = tree.state.downcast_mut::<Mark>();
         if let Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) = event {
             let ring = mark.ring && !shell.is_event_captured();

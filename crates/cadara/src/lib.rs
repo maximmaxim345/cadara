@@ -499,7 +499,8 @@ impl App {
         let content = icara::focus::root(icara::touch_hover(match self.active_tab {
             home::ActiveTab::Projects => self.home_page(),
             home::ActiveTab::Document => self.document_page(),
-        }));
+        }))
+        .into();
         #[cfg(debug_driver)]
         if let Some(debug) = &self.debug {
             return debug_driver::inject(

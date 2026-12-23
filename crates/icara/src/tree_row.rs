@@ -80,6 +80,7 @@ pub fn tree_row<'a, Message>(
         state: RowState::Normal,
         error: false,
         warning: false,
+        says: Vec::new(),
         selected: false,
         picks: false,
         leaves_keys: false,
@@ -177,7 +178,7 @@ fn row_content<'a, Message: Clone + 'a>(
         .push(badge);
     if let Some(trailing) = trailing {
         // The menu of the row does what its trailing control does.
-        content = content.push(crate::focus::unreachable(trailing));
+        content = content.push(crate::focus::beside(trailing));
     }
     container(content.push(space().width(2)))
         .padding(iced::Padding {
@@ -233,6 +234,7 @@ pub struct TreeRow<'a, Message> {
     state: RowState,
     error: bool,
     warning: bool,
+    says: Vec<&'static str>,
     selected: bool,
     picks: bool,
     leaves_keys: bool,
@@ -268,6 +270,13 @@ impl<'a, Message> TreeRow<'a, Message> {
     #[must_use]
     pub const fn warning(mut self, warning: bool) -> Self {
         self.warning = warning;
+        self
+    }
+
+    /// Tells a screen reader `word` with the row, for what only its look shows.
+    #[must_use]
+    pub fn says(mut self, word: Option<&'static str>) -> Self {
+        self.says.extend(word);
         self
     }
 
@@ -615,9 +624,9 @@ impl<'a, Message: Clone + 'a> From<TreeRow<'a, Message>> for Element<'a, Message
                 row.trailing,
                 row.state,
                 if row.error {
-                    Some(error_badge())
+                    Some(crate::focus::said("failed", error_badge()))
                 } else {
-                    row.warning.then(warning_badge)
+                    (row.warning).then(|| crate::focus::said("warning", warning_badge()))
                 },
             ),
             selected: row.selected,
@@ -625,6 +634,8 @@ impl<'a, Message: Clone + 'a> From<TreeRow<'a, Message>> for Element<'a, Message
             on_double_click: row.on_double_click,
             on_right_press: row.on_right_press,
         });
+        let content = (row.says.into_iter().rev())
+            .fold(content, |content, word| crate::focus::said(word, content));
         crate::focus::stop(content, name, crate::focus::Role::Row)
             .active(row.selected)
             .on_press_maybe(open)

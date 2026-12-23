@@ -118,6 +118,44 @@ pub fn unreachable<'a, Message: 'a>(
     })
 }
 
+/// `content` at the end of a control, whose texts a screen reader is told with that control and
+/// whose own stops nothing reaches.
+pub fn beside<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    Element::new(Marked {
+        content: content.into(),
+        bounds: Bounds::Beside,
+        on_key: None,
+    })
+}
+
+/// `content`, such as an icon, with the `word` a screen reader is told for it.
+pub fn said<'a, Message: 'a>(
+    word: impl Into<String>,
+    content: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    Element::new(Marked {
+        content: content.into(),
+        bounds: Bounds::Said(Said(word.into())),
+        on_key: None,
+    })
+}
+
+/// `content` holding the text field `name` with the text `value`, which a screen reader is told.
+pub fn field<'a, Message: 'a>(
+    name: impl Into<String>,
+    value: impl Into<String>,
+    content: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    Element::new(Marked {
+        content: content.into(),
+        bounds: Bounds::Field(Field {
+            name: name.into(),
+            value: value.into(),
+        }),
+        on_key: None,
+    })
+}
+
 /// What an operation gets before the content of an area.
 #[derive(Clone, Copy)]
 pub struct AreaMark {
@@ -130,14 +168,38 @@ pub struct AreaMark {
 pub struct EndOfArea;
 
 /// What an operation gets before content the ring can't reach.
-pub struct Unreachable;
+pub struct Unreachable {
+    /// Its texts are told.
+    pub told: bool,
+}
 
 /// What an operation gets after content the ring can't reach.
-pub struct EndOfUnreachable;
+pub struct EndOfUnreachable {
+    pub told: bool,
+}
+
+/// What an operation gets before what a screen reader is told a word for.
+pub struct Said(pub String);
+
+/// What an operation gets before content with a tip.
+pub struct Tip(pub String);
+
+/// What an operation gets after content with a tip.
+pub struct EndOfTip;
+
+/// What an operation gets before a text field with a name.
+#[derive(Clone)]
+pub struct Field {
+    pub name: String,
+    pub value: String,
+}
 
 enum Bounds {
     Area(AreaMark),
     Unreachable,
+    Beside,
+    Said(Said),
+    Field(Field),
 }
 
 type OnKey<'a, Message> = Box<dyn Fn(&Key, Modifiers) -> Option<Answer<Message>> + 'a>;
@@ -207,14 +269,25 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Marked<'_, Messag
         let bounds = layout.bounds();
         match &mut self.bounds {
             Bounds::Area(mark) => operation.custom(None, bounds, mark),
-            Bounds::Unreachable => operation.custom(None, bounds, &mut Unreachable),
+            Bounds::Unreachable => {
+                operation.custom(None, bounds, &mut Unreachable { told: false });
+            }
+            Bounds::Beside => operation.custom(None, bounds, &mut Unreachable { told: true }),
+            Bounds::Said(word) => operation.custom(None, bounds, word),
+            Bounds::Field(field) => operation.custom(None, bounds, field),
         }
         self.content
             .as_widget_mut()
             .operate(tree, layout, renderer, operation);
         match &self.bounds {
             Bounds::Area(_) => operation.custom(None, bounds, &mut EndOfArea),
-            Bounds::Unreachable => operation.custom(None, bounds, &mut EndOfUnreachable),
+            Bounds::Unreachable => {
+                operation.custom(None, bounds, &mut EndOfUnreachable { told: false });
+            }
+            Bounds::Beside => {
+                operation.custom(None, bounds, &mut EndOfUnreachable { told: true });
+            }
+            Bounds::Said(_) | Bounds::Field(_) => {}
         }
     }
 
