@@ -2036,6 +2036,69 @@ impl ShellHarness {
         }
     }
 
+    /// The project on screen.
+    #[must_use]
+    pub const fn project(&self) -> &Project {
+        &self.app.project
+    }
+
+    /// Hands the project on screen the `entries` another person wrote, as a session does.
+    ///
+    /// # Panics
+    /// Panics when the project does not replay with them.
+    pub fn entries_arrive(&mut self, entries: &[project::LogEntry]) {
+        self.app.project.receive(entries, &self.app.reg);
+        let view = self.app.project.create_view(&self.app.reg);
+        self.app.project_view = Arc::new(view.expect("the entries replay"));
+        self.run(crate::Message::Poll);
+    }
+
+    /// Runs what waits on time or on a landing, as the shell does many times a second.
+    pub fn poll(&mut self) {
+        self.run(crate::Message::Poll);
+    }
+
+    /// Writes `change` into the undo history of the part `part` of the project on screen, as its
+    /// tab does.
+    ///
+    /// # Panics
+    /// Panics when the project holds no such part or refuses the change.
+    pub fn change_part(
+        &mut self,
+        part: DataId,
+        change: modeling_module::persistent_data::ModelingTransaction,
+    ) {
+        let app = &mut self.app;
+        let mut cb = project::ChangeBuilder::from(app.project_view.as_ref());
+        app.project_view
+            .open_data_by_id::<ModelingModule>(part)
+            .expect("the project holds the part")
+            .apply_persistent(change, &mut cb);
+        app.project
+            .apply_changes_in(cb, part, &app.reg)
+            .expect("the change applies");
+        let view = app.project.create_view(&app.reg);
+        app.project_view = Arc::new(view.expect("the change replays"));
+        self.run(crate::Message::Poll);
+    }
+
+    /// Draws the window once as after a message: its widgets laid out by `renderer`, and what the
+    /// view computes before it renders.
+    ///
+    /// # Panics
+    /// Panics when the view fails to compute.
+    pub fn draw_window(&mut self, renderer: &mut iced::Renderer) {
+        let cache = iced_runtime::user_interface::Cache::default();
+        let ui =
+            iced_runtime::UserInterface::build(self.app.view(), self.app.window, cache, renderer);
+        drop(ui);
+        self.frame();
+        if let Some(tab) = self.app.tab() {
+            let computed = tab.viewport.compute_primitive();
+            computed.expect("the view of the tab on screen computes");
+        }
+    }
+
     /// How many entries the log of the project on screen holds.
     #[must_use]
     pub const fn log_len(&self) -> usize {
@@ -2166,7 +2229,12 @@ impl ShellHarness {
     }
 }
 
-fn headless_renderer() -> iced::Renderer {
+/// A renderer that lays widgets out without a window.
+///
+/// # Panics
+/// Panics when it does not start.
+#[must_use]
+pub fn headless_renderer() -> iced::Renderer {
     iced::futures::executor::block_on(<iced::Renderer as iced::advanced::renderer::Headless>::new(
         iced::Font::DEFAULT,
         iced::Pixels(16.0),
