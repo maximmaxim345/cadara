@@ -205,7 +205,7 @@ proposal: where the text below depends on one, it names the open point.
   the document's name, and a grey dot "Used parts" in a document that has
   grey marks.
 - A mouse pointer resting on a mark shows its description and time as a
-  tip.
+  tip, in place of the names it lies over.
 
 ## 3. Which changes show
 
