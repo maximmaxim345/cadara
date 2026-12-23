@@ -6,7 +6,7 @@ use crate::boundary::{Message, RowMessage};
 use crate::joints::SnapField;
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
-use workspace_kit::documents::{and_list, delete_part_question};
+use workspace_kit::documents::{and_list, delete_part_question, joints_and_links};
 use workspace_kit::kinds::Kind;
 
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceChange};
@@ -565,17 +565,7 @@ impl AssemblyWorkspace {
         let question = match self.confirm_delete? {
             RowTarget::Instance(id) => {
                 let assembly = Self::assembly(cx);
-                let deleted: Vec<Uuid> = (assembly.joints().iter())
-                    .filter(|joint| joint.uses(id))
-                    .map(|joint| joint.id)
-                    .collect();
-                let joints: Vec<String> = (deleted.iter())
-                    .filter_map(|joint| Some(assembly.joint(*joint)?.name.clone()))
-                    .collect();
-                let links: Vec<String> = (assembly.motion_links().iter())
-                    .filter(|link| deleted.iter().any(|joint| link.uses(*joint)))
-                    .map(|link| link.name.clone())
-                    .collect();
+                let [joints, links] = joints_and_links(assembly, &[id]);
                 let question = format!(
                     "Delete {}? {} {} it and will be deleted with it.",
                     Self::instance_name(cx, id),
