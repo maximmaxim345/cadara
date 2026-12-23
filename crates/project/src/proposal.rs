@@ -6,11 +6,13 @@ use crate::history::LogKey;
 use crate::module_data::ModuleRegistry;
 use crate::oplog::{LogEntry, LogPayload};
 use crate::replay::Upto;
+use crate::review::{Choice, Reviewed};
 use crate::rules::Rules;
 use crate::user::SessionId;
-use crate::{MergeBranchError, Project, ProjectViewError, ReviewItem, StaleChoice, UserStateAt};
+use crate::{ChooseError, MergeBranchError, Project, ProjectViewError, ReviewItem, UserStateAt};
 use serde_json::Value;
 use std::collections::{BTreeSet, HashSet};
+use uuid::Uuid;
 
 /// Error of [`Project::propose_merge`].
 #[derive(Debug, thiserror::Error)]
@@ -63,13 +65,65 @@ pub struct MergeProposal {
     taken: Vec<LogKey>,
     before: Project,
     source: Project,
-    /// The merge without a choice, whose items the review lists.
-    merged: Project,
+    /// The merge without a choice.
+    merged: Merge,
     result: Project,
     items: Vec<ReviewItem>,
-    choices: Vec<(ReviewItem, Value)>,
+    choices: Vec<Choice>,
     /// The entries of the project the open branch was read from.
     read: usize,
+}
+
+/// A merge without a choice, on a copy of the project.
+#[derive(Debug)]
+struct Merge {
+    project: Project,
+    /// What its branch has open.
+    reviewed: Reviewed,
+    /// The items the open branch had before it.
+    earlier: Vec<ReviewItem>,
+}
+
+/// A [`Merge`] with choices.
+struct Chosen {
+    result: Project,
+    /// The items the merge or a choice brought, those with a choice among them.
+    items: Vec<ReviewItem>,
+    choices: Vec<Choice>,
+    dropped: Vec<(ReviewItem, ChooseError)>,
+}
+
+impl Merge {
+    /// The merge with those of `choices` that have an item, under the id `uuid`, so what was
+    /// built of a result before stays valid where the choices change nothing.
+    fn with(
+        &self,
+        reg: &ModuleRegistry,
+        choices: Vec<Choice>,
+        uuid: Option<Uuid>,
+    ) -> Result<Chosen, ProjectViewError> {
+        let mut result = self.project.read_only_at(reg, None, UserStateAt::Present)?;
+        result.uuid = uuid.unwrap_or(result.uuid);
+        let settled = result.settle(reg, self.reviewed.clone(), choices)?;
+        let open = match settled.open {
+            Some(open) => open,
+            None => result.review_items(reg, result.branch)?,
+        };
+        let mut items: Vec<ReviewItem> = settled.kept.iter().map(|(i, _)| i.clone()).collect();
+        let known = |item: &ReviewItem| {
+            let mut known = self.earlier.iter().chain(&items);
+            known.any(|known| known.is_same_as(item))
+        };
+        let open: Vec<ReviewItem> = open.into_iter().filter(|item| !known(item)).collect();
+        items.extend(open);
+        items.sort_by_cached_key(|item| (item.data, item.target.to_string()));
+        Ok(Chosen {
+            result,
+            items,
+            choices: settled.kept,
+            dropped: settled.dropped,
+        })
+    }
 }
 
 /// The merge that brought an item, with the branches as its review showed them.
@@ -167,8 +221,8 @@ impl Project {
         let mut source = self.read_only_at(reg, None, UserStateAt::Present)?;
         source.branch = from;
         source.replay = std::sync::Mutex::default();
-        let (before, merged, items) = self.merge_apart(reg, from, &taken)?;
-        let result = merged.read_only_at(reg, None, UserStateAt::Present)?;
+        let (before, merged) = self.merge_apart(reg, from, &taken)?;
+        let chosen = merged.with(reg, Vec::new(), None)?;
         Ok(MergeProposal {
             from,
             into: self.branch,
@@ -176,33 +230,29 @@ impl Project {
             before,
             source,
             merged,
-            result,
-            items,
+            result: chosen.result,
+            items: chosen.items,
             choices: Vec::new(),
             read: self.log.len(),
         })
     }
 
-    /// A copy of the open branch, one with `from` at `taken` merged into it, and the items the
-    /// merge brings.
+    /// A copy of the open branch and the merge of `from` at `taken` into another one.
     fn merge_apart(
         &self,
         reg: &ModuleRegistry,
         from: BranchId,
         taken: &[LogKey],
-    ) -> Result<(Self, Self, Vec<ReviewItem>), ProposeMergeError> {
+    ) -> Result<(Self, Merge), ProposeMergeError> {
         let before = self.read_only_at(reg, None, UserStateAt::Present)?;
-        let mut merged = self.read_only_at(reg, None, UserStateAt::Present)?;
-        merged.merge_branch_at(from, self.branch, taken.to_vec())?;
-        let open: HashSet<_> = before
-            .review_items(reg, self.branch)?
-            .into_iter()
-            .map(|item| (item.data, item.target.to_string(), item.keys))
-            .collect();
-        let items = merged.review_items(reg, self.branch)?.into_iter();
-        let brought =
-            items.filter(|i| !open.contains(&(i.data, i.target.to_string(), i.keys.clone())));
-        Ok((before, merged, brought.collect()))
+        let mut project = self.read_only_at(reg, None, UserStateAt::Present)?;
+        project.merge_branch_at(from, self.branch, taken.to_vec())?;
+        let merge = Merge {
+            earlier: before.review_items(reg, self.branch)?,
+            reviewed: project.review(reg, self.branch)?,
+            project,
+        };
+        Ok((before, merge))
     }
 
     /// The changes `branch` applies, without user state.
@@ -248,7 +298,9 @@ impl MergeProposal {
         &self.result
     }
 
-    /// The items the merge brings, as it leaves them without a choice.
+    /// The items the merge brings: what the result has open, and those with a choice as they
+    /// were before it. A choice can open an item, such as the depth of an extent the merge alone
+    /// has none of, and close one, whose field is gone.
     #[must_use]
     pub fn items(&self) -> &[ReviewItem] {
         &self.items
@@ -257,7 +309,7 @@ impl MergeProposal {
     /// The value chosen for `item`.
     #[must_use]
     pub fn chosen(&self, item: &ReviewItem) -> Option<&Value> {
-        let choice = self.choices.iter().find(|(i, _)| i == item);
+        let choice = self.choices.iter().find(|(i, _)| i.is_same_as(item));
         choice.map(|(_, value)| value)
     }
 
@@ -269,7 +321,8 @@ impl MergeProposal {
     /// Whether the source has nothing the open branch lacks, so the merge changes nothing.
     #[must_use]
     pub fn brings_nothing(&self, reg: &ModuleRegistry) -> bool {
-        self.before.applied_changes(reg, self.into) == self.merged.applied_changes(reg, self.into)
+        self.before.applied_changes(reg, self.into)
+            == self.merged.project.applied_changes(reg, self.into)
     }
 
     /// Which of the two branches hold the change at each of `keys`, `None` for one neither
@@ -282,44 +335,44 @@ impl MergeProposal {
     }
 
     /// Chooses `value` for `item`, also the value the merge gave, or takes the choice back while
-    /// `None`. The result shows it at once.
+    /// `None`. The result and the items show it at once. Gives back the items this closed though
+    /// they had a choice, which goes with them.
     ///
     /// # Errors
-    /// Returns [`StaleChoice`] when the merge brings no such item or its module can not write the
-    /// value, and leaves the result as it was.
+    /// Returns an error when the review lists no such item or the value can't be written, and
+    /// leaves the proposal as it was.
     pub fn choose(
         &mut self,
         reg: &ModuleRegistry,
         item: &ReviewItem,
         value: Option<Value>,
-    ) -> Result<(), StaleChoice> {
-        if !self.items.contains(item) {
-            return Err(StaleChoice);
+    ) -> Result<Vec<ReviewItem>, ChooseError> {
+        if !self.items.iter().any(|listed| listed.is_same_as(item)) {
+            return Err(ChooseError::Stale);
         }
         let mut choices = self.choices.clone();
-        choices.retain(|(chosen, _)| chosen != item);
-        choices.extend(value.map(|value| (item.clone(), value)));
-        let (result, settled) = self.with_choices(reg, &choices)?;
-        if settled.iter().any(Result::is_err) {
-            return Err(StaleChoice);
+        let at = choices.iter().position(|(i, _)| i.is_same_as(item));
+        match (at, value) {
+            (Some(at), Some(value)) => choices[at].1 = value,
+            (Some(at), None) => {
+                choices.remove(at);
+            }
+            (None, Some(value)) => choices.push((item.clone(), value)),
+            (None, None) => return Ok(Vec::new()),
         }
-        self.result = result;
-        self.choices = choices;
-        Ok(())
+        let chosen = self.merged.with(reg, choices, Some(self.result.uuid))?;
+        if let Some((_, error)) = chosen.dropped.iter().find(|(i, _)| i.is_same_as(item)) {
+            return Err(*error);
+        }
+        Ok(self.show(chosen))
     }
 
-    /// The merge with `choices`, under the id of the result, so what was built of it stays valid
-    /// where the choices change nothing.
-    fn with_choices(
-        &self,
-        reg: &ModuleRegistry,
-        choices: &[(ReviewItem, Value)],
-    ) -> Result<(Project, Vec<Result<LogKey, StaleChoice>>), StaleChoice> {
-        let copy = self.merged.read_only_at(reg, None, UserStateAt::Present);
-        let mut result = copy.map_err(|_| StaleChoice)?;
-        result.uuid = self.result.uuid;
-        let settled = result.choose_all(reg, choices);
-        Ok((result, settled))
+    /// Shows `chosen`, giving back the items whose choice it dropped.
+    fn show(&mut self, chosen: Chosen) -> Vec<ReviewItem> {
+        self.result = chosen.result;
+        self.items = chosen.items;
+        self.choices = chosen.choices;
+        chosen.dropped.into_iter().map(|(item, _)| item).collect()
     }
 
     /// Whether `project` still shows the open branch as this proposal has it. Changes on other
@@ -365,33 +418,14 @@ impl MergeProposal {
         if project.branch != self.into {
             return Err(MergeBranchError::NotOpen.into());
         }
-        let (before, merged, items) = project.merge_apart(reg, self.from, &self.taken)?;
-        let mut kept = Vec::new();
-        let mut dropped = Vec::new();
-        for (item, value) in std::mem::take(&mut self.choices) {
-            let same = |now: &&ReviewItem| {
-                (now.data, &now.target, &now.keys) == (item.data, &item.target, &item.keys)
-            };
-            match items.iter().find(same) {
-                Some(now) => kept.push((now.clone(), value)),
-                None => dropped.push(item),
-            }
-        }
-        let mut result = merged.read_only_at(reg, None, UserStateAt::Present)?;
-        let uuids = [self.before.uuid, self.merged.uuid, self.result.uuid];
-        let settled = result.choose_all(reg, &kept);
-        for ((item, value), settled) in kept.into_iter().zip(settled) {
-            if settled.is_ok() {
-                self.choices.push((item, value));
-            } else {
-                dropped.push(item);
-            }
-        }
-        (self.before, self.merged, self.result) = (before, merged, result);
-        [self.before.uuid, self.merged.uuid, self.result.uuid] = uuids;
-        self.items = items;
+        let (mut before, mut merged) = project.merge_apart(reg, self.from, &self.taken)?;
+        let choices = self.choices.clone();
+        let chosen = merged.with(reg, choices, Some(self.result.uuid))?;
+        before.uuid = self.before.uuid;
+        merged.project.uuid = self.merged.project.uuid;
+        (self.before, self.merged) = (before, merged);
         self.read = project.log.len();
-        Ok(dropped)
+        Ok(self.show(chosen))
     }
 
     /// Writes the merge to `project` as one step of its Undo, then each choice as a change of the
@@ -412,9 +446,13 @@ impl MergeProposal {
             return Err(AcceptMergeError::Moved);
         }
         project.merge_branch_at(self.from, self.into, self.taken.clone())?;
-        let settled = project.choose_all(reg, &self.choices);
+        if self.choices.is_empty() {
+            return Ok(Merged { settled: 0 });
+        }
+        let reviewed = project.review(reg, self.into);
+        let settled = reviewed.and_then(|r| project.settle(reg, r, self.choices.clone()));
         Ok(Merged {
-            settled: settled.iter().filter(|s| s.is_ok()).count(),
+            settled: settled.map_or(0, |settled| settled.kept.len()),
         })
     }
 }

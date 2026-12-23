@@ -340,6 +340,15 @@ pub fn assert_alike(a: &Peer, b: &Peer, reg: &ModuleRegistry) {
     assert_eq!(a.reports(reg), b.reports(reg));
 }
 
+pub fn extent_of(peer: &Peer, reg: &ModuleRegistry) -> ExtrudeExtent {
+    let data = peer.data(reg);
+    let step = data.steps().iter().find(|s| s.id == EXTRUDE).unwrap();
+    let ModelingOperation::Extrude(extrude) = &step.operation else {
+        panic!("an extrude");
+    };
+    extrude.extent.clone()
+}
+
 /// The extrude depth the part shows.
 pub fn depth_of(peer: &Peer, reg: &ModuleRegistry) -> f64 {
     let data = peer.data(reg);

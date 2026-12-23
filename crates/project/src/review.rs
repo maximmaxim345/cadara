@@ -10,7 +10,7 @@ use crate::repairs::{Repaired, Repairs};
 use crate::replay::{self, State, Upto};
 use crate::rules::{History, Rules};
 use crate::user::UserId;
-use crate::{DataId, Project, ProjectViewError};
+use crate::{DataId, Project, ProjectViewError, WriteRefusal};
 use serde_json::Value;
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap};
@@ -35,11 +35,43 @@ pub struct ReviewItem {
     pub current: Option<Value>,
 }
 
-/// A choice for a review item that no longer matches what the open branch shows: the branch,
-/// the competing writes or the current value changed since the review showed it.
+impl ReviewItem {
+    /// Whether `other` is this item, whatever value its field holds in either.
+    #[must_use]
+    pub fn is_same_as(&self, other: &Self) -> bool {
+        (self.data, &self.target, &self.keys) == (other.data, &other.target, &other.keys)
+    }
+}
+
+/// Why a choice for a review item was not written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("The item changed since the review showed it.")]
-pub struct StaleChoice;
+pub enum ChooseError {
+    /// The branch, the competing writes or the current value changed.
+    #[error("The item changed since the review showed it.")]
+    Stale,
+    #[error("The field can't hold this value.")]
+    Value,
+    #[error(transparent)]
+    Refused(#[from] WriteRefusal),
+    /// A module the log uses is not registered.
+    #[error(transparent)]
+    View(#[from] ProjectViewError),
+}
+
+/// An item with the value chosen for it.
+pub type Choice = (ReviewItem, Value);
+
+/// The open items of a branch with the state it shows.
+pub type Reviewed = (Vec<ReviewItem>, State);
+
+/// What [`Project::settle`] did.
+pub struct Settled {
+    /// The choices written, each with its item as it was right before.
+    pub kept: Vec<Choice>,
+    pub dropped: Vec<(ReviewItem, ChooseError)>,
+    /// The items open after it, `None` when nobody read them since the last choice.
+    pub open: Option<Vec<ReviewItem>>,
+}
 
 /// One write to a field: a transaction setting it, or the value of a choice.
 struct Write {
@@ -443,11 +475,11 @@ impl Project {
     }
 
     /// The open review items of `branch` with the state it shows.
-    fn review(
+    pub(crate) fn review(
         &self,
         reg: &ModuleRegistry,
         branch: BranchId,
-    ) -> Result<(Vec<ReviewItem>, State), ProjectViewError> {
+    ) -> Result<Reviewed, ProjectViewError> {
         let rules = Rules::new(&self.log, reg);
         let history = rules.up_to(Upto::Tip);
         let state = replay::state_at(&rules, reg, self.user, branch, &history)?;
@@ -459,53 +491,94 @@ impl Project {
     /// data, once the open branch still shows the item as it is.
     ///
     /// # Errors
-    /// Returns [`StaleChoice`] when the branch, the competing writes or the current value
-    /// changed since the review showed the item, or the module can not write the value.
+    /// [`ChooseError::Stale`] when the branch, the competing writes or the current value changed
+    /// since the review showed the item, and the others when the choice can't be written.
     pub fn choose(
         &mut self,
         reg: &ModuleRegistry,
         item: &ReviewItem,
         value: &Value,
-    ) -> Result<LogKey, StaleChoice> {
-        let mut settled = self.choose_all(reg, &[(item.clone(), value.clone())]);
-        settled.pop().unwrap_or(Err(StaleChoice))
+    ) -> Result<LogKey, ChooseError> {
+        if let Some(refusal) = self.write_refusal() {
+            return Err(refusal.into());
+        }
+        let (items, mut state) = self.review(reg, self.branch)?;
+        if !items.contains(item) {
+            return Err(ChooseError::Stale);
+        }
+        self.write_choice(reg, &mut state, item, value)
     }
 
-    /// Settles each item with its value like [`Project::choose`], reading the review once.
-    pub fn choose_all(
+    /// Settles those of `choices` whose item the open branch shows in `shown`, then those whose
+    /// item the choices before them opened.
+    ///
+    /// # Errors
+    /// Returns an error if a module the log uses is not registered.
+    pub(crate) fn settle(
         &mut self,
         reg: &ModuleRegistry,
-        choices: &[(ReviewItem, Value)],
-    ) -> Vec<Result<LogKey, StaleChoice>> {
-        let shown = match self.write_refusal() {
-            None if !choices.is_empty() => self.review(reg, self.branch).ok(),
-            _ => None,
+        shown: Reviewed,
+        mut choices: Vec<Choice>,
+    ) -> Result<Settled, ProjectViewError> {
+        let (mut items, mut state) = shown;
+        let mut settled = Settled {
+            kept: Vec::new(),
+            dropped: Vec::new(),
+            open: None,
         };
-        let Some((items, state)) = shown else {
-            return vec![Err(StaleChoice); choices.len()];
-        };
-        let mut data = state.data;
-        let settled = choices.iter().map(|(item, value)| {
-            if !items.contains(item) {
-                return Err(StaleChoice);
+        loop {
+            let written = settled.kept.len();
+            let mut later = Vec::new();
+            for (item, value) in choices {
+                let Some(now) = items.iter().find(|now| now.is_same_as(&item)) else {
+                    later.push((item, value));
+                    continue;
+                };
+                match self.write_choice(reg, &mut state, now, &value) {
+                    Ok(_) => settled.kept.push((now.clone(), value)),
+                    Err(error) => settled.dropped.push((item, error)),
+                }
             }
-            let held = data.get_mut(&item.data).ok_or(StaleChoice)?;
-            let entry = reg.0.get(&held.module).ok_or(StaleChoice)?;
-            let fields = entry.hooks.fields.ok_or(StaleChoice)?;
-            let args = (fields.write)(held, &item.target, value).ok_or(StaleChoice)?;
-            // The next choice in this data is written on top of this one.
-            (entry.apply_data_transaction)(Arc::make_mut(held), &args).map_err(|_| StaleChoice)?;
-            Ok(self.write_entry(
-                Some(item.data),
-                LogPayload::Changes(vec![Change::Resolve {
-                    kind: FIELD.to_string(),
-                    id: Some(item.data),
-                    target: Some(item.target.clone()),
-                    settles: item.keys.clone(),
-                    args: Some(args),
-                }]),
-            ))
-        });
-        settled.collect()
+            if settled.kept.len() == written {
+                let gone = later.into_iter();
+                let gone = gone.map(|(item, _)| (item, ChooseError::Stale));
+                settled.dropped.extend(gone);
+                settled.open = Some(items);
+                return Ok(settled);
+            }
+            if later.is_empty() {
+                return Ok(settled);
+            }
+            choices = later;
+            (items, state) = self.review(reg, self.branch)?;
+        }
+    }
+
+    /// Writes the choice of `value` for `item` on top of `state`, which shows it from then on.
+    fn write_choice(
+        &mut self,
+        reg: &ModuleRegistry,
+        state: &mut State,
+        item: &ReviewItem,
+        value: &Value,
+    ) -> Result<LogKey, ChooseError> {
+        let held = state.data.get_mut(&item.data).ok_or(ChooseError::Stale)?;
+        let entry = reg.0.get(&held.module).ok_or(ChooseError::Stale)?;
+        let fields = entry.hooks.fields.ok_or(ChooseError::Stale)?;
+        // An earlier choice can take the field away.
+        (fields.value)(held, &item.target, value).ok_or(ChooseError::Stale)?;
+        let args = (fields.write)(held, &item.target, value).ok_or(ChooseError::Value)?;
+        (entry.apply_data_transaction)(Arc::make_mut(held), &args)
+            .map_err(|_| ChooseError::Value)?;
+        Ok(self.write_entry(
+            Some(item.data),
+            LogPayload::Changes(vec![Change::Resolve {
+                kind: FIELD.to_string(),
+                id: Some(item.data),
+                target: Some(item.target.clone()),
+                settles: item.keys.clone(),
+                args: Some(args),
+            }]),
+        ))
     }
 }

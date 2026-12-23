@@ -261,7 +261,7 @@ pub use references::DataReferences;
 pub use repairs::LostEdit;
 pub use replay::ViewReport;
 pub use replica::{ReadChangesError, ViewChanges};
-pub use review::{ReviewItem, StaleChoice};
+pub use review::{ChooseError, ReviewItem};
 pub use saved::{FromBytesError, Loaded, ToBytesError};
 pub use tracked::AccessRecorder;
 pub use tracked::CacheValidator;
@@ -539,7 +539,7 @@ impl ProjectSource for Project {
 }
 
 /// Errors that can occur when creating a project view
-#[derive(thiserror::Error, Debug)]
+#[derive(thiserror::Error, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProjectViewError {
     /// Attempted to load data for a module that isn't registered
     #[error("The module {0} is used, but not registered in the registry")]

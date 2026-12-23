@@ -11,8 +11,8 @@ use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::ModelingModule;
 use peers::{bracket, commit_all, depth, depth_of, Peer, EXTRUDE};
 use project::{
-    AcceptMergeError, BranchId, MergeProposal, MergeSide, ModuleRegistry, Project, ReviewItem,
-    StaleChoice,
+    AcceptMergeError, Access, BranchId, ChooseError, MergeProposal, MergeSide, ModuleRegistry,
+    Project, ReviewItem, WriteRefusal,
 };
 use serde_json::{json, Value};
 
@@ -34,6 +34,10 @@ const fn extent(extent: ExtrudeExtent) -> ModelingTransaction {
         step_id: EXTRUDE,
         change: ModelingChange::Extrude(ExtrudeChange::SetExtent(extent)),
     }
+}
+
+fn extent_field() -> Value {
+    json!({ "step": EXTRUDE, "field": "Extrude.SetExtent" })
 }
 
 fn depth_field() -> Value {
@@ -333,7 +337,7 @@ fn a_number_is_one_field_however_it_was_typed() {
 
 #[test]
 fn a_depth_and_its_kind_are_two_fields() {
-    let kind = json!({ "step": EXTRUDE, "field": "Extrude.SetExtent" });
+    let kind = extent_field();
     let fields = |main, on_tall| -> Vec<Value> {
         let items = items_of(vec![main], vec![on_tall]);
         items.into_iter().map(|(target, _)| target).collect()
@@ -373,6 +377,156 @@ fn a_chosen_number_takes_the_place_of_an_expression() {
     }
     assert_eq!(
         proposal.choose(&reg, &item, Some(json!("not a number"))),
-        Err(StaleChoice)
+        Err(ChooseError::Value)
+    );
+}
+
+/// The item of `proposal` for the field `target`, `None` when it lists none.
+fn listed(proposal: &MergeProposal, target: &Value) -> Option<ReviewItem> {
+    let mut items = proposal.items().iter();
+    items.find(|item| item.target == *target).cloned()
+}
+
+fn targets(proposal: &MergeProposal) -> Vec<&Value> {
+    proposal.items().iter().map(|item| &item.target).collect()
+}
+
+/// The value the change of one of its inputs that `is` finds stores.
+fn input(item: &ReviewItem, is: impl Fn(&Value) -> bool) -> Value {
+    let mut values = item.alternatives.iter().map(|(_, value)| value);
+    values.find(|value| is(value)).unwrap().clone()
+}
+
+/// The extent of the bracket after the merge of a proposal, with its open items.
+fn merged(peer: &mut Peer, proposal: &MergeProposal, reg: &ModuleRegistry) -> ExtrudeExtent {
+    let left: Vec<ReviewItem> = proposal.left().cloned().collect();
+    let chosen = proposal.items().len() - left.len();
+    let merged = proposal.accept(&mut peer.project, reg).unwrap();
+    assert_eq!(merged.settled, chosen);
+    assert_eq!(peer.items(reg), left);
+    peers::extent_of(peer, reg)
+}
+
+/// Main makes the extent symmetric, 20 mm deep. Tall makes it 30 mm deep, then through all.
+fn deep_or_through(reg: &ModuleRegistry) -> (Peer, BranchId) {
+    let (mut peer, tall) = workshop(reg);
+    peer.commit(reg, extent(ExtrudeExtent::Symmetric { depth: 20.0 }));
+    on(&mut peer, tall, |peer| {
+        peer.commit(reg, depth(30.0));
+        peer.commit(reg, extent(ExtrudeExtent::ThroughAll));
+    });
+    (peer, tall)
+}
+
+fn is_symmetric(value: &Value) -> bool {
+    value.to_string().contains("Symmetric")
+}
+
+#[test]
+fn a_choice_lists_the_item_it_opens() {
+    let reg = modules::registry();
+    let (mut peer, tall) = deep_or_through(&reg);
+    let mut proposal = propose(&peer, tall, &reg);
+    let kind = only_item(&proposal);
+    assert_eq!(kind.target, extent_field());
+    let symmetric = input(&kind, is_symmetric);
+
+    let choice = Some(symmetric.clone());
+    assert_eq!(proposal.choose(&reg, &kind, choice).unwrap(), []);
+    assert_eq!(targets(&proposal), [&extent_field(), &depth_field()]);
+    let left: Vec<&Value> = proposal.left().map(|item| &item.target).collect();
+    assert_eq!(left, [&depth_field()]);
+
+    let deep = listed(&proposal, &depth_field()).unwrap();
+    proposal.choose(&reg, &deep, Some(json!(30.0))).unwrap();
+    // Choosing the first again keeps the choice it opened.
+    let again = proposal.choose(&reg, &kind, Some(symmetric));
+    assert_eq!(again.unwrap(), []);
+    assert_eq!(proposal.chosen(&deep), Some(&json!(30.0)));
+    assert_eq!(proposal.left().count(), 0);
+
+    let extent = merged(&mut peer, &proposal, &reg);
+    assert_eq!(extent, ExtrudeExtent::Symmetric { depth: 30.0 });
+}
+
+#[test]
+fn a_choice_taken_back_gives_back_the_one_it_opened() {
+    let reg = modules::registry();
+    let (mut peer, tall) = deep_or_through(&reg);
+    let mut proposal = propose(&peer, tall, &reg);
+    let kind = only_item(&proposal);
+    let symmetric = input(&kind, is_symmetric);
+    proposal.choose(&reg, &kind, Some(symmetric)).unwrap();
+    let deep = listed(&proposal, &depth_field()).unwrap();
+    proposal.choose(&reg, &deep, Some(json!(30.0))).unwrap();
+
+    let given_back = proposal.choose(&reg, &kind, None).unwrap();
+    assert_eq!(given_back, std::slice::from_ref(&deep));
+    assert_eq!(targets(&proposal), [&extent_field()]);
+    assert_eq!(proposal.left().count(), 1);
+    assert_eq!(
+        proposal.choose(&reg, &deep, Some(json!(30.0))),
+        Err(ChooseError::Stale)
+    );
+    let extent = merged(&mut peer, &proposal, &reg);
+    assert_eq!(extent, ExtrudeExtent::ThroughAll);
+}
+
+#[test]
+fn a_choice_that_takes_a_field_away_leaves_it_not_open() {
+    let reg = modules::registry();
+    let edited = || {
+        let (mut peer, tall) = workshop(&reg);
+        peer.commit(&reg, depth(8.0));
+        peer.commit(&reg, extent(ExtrudeExtent::ThroughAll));
+        on(&mut peer, tall, |peer| {
+            peer.commit(&reg, extent(ExtrudeExtent::Symmetric { depth: 12.0 }));
+        });
+        let proposal = propose(&peer, tall, &reg);
+        assert_eq!(targets(&proposal), [&extent_field(), &depth_field()]);
+        (peer, proposal)
+    };
+    let through = |item: &ReviewItem| input(item, |value| !is_symmetric(value));
+
+    let (mut peer, mut proposal) = edited();
+    let kind = listed(&proposal, &extent_field()).unwrap();
+    proposal.choose(&reg, &kind, Some(through(&kind))).unwrap();
+    assert_eq!(targets(&proposal), [&extent_field()]);
+    assert_eq!(proposal.left().count(), 0);
+    let extent = merged(&mut peer, &proposal, &reg);
+    assert_eq!(extent, ExtrudeExtent::ThroughAll);
+
+    // A depth chosen before stays chosen.
+    let (mut peer, mut proposal) = edited();
+    let deep = listed(&proposal, &depth_field()).unwrap();
+    proposal.choose(&reg, &deep, Some(json!(8.0))).unwrap();
+    let kind = listed(&proposal, &extent_field()).unwrap();
+    proposal.choose(&reg, &kind, Some(through(&kind))).unwrap();
+    assert_eq!(proposal.chosen(&deep), Some(&json!(8.0)));
+    assert_eq!(proposal.left().count(), 0);
+    let extent = merged(&mut peer, &proposal, &reg);
+    assert_eq!(extent, ExtrudeExtent::ThroughAll);
+}
+
+#[test]
+fn a_choice_that_can_not_be_written_tells_why() {
+    let reg = modules::registry();
+    let (mut peer, tall) = edited(&reg);
+    let mut proposal = propose(&peer, tall, &reg);
+    let item = only_item(&proposal);
+    proposal.choose(&reg, &item, Some(json!(8.0))).unwrap();
+    let wrong = proposal.choose(&reg, &item, Some(json!("not a number")));
+    assert_eq!(wrong, Err(ChooseError::Value));
+    // The choice before it stays.
+    assert_eq!(proposal.chosen(&item), Some(&json!(8.0)));
+
+    propose(&peer, tall, &reg)
+        .accept(&mut peer.project, &reg)
+        .unwrap();
+    let item = peer.items(&reg).remove(0);
+    peer.project.set_access(Access::View);
+    assert_eq!(
+        peer.project.choose(&reg, &item, &json!(8.0)),
+        Err(ChooseError::Refused(WriteRefusal::ViewOnly))
     );
 }
