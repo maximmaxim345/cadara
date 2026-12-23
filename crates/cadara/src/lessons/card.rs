@@ -94,8 +94,13 @@ fn words<'a>(
         "dialog"
     } else if finished {
         "finished"
-    } else if guide == Guide::Resize && facts.size_number.is_none() {
-        "free"
+    } else if guide == Guide::Resize {
+        match (facts.sketching, facts.size_number.is_some()) {
+            (false, true) => "",
+            (false, false) => "free",
+            (true, true) => "open",
+            (true, false) => "open-free",
+        }
     } else {
         ""
     };

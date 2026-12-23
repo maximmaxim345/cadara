@@ -525,6 +525,8 @@ fn an_outline_without_numbers_is_widened_by_a_drag() {
         let text = player.shell.lesson_text().expect("a card shows");
         assert!(text.contains("Drag a side"), "{size:?}: {text}");
         player.open_sketch();
+        let text = player.shell.lesson_text().expect("a card shows");
+        assert!(text.starts_with("Drag a side"), "{size:?}: {text}");
         let side = player.shell.sketch_point(30.0, -4.0);
         let out = player.shell.sketch_point(40.0, -4.0);
         player.drag(side, out);

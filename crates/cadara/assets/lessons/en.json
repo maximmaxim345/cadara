@@ -98,6 +98,14 @@
           "mouse": "You can change every step later. In the Design list, double click [{sketch}]. Click the number {size}, type {wider} and press Enter. Then click [Finish] and watch the part follow.",
           "touch": "You can change every step later. In the Design list, tap [{sketch}] twice. Tap the number {size}, type {wider} and press Enter. Then tap [Finish] and watch the part follow.",
           "when": {
+            "open": {
+              "mouse": "Click the number {size}, type {wider} and press Enter. Then click [Finish] and watch the part follow.",
+              "touch": "Tap the number {size}, type {wider} and press Enter. Then tap [Finish] and watch the part follow."
+            },
+            "open-free": {
+              "mouse": "Drag a side of the shape outwards. Then click [Finish] and watch the part follow.",
+              "touch": "Drag a side of the shape outwards with one finger. Then tap [Finish] and watch the part follow."
+            },
             "free": {
               "mouse": "You can change every step later. In the Design list, double click [{sketch}]. Drag a side of the shape outwards. Then click [Finish] and watch the part follow.",
               "touch": "You can change every step later. In the Design list, tap [{sketch}] twice. Drag a side of the shape outwards with one finger. Then tap [Finish] and watch the part follow."
