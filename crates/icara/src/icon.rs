@@ -163,6 +163,8 @@ pub enum Icon {
     DeleteFace,
     /// A block with an arrow to its dashed moved side, for offsetting faces.
     OffsetFace,
+    /// A block with an arrow to its dashed side, moved and leaning, for moving faces.
+    MoveFace,
 }
 
 impl Icon {
@@ -270,6 +272,7 @@ impl Icon {
             Self::BoxSelect => outlines::BOX_SELECT,
             Self::DeleteFace => outlines::DELETE_FACE,
             Self::OffsetFace => outlines::OFFSET_FACE,
+            Self::MoveFace => outlines::MOVE_FACE,
         };
         (outline, matches!(self, Self::ChevronUp))
     }
