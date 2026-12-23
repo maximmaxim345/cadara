@@ -151,7 +151,8 @@ printer and opening them in a slicer is Print, `print.md`.
 - One STL file holds the triangles of every checked part and nothing that
   tells them apart. STEP, 3MF and OBJ keep the parts apart and named in one
   file, so one file is enough for most programs there, and a file per part
-  is for those that open one part at a time.
+  is for those that open one part at a time. Which parts a slicer moves
+  together is under "What a 3MF keeps together".
 - One file is named after the document, after the part when it holds one of
   several. In `One file per part` with one part checked the export is that
   one file. A STEP file of one instance out of several is named after it
@@ -193,6 +194,47 @@ On the web:
   with 3 STL files"). A page starting several downloads makes the browser
   ask for permission, some keep only the first without a word, and phones
   open a zip in their file app.
+
+## What a 3MF keeps together
+
+A slicer drops each object of a 3MF onto the plate and may arrange them, so
+a pin in an object of its own falls out of its hinge.
+
+- The bodies of one Part whose boxes reach into each other are one object
+  that holds each body with its name, like a hinge and its pin. The others
+  are objects of their own. Three bodies where only neighbours reach into
+  each other are one object.
+- The boxes are those of the Part's own axes, so an instance keeps the same
+  bodies together wherever an Assembly places it. Boxes that only touch, or
+  overlap by up to 0.01 mm, stay apart.
+- Only checked bodies count. In a Part a body that is not checked joins
+  nothing and is not in the file.
+- Bodies of different instances are never joined, also when the instances
+  overlap. An Assembly places parts that are printed one by one, and every
+  part of a mechanism would otherwise be one lump.
+- An object with every exported body of a Part is named after the document
+  or the instance. An object with some of them is named after its bodies
+  ("Pin, Leaf", past four "Pin, Leaf, Lid and 2 more"), in an Assembly with
+  the instance in front ("Hinge 2, Pin").
+- `One file per part` writes each part of the list into its own file. In a
+  Part these are its bodies, so nothing is joined there.
+
+What slicers make of it, read from their sources and not tried:
+
+- PrusaSlicer 3.0 beta, OrcaSlicer and Bambu Studio show one object with
+  parts, Cura a group. OrcaSlicer and Bambu Studio may number the parts
+  instead of naming them.
+- PrusaSlicer 2.9 splits the object into one per body, as if nothing was
+  joined. The bodies keep their names and the object's name is lost. Where
+  they overlap, 2.9.6 and later ask whether to load the file as a single
+  object with several parts. `Yes` keeps the bodies in place, but joins
+  everything in the file.
+
+**Why boxes, and why joining too much is fine.** A box and its lid modeled
+in place overlap by their boxes too, although they could be printed apart.
+Splitting an object into its parts is one command in a slicer and the user
+sees the need for it. Bodies wrongly taken apart have lost where they
+belong, and nothing in the slicer brings that back.
 
 ## OBJ
 
@@ -330,6 +372,5 @@ behind it say what goes through (`crates/model-io/src/flat.rs`):
   (`export::assembly_product`): in STEP every body and instance is a
   product of its own named after it, the assembly, a Part with several
   bodies and the body of a one-body Part a product named after the
-  document, an instance of a Part with several bodies one holding them,
-  and each 3MF object takes the name of its body or single-body instance.
+  document, an instance of a Part with several bodies one holding them.
   OBJ objects take the same names, spelled as OBJ above says.

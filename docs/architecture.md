@@ -1301,8 +1301,10 @@ through the parts (`overlay_layer/ghosts.rs`).
   file to a program (`export/slicer.rs`). `export/files.rs` names the files of an export per part
   and writes them into a folder, or into one zip on the web. The STL, 3MF and
   OBJ writers are in
-  `crates/model-io/src/mesh_export.rs` and the document a STEP file
-  imports as in `crates/model-io/src/step_import.rs` (`add_document`).
+  `crates/model-io/src/mesh_export.rs`. `export/objects.rs` groups the bodies
+  of a part into the objects of a 3MF, by the boxes
+  `crates/model-io/src/together.rs` finds overlapping. The document a STEP file
+  imports as is in `crates/model-io/src/step_import.rs` (`add_document`).
   A DXF holds no parts but the face or sketch picked when the dialog opened:
   `export/outline.rs` finds it in the model, `crates/model-io/src/flat.rs`
   reads its outline and which openings go through, `flat/sheet/check.rs`
