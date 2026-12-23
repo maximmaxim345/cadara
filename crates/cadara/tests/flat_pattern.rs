@@ -804,6 +804,23 @@ fn of_several_parts_the_file_holds_the_picked_one() {
 }
 
 #[test]
+fn a_name_with_a_slash_makes_a_file_name_without_one() {
+    let mut part = bracket();
+    add_cylinder(&mut part);
+    part.msg("partrename:0");
+    part.msg("renametext:Bracket L/R");
+    part.msg("renamecommit");
+    part.msg("part:0");
+    part.msg("flatpattern");
+    let shown = dump(&part);
+    assert!(shown.contains("part=\"Bracket L/R\""), "{shown}");
+    assert!(
+        shown.contains("file=\"Bracket L_R flat pattern\""),
+        "{shown}"
+    );
+}
+
+#[test]
 fn bend_lines_stay_off_for_the_session() {
     let mut part = bracket();
     part.msg("flatpattern");
