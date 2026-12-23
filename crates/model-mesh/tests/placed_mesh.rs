@@ -383,42 +383,64 @@ fn a_mesh_copies_from_the_one_shown_before_its_model_was_let_go() {
     assert_eq!(copied(&before, &after), [true, true, false]);
 }
 
+/// An assembly placing `inner` twice, turned, and the post between them, shifted by `moved`.
+fn outer(inner: &Arc<BuiltModel>, post: &(DataId, Arc<BuiltModel>), moved: f64) -> Arc<BuiltModel> {
+    let sources = Table(vec![(data_id(), Arc::clone(inner)), post.clone()]);
+    let mut outer = Assembly::default();
+    for (id, source, x) in [(1, 0, 0.0), (2, 1, 90.0 + moved), (3, 0, 200.0)] {
+        outer.apply(AssemblyTransaction::AddInstance(Instance {
+            id: Uuid::from_u128(id),
+            source: sources.0[source].0,
+            target: InstanceTarget::Whole,
+            name: String::new(),
+            number: 1,
+            placement: Placement {
+                translation: [x, 0.0, 0.0],
+                rotation_deg: [0.0, 0.0, 30.0],
+            },
+            grounded: id == 1,
+            expressions: Default::default(),
+            overrides: Default::default(),
+            origin: None,
+        }));
+    }
+    Arc::clone(&outer.build(None, &sources).model)
+}
+
 #[test]
 fn a_nested_assembly_that_did_not_move_is_copied_whole() {
-    let inner = sources();
-    let sources = Table(vec![
-        (data_id(), assembly(&inner, 1.0, HIDDEN)),
-        inner.0[1].clone(),
-    ]);
-    let nested = |moved: f64| {
-        let mut table = Assembly::default();
-        for (id, source, x) in [(1, 0, 0.0), (2, 1, 90.0 + moved), (3, 0, 200.0)] {
-            table.apply(AssemblyTransaction::AddInstance(Instance {
-                id: Uuid::from_u128(id),
-                source: sources.0[source].0,
-                target: InstanceTarget::Whole,
-                name: String::new(),
-                number: 1,
-                placement: Placement {
-                    translation: [x, 0.0, 0.0],
-                    rotation_deg: [0.0, 0.0, 30.0],
-                },
-                grounded: id == 1,
-                expressions: Default::default(),
-                overrides: Default::default(),
-                origin: None,
-            }));
-        }
-        Arc::clone(&table.build(None, &sources).model)
-    };
+    let sources = sources();
+    let inner = assembly(&sources, 1.0, HIDDEN);
     let cache = MeshCache::default();
-    let before = cache.mesh(&SharedModel(nested(0.0), true));
-    let built = nested(4.0);
+    let before = cache.mesh(&SharedModel(outer(&inner, &sources.0[1], 0.0), true));
+    let built = outer(&inner, &sources.0[1], 4.0);
 
     let after = cache.mesh(&SharedModel(Arc::clone(&built), true));
 
     assert_eq!(copied(&before, &after), [true, false, true]);
     assert_equal(&after, &rich_mesh(&built));
+}
+
+#[test]
+fn a_nested_assembly_shows_what_meshing_its_placed_shape_shows() {
+    let sources = sources();
+    let inner = assembly(&sources, 1.0, HIDDEN);
+    let built = outer(&inner, &sources.0[1], 0.0);
+    let compound = BuiltModel {
+        occurrences: Vec::new(),
+        ..(*built).clone()
+    };
+
+    let placed = rich_mesh(&built);
+
+    assert_same(&placed, &rich_mesh(&compound));
+    // The hidden plate of the first inner assembly keeps id 3.
+    let runs = [
+        BTreeSet::from([0, 1, 2]),
+        BTreeSet::from([4]),
+        BTreeSet::from([5, 6, 7]),
+    ];
+    assert_eq!(piece_bodies(&placed), runs);
 }
 
 /// `built` meshed in a worker and read back on the page.

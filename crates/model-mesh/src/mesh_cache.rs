@@ -1,4 +1,4 @@
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use modeling_module::persistent_data::BuiltModel;
 
@@ -23,6 +23,12 @@ struct Kept {
 pub(crate) struct Sources(Vec<(Arc<BuiltModel>, Arc<SourceMesh>)>);
 
 impl MeshCache {
+    fn kept(&self) -> MutexGuard<'_, Kept> {
+        self.0
+            .lock()
+            .expect("no code panics while holding the mesh cache lock")
+    }
+
     /// The mesh of `model`, meshed unless it is among the meshes used last or a part's was sent with it.
     /// A model placing others moves the meshes of their models into place, each meshed once.
     ///
@@ -30,10 +36,7 @@ impl MeshCache {
     /// Panics when another thread panicked while holding the cache's lock.
     #[must_use]
     pub fn mesh(&self, model: &SharedModel) -> Arc<RichMesh> {
-        let mut kept = self
-            .0
-            .lock()
-            .expect("no code panics while holding the mesh cache lock");
+        let mut kept = self.kept();
         // A model only its own mesh holds can never be shown again.
         let (live, gone): (Vec<_>, Vec<_>) = kept.meshes.drain(..).partition(|mesh| {
             mesh.model
@@ -102,7 +105,12 @@ impl Sources {
         if let Some((_, mesh)) = self.0.iter().find(|(m, _)| Arc::ptr_eq(m, model)) {
             return Arc::clone(mesh);
         }
-        let mesh = Arc::new(SourceMesh::of(model));
+        // Its parts' meshes are at hand, while the kernel would read the whole shape at each move inside.
+        let mesh = Arc::new(if model.occurrences.is_empty() {
+            SourceMesh::of(model)
+        } else {
+            SourceMesh::placing(model, |placed| self.source(placed))
+        });
         self.0.push((Arc::clone(model), Arc::clone(&mesh)));
         mesh
     }

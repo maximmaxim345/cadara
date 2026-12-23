@@ -235,6 +235,18 @@ enum Anchor {
 }
 
 impl Anchor {
+    fn moved(self, moved: impl Fn(&Exact) -> Exact) -> Self {
+        match self {
+            Self::Face(kind, at) => Self::Face(kind, moved(&at)),
+            Self::Circle(center, ends) => Self::Circle(
+                moved(&center),
+                ends.map(|(first, last)| (moved(&first), moved(&last))),
+            ),
+            Self::Line(first, last) => Self::Line(moved(&first), moved(&last)),
+            Self::Curve(first, last) => Self::Curve(moved(&first), moved(&last)),
+        }
+    }
+
     /// The snap points of the anchor, placed by `moved`.
     fn snaps(self, moved: &impl Fn(&Exact) -> glam::Vec3) -> Vec<SnapPoint> {
         let edge_ends = |first: &Exact, last: &Exact| {
@@ -618,38 +630,25 @@ pub(crate) fn placed_mesh(
 /// The body id of faces outside every solid.
 pub const LOOSE_FACE: u32 = u32::MAX;
 
-/// The solids a mesh of `built` tells apart: its bodies, hidden ones included, else the solids it places.
-fn solids(built: &BuiltModel) -> Vec<Shape> {
-    if built.occurrences.is_empty() {
-        built
-            .shape_bodies()
-            .iter()
-            .map(|body| body.shape.clone())
-            .collect()
-    } else {
-        built.shape.solids()
-    }
-}
-
-/// How many body ids a mesh of `built` counts: its bodies, hidden ones included, else the solids it places.
+/// How many body ids a mesh of `built` counts: its bodies and those of what it places, hidden ones included.
 #[must_use]
 pub fn body_count(built: &BuiltModel) -> u32 {
-    body_id(if built.occurrences.is_empty() {
-        built.shape_bodies().len()
-    } else {
-        built.shape.solids().len()
-    })
+    if built.occurrences.is_empty() {
+        return body_id(built.shape_bodies().len());
+    }
+    let placed = built.occurrences.iter();
+    placed.map(|placed| body_count(&placed.source)).sum()
 }
 
-/// The index among [`solids`] of the solid holding each node, [`LOOSE_FACE`] outside every solid.
+/// The index of the body of `built` holding each node, [`LOOSE_FACE`] outside every body.
 fn node_bodies(built: &BuiltModel, spans: &[FaceSpan], indices: &[u32], nodes: usize) -> Vec<u32> {
     let mut body_of = HashMap::new();
-    for (index, solid) in solids(built).iter().enumerate() {
-        let body = body_id(index);
-        for face in solid.faces() {
+    for (index, body) in built.shape_bodies().iter().enumerate() {
+        let index = body_id(index);
+        for face in body.shape.faces() {
             body_of
                 .entry(Shape::from_face(&face).identity_hash())
-                .or_insert(body);
+                .or_insert(index);
         }
     }
     let mut bodies = vec![LOOSE_FACE; nodes];
@@ -685,7 +684,7 @@ pub struct SourceMesh {
     id: uuid::Uuid,
     nodes: Vec<Exact>,
     normals: Vec<glam::Vec3>,
-    /// The body of each node, its index among the model's solids or [`LOOSE_FACE`].
+    /// The body of each node, numbered as [`body_count`] counts them, or [`LOOSE_FACE`].
     bodies: Vec<u32>,
     indices: Vec<u32>,
     /// Each face without its snap, which its anchor gives where the face is placed.
@@ -730,7 +729,7 @@ impl SourceMesh {
         &self.indices
     }
 
-    /// The body of each node, its index among the model's solids, or [`LOOSE_FACE`].
+    /// The body of each node, numbered as [`body_count`] counts them, or [`LOOSE_FACE`].
     #[must_use]
     pub fn bodies(&self) -> &[u32] {
         &self.bodies
@@ -741,7 +740,94 @@ impl SourceMesh {
         self.faces.iter().map(|(face, _)| face)
     }
 
-    /// Meshes `built` and names its faces and edges.
+    /// The mesh of `built`, which places others, made of the one `source` gives for each it shows.
+    pub(crate) fn placing(
+        built: &BuiltModel,
+        mut source: impl FnMut(&Arc<BuiltModel>) -> Arc<Self>,
+    ) -> Self {
+        let mut all = Self {
+            id: uuid::Uuid::new_v4(),
+            nodes: Vec::new(),
+            normals: Vec::new(),
+            bodies: Vec::new(),
+            indices: Vec::new(),
+            faces: Vec::new(),
+            edges: Vec::new(),
+            unnamed_edges: Vec::new(),
+            unnamed: 0,
+        };
+        let mut first = 0;
+        for occurrence in &built.occurrences {
+            if occurrence.shown {
+                all.append(&source(&occurrence.source), occurrence, first);
+            }
+            first += body_count(&occurrence.source);
+        }
+        all
+    }
+
+    /// Adds `source` where `occurrence` places it, as [`Self::add`] adds it to the mesh of a view.
+    fn append(&mut self, source: &Self, occurrence: &Occurrence, first: u32) {
+        let placement = &occurrence.placement;
+        let moved = |p: &Exact| placed_point(placement, p);
+        let name = |n: &TopoName| placed_name(occurrence.id, n);
+        let names = |all: &[TopoName]| all.iter().map(name).collect();
+        let (nodes, start) = (vertex_index(self.nodes.len()), self.indices.len());
+        self.nodes.extend(source.nodes.iter().map(moved));
+        self.normals.extend(source.placed_normals(placement));
+        self.bodies.extend(source.bodies_from(first));
+        self.indices
+            .extend(source.indices.iter().map(|index| nodes + index));
+        self.faces.extend(source.faces.iter().map(|(face, anchor)| {
+            let face = PickableFace {
+                names: Arc::new(FaceNames {
+                    name: name(&face.name),
+                    adjacency: names(&face.adjacency),
+                    edges: names(&face.edges),
+                }),
+                fingerprint: face.fingerprint.transformed(placement),
+                start: start + face.start,
+                ..face.clone()
+            };
+            (face, anchor.map(|anchor| anchor.moved(moved)))
+        }));
+        let edges = source.edges.iter().map(|(edge, polyline, anchor)| {
+            let edge = PickableEdge(Arc::new(EdgeData {
+                name: name(&edge.name),
+                fingerprint: edge.fingerprint.transformed(placement),
+                adjacency: names(&edge.adjacency),
+                polyline: Vec::new(),
+                snaps: Vec::new(),
+                axial: edge.axial,
+                smooth: edge.smooth,
+            }));
+            let polyline = polyline.iter().map(moved).collect();
+            (edge, polyline, anchor.map(|anchor| anchor.moved(moved)))
+        });
+        self.edges.extend(edges);
+        let unnamed = source.unnamed_edges.iter();
+        self.unnamed_edges
+            .extend(unnamed.map(|polyline| polyline.iter().map(moved).collect()));
+        self.unnamed += source.unnamed;
+    }
+
+    fn placed_normals<'a>(
+        &'a self,
+        placement: &Isometry3<f64>,
+    ) -> impl Iterator<Item = glam::Vec3> + 'a {
+        let rotation = glam::Quat::from_array(placement.rotation.coords.cast::<f32>().into());
+        self.normals.iter().map(move |&n| rotation * n)
+    }
+
+    /// The body of each node with the bodies numbered from `first`.
+    fn bodies_from(&self, first: u32) -> impl Iterator<Item = u32> + '_ {
+        self.bodies.iter().map(move |&body| match body {
+            LOOSE_FACE => LOOSE_FACE,
+            body => first + body,
+        })
+    }
+
+    /// Meshes `built`, which places no others, and names its faces and edges.
     #[must_use]
     pub(crate) fn of(built: &BuiltModel) -> Self {
         // A shape the kernel can't mesh draws nothing, its failure logged.
@@ -920,21 +1006,11 @@ impl SourceMesh {
         mesh: Option<Arc<Self>>,
     ) {
         let moved = |p: &Exact| match at {
-            Some((_, placement)) => point(
-                &placement
-                    .transform_point(&nalgebra::Point3::from(*p))
-                    .coords
-                    .into(),
-            ),
+            Some((_, placement)) => point(&placed_point(placement, p)),
             None => point(p),
         };
         let name = |n: &TopoName| match at {
-            Some((instance, _)) => TopoName {
-                step: instance,
-                kind: n.kind,
-                tag: NameTag::Inserted,
-                parents: vec![n.clone()],
-            },
+            Some((instance, _)) => placed_name(instance, n),
             None => n.clone(),
         };
         let fingerprint = |f: Fingerprint| at.map_or(f, |(_, placement)| f.transformed(placement));
@@ -943,15 +1019,9 @@ impl SourceMesh {
         let offset = vertex_index(start.vertices);
         into.mesh.vertices.extend(self.nodes.iter().map(moved));
         if let Some((_, placement)) = at {
-            let rotation = glam::Quat::from_array(placement.rotation.coords.cast::<f32>().into());
-            into.normals
-                .extend(self.normals.iter().map(|&n| rotation * n));
+            into.normals.extend(self.placed_normals(placement));
         }
-        into.bodies
-            .extend(self.bodies.iter().map(|&body| match body {
-                LOOSE_FACE => LOOSE_FACE,
-                body => first + body,
-            }));
+        into.bodies.extend(self.bodies_from(first));
         into.mesh
             .indices
             .extend(self.indices.iter().map(|i| offset + i));
@@ -989,6 +1059,21 @@ impl SourceMesh {
         );
         into.unnamed += self.unnamed;
         into.end_piece(&start, key, self.id, mesh);
+    }
+}
+
+fn placed_point(placement: &Isometry3<f64>, p: &Exact) -> Exact {
+    let p = nalgebra::Point3::from(*p);
+    placement.transform_point(&p).coords.into()
+}
+
+/// The name a face or edge named `name` has on `instance`.
+fn placed_name(instance: uuid::Uuid, name: &TopoName) -> TopoName {
+    TopoName {
+        step: instance,
+        kind: name.kind,
+        tag: NameTag::Inserted,
+        parents: vec![name.clone()],
     }
 }
 
