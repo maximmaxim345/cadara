@@ -605,6 +605,18 @@ impl Shape {
         ShapeOperation::from(ffi::Shape_split_op(&self.0, &shape_list(tools)))
     }
 
+    /// This solid with all its faces moved out by `distance`, sharp edges staying sharp.
+    /// Every face, edge and corner counts as modified into the one it became.
+    ///
+    /// `cross_all` cuts every new face with every other instead of only with its neighbors, so a slot that
+    /// closes disappears. The kernel does that right for solids of flat faces only.
+    ///
+    /// The kernel hands out some broken solids as sound ones, so check what comes back.
+    #[must_use]
+    pub fn grow_op(&self, distance: f64, cross_all: bool) -> ShapeOperation {
+        ShapeOperation::from(ffi::Shape_grow_op(&self.0, distance, cross_all))
+    }
+
     /// This shape without `other` and `other` without this shape, cut from one
     /// intersection, `None` when either cut fails.
     #[must_use]

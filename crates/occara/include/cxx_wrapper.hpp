@@ -771,6 +771,10 @@ inline std::unique_ptr<ShapeOperation> Shape_split_op(const Shape& a, const Shap
     return std::make_unique<ShapeOperation>(ShapeOperation::split(a, tools));
 }
 
+inline std::unique_ptr<ShapeOperation> Shape_grow_op(const Shape& solid, double distance, bool cross_all) {
+    return std::make_unique<ShapeOperation>(ShapeOperation::grow(solid, distance, cross_all));
+}
+
 inline std::unique_ptr<ShapeOperation> Shape_transform_op(const Shape& s, const geom::Transformation& t) {
     return std::make_unique<ShapeOperation>(ShapeOperation::transform(s, t));
 }
