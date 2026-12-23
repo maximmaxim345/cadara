@@ -2,7 +2,11 @@ use crate::body::BodyId;
 use crate::expression::{Expression, Units};
 use crate::number::{Input, Number};
 use crate::operation::{
-    chamfer::ChamferTarget, coil::CoilChange, fillet::FilletTarget, hole::HoleChange,
+    chamfer::ChamferTarget,
+    coil::CoilChange,
+    fillet::FilletTarget,
+    hole::HoleChange,
+    loft::{LoftChange, LoftEnd},
     ModelingOperation, Operation,
 };
 use crate::parameters::Parameters;
@@ -94,6 +98,15 @@ impl Step {
                         CoilChange::SetSize(_) | CoilChange::SetSection(_)
                     )
                 );
+                let freed = match &change {
+                    crate::operation::ModelingChange::Loft(LoftChange::SetStart(LoftEnd::Free)) => {
+                        Some(Number::StartWeight)
+                    }
+                    crate::operation::ModelingChange::Loft(LoftChange::SetEnd(LoftEnd::Free)) => {
+                        Some(Number::EndWeight)
+                    }
+                    _ => None,
+                };
                 let edges = self.hole_edges();
                 self.operation.apply_change(change);
                 self.follow_hole_edges(&edges);
@@ -101,6 +114,11 @@ impl Step {
                 if resized {
                     let operation = &self.operation;
                     self.expressions.retain(|(input, _)| input.is_in(operation));
+                }
+                // A free end has no weight, so a tangent one starts over however the old weight was typed.
+                if let Some(weight) = freed {
+                    self.expressions
+                        .retain(|(input, _)| *input != Input::Number(weight));
                 }
                 // The converted size keeps the expression it was typed as.
                 if let Some((from, to)) =

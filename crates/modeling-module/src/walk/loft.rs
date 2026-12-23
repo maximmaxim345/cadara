@@ -1,14 +1,16 @@
 use super::naming::{boundary_name, cap_name, face_touches_edge_endpoints, insert_told_apart};
 use super::sweep::ChainError;
 use super::WalkState;
+use crate::operation::extrude::ExtrudeMode;
 use crate::operation::loft::Loft;
 use crate::operation::sketch::{BoundaryEdge, SketchRegion};
-use crate::step_error::{ProfileError, ProfileFeature};
+use crate::step_error::{nth_section, LoftFold, ProfileError, ProfileFeature, StepNote};
 use crate::topo::name::{CapSide, CurveFragmentKey, NameTag, RegionKey, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use occara::closed_loft::ClosedLoft;
 use occara::pipe_shell::PipeShell;
 use occara::shape::{Edge, Face, LoftError, LoftSection, Shape, ShapeHistory, Vertex, Wire};
+use occara::tangent_loft::{LoftSide, TangentLoft, TangentLoftError};
 use uuid::Uuid;
 
 /// What a sketch gives a loft as one of its sections.
@@ -73,7 +75,7 @@ impl WalkState<'_> {
 
     /// The solid through `sections` with the names of its faces and tips, `regions` being those of them that are regions.
     fn skin(
-        &self,
+        &mut self,
         step: Uuid,
         l: &Loft,
         sections: &[Section],
@@ -89,11 +91,15 @@ impl WalkState<'_> {
             }
             return ring(step, regions);
         }
+        if l.is_tangent() {
+            return self.tangent_skin(step, l, sections, regions);
+        }
         if l.centerline.curves.is_empty() {
             let (loft, solid) =
                 through(sections, l.follows_turns).map_err(|_| ProfileError::LoftSections)?;
             let names = if regions.len() == sections.len() {
-                region_names(step, sections, regions, &loft, &solid)
+                let caps = [loft.first_shape(), loft.last_shape()];
+                region_names(step, sections, regions, caps, &solid)
             } else {
                 let ends = [loft.first_shape(), loft.last_shape()];
                 let mut names = end_names(step, sections, &solid, ends);
@@ -142,6 +148,106 @@ impl WalkState<'_> {
         insert_told_apart(&mut names, &sides);
         name_tip_edges(&mut names, step, &solid);
         Ok((solid, names))
+    }
+
+    /// Like [`Self::skin`] for a loft that goes on from the faces beside an end, with the names of the same loft without.
+    fn tangent_skin(
+        &mut self,
+        step: Uuid,
+        l: &Loft,
+        sections: &[Section],
+        regions: &[&SketchRegion],
+    ) -> Result<(Shape, NameRegistry), ProfileError> {
+        let ends = [&sections[0], &sections[sections.len() - 1]];
+        let sides = [CapSide::Start, CapSide::End];
+        for ((section, side), end) in ends.into_iter().zip(sides).zip([l.start, l.end]) {
+            if section.point().is_some() && !end.is_free() {
+                return Err(ProfileError::LoftTangentPoint(side));
+            }
+        }
+        let weights = [l.start.weight(), l.end.weight()];
+        let (loft, solid) = match self.tangent_solid(l, sections, regions, weights) {
+            Err(TangentError::Folded(lighter)) => {
+                return Err(self.lighter_ends(l, sections, regions, lighter));
+            }
+            Err(TangentError::Other(error)) => return Err(error),
+            Ok(built) => built,
+        };
+        for side in [LoftSide::Start, LoftSide::End] {
+            if loft.is_unclear(side) {
+                let message = format!(
+                    "Two faces meet the {} section along an edge. The loft goes on from the steeper one.",
+                    nth_section(side_of(side))
+                );
+                self.notes.push(StepNote { step, message });
+            }
+        }
+        let caps = [loft.cap(LoftSide::Start), loft.cap(LoftSide::End)];
+        if regions.len() == sections.len() {
+            let names = region_names(step, sections, regions, caps, &solid);
+            return Ok((solid, names));
+        }
+        let mut names = end_names(step, sections, &solid, caps);
+        let sides = grown(regions[0], |edge| loft.generated(edge));
+        name_pointed_sides(&mut names, step, regions, &sides, l.follows_turns);
+        name_tip_edges(&mut names, step, &solid);
+        Ok((solid, names))
+    }
+
+    /// The tangent loft through `sections` with its solid, checked for crossing itself.
+    fn tangent_solid(
+        &self,
+        l: &Loft,
+        sections: &[Section],
+        regions: &[&SketchRegion],
+        [start, end]: [Option<f64>; 2],
+    ) -> Result<(TangentLoft, Shape), TangentError> {
+        let cuts = l.mode == ExtrudeMode::Subtract;
+        let loft = TangentLoft::through(&outlines(sections), &self.body, start, end, cuts)
+            .map_err(|error| match error {
+                TangentLoftError::Folded { start, end } => TangentError::Folded([start, end]),
+                TangentLoftError::NoFace(side) => ProfileError::LoftNoFace(side_of(side)).into(),
+                TangentLoftError::FlatFace(side) => {
+                    ProfileError::LoftFlatFace(side_of(side)).into()
+                }
+                TangentLoftError::Loft(_) => ProfileError::LoftSections.into(),
+            })?;
+        let solid = loft.shape();
+        // The kernel's checks can crash on a solid without volume.
+        if solid.volume() <= flat_volume(regions) || !solid.is_valid() {
+            return Err(ProfileError::LoftTangentBroken.into());
+        }
+        match solid.crosses_itself() {
+            Some(false) => Ok((loft, solid)),
+            Some(true) => Err(ProfileError::LoftTangentBroken.into()),
+            None => Err(ProfileError::LoftTangentUnchecked.into()),
+        }
+    }
+
+    /// Why a loft folds back over itself, with a weight that builds, `lighter` being those that end the fold.
+    fn lighter_ends(
+        &self,
+        l: &Loft,
+        sections: &[Section],
+        regions: &[&SketchRegion],
+        lighter: [Option<f64>; 2],
+    ) -> ProfileError {
+        let (end, most) = match lighter {
+            [Some(most), None] => (Some(CapSide::Start), most),
+            [None, Some(most)] => (Some(CapSide::End), most),
+            [Some(most), Some(_)] => (None, most),
+            [None, None] => return ProfileError::LoftFoldsAlways,
+        };
+        // A loft without a fold can still cross itself elsewhere, which a lighter one does less.
+        for share in [1.0, 0.7, 0.4] {
+            let hundredths = LoftFold::hundredths(most * share);
+            let fold = LoftFold { end, hundredths };
+            let weights = fold.lowered([l.start.weight(), l.end.weight()]);
+            if self.tangent_solid(l, sections, regions, weights).is_ok() {
+                return ProfileError::LoftFolds(fold);
+            }
+        }
+        ProfileError::LoftFoldsAlways
     }
 
     pub(super) fn apply_loft(&mut self, step: Uuid, l: &Loft) {
@@ -195,6 +301,26 @@ impl WalkState<'_> {
             return;
         };
         self.merge_feature_tool(step, parts, l.mode, ProfileFeature::Loft, None, None);
+    }
+}
+
+/// Why a tangent loft has no solid.
+enum TangentError {
+    /// Its sides fold back over themselves, up to the weights given.
+    Folded([Option<f64>; 2]),
+    Other(ProfileError),
+}
+
+impl From<ProfileError> for TangentError {
+    fn from(error: ProfileError) -> Self {
+        Self::Other(error)
+    }
+}
+
+const fn side_of(side: LoftSide) -> CapSide {
+    match side {
+        LoftSide::Start => CapSide::Start,
+        LoftSide::End => CapSide::End,
     }
 }
 
@@ -324,10 +450,9 @@ fn region_names(
     step: Uuid,
     sections: &[Section],
     regions: &[&SketchRegion],
-    loft: &occara::shape::Loft,
+    caps: [Option<Shape>; 2],
     solid: &Shape,
 ) -> NameRegistry {
-    let caps = [loft.first_shape(), loft.last_shape()];
     let mut names = end_names(step, sections, solid, caps);
     let sides = touching_sides(step, solid, &names, regions);
     insert_told_apart(&mut names, &sides);
@@ -356,7 +481,8 @@ fn name_pointed_sides(
         let blunt = grown(regions[0], |edge| loft.generated(edge));
         let cut_alike = pointed.iter().zip(&blunt).all(|(a, b)| a.len() == b.len());
         if cut_alike {
-            let mut known = region_names(step, &alone, regions, &loft, &solid);
+            let caps = [loft.first_shape(), loft.last_shape()];
+            let mut known = region_names(step, &alone, regions, caps, &solid);
             known.name_unnamed(step, &solid);
             for (face, twin) in pointed.iter().flatten().zip(blunt.iter().flatten()) {
                 if let Some(name) = known.name_of(twin) {

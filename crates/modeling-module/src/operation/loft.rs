@@ -3,6 +3,7 @@
 use super::extrude::ExtrudeMode;
 use super::sweep::CurveChain;
 use serde::{Deserialize, Serialize};
+use std::hash::{Hash, Hasher};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
@@ -27,6 +28,49 @@ pub struct Loft {
     /// does. One saved without it keeps the shape it had.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub follows_turns: bool,
+    /// How the loft leaves its first section.
+    #[serde(default, skip_serializing_if = "LoftEnd::is_free")]
+    pub start: LoftEnd,
+    /// How the loft comes into its last section.
+    #[serde(default, skip_serializing_if = "LoftEnd::is_free")]
+    pub end: LoftEnd,
+}
+
+/// How a loft runs at one of its ends.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub enum LoftEnd {
+    /// As the sections alone lead it.
+    #[default]
+    Free,
+    /// Without a crease on from the faces beside the section, the further the greater the weight.
+    Tangent { weight: f64 },
+}
+
+impl LoftEnd {
+    /// The weight a new tangent end has.
+    pub const WEIGHT: f64 = 1.0;
+
+    #[must_use]
+    pub const fn is_free(&self) -> bool {
+        matches!(self, Self::Free)
+    }
+
+    /// `None` for a free end.
+    #[must_use]
+    pub const fn weight(self) -> Option<f64> {
+        match self {
+            Self::Free => None,
+            Self::Tangent { weight } => Some(weight),
+        }
+    }
+}
+
+impl Eq for LoftEnd {}
+
+impl Hash for LoftEnd {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.weight().map(f64::to_bits).hash(state);
+    }
 }
 
 /// A sketch point the loft runs into, as its first or last section.
@@ -44,6 +88,18 @@ impl Loft {
             follows_turns: true,
             ..Self::default()
         }
+    }
+
+    /// Whether the loft has ends that can go on from the faces beside them.
+    #[must_use]
+    pub const fn has_ends(&self) -> bool {
+        !self.closed && self.centerline.curves.is_empty()
+    }
+
+    /// Whether an end of the loft goes on from the faces beside it.
+    #[must_use]
+    pub const fn is_tangent(&self) -> bool {
+        self.has_ends() && !(self.start.is_free() && self.end.is_free())
     }
 
     /// The point the section of `sketch` is, `None` for a region.
@@ -80,6 +136,8 @@ pub enum LoftChange {
     SetPoints(Vec<LoftPoint>),
     SetClosed(bool),
     SetFollowsTurns(bool),
+    SetStart(LoftEnd),
+    SetEnd(LoftEnd),
 }
 
 impl crate::operation::Operation for Loft {
@@ -94,6 +152,8 @@ impl crate::operation::Operation for Loft {
             LoftChange::SetPoints(p) => self.points = p,
             LoftChange::SetClosed(closed) => self.closed = closed,
             LoftChange::SetFollowsTurns(follows) => self.follows_turns = follows,
+            LoftChange::SetStart(start) => self.start = start,
+            LoftChange::SetEnd(end) => self.end = end,
         }
     }
 
@@ -120,6 +180,12 @@ impl crate::operation::Operation for Loft {
         if self.follows_turns != target.follows_turns {
             changes.push(LoftChange::SetFollowsTurns(target.follows_turns));
         }
+        if self.start != target.start {
+            changes.push(LoftChange::SetStart(target.start));
+        }
+        if self.end != target.end {
+            changes.push(LoftChange::SetEnd(target.end));
+        }
         changes
     }
 }
@@ -131,6 +197,8 @@ impl LoftChange {
             Self::SetSections(_) | Self::SetPoints(_) | Self::SetFollowsTurns(_) => "Set sections",
             Self::SetMode(_) | Self::SetOwnsFaces(_) => "Set mode",
             Self::SetCenterline(_) => "Set centerline",
+            Self::SetStart(_) => "Set start",
+            Self::SetEnd(_) => "Set end",
             Self::SetClosed(true) => "Close loft",
             Self::SetClosed(false) => "Open loft",
         }

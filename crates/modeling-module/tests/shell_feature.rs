@@ -8,7 +8,6 @@ use modeling_module::operation::shell::Shell;
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchEntity, SketchPlane, SketchPoint,
 };
-use modeling_module::operation::sweep::CurveChain;
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{
     BuiltModel, Create, ModelingTransaction, PersistentData, Step,
@@ -603,11 +602,7 @@ fn shell_hollows_a_lofted_cone() {
         ModelingOperation::Loft(Loft {
             sections: vec![Uuid::from_u128(1), Uuid::from_u128(2)],
             mode: ExtrudeMode::Add,
-            owns_faces: false,
-            centerline: CurveChain::default(),
-            points: Vec::new(),
-            closed: false,
-            follows_turns: false,
+            ..Loft::default()
         }),
     );
     let lofted = pd.build();

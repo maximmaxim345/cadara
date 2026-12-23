@@ -447,6 +447,30 @@
                         "length": "Centimeter"
                       }
                     }
+                  ],
+                  [
+                    {
+                      "Number": "StartWeight"
+                    },
+                    {
+                      "text": "71e640244da43b5095493b896705b2bb6d1bdacd059dfc1b025cbb6fdd28e950",
+                      "units": {
+                        "angle": "Radian",
+                        "length": "Meter"
+                      }
+                    }
+                  ],
+                  [
+                    {
+                      "Number": "EndWeight"
+                    },
+                    {
+                      "text": "bd293aed24bad4549eab5e0d5dfa0c080e70a44f398599c8a8045ccda36cf97f",
+                      "units": {
+                        "angle": "Degree",
+                        "length": "Meter"
+                      }
+                    }
                   ]
                 ],
                 "id": "cfb418ca-8700-4849-6941-a4902e277a99",
@@ -662,7 +686,12 @@
                     ],
                     "sections": [
                       "f2c7713f-8030-a781-9cae-8fe9eaf5068e"
-                    ]
+                    ],
+                    "start": {
+                      "Tangent": {
+                        "weight": 9.25
+                      }
+                    }
                   }
                 },
                 "part_number": 3,
@@ -4487,6 +4516,40 @@
                   }
                 },
                 "part_number": null,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "aee2acbc-9dfc-f898-5079-dca94a382769",
+                "name": "b1b76e400f366bce457ebcd71e89e45132e7e43b0f6f52678cf5ff0b07c27687",
+                "operation": {
+                  "Loft": {
+                    "centerline": {
+                      "curves": [
+                        "255c1610-cf0d-a300-c10c-00d869177846"
+                      ],
+                      "sketch": "b91eea3c-1775-4899-d097-ec36538aa448"
+                    },
+                    "closed": true,
+                    "end": {
+                      "Tangent": {
+                        "weight": 6.5
+                      }
+                    },
+                    "mode": "NewBody",
+                    "owns_faces": true,
+                    "points": [
+                      {
+                        "point": "f882381f-8a15-ff53-2b61-d5e74f4e606d",
+                        "sketch": "0657c5c6-7d7f-8736-57e8-6979b5f275b8"
+                      }
+                    ],
+                    "sections": [
+                      "209e2276-c73a-6ba6-53d0-09d0c4b836f1"
+                    ]
+                  }
+                },
+                "part_number": 2,
                 "suppressed": false
               }
             ],

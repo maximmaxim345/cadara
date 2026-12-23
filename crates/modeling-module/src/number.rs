@@ -7,6 +7,7 @@ use crate::operation::{
     datum::DatumKind,
     extrude::ExtrudeExtent,
     hole::{Drill, Hole, HoleKind, HoleTip},
+    loft::LoftEnd,
     move_body::MoveBody,
     pattern::Pattern,
     revolve::{Revolve, RevolveExtent},
@@ -66,6 +67,10 @@ pub enum Number {
     Height,
     /// A coil section's diameter or side.
     SectionSize,
+    /// How far a loft goes on from the faces beside its first section.
+    StartWeight,
+    /// How far a loft comes in along the faces beside its last section.
+    EndWeight,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,6 +83,8 @@ pub enum Unit {
     Percent,
     /// Turns about an axis, fractions allowed.
     Turns,
+    /// A plain factor, fractions allowed.
+    Times,
 }
 
 impl Number {
@@ -116,6 +123,8 @@ impl Number {
             Self::Pitch => "Pitch",
             Self::Height => "Height",
             Self::SectionSize => "Section size",
+            Self::StartWeight => "Start weight",
+            Self::EndWeight => "End weight",
         }
     }
 
@@ -147,6 +156,7 @@ impl Number {
             Self::Count => Unit::Count,
             Self::Revolutions => Unit::Turns,
             Self::Opacity => Unit::Percent,
+            Self::StartWeight | Self::EndWeight => Unit::Times,
             Self::Spacing
             | Self::Depth
             | Self::Radius
@@ -191,6 +201,14 @@ impl Number {
                 (Some(_), _) => &[],
                 (None, SweepOrientation::Perpendicular) => &[Self::Taper, Self::Twist],
                 (None, SweepOrientation::Parallel) => &[Self::Taper],
+            },
+            ModelingOperation::Loft(l) if l.has_ends() => match (l.start, l.end) {
+                (LoftEnd::Free, LoftEnd::Free) => &[],
+                (LoftEnd::Tangent { .. }, LoftEnd::Free) => &[Self::StartWeight],
+                (LoftEnd::Free, LoftEnd::Tangent { .. }) => &[Self::EndWeight],
+                (LoftEnd::Tangent { .. }, LoftEnd::Tangent { .. }) => {
+                    &[Self::StartWeight, Self::EndWeight]
+                }
             },
             ModelingOperation::Datum(d) => match d.kind {
                 DatumKind::Offset => &[Self::Offset],
@@ -260,6 +278,8 @@ impl Number {
             ) => Some(second_angle.to_degrees()),
             (Self::Taper, ModelingOperation::Sweep(s)) => Some(s.taper.to_degrees()),
             (Self::Twist, ModelingOperation::Sweep(s)) => Some(s.twist.to_degrees()),
+            (Self::StartWeight, ModelingOperation::Loft(l)) => l.start.weight(),
+            (Self::EndWeight, ModelingOperation::Loft(l)) => l.end.weight(),
             (Self::Offset, ModelingOperation::Datum(d)) => match d.kind {
                 DatumKind::Offset => Some(d.offset),
                 _ => None,
@@ -333,6 +353,12 @@ impl Number {
             ) => *second_angle = value.to_radians(),
             (Self::Taper, ModelingOperation::Sweep(s)) => s.taper = value.to_radians(),
             (Self::Twist, ModelingOperation::Sweep(s)) => s.twist = value.to_radians(),
+            (Self::StartWeight, ModelingOperation::Loft(l)) => {
+                l.start = LoftEnd::Tangent { weight: value };
+            }
+            (Self::EndWeight, ModelingOperation::Loft(l)) => {
+                l.end = LoftEnd::Tangent { weight: value };
+            }
             (Self::Offset, ModelingOperation::Datum(d)) => d.offset = value,
             (Self::DatumAngle, ModelingOperation::Datum(d)) => {
                 if let DatumKind::Angle { angle, .. } = &mut d.kind {
@@ -602,6 +628,7 @@ impl Number {
             Self::SecondAngle | Self::DatumAngle => value.abs() <= 360.0,
             Self::Taper => value.abs() < 89.0 + 1e-9,
             Self::Twist => value.abs() <= 36000.0,
+            Self::StartWeight | Self::EndWeight => (0.01..=20.0).contains(&value),
             Self::Offset
             | Self::X
             | Self::Y
@@ -664,6 +691,7 @@ impl Number {
                 "Enter an angle, like 90 or -45 deg."
             }
             Self::Twist => "Enter an angle from -36000 to 36000, like 90 or -360 deg.",
+            Self::StartWeight | Self::EndWeight => "Enter a weight from 0.01 to 20, like 1 or 2.5.",
             Self::Count => "Enter a whole number from 2 up, like 3.",
         }
     }
