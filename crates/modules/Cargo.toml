@@ -24,6 +24,7 @@ model-mesh.workspace = true
 module.workspace = true
 occara.workspace = true
 scene.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 sketch-solver.workspace = true
 uuid.workspace = true
