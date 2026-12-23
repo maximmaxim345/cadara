@@ -16,7 +16,6 @@
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
 #include <BRepTopAdaptor_FClass2d.hxx>
-#include <BinTools.hxx>
 #include <Precision.hxx>
 #include <Standard_Failure.hxx>
 #include <Standard_NullObject.hxx>
@@ -26,7 +25,6 @@
 #include <rust/cxx.h>
 #include <exception>
 #include <memory>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <typeinfo>
@@ -336,24 +334,13 @@ inline std::unique_ptr<Shape> Shape_deep_copy(const Shape& s) {
     return std::make_unique<Shape>(s.deep_copy());
 }
 
-inline rust::Vec<std::uint8_t> Shape_write_binary(const Shape& s, bool triangles) {
-    std::ostringstream out(std::ios::binary);
-    BinTools::Write(s.shape, out, triangles, false, BinTools_FormatVersion_CURRENT);
-    const std::string bytes = out.str();
-    rust::Vec<std::uint8_t> result;
-    result.reserve(bytes.size());
-    for (const char c : bytes) {
-        result.push_back(static_cast<std::uint8_t>(c));
-    }
-    return result;
+inline std::unique_ptr<std::string> Shape_write_binary(const Shape& s, bool triangles) {
+    return std::make_unique<std::string>(s.write_binary(triangles));
 }
 
 inline std::unique_ptr<Shape> Shape_read_binary(rust::Slice<const std::uint8_t> bytes) {
-    std::istringstream in(
-        std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size()), std::ios::binary);
-    TopoDS_Shape shape;
-    BinTools::Read(shape, in);
-    return std::make_unique<Shape>(Shape{shape});
+    return std::make_unique<Shape>(
+        Shape::read_binary(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
 }
 
 inline std::unique_ptr<FilletBuilder> Shape_fillet(const Shape& s) {

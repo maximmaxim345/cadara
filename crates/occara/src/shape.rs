@@ -211,13 +211,13 @@ impl Shape {
         ))
     }
 
-    /// The shape in OCCT's binary format with its triangulation, which
-    /// [`Self::read_binary`] reads back with every shared subshape shared.
+    /// The shape in OCCT's binary format, then its triangulation, which
+    /// [`Self::read_binary`] of this build reads back with every shared subshape shared.
     ///
     /// # Errors
     /// Returns [`OperationError`] when the kernel can't write the shape.
     pub fn write_binary(&self) -> Result<Vec<u8>, OperationError> {
-        Ok(ffi::Shape_write_binary(&self.0, true).map_err(KernelError::from)?)
+        self.written(true)
     }
 
     /// [`Self::write_binary`] without the triangulation, for a reader that meshes anew.
@@ -225,7 +225,12 @@ impl Shape {
     /// # Errors
     /// Returns [`OperationError`] when the kernel can't write the shape.
     pub fn write_binary_untriangulated(&self) -> Result<Vec<u8>, OperationError> {
-        Ok(ffi::Shape_write_binary(&self.0, false).map_err(KernelError::from)?)
+        self.written(false)
+    }
+
+    fn written(&self, triangles: bool) -> Result<Vec<u8>, OperationError> {
+        let bytes = ffi::Shape_write_binary(&self.0, triangles).map_err(KernelError::from)?;
+        Ok(bytes.as_bytes().to_vec())
     }
 
     /// Reads what [`Self::write_binary`] of the same build wrote.

@@ -29,6 +29,7 @@
 #include "TopoDS_Wire.hxx"
 #include "geom.hpp"
 #include <atomic>
+#include <string>
 
 namespace occara::shape {
 
@@ -127,6 +128,11 @@ struct Shape {
 
   Shape clone() const;
   Shape deep_copy() const;
+
+  // The bytes read_binary of this build reads, with the triangulations of the
+  // faces when `triangles`.
+  std::string write_binary(bool triangles) const;
+  static Shape read_binary(const char *bytes, size_t size);
 
   FilletBuilder fillet() const;
   ChamferBuilder chamfer() const;

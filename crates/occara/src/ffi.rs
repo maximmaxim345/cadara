@@ -540,7 +540,7 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Shape_deep_copy(shape: &Shape) -> Result<UniquePtr<Shape>>;
         #[namespace = "occara::shape"]
-        fn Shape_write_binary(shape: &Shape, triangles: bool) -> Result<Vec<u8>>;
+        fn Shape_write_binary(shape: &Shape, triangles: bool) -> Result<UniquePtr<CxxString>>;
         #[namespace = "occara::shape"]
         fn Shape_read_binary(bytes: &[u8]) -> Result<UniquePtr<Shape>>;
         #[namespace = "occara::shape"]
