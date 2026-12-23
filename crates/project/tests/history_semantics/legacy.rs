@@ -318,8 +318,9 @@ macro_rules! recorder {
                 uuid::Uuid::parse_str($uuid).expect("a module id")
             }
 
+            // At least the newest version a baseline was saved at, or loading refuses it as newer.
             fn version() -> u32 {
-                1
+                4
             }
         }
     };
@@ -395,6 +396,7 @@ baselines!(
     "tester-a",
     "tester-b-limits",
     "tester-b",
+    "contour-flange",
 );
 
 #[cfg(not(target_arch = "wasm32"))]

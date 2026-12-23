@@ -415,6 +415,7 @@ baselines! {
     tester_a: "tester-a",
     tester_b: "tester-b",
     tester_b_limits: "tester-b-limits",
+    contour_flange: "contour-flange",
 }
 
 /// The copy of `settled-sketch` that `tests/upgrade.rs` upgraded natively, whose new changes
