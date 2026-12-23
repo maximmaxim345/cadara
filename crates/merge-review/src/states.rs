@@ -133,6 +133,12 @@ impl<'p> States<'p> {
         [only(&self.into, &self.from), only(&self.from, &self.into)]
     }
 
+    /// The entries both branches have, in key order.
+    pub fn shared(&self) -> Vec<&'p LogEntry> {
+        let shared = self.into.intersection(&self.from);
+        shared.filter_map(|key| self.entry(key)).collect()
+    }
+
     pub fn branch(&self, side: MergeSide) -> Option<&str> {
         match side {
             MergeSide::Into => Some(&self.into_name),

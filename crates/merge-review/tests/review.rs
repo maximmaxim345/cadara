@@ -1,24 +1,24 @@
 //! What the review of a merge and of a branch lists (`docs/specs/branches.md` sections 6, 7 and
 //! 11), on parts and assemblies that build.
 
+#[path = "../../modules/tests/common/assemblies.rs"]
+mod assemblies;
 #[path = "../../modules/tests/common/peers.rs"]
 mod peers;
 
-use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceChange, InstanceTarget};
-use assembly_module::joint::{Joint, JointChange, JointKind, Snap};
+use assemblies::{assemble, instance, joint, new_assembly, origin, JOINT, LEG, TOP};
+use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
+use assembly_module::joint::JointChange;
 use assembly_module::number::Number as AssemblyNumber;
-use assembly_module::AssemblyModule;
 use merge_review::{review_left, review_merge, About, Builds, Field, Item, Review};
 use model_cache::ModelCache;
-use modeling_module::expression::{Expression, ParameterOverrides, Units};
+use modeling_module::expression::{Expression, Units};
 use modeling_module::number::{Input, Number};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletChange, FilletTarget};
-use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::operation::sketch::{Point2D, SketchChange, SketchConstraint, SketchEntity};
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{BuiltModel, Delete, ModelingTransaction};
-use modeling_module::placement::Placement;
 use modeling_module::snap::SnapGeometry;
 use modeling_module::topo::name::TopoRef;
 use modeling_module::topo::registry::NameRegistry;
@@ -34,10 +34,6 @@ use project::{
 use serde_json::json;
 use std::sync::Arc;
 use uuid::Uuid;
-
-const LEG: Uuid = Uuid::from_u128(0x501);
-const TOP: Uuid = Uuid::from_u128(0x502);
-const JOINT: Uuid = Uuid::from_u128(0x503);
 
 /// `/Bracket` and `/Table`, an assembly placing it as Leg and as Top, with the branch Tall from
 /// there, open on Main.
@@ -76,7 +72,7 @@ impl Workshop {
     }
 
     fn assemble(&mut self, args: AssemblyTransaction) {
-        assemble(&mut self.peer, &self.reg, self.table, args);
+        assemble(&mut self.peer, &self.reg, self.table, [args]);
     }
 
     fn on_tall(&mut self, edits: impl FnOnce(&mut Self)) {
@@ -146,62 +142,6 @@ fn inputs(item: &Item) -> Vec<(&str, Option<MergeSide>)> {
 }
 
 const BOTH_SIDES: [Option<MergeSide>; 2] = [Some(MergeSide::Into), Some(MergeSide::From)];
-
-fn new_assembly(peer: &mut Peer, reg: &ModuleRegistry, path: &str) -> DataId {
-    let view = peer.project.create_view(reg).unwrap();
-    let mut cb = ChangeBuilder::from(&view);
-    let path = path.try_into().unwrap();
-    let made = view
-        .create_document::<AssemblyModule>(&mut cb, path)
-        .primary;
-    peer.project.apply_changes(cb, reg).unwrap();
-    made
-}
-
-fn assemble(peer: &mut Peer, reg: &ModuleRegistry, table: DataId, args: AssemblyTransaction) {
-    let view = peer.project.create_view(reg).unwrap();
-    let mut cb = ChangeBuilder::from(&view);
-    let data = view.open_data_by_id::<AssemblyModule>(table).unwrap();
-    data.apply_persistent(args, &mut cb);
-    peer.project.apply_changes_in(cb, table, reg).unwrap();
-}
-
-fn instance(id: Uuid, source: DataId, name: &str, x: f64) -> Instance {
-    Instance {
-        id,
-        source,
-        target: InstanceTarget::Whole,
-        name: name.into(),
-        number: 1,
-        placement: Placement {
-            translation: [x, 0.0, 0.0],
-            rotation_deg: [0.0; 3],
-        },
-        grounded: id == LEG,
-        expressions: Default::default(),
-        overrides: ParameterOverrides::new(),
-    }
-}
-
-fn joint(first: SnapGeometry, second: SnapGeometry) -> Joint {
-    Joint {
-        id: JOINT,
-        name: "Joint 1".into(),
-        kind: JointKind::Rigid,
-        first: Some(Box::new(Snap::new(LEG, first, None))),
-        second: Some(Box::new(Snap::new(TOP, second, None))),
-        axis: Default::default(),
-        offset: [0.0; 3],
-        angle_deg: 0.0,
-        flip: false,
-        limits: Default::default(),
-        expressions: Default::default(),
-    }
-}
-
-const fn origin() -> SnapGeometry {
-    SnapGeometry::Origin { axis: WorldAxis::Z }
-}
 
 fn fillet_radius(radius: f64) -> ModelingTransaction {
     ModelingTransaction::Edit {
@@ -636,7 +576,7 @@ fn assemblies_that_place_each_other_after_the_merge_are_a_loop() {
     let in_room = Uuid::from_u128(0x601);
     let add = |shop: &mut Workshop, into, source, id| {
         let add = AssemblyTransaction::AddInstance(instance(id, source, "", 0.0));
-        assemble(&mut shop.peer, &shop.reg, into, add);
+        assemble(&mut shop.peer, &shop.reg, into, [add]);
     };
     add(&mut shop, room, table, in_room);
     shop.on_tall(|shop| add(shop, table, room, Uuid::from_u128(0x602)));
@@ -723,4 +663,135 @@ fn a_part_deleted_on_one_branch_is_missing_from_the_assembly_that_places_it() {
         .items()
         .find(|item| item.name.as_deref() == Some("Shelf"));
     assert_eq!(shelf.map(|item| &item.about), Some(&About::LostAnchor));
+}
+
+impl Workshop {
+    /// Changes documents and folders in one entry.
+    fn arrange(&mut self, change: impl FnOnce(&ProjectView, &mut ChangeBuilder)) {
+        let view = self.view();
+        let mut cb = ChangeBuilder::from(&*view);
+        change(&view, &mut cb);
+        self.peer.project.apply_changes(cb, &self.reg).unwrap();
+    }
+
+    fn rename_bracket(&mut self, name: &str) {
+        let part = self.peer.part;
+        self.arrange(|view, cb| {
+            let bracket = view.open_document(view.owner_of(part).unwrap());
+            bracket.unwrap().rename(cb, name);
+        });
+    }
+
+    fn move_bracket(&mut self, folder: FolderPath) {
+        let part = self.peer.part;
+        self.arrange(|view, cb| {
+            let bracket = view.open_document(view.owner_of(part).unwrap());
+            bracket.unwrap().move_to_folder(cb, folder).unwrap();
+        });
+    }
+
+    fn move_folder(&mut self, from: &str, to: &str) {
+        self.arrange(|view, cb| view.move_folder(cb, &path(from), path(to)).unwrap());
+    }
+
+    /// With the folders `folders` on both branches.
+    fn with_folders(folders: &[&str]) -> Self {
+        let mut shop = Self::new();
+        shop.arrange(|view, cb| {
+            for folder in folders {
+                view.create_folder(cb, path(folder)).unwrap();
+            }
+        });
+        shop.bring_to_tall();
+        shop
+    }
+
+    /// What the one item of the review says, with its group.
+    fn told(&self) -> (String, About, String) {
+        let review = self.review();
+        let item = only(&review);
+        assert!(!item.needs_choice());
+        (review.groups[0].name.clone(), item.about, item.text)
+    }
+}
+
+fn path(path: &str) -> Path {
+    Path::new(path.into()).unwrap()
+}
+
+fn inside(folder: &str) -> FolderPath {
+    FolderPath::Path(path(folder))
+}
+
+#[test]
+fn a_document_both_branches_renamed_or_moved_tells_what_holds() {
+    let mut shop = Workshop::new();
+    shop.rename_bracket("Arm");
+    shop.on_tall(|shop| {
+        shop.rename_bracket("Foot");
+        shop.rename_bracket("Leg");
+    });
+    let text = "Both branches renamed Bracket. The result names it Leg.";
+    assert_eq!(shop.told(), ("/Leg".into(), About::Renamed, text.into()));
+
+    let mut shop = Workshop::with_folders(&["/Frames", "/Metal", "/Metal/Bent"]);
+    shop.move_bracket(inside("/Frames"));
+    shop.on_tall(|shop| shop.move_bracket(inside("/Metal/Bent")));
+    let text = "Both branches moved Bracket. The result has it in Metal / Bent.";
+    let bent = "/Metal/Bent/Bracket".into();
+    assert_eq!(shop.told(), (bent, About::Folder, text.into()));
+
+    // Another name on one branch and another folder on the other both hold.
+    let mut shop = Workshop::with_folders(&["/Frames"]);
+    shop.rename_bracket("Arm");
+    shop.on_tall(|shop| shop.move_bracket(inside("/Frames")));
+    assert_eq!(shop.review(), Review::default());
+
+    let mut shop = Workshop::with_folders(&["/Frames"]);
+    shop.rename_bracket("Arm");
+    shop.move_bracket(inside("/Frames"));
+    shop.on_tall(|shop| {
+        shop.rename_bracket("Arm");
+        shop.move_bracket(inside("/Frames"));
+    });
+    assert_eq!(shop.review(), Review::default());
+}
+
+#[test]
+fn a_document_put_back_at_the_top_level_says_so() {
+    let mut shop = Workshop::with_folders(&["/Frames", "/Metal"]);
+    shop.move_bracket(inside("/Metal"));
+    shop.bring_to_tall();
+    shop.move_bracket(inside("/Frames"));
+    shop.on_tall(|shop| shop.move_bracket(FolderPath::Root));
+    let text = "Both branches moved Bracket. The result has it at the top level.";
+    let top = "/Bracket".into();
+    assert_eq!(shop.told(), (top, About::Folder, text.into()));
+}
+
+#[test]
+fn a_folder_both_branches_renamed_or_moved_tells_what_holds() {
+    let case = |main: &str, tall: &str| {
+        let mut shop = Workshop::with_folders(&["/Frames", "/Metal", "/Wood"]);
+        shop.move_folder("/Frames", main);
+        shop.on_tall(|shop| shop.move_folder("/Frames", tall));
+        shop.told()
+    };
+    let text = "Both branches renamed Frames. The result names it Bars.";
+    let expected = |about, text: &str| (String::new(), about, text.to_string());
+    assert_eq!(case("/Beams", "/Bars"), expected(About::Renamed, text));
+    let text = "Both branches moved Frames. The result has it in Wood.";
+    let moved = case("/Metal/Frames", "/Wood/Frames");
+    assert_eq!(moved, expected(About::Folder, text));
+    let text = "Both branches renamed or moved Frames. The result has it as Wood / Frames.";
+    let mixed = case("/Beams", "/Wood/Frames");
+    assert_eq!(mixed, expected(About::Folder, text));
+
+    let mut shop = Workshop::with_folders(&["/Frames"]);
+    shop.move_folder("/Frames", "/Beams");
+    shop.on_tall(|shop| {
+        shop.move_folder("/Frames", "/Bars");
+        shop.move_folder("/Bars", "/Beams");
+    });
+    assert_eq!(shop.review(), Review::default());
 }

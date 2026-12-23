@@ -17,7 +17,7 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use uuid::Uuid;
 
-fn changes(entry: &LogEntry) -> &[Change] {
+pub fn changes(entry: &LogEntry) -> &[Change] {
     match entry.payload() {
         LogPayload::Changes(changes) => changes,
         _ => &[],
@@ -366,7 +366,7 @@ pub fn reported(states: &States, reg: &ModuleRegistry) -> (Vec<Item>, Vec<Item>)
     (items, folders)
 }
 
-const fn folder_item(name: String, text: String) -> Item {
+pub const fn folder_item(name: String, text: String) -> Item {
     Item {
         data: None,
         object: None,

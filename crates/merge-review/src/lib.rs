@@ -13,6 +13,7 @@
 
 mod findings;
 mod lost;
+mod places;
 mod states;
 
 pub use findings::Builds;
@@ -79,11 +80,12 @@ pub enum About {
     RepairedPick,
     /// A step, a placement or a joint that fails though it built on both branches.
     Error,
-    /// A parameter both branches renamed.
+    /// A parameter, a document or a folder both branches renamed.
     Renamed,
     /// A document or a parameter that got a number after its name, as another one has the name.
     Numbered,
-    /// A document or a folder that moved or went as the other branch deleted or moved a folder.
+    /// A document or a folder both branches moved, or one that moved or went as the other branch
+    /// deleted or moved a folder.
     Folder,
     /// Assemblies that place each other.
     Loop,
@@ -220,8 +222,10 @@ pub fn review_merge(
     });
     items.extend(renamed.into_iter().map(|(item, _)| item));
     items.extend(lost);
-    let (numbered, folders) = lost::reported(&states, reg);
+    let (numbered, mut folders) = lost::reported(&states, reg);
     items.extend(numbered);
+    items.extend(places::documents(&states));
+    folders.extend(places::folders(&states));
     if let Some(builds) = builds {
         items.extend(findings::only_in_result(&states, builds, reg));
     }
