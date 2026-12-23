@@ -151,10 +151,15 @@ open with its values, and Accept writes only what was changed in it.
   those that followed it, or at the end when none is left, and in any case
   after the nearest step left of those before it. The rollback bar stays where
   it is. Cancel leaves the step deleted.
-- Accept adds the deleted step as the part last held it and then makes the
-  edits of the dialog to it, as one entry. So what others changed before they
-  deleted it stays, and the edits stay when the deletion turns out undone, or
-  when two people both accept their dialog of the step.
+- Accept adds the deleted step as it was right before its deletion and then
+  makes the edits of the dialog to it, as one entry. So what others changed
+  before they deleted it stays, also when the change and the deletion arrive
+  together, as after working offline. The step is read from the project's
+  history once, when the dialog finds it gone. The edits stay when the
+  deletion turns out undone, or when two people both accept their dialog of
+  the step. One case is lost: a number typed as an expression goes back to
+  that text when the other person, unseen, typed something else for it after
+  undoing the deletion or in their own Accept.
 - A joint or placed part that was deleted does the same with "What this
   dialog edited was deleted since. Accept adds it again as a new one." It goes
   to the end of its list. The joints that went with a placed part stay gone.
