@@ -1,4 +1,4 @@
-//! A project this build saves holds both modules at version 3, a build that registers them at an
+//! A project this build saves holds both modules at version 4, a build that registers them at an
 //! earlier version (`docs/specs/saved-format.md` section 2) refuses it as saved by a newer
 //! `CADara`, and a project saved at version 1 opens.
 
@@ -79,16 +79,16 @@ fn baseline(name: &str) -> Vec<u8> {
 }
 
 #[test]
-fn a_new_project_holds_both_modules_at_version_3() {
+fn a_new_project_holds_both_modules_at_version_4() {
     let modules = modules_of(&saved_project());
-    assert_eq!(modules[ModelingModule::uuid().to_string()], 3);
-    assert_eq!(modules[AssemblyModule::uuid().to_string()], 3);
+    assert_eq!(modules[ModelingModule::uuid().to_string()], 4);
+    assert_eq!(modules[AssemblyModule::uuid().to_string()], 4);
 }
 
 #[test]
 fn a_build_before_a_bump_refuses_a_new_project() {
     let saved = saved_project();
-    for earlier in [registry_at::<1>(), registry_at::<2>()] {
+    for earlier in [registry_at::<1>(), registry_at::<2>(), registry_at::<3>()] {
         let error = Project::from_bytes(&saved, &earlier)
             .expect_err("earlier builds refuse files of later module versions");
         assert_eq!(
@@ -99,7 +99,7 @@ fn a_build_before_a_bump_refuses_a_new_project() {
 }
 
 #[test]
-fn a_project_saved_at_version_1_opens_and_saves_at_version_3() {
+fn a_project_saved_at_version_1_opens_and_saves_at_version_4() {
     let old = baseline("example-desk-lamp");
     let modeling = ModelingModule::uuid().to_string();
     let assembly = AssemblyModule::uuid().to_string();
@@ -109,6 +109,6 @@ fn a_project_saved_at_version_1_opens_and_saves_at_version_3() {
     let project = Project::from_bytes(&old, &reg).expect("a version 1 project opens");
     project.create_view(&reg).expect("it replays");
     let resaved = project.to_bytes(&reg).expect("it saves");
-    assert_eq!(modules_of(&resaved)[&modeling], 3);
-    assert_eq!(modules_of(&resaved)[&assembly], 3);
+    assert_eq!(modules_of(&resaved)[&modeling], 4);
+    assert_eq!(modules_of(&resaved)[&assembly], 4);
 }

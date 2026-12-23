@@ -105,7 +105,7 @@ impl PersistentData {
     }
 
     /// Whether `to` can take the place of parameter `from`, `false` when the expressions of the
-    /// document would grow past [`crate::expression::MAX_REPLACED_TEXT`], which leaves it as it is.
+    /// document would grow past what [`crate::expression::may_replace`] allows, which leaves it as it is.
     #[must_use]
     pub fn may_replace_parameter(&self, from: &str, to: &str) -> bool {
         let parameters = self.parameters.iter().map(|p| &p.expression);
@@ -232,6 +232,14 @@ fn resolve_input(
 }
 
 impl Step {
+    /// Whether `to` can take the place of parameter `from` in the expressions of the step, see
+    /// [`crate::expression::may_replace`].
+    #[must_use]
+    pub fn may_replace_parameter(&self, from: &str, to: &str) -> bool {
+        let texts = self.expressions.iter().map(|(_, e)| e.text.as_str());
+        crate::expression::may_replace(texts, from, to)
+    }
+
     /// The step with the values of the expressions that evaluate, and the first that does not.
     pub(crate) fn resolved(&self, parameters: &Values<'_>) -> (Cow<'_, Self>, Option<InputError>) {
         let mut resolved = Cow::Borrowed(self);

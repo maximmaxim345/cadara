@@ -4,12 +4,14 @@ use crate::build::BuiltAssembly;
 use crate::joint::{Joint, JointChange};
 use crate::number::{Expressions, Number, Numbered};
 use modeling_module::body::BodyId;
-use modeling_module::expression::{self, Expression, Parameter, ParameterOverrides, Values};
+use modeling_module::expression::{
+    self, check_name, Expression, Parameter, ParameterOverrides, Values,
+};
 use modeling_module::number::Unit;
 use modeling_module::occurrence::{isometry, placement};
 use modeling_module::parameters::Parameters;
 use modeling_module::placement::Placement;
-use module::DataSection;
+use module::{CheckError, DataSection};
 use project::DataId;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -232,7 +234,7 @@ impl Assembly {
     }
 
     /// Whether `to` can take the place of parameter `from`, `false` when the expressions of the
-    /// assembly would grow past [`expression::MAX_REPLACED_TEXT`], which leaves it as it is.
+    /// assembly would grow past what [`expression::may_replace`] allows, which leaves it as it is.
     #[must_use]
     pub fn may_replace_parameter(&self, from: &str, to: &str) -> bool {
         let numbers = (self.instances.iter().map(|i| &i.expressions))
@@ -376,6 +378,18 @@ impl DataSection for Assembly {
             joint.sync(&values);
         }
     }
+
+    fn check(args: &Self::Args) -> Result<(), CheckError> {
+        match args {
+            AssemblyTransaction::SetParameter(parameter) => check_name(&parameter.name),
+            AssemblyTransaction::RenameParameter { to, .. } => check_name(to),
+            AssemblyTransaction::DeleteParameter { value, .. } => {
+                value.as_deref().map_or(Ok(()), check_name)
+            }
+            _ => Ok(()),
+        }
+    }
+
     fn undo_history_name(args: &Self::Args) -> String {
         match args {
             AssemblyTransaction::AddInstance(instance) if !instance.name.is_empty() => {

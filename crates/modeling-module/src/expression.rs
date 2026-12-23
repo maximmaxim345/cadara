@@ -14,6 +14,7 @@ mod values;
 pub use values::Values;
 
 use crate::number::Unit;
+use project::MAX_TEXT;
 use serde::{Deserialize, Serialize};
 use sketch_solver::math;
 use std::borrow::Cow;
@@ -27,6 +28,14 @@ pub const MAX_NESTING: usize = 256;
 /// The most bytes the expressions of a document may grow to together when a parameter is renamed
 /// or replaced by its value.
 pub const MAX_REPLACED_TEXT: usize = 4 << 20;
+
+/// The most bytes the name of a parameter, or the value put where a deleted one was used, takes
+/// in a change of another peer, since every use of it grows by as much.
+pub const MAX_NAME: usize = 1 << 10;
+
+/// The bytes past [`MAX_NAME`] a peer still takes, for the number [`next_name`] puts behind a
+/// name that is taken.
+const COUNTED: usize = 32;
 
 /// The length unit a document shows and reads plain numbers in.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -504,8 +513,22 @@ pub fn replace_names<'a>(text: &str, now: impl Fn(&str) -> Option<Cow<'a, str>>)
     out
 }
 
-/// Whether `texts` keep within [`MAX_REPLACED_TEXT`] with `to` in place of parameter `from`,
-/// or at least don't grow.
+/// Refuses `text`, which stands wherever a parameter is used, past [`MAX_NAME`] and the number a
+/// merge may add.
+///
+/// # Errors
+/// Returns why it is refused.
+pub const fn check_name(text: &str) -> Result<(), module::CheckError> {
+    if text.len() > MAX_NAME + COUNTED {
+        return Err(module::CheckError(
+            "The name or value of a parameter is too long.",
+        ));
+    }
+    Ok(())
+}
+
+/// Whether `texts` keep within [`MAX_REPLACED_TEXT`] together and [`MAX_TEXT`] each with `to` in
+/// place of parameter `from`, or at least don't grow.
 #[must_use]
 pub fn may_replace<'a>(texts: impl IntoIterator<Item = &'a str>, from: &str, to: &str) -> bool {
     let (mut before, mut after) = (0_usize, 0_usize);
@@ -515,10 +538,13 @@ pub fn may_replace<'a>(texts: impl IntoIterator<Item = &'a str>, from: &str, to:
             .iter()
             .filter(|(token, _)| matches!(token, Token::Name(name) if name == from))
             .count();
+        let replaced =
+            (text.len() - uses * from.len()).saturating_add(uses.saturating_mul(to.len()));
+        if replaced > MAX_TEXT.max(text.len()) {
+            return false;
+        }
         before = before.saturating_add(text.len());
-        after = after
-            .saturating_add(text.len() - uses * from.len())
-            .saturating_add(uses.saturating_mul(to.len()));
+        after = after.saturating_add(replaced);
     }
     after <= MAX_REPLACED_TEXT.max(before)
 }

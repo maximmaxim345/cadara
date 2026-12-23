@@ -8,6 +8,7 @@ use modeling_module::expression::{
 use modeling_module::number::Unit;
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
 use module::DataSection;
+use project::MAX_TEXT;
 
 fn count(text: String) -> Result<f64, ExpressionError> {
     Expression::new(text, Units::default()).evaluate(Unit::Count, &[])
@@ -142,11 +143,11 @@ fn parentheses_nest_up_to_a_limit_and_signs_have_none() {
 
 #[test]
 fn a_rename_or_delete_that_makes_the_text_too_long_leaves_the_part_as_it_was() {
-    let uses = 50_000;
-    let before = with(vec![
-        Parameter::new("a", "1"),
-        Parameter::new("b", vec!["a"; uses].join("+")),
-    ]);
+    let (readers, uses) = (1_000, 50_000);
+    let text = vec!["a"; uses / readers].join("+");
+    let mut parameters = vec![Parameter::new("a", "1")];
+    parameters.extend((0..readers).map(|i| Parameter::new(format!("b{i}"), text.clone())));
+    let before = with(parameters);
     let long = "x".repeat(MAX_REPLACED_TEXT / uses);
     assert!(!before.may_replace_parameter("a", &long));
     let changes = [
@@ -175,6 +176,25 @@ fn a_rename_or_delete_that_makes_the_text_too_long_leaves_the_part_as_it_was() {
     });
     assert!(data.parameters().iter().any(|p| p.name == fits));
     assert!(text_of(&data) > MAX_REPLACED_TEXT / 2 && text_of(&data) <= MAX_REPLACED_TEXT);
+}
+
+#[test]
+fn a_rename_that_makes_one_text_too_long_leaves_the_part_as_it_was() {
+    let before = with(vec![
+        Parameter::new("a", "1"),
+        Parameter::new("b", vec!["a"; 1_000].join("+")),
+    ]);
+    // 999 signs between the uses.
+    let fits = "x".repeat((MAX_TEXT - 999) / 1_000);
+    for (name, renamed) in [(fits.clone() + "x", false), (fits, true)] {
+        assert_eq!(before.may_replace_parameter("a", &name), renamed);
+        let mut data = before.clone();
+        data.apply(ModelingTransaction::RenameParameter {
+            from: "a".into(),
+            to: name,
+        });
+        assert_eq!(data != before, renamed);
+    }
 }
 
 #[test]

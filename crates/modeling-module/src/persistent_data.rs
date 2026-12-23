@@ -1,5 +1,5 @@
 use crate::body::BodyId;
-use crate::expression::{Expression, Units};
+use crate::expression::{check_name, Expression, Units};
 use crate::number::{Input, Number};
 use crate::operation::{
     chamfer::ChamferTarget, coil::CoilChange, fillet::FilletTarget, hole::HoleChange,
@@ -7,7 +7,7 @@ use crate::operation::{
 };
 use crate::parameters::Parameters;
 use crate::topo::name::TopoName;
-use module::DataSection;
+use module::{CheckError, DataSection};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -403,6 +403,17 @@ impl DataSection for PersistentData {
                     step.apply_edit(edit);
                 }
             }
+        }
+    }
+
+    fn check(args: &Self::Args) -> Result<(), CheckError> {
+        match args {
+            ModelingTransaction::SetParameter(parameter) => check_name(&parameter.name),
+            ModelingTransaction::RenameParameter { to, .. } => check_name(to),
+            ModelingTransaction::DeleteParameter { value, .. } => {
+                value.as_deref().map_or(Ok(()), check_name)
+            }
+            _ => Ok(()),
         }
     }
 
