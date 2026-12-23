@@ -170,6 +170,23 @@ fn a_bolt_joined_by_hand_keeps_its_hole() {
     assert_eq!(dumped(&harness, "copy").len(), 2);
 }
 
+#[test]
+fn a_second_pattern_leaves_the_filled_holes_alone() {
+    let mut harness = joined();
+    harness.msg("fillholes");
+    harness.msg("editpattern:0");
+    assert!(harness.ui_text("4 holes, 3 copies").is_some(), "its own");
+    harness.msg("cancel");
+
+    harness.msg("part:1");
+    harness.msg("pattern");
+    let line = "4 holes, 0 copies, 3 filled already";
+    assert!(harness.ui_text(line).is_none(), "opens on Linear");
+    harness.msg("ptype:holes");
+    assert!(harness.ui_text(line).is_some());
+    assert_eq!(dumped(&harness, "copy").len(), 3);
+}
+
 /// Two bolts selected together: the second stays in its hole, which counts as filled.
 #[test]
 fn two_joined_bolts_fill_the_holes_left_once() {
