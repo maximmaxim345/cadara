@@ -1,4 +1,5 @@
-//! Joints on an edge whose sketch line was deleted and drawn again since.
+//! Joints on an edge whose sketch line was deleted and drawn again since, or whose face was
+//! extruded.
 #![cfg(debug_driver)]
 
 use assembly_module::AssemblyModule;
@@ -170,4 +171,76 @@ fn the_other_face_of_a_repaired_edge_can_be_chosen() {
         "{}",
         second_snap(&tabs)
     );
+}
+
+/// The plate with a hole of 8 mm through its middle and a pin of 8 mm, 20 mm long, joined by its
+/// lower end to the hole's end at `height`, clicked on the plate in `view`, with the data of the
+/// plate and of the assembly.
+fn pinned(height: f64, view: &str) -> (WorkspaceHarness, DataId, DataId) {
+    let mut tabs = WorkspaceHarness::part();
+    let base = tabs.data();
+    plate(&mut tabs, 10.0);
+    for step in ["view:iso", "fit", "add:hole", "field:centers"] {
+        tabs.msg(step);
+    }
+    tabs.click_world([0.0, 0.0, 10.0]);
+    for step in ["value:diameter=8", "hextent:all", "accept"] {
+        tabs.msg(step);
+    }
+    tabs.create_tab(PART, "/Pin");
+    for step in ["add:sketch", "plane:xy", "tool:circle"] {
+        tabs.msg(step);
+    }
+    tabs.click_sketch(0.0, 0.0);
+    tabs.click_sketch(4.0, 0.0);
+    for step in ["finish", "add:extrude", "value:20", "accept"] {
+        tabs.msg(step);
+    }
+    let assembly = tabs.create_tab(ASSEMBLY, "/Seat");
+    // The documents count by name: Pin, Seat, Untitled 1.
+    for source in ["insertsrc:2", "insertsrc:0"] {
+        tabs.msg(source);
+        tabs.msg("accept");
+    }
+    for step in ["view:iso", "fit", "joint"] {
+        tabs.msg(step);
+    }
+    tabs.click_world([56.83, -2.83, 4.0]);
+    tabs.msg(view);
+    tabs.msg("fit");
+    tabs.click_world([3.5, 2.5, height]);
+    tabs.msg("accept");
+    (tabs, base, assembly)
+}
+
+/// Draws the face of the plate on screen at `height` out by 5 mm, clicked in `view`.
+fn raise(part: &mut WorkspaceHarness, height: f64, view: &str) {
+    part.msg(view);
+    part.msg("fit");
+    part.click_world([20.0, 10.0, height]);
+    for step in ["add:extrude", "value:5", "accept"] {
+        part.msg(step);
+    }
+}
+
+#[test]
+fn a_pin_keeps_its_end_of_a_hole_when_the_plate_is_extruded_on_both_sides() {
+    for (height, view, after) in [(10.0, "view:iso", 15.0), (0.0, "view:bottom", -5.0)] {
+        let (mut tabs, base, assembly) = pinned(height, view);
+        let assert_at = |tabs: &WorkspaceHarness, height: f64| {
+            let snap = second_snap(tabs);
+            let end = snap.starts_with("cylinder end on Untitled 1 ");
+            assert!(end && snap.contains(&format!(", {height}) x=")), "{snap}");
+        };
+        assert_at(&tabs, height);
+        tabs.show_tab_of(base);
+        raise(&mut tabs, 10.0, "view:iso");
+        raise(&mut tabs, 0.0, "view:bottom");
+        tabs.show_tab_of(assembly);
+        assert_at(&tabs, after);
+        tabs.msg("editjoint:0");
+        let warning = "warning: Snap 2 was found by its position, check it.";
+        let status = dumped(&tabs, "status");
+        assert!(status.iter().any(|l| l == warning), "{status:?}");
+    }
 }
