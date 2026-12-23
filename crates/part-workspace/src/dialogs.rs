@@ -27,7 +27,7 @@ use modeling_module::operation::{
 };
 use modeling_module::persistent_data::Step;
 use modeling_module::session_data::SessionChange;
-use modeling_module::step_error::{SketchError, WalkError};
+use modeling_module::step_error::{SketchError, StepError, WalkError};
 use modeling_module::tool::extrude::{self, ExtrudeInput};
 use modeling_module::tool::hole::{self, HoleInput};
 use modeling_module::topo::name::TopoName;
@@ -88,6 +88,35 @@ impl PartWorkspace {
             .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.named = name);
     }
 
+    /// The line about the edges and points projected into the sketch `step` that `lost` says are gone.
+    fn lost_projections(
+        cx: &ViewCx<'_>,
+        step: &Step,
+        lost: &[&StepError],
+    ) -> Option<icara::StatusLine<'static, Message>> {
+        let first = lost.first()?;
+        let entities: Vec<_> = lost
+            .iter()
+            .filter_map(|e| match e.error {
+                WalkError::Sketch(SketchError::MissingProjection { entity }) => Some(entity),
+                _ => None,
+            })
+            .collect();
+        let text = match entities.len() {
+            1 => first.to_string(),
+            n => format!(
+                "{n} projected edges or points are no longer in the model. Delete them from the sketch, or project others."
+            ),
+        };
+        let editing = Self::active_sketch(cx).is_some_and(|(id, _)| id == step.id);
+        Some(icara::StatusLine::error(text).action(
+            "Delete",
+            editing.then_some(Message::Sketch(SketchMessage::DeleteLostProjections(
+                entities,
+            ))),
+        ))
+    }
+
     /// The errors, warnings and draft notice of [`Self::step_status`], without the errors `hidden` takes.
     pub(crate) fn status_lines(
         &self,
@@ -117,28 +146,7 @@ impl PartWorkspace {
         if let Some(first) = suppressed.first() {
             lines.push(icara::StatusLine::error(first.to_string()));
         }
-        if let Some(first) = lost.first() {
-            let entities: Vec<_> = lost
-                .iter()
-                .filter_map(|e| match e.error {
-                    WalkError::Sketch(SketchError::MissingProjection { entity }) => Some(entity),
-                    _ => None,
-                })
-                .collect();
-            let text = match entities.len() {
-                1 => first.to_string(),
-                n => format!(
-                    "{n} projected edges or points are no longer in the model. Delete them from the sketch, or project others."
-                ),
-            };
-            let editing = Self::active_sketch(cx).is_some_and(|(id, _)| id == step.id);
-            lines.push(icara::StatusLine::error(text).action(
-                "Delete",
-                editing.then_some(Message::Sketch(SketchMessage::DeleteLostProjections(
-                    entities,
-                ))),
-            ));
-        }
+        lines.extend(Self::lost_projections(cx, step, &lost));
         for error in errors {
             let line = match self.failed_input(cx, &error.error, step) {
                 Some((label, repair)) => icara::StatusLine::error(format!("{label}: {error}"))
