@@ -1162,7 +1162,7 @@ impl App {
         match side.filter(|_| open) {
             Some(side) => {
                 let top = if phone { 0.0 } else { HEADER_HEIGHT + 1.0 };
-                crate::document_page::drawer(page, top, side, buttons)
+                crate::document_page::drawer(page, top, side, buttons, None)
             }
             None => buttons,
         }

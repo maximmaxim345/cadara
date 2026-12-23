@@ -998,3 +998,37 @@ fn the_card_of_a_phone_opens_beside_the_part_once_a_sheet_closed() {
         }
     }
 }
+
+#[test]
+fn the_card_stays_in_sight_over_the_open_drawer_of_a_phone() {
+    let _serial = serial();
+    for size in [PHONE, (360.0, 640.0), (844.0, 390.0)] {
+        let mut player = Player::started(size);
+        player.make_plate([60.0, 30.0]);
+        player.shell.msg("lesson:fold");
+        player.shell.settle_page();
+        let step = player.shell.lesson_text().expect("a card shows");
+        player.shell.msg("drawer");
+        player.shell.settle_page();
+        assert!(player.shell.panels_shown(), "the drawer is open");
+        let card = player.shell.lesson_card().expect("the card shows");
+        let window = iced::Rectangle::with_size(iced::Size::new(size.0, size.1));
+        assert!(card.is_within(&window), "{card:?} is in sight at {size:?}");
+        let row = player.shell.text_bounds("Sketch 1").expect("a row");
+        assert!(card.intersection(&row).is_none(), "{card:?} {row:?}");
+        assert!(player.shell.text_bounds("Skip").is_some(), "it is open");
+        let within = player.shell.lesson_text().expect("a card shows");
+        assert!(
+            step.ends_with(&within),
+            "{within} is the step's text of {step}"
+        );
+
+        player.shell.page_tap(row.center());
+        player.shell.settle_page();
+        assert!(player.shell.lesson_card().is_some(), "a tap keeps it");
+        player.shell.msg("drawer");
+        player.shell.settle_page();
+        let folded = player.shell.lesson_card().expect("the line shows");
+        assert!(folded.height < 60.0, "it is as it was before: {folded:?}");
+    }
+}

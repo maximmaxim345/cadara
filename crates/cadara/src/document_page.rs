@@ -336,7 +336,7 @@ impl App {
                 } else {
                     buttons(false)
                 };
-                drawer(page, top, side.into(), kept)
+                drawer(page, top, side.into(), kept, self.lesson_in_drawer(page))
             });
             let lifted =
                 (page.panels && lift_buttons).then(|| drawer_buttons(page, top, buttons(true)));
@@ -411,12 +411,14 @@ fn map(element: iced::Element<'_, WorkspaceMessage>) -> iced::Element<'_, Messag
     element.map(Message::Workspace)
 }
 
-/// The side panels as a drawer over the dimmed view `top` px down.
+/// The side panels as a drawer over the dimmed view `top` px down, with a `card` under their
+/// lists, on a phone held sideways beside them.
 pub fn drawer<'a>(
     page: Page,
     top: f32,
     side: iced::Element<'a, Message>,
     buttons: iced::Element<'a, Message>,
+    card: Option<iced::Element<'a, Message>>,
 ) -> iced::Element<'a, Message> {
     let below_header = iced::Padding {
         top,
@@ -431,10 +433,18 @@ pub fn drawer<'a>(
         )
         .on_press(Message::CloseDrawer),
     );
+    let (under, beside) = if page.landscape {
+        (None, card)
+    } else {
+        (card, None)
+    };
+    let lists =
+        iced::widget::scrollable(container(side).id(icara::USER_NAMES).padding(FLOAT_MARGIN));
     let panels = shield(icara::swipe_left(
-        container(iced::widget::scrollable(
-            container(side).id(icara::USER_NAMES).padding(FLOAT_MARGIN),
-        ))
+        container(
+            column![container(lists).height(Fill)]
+                .push(under.map(|card| container(card).padding(FLOAT_MARGIN))),
+        )
         .style(icara::floating::drawer_style)
         .width(page.drawer_width())
         .height(Fill),
@@ -444,6 +454,13 @@ pub fn drawer<'a>(
         container(scrim).padding(below_header),
         container(panels).padding(below_header),
         drawer_buttons(page, top, buttons),
+        beside.map(|card| {
+            container(card).padding(iced::Padding {
+                top: top + FLOAT_MARGIN,
+                left: page.drawer_width() + FLOAT_MARGIN,
+                ..iced::Padding::ZERO
+            })
+        }),
     ]
     .into()
 }

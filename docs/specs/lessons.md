@@ -145,8 +145,12 @@ The knob, which starts with an upright sketch and half the outline:
   on its title folds it again. So does a sheet that opens, which leaves the
   part no room beside the card.
 - It never covers a dialog, the suggestion bar, a sheet or the view cube.
-  Where little height is left its text scrolls. Menus, the drawer and the
-  tool gallery draw above it.
+  Where little height is left its text scrolls. Menus and the tool gallery
+  draw above it, and so does the drawer on a tablet.
+- On a phone the open drawer would cover it, though a step may ask to look
+  through its lists. There the card lies open under the lists, and with the
+  phone held sideways beside them. The lists keep at least half of the
+  drawer. Once the drawer closes the card is as it was before.
 - The card counts as covered for framing (`framing.md`), so a part is
   framed beside it. In a sketch it doesn't, so it never moves the drawing.
 - On a phone the view leaves the room of the open card free once a sheet

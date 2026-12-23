@@ -462,6 +462,11 @@ pub(super) fn shown_text(shown: &Shown, page: Page, named: bool) -> Option<Strin
     Some(lines.collect::<Vec<_>>().join("\n"))
 }
 
+/// Whether the card lies in or beside the open drawer, which on a phone would cover its corner.
+fn lies_in_drawer(page: Page) -> bool {
+    page.class == SizeClass::Phone && page.panels
+}
+
 impl App {
     /// The document `page` with a ring around the control the lesson names, once asked for.
     pub(crate) fn with_ring<'a>(&'a self, page: Element<'a, Message>) -> Element<'a, Message> {
@@ -479,6 +484,30 @@ impl App {
         })
     }
 
+    /// The open card for the drawer of a phone, whose lists the step may ask to look through.
+    pub(crate) fn lesson_in_drawer(&self, page: Page) -> Option<Element<'_, Message>> {
+        let shown = self
+            .lessons
+            .shown
+            .as_ref()
+            .filter(|_| lies_in_drawer(page))?;
+        let named = self.lessons.control.is_some();
+        let card =
+            Said::of(shown, page, named).map_or_else(offer, |said| short(&said, false, named));
+        let margins = 2.0 * FLOAT_MARGIN;
+        let width = if page.landscape {
+            (page.window.width - page.drawer_width() - margins).min(WIDTH)
+        } else {
+            page.drawer_width() - margins
+        };
+        // The lists keep at least half of the drawer.
+        let card = container(card)
+            .id(CARD_ID)
+            .width(width)
+            .max_height(page.window.height / 2.0);
+        Some(icara::shield(card))
+    }
+
     /// The card in its corner of the document page, under every dialog and menu. It ends above
     /// the open `dialog` and `above_bar`, the room of the suggestion bar at the window's bottom.
     pub(crate) fn lesson_layer(
@@ -487,7 +516,11 @@ impl App {
         dialog: Option<DialogPlace>,
         above_bar: f32,
     ) -> Option<Element<'_, Message>> {
-        let shown = self.lessons.shown.as_ref()?;
+        let shown = self
+            .lessons
+            .shown
+            .as_ref()
+            .filter(|_| !lies_in_drawer(page))?;
         let sheet = match dialog {
             Some(DialogPlace::Bottom { .. }) => self.sheet.inputs(page) + SHEET_FRAME,
             _ => 0.0,
