@@ -29,6 +29,7 @@ const LARGE: &[&str] = &[
     "assembly",
     "book",
     "collection",
+    "hinge",
     "key-tag",
     "knob",
     "part",

@@ -156,6 +156,8 @@ pub enum Icon {
     WallPlate,
     /// A turned part from the side, for the lesson on Revolve.
     Knob,
+    /// Two leaves on one axis, for the lesson on joints.
+    Hinge,
     ChevronDown,
     ChevronUp,
     ChevronRight,
@@ -270,6 +272,7 @@ impl Icon {
             Self::ShelfBracket => outlines::SHELF_BRACKET,
             Self::WallPlate => outlines::WALL_PLATE,
             Self::Knob => outlines::KNOB,
+            Self::Hinge => outlines::HINGE,
             Self::ChevronDown | Self::ChevronUp => outlines::CHEVRON_DOWN,
             Self::ChevronRight => outlines::CHEVRON_RIGHT,
             Self::Panels => outlines::PANELS,
