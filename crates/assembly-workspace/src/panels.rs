@@ -68,6 +68,13 @@ impl AssemblyWorkspace {
         part.filter(|id| instances.iter().any(|i| i.id == *id))
     }
 
+    /// The one instance selected as a whole, which Delete removes, not that of a selected face.
+    pub(crate) fn deletable_instance(cx: &ViewCx<'_>) -> Option<Uuid> {
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
+        Self::selected_instance(cx)
+            .filter(|_| Self::draft(cx).is_none() && state.view.selected_parts.len() == 1)
+    }
+
     /// The joint whose row a press selected, until a press outside the rows, a view selection or its deletion.
     pub(crate) fn selected_joint(&self, cx: &ViewCx<'_>) -> Option<Uuid> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;

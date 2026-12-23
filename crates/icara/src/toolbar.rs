@@ -76,6 +76,8 @@ pub struct Tool<Message> {
     pub search_entries: Vec<MenuItem<Message>>,
     /// Drawn as it is but taking no press or hover, like a tool under a dialog.
     pub inert: bool,
+    /// Listed by the tool gallery and the tool search only, with no toolbar button.
+    pub gallery_only: bool,
 }
 
 impl<Message> Tool<Message> {
@@ -103,6 +105,7 @@ impl<Message> Tool<Message> {
             search_names: &[],
             search_entries: Vec::new(),
             inert: false,
+            gallery_only: false,
         }
     }
 
@@ -149,6 +152,12 @@ impl<Message> Tool<Message> {
     }
 
     #[must_use]
+    pub const fn gallery_only(mut self) -> Self {
+        self.gallery_only = true;
+        self
+    }
+
+    #[must_use]
     pub const fn search_names(mut self, names: &'static [&'static str]) -> Self {
         self.search_names = names;
         self
@@ -180,6 +189,7 @@ impl<Message> Tool<Message> {
                 .map(|item| item.map(&f))
                 .collect(),
             inert: self.inert,
+            gallery_only: self.gallery_only,
         }
     }
 }

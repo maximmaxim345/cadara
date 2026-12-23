@@ -820,7 +820,11 @@ switcher next to the panel button, on the Projects page too (5.6).
   them and the whole reason on a press, the armed tool's tile draws armed
   and a pressed one pressed (Select while no tool is armed), a tap on the
   armed one disarms the tool like its toolbar button, and
-  `Complete` ones are marked with a dot. On Compact and Phone the gallery
+  `Complete` ones are marked with a dot. An Assembly's `Delete`, the last
+  tool of its Assemble group, is in the gallery and the search only
+  (`Tool::gallery_only`): it deletes the selected part or joint like the
+  row menu, asking first when joints go with the part, and is greyed with
+  "Select a part or a joint to delete it" while neither is selected. On Compact and Phone the gallery
   is a bottom sheet of one height, also while its field lists tools, on
   Wide and Medium a panel under `All tools` or above the suggestion bar.
 - Sketch mode follows the same rule with the sketch tools (Line,
@@ -887,7 +891,7 @@ switcher next to the panel button, on the Projects page too (5.6).
   - Assembly: New part by new component, create part. Insert by insert
     component, place, add part, instance. Joint by mate, constraint,
     connect. Move by transform, translate, rotate. Ground by fix, anchor,
-    lock.
+    lock. Delete by remove.
   - Part and Assembly: Section by cross section, clipping. Measure by
     distance, ruler. Export by step, stl, 3mf, save as, download.
 - Rows only the search lists (`Tool::search_entries`) open a tool another

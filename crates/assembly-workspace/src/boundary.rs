@@ -849,6 +849,10 @@ impl AssemblyWorkspace {
                     (DraftOrigin::Edit { .. }, DraftItem::Instance(_))
                 )
         });
+        let delete = self
+            .selected_joint(cx)
+            .map(RowMessage::DeleteJoint)
+            .or_else(|| Self::deletable_instance(cx).map(RowMessage::Delete));
         let assemble = icara::ToolGroup::new(
             "Assemble",
             vec![
@@ -932,6 +936,28 @@ impl AssemblyWorkspace {
                 } else {
                     icara::Fit::Invalid
                 }),
+                Tool::new(
+                    icara::Icon::Delete,
+                    "Delete",
+                    false,
+                    delete.clone().map(Message::Row),
+                )
+                .search_names(&["remove"])
+                .tip(if !free {
+                    busy_tip
+                } else if several {
+                    Some("Select one part to delete it")
+                } else {
+                    delete
+                        .is_none()
+                        .then_some("Select a part or a joint to delete it")
+                })
+                .fit(if delete.is_some() {
+                    icara::Fit::Complete
+                } else {
+                    icara::Fit::Invalid
+                })
+                .gallery_only(),
             ],
         );
         let inspect = icara::ToolGroup::new(

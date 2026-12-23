@@ -79,7 +79,8 @@ impl App {
             .collect()
     }
 
-    /// The history group, then the groups of the workspace on screen.
+    /// The history group, then the groups of the workspace on screen, with the tools only the
+    /// `gallery` lists for it.
     pub(crate) fn toolbar_groups(&self, gallery: bool) -> Vec<ToolGroup<Message>> {
         let Some((workspace, show)) = self.shown_workspace() else {
             return Vec::new();
@@ -136,12 +137,10 @@ impl App {
             );
         }
         std::iter::once(ToolGroup::new(history.label, tools).pinned())
-            .chain(
-                workspace
-                    .toolbar(show)
-                    .into_iter()
-                    .map(|group| group.map(Message::Workspace)),
-            )
+            .chain(workspace.toolbar(show).into_iter().map(|mut group| {
+                group.tools.retain(|tool| gallery || !tool.gallery_only);
+                group.map(Message::Workspace)
+            }))
             .collect()
     }
 
