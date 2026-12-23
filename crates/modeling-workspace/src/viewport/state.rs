@@ -911,7 +911,11 @@ impl ModelingViewportState {
     pub fn sees_through(&self, sketch: Uuid) -> bool {
         matches!(
             self.inbox.pick_mode,
-            PickMode::Regions | PickMode::Curves | PickMode::Points | PickMode::Axis
+            PickMode::Regions
+                | PickMode::Curves
+                | PickMode::Points
+                | PickMode::Center
+                | PickMode::Axis
         ) || self.view.selected_sketch == Some(sketch)
     }
 
@@ -1259,6 +1263,8 @@ pub enum PickMode {
     Curves,
     /// Points of visible sketches, or points on planar faces.
     Points,
+    /// Points of visible sketches, circular edges and planar faces.
+    Center,
     /// Origin planes, datum planes, and planar faces are pickable as a sketch plane.
     Plane,
     /// Sketch lines, straight and circular edges, faces with an axis, datum planes and the origin axes.

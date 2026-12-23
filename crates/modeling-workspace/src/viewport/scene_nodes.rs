@@ -1105,7 +1105,7 @@ fn sync_value_handle(
         session
             .draft
             .as_ref()
-            .filter(|_| state.inbox.pick_mode != PickMode::Points)
+            .filter(|_| !matches!(state.inbox.pick_mode, PickMode::Points | PickMode::Center))
             .and_then(|draft| persistent.resolve(&draft.item, outer).ok())
             .and_then(|step| {
                 knob_handle(state.tools.knob_draft, step.id, &step.operation)

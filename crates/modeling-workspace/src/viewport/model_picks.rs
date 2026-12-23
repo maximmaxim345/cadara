@@ -118,6 +118,33 @@ pub(super) fn model_hit(
                 face: Box::new(selected_pick(hit)),
             }))
         }
+        PickMode::Center => {
+            if let Some((sketch, point)) = point_hit(sketches, camera, position, bounds) {
+                return Some(ModelHit::Point(PointPick::Sketch { sketch, point }));
+            }
+            let round = near_edges(
+                mesh,
+                camera,
+                position,
+                bounds,
+                clip,
+                state.edge_pick_radius(),
+            )
+            .into_iter()
+            .map(|edge| edge.hit)
+            .find(|hit| {
+                mesh.edges
+                    .iter()
+                    .find(|e| e.name == hit.name && e.fingerprint == hit.fingerprint)
+                    .is_some_and(|e| e.snaps.iter().any(|s| s.kind == SnapKind::CircleCenter))
+            });
+            round
+                .or_else(|| {
+                    face_hit(mesh, &screen_ray(camera, position, bounds), clip)
+                        .filter(|hit| hit.planar)
+                })
+                .map(ModelHit::Pick)
+        }
         PickMode::Snaps => {
             // Joints place instances, so snaps skip the filter below.
             let near = |at: glam::Vec3| {
