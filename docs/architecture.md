@@ -796,7 +796,23 @@ the drag, which moves inner joints with the same `freedom` and
 (`crates/assembly-workspace/src/placed.rs`). A value typed in the Positions
 dialog goes through `Assembly::settled`, which solves the inner assembly as
 the Joint dialog does, with the parts of the build at hand, once per typed
-text on the UI thread, so the draft holds the values of the whole loop. `Occurrence::document` keeps the
+text on the UI thread, so the draft holds the values of the whole loop.
+
+Joints around a flexible instance move its joints where they connect two
+of its bodies (`src/opened.rs`). `BuildState::open_flexible` then adds the
+parts its joints move as stands of their own (`Stand` in `src/linkage.rs`,
+a placement without a shape), beside the instance, which stands for its
+frame, and its joints to those of the outer assembly. Their ids derive from
+the instance's (`id_inside`), and `BuiltAssembly::part_at` and `joint_path`
+translate between an id and the way of instances to it. Everything that
+solves or drags works on stands, so it needs no case for them. After
+solving, `pose_opened` places the parts of the inner build again where they
+moved. An instance held by one body only is not opened and stays one part.
+A drag inside belongs to the outermost assembly that opens the instance
+(`moving_part` in `crates/assembly-workspace/src/placed.rs`), and
+`src/kept.rs` stores an inner joint as a position of the instance.
+
+`Occurrence::document` keeps the
 model as the document has it. `Occurrence::stored_reference` and
 `placed_reference` carry the fingerprint of a snap between the two.
 `Snap::frame_on` is the only reader of a stored snap's frame: it fixes the
