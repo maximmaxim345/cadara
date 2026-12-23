@@ -739,8 +739,8 @@ impl App {
         self.close_vanished_tabs();
     }
 
-    /// Writes and drops open projects that no tab and no page shows, except those holding user
-    /// state back until the user of the install is stored.
+    /// Writes and drops open projects that no tab and no page shows and no file is read for, except
+    /// those holding user state back until the user of the install is stored.
     pub(crate) fn release_unused_projects(&mut self) {
         let shown = self
             .home_view
@@ -752,6 +752,7 @@ impl App {
             let path = self.open_projects[index].autosave.path().to_path_buf();
             let used = shown.as_ref() == Some(&path)
                 || self.tabs.iter().any(|t| t.path == path)
+                || self.reads_into(&path)
                 || self.open_projects[index].project.holds_user_state();
             if used {
                 index += 1;
@@ -1071,19 +1072,25 @@ impl App {
         let banner = iced::widget::column![above, icara::shield(banner)]
             .spacing(8)
             .align_x(iced::Alignment::Center);
-        Some(
-            iced::widget::container(banner)
-                .width(iced::Length::Fill)
-                .height(iced::Length::Fill)
-                .align_x(iced::alignment::Horizontal::Center)
-                .align_y(iced::alignment::Vertical::Bottom)
-                .padding(iced::Padding {
-                    bottom,
-                    ..iced::Padding::new(16.0)
-                })
-                .into(),
-        )
+        Some(bottom_centered(banner.into(), bottom))
     }
+}
+
+/// `notice` centered `bottom` above the bottom of its page.
+pub fn bottom_centered(
+    notice: iced::Element<'_, Message>,
+    bottom: f32,
+) -> iced::Element<'_, Message> {
+    iced::widget::container(notice)
+        .width(iced::Length::Fill)
+        .height(iced::Length::Fill)
+        .align_x(iced::alignment::Horizontal::Center)
+        .align_y(iced::alignment::Vertical::Bottom)
+        .padding(iced::Padding {
+            bottom,
+            ..iced::Padding::new(16.0)
+        })
+        .into()
 }
 
 /// Width beside a file banner's message: its margins of 16, the gap and its close button.

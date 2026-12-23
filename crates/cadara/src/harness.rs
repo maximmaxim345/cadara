@@ -1489,10 +1489,18 @@ impl ShellHarness {
             .map(|state| state.view.camera.clone())
     }
 
-    /// The project the tab on screen shows, as it stands.
+    /// The project the tab on screen shows, else the one on the Projects page, as it stands.
     #[must_use]
     pub fn project_view(&self) -> Option<std::sync::Arc<project::ProjectView>> {
-        self.app.project_view_of(&self.app.tab()?.path).cloned()
+        let tab = self.app.tab().map(|tab| tab.path.as_path());
+        let path = tab.or_else(|| self.app.home_view.project_path())?;
+        self.app.project_view_of(path).cloned()
+    }
+
+    /// Imports the STEP `file` into the project the Projects page shows, without the picker.
+    pub fn import_step(&mut self, file: &std::path::Path) {
+        self.app.debug_import_step(file);
+        self.frame();
     }
 
     /// The shell's notice, as the tab on screen shows it.
@@ -1740,6 +1748,10 @@ impl ShellHarness {
     /// Presses the key `name` like the debug driver's `key NAME` where no widget takes it.
     pub fn key(&mut self, name: &str) {
         for event in crate::debug_driver::key_press(name, std::iter::empty()) {
+            let page = crate::home::event_message(&event, iced::event::Status::Ignored);
+            if let Some(message) = page {
+                let _ = self.app.update(message);
+            }
             self.event(&event);
         }
     }

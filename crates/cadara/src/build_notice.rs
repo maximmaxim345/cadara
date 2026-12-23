@@ -12,9 +12,22 @@ const SHOW_AFTER: Duration = Duration::from_millis(300);
 const STOP_AFTER: Duration = Duration::from_secs(2);
 
 impl App {
+    /// The notices of the files being read above that of a long build.
+    pub(crate) fn busy_notice(&self, shielded: bool) -> Option<iced::Element<'_, Message>> {
+        match (self.read_notice(shielded), self.build_notice(shielded)) {
+            (Some(reading), Some(building)) => Some(
+                iced::widget::column![reading, building]
+                    .spacing(8)
+                    .align_x(iced::Alignment::Center)
+                    .into(),
+            ),
+            (reading, building) => reading.or(building),
+        }
+    }
+
     /// The notice of the build of the tab on screen once it ran [`SHOW_AFTER`]. A `shielded`
     /// notice keeps presses from what lies under it, its Stop takes its own either way.
-    pub(crate) fn build_notice(&self, shielded: bool) -> Option<iced::Element<'_, Message>> {
+    fn build_notice(&self, shielded: bool) -> Option<iced::Element<'_, Message>> {
         let data = self.tab()?.data;
         let view = self.shown_view();
         let progress = self.model_cache.progress(view, data)?;

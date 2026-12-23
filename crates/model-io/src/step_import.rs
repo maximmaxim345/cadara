@@ -5,12 +5,14 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction};
 use modeling_module::ModelingModule;
 use project::{
-    ChangeBuilder, DocumentId, FolderPath, Path as DocPath, PathCreationError, ProjectView,
+    Attachment, ChangeBuilder, DocumentId, FolderPath, Path as DocPath, PathCreationError,
+    ProjectView,
 };
 use std::path::Path;
+use std::sync::Arc;
 
 /// Records in `cb` a document named after `file` in `folder`, numbered when
-/// the name is taken, whose Import step holds `bytes` as an attachment.
+/// the name is taken, whose Import step holds `contents`, read ahead or not.
 /// Returns the id of the new document.
 ///
 /// # Errors
@@ -24,7 +26,7 @@ pub fn add_document(
     cb: &mut ChangeBuilder,
     folder: &FolderPath,
     file: &Path,
-    bytes: Vec<u8>,
+    contents: Arc<Attachment>,
 ) -> Result<DocumentId, PathCreationError> {
     let file_name = file
         .file_name()
@@ -37,7 +39,7 @@ pub fn add_document(
         .chain((2..=taken.len() + 1).map(|n| format!("{stem} {n}")))
         .find(|n| !taken.contains(n))
         .expect("one more name than documents leaves one free");
-    let attachment = cb.add_attachment(bytes);
+    let attachment = cb.add_shared_attachment(contents);
     let mut doc = view.create_document::<ModelingModule>(cb, DocPath::in_folder(folder, &name)?);
     let id = doc.id;
     doc.primary_data::<ModelingModule>()

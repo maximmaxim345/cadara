@@ -112,7 +112,7 @@ impl App {
             if sheet_shown {
                 None
             } else {
-                self.build_notice(true)
+                self.busy_notice(true)
             },
             notice_bottom,
         );

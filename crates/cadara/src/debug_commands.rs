@@ -145,7 +145,7 @@ impl App {
         })
     }
 
-    /// What still runs that a waiting line waits for: background builds, measured bodies,
+    /// What still runs that a waiting line waits for: background builds, files being read, measured bodies,
     /// thumbnails on the Projects page,
     /// the tab's stand-ins for background outputs and, as `wait` asks, a camera animation,
     /// a ray traced view refining and the plane of the sketch being edited.
@@ -163,6 +163,9 @@ impl App {
             } else {
                 format!("model builds of {}", tabs.join(", "))
             });
+        }
+        if !self.step_reads.is_empty() {
+            running.push("a STEP file being read".into());
         }
         if workspace_kit::analysis::measure_computing() {
             running.push("a measured body".into());
@@ -641,16 +644,13 @@ impl App {
     }
 
     /// Imports the STEP `file` into the project and folder the Projects tab shows.
-    fn debug_import_step(&mut self, file: &std::path::Path) {
+    pub(crate) fn debug_import_step(&mut self, file: &std::path::Path) {
         let crate::home::HomeView::Project { path, folder } = self.home_view.clone() else {
             log::error!("debug importstep: no project is shown");
             return;
         };
         let folder = folder.map_or(project::FolderPath::Root, project::FolderPath::Path);
-        match std::fs::read(file) {
-            Ok(bytes) => self.import_step(&path, &folder, file, bytes),
-            Err(e) => log::error!("debug importstep: {e}"),
-        }
+        self.read_step(&path, &folder, file);
     }
 
     /// Adds the bytes of `file` as an attachment of the project the Projects tab shows.
@@ -997,11 +997,21 @@ impl App {
         ))
     }
 
+    /// Maps a debug command on builds and files being read to its message.
+    fn debug_import_message(&self, head: &str, arg: &str) -> Option<Message> {
+        Some(match head {
+            "build" if arg == "stop" => Message::StopBuild,
+            "stopread" => Message::StopStepRead(self.oldest_step_read()?),
+            _ => return None,
+        })
+    }
+
     /// Maps a debug command name to a message of the shell.
     pub(crate) fn debug_message(&self, name: &str) -> Option<Message> {
         let (head, arg) = name.split_once(':').unwrap_or((name, ""));
         let found = self.debug_layout_message(head, arg);
-        if let Some(message) = found.or_else(|| self.debug_history_message(head, arg)) {
+        let found = found.or_else(|| self.debug_history_message(head, arg));
+        if let Some(message) = found.or_else(|| self.debug_import_message(head, arg)) {
             return Some(message);
         }
         Some(match head {
@@ -1037,7 +1047,6 @@ impl App {
                 arg.parse::<usize>().ok()?.checked_sub(1)?,
             )),
             "save" => Message::File(FileMessage::FlushProject),
-            "build" if arg == "stop" => Message::StopBuild,
             "docname" => Message::Title(TitleMessage::DocRenameDraft(arg.replace('_', " "))),
             "doccommit" => Message::Title(TitleMessage::CommitDocRename),
             "home" => Message::Home(HomeMessage::Show),
@@ -1102,22 +1111,26 @@ impl App {
     }
 }
 
-/// Maps a debug command on the collection named `arg`, `_` typing a space, to its message.
-fn debug_collection_message(head: &str, arg: &str) -> Option<Message> {
+/// Maps a debug command on the collection or folder named `arg`, `_` typing a space, to its
+/// message.
+fn debug_named_message(head: &str, arg: &str) -> Option<Message> {
     let name = arg.replace('_', " ");
     Some(Message::Home(match head {
         "collectionmenu" => HomeMessage::OpenMenu(crate::home::MenuTarget::Collection(name)),
         "renamecollection" => HomeMessage::StartRenameCollection(name),
         "delcollection" => HomeMessage::AskDeleteCollection(name),
         "confirmdelcollection" => HomeMessage::DeleteCollection,
+        "openfolder" => HomeMessage::Explorer(ExplorerMessage::OpenFolder(
+            project::Path::try_from(format!("/{name}")).ok()?,
+        )),
         _ => return None,
     }))
 }
 
 impl App {
-    /// Maps a debug command on a collection, or on the `n`-th listed project as `<command>:<n>[:<arg>]`, to its message.
+    /// Maps a debug command on a collection or folder, or on the `n`-th listed project as `<command>:<n>[:<arg>]`, to its message.
     fn debug_project_message(&self, head: &str, arg: &str) -> Option<Message> {
-        if let Some(message) = debug_collection_message(head, arg) {
+        if let Some(message) = debug_named_message(head, arg) {
             return Some(message);
         }
         let (n, rest) = arg.split_once(':').unwrap_or((arg, ""));

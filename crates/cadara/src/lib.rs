@@ -96,6 +96,8 @@ struct App {
     active_doc: Option<usize>,
     /// Tab drag and close confirmation.
     tab_strip: tabs::TabStrip,
+    /// STEP files being read for their import, oldest first.
+    step_reads: Vec<step_import::StepRead>,
     /// Document previews for tabs and the Projects tab.
     thumbnails: thumbnails::Thumbnails,
     /// Last failed file operation, whether its banner was dismissed and where it shows.
@@ -150,6 +152,8 @@ enum Message {
     ModelLanded,
     /// Stops the build of the tab on screen.
     StopBuild,
+    /// Stops reading a STEP file, which is then not imported.
+    StopStepRead(uuid::Uuid),
     /// The header of the document tab on screen got this size.
     HeaderResized(iced::Size),
     /// The left column of the document tab on screen got this size.
@@ -290,6 +294,7 @@ impl App {
             tabs: Vec::new(),
             active_doc: None,
             tab_strip: tabs::TabStrip::default(),
+            step_reads: Vec::new(),
             thumbnails: thumbnails::Thumbnails::default(),
             file_error: None,
             close_refused: false,
@@ -364,6 +369,7 @@ impl App {
             Message::DebugTick => return self.run_debug_commands(),
             Message::Poll | Message::ViewportChanged | Message::ModelLanded => {}
             Message::StopBuild => self.stop_build(),
+            Message::StopStepRead(id) => self.stop_step_read(id),
             Message::Touched => icara::density::set_touched(true),
             Message::TogglePanels => self.show_panels(!self.panels_shown()),
             Message::BackToHost => self.back_to_host(),
@@ -463,7 +469,7 @@ impl App {
             Message::ExportProjectTo(path, target) => self.export_project_to(&path, &target),
             #[cfg(target_arch = "wasm32")]
             Message::StepPicked(path, folder, Some((name, bytes))) => {
-                self.import_step(&path, &folder, std::path::Path::new(&name), bytes);
+                self.read_step(&path, &folder, std::path::Path::new(&name), bytes);
             }
             #[cfg(target_arch = "wasm32")]
             Message::StepPicked(_, _, None) => {}
@@ -525,8 +531,8 @@ impl App {
             .push(modeling_workspace::viewport::appearance::frames().map(|()| Message::Poll));
         if self.waits_on_time() || self.shell_notice.is_some() {
             subscriptions.push(time::every(time::Duration::from_millis(20)).map(|_| Message::Poll));
-        } else if !self.model_cache.idle() {
-            // Counts the seconds of the build notice.
+        } else if !self.model_cache.idle() || !self.step_reads.is_empty() {
+            // Counts the seconds of the build notice and the percent of a read.
             subscriptions
                 .push(time::every(time::Duration::from_millis(250)).map(|_| Message::Poll));
         }

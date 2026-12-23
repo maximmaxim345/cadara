@@ -4,6 +4,7 @@
 
 use crate::explorer::Item;
 use crate::layout::{Page, SizeClass};
+use crate::project_io::bottom_centered;
 use crate::{App, Message};
 use std::path::{Path, PathBuf};
 use workspace_kit::ui::library::{self, project_name, Collection, ProjectCard};
@@ -719,6 +720,7 @@ impl App {
             self.report_file_error(format!("Deleting the project failed: {e}."));
             return;
         }
+        self.stop_step_reads_into(path);
         self.drop_deleted_project(path);
         self.home.hovered_project = None;
         self.forget_project_pages(path);
@@ -908,6 +910,7 @@ impl App {
                 open.autosave.move_to(to.clone());
             }
         }
+        self.move_step_reads(from, &to);
         self.follow_tabs(from, &to);
     }
 
@@ -934,6 +937,7 @@ impl App {
                 }
             }
         }
+        self.move_step_reads(from, &to);
         self.follow_tabs(from, &to);
         self.rescan();
     }
@@ -1041,7 +1045,16 @@ impl App {
         {
             layers = layers.push(dialog);
         }
-        if let Some(banner) = self.file_error_banner(None, 16.0) {
+        // A file may be read for a minute, which leaves the floating buttons usable.
+        let bottom = if page.small() {
+            workspace_kit::view_frame::FLOAT_MARGIN + icara::floating::FLOATING_HEIGHT + 8.0
+        } else {
+            16.0
+        };
+        let notice = self
+            .file_error_banner(self.read_notice(true), bottom)
+            .or_else(|| Some(bottom_centered(self.read_notice(true)?, bottom)));
+        if let Some(banner) = notice {
             layers = layers.push(self.in_safe_area(banner));
         }
         if let Some(list) = self.switcher_list(
