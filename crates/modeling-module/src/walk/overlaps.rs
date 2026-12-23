@@ -20,6 +20,8 @@ pub(super) struct Overlaps {
 
 /// Solids as the arguments of one boolean, since a boolean gets an argument that overlaps itself wrong.
 pub(super) struct Arguments {
+    /// Whether the fuse leaves the solids as they are, so another one can follow when it fails.
+    pub(super) intact: bool,
     /// The solids that overlap no other in one compound, then every other solid alone.
     pub(super) shapes: Vec<Shape>,
     alone: Vec<BoundingBox>,
@@ -27,8 +29,9 @@ pub(super) struct Arguments {
 
 impl Arguments {
     /// Every one of `solids` as an argument of its own.
-    pub(super) fn alone(solids: &[Shape]) -> Self {
+    pub(super) fn alone(solids: &[Shape], intact: bool) -> Self {
         Self {
+            intact,
             shapes: solids.to_vec(),
             alone: solids.iter().map(Shape::bounding_box).collect(),
         }
@@ -72,6 +75,7 @@ impl Overlaps {
         let boxes = alone.iter().map(Shape::bounding_box).collect();
         shapes.extend(alone);
         Some(Arguments {
+            intact: false,
             shapes,
             alone: boxes,
         })

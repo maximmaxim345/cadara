@@ -340,6 +340,7 @@ fn model(sketch: Sketch) -> PersistentData {
             name: "x".into(),
             operation,
             part_number: None,
+            joins_touching: true,
         }));
     }
     pd
@@ -407,6 +408,7 @@ fn a_fillet_keeps_its_corner_or_names_the_one_it_lost() {
                     .unwrap()]),
             }),
             part_number: None,
+            joins_touching: true,
         }));
     }
     pd.apply(ModelingTransaction::Edit {

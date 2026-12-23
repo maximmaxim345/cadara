@@ -65,6 +65,7 @@ impl Part {
             name: name.into(),
             operation,
             part_number: None,
+            joins_touching: true,
         }));
         self.apply(writes);
     }

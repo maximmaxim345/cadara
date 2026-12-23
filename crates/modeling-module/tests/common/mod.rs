@@ -67,6 +67,7 @@ pub fn add(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
         name: format!("Step {id}"),
         operation,
         part_number: None,
+        joins_touching: true,
     }));
 }
 
@@ -240,4 +241,15 @@ pub fn assert_numbered_apart(built: &BuiltModel) {
             visit(name, &mut seen);
         }
     }
+}
+
+/// `pd` as saved before `Step::joins_touching`.
+pub fn saved_before_joining(pd: &PersistentData) -> PersistentData {
+    let mut saved = serde_json::to_value(pd).expect("the data serializes");
+    let steps = saved["steps"].as_array_mut().expect("the steps are a list");
+    for step in steps {
+        let step = step.as_object_mut().expect("a step is an object");
+        assert_eq!(step.remove("joins_touching"), Some(true.into()));
+    }
+    serde_json::from_value(saved).expect("data without the field reads")
 }

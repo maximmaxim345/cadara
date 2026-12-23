@@ -88,6 +88,7 @@ fn model(cube: bool) -> PersistentData {
             name: String::new(),
             operation,
             part_number: None,
+            joins_touching: true,
         }));
     }
     pd
@@ -104,6 +105,7 @@ fn previewed(pd: &PersistentData, operation: ModelingOperation) -> RichMesh {
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                joins_touching: true,
             },
             origin: DraftOrigin::New(None),
             preview: true,
@@ -219,6 +221,7 @@ fn cylinder() -> PersistentData {
             name: String::new(),
             operation,
             part_number: None,
+            joins_touching: true,
         }));
     }
     pd

@@ -370,6 +370,7 @@ fn shell_opening_a_face_with_a_hole_says_so() {
             name: format!("Step {id}"),
             operation,
             part_number: None,
+            joins_touching: true,
         }));
     }
     let built = pd.build();
@@ -645,6 +646,7 @@ fn a_handle_drag_tries_the_other_joins_only_on_release() {
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                joins_touching: true,
             },
             origin: DraftOrigin::New(None),
             preview: true,

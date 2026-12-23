@@ -68,6 +68,7 @@ fn project_round_trips_through_saving() {
         name: "sketch".into(),
         operation: ModelingOperation::Sketch(square_sketch()),
         part_number: None,
+        joins_touching: true,
     }));
     data.apply_persistent(ModelingTransaction::Create(Create {
         id: Uuid::from_u128(200),
@@ -83,6 +84,7 @@ fn project_round_trips_through_saving() {
             ends_on_plane: true,
         }),
         part_number: None,
+        joins_touching: true,
     }));
     data.apply_persistent(ModelingTransaction::Create(Create {
         id: Uuid::from_u128(300),
@@ -93,6 +95,7 @@ fn project_round_trips_through_saving() {
             target: FilletTarget::WholeBody,
         }),
         part_number: None,
+        joins_touching: true,
     }));
     project.apply_changes(cb, &reg).unwrap();
 
@@ -132,6 +135,7 @@ fn small_part_round_trips_through_cadara_format() {
         name: "plate".into(),
         operation: ModelingOperation::Sketch(square_sketch()),
         part_number: None,
+        joins_touching: true,
     }));
     data.apply_persistent(ModelingTransaction::Create(Create {
         id: Uuid::from_u128(200),
@@ -147,6 +151,7 @@ fn small_part_round_trips_through_cadara_format() {
             ends_on_plane: true,
         }),
         part_number: None,
+        joins_touching: true,
     }));
     data.apply_persistent(ModelingTransaction::Create(Create {
         id: Uuid::from_u128(300),
@@ -166,6 +171,7 @@ fn small_part_round_trips_through_cadara_format() {
             drill: None,
         }),
         part_number: None,
+        joins_touching: true,
     }));
     data.apply_persistent(ModelingTransaction::Create(Create {
         id: Uuid::from_u128(400),
@@ -178,6 +184,7 @@ fn small_part_round_trips_through_cadara_format() {
             spacing: 0.5,
         }),
         part_number: None,
+        joins_touching: true,
     }));
     project.apply_changes(cb, &reg).unwrap();
 
@@ -298,6 +305,7 @@ fn square_to_a_datum() -> (project::Project, project::ModuleRegistry) {
             ..Default::default()
         }),
         part_number: None,
+        joins_touching: true,
     }));
     data.apply_persistent(ModelingTransaction::Create(Create {
         id: Uuid::from_u128(100),
@@ -305,6 +313,7 @@ fn square_to_a_datum() -> (project::Project, project::ModuleRegistry) {
         name: "sketch".into(),
         operation: ModelingOperation::Sketch(square_sketch()),
         part_number: None,
+        joins_touching: true,
     }));
     data.apply_persistent(ModelingTransaction::Create(Create {
         id: Uuid::from_u128(200),
@@ -320,6 +329,7 @@ fn square_to_a_datum() -> (project::Project, project::ModuleRegistry) {
             ends_on_plane: true,
         }),
         part_number: None,
+        joins_touching: true,
     }));
     project.apply_changes(cb, &reg).unwrap();
     (project, reg)

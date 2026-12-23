@@ -107,6 +107,7 @@ impl Writer {
                 name: name.into(),
                 operation: ModelingOperation::Sketch(Sketch::default()),
                 part_number: None,
+                joins_touching: true,
             }),
             &mut cb,
         );

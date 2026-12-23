@@ -34,6 +34,10 @@ pub struct Step {
     pub expressions: Vec<(Input, Expression)>,
     /// Whether the walk skips this step.
     pub suppressed: bool,
+    /// Leaves no wall between bodies that touch each other where this step adds to them, which steps
+    /// saved before it can keep inside the solid.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub joins_touching: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -337,6 +341,7 @@ impl DataSection for PersistentData {
                         part_number: c.part_number,
                         expressions: vec![],
                         suppressed: false,
+                        joins_touching: c.joins_touching,
                     },
                 );
             }

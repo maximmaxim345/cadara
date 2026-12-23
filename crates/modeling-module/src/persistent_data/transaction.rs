@@ -65,6 +65,9 @@ pub struct Create {
     pub name: String,
     pub operation: ModelingOperation,
     pub part_number: Option<u32>,
+    /// [`Step::joins_touching`](crate::persistent_data::Step::joins_touching).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub joins_touching: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

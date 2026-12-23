@@ -784,6 +784,7 @@ fn a_previewed_hole_failing_its_sizes_keeps_its_drag_handles() {
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                joins_touching: true,
             },
             origin: DraftOrigin::New(None),
             preview: true,

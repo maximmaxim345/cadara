@@ -78,6 +78,7 @@ fn drafting(operation: ModelingOperation) -> SessionData {
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                joins_touching: true,
             },
             origin: DraftOrigin::New(None),
             preview: true,

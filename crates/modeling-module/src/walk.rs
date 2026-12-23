@@ -391,6 +391,8 @@ struct WalkState<'a> {
     heir: Option<crate::body::Heir>,
     /// The draft step shown as a preview, whose additions stay out of the body.
     preview_step: Option<Uuid>,
+    /// [`Step::joins_touching`] of the step being applied.
+    joins_touching: bool,
     /// Whether a drag handle of the draft is being dragged, which skips the preview's body difference.
     handle_drag: bool,
     /// Whether the last fuse left its check to the release of a handle, so its volume tells nothing.
@@ -430,6 +432,7 @@ impl<'a> WalkState<'a> {
             ),
             heir: None,
             preview_step: None,
+            joins_touching: false,
             handle_drag: false,
             unchecked_fuse: false,
             preview: ToolPreview::default(),
@@ -464,7 +467,11 @@ impl<'a> WalkState<'a> {
             let body = self.body.clone();
             return Some((None, self.volume_of(&body)));
         };
-        let united = united(&arguments.shapes)?;
+        let united = if arguments.intact {
+            united(&touching::copies(&arguments.shapes)?)?
+        } else {
+            united(&arguments.shapes)?
+        };
         let volume = united_volume(&united, untouched)?;
         Some((Some(united), volume))
     }
@@ -587,8 +594,19 @@ impl<'a> WalkState<'a> {
         };
         let fuse = |fuzzy| fuse_as(arguments.as_ref(), fuzzy);
         if let Some(check) = check {
-            let (made, volume) =
-                self.checked_fuse(&check, &target, &tool, arguments.as_ref(), &untouched, fuse)?;
+            let alone = (touching && self.joins_touching)
+                .then(|| overlaps::Arguments::alone(&reached, true))
+                .and_then(|alone| {
+                    let fuse = |fuzzy| fuse_as(Some(&alone), fuzzy);
+                    self.checked_fuse(&check, &target, &tool, Some(&alone), &untouched, fuse)
+                        .ok()
+                });
+            let (made, volume) = match alone {
+                Some(checked) => checked,
+                None => {
+                    self.checked_fuse(&check, &target, &tool, arguments.as_ref(), &untouched, fuse)?
+                }
+            };
             if self.preview_adds(step, &tool) {
                 self.keep_preview_model(&made.body, names, &made.history());
                 return Ok(made.body);
@@ -597,7 +615,6 @@ impl<'a> WalkState<'a> {
             self.measured_volume = Some((self.body.clone(), volume));
             return Ok(self.body.clone());
         }
-        let plain = fuse(None);
         // Dragging a handle shows only the tool, so the release checks the fuse.
         self.unchecked_fuse = touching && self.handle_drag && self.preview_step == Some(step);
         if touching && !self.unchecked_fuse {
@@ -606,8 +623,13 @@ impl<'a> WalkState<'a> {
                 untouched: &untouched,
                 expected: touching::Expected::new(&reached, arguments.is_some(), &pieces),
             };
-            let alone = || fuse_as(Some(&overlaps::Arguments::alone(&reached)), None);
-            let (made, sound) = touching::sound_fuse(plain, alone, &self.body, &judge)?;
+            let alone = overlaps::Arguments::alone(&reached, self.joins_touching);
+            let (made, sound) = touching::Ways {
+                plain: || fuse(None),
+                alone: || fuse_as(Some(&alone), None),
+                alone_first: self.joins_touching,
+            }
+            .sound(&self.body, &judge)?;
             if !sound {
                 self.warn_of_unsound(step);
             }
@@ -619,7 +641,7 @@ impl<'a> WalkState<'a> {
             self.take_made(names, made);
             return Ok(self.body.clone());
         }
-        let (op, result) = plain?;
+        let (op, result) = fuse(None)?;
         if self.preview_adds(step, &tool) {
             self.keep_preview_model(&result, names, &[(&op, &result)]);
             return Ok(result);
@@ -925,6 +947,7 @@ impl<'a> WalkState<'a> {
             return;
         }
         self.sources.walking(walked);
+        self.joins_touching = step.joins_touching;
         let before = self.body.clone();
         let failed_before = self.errors.len();
         match &step.operation {
@@ -1352,10 +1375,14 @@ fn fuse_solids(
             let (first, rest) = arguments.shapes.split_first().expect("two solids overlap");
             let mut tools = rest.to_vec();
             tools.push(tool.clone());
-            fuzzy.map_or_else(
-                || first.fuse_all_op(&tools),
-                |fuzzy| first.fuse_all_fuzzy_op(&tools, fuzzy),
-            )
+            if arguments.intact {
+                first.fuse_all_intact_op(&tools, fuzzy.unwrap_or_default())
+            } else {
+                fuzzy.map_or_else(
+                    || first.fuse_all_op(&tools),
+                    |fuzzy| first.fuse_all_fuzzy_op(&tools, fuzzy),
+                )
+            }
         }
     };
     let fused = op.shape()?;

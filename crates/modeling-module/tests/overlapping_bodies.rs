@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::{add, rect_sketch};
+use common::{add, rect_sketch, saved_before_joining};
 use modeling_module::body::BodyId;
 use modeling_module::operation::coil::{Coil, CoilSection, CoilSize};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
@@ -311,8 +311,11 @@ fn a_pattern_of_a_feature_reaching_two_overlapping_bodies_copies_what_it_changed
     }
 }
 
-/// Two blocks touching on a face, built before and after a tool of `mode` on top reaching both.
-fn touching(mode: ExtrudeMode) -> (BuiltModel, BuiltModel) {
+/// Two blocks touching on a face, `saved`, built before and after a tool of `mode` on top reaching both.
+fn touching(
+    mode: ExtrudeMode,
+    saved: fn(&PersistentData) -> PersistentData,
+) -> (BuiltModel, BuiltModel) {
     let mut pd = PersistentData::default();
     block(
         &mut pd,
@@ -330,10 +333,11 @@ fn touching(mode: ExtrudeMode) -> (BuiltModel, BuiltModel) {
     );
     let before = pd.build();
     let depth = if mode == ExtrudeMode::Add { 1.0 } else { -1.0 };
-    (
-        before,
-        built_with(pd, (2.0, (1.0, 0.5), (3.0, 1.5)), depth, mode),
-    )
+    block(&mut pd, TOOL, (2.0, (1.0, 0.5), (3.0, 1.5)), depth, mode);
+    let after = saved(&pd).build();
+    assert!(after.errors.is_empty(), "{:?}", after.errors);
+    assert!(after.shape.is_valid());
+    (before, after)
 }
 
 fn named(built: &BuiltModel) -> BTreeSet<TopoName> {
@@ -352,11 +356,37 @@ fn ids(built: &BuiltModel) -> Vec<BodyId> {
 #[test]
 fn a_tool_reaching_two_touching_bodies_keeps_every_name_they_had() {
     for mode in [ExtrudeMode::Add, ExtrudeMode::Subtract] {
-        let (before, after) = touching(mode);
+        let (before, after) = touching(mode, saved_before_joining);
         let kept = named(&after);
         let lost: Vec<_> = named(&before).difference(&kept).cloned().collect();
         assert!(lost.is_empty(), "{mode:?} lost {lost:?}");
     }
+}
+
+#[test]
+fn a_new_add_to_two_touching_bodies_loses_only_the_names_of_their_wall() {
+    let mut pd = PersistentData::default();
+    let new = ExtrudeMode::NewBody;
+    block(&mut pd, 1, (0.0, (0.0, 0.0), (2.0, 2.0)), 2.0, new);
+    // Smaller all around, so no face of it lies flush with one of the first.
+    block(&mut pd, 3, (0.25, (2.0, 0.25), (4.0, 1.75)), 1.5, new);
+    let before = pd.build();
+    let tool = (1.0, (1.0, 0.5), (3.0, 1.5));
+    let after = built_with(pd, tool, 2.0, ExtrudeMode::Add);
+    let second = &before.shape.solids()[1];
+    let (wall, faces): (Vec<Shape>, Vec<Shape>) = second
+        .faces()
+        .map(|face| Shape::from_face(&face))
+        .partition(|face| face.bounding_box().is_some_and(|(_, max)| max[0] < 2.1));
+    let kept = named(&after);
+    let is_kept = |face: &Shape| kept.contains(before.names.name_of(face).expect("it has a name"));
+    assert_eq!(wall.len(), 1);
+    assert!(!is_kept(&wall[0]));
+    assert!(faces.iter().all(is_kept));
+    let first = before.shape.solids()[0].faces();
+    assert!(first
+        .map(|face| Shape::from_face(&face))
+        .all(|face| is_kept(&face)));
 }
 
 #[test]
@@ -402,10 +432,12 @@ fn a_cut_names_the_seam_of_two_touching_bodies_alike_when_two_others_overlap() {
 
 #[test]
 fn a_tool_reaching_two_touching_bodies_keeps_their_ids() {
-    let (before, joined) = touching(ExtrudeMode::Add);
-    assert_eq!(ids(&joined), ids(&before)[..1]);
-    let (before, cut) = touching(ExtrudeMode::Subtract);
-    assert_eq!(ids(&cut), ids(&before));
+    for saved in [PersistentData::clone, saved_before_joining] {
+        let (before, joined) = touching(ExtrudeMode::Add, saved);
+        assert_eq!(ids(&joined), ids(&before)[..1]);
+        let (before, cut) = touching(ExtrudeMode::Subtract, saved);
+        assert_eq!(ids(&cut), ids(&before));
+    }
 }
 
 #[test]

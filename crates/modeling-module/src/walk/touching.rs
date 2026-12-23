@@ -43,7 +43,7 @@ fn boxes_touch(a: &BoundingBox, b: &BoundingBox) -> bool {
 }
 
 /// Copies of `shapes`, since a boolean may write into its arguments.
-fn copies(shapes: &[Shape]) -> Option<Vec<Shape>> {
+pub(super) fn copies(shapes: &[Shape]) -> Option<Vec<Shape>> {
     shapes.iter().map(|shape| shape.deep_copy().ok()).collect()
 }
 
@@ -121,24 +121,46 @@ impl Judge<'_> {
     }
 }
 
-/// `plain` merged and whether it is sound, unless `judge` finds it isn't and the fuse of the bodies `alone` gives
-/// one that is. In doubt `plain` stays, since a saved step names its faces.
-pub(super) fn sound_fuse(
-    plain: Fused,
-    alone: impl FnOnce() -> Fused,
-    before: &Shape,
-    judge: &Judge<'_>,
-) -> Result<(Made, bool), OperationError> {
-    let plain = plain.map(|fused| Made::new(fused, before));
-    if plain
-        .as_ref()
-        .is_ok_and(|made| judge.sound(&made.body) != Some(false))
-    {
-        return plain.map(|made| (made, true));
+/// The two ways to fuse a tool with bodies which may touch each other.
+pub(super) struct Ways<P, A> {
+    /// With the bodies that touch in one argument, which can leave the wall between them in the result.
+    pub(super) plain: P,
+    /// With every body as an argument of its own.
+    pub(super) alone: A,
+    pub(super) alone_first: bool,
+}
+
+impl<P: Fn() -> Fused, A: Fn() -> Fused> Ways<P, A> {
+    /// The merged result of the first way `judge` finds sound, else the plain one and `false`.
+    /// In doubt the plain one stays, since a saved step names its faces.
+    pub(super) fn sound(
+        &self,
+        before: &Shape,
+        judge: &Judge<'_>,
+    ) -> Result<(Made, bool), OperationError> {
+        let alone = || {
+            (self.alone)()
+                .ok()
+                .map(|fused| Made::new(fused, before))
+                .filter(|made| judge.sound(&made.body) == Some(true))
+        };
+        if self.alone_first {
+            if let Some(made) = alone() {
+                return Ok((made, true));
+            }
+        }
+        let plain = (self.plain)().map(|fused| Made::new(fused, before));
+        if plain
+            .as_ref()
+            .is_ok_and(|made| judge.sound(&made.body) != Some(false))
+        {
+            return plain.map(|made| (made, true));
+        }
+        if !self.alone_first {
+            if let Some(made) = alone() {
+                return Ok((made, true));
+            }
+        }
+        plain.map(|made| (made, false))
     }
-    alone()
-        .ok()
-        .map(|fused| Made::new(fused, before))
-        .filter(|made| judge.sound(&made.body) == Some(true))
-        .map_or_else(|| plain.map(|made| (made, false)), |made| Ok((made, true)))
 }

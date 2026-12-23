@@ -50,6 +50,7 @@ pub fn add_document(
                 file_name,
             }),
             part_number: None,
+            joins_touching: true,
         }));
     Ok(id)
 }

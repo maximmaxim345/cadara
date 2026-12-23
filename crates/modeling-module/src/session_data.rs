@@ -280,6 +280,7 @@ impl StepDraft for Draft {
                     name: self.item.name.clone(),
                     operation: self.item.operation.clone(),
                     part_number: self.item.part_number,
+                    joins_touching: self.item.joins_touching,
                 });
                 std::iter::once(create)
                     .chain(self.item.expressions.iter().map(|(input, expression)| {

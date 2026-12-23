@@ -2,7 +2,8 @@
 
 mod common;
 
-use common::{add, rect_sketch};
+use common::{add, rect_sketch, saved_before_joining, saved_part};
+use modeling_module::operation::coil::{Coil, CoilSection, CoilSize};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::loft::Loft;
 use modeling_module::operation::pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis};
@@ -12,13 +13,17 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::sweep::{CurveChain, Sweep};
 use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::{BuiltModel, PersistentData};
+use modeling_module::persistent_data::PersistentData;
 use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
+use occara::shape::Shape;
 use std::f64::consts::{PI, TAU};
 use uuid::Uuid;
 
 const NEW: ExtrudeMode = ExtrudeMode::NewBody;
 const ADD: ExtrudeMode = ExtrudeMode::Add;
+
+/// How close two faces lie that count as one wall seen from both sides.
+const FLUSH: f64 = 2.5e-5;
 
 fn plane(z: f64) -> SketchPlane {
     SketchPlane::Offset {
@@ -154,37 +159,40 @@ fn add_bar(pd: &mut PersistentData, x: (f64, f64)) {
     );
 }
 
-/// `pd` built, which has to give sound solids of `volume` altogether and nothing to warn of.
-fn sound(pd: &PersistentData, volume: f64) -> BuiltModel {
-    let built = pd.build();
-    assert!(built.errors.is_empty(), "{:?}", built.errors);
-    assert!(built.warnings.is_empty(), "{:?}", built.warnings);
-    assert!(built.shape.is_valid());
-    let made = built.shape.accurate_volume().unwrap();
-    assert!((made - volume).abs() < 1e-5 * volume, "{made} vs {volume}");
-    built
+/// `pd` built, also as saved before `Step::joins_touching`, which both have to give one sound solid of
+/// `volume` and nothing to warn of. Only new steps have to leave no wall inside it.
+fn sound(pd: &PersistentData, volume: f64) {
+    for (new, pd) in [(true, pd.clone()), (false, saved_before_joining(pd))] {
+        let built = pd.build();
+        assert!(built.errors.is_empty(), "{:?}", built.errors);
+        assert!(built.warnings.is_empty(), "{:?}", built.warnings);
+        assert!(built.shape.is_valid());
+        assert_eq!(built.shape.solids().len(), 1);
+        let made = built.shape.accurate_volume().unwrap();
+        assert!((made - volume).abs() < 1e-5 * volume, "{made} vs {volume}");
+        assert!(!new || !built.shape.has_two_sided_face(FLUSH));
+    }
 }
 
 #[test]
 fn a_slab_flush_with_the_sides_of_two_touching_boxes_makes_one_sound_solid() {
     let mut pd = two_boxes(0.0);
     block(&mut pd, 5, (1.0, 0.0), (3.0, 2.0), (2.0, 3.0), ADD);
-    assert_eq!(sound(&pd, 20.0).shape.solids().len(), 1);
+    sound(&pd, 20.0);
 }
 
 #[test]
 fn a_slab_on_two_touching_boxes_loses_none_of_them() {
     let mut pd = two_boxes(1.0);
     block(&mut pd, 5, (1.0, 0.0), (3.0, 2.0), (2.0, 3.0), ADD);
-    assert_eq!(sound(&pd, 20.0).shape.solids().len(), 1);
+    sound(&pd, 20.0);
 }
 
 #[test]
 fn a_slab_around_the_tops_of_two_tangent_pins_joins_them() {
     let mut pd = two_pins();
     block(&mut pd, 5, (0.0, -0.5), (4.0, 2.5), (1.0, 2.0), ADD);
-    let built = sound(&pd, 12.0 + 2.0 * PI);
-    assert_eq!(built.shape.solids().len(), 1);
+    sound(&pd, 12.0 + 2.0 * PI);
 }
 
 #[test]
@@ -194,7 +202,7 @@ fn a_slab_on_touching_boxes_beside_overlapping_ones_is_sound() {
         block(&mut pd, base, (x, 0.0), (x + 2.0, 2.0), (0.0, 2.0), NEW);
     }
     block(&mut pd, 5, (1.0, 0.0), (8.5, 2.0), (2.0, 3.0), ADD);
-    assert_eq!(sound(&pd, 16.0 + 12.0 + 15.0).shape.solids().len(), 1);
+    sound(&pd, 16.0 + 12.0 + 15.0);
 }
 
 #[test]
@@ -264,29 +272,133 @@ fn a_pattern_copy_flush_with_two_touching_boxes_makes_one_sound_solid() {
             spacing: 1.2,
         }),
     );
-    assert_eq!(sound(&pd, 18.0).shape.solids().len(), 1);
+    sound(&pd, 18.0);
 }
 
 #[test]
 fn a_bar_revolved_into_one_of_two_tangent_pins_leaves_both_sound() {
     let mut pd = two_pins();
     add_bar(&mut pd, (1.5, 2.0));
-    let built = pd.build();
-    assert!(built.warnings.is_empty(), "{:?}", built.warnings);
-    assert!(built.shape.is_valid());
+    for pd in [pd.clone(), saved_before_joining(&pd)] {
+        let built = pd.build();
+        assert!(built.warnings.is_empty(), "{:?}", built.warnings);
+        assert!(built.shape.is_valid());
+    }
+}
+
+#[test]
+fn copies_of_a_pin_stacked_beside_a_tangent_one_are_sound() {
+    let mut pd = two_pins();
+    let first = pd.build().bodies[0].id.clone();
+    add(
+        &mut pd,
+        5,
+        ModelingOperation::Pattern(Pattern::Linear {
+            source: PatternSource::Bodies {
+                bodies: vec![first],
+                new_body: false,
+            },
+            direction: Axis::world(WorldAxis::Z),
+            count: 3,
+            spacing: 1.0,
+        }),
+    );
+    for pd in [pd.clone(), saved_before_joining(&pd)] {
+        let built = pd.build();
+        assert!(built.errors.is_empty(), "{:?}", built.errors);
+        assert!(built.warnings.is_empty(), "{:?}", built.warnings);
+        assert!(built.shape.is_valid());
+        assert!((built.shape.volume() - 6.0 * PI).abs() < 1e-5);
+    }
+}
+
+/// The coil touches one of the pins from inside along a curve, which no fuse gets right.
+#[test]
+fn a_new_coil_refused_on_two_tangent_pins_leaves_them_like_a_saved_one() {
+    let mut pd = two_pins();
+    let axis = line_sketch(1.0, 500, (1.0, 0.7), (1.0, 3.7));
+    add(&mut pd, 5, ModelingOperation::Sketch(axis));
+    add(
+        &mut pd,
+        6,
+        ModelingOperation::Coil(Coil {
+            axis: Some(Axis {
+                reference: AxisRef::SketchLine {
+                    sketch: Uuid::from_u128(5),
+                    entity: Uuid::from_u128(502),
+                },
+                flip: false,
+            }),
+            diameter: 1.7,
+            revolutions: 1.0,
+            size: CoilSize::Pitch { pitch: 0.7 },
+            section: CoilSection::Circle,
+            section_size: 0.3,
+            mode: ADD,
+            profile: None,
+        }),
+    );
+    // The slab shows whether the refused coil left the pins fit for a later step.
+    block(&mut pd, 7, (0.0, -0.5), (4.0, 2.5), (1.0, 2.0), ADD);
+    let (new, saved) = (pd.build(), saved_before_joining(&pd).build());
+    assert_eq!(new.errors.len(), 1);
+    assert_eq!(new.errors, saved.errors);
+    for built in [new, saved] {
+        assert!(built.warnings.is_empty(), "{:?}", built.warnings);
+        assert!(built.shape.is_valid());
+        let volume = built.shape.volume();
+        assert!((volume - (12.0 + 2.0 * PI)).abs() < 1e-5, "{volume}");
+    }
 }
 
 #[test]
 fn an_add_no_fuse_gets_right_says_so() {
     let mut pd = two_pins();
     add_bar(&mut pd, (0.0, 4.0));
+    for pd in [pd.clone(), saved_before_joining(&pd)] {
+        let built = pd.build();
+        assert!(built.errors.is_empty(), "{:?}", built.errors);
+        assert!(!built.shape.is_valid());
+        let messages: Vec<&str> = built.warnings.iter().map(|w| &*w.message).collect();
+        assert_eq!(
+            messages,
+            ["The result isn't a sound solid, so later steps and exports may fail."]
+        );
+    }
+}
+
+/// `data/touching-bodies.log` holds two boxes side by side and a narrower slab across their seam, written by
+/// main at 1b8a3654a, which built the counts and names below.
+#[test]
+fn a_part_saved_before_joining_builds_and_names_as_before() {
+    let pd = saved_part(include_bytes!("data/touching-bodies.log"));
     let built = pd.build();
-    assert!(built.errors.is_empty(), "{:?}", built.errors);
-    assert!(!built.shape.is_valid());
-    let messages: Vec<&str> = built.warnings.iter().map(|w| &*w.message).collect();
+    assert!(built.warnings.is_empty(), "{:?}", built.warnings);
+    assert!(built.shape.has_two_sided_face(FLUSH));
+    let edges = built.shape.edges().map(|edge| Shape::from_edge(&edge));
+    let mut names: Vec<String> = built
+        .shape
+        .faces()
+        .map(|face| Shape::from_face(&face))
+        .chain(edges)
+        .map(|sub| serde_json::to_string(&built.names.name_of(&sub)).expect("a name serializes"))
+        .collect();
+    names.sort();
+    // FNV-1a, which stays the same on every platform and Rust version.
+    let hash = names
+        .iter()
+        .flat_map(|name| name.bytes().chain(*b"\n"))
+        .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+        });
     assert_eq!(
-        messages,
-        ["The result isn't a sound solid, so later steps and exports may fail."]
+        (
+            built.shape.solids().len(),
+            built.shape.faces().count(),
+            built.shape.edges().count(),
+            hash
+        ),
+        (1, 17, 41, 0xc80c_46c2_bce7_ffae)
     );
 }
 

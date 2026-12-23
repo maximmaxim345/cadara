@@ -78,6 +78,7 @@ impl Part {
                 name: format!("Step {id}"),
                 operation,
                 part_number: None,
+                joins_touching: true,
             }),
             &mut cb,
         );

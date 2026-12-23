@@ -95,6 +95,7 @@ fn cube() -> PersistentData {
             name: "x".into(),
             operation,
             part_number: None,
+            joins_touching: true,
         }));
     }
     pd

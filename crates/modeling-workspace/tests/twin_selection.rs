@@ -31,6 +31,7 @@ fn add(pd: &mut PersistentData, n: u128, operation: ModelingOperation) {
         name: format!("Step {n}"),
         operation,
         part_number: None,
+        joins_touching: true,
     }));
 }
 

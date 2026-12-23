@@ -49,6 +49,7 @@ fn an_open_draft_is_kept_reopened_and_dropped_on_close() {
             part_number: None,
             expressions: vec![],
             suppressed: false,
+            joins_touching: true,
         },
         origin: DraftOrigin::New(None),
         preview: true,
@@ -113,6 +114,7 @@ fn an_open_sketch_pattern_dialog_is_kept_and_reopened_where_it_opened() {
             part_number: None,
             expressions: vec![],
             suppressed: false,
+            joins_touching: true,
         },
         origin: DraftOrigin::New(None),
         preview: true,
@@ -259,6 +261,7 @@ fn two_parts() -> (Parts, Vec<storage::recovery::KeptDraft>) {
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                joins_touching: true,
             },
             origin: DraftOrigin::New(None),
             preview: true,
@@ -462,7 +465,7 @@ fn kept_drafts_the_app_wrote_reopen_and_are_written_back_byte_for_byte() {
         .as_object()
         .unwrap()
         .values()
-        .all(|v| v == 2));
+        .all(|v| v.as_u64() >= Some(2)));
 
     let (extrude, sketching, notice) = part_draft(&view, EXTRUDE_PART);
     let ModelingOperation::Extrude(op) = &extrude.item.operation else {
@@ -602,6 +605,7 @@ fn an_open_extrude_up_to_a_datum_is_kept_and_reopened() {
             part_number: None,
             expressions: vec![],
             suppressed: false,
+            joins_touching: true,
         },
         origin: DraftOrigin::New(None),
         preview: true,

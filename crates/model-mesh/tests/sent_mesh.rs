@@ -55,6 +55,7 @@ fn previewed_block() -> Arc<modeling_module::persistent_data::BuiltModel> {
             name: String::new(),
             operation,
             part_number: None,
+            joins_touching: true,
         }));
     }
     let draft = Step {
@@ -64,6 +65,7 @@ fn previewed_block() -> Arc<modeling_module::persistent_data::BuiltModel> {
         part_number: None,
         expressions: vec![],
         suppressed: false,
+        joins_touching: true,
     };
     let session = SessionData {
         draft: Some(Draft {
