@@ -245,6 +245,16 @@ fn an_extrude_turned_over_and_around_at_once_warns() {
     }
 }
 
+/// The one case left where nothing stored tells: the face runs the other way and the corner lies the other way too.
+#[test]
+fn an_extrude_turned_over_and_around_by_more_than_127_degrees_trades_the_ends_unnoticed() {
+    let fillet = on_flat(&cut_flat(0.0, HEIGHT, false));
+    let turned = 2.5;
+    let built = with(&cut_flat(turned, -HEIGHT, false), fillet).build();
+    assert_eq!(built.errors, []);
+    assert_eq!(built.warnings, []);
+}
+
 #[test]
 fn an_extrude_turned_over_warns_that_the_radii_may_have_traded_places() {
     let fillet = on_flat(&cut_flat(0.0, HEIGHT, false));
