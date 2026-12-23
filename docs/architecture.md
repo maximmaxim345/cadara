@@ -651,7 +651,8 @@ before that flag gives them as one, since the two ways name faces and edges
 differently. `src/walk/touching.rs` checks the merged result and its volume
 against what the solids and the tool fill together, and takes the other way
 when the first is unsound. `subtract_from_body` cuts touching solids as one
-argument and each on its own only when that check fails. The check measures
+argument and each on its own only when that check fails, or when the tool is so
+small that the rounding of the solids could hide a missed one. The check measures
 with `Shape::accurate_volume`, since `Shape::volume` can be off by 1% on a
 twisted sweep. Failures are data: `WalkState::fail` pushes a `StepError`.
 

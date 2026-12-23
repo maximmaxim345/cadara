@@ -205,13 +205,15 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   shape and the check waits for the release. A Coil has its own check and
   fails in place of that (`coil.md`).
 - A cut over bodies that touch each other checks what it left the same way,
-  against the volume of the bodies without the tool. When that fails, every
-  body is cut on its own, and when that fails too, the first result stays
-  with the same warning. A cutting Coil only has its own check, and fails
-  when that refuses the bodies cut as one shape. A cut that leaves nothing
-  of the model fails, also when the bodies touch.
+  against the volume of the bodies without the tool. When that fails, or a
+  small cut through large bodies misses one, every body is cut on its own, and
+  when that fails too, the first result stays with the same warning. A cutting
+  Coil only has its own check, and fails when that refuses the bodies cut as
+  one shape. A cut that leaves nothing of the model fails, also when the
+  bodies touch.
 - A Pattern of a feature that added to or cut touching bodies copies what
   the feature changed, checked the same way.
+- A copied cut that runs through touching bodies cuts every body it reaches.
 
 ## Revolve extent
 

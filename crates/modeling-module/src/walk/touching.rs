@@ -4,7 +4,7 @@
 //! keep the faces and edges they share, which leaves some fuses unsound.
 
 use super::overlaps::{boxes_apart, Arguments, BoundingBox};
-use super::{changed_solids, cut_solids, united, Made, SHARED_TOLERANCE};
+use super::{changed_solids, cut_solids, united, Made, FLUSH, SHARED_TOLERANCE};
 use occara::shape::{Shape, ShapeHistory};
 
 /// How far apart two boxes may lie for their solids to count as touching.
@@ -12,6 +12,9 @@ const TOUCHING: f64 = 1e-6;
 
 /// How far the volume of a curved body may be off, for its size.
 const ROUNDING: f64 = 1e-5;
+
+/// How much of a feature's volume the rounding of the bodies may hide.
+const SMALL_SHARE: f64 = 0.1;
 
 /// Whether two of the `reached` solids that go into the fuse as one argument may touch each other.
 pub(super) fn share_argument(reached: &[Shape], arguments: Option<&Arguments>) -> bool {
@@ -32,12 +35,26 @@ pub(super) fn may_touch(solids: &[Shape]) -> bool {
         .any(|(i, a)| boxes[i + 1..].iter().any(|b| boxes_touch(a, b)))
 }
 
+/// Every solid of `tools` on its own, `None` when no two of one tool may touch each other.
+pub(super) fn pieces_apart(tools: &[Shape]) -> Option<Vec<Shape>> {
+    let pieces: Vec<Vec<Shape>> = tools.iter().map(Shape::solids).collect();
+    pieces
+        .iter()
+        .any(|pieces| may_touch(pieces))
+        .then(|| pieces.concat())
+}
+
 /// Whether two boxes come within [`TOUCHING`] of each other, `true` when either is missing.
 fn boxes_touch(a: &BoundingBox, b: &BoundingBox) -> bool {
     let (Some(a), Some(b)) = (a, b) else {
         return true;
     };
     (0..3).all(|i| a.0[i] <= b.1[i] + TOUCHING && b.0[i] <= a.1[i] + TOUCHING)
+}
+
+/// Whether a face of `solid` has it on both sides, as the wall between two touching bodies has.
+pub(super) fn walled(solid: &Shape) -> bool {
+    solid.has_two_sided_face(FLUSH)
 }
 
 /// Copies of `shapes`, since a boolean may write into its arguments.
@@ -139,8 +156,18 @@ impl Expected {
     /// Whether `solids` have the expected volume, `None` when the kernel can't measure them.
     fn met_by(&self, solids: &[Shape]) -> Option<bool> {
         let slack = (self.least * SHARED_TOLERANCE).max(self.whole * ROUNDING);
+        Some(self.off_by(solids)? <= slack)
+    }
+
+    /// Whether `solids` can't have lost or doubled the smallest volume, though the rounding of the bodies hides it.
+    fn shows_least(&self, solids: &[Shape]) -> bool {
+        let told = self.least * SMALL_SHARE;
+        self.whole * ROUNDING <= told || self.off_by(solids).is_some_and(|off| off <= told)
+    }
+
+    fn off_by(&self, solids: &[Shape]) -> Option<f64> {
         let volume: f64 = volumes(solids)?.iter().sum();
-        Some((volume - self.volume).abs() <= slack)
+        Some((volume - self.volume).abs())
     }
 }
 
@@ -149,6 +176,8 @@ pub(super) struct Judge<'a> {
     pub(super) reached: &'a [Shape],
     pub(super) untouched: &'a [Shape],
     pub(super) expected: Option<Expected>,
+    /// Whether a wall inside a solid of the result speaks against it, when no reached one has any.
+    pub(super) refuses_walls: bool,
 }
 
 impl Judge<'_> {
@@ -161,9 +190,19 @@ impl Judge<'_> {
         if !filled(&solids) || (!valid(&solids) && valid(self.reached)) {
             return Some(false);
         }
+        if self.refuses_walls && solids.iter().any(walled) && !self.reached.iter().any(walled) {
+            return Some(false);
+        }
         self.expected
             .as_ref()
             .map_or(Some(true), |expected| expected.met_by(&solids))
+    }
+
+    /// Whether the volume of `body` tells that not even a small piece is missing.
+    fn complete(&self, body: &Shape) -> bool {
+        self.expected
+            .as_ref()
+            .is_none_or(|expected| expected.shows_least(&changed_solids(body, self.untouched)))
     }
 
     fn expects_nothing(&self) -> bool {
@@ -205,21 +244,22 @@ impl<P, A> Ways<P, A> {
             }
         }
         let plain = (self.plain)().map(|made| Made::new(made, before));
-        if plain
+        let told = plain
             .as_ref()
-            .is_ok_and(|made| judge.sound(&made.body) != Some(false))
-        {
-            return plain.map(|made| (made, true));
-        }
-        if !self.alone_first {
+            .is_ok_and(|made| judge.sound(&made.body) != Some(false));
+        let complete = |made: &Made<H>| judge.complete(&made.body);
+        let settled = self.alone_first || (told && plain.as_ref().is_ok_and(complete));
+        if !settled {
             match alone() {
-                Ok(made) if judge.sound(&made.body) == Some(true) => return Ok((made, true)),
+                Ok(made) if judge.sound(&made.body) == Some(true) && (!told || complete(&made)) => {
+                    return Ok((made, true));
+                }
                 // A cut that should leave nothing fails, whatever the plain one left standing.
-                Err(error) if judge.expects_nothing() => return Err(error),
+                Err(error) if !told && judge.expects_nothing() => return Err(error),
                 _ => {}
             }
         }
-        plain.map(|made| (made, false))
+        plain.map(|made| (made, told))
     }
 }
 
@@ -235,6 +275,7 @@ pub(super) fn difference(shape: &Shape, other: &Shape) -> Option<Shape> {
         reached: &solids,
         untouched: &[],
         expected: Expected::of_feature(&solids, &tools),
+        refuses_walls: false,
     };
     if plain
         .as_ref()

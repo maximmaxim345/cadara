@@ -584,6 +584,43 @@ fn a_pattern_of_a_small_block_beside_a_large_pin_cuts_nothing_away() {
     gives(&pd, 1, before + 1.2);
 }
 
+fn linear(steps: &[u128], count: u32, spacing: f64) -> Pattern {
+    Pattern::Linear {
+        source: PatternSource::Features(steps.iter().copied().map(Uuid::from_u128).collect()),
+        direction: Axis::world(WorldAxis::X),
+        count,
+        spacing,
+    }
+}
+
+fn circular(steps: &[u128], axis: WorldAxis, count: u32, angle: f64) -> Pattern {
+    Pattern::Circular {
+        source: PatternSource::Features(steps.iter().copied().map(Uuid::from_u128).collect()),
+        axis: Axis::world(axis),
+        count,
+        angle,
+    }
+}
+
+#[test]
+fn a_pattern_of_a_cut_through_a_pin_on_a_box_cuts_both() {
+    let mut bodies = PersistentData::default();
+    block(&mut bodies, 1, (-2.0, -2.0), (2.0, 2.0), (0.0, 2.0), NEW);
+    pin_at(&mut bodies, 3, (0.0, 0.0), (2.0, 4.0), 0.8);
+    let mut pd = bodies.clone();
+    block(&mut pd, 5, (-0.9, -0.1), (-0.7, 0.1), (0.0, 4.0), CUT);
+    let volume = |pd: &PersistentData| pd.build().shape.accurate_volume().unwrap();
+    let (before, one) = (volume(&bodies), volume(&pd));
+    for (copies, pattern) in [
+        (1.0, linear(&[6], 2, 0.5)),
+        (3.0, circular(&[6], WorldAxis::Z, 4, TAU)),
+    ] {
+        let mut pd = pd.clone();
+        add(&mut pd, 7, ModelingOperation::Pattern(pattern));
+        gives(&pd, 2, one - copies * (before - one));
+    }
+}
+
 /// `data/touching-bodies.log` holds two boxes side by side and a narrower slab across their seam, written by
 /// main at 1b8a3654a, which built the counts and names below.
 #[test]
@@ -605,4 +642,17 @@ fn an_add_to_a_body_that_was_unsound_before_warns_of_nothing_new() {
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     let steps: Vec<Uuid> = built.warnings.iter().map(|w| w.step).collect();
     assert_eq!(steps, [Uuid::from_u128(6)]);
+}
+
+#[test]
+fn a_pattern_of_a_small_cut_through_two_large_bodies_cuts_both() {
+    let mut pd = PersistentData::default();
+    block(&mut pd, 1, (0.0, -200.0), (400.0, 0.0), (-380.0, 20.0), NEW);
+    block(&mut pd, 3, (0.0, 0.0), (400.0, 200.0), (-380.0, 20.0), NEW);
+    block(&mut pd, 5, (-1.0, -1.0), (3.0, 1.0), (5.0, 24.0), CUT);
+    add(&mut pd, 7, ModelingOperation::Pattern(linear(&[6], 2, 5.0)));
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let volume = built.shape.accurate_volume().unwrap();
+    assert!((volume - 63_999_820.0).abs() < 0.1, "{volume}");
 }

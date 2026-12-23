@@ -622,6 +622,7 @@ impl<'a> WalkState<'a> {
                 reached: &reached,
                 untouched: &untouched,
                 expected: touching::Expected::new(&reached, arguments.is_some(), &pieces),
+                refuses_walls: false,
             };
             let alone = overlaps::Arguments::alone(&reached, self.joins_touching);
             let (made, sound) = touching::Ways {
@@ -745,7 +746,7 @@ impl<'a> WalkState<'a> {
             compound_of(&reached)
         };
         let arguments = self.overlaps.arguments(&reached);
-        let cut_from = |targets: &[Shape], fuzzy: Option<f64>| -> Result<_, CutError> {
+        let cut_from = |targets: &[Shape], tools: &[Shape], fuzzy| -> Result<_, CutError> {
             let (op, cut) = cut_solids(targets, tools, fuzzy)?;
             let result = with_untouched(cut, &untouched);
             if result.solids().is_empty() {
@@ -761,7 +762,7 @@ impl<'a> WalkState<'a> {
             || std::slice::from_ref(&target),
             |arguments| arguments.shapes.as_slice(),
         );
-        let cut = |fuzzy| cut_from(targets, fuzzy);
+        let cut = |fuzzy| cut_from(targets, tools, fuzzy);
         if let Some(check) = check {
             let (union, body_volume) = self
                 .judged_body(arguments.as_ref(), &untouched)
@@ -802,18 +803,21 @@ impl<'a> WalkState<'a> {
             self.measured_volume = Some((self.body.clone(), volume));
             return Ok(());
         }
-        if targets
-            .iter()
-            .any(|target| touching::may_touch(&target.solids()))
+        let pieces = touching::pieces_apart(tools);
+        if pieces.is_some()
+            || targets
+                .iter()
+                .any(|target| touching::may_touch(&target.solids()))
         {
             let judge = touching::Judge {
                 reached: &reached,
                 untouched: &untouched,
                 expected: touching::Expected::after_cut(&reached, tools),
+                refuses_walls: pieces.is_some(),
             };
             let (made, sound) = touching::Ways {
                 plain: || cut(None),
-                alone: || cut_from(&reached, None),
+                alone: || cut_from(&reached, pieces.as_deref().unwrap_or(tools), None),
                 alone_first: false,
             }
             .sound(&body, &judge)?;
@@ -1455,10 +1459,17 @@ fn with_untouched(made: Shape, untouched: &[Shape]) -> Shape {
 
 /// Whether `tool` overlaps `solid`, counting a failed test as overlapping so the boolean reports it.
 fn overlaps(solid: &Shape, tool: &Shape) -> bool {
-    solid
-        .intersect_op(tool)
-        .shape()
-        .map_or(true, |common| common.volume() > 1e-9)
+    let shares_volume = |tool: &Shape| {
+        solid
+            .intersect_op(tool)
+            .shape()
+            .map_or(true, |common| common.volume() > 1e-9)
+    };
+    // The kernel can miss what a tool of touching pieces shares with the solid.
+    shares_volume(tool) || {
+        let pieces = tool.solids();
+        touching::may_touch(&pieces) && pieces.iter().any(shares_volume)
+    }
 }
 
 /// Whether two solids touch or one lies inside the other, which the kernel finds only between solids, not compounds.
