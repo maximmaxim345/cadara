@@ -1085,20 +1085,24 @@ Making one:
   joint row, which then is Joint 1. A selected joint, or the joints that move
   the selected parts, fill the fields, one that moves several of them once. It
   is greyed with the reason while there are no two motions to link ("Add two
-  joints that turn or slide first"), and in an assembly not solved together
-  (section 3), where it points to `Solve joints together`. The menu says so in
-  one line.
+  joints that turn or slide first"), in an assembly not solved together
+  (section 3), where it points to `Solve joints together`, and in the menu of a
+  Ball joint. The menu says so in one line.
 - The dialog has two joint fields. While one picks, a click on a joint row, or
   on a part in the view, fills it: the part stands for the joint that moves it,
   also through Rigid joints. A part no joint moves is refused with a notice, and
   so are a Rigid joint and a joint whose only motion the other field has.
+- A Ball joint can't be linked: it turns every way, so no single angle of it
+  could follow another joint. Picking it, or a part it moves, says "Ball 1 turns
+  every way, so it can't be linked. Pick another joint.".
 - Each field has a number under them, "Joint 1 turns" in degrees or "Joint 2
   slides" in mm: how far that joint moves while the other one moves its own.
   They start at 360° and 10 mm, and must be above 0. They take no
   expressions.
 - A Cylindrical joint asks which of its motions is meant, `Angle` or `Offset`.
   Both can be linked to each other, which makes a screw and its nut one
-  joint. Choosing the motion the other field has swaps the two.
+  joint. Choosing the motion the other field has swaps the two. A Planar joint
+  links its turn about the axis, and its slides across stay free.
 - `Reverse` turns the direction around, as two gears that mesh need.
 - The parts both joints move are outlined.
 - Linking joints, changing a number and `Reverse` move nothing: the link holds
@@ -1140,6 +1144,8 @@ says why and Accept is disabled:
   this link."
 - a joint is gone, failed, or no longer turns or slides, or joins two parts that
   are fixed to each other.
+- a joint became a Ball, or a Planar joint while its Offset is linked. The link
+  holds again once the joint has a type with the linked motion.
 - "This link holds nothing until all joints are solved together. Choose Solve
   joints together in the menu of a joint.", when an undo of that or a joint of
   someone who had not seen it took it back (section 3).
@@ -1152,8 +1158,9 @@ meant, how far it moves and where it stood when linked, and `reversed`
 (`crates/assembly-module/src/motion_link.rs`). The solver takes each link as one
 more equation beside the joints that close loops (`mechanism.rs`, `Tie`).
 
-Left out: links between joints of different sub-assemblies, a ratio that follows a
-parameter, teeth counts as an input, turn and slide handles on linked parts.
+Left out: links between joints of different sub-assemblies, links of the slides
+across a Planar joint, a ratio that follows a parameter, teeth counts as an input,
+turn and slide handles on linked parts.
 
 Debug driver: `msg motionlink` opens the dialog, `docs/debug-driver.md` lists the
 others.
