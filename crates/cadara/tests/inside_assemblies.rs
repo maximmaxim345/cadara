@@ -242,3 +242,34 @@ fn enter_with_the_pick_list_open_accepts_no_draft() {
     table.key("Enter");
     assert!(!table.has_dialog());
 }
+
+/// Holds the left button at `at` past the long press.
+fn hold(harness: &mut WorkspaceHarness, at: iced::Point) {
+    harness.move_to(at);
+    harness.press();
+    harness.wait(600);
+    harness.move_to(at);
+}
+
+#[test]
+fn a_press_held_on_an_arrow_of_a_placed_part_drags_it_and_opens_no_pick_list() {
+    let mut table = table();
+    let shown = |table: &WorkspaceHarness| table.view_state().tools.pick_list.is_some();
+    let beside = table.on_screen([0.0, 45.0, 5.0]);
+    hold(&mut table, beside);
+    assert!(shown(&table), "held on the part it opens the list");
+    table.msg("escape");
+    table.release();
+
+    table.msg("part:2");
+    let middle = table.on_screen([0.0, 50.0, 2.5]);
+    let arrow = middle + iced::Vector::new(30.0, 0.0);
+    hold(&mut table, arrow);
+    assert!(!shown(&table));
+    table.move_to(arrow + iced::Vector::new(80.0, 0.0));
+    table.release();
+    assert!(table.has_dialog(), "the drag opened Move");
+    let placed = (table.view_state().inbox.manipulator).expect("Move shows the arrows");
+    let [x, y, _] = placed.placement.translation;
+    assert!(x > 5.0 && (y - 50.0).abs() < 1e-6, "{x} {y}");
+}
