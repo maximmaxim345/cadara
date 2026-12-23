@@ -98,7 +98,10 @@ impl AssemblyWorkspace {
 
     /// The name an instance shows: its own, else its source's, numbered when placed several times.
     pub(crate) fn instance_name(cx: &ViewCx<'_>, id: Uuid) -> String {
-        instance_name(cx.view, &Self::instances(cx), id)
+        if Self::draft(cx).is_some() {
+            return instance_name(cx.view, &Self::instances(cx), id);
+        }
+        instance_name(cx.view, Self::assembly(cx).instances(), id)
     }
 
     /// Commits one batch of recorded changes and refreshes the project view.
