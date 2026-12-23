@@ -96,7 +96,7 @@ impl SheetChange {
             Self::SetPaper(_) => {}
             Self::SetLandscape(landscape) => sheet.landscape = landscape,
             Self::SetScale(scale) => sheet.scale = scale,
-            Self::SetTitle { field, text } => sheet.title.set(field, text),
+            Self::SetTitle { field, text } => sheet.title[field] = text,
         }
     }
 }

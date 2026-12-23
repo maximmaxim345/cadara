@@ -148,14 +148,28 @@ impl Scale {
     }
 }
 
-impl TitleBlock {
-    pub(crate) fn set(&mut self, field: TitleField, text: String) {
-        *match field {
+impl std::ops::Index<TitleField> for TitleBlock {
+    type Output = String;
+
+    fn index(&self, field: TitleField) -> &String {
+        match field {
+            TitleField::Title => &self.title,
+            TitleField::Number => &self.number,
+            TitleField::Author => &self.author,
+            TitleField::Date => &self.date,
+            TitleField::Material => &self.material,
+        }
+    }
+}
+
+impl std::ops::IndexMut<TitleField> for TitleBlock {
+    fn index_mut(&mut self, field: TitleField) -> &mut String {
+        match field {
             TitleField::Title => &mut self.title,
             TitleField::Number => &mut self.number,
             TitleField::Author => &mut self.author,
             TitleField::Date => &mut self.date,
             TitleField::Material => &mut self.material,
-        } = text;
+        }
     }
 }
