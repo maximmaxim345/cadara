@@ -569,6 +569,26 @@ fn a_place_left_out_keeps_the_ids_and_numbers_of_the_others() {
 }
 
 #[test]
+fn a_pattern_fails_when_its_part_is_gone_but_not_while_it_copies_none_yet() {
+    let data = data_id();
+    let mut assembly = assembly_of(data, &[(LEG, 0.0, true)]);
+    let sources = Fixed::of(&[(data, source_cube())]);
+    let new = pattern(PATTERN, &[], linear(3, 2.0));
+    assembly.apply(AssemblyTransaction::AddPattern(new));
+    let built = assembly.build(None, &sources);
+    assert_eq!(
+        (&built.copies[..], &built.pattern_errors[..]),
+        (&[][..], &[][..])
+    );
+
+    let gone = InstancePatternChange::SetParts(vec![Uuid::from_u128(999)]);
+    edit(&mut assembly, gone);
+    let built = assembly.build(None, &sources);
+    assert!(built.copies.is_empty());
+    assert_eq!(built.pattern_errors, [(PATTERN, PatternError::NoParts)]);
+}
+
+#[test]
 fn more_copies_than_one_pattern_makes_are_refused() {
     let data = data_id();
     let mut assembly = assembly_of(data, &[(LEG, 0.0, true), (TABLE, 5.0, false)]);

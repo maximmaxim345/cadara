@@ -520,6 +520,34 @@ fn a_pattern_without_parts_is_not_accepted() {
 }
 
 #[test]
+fn an_empty_parts_field_shows_its_hint_and_no_error() {
+    let mut harness = stool();
+    harness.click_world([200.0, 200.0, 0.0]);
+    harness.msg("pattern");
+    let waits = |harness: &mut WorkspaceHarness, hint: &str| {
+        assert!(harness.ui_text(hint).is_some(), "says {hint:?}");
+        let status = dumped(harness, "status");
+        assert!(status.is_empty(), "{status:?}");
+        let row = dumped(harness, "pattern")[0].clone();
+        assert!(row.contains("error=None"), "no mark on its row: {row}");
+    };
+    for ty in ["linear", "circular", "holes"] {
+        harness.msg(&format!("ptype:{ty}"));
+        waits(&mut harness, "Click the parts to copy.");
+    }
+    harness.msg("ptype:linear");
+    harness.click_world([50.0, 0.0, 5.0]);
+    assert!(!dumped(&harness, "copy").is_empty());
+    harness.msg("pclear:parts");
+    waits(&mut harness, "Click the parts to copy.");
+    harness.msg("pfield:axis");
+    waits(
+        &mut harness,
+        "Click a straight edge, a flat face or an origin axis.",
+    );
+}
+
+#[test]
 fn the_rows_of_the_copies_open_below_the_pattern() {
     let mut harness = six_legs();
     harness.show_side_panels();

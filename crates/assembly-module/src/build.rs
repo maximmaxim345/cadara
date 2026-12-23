@@ -607,6 +607,10 @@ impl BuildState {
         instances: &[Instance],
         joints: &[Joint],
     ) -> Result<(), PatternError> {
+        // One still waiting for its first part has not failed.
+        if pattern.parts.is_empty() {
+            return Ok(());
+        }
         let mut originals: Vec<Original> = Vec::new();
         for part in &pattern.parts {
             let placed = match self.filled.get(part) {

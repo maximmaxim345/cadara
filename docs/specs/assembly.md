@@ -837,7 +837,8 @@ The dialog:
   takes that whole pattern, and refuses one that comes after this one. The
   copies of the open pattern can't be picked. It opens with the selected
   parts and then picks its direction, or picks parts when none was
-  selected.
+  selected. While it is empty the dialog shows only what to click, no
+  error, and the pattern's row carries no red mark.
 - `Direction` or `Axis` takes a straight or round edge or a flat or round
   face of a placed part, or an origin axis, by click or by `X`, `Y`, `Z`
   under it. A pick ends picking. The axis follows the part it lies on,
