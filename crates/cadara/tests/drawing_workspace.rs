@@ -1257,23 +1257,171 @@ fn a_dialog_names_the_view_that_passes_the_border() {
     let says = |shell: &mut ShellHarness, scale: &str| {
         shell.workspace_msg(&format!("scale:{scale}"));
         shell.settle();
+        let known = ["passes the border", "no room", "too large"];
         let mut texts = shell.texts().into_iter();
-        texts.find(|text| text.contains("passes the border"))
+        texts.find(|text| known.iter().any(|known| text.contains(known)))
     };
     // The side view lies left of the front view, 80 and 50 mm wide on a sheet of 297.
     shell.workspace_msg("editview:0");
     assert_eq!(says(&mut shell, "1:1"), None);
     let side = Some("Right passes the border of the sheet.".to_owned());
     assert_eq!(says(&mut shell, "3:2"), side);
-    let own = Some("It passes the border of the sheet.".to_owned());
-    assert_eq!(says(&mut shell, "5:1"), own);
+    let large = Some("Front is too large for the sheet. Choose a smaller scale.".to_owned());
+    assert_eq!(says(&mut shell, "5:1"), large);
     shell.workspace_msg("cancel");
     shell.workspace_msg("editview:1");
-    assert_eq!(says(&mut shell, "3:1"), own);
+    let own = Some("It passes the border of the sheet.".to_owned());
+    assert_eq!(says(&mut shell, "2:1"), own);
+    let room = "There is no room for Right next to Front. Choose a smaller scale, or move Front.";
+    assert_eq!(says(&mut shell, "3:1"), Some(room.to_owned()));
     shell.workspace_msg("cancel");
     shell.workspace_msg("editsheet");
     assert_eq!(says(&mut shell, "3:2"), side);
     assert_eq!(says(&mut shell, "1:1"), None);
+}
+
+/// A new drawing of the assembly of two plates at 1:2, its front view and the view from the right of
+/// it, and a way to move the second plate until the front view is `wide` millimeters of paper.
+fn with_growing_side() -> (ShellHarness, impl Fn(&mut ShellHarness, f64)) {
+    let mut shell = showing("Two plates");
+    let assembly = shell.tab_data().unwrap();
+    shell.msg("newdrawing");
+    shell.settle();
+    add_side(&mut shell, 0, "right");
+    let view = shell.project_view().unwrap();
+    let data = view.open_data_by_id::<assembly_module::AssemblyModule>(assembly);
+    let second = data.unwrap().persistent.instances()[1].clone();
+    let widen = move |shell: &mut ShellHarness, wide: f64| {
+        let mut placement = second.placement;
+        // 180 mm of model take 90 mm of paper now.
+        placement.translation[0] += (wide - 90.0) * 2.0;
+        shell.change_assembly(
+            assembly,
+            AssemblyTransaction::EditInstance {
+                id: second.id,
+                change: InstanceChange::SetPlacement(placement),
+            },
+        );
+        shell.settle();
+    };
+    (shell, widen)
+}
+
+#[test]
+fn a_side_view_stays_on_the_sheet_when_the_assembly_grows() {
+    let _serial = serial();
+    let (mut shell, widen) = with_growing_side();
+    let saved = drawing(&shell);
+    let [front, right] = ["Front", "Right"].map(|name| at(&shell, name));
+    let side = size(&shell, "Right")[0];
+    assert!((right[0] - (front[0] - 45.0 - 20.0 - side / 2.0)).abs() < 1e-9);
+
+    // Enough room for both, though not for the gap.
+    let wide = 2.0 * (front[0] - side) - 10.0;
+    widen(&mut shell, wide);
+    let closer = at(&shell, "Right");
+    assert!((closer[0] - side / 2.0).abs() < 1e-3, "{closer:?}");
+    assert!((closer[1] - front[1]).abs() < 1e-9, "in line");
+    assert!(!line(&shell, "Right").contains("misfit"));
+    assert!(!shell.shows_text("There is no room"));
+
+    widen(&mut shell, 280.0);
+    let held = at(&shell, "Right");
+    assert!(
+        held[0].abs() < 1e-9 && (held[1] - front[1]).abs() < 1e-9,
+        "{held:?}"
+    );
+    let says = "There is no room for Right next to Front. Choose a smaller scale.";
+    assert!(
+        line(&shell, "Right").contains(says),
+        "{}",
+        line(&shell, "Right")
+    );
+    assert!(!line(&shell, "Front").contains("misfit"));
+    assert!(
+        shell.shows_text(says),
+        "the sheet says so: {:#?}",
+        shell.texts()
+    );
+
+    assert_eq!(drawing(&shell), saved, "none of it is written");
+    widen(&mut shell, 90.0);
+    let back = at(&shell, "Right");
+    assert!(
+        (0..2).all(|axis| (back[axis] - right[axis]).abs() < 1e-3),
+        "{back:?}"
+    );
+    assert!(!line(&shell, "Right").contains("misfit"));
+}
+
+#[test]
+fn a_view_larger_than_the_sheet_says_so_until_the_scale_is_smaller() {
+    let _serial = serial();
+    let (mut shell, widen) = with_growing_side();
+    widen(&mut shell, 400.0);
+    let says = "Front is too large for the sheet. Choose a smaller scale.";
+    assert!(shell.shows_text(says), "{:#?}", shell.texts());
+    // The one selected comes before the first.
+    shell.workspace_msg("selectview:1");
+    assert!(shell.shows_text("There is no room for Right next to Front. Choose a smaller scale."));
+
+    shell.workspace_msg("editsheet");
+    assert!(
+        shell.shows_text(says),
+        "the dialog says it: {:#?}",
+        shell.texts()
+    );
+    shell.workspace_msg("scale:1:10");
+    shell.settle();
+    shell.workspace_msg("accept");
+    shell.settle();
+    assert!(!shell.dump().iter().any(|line| line.contains("misfit")));
+    assert!(!shell
+        .texts()
+        .iter()
+        .any(|text| text.contains("smaller scale")));
+}
+
+#[test]
+fn dragging_a_view_to_the_edge_keeps_its_side_view_on_the_sheet() {
+    let _serial = serial();
+    let mut shell = with_side();
+    let zoom = number(&shell.dump()[0], "zoom=");
+    let gap = |shell: &ShellHarness| match drawing(shell).sheets()[0].views()[1].shows {
+        Shows::Side { gap, .. } => gap.get(),
+        Shows::Model { .. } => panic!("the second view is a side view"),
+    };
+    let drag = |shell: &mut ShellHarness, name: &str, by: f64| {
+        let from = on_screen(shell, name);
+        #[expect(clippy::cast_possible_truncation, reason = "pixels")]
+        let by = (by * zoom) as f32;
+        let path = (0..=10u8).map(|n| Point::new(from.x + by * f32::from(n) / 10.0, from.y));
+        shell.drag_view(&path.collect::<Vec<_>>());
+        shell.settle();
+    };
+    // Toward the side view, which lies on the left in first angle.
+    drag(&mut shell, "Front", -100.0);
+    let (front, right) = (at(&shell, "Front"), at(&shell, "Right"));
+    assert!((front[0] - 48.5).abs() < 0.2, "{front:?}");
+    assert!((right[0] - 0.0).abs() < 1e-9, "{right:?}");
+    let says = "There is no room for Right next to Front. Choose a smaller scale, or move Front.";
+    assert!(shell.shows_text(says), "{:#?}", shell.texts());
+
+    // It has nowhere to go, so a drag of it writes nothing.
+    let before = drawing(&shell);
+    drag(&mut shell, "Right", -30.0);
+    assert_eq!(drawing(&shell), before);
+    drag(&mut shell, "Front", 100.0);
+    assert!((gap(&shell) - 20.0).abs() < 1e-9);
+    let (front, right) = (at(&shell, "Front"), at(&shell, "Right"));
+    assert!(
+        (front[0] - right[0] - 85.0).abs() < 1e-9,
+        "20 mm apart again"
+    );
+    // A drag of the side view stops where its edge meets that of the paper.
+    drag(&mut shell, "Right", -100.0);
+    let right = at(&shell, "Right");
+    assert!((right[0] - 25.0).abs() < 0.01, "{right:?}");
 }
 
 #[test]
