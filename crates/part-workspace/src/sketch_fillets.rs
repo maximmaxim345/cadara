@@ -675,6 +675,11 @@ impl PartWorkspace {
         })
     }
 
+    /// Whether the open fillet dialog holds a picked corner.
+    pub(crate) fn fillet_holds_corners(cx: &ViewCx<'_>) -> bool {
+        Self::fillet_draft(cx).is_some_and(|edit| !edit.dialog.corners.is_empty())
+    }
+
     /// Whether the open fillet dialog differs from what it opened with.
     pub(crate) fn fillet_changed(cx: &ViewCx<'_>) -> bool {
         Self::fillet_draft(cx)

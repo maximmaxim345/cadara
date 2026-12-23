@@ -34,7 +34,8 @@ selection rules (sketch.md), the pattern dialog and its live preview
      `Distance` taking the `Radius` (or `Radius` the `Distance`).
 4. Every change previews in the sketch at once: the corners turn into arcs
    (or lines) with their dimension pills. Accept leaves one undo step
-   ("Fillet", "Chamfer"), Cancel leaves none. Esc stops picking first.
+   ("Fillet", "Chamfer"), Cancel leaves none. Esc stops picking first
+   once a corner is picked.
    The first number (`Radius`, or a chamfer's `Distance`) takes typing as
    soon as the dialog opens, also while it picks, outlined in `ACCENT` like
    a step dialog's first number: a digit, `.` or `-` replaces it, Enter

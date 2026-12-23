@@ -570,6 +570,12 @@ impl PartWorkspace {
         self.close_pattern_dialog(cx);
     }
 
+    /// The picking field of the open pattern dialog, `None` while it holds no pick.
+    pub(crate) fn pattern_field_filled(&self, cx: &ViewCx<'_>) -> Option<PatternField> {
+        self.pattern_field
+            .filter(|field| Self::pattern_draft(cx).is_some_and(|e| filled(&e.pattern, *field)))
+    }
+
     /// Whether the open pattern dialog's pattern or typed values differ from what it opened with.
     pub(crate) fn pattern_changed(cx: &ViewCx<'_>) -> bool {
         Self::pattern_draft(cx)

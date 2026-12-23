@@ -294,8 +294,8 @@ Toolbar: a `Pattern` group between Modify and Constrain with `Mirror`,
   of a handle drag (section 5, and the Offset's) frames the same way, never
   the drag itself.
   Accept leaves one undo step. Cancel and Undo revert
-  to the checkpoint, Esc stops the active field first and cancels next
-  unless the dialog has changes.
+  to the checkpoint, Esc stops the active field first when it holds a pick
+  and cancels next unless the dialog has changes.
   Accept is disabled until curves (and the mirror line) are picked, while a
   number is invalid, or while the pattern contradicts constraints on its
   copies.
