@@ -19,6 +19,8 @@ const TALLEST: f32 = 64.0;
 /// The most a button is wider than its content.
 const MARGINS: f32 = 32.0;
 
+/// Marks a container that is a control, for one as flat as its label.
+pub const CONTROL: Id = Id::new("icara-control");
 /// Marks a container whose text is a name, such as a tab's, and no control to look for.
 pub const NO_CONTROL: Id = Id::new("icara-no-control");
 /// Marks a container holding names the user gives, where a control is looked for last.
@@ -84,6 +86,7 @@ struct Hit {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Mark {
     Controls,
+    Control,
     NoControl,
     UserNames,
 }
@@ -97,6 +100,8 @@ struct Find<'w> {
     next: Option<Scroll>,
     /// The boxes around what is visited.
     boxes: Vec<Rectangle>,
+    /// What is visited lies in this marked control.
+    marked: Option<Rectangle>,
     last: Option<(Rectangle, Mark)>,
     /// What is visited lies among the names the user gives.
     user_names: bool,
@@ -113,6 +118,7 @@ impl<'w> Find<'w> {
             met: 0,
             next: None,
             boxes: Vec::new(),
+            marked: None,
             last: None,
             user_names: false,
             hits: Vec::new(),
@@ -172,9 +178,14 @@ impl Operation for Find<'_> {
         }
         let user_names = self.user_names;
         self.user_names |= mark == Some(Mark::UserNames);
+        let marked = self.marked;
+        if mark == Some(Mark::Control) {
+            self.marked = around.map(|(bounds, _)| bounds);
+        }
         self.scrolls.extend(inner);
         self.boxes.extend(around.map(|(bounds, _)| bounds));
         operate(self);
+        self.marked = marked;
         self.user_names = user_names;
         if around.is_some() {
             self.boxes.pop();
@@ -187,6 +198,7 @@ impl Operation for Find<'_> {
 
     fn container(&mut self, id: Option<&Id>, bounds: Rectangle) {
         let mark = match id {
+            Some(id) if *id == CONTROL => Mark::Control,
             Some(id) if *id == NO_CONTROL => Mark::NoControl,
             Some(id) if *id == USER_NAMES => Mark::UserNames,
             _ => Mark::Controls,
@@ -215,7 +227,7 @@ impl Operation for Find<'_> {
         let Some(label) = self.wanted.labels.iter().position(|label| label == text) else {
             return;
         };
-        let control = self.control(bounds);
+        let control = self.marked.unwrap_or_else(|| self.control(bounds));
         let (mut at, mut seen) = (control, Some(control));
         for scroll in self.scrolls.iter().rev() {
             at = at - scroll.offset;

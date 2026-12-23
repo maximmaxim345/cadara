@@ -97,3 +97,11 @@ fn a_name_is_found_last_or_not_at_all() {
     assert_eq!(found(page.into(), "Hole"), bounds(0.0, 0.0, 40.0, 40.0));
     assert_eq!(found(row().id(NO_CONTROL).into(), "Hole"), None);
 }
+
+#[test]
+fn a_small_button_at_the_end_of_a_heading_is_found_alone() {
+    let button = Some(("+ Parameter", Some(Pointed::Pressed), ""));
+    let list = icara::collapsible_panel("Parameters", false, Pointed::Pressed, button, space());
+    let button = found(list.width(300).into(), "+ Parameter").expect("the button");
+    assert!(button.x > 150.0 && button.width < 120.0, "{button:?}");
+}
