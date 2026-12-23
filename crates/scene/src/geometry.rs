@@ -46,12 +46,6 @@ enum From {
     },
     /// The kernel's mesh of a placed part or assembly, which the world mesh places.
     Kernel(Arc<model_mesh::rich_mesh::SourceMesh>),
-    /// The bytes of the mesh a placed part arrived with from the Web Worker, read when first
-    /// needed.
-    Sent {
-        bytes: Arc<[u8]>,
-        mesh: OnceLock<Option<Box<RichMesh>>>,
-    },
 }
 
 /// One source mesh where the shown document places it.
@@ -131,8 +125,8 @@ impl Geometry {
                     .next()
                     .expect("the mesh holds a piece per shown occurrence");
                 let path = vec![occurrence.id];
-                if let Some(from) = source(occurrence, piece) {
-                    let mesh = self.source_mesh(piece.source, from);
+                if let Some(source) = &piece.mesh {
+                    let mesh = self.source_mesh(source);
                     self.occurrences.push(Occurrence {
                         path,
                         mesh,
@@ -151,9 +145,10 @@ impl Geometry {
         self.body_count = first_body;
     }
 
-    /// The index of the source mesh `id`, which another geometry may hold already, else a new
-    /// one of `from`.
-    fn source_mesh(&mut self, id: uuid::Uuid, from: From) -> usize {
+    /// The index of the source mesh of `kernel`, which another geometry may hold already, else a
+    /// new one.
+    fn source_mesh(&mut self, kernel: &Arc<model_mesh::rich_mesh::SourceMesh>) -> usize {
+        let id = kernel.id();
         if let Some(index) = self.meshes.iter().position(|mesh| mesh.id == id) {
             return index;
         }
@@ -166,7 +161,7 @@ impl Geometry {
             .find(|(kept, _)| *kept == id)
             .and_then(|(_, mesh)| mesh.upgrade())
             .unwrap_or_else(|| {
-                let mesh = Arc::new(SourceMesh::new(id, from));
+                let mesh = Arc::new(SourceMesh::new(id, From::Kernel(Arc::clone(kernel))));
                 kept.push((id, Arc::downgrade(&mesh)));
                 mesh
             });
@@ -256,24 +251,6 @@ fn piece_run(piece: &MeshPiece) -> Run {
     }
 }
 
-/// Where the triangles of the source `occurrence` places are kept, `None` when the world mesh
-/// came without them and `piece` is all of them there is.
-fn source(occurrence: &Placed, piece: &MeshPiece) -> Option<From> {
-    if let Some(mesh) = &piece.mesh {
-        return Some(From::Kernel(Arc::clone(mesh)));
-    }
-    // A nested assembly's own mesh places its parts rather than meshing its shape, and one body
-    // of a part is a model of its own, sent without a mesh.
-    if !occurrence.source.occurrences.is_empty() {
-        return None;
-    }
-    let bytes = occurrence.source.derived.bytes()?;
-    Some(From::Sent {
-        bytes,
-        mesh: OnceLock::new(),
-    })
-}
-
 fn transform(occurrence: &Placed) -> DAffine3 {
     let rotation = occurrence.placement.rotation.quaternion();
     let translation = occurrence.placement.translation.vector;
@@ -295,31 +272,17 @@ impl SourceMesh {
         }
     }
 
-    /// Equal ids hold equal triangles. A placed part's source mesh keeps its id while its built
-    /// model lives, wherever its occurrences are placed and whichever of them are shown, and so
-    /// does a nested assembly's or one body's built natively. From the Web Worker these are the
-    /// occurrence's own run, whose id follows [`Occurrence::key`]. A Part's id stays while the
-    /// mesh cache keeps its model's mesh, also while a build slower than a frame runs, and
-    /// can change when its model is shown again after the cache let that mesh go.
+    /// Equal ids hold equal triangles. A placed source mesh, of a part, one body or a nested
+    /// assembly, keeps its id while its built model lives, wherever its occurrences are placed
+    /// and whichever of them are shown. A Part's id stays while the mesh cache keeps its model's
+    /// mesh, also while a build slower than a frame runs, and can change when its model is shown
+    /// again after the cache let that mesh go.
     #[must_use]
     pub const fn id(&self) -> uuid::Uuid {
         self.id
     }
 
-    /// The mesh a placed part arrived with, `None` when it does not read. The first call parses
-    /// the whole mesh, names and edges included, on the calling thread.
-    fn sent(&self) -> Option<&RichMesh> {
-        match &self.from {
-            From::Sent { bytes, mesh } => mesh
-                .get_or_init(|| RichMesh::from_bytes(bytes).map(Box::new))
-                .as_deref(),
-            _ => None,
-        }
-    }
-
-    /// In the mesh's own frame, the kernel's `f64` vertices rounded once to `f32`. Empty when
-    /// the mesh a part arrived with does not read, and a renderer then draws the occurrence's
-    /// run of the world mesh.
+    /// In the mesh's own frame, the kernel's `f64` vertices rounded once to `f32`.
     #[must_use]
     pub fn positions(&self) -> &[Vec3] {
         match &self.from {
@@ -327,7 +290,6 @@ impl SourceMesh {
             From::Kernel(mesh) => self
                 .positions
                 .get_or_init(|| mesh.nodes().iter().map(point).collect()),
-            From::Sent { .. } => self.sent().map_or(&[], |mesh| &mesh.mesh.vertices),
         }
     }
 
@@ -337,7 +299,6 @@ impl SourceMesh {
         match &self.from {
             From::World { world, run, .. } => &world.normals[run.vertices.clone()],
             From::Kernel(mesh) => mesh.normals(),
-            From::Sent { .. } => self.sent().map_or(&[], |mesh| &mesh.normals),
         }
     }
 
@@ -359,7 +320,6 @@ impl SourceMesh {
                     .get_or_init(|| world.iter().map(|index| index - first).collect())
             }
             From::Kernel(mesh) => mesh.indices(),
-            From::Sent { .. } => self.sent().map_or(&[], |mesh| &mesh.mesh.indices),
         }
     }
 
@@ -391,7 +351,6 @@ impl SourceMesh {
                 })
             }
             From::Kernel(mesh) => mesh.bodies(),
-            From::Sent { .. } => self.sent().map_or(&[], |mesh| &mesh.bodies),
         }
     }
 
@@ -419,12 +378,6 @@ impl SourceMesh {
                     .faces()
                     .map(|face| span(face.start, face.count))
                     .collect(),
-                From::Sent { .. } => self.sent().map_or_else(Vec::new, |mesh| {
-                    mesh.faces
-                        .iter()
-                        .map(|face| span(face.start, face.count))
-                        .collect()
-                }),
             }
         })
     }

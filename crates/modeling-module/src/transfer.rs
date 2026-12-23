@@ -175,7 +175,7 @@ pub enum ReadError {
     Short,
     #[error("The message is not valid: {0}.")]
     Json(#[from] serde_json::Error),
-    #[error("The message names a shape or model it does not hold.")]
+    #[error("The message names a shape or model it does not hold, or one that can't be placed.")]
     Index,
     #[error(transparent)]
     Shapes(#[from] OperationError),
@@ -260,9 +260,14 @@ impl Reader {
                 Some((name, live))
             })
             .collect::<Option<_>>()?;
-        let (whole, names) = match model.shape {
-            Some(index) => (shape(index)?, NameRegistry::from_entries(written).into()),
-            None => placed_together(&mut occurrences),
+        let (whole, names) = if let Some(index) = model.shape {
+            (shape(index)?, NameRegistry::from_entries(written).into())
+        } else {
+            let shown = |all: &[Occurrence]| all.iter().filter(|o| o.shown).count();
+            let built = shown(&occurrences);
+            let placed = placed_together(&mut occurrences);
+            // The build placed them all, so one that fails here would vanish without a word.
+            (shown(&occurrences) == built).then_some(placed)?
         };
         let read_bodies = |bodies: Vec<WrittenBody>| {
             bodies

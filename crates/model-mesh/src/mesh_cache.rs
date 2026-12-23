@@ -23,7 +23,7 @@ struct Kept {
 pub(crate) struct Sources(Vec<(Arc<BuiltModel>, Arc<SourceMesh>)>);
 
 impl MeshCache {
-    /// The mesh of `model`, meshed unless it is among the meshes used last or was sent with it.
+    /// The mesh of `model`, meshed unless it is among the meshes used last or a part's was sent with it.
     /// A model placing others moves the meshes of their models into place, each meshed once.
     ///
     /// # Panics
@@ -61,16 +61,10 @@ impl MeshCache {
         let mesh = found.unwrap_or_else(|| {
             let Kept { meshes, sources } = &mut *kept;
             let mesh = if model.0.occurrences.is_empty() {
-                mesh_of(&model.0)
+                sources.part(&model.0)
             } else {
-                model
-                    .0
-                    .derived
-                    .get(RichMesh::from_bytes)
-                    .unwrap_or_else(|| {
-                        let before: Vec<_> = gone.iter().chain(&*meshes).map(|m| &**m).collect();
-                        sources.placed(&model.0, &before)
-                    })
+                let before: Vec<_> = gone.iter().chain(&*meshes).map(|m| &**m).collect();
+                sources.placed(&model.0, &before)
             };
             Arc::new(RichMesh {
                 model: Some(model.clone()),
@@ -96,6 +90,12 @@ impl Sources {
         // A source only this holds can never be placed again.
         self.0.retain(|(source, _)| Arc::strong_count(source) > 1);
         placed_mesh(built, before, |model| self.source(model))
+    }
+
+    /// The mesh of a part on its own, of the source mesh assemblies place when it is here.
+    fn part(&self, model: &Arc<BuiltModel>) -> RichMesh {
+        let source = self.0.iter().find(|(part, _)| Arc::ptr_eq(part, model));
+        source.map_or_else(|| mesh_of(model), |(_, source)| source.alone(model))
     }
 
     fn source(&mut self, model: &Arc<BuiltModel>) -> Arc<SourceMesh> {

@@ -729,16 +729,13 @@ pub struct Replica {
 }
 
 impl Replica {
-    /// A replica building the data of `kinds`, holding no view yet, sending the mesh of each
-    /// model it builds with the model.
+    /// A replica building the data of `kinds`, holding no view yet, sending the mesh of a part
+    /// asked for itself with its model.
     #[must_use]
     pub fn new(kinds: Kinds) -> Self {
         Self {
             view: None,
-            cache: ModelCache {
-                meshes_for_page: true,
-                ..ModelCache::new(kinds)
-            },
+            cache: ModelCache::new(kinds),
             report: None,
             read: VecDeque::new(),
         }
@@ -857,6 +854,11 @@ impl Replica {
             .entry(&view, key.0, key.1, &ParameterOverrides::new(), &chain);
         let mut landed = Vec::new();
         self.collect(key, &view, &mut landed);
+        // A part only placed has no use for a mesh of its own, since assemblies place the kernel's.
+        let asked = landed.iter().find(|(landed, _)| landed.key == key);
+        if let Some((_, Ok(shown))) = asked {
+            model_mesh::rich_mesh::mesh_with(shown.model());
+        }
         self.answer(landed, &view, answer)
     }
 

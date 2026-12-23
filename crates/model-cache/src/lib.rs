@@ -271,8 +271,6 @@ pub struct ModelCache {
     background: Option<Arc<dyn Background>>,
     /// Sends builds to a replica of the project instead.
     remote: Option<remote::Link>,
-    /// Keeps the mesh of each model it builds with the model, for the page a replica replies to.
-    meshes_for_page: bool,
     running: Mutex<HashMap<(DataId, Build), background::Running>>,
     /// Signalled whenever a background build lands.
     landed: Condvar,
@@ -312,7 +310,6 @@ impl ModelCache {
             walks: Mutex::default(),
             background: None,
             remote: None,
-            meshes_for_page: false,
             running: Mutex::default(),
             landed: Condvar::default(),
             failed: Mutex::default(),
@@ -757,13 +754,9 @@ impl ModelCache {
         Ok(shown)
     }
 
-    /// Triangulates `model` before anyone can take it, and keeps its mesh with it for a page.
+    /// Triangulates `model` before anyone can take it.
     fn prepare(&self, model: &BuiltModel) {
-        if self.meshes_for_page {
-            model_mesh::rich_mesh::mesh_with(model);
-        } else {
-            model_mesh::rich_mesh::triangulate(model);
-        }
+        model_mesh::rich_mesh::triangulate(model);
         if let Some(background) = &self.background {
             background.prepare(model);
         }

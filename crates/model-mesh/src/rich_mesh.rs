@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::ops::{Deref, Range};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use crate::{
     mesh_cache::{SharedModel, Sources},
@@ -72,8 +72,7 @@ pub struct MeshPiece {
     pub key: u64,
     /// The [`SourceMesh::id`] of the mesh it places.
     pub source: uuid::Uuid,
-    /// That mesh where it is at hand, `None` for a Part, which is its own source, and for a
-    /// mesh read from bytes.
+    /// That mesh, `None` for a Part, which is its own source.
     #[serde(skip)]
     pub mesh: Option<Arc<SourceMesh>>,
     pub vertices: Range<usize>,
@@ -83,7 +82,7 @@ pub struct MeshPiece {
     pub unnamed_edges: Range<usize>,
 }
 
-/// Two pieces are equal whether or not they carry their source mesh, which `source` names.
+/// Their source meshes are equal when `source` is.
 impl PartialEq for MeshPiece {
     fn eq(&self, other: &Self) -> bool {
         self.key == other.key
@@ -333,21 +332,11 @@ pub fn triangulate(built: &BuiltModel) {
 }
 
 /// Meshes `built` and keeps the mesh with it, so a page it is sent to reads the mesh back.
-/// A model placing others moves the meshes of their models into place, each meshed once
-/// while its model lives.
-///
-/// # Panics
-/// Panics when another call panicked while moving meshes into place.
+/// A model placing others keeps none, since the page moves the meshes of their models into place.
 pub fn mesh_with(built: &BuiltModel) {
-    static SOURCES: Mutex<Sources> = Mutex::new(Sources::new());
     if built.occurrences.is_empty() {
         triangulate(built);
         built.derived.set(rich_mesh(built));
-    } else {
-        let mut sources = SOURCES
-            .lock()
-            .expect("no code panics while holding the placed sources");
-        built.derived.set(sources.placed(built, &[]));
     }
 }
 
@@ -855,7 +844,7 @@ impl SourceMesh {
     }
 
     /// The mesh of `built`, which this meshes, where it stands.
-    fn alone(self, built: &BuiltModel) -> RichMesh {
+    pub(crate) fn alone(&self, built: &BuiltModel) -> RichMesh {
         let id = uuid::Uuid::new_v4();
         let mut mesh = RichMesh {
             mesh: MeshData {
@@ -884,7 +873,7 @@ impl SourceMesh {
             pieces: Vec::new(),
         };
         self.add(&mut mesh, None, 0, key(&id), None);
-        mesh.normals = self.normals;
+        mesh.normals.clone_from(&self.normals);
         mesh
     }
 
