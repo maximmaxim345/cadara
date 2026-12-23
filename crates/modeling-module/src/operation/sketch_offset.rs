@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use uuid::Uuid;
 
 /// Farthest apart two curve ends may lie and still join.
-const JOIN_DISTANCE: f64 = 1e-6;
+pub const JOIN_DISTANCE: f64 = 1e-6;
 /// Least cosine between two curve directions that join without a corner.
 const TANGENT_COS: f64 = 1.0 - 1e-6;
 /// A copy radius at or below this has shrunk to nothing, well above what solving leaves.

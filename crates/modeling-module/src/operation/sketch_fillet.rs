@@ -5,6 +5,7 @@ use super::sketch::{
     SketchEntity, SketchPoint,
 };
 use super::sketch_edit::replaced;
+use super::sketch_offset::JOIN_DISTANCE;
 use crate::operation::Operation;
 use serde::{Deserialize, Serialize};
 use sketch_solver::math;
@@ -217,6 +218,8 @@ pub enum CornerError {
     Polygon(Uuid),
     #[error("A pattern owns the curves of this corner.")]
     Pattern(Uuid),
+    #[error("A pattern of projected edges owns the curves of this corner.")]
+    ProjectedPattern(Uuid),
 }
 
 /// Why a fillet does not fit its corners.
@@ -252,6 +255,16 @@ fn sub(a: Point2D, b: Point2D) -> Vec2 {
 fn unit(v: Vec2) -> Option<Vec2> {
     let length = math::hypot(v.0, v.1);
     (length > 1e-12).then(|| (v.0 / length, v.1 / length))
+}
+
+/// Both ends of a line or an arc, `None` for curves without ends.
+const fn curve_ends(entity: &SketchEntity) -> Option<[Uuid; 2]> {
+    match entity {
+        SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. } => {
+            Some([*start, *end])
+        }
+        _ => None,
+    }
 }
 
 const fn along(p: Point2D, v: Vec2, t: f64) -> Point2D {
@@ -357,6 +370,35 @@ impl Sketch {
         class
     }
 
+    /// The points where curves meet at `id`: the ones joined to it by Coincident, and for the
+    /// copy of a projected edge the ends of the pattern's other copies there, which share no
+    /// point with it.
+    fn meeting_at(&self, id: Uuid) -> Vec<Uuid> {
+        let mut class = self.coincident_with(id);
+        let Some((copy, at)) = self.pattern_copy(id).zip(self.point_position(id)) else {
+            return class;
+        };
+        for (curve, entity) in &self.entities {
+            let ends = curve_ends(entity);
+            let meets = |end: &Uuid| {
+                !class.contains(end)
+                    && self
+                        .point_position(*end)
+                        .is_some_and(|p| p.distance(at) <= JOIN_DISTANCE)
+            };
+            let Some(end) = ends.into_iter().flatten().find(meets) else {
+                continue;
+            };
+            let beside = self
+                .pattern_copy(*curve)
+                .is_some_and(|c| c.pattern == copy.pattern && c.index == copy.index);
+            if beside {
+                class.push(end);
+            }
+        }
+        class
+    }
+
     /// The corner at point `id`, leaving out construction curves when more than two curves end there.
     ///
     /// # Errors
@@ -369,16 +411,10 @@ impl Sketch {
         {
             return Err(CornerError::Owned(*owner));
         }
-        let class = self.coincident_with(id);
+        let class = self.meeting_at(id);
         let mut sides: Vec<(Uuid, Uuid)> = Vec::new();
         for (curve, entity) in &self.entities {
-            let ends = match entity {
-                SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. } => {
-                    [*start, *end]
-                }
-                _ => continue,
-            };
-            for end in ends {
+            for end in curve_ends(entity).into_iter().flatten() {
                 if class.contains(&end) {
                     sides.push((*curve, end));
                 }
@@ -448,17 +484,16 @@ impl Sketch {
     /// # Errors
     /// [`CornerError`] when they share no end or make no corner a fillet may round.
     pub fn corner_of(&self, a: Uuid, b: Uuid) -> Result<Corner, CornerError> {
-        let ends = |id: Uuid| match self.entity(id) {
-            Some(SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. }) => {
-                vec![start, end]
-            }
-            _ => vec![],
+        let ends = |id: Uuid| {
+            self.entity(id)
+                .and_then(|entity| curve_ends(&entity))
+                .map_or_default(Vec::from)
         };
         let b_ends = ends(b);
         ends(a)
             .into_iter()
             .find(|end| {
-                let class = self.coincident_with(*end);
+                let class = self.meeting_at(*end);
                 b_ends.iter().any(|e| class.contains(e))
             })
             .ok_or(CornerError::NotACorner)
@@ -482,7 +517,15 @@ impl Sketch {
                 return Err(CornerError::Polygon(polygon));
             }
             if let Some(copy) = self.pattern_copy(curve) {
-                return Err(CornerError::Pattern(copy.pattern));
+                let projected = corner.sides.iter().any(|(side, _)| {
+                    self.pattern_copy(*side)
+                        .is_some_and(|c| self.is_projection(c.source))
+                });
+                return Err(if projected {
+                    CornerError::ProjectedPattern(copy.pattern)
+                } else {
+                    CornerError::Pattern(copy.pattern)
+                });
             }
             let pattern = self
                 .patterns
