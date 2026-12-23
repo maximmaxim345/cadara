@@ -4,7 +4,7 @@ use crate::build::BuiltAssembly;
 use crate::joint::{Joint, JointChange};
 use crate::number::{Expressions, Number, Numbered};
 use modeling_module::body::BodyId;
-use modeling_module::expression::{self, Expression, Parameter, ParameterOverrides};
+use modeling_module::expression::{self, Expression, Parameter, ParameterOverrides, Values};
 use modeling_module::number::Unit;
 use modeling_module::occurrence::{isometry, placement};
 use modeling_module::parameters::Parameters;
@@ -231,6 +231,18 @@ impl Assembly {
             .chain(self.joints.iter_mut().map(|j| &mut j.expressions))
     }
 
+    /// Whether `to` can take the place of parameter `from`, `false` when the expressions of the
+    /// assembly would grow past [`expression::MAX_REPLACED_TEXT`], which leaves it as it is.
+    #[must_use]
+    pub fn may_replace_parameter(&self, from: &str, to: &str) -> bool {
+        let numbers = (self.instances.iter().map(|i| &i.expressions))
+            .chain(self.joints.iter().map(|j| &j.expressions))
+            .flat_map(|expressions| expressions.iter().map(|(_, e)| e));
+        let parameters = self.parameters.iter().map(|p| &p.expression);
+        let texts = parameters.chain(numbers).map(|e| e.text.as_str());
+        expression::may_replace(texts, from, to)
+    }
+
     #[must_use]
     pub fn instance(&self, id: Uuid) -> Option<&Instance> {
         self.instances.iter().find(|i| i.id == id)
@@ -326,13 +338,17 @@ impl Assembly {
             AssemblyTransaction::RemoveInlinePart(data) => self.parts.retain(|p| p.data != data),
             AssemblyTransaction::SetParameter(parameter) => self.parameters.set(parameter),
             AssemblyTransaction::RenameParameter { from, to } => {
-                if self.parameters.rename(&from, &to) {
+                if self.may_replace_parameter(&from, &to) && self.parameters.rename(&from, &to) {
                     for expressions in self.expressions_mut() {
                         expressions.replace_name(&from, &to);
                     }
                 }
             }
             AssemblyTransaction::DeleteParameter { name, value } => {
+                let fits = |value: &String| self.may_replace_parameter(&name, value);
+                if !value.as_ref().is_none_or(fits) {
+                    return;
+                }
                 self.parameters.delete(&name);
                 if let Some(value) = value {
                     for expressions in self.expressions_mut() {
@@ -352,12 +368,12 @@ impl DataSection for Assembly {
     /// Applies `args`, then stores the values the expressions have now.
     fn apply(&mut self, args: Self::Args) {
         self.apply_change(args);
-        let parameters = &self.parameters;
+        let values = Values::new(&self.parameters);
         for instance in &mut self.instances {
-            instance.sync(parameters);
+            instance.sync(&values);
         }
         for joint in &mut self.joints {
-            joint.sync(parameters);
+            joint.sync(&values);
         }
     }
     fn undo_history_name(args: &Self::Args) -> String {

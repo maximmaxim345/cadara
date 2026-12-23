@@ -294,6 +294,9 @@ impl PersistentData {
         value: Option<&str>,
         stored: Option<&[SettledStep]>,
     ) -> Option<Vec<SettledStep>> {
+        if value.is_some_and(|value| !self.may_replace_parameter(name, value)) {
+            return None;
+        }
         self.parameters.delete(name);
         let value = value?;
         for expression in self.expressions_mut() {
@@ -372,7 +375,7 @@ impl DataSection for PersistentData {
             }
             ModelingTransaction::SetParameter(parameter) => self.parameters.set(parameter),
             ModelingTransaction::RenameParameter { from, to } => {
-                if !self.parameters.rename(&from, &to) {
+                if !self.may_replace_parameter(&from, &to) || !self.parameters.rename(&from, &to) {
                     return;
                 }
                 for step in &mut self.steps {

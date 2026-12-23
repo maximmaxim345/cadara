@@ -328,13 +328,35 @@ impl AssemblyWorkspace {
 
     /// Why the typed row cannot be saved, `None` when it can.
     fn edit_error(cx: &ViewCx<'_>, edit: &ParamEdit) -> Option<String> {
-        workspace_kit::parameters::edit_error(Self::assembly(cx).parameters(), &[], edit, UNITS)
+        workspace_kit::parameters::rename_too_long(edit, |from, to| Self::may_replace(cx, from, to))
+            .or_else(|| {
+                let own = Self::assembly(cx).parameters();
+                workspace_kit::parameters::edit_error(own, &[], edit, UNITS)
+            })
             .or_else(|| Self::rename_refusal(cx, edit))
+    }
+
+    /// Whether the assembly and the inline parts reading parameter `from` may take `to` in its place.
+    fn may_replace(cx: &ViewCx<'_>, from: &str, to: &str) -> bool {
+        Self::assembly(cx).may_replace_parameter(from, to)
+            && Self::reading_parts(cx, from)
+                .into_iter()
+                .filter_map(|part| cx.view.open_data_by_id::<ModelingModule>(part))
+                .all(|part| part.persistent.may_replace_parameter(from, to))
     }
 
     /// Removes parameter `name`, putting its value where it was used.
     fn delete_parameter(&mut self, cx: &mut Cx<'_>, name: &str) {
         let value = expression::parameter_literal(name, Self::assembly(&cx.read()).parameters());
+        if value
+            .as_ref()
+            .is_some_and(|value| !Self::may_replace(&cx.read(), name, value))
+        {
+            cx.request(workspace::Request::Notice(
+                workspace_kit::parameters::kept_notice(name),
+            ));
+            return;
+        }
         let delete = AssemblyTransaction::DeleteParameter {
             name: name.to_string(),
             value: value.clone(),

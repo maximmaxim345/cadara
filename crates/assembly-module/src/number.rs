@@ -2,7 +2,7 @@
 
 use crate::assembly::{Instance, InstanceChange};
 use crate::joint::{Joint, JointAxis, JointChange};
-use modeling_module::expression::{self, Expression, Parameter};
+use modeling_module::expression::{self, Expression, Values};
 use modeling_module::number::Unit;
 use modeling_module::placement::Placement;
 use modeling_module::step_error::InputError;
@@ -137,7 +137,7 @@ pub trait Numbered: Clone {
     }
 
     /// Stores the values its expressions have in `parameters`, keeping the value of each that does not evaluate.
-    fn sync(&mut self, parameters: &[Parameter]) {
+    fn sync(&mut self, parameters: &Values<'_>) {
         let (resolved, _) = self.resolved(parameters);
         if let Cow::Owned(resolved) = resolved {
             *self = resolved;
@@ -145,14 +145,14 @@ pub trait Numbered: Clone {
     }
 
     /// The item with the values of its expressions in `parameters`, and the first that does not evaluate.
-    fn resolved(&self, parameters: &[Parameter]) -> (Cow<'_, Self>, Option<InputError>) {
+    fn resolved(&self, parameters: &Values<'_>) -> (Cow<'_, Self>, Option<InputError>) {
         if self.expressions().0.is_empty() {
             return (Cow::Borrowed(self), None);
         }
         let mut resolved = self.clone();
         let mut error = None;
         for (number, expression) in &self.expressions().0 {
-            match expression.evaluate(number.unit(), parameters) {
+            match expression.evaluate_with(number.unit(), parameters) {
                 Ok(value) => resolved.set_value(*number, value),
                 Err(e) => {
                     if error.is_none() {
