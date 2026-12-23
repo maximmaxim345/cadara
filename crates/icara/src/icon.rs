@@ -61,6 +61,8 @@ pub enum Icon {
     Combine,
     /// A spring seen from the side, its section at the start.
     Coil,
+    /// A bent sheet seen from its end, the curve it follows on its outside.
+    ContourFlange,
     Hole,
     Pattern,
     Mirror,
@@ -187,6 +189,7 @@ impl Icon {
             Self::Shell => outlines::SHELL,
             Self::Combine => outlines::COMBINE,
             Self::Coil => outlines::COIL,
+            Self::ContourFlange => outlines::CONTOUR_FLANGE,
             Self::Hole => outlines::HOLE,
             Self::Pattern => outlines::PATTERN,
             Self::Mirror => outlines::MIRROR,
