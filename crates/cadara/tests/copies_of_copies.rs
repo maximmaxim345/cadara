@@ -2,11 +2,15 @@
 //! clicks and drags at sketch coordinates (`docs/specs/sketch-patterns.md` section 1).
 #![cfg(debug_driver)]
 
+use assembly_module::assembly::{AssemblyTransaction, InlinePart};
+use assembly_module::AssemblyModule;
 use cadara_lib::harness::WorkspaceHarness;
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchPoint};
 use modeling_module::operation::sketch_pattern::PatternKind;
 use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::{Create, ModelingTransaction};
 use modeling_module::ModelingModule;
+use project::{ChangeBuilder, DataId, Project};
 use uuid::Uuid;
 
 /// The sketch of the open draft, else the first step's as stored.
@@ -308,4 +312,99 @@ fn an_edit_of_an_old_sketch_brings_its_copies_along() {
     let after = sketch(&part);
     assert!(after.settles);
     assert!(behind(&after) < 1e-9, "{} behind", behind(&after));
+}
+
+/// An assembly with the parameter of [`old_project`], and an inline part with the sketch of it, which
+/// reads that parameter.
+fn assembly_around_an_old_sketch() -> (WorkspaceHarness, DataId) {
+    let old = old_project();
+    let view = old.view();
+    let part = view.open_data_by_id::<ModelingModule>(old.data());
+    let part = &part.expect("the part is open").persistent;
+    let step = part.steps()[0].clone();
+
+    let reg = modules::registry();
+    let mut project = Project::new();
+    let view = project.create_view(&reg).expect("it replays");
+    let mut cb = ChangeBuilder::from(&view);
+    let path = "/Table".try_into().expect("a valid document path");
+    let document = view.create_document::<AssemblyModule>(&mut cb, path);
+    let (document, table) = (document.id, document.primary);
+    project.apply_changes(cb, &reg).expect("it applies");
+
+    let view = project.create_view(&reg).expect("it replays");
+    let mut cb = ChangeBuilder::from(&view);
+    let document = view.open_document(document).expect("the document exists");
+    let leg = document.create_data::<ModelingModule>(&mut cb).id;
+    project.apply_changes(cb, &reg).expect("it applies");
+
+    let view = project.create_view(&reg).expect("it replays");
+    let mut cb = ChangeBuilder::from(&view);
+    let assembly = view.open_data_by_id::<AssemblyModule>(table);
+    let assembly = assembly.expect("the assembly exists");
+    let name = "Leg".to_string();
+    assembly.apply_persistent(
+        AssemblyTransaction::AddInlinePart(InlinePart { data: leg, name }),
+        &mut cb,
+    );
+    for parameter in part.parameters().iter().cloned() {
+        assembly.apply_persistent(AssemblyTransaction::SetParameter(parameter), &mut cb);
+    }
+    let inline = view.open_data_by_id::<ModelingModule>(leg);
+    let inline = inline.expect("the part exists");
+    inline.apply_persistent(
+        ModelingTransaction::Create(Create {
+            id: step.id,
+            before: None,
+            name: step.name,
+            operation: step.operation,
+            part_number: None,
+        }),
+        &mut cb,
+    );
+    for (input, expression) in step.expressions {
+        inline.apply_persistent(
+            ModelingTransaction::SetExpression {
+                step_id: step.id,
+                input,
+                expression: Some(expression),
+                settled: None,
+            },
+            &mut cb,
+        );
+    }
+    project.apply_changes(cb, &reg).expect("it applies");
+
+    let saved = project.to_bytes(&reg).expect("it saves");
+    let archive = storage::files::archive_project(&saved, []).expect("it packs");
+    (WorkspaceHarness::import(&archive, table), leg)
+}
+
+#[test]
+fn a_parameter_changed_in_an_assembly_brings_the_copies_in_its_parts_along() {
+    let (mut table, leg) = assembly_around_an_old_sketch();
+    let settles = |table: &WorkspaceHarness| {
+        let view = table.view();
+        let part = view.open_data_by_id::<ModelingModule>(leg);
+        let part = part.expect("the inline part exists");
+        match &part.persistent.steps()[0].operation {
+            ModelingOperation::Sketch(sketch) => sketch.settles,
+            other => panic!("expected a sketch, got {other:?}"),
+        }
+    };
+    assert!(!settles(&table));
+    table.msg("addparam:other=3");
+    assert!(!settles(&table), "the part does not read it");
+
+    set_width(&mut table, 25);
+    assert!(settles(&table));
+    // One Undo takes both back.
+    table.msg("undo");
+    assert!(!settles(&table));
+    set_width(&mut table, 23);
+    assert!(settles(&table));
+    table.open_tab(leg);
+    table.msg("edit:0");
+    let off = copy_of_the_corner_off_by(&table);
+    assert!(off < 2e-3, "{off}");
 }
