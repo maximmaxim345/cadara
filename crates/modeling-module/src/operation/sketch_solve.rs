@@ -58,6 +58,7 @@ fn round_handles(
         SketchEntity::Line { .. }
         | SketchEntity::Spline { .. }
         | SketchEntity::Curve(_)
+        | SketchEntity::Text(_)
         | SketchEntity::Projected { .. } => return None,
     };
     Some((*points.get(center)?, *scalars.get(&id)?))
@@ -142,10 +143,11 @@ fn translate(sketch: &Sketch, fixed_radii: &HashSet<Uuid>) -> Translated {
                     });
                 }
             }
-            // A spline is worked out from its points and arms, which carry everything the solver moves.
+            // A spline is worked out from its points and arms and a text from its line, which carry everything the solver moves.
             SketchEntity::Line { .. }
             | SketchEntity::Spline { .. }
             | SketchEntity::Curve(_)
+            | SketchEntity::Text(_)
             | SketchEntity::Projected { .. } => {}
         }
     }
@@ -2209,6 +2211,9 @@ pub fn sketch_definition(sketch: &Sketch) -> SketchDefinition {
             SketchEntity::Spline { .. } | SketchEntity::Curve(_) => {
                 entity.points().iter().all(point)
             }
+            SketchEntity::Text(text) => sketch
+                .entity(text.on)
+                .is_some_and(|on| on.points().iter().all(point)),
             SketchEntity::Projected { .. } => true,
         })
         .map(|(id, _)| *id)

@@ -153,11 +153,45 @@ pub(super) struct ChosenRegions {
     pub chosen: Vec<(SketchRegion, RegionKey)>,
     /// Whether some picked region is gone.
     pub missing: bool,
+    /// Whether a picked text is gone.
+    pub text_gone: bool,
     /// The picks with the regions they cover now accepted, when some was found again by its curves or position.
     pub found_again: Option<Vec<RegionRef>>,
 }
 
+/// The letters of `text`, which `r` picks, with those of its copies a followed pattern makes, and whether letters that should be there are not.
+fn letters_picked<'a>(
+    regions: &'a [SketchRegion],
+    r: &RegionRef,
+    text: Uuid,
+    sketch: &Sketch,
+) -> (Vec<&'a SketchRegion>, bool) {
+    let family = r
+        .pattern
+        .filter(|pattern| pattern.follows)
+        .and_then(|pattern| sketch.pattern_family(pattern.pattern, &r.key.boundary));
+    let texts: Vec<Uuid> = family.map_or_else(
+        || vec![text],
+        |family| family.iter().flatten().map(|key| key.entity).collect(),
+    );
+    let letters: Vec<&SketchRegion> = regions
+        .iter()
+        .filter(|region| region.text.is_some_and(|text| texts.contains(&text)))
+        .collect();
+    // The letters of a text that says nothing now are no lost pick.
+    let says = |text: &Uuid| {
+        let placed = sketch.placed_text(*text);
+        placed.is_some_and(|placed| !placed.letters.is_empty())
+    };
+    let lost = letters.is_empty() && texts.iter().any(says);
+    (letters, lost)
+}
+
 /// The regions `selection` picks.
+#[allow(
+    clippy::too_many_lines,
+    reason = "one branch per way a region is found again"
+)]
 pub(super) fn choose_regions(
     sketch_id: Uuid,
     regions: &[SketchRegion],
@@ -165,19 +199,46 @@ pub(super) fn choose_regions(
     sketch: &Sketch,
 ) -> ChosenRegions {
     let RegionSelection::Regions(refs) = selection else {
-        let chosen = regions.iter().map(|r| (r.clone(), r.key.clone())).collect();
+        // A text lies over what is drawn, so it is all of a sketch only on its own.
+        let drawn = regions.iter().any(|r| r.text.is_none());
+        let chosen = regions
+            .iter()
+            .filter(|r| r.text.is_none() || !drawn)
+            .map(|r| (r.clone(), r.key.clone()))
+            .collect();
         return ChosenRegions {
             chosen,
             missing: false,
+            text_gone: false,
             found_again: None,
         };
     };
     let mut chosen: Vec<(SketchRegion, RegionKey)> = Vec::new();
     let mut profile: Option<Profile> = None;
     let mut missing = false;
+    let mut text_gone = false;
     let mut now: Vec<RegionRef> = Vec::new();
     let mut found_again = false;
     for r in refs {
+        if let Some(text) = r.key.text() {
+            now.push(r.clone());
+            if sketch.text(text).is_none() {
+                // The rest of its family covers a copy a followed pattern no longer makes.
+                let dropped = r.pattern.is_some_and(|pattern| {
+                    pattern.follows && sketch.removed_copy_of(text) == Some(pattern.pattern)
+                });
+                text_gone |= !dropped;
+                continue;
+            }
+            let (letters, lost) = letters_picked(regions, r, text, sketch);
+            for letter in letters {
+                if chosen.iter().all(|(c, _)| c.key != letter.key) {
+                    chosen.push((letter.clone(), letter.key.clone()));
+                }
+            }
+            missing |= lost;
+            continue;
+        }
         if let Some(PatternRegion { pattern, follows }) = r.pattern {
             // A following reference picks its region in every current instance.
             if let Some(family) = follows
@@ -262,9 +323,22 @@ pub(super) fn choose_regions(
             }
         }
     }
+    // A letter within an area picked beside it is part of that area.
+    let areas: Vec<RegionKey> = chosen
+        .iter()
+        .filter(|(region, _)| region.text.is_none())
+        .map(|(region, _)| region.key.clone())
+        .collect();
+    if !areas.is_empty() && areas.len() < chosen.len() {
+        let profile = profile.get_or_insert_with(|| build_profile(sketch_id, sketch));
+        chosen.retain(|(region, _)| {
+            region.text.is_none() || !profile.holds_letter(&areas, &region.key)
+        });
+    }
     ChosenRegions {
         chosen,
         missing,
+        text_gone,
         found_again: found_again.then_some(now),
     }
 }

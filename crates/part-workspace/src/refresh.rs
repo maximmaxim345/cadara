@@ -34,8 +34,8 @@ impl PartWorkspace {
         })
     }
 
-    /// Opens the dialog of the polygon, fillet or pattern a double tap in sketch mode asked for.
-    fn open_tapped_shape(&mut self, cx: &mut Cx<'_>) {
+    /// Opens the dialog of the polygon, fillet, pattern or text a double tap in sketch mode asked for.
+    fn open_tapped_shape(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
         let shape = cx
             .viewport
             .state
@@ -52,8 +52,10 @@ impl PartWorkspace {
             Some(OwnedShape::Polygon(id)) => Self::edit_polygon(cx, id),
             Some(OwnedShape::Fillet(id)) => self.edit_fillet(cx, id),
             Some(OwnedShape::Pattern(id)) => self.edit_pattern(cx, id),
+            Some(OwnedShape::Text(id)) => return self.edit_text(cx, id),
             None => {}
         }
+        iced::Task::none()
     }
 
     /// Drops the Parts row selection a plain click in the view replaced, then selects the Parts row
@@ -207,8 +209,9 @@ impl PartWorkspace {
         if clicked {
             self.selected_constraint = None;
         }
-        self.open_tapped_shape(cx);
+        let opened = self.open_tapped_shape(cx);
         self.catch_up_polygons(cx, &drained, clicked);
+        let placed_text = self.catch_up_texts(cx, &drained);
         self.sync_ruler_edit(cx, clicked);
         let mut placement = self.apply_dimension_placement(cx);
         let pill_clicked = cx
@@ -228,6 +231,8 @@ impl PartWorkspace {
         }
         placement = iced::Task::batch([
             placement,
+            opened,
+            placed_text,
             self.open_double_tapped(cx),
             self.keep_dimension_keyboard(),
         ]);
@@ -335,7 +340,7 @@ impl PartWorkspace {
 const fn drawn_curve(change: &SketchChange) -> Option<Uuid> {
     match change {
         SketchChange::AddEntity {
-            entity: SketchEntity::Projected { .. },
+            entity: SketchEntity::Projected { .. } | SketchEntity::Text(_),
             ..
         } => None,
         SketchChange::AddEntity { id, .. } => Some(*id),

@@ -4,7 +4,7 @@
 use super::camera::Camera;
 use super::picking::{screen_ray, Ray};
 use super::shared::Shared;
-use super::sketch_mode::{cursor_on_plane, tessellate_entity};
+use super::sketch_mode::{cursor_on_plane, entity_strokes};
 use super::sketch_overlay::resolved_sketch;
 use modeling_module::operation::sketch::{ResolvedFrame, Sketch, SketchEntity};
 use modeling_module::persistent_data::BuiltModel;
@@ -130,17 +130,7 @@ pub fn regions_under<'a>(
             let t = plane_distance(&ray, &visible.frame)?;
             let point = cursor_on_plane(&ray, &visible.frame)?;
             let region = visible.profile.region_containing(point)?;
-            Some((
-                t,
-                visible.step_id,
-                RegionRef {
-                    key: region.key.clone(),
-                    probe: point,
-                    boundary: region.key.boundary.clone(),
-                    pattern: None,
-                    accepted: Vec::new(),
-                },
-            ))
+            Some((t, visible.step_id, visible.profile.pick(region, point)))
         })
         .collect();
     regions.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -223,30 +213,29 @@ pub fn curves_near<'a>(
     let mut near: Vec<(f32, f32, (Uuid, Uuid))> = Vec::new();
     for visible in sketches {
         for (entity, _) in visible.sketch.entities.iter().filter(|(_, e)| keep(e)) {
-            let Some(polyline) = tessellate_entity(&visible.sketch, *entity, &[], &[]) else {
-                continue;
-            };
-            let points: Vec<glam::Vec3> =
-                polyline.iter().map(|p| world(&visible.frame, *p)).collect();
-            let screen: Vec<Option<glam::Vec2>> = points
-                .iter()
-                .map(|p| to_screen(camera, bounds, *p))
-                .collect();
             let mut best: Option<(f32, f32, (Uuid, Uuid))> = None;
-            for (pair, ends) in screen.windows(2).zip(points.windows(2)) {
-                let (Some(a), Some(b)) = (pair[0], pair[1]) else {
-                    continue;
-                };
-                let ab = b - a;
-                let along = if ab.length_squared() < 1e-12 {
-                    0.0
-                } else {
-                    ((cursor - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0)
-                };
-                let distance = (cursor - (a + ab * along)).length();
-                if distance <= radius && best.is_none_or(|(d, _, _)| distance < d) {
-                    let t = (ends[0].lerp(ends[1], along) - ray.origin).dot(ray.dir);
-                    best = Some((distance, t, (visible.step_id, *entity)));
+            for polyline in entity_strokes(&visible.sketch, *entity, &[], &[]) {
+                let points: Vec<glam::Vec3> =
+                    polyline.iter().map(|p| world(&visible.frame, *p)).collect();
+                let screen: Vec<Option<glam::Vec2>> = points
+                    .iter()
+                    .map(|p| to_screen(camera, bounds, *p))
+                    .collect();
+                for (pair, ends) in screen.windows(2).zip(points.windows(2)) {
+                    let (Some(a), Some(b)) = (pair[0], pair[1]) else {
+                        continue;
+                    };
+                    let ab = b - a;
+                    let along = if ab.length_squared() < 1e-12 {
+                        0.0
+                    } else {
+                        ((cursor - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0)
+                    };
+                    let distance = (cursor - (a + ab * along)).length();
+                    if distance <= radius && best.is_none_or(|(d, _, _)| distance < d) {
+                        let t = (ends[0].lerp(ends[1], along) - ray.origin).dot(ray.dir);
+                        best = Some((distance, t, (visible.step_id, *entity)));
+                    }
                 }
             }
             near.extend(best);

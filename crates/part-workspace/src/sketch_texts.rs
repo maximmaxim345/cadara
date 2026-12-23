@@ -1,0 +1,623 @@
+//! The Text dialog of a sketch with its live preview.
+
+use crate::numbers::{Field, NumberMessage};
+use crate::{Cx, Message, PartWorkspace, ViewCx};
+use modeling_module::number::{Input, Unit};
+use modeling_module::operation::sketch::{Sketch, SketchChange, SketchEntity};
+use modeling_module::operation::sketch_text::{
+    BuiltInFont, SketchFont, SketchText, TextAlign, TextChange, TextPlace,
+};
+use modeling_module::operation::Operation;
+use modeling_module::persistent_data::ModelingTransaction;
+use modeling_module::session_data::{SessionChange, SketchTool, TextDraft};
+use modeling_workspace::viewport::sketch_mode::SketchPick;
+use modeling_workspace::viewport::state::ModelingViewportState;
+use uuid::Uuid;
+use workspace::Read;
+
+const CONTENT_FIELD: &str = "sketch-text";
+const HEIGHT_FIELD: &str = "sketch-text-height";
+
+#[derive(Debug, Clone)]
+pub enum TextMessage {
+    Edit(Uuid),
+    Content(String),
+    Font(BuiltInFont),
+    Align(TextAlign),
+    Stands(TextPlace),
+    /// Esc in the text field, which also lets go of the focus.
+    LeaveField,
+    Accept,
+    Cancel,
+}
+
+/// "Text 2", numbered in the order the sketch stores them.
+fn text_name(sketch: &Sketch, id: Uuid) -> String {
+    crate::glyphs::element_name(sketch, SketchPick::Entity(id))
+}
+
+/// "Sans has no letter ☃ (U+2603). It is left out.", `None` when the font has them all. The code tells a character no font of the app draws.
+fn missing_letters(text: &SketchText) -> Option<String> {
+    let SketchFont::BuiltIn(font) = text.font;
+    let missing: Vec<String> = text
+        .missing()
+        .iter()
+        .map(|c| format!("{c} (U+{:04X})", u32::from(*c)))
+        .collect();
+    match missing.as_slice() {
+        [] => None,
+        [one] => Some(format!(
+            "{} has no letter {one}. It is left out.",
+            font.name()
+        )),
+        [rest @ .., last] => Some(format!(
+            "{} has no letters {} and {last}. They are left out.",
+            font.name(),
+            rest.join(", ")
+        )),
+    }
+}
+
+/// What turns `stored` into `wanted`, one change for each field.
+fn field_changes(id: Uuid, stored: &SketchText, wanted: &SketchText) -> Vec<SketchChange> {
+    [
+        (stored.content != wanted.content).then(|| TextChange::Content(wanted.content.clone())),
+        (stored.font != wanted.font).then(|| TextChange::Font(wanted.font.clone())),
+        (stored.height.to_bits() != wanted.height.to_bits())
+            .then_some(TextChange::Height(wanted.height)),
+        (stored.align != wanted.align).then_some(TextChange::Align(wanted.align)),
+        (stored.stands != wanted.stands).then_some(TextChange::Stands(wanted.stands)),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|change| SketchChange::SetText { entity: id, change })
+    .collect()
+}
+
+/// The changes a click placed text `id` with, now with `text` on a line as long as its letters.
+fn placed_changes(
+    sketch: &Sketch,
+    placed: &[SketchChange],
+    id: Uuid,
+    text: &SketchText,
+) -> Vec<SketchChange> {
+    let mut drawn = sketch.clone();
+    for change in placed {
+        drawn.apply_change(change.clone());
+    }
+    let line = match drawn.entity(text.on) {
+        Some(SketchEntity::Line { start, end }) => drawn
+            .point_position(start)
+            .zip(drawn.point_position(end))
+            .map(|(from, to)| (end, from, to)),
+        _ => None,
+    };
+    let longer = line.and_then(|(end, from, to)| {
+        let [left, right, ..] = text.placed(id, from, to)?.corners;
+        let mut at = from;
+        at.x += left.distance(right).max(text.height);
+        Some((end, at))
+    });
+    placed
+        .iter()
+        .cloned()
+        .map(|mut change| {
+            match &mut change {
+                SketchChange::AddEntity {
+                    entity: SketchEntity::Text(new),
+                    ..
+                } => **new = text.clone(),
+                SketchChange::AddPoint { id, point } => {
+                    if let Some((_, at)) = longer.filter(|(end, _)| end == id) {
+                        point.pos = at;
+                    }
+                }
+                _ => {}
+            }
+            change
+        })
+        .collect()
+}
+
+impl PartWorkspace {
+    /// The open text dialog.
+    pub(crate) fn text_draft<'v>(cx: &ViewCx<'v>) -> Option<&'v TextDraft> {
+        Self::session(cx).sketch_text.as_ref()
+    }
+
+    /// Opens the dialog of a text the tool placed and shows the open one's letters. Runs after every message.
+    pub(crate) fn catch_up_texts(
+        &mut self,
+        cx: &mut Cx<'_>,
+        drained: &[(Uuid, SketchChange)],
+    ) -> iced::Task<Message> {
+        let placed = drained.iter().find_map(|(_, change)| match change {
+            SketchChange::AddEntity {
+                id,
+                entity: SketchEntity::Text(text),
+            } => Some((*id, (**text).clone())),
+            _ => None,
+        });
+        let task = match placed {
+            Some((id, text)) => {
+                let changes = drained.iter().map(|(_, change)| change.clone()).collect();
+                self.open_text_dialog(cx, id, text, changes)
+            }
+            None => iced::Task::none(),
+        };
+        Self::sync_text_dialog(cx);
+        task
+    }
+
+    /// Says that a deleted line took the texts standing on it along.
+    pub(crate) fn notify_deleted_texts(&mut self, sketch: &Sketch, picks: &[SketchPick]) {
+        let gone = |id: &Uuid| picks.contains(&SketchPick::Entity(*id));
+        let names: Vec<String> = sketch
+            .entities
+            .iter()
+            .filter(|(id, entity)| {
+                matches!(entity, SketchEntity::Text(text) if gone(&text.on)) && !gone(id)
+            })
+            .map(|(id, _)| text_name(sketch, *id))
+            .collect();
+        if let Some((last, rest)) = names.split_last() {
+            let names = if rest.is_empty() {
+                last.clone()
+            } else {
+                format!("{} and {last}", rest.join(", "))
+            };
+            self.notify(format!(
+                "Deleted {names} with the line below. Undo brings both back."
+            ));
+        }
+    }
+
+    pub(crate) fn update_sketch_text(
+        &mut self,
+        cx: &mut Cx<'_>,
+        message: TextMessage,
+    ) -> iced::Task<Message> {
+        match message {
+            TextMessage::Edit(id) => return self.edit_text(cx, id),
+            TextMessage::Content(content) => {
+                Self::change_text(cx, |edit| edit.text.content = content);
+            }
+            TextMessage::Font(font) => {
+                Self::change_text(cx, |edit| edit.text.font = SketchFont::BuiltIn(font));
+            }
+            TextMessage::Align(align) => Self::change_text(cx, |edit| edit.text.align = align),
+            TextMessage::Stands(stands) => Self::change_text(cx, |edit| edit.text.stands = stands),
+            TextMessage::LeaveField => {
+                if !Self::text_changed(&cx.read()) {
+                    self.cancel_text(cx);
+                }
+            }
+            TextMessage::Accept => {
+                if self.text_blocker(&cx.read()).is_none() {
+                    self.close_text_dialog(cx);
+                }
+            }
+            TextMessage::Cancel => self.cancel_text(cx),
+        }
+        iced::Task::none()
+    }
+
+    pub(crate) fn edit_text(&mut self, cx: &mut Cx<'_>, id: Uuid) -> iced::Task<Message> {
+        if Self::sketch_shape_open(&cx.read()) {
+            return iced::Task::none();
+        }
+        let Some((_, sketch)) =
+            Self::active_sketch(&cx.read()).filter(|(id, _)| Self::drafting(&cx.read(), *id))
+        else {
+            return iced::Task::none();
+        };
+        match sketch.text(id) {
+            Some(text) if sketch.pattern_copy(id).is_none() => {
+                self.open_text_dialog(cx, id, text.clone(), Vec::new())
+            }
+            _ => iced::Task::none(),
+        }
+    }
+
+    /// Whether the dialog of a pattern, polygon, fillet or text is open over the sketch.
+    pub(crate) fn sketch_shape_open(cx: &ViewCx<'_>) -> bool {
+        Self::pattern_draft(cx).is_some()
+            || Self::polygon_draft(cx).is_some()
+            || Self::fillet_draft(cx).is_some()
+            || Self::text_draft(cx).is_some()
+    }
+
+    /// Opens the dialog with the cursor in its text field, `placed` being what a click just drew the text with.
+    fn open_text_dialog(
+        &mut self,
+        cx: &mut Cx<'_>,
+        id: Uuid,
+        text: SketchText,
+        placed: Vec<SketchChange>,
+    ) -> iced::Task<Message> {
+        self.selected_constraint = None;
+        self.text_typing = None;
+        self.locked_tool = None;
+        if Self::session(&cx.read()).active_tool != SketchTool::Select {
+            Self::commit_session(cx, SessionChange::SetTool(SketchTool::Select));
+        }
+        let steps = Self::draft(&cx.read()).map_or(0, |d| d.history.len());
+        // What the click drew is the first preview, so Cancel takes it back and Accept leaves one undo step.
+        let preview_from = (!placed.is_empty()).then(|| steps.saturating_sub(1));
+        Self::commit_session(
+            cx,
+            SessionChange::SetSketchText(Some(TextDraft {
+                id,
+                opened: text.clone(),
+                text,
+                placed,
+                height_text: None,
+                history: preview_from.unwrap_or(steps),
+                preview_from,
+            })),
+        );
+        cx.request(workspace::Request::ShowDialogInputs);
+        let field = iced::widget::Id::new(CONTENT_FIELD);
+        icara::system_keyboard::focus(field.clone())
+            .chain(iced::widget::operation::move_cursor_to_end(field))
+    }
+
+    /// Changes the open dialog, previewing its text in the sketch when that changed.
+    fn change_text(cx: &mut Cx<'_>, change: impl FnOnce(&mut TextDraft)) {
+        let Some(before) = Self::text_draft(&cx.read()).cloned() else {
+            return;
+        };
+        let mut edit = before.clone();
+        change(&mut edit);
+        if edit != before {
+            Self::write_text(cx, edit);
+        }
+    }
+
+    /// Writes the dialog's text into the draft in place of its previous preview.
+    fn write_text(cx: &mut Cx<'_>, mut edit: TextDraft) {
+        if let Some(at) = edit
+            .preview_from
+            .filter(|at| Self::draft(&cx.read()).is_some_and(|d| d.history.len() == at + 1))
+        {
+            Self::commit_session(cx, SessionChange::RevertDraft(at));
+        }
+        let Some((step, sketch)) = Self::active_sketch(&cx.read()) else {
+            return;
+        };
+        let changes = if edit.placed.is_empty() {
+            sketch
+                .text(edit.id)
+                .map_or_default(|stored| field_changes(edit.id, stored, &edit.text))
+        } else {
+            placed_changes(&sketch, &edit.placed, edit.id, &edit.text)
+        };
+        let formula = Self::height_formula(&cx.read(), step, &edit);
+        let history = Self::draft(&cx.read()).map_or(0, |d| d.history.len());
+        let written = !changes.is_empty() || formula.is_some();
+        if changes.is_empty() {
+            if formula.is_some() {
+                Self::commit_session(cx, SessionChange::CheckpointDraft);
+            }
+        } else {
+            Self::edit_sketch(cx, step, changes);
+        }
+        // The formula joins the text's undo step, so its preview reads it and a revert drops it.
+        if let Some(formula) = formula {
+            Self::commit_session(cx, SessionChange::EditDraft(formula));
+        }
+        edit.preview_from = written.then_some(history);
+        Self::commit_session(cx, SessionChange::SetSketchText(Some(edit)));
+    }
+
+    /// The draft step's formula of the height typed into the dialog, `None` while the step holds it already.
+    fn height_formula(
+        cx: &ViewCx<'_>,
+        step: Uuid,
+        edit: &TextDraft,
+    ) -> Option<ModelingTransaction> {
+        let draft = Self::draft(cx).filter(|d| d.item.id == step)?;
+        let input = Input::TextHeight(edit.id);
+        let expression = Self::typed_expression(cx, edit.height_text.as_ref()?);
+        let held = draft
+            .item
+            .expressions
+            .iter()
+            .find(|(i, _)| *i == input)
+            .map(|(_, e)| e);
+        (held != expression.as_ref()).then_some(ModelingTransaction::SetExpression {
+            step_id: step,
+            input,
+            expression,
+            settled: None,
+        })
+    }
+
+    pub(crate) fn cancel_text(&mut self, cx: &mut Cx<'_>) {
+        if let Some(history) = Self::text_draft(&cx.read()).map(|e| e.history) {
+            Self::commit_session(cx, SessionChange::RevertDraft(history));
+        }
+        self.close_text_dialog(cx);
+    }
+
+    fn close_text_dialog(&mut self, cx: &mut Cx<'_>) {
+        self.text_typing = None;
+        if Self::text_draft(&cx.read()).is_some() {
+            Self::commit_session(cx, SessionChange::SetSketchText(None));
+        }
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.highlighted.clear());
+    }
+
+    /// Whether the open dialog's text or typed height differ from what it opened with.
+    pub(crate) fn text_changed(cx: &ViewCx<'_>) -> bool {
+        Self::text_draft(cx)
+            .is_some_and(|edit| edit.text != edit.opened || edit.height_text.is_some())
+    }
+
+    /// Why the text dialog cannot be accepted, `None` when it can.
+    fn text_blocker(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
+        let edit = Self::text_draft(cx)?;
+        if edit
+            .height_text
+            .as_ref()
+            .is_some_and(|text| self.parse_field(cx, Field::TextHeight, text).is_none())
+        {
+            return Some("Fix the values first.");
+        }
+        edit.text
+            .content
+            .trim()
+            .is_empty()
+            .then_some("Type the text.")
+    }
+
+    /// Remembers what Height held before typing into it, unless typing into it already started.
+    pub(crate) fn note_text_typing(&mut self, cx: &ViewCx<'_>) {
+        if self.text_typing.is_none() {
+            self.text_typing =
+                Self::text_draft(cx).map(|edit| (edit.text.height, edit.height_text.clone()));
+        }
+    }
+
+    /// A digit typed outside text fields while the dialog is open: replaces Height with `text` and opens its field for more.
+    pub(crate) fn type_text_height(
+        &mut self,
+        cx: &mut Cx<'_>,
+        text: &str,
+    ) -> Option<iced::Task<Message>> {
+        Self::text_draft(&cx.read())?;
+        self.note_text_typing(&cx.read());
+        self.update_number_text(cx, Field::TextHeight, text.to_string());
+        cx.request(workspace::Request::ShowDialogInputs);
+        let id = iced::widget::Id::new(HEIGHT_FIELD);
+        Some(
+            icara::system_keyboard::focus(id.clone())
+                .chain(iced::widget::operation::move_cursor_to_end(id)),
+        )
+    }
+
+    /// Esc while typing into Height: puts back what it held when typing started.
+    pub(crate) fn cancel_text_typing(&mut self, cx: &mut Cx<'_>) -> bool {
+        let Some((height, text)) = self.text_typing.take() else {
+            return false;
+        };
+        Self::change_text(cx, |edit| {
+            edit.text.height = height;
+            edit.height_text = text;
+        });
+        true
+    }
+
+    /// The text of the open dialog's Height field.
+    pub(crate) fn text_height_text(cx: &ViewCx<'_>) -> Option<String> {
+        let edit = Self::text_draft(cx)?;
+        if let Some(text) = &edit.height_text {
+            return Some(text.clone());
+        }
+        let input = Input::TextHeight(edit.id);
+        let formula = Self::draft(cx).and_then(|d| {
+            let (_, e) = d.item.expressions.iter().find(|(i, _)| *i == input)?;
+            Some(e.text.clone())
+        });
+        Some(formula.unwrap_or_else(|| Self::value_text(cx, Unit::Millimeter, edit.text.height)))
+    }
+
+    /// Takes typed text of the dialog's Height field, previewing the height when it is one.
+    pub(crate) fn text_height_input(&self, cx: &mut Cx<'_>, text: String) {
+        let height = self.parse_field(&cx.read(), Field::TextHeight, &text);
+        Self::change_text(cx, |edit| {
+            edit.height_text = Some(text);
+            if let Some(height) = height {
+                edit.text.height = height;
+            }
+        });
+    }
+
+    /// Shows the open text's letters, closing the dialog once its sketch is left.
+    fn sync_text_dialog(cx: &mut Cx<'_>) {
+        let Some(id) = Self::text_draft(&cx.read()).map(|edit| edit.id) else {
+            return;
+        };
+        let left = Self::session(&cx.read())
+            .active_sketch
+            .is_none_or(|id| !Self::drafting(&cx.read(), id));
+        if left {
+            Self::commit_session(cx, SessionChange::SetSketchText(None));
+        }
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.inbox.highlighted.clear();
+                if !left {
+                    s.inbox.highlighted.push(SketchPick::Entity(id));
+                }
+                s.tools.sketch_selection.clear();
+                s.tools.sketch_boxed = false;
+            });
+    }
+
+    /// Text messages of the debug driver, `None` for names they don't take.
+    #[cfg(debug_driver)]
+    pub(crate) fn debug_text_message(cx: &ViewCx<'_>, head: &str, arg: &str) -> Option<Message> {
+        let open = Self::text_draft(cx).is_some();
+        let message = |m| Some(Message::SketchText(m));
+        match head {
+            "edittext" => {
+                let (_, sketch) = Self::active_sketch(cx)?;
+                let mut texts = sketch
+                    .entities
+                    .iter()
+                    .filter(|(id, _)| sketch.text(*id).is_some());
+                message(TextMessage::Edit(texts.nth(arg.parse().ok()?)?.0))
+            }
+            "text" if open => message(TextMessage::Content(arg.into())),
+            "textfont" if open => {
+                let font = BuiltInFont::ALL
+                    .into_iter()
+                    .find(|font| font.name().eq_ignore_ascii_case(arg))?;
+                message(TextMessage::Font(font))
+            }
+            "textalign" if open => message(TextMessage::Align(match arg {
+                "left" => TextAlign::Left,
+                "center" => TextAlign::Center,
+                "right" => TextAlign::Right,
+                _ => return None,
+            })),
+            "textstands" if open => message(TextMessage::Stands(match arg {
+                "on" => TextPlace::OnLine,
+                "middle" => TextPlace::Middle,
+                "under" => TextPlace::Under,
+                _ => return None,
+            })),
+            "value" if open && arg.starts_with("height=") => Some(Message::Number(
+                NumberMessage::NumberText(Field::TextHeight, arg["height=".len()..].into()),
+            )),
+            _ => None,
+        }
+    }
+
+    /// The texts of the active sketch and the open dialog, for the debug driver.
+    #[cfg(debug_driver)]
+    pub(crate) fn text_dump(&self, cx: &ViewCx<'_>) -> String {
+        let Some((_, sketch)) = Self::active_sketch(cx) else {
+            return String::new();
+        };
+        let texts: Vec<String> = sketch
+            .entities
+            .iter()
+            .filter_map(|(id, _)| {
+                let text = sketch.text(*id)?;
+                Some(format!(
+                    "{} {:?} {:?} height={} {:?} {:?}",
+                    text_name(&sketch, *id),
+                    text.content,
+                    text.font,
+                    text.height,
+                    text.align,
+                    text.stands
+                ))
+            })
+            .collect();
+        let dialog = Self::text_draft(cx).map(|e| {
+            format!(
+                "dialog {:?} height={:?} blocker={:?} missing={:?}",
+                e.text.content,
+                Self::text_height_text(cx),
+                self.text_blocker(cx),
+                missing_letters(&e.text)
+            )
+        });
+        format!("texts=[{}] {dialog:?}", texts.join("; "))
+    }
+
+    /// The text dialog in place of the Sketch dialog.
+    pub(crate) fn text_dialog<'a>(&'a self, cx: &ViewCx<'a>) -> Option<icara::Dialog<'a, Message>> {
+        use icara::{caption, segment_button};
+        use iced::widget::{column, Row};
+
+        let edit = Self::text_draft(cx)?;
+        let (step, sketch) = Self::active_sketch(cx)?;
+        let message = Message::SketchText;
+        let blocker = self.text_blocker(cx);
+        let content = icara::text_field(
+            "Text",
+            CONTENT_FIELD,
+            &edit.text.content,
+            move |text| message(TextMessage::Content(text)),
+            message(TextMessage::Accept),
+            message(TextMessage::LeaveField),
+        );
+        let missing = missing_letters(&edit.text).map(icara::StatusLine::warning);
+        let fonts = Row::with_children(BuiltInFont::ALL.map(|font| {
+            segment_button(
+                font.name(),
+                edit.text.font == SketchFont::BuiltIn(font),
+                Some(message(TextMessage::Font(font))),
+            )
+            .into()
+        }));
+        let align = [
+            ("Left", TextAlign::Left),
+            ("Center", TextAlign::Center),
+            ("Right", TextAlign::Right),
+        ]
+        .map(|(label, align)| {
+            let on = Some(message(TextMessage::Align(align)));
+            segment_button(label, edit.text.align == align, on).into()
+        });
+        let stands = [
+            ("On it", TextPlace::OnLine),
+            ("Middle", TextPlace::Middle),
+            ("Under", TextPlace::Under),
+        ]
+        .map(|(label, stands)| {
+            let on = Some(message(TextMessage::Stands(stands)));
+            segment_button(label, edit.text.stands == stands, on).into()
+        });
+        let body = column![
+            column![content]
+                .push(missing.map(|line| icara::status_block(vec![line])))
+                .spacing(4),
+            caption("Font", fonts),
+            self.number_field(
+                cx,
+                Field::TextHeight,
+                "Height",
+                Self::text_height_text(cx).unwrap_or_default(),
+                Some(Message::Number(NumberMessage::Submit)),
+                Some(iced::widget::Id::new(HEIGHT_FIELD)),
+            ),
+            caption("Align on the dashed line", Row::with_children(align)),
+            caption("Stands", Row::with_children(stands)),
+        ]
+        .spacing(8);
+        let prompt = blocker.unwrap_or("Set the values, then Accept.");
+        let body = column![
+            iced::widget::container(icara::prompt_line(prompt, self.prompt_blink.is_some()))
+                .padding(iced::Padding::default().bottom(8)),
+            Self::step(cx, step).map(|step| {
+                let mut lines = self.status_lines(cx, &step, |_| false);
+                lines.extend(self.note_lines(cx, &step));
+                icara::status_block(lines)
+            }),
+            body
+        ];
+        let hints = self.number_hints(
+            cx,
+            [(Field::TextHeight, "Height", Self::text_height_text(cx))],
+        );
+        Some(
+            icara::Dialog::new(text_name(&sketch, edit.id), body)
+                .hint(hints)
+                .actions(
+                    ("Cancel", Some(message(TextMessage::Cancel))),
+                    (
+                        "Accept",
+                        blocker.is_none().then_some(message(TextMessage::Accept)),
+                    ),
+                ),
+        )
+    }
+}

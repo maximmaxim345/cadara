@@ -264,6 +264,7 @@ impl PartWorkspace {
             Field::PolygonSides => {
                 Self::polygon_draft(&cx.read()).map(|edit| f64::from(edit.polygon.sides))
             }
+            Field::TextHeight => Self::text_draft(&cx.read()).map(|edit| edit.text.height),
             Field::SketchFillet(value) => Self::fillet_draft(&cx.read()).map(|e| {
                 let stored = e.dialog.values.get(value);
                 if unit == Unit::Degree {

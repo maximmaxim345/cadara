@@ -50,8 +50,8 @@ impl module::Module for ModelingModule {
         uuid::Uuid::parse_str("04d338d9-b7a9-4f5a-b04d-724466f4058f").expect("static UUID")
     }
 
-    // Version 2 only added fields with defaults and variants, version 3 lets a sketch pattern copy projected edges, version 4 adds splines and version 5 projects edges of any shape, so older args and drafts read unchanged.
+    // Version 2 only added fields with defaults and variants, version 3 lets a sketch pattern copy projected edges, version 4 adds splines, version 5 projects edges of any shape and version 6 adds texts, so older args and drafts read unchanged.
     fn version() -> u32 {
-        5
+        6
     }
 }

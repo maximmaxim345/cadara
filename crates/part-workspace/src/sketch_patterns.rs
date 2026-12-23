@@ -195,7 +195,7 @@ impl PartWorkspace {
     pub(crate) fn pattern_tool(cx: &ViewCx<'_>, kind: PatternType) -> icara::Tool<Message> {
         let open = Self::pattern_draft(cx).map(|e| (type_of(&e.pattern.kind), e.existing));
         let (icon, label) = pattern_symbol(kind);
-        let other_dialog = Self::fillet_draft(cx).is_some();
+        let other_dialog = Self::fillet_draft(cx).is_some() || Self::text_draft(cx).is_some();
         let fixed = other_dialog
             || open.is_some_and(|(open, existing)| {
                 open != kind
@@ -313,7 +313,7 @@ impl PartWorkspace {
             self.update_sketch_pattern(cx, PatternMessage::SetType(kind));
             return;
         }
-        if Self::fillet_draft(&cx.read()).is_some() {
+        if Self::fillet_draft(&cx.read()).is_some() || Self::text_draft(&cx.read()).is_some() {
             return;
         }
         if kind == PatternType::Offset {
@@ -380,10 +380,7 @@ impl PartWorkspace {
     }
 
     pub(super) fn edit_pattern(&mut self, cx: &mut Cx<'_>, id: Uuid) {
-        if Self::pattern_draft(&cx.read()).is_some()
-            || Self::fillet_draft(&cx.read()).is_some()
-            || Self::polygon_draft(&cx.read()).is_some()
-        {
+        if Self::sketch_shape_open(&cx.read()) {
             return;
         }
         let Some((_, sketch)) =

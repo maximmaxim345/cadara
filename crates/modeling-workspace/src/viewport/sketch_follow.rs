@@ -193,6 +193,7 @@ fn changed(
             SketchEntity::Circle { center, .. } => vec![*center],
             SketchEntity::Arc { center, start, end } => vec![*center, *start, *end],
             SketchEntity::Spline { .. } | SketchEntity::Curve(_) => entity.points(),
+            SketchEntity::Text(text) => after.entity(text.on).map_or_default(|line| line.points()),
             SketchEntity::Projected { .. } => continue,
         };
         let moved: Vec<(Point2D, f64)> = ends
@@ -213,14 +214,14 @@ fn changed(
                 still = Some((d, at));
             }
         }
-        points.extend(extent(after, entity));
+        points.extend(extent(after, *id, entity));
     }
     let anchor = anchor.or_else(|| still.map(|(_, at)| at));
     (points, anchor)
 }
 
 /// Points spanning `entity`: a line's ends, the box around a circle or the arc's sweep.
-fn extent(sketch: &Sketch, entity: &SketchEntity) -> Vec<Point2D> {
+fn extent(sketch: &Sketch, id: Uuid, entity: &SketchEntity) -> Vec<Point2D> {
     let at = |id: Uuid| sketch.point_position(id);
     match *entity {
         SketchEntity::Line { start, end } => [at(start), at(end)].into_iter().flatten().collect(),
@@ -250,6 +251,9 @@ fn extent(sketch: &Sketch, entity: &SketchEntity) -> Vec<Point2D> {
         }
         SketchEntity::Spline { .. } | SketchEntity::Curve(_) => Chain::of(sketch, entity)
             .map_or_default(|chain| modeling_module::free_curve::sampled(chain.pieces(), 16)),
+        SketchEntity::Text(_) => sketch
+            .placed_text(id)
+            .map_or_default(|text| text.corners.to_vec()),
         SketchEntity::Projected { .. } => vec![],
     }
 }

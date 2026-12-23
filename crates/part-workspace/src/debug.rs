@@ -753,6 +753,7 @@ impl PartWorkspace {
                 Self::dump_draft(cx, &mut lines);
                 lines.push(format!("debug dump patterns: {}", self.pattern_dump(cx)));
                 lines.push(format!("debug dump polygons: {}", self.polygon_dump(cx)));
+                lines.push(format!("debug dump texts: {}", self.text_dump(cx)));
                 lines.push(format!("debug dump fillets: {}", self.fillet_dump(cx)));
                 lines.push(format!("debug dump typing: {}", self.typing_dump(cx)));
                 lines.push(format!(
@@ -804,6 +805,9 @@ impl PartWorkspace {
     #[allow(clippy::too_many_lines)]
     fn debug_part_message(&self, cx: &ViewCx<'_>, head: &str, arg: &str) -> Option<Message> {
         if let Some(message) = Self::debug_polygon_message(cx, head, arg) {
+            return Some(message);
+        }
+        if let Some(message) = Self::debug_text_message(cx, head, arg) {
             return Some(message);
         }
         if let Some(message) = Self::debug_pattern_message(cx, head, arg) {
@@ -1285,6 +1289,7 @@ fn tool_named(name: &str) -> Option<SketchTool> {
         "line" => SketchTool::Line,
         "slot" => SketchTool::Slot,
         "spline" => SketchTool::Spline,
+        "text" => SketchTool::Text,
         "point" => SketchTool::Point,
         "trim" => SketchTool::Trim,
         "project" => SketchTool::Project,

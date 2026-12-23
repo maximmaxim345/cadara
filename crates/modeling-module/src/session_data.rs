@@ -37,6 +37,8 @@ pub enum SketchTool {
     CircumscribedPolygon,
     /// A smooth curve through every clicked point.
     Spline,
+    /// Letters on a line starting at the click.
+    Text,
     /// A lone point at each click.
     Point,
     Trim,
@@ -370,6 +372,23 @@ pub struct PolygonDraft {
     pub preview_from: Option<usize>,
 }
 
+/// The text dialog open over the draft's sketch.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct TextDraft {
+    pub id: Uuid,
+    pub text: crate::operation::sketch_text::SketchText,
+    /// The text as the dialog opened with it.
+    pub opened: crate::operation::sketch_text::SketchText,
+    /// What the click that placed the text drew, empty for a text the sketch had.
+    pub placed: Vec<crate::operation::sketch::SketchChange>,
+    /// Text typed into the Height field.
+    pub height_text: Option<String>,
+    /// Draft undo steps when the dialog opened, Cancel undoes back to it.
+    pub history: usize,
+    /// Draft undo steps before the dialog's newest preview step, `None` while the draft shows no preview.
+    pub preview_from: Option<usize>,
+}
+
 /// The sketch pattern dialog open over the draft's sketch.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct PatternDraft {
@@ -444,6 +463,8 @@ pub struct SessionData {
     pub sketch_polygon: Option<PolygonDraft>,
     /// The sketch fillet dialog open over the draft's sketch, which ends with the draft.
     pub sketch_fillet: Option<FilletDraft>,
+    /// The text dialog open over the draft's sketch, which ends with the draft.
+    pub sketch_text: Option<TextDraft>,
 }
 
 impl SessionData {
@@ -576,6 +597,7 @@ pub enum SessionChange {
     SetSketchPolygon(Option<PolygonDraft>),
     /// Opens, changes or closes (`None`) the sketch fillet dialog of the open draft.
     SetSketchFillet(Option<FilletDraft>),
+    SetSketchText(Option<TextDraft>),
     CloseDraft,
 }
 
@@ -611,6 +633,7 @@ impl DataSection for SessionData {
                 self.sketch_pattern = None;
                 self.sketch_polygon = None;
                 self.sketch_fillet = None;
+                self.sketch_text = None;
             }
             SessionChange::EditDraft(edit) => {
                 if let Some(draft) = &mut self.draft {
@@ -657,12 +680,14 @@ impl DataSection for SessionData {
             SessionChange::SetSketchPattern(pattern) => self.sketch_pattern = pattern,
             SessionChange::SetSketchPolygon(polygon) => self.sketch_polygon = polygon,
             SessionChange::SetSketchFillet(fillet) => self.sketch_fillet = fillet,
+            SessionChange::SetSketchText(text) => self.sketch_text = text,
             SessionChange::CloseDraft => {
                 self.draft = None;
                 self.draft_notice = None;
                 self.sketch_pattern = None;
                 self.sketch_polygon = None;
                 self.sketch_fillet = None;
+                self.sketch_text = None;
             }
         }
     }
@@ -690,6 +715,7 @@ impl DataSection for SessionData {
             SessionChange::SetSketchPattern(_) => "Change sketch pattern dialog",
             SessionChange::SetSketchPolygon(_) => "Change polygon dialog",
             SessionChange::SetSketchFillet(_) => "Change sketch fillet dialog",
+            SessionChange::SetSketchText(_) => "Change text dialog",
             SessionChange::CloseDraft => "Close step dialog",
         }
         .into()

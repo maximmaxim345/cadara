@@ -41,8 +41,35 @@ pub enum FragmentStart {
 pub struct RegionKey {
     pub sketch: Uuid,
     pub boundary: Vec<CurveFragmentKey>,
-    /// Disambiguates genuinely identical boundary sets after deterministic sorting.
+    /// Disambiguates genuinely identical boundary sets after deterministic sorting, [`u32::MAX`] for the key of a text.
     pub ordinal: u32,
+}
+
+impl RegionKey {
+    /// The ordinal of a text's key, which no region reaches, so the pick of a deleted text reads as no deleted curve.
+    const TEXT: u32 = u32::MAX;
+
+    /// All letters of a text, whatever it says: the key of the text itself.
+    #[must_use]
+    pub fn of_text(sketch: Uuid, text: Uuid) -> Self {
+        Self {
+            sketch,
+            boundary: vec![CurveFragmentKey {
+                entity: text,
+                start: FragmentStart::Own,
+            }],
+            ordinal: Self::TEXT,
+        }
+    }
+
+    /// The text this key stands for, also one that is gone, `None` for a region.
+    #[must_use]
+    pub fn text(&self) -> Option<Uuid> {
+        match self.boundary[..] {
+            [CurveFragmentKey { entity, .. }] if self.ordinal == Self::TEXT => Some(entity),
+            _ => None,
+        }
+    }
 }
 
 /// Persistent identity of one subshape of the built model.

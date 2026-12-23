@@ -422,6 +422,16 @@ impl PartWorkspace {
         draw.push(slot);
         draw.extend(polygon);
         draw.push(tool(Icon::Point, "Point", "N", SketchTool::Point));
+        draw.push(
+            Tool::new(
+                Icon::Text,
+                "Text",
+                active_tool == SketchTool::Text,
+                Some(Message::Sketch(SketchMessage::ToolButton(SketchTool::Text))),
+            )
+            .search_names(&["label", "letters", "engrave", "font"])
+            .tip(Some("Letters on a line, to engrave or raise")),
+        );
         let draw = ToolGroup::new("Draw", draw).pinned();
         let modify = ToolGroup::new(
             "Modify",
@@ -473,6 +483,7 @@ impl PartWorkspace {
                 .into_iter()
                 .find(|tool| tool.label == constrain::name(ConstraintKind::Dimension))
         });
+        let text = draw.pop();
         let point = draw.pop();
         let polygon = draw.pop();
         let slot = draw.pop();
@@ -486,6 +497,7 @@ impl PartWorkspace {
             .chain(slot)
             .chain(polygon)
             .chain(point)
+            .chain(text)
             .chain(modify)
             .chain(pattern)
             .collect()
@@ -647,6 +659,7 @@ impl PartWorkspace {
             .unwrap_or_default();
         self.notify_copies(&sketch, &picks);
         self.notify_deleted_polygon(&sketch, &picks);
+        self.notify_deleted_texts(&sketch, &picks);
         let mut fillets = Self::fillet_deletes(&sketch, &mut picks);
         let glyph = self
             .selected_constraint

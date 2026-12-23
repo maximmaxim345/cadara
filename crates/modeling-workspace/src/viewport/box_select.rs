@@ -20,7 +20,7 @@ use super::model_picks::{edge_pick, face_pick};
 use super::picking::face_triangles;
 use super::section::clipped;
 use super::shared::Shared;
-use super::sketch_mode::{tessellate_entity, SketchPick};
+use super::sketch_mode::{entity_strokes, SketchPick};
 use super::sketch_picks::VisibleSketch;
 use super::state::{ModelingViewportState, PickMode, PointPick, SelectedPick};
 use model_mesh::rich_mesh::RichMesh;
@@ -769,22 +769,50 @@ fn sketch_items(
         .iter()
         .filter(|(id, _)| ![X_AXIS, Y_AXIS].contains(id))
     {
-        let (Some(target), Some(polyline)) = (
-            target(SketchPick::Entity(*id)),
-            tessellate_entity(sketch, *id, &[], &[]),
-        ) else {
+        let strokes = entity_strokes(sketch, *id, &[], &[]);
+        let Some(target) = target(SketchPick::Entity(*id)).filter(|_| !strokes.is_empty()) else {
             continue;
         };
-        let world: Vec<Vec3> = polyline.iter().map(|p| lift(frame, *p)).collect();
+        let world: Vec<Vec<Vec3>> = strokes
+            .into_iter()
+            .map(|stroke| stroke.into_iter().map(|p| lift(frame, p)).collect())
+            .collect();
         let mut item = Item::new(target);
-        item.span = span_of(view, world.iter().copied());
-        item.shown = samples(view, &world).map(|(_, at, _)| at).collect();
+        item.span = span_of(view, world.iter().flatten().copied());
+        item.shown = world
+            .iter()
+            .flat_map(|stroke| samples(view, stroke).map(|(_, at, _)| at))
+            .collect();
         items.push(item);
     }
 }
 
-/// The regions of a shown sketch, outlined by their outer loop.
+/// The regions of a shown sketch, outlined by their outer loop, and its texts, each as one.
 fn region_items(items: &mut Vec<Item>, view: &Projector, shown: &VisibleSketch) {
+    for text in &shown.profile.texts {
+        let Some(first) = text.letters.regions.first() else {
+            continue;
+        };
+        let pick = shown.profile.pick(first, first.probe);
+        let mut item = Item::new(Target::Region(shown.step_id, pick));
+        let letters: Vec<Vec<Vec3>> = text
+            .letters
+            .regions
+            .iter()
+            .map(|letter| {
+                outline(&text.letters, &letter.outer)
+                    .into_iter()
+                    .map(|p| lift(&shown.frame, p))
+                    .collect()
+            })
+            .collect();
+        item.span = span_of(view, letters.iter().flatten().copied());
+        item.shown = letters
+            .iter()
+            .flat_map(|letter| samples(view, letter).map(|(_, at, _)| at))
+            .collect();
+        items.push(item);
+    }
     for region in &shown.profile.regions {
         let world: Vec<Vec3> = outline(&shown.profile, &region.outer)
             .into_iter()
@@ -792,13 +820,7 @@ fn region_items(items: &mut Vec<Item>, view: &Projector, shown: &VisibleSketch) 
             .collect();
         let mut item = Item::new(Target::Region(
             shown.step_id,
-            RegionRef {
-                key: region.key.clone(),
-                probe: region.probe,
-                boundary: region.key.boundary.clone(),
-                pattern: None,
-                accepted: Vec::new(),
-            },
+            shown.profile.pick(region, region.probe),
         ));
         item.span = span_of(view, world.iter().copied());
         item.shown = samples(view, &world).map(|(_, at, _)| at).collect();

@@ -6,7 +6,7 @@
 //! result for the same entities.
 
 use super::inference::ModelSnaps;
-use super::sketch_mode::SketchPick;
+use super::sketch_mode::{SketchPick, LETTERS_MOVE};
 use modeling_module::operation::sketch::{
     axis_line, DistanceAxis, Point2D, Sketch, SketchConstraint, SketchEntity, ORIGIN, X_AXIS,
     Y_AXIS,
@@ -77,7 +77,7 @@ const POINT_ON_CURVE: &str =
 const CURVE_SIZE: &str = "A projected curve has no single size. Dimension its ends.";
 const CURVE_TANGENT: &str = "Tangent can't take a projected curve yet.";
 
-/// Why an armed `kind` can't take the spline or projected curve `pick`, `None` for other picks.
+/// Why an armed `kind` can't take the spline, projected curve or text `pick`, `None` for other picks.
 #[must_use]
 pub fn refusal(kind: ConstraintKind, sketch: &Sketch, pick: SketchPick) -> Option<&'static str> {
     let SketchPick::Entity(id) = pick else {
@@ -85,6 +85,9 @@ pub fn refusal(kind: ConstraintKind, sketch: &Sketch, pick: SketchPick) -> Optio
     };
     if !sketch.bends_freely(id) {
         return None;
+    }
+    if sketch.text(id).is_some() {
+        return Some(LETTERS_MOVE);
     }
     let drawn = sketch.spline_points(id).is_some();
     Some(match kind {
@@ -98,7 +101,7 @@ pub fn refusal(kind: ConstraintKind, sketch: &Sketch, pick: SketchPick) -> Optio
     })
 }
 
-/// What `picks` with a spline or projected curve among them amount to: only Tangent takes one, where it shares an end with another curve.
+/// What `picks` with a spline, projected curve or text among them amount to: only Tangent takes one, where it shares an end with another curve.
 fn with_spline(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> Option<Fit> {
     let refusal = picks.iter().find_map(|pick| refusal(kind, sketch, *pick))?;
     if kind != ConstraintKind::Tangent {
@@ -203,6 +206,7 @@ impl Roles {
                     }
                     SketchEntity::Spline { .. }
                     | SketchEntity::Curve(_)
+                    | SketchEntity::Text(_)
                     | SketchEntity::Projected { .. } => return None,
                 },
             }

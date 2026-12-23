@@ -610,6 +610,7 @@ impl WalkState<'_> {
         let ChosenRegions {
             chosen,
             missing,
+            text_gone,
             found_again,
         } = choose_regions(sketch_id, &sketch.regions, selection, &sketch.sketch);
         // Adjacent picks union into one profile: no interior seams to
@@ -650,7 +651,9 @@ impl WalkState<'_> {
         }
         let frame = sketch.frame.clone();
         let built = (!selected.is_empty()).then(|| tools(self, &frame, &selected));
-        if missing {
+        if text_gone {
+            self.fail(step, ProfileError::MissingText(feature));
+        } else if missing {
             self.fail(step, ProfileError::MissingRegion(feature));
         }
         match built {

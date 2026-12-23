@@ -147,10 +147,7 @@ impl PartWorkspace {
     }
 
     pub(super) fn edit_polygon(cx: &mut Cx<'_>, id: Uuid) {
-        if Self::polygon_draft(&cx.read()).is_some()
-            || Self::pattern_draft(&cx.read()).is_some()
-            || Self::fillet_draft(&cx.read()).is_some()
-        {
+        if Self::sketch_shape_open(&cx.read()) {
             return;
         }
         let Some((_, sketch)) =

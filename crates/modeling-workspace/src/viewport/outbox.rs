@@ -30,7 +30,7 @@ pub enum ViewRequest {
     SketchClick,
     /// The boundary of the region a click in the sketch picked.
     RegionClicked(Vec<CurveFragmentKey>),
-    /// The polygon, fillet or pattern a double tap in sketch mode asks to open.
+    /// The polygon, fillet, pattern or text a double tap in sketch mode asks to open.
     OpenShape(OwnedShape),
     /// A Dimension placed by clicking empty canvas, with where its value sits.
     DimensionPlaced(Vec<SketchConstraint>, Point2D),

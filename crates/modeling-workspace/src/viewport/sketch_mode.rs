@@ -2,11 +2,14 @@
 
 use modeling_module::free_curve::{sampled, Chain};
 use modeling_module::operation::sketch::{Point2D, ResolvedFrame, Sketch, SketchEntity};
+use modeling_module::operation::sketch_text::SketchText;
 use std::f64::consts::TAU;
 use uuid::Uuid;
 
 /// Segments used to approximate a full circle in overlays.
 const CIRCLE_SEGMENTS: f64 = 64.0;
+/// The same for the curves of letters, which are small and many.
+const LETTER_SEGMENTS: usize = 24;
 
 /// Position of a sketch point, honoring preview overrides.
 pub(crate) fn point_pos(
@@ -70,9 +73,77 @@ pub fn tessellate_entity(
             let chain = spline_chain(sketch, entity, overrides)?;
             Some(sampled(chain.pieces(), CIRCLE_SEGMENTS as usize))
         }
-        // Projected edges coincide with the model edges already drawn.
-        SketchEntity::Projected { .. } => None,
+        // Projected edges coincide with the model edges already drawn, a text is many curves.
+        SketchEntity::Projected { .. } | SketchEntity::Text(_) => None,
     }
+}
+
+/// The polylines one entity is drawn with, several for a text, like [`tessellate_entity`].
+#[must_use]
+pub fn entity_strokes(
+    sketch: &Sketch,
+    id: Uuid,
+    overrides: &[(Uuid, Point2D)],
+    radii: &[(Uuid, f64)],
+) -> Vec<Vec<Point2D>> {
+    sketch.text(id).map_or_else(
+        || {
+            tessellate_entity(sketch, id, overrides, radii)
+                .into_iter()
+                .collect()
+        },
+        |text| text_outlines(sketch, id, text, overrides).unwrap_or_default(),
+    )
+}
+
+/// The outlines of the letters of `text`, `None` without a line to stand on.
+fn text_outlines(
+    sketch: &Sketch,
+    id: Uuid,
+    text: &SketchText,
+    overrides: &[(Uuid, Point2D)],
+) -> Option<Vec<Vec<Point2D>>> {
+    let SketchEntity::Line { start, end } = sketch.entity(text.on)? else {
+        return None;
+    };
+    let placed = text.placed(
+        id,
+        point_pos(sketch, start, overrides)?,
+        point_pos(sketch, end, overrides)?,
+    )?;
+    Some(placed.outlines(LETTER_SEGMENTS))
+}
+
+/// The cursor itself inside a letter, else the closest point of the letters' outlines.
+fn closest_on_letters(outlines: &[Vec<Point2D>], cursor: Point2D) -> Option<Point2D> {
+    let sides = || {
+        outlines
+            .iter()
+            .flat_map(|outline| outline.windows(2).map(|side| (side[0], side[1])))
+    };
+    let crossed = sides()
+        .filter(|(a, b)| (a.y > cursor.y) != (b.y > cursor.y))
+        .filter(|(a, b)| {
+            let along = (cursor.y - a.y) / (b.y - a.y);
+            cursor.x < (b.x - a.x).mul_add(along, a.x)
+        })
+        .count();
+    if crossed % 2 == 1 {
+        return Some(cursor);
+    }
+    sides()
+        .map(|(a, b)| closest_on_segment(a, b, cursor))
+        .min_by(|p, q| dist2d(*p, cursor).total_cmp(&dist2d(*q, cursor)))
+}
+
+fn closest_on_segment(a: Point2D, b: Point2D, cursor: Point2D) -> Point2D {
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let len_sq = dx.mul_add(dx, dy * dy);
+    if len_sq < 1e-24 {
+        return a;
+    }
+    let t = ((cursor.x - a.x).mul_add(dx, (cursor.y - a.y) * dy) / len_sq).clamp(0.0, 1.0);
+    Point2D::new(dx.mul_add(t, a.x), dy.mul_add(t, a.y))
 }
 
 fn arc_polyline(center: Point2D, radius: f64, start: f64, sweep: f64) -> Vec<Point2D> {
@@ -158,14 +229,7 @@ pub(super) fn closest_on_entity(
     let pos = |id: &Uuid| point_pos(sketch, *id, &[]);
     match entity {
         SketchEntity::Line { start, end } => {
-            let (a, b) = (pos(start)?, pos(end)?);
-            let (dx, dy) = (b.x - a.x, b.y - a.y);
-            let len_sq = dx.mul_add(dx, dy * dy);
-            if len_sq < 1e-24 {
-                return Some(a);
-            }
-            let t = ((cursor.x - a.x).mul_add(dx, (cursor.y - a.y) * dy) / len_sq).clamp(0.0, 1.0);
-            Some(Point2D::new(dx.mul_add(t, a.x), dy.mul_add(t, a.y)))
+            Some(closest_on_segment(pos(start)?, pos(end)?, cursor))
         }
         SketchEntity::Circle { center, radius } => {
             let c = pos(center)?;
@@ -201,6 +265,10 @@ pub(super) fn closest_on_entity(
         SketchEntity::Spline { .. } | SketchEntity::Curve(_) => {
             let chain = spline_chain(sketch, entity, &[])?;
             Some(chain.at(chain.nearest(cursor).0))
+        }
+        // Which text it is only names the sides, which nothing asks for here.
+        SketchEntity::Text(text) => {
+            closest_on_letters(&text_outlines(sketch, Uuid::nil(), text, &[])?, cursor)
         }
         SketchEntity::Projected { .. } => None,
     }
@@ -292,7 +360,7 @@ pub fn snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64, touch: bool) ->
 
 /// Snaps a cursor position to the nearest curve within its pixel radius, passing over points.
 ///
-/// A drawn curve wins over a projected one as near, and a polygon's side near the cursor over its circle.
+/// A drawn curve wins over a projected one as near, a polygon's side near the cursor over its circle, and every curve over the letters of a text.
 #[must_use]
 pub fn curve_snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64) -> Snap {
     let px_per_world = px_per_world.max(1e-9);
@@ -306,6 +374,9 @@ pub fn curve_snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64) -> Snap {
         })
         .filter(|(_, _, d)| *d <= entity_radius)
         .collect();
+    if near.iter().any(|(id, _, _)| sketch.text(*id).is_none()) {
+        near.retain(|(id, _, _)| sketch.text(*id).is_none());
+    }
     let side_radius = SIDE_OVER_CIRCLE_PX / px_per_world;
     let sides_near: Vec<Uuid> = near
         .iter()
@@ -361,6 +432,7 @@ pub fn edit_snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64) -> Snap {
             | SketchEntity::Circle { center: anchor, .. } => !is_fixed(sketch, *anchor),
             SketchEntity::Spline { .. }
             | SketchEntity::Curve(_)
+            | SketchEntity::Text(_)
             | SketchEntity::Projected { .. } => false,
         })
         .filter_map(|(id, e)| {
@@ -372,12 +444,19 @@ pub fn edit_snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64) -> Snap {
         .map_or(Snap::Free(cursor), |(id, pos, _)| Snap::OnEntity(id, pos))
 }
 
-/// Why Trim and Extend leave the spline alone that lies nearest under `cursor`, `None` over every other curve.
+/// Why no tool changes a letter by itself.
+pub(super) const LETTERS_MOVE: &str =
+    "The letters of a text move with the line below them. Work on that line instead.";
+
+/// Why Trim and Extend leave the spline or text alone that lies nearest under `cursor`, `None` over every other curve.
 #[must_use]
 pub fn edit_refusal(tool: SketchTool, sketch: &Sketch, cursor: Cursor) -> Option<&'static str> {
     let Snap::OnEntity(id, _) = curve_snap(sketch, cursor.pos, cursor.px_per_world) else {
         return None;
     };
+    if sketch.text(id).is_some() {
+        return matches!(tool, SketchTool::Trim | SketchTool::Extend).then_some(LETTERS_MOVE);
+    }
     sketch.spline_points(id)?;
     match tool {
         SketchTool::Trim => Some("Trim can't cut a spline yet. Its regions still work: finish the sketch and pick only the area you need."),
@@ -432,6 +511,7 @@ use modeling_module::session_data::{ConstraintKind, SketchTool};
 
 mod sizes;
 mod spline;
+mod text;
 mod variants;
 
 pub use sizes::{size_names, LiveSize};
@@ -454,6 +534,7 @@ pub(super) const fn drag_draws(tool: SketchTool) -> bool {
             | SketchTool::Polygon
             | SketchTool::CircumscribedPolygon
             | SketchTool::Spline
+            | SketchTool::Text
             | SketchTool::Point
     )
 }
@@ -477,6 +558,7 @@ pub const fn next_click(tool: SketchTool, clicks: usize) -> Option<&'static str>
         (SketchTool::CenterArc, 0) => "Click the arc's center",
         (SketchTool::TangentArc, 0) => "Click the end of a line or arc",
         (SketchTool::Slot, 0) => "Click the first center",
+        (SketchTool::Text, _) => "Click where the text starts",
         (SketchTool::Point, _) => "Click to place a point",
         (SketchTool::Trim, _) => "Click the piece to trim",
         (SketchTool::Extend, _) => "Click near the end to extend",
@@ -940,6 +1022,9 @@ fn propose(
         }
         SketchTool::Spline => {
             spline::draw(state, ids, classified, cursor, sketch, &mut proposal);
+        }
+        SketchTool::Text => {
+            text::draw(state, ids, classified, cursor, sketch, &mut proposal);
         }
         SketchTool::CenterRectangle
         | SketchTool::ThreePointRectangle
@@ -1616,13 +1701,15 @@ pub fn tool_hover(
                     .collect(),
                 _ => vec![],
             })
-            .filter_map(|id| {
+            .flat_map(|id| {
                 let line = if drawn.construction.contains(&id) {
                     PreviewLine::Construction
                 } else {
                     PreviewLine::Curve
                 };
-                Some((line, tessellate_entity(drawn, id, &[], &[])?))
+                entity_strokes(drawn, id, &[], &[])
+                    .into_iter()
+                    .map(move |stroke| (line, stroke))
             })
             .collect()
     } else if proposal.guide.is_empty() {
@@ -1705,8 +1792,24 @@ pub fn drag_release_changes(
         .collect()
 }
 
+/// Whether nothing but a Horizontal is built on the construction line `line`.
+fn is_bare(sketch: &Sketch, line: Uuid) -> bool {
+    sketch.construction.contains(&line)
+        && sketch.entity(line).is_some_and(|entity| {
+            let ends = entity.points();
+            let used = |id: &Uuid| *id == line || ends.contains(id);
+            let others = sketch.entities.iter().filter(|(id, _)| *id != line);
+            !others
+                .flat_map(|(_, e)| e.points())
+                .any(|p| ends.contains(&p))
+                && sketch.constraints.iter().all(|(_, c)| {
+                    matches!(c, SketchConstraint::Horizontal { .. }) || !c.refs().iter().any(used)
+                })
+        })
+}
+
 /// Changes deleting the picked elements plus the endpoints of deleted
-/// entities that no remaining entity or fillet uses.
+/// entities that no remaining entity or fillet uses, and the line of a deleted text.
 #[must_use]
 pub fn delete_changes(sketch: &Sketch, picks: &[SketchPick]) -> Vec<SketchChange> {
     let mut polygons: Vec<Uuid> = Vec::new();
@@ -1741,6 +1844,18 @@ pub fn delete_changes(sketch: &Sketch, picks: &[SketchPick]) -> Vec<SketchChange
             .iter()
             .any(|(other, _)| *other != entity && projected_point_ids(*other).contains(point))
     };
+    // A text takes the line it stood on along while nothing else is built on that.
+    let lines: Vec<Uuid> = picks
+        .iter()
+        .filter_map(|pick| match pick {
+            SketchPick::Entity(id) => Some(sketch.text(*id)?.on),
+            SketchPick::Point(_) => None,
+        })
+        .filter(|line| {
+            let kept = |text: Uuid| !picks.contains(&SketchPick::Entity(text));
+            is_bare(sketch, *line) && !sketch.texts_on(*line).any(kept)
+        })
+        .collect();
     // A deleted point takes the entities built on it along, a spline goes on without it while two are left.
     let entities: Vec<Uuid> = sketch
         .entities
@@ -1751,6 +1866,7 @@ pub fn delete_changes(sketch: &Sketch, picks: &[SketchPick]) -> Vec<SketchChange
                 return picks.contains(&SketchPick::Entity(*id)) || left.count() < 2;
             }
             picks.contains(&SketchPick::Entity(*id))
+                || lines.contains(id)
                 || entity
                     .points()
                     .iter()

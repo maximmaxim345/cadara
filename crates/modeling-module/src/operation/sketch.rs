@@ -3,6 +3,7 @@ use crate::operation::sketch_fillet::{CornerShape, SketchFillet};
 use crate::operation::sketch_pattern::{PatternKind, SketchPattern};
 use crate::operation::sketch_polygon::{PolygonPart, SketchPolygon};
 use crate::operation::sketch_spline::SplinePoint;
+use crate::operation::sketch_text::{SketchText, TextChange};
 use crate::profile::{build_profile, FragmentCurve, Profile, ProfileLoop};
 use crate::topo::name::{CurveFragmentKey, FragmentStart, RegionKey, SubshapeKind, TopoRef};
 use nalgebra::{Point3, Vector3};
@@ -421,6 +422,8 @@ pub enum SketchEntity {
         /// Runs on from the last point to the first.
         closed: bool,
     },
+    /// Letters standing on a line of the sketch. Goes with its line.
+    Text(Box<SketchText>),
 }
 
 impl Eq for SketchEntity {}
@@ -456,6 +459,10 @@ impl Hash for SketchEntity {
                 4u8.hash(state);
                 through.hash(state);
                 closed.hash(state);
+            }
+            Self::Text(text) => {
+                6u8.hash(state);
+                text.hash(state);
             }
         }
     }
@@ -828,6 +835,11 @@ pub enum SketchChange {
         entity: Uuid,
         closed: bool,
     },
+    /// Changes one field of text `entity`.
+    SetText {
+        entity: Uuid,
+        change: TextChange,
+    },
 }
 
 impl Eq for SketchChange {}
@@ -989,6 +1001,11 @@ impl Hash for SketchChange {
                 entity.hash(state);
                 closed.hash(state);
             }
+            Self::SetText { entity, change } => {
+                30u8.hash(state);
+                entity.hash(state);
+                change.hash(state);
+            }
         }
     }
 }
@@ -1000,14 +1017,20 @@ pub enum OwnedShape {
     Fillet(Uuid),
     /// A pattern or an offset.
     Pattern(Uuid),
+    Text(Uuid),
 }
 
 impl Sketch {
-    /// The shape whose dialog edits point or curve `id`: its polygon, else its fillet or chamfer (also by its sharp), else its pattern ([`Self::pattern_owning`]).
+    /// The shape whose dialog edits point or curve `id`: the text it is, else its polygon, else its fillet or chamfer (also by its sharp), else its pattern ([`Self::pattern_owning`]).
     #[must_use]
     pub fn shape_owning(&self, id: Uuid) -> Option<OwnedShape> {
-        self.polygon_of(id)
-            .map(|(polygon, _)| OwnedShape::Polygon(polygon))
+        self.text(id)
+            .filter(|_| self.pattern_copy(id).is_none())
+            .map(|_| OwnedShape::Text(id))
+            .or_else(|| {
+                let (polygon, _) = self.polygon_of(id)?;
+                Some(OwnedShape::Polygon(polygon))
+            })
             .or_else(|| {
                 self.fillet_owning(id)
                     .or_else(|| self.sharp_fillet(id))
@@ -1080,6 +1103,7 @@ impl Sketch {
             .find(|(i, _)| *i == id)
             .is_some_and(|(_, entity)| match entity {
                 SketchEntity::Projected { .. } => true,
+                SketchEntity::Text(_) => false,
                 // The offset of a projected circle shares its center.
                 drawn => drawn.points().iter().all(fixed) && self.pattern_copy(id).is_none(),
             })
@@ -1304,7 +1328,7 @@ impl SketchEntity {
             Self::Line { start, end } => vec![*start, *end],
             Self::Circle { center, .. } => vec![*center],
             Self::Arc { center, start, end } => vec![*center, *start, *end],
-            Self::Projected { .. } => vec![],
+            Self::Projected { .. } | Self::Text(_) => vec![],
             Self::Curve(curve) => curve.ends.into_iter().flatten().collect(),
             Self::Spline { through, .. } => through
                 .iter()
@@ -1358,6 +1382,7 @@ impl SketchConstraint {
                     SketchEntity::Line { .. }
                     | SketchEntity::Spline { .. }
                     | SketchEntity::Curve(_)
+                    | SketchEntity::Text(_)
                     | SketchEntity::Projected { .. } => return None,
                 };
             }
@@ -1458,7 +1483,8 @@ impl crate::operation::Operation for Sketch {
         | SketchChange::AddSplinePoint { entity: id, .. }
         | SketchChange::RemoveSplinePoint { entity: id, .. }
         | SketchChange::SetSplineHandle { entity: id, .. }
-        | SketchChange::SetSplineClosed { entity: id, .. } = &change
+        | SketchChange::SetSplineClosed { entity: id, .. }
+        | SketchChange::SetText { entity: id, .. } = &change
         {
             if !self.patterns.is_empty() && self.pattern_copy(*id).is_some() {
                 return;
@@ -1483,6 +1509,7 @@ impl crate::operation::Operation for Sketch {
                 | SketchChange::RemoveSplinePoint { .. }
                 | SketchChange::SetSplineHandle { .. }
                 | SketchChange::SetSplineClosed { .. }
+                | SketchChange::SetText { .. }
         );
         let mut arms: HashSet<Uuid> = if structural {
             self.used_arms().into_iter().map(|(_, end)| end).collect()
@@ -1691,10 +1718,14 @@ impl crate::operation::Operation for Sketch {
                 back,
             } => self.set_spline_handle(entity, point, handle, back),
             SketchChange::SetSplineClosed { entity, closed } => self.close_spline(entity, closed),
+            SketchChange::SetText { entity, change } => self.change_text(entity, change),
             SketchChange::DeleteFillet { id } => self.delete_fillet(id),
             SketchChange::ReleaseFillet { id } => self.release_fillet(id),
         }
         self.drop_unused_arms(&arms);
+        if structural {
+            self.drop_loose_texts();
+        }
         if structural && !self.polygons.is_empty() {
             self.reconcile_polygons();
         } else if moved.is_some() && !self.polygons.is_empty() {
@@ -1743,6 +1774,7 @@ impl SketchChange {
                 }
                 SketchEntity::Projected { .. } | SketchEntity::Curve(_) => "Project edge",
                 SketchEntity::Spline { .. } => "Add spline",
+                SketchEntity::Text(_) => "Add text",
             },
             Self::DeleteEntity { .. } => "Del entity",
             Self::SetEntity { .. } => "Change entity",
@@ -1778,6 +1810,7 @@ impl SketchChange {
             Self::RemoveSplinePoint { .. } => "Remove spline point",
             Self::SetSplineHandle { .. } => "Shape spline",
             Self::SetSplineClosed { .. } => "Close spline",
+            Self::SetText { .. } => "Change text",
         }
     }
 }
@@ -1792,6 +1825,8 @@ pub struct SketchRegion {
     /// Boundary edges of `face` attributed to their profile fragments, the
     /// source of extrude side-face naming, in the sketch's entity creation order.
     pub boundary_edges: Vec<BoundaryEdge>,
+    /// The text whose letter this is, picked as a whole.
+    pub text: Option<Uuid>,
 }
 
 impl SketchRegion {
@@ -1823,6 +1858,7 @@ impl SketchRegion {
                 .transform(transformation)
                 .map_err(|_| OperationError::Invalid)?,
             boundary_edges,
+            text: self.text,
         })
     }
 }
@@ -2141,10 +2177,10 @@ pub fn compute_regions(
     frame: &ResolvedFrame,
 ) -> Result<Vec<SketchRegion>, ComputeRegionsError> {
     let profile = build_profile(sketch_id, sketch);
-    profile
-        .regions
-        .iter()
-        .map(|region| build_sketch_region(sketch, &profile, region, frame))
+    std::iter::once(&profile)
+        .chain(profile.texts.iter().map(|text| &text.letters))
+        .flat_map(|part| part.regions.iter().map(move |region| (part, region)))
+        .map(|(part, region)| build_sketch_region(sketch, part, region, frame))
         .collect()
 }
 
@@ -2168,6 +2204,15 @@ pub fn merge_regions(
             .map(|(region, key)| SketchRegion { key, ..region })
             .collect()
     };
+    // Letters touch no other region.
+    let (letters, selected): (Vec<_>, Vec<_>) = selected
+        .into_iter()
+        .partition(|(region, _)| region.text.is_some());
+    if !letters.is_empty() {
+        let mut merged = merge_regions(sketch_id, sketch, frame, selected);
+        merged.extend(unmerged(letters));
+        return merged;
+    }
     if selected.len() < 2 {
         return unmerged(selected);
     }
@@ -2284,5 +2329,6 @@ fn build_sketch_region(
         face,
         outer,
         boundary_edges,
+        text: region.text,
     })
 }

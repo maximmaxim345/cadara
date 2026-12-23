@@ -71,6 +71,7 @@ pub fn element_name(sketch: &Sketch, pick: SketchPick) -> String {
         SketchEntity::Arc { .. } => "Arc",
         SketchEntity::Spline { .. } => "Spline",
         SketchEntity::Curve(_) => "Curve",
+        SketchEntity::Text(_) => "Text",
         SketchEntity::Projected { .. } => "Projected edge",
     };
     match pick {
@@ -130,7 +131,8 @@ fn anchor(sketch: &Sketch, pick: SketchPick) -> Option<Point2D> {
             let middle = chain.pieces().len() as f64 / 2.0;
             Some(chain.at(middle))
         }
-        SketchEntity::Projected { .. } => None,
+        // Its glyphs stand at its line.
+        SketchEntity::Text(_) | SketchEntity::Projected { .. } => None,
     }
 }
 

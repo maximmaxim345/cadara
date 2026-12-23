@@ -106,8 +106,11 @@ fn trim_steps(
         SketchEntity::Arc { center, .. } | SketchEntity::Circle { center, .. } => {
             SketchEntity::Arc { center, start, end }
         }
-        SketchEntity::Spline { .. } | SketchEntity::Curve(_) | SketchEntity::Projected { .. } => {
-            unreachable!("splines and projected edges are refused above")
+        SketchEntity::Spline { .. }
+        | SketchEntity::Curve(_)
+        | SketchEntity::Text(_)
+        | SketchEntity::Projected { .. } => {
+            unreachable!("splines, texts and projected edges are refused above")
         }
     };
     if matches!(
@@ -254,7 +257,10 @@ fn trimmed(
         || sketch.polygon_of(entity).is_some()
         || matches!(
             definition,
-            SketchEntity::Spline { .. } | SketchEntity::Curve(_) | SketchEntity::Projected { .. }
+            SketchEntity::Spline { .. }
+                | SketchEntity::Curve(_)
+                | SketchEntity::Text(_)
+                | SketchEntity::Projected { .. }
         )
     {
         return None;
@@ -506,6 +512,7 @@ pub fn extend_changes(sketch: &Sketch, entity: Uuid, endpoint: Uuid) -> Option<V
         SketchEntity::Circle { .. }
         | SketchEntity::Spline { .. }
         | SketchEntity::Curve(_)
+        | SketchEntity::Text(_)
         | SketchEntity::Projected { .. } => return None,
     };
     Some(vec![SketchChange::MovePoint {

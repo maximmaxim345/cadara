@@ -32,6 +32,8 @@ pub enum Field {
     Calibration,
     /// The side count of the open polygon dialog or of the polygon being drawn.
     PolygonSides,
+    /// The height of the open text dialog.
+    TextHeight,
 }
 
 use workspace_kit::parameters::typed_name;
@@ -69,9 +71,11 @@ impl PartWorkspace {
                 Some(Measure::Angle) => Unit::Degree,
                 _ => Unit::Millimeter,
             },
-            Field::SketchOffset | Field::SectionOffset | Field::Calibration | Field::DrawSize => {
-                Unit::Millimeter
-            }
+            Field::SketchOffset
+            | Field::SectionOffset
+            | Field::Calibration
+            | Field::DrawSize
+            | Field::TextHeight => Unit::Millimeter,
             Field::SketchPattern(value) => value.number().unit(),
             Field::PolygonSides => Unit::Count,
             Field::SketchFillet(value) => crate::sketch_fillets::fillet_unit(value),
@@ -96,7 +100,9 @@ impl PartWorkspace {
             })?;
         let accepted = match field {
             Field::Step(_) => unreachable!("step numbers returned above"),
-            Field::Dimension | Field::Calibration | Field::DrawSize => value > 0.0,
+            Field::Dimension | Field::Calibration | Field::DrawSize | Field::TextHeight => {
+                value > 0.0
+            }
             Field::SketchOffset | Field::SectionOffset => true,
             Field::SketchPattern(pattern) => {
                 pattern.accepts(value) && Self::pattern_fits(cx, pattern, value)
@@ -134,6 +140,7 @@ impl PartWorkspace {
             Field::Step(number) => number.hint(),
             Field::SketchPattern(value) => value.hint(),
             Field::PolygonSides => "Enter a whole number from 3 to 100.",
+            Field::TextHeight => modeling_module::operation::sketch_text::TEXT_HEIGHT_HINT,
             _ if self.field_unit(field) == Unit::Degree => "Enter an angle above 0, like 30.",
             Field::Dimension | Field::Calibration | Field::DrawSize | Field::SketchFillet(_) => {
                 "Enter a length above 0, like 5 or 5 mm."
@@ -371,6 +378,7 @@ impl PartWorkspace {
                 | Field::SketchPattern(_)
                 | Field::SketchFillet(_)
                 | Field::PolygonSides
+                | Field::TextHeight
                 | Field::SketchOffset
         ) {
             input.invalid(error.is_some())
@@ -410,6 +418,7 @@ impl PartWorkspace {
             Field::SketchPattern(value) => self.pattern_number_input(cx, value, text),
             Field::DrawSize => self.set_draw_size_text(&cx.read(), text),
             Field::PolygonSides => self.polygon_sides_input(cx, text),
+            Field::TextHeight => self.text_height_input(cx, text),
             Field::SketchFillet(value) => self.fillet_number_input(cx, value, text),
             Field::Calibration => {
                 if let Some(calibration) = &mut self.calibration {
@@ -469,6 +478,9 @@ impl PartWorkspace {
         if let Some(text) = Self::polygon_draft(&cx.read()).and_then(|e| e.sides_text.clone()) {
             self.polygon_sides_input(cx, text);
         }
+        if let Some(text) = Self::text_draft(&cx.read()).and_then(|e| e.height_text.clone()) {
+            self.text_height_input(cx, text);
+        }
     }
 
     /// Whether `step` holds `text` typed into `number`, which reads `value`.
@@ -506,6 +518,7 @@ impl PartWorkspace {
             Field::Calibration => self.calibration.as_ref()?.distance.clone(),
             Field::DrawSize => self.draw_size_text(),
             Field::PolygonSides => Self::polygon_sides_text(cx),
+            Field::TextHeight => Self::text_height_text(cx),
         }
     }
 
@@ -614,6 +627,7 @@ impl PartWorkspace {
                         self.polygon_focused = false;
                         self.polygon_typing = None;
                     }
+                    Field::TextHeight => self.text_typing = None,
                     Field::SketchFillet(value)
                         if self
                             .fillet_typing
@@ -640,6 +654,7 @@ impl PartWorkspace {
                     Field::Step(number) => self.note_number_edit(&cx.read(), number, false),
                     Field::SketchPattern(value) => self.note_pattern_edit(&cx.read(), value),
                     Field::PolygonSides => self.note_polygon_typing(&cx.read()),
+                    Field::TextHeight => self.note_text_typing(&cx.read()),
                     Field::SketchFillet(value) => self.note_fillet_typing(&cx.read(), value),
                     _ => {}
                 }

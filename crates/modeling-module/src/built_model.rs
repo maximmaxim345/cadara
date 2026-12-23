@@ -304,6 +304,7 @@ impl BuiltModel {
             .find(|(id, _)| *id == profile.sketch_id)?;
         let shown = crate::profile::shown_profile(profile.sketch_id, sketch)?;
         let regions: Vec<&ProfileRegion> = match &profile.regions {
+            RegionSelection::All if shown.regions.is_empty() => shown.all_regions().collect(),
             RegionSelection::All => shown.regions.iter().collect(),
             RegionSelection::Regions(list) => {
                 list.iter().flat_map(|r| shown.covered_by(r)).collect()
@@ -312,7 +313,7 @@ impl BuiltModel {
         let (low, high) = regions
             .iter()
             .flat_map(|region| &region.outer.fragments)
-            .filter_map(|(key, _)| shown.fragments.iter().find(|f| f.key == *key))
+            .filter_map(|(key, _)| shown.fragment(key))
             .flat_map(|fragment| fragment.curve.points(64))
             .map(|p| {
                 let lifted = frame.origin + frame.x_axis * p.x + frame.y_axis * p.y;

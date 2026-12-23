@@ -37,6 +37,7 @@ mod sketch_fillets;
 mod sketch_patterns;
 mod sketch_plane;
 mod sketch_polygons;
+mod sketch_texts;
 mod step_kind;
 mod suggestions;
 mod tool_fit;
@@ -197,6 +198,8 @@ pub struct PartWorkspace {
     polygon_focused: bool,
     /// What the polygon dialog's Sides held when typing into it started.
     polygon_typing: Option<(u32, Option<String>)>,
+    /// What the text dialog's Height held when typing into it started.
+    text_typing: Option<(f64, Option<String>)>,
     /// The drag on the selection's handle in progress.
     selection_drag: Option<crate::selection_handle::SelectionDrag>,
     /// How many undo steps the open draft had when the handle drag in progress first moved.
@@ -276,6 +279,7 @@ impl PartWorkspace {
             pattern_target: None,
             polygon_focused: false,
             polygon_typing: None,
+            text_typing: None,
             selection_drag: None,
             zero_rest: None,
             typed_fit_pending: false,

@@ -548,7 +548,8 @@ fn entity_edge(entity: &SketchEntity, sketch: &Sketch, frame: &ResolvedFrame) ->
         SketchEntity::Spline { .. } | SketchEntity::Curve(_) => {
             spline_edge(Chain::of(sketch, entity)?.pieces(), frame).ok()
         }
-        SketchEntity::Projected { .. } => None,
+        // A text is many edges and no path or guide.
+        SketchEntity::Projected { .. } | SketchEntity::Text(_) => None,
         SketchEntity::Arc { start, end, .. } => {
             let (s, e) = (pos(start)?, pos(end)?);
             let arc = ArcSpan::of(entity, sketch)?;

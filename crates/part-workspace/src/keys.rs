@@ -13,6 +13,7 @@ use crate::sketch::SketchMessage;
 use crate::sketch_fillets::FilletMessage;
 use crate::sketch_patterns::PatternMessage;
 use crate::sketch_polygons::PolygonMessage;
+use crate::sketch_texts::TextMessage;
 use crate::{design_panel, parameters};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::session_data::{Draft, SessionChange, SketchTool};
@@ -29,7 +30,22 @@ impl PartWorkspace {
         let pattern_open = Self::pattern_draft(&cx.read()).is_some();
         let polygon_open = Self::polygon_draft(&cx.read()).is_some();
         let fillet_open = Self::fillet_draft(&cx.read()).is_some();
+        let text_open = Self::text_draft(&cx.read()).is_some();
         match message {
+            Message::Confirm | Message::Step(StepMessage::AcceptStep) if text_open => {
+                Some(self.update_sketch_text(cx, TextMessage::Accept))
+            }
+            Message::Step(StepMessage::CancelStep) if text_open => {
+                Some(self.update_sketch_text(cx, TextMessage::Cancel))
+            }
+            // Letters typed beside the text field arm no tool.
+            Message::Draft(DraftMessage::AddStep(_))
+            | Message::DimensionKey
+            | Message::Sketch(
+                SketchMessage::ToolKey(_)
+                | SketchMessage::DeleteSelection
+                | SketchMessage::ToggleConstruction,
+            ) if text_open => Some(iced::Task::none()),
             Message::Confirm | Message::Step(StepMessage::AcceptStep) if polygon_open => {
                 self.update_sketch_polygon(cx, PolygonMessage::Accept);
                 Some(iced::Task::none())
@@ -126,6 +142,7 @@ impl PartWorkspace {
             || Self::pattern_draft(cx).is_some()
             || Self::polygon_draft(cx).is_some()
             || Self::fillet_draft(cx).is_some()
+            || Self::text_draft(cx).is_some()
         {
             return;
         }
@@ -210,7 +227,10 @@ impl PartWorkspace {
         if workspace_kit::box_select::cancel_box(cx.viewport) || self.export.take().is_some() {
             return true;
         }
-        if self.number_edit.is_some() || self.pattern_edit.is_some() || self.fillet_typing.is_some()
+        if self.number_edit.is_some()
+            || self.pattern_edit.is_some()
+            || self.fillet_typing.is_some()
+            || self.text_typing.is_some()
         {
             self.cancel_typing(cx);
             return true;
@@ -244,6 +264,12 @@ impl PartWorkspace {
                 self.notify(KEEPS_CHANGES.into());
             } else {
                 self.update_sketch_pattern(cx, PatternMessage::Cancel);
+            }
+        } else if Self::text_draft(&cx.read()).is_some() {
+            if Self::text_changed(&cx.read()) {
+                self.notify(KEEPS_CHANGES.into());
+            } else {
+                self.cancel_text(cx);
             }
         } else if Self::polygon_draft(&cx.read()).is_some() {
             if !Self::polygon_changed(&cx.read()) {

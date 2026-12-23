@@ -8,12 +8,12 @@ use modeling_module::operation::sketch_solve::{
 };
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::profile::too_busy_for_regions;
-use modeling_module::topo::name::CurveFragmentKey;
+use modeling_module::topo::name::{CurveFragmentKey, RegionKey};
 use std::sync::{Arc, OnceLock};
 use uuid::Uuid;
 use viewport::ProjectState;
 
-use super::{inference::ModelSnaps, plane_pick, sketch_mode::tessellate_entity};
+use super::{inference::ModelSnaps, plane_pick, sketch_mode::entity_strokes};
 use model_mesh::mesh_cache::SharedModel;
 use model_mesh::rich_mesh::RichMesh;
 
@@ -166,7 +166,7 @@ fn run(
         }
         idle_lone.extend(sk.lone_points().into_iter().map(|point| (step.id, point)));
         for (entity_id, _) in &sk.entities {
-            if let Some(polyline) = tessellate_entity(sk, *entity_id, &[], &[]) {
+            for polyline in entity_strokes(sk, *entity_id, &[], &[]) {
                 idle_curve_ids.push((step.id, *entity_id));
                 idle_construction.push(sk.construction.contains(entity_id));
                 idle_curves.push(polyline.iter().map(|p| lifted(&frame.1, *p)).collect());
@@ -346,7 +346,10 @@ fn region_meshes(step_id: Uuid, sketch: &Sketch, frame: &ResolvedFrame) -> Optio
                     .map(|p| glam::Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32))
                     .collect(),
                 indices: indices.iter().map(|i| (i - first) as u32).collect(),
-                boundary: region.key.boundary,
+                // Hovering or picking a letter takes the whole text.
+                boundary: region.text.map_or(region.key.boundary, |text| {
+                    RegionKey::of_text(step_id, text).boundary
+                }),
             }
         })
         .collect();

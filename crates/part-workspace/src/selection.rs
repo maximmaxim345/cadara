@@ -137,7 +137,8 @@ impl PickField {
             ) => Self::EndFace,
             WalkError::Profile(
                 ProfileError::MissingSketch(ProfileFeature::Loft)
-                | ProfileError::MissingRegion(ProfileFeature::Loft),
+                | ProfileError::MissingRegion(ProfileFeature::Loft)
+                | ProfileError::MissingText(ProfileFeature::Loft),
             )
             | WalkError::InputFailed {
                 missing: ProfileError::MissingSketch(ProfileFeature::Loft),
@@ -179,6 +180,7 @@ impl PickField {
             WalkError::Profile(
                 ProfileError::MissingSketch(_)
                 | ProfileError::MissingRegion(_)
+                | ProfileError::MissingText(_)
                 | ProfileError::MissingFace,
             )
             | WalkError::InputFailed { .. } => Self::Profiles,
@@ -1712,13 +1714,14 @@ fn read_newest_pick(
 /// A reference to the first region of a sketch, to show a loft section, without a boundary while the sketch shows no regions.
 fn first_region(steps: &[Step], sketch_id: Uuid) -> Option<RegionRef> {
     let sketch = sketch_of(steps, sketch_id)?;
-    let key = match modeling_module::profile::shown_profile(sketch_id, sketch) {
-        Some(profile) => profile.regions.first()?.key.clone(),
-        None => RegionKey {
-            sketch: sketch_id,
-            boundary: Vec::new(),
-            ordinal: 0,
-        },
+    if let Some(profile) = modeling_module::profile::shown_profile(sketch_id, sketch) {
+        let first = profile.all_regions().next()?;
+        return Some(profile.pick(first, first.probe));
+    }
+    let key = RegionKey {
+        sketch: sketch_id,
+        boundary: Vec::new(),
+        ordinal: 0,
     };
     Some(RegionRef {
         boundary: key.boundary.clone(),
@@ -1839,17 +1842,10 @@ fn seed_regions(
             continue;
         }
         for region in covered {
-            if seeded.iter().all(|(_, s)| s.key != region.key) {
-                seeded.push((
-                    sketch_id,
-                    RegionRef {
-                        key: region.key.clone(),
-                        probe: region.probe,
-                        boundary: region.key.boundary.clone(),
-                        pattern: r.pattern,
-                        accepted: Vec::new(),
-                    },
-                ));
+            let pick = profile.pick(region, region.probe);
+            if seeded.iter().all(|(_, s)| s.key != pick.key) {
+                let pattern = r.pattern;
+                seeded.push((sketch_id, RegionRef { pattern, ..pick }));
             }
         }
     }

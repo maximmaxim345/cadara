@@ -81,12 +81,12 @@ impl Sketch {
         })
     }
 
-    /// Whether `id` is a spline or a fixed curve, which bends freely where lines, circles and arcs don't.
+    /// Whether `id` is a spline, a fixed curve or a text, which bend freely where lines, circles and arcs don't.
     #[must_use]
     pub fn bends_freely(&self, id: Uuid) -> bool {
         matches!(
             self.entity(id),
-            Some(SketchEntity::Spline { .. } | SketchEntity::Curve(_))
+            Some(SketchEntity::Spline { .. } | SketchEntity::Curve(_) | SketchEntity::Text(_))
         )
     }
 

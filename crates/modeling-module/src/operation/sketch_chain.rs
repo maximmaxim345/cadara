@@ -181,7 +181,9 @@ impl Sketch {
                 (!closed).then_some([first.point, last.point])
             }
             SketchEntity::Curve(curve) => curve.ends,
-            SketchEntity::Circle { .. } | SketchEntity::Projected { .. } => None,
+            SketchEntity::Circle { .. }
+            | SketchEntity::Text(_)
+            | SketchEntity::Projected { .. } => None,
         }
     }
 
@@ -243,7 +245,9 @@ impl Sketch {
                     (chain.at(chain.end()), unit(to.x, to.y)?),
                 ])
             }
-            SketchEntity::Circle { .. } | SketchEntity::Projected { .. } => None,
+            SketchEntity::Circle { .. }
+            | SketchEntity::Text(_)
+            | SketchEntity::Projected { .. } => None,
         }
     }
 }

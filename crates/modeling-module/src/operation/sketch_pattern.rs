@@ -6,6 +6,7 @@ use super::sketch_polygon::{polygon_part, PolygonPart};
 use super::sketch_spline::SplinePoint;
 use crate::free_curve::{Cubic, FixedCurve};
 use crate::number::Number;
+use crate::operation::sketch_text::SketchText;
 use crate::profile::{Profile, RegionRef};
 use crate::topo::name::{CurveFragmentKey, FragmentStart};
 use serde::{Deserialize, Serialize};
@@ -414,8 +415,11 @@ impl SketchPattern {
                 | SketchEntity::Arc { .. }
                 | SketchEntity::Spline { .. }
                 | SketchEntity::Curve(_)
-        ) && !(matches!(entity, SketchEntity::Spline { .. } | SketchEntity::Curve(_))
-            && matches!(self.kind, PatternKind::Offset { .. }))
+                | SketchEntity::Text(_)
+        ) && !(matches!(
+            entity,
+            SketchEntity::Spline { .. } | SketchEntity::Curve(_) | SketchEntity::Text(_)
+        ) && matches!(self.kind, PatternKind::Offset { .. }))
             && sketch.pattern_copy(id).is_none()
             && !self.kind.references().contains(&id)
     }
@@ -516,7 +520,7 @@ impl SketchPattern {
                 .regions
                 .iter()
                 .find(|region| region.key.boundary == boundary)
-                .and_then(|region| bare_profile.region_containing(region.probe))
+                .and_then(|region| bare_profile.area_containing(region.probe))
                 .filter(|_| !curves.is_empty() || others_copy);
             if let Some(clicked) = clicked {
                 for curve in self.region_curves(&bare, &bare_profile, &clicked.key.boundary) {
@@ -1002,6 +1006,12 @@ impl Sketch {
         let mut patterns = std::mem::take(&mut self.patterns);
         for (_, pattern) in &mut patterns {
             pattern.sources.retain(|s| curves.contains(s));
+            // The copy of a text stands on the copy of its line.
+            for line in lines_of_texts(self, &pattern.sources) {
+                if curves.contains(&line) && !pattern.sources.contains(&line) {
+                    pattern.sources.push(line);
+                }
+            }
         }
         patterns.retain(|(_, pattern)| {
             !pattern.sources.is_empty()
@@ -1272,10 +1282,18 @@ fn offset_entity(source: &SketchEntity, plan: &OffsetPlan, copy: &PatternCopy) -
             start: point(start),
             end: point(end),
         },
-        SketchEntity::Spline { .. } | SketchEntity::Curve(_) | SketchEntity::Projected { .. } => {
-            source.clone()
-        }
+        SketchEntity::Spline { .. }
+        | SketchEntity::Curve(_)
+        | SketchEntity::Text(_)
+        | SketchEntity::Projected { .. } => source.clone(),
     }
+}
+
+/// The lines the texts among `ids` stand on.
+fn lines_of_texts(sketch: &Sketch, ids: &[Uuid]) -> Vec<Uuid> {
+    ids.iter()
+        .filter_map(|id| Some(sketch.text(*id)?.on))
+        .collect()
 }
 
 /// The copy of `source` in instance `copy.index`, a mirrored arc running the other way. `None` while `place`, which says where the instance puts a point, can't tell for a curve that holds more than its points.
@@ -1332,6 +1350,11 @@ fn copied_entity(
                 projected: false,
             }))
         }
+        SketchEntity::Text(text) => SketchEntity::Text(Box::new(SketchText {
+            on: point(&text.on),
+            mirrored: text.mirrored != matches!(kind, PatternKind::Mirror { .. }),
+            ..(**text).clone()
+        })),
         SketchEntity::Projected { .. } => source.clone(),
     })
 }

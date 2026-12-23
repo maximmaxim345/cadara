@@ -10,13 +10,13 @@ use crate::sketch::SketchMessage;
 use crate::sketch_fillets::FilletMessage;
 use crate::sketch_patterns::{pattern_symbol, type_of, PatternMessage};
 use crate::sketch_polygons::PolygonMessage;
+use crate::sketch_texts::TextMessage;
 use crate::step_kind::{step_icon, step_kind, StepKind};
 use crate::tool_fit::ToolFit;
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use icara::suggestion_bar::{PickChip, PickState};
 use icara::Icon;
 use modeling_module::body::{BodyId, PartId};
-use modeling_module::free_curve::{sampled, Chain};
 use modeling_module::operation::extrude::RegionSelection;
 use modeling_module::operation::pattern::{Axis, AxisRef, Pattern};
 use modeling_module::operation::sketch::{
@@ -37,7 +37,7 @@ use modeling_module::session_data::{ConstraintKind, Rollback, SessionChange};
 use modeling_module::topo::name::SubshapeKind;
 use modeling_workspace::viewport::constrain::{self, Fit};
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
-use modeling_workspace::viewport::sketch_mode::SketchPick;
+use modeling_workspace::viewport::sketch_mode::{entity_strokes, SketchPick};
 use modeling_workspace::viewport::state::{ModelingViewportState, PointPick, SelectedPick};
 use occara::shape::Shape;
 use sketch_solver::{ConstraintState, SolveStatus};
@@ -226,6 +226,7 @@ impl PartWorkspace {
             Self::pattern_draft(cx).is_some()
                 || Self::polygon_draft(cx).is_some()
                 || Self::fillet_draft(cx).is_some()
+                || Self::text_draft(cx).is_some()
         } else {
             Self::draft(cx)
                 .is_some_and(|d| !matches!(d.item.operation, ModelingOperation::Sketch(_)))
@@ -973,7 +974,7 @@ fn one_side(sketch: &Sketch, a: [f64; 2], b: [f64; 2]) -> bool {
             (s, s)
         })
         .collect();
-    for (_, entity) in &sketch.entities {
+    for (id, entity) in &sketch.entities {
         let (center, radius) = match entity {
             SketchEntity::Circle { center, radius } => (*center, *radius),
             SketchEntity::Arc { center, start, .. } => {
@@ -985,10 +986,9 @@ fn one_side(sketch: &Sketch, a: [f64; 2], b: [f64; 2]) -> bool {
                 };
                 (*center, (s.x - c.x).hypot(s.y - c.y))
             }
-            SketchEntity::Spline { .. } | SketchEntity::Curve(_) => {
-                let sides =
-                    Chain::of(sketch, entity).map_or_default(|chain| sampled(chain.pieces(), 64));
-                extents.extend(sides.into_iter().map(|p| {
+            SketchEntity::Spline { .. } | SketchEntity::Curve(_) | SketchEntity::Text(_) => {
+                let sides = entity_strokes(sketch, *id, &[], &[]).into_iter().flatten();
+                extents.extend(sides.map(|p| {
                     let s = side([p.x, p.y]);
                     (s, s)
                 }));
@@ -1011,17 +1011,17 @@ fn closed_regions(id: Uuid, sketch: &Sketch) -> Vec<RegionRef> {
     let Some(profile) = modeling_module::profile::shown_profile(id, sketch) else {
         return Vec::new();
     };
-    profile
-        .drawn_filled_regions(sketch)
-        .into_iter()
-        .map(|region| RegionRef {
-            key: region.key.clone(),
-            probe: region.probe,
-            boundary: region.key.boundary.clone(),
-            pattern: None,
-            accepted: Vec::new(),
-        })
-        .collect()
+    profile.drawn_filled_regions(sketch).into_iter().fold(
+        Vec::new(),
+        |mut picks: Vec<RegionRef>, region| {
+            // Every letter of a text picks the whole text.
+            let pick = profile.pick(region, region.probe);
+            if picks.iter().all(|p| p.key != pick.key) {
+                picks.push(pick);
+            }
+            picks
+        },
+    )
 }
 
 /// `prompt` naming the touch word for a finger.
@@ -1047,6 +1047,7 @@ fn tool_name(tool: SketchTool) -> &'static str {
                 SketchTool::Line => "Line",
                 SketchTool::Slot => "Slot",
                 SketchTool::Spline => "Spline",
+                SketchTool::Text => "Text",
                 SketchTool::Point => "Point",
                 SketchTool::Trim => "Trim",
                 SketchTool::Extend => "Extend",
@@ -1090,7 +1091,7 @@ fn sketch_candidates(
         };
         let closed = !used
             && modeling_module::profile::shown_profile(Uuid::nil(), sketch)
-                .is_some_and(|profile| !profile.regions.is_empty());
+                .is_some_and(|profile| profile.all_regions().next().is_some());
         let free = !shown
             && solved.status == SolveStatus::Converged
             && matches!(solved.state, Some(ConstraintState::UnderConstrained { .. }));
@@ -1109,7 +1110,7 @@ fn sketch_candidates(
     }
     let mut lines = Vec::new();
     let (mut circles, mut arcs, mut points, mut axes) = (0, 0, 0, 0);
-    let (mut splines, mut spline_arms, mut bent) = (0, 0, 0);
+    let (mut splines, mut spline_arms, mut bent, mut texts) = (0, 0, 0, 0);
     for pick in selection {
         match *pick {
             SketchPick::Point(id) if sketch.arm_of(id).is_some() => spline_arms += 1,
@@ -1123,6 +1124,7 @@ fn sketch_candidates(
                 Some(SketchEntity::Arc { .. }) => arcs += 1,
                 Some(SketchEntity::Spline { .. }) => splines += 1,
                 Some(SketchEntity::Curve(_)) => bent += 1,
+                Some(SketchEntity::Text(_)) => texts += 1,
                 _ => {}
             },
         }
@@ -1138,6 +1140,7 @@ fn sketch_candidates(
         count(arcs, "arc", "arcs"),
         count(splines, "spline", "splines"),
         count(bent, "curve", "curves"),
+        count(texts, "text", "texts"),
         count(spline_arms, "arm", "arms"),
     ]
     .into_iter()
@@ -1189,7 +1192,24 @@ fn sketch_candidates(
     // An arm end is worked with as the point it is, a constraint takes it as its arm.
     let ends = points + spline_arms;
     let candidates: Vec<Option<Candidate>> = match (ends, lines.len(), rounds) {
-        (0, 0, 0) if splines == 1 && bent == 0 => {
+        (0, 0, 0) if texts == 1 && splines + bent == 0 => {
+            let own = match selection {
+                [pick @ SketchPick::Entity(id)] if copy_of(pick).is_none() => Some(*id),
+                _ => None,
+            };
+            vec![
+                own.map(|selection_id| {
+                    Candidate::Action(
+                        "Edit text".into(),
+                        Icon::Text,
+                        Message::SketchText(TextMessage::Edit(selection_id)),
+                    )
+                }),
+                construction,
+                delete,
+            ]
+        }
+        (0, 0, 0) if splines == 1 && bent + texts == 0 => {
             let own = matches!(selection, [pick] if copy_of(pick).is_none());
             vec![
                 own.then(|| {
@@ -1206,7 +1226,7 @@ fn sketch_candidates(
         (0, _, _) if splines > 0 && splines + lines.len() + arcs == selection.len() => {
             vec![constraint(K::Tangent, "Tangent"), construction, delete]
         }
-        _ if splines + bent > 0 => vec![construction, delete],
+        _ if splines + bent + texts > 0 => vec![construction, delete],
         (0 | 1, _, _) | (2, 0, 0) if spline_arms > 0 => vec![
             constraint(K::Horizontal, "Horizontal"),
             constraint(K::Vertical, "Vertical"),

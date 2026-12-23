@@ -184,8 +184,10 @@ pub(super) fn drag_to(
             state.view.dragging = true;
             if !state.tools.tool_drag {
                 state.tools.tool_drag = true;
-                // A point's drag places it at the release alone.
-                if state.tools.tool_state.pending.is_empty() && active_tool != SketchTool::Point {
+                // A point's or text's drag places it at the release alone.
+                if state.tools.tool_state.pending.is_empty()
+                    && !matches!(active_tool, SketchTool::Point | SketchTool::Text)
+                {
                     let press = state
                         .view
                         .press_position

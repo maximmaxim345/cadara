@@ -120,6 +120,7 @@ fn bent_curve_at(sketch: &Sketch, pick: SketchPick) -> Option<&'static str> {
         let name = match entity {
             SketchEntity::Spline { .. } => "spline",
             SketchEntity::Curve(_) => "projected curve",
+            SketchEntity::Text(_) => "text",
             _ => return None,
         };
         let hit = match pick {
@@ -262,7 +263,9 @@ impl PartWorkspace {
     /// The Fillet and Chamfer tools of the Modify group.
     pub(crate) fn fillet_tools(cx: &ViewCx<'_>) -> Vec<icara::Tool<Message>> {
         let open = Self::fillet_draft(cx).map(|e| (is_fillet(e.dialog.shape), e.existing));
-        let other_dialog = Self::pattern_draft(cx).is_some() || Self::polygon_draft(cx).is_some();
+        let other_dialog = Self::pattern_draft(cx).is_some()
+            || Self::polygon_draft(cx).is_some()
+            || Self::text_draft(cx).is_some();
         [
             (icara::Icon::Fillet, "Fillet", CornerShape::Fillet),
             (
@@ -367,7 +370,7 @@ impl PartWorkspace {
             }
             return;
         }
-        if Self::pattern_draft(&cx.read()).is_some() || Self::polygon_draft(&cx.read()).is_some() {
+        if Self::sketch_shape_open(&cx.read()) {
             return;
         }
         let Some((_, sketch)) =
@@ -429,10 +432,7 @@ impl PartWorkspace {
     }
 
     pub(super) fn edit_fillet(&mut self, cx: &mut Cx<'_>, id: Uuid) {
-        if Self::fillet_draft(&cx.read()).is_some()
-            || Self::pattern_draft(&cx.read()).is_some()
-            || Self::polygon_draft(&cx.read()).is_some()
-        {
+        if Self::sketch_shape_open(&cx.read()) {
             return;
         }
         let Some((_, sketch)) =

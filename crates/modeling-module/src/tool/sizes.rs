@@ -59,6 +59,11 @@ pub fn default_depth(sketch: &Sketch) -> f64 {
                         .map(|p| (p, 0.0)),
                 );
             }
+            SketchEntity::Text(_) => {
+                if let Some(text) = sketch.placed_text(*id) {
+                    extents.extend(text.corners.map(|p| (p, 0.0)));
+                }
+            }
             SketchEntity::Projected { .. } => {}
         }
     }

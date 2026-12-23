@@ -272,6 +272,8 @@ pub enum ProfileError {
     MissingSketch(ProfileFeature),
     #[error("A picked region is no longer in its sketch. Pick the regions again.")]
     MissingRegion(ProfileFeature),
+    #[error("A picked text was deleted from its sketch. Undo that, or pick the regions again.")]
+    MissingText(ProfileFeature),
     #[error("The sketch has no closed regions to {0}. Draw a closed shape in it.")]
     NoRegions(ProfileFeature),
     #[error("A picked face is no longer in the model. Pick the faces again.")]

@@ -73,9 +73,10 @@ fn rim_at(center: Point2D, radius: f64, toward: Point2D) -> Point2D {
 }
 
 impl CurveDrag {
-    /// A drag of `curve` grabbed at `grab`, `None` for pattern copies and fixed or projected curves.
+    /// A drag of `curve` grabbed at `grab`, of its line for a text, `None` for pattern copies and fixed or projected curves.
     #[must_use]
     pub fn new(sketch: &Sketch, curve: Uuid, grab: Point2D) -> Option<Self> {
+        let curve = sketch.text(curve).map_or(curve, |text| text.on);
         if sketch.pattern_copies().iter().any(|(id, _)| *id == curve) {
             return None;
         }
@@ -99,7 +100,9 @@ impl CurveDrag {
                 let radius = sketch.point_position(*start)?.distance(center);
                 Some(rim_at(center, radius, grab))
             }
-            SketchEntity::Projected { .. } | SketchEntity::Curve(_) => return None,
+            SketchEntity::Projected { .. } | SketchEntity::Curve(_) | SketchEntity::Text(_) => {
+                return None
+            }
         };
         Some(Self {
             curve,

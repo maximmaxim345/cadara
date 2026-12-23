@@ -13,7 +13,7 @@ use crate::viewport::{
     overlay_layer::strokes::{Segment, Stroke, StrokeBuffer},
     point_drag::PointDrag,
     ruler,
-    sketch_mode::{tessellate_entity, PreviewLine},
+    sketch_mode::{entity_strokes, PreviewLine},
     spline_arms::{shown_arms, ArmEnd},
     state::ModelingViewportState,
 };
@@ -232,30 +232,30 @@ fn overlay_line_list(
         if extended == Some(*id) {
             continue;
         }
-        let Some(polyline) = tessellate_entity(
+        let polylines = entity_strokes(
             &active.sketch,
             *id,
             &state.tools.drag_preview,
             &state.tools.drag_radii,
-        ) else {
-            continue;
-        };
+        );
         let stroke = entity_stroke(active, state, *id);
         let width = if state.tools.show_free && stroke == Stroke::Free {
             SHOWN_FREE_WIDTH
         } else {
             stroke.width()
         };
-        let points: Vec<glam::Vec3> = polyline
-            .iter()
-            .map(|p| lift_vec3(&active.frame, *p))
-            .collect();
-        let segments = if active.sketch.construction.contains(id) {
-            Segment::dashed(&points, width, CONSTRUCTION_DASH_PX * world_per_px)
-        } else {
-            Segment::polyline(&points, width).collect()
-        };
-        strokes.push((stroke, segments));
+        for polyline in polylines {
+            let points: Vec<glam::Vec3> = polyline
+                .iter()
+                .map(|p| lift_vec3(&active.frame, *p))
+                .collect();
+            let segments = if active.sketch.construction.contains(id) {
+                Segment::dashed(&points, width, CONSTRUCTION_DASH_PX * world_per_px)
+            } else {
+                Segment::polyline(&points, width).collect()
+            };
+            strokes.push((stroke, segments));
+        }
     }
     let mut segment = |from: Point2D, to: Point2D| segment_into(&mut lines, from, to);
     // Plane axes through the sketch origin, so a fresh empty sketch shows

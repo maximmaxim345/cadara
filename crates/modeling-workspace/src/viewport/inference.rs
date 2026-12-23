@@ -530,6 +530,7 @@ fn touches(sketch: &Sketch, round: Uuid, anchor: Uuid, at: Point2D) -> Option<bo
         SketchEntity::Line { .. }
         | SketchEntity::Spline { .. }
         | SketchEntity::Curve(_)
+        | SketchEntity::Text(_)
         | SketchEntity::Projected { .. } => return None,
     };
     let d = unit(point_pos(sketch, anchor, &[])?, at)?;
@@ -617,9 +618,10 @@ pub(super) fn rim_tangent(
                 radius.min(dist2d(other, at)),
             )
         }
-        SketchEntity::Spline { .. } | SketchEntity::Curve(_) | SketchEntity::Projected { .. } => {
-            return None
-        }
+        SketchEntity::Spline { .. }
+        | SketchEntity::Curve(_)
+        | SketchEntity::Text(_)
+        | SketchEntity::Projected { .. } => return None,
     };
     Zone::along(off, TANGENT_DEGREES, radius * px_per_world)
         .capped()
@@ -931,6 +933,7 @@ pub(super) fn zone(
                 }
                 SketchEntity::Spline { .. }
                 | SketchEntity::Curve(_)
+                | SketchEntity::Text(_)
                 | SketchEntity::Projected { .. } => return None,
             };
             along(

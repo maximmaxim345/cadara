@@ -7,6 +7,7 @@ use crate::curve_crossings::{self, Track};
 use crate::free_curve::{distance_to, sampled, Chain, Cubic};
 use crate::operation::sketch::{Point2D, Sketch, SketchEntity};
 use crate::operation::sketch_pattern::PatternKind;
+use crate::operation::sketch_text::{PlacedSide, PlacedText};
 use crate::topo::name::{CurveFragmentKey, FragmentStart, RegionKey};
 use serde::{Deserialize, Serialize};
 use std::f64::consts::TAU;
@@ -24,6 +25,18 @@ const AREA_EPS: f64 = 1e-12;
 pub struct Profile {
     pub fragments: Vec<CurveFragment>,
     pub regions: Vec<ProfileRegion>,
+    /// Texts lie over the curves: their letters neither cut a curve nor open a hole in its regions.
+    pub texts: Vec<TextProfile>,
+}
+
+/// The letters of one text.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextProfile {
+    pub text: Uuid,
+    /// The sides and areas of the letters.
+    pub letters: Profile,
+    /// A box around each of the areas, as the lowest and highest corner.
+    boxes: Vec<[f64; 4]>,
 }
 
 /// One piece of a sketch entity between two intersections.
@@ -186,6 +199,8 @@ pub struct ProfileRegion {
     pub holes: Vec<ProfileLoop>,
     /// A point strictly inside the region.
     pub probe: Point2D,
+    /// The text a letter's area is part of, which is picked as a whole.
+    pub text: Option<Uuid>,
 }
 
 /// Persistent reference to one profile region, resolved on every rebuild.
@@ -676,8 +691,8 @@ pub(crate) fn entity_geom(sketch: &Sketch, entity: &SketchEntity) -> Option<Enti
         SketchEntity::Spline { .. } | SketchEntity::Curve(_) => Chain::of(sketch, entity)
             .map(Arc::new)
             .map(EntityGeom::Spline),
-        // The walk replaces projected edges with lines before profiles run.
-        SketchEntity::Projected { .. } => None,
+        // A text is many curves and no single one, `Profile::texts` holds them. The walk replaces projected edges with lines before profiles run.
+        SketchEntity::Text(_) | SketchEntity::Projected { .. } => None,
     }
 }
 
@@ -1189,7 +1204,113 @@ pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
     let fragments = dedupe_coincident(fragments);
 
     let regions = assemble_regions(sketch_id, &fragments);
-    Profile { fragments, regions }
+    let texts = sketch
+        .entities
+        .iter()
+        .filter(|(id, entity)| {
+            matches!(entity, SketchEntity::Text(_)) && !sketch.construction.contains(id)
+        })
+        .filter_map(|(id, _)| Some(text_profile(sketch_id, *id, sketch.placed_text(*id)?)))
+        .collect();
+    Profile {
+        fragments,
+        regions,
+        texts,
+    }
+}
+
+/// The sides and areas of the letters of `text`, which cut each other nowhere.
+fn text_profile(sketch_id: Uuid, text: Uuid, placed: PlacedText) -> TextProfile {
+    let mut profile = Profile::default();
+    let mut boxes: Vec<[f64; 4]> = Vec::new();
+    let own = |entity: Uuid| CurveFragmentKey {
+        entity,
+        start: FragmentStart::Own,
+    };
+    for area in placed.letters.into_iter().flat_map(|letter| letter.areas) {
+        let mut loops: Vec<ProfileLoop> = Vec::new();
+        let mut polygons: Vec<Vec<Point2D>> = Vec::new();
+        let mut boundary: Vec<CurveFragmentKey> = Vec::new();
+        for outline in area {
+            let first = profile.fragments.len();
+            let sides = outline.len();
+            let corner = |side: usize| ProfileVertex {
+                point: None,
+                ordinal: u32::try_from(first + side % sides).unwrap_or(u32::MAX),
+            };
+            let mut fragments: Vec<(CurveFragmentKey, bool)> =
+                outline.iter().map(|(side, _)| (own(*side), true)).collect();
+            boundary.extend(fragments.iter().map(|(key, _)| *key));
+            for (side, (id, shape)) in outline.into_iter().enumerate() {
+                profile.fragments.push(CurveFragment {
+                    key: own(id),
+                    starts: vec![FragmentStart::Own],
+                    start: corner(side),
+                    end: corner(side + 1),
+                    curve: match shape {
+                        PlacedSide::Line(from, to) => FragmentCurve::Line { from, to },
+                        PlacedSide::Curve(pieces) => FragmentCurve::Spline { pieces },
+                    },
+                });
+            }
+            // The outline of an area runs counterclockwise and that of a hole clockwise, also in a mirrored text.
+            let placed = &profile.fragments[first..];
+            let area: f64 = placed.iter().map(|side| directed_area(side, true)).sum();
+            let forward = (area > 0.0) == loops.is_empty();
+            if forward {
+                polygons.push(
+                    placed
+                        .iter()
+                        .flat_map(|side| polyline(side, true))
+                        .collect(),
+                );
+            } else {
+                fragments.reverse();
+                for (_, forward) in &mut fragments {
+                    *forward = false;
+                }
+                let back = placed.iter().rev();
+                polygons.push(back.flat_map(|side| polyline(side, false)).collect());
+            }
+            loops.push(ProfileLoop { fragments });
+        }
+        let holes = loops.split_off(1);
+        let outer = loops.remove(0);
+        let Some(probe) = representative_point(&polygons[0], &polygons[1..]) else {
+            continue;
+        };
+        boxes.push(box_around(&polygons[0]));
+        boundary.sort_unstable();
+        profile.regions.push(ProfileRegion {
+            key: RegionKey {
+                sketch: sketch_id,
+                boundary,
+                ordinal: 0,
+            },
+            outer,
+            holes,
+            probe,
+            text: Some(text),
+        });
+    }
+    TextProfile {
+        text,
+        letters: profile,
+        boxes,
+    }
+}
+
+/// The lowest and highest corner of a box around `points`.
+fn box_around(points: &[Point2D]) -> [f64; 4] {
+    let empty = [
+        f64::INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NEG_INFINITY,
+    ];
+    points.iter().fold(empty, |[left, low, right, high], p| {
+        [left.min(p.x), low.min(p.y), right.max(p.x), high.max(p.y)]
+    })
 }
 
 /// The split points of a curve sorted along it, cuts at the same position merged.
@@ -1347,9 +1468,92 @@ fn coincident_samples((a0, a1, am): CurveSamples, (b0, b1, bm): CurveSamples) ->
 }
 
 impl Profile {
+    /// Piece `key` of a curve or letter.
+    #[must_use]
+    pub fn fragment(&self, key: &CurveFragmentKey) -> Option<&CurveFragment> {
+        std::iter::once(self)
+            .chain(self.texts.iter().map(|text| &text.letters))
+            .flat_map(|part| &part.fragments)
+            .find(|fragment| fragment.key == *key)
+    }
+
+    /// The regions of the curves and then of the letters of each text.
+    pub fn all_regions(&self) -> impl Iterator<Item = &ProfileRegion> {
+        self.regions
+            .iter()
+            .chain(self.texts.iter().flat_map(|text| &text.letters.regions))
+    }
+
+    /// The pick of `region` at `probe`, of the whole text for a letter.
+    #[must_use]
+    pub fn pick(&self, region: &ProfileRegion, probe: Point2D) -> RegionRef {
+        let text = region
+            .text
+            .and_then(|text| self.texts.iter().find(|t| t.text == text));
+        let (key, probe) = text.map_or_else(
+            || (region.key.clone(), probe),
+            |text| {
+                let first = text.letters.regions.first();
+                (
+                    RegionKey::of_text(region.key.sketch, text.text),
+                    first.map_or(probe, |r| r.probe),
+                )
+            },
+        );
+        RegionRef {
+            boundary: key.boundary.clone(),
+            key,
+            probe,
+            pattern: None,
+            accepted: Vec::new(),
+        }
+    }
+
+    /// Whether all of letter `letter` lies in one of the regions `areas`.
+    pub(crate) fn holds_letter(&self, areas: &[RegionKey], letter: &RegionKey) -> bool {
+        let Some((text, region)) = self.texts.iter().find_map(|text| {
+            let region = text.letters.regions.iter().find(|r| r.key == *letter)?;
+            Some((&text.letters, region))
+        }) else {
+            return false;
+        };
+        let loops = |profile: &Self, region: &ProfileRegion| -> Vec<Vec<Point2D>> {
+            std::iter::once(&region.outer)
+                .chain(&region.holes)
+                .map(|l| region_loop_polygon(profile, l))
+                .collect()
+        };
+        let sides = loops(text, region);
+        self.regions
+            .iter()
+            .filter(|area| areas.contains(&area.key))
+            .any(|area| {
+                let borders = loops(self, area);
+                // A slot that crosses a stem, or a hole within the letter, leaves its corners on the area.
+                let crossed = borders.iter().flat_map(|l| polygon_edges(l)).any(|border| {
+                    sides
+                        .iter()
+                        .flat_map(|l| polygon_edges(l))
+                        .any(|side| segments_cross(border, side))
+                });
+                let mut holes = borders[1..].iter().filter_map(|hole| hole.first());
+                !crossed
+                    && sides[0].iter().all(|p| region_contains(self, area, *p))
+                    && !holes.any(|p| region_contains(text, region, *p))
+            })
+    }
+
     /// The current regions a stored region pick covers, all pieces when a curve split it.
     #[must_use]
     pub fn covered_by(&self, r: &RegionRef) -> Vec<&ProfileRegion> {
+        if let Some(text) = r.key.text() {
+            return self
+                .texts
+                .iter()
+                .filter(|t| t.text == text)
+                .flat_map(|t| &t.letters.regions)
+                .collect();
+        }
         if let Some(exact) = self.regions.iter().find(|reg| reg.key == r.key) {
             return vec![exact];
         }
@@ -1361,7 +1565,7 @@ impl Profile {
                 .count()
         };
         // A probe moved out of its region by changed geometry lands where few of the stored walls are.
-        let start = match self.region_containing(r.probe) {
+        let start = match self.area_containing(r.probe) {
             Some(region) if 2 * kept(region) >= r.boundary.len() => Some(region),
             probed => best_boundary_overlap(
                 self.regions.iter().map(|reg| (&reg.key.boundary, reg)),
@@ -1554,7 +1758,11 @@ impl Profile {
         let fragments: Vec<CurveFragment> =
             self.fragments.iter().filter(|f| keep(f)).cloned().collect();
         let regions = assemble_regions(Uuid::nil(), &fragments);
-        Self { fragments, regions }
+        Self {
+            fragments,
+            regions,
+            texts: Vec::new(),
+        }
     }
 
     /// Each closed loop with the sorted entities it runs along.
@@ -1575,12 +1783,15 @@ impl Profile {
             .collect()
     }
 
-    /// The regions of `sketch` lying in a filled region of its drawn curves, or every filled region when those close none.
+    /// The regions of `sketch` lying in a filled region of its drawn curves, or every filled region when those close none, or the letters of its texts when no curve closes any.
     ///
     /// A projected piece counts as drawn when both its ends are ends of drawn curves, so it closes them, and when an Offset copies it, so its copy draws a wall beside it.
     /// Both read Offset copies as [`Profile::offset_filled_regions`] does.
     #[must_use]
     pub fn drawn_filled_regions(&self, sketch: &Sketch) -> Vec<&ProfileRegion> {
+        if self.regions.is_empty() {
+            return self.all_regions().collect();
+        }
         let offset = |id: Uuid| {
             sketch.patterns.iter().any(|(_, pattern)| {
                 matches!(pattern.kind, PatternKind::Offset { .. }) && pattern.sources.contains(&id)
@@ -1610,7 +1821,11 @@ impl Profile {
             .cloned()
             .collect();
         let regions = assemble_regions(Uuid::nil(), &fragments);
-        let drawn_profile = Self { fragments, regions };
+        let drawn_profile = Self {
+            fragments,
+            regions,
+            texts: Vec::new(),
+        };
         let drawn_filled = drawn_profile.offset_filled_regions(sketch);
         if drawn_filled.is_empty() {
             return self.offset_filled_regions(sketch);
@@ -1625,22 +1840,51 @@ impl Profile {
             .collect()
     }
 
-    /// Smallest region containing the point, `None` when the point lies in
-    /// no enclosed area.
+    /// The smallest region of the curves containing the point, `None` when the point lies in no enclosed area.
+    #[must_use]
+    pub fn area_containing(&self, p: Point2D) -> Option<&ProfileRegion> {
+        smallest_containing(self.regions.iter().map(|region| (self, region)), p)
+    }
+
+    /// The smallest region or letter containing the point, which a click there picks.
     #[must_use]
     pub fn region_containing(&self, p: Point2D) -> Option<&ProfileRegion> {
-        let mut best: Option<(&ProfileRegion, f64)> = None;
-        for region in &self.regions {
-            if !region_contains(self, region, p) {
-                continue;
-            }
-            let area = loop_area(self, &region.outer).abs();
-            if best.is_none_or(|(_, a)| area < a) {
-                best = Some((region, area));
-            }
-        }
-        best.map(|(r, _)| r)
+        let areas = self.regions.iter().map(|region| (self, region));
+        let letters = self.texts.iter().flat_map(|text| {
+            let boxed = text.letters.regions.iter().zip(&text.boxes);
+            boxed
+                .filter(|(_, [left, low, right, high])| {
+                    (*left..=*right).contains(&p.x) && (*low..=*high).contains(&p.y)
+                })
+                .map(|(region, _)| (&text.letters, region))
+        });
+        smallest_containing(areas.chain(letters), p)
     }
+}
+
+/// The smallest of the regions containing `p`, each with the profile it is of.
+fn smallest_containing<'a>(
+    regions: impl Iterator<Item = (&'a Profile, &'a ProfileRegion)>,
+    p: Point2D,
+) -> Option<&'a ProfileRegion> {
+    let mut best: Option<(&ProfileRegion, f64)> = None;
+    for (part, region) in regions {
+        if !region_contains(part, region, p) {
+            continue;
+        }
+        let area = loop_area(part, &region.outer).abs();
+        if best.is_none_or(|(_, a)| area < a) {
+            best = Some((region, area));
+        }
+    }
+    best.map(|(region, _)| region)
+}
+
+/// Whether two straight lines cross away from their ends.
+fn segments_cross((a, b): (Point2D, Point2D), (c, d): (Point2D, Point2D)) -> bool {
+    let side =
+        |a: Point2D, b: Point2D, p: Point2D| cross((b.x - a.x, b.y - a.y), (p.x - a.x, p.y - a.y));
+    side(a, b, c) * side(a, b, d) < 0.0 && side(c, d, a) * side(c, d, b) < 0.0
 }
 
 /// The candidate keeping the most of `target`'s fragments, at least half of
@@ -2169,6 +2413,7 @@ fn assemble_regions(sketch_id: Uuid, fragments: &[CurveFragment]) -> Vec<Profile
             outer: outer_loop,
             holes,
             probe,
+            text: None,
         });
     }
     regions.sort_by(|a, b| a.key.cmp(&b.key));

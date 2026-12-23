@@ -16,7 +16,7 @@ impl ProjectedPoints {
         match entity {
             SketchEntity::Projected { .. } => true,
             SketchEntity::Curve(curve) => curve.projected,
-            SketchEntity::Spline { .. } => false,
+            SketchEntity::Spline { .. } | SketchEntity::Text(_) => false,
             SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. } => {
                 *center == own_center
             }
@@ -99,7 +99,7 @@ impl Sketch {
             match entity {
                 SketchEntity::Projected { .. } => true,
                 SketchEntity::Curve(curve) => curve.projected,
-                SketchEntity::Spline { .. } => false,
+                SketchEntity::Spline { .. } | SketchEntity::Text(_) => false,
                 SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. } => {
                     *center == own_center
                 }
