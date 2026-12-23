@@ -455,7 +455,10 @@ deterministic across native and wasm, which one math library gives
   with it when a tab opens the project, or when a tab that has it open
   hides or shows. One that holds nothing new is removed, one that does not
   join (a newer CADara made it) stays. Until then the Projects page and
-  its search show the project without it. Once a move or a deletion of its
+  its search show the project without it. The path in its
+  name is where storage has the project, so a page that goes away before its
+  rename landed, also one that failed and waits for its retry, leaves one
+  project under the old name, with the edits. Once a move or a deletion of its
   project landed, it moves along or goes. When the app starts and when a tab
   hides or shows, it looks for logs set aside where their project, known by
   its id, is not any more (`Store::find_aside`). Such a log follows a
@@ -830,7 +833,7 @@ a blocked save keeps a copy) and `crates/storage/tests/browser_store.rs`
 (two tabs editing in turn and at the same moment, also over a stale marker, a tab that goes away with
 its write refused, what is set aside with little room and for a project that is gone, one tab renaming,
 moving or deleting what another edits, also where the name is another project's by then, two tabs
-creating one name, a folder change that fails, a deletion without room for markers, two tabs across an upgrade with the held writes, a project
+creating one name, a folder change that fails, also when the tab goes away before its retry, a deletion without room for markers, two tabs across an upgrade with the held writes, a project
 deleted and made again from the same file, and the open drafts of two tabs,
 in a real `IndexedDB`, run by `cargo make test-wasm` in headless Chrome. Only
 Firefox fails the first one when the marker is not the last request, so a

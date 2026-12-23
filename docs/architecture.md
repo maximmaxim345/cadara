@@ -1300,8 +1300,9 @@ through the parts (`overlay_layer/ghosts.rs`).
     failure and the recovery through `poll_writes`. Nothing in the app
     awaits a write. `busy` also stays true until `take_changed` gave what
     the write found.
-  - What `set_aside` keeps is there for other windows when it returns, and
-    follows its project once a move of that landed. `Autosave::leave` calls it while `unsettled` says
+  - What `set_aside` keeps is there for other windows when it returns, at the
+    place storage has the project at, and follows it once a move of that
+    landed. `Autosave::leave` calls it while `unsettled` says
     that a write may not land, `join_aside` takes it in, and `Autosave`
     drops it once a log holding its edits landed. A store whose writes are
     over when they return keeps the defaults, which do nothing.
