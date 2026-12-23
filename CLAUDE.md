@@ -142,6 +142,7 @@ The project is organized as a Cargo workspace with the following key crates:
 - **`workspace`**: The `Workspace` trait between the shell and a workspace, with its `Context`, `ViewContext`, `Request`, `Panels`, `History` and `Embedding`
 - **`modeling-module`**: Concrete module implementation for parametric modeling features
 - **`assembly-module`**: The module of Assembly documents: placed instances of parts and assemblies held together by joints
+- **`merge-review`**: What the review of a merge or of a branch lists (competing fields, changes without effect, what fails in the result alone), grouped by document and worded, without a UI crate
 - **`model-cache`**: The built parts and assemblies of one project, shared by every tab, instance, thumbnail and export that shows them
 - **`scene`**: What a renderer draws of a shown model, without a UI crate: source meshes, occurrences with stable paths and transforms, a material slot per body, clip planes, the view and a revision, plus the depth convention the overlays draw against. The rasterizer draws from it, and a second renderer reads the same `Scene`
 - **`model-io`**: STL and 3MF export of solids, the quantities Measure shows and the document a STEP file imports as (`step_import::add_document`), without a UI crate

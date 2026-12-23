@@ -316,7 +316,12 @@ names the open point.
     panel words a repaired snap (`document-kinds.md` section 5): "Snap 1
     was found by its position, check it."
   - A step error the result has and neither branch had.
-  - A parameter both branches renamed, and the name that holds.
+  - A parameter, a document or a folder both branches renamed, and the name
+    that holds: "Both branches renamed Bracket. The result names it Leg."
+  - A document or folder both branches moved to different folders, and where
+    it is: "Both branches moved Bracket. The result has it in Frames." Of a
+    folder renamed on one branch and moved on the other only the later change
+    holds, which is told the same way.
   - Two documents with one name in one folder: the one later in the log
     shows as "Bracket (2)".
   - A document whose folder the other branch deleted, now in the folder's
@@ -334,13 +339,26 @@ names the open point.
 - The numbers of a placement are fields of their own. A drag stores all six,
   and those it left alone compete for nothing: Leg dragged along X on Main
   and along Y on Tall gives at most one item, for the number the later drag
-  put back to where its branch had it.
+  put back to where its branch had it: "Main changed this, and a later change
+  on Tall put it back. The result uses 0 mm."
 - A sketch has fields for its dimensions, its plane and the offset of that,
   the numbers of its patterns, the sides of a polygon and the diameter of a
   circle without a dimension. Where a point lies is no field: a point
   dragged on both branches gives no item.
+- Only a field needs a choice. Everything else tells what happened, says
+  so in full sentences and does not count as left open. Edits of one
+  deleted object on one branch are one item, and a deleted document stands
+  for everything edited inside it.
+- Errors, repaired picks, loops and sketches that don't solve come from
+  building the documents both branches had a part in, themselves or through
+  what they place. One that shows on either branch too is no item. The
+  items the changes alone tell show at once, the others once the models are
+  built.
 - An item the open branch had before the merge is not listed again. It
   stays among those of section 7.
+- Items keep their order: by document, fields first, then by the name of
+  their object. What arrived first has no part in it, so everybody sees the
+  same review.
 - Selecting an item shows its document in the view, with the same camera
   across the three states, and selects the item's object where it exists.
   An object missing from a state says so in the tag ("Fillet 2 doesn't
@@ -353,6 +371,10 @@ names the open point.
   choice whose item another choice closes stays in the list when it was made
   first, and is given back otherwise. A choice that can't be written says why
   and changes nothing.
+- The value an item names is the one the result has. Where that is not the
+  chosen one, it says both: "Both branches changed this. You chose 50 mm, but
+  the result uses 20 mm.", as the limits of a joint hold its offset. Where the
+  result no longer has the field: "The result no longer has this setting."
 - The footer: `Cancel` writes nothing and closes the review. `Merge`
   merges, and while items wait for a choice it reads `Merge, 1 left open`
   and merges the same way, leaving them open. What happens to items that
@@ -387,6 +409,8 @@ names the open point.
   belongs to the data holding the field, so Undo in that data's tab
   takes it back, wherever the review was open (section 8). Undoing it
   brings the item back, and Redo settles it again.
+- An item no merge brought reads "Two changes made apart set this: 720 mm,
+  900 mm. Main has 900 mm now."
 - An ordinary edit of that field changes the model and never settles the
   item: the item stays, listing both original inputs and the current
   value.

@@ -1455,13 +1455,11 @@ again.
   apart under one name are one parameter with the id of the lower key, so an
   override by the other id is ignored and the instance builds with the part's
   value. Nothing says so yet. The hooks of the Assembly have to follow the id.
-- Lost edits and the reports of moved and numbered documents and numbered
-  parameters are only in the API (`Project::lost_edits`,
-  `ProjectView::reports`). The merge review of step 26 shows them.
-- A curve that one side moved onto a point the other side deleted goes whole,
-  though nobody deleted the curve. It is listed as a lost edit of the curve.
-  The review of step 26 has to say that the curve is gone, not only that its
-  edit is.
+- The items of a review, lost edits and the reports of moved and numbered
+  documents and parameters among them, are worked out and worded
+  (`merge-review`), and nothing in the app shows them yet (`branches.md`
+  section 6). The review of one branch lists only its fields, not its lost
+  edits and reports.
 - A step moved to two places in the tree apart opens no item. It stands
   where the higher key put it.
 - A drag writes the whole placement, so of two drags along different axes
