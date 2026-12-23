@@ -731,13 +731,14 @@ impl App {
                 on_projects,
                 Some(Message::Home(home::HomeMessage::Show))
             ),
-            iced::widget::mouse_area(tabs).on_scroll(|delta| {
-                let lines = match delta {
-                    iced::mouse::ScrollDelta::Lines { x, y } => x + y,
-                    iced::mouse::ScrollDelta::Pixels { x, y } => (x + y) / 40.0,
-                };
-                Message::Tab(TabMessage::Scroll(lines < 0.0))
-            }),
+            iced::widget::mouse_area(iced::widget::container(tabs).id(icara::NO_CONTROL))
+                .on_scroll(|delta| {
+                    let lines = match delta {
+                        iced::mouse::ScrollDelta::Lines { x, y } => x + y,
+                        iced::mouse::ScrollDelta::Pixels { x, y } => (x + y) / 40.0,
+                    };
+                    Message::Tab(TabMessage::Scroll(lines < 0.0))
+                }),
         ]
         .spacing(TAB_GAP)
         .width(iced::Length::Fill);
