@@ -342,6 +342,14 @@ impl Annotations {
             .find(|comment| comment.id == id && !comment.deleted)
     }
 
+    /// The number of the last thread about `data`, 0 without one. One whose comments are deleted
+    /// counts, one that [`Self::remap`] emptied does not.
+    pub(crate) fn last_about(&self, data: DataId) -> usize {
+        let about = |thread: &Thread| thread.pin.data == data && !thread.comments.is_empty();
+        let last = self.threads.iter().rposition(about);
+        last.map_or(0, |at| at + 1)
+    }
+
     /// Points the pins on data `map` names at their copies. A thread about any other data, like a
     /// part moved to its own document, is about nothing in the copy, so only its number stays.
     pub(crate) fn remap(&mut self, map: &HashMap<DataId, DataId>) {

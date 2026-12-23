@@ -6,8 +6,9 @@
 mod outside_tool;
 
 use annotations::{
-    annotations, annotations_id, Annotations, AnnotationsChange, AssemblyPins, Comment, PartPins,
-    Pin, PinState, Siblings, Target,
+    annotations, annotations_id, lost_with, open_counts, plan_change_in, threads_about,
+    Annotations, AnnotationsChange, AssemblyPins, Comment, PartPins, Pin, PinState, Siblings,
+    Target,
 };
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceTarget};
 use assembly_module::{move_to_own_document, new_inline_part, AssemblyModule};
@@ -348,6 +349,131 @@ fn a_comment_merged_onto_a_part_the_other_branch_deleted_says_so() {
     assert_eq!(merged.thread(THREAD).unwrap().comments.len(), 2);
     let view = project.create_view(&reg).unwrap();
     assert!(view.reports().is_empty(), "{:?}", view.reports());
+}
+
+/// The number, the document and the text of each comment about `data`.
+fn about(project: &Project, data: DataId) -> Vec<(usize, Option<DocumentId>, String)> {
+    let view = project.create_view(&modules::registry()).unwrap();
+    threads_about(&view, data)
+        .into_iter()
+        .map(|listed| {
+            let text = listed.thread.comments[0].text.clone();
+            (listed.number, view.owner_of(listed.saved_in), text)
+        })
+        .collect()
+}
+
+#[test]
+fn a_part_moved_to_its_own_document_is_followed_by_its_comments() {
+    let mut project = Project::new();
+    let (document, table) = change(&mut project, |view, cb| {
+        let table = view.create_document::<AssemblyModule>(cb, "/Table".try_into().unwrap());
+        (table.id, table.primary)
+    });
+    let leg = change(&mut project, |view, cb| {
+        new_inline_part(view, cb, table, Placement::default()).unwrap()
+    });
+    post(&mut project, document, table, "Which bolts?");
+    post(&mut project, document, leg, "Print it");
+    post(&mut project, document, leg, "In PETG");
+    let moved = change(&mut project, |view, cb| {
+        move_to_own_document(view, cb, table, leg).unwrap()
+    });
+    let kept = [
+        (2, Some(document), "Print it".to_string()),
+        (3, Some(document), "In PETG".to_string()),
+    ];
+    assert_eq!(about(&project, leg), kept);
+    post(&mut project, moved, leg, "Done");
+    let new = (4, Some(moved), "Done".to_string());
+    assert_eq!(about(&project, leg)[2], new);
+
+    let view = project.create_view(&modules::registry()).unwrap();
+    assert_eq!(open_counts(&view).get(&leg), Some(&3));
+    assert_eq!(lost_with(&view, &[document]), [(leg, 2)]);
+    assert_eq!(lost_with(&view, &[document, moved]), []);
+    assert_eq!(lost_with(&view, &[moved]), []);
+
+    // A deleted comment keeps its number, so the later one keeps its own.
+    let last = threads_about(&view, leg)[1].thread;
+    let delete = AnnotationsChange::DeleteComment {
+        thread: last.id,
+        comment: last.comments[0].id,
+    };
+    write(&mut project, document, delete);
+    assert_eq!(about(&project, leg), [kept[0].clone(), new.clone()]);
+
+    project
+        .duplicate_document(
+            document,
+            "/Table (2)".try_into().unwrap(),
+            &modules::registry(),
+        )
+        .unwrap();
+    let kept = [kept[0].clone(), new];
+    assert_eq!(about(&project, leg), kept, "the copy counts for none");
+
+    change(&mut project, |view, cb| {
+        view.open_document(document).unwrap().delete(cb);
+    });
+    let left = (1, Some(moved), "Done".to_string());
+    assert_eq!(about(&project, leg), [left], "it counts from 1 again");
+}
+
+#[test]
+fn comments_written_after_a_move_stay_when_the_move_is_undone() {
+    let mut project = Project::new();
+    let reg = modules::registry();
+    let (document, table) = change(&mut project, |view, cb| {
+        let table = view.create_document::<AssemblyModule>(cb, "/Table".try_into().unwrap());
+        (table.id, table.primary)
+    });
+    let leg = change(&mut project, |view, cb| {
+        new_inline_part(view, cb, table, Placement::default()).unwrap()
+    });
+    post(&mut project, document, table, "Which bolts?");
+    post(&mut project, document, leg, "Print it");
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    let moved = move_to_own_document(&view, &mut cb, table, leg).unwrap();
+    project.apply_changes_in(cb, table, &reg).unwrap();
+    post(&mut project, moved, leg, "Done");
+    let print = (2, Some(document), "Print it".to_string());
+    let done = |document| (3, document, "Done".to_string());
+    assert_eq!(about(&project, leg), [print.clone(), done(Some(moved))]);
+
+    project.undo_in(table);
+    let view = project.create_view(&reg).unwrap();
+    assert!(view.open_document(moved).is_none());
+    assert_eq!(about(&project, leg), [print.clone(), done(None)]);
+    assert_eq!(open_counts(&view).get(&leg), Some(&2));
+    project.redo_in(table);
+    assert_eq!(about(&project, leg)[1].1, Some(moved));
+    project.undo_in(table);
+
+    let listed = threads_about(&view, leg)[1];
+    let answer = AnnotationsChange::Answer {
+        thread: listed.thread.id,
+        comment: comment(&project, "In PETG"),
+    };
+    let planned = plan_change_in(&view, listed.saved_in, answer).unwrap();
+    assert!(planned.ensure.is_none(), "its data is there");
+    project
+        .apply_changes_in(planned.changes, planned.data, &reg)
+        .unwrap();
+    let mut project = Project::from_bytes(&project.to_bytes(&reg).unwrap(), &reg).unwrap();
+    let view = project.create_view(&reg).unwrap();
+    assert_eq!(threads_about(&view, leg)[1].thread.comments.len(), 2);
+
+    // Moved again it has a document of its own once more, with comments of its own.
+    let moved = change(&mut project, |view, cb| {
+        move_to_own_document(view, cb, table, leg).unwrap()
+    });
+    assert_eq!(about(&project, leg), [print.clone(), done(None)]);
+    post(&mut project, moved, leg, "Painted");
+    let painted = (3, Some(moved), "Painted".to_string());
+    let last = (4, None, "Done".to_string());
+    assert_eq!(about(&project, leg), [print, painted, last]);
 }
 
 /// The registry of a build from before comments.

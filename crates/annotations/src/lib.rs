@@ -11,16 +11,19 @@
 //! it. Where a pin sits is looked up in the finished model by [`PartPins`] or [`AssemblyPins`] and
 //! never saved.
 
+mod about;
 mod data;
 mod look_up;
 mod placed;
 mod writing;
 
+pub use about::{lost_with, open_counts, threads_about, Listed};
 pub use data::{Annotations, AnnotationsChange, Comment, NoState, Pin, Siblings, Target, Thread};
 pub use look_up::{PartPins, PinState};
 pub use placed::{accepted_on_part, pin_on_part, placements, AssemblyPins};
 pub use writing::{
-    annotations, annotations_id, plan_change, write_change, PlannedChange, WriteCommentError,
+    annotations, annotations_id, plan_change, plan_change_in, write_change, PlannedChange,
+    WriteCommentError,
 };
 
 /// The module of a document's comments.

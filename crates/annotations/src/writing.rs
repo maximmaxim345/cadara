@@ -63,35 +63,65 @@ pub fn plan_change(
 ) -> Result<PlannedChange, WriteCommentError> {
     view.open_document(document)
         .ok_or(WriteCommentError::UnknownDocument)?;
+    if let Some(data) = annotations_id(view, document) {
+        return plan_change_in(view, data, change);
+    }
+    check(&change)?;
+    if !matches!(change, AnnotationsChange::AddThread { .. }) {
+        return Err(WriteCommentError::UnknownThread);
+    }
+    let data = project.fixed_id(Some(document), ANNOTATIONS);
+    let mut ensure = ChangeBuilder::from(view);
+    ensure.push(Change::EnsureData {
+        id: data,
+        module: ANNOTATIONS_MODULE,
+        owner: Some(document),
+        purpose: ANNOTATIONS.to_string(),
+    });
+    Ok(PlannedChange {
+        ensure: Some(ensure),
+        ..written(view, data, change)
+    })
+}
+
+/// Plans `change` of the comments saved in the annotations `data`, which no document may own.
+///
+/// # Errors
+/// Returns an error when `data` lacks the thread `change` names, the text is blank or the pin
+/// holds a number that is not finite.
+pub fn plan_change_in(
+    view: &ProjectView,
+    data: DataId,
+    change: AnnotationsChange,
+) -> Result<PlannedChange, WriteCommentError> {
+    check(&change)?;
+    let adds = matches!(change, AnnotationsChange::AddThread { .. });
+    let comments = view.open_data_by_id::<AnnotationsModule>(data);
+    if !adds && comments.is_none_or(|c| c.persistent.thread(change.thread()).is_none()) {
+        return Err(WriteCommentError::UnknownThread);
+    }
+    Ok(written(view, data, change))
+}
+
+fn check(change: &AnnotationsChange) -> Result<(), WriteCommentError> {
     if change.text().is_some_and(|text| text.trim().is_empty()) {
         return Err(WriteCommentError::Blank);
     }
-    if !change.is_valid() {
-        return Err(WriteCommentError::NotFinite);
+    if change.is_valid() {
+        Ok(())
+    } else {
+        Err(WriteCommentError::NotFinite)
     }
-    let adds = matches!(change, AnnotationsChange::AddThread { .. });
-    if !adds && annotations(view, document).is_none_or(|a| a.thread(change.thread()).is_none()) {
-        return Err(WriteCommentError::UnknownThread);
-    }
-    let existing = annotations_id(view, document);
-    let data = existing.unwrap_or_else(|| project.fixed_id(Some(document), ANNOTATIONS));
-    let ensure = existing.is_none().then(|| {
-        let mut cb = ChangeBuilder::from(view);
-        cb.push(Change::EnsureData {
-            id: data,
-            module: ANNOTATIONS_MODULE,
-            owner: Some(document),
-            purpose: ANNOTATIONS.to_string(),
-        });
-        cb
-    });
+}
+
+fn written(view: &ProjectView, data: DataId, change: AnnotationsChange) -> PlannedChange {
     let mut changes = ChangeBuilder::from(view);
     changes.push(Change::new_transaction::<AnnotationsModule>(data, change));
-    Ok(PlannedChange {
+    PlannedChange {
         data,
-        ensure,
+        ensure: None,
         changes,
-    })
+    }
 }
 
 /// Writes `change` of the comments of `document`, outside every tab's undo.
