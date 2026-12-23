@@ -36,7 +36,7 @@ fn run(&self, _state: &u32) -> Box<dyn ErasedPrimitive> {
 #[derive(Debug, Clone, PartialEq)]
 struct Initial;
 
-#[node(Initial -> (scene, output))]
+#[node(Initial -> (!scene, output))]
 fn run(&self) -> (SceneGraph, ()) {
     let mut graph = ComputeGraph::new();
     let init = graph.add_node(Start(1_u32), "init".into()).unwrap();
@@ -63,7 +63,7 @@ fn run(&self) -> (SceneGraph, ()) {
 #[derive(Debug, Clone, PartialEq)]
 struct StartWith<T>(T);
 
-#[node(StartWith<T: Debug + Clone + PartialEq + Send + Sync + 'static> -> (scene, output))]
+#[node(StartWith<T: Debug + Clone + PartialEq + Send + Sync + 'static> -> (!scene, output))]
 fn run(&self, scene: &SceneGraph, _input: &()) -> (SceneGraph, ()) {
     let mut scene = scene.clone();
     scene
@@ -130,7 +130,7 @@ fn run(&self, _state: &u32, _event: &ViewportEvent, backdrop: &Backdrop) -> u32 
 #[derive(Debug, Clone, PartialEq)]
 struct Front;
 
-#[node(Front -> (scene, output))]
+#[node(Front -> (!scene, output))]
 fn run(&self, scene: &SceneGraph, _input: &()) -> (SceneGraph, ()) {
     let mut scene = scene.clone();
     scene

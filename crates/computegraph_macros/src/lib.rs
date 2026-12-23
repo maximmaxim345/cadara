@@ -78,9 +78,10 @@ struct IdentWithCachePolicy(Ident, CachePolicy);
 
 impl Parse for IdentWithCachePolicy {
     fn parse(input: ParseStream) -> Result<Self> {
-        let cache = input
-            .parse::<Token![!]>()
-            .map_or(CachePolicy::Disabled, |_not| CachePolicy::default());
+        let cache = match input.parse::<Option<Token![!]>>()? {
+            Some(_) => CachePolicy::Disabled,
+            None => CachePolicy::default(),
+        };
         Ok(Self(input.parse()?, cache))
     }
 }

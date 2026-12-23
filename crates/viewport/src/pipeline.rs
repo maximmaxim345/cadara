@@ -304,7 +304,7 @@ impl<T: PartialEq + 'static> From<SceneGraphBuilder<T>> for SceneGraph {
 /// #[derive(Debug, Clone, PartialEq)]
 /// struct CountPlugin;
 ///
-/// #[node(CountPlugin -> (scene, output))]
+/// #[node(CountPlugin -> (!scene, output))]
 /// fn run(&self) -> (SceneGraph, ()) {
 ///     let mut graph = ComputeGraph::new();
 ///     let init = graph.add_node(InitNode, "init".into()).unwrap();

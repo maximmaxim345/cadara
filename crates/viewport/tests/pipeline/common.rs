@@ -61,7 +61,7 @@ fn run(&self, state: &State, _event: &ViewportEvent) -> State {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProjectAwarePlugin;
 
-#[node(ProjectAwarePlugin -> (scene, output))]
+#[node(ProjectAwarePlugin -> (!scene, output))]
 fn run(&self, _project: &ProjectState) -> (SceneGraph, usize) {
     let mut graph = ComputeGraph::default();
     let init_state_node = graph.add_node(InitState(), "init".to_string()).unwrap();
@@ -103,7 +103,7 @@ pub struct CounterState {
 #[derive(Debug, Clone, PartialEq)]
 pub struct InitialCounterNode;
 
-#[node(InitialCounterNode -> (scene, output))]
+#[node(InitialCounterNode -> (!scene, !output))]
 fn run(&self) -> (SceneGraph, CounterState) {
     let mut graph = ComputeGraph::default();
     let output_node = graph
@@ -137,7 +137,7 @@ fn run(&self) -> (SceneGraph, CounterState) {
 #[derive(Debug, Clone, PartialEq)]
 pub struct IncrementCounterNode;
 
-#[node(IncrementCounterNode -> (scene, output))]
+#[node(IncrementCounterNode -> (!scene, !output))]
 fn run(&self, scene: &SceneGraph, input: &CounterState) -> (SceneGraph, CounterState) {
     // TODO: it should be possible to opt out of caching to not clone everything everytime
     let mut scene = (*scene).clone();

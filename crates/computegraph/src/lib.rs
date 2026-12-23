@@ -202,6 +202,25 @@ pub use background::{Background, Job, Spawn};
 /// # assert_eq!(<Node as NodeFactory>::outputs()[1].0, "target");
 /// ```
 ///
+/// ### Outputs that can't be compared
+///
+/// With a [`ComputationCache`], the nodes reading an output don't run when it came out equal to
+/// the last one, which needs [`PartialEq`]. Put a `!` before the name of an output without it,
+/// or alone if the output has no name, as in `#[node(Node -> !)]`. The nodes reading it then
+/// run whenever this node ran.
+///
+/// ```rust
+/// # use computegraph::{node, NodeFactory};
+/// #[derive(Debug, Clone, PartialEq)]
+/// struct Node {}
+///
+/// #[node(Node -> (!draw, name))]
+/// fn run(&self) -> (Box<dyn Fn() + Send + Sync>, String) {
+///     (Box::new(|| println!("drawn")), "square".to_string())
+/// }
+/// # assert_eq!(<Node as NodeFactory>::outputs()[0].0, "draw");
+/// ```
+///
 /// ### Input parameters
 ///
 /// Names for input parameters are derived from the function signature, ignoring the first '_' if present.
@@ -498,7 +517,7 @@ impl fmt::Debug for Box<dyn SendSyncAny> {
     message = "Trying to use an incomparable type as a cached node output",
     label = "Use of uncacheable type `{Self}` as a cached output",
     note = "Either implement `PartialEq` for `{Self}`",
-    note = "Or if this is not possible, opt out of caching with `#[node(NodeName -> !)]` or `#[node(NodeName -> !output_name)]"
+    note = "Or if this is not possible, opt out of caching with `#[node(NodeName -> !)]` or `#[node(NodeName -> !output_name)]`, for one of several outputs with `#[node(NodeName -> (!output_name, other))]`"
 )]
 pub trait SendSyncPartialEqAny: SendSyncAny {
     fn into_send_sync(self: Box<Self>) -> Box<dyn SendSyncAny>;

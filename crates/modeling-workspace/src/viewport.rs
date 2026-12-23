@@ -85,7 +85,7 @@ pub struct ModelingViewportPlugin {
     pub embedding: workspace::Embedding,
 }
 
-#[node(ModelingViewportPlugin -> (scene, output))]
+#[node(ModelingViewportPlugin -> (!scene, !output))]
 #[expect(
     clippy::too_many_lines,
     reason = "wires every node of the scene graph in one place"

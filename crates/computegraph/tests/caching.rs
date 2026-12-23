@@ -1024,3 +1024,50 @@ fn a_node_returning_with_more_outputs_is_taken_as_new() -> Result<()> {
     assert_eq!(compute(false)?, "5");
     Ok(())
 }
+
+#[test]
+fn a_mark_in_a_tuple_leaves_its_output_uncompared() -> Result<()> {
+    #[derive(Debug, Clone, PartialEq)]
+    struct Pair(usize);
+    #[node(Pair -> (compared, !always_new))]
+    fn run(&self) -> (usize, usize) {
+        (5, 5)
+    }
+
+    assert!(matches!(
+        ExecutableNode::run(&Pair(0), &[]).unwrap()[..],
+        [NodeOutput::Comparable(_), NodeOutput::Opaque(_)]
+    ));
+
+    let mut cache = ComputationCache::new();
+    let mut compute = |pair: usize, marked: bool| -> Result<usize> {
+        let mut graph = ComputeGraph::new();
+        let pair = graph.add_node(Pair(pair), "pair".to_string())?;
+        let op = graph.add_node(OpNode::sum("mark"), "op".to_string())?;
+        let source = if marked {
+            pair.output_always_new()
+        } else {
+            pair.output_compared()
+        };
+        graph.connect(source.clone(), op.input_a())?;
+        graph.connect(source, op.input_b())?;
+        let show = graph.add_node(TestNodeNumToString::new(), "show".to_string())?;
+        graph.connect(op.output(), show.input())?;
+        graph.compute_with(
+            show.output(),
+            &ComputationOptions::default(),
+            Some(&mut cache),
+        )?;
+        Ok(get_op_log().len())
+    };
+    let _ = get_op_log();
+    compute(0, false)?;
+    assert_eq!(
+        compute(1, false)?,
+        0,
+        "the pair ran again to an equal value"
+    );
+    compute(1, true)?;
+    assert_eq!(compute(2, true)?, 1);
+    Ok(())
+}

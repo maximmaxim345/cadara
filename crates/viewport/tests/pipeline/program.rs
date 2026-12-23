@@ -38,7 +38,7 @@ fn run(&self, _state: &u32) -> Box<dyn viewport::ErasedPrimitive> {
 #[derive(Debug, Clone, PartialEq)]
 struct PressCounterPlugin;
 
-#[node(PressCounterPlugin -> (scene, output))]
+#[node(PressCounterPlugin -> (!scene, output))]
 fn run(&self) -> (SceneGraph, State) {
     let mut graph = ComputeGraph::default();
     let init = graph.add_node(ZeroPresses, "init".to_string()).unwrap();
