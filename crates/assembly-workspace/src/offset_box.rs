@@ -57,7 +57,11 @@ impl AssemblyWorkspace {
         let covers =
             workspace_kit::view_frame::box_covers(cx.viewport, &cx.layout, self.dialog_height);
         let moved = self
-            .moved_corners(cx, joint, occara::shape::Shape::enclosing_box)
+            .moved_corners(
+                cx,
+                joint,
+                modeling_module::persistent_data::BuiltModel::enclosing_box,
+            )
             .into_iter()
             .filter_map(screen)
             .fold(None, |around: Option<(glam::Vec2, glam::Vec2)>, at| {

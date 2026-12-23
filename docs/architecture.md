@@ -1629,8 +1629,11 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   the session, and the files under `.library/thumbnails`.
 - **Interference results** (`Kept`, `crates/assembly-module/src/interference.rs`),
   one per tab's `Analysis`: the last 1000 pairs compared with their
-  overlaps, and the boxes of the last 1000 sources, both pruned of sources
-  that are gone.
+  overlaps, pruned of sources that are gone.
+- **Boxes of models** (`BuiltModel::enclosing_box`,
+  `crates/modeling-module/src/built_model.rs`): the box around a built model
+  in its own frame, kept with the model from its first use. Interference
+  turns it into place.
 - **`SELECTED`** (`crates/assembly-module/src/build.rs`): the body models of
   placed bodies, pruned of parts only it holds (section 3.4).
   `rich_mesh::mesh_with`'s `static SOURCES` works the same way in the

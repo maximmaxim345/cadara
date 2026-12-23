@@ -227,7 +227,7 @@ impl AssemblyWorkspace {
             .occurrences
             .iter()
             .filter(|o| pair.contains(&o.id))
-            .flat_map(|o| super::joints::box_corners(o, occara::shape::Shape::bounding_box))
+            .flat_map(|o| super::joints::box_corners(o, |source| source.shape.bounding_box()))
             .collect();
         if !corners.is_empty() {
             workspace_kit::view_frame::request_moved_fit(
@@ -1100,7 +1100,7 @@ impl AssemblyWorkspace {
             let read = cx.read();
             let draft = Self::draft(&read).map(|d| d.draft.item.id());
             let moved = draft.map_or_else(Vec::new, |id| {
-                self.moved_corners(&read, id, occara::shape::Shape::bounding_box)
+                self.moved_corners(&read, id, |source| source.shape.bounding_box())
             });
             if !moved.is_empty() {
                 workspace_kit::view_frame::request_moved_fit(
@@ -1203,7 +1203,7 @@ impl AssemblyWorkspace {
             .occurrences
             .iter()
             .filter(|o| o.shown && !placed.contains(&(o.id, o.placement)))
-            .flat_map(|o| crate::joints::box_corners(o, occara::shape::Shape::bounding_box))
+            .flat_map(|o| crate::joints::box_corners(o, |source| source.shape.bounding_box()))
             .collect();
         if moved.is_empty() {
             return;
