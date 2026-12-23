@@ -324,13 +324,14 @@ Step by step, with the code that does it:
    appeared (`view_changed`, which is how draft edits reach the recovery
    file without a log entry). After 250 ms without change (at most 1 s,
    `Autosave::QUIET`, `MAX_DELAY`) it puts together a `Save`
-   (`crates/storage/src/save.rs`): the log when it grew, and the recovery
-   file of open drafts when they changed. Of the log only the entries gained
-   since the last save are serialized (`GrowingLog::take`,
+   (`crates/storage/src/save.rs`): the log when it grew, and the view when
+   the recovery file may not hold its open drafts. Of the log only the
+   entries gained since the last save are serialized (`GrowingLog::take`,
    `crates/project/src/growing.rs`). `Save::run` compresses them behind the
-   compressed entries before them and writes the files, natively on a
-   thread of its own, one per project at a time (`Autosave::on_threads`),
-   which a later `poll` lands. `Autosave::flush` (closing, moving and
+   compressed entries before them, serializes the drafts of the view
+   (`crates/storage/src/sorted_json.rs`) and writes the files that changed,
+   natively on a thread of its own, one per project at a time
+   (`Autosave::on_threads`), which a later `poll` lands. `Autosave::flush` (closing, moving and
    exporting) waits for that thread and writes the rest itself. The order
    of the files is in section 3.9. The log write is guarded
    (`write_guarded`): it replaces
@@ -415,9 +416,9 @@ The complete list found, since it is the part most likely to matter:
   history, not its size, and with how far below the tip the undone entry
   lies.
 - Autosave serializing the entries the log gained, at the first save of an
-  open project all of them (`GrowingLog::take`), and the drafts when they
-  changed. In the browser also compressing the
-  entries, natively that and every write is on the thread of the save.
+  open project all of them (`GrowingLog::take`). In the browser also
+  compressing them and serializing the open drafts with every undo step they
+  keep, which natively is on the thread of the save like every write.
 - Natively, waiting for a build just started before the model built last
   stands in: up to 16 ms (`WAIT`), or up to 100 ms for the first build of a
   data (`FIRST_WAIT`, both in `crates/model-cache/src/background.rs`).
@@ -1328,7 +1329,7 @@ through the parts (`overlay_layer/ghosts.rs`).
     other log only after it queued the recovery file, so there this rule
     does not hold.
   - One save of a project at a time. `Autosave` keeps what the files hold
-    (`base`, `saved_len`, `kept`) as the last landed save
+    (`base`, `saved_len`, `kept`, a hash of the drafts) as the last landed save
     left it, so a save never starts from one that has not landed.
   - A failed save counts what it wrote and nothing else, and the next one
     writes the rest with everything newer.
