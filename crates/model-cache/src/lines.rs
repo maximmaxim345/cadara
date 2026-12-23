@@ -37,6 +37,8 @@ static NEXT: AtomicU64 = AtomicU64::new(0);
 /// The parts of a model a view shows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ViewParts {
+    /// Everything in a part or an assembly built to its end, whatever its session hides or drags.
+    All,
     /// Bodies of a part built to its end.
     Bodies(Vec<BodyId>),
     /// Instances of an assembly where its session shows them.
@@ -47,6 +49,7 @@ impl ViewParts {
     #[must_use]
     pub const fn is_empty(&self) -> bool {
         match self {
+            Self::All => false,
             Self::Bodies(ids) => ids.is_empty(),
             Self::Instances(ids) => ids.is_empty(),
         }
@@ -54,7 +57,7 @@ impl ViewParts {
 
     fn build(&self, cache: &ModelCache, view: &Arc<ProjectView>, data: DataId) -> Option<Build> {
         match self {
-            Self::Bodies(_) => Some(Build::Built),
+            Self::All | Self::Bodies(_) => Some(Build::Built),
             Self::Instances(_) => shown_build(&cache.kinds, view, data),
         }
     }
@@ -62,29 +65,33 @@ impl ViewParts {
     /// Their shapes in `model` and where each of them stands.
     fn placed(&self, model: &BuiltModel) -> Vec<(Shape, Vec<Location>)> {
         match self {
-            Self::Bodies(ids) => (model.bodies.iter())
-                .filter(|body| ids.contains(&body.id))
-                .map(|body| (body.shape.clone(), vec![IDENTITY]))
-                .collect(),
-            Self::Instances(ids) => {
-                let mut sources: Vec<(&Arc<BuiltModel>, Vec<Location>)> = Vec::new();
-                for occurrence in &model.occurrences {
-                    if !ids.contains(&occurrence.id) {
-                        continue;
-                    }
-                    let (source, location) = (&occurrence.source, occurrence.location());
-                    match sources.iter_mut().find(|(s, _)| Arc::ptr_eq(s, source)) {
-                        Some((_, places)) => places.push(location),
-                        None => sources.push((source, vec![location])),
-                    }
-                }
-                let shape = |source: &Arc<BuiltModel>| source.shape.clone();
-                (sources.into_iter())
-                    .map(|(source, places)| (shape(source), places))
-                    .collect()
-            }
+            Self::All if model.occurrences.is_empty() => bodies(model, |_| true),
+            Self::All => instances(model, |_| true),
+            Self::Bodies(ids) => bodies(model, |id| ids.contains(id)),
+            Self::Instances(ids) => instances(model, |id| ids.contains(id)),
         }
     }
+}
+
+fn bodies(model: &BuiltModel, wanted: impl Fn(&BodyId) -> bool) -> Vec<(Shape, Vec<Location>)> {
+    (model.bodies.iter())
+        .filter(|body| wanted(&body.id))
+        .map(|body| (body.shape.clone(), vec![IDENTITY]))
+        .collect()
+}
+
+fn instances(model: &BuiltModel, wanted: impl Fn(&Uuid) -> bool) -> Vec<(Shape, Vec<Location>)> {
+    let mut sources: Vec<(&Arc<BuiltModel>, Vec<Location>)> = Vec::new();
+    for occurrence in model.occurrences.iter().filter(|o| wanted(&o.id)) {
+        let (source, location) = (&occurrence.source, occurrence.location());
+        match sources.iter_mut().find(|(s, _)| Arc::ptr_eq(s, source)) {
+            Some((_, places)) => places.push(location),
+            None => sources.push((source, vec![location])),
+        }
+    }
+    (sources.into_iter())
+        .map(|(source, places)| (source.shape.clone(), places))
+        .collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, Serialize, Deserialize)]

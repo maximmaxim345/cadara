@@ -106,8 +106,10 @@ impl DrawingCache {
         }
         let now = wait.is_zero();
         let model = match parts {
-            ViewParts::Bodies(_) if now => landed(Some(cache.built_now(view, data)))?,
-            ViewParts::Bodies(_) => landed(Some(cache.built_soon(view, data)))?,
+            ViewParts::All | ViewParts::Bodies(_) if now => {
+                landed(Some(cache.built_now(view, data)))?
+            }
+            ViewParts::All | ViewParts::Bodies(_) => landed(Some(cache.built_soon(view, data)))?,
             ViewParts::Instances(_) => {
                 let shown = if now {
                     cache.shown_now(view, data)

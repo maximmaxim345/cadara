@@ -206,6 +206,33 @@ fn a_view_of_an_assembly_shows_its_instances_in_place() {
 }
 
 #[test]
+fn everything_of_a_model_shows_alike_here_and_from_a_replica() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    f.cube(part, 3.0, 3);
+    let assembly = f.assembly();
+    f.place(assembly, 1, part, 5.0);
+    f.place(assembly, 2, part, 9.0);
+    let view = f.view();
+    let here = Arc::new(ModelCache::new(modules::kinds()));
+    let (wire, cache) = remote();
+    let mut replica = Replica::new(modules::kinds());
+    for (data, wide) in [(part, [0.0, 4.0]), (assembly, [5.0, 13.0])] {
+        here.built_ready(&view, data).unwrap();
+        cache.built_ready(&view, data).unwrap();
+        let own = ask(&here, &view, data, ViewParts::All).get().unwrap();
+        assert_eq!(across(&own), wide);
+
+        let asked = ask(&cache, &view, data, ViewParts::All);
+        let (id, request) = take(&wire.drawn);
+        let task = replica.lines(&request, f.registry()).unwrap();
+        let lines = run(task, || true).unwrap();
+        cache.land_lines(id, &LinesTask::reply(Some(&lines)));
+        assert_eq!(asked.get(), Some(own));
+    }
+}
+
+#[test]
 fn a_dying_replica_takes_its_lines_before_a_build_is_blamed() {
     let mut f = Fixture::new();
     let part = f.part(0.0).1;
