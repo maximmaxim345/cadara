@@ -402,6 +402,11 @@ fn drilled_holes_build_as_recorded() {
 }
 
 #[test]
+fn inserts_wood_screws_nuts_and_a_shaft_build_as_recorded() {
+    check("hole-pockets");
+}
+
+#[test]
 fn tester_a_jar_keeps_its_numbered_names() {
     compare("tester-a Jar", "tester-a-jar-names", || {
         serde_json::to_value(names_of("tester-a.cadara", "Jar")).expect("a record serializes")

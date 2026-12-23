@@ -1,0 +1,175 @@
+{
+  "assemblies": [],
+  "parts": [
+    {
+      "data": "b11b7062-f7b0-4e6b-8677-ad3c0aa5d2fa",
+      "name": "Untitled 1 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 1",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            60.0,
+            40.0,
+            12.0
+          ],
+          "edges": 12,
+          "error": null,
+          "faces": 6,
+          "name": "Extrude 1",
+          "solids": 1,
+          "vertices": 8,
+          "volume": 28800.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            60.0,
+            40.0,
+            12.0
+          ],
+          "edges": 15,
+          "error": null,
+          "faces": 7,
+          "name": "Hole 1",
+          "solids": 1,
+          "vertices": 10,
+          "volume": 28514.90046668673,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            60.0,
+            40.0,
+            12.0
+          ],
+          "edges": 33,
+          "error": null,
+          "faces": 14,
+          "name": "Hole 2",
+          "solids": 1,
+          "vertices": 22,
+          "volume": 28337.184598348234,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            60.0,
+            40.0,
+            12.0
+          ],
+          "edges": 39,
+          "error": null,
+          "faces": 17,
+          "name": "Hole 3",
+          "solids": 1,
+          "vertices": 26,
+          "volume": 28137.04290047516,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            60.0,
+            40.0,
+            12.0
+          ],
+          "edges": 57,
+          "error": null,
+          "faces": 23,
+          "name": "Hole 4",
+          "solids": 1,
+          "vertices": 38,
+          "volume": 27295.266207996687,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            60.0,
+            40.0,
+            12.0
+          ],
+          "edges": 62,
+          "error": null,
+          "faces": 25,
+          "name": "Hole 5",
+          "solids": 1,
+          "vertices": 41,
+          "volume": 27206.037766729634,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            60.0,
+            40.0,
+            12.0
+          ],
+          "edges": 67,
+          "error": null,
+          "faces": 27,
+          "name": "Hole 6",
+          "solids": 1,
+          "vertices": 44,
+          "volume": 26995.073536855773,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            60.0,
+            40.0,
+            12.0
+          ],
+          "edges": 72,
+          "error": null,
+          "faces": 28,
+          "name": "Fillet 1",
+          "solids": 1,
+          "vertices": 48,
+          "volume": 26994.80167759053,
+          "warnings": []
+        }
+      ]
+    }
+  ]
+}
