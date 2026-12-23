@@ -22,6 +22,9 @@ pub fn shaders() -> Vec<(&'static str, &'static str)> {
     vec![("sheet", paint::SHADER)]
 }
 
+#[doc(hidden)]
+pub use paint::pieces;
+
 /// Millimeters of paper, X to the right and Y up.
 pub type Place = [f64; 2];
 

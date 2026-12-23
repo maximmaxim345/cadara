@@ -213,14 +213,18 @@ struct SheetPainter {
     /// The [`Layer`] of every draw and how many it has room for.
     layers: Option<(wgpu::Buffer, wgpu::BindGroup, usize)>,
     kept: Vec<KeptPicture>,
-    draws: Vec<(wgpu::Buffer, u32)>,
+    /// By layer.
+    draws: Vec<Uploaded>,
 }
+
+/// Buffers with the strokes of a layer and how many each holds.
+type Uploaded = Vec<(wgpu::Buffer, u32)>;
 
 #[derive(Debug)]
 struct KeptPicture {
     picture: Arc<Picture>,
     pen: f32,
-    strokes: wgpu::Buffer,
+    strokes: Uploaded,
 }
 
 // The app draws on one thread in a browser, where wgpu's types hold objects of its page.
@@ -367,26 +371,20 @@ impl SheetPainter {
     }
 
     /// The lines of `picture` on the graphics card, sent there the first time.
-    fn kept(
-        &mut self,
-        device: &wgpu::Device,
-        picture: &Arc<Picture>,
-        pen: f32,
-    ) -> (wgpu::Buffer, u32) {
-        let count = u32::try_from(picture.strokes.len()).unwrap_or(u32::MAX);
+    fn kept(&mut self, device: &wgpu::Device, picture: &Arc<Picture>, pen: f32) -> Uploaded {
         if let Some(kept) = (self.kept.iter()).find(|k| Arc::ptr_eq(&k.picture, picture)) {
-            return (kept.strokes.clone(), count);
+            return kept.strokes.clone();
         }
         let strokes: Vec<_> = (picture.strokes.iter())
             .map(|&ends| Stroke::line(ends, pen, INK))
             .collect();
-        let (strokes, _) = uploaded(device, &strokes);
+        let strokes = uploaded(device, &strokes);
         self.kept.push(KeptPicture {
             picture: Arc::clone(picture),
             pen,
             strokes: strokes.clone(),
         });
-        (strokes, count)
+        strokes
     }
 
     fn draw(
@@ -424,10 +422,9 @@ impl SheetPainter {
         );
         pass.set_scissor_rect(view.x, view.y, view.width, view.height);
         pass.set_pipeline(&self.pipeline);
-        for ((strokes, count), offset) in self.draws.iter().zip((0..).step_by(self.stride as usize))
-        {
-            if *count > 0 {
-                pass.set_bind_group(0, layers, &[offset]);
+        for (draws, offset) in self.draws.iter().zip((0..).step_by(self.stride as usize)) {
+            pass.set_bind_group(0, layers, &[offset]);
+            for (strokes, count) in draws {
                 pass.set_vertex_buffer(0, strokes.slice(..));
                 pass.draw(0..6, 0..*count);
             }
@@ -435,11 +432,22 @@ impl SheetPainter {
     }
 }
 
-fn uploaded(device: &wgpu::Device, strokes: &[Stroke]) -> (wgpu::Buffer, u32) {
-    let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("sheet strokes"),
-        contents: bytemuck::cast_slice(strokes),
-        usage: wgpu::BufferUsages::VERTEX,
-    });
-    (buffer, u32::try_from(strokes.len()).unwrap_or(u32::MAX))
+/// `strokes` on the graphics card, in as many buffers as its limit asks for.
+fn uploaded(device: &wgpu::Device, strokes: &[Stroke]) -> Uploaded {
+    pieces(strokes, device.limits().max_buffer_size)
+        .map(|piece| {
+            let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("sheet strokes"),
+                contents: bytemuck::cast_slice(piece),
+                usage: wgpu::BufferUsages::VERTEX,
+            });
+            (buffer, u32::try_from(piece.len()).unwrap_or(u32::MAX))
+        })
+        .collect()
+}
+
+/// `items` in pieces that each fit a buffer of `limit` bytes, and none without any.
+pub fn pieces<T>(items: &[T], limit: u64) -> std::slice::Chunks<'_, T> {
+    let most = limit.min(u64::from(u32::MAX)) / size_of::<T>().max(1) as u64;
+    items.chunks(usize::try_from(most).unwrap_or(usize::MAX).max(1))
 }
