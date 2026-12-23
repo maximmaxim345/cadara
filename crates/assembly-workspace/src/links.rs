@@ -8,6 +8,7 @@ use crate::panels::{with_tip, RowTarget};
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
 
+use assembly_module::joint::JointKind;
 use assembly_module::motion_link::{LinkedValue, MotionLink};
 use assembly_module::number::Number as JointNumber;
 use assembly_module::session::DraftItem;
@@ -91,7 +92,7 @@ impl AssemblyWorkspace {
                 .iter()
                 .find(|(_, moved)| *moved == Some(at))?;
             let joint = assembly.joint(*id)?;
-            if !joint.motions().is_empty() {
+            if joint.kind != JointKind::Rigid {
                 return Some(*id);
             }
             let snaps = [joint.first.as_deref()?, joint.second.as_deref()?];

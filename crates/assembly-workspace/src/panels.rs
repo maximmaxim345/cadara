@@ -545,7 +545,7 @@ impl AssemblyWorkspace {
                         |reason| menu_item("Solve joints together", None).detail(reason),
                     ));
                 }
-                items.push(Self::tool(cx).link_refusal().map_or_else(
+                items.push(Self::tool(cx).link_refusal_of(id).map_or_else(
                     || {
                         menu_item(
                             "Motion link",

@@ -21,6 +21,8 @@ const RIGID: Uuid = Uuid::from_u128(1);
 const HINGE: Uuid = Uuid::from_u128(2);
 const SLIDER: Uuid = Uuid::from_u128(3);
 const SCREW: Uuid = Uuid::from_u128(4);
+const PLANAR: Uuid = Uuid::from_u128(5);
+const BALL: Uuid = Uuid::from_u128(6);
 
 /// An assembly with a joint of each type and the dialogs open on it.
 struct Dialog {
@@ -62,6 +64,8 @@ impl Dialog {
             joint(HINGE, "Revolute 1", JointKind::Revolute),
             joint(SLIDER, "Slider 1", JointKind::Slider),
             joint(SCREW, "Cylindrical 1", JointKind::Cylindrical),
+            joint(PLANAR, "Planar 1", JointKind::Planar),
+            joint(BALL, "Ball 1", JointKind::Ball),
         ])
     }
 
@@ -170,6 +174,42 @@ fn a_joint_without_a_motion_left_is_refused() {
     let refused = d.pick(1, HINGE).unwrap_err();
     assert_eq!(refused, LinkRefusal::Taken("Revolute 1".into()));
     assert_eq!(d.sides(), [Some((HINGE, Angle, 360.0)), None]);
+}
+
+#[test]
+fn a_ball_is_left_out_with_the_reason() {
+    let mut d = Dialog::opened(&[BALL, HINGE]);
+    assert_eq!(d.sides(), [Some((HINGE, Angle, 360.0)), None]);
+    let refused = d.pick(1, BALL).unwrap_err();
+    assert_eq!(
+        refused.message(),
+        "Ball 1 turns every way, so it can't be linked. Pick another joint."
+    );
+    assert_eq!(d.sides()[1], None);
+
+    let d = Dialog::new();
+    assert_eq!(refused.note(), "A Ball can't be linked");
+    assert_eq!(d.tool().link_refusal_of(BALL), Some(refused));
+    assert_eq!(d.tool().link_refusal_of(HINGE), None);
+    let balls = Dialog::of([
+        joint(BALL, "Ball 1", JointKind::Ball),
+        joint(HINGE, "Revolute 1", JointKind::Revolute),
+    ]);
+    let refused = balls.tool().link_refusal_of(HINGE).unwrap();
+    assert_eq!(
+        refused.message(),
+        "Add two joints that turn or slide first, a Ball can't be linked"
+    );
+    assert_eq!(refused.note(), "Needs two joints, not a Ball");
+}
+
+#[test]
+fn a_planar_joint_links_its_angle_alone() {
+    let mut d = Dialog::opened(&[HINGE]);
+    d.pick(1, PLANAR).unwrap();
+    assert_eq!(d.sides()[1], Some((PLANAR, Angle, 360.0)));
+    let refused = d.pick(0, PLANAR).unwrap_err();
+    assert_eq!(refused, LinkRefusal::Taken("Planar 1".into()));
 }
 
 #[test]

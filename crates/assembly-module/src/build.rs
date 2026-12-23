@@ -1106,10 +1106,13 @@ impl BuildState {
         for side in link.motion.sides.iter().flatten() {
             let joint = joints.iter().find(|joint| joint.id == side.joint);
             let joint = joint.ok_or(LinkError::MissingJoint)?;
-            if !joint.frees(side.number) {
+            if !joint.motions().contains(&side.number) {
+                let name = joint.name.clone();
                 return Err(match side.number {
-                    Number::Offset => LinkError::NoOffset(joint.name.clone()),
-                    _ => LinkError::NoAngle(joint.name.clone()),
+                    _ if joint.kind.swings() => LinkError::Ball(name),
+                    Number::Angle => LinkError::NoAngle(name),
+                    _ if joint.kind.slides_across() => LinkError::Across(name),
+                    _ => LinkError::NoOffset(name),
                 });
             }
             let applied = self.applied.iter().position(|j| j.id == side.joint);

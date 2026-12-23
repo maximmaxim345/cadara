@@ -4,7 +4,7 @@
 
 use assembly_module::assembly::{Assembly, AssemblyTransaction, InstanceChange};
 use assembly_module::flexible::{PlacedValue, Position};
-use assembly_module::joint::JointChange;
+use assembly_module::joint::{JointChange, JointKind};
 use assembly_module::number::Number;
 use assembly_module::AssemblyModule;
 use cadara_lib::harness::{Kinds, ShellHarness, WorkspaceHarness};
@@ -1809,6 +1809,36 @@ fn a_motion_link_that_fights_another_says_so_and_waits() {
     assert!(status.iter().any(|line| line.contains(says)), "{status:#?}");
     harness.msg("accept");
     assert_eq!(assembly(&harness).motion_links().len(), 1);
+    harness.msg("cancel");
+    assert_eq!(assembly(&harness).motion_links().len(), 1);
+}
+
+#[test]
+fn a_ball_is_refused_by_a_motion_link_with_the_reason() {
+    let reason = "Revolute 2 turns every way, so it can't be linked. Pick another joint.";
+    let mut harness = geared();
+    let set = |harness: &mut WorkspaceHarness, joint: usize, kind| {
+        let id = assembly(harness).joints()[joint].id;
+        let change = JointChange::SetKind(kind);
+        harness.change_assembly(AssemblyTransaction::EditJoint { id, change });
+    };
+    set(&mut harness, 1, JointKind::Ball);
+    let link = lines(&harness, "debug dump motion link:");
+    assert!(link[0].contains(reason), "{link:?}");
+    drag(&mut harness, [120.0, 0.0, 10.0], [100.0, 20.0, 10.0]);
+    harness.release();
+    assert_eq!(angles(&harness)[0], 30.0, "the other bar stays");
+
+    harness.msg("motionlink");
+    assert!(!harness.has_dialog(), "one motion is no two to link");
+    set(&mut harness, 0, JointKind::Cylindrical);
+
+    harness.msg("motionlink");
+    harness.msg("selectjoint:1");
+    harness.click_world([100.0, 20.0, 10.0]);
+    assert_eq!(harness.take_notices(), [reason, reason]);
+    harness.msg("accept");
+    assert!(harness.has_dialog(), "both joints are missing");
     harness.msg("cancel");
     assert_eq!(assembly(&harness).motion_links().len(), 1);
 }
