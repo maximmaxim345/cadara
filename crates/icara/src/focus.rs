@@ -29,7 +29,7 @@ mod stop;
 mod walk;
 
 pub(crate) use area::menu;
-pub use area::{accepting, alert, area, dropdown, field, part, said, unreachable};
+pub use area::{accepting, alert, area, dropdown, field, part, part_with_esc, said, unreachable};
 pub(crate) use area::{beside, EndOfTip, EndOfUnreachable, Tip, Unreachable};
 pub use root::{root, Root};
 pub use stop::{stop, Stop};
@@ -74,6 +74,8 @@ pub enum Part {
     /// What a workspace shows above the suggestion bar.
     Controls,
     Suggestions,
+    /// The card of a lesson in its corner.
+    Card,
     /// The buttons over the view and the notices.
     View,
     /// The tabs of the open documents.

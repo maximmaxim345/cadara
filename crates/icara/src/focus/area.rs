@@ -57,6 +57,29 @@ pub fn part<'a, Message: 'a>(
     area(content, Area::Part(part), key)
 }
 
+/// A [`part()`] that Esc closes with `on_esc` while the ring is in it.
+pub fn part_with_esc<'a, Message: Clone + 'a>(
+    content: impl Into<Element<'a, Message>>,
+    part: Part,
+    page: u64,
+    on_esc: Message,
+) -> Element<'a, Message> {
+    let answer = move |key: &Key, modifiers: Modifiers| {
+        let esc = *key == Key::Named(Named::Escape) && modifiers.is_empty();
+        let inside = || super::shown().is_some_and(|ring| ring.area == Area::Part(part));
+        (esc && inside()).then(|| Answer::Take(Some(on_esc.clone())))
+    };
+    Element::new(Marked {
+        content: content.into(),
+        bounds: Bounds::Area(AreaMark {
+            area: Area::Part(part),
+            key: crate::dialog::key_of(&(part, page)),
+            enter_accepts: false,
+        }),
+        on_key: Some(Box::new(answer)),
+    })
+}
+
 /// Marks `content` as a menu, whose keys `on_key` answers when none of its entries takes them.
 ///
 /// Tab sends `on_dismiss` and goes on in the page. Left and Right never reach it.

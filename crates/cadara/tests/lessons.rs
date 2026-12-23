@@ -1360,3 +1360,20 @@ fn a_selected_plane_hides_only_what_the_bar_offers_without_it() {
     player.press(crossing + iced::Vector::new(0.0, 25.0));
     assert_eq!(player.shell.deselected_actions(), ["Sketch"]);
 }
+
+#[test]
+fn the_card_is_reached_with_f6_and_hidden_with_esc() {
+    let _serial = serial();
+    let mut player = Player::started(DESKTOP);
+    let shell = &mut player.shell;
+    let mut seen = Vec::new();
+    while shell.ui_ring().as_deref() != Some("Close") {
+        assert!(seen.len() < 12, "F6 never reaches the card: {seen:?}");
+        shell.ui_key("F6");
+        seen.push(shell.ui_ring());
+    }
+    shell.ui_key("End");
+    assert_eq!(shell.ui_ring().as_deref(), Some("Skip"));
+    shell.ui_key("Escape");
+    assert_eq!(shell.lesson(), "hidden");
+}

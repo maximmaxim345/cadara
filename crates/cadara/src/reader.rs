@@ -206,7 +206,9 @@ impl Shown<'_> {
             Some(Area::Part(Part::Suggestions)) => (Role::Toolbar, Some("Suggestions")),
             Some(Area::Part(Part::View)) => (Role::Group, Some("View")),
             Some(Area::Part(Part::Tabs)) => (Role::TabList, Some("Documents")),
-            Some(Area::Part(Part::Panel(_)) | Area::Popover) | None => (Role::Group, None),
+            Some(Area::Part(Part::Panel(_) | Part::Card) | Area::Popover) | None => {
+                (Role::Group, None)
+            }
             Some(Area::Dialog | Area::Modal) => (Role::Dialog, None),
             Some(Area::Menu) => (Role::Menu, Some("Menu")),
         };

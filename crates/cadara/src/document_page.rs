@@ -275,6 +275,19 @@ impl App {
         icara::focus::part(content, part, page)
     }
 
+    /// The card of a lesson as a part of the page, which Esc closes with `on_esc`.
+    pub(crate) fn page_card<'a>(
+        &self,
+        card: impl Into<iced::Element<'a, Message>>,
+        on_esc: Option<Message>,
+    ) -> iced::Element<'a, Message> {
+        let Some(on_esc) = on_esc else {
+            return self.page_part(Part::Card, card);
+        };
+        let page = icara::dialog::key_of(&self.tab().map(|tab| tab.data));
+        icara::focus::part_with_esc(card, Part::Card, page, on_esc)
+    }
+
     /// The suggestion bar under the workspace's `controls`, as its own layer at the bottom of
     /// the free area, else for the floating buttons on Compact and Phone.
     fn suggestion_bar<'a>(
