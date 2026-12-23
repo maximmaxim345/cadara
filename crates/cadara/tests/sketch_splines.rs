@@ -334,3 +334,200 @@ fn tools_that_take_no_spline_say_so_at_the_bottom() {
         assert_eq!(splines(&part), [(4, false)], "{tool}");
     }
 }
+
+/// A spline with a used arm at its second point and the Dimension tool on.
+fn dimensioning(part: &mut WorkspaceHarness) {
+    spline(part, &WAVE);
+    enter(part);
+    part.msg("tool:select");
+    let on = on_curve(part);
+    click(part, on);
+    let (from, _) = arm_ends(part);
+    let to = from + iced::Vector::new(20.0, -30.0);
+    pull(part, from, to, 0);
+    // Off the curve, so the tool starts without the selection.
+    click(part, (2.0, 34.0));
+    part.msg("constraint:dimension");
+}
+
+/// Both ends of the arm at the second point on screen, the one toward the next point first.
+fn arm_ends(part: &WorkspaceHarness) -> (iced::Point, iced::Point) {
+    let sketch = sketch(part);
+    let (ahead, back) = sketch
+        .arm_ends(sketch.entities[0].0, 1)
+        .expect("every point has an arm");
+    (
+        part.sketch_on_screen(ahead.x, ahead.y),
+        part.sketch_on_screen(back.x, back.y),
+    )
+}
+
+/// How long the arm at the second point is toward the point before.
+fn back_length(part: &WorkspaceHarness) -> f64 {
+    let sketch = sketch(part);
+    let (id, entity) = &sketch.entities[0];
+    let SketchEntity::Spline { through, .. } = entity else {
+        panic!("the spline is drawn first");
+    };
+    let point = sketch
+        .point_position(through[1].point)
+        .expect("its points are stored");
+    let (_, back) = sketch.arm_ends(*id, 1).expect("every point has an arm");
+    back.distance(point)
+}
+
+/// The values of the dimensions on the other side of an arm.
+fn arm_lengths(part: &WorkspaceHarness) -> Vec<f64> {
+    let sketch = sketch(part);
+    let length = |(_, c): &(_, SketchConstraint)| match c {
+        SketchConstraint::ArmLength { value, .. } => Some(*value),
+        _ => None,
+    };
+    sketch.constraints.iter().filter_map(length).collect()
+}
+
+/// Picks the end of the arm toward the point before, places its value and types `text`.
+fn hold_back(part: &mut WorkspaceHarness, text: &str) {
+    let (_, back) = arm_ends(part);
+    part.wait(600);
+    part.move_to(back);
+    part.press();
+    part.release();
+    click(part, (2.0, 34.0));
+    part.msg(&format!("dimval:{text}"));
+    part.msg("dimcommit");
+}
+
+#[test]
+fn the_other_side_of_an_arm_takes_a_typed_length() {
+    let mut part = start();
+    dimensioning(&mut part);
+    let before = sketch(&part);
+    hold_back(&mut part, "6.5");
+    assert_eq!(arm_lengths(&part), [6.5]);
+    assert!((back_length(&part) - 6.5).abs() < 1e-9);
+    assert!(part.ui_text("6.5 mm").is_some(), "its value shows");
+
+    let held = sketch(&part);
+    for refused in ["0", "-3"] {
+        part.msg("dim:0");
+        part.msg(&format!("dimval:{refused}"));
+        assert!(part
+            .ui_text("Enter a length above 0, like 5 or 5 mm.")
+            .is_some());
+        part.msg("dimcommit");
+        assert_eq!(sketch(&part), held, "{refused} is refused");
+        part.key("Escape");
+    }
+
+    part.msg("undo");
+    assert_eq!(arm_lengths(&part), [0.0; 0]);
+    assert!((back_length(&part) - 6.5).abs() > 1e-3);
+    assert_eq!(sketch(&part).points, before.points);
+}
+
+#[test]
+fn a_parameter_drives_the_other_side_of_an_arm_and_delete_frees_it() {
+    let mut part = start();
+    part.msg("addparam:reach=5");
+    dimensioning(&mut part);
+    let used = back_length(&part);
+    hold_back(&mut part, "reach+2");
+    assert!((resolved_back(&part) - 7.0).abs() < 1e-9);
+    assert!(part.ui_text("fx: 7 mm").is_some(), "its value says so");
+
+    part.msg("tool:select");
+    delete_arm_length(&mut part);
+    assert_eq!(arm_lengths(&part), [0.0; 0]);
+    assert!(used > 0.0 && resolved_back(&part) > 0.0, "the arm stays");
+}
+
+/// Deletes the dimension on the other side of an arm.
+fn delete_arm_length(part: &mut WorkspaceHarness) {
+    let held = sketch(part)
+        .constraints
+        .iter()
+        .position(|(_, c)| matches!(c, SketchConstraint::ArmLength { .. }))
+        .expect("the other side is held");
+    part.msg(&format!("selcon:{held}"));
+    part.msg("delcon");
+}
+
+/// How long the other side of the arm at the second point is with the expressions of the step.
+fn resolved_back(part: &WorkspaceHarness) -> f64 {
+    let view = part.view();
+    let data = view
+        .open_data_by_id::<ModelingModule>(part.data())
+        .expect("the part is open");
+    let draft = data.session_data.draft.clone().expect("the sketch is open");
+    let step = data
+        .persistent
+        .resolve(&draft.item, &[])
+        .expect("the expressions evaluate");
+    let ModelingOperation::Sketch(sketch) = &step.operation else {
+        panic!("the draft is a sketch");
+    };
+    let SketchEntity::Spline { through, .. } = &sketch.entities[0].1 else {
+        panic!("the spline is drawn first");
+    };
+    through[1].back.expect("the arm is used")
+}
+
+/// How many degrees of freedom the sketch dialog says are left.
+fn freedom_left(part: &mut WorkspaceHarness) -> usize {
+    (2..40)
+        .find(|n| {
+            let line = format!("{n} degrees of freedom left");
+            part.ui_text(&line).is_some()
+        })
+        .expect("the dialog says how free the sketch is")
+}
+
+#[test]
+fn a_used_arm_counts_both_sides_and_marks_them_until_dimensions_hold_them() {
+    let mut part = start();
+    dimensioning(&mut part);
+    part.msg("tool:select");
+    part.msg("showfree");
+    let free = line_of(&part, "debug dump free:");
+    let (_, arms) = free.split_once(" arms=").expect("it lists the arms");
+    assert_eq!(arms.matches("Arm of Point 2").count(), 2, "{free}");
+    assert_eq!(arms.matches("other side").count(), 1, "{free}");
+    part.msg("showfree");
+    assert!(line_of(&part, "debug dump free:").ends_with(" arms=[]"));
+
+    let left = freedom_left(&mut part);
+    part.msg("constraint:dimension");
+    hold_back(&mut part, "6.5");
+    part.msg("tool:select");
+    assert_eq!(freedom_left(&mut part), left - 1);
+    delete_arm_length(&mut part);
+    assert_eq!(freedom_left(&mut part), left);
+}
+
+#[test]
+fn a_pull_on_a_held_side_leaves_its_length() {
+    let mut part = start();
+    dimensioning(&mut part);
+    hold_back(&mut part, "6.5");
+    part.msg("tool:select");
+    let on = on_curve(&part);
+    click(&mut part, on);
+    let (ahead, back) = arm_ends(&part);
+    let along = back + (back - ahead) * 0.8;
+    part.move_to(back);
+    part.wait(700);
+    part.press();
+    for step in 1..=10u8 {
+        part.wait(40);
+        part.move_to(back + (along - back) * (f32::from(step) / 10.0));
+    }
+    assert!(
+        part.dump().iter().any(|line| line.contains("locked=true")),
+        "the drag says so"
+    );
+    part.release();
+    let (_, after) = arm_ends(&part);
+    assert!(after.distance(back) < 0.1, "{after:?} is not {back:?}");
+    assert!((back_length(&part) - 6.5).abs() < 1e-9);
+}
