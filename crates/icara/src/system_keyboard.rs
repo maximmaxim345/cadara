@@ -300,6 +300,8 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SystemKeyboard<'_
                 viewport,
             );
         }
+        // The keyboard may still hold the text of the field before.
+        let mut opened = false;
         let edit = {
             let state = tree.state.downcast_mut::<State>();
             let Some(input) = input_state(&mut tree.children[0]) else {
@@ -313,6 +315,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SystemKeyboard<'_
                         return;
                     }
                     state.shown = Some((String::new(), 0..0));
+                    opened = true;
                 }
                 (Some(_), false) => {
                     with_keyboard(|k| k.hide());
@@ -372,7 +375,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SystemKeyboard<'_
         };
         let synced = (self.value.clone(), selection(input, &self.value));
         let state = tree.state.downcast_mut::<State>();
-        if state.shown.as_ref() != Some(&synced) {
+        if opened || state.shown.as_ref() != Some(&synced) {
             with_keyboard(|k| k.sync(&synced.0, synced.1.clone()));
             state.shown = Some(synced);
         }
