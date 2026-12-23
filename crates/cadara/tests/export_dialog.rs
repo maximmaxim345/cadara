@@ -843,10 +843,13 @@ fn a_long_file_name_leaves_stop_its_room() {
     let name = "Desk lamp left arm with both springs 2026-12-16 10-38.stl";
     let pipe = Pipe::named(&folder, name);
     export_into(&mut shell, &pipe);
-    let line = |shell: &ShellHarness| {
+    // The second it shows can change between the two reads.
+    let line = |shell: &ShellHarness| loop {
         let line = running_line(shell).unwrap();
         assert!(line.starts_with(&format!("Exporting {name}, ")), "{line}");
-        shell.text_bounds(&line).unwrap()
+        if let Some(bounds) = shell.text_bounds(&line) {
+            break bounds;
+        }
     };
     let (whole, stop) = (line(&shell), shell.text_bounds("Stop").unwrap());
     for page in ["", "home"] {
