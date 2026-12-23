@@ -506,6 +506,11 @@ impl Workspace for PartWorkspace {
         self.forget_hovered_rows();
     }
 
+    fn show_parameters(&mut self, cx: &mut Cx<'_>) {
+        cx.shared.params_collapsed = false;
+        cx.shared.params_opened = true;
+    }
+
     fn enter(&mut self, cx: &mut Cx<'_>) {
         if self.restore_pending {
             Self::restore_hidden(cx);

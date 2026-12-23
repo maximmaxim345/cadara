@@ -409,6 +409,7 @@ trait Dispatch {
     fn escape(&mut self, lend: Lend<'_>) -> bool;
     fn close_menu(&mut self) -> bool;
     fn side_panels_hidden(&mut self);
+    fn show_parameters(&mut self, lend: Lend<'_>);
     fn reads_only(&self, message: &WorkspaceMessage) -> bool;
     fn change_name(&self, show: Show<'_>, changes: &[project::Change]) -> Option<String>;
     fn enter(&mut self, lend: Lend<'_>);
@@ -493,6 +494,10 @@ impl<W: KindWorkspace> Dispatch for W {
 
     fn side_panels_hidden(&mut self) {
         Workspace::side_panels_hidden(self);
+    }
+
+    fn show_parameters(&mut self, mut lend: Lend<'_>) {
+        Workspace::show_parameters(self, &mut lend.context());
     }
 
     fn reads_only(&self, message: &WorkspaceMessage) -> bool {
@@ -733,6 +738,10 @@ impl WorkspaceState {
 
     pub fn side_panels_hidden(&mut self) {
         self.workspace.side_panels_hidden();
+    }
+
+    pub fn show_parameters(&mut self, lend: Lend<'_>) {
+        self.workspace.show_parameters(lend);
     }
 
     pub fn enter(&mut self, lend: Lend<'_>) {
