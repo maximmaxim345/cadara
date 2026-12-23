@@ -255,7 +255,10 @@ names the open point.
   is open point 17.
 - If the open branch changes while the review is open (an edit in another
   tab), the review updates its result and its items before it can be
-  accepted (open point 8).
+  accepted (open point 8). The source stays as it was taken. A choice stays
+  while its field has the same competing inputs, also when the value the
+  result uses changed, and is given back otherwise. Changes on other
+  branches, the source among them, leave the review as it is.
 - A merge changes only the branch it merges into. The source stays as it
   was and can go on and be merged again: the next merge brings what
   changed since, including Undo. A change the source undid since the last
@@ -322,13 +325,34 @@ names the open point.
     loop check).
   - A sketch solved again because both branches changed it, when the
     solve fails.
+- A number is one field however it was typed: 720 mm on one side and
+  `width / 2` on the other compete, and the item names both, "720 mm" and
+  "width / 2 = 360 mm". The kind of an extent (Blind, Symmetric, To face) is
+  a field of its own beside its depth. A setting reads as its dialog names
+  it, "Symmetric" or "Subtract", and an input no words fit, such as another
+  set of edges, reads "As on Tall".
+- The numbers of a placement are fields of their own. A drag stores all six,
+  and those it left alone compete for nothing: Leg dragged along X on Main
+  and along Y on Tall gives at most one item, for the number the later drag
+  put back to where its branch had it.
+- A sketch has fields for its dimensions, its plane and the offset of that,
+  the numbers of its patterns, the sides of a polygon and the diameter of a
+  circle without a dimension. Where a point lies is no field: a point
+  dragged on both branches gives no item.
+- An item the open branch had before the merge is not listed again. It
+  stays among those of section 7.
 - Selecting an item shows its document in the view, with the same camera
   across the three states, and selects the item's object where it exists.
   An object missing from a state says so in the tag ("Fillet 2 doesn't
   exist in Main before merge").
 - Choosing an input on an item updates `Result` at once. Choosing the
   input the merge already gave counts as a choice too, and settles the
-  item.
+  item. The list then holds what the result has open and what was chosen:
+  "Symmetric" chosen for an extent the merge left at All opens the item of
+  its depth, and All chosen closes that item, as the result has no depth. A
+  choice whose item another choice closes stays in the list when it was made
+  first, and is given back otherwise. A choice that can't be written says why
+  and changes nothing.
 - The footer: `Cancel` writes nothing and closes the review. `Merge`
   merges, and while items wait for a choice it reads `Merge, 1 left open`
   and merges the same way, leaving them open. What happens to items that

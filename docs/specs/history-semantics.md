@@ -350,6 +350,18 @@ entry the last write of a field counts. Old entries hold no writes, so an
 old write competes with no write, old or new (section 15, point 8). User state
 holds no writes.
 
+Some changes write several fields as a whole, also those their writer left
+alone: the placement of a part, of a Move step and of a reference image, the
+plane of a sketch with its offset, a sketch pattern and a polygon. A field
+written so competes for nothing when it stores what its writer had, which is
+the value of the newest write that was its input, else the one its object was
+made with. A number written so over an expression competes for nothing
+either, since the expression stays. One case is left: the write went over a
+change its writer had not seen, and the field still holds what it put back.
+Then the two compete, and the item names the write as put back. Alex drags
+Leg from X 0 to 10 mm while Robin drags it along Y. With Robin's drag later
+in the log X is 0 again, and one item for X offers 10 mm and 0 mm.
+
 Input. `w` was an input of `v` when `w` is effective on the branch of
 `v`'s session at the history of `v`. Holding another branch on disk is
 not using it: an edit on Main written while the writer held an unmerged
@@ -365,8 +377,9 @@ competing with `w`, only the newest counts.
 
 Pairs. Two writes of one field form a competing pair when each is a
 rival of the other and they store different values. Values compare as
-stored, so an expression and a literal that give the same number still
-compete. Two identical values never compete (1.1A): both entries stay
+stored, so an expression that reads a parameter and a literal that give the
+same number still compete, while 36 mm typed as text or dragged is one
+value. Two identical values never compete (1.1A): both entries stay
 in history, and undoing one leaves the other supplying the value.
 
 Settled. A pair is settled when an effective choice of that field names
@@ -409,6 +422,9 @@ So:
 - When one side of a pair is undone the pair is gone, and it comes back
   with Redo.
 - Keep never writes back a value that arrived while the review was open.
+- The choices of a merge review are written in the order they were made,
+  each once its item is open. A choice that changes which fields an object
+  has can open an item, whose choice comes after it.
 - A choice outlives the import it settled: once the import is undone, the
   choice is still a write of its value on the branch, and the value the
   import replaced does not come back.
@@ -1282,14 +1298,16 @@ Lost edits. Every edit that has no effect by these rules is a lost edit
 module names it (`{"step": id}`, `{"step": id, "sketch": id}`,
 `{"parameter": name}`, `{"before": id}` for the step it goes before, or the
 data itself), and the entry that removed it, or none when it was missing as
-the edit applied. They are sorted by entry, data and object.
+the edit applied. One missing as its creation was undone names the undone
+entry too. They are sorted by entry, data and object.
 
 - A deletion whose writer had seen the edit removes it without a lost edit,
   also when somebody else removed the same thing apart.
 - An Undo of what the edit was made on lists it only when somebody else
   undid it. Undone in the edit's own session, or by the same user after
-  seeing the edit, it was taken back and is not listed. So one writer alone
-  has no lost edits.
+  seeing the edit on the branch they undid it on, it was taken back and is
+  not listed. So one writer alone on one branch has no lost edits, and one
+  who edits a step on Tall and undoes it on Main has one after the merge.
 - An edit whose own entry also removes what it edits is not listed. A curve
   that goes with a point the same writer deletes later, a fillet that goes
   with a curve it trims, or a constraint that goes with its fillet, is not told
@@ -1403,13 +1421,20 @@ What the keys still decide:
   such expression.
 
 Derived conflicts: the review items of section 6 come from the fields a
-module declares (`FieldWrites`). The modeling module declares a sketch
-dimension's value, a step's settings one field per kind of change, a
-step's expression, name and suppression, the expression of each parameter
-and the units, so two of those set apart open an item, alike on every peer.
+module declares (`FieldWrites`). The modeling module declares each number of
+a step and each sketch dimension, typed as a number or as an expression, the
+plane of a sketch, its offset, the numbers of its patterns, the sides of its
+polygons and the radius of a circle without a dimension, a step's other
+settings one field per kind of change, its name and
+suppression, the expression of each parameter and the units. The assembly
+module declares each number of a placement or joint the same way, the other
+settings of both, the names of instances, joints and inline parts, and the
+parameters. Two of those set apart open an item, alike on every peer.
 A field is named as it is named now, so a parameter keeps its item through a
 rename, and a field of what is gone has none. Names given to bodies apart
-open no item, the higher key shows.
+open no item, the higher key shows. Where the points of a sketch lie is no
+field either: a point dragged apart opens no item, and the sketch is solved
+again.
 
 ## Open work
 
@@ -1422,12 +1447,10 @@ open no item, the higher key shows.
   copy yet, so a copy keeps its references where section 9 remaps them,
   and only the branch list is project wide. Each hook lands with the
   module that needs it.
-- Assemblies have no repair hooks and no field writes yet. Two offsets of one
-  joint set apart open no item, the higher key shows. An edit of a part or
-  joint the other side removed has no effect and is not listed. A value set
-  on a parameter the other side deleted or renamed adds it again when its key
-  is higher, and such a rename does not reach expressions typed apart, also
-  those of inline parts. A joint on a removed part shows its own error.
+- Assemblies have no repairs for the names of their parameters yet. A value
+  set on a parameter the other side deleted or renamed adds it again when its
+  key is higher, and such a rename does not reach expressions typed apart,
+  also those of inline parts. A joint on a removed part shows its own error.
 - An Assembly overrides a parameter of a placed part by its id. Two added
   apart under one name are one parameter with the id of the lower key, so an
   override by the other id is ignored and the instance builds with the part's
@@ -1439,6 +1462,11 @@ open no item, the higher key shows.
   though nobody deleted the curve. It is listed as a lost edit of the curve.
   The review of step 26 has to say that the curve is gone, not only that its
   edit is.
+- A step moved to two places in the tree apart opens no item. It stands
+  where the higher key put it.
+- A drag writes the whole placement, so of two drags along different axes
+  the higher key puts the other one back, which opens an item. Writing only
+  the numbers a drag moved would keep both, and changes the saved format.
 - A history row is a clock in `Project::create_view_at`, not the full key
   section 5 names, so a row at (14, B) also holds (14, C).
   `Project::read_only_at` takes the full key.

@@ -514,6 +514,14 @@ the file format.
   forks (`create_branch_at`) and lists the branches with their authors
   (`branches`), `duplicate.rs` writes the copy of a document, and
   `hooks.rs` holds the optional module hooks a review and a copy use.
+- `review.rs` derives the open items of a branch, the fields with competing
+  writes, and writes choices. `proposal.rs` works a merge out on read only
+  copies (`Project::propose_merge`): the open branch before it, the source
+  as taken and the result, on which the choices of the review apply at once.
+  Only `MergeProposal::accept` writes to the project, the merge as one entry
+  and one entry per choice. `merge_behind` finds the merge that brought an
+  item. All of it replays the project and belongs off the drawing thread. No
+  UI shows it yet.
 - `Project::history` (`history.rs`) describes every entry in log order:
   key, its own wall clock, user, branch, undo scope, kind, a label from the
   module's `undo_history_name` or the structural change, the data and
