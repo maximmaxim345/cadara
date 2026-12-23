@@ -946,3 +946,81 @@ fn a_generated_fallback_is_compared_by_its_key() {
     assert_eq!(compute("three", 1), "3", "the key is the same");
     assert_eq!(compute("three", 2), "5");
 }
+
+#[derive(Debug, Clone, PartialEq)]
+struct Kept(usize);
+#[node(Kept)]
+fn run(&self) -> usize {
+    self.0
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct NotKept(usize);
+#[node(NotKept -> !)]
+fn run(&self) -> usize {
+    self.0
+}
+
+#[test]
+fn a_node_returning_with_another_cache_policy_is_taken_as_new() -> Result<()> {
+    let mut cache = ComputationCache::new();
+    let mut compute = |kept: bool| -> Result<usize> {
+        let mut graph = ComputeGraph::new();
+        let source = if kept {
+            graph.add_node(Kept(5), "source".to_string())?.output()
+        } else {
+            graph.add_node(NotKept(5), "source".to_string())?.output()
+        };
+        let op = graph.add_node(OpNode::sum("policy"), "op".to_string())?;
+        graph.connect(source.clone(), op.input_a())?;
+        graph.connect(source, op.input_b())?;
+        let show = graph.add_node(TestNodeNumToString::new(), "show".to_string())?;
+        graph.connect(op.output(), show.input())?;
+        let shown = graph.compute_with(
+            show.output(),
+            &ComputationOptions::default(),
+            Some(&mut cache),
+        )?;
+        assert_eq!(shown, "10");
+        Ok(get_op_log().len())
+    };
+    let _ = get_op_log();
+    assert_eq!(compute(true)?, 1);
+    assert_eq!(compute(true)?, 0);
+    assert_eq!(compute(false)?, 1);
+    assert_eq!(compute(false)?, 0, "the node itself did not change");
+    assert_eq!(compute(true)?, 1);
+    assert_eq!(compute(true)?, 0);
+    Ok(())
+}
+
+#[test]
+fn a_node_returning_with_more_outputs_is_taken_as_new() -> Result<()> {
+    #[derive(Debug, Clone, PartialEq)]
+    struct Two;
+    #[node(Two -> (first, second))]
+    fn run(&self) -> (usize, usize) {
+        (5, 6)
+    }
+
+    let mut cache = ComputationCache::new();
+    let mut compute = |two: bool| -> Result<String> {
+        let mut graph = ComputeGraph::new();
+        let source = if two {
+            graph.add_node(Two, "source".to_string())?.output_second()
+        } else {
+            graph.add_node(Kept(5), "source".to_string())?.output()
+        };
+        let show = graph.add_node(TestNodeNumToString::new(), "show".to_string())?;
+        graph.connect(source, show.input())?;
+        Ok(graph.compute_with(
+            show.output(),
+            &ComputationOptions::default(),
+            Some(&mut cache),
+        )?)
+    };
+    assert_eq!(compute(false)?, "5");
+    assert_eq!(compute(true)?, "6");
+    assert_eq!(compute(false)?, "5");
+    Ok(())
+}

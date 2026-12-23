@@ -876,6 +876,8 @@ struct NodeCacheEntry {
     /// This allows for comparing the current node with a previously cached version
     /// to determine if recomputation is necessary.
     node: Box<dyn ExecutableNode>,
+    /// The type of each output, known also while the node fails.
+    output_types: Vec<TypeId>,
     /// A vector of `ComputedValue` instances, each representing an output of the node, or why
     /// the node failed.
     ///
@@ -1136,6 +1138,7 @@ fn store_result(
             node.handle.clone(),
             NodeCacheEntry {
                 node: node.node.clone(),
+                output_types: node.outputs.iter().map(|output| output.1).collect(),
                 result: result.map(|outputs| with_generations(outputs, generation)),
                 inputs,
                 runs: background::Runs::default(),
@@ -1151,11 +1154,10 @@ fn store_result(
         (Ok(last), Ok(outputs)) => {
             for (cache, output) in last.iter_mut().zip(outputs) {
                 let changed = match (&cache.value, &output) {
-                    (NodeOutput::Opaque(_any1), NodeOutput::Opaque(_any2)) => true,
                     (NodeOutput::Comparable(any1), NodeOutput::Comparable(any2)) => {
                         !any1.as_ref().partial_eq(any2.as_ref())
                     }
-                    (_, _) => panic!("This should not happen. Node changed its output type???"),
+                    _ => true,
                 };
                 if changed {
                     *generation += 1;
@@ -1595,8 +1597,14 @@ impl ComputeGraph {
         };
 
         if let Some(cache) = &mut cache {
-            // Discard all cached values of nodes that are no longer in the graph.
-            computed_results.retain(|node, _cache| self.nodes.iter().any(|n| n.handle == *node));
+            // Discard all cached values of nodes that are no longer in the graph. A node of the
+            // same name with other output types is another node.
+            computed_results.retain(|handle, entry| {
+                self.nodes.iter().any(|node| {
+                    node.handle == *handle
+                        && node.outputs.iter().map(|o| &o.1).eq(&entry.output_types)
+                })
+            });
             if let Some(context) = options.context {
                 cache.fallback_cache.retain(|t, _cache| {
                     context

@@ -233,3 +233,51 @@ fn a_landing_taken_by_another_output_reaches_this_one() {
     assert_eq!(compute(2, true), 21);
     assert_eq!(compute(2, false), 22);
 }
+
+#[test]
+fn a_background_node_returning_with_another_type_is_taken_as_new() {
+    #[derive(Debug, Clone, PartialEq)]
+    struct Word;
+    #[node(Word)]
+    fn run(&self) -> Background<String> {
+        Background::new(|| "word".to_string())
+    }
+    #[derive(Debug, Clone, PartialEq)]
+    struct Length;
+    #[node(Length)]
+    fn run(&self, text: &String) -> usize {
+        text.len()
+    }
+
+    for (value, landed) in [(1, false), (2, false), (2, true)] {
+        let (slow, queue, mut cache) = (
+            Slow(Arc::default()),
+            Arc::new(Queue::default()),
+            ComputationCache::new(),
+        );
+        compute(1, &slow, &queue, &mut cache);
+        compute(value, &slow, &queue, &mut cache);
+        if landed {
+            queue.run_all();
+        }
+
+        let mut graph = ComputeGraph::new();
+        let word = graph.add_node(Word, "slow".to_string()).unwrap();
+        let length = graph.add_node(Length, "length".to_string()).unwrap();
+        let show = graph
+            .add_node(TestNodeNumToString::new(), "show".to_string())
+            .unwrap();
+        graph.connect(word.output(), length.input_text()).unwrap();
+        graph.connect(length.output(), show.input()).unwrap();
+        let mut context = ComputationContext::new();
+        context.set_spawner(Arc::clone(&queue) as Arc<dyn Spawn>);
+        let options = ComputationOptions {
+            context: Some(&context),
+        };
+        let mut show = || graph.compute_with(show.output(), &options, Some(&mut cache));
+        assert_eq!(show().unwrap(), "4");
+        queue.run_all();
+        assert_eq!(show().unwrap(), "4");
+        assert!(!cache.pending(), "a new node has no output to stand in");
+    }
+}
