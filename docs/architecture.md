@@ -1262,7 +1262,9 @@ through the parts (`overlay_layer/ghosts.rs`).
   reports refusals), the write of a file made from what it holds
   (`rewrite`), lists, folders, moves, deletes and the Trash, blobs for
   attachments (`write_blob`, `request_blob` and `take_blobs`, `read_blob`),
-  and `poll_writes` and `busy` for writes that land later. Logs, the
+  and `poll_writes` and `busy` for writes that land later, with `unsettled`,
+  `set_aside`, `aside` and `drop_aside` for a log whose window goes away
+  before its write landed. Logs, the
   recovery file, thumbnails and `.library/state.json` are files to it.
   `DiskStore` (`fs/disk.rs`) writes the file system, `BrowserStore`
   (`fs/browser.rs`) a mirror in memory that `load` fills from IndexedDB and
@@ -1296,7 +1298,13 @@ through the parts (`overlay_layer/ghosts.rs`).
   - A write that lands later returns once issued, keeps `busy` true until
     it landed or failed, retries a failed write itself and reports the
     failure and the recovery through `poll_writes`. Nothing in the app
-    awaits a write.
+    awaits a write. `busy` also stays true until `take_changed` gave what
+    the write found.
+  - What `set_aside` keeps is there for other windows when it returns, and
+    follows its folder. `Autosave::leave` calls it while `unsettled` says
+    that a write may not land, `join_aside` takes it in, and `Autosave`
+    drops it once a log holding its edits landed. A store whose writes are
+    over when they return keeps the defaults, which do nothing.
   - `create_file` stores a file only while none is there, or one with the
     bytes the caller names as unusable, which it keeps first. Of several
     writers one stores and all get its bytes. A store whose writes land

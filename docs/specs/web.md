@@ -39,7 +39,9 @@ runs only in the desktop app" (`interference.md`).
 
 When the page hides, shows again or goes away (`visibilitychange`,
 `pagehide`, `web::hides`) the app writes what autosave holds and the shown
-camera at once (`App::save_now`, `saved-format.md` section 10).
+camera at once (`App::save_now`, `saved-format.md` section 10). A log that
+has not landed yet is also set aside in `localStorage`, and the next tab
+that opens or shows the project joins it.
 
 ## Upgrades and other tabs
 
@@ -49,7 +51,8 @@ camera at once (`App::save_now`, `saved-format.md` section 10).
   page has no way to show or export it yet, so the notice only says the old
   version is kept in this browser.
 - Two tabs saving one project keep both their edits: a tab whose write finds
-  the log another tab stored joins it (`saved-format.md` section 12). The
+  the log another tab stored joins it, also when the tab is closed before
+  it learns of that (`saved-format.md` sections 10 and 12). The
   check is on the markers the writes leave, so a log stored without one (a
   tab of a build from before this check, or a project made again at the
   same place from another file) is overwritten, and tabs of those builds
