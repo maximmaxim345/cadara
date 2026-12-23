@@ -529,6 +529,10 @@ inline bool Shape_meets(const Shape& a, const Shape& b) {
     return section.IsDone() && TopExp_Explorer(section.Shape(), TopAbs_VERTEX).More();
 }
 
+inline std::unique_ptr<Shape> Shape_without_hollows(const Shape& s) {
+    return std::make_unique<Shape>(s.without_hollows());
+}
+
 inline bool Shape_self_intersects(const Shape& s) {
     BOPAlgo_ArgumentAnalyzer analyzer;
     analyzer.SetShape1(s.shape);

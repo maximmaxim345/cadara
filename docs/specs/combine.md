@@ -85,10 +85,12 @@ and edge names (`naming.md`), the step dialogs (`steps.md`).
    larger radius, inner rounded edges get a smaller one.
 5. A slot in a tool gets narrower by twice the gap. One between flat faces
    that is no wider closes.
-6. The preview shows the cut with the gap, like the cut itself.
-7. Join and Intersect have no gap. A step switched from Cut to one of them
+6. A closed hollow inside a tool counts as full, so no loose piece of the
+   Target stays inside it. Without a gap such a piece stays.
+7. The preview shows the cut with the gap, like the cut itself.
+8. Join and Intersect have no gap. A step switched from Cut to one of them
    and back has the gap it had, but no longer an expression typed for it.
-8. A Gap is 0 or at least 0.001 mm: "Enter 0 for no gap, or a length from
+9. A Gap is 0 or at least 0.001 mm: "Enter 0 for no gap, or a length from
    0.001 mm up, like 0.2 mm."
 
 ### Tools that can't grow
@@ -102,8 +104,6 @@ dialog offers Pick again on Tools.
   gap works, for example when a round hole or an inner fillet of the tool is
   smaller than the gap. The app tries a half, a quarter and a tenth of the gap
   for about a second and names one only after the tool grew by it.
-- "The app can't grow a tool with a closed hollow inside. Set Gap to 0, or
-  open the hollow first."
 - "The app can't grow this tool. Set Gap to 0, or cut with a simpler body."
   when none of the smaller gaps works either.
 - "The app can't grow this tool by this gap. Try a smaller gap, or cut with a
@@ -122,8 +122,7 @@ What grows was measured on 83 made bodies and 61 bodies of saved projects:
   halved, with holes, pockets, bosses, fillets and chamfers, open shells,
   revolved profiles, lofts between alike profiles, round springs, simple
   sweeps, screws without a thread and simple imported parts.
-- These mostly don't: a closed hollow, holes and inner fillets smaller than
-  the gap, a round body met by another round one at the line where its face
+- These mostly don't: holes and inner fillets smaller than the gap, a round body met by another round one at the line where its face
   closes (two crossed rods), threads, a loft from a square to a circle, a
   sweep whose profile doesn't stand square to its path, and faces that meet
   at a few degrees without being tangent, above a gap of 0.1 mm.

@@ -670,8 +670,6 @@ pub enum CombineError {
     /// `works` is a smaller gap `tool` was seen to grow by.
     #[error("This gap is too large for the tool. A gap of {works} works.")]
     GapTooLarge { tool: Box<BodyId>, works: Length },
-    #[error("The app can't grow a tool with a closed hollow inside. Set Gap to 0, or open the hollow first.")]
-    GapHollow { tool: Box<BodyId> },
     #[error("The app can't grow this tool. Set Gap to 0, or cut with a simpler body.")]
     GapKernel { tool: Box<BodyId> },
     /// Like `GapKernel`, but the time ran out before every smaller gap was tried.
@@ -687,7 +685,6 @@ impl CombineError {
     pub const fn ungrown(&self) -> Option<&BodyId> {
         match self {
             Self::GapTooLarge { tool, .. }
-            | Self::GapHollow { tool }
             | Self::GapKernel { tool }
             | Self::GapUntried { tool } => Some(tool),
             _ => None,

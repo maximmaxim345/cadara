@@ -1,4 +1,4 @@
-use occara::geom::{Direction, Point, Vector};
+use occara::geom::{Direction, Point, Transformation, Vector};
 use occara::shape::{AddableToWire, Edge, Shape, ShapeHistory, Wire};
 use wasm_bindgen_test::*;
 
@@ -56,4 +56,24 @@ fn a_grown_cylinder_keeps_its_rims_sharp() {
     let expected = std::f64::consts::PI * 5.2 * 5.2 * 20.4;
     assert!((grown.volume() - expected).abs() < 1e-6);
     assert_eq!(grown.faces().count(), 3);
+}
+
+#[test]
+#[wasm_bindgen_test]
+fn a_solid_without_its_hollow_shares_the_outer_faces() {
+    wasm_libc::init();
+    let hollow = cuboid([4.0; 3])
+        .transform_op(&Transformation::translation(&Vector::new(3.0, 3.0, 3.0)))
+        .shape()
+        .unwrap();
+    let solid = cuboid([10.0; 3]).subtract(&hollow).unwrap();
+    assert!((solid.volume() - 936.0).abs() < 1e-9);
+    let filled = solid.without_hollows().unwrap();
+    assert!((filled.volume() - 1000.0).abs() < 1e-9);
+    assert_eq!(filled.faces().count(), 6);
+    assert!(filled.faces().all(|face| solid
+        .faces()
+        .any(|f| Shape::from_face(&f).is_same(&Shape::from_face(&face)))));
+    let open = cuboid([10.0; 3]);
+    assert!(open.without_hollows().unwrap().is_same(&open));
 }

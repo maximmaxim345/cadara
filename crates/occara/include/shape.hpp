@@ -117,6 +117,8 @@ struct Shape {
 
   Shape clone() const;
   Shape deep_copy() const;
+  // A solid as its outer shell alone, any other shape as it is.
+  Shape without_hollows() const;
 
   FilletBuilder fillet() const;
   ChamferBuilder chamfer() const;

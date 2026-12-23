@@ -1,7 +1,9 @@
 #include "shape.hpp"
 #include <BRepBuilderAPI_Copy.hxx>
+#include <BRepClass3d.hxx>
 #include <BRepLib.hxx>
 #include <BRepOffset_MakeOffset.hxx>
+#include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <NCollection_IndexedMap.hxx>
 #include <NCollection_List.hxx>
@@ -9,12 +11,27 @@
 #include <ShapeFix_ShapeTolerance.hxx>
 #include <TopExp.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
+#include <TopoDS.hxx>
 #include <algorithm>
 #include <memory>
 
 namespace occara::shape {
 
 namespace {
+using ShapeMap = NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>;
+
+ShapeMap subshapes(const TopoDS_Shape &shape, TopAbs_ShapeEnum kind) {
+  ShapeMap map;
+  TopExp::MapShapes(shape, kind, map);
+  return map;
+}
+
+// The only solid in `shape`, null when it holds none or more.
+TopoDS_Shape only_solid(const TopoDS_Shape &shape) {
+  const ShapeMap solids = subshapes(shape, TopAbs_SOLID);
+  return solids.Extent() == 1 ? solids(1) : TopoDS_Shape();
+}
+
 // A solid with all its faces moved out by the same distance, sharp edges staying sharp. Its history modifies each
 // face, edge and corner into the one it became.
 class SolidGrowth : public BRepBuilderAPI_MakeShape {
@@ -72,7 +89,7 @@ public:
 private:
   BRepBuilderAPI_Copy copy;
   BRepOffset_MakeOffset offset;
-  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> sources;
+  ShapeMap sources;
   NCollection_List<TopoDS_Shape> images;
 };
 } // namespace
@@ -81,6 +98,20 @@ ShapeOperation ShapeOperation::grow(const Shape &solid, double distance, bool cr
   ShapeOperation op;
   op.maker = std::make_unique<SolidGrowth>(solid.shape, distance, cross_all);
   return op;
+}
+
+Shape Shape::without_hollows() const {
+  const TopoDS_Shape solid = only_solid(shape);
+  if (solid.IsNull() || subshapes(solid, TopAbs_SHELL).Extent() < 2) {
+    return *this;
+  }
+  const TopoDS_Shell outer = BRepClass3d::OuterShell(TopoDS::Solid(solid));
+  if (outer.IsNull()) {
+    return *this;
+  }
+  TopoDS_Shape filled = solid.EmptyCopied();
+  BRep_Builder().Add(filled, outer);
+  return Shape{filled};
 }
 
 } // namespace occara::shape

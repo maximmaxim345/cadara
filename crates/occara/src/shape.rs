@@ -617,6 +617,13 @@ impl Shape {
         ShapeOperation::from(ffi::Shape_grow_op(&self.0, distance, cross_all))
     }
 
+    /// This solid with its closed hollows filled, any other shape as it is.
+    /// It shares the outer faces, `None` when the kernel fails.
+    #[must_use]
+    pub fn without_hollows(&self) -> Option<Self> {
+        logged(ffi::Shape_without_hollows(&self.0)).map(Self)
+    }
+
     /// This shape without `other` and `other` without this shape, cut from one
     /// intersection, `None` when either cut fails.
     #[must_use]

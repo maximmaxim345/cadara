@@ -213,7 +213,6 @@ impl PickField {
                 | CombineError::NothingLeft
                 | CombineError::NoCommonPart
                 | CombineError::GapTooLarge { .. }
-                | CombineError::GapHollow { .. }
                 | CombineError::GapKernel { .. }
                 | CombineError::GapUntried { .. },
             ) => Self::Tools,

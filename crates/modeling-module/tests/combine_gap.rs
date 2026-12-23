@@ -577,13 +577,36 @@ fn a_slot_narrower_than_twice_the_gap_closes() {
     assert!((taken - 20.8f64.powi(3)).abs() < 1e-6, "{taken}");
 }
 
+fn target_of(built: &BuiltModel) -> &Shape {
+    &built
+        .bodies
+        .iter()
+        .find(|b| b.label.as_deref() == Some("Target"))
+        .expect("the target stays")
+        .shape
+}
+
+#[test]
+fn a_closed_hollow_in_a_tool_counts_as_full() {
+    let hollow = cuboid([-10.0; 3], [10.0; 3])
+        .subtract(&cuboid([-5.0; 3], [5.0; 3]))
+        .unwrap();
+    for gap in [0.1, 0.4, 1.0] {
+        let (built, _, taken) = cut_out(&hollow, gap);
+        assert!(built.errors.is_empty(), "{gap}: {:?}", built.errors);
+        let expected = 2.0f64.mul_add(gap, 20.0).powi(3);
+        assert!((taken - expected).abs() < 1e-6, "{gap}: {taken}");
+        assert_eq!(target_of(&built).solids().len(), 1);
+    }
+    // Without a gap a piece of the target stays loose in the hollow, next to the rest and the tool, as before.
+    let (built, ..) = cut_out(&hollow, 0.0);
+    assert_eq!(built.shape.solids().len(), 3);
+}
+
 #[test]
 fn a_tool_that_can_not_grow_fails_the_cut_with_its_cause() {
     let drilled = cuboid([-10.0; 3], [10.0; 3])
         .subtract(&cylinder([0.0, 0.0, -11.0], &Direction::z(), 0.3, 22.0))
-        .unwrap();
-    let hollow = cuboid([-10.0; 3], [10.0; 3])
-        .subtract(&cuboid([-5.0; 3], [5.0; 3]))
         .unwrap();
     let crossed = cylinder([0.0, 0.0, -10.0], &Direction::z(), 5.0, 20.0)
         .fuse(&cylinder([-10.0, 0.0, 0.0], &Direction::x(), 3.0, 20.0))
@@ -608,8 +631,6 @@ fn a_tool_that_can_not_grow_fails_the_cut_with_its_cause() {
         "This gap is too large for the tool. A gap of 0.2 mm works."
     );
     assert!(cut_out(&drilled, 0.2).0.errors.is_empty());
-    let (error, tool) = failed(&hollow, 0.2);
-    assert_eq!(error, CombineError::GapHollow { tool });
     let (error, tool) = failed(&crossed, 0.2);
     assert_eq!(error, CombineError::GapKernel { tool });
 }

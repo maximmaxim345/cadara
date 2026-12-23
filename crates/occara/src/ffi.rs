@@ -598,6 +598,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Shape_is_closed_solid(shape: &Shape) -> Result<bool>;
         #[namespace = "occara::shape"]
+        fn Shape_without_hollows(shape: &Shape) -> Result<UniquePtr<Shape>>;
+        #[namespace = "occara::shape"]
         fn Shape_self_intersects(shape: &Shape) -> Result<bool>;
         #[namespace = "occara::shape"]
         fn Shape_meets(a: &Shape, b: &Shape) -> Result<bool>;

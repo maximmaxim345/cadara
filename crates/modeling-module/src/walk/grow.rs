@@ -22,8 +22,9 @@ const ONE_BEYOND_IN: usize = 4;
 const TRIALS: [f64; 3] = [0.5, 0.25, 0.1];
 
 /// `solid` with every face moved out by `distance` and its sharp edges still sharp, with the history from it.
-/// `None` when the kernel can't make it.
+/// Closed hollows count as full. `None` when the kernel can't make it.
 pub(super) fn grown(solid: &Shape, distance: f64) -> Option<(ShapeOperation, Shape)> {
+    let solid = solid.without_hollows()?;
     let flat = solid
         .faces()
         .all(|face| matches!(face.surface_type(), Some(SurfaceType::Plane { .. })));
@@ -34,7 +35,7 @@ pub(super) fn grown(solid: &Shape, distance: f64) -> Option<(ShapeOperation, Sha
         .find_map(|cross_all| {
             let growth = solid.grow_op(distance, cross_all);
             let made = growth.shape().ok()?;
-            is_grown(solid, &made, distance).then_some((growth, made))
+            is_grown(&solid, &made, distance).then_some((growth, made))
         })
 }
 
@@ -119,15 +120,6 @@ impl WalkState<'_> {
     /// Why `tool` can't grow by `gap`, which took `spent` to find out, with a smaller gap that works when one is found in time.
     pub(super) fn growth_error(&mut self, tool: &Body, gap: f64, spent: Duration) -> CombineError {
         let id = Box::new(tool.id.clone());
-        let shells = tool
-            .shape
-            .solids()
-            .iter()
-            .map(|s| s.children().len())
-            .sum::<usize>();
-        if shells > 1 {
-            return CombineError::GapHollow { tool: id };
-        }
         let sources = self.sources;
         let started = sources.now();
         let budget = self.diagnosis_left;
