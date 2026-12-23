@@ -1,7 +1,6 @@
 //! Dragging an assembly part along the motion its joints leave it.
 
 use glam::Vec3;
-use modeling_module::topo::name::NameTag;
 use nalgebra::{Isometry3, UnitQuaternion};
 use uuid::Uuid;
 
@@ -85,7 +84,8 @@ pub enum PartMotion {
 /// A part drag in progress.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PartDrag {
-    pub instance: Uuid,
+    /// The instances from the one the model places down to the dragged part.
+    pub path: Vec<Uuid>,
     pub motion: PartMotion,
     grab: Vec3,
     press: Ray,
@@ -184,10 +184,10 @@ fn steepened(ray: &Ray, into: Vec3) -> Ray {
 }
 
 impl PartDrag {
-    /// A drag of `instance` grabbed at the world point `grab` under `cursor`.
+    /// A drag of the part at `path` grabbed at the world point `grab` under `cursor`.
     #[must_use]
     pub fn new(
-        instance: Uuid,
+        path: Vec<Uuid>,
         motion: PartMotion,
         grab: Vec3,
         camera: &Camera,
@@ -205,7 +205,7 @@ impl PartDrag {
             PartMotion::Free { .. } | PartMotion::Linkage { .. } => (0.0, 0.0, [0.0; 2]),
         };
         Self {
-            instance,
+            path,
             motion,
             grab,
             press: screen_ray(camera, cursor, bounds),
@@ -474,7 +474,8 @@ impl PartDrag {
     }
 }
 
-/// Starts a part drag when the press at the cursor lands on a part the application lets move.
+/// Starts a part drag when the press at the cursor lands on a part the application lets move,
+/// the innermost such one of a part inside others.
 pub(super) fn grab_part(
     state: &mut ModelingViewportState,
     mesh: &RichMesh,
@@ -489,19 +490,17 @@ pub(super) fn grab_part(
     let Some(hit) = face_hit(mesh, &ray, state.clip(mesh)) else {
         return false;
     };
-    let instance = hit.name.step;
-    let motion = state
-        .inbox
-        .part_motions
-        .iter()
-        .find(|(id, _)| hit.name.tag == NameTag::Inserted && *id == instance)
-        .map(|(_, motion)| *motion);
-    let Some(motion) = motion else {
+    let pressed: Vec<Uuid> = hit.name.instances().collect();
+    let innermost = (state.inbox.part_motions.iter())
+        .filter(|(path, _)| pressed.starts_with(path))
+        .max_by_key(|(path, _)| path.len())
+        .cloned();
+    let Some((path, motion)) = innermost else {
         return false;
     };
     let grab = ray.origin + ray.dir * hit.t;
     state.tools.part_drag = Some(PartDrag::new(
-        instance,
+        path,
         motion,
         grab,
         &state.view.camera,

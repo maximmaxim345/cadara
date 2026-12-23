@@ -5,6 +5,7 @@ use crate::dialogs::{edit_placement, evaluate, Batch, Number, UNITS};
 use crate::export::ExportMessage;
 use crate::joints::SnapField;
 use crate::panels::RowTarget;
+use crate::positions::PositionMessage;
 use crate::{AssemblyWorkspace, Cx, Shared, ViewCx};
 use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
 use assembly_module::joint::{JointAxis, JointKind};
@@ -125,6 +126,7 @@ pub enum DraftMessage {
     /// Enter in the field of a part parameter: keeps a typed value, else accepts the dialog.
     SubmitOverride(Uuid),
     ResetOverride(Uuid),
+    Position(PositionMessage),
 }
 
 #[derive(Debug, Clone)]
@@ -137,6 +139,10 @@ pub enum RowMessage {
     Move(Uuid),
     /// Opens the dialog setting the instance's part parameters.
     Parameters(Uuid),
+    /// Makes the instance's joints move for this instance alone, or puts them back as in its document.
+    ToggleFlexible(Uuid),
+    /// Opens the dialog setting where the joints of a flexible instance stand.
+    Positions(Uuid),
     ToggleGround(Uuid),
     ToggleHidden(Uuid),
     Delete(Uuid),
@@ -501,6 +507,7 @@ impl AssemblyWorkspace {
                 self.accept_draft(cx);
             }
             DraftMessage::ResetOverride(id) => self.reset_override(cx, id),
+            DraftMessage::Position(message) => return self.update_positions(cx, message),
         }
         iced::Task::none()
     }

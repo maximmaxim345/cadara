@@ -109,6 +109,15 @@ Builds on: the CRDT log of the `project` crate, attachments
     axis. Older args and drafts read unchanged.
   - 5, only the Assembly module: Ball joints with their tilt and its limit.
     Older args and drafts read unchanged.
+  - 6, only the Assembly module: `Instance::flexible`, left out of the file
+    for a rigid instance, and the changes `SetFlexible`, on or off, and
+    `SetPosition`, one number of one joint. An instance saved
+    without it is rigid, as before. `Snap::turned`, how the frame of a
+    joint's snap is turned against the one its geometry gives, left out
+    while nothing is. `Make flexible` and `Make rigid` write it
+    (`assembly.md` section 12) with the changes `SetFirst` and `SetSecond`,
+    computed beforehand, so replaying asks the kernel nothing. Older
+    args and drafts read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -567,7 +576,8 @@ message:
   joints close a loop, three that have to be solved (`four-bar`,
   `slider-crank` and, solved together, `four-bar-together`), one that
   already holds (`door-on-two-hinges`) and one that can't hold
-  (`joint-conflict`), all in
+  (`joint-conflict`), and a door assembly placed shut and, flexible, open in a
+  kitchen that is placed flexible itself (`flexible-door`), all in
   `tests/data/baselines/`, read
   as Import reads them and build every step of every part (error, warnings,
   bodies, solids, faces, edges, vertices, volume, bounds) and every

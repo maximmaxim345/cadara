@@ -83,7 +83,7 @@ fn baseline(name: &str) -> Vec<u8> {
 fn a_new_project_holds_both_modules_at_their_current_versions() {
     let modules = modules_of(&saved_project());
     assert_eq!(modules[ModelingModule::uuid().to_string()], 2);
-    assert_eq!(modules[AssemblyModule::uuid().to_string()], 5);
+    assert_eq!(modules[AssemblyModule::uuid().to_string()], 6);
 }
 
 #[test]
@@ -108,5 +108,5 @@ fn a_project_saved_at_version_1_opens_and_saves_at_the_current_versions() {
     project.create_view(&reg).expect("it replays");
     let resaved = project.to_bytes(&reg).expect("it saves");
     assert_eq!(modules_of(&resaved)[&modeling], 2);
-    assert_eq!(modules_of(&resaved)[&assembly], 5);
+    assert_eq!(modules_of(&resaved)[&assembly], 6);
 }

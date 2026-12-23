@@ -43,7 +43,7 @@ impl Kind for PartKind {
                     .ok_or(SourceError::Missing)?;
                 &placed
             }
-            _ => cx.overrides,
+            _ => cx.with.overrides,
         };
         let overridden = matches!(
             cx.build,

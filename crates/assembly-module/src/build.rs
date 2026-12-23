@@ -1,17 +1,17 @@
 //! Building an assembly: its instances placed and its joints solved.
 
 use crate::assembly::{Assembly, Instance, InstanceTarget};
+use crate::flexible::PlacedWith;
 use crate::freedom::Freedom;
 use crate::held::HeldNumber;
 use crate::joint::{Joint, JointAxis, JointKind, JointLimits, Limits, Snap};
 use crate::joint_solver::{self, JointConstraint};
-use crate::linkage::{Before, JointValue, Jointed};
+use crate::linkage::{Before, Bodies, JointValue, Jointed};
 use crate::number::{axis_index, Expressions, Number, Numbered};
 use crate::session::{splice, AssemblySession, DraftItem, ShownSession};
 use crate::swing::{BallTurn, Swing};
 use crate::together::{self, Failure};
 use modeling_module::body::BodyId;
-use modeling_module::expression::ParameterOverrides;
 use modeling_module::occurrence::{isometry, joined_names, Occurrence};
 use modeling_module::persistent_data::{BuiltModel, Derived};
 use modeling_module::placement::Placement;
@@ -29,15 +29,17 @@ use uuid::Uuid;
 
 /// Builds the sources of an assembly's instances.
 pub trait Sources {
-    /// The model of `data` built to its end with `overrides`, ignoring its session.
+    /// The model of `data` built to its end as an instance places it, ignoring its session.
     ///
     /// # Errors
     /// Returns [`SourceError`] when `data` can't be placed in the assembly being built.
-    fn built(
-        &self,
-        data: DataId,
-        overrides: &ParameterOverrides,
-    ) -> Result<Arc<BuiltModel>, SourceError>;
+    fn built(&self, data: DataId, with: PlacedWith<'_>) -> Result<Arc<BuiltModel>, SourceError>;
+
+    /// The assembly [`Self::built`] made the model of, `None` for a part.
+    fn assembly(&self, data: DataId, with: PlacedWith<'_>) -> Option<Arc<BuiltAssembly>> {
+        let _ = (data, with);
+        None
+    }
 }
 
 /// Why an instance places nothing.
@@ -79,8 +81,11 @@ pub struct BuiltAssembly {
     /// The placed instances as one compound, `occurrences` holding each instance.
     pub model: Arc<BuiltModel>,
     pub instance_errors: Vec<(Uuid, SourceError)>,
-    /// Instances whose part fails at a step only with their overrides, each with that step.
+    /// Instances whose source fails only with the values they set, each with the step that does.
     pub override_failures: Vec<(Uuid, Uuid)>,
+    /// The joints that hold in their document but not at the positions of a flexible instance,
+    /// each with the instances from that one down to the assembly holding the joint.
+    pub position_failures: Vec<(Vec<Uuid>, Uuid)>,
     pub joint_errors: Vec<(Uuid, JointError)>,
     /// Joints with a snap found by its position instead of its name, which may be the wrong one, each with that snap's index.
     pub joint_warnings: Vec<(Uuid, usize)>,
@@ -95,6 +100,8 @@ pub struct BuiltAssembly {
     pub(crate) joined: HashMap<Uuid, Uuid>,
     /// The applied joints in the order of `joint_moves`.
     pub(crate) applied: Vec<AppliedJoint>,
+    /// The flexible instances, each with its source as it places it.
+    flexible: Vec<(Uuid, Arc<Self>)>,
     /// How far each instance can move, found when a view first asks.
     pub(crate) freedoms: OnceLock<HashMap<Uuid, Freedom>>,
     /// The numbers the other joints hold off their expression, found when a view first asks.
@@ -263,6 +270,7 @@ pub struct WrittenAssembly {
     model: ModelIndex,
     instance_errors: Vec<(Uuid, SourceError)>,
     override_failures: Vec<(Uuid, Uuid)>,
+    position_failures: Vec<(Vec<Uuid>, Uuid)>,
     joint_errors: Vec<(Uuid, JointError)>,
     joint_warnings: Vec<(Uuid, usize)>,
     input_errors: Vec<(Uuid, InputError)>,
@@ -270,9 +278,17 @@ pub struct WrittenAssembly {
     seated: Vec<Uuid>,
     joined: Vec<(Uuid, Uuid)>,
     applied: Vec<AppliedJoint>,
+    flexible: Vec<(Uuid, Self)>,
 }
 
 impl BuiltAssembly {
+    /// The assembly the flexible `instance` places, in that assembly's own coordinates.
+    #[must_use]
+    pub fn inside(&self, instance: Uuid) -> Option<&Arc<Self>> {
+        let (_, inner) = self.flexible.iter().find(|(id, _)| *id == instance)?;
+        Some(inner)
+    }
+
     /// Writes the model into `writer` and keeps the rest for the message's content.
     #[must_use]
     pub fn write(&self, writer: &mut Writer) -> WrittenAssembly {
@@ -280,6 +296,7 @@ impl BuiltAssembly {
             model: writer.model(&self.model),
             instance_errors: self.instance_errors.clone(),
             override_failures: self.override_failures.clone(),
+            position_failures: self.position_failures.clone(),
             joint_errors: self.joint_errors.clone(),
             joint_warnings: self.joint_warnings.clone(),
             input_errors: self.input_errors.clone(),
@@ -287,6 +304,9 @@ impl BuiltAssembly {
             seated: self.seated.clone(),
             joined: self.joined.iter().map(|(a, b)| (*a, *b)).collect(),
             applied: self.applied.clone(),
+            flexible: (self.flexible.iter())
+                .map(|(id, inner)| (*id, inner.write(writer)))
+                .collect(),
         }
     }
 }
@@ -299,6 +319,7 @@ impl WrittenAssembly {
             model: Arc::clone(reader.model(self.model)?),
             instance_errors: self.instance_errors,
             override_failures: self.override_failures,
+            position_failures: self.position_failures,
             joint_errors: self.joint_errors,
             joint_warnings: self.joint_warnings,
             input_errors: self.input_errors,
@@ -306,6 +327,9 @@ impl WrittenAssembly {
             seated: self.seated,
             joined: self.joined.into_iter().collect(),
             applied: self.applied,
+            flexible: (self.flexible.into_iter())
+                .map(|(id, inner)| Some((id, Arc::new(inner.read(reader)?))))
+                .collect::<Option<_>>()?,
             freedoms: OnceLock::new(),
             held: OnceLock::new(),
         })
@@ -362,6 +386,13 @@ impl Assembly {
                 .map(|before| before.resolved(self.parameters()).0.set_to());
             }
         }
+        let mut built = self.joined(&state, joints);
+        built.name_conflicts();
+        built.into_built(session.map(|s| s.hidden))
+    }
+
+    /// `state` with all `joints` applied to its parts.
+    fn joined(&self, state: &BuildState, mut joints: Vec<Joint>) -> BuildState {
         let joined = |joints: &[Joint]| {
             let mut state = state.clone();
             for joint in joints {
@@ -371,18 +402,62 @@ impl Assembly {
             }
             state
         };
-        let mut built = joined(&joints);
+        let built = joined(&joints);
         // Only the state that is shown searches what its joints conflict with.
         if let Some(edited) = state.edited.filter(|edited| built.others_open(*edited) > 0) {
             // The joint being edited counts as the last, so an edit is to blame, not what it breaks.
             joints.sort_by_key(|joint| joint.id == edited);
             let blamed = joined(&joints);
             if blamed.others_open(edited) < built.others_open(edited) {
-                built = blamed;
+                return blamed;
             }
         }
-        built.name_conflicts();
-        built.into_built(session.map(|s| s.hidden))
+        built
+    }
+
+    /// Where `edited` and the other joints of its loops stand once it replaces the joint with its
+    /// id, as the Joint dialog shows it: `edited` keeps its values as near as its loops let it and
+    /// the others follow. All joints are solved together, also in an assembly saved without that.
+    /// The parts come from `built`, a build of this assembly with any joint values. Empty when
+    /// `edited` fails.
+    #[must_use]
+    pub fn settled(&self, edited: &Joint, built: &BuiltModel) -> Vec<JointValue> {
+        let mut state = BuildState {
+            together: true,
+            edited: Some(edited.id),
+            unedited: (self.joint(edited.id))
+                .map(|before| before.resolved(self.parameters()).0.set_to()),
+            ..BuildState::default()
+        };
+        for instance in self.instances() {
+            let part = built.occurrences.iter().find(|o| o.id == instance.id);
+            let (resolved, _) = instance.resolved(self.parameters());
+            state.occurrences.extend(part.map(|part| Occurrence {
+                placement: isometry(&resolved.placement),
+                ..part.clone()
+            }));
+        }
+        let placed = state.occurrences.iter();
+        state.placements = placed.map(|o| (o.id, o.placement)).collect();
+        let mut joints = self.joints().to_vec();
+        splice(&mut joints, edited, |j| j.id);
+        let mut state = self.joined(&state, joints);
+        state.joint_moves = state.jointed().hung();
+        let bodies = Bodies::of(state.jointed());
+        let Some(own) = state.applied.iter().position(|j| j.id == edited.id) else {
+            return Vec::new();
+        };
+        let loops = bodies.loops.iter().find(|l| l.has(own));
+        (state.applied.iter().enumerate())
+            .filter(|(index, _)| *index == own || loops.is_some_and(|l| l.has(*index)))
+            .map(|(_, joint)| {
+                if bodies.stands_as_stored(joint) {
+                    JointValue::of(joint.id, joint.stored())
+                } else {
+                    bodies.value(joint)
+                }
+            })
+            .collect()
     }
 }
 
@@ -471,14 +546,34 @@ fn override_failure(
     if instance.overrides.is_empty() || built.errors.is_empty() {
         return None;
     }
-    let own = sources
-        .built(instance.source, &ParameterOverrides::new())
-        .ok()?;
+    let own = sources.built(instance.source, PlacedWith::NOTHING).ok()?;
     built
         .errors
         .iter()
         .find(|e| own.errors.iter().all(|o| o.step != e.step))
         .map(|e| e.step)
+}
+
+/// The joints of the flexible `instance`'s assembly, and of flexible ones farther down, that hold
+/// in its document but not in `inner`, see [`BuiltAssembly::position_failures`].
+fn position_failures(
+    instance: &Instance,
+    inner: &BuiltAssembly,
+    sources: &dyn Sources,
+) -> Vec<(Vec<Uuid>, Uuid)> {
+    if inner.joint_errors.is_empty() && inner.position_failures.is_empty() {
+        return Vec::new();
+    }
+    let Some(own) = sources.assembly(instance.source, PlacedWith::NOTHING) else {
+        return Vec::new();
+    };
+    let here = (inner.joint_errors.iter())
+        .filter(|(joint, _)| own.joint_errors.iter().all(|(failed, _)| failed != joint))
+        .map(|(joint, _)| (vec![instance.id], *joint));
+    let farther = (inner.position_failures.iter())
+        .filter(|failure| !own.position_failures.contains(failure))
+        .map(|(path, joint)| ([&[instance.id], &path[..]].concat(), *joint));
+    here.chain(farther).collect()
 }
 
 #[derive(Clone, Default)]
@@ -503,11 +598,13 @@ struct BuildState {
     seated: Vec<Uuid>,
     instance_errors: Vec<(Uuid, SourceError)>,
     override_failures: Vec<(Uuid, Uuid)>,
+    position_failures: Vec<(Vec<Uuid>, Uuid)>,
     joint_errors: Vec<(Uuid, JointError)>,
     /// The joints that closed no loop, as places in `joint_errors`, whose cause isn't found yet.
     open: Vec<(usize, LoopParts)>,
     joint_warnings: Vec<(Uuid, usize)>,
     input_errors: Vec<(Uuid, InputError)>,
+    flexible: Vec<(Uuid, Arc<BuiltAssembly>)>,
 }
 
 /// Two groups of parts with their joints, or one, whose last joint closes a loop.
@@ -590,7 +687,7 @@ impl LoopParts {
 
 impl BuildState {
     fn place(&mut self, instance: &Instance, sources: &dyn Sources) {
-        let built = sources.built(instance.source, &instance.overrides);
+        let built = sources.built(instance.source, instance.placed_with());
         if let Some(step) = built
             .as_ref()
             .ok()
@@ -603,13 +700,26 @@ impl BuildState {
             Ok(source) if source.shape.faces().next().is_none() => {
                 self.instance_errors.push((instance.id, SourceError::Empty));
             }
-            Ok(source) => self.occurrences.push(Occurrence {
-                id: instance.id,
-                source,
-                placement: isometry(&instance.placement),
-                grounded: instance.grounded,
-                shown: false,
-            }),
+            Ok(source) => {
+                let mut document = None;
+                if instance.flexible.is_some() {
+                    let as_document = sources.built(instance.source, PlacedWith::NOTHING);
+                    document = Some(as_document.unwrap_or_else(|_| Arc::clone(&source)));
+                    if let Some(inner) = sources.assembly(instance.source, instance.placed_with()) {
+                        self.position_failures
+                            .extend(position_failures(instance, &inner, sources));
+                        self.flexible.push((instance.id, inner));
+                    }
+                }
+                self.occurrences.push(Occurrence {
+                    id: instance.id,
+                    source,
+                    placement: isometry(&instance.placement),
+                    grounded: instance.grounded,
+                    shown: false,
+                    document,
+                });
+            }
             Err(e) => self.instance_errors.push((instance.id, e)),
         }
     }
@@ -643,7 +753,7 @@ impl BuildState {
         let occurrence = self
             .occurrence(snap.instance)
             .ok_or(JointError::MissingPart)?;
-        Ok(occurrence.frame_at(&snap.at, snap.on.as_ref(), snap.face_normal())?)
+        Ok(snap.frame_on(occurrence)?)
     }
 
     /// Whether a reference of `snap` resolves by its fingerprint to another subshape than its
@@ -655,7 +765,8 @@ impl BuildState {
                 .references()
                 .into_iter()
                 .chain(snap.on.as_ref())
-                .any(|r| names.found_by_fingerprint(r) || names.repaired_by_neighbors(r))
+                .map(|r| o.placed_reference(r))
+                .any(|r| names.found_by_fingerprint(&r) || names.repaired_by_neighbors(&r))
         })
     }
 
@@ -954,6 +1065,7 @@ impl BuildState {
             }),
             instance_errors: self.instance_errors,
             override_failures: self.override_failures,
+            position_failures: self.position_failures,
             joint_errors: self.joint_errors,
             joint_warnings: self.joint_warnings,
             input_errors: self.input_errors,
@@ -961,6 +1073,7 @@ impl BuildState {
             seated: self.seated,
             joined: self.joined,
             applied,
+            flexible: self.flexible,
             freedoms: OnceLock::new(),
             held: OnceLock::new(),
         }

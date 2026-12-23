@@ -21,6 +21,67 @@ pub struct Occurrence {
     pub grounded: bool,
     /// Whether the shape of the model placing it holds it, false while hidden or when the kernel can't place it.
     pub shown: bool,
+    /// The source as its own document has it for a flexible instance, whose joint values may move
+    /// parts of it, else `None`. A stored reference holds the position its subshape has there.
+    pub document: Option<Arc<BuiltModel>>,
+}
+
+/// The fingerprint of the subshape `name`, which lies at `fingerprint` in the placed assembly
+/// `from`, where the assembly `to` with the same instances has it.
+fn reposed(
+    name: &TopoName,
+    fingerprint: Fingerprint,
+    from: &BuiltModel,
+    to: &BuiltModel,
+) -> Fingerprint {
+    let placed = |model: &'_ BuiltModel| {
+        let part = model.occurrences.iter().find(|o| o.id == name.step)?;
+        Some((part.placement, Arc::clone(&part.source)))
+    };
+    let (Some(inner), NameTag::Inserted) = (name.parents.first(), &name.tag) else {
+        return fingerprint;
+    };
+    let (Some((there, from)), Some((here, to))) = (placed(from), placed(to)) else {
+        return fingerprint;
+    };
+    if there == here && Arc::ptr_eq(&from, &to) {
+        return fingerprint;
+    }
+    let own = fingerprint.transformed(&there.inverse());
+    reposed(inner, own, &from, &to).transformed(&here)
+}
+
+/// Where the part holding the subshape `name` lies in `model`, inside all assemblies placed in it.
+fn part_placement(name: &TopoName, model: &BuiltModel) -> Isometry3<f64> {
+    let NameTag::Inserted = name.tag else {
+        return Isometry3::identity();
+    };
+    let placed = model.occurrences.iter().find(|o| o.id == name.step);
+    placed
+        .zip(name.parents.first())
+        .map_or_else(Isometry3::identity, |(placed, inner)| {
+            placed.placement * part_placement(inner, &placed.source)
+        })
+}
+
+/// The frame at `at` in `model`, `on_part` with what the geometry leaves open read from the axes
+/// of the part it lies on instead of those of the model.
+fn frame_in(
+    model: &BuiltModel,
+    at: &SnapGeometry,
+    on: Option<&TopoRef>,
+    normal: FaceNormal,
+    on_part: bool,
+) -> Result<Isometry3<f64>, SnapError> {
+    let frame = frame_at(&model.names, &model.shape, at, on, normal)?;
+    let references = at.references();
+    let name = (references.first().filter(|_| on_part))
+        .and_then(|reference| model.names.resolve_single(reference))
+        .and_then(|lies| model.names.name_of(lies));
+    Ok(name.map_or(frame, |name| {
+        let part = part_placement(name, model);
+        part * at.frame_on_part(part.inv_mul(&frame))
+    }))
 }
 
 /// Rotations about the X, Y and Z axes through the origin, then the translation.
@@ -77,8 +138,29 @@ pub fn joined_names(placed: &[NameRegistry]) -> NameRegistry {
 }
 
 impl Occurrence {
-    /// The frame at `at` on the source model, placed. `on` is the face an
+    /// `reference` into the source as an instance stores it.
+    #[must_use]
+    pub fn stored_reference(&self, reference: &TopoRef) -> TopoRef {
+        let mut stored = reference.clone();
+        if let Some(document) = &self.document {
+            stored.fingerprint = reposed(&stored.name, stored.fingerprint, &self.source, document);
+        }
+        stored
+    }
+
+    /// The stored `reference` where its subshape lies in the source.
+    #[must_use]
+    pub fn placed_reference(&self, reference: &TopoRef) -> TopoRef {
+        let mut placed = reference.clone();
+        if let Some(document) = &self.document {
+            placed.fingerprint = reposed(&placed.name, placed.fingerprint, document, &self.source);
+        }
+        placed
+    }
+
+    /// The frame at the stored `at` on the source model, placed. `on` is the face an
     /// edge, vertex or circle snap was picked from, and `normal` the normal its planar faces read.
+    /// In a flexible instance it is fixed to the part `at` lies on, whatever moves that part.
     ///
     /// # Errors
     /// Returns the [`SnapError`] of geometry that is gone from the source.
@@ -88,7 +170,26 @@ impl Occurrence {
         on: Option<&TopoRef>,
         normal: FaceNormal,
     ) -> Result<Isometry3<f64>, SnapError> {
-        Ok(self.placement * frame_at(&self.source.names, &self.source.shape, at, on, normal)?)
+        let at = at.map(|r| self.placed_reference(r));
+        let on = on.map(|r| self.placed_reference(r));
+        let flexible = self.document.is_some();
+        Ok(self.placement * frame_in(&self.source, &at, on.as_ref(), normal, flexible)?)
+    }
+
+    /// The turn from the frame at the stored `at` in a rigid instance to that in a flexible one,
+    /// with its parts where its document has them.
+    ///
+    /// # Errors
+    /// Returns the [`SnapError`] of geometry that is gone from the source.
+    pub fn turn_when_flexible(
+        &self,
+        at: &SnapGeometry,
+        on: Option<&TopoRef>,
+        normal: FaceNormal,
+    ) -> Result<UnitQuaternion<f64>, SnapError> {
+        let document = self.document.as_ref().unwrap_or(&self.source);
+        let frame = |flexible| frame_in(document, at, on, normal, flexible);
+        Ok(frame(false)?.rotation.inverse() * frame(true)?.rotation)
     }
 
     /// The source shape moved into place, sharing its geometry and triangulation, `None` when the kernel fails.

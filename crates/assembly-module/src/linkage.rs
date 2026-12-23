@@ -143,6 +143,10 @@ impl Loop {
     pub fn places(&self, joint: usize) -> bool {
         self.links.contains(&joint)
     }
+
+    pub fn has(&self, joint: usize) -> bool {
+        self.places(joint) || self.closings.contains(&joint)
+    }
 }
 
 /// Where a joint stands.

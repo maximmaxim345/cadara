@@ -3,8 +3,8 @@
 use crate::dialogs::{axis_color, axis_index};
 use crate::drag::across_motion;
 use crate::joints::{kind_label, SnapField};
+use crate::placed::PlacedAssembly;
 use crate::{AssemblyWorkspace, Message, ViewCx};
-use assembly_module::build::BuiltAssembly;
 use assembly_module::freedom::Freedom;
 use assembly_module::joint::{Joint, Limits};
 
@@ -393,13 +393,34 @@ struct Shown {
     tilts: bool,
 }
 
-/// A joint a drag moves, as [`AssemblyWorkspace::dragged_joint`] finds it.
+/// A joint a drag moves, as [`dragged_joint`] finds it.
 type DraggedJoint = (
     Uuid,
     Isometry3<f64>,
     (bool, bool),
     Option<[Vector3<f64>; 2]>,
 );
+
+/// The joint a drag of `part` of `around` moves: its axis, whether it turns and slides, and the
+/// directions it slides in across the axis.
+fn dragged_joint(around: &PlacedAssembly<'_>, part: Uuid) -> Option<DraggedJoint> {
+    let (joint, turns, slides) = match around.built.freedom(part) {
+        Freedom::Joint {
+            joint,
+            turns,
+            slides,
+            ..
+        } => (joint, turns, slides),
+        Freedom::Linkage { joint } => {
+            let kind = around.assembly.joint(joint)?.kind;
+            (joint, kind.turns(), kind.slides())
+        }
+        Freedom::Held | Freedom::Free { .. } => return None,
+    };
+    let kind = around.assembly.joint(joint)?.kind;
+    let across = around.joint_across(joint).filter(|_| kind.slides_across());
+    Some((joint, around.joint_axis(joint)?, (turns, slides), across))
+}
 
 impl AssemblyWorkspace {
     /// The hovered snap's triad, the joint's snaps and axis, and the hovered joint row's snaps.
@@ -450,37 +471,39 @@ impl AssemblyWorkspace {
                     &|h| matches!(h.motion, PartMotion::Joint { joint: j, .. } if j == joint.id),
                 );
                 // The arrow of a Ball's offset stays on the joint axis, which its part tilts off.
-                let ball = self.built(cx).and_then(|b| b.joint_ball(joint.id));
-                if let Some(ball) = ball {
+                if let Some(ball) = self.built(cx).and_then(|b| b.joint_ball(joint.id)) {
                     let slide = slide.take();
                     projector.joint_axis(&ball.slide_axis(), (false, false), slide, &mut lines);
                 }
                 projector.joint_axis(&frame, (turns, joint.kind.slides()), slide, &mut lines);
                 let across = joint.kind.slides_across();
-                if across {
-                    let directions = self.built(cx).and_then(|b| b.joint_across(joint.id));
-                    projector.across_arrows(&frame, directions, &mut lines);
-                }
+                let directions = self.built(cx).and_then(|b| b.joint_across(joint.id));
+                projector.across_arrows(&frame, directions.filter(|_| across), &mut lines);
                 let motion = Shown {
                     turns: joint.kind.turns(),
                     slides: joint.kind.slides(),
                     across,
                     tilts: joint.kind.swings(),
                 };
-                self.joint_limits(cx, &projector, joint, motion, LIMIT_PX, &mut lines);
+                if let Some(edited) = self.edited(cx) {
+                    self.joint_limits(cx, &projector, &edited, joint, motion, LIMIT_PX, &mut lines);
+                }
             }
         }
-        if let (Some(drag), Some(built)) = (&state.tools.part_drag, self.built(cx)) {
-            if let Some((id, axis, (turns, slides), across)) =
-                Self::dragged_joint(cx, &built, drag.instance)
-            {
+        let dragged = state.tools.part_drag.as_ref().and_then(|drag| {
+            let part = *drag.path.last()?;
+            Some((drag, part, self.assembly_around(cx, &drag.path)?))
+        });
+        if let Some((drag, part, around)) = dragged {
+            let inside = drag.path.len() > 1;
+            if let Some((id, axis, (turns, slides), across)) = dragged_joint(&around, part) {
                 projector.across_arrows(&axis, across, &mut lines);
-                let slide = slide_arrow(&|h| h.instance == drag.instance);
+                let slide = slide_arrow(&|h| drag.path == [h.instance]);
                 projector.joint_axis(&axis, (turns, slides), slide, &mut lines);
                 let dragged = Self::draft_joint(cx)
-                    .filter(|j| j.id == id)
-                    .or_else(|| Self::assembly(cx).joint(id))
-                    .filter(|_| joint.as_ref().is_none_or(|j| j.id != id));
+                    .filter(|j| j.id == id && !inside)
+                    .or_else(|| around.assembly.joint(id))
+                    .filter(|_| inside || joint.as_ref().is_none_or(|j| j.id != id));
                 if let Some(dragged) = dragged {
                     let across = drag.slides_across()
                         || dragged.kind.slides_across() && drag.handle.is_none();
@@ -491,7 +514,7 @@ impl AssemblyWorkspace {
                         tilts: dragged.kind.swings() && drag.handle.is_none(),
                     };
                     let radius = (joint_handle::TURN_PX + HANDLE_GAP_PX) * state.handle_scale();
-                    self.joint_limits(cx, &projector, dragged, motion, radius, &mut lines);
+                    self.joint_limits(cx, &projector, &around, dragged, motion, radius, &mut lines);
                 }
             }
         }
@@ -505,47 +528,21 @@ impl AssemblyWorkspace {
 }
 
 impl AssemblyWorkspace {
-    /// The joint a drag of `instance` moves: its axis, whether it turns and slides, and the
-    /// directions it slides in across the axis.
-    fn dragged_joint(
-        cx: &ViewCx<'_>,
-        built: &BuiltAssembly,
-        instance: Uuid,
-    ) -> Option<DraggedJoint> {
-        match built.freedom(instance) {
-            Freedom::Joint {
-                joint,
-                axis,
-                turns,
-                slides,
-                across,
-                ..
-            } => Some((joint, axis, (turns, slides), across)),
-            Freedom::Linkage { joint } => {
-                let kind = Self::assembly(cx).joint(joint)?.kind;
-                let across = built.joint_across(joint).filter(|_| kind.slides_across());
-                let axis = built.joint_axis(joint)?;
-                Some((joint, axis, (kind.turns(), kind.slides()), across))
-            }
-            Freedom::Held | Freedom::Free { .. } => None,
-        }
-    }
-
-    /// The limits of `joint` for the motion `shown`, drawn where the part it holds still sets
-    /// them, at the angle, offsets and tilt it or its live drag has, the arc `radius_px` round.
+    /// The limits of `joint` of `placed` for the motion `shown`, drawn where the part it holds
+    /// still sets them, at the angle, offsets and tilt it or its live drag has, the arc
+    /// `radius_px` round.
     #[allow(clippy::too_many_arguments)]
     fn joint_limits(
         &self,
         cx: &ViewCx<'_>,
         projector: &Projector<'_>,
+        placed: &PlacedAssembly<'_>,
         joint: &Joint,
         shown: Shown,
         radius_px: f32,
         lines: &mut Lines,
     ) {
-        let Some(built) = self.built(cx) else {
-            return;
-        };
+        let built = &placed.built;
         let (angle_deg, offset, across, swing) = cx
             .viewport
             .state
@@ -573,8 +570,9 @@ impl AssemblyWorkspace {
             swing,
             ..joint.clone()
         };
-        let second_moves = self
-            .moved_by(cx, joint.id)
+        let moved = built.joint_moves.iter().find(|(id, _)| *id == joint.id);
+        let second_moves = moved
+            .and_then(|(_, moved)| *moved)
             .zip(joint.second.as_deref())
             .map(|(moved, second)| moved == second.instance);
         let seated = built.seated.contains(&joint.id);
@@ -583,6 +581,7 @@ impl AssemblyWorkspace {
         else {
             return;
         };
+        let frame = placed.placement * frame;
         if shown.turns {
             let slid = if joint.kind.swings() { 0.0 } else { offset };
             let at = frame * Translation3::new(0.0, 0.0, slid);
@@ -591,7 +590,7 @@ impl AssemblyWorkspace {
         if shown.slides {
             projector.offset_limits(&frame, joint.limits.offset, offset, lines);
         }
-        if let Some(directions) = built.joint_across(joint.id).filter(|_| shown.across) {
+        if let Some(directions) = placed.joint_across(joint.id).filter(|_| shown.across) {
             let motion = AcrossMotion {
                 offsets: across,
                 ..across_motion(joint, directions)
@@ -610,8 +609,8 @@ impl AssemblyWorkspace {
             };
             projector.across_limits(zero, &motion, lines);
         }
-        let ball = built.joint_ball(joint.id).filter(|_| shown.tilts);
-        if let Some((ball, axis)) = ball.zip(built.joint_axis(joint.id)) {
+        let ball = placed.joint_ball(joint.id).filter(|_| shown.tilts);
+        if let Some((ball, axis)) = ball.zip(placed.joint_axis(joint.id)) {
             let second = ball.frame.rotation * Vector3::z();
             let first = axis.rotation * Vector3::z();
             let axes = if ball.reversed {

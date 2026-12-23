@@ -29,6 +29,26 @@ pub enum SnapGeometry {
 }
 
 impl SnapGeometry {
+    /// The snap with `f` applied to each subshape it names.
+    #[must_use]
+    pub fn map(&self, f: impl Fn(&TopoRef) -> TopoRef) -> Self {
+        match self {
+            Self::FaceCenter(r) => Self::FaceCenter(f(r)),
+            Self::CircleCenter(r) => Self::CircleCenter(f(r)),
+            Self::CylinderAxis(r) => Self::CylinderAxis(f(r)),
+            Self::EdgeMidpoint(r) => Self::EdgeMidpoint(f(r)),
+            Self::CylinderEnd { face, rim } => Self::CylinderEnd {
+                face: Box::new(f(face)),
+                rim: f(rim),
+            },
+            Self::Vertex { vertex, edge } => Self::Vertex {
+                vertex: Box::new(f(vertex)),
+                edge: f(edge),
+            },
+            Self::Origin { axis } => Self::Origin { axis: *axis },
+        }
+    }
+
     /// The subshapes the snap names on its part.
     #[must_use]
     pub fn references(&self) -> Vec<&TopoRef> {
@@ -42,6 +62,20 @@ impl SnapGeometry {
             Self::CylinderEnd { face, rim } => vec![&**face, rim],
             Self::Vertex { vertex, edge } => vec![&**vertex, edge],
             Self::Origin { .. } => vec![],
+        }
+    }
+
+    /// `own`, the snap's frame in the frame of the part it lies on, with what [`frame_at`] reads from
+    /// the axes of the assembly placing that part read from the part's own.
+    pub(crate) fn frame_on_part(&self, own: Isometry3<f64>) -> Isometry3<f64> {
+        let origin = Point3::from(own.translation.vector);
+        let z = own.rotation * Vector3::z();
+        match self {
+            Self::FaceCenter(_) | Self::CircleCenter(_) | Self::CylinderEnd { .. } => {
+                frame(origin, z)
+            }
+            Self::CylinderAxis(_) => frame(origin, upward(z)),
+            Self::EdgeMidpoint(_) | Self::Vertex { .. } | Self::Origin { .. } => own,
         }
     }
 }

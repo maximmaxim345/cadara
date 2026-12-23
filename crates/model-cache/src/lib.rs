@@ -28,6 +28,7 @@ pub use modeling_module::inputs::{Halt, WalkedStep};
 pub use part::PartKind;
 pub use remote::{Remote, Replica, ServeError, Soon};
 
+use assembly_module::flexible::PlacedWith;
 use building::Building;
 pub use inputs::outer_parameters;
 use inputs::{Chain, Inputs, OuterRead};
@@ -140,7 +141,8 @@ enum Build {
     Shown,
     /// The steps of a part before the open draft of its session.
     BeforeDraft,
-    /// To its end with overrides of its parameters, by the id [`source_build`] gives them.
+    /// To its end with values an instance sets, overrides of the parameters of a part or the
+    /// joints of an assembly, by the id [`source_build`] gives them.
     Overridden(Uuid),
     /// A part to its end with the open draft of its session spliced in, as if accepted.
     Drafted,
@@ -354,7 +356,7 @@ impl ModelCache {
             view,
             data,
             Build::Built,
-            &ParameterOverrides::new(),
+            PlacedWith::NOTHING,
             &Chain::default(),
         )
         .value
@@ -366,15 +368,9 @@ impl ModelCache {
     #[must_use]
     pub fn shown(&self, view: &Arc<ProjectView>, data: DataId) -> Option<Shown> {
         let build = shown_build(&self.kinds, view, data)?;
-        self.entry(
-            view,
-            data,
-            build,
-            &ParameterOverrides::new(),
-            &Chain::default(),
-        )
-        .value
-        .ok()
+        self.entry(view, data, build, PlacedWith::NOTHING, &Chain::default())
+            .value
+            .ok()
     }
 
     /// Like [`Self::shown_ready`], also making every read the result depends
@@ -606,13 +602,13 @@ impl ModelCache {
     }
 
     /// The valid entry of `data`, else a new build, which the background readies before it is kept.
-    /// An [`Build::Overridden`] build reads `overrides`.
+    /// An [`Build::Overridden`] build reads `with`.
     fn entry(
         &self,
         view: &Arc<ProjectView>,
         data: DataId,
         build: Build,
-        overrides: &ParameterOverrides,
+        with: PlacedWith<'_>,
         chain: &Chain,
     ) -> Found {
         let Some(depth) = chain.enter(data) else {
@@ -641,7 +637,7 @@ impl ModelCache {
         );
         let Some(claim) = self.building.claim(key, view) else {
             chain.leave();
-            return self.entry(view, data, build, overrides, chain);
+            return self.entry(view, data, build, with, chain);
         };
         // A build of another thread may have landed between the lookup above and the claim.
         if let Some(found) = self.cached(view, key) {
@@ -657,7 +653,7 @@ impl ModelCache {
         let inputs =
             Inputs::new(self, data, claim.number(), named, view, &tracked, chain).showing(edited);
         let value = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            self.build_data(&tracked, data, build, overrides, &inputs)
+            self.build_data(&tracked, data, build, with, &inputs)
         })) {
             Ok(value) => value,
             Err(panic) => {
@@ -730,7 +726,7 @@ impl ModelCache {
         tracked: &TrackedProjectView,
         data: DataId,
         build: Build,
-        overrides: &ParameterOverrides,
+        with: PlacedWith<'_>,
         inputs: &Inputs,
     ) -> Built {
         inputs.note(Read::Data(data));
@@ -746,7 +742,7 @@ impl ModelCache {
             view: tracked,
             data,
             build,
-            overrides,
+            with,
             inputs,
             prepared: std::cell::Cell::new(false),
         };
@@ -789,35 +785,34 @@ impl ModelCache {
             .as_ref()
             .filter(|_| !self.building.stopped())
         {
-            let mut sources: Vec<((DataId, Build), &ParameterOverrides)> = Vec::new();
+            let mut sources: Vec<((DataId, Build), PlacedWith<'_>)> = Vec::new();
             for instance in assembly.instances() {
                 let key = (
                     instance.source,
-                    shown_source_build(view, instance.source, &instance.overrides, showing),
+                    shown_source_build(view, instance.source, instance.placed_with(), showing),
                 );
                 if assembly_module::references::insertable(&**view, host, instance.source).is_ok()
                     && sources.iter().all(|(started, _)| *started != key)
                     && valid(&self.kinds, &self.lock(), key, view, &mut HashMap::new()).is_none()
                 {
-                    sources.push((key, &instance.overrides));
+                    sources.push((key, instance.placed_with()));
                 }
             }
             // The part edited in place also builds with its own values, the check of its draft.
-            let own = ParameterOverrides::new();
             if let Some(edited) = showing {
                 let key = (edited, drafted_build(view, edited));
                 if key.1 == Build::Drafted
                     && sources.iter().all(|(started, _)| *started != key)
                     && valid(&self.kinds, &self.lock(), key, view, &mut HashMap::new()).is_none()
                 {
-                    sources.push((key, &own));
+                    sources.push((key, PlacedWith::NOTHING));
                 }
             }
             if sources.len() > 1 {
                 let cores = std::thread::available_parallelism().map_or(1, usize::from);
                 let parent = Building::outermost();
                 return std::thread::scope(|scope| {
-                    for (key, overrides) in sources.into_iter().skip(1) {
+                    for (key, with) in sources.into_iter().skip(1) {
                         if self.sources_started.fetch_add(1, Ordering::Relaxed) >= cores {
                             self.sources_started.fetch_sub(1, Ordering::Relaxed);
                             break;
@@ -827,7 +822,7 @@ impl ModelCache {
                             // A build that panics notes its failure, and placing it panics again as before.
                             let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                                 Building::started_by(parent, || {
-                                    self.entry(view, key.0, key.1, overrides, &Chain::default())
+                                    self.entry(view, key.0, key.1, with, &Chain::default())
                                 })
                             }));
                             self.sources_started.fetch_sub(1, Ordering::Relaxed);
@@ -1029,15 +1024,15 @@ fn drafted_build(view: &ProjectView, data: DataId) -> Build {
     }
 }
 
-/// How `data` builds as a source with `overrides` in an assembly placing `showing` with its
+/// How `data` builds as a source in an assembly placing `showing` with its
 /// open draft at every instance: [`source_build`], with the draft spliced in for `showing`.
 fn shown_source_build(
     view: &ProjectView,
     data: DataId,
-    overrides: &ParameterOverrides,
+    with: PlacedWith<'_>,
     showing: Option<DataId>,
 ) -> Build {
-    let build = source_build(view, data, overrides);
+    let build = source_build(view, data, with);
     if showing != Some(data) {
         return build;
     }
@@ -1056,7 +1051,11 @@ pub fn override_id(
     data: DataId,
     overrides: &ParameterOverrides,
 ) -> Option<Uuid> {
-    match source_build(view, data, overrides) {
+    let with = PlacedWith {
+        overrides,
+        flexible: None,
+    };
+    match source_build(view, data, with) {
         Build::Overridden(id) => Some(id),
         _ => None,
     }
@@ -1095,15 +1094,23 @@ fn plain_session(kinds: &Kinds, view: &ProjectView, data: DataId) -> Option<bool
     kinds.of_data(view, data)?.plain_session(view, data)
 }
 
-/// How `data` builds as a source with `overrides`: by an id of those that change it, so equal ones share a build.
-fn source_build(view: &ProjectView, data: DataId, overrides: &ParameterOverrides) -> Build {
-    let effective = view
+/// How `data` builds as a source placed `with` values: by an id of those that change it, so
+/// equal ones share a build.
+fn source_build(view: &ProjectView, data: DataId, with: PlacedWith<'_>) -> Build {
+    let overrides = view
         .open_data_by_id::<ModelingModule>(data)
-        .map_or_default(|part| part.persistent.effective_overrides(overrides));
-    if effective.is_empty() {
+        .map(|part| part.persistent.effective_overrides(with.overrides))
+        .filter(|effective| !effective.is_empty())
+        .map(|effective| serde_json::to_vec(&effective));
+    let flexible = with.flexible.and_then(|flexible| {
+        let placed = view.open_data_by_id::<assembly_module::AssemblyModule>(data)?;
+        let effective = flexible.effective(placed.persistent);
+        (!effective.is_empty()).then(|| serde_json::to_vec(&effective))
+    });
+    let Some(json) = overrides.or(flexible) else {
         return Build::Built;
-    }
-    let json = serde_json::to_vec(&effective).expect("ids and expressions serialize to JSON");
+    };
+    let json = json.expect("ids, numbers and expressions serialize to JSON");
     let mut id = [0; 16];
     id.copy_from_slice(&blake3::hash(&json).as_bytes()[..16]);
     Build::Overridden(Uuid::from_bytes(id))

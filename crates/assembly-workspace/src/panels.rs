@@ -215,15 +215,19 @@ impl AssemblyWorkspace {
         }
     }
 
-    /// What the Parts row of `instance` notes beside its name: where its part comes from and its overrides.
+    /// What the Parts row of `instance` notes beside its name: where its part comes from and what the instance sets.
     fn row_note(cx: &ViewCx<'_>, instance: &Instance) -> String {
         let from = if Self::is_inline(cx, instance.source) {
             IN_THIS_ASSEMBLY.to_string()
         } else {
             format!("from {}", Self::source_name(cx, instance.source))
         };
+        if let Some(note) = Self::positions_note(cx, instance) {
+            // Before the source, which the end of a narrow row may cut off.
+            return format!("{note}, {from}");
+        }
         match Self::overrides_note(cx, instance) {
-            Some(overrides) => format!("{from}, {overrides}"),
+            Some(note) => format!("{from}, {note}"),
             None => from,
         }
     }
@@ -466,6 +470,9 @@ impl AssemblyWorkspace {
                         || menu_item("Parameters", when(RowMessage::Parameters(id))),
                         |reason| menu_item("Parameters", None).detail(reason),
                     ),
+                ];
+                items.extend(self.position_items(cx, id));
+                items.extend([
                     menu_item(
                         if grounded { "Unground" } else { "Ground" },
                         when(RowMessage::ToggleGround(id)),
@@ -476,7 +483,7 @@ impl AssemblyWorkspace {
                         || menu_item("Edit in place", when(RowMessage::EditInPlace(id))),
                         |reason| menu_item("Edit in place", None).detail(reason),
                     ),
-                ];
+                ]);
                 if inline {
                     items.push(menu_item(
                         "Move to own document",
@@ -636,6 +643,8 @@ impl AssemblyWorkspace {
             RowMessage::EditInPlace(id) if editable => Self::edit_in_place(cx, id),
             RowMessage::Move(id) if editable => self.move_instance(cx, id),
             RowMessage::Parameters(id) if editable => self.edit_parameters(cx, id),
+            RowMessage::ToggleFlexible(id) if editable => self.toggle_flexible(cx, id),
+            RowMessage::Positions(id) if editable => self.edit_positions(cx, id),
             RowMessage::ToggleGround(id) if editable => self.toggle_ground(cx, id),
             RowMessage::ToggleHidden(id) => Self::toggle_hidden(cx, id),
             RowMessage::Delete(id) if editable => {
@@ -719,6 +728,8 @@ impl AssemblyWorkspace {
             RowMessage::Move(_)
             | RowMessage::EditInPlace(_)
             | RowMessage::Parameters(_)
+            | RowMessage::ToggleFlexible(_)
+            | RowMessage::Positions(_)
             | RowMessage::ToggleGround(_)
             | RowMessage::Delete(_)
             | RowMessage::OwnDocument(_)

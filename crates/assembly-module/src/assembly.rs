@@ -1,6 +1,7 @@
 //! The persistent data of an assembly: its instances, joints and inline parts.
 
 use crate::build::BuiltAssembly;
+use crate::flexible::{Flexible, Position};
 use crate::joint::{Joint, JointChange};
 use crate::number::{Expressions, Number, Numbered};
 use modeling_module::body::BodyId;
@@ -43,6 +44,9 @@ pub struct Instance {
     /// Values the placed part builds with in place of its parameters' own.
     #[serde(default, skip_serializing_if = "ParameterOverrides::is_empty")]
     pub overrides: ParameterOverrides,
+    /// Where the joints of the placed assembly stand for this instance, `None` for a rigid one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flexible: Option<Flexible>,
 }
 
 /// What of its source an instance places.
@@ -70,6 +74,11 @@ pub enum InstanceChange {
     SetOverrides(ParameterOverrides),
     /// Types a number as an expression, `None` leaving it its stored value.
     SetExpression(Number, Option<Expression>),
+    /// Lets the joints of the placed assembly stand elsewhere for this instance only, or makes it
+    /// rigid without its positions.
+    SetFlexible(bool),
+    /// Moves one joint of a flexible instance, a rigid one staying as it is.
+    SetPosition(Position),
 }
 
 impl InstanceChange {
@@ -78,6 +87,7 @@ impl InstanceChange {
     pub fn same_field(&self, earlier: &Self) -> bool {
         match (self, earlier) {
             (Self::SetExpression(a, _), Self::SetExpression(b, _)) => a == b,
+            (Self::SetPosition(a), Self::SetPosition(b)) => a.same_number(b),
             _ => std::mem::discriminant(self) == std::mem::discriminant(earlier),
         }
     }
@@ -94,6 +104,15 @@ impl Instance {
                 self.set_expression(number, expression);
             }
             InstanceChange::SetOverrides(overrides) => self.overrides = overrides,
+            InstanceChange::SetFlexible(true) => {
+                self.flexible.get_or_insert_default();
+            }
+            InstanceChange::SetFlexible(false) => self.flexible = None,
+            InstanceChange::SetPosition(to) => {
+                if let Some(flexible) = &mut self.flexible {
+                    flexible.set(&to.path, to.joint, to.number, to.value);
+                }
+            }
         }
     }
 }
@@ -263,6 +282,14 @@ impl Assembly {
         self.joints.iter().find(|j| j.id == id)
     }
 
+    pub(crate) fn instance_mut(&mut self, id: Uuid) -> Option<&mut Instance> {
+        self.instances.iter_mut().find(|i| i.id == id)
+    }
+
+    pub(crate) fn joint_mut(&mut self, id: Uuid) -> Option<&mut Joint> {
+        self.joints.iter_mut().find(|j| j.id == id)
+    }
+
     /// The number a new placement of `source` takes: one past the highest placed.
     #[must_use]
     pub fn next_number(&self, source: DataId) -> u32 {
@@ -316,7 +343,7 @@ impl Assembly {
                 }
             }
             AssemblyTransaction::EditInstance { id, change } => {
-                if let Some(instance) = self.instances.iter_mut().find(|i| i.id == id) {
+                if let Some(instance) = self.instance_mut(id) {
                     instance.apply_change(change);
                 }
             }
@@ -330,7 +357,7 @@ impl Assembly {
                 }
             }
             AssemblyTransaction::EditJoint { id, change } => {
-                if let Some(joint) = self.joints.iter_mut().find(|j| j.id == id) {
+                if let Some(joint) = self.joint_mut(id) {
                     joint.apply_change(change);
                 }
             }
@@ -395,6 +422,10 @@ impl DataSection for Assembly {
                 InstanceChange::SetTarget(_) => "Set placed body",
                 InstanceChange::Rename(_) => "Rename part",
                 InstanceChange::SetOverrides(_) => "Set part parameters",
+                InstanceChange::SetFlexible(true) => "Make flexible",
+                InstanceChange::SetFlexible(false) => "Make rigid",
+                InstanceChange::SetPosition(Position { value: None, .. }) => "Reset position",
+                InstanceChange::SetPosition(_) => "Set position",
             },
             AssemblyTransaction::RemoveInstance(_) => "Remove part",
             AssemblyTransaction::AddJoint(_) => "Add joint",

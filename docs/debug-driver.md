@@ -888,6 +888,19 @@ instance, and `msg override:<name>=<text>` types into the field of the
 part parameter `name` in the open Insert, Move or Parameters dialog (empty
 text resets it).
 
+`msg partflexible:<n>` makes the n-th instance, a placed assembly, flexible
+or rigid again. `msg partpositions:<n>` opens the Positions dialog of a
+flexible one, `msg position:<joint>=<text>` types into the field of the
+joint of that name (`_` for a space, `Hinge/offset` for its offset when it
+has an angle too, empty text resets it) and `msg positionreset:<joint>`
+clicks its `Reset`. `dump` logs a line per flexible instance with each
+position and the document's (`debug dump positions: Door 2 ["Hinge
+angle=90 in document=0"] note=Some("flexible, 90°") fails=None`), what the
+open dialog says of a typed value (`said=Held at the maximum, 110°.` after
+the document's) and what `fails` with the positions, and one per part in
+it that drags, with where it stands (`debug dump inside: Door 2 Leaf
+moves=joint origin=...`).
+
 `msg newpart` makes a new inline part placed beside the others and opens it in
 its tab. Inline parts count from 0 at the top of the assembly's own parts:
 `msg place:<n>` opens the Insert draft of the n-th one, `msg inlinemenu:<n>`

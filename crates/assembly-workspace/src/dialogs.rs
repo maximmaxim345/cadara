@@ -47,12 +47,14 @@ pub enum Batch {
     Typing(Number),
     /// Typing into the field of a parameter, by its id.
     Override(uuid::Uuid),
+    /// Typing a number of a flexible instance's joint, by the joint's place in the dialog.
+    Position(usize, Number),
     /// One drag of the manipulator.
     Drag,
 }
 
 /// How far off, in degrees and millimeters, a joint still counts as standing at its value.
-const FOLLOWED: f64 = 1e-6;
+pub const FOLLOWED: f64 = 1e-6;
 
 /// The joint limits in dialog order.
 pub const LIMITS: [Number; 9] = [
@@ -845,6 +847,15 @@ impl AssemblyWorkspace {
         let draft = Self::draft(cx)?;
         let new = matches!(draft.draft.origin, DraftOrigin::New(()));
         let (title, body) = match &draft.draft.item {
+            DraftItem::Instance(instance)
+                if draft.parameters_only && instance.flexible.is_some() =>
+            {
+                let name = Self::instance_name(cx, instance.id);
+                (
+                    format!("Positions of {name}"),
+                    self.position_fields(cx, instance),
+                )
+            }
             DraftItem::Instance(instance) if draft.parameters_only => {
                 let name = Self::instance_name(cx, instance.id);
                 let fields = self

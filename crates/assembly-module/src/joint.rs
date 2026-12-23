@@ -5,7 +5,7 @@ use crate::number::{axis_index, Number};
 use crate::swing::{nearest, BallTurn, Swing, MOST_TILT};
 use modeling_module::occurrence::Occurrence;
 use modeling_module::persistent_data::BuiltModel;
-use modeling_module::snap::{open_cylinder_end, FaceNormal, SnapGeometry};
+use modeling_module::snap::{open_cylinder_end, FaceNormal, SnapError, SnapGeometry};
 use modeling_module::topo::name::TopoRef;
 use nalgebra::{Isometry3, Quaternion, UnitQuaternion, Vector3};
 use serde::{Deserialize, Serialize};
@@ -201,7 +201,40 @@ pub struct Snap {
     /// from the face's plane axis, into the material on some revolved, mirrored and chamfered faces.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub oriented: bool,
+    /// How its frame is turned against the one its geometry gives, set when its instance becomes
+    /// flexible or rigid, which reads that frame in other axes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turned: Option<Turn>,
 }
+
+/// A turn as a vector along its axis, as long as its angle in degrees.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Turn([f64; 3]);
+
+impl Eq for Turn {}
+
+impl Hash for Turn {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.0.map(f64::to_bits).hash(state);
+    }
+}
+
+impl Turn {
+    /// `None` for a `rotation` that turns nothing.
+    #[must_use]
+    pub fn of(rotation: &UnitQuaternion<f64>) -> Option<Self> {
+        (rotation.angle() > NO_TURN)
+            .then(|| Self(rotation.scaled_axis().map(f64::to_degrees).into()))
+    }
+
+    #[must_use]
+    pub fn rotation(self) -> UnitQuaternion<f64> {
+        UnitQuaternion::from_scaled_axis(Vector3::from(self.0).map(f64::to_radians))
+    }
+}
+
+/// The rounding of a turn and back, in radians.
+const NO_TURN: f64 = 1e-9;
 
 impl Snap {
     #[must_use]
@@ -211,6 +244,7 @@ impl Snap {
             at,
             on,
             oriented: true,
+            turned: None,
         }
     }
 
@@ -226,9 +260,35 @@ impl Snap {
         model
             .occurrences
             .iter()
-            .find(|o| o.id == self.instance)?
-            .frame_at(&self.at, self.on.as_ref(), self.face_normal())
-            .ok()
+            .find(|o| o.id == self.instance)
+            .and_then(|part| self.frame_on(part).ok())
+    }
+
+    /// The snap's frame on `part`, the placed instance it lies on.
+    ///
+    /// # Errors
+    /// Returns the [`SnapError`] of geometry that is gone from the part.
+    pub fn frame_on(&self, part: &Occurrence) -> Result<Isometry3<f64>, SnapError> {
+        let frame = part.frame_at(&self.at, self.on.as_ref(), self.face_normal())?;
+        Ok(self
+            .turned
+            .map_or(frame, |turned| frame * turned.rotation()))
+    }
+
+    /// The snap once `part`, the placed instance it lies on, becomes `flexible` or rigid, its frame
+    /// where it was against the part inside it that it lies on. `None` for one that stays as it is.
+    #[must_use]
+    pub fn switched(&self, part: &Occurrence, flexible: bool) -> Option<Self> {
+        let turn = part.turn_when_flexible(&self.at, self.on.as_ref(), self.face_normal());
+        let turn = turn.ok().filter(|turn| Turn::of(turn).is_some())?;
+        let own = self
+            .turned
+            .map_or_else(UnitQuaternion::identity, Turn::rotation);
+        let turned = Turn::of(&(if flexible { turn.inverse() } else { turn } * own));
+        Some(Self {
+            turned,
+            ..self.clone()
+        })
     }
 }
 
@@ -356,8 +416,9 @@ impl Joint {
             return false;
         };
         let end = |snap: &Snap| {
-            let source = &occurrences.iter().find(|o| o.id == snap.instance)?.source;
-            open_cylinder_end(&source.names, &source.shape, &snap.at, snap.face_normal())
+            let part = occurrences.iter().find(|o| o.id == snap.instance)?;
+            let (source, at) = (&part.source, snap.at.map(|r| part.placed_reference(r)));
+            open_cylinder_end(&source.names, &source.shape, &at, snap.face_normal())
         };
         let (Some(a), Some(b)) = (end(first), end(second)) else {
             return false;

@@ -8,6 +8,7 @@
 
 pub mod assembly;
 pub mod build;
+pub mod flexible;
 pub mod freedom;
 pub mod held;
 mod inline_part;
@@ -52,9 +53,9 @@ impl module::Module for AssemblyModule {
         uuid::uuid!("bcff03ea-ea75-4f8f-9c7b-8f4129968a03")
     }
 
-    // Versions 2 to 5 only added fields with defaults and variants, so older args and drafts read unchanged.
+    // Versions 2 to 6 only added fields with defaults and variants, so older args and drafts read unchanged.
     fn version() -> u32 {
-        5
+        6
     }
 }
 
