@@ -930,9 +930,10 @@ nodes (`sketch_overlay.rs`), the nodes that find sketch regions
   therefore starts no work. `SketchRegionsNode` finds them as a
   `Background` output and keeps what it found per project next to the model
   cache (`RegionCache`), so another tab, a sketch shown again and a region
-  an edit left alone reuse their fills. Until a run lands the fills follow
-  the curves they were found from, and one that can't is left out
-  (`RegionMesh::along`). A sketch whose curves cross at more than
+  an edit left alone reuse their fills, and `shown_profile_after` searches
+  the point inside a region again only where a loop of it changed. Until a
+  run lands the fills follow the curves they were found from, and one that
+  can't is left out (`RegionMesh::along`). A sketch whose curves cross at more than
   `REGION_CROSSING_LIMIT` points (`too_busy_for_regions` in
   `crates/modeling-module/src/profile.rs`) gets none. The suggestion bar
   reads from the outbox whether the edited sketch closes a region.
