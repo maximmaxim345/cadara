@@ -3,6 +3,7 @@
 
 use crate::dialog::{Dialog, List};
 use crate::lines::Trouble;
+use crate::place::misfit;
 use crate::sheet_view::{PlacedView, Sheet, SheetPlugin, SheetRequest, SheetState, Shown};
 use crate::view_dialog::ViewMessage;
 use crate::{Cx, DrawingWorkspace, Shared, ViewCx};
@@ -204,7 +205,12 @@ impl DrawingWorkspace {
                 rail,
                 picture: Shown(drawn.picture),
                 failed: drawn.trouble.is_some(),
+                misfit: None,
             });
+        }
+        let misfits: Vec<_> = (views.iter()).map(|v| misfit(size, &views, v)).collect();
+        for (view, misfit) in views.iter_mut().zip(misfits) {
+            view.misfit = misfit;
         }
         self.lines.keep_shown();
         Sheet {

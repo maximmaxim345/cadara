@@ -149,6 +149,8 @@ impl SheetPrimitive {
             let selected = state.selected == Some(view.id);
             let frame = if view.failed {
                 Some((if selected { -3.0 } else { -1.5 }, icara::theme::DANGER))
+            } else if view.misfit.is_some() && state.drag.is_none() {
+                Some((if selected { -3.0 } else { -1.5 }, icara::theme::WARNING))
             } else if selected {
                 Some((-2.0, icara::theme::ACCENT))
             } else if state.hovered == Some(view.id) || view.picture.0.is_none() {

@@ -355,8 +355,10 @@ impl DrawingWorkspace {
                 (dialog.id, body, below)
             }
             Dialog::Sheet(dialog) => {
-                let outside = lines(self.outside(cx, None));
-                (dialog.id, self.sheet_body(cx, dialog), outside)
+                let (misfit, passes) = self.misplaced(cx, None);
+                let below =
+                    (misfit.map(|line| icara::status_block([line]))).or_else(|| lines(passes));
+                (dialog.id, self.sheet_body(cx, dialog), below)
             }
         };
         let accept = Message::Dialog(DialogMessage::Accept);

@@ -4,6 +4,7 @@
 mod paint;
 
 use crate::lines::Picture;
+use crate::place::Misfit;
 use computegraph::{node, ComputeGraph};
 use drawing_module::Rail;
 use iced::{mouse, Point, Rectangle, Size, Vector};
@@ -68,6 +69,8 @@ pub struct PlacedView {
     pub picture: Shown,
     /// Something in what it shows failed, or keeps it from showing its lines.
     pub failed: bool,
+    /// Why the sheet does not show all of it, or shows it over the view it belongs to.
+    pub misfit: Option<Misfit>,
 }
 
 /// The picture of a view, equal only to itself.
