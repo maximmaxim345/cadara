@@ -361,6 +361,26 @@ inline std::unique_ptr<Shape> Shape_read_binary(rust::Slice<const std::uint8_t> 
     return std::make_unique<Shape>(Shape{shape});
 }
 
+inline std::unique_ptr<Shape> Shape_planar_solid(
+    rust::Slice<const double> corners, rust::Slice<const double> tolerances,
+    rust::Slice<const double> planes, rust::Slice<const std::uint32_t> loops,
+    rust::Slice<const std::uint32_t> shells) {
+    const auto point = [](const rust::Slice<const double>& from, std::size_t at) {
+        return gp_Pnt(from[at], from[at + 1], from[at + 2]);
+    };
+    std::vector<gp_Pnt> points;
+    for (std::size_t i = 0; i + 2 < corners.size(); i += 3) {
+        points.push_back(point(corners, i));
+    }
+    std::vector<gp_Pln> flat;
+    for (std::size_t i = 0; i + 5 < planes.size(); i += 6) {
+        flat.emplace_back(point(planes, i), gp_Dir(point(planes, i + 3).XYZ()));
+    }
+    return std::make_unique<Shape>(Shape::planar_solid(
+        points, {tolerances.begin(), tolerances.end()}, flat, {loops.begin(), loops.end()},
+        {shells.begin(), shells.end()}));
+}
+
 inline std::unique_ptr<FilletBuilder> Shape_fillet(const Shape& s) {
     return std::make_unique<FilletBuilder>(s.fillet());
 }

@@ -560,6 +560,14 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Shape_read_binary(bytes: &[u8]) -> Result<UniquePtr<Shape>>;
         #[namespace = "occara::shape"]
+        fn Shape_planar_solid(
+            corners: &[f64],
+            tolerances: &[f64],
+            planes: &[f64],
+            loops: &[u32],
+            shells: &[u32],
+        ) -> Result<UniquePtr<Shape>>;
+        #[namespace = "occara::shape"]
         fn Shape_fillet(shape: &Shape) -> Result<UniquePtr<FilletBuilder>>;
         #[namespace = "occara::shape"]
         fn Shape_fuse(shape: &Shape, other: &Shape) -> Result<UniquePtr<Shape>>;
