@@ -94,8 +94,9 @@ and edge names (`naming.md`), the step dialogs (`steps.md`).
 ### Tools that can't grow
 
 A tool the app can't grow fails the step, which leaves the bodies as they
-were. The line starts with the name of the tool, so a Cut with several tools
-says which one it is, and offers Pick again on Tools.
+were. The line in the dialog and the tip in the Design tree start with the
+name of the tool, so a Cut with several tools says which one it is. The
+dialog offers Pick again on Tools.
 
 - "This gap is too large for the tool. A gap of 0.2 mm works." when a smaller
   gap works, for example when a round hole or an inner fillet of the tool is

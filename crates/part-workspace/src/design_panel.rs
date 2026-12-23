@@ -800,8 +800,9 @@ impl PartWorkspace {
                 .iter()
                 .find(|e| e.step == step.id && !stale)
                 .map(|e| {
+                    let text = Self::ungrown_tool(cx, e).unwrap_or_else(|| e.to_string());
                     self.builds_with_own_values(cx, step.id)
-                        .map_or_else(|| e.to_string(), |note| format!("{e} {note}"))
+                        .map_or_else(|| text.clone(), |note| format!("{text} {note}"))
                 });
             let warning = step_warnings
                 .iter()

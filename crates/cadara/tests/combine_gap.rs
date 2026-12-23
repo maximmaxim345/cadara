@@ -132,6 +132,13 @@ fn a_tool_that_can_not_grow_is_named() {
         line.starts_with("debug dump status: error: Part 2: "),
         "{line}"
     );
+    assert!(
+        part.dump().iter().any(|line| {
+            line.starts_with("debug dump step: ")
+                && line.contains(" Combine 1 error: Part 2: This gap is too large")
+        }),
+        "the Design tree names the tool too"
+    );
     part.msg("gap:sliding");
     assert_eq!(status(&part), None);
 }

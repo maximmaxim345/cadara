@@ -229,15 +229,17 @@ impl PartWorkspace {
         let Some((label, repair)) = self.failed_input(cx, &error.error, step) else {
             return icara::StatusLine::error(error.to_string());
         };
-        let ungrown = match &error.error {
-            WalkError::Combine(error) => error.ungrown(),
-            _ => None,
+        let text = Self::ungrown_tool(cx, error).unwrap_or_else(|| format!("{label}: {error}"));
+        icara::StatusLine::error(text).action("Pick again", repair)
+    }
+
+    /// `error` led by the name of the tool that can't grow, when it is about one.
+    pub(crate) fn ungrown_tool(cx: &ViewCx<'_>, error: &StepError) -> Option<String> {
+        let WalkError::Combine(cause) = &error.error else {
+            return None;
         };
-        let label = ungrown.map_or_else(
-            || label.to_owned(),
-            |tool| Self::part_title(cx, &PartId::Body(tool.clone())),
-        );
-        icara::StatusLine::error(format!("{label}: {error}")).action("Pick again", repair)
+        let tool = Self::part_title(cx, &PartId::Body(cause.ungrown()?.clone()));
+        Some(format!("{tool}: {error}"))
     }
 
     /// The status lines of the dialog of `step`: its errors, warnings, number hints and info lines.
