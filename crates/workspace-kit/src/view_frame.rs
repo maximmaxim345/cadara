@@ -564,6 +564,8 @@ pub struct DialogFrame<K> {
     framing: bool,
     /// The fit to ask for with no dialog on screen: `true` after one closed, `false` after the window moved their place.
     idle: Option<bool>,
+    /// The dialog height the last framing beside it asked with.
+    asked_height: f32,
     /// The view's size the last request saw.
     size: iced::Size,
 }
@@ -628,6 +630,21 @@ impl<K: PartialEq> DialogFrame<K> {
         }
         if dialog_height > 0.0 && std::mem::take(&mut self.pending) {
             request_fit(viewport, layout, draft, dialog_height);
+            self.asked_height = dialog_height;
+        } else if self.framing
+            && dialog_height > 0.0
+            && dialog_height.total_cmp(&self.asked_height).is_ne()
+        {
+            // A sheet grows to its short height a frame after it first shows.
+            self.asked_height = dialog_height;
+            let covers = covers(viewport, layout, dialog_height);
+            viewport
+                .state
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                    if let Some(waiting) = &mut s.inbox.fit_if_covered {
+                        waiting.covers = covers;
+                    }
+                });
         }
         if self.resized(viewport.bounds().size()) && !self.pending {
             let covers = if self.framing {

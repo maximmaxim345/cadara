@@ -53,3 +53,20 @@ fn a_closed_dialog_gives_the_scene_the_whole_free_view_again() {
         );
     }
 }
+
+#[test]
+fn an_opened_sheet_keeps_the_parts_clear_of_the_buttons_on_its_edge() {
+    let mut shell = framed(1, PHONE);
+    shell.workspace_msg("insertsrc:0");
+    rests(&mut shell);
+    shell.workspace_msg("accept");
+    rests(&mut shell);
+
+    shell.workspace_msg("joint");
+    rests(&mut shell);
+
+    let parts = shell.scene_on_screen().expect("the scene is drawn");
+    let title = shell.text_bounds("All inputs").expect("the sheet is short");
+    let buttons = title.y - 90.0;
+    assert!(parts.y + parts.height < buttons, "{parts:?} {buttons}");
+}
