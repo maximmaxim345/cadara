@@ -402,8 +402,9 @@ impl PartWorkspace {
                     .map_or_else(|| "draft".to_string(), |i| i.to_string());
                 if let Some(error) = s.outbox.step_errors.iter().find(|e| e.step == step.id) {
                     lines.push(format!(
-                        "debug dump step: {row} {} error: {error}",
-                        step.name
+                        "debug dump step: {row} {} error: {}",
+                        step.name,
+                        error.text(Self::units(cx))
                     ));
                 }
                 if let Some(warning) = s
@@ -669,7 +670,7 @@ impl PartWorkspace {
                 .map(|e| {
                     let step =
                         Self::step(cx, e.step).map_or_else(|| e.step.to_string(), |s| s.name);
-                    format!("{step}: {e}")
+                    format!("{step}: {}", e.text(Self::units(cx)))
                 })
                 .collect()
         };

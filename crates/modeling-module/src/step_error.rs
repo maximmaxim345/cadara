@@ -1,4 +1,4 @@
-use crate::expression::ExpressionError;
+use crate::expression::{ExpressionError, LengthUnit, Units};
 use crate::operation::open_chain::ChainError;
 use crate::operation::sketch::ComputeRegionsError;
 use crate::persistent_data::ModelingTransaction;
@@ -19,6 +19,19 @@ impl std::fmt::Display for StepError {
         match &self.suppressed {
             Some(name) => write!(f, "{name} is suppressed."),
             None => self.error.fmt(f),
+        }
+    }
+}
+
+impl StepError {
+    /// The message with its sizes in the length unit of `units`, where [`ToString`] writes
+    /// millimeters.
+    #[must_use]
+    pub fn text(&self, units: Units) -> String {
+        match (&self.suppressed, &self.error) {
+            (None, WalkError::ContourFlange(error)) => error.text(units.length),
+            (None, WalkError::Flange(error)) => error.text(units.length),
+            _ => self.to_string(),
         }
     }
 }
@@ -374,19 +387,38 @@ impl Length {
     }
 }
 
-impl std::fmt::Display for Length {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let mm = self.to_mm();
-        let digits = (1.0 - mm.log10().floor()).clamp(0.0, 6.0);
+impl Length {
+    /// The length in `unit`, rounded to two significant digits.
+    fn about(self, unit: LengthUnit) -> String {
+        self.rounded(unit, f64::round)
+    }
+
+    /// The length in `unit`, rounded up to two significant digits, so the size it names is enough.
+    fn enough(self, unit: LengthUnit) -> String {
+        // The nudge keeps a value already on two digits from rising a step through float division.
+        self.rounded(unit, |scaled| (scaled - 1e-6).ceil())
+    }
+
+    fn rounded(self, unit: LengthUnit, round: impl Fn(f64) -> f64) -> String {
+        let value = self.to_mm() / unit.millimeters();
+        let digits = (1.0 - value.log10().floor()).clamp(0.0, 9.0);
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let digits = digits as usize;
-        let value = format!("{mm:.digits$}");
+        let scale = (0..digits).fold(1.0, |scale, _| scale * 10.0);
+        let value = round(value * scale) / scale;
+        let value = format!("{value:.digits$}");
         let value = if value.contains('.') {
             value.trim_end_matches('0').trim_end_matches('.')
         } else {
             &value
         };
-        write!(f, "{value} mm")
+        format!("{value} {}", unit.suffix())
+    }
+}
+
+impl std::fmt::Display for Length {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.about(LengthUnit::Millimeter))
     }
 }
 
@@ -677,6 +709,21 @@ pub enum CombineError {
     NoCommonPart,
 }
 
+fn line_too_short(needs: Length, unit: LengthUnit) -> String {
+    let needs = needs.enough(unit);
+    format!("A line is too short for the bends at its ends, which need {needs}. Make it longer, or enter a smaller inside radius.")
+}
+
+fn line_too_short_for_thickness(needs: Length, unit: LengthUnit) -> String {
+    let needs = needs.enough(unit);
+    format!("A line is too short for the bends of a sheet this thick, which need {needs}. Make it longer, enter a smaller thickness, or try Flip.")
+}
+
+fn arc_too_tight(needs: Length, unit: LengthUnit) -> String {
+    let needs = needs.enough(unit);
+    format!("An arc of the curve is too tight for this thickness. Draw it with a radius above {needs}, or press Flip.")
+}
+
 /// Why a contour flange could not be built.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum ContourFlangeError {
@@ -690,22 +737,16 @@ pub enum ContourFlangeError {
         "The sheet runs into itself. Draw the curve further apart there, enter a smaller thickness, or press Flip."
     )]
     SheetMeetsItself,
-    #[error(
-        "A line is too short for the bends at its ends, which need {0}. Make it longer, or enter a smaller inside radius."
-    )]
+    #[error("{}", line_too_short(*.0, LengthUnit::Millimeter))]
     LineTooShort(Length),
     /// Its bends need more than the line at any inside radius.
-    #[error(
-        "A line is too short for the bends of a sheet this thick, which need {0}. Make it longer, enter a smaller thickness, or try Flip."
-    )]
+    #[error("{}", line_too_short_for_thickness(*.0, LengthUnit::Millimeter))]
     LineTooShortForThickness(Length),
     #[error(
         "The curve meets an arc at a corner. Make them tangent, or draw lines there, whose corners get the inside radius."
     )]
     ArcCorner,
-    #[error(
-        "An arc of the curve is too tight for this thickness. Draw it with a radius above {0}, or press Flip."
-    )]
+    #[error("{}", arc_too_tight(*.0, LengthUnit::Millimeter))]
     ArcTooTight(Length),
     #[error(
         "The sketch no longer draws the projected edge this sheet follows. Repair the edge in the sketch, or pick another curve."
@@ -713,6 +754,18 @@ pub enum ContourFlangeError {
     MissingEdge,
     #[error("The contour flange could not be built from this curve. Try other sizes.")]
     Kernel,
+}
+
+impl ContourFlangeError {
+    /// The message with its size in `unit`.
+    fn text(self, unit: LengthUnit) -> String {
+        match self {
+            Self::LineTooShort(needs) => line_too_short(needs, unit),
+            Self::LineTooShortForThickness(needs) => line_too_short_for_thickness(needs, unit),
+            Self::ArcTooTight(needs) => arc_too_tight(needs, unit),
+            error => error.to_string(),
+        }
+    }
 }
 
 impl From<ChainError> for ContourFlangeError {
@@ -724,31 +777,54 @@ impl From<ChainError> for ContourFlangeError {
     }
 }
 
+fn flange_too_short(needs: Length, unit: LengthUnit) -> String {
+    let needs = needs.enough(unit);
+    format!("The flange is too short for its bend, which needs {needs}. Make it longer, or enter a smaller inside radius.")
+}
+
+fn shallow_relief(needs: Length, unit: LengthUnit) -> String {
+    let needs = needs.enough(unit);
+    format!(
+        "A round relief is at least half as deep as it is wide. Enter a depth of {needs} or more."
+    )
+}
+
 /// Why a flange could not be built.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum FlangeError {
     #[error("The picked edges are no longer in the model. Pick the edges again.")]
     MissingEdge,
-    #[error("{}", why.about(*edge))]
+    #[error("{}", why.about(*edge, LengthUnit::Millimeter))]
     Edge { edge: PickedEdge, why: EdgeRefusal },
-    #[error("{}", why.about(*edge, *other))]
+    #[error("{}", why.about([*edge, *other], LengthUnit::Millimeter))]
     Meet {
         edge: PickedEdge,
         other: PickedEdge,
         why: MeetRefusal,
     },
-    #[error("The flange is too short for its bend, which needs {0}. Make it longer, or enter a smaller inside radius.")]
+    #[error("{}", flange_too_short(*.0, LengthUnit::Millimeter))]
     TooShort(Length),
     #[error(
         "A flush flange on part of an edge needs reliefs. Pick Square or Round, or Beyond edge."
     )]
     FlushWithoutRelief,
-    #[error(
-        "A round relief is at least half as deep as it is wide. Enter a depth of {0} or more."
-    )]
+    #[error("{}", shallow_relief(*.0, LengthUnit::Millimeter))]
     ShallowRelief(Length),
     #[error("The flange could not be joined to the sheet. Try a slightly different size.")]
     Kernel,
+}
+
+impl FlangeError {
+    /// The message with its size in `unit`.
+    fn text(self, unit: LengthUnit) -> String {
+        match self {
+            Self::Edge { edge, why } => why.about(edge, unit),
+            Self::Meet { edge, other, why } => why.about([edge, other], unit),
+            Self::TooShort(needs) => flange_too_short(needs, unit),
+            Self::ShallowRelief(needs) => shallow_relief(needs, unit),
+            error => error.to_string(),
+        }
+    }
 }
 
 /// Why no flange can be bent from one picked edge.
@@ -795,7 +871,7 @@ pub enum EdgeRefusal {
 }
 
 impl EdgeRefusal {
-    fn about(self, edge: PickedEdge) -> String {
+    fn about(self, edge: PickedEdge, unit: LengthUnit) -> String {
         match self {
             Self::Curved => format!("{edge} is curved. Pick a straight edge at the rim of a sheet."),
             Self::Rounded => format!(
@@ -814,25 +890,30 @@ impl EdgeRefusal {
                 "{edge} runs through the thickness of the sheet. Pick a long edge of its rim."
             ),
             Self::TooThick(thickness) => format!(
-                "The part is {thickness} thick at {edge}, too thick for a sheet of its size. Pick an edge of a thin flat part."
+                "The part is {thickness} thick at {edge}, too thick for a sheet of its size. Pick an edge of a thin flat part.",
+                thickness = thickness.about(unit)
             ),
             Self::Uneven => format!(
                 "The sheet isn't equally thick all along {edge}. Set the flange in from the ends, or pick another edge."
             ),
             Self::RunsOn(inset) => format!(
-                "The sheet goes on past an end of {edge}, where a flange would tear it. Set the flange in there by {inset} or more. For flanges that meet at a corner, pick their edges in one step."
+                "The sheet goes on past an end of {edge}, where a flange would tear it. Set the flange in there by {inset} or more. For flanges that meet at a corner, pick their edges in one step.",
+                inset = inset.enough(unit)
             ),
             Self::FlushCorner(inset) => format!(
-                "{edge} ends at a corner that isn't square, so its flange can't lie flush there. Pick Beyond edge, or set the flange in there by {inset} or more."
+                "{edge} ends at a corner that isn't square, so its flange can't lie flush there. Pick Beyond edge, or set the flange in there by {inset} or more.",
+                inset = inset.enough(unit)
             ),
             Self::Narrows(inset) => format!(
-                "The sheet gets narrower right behind an end of {edge}, so its flange can't lie flush there. Pick Beyond edge, or set the flange in there by {inset} or more."
+                "The sheet gets narrower right behind an end of {edge}, so its flange can't lie flush there. Pick Beyond edge, or set the flange in there by {inset} or more.",
+                inset = inset.enough(unit)
             ),
             Self::CutOff => format!(
                 "The reliefs at {edge} cut a piece of the sheet off. Enter a smaller relief, or other insets."
             ),
             Self::CutCorner(inset) => format!(
-                "The relief at {edge} cuts the corner beside it off. Set the flange in there by {inset} or more, or enter a smaller relief."
+                "The relief at {edge} cuts the corner beside it off. Set the flange in there by {inset} or more, or enter a smaller relief.",
+                inset = inset.enough(unit)
             ),
             Self::NoRoom => format!("Nothing is left of {edge} for a bend. Enter smaller insets."),
             Self::NoRoomFlush => format!(
@@ -842,10 +923,12 @@ impl EdgeRefusal {
                 "{edge} is too short for the corners with the flanges beside it. Enter a smaller corner gap, or take the edge out of Edges."
             ),
             Self::FlushTooDeep(depth) => format!(
-                "A flush bend takes {depth} of the sheet at {edge}, more than there is. Pick Beyond edge, or enter a smaller inside radius."
+                "A flush bend takes {depth} of the sheet at {edge}, more than there is. Pick Beyond edge, or enter a smaller inside radius.",
+                depth = depth.enough(unit)
             ),
             Self::ThickerBend(depth) => format!(
-                "A flush bend takes {depth} of the sheet at {edge}, where the part gets thicker. Pick Beyond edge, or enter a smaller inside radius."
+                "A flush bend takes {depth} of the sheet at {edge}, where the part gets thicker. Pick Beyond edge, or enter a smaller inside radius.",
+                depth = depth.enough(unit)
             ),
             Self::ThickerRelief => format!(
                 "The part gets thicker than the sheet within the relief at {edge}. Enter a smaller relief."
@@ -880,19 +963,22 @@ pub enum MeetRefusal {
 }
 
 impl MeetRefusal {
-    fn about(self, edge: PickedEdge, other: PickedEdge) -> String {
+    fn about(self, [edge, other]: [PickedEdge; 2], unit: LengthUnit) -> String {
         match self {
             Self::SameRim => format!(
                 "{edge} and {other} are the two sides of one rim. Keep only the one on the side to bend to."
             ),
             Self::SlantedCorner(inset) => format!(
-                "{edge} and {other} meet at a corner that isn't square. Set both flanges in there by {inset} or more, or give each its own step."
+                "{edge} and {other} meet at a corner that isn't square. Set both flanges in there by {inset} or more, or give each its own step.",
+                inset = inset.enough(unit)
             ),
             Self::Corner(inset) => format!(
-                "The flanges at {edge} and {other} take each other's sheet at their corner. Set both in there by {inset} or more."
+                "The flanges at {edge} and {other} take each other's sheet at their corner. Set both in there by {inset} or more.",
+                inset = inset.enough(unit)
             ),
             Self::SquareCorner(inset) => format!(
-                "The flanges at {edge} and {other} take each other's sheet at their corner. Set both in there by {inset} or more, or neither."
+                "The flanges at {edge} and {other} take each other's sheet at their corner. Set both in there by {inset} or more, or neither.",
+                inset = inset.enough(unit)
             ),
             Self::NarrowFlush => format!(
                 "The sheet between {edge} and {other} is too narrow for two flush bends. Enter a smaller inside radius or relief, or pick Beyond edge."
