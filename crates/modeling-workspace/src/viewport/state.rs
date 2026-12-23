@@ -1018,16 +1018,15 @@ impl ModelingViewportState {
         }
     }
 
-    /// The view a document without a saved view opens with: the scene framed from the default direction.
+    /// The view a document without a saved view opens with: the scene framed from the default direction, in perspective.
     #[must_use]
     pub fn default_view(&self) -> SavedView {
         let mut camera = self.view.camera.clone();
         camera.default_perspective();
-        camera.set_orthographic(self.view.orthographic);
         if let Some((min, max)) = self.view.scene_bounds {
             camera.fit(min, max, self.fit_frame());
         }
-        view_of(&camera, self.view.orthographic, self.inbox.view_size)
+        view_of(&camera, false, self.inbox.view_size)
     }
 
     /// Shows `view` in place of framing the first body, as much of it as it showed across, and in a smaller view fits the scene clear of `covers`.
