@@ -78,7 +78,9 @@ Refused, with the prompt blinking and saying why:
 - A projected edge or a curve a pattern or an offset copies.
 - A copy a pattern or an offset owns, naming it (`CornerError::Pattern`, "Offset 1 owns this
   corner. Fillet or chamfer the curves before offsetting them.", "...
-  before patterning them", "... before mirroring them").
+  before patterning them", "... before mirroring them"). Projected edges take no fillet
+  either, so for their copies (`CornerError::ProjectedPattern`) it reads "Offset 1 owns this
+  corner of projected edges. Extrude the sketch, then fillet or chamfer the edge."
 - A curve or point another fillet or chamfer owns ("Fillet 1 owns this
   corner. Delete it or take control of it first.").
 - A polygon's corner, like Trim and Extend on its sides ("Polygon 1 keeps
@@ -236,6 +238,9 @@ leaves out loses its arc, and with it the arc's copies. A new corner on a
 curve a pattern or offset copies is refused like any corner of a copied
 curve, and a corner of copies is refused naming the pattern or offset that
 owns them: fillet or chamfer the curves first, then pattern or offset them.
+Copies of projected edges meet in ends of their own, so there the corner is
+where their ends lie together. Those sources take no fillet, so the edge of
+the extruded body gets it.
 
 ## The corner's constraints
 
