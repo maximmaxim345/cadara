@@ -24,6 +24,7 @@ the saved view in `saved-format.md` section 6.
   and opening, stepping and leaving History never frame (`history.md`).
 - The card of a guided lesson counts as covered with the view cube it
   lies under, except in a sketch and on a phone (`lessons.md` section 4, `Layout::card`).
+  So does the card of a goal, also in a sketch (`goals.md` section 3).
 
 ## A dialog opening
 

@@ -1005,6 +1005,18 @@ control the step names. `dump` logs `debug dump lesson:` with `none`,
 (`key-tag at hole, done start-sketch outline`, `again` behind the step
 that comes up a second time).
 
+## Goals
+
+`msg goal:open:<title>` opens the card of the goal with that title as its
+row in the tool search does, `msg goal:show:<name>` presses the name of a
+tool or button, any the goals name while a card is open, which draws the ring (`_` types a space in both),
+and `msg goal:close`, `msg goal:fold` and `msg goal:unfold` close, fold and
+open the card, the last two on a phone. `dump` logs `debug dump goal:` with
+`none` or the title, what comes before the first step, a pressed name the
+page doesn't show and where the ring lies (`"Make a hollow box", ring around
+Shell at 318 700`). The tool search logs the goals it lists as rows
+like the tools.
+
 ## Section, Measure and Export
 
 `msg section` (or key `v`) opens the Section Analysis panel on a new

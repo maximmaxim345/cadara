@@ -1259,6 +1259,13 @@ through the parts (`overlay_layer/ghosts.rs`).
   container whose text is only a name and `icara::USER_NAMES` one holding
   names the user gives, which are searched last. Spec:
   `docs/specs/lessons.md`.
+- **Goals.** `goals.rs` finds the goals the tool search lists beside the
+  tools and keeps the open one, `goals/card.rs` draws its card in the
+  lesson card's corner, and `assets/goals/en.json` holds every text, so a
+  new goal is one entry there. The ring is `icara::point_out` again, which
+  looks for a tool only in the containers marked `icara::TOOLS` (toolbar,
+  gallery, suggestion bar). What comes before the first step is read from
+  `workspace::Facts`. Nothing is saved. Spec: `docs/specs/goals.md`.
 - **Autosave and storage.** The `storage` crate holds `files.rs`
   (`Autosave`, project logs, `.cadara` archives), `fs.rs` and `fs/` (disk,
   browser IndexedDB, memory) and `layout.rs` (the projects root and the
