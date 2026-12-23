@@ -14,12 +14,90 @@ const NAME_COLUMN_MAX: f32 = 90.0;
 const SCROLLBAR_ROOM: f32 = 14.0;
 
 /// A parameter row being typed.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ParamEdit {
     /// The parameter's name before the edit, `None` for a new row.
     pub original: Option<String>,
     pub name: String,
     pub expression: String,
+    /// The parameter as the fields last took it, `None` for a new row.
+    taken: Option<Parameter>,
+}
+
+impl ParamEdit {
+    /// The row of `parameter`, opened for typing.
+    #[must_use]
+    pub fn of(parameter: &Parameter) -> Self {
+        Self {
+            original: Some(parameter.name.clone()),
+            name: parameter.name.clone(),
+            expression: parameter.expression.text.clone(),
+            taken: Some(parameter.clone()),
+        }
+    }
+}
+
+/// Gives the row `edit` types into what changed of its parameter in `own` meanwhile, keeping
+/// what was typed.
+///
+/// Once the parameter was deleted, a row without anything typed closes, any other becomes a new
+/// row, with the notice that says so.
+pub fn follow(edit: &mut Option<ParamEdit>, own: &[Parameter]) -> Option<String> {
+    let open = edit.as_mut()?;
+    let taken = open.taken.as_ref()?;
+    let typed_name = open.name != taken.name;
+    let typed_expression = open.expression != taken.expression.text;
+    if let Some(now) = own.iter().find(|p| p.id == taken.id) {
+        if now != taken {
+            let mut row = ParamEdit::of(now);
+            if typed_name {
+                row.name = std::mem::take(&mut open.name);
+            }
+            if typed_expression {
+                row.expression = std::mem::take(&mut open.expression);
+            }
+            *open = row;
+        }
+        return None;
+    }
+    let notice = format!("{} was deleted since. Enter adds it again.", taken.name);
+    if !typed_name && !typed_expression {
+        *edit = None;
+        return None;
+    }
+    open.original = None;
+    open.taken = None;
+    Some(notice)
+}
+
+/// What stands in for each parameter of `was` that `now` holds under another name or no more:
+/// its name and the new name, or the value it had in `scope`, to be put in place in this order.
+#[must_use]
+pub fn replaced(
+    was: &[Parameter],
+    now: &[Parameter],
+    scope: &[Parameter],
+) -> Vec<(String, String)> {
+    let mut left: Vec<(String, String)> = was
+        .iter()
+        .filter_map(|p| {
+            let to = match now.iter().find(|n| n.id == p.id) {
+                Some(same) if same.name == p.name => return None,
+                Some(renamed) => renamed.name.clone(),
+                None if now.iter().any(|n| n.name == p.name) => return None,
+                None => expression::parameter_literal(&p.name, scope)?,
+            };
+            Some((p.name.clone(), to))
+        })
+        .collect();
+    // A name another parameter gave up is replaced before it is given again.
+    let mut ordered = Vec::new();
+    while !left.is_empty() {
+        let free = |(_, to): &(String, String)| left.iter().all(|(from, _)| from != to);
+        let next = left.iter().position(free).unwrap_or(0);
+        ordered.push(left.remove(next));
+    }
+    ordered
 }
 
 #[derive(Debug, Clone)]

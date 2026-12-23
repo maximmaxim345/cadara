@@ -1337,8 +1337,12 @@ impl Workspace for AssemblyWorkspace {
     }
 
     fn refresh(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
+        if self.follow_parameters(cx) {
+            self.apply_typed_numbers(cx);
+        }
+        let row = self.follow_edited_parameter(cx);
         self.catch_up(cx);
-        iced::Task::none()
+        row
     }
 
     fn shortcut(

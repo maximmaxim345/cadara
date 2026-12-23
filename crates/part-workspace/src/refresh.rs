@@ -134,6 +134,10 @@ impl PartWorkspace {
     #[allow(clippy::too_many_lines)]
     pub(crate) fn catch_up(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
         self.cancelled.take_if(|c| !c.holds(cx.project));
+        if self.follow_parameters(cx) {
+            self.apply_typed_numbers(cx);
+        }
+        let row = self.follow_edited_parameter(cx);
         if self.export.is_some() && self.nothing_to_export(&cx.read()) {
             self.export = None;
         }
@@ -213,6 +217,7 @@ impl PartWorkspace {
         }
         placement = iced::Task::batch([
             placement,
+            row,
             self.open_double_tapped(cx),
             self.keep_dimension_keyboard(),
         ]);

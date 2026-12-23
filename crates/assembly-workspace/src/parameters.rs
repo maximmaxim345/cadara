@@ -12,6 +12,7 @@ use workspace_kit::parameters::{
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceChange};
 use assembly_module::session::{DraftItem, SessionChange};
 use modeling_module::expression::{self, Expression, Parameter, ParameterOverrides};
+use modeling_module::parameters::Parameters;
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::ModelingModule;
 use project::DataId;
@@ -29,6 +30,8 @@ pub struct ParamsUi {
     pub menu: Option<(String, iced::Point)>,
     /// The dialog number last typed into, which shows completions.
     pub typing: Option<Number>,
+    /// The parameters as the dialogs last read them.
+    seen: Parameters,
 }
 
 impl AssemblyWorkspace {
@@ -40,18 +43,14 @@ impl AssemblyWorkspace {
         match message {
             ParamMessage::Add => {
                 self.params.menu = None;
-                self.params.edit = Some(ParamEdit {
-                    original: None,
-                    name: String::new(),
-                    expression: String::new(),
-                });
+                self.params.edit = Some(ParamEdit::default());
                 cx.shared.params_collapsed = false;
                 cx.shared.params_opened = true;
                 return icara::system_keyboard::focus(NAME_FIELD);
             }
-            ParamMessage::Edit(name) => return self.edit_parameter(cx, name, NAME_FIELD),
+            ParamMessage::Edit(name) => return self.edit_parameter(cx, &name, NAME_FIELD),
             ParamMessage::EditValue(name) => {
-                return self.edit_parameter(cx, name, EXPRESSION_FIELD);
+                return self.edit_parameter(cx, &name, EXPRESSION_FIELD);
             }
             ParamMessage::Select(name) => {
                 self.params.selected = Some(name);
@@ -119,7 +118,7 @@ impl AssemblyWorkspace {
     fn edit_parameter(
         &mut self,
         cx: &mut Cx<'_>,
-        name: String,
+        name: &str,
         field: &'static str,
     ) -> iced::Task<Message> {
         self.params.menu = None;
@@ -127,15 +126,10 @@ impl AssemblyWorkspace {
             .parameters()
             .iter()
             .find(|p| p.name == name)
-            .cloned()
         else {
             return iced::Task::none();
         };
-        self.params.edit = Some(ParamEdit {
-            original: Some(name),
-            name: parameter.name,
-            expression: parameter.expression.text,
-        });
+        self.params.edit = Some(ParamEdit::of(parameter));
         cx.shared.params_opened = true;
         icara::system_keyboard::focus(field).chain(iced::widget::operation::select_all(field))
     }
@@ -219,12 +213,6 @@ impl AssemblyWorkspace {
             .filter(|i| Self::override_reads(&cx.read(), i, from))
             .map(|i| (i.id, i.overrides.clone()))
             .collect();
-        let draft = Self::draft(&cx.read());
-        let drafting = draft.is_some();
-        let draft_overrides = match draft.map(|d| &d.draft.item) {
-            Some(DraftItem::Instance(instance)) => Self::override_reads(&cx.read(), instance, from),
-            _ => false,
-        };
         let renaming = changes
             .iter()
             .any(|c| matches!(c, AssemblyTransaction::RenameParameter { .. }));
@@ -243,16 +231,6 @@ impl AssemblyWorkspace {
                     AssemblyTransaction::EditInstance {
                         id,
                         change: InstanceChange::SetOverrides(overrides),
-                    },
-                    cb,
-                );
-            }
-            if drafting {
-                data.apply_session(
-                    SessionChange::ReplaceParameter {
-                        from: from.to_string(),
-                        to: to.to_string(),
-                        overrides: draft_overrides,
                     },
                     cb,
                 );
@@ -287,16 +265,42 @@ impl AssemblyWorkspace {
                 }
             }
         });
-        if let Some(to) = to {
-            for text in self.numbers.values_mut() {
+        self.follow_parameters(cx);
+    }
+
+    /// Puts the new name of a parameter renamed since the last call, or the value of one deleted,
+    /// into the open dialog and its typed numbers, by whomever it was changed.
+    pub(crate) fn follow_parameters(&mut self, cx: &mut Cx<'_>) -> bool {
+        if cx.read_only {
+            return false;
+        }
+        let now = Self::assembly(&cx.read()).parameters();
+        if *now == self.params.seen {
+            return false;
+        }
+        let was = std::mem::replace(&mut self.params.seen, now.clone());
+        let replaced = workspace_kit::parameters::replaced(&was, &self.params.seen, &was);
+        for (from, to) in &replaced {
+            let overrides = match Self::draft(&cx.read()).map(|d| &d.draft.item) {
+                Some(DraftItem::Instance(i)) => Self::override_reads(&cx.read(), i, from),
+                _ => false,
+            };
+            let typed = self.numbers.values_mut();
+            let typed_overrides = self.typed_overrides.values_mut().filter(|_| overrides);
+            for text in typed.chain(typed_overrides) {
                 *text = expression::replace_name(text, from, to);
             }
-            if draft_overrides {
-                for text in self.typed_overrides.values_mut() {
-                    *text = expression::replace_name(text, from, to);
-                }
+            if Self::draft(&cx.read()).is_some() {
+                let (from, to) = (from.clone(), to.clone());
+                let change = SessionChange::ReplaceParameter {
+                    from,
+                    to,
+                    overrides,
+                };
+                Self::commit_session(cx, change);
             }
         }
+        !replaced.is_empty()
     }
 
     /// Why renaming the row of `edit` would leave an inline part reading a name of its own.
@@ -342,6 +346,22 @@ impl AssemblyWorkspace {
         self.rewrite_uses(cx, vec![delete], name, value.as_deref());
         self.params.selected = None;
         self.params.shown_uses.clear();
+    }
+
+    /// Gives the row being typed what changed of its parameter outside it, a parameter deleted
+    /// there leaving a new row with what was typed.
+    pub(crate) fn follow_edited_parameter(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
+        if cx.read_only {
+            return iced::Task::none();
+        }
+        let gone = workspace_kit::parameters::follow(
+            &mut self.params.edit,
+            Self::assembly(&cx.read()).parameters(),
+        );
+        gone.map_or_else(iced::Task::none, |notice| {
+            cx.request(workspace::Request::Notice(notice));
+            icara::system_keyboard::focus(EXPRESSION_FIELD)
+        })
     }
 
     fn commit_parameter(&mut self, cx: &mut Cx<'_>) {
