@@ -1,6 +1,6 @@
 use occara::{
     geom::{Direction, PlaneAxis, Point, Vector},
-    shape::{Edge, Shape, Wire},
+    shape::{AddableToWire, Edge, Shape, Wire},
 };
 use wasm_bindgen_test::*;
 
@@ -148,4 +148,79 @@ fn test_chamfer_ending_along_a_seam_returns_err_not_crash() {
     let mut chamfer = shape.chamfer().unwrap();
     chamfer.add(1.0, &arc_on_the_shaft(&shape)).unwrap();
     assert!(chamfer.build().is_err());
+}
+
+/// The solid `height` high over the polygon through `corners` on the XY plane.
+fn prism(corners: &[(f64, f64)], height: f64) -> Shape {
+    let points: Vec<Point> = corners
+        .iter()
+        .map(|&(x, y)| Point::new(x, y, 0.0))
+        .collect();
+    let sides: Vec<Edge> = (0..points.len())
+        .map(|i| Edge::line(&points[i], &points[(i + 1) % points.len()]).unwrap())
+        .collect();
+    let sides: Vec<&dyn AddableToWire> = sides.iter().map(|e| e as _).collect();
+    Wire::new(&sides)
+        .unwrap()
+        .face()
+        .unwrap()
+        .extrude(&Vector::new(0.0, 0.0, height))
+        .unwrap()
+}
+
+/// A plate of 20 x 20 x 6 with `block` standing on it.
+fn on_a_plate(block: &Shape) -> Shape {
+    prism(&[(0.0, 0.0), (20.0, 0.0), (20.0, 20.0), (0.0, 20.0)], 6.0)
+        .fuse(block)
+        .unwrap()
+        .unify_same_domain()
+        .shape()
+        .unwrap()
+}
+
+// The corner where the boss touches the side has fewer faces than the kernel asks about.
+#[wasm_bindgen_test(unsupported = test)]
+fn test_fillet_and_chamfer_beside_a_touching_boss_never_crash() {
+    wasm_libc::init();
+    let up = Direction::new(0.0, 0.0, 1.0).unwrap();
+    let base = PlaneAxis::new(&Point::new(15.0, 10.0, 0.0), &up);
+    let shape = on_a_plate(&Shape::cylinder(&base, 5.0, 15.0).unwrap());
+    let mut refused = 0;
+    for edge in shape.edges() {
+        let mut fillet = shape.fillet().unwrap();
+        fillet.add(1.0, &edge).unwrap();
+        refused += usize::from(fillet.build().is_err());
+        let mut chamfer = shape.chamfer().unwrap();
+        chamfer.add(1.0, &edge).unwrap();
+        refused += usize::from(chamfer.build().is_err());
+    }
+    assert!(refused > 0, "the edges at the touching corner are refused");
+}
+
+/// A plate and on it a block 9 high whose sharp edge stands on the plate's corner.
+fn block_at_a_corner() -> Shape {
+    on_a_plate(&prism(&[(20.0, 20.0), (12.0, 16.0), (12.0, 12.0)], 15.0))
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn test_fillet_ending_on_one_face_of_a_corner_of_many_builds() {
+    wasm_libc::init();
+    let shape = block_at_a_corner();
+    let mut fillet = shape.fillet().unwrap();
+    fillet.add(1.0, &edge_at(&shape, 20.0, 20.0, 10.5)).unwrap();
+    let rounded = fillet.build().unwrap();
+    assert!(rounded.is_valid());
+    let angle = std::f64::consts::FRAC_PI_4 - 0.5_f64.atan();
+    let cut = 9.0 * (1.0 / (angle / 2.0).tan() - (std::f64::consts::PI - angle) / 2.0);
+    assert!((shape.volume() - rounded.volume() - cut).abs() < 1e-3);
+}
+
+// The other edges of the block keep ending at the corner the fillet would cut off.
+#[wasm_bindgen_test(unsupported = test)]
+fn test_fillet_that_would_break_the_solid_at_a_corner_returns_err() {
+    wasm_libc::init();
+    let shape = block_at_a_corner();
+    let mut fillet = shape.fillet().unwrap();
+    fillet.add(1.0, &edge_at(&shape, 20.0, 20.0, 3.0)).unwrap();
+    assert!(fillet.build().is_err());
 }
