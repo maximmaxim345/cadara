@@ -342,7 +342,9 @@ Replaces the always-visible text input.
   - `History` after `Export` (`history.md`), greyed with "Finish the sketch
     first" while a sketch is open. In History `Back to present` takes its
     place, at `Present` `Close History`, and the title box's small line
-    reads "Read only" after the kind or "in Table"
+    reads "Read only" after the kind or "in Table". Outside History it names
+    the open branch there once the project has two ("Assembly · Tall",
+    `branches.md` section 1)
   - separator
   - `Show in project` (switches to the Projects tab, reveals and selects the
     document)

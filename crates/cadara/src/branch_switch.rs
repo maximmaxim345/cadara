@@ -90,6 +90,19 @@ impl App {
         self.ensure_open(&path).then_some(path)
     }
 
+    /// The name of the open branch of the project at `path`, `None` while it has only one branch.
+    pub(crate) fn open_branch_name(&self, path: &Path) -> Option<String> {
+        let (project, view) = self.project_of(path)?;
+        let list = project.branch_list_in(view)?;
+        let open = project.current_branch();
+        let main = project::BranchId::main();
+        let other = |id: &project::BranchId| *id != main && !list.deleted.contains(id);
+        let several = open != main
+            || list.lines.keys().any(other)
+            || (!list.deleted.is_empty() && self.kept_a_deleted_branch(path));
+        several.then(|| list.name(open).unwrap_or("Main").to_owned())
+    }
+
     /// The branch of the project at `path` named `name`, ignoring case, the first in the list
     /// when branches made at the same time on two peers share it.
     fn branch_named(&self, path: &Path, name: &str) -> Result<project::BranchId, String> {

@@ -1,5 +1,5 @@
-//! What the Projects page shows of an open project and has to read from its whole log, read once
-//! per view of the project instead of with every redraw.
+//! What the Projects page, the title and the tabs show of an open project and has to be read from
+//! its whole log, read once per view of the project instead of with every redraw.
 
 use crate::App;
 use project::{DocumentId, ProjectView};
@@ -20,6 +20,7 @@ struct Facts {
     view: Weak<ProjectView>,
     edited: OnceCell<Arc<HashMap<DocumentId, u64>>>,
     drafts: OnceCell<Arc<[CardDraft]>>,
+    several: OnceCell<bool>,
 }
 
 impl CardFacts {
@@ -70,6 +71,16 @@ impl App {
             .drafts
             .get_or_init(|| self.read_card_drafts(path, project, view).into());
         Arc::clone(drafts)
+    }
+
+    /// Whether the open project at `path` lists several branches, also one that a change its
+    /// deletion did not know brought back.
+    pub(crate) fn kept_a_deleted_branch(&self, path: &Path) -> bool {
+        let Some((project, view)) = self.project_of(path) else {
+            return false;
+        };
+        let several = || project.branches(&self.reg).is_ok_and(|b| b.len() > 1);
+        *self.card_facts.of(path, view).several.get_or_init(several)
     }
 
     fn read_card_drafts(

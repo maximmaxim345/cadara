@@ -1693,7 +1693,8 @@ place of the page's start function. It is a crate of its own since
   the branch.
 - **Card facts** (`CardFacts`, `crates/cadara/src/card_facts.rs`): per open
   project when each document was last edited and which have a draft, read
-  from the whole log once per `ProjectView` for the Projects page.
+  from the whole log once per `ProjectView` for the Projects page, and
+  whether it lists several branches, for the title box and the tabs.
 - **Interference results** (`Kept`, `crates/assembly-module/src/interference.rs`),
   one per tab's `Analysis`: the last 1000 pairs compared with their
   overlaps, and the boxes of the last 1000 sources, both pruned of sources

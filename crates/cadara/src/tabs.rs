@@ -695,7 +695,15 @@ impl App {
                 (
                     self.tab_name(tab),
                     self.tab_kept(tab),
-                    format!("{}\n{}", self.tab_name(tab), self.tab_place(tab)),
+                    [Some(self.tab_name(tab)), Some(self.tab_place(tab))]
+                        .into_iter()
+                        .flatten()
+                        .chain(
+                            self.open_branch_name(&tab.path)
+                                .map(|b| format!("Branch {b}")),
+                        )
+                        .collect::<Vec<_>>()
+                        .join("\n"),
                     !on_projects && self.active_doc == Some(index),
                     self.tab_preview(tab),
                 )

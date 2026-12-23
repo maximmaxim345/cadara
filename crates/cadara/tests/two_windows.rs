@@ -492,6 +492,7 @@ fn a_deleted_branch_stays_for_the_window_with_an_edit_or_an_open_draft_on_it() {
     first.msg("branch:delete:Tall");
     first.msg("save");
     assert_eq!(first.branches(), ["Main"]);
+    assert!(!first.shows_text("Main"), "one branch needs no name");
 
     edit_and_save(&mut second, "Bracket");
     assert_eq!(second.branches(), ["Main", "Tall"]);
@@ -500,6 +501,7 @@ fn a_deleted_branch_stays_for_the_window_with_an_edit_or_an_open_draft_on_it() {
 
     edit_and_save(&mut first, "Plate");
     assert_eq!(first.branches(), ["Main", "Tall"], "the branch comes back");
+    assert!(first.shows_text("Main"), "the title box names it again");
     assert_eq!(first.open_branch(), "Main");
 }
 

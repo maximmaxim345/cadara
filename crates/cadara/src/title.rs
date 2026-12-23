@@ -160,6 +160,14 @@ impl App {
             (None, Some((_, _, host))) => Some(format!("in {host}")),
             (None, None) => assembly.then(|| crate::workspaces::ASSEMBLY.label().to_string()),
         };
+        let branch = self
+            .tab()
+            .filter(|tab| tab.history.is_none())
+            .and_then(|tab| self.open_branch_name(&tab.path));
+        let under = match (under, branch) {
+            (Some(under), Some(branch)) => Some(format!("{under} · {branch}")),
+            (under, branch) => under.or(branch),
+        };
         let under = match (under, self.shown_history().is_some()) {
             (Some(under), true) => Some(format!("{under} · Read only")),
             (None, true) => Some("Read only".into()),
