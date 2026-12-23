@@ -37,6 +37,7 @@ mod move_body;
 mod naming;
 mod pattern;
 mod preview;
+mod prism;
 mod reference_image;
 mod references;
 mod revolve;

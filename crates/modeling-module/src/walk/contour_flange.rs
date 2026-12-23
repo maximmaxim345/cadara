@@ -1,3 +1,4 @@
+use super::prism::prism;
 use super::{kernel_point, scaled_vector, WalkState};
 use crate::built_model::HandleAnchor;
 use crate::number::Number;
@@ -10,7 +11,7 @@ use crate::topo::name::{CapSide, NameTag, SheetFace, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use nalgebra::Point3;
 use occara::geom::Point;
-use occara::shape::{AddableToWire, Edge, Face, Shape, ShapeHistory, Wire};
+use occara::shape::{Edge, Shape};
 use uuid::Uuid;
 
 /// Most radians two curves may turn where they join and still count as joined without a corner.
@@ -335,67 +336,32 @@ fn sheet(
             ))
         })
         .collect();
-    let edges = walls
+    let name = |tag: &NameTag| {
+        Some(TopoName {
+            step,
+            kind: SubshapeKind::Face,
+            tag: tag.clone(),
+            parents: vec![],
+        })
+    };
+    let outline = walls
         .iter()
         .enumerate()
-        .map(|(i, (_, span))| {
+        .map(|(i, (tag, span))| {
             let (from, to) = (&joints[i], &joints[(i + 1) % joints.len()]);
-            match span {
+            let edge = match span {
                 Span::Line { .. } => Edge::line(from, to).ok(),
                 Span::Arc { .. } => Edge::arc_of_circle(from, &lift(span.at(0.5)), to).ok(),
-            }
+            };
+            Some((name(tag), edge?))
         })
-        .collect::<Option<Vec<Edge>>>()
+        .collect::<Option<Vec<_>>>()
         .ok_or(ContourFlangeError::Kernel)?;
-    let kernel = |_| ContourFlangeError::Kernel;
-    let sides: Vec<&dyn AddableToWire> = edges.iter().map(|e| e as &dyn AddableToWire).collect();
-    let wire = Wire::new(&sides).map_err(|_| ContourFlangeError::Kernel)?;
-    let face = Face::from_wires(&wire, &[]).map_err(|_| ContourFlangeError::Kernel)?;
-    let prism = face.extrude_op(&scaled_vector(&frame.normal_dir(), high - low));
-    let solid = prism.shape().map_err(kernel)?;
-
-    let mut names = NameRegistry::default();
-    let mut name = |tag: NameTag, face: Shape| {
-        names.insert(
-            TopoName {
-                step,
-                kind: SubshapeKind::Face,
-                tag,
-                parents: vec![],
-            },
-            face,
-        );
-    };
-    for edge in face.edges() {
-        let tag = nearest(&edge, &edges)
-            .map(|i| walls[i].0.clone())
-            .ok_or(ContourFlangeError::Kernel)?;
-        for side in prism.generated(&Shape::from_edge(&edge)) {
-            if side.as_face().is_some() {
-                name(tag.clone(), side);
-            }
-        }
-    }
-    for (flank, side) in [
-        (prism.first_shape(), CapSide::Start),
-        (prism.last_shape(), CapSide::End),
-    ] {
-        if let Some(flank) = flank {
-            name(NameTag::ContourFlank { side }, flank);
-        }
-    }
-    Ok((solid, names))
-}
-
-/// The place among `edges` of the one that lies where `edge` does, which the kernel copied into a face.
-fn nearest(edge: &Edge, edges: &[Edge]) -> Option<usize> {
-    let middle = |edge: &Edge| edge.sample(3)?.into_iter().nth(1);
-    let at = middle(edge)?;
-    let apart = |p: &Point| (p.x() - at.x()).hypot(p.y() - at.y()).hypot(p.z() - at.z());
-    edges
-        .iter()
-        .enumerate()
-        .filter_map(|(i, edge)| Some((i, apart(&middle(edge)?))))
-        .min_by(|(_, a), (_, b)| a.total_cmp(b))
-        .map(|(i, _)| i)
+    let flanks = [CapSide::Start, CapSide::End].map(|side| name(&NameTag::ContourFlank { side }));
+    prism(
+        &outline,
+        &scaled_vector(&frame.normal_dir(), high - low),
+        flanks,
+    )
+    .ok_or(ContourFlangeError::Kernel)
 }
