@@ -7,7 +7,7 @@ use crate::joint::{Joint, JointKind, JointLimits, Snap};
 use crate::joint_solver::{self, JointConstraint};
 use crate::linkage::{Before, Bodies, Edited, JointValue, Jointed, Stand};
 use crate::number::{Expressions, Number, Numbered};
-use crate::session::{splice, AssemblySession, DraftItem, ShownSession};
+use crate::session::{splice, AssemblySession, DraftItem, Items, ShownSession};
 use crate::together::{self, Failure};
 use modeling_module::body::BodyId;
 use modeling_module::occurrence::{isometry, joined_names, Occurrence};
@@ -306,13 +306,12 @@ impl Assembly {
         session: Option<ShownSession<'_>>,
         sources: &dyn Sources,
     ) -> BuiltAssembly {
-        let mut instances = self.instances().to_vec();
-        let mut joints = self.joints().to_vec();
+        let mut items = Items::of(self);
         if let Some(draft) = session.and_then(|s| s.draft) {
-            draft.splice_into(&mut instances, &mut joints);
+            draft.splice_into(&mut items);
         }
         for dragged in session.iter().flat_map(|s| s.drag) {
-            dragged.splice_into(&mut instances, &mut joints);
+            dragged.splice_into(&mut items);
         }
         for played in session.iter().flat_map(|s| s.animated) {
             // An animation shows the values it plays, not those its expressions give.
@@ -320,17 +319,17 @@ impl Assembly {
                 expressions: Expressions::default(),
                 ..played.clone()
             };
-            splice(&mut joints, &played, |j| j.id);
+            splice(&mut items.joints, &played, |j| j.id);
         }
         let mut state = BuildState::default();
-        for instance in &instances {
+        for instance in &items.instances {
             let (resolved, error) = instance.resolved(self.parameters());
             state.input_errors.extend(error.map(|e| (instance.id, e)));
             state.place(&resolved, sources);
         }
         state.together = self.solves_together();
         if state.together {
-            state.open_flexible(&joints, &|id| around(&instances, id));
+            state.open_flexible(&items.joints, &|id| around(&items.instances, id));
             let placed = state.stands.iter();
             state.placements = placed.map(|part| (part.id, part.placement)).collect();
             match session.and_then(|s| s.draft) {
@@ -350,7 +349,7 @@ impl Assembly {
                 None => {}
             }
         }
-        let mut built = self.joined(&state, joints);
+        let mut built = self.joined(&state, items.joints);
         built.name_conflicts();
         built.into_built(session.map(|s| s.hidden))
     }

@@ -12,7 +12,7 @@ use workspace_kit::history::Cancelled;
 use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
 use assembly_module::build::BuiltAssembly;
 use assembly_module::joint::{Joint, JointChange};
-use assembly_module::session::{AssemblyDraft, AssemblySession, DraftItem, SessionChange};
+use assembly_module::session::{AssemblyDraft, AssemblySession, DraftItem, Items, SessionChange};
 use assembly_module::tool::joint::JointDialog;
 use assembly_module::tool::ItemTool;
 use assembly_module::user_data::UserChange;
@@ -68,22 +68,20 @@ impl AssemblyWorkspace {
 
     /// The instances as the view shows them, the drafted one in its place.
     pub(crate) fn instances(cx: &ViewCx<'_>) -> Vec<Instance> {
-        let mut instances = Self::assembly(cx).instances().to_vec();
-        let mut joints = Vec::new();
-        if let Some(draft) = Self::draft(cx) {
-            draft.splice_into(&mut instances, &mut joints);
-        }
-        instances
+        Self::items(cx).instances
     }
 
     /// The joints as the view shows them, the drafted one in its place.
     pub(crate) fn joints(cx: &ViewCx<'_>) -> Vec<Joint> {
-        let mut joints = Self::assembly(cx).joints().to_vec();
-        let mut instances = Vec::new();
+        Self::items(cx).joints
+    }
+
+    fn items(cx: &ViewCx<'_>) -> Items {
+        let mut items = Items::of(Self::assembly(cx));
         if let Some(draft) = Self::draft(cx) {
-            draft.splice_into(&mut instances, &mut joints);
+            draft.splice_into(&mut items);
         }
-        joints
+        items
     }
 
     /// The assembly as this session shows it, with its errors and which parts its joints moved.

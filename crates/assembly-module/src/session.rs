@@ -69,6 +69,23 @@ pub type DraftOrigin = module::draft::Origin<DraftItem>;
 
 pub type DraftCheckpoint = module::draft::Checkpoint<DraftItem>;
 
+/// What an assembly builds from, with the items of a session in place of its own.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Items {
+    pub instances: Vec<Instance>,
+    pub joints: Vec<Joint>,
+}
+
+impl Items {
+    #[must_use]
+    pub fn of(assembly: &Assembly) -> Self {
+        Self {
+            instances: assembly.instances().to_vec(),
+            joints: assembly.joints().to_vec(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum DraftItem {
     Instance(Instance),
@@ -111,10 +128,10 @@ impl DraftItem {
     }
 
     /// Puts the item into the lists, replacing the item with its id or appended.
-    pub fn splice_into(&self, instances: &mut Vec<Instance>, joints: &mut Vec<Joint>) {
+    pub fn splice_into(&self, into: &mut Items) {
         match self {
-            Self::Instance(instance) => splice(instances, instance, |i| i.id),
-            Self::Joint(joint) => splice(joints, joint, |j| j.id),
+            Self::Instance(instance) => splice(&mut into.instances, instance, |i| i.id),
+            Self::Joint(joint) => splice(&mut into.joints, joint, |j| j.id),
         }
     }
 
@@ -162,11 +179,11 @@ impl DraftItem {
 
 impl AssemblyDraft {
     /// Puts the draft into the lists as the build sees them: appended when new, replacing its item when edited.
-    pub fn splice_into(&self, instances: &mut Vec<Instance>, joints: &mut Vec<Joint>) {
+    pub fn splice_into(&self, into: &mut Items) {
         if !self.draft.preview {
             return;
         }
-        self.draft.item.splice_into(instances, joints);
+        self.draft.item.splice_into(into);
     }
 
     /// The edits of a flexible instance, which move joints inside it, also back to where they are
