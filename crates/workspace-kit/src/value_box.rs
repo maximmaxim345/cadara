@@ -97,7 +97,8 @@ pub fn beside_handle(
 ///
 /// A box is as wide as `width` says. It takes the side of its handle clear of `panels`, the knobs and
 /// the boxes before it, and hides while its handle's tip lies outside the view or under a panel or
-/// no side is clear. The box of `typing` stays, at the edge of the view when its handle left it.
+/// no side is clear. The box of `typing` stays, at the edge of the view when its handle left it, and
+/// where the handle was when an expression took it.
 #[must_use]
 pub fn beside_pattern_handles(
     state: &ModelingViewportState,
@@ -108,6 +109,7 @@ pub fn beside_pattern_handles(
 ) -> Vec<(PatternValue, glam::Vec2)> {
     let reach = glam::Vec2::splat(KNOB_PX + KNOB_CLEAR_PX);
     let handles = pattern_handles::drawn(state);
+    let missing = typing.and_then(|typing| undrawn(state, view, &handles, typing));
     let knobs = handles.iter().filter_map(|handle| {
         let at = state
             .view
@@ -118,7 +120,8 @@ pub fn beside_pattern_handles(
     });
     let mut covers: Vec<_> = panels.iter().copied().chain(knobs).collect();
     let mut spots = Vec::new();
-    for handle in &handles {
+    // The typed box first, so no other takes its place.
+    for handle in missing.iter().chain(&handles) {
         let HandleTarget::Pattern(value) = handle.target else {
             continue;
         };
@@ -151,6 +154,22 @@ pub fn beside_pattern_handles(
         spots.push((value, center));
     }
     spots
+}
+
+/// The handle the open pattern of placed parts would have for `typing`, `None` while it draws one.
+fn undrawn(
+    state: &ModelingViewportState,
+    view: iced::Rectangle,
+    drawn: &[ValueHandle],
+    typing: PatternValue,
+) -> Option<ValueHandle> {
+    let target = HandleTarget::Pattern(typing);
+    if drawn.iter().any(|handle| handle.target == target) {
+        return None;
+    }
+    let (pattern, _) = state.inbox.part_pattern.as_ref()?;
+    let handles = pattern_handles::part_pattern_handles(pattern, &state.view.camera, view.height);
+    handles.into_iter().find(|handle| handle.target == target)
 }
 
 /// `bounds` moved to the origin, as the view's camera projects onto it.
