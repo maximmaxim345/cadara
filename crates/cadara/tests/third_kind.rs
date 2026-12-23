@@ -307,6 +307,14 @@ impl Workspace for PostWorkspace {
         iced::Subscription::none()
     }
 
+    fn pointer(
+        &self,
+        viewport: &viewport::Viewport,
+        read: &mut dyn FnMut(viewport::gesture::Pointer<'_>),
+    ) {
+        workspace_kit::view_frame::pointer(viewport, read);
+    }
+
     fn undo(&mut self, cx: &mut Context<'_, PostShared>, redo: bool) -> Option<String> {
         cx.step_history(redo);
         None

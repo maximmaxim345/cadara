@@ -459,6 +459,14 @@ impl Workspace for PartWorkspace {
         iced::Subscription::batch(subscriptions)
     }
 
+    fn pointer(
+        &self,
+        viewport: &viewport::Viewport,
+        read: &mut dyn FnMut(viewport::gesture::Pointer<'_>),
+    ) {
+        workspace_kit::view_frame::pointer(viewport, read);
+    }
+
     fn undo(&mut self, cx: &mut Cx<'_>, redo: bool) -> Option<String> {
         // The pattern and fillet dialogs take Undo as their Cancel, and the delete confirm waits for an answer.
         if Self::pattern_draft(&cx.read()).is_some() {

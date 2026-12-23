@@ -9,6 +9,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
+use viewport::gesture::Pointer;
 use workspace::{
     Context, Embedding, History, Panels, Request, RestoreError, ViewContext, Workspace,
 };
@@ -405,6 +406,7 @@ trait Dispatch {
         modifiers: iced::keyboard::Modifiers,
     ) -> Option<WorkspaceMessage>;
     fn subscription(&self, show: Show<'_>) -> iced::Subscription<WorkspaceMessage>;
+    fn pointer(&self, viewport: &viewport::Viewport, read: &mut dyn FnMut(Pointer<'_>));
     fn undo(&mut self, lend: Lend<'_>, redo: bool) -> Option<String>;
     fn escape(&mut self, lend: Lend<'_>) -> bool;
     fn close_menu(&mut self) -> bool;
@@ -477,6 +479,10 @@ impl<W: KindWorkspace> Dispatch for W {
 
     fn subscription(&self, show: Show<'_>) -> iced::Subscription<WorkspaceMessage> {
         Workspace::subscription(self, &show.context()).map(WorkspaceMessage::of::<W>)
+    }
+
+    fn pointer(&self, viewport: &viewport::Viewport, read: &mut dyn FnMut(Pointer<'_>)) {
+        Workspace::pointer(self, viewport, read);
     }
 
     fn undo(&mut self, mut lend: Lend<'_>, redo: bool) -> Option<String> {
@@ -716,6 +722,19 @@ impl WorkspaceState {
 
     pub fn subscription(&self, show: Show<'_>) -> iced::Subscription<WorkspaceMessage> {
         self.workspace.subscription(show)
+    }
+
+    /// Runs `read` on how the view reads the pointer, `None` before the view drew.
+    pub fn pointer<R>(
+        &self,
+        viewport: &viewport::Viewport,
+        read: impl FnOnce(Pointer<'_>) -> R,
+    ) -> Option<R> {
+        let (mut read, mut out) = (Some(read), None);
+        self.workspace.pointer(viewport, &mut |pointer| {
+            out = read.take().map(|read| read(pointer));
+        });
+        out
     }
 
     pub fn undo(&mut self, lend: Lend<'_>, redo: bool) -> Option<String> {

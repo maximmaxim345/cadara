@@ -1395,6 +1395,14 @@ impl Workspace for AssemblyWorkspace {
         }
     }
 
+    fn pointer(
+        &self,
+        viewport: &viewport::Viewport,
+        read: &mut dyn FnMut(viewport::gesture::Pointer<'_>),
+    ) {
+        workspace_kit::view_frame::pointer(viewport, read);
+    }
+
     fn undo(&mut self, cx: &mut Cx<'_>, redo: bool) -> Option<String> {
         self.stop_animation(cx);
         Self::cancel_part_drag(cx);

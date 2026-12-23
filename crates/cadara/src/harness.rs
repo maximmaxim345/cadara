@@ -1458,6 +1458,13 @@ impl ShellHarness {
         self.frame();
     }
 
+    /// Pinches the view of the tab on screen by `magnification` on the touchpad, as macOS reports it.
+    pub fn pinch(&mut self, magnification: f32) {
+        self.app.pinch(magnification);
+        self.run(crate::Message::ViewportChanged);
+        self.frame();
+    }
+
     /// The height along Z of what the view of the tab on screen draws of its own model: its
     /// shape with what an open draft adds. `None` before the view has a model.
     #[must_use]
