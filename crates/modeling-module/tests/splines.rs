@@ -10,9 +10,9 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::sketch_pattern::{copy_id, PatternKind, SketchPattern};
 use modeling_module::operation::sketch_scale::first_dimension_scale;
-use modeling_module::operation::sketch_solve::solve_drag;
+use modeling_module::operation::sketch_solve::{converged_moves, solve_drag, solve_sketch};
 use modeling_module::operation::sketch_spline::{
-    add_point_changes, arm_changes, pulled_arm, remove_point_changes, SplinePoint,
+    add_point_changes, arm_changes, pulled_arm, remove_point_changes, tangent_changes, SplinePoint,
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
 use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction, PersistentData};
@@ -23,6 +23,7 @@ use modeling_module::ModelingModule;
 use module::DataSection;
 use occara::shape::Shape;
 use project::{ChangeBuilder, DataId, ModuleRegistry, Project, UserId};
+use sketch_solver::SolveStatus;
 use uuid::Uuid;
 
 mod common;
@@ -997,6 +998,114 @@ fn a_point_added_on_the_curve_shifts_it_little() {
     for i in 0..=100 {
         let p = before.at(before.end() * f64::from(i) / 100.0);
         assert!(after.nearest(p).1 < 1.0, "{i}");
+    }
+}
+
+/// A line from (-20, 0) ending where the wave starts.
+fn wave_after_a_line() -> Sketch {
+    let mut sketch = edited([]);
+    sketch.points.push((id(10), at(-20.0, 0.0)));
+    line(&mut sketch, id(0x10), id(10), id(1));
+    sketch
+}
+
+fn direction(sketch: &Sketch) -> (f64, f64) {
+    let chain = Chain::of_spline(sketch, SPLINE).expect("the spline has a curve");
+    let d = chain.direction(0.0);
+    let length = d.distance(Point2D::default());
+    (d.x / length, d.y / length)
+}
+
+#[test]
+fn a_spline_tangent_to_a_line_leaves_the_way_the_line_comes() {
+    let mut sketch = wave_after_a_line();
+    let (changes, constraint) =
+        tangent_changes(&sketch, id(0x10), SPLINE, ids(30)).expect("the curves share an end");
+    for change in changes {
+        sketch.apply_change(change);
+    }
+    let (x, y) = direction(&sketch);
+    assert!((x - 1.0).abs() < 1e-12 && y.abs() < 1e-12);
+    assert!(matches!(constraint, SketchConstraint::Parallel { .. }));
+    sketch.apply_change(SketchChange::AddConstraint {
+        id: id(0xc0),
+        constraint,
+    });
+    // The line turns, and the spline with it.
+    sketch.apply_change(SketchChange::SetPointFixed {
+        id: id(10),
+        fixed: true,
+    });
+    let turned = solve_drag(&sketch, id(1), Point2D::new(0.0, 8.0), &[], &[]).expect("it solves");
+    for (point, pos) in turned.positions {
+        sketch.apply_change(SketchChange::MovePoint { id: point, pos });
+    }
+    let end = sketch.point_position(id(1)).expect("the end is there");
+    let (dx, dy) = (end.x + 20.0, end.y);
+    let length = Point2D::new(dx, dy).distance(Point2D::default());
+    let (x, y) = direction(&sketch);
+    assert!(end.y > 5.0, "the end followed the cursor");
+    assert!((x - dx / length).abs() < 1e-6 && (y - dy / length).abs() < 1e-6);
+}
+
+#[test]
+fn a_spline_tangent_to_an_arc_goes_on_round_it() {
+    let mut sketch = edited([]);
+    // A quarter from (0, -20) up to the start of the wave, coming in straight up.
+    sketch.points.push((id(10), at(-20.0, 0.0)));
+    sketch.points.push((id(11), at(-20.0, -20.0)));
+    sketch.entities.push((
+        id(0x10),
+        SketchEntity::Arc {
+            center: id(10),
+            start: id(11),
+            end: id(1),
+        },
+    ));
+    let (changes, constraint) =
+        tangent_changes(&sketch, SPLINE, id(0x10), ids(30)).expect("the curves share an end");
+    for change in changes {
+        sketch.apply_change(change);
+    }
+    let (x, y) = direction(&sketch);
+    assert!(x.abs() < 1e-12 && (y - 1.0).abs() < 1e-12);
+    sketch.apply_change(SketchChange::AddConstraint {
+        id: id(0xc0),
+        constraint,
+    });
+    assert_eq!(solve_sketch(&sketch, None).status, SolveStatus::Converged);
+    assert_eq!(converged_moves(&sketch), vec![], "it holds already");
+}
+
+#[test]
+fn a_second_tangent_holds_the_other_corner_of_a_loop() {
+    let mut sketch = edited([]);
+    line(&mut sketch, id(0x10), id(1), id(5));
+    let mut next = 30;
+    let mut held = Vec::new();
+    for _ in 0..3 {
+        let (changes, constraint) = tangent_changes(&sketch, SPLINE, id(0x10), || {
+            next += 1;
+            id(next)
+        })
+        .expect("the curves share both ends");
+        if sketch.has_equivalent(&constraint) {
+            break;
+        }
+        for change in changes {
+            sketch.apply_change(change);
+        }
+        held.push(id(0xc0 + next));
+        sketch.apply_change(SketchChange::AddConstraint {
+            id: id(0xc0 + next),
+            constraint,
+        });
+    }
+    assert_eq!(held.len(), 2, "one per corner");
+    let chain = curve(&sketch);
+    for param in [0.0, chain.end()] {
+        let d = chain.direction(param);
+        assert!(d.x < 0.0 && d.y.abs() < 1e-12, "out along the line");
     }
 }
 

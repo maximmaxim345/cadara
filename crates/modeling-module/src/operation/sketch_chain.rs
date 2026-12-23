@@ -184,6 +184,12 @@ impl Sketch {
         }
     }
 
+    /// The end points of an open curve, each with the direction pointing out of the curve there.
+    pub(super) fn open_ends(&self, id: Uuid) -> Option<[(Uuid, (f64, f64)); 2]> {
+        let ([start, end], [(_, first), (_, last)]) = (self.end_points(id)?, self.curve_ends(id)?);
+        Some([(start, first), (end, last)])
+    }
+
     /// Whether `a` and `b` are one point, or made coincident, also through others.
     #[must_use]
     pub fn joined_points(&self, a: Uuid, b: Uuid) -> bool {

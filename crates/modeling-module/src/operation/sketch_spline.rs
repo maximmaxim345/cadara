@@ -1,6 +1,6 @@
 //! Splines of a sketch: their points, arms and the changes that edit them.
 
-use super::sketch::{Point2D, Sketch, SketchChange, SketchEntity, SketchPoint};
+use super::sketch::{Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint};
 use super::sketch_pattern::PatternCopy;
 use super::sketch_solve::arms_tied;
 use super::Operation;
@@ -530,4 +530,159 @@ pub fn arm_changes(
             },
         ],
     ))
+}
+
+/// `constraint` with the Tangent between two whole curves it stands for, a Parallel or Tangent of a spline's end arm, named by those curves.
+#[must_use]
+pub fn named_by_curves(sketch: &Sketch, constraint: &SketchConstraint) -> SketchConstraint {
+    let (SketchConstraint::Parallel { a, b } | SketchConstraint::Tangent { a, b, .. }) =
+        *constraint
+    else {
+        return constraint.clone();
+    };
+    // The curve an id stands for and the ends it can meet another curve at.
+    let curve = |id: Uuid| match sketch.arm_of(id) {
+        Some(arm) => {
+            let point = sketch.spline_points(arm.spline)?.get(arm.index)?.point;
+            let ends = sketch.end_points(arm.spline)?;
+            ends.contains(&point).then(|| (arm.spline, vec![point]))
+        }
+        None => Some((id, sketch.end_points(id)?.to_vec())),
+    };
+    if sketch.arm_of(a).or_else(|| sketch.arm_of(b)).is_none() {
+        return constraint.clone();
+    }
+    let met = curve(a).zip(curve(b)).filter(|((a, ours), (b, theirs))| {
+        a != b
+            && ours
+                .iter()
+                .any(|p| theirs.iter().any(|q| sketch.joined_points(*p, *q)))
+    });
+    met.map_or_else(
+        || constraint.clone(),
+        |((a, _), (b, _))| SketchConstraint::Tangent {
+            a,
+            b,
+            internal: false,
+        },
+    )
+}
+
+/// The Tangents of `constraints` between whole curves with a spline among them as they are held: the changes storing the arms, and every constraint in its saved form.
+#[must_use]
+pub fn held_by_arms(
+    sketch: &Sketch,
+    constraints: Vec<SketchConstraint>,
+) -> (Vec<SketchChange>, Vec<SketchConstraint>) {
+    let mut arms = Vec::new();
+    let held = constraints
+        .into_iter()
+        .map(|constraint| {
+            let SketchConstraint::Tangent { a, b, .. } = constraint else {
+                return constraint;
+            };
+            match tangent_changes(sketch, a, b, Uuid::new_v4) {
+                Some((changes, held)) => {
+                    arms.extend(changes);
+                    held
+                }
+                None => constraint,
+            }
+        })
+        .collect();
+    (arms, held)
+}
+
+/// How a Tangent between two curves, at least one of them a spline, is held: the changes that give each spline an arm there, and the constraint.
+///
+/// `None` when they share no end.
+#[must_use]
+pub fn tangent_changes(
+    sketch: &Sketch,
+    a: Uuid,
+    b: Uuid,
+    mut next_id: impl FnMut() -> Uuid,
+) -> Option<(Vec<SketchChange>, SketchConstraint)> {
+    let (spline, other) = if sketch.spline_points(a).is_some() {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    sketch.spline_points(spline)?;
+    let theirs = sketch.open_ends(other)?;
+    let mut first = None;
+    // Two curves that close a loop share both ends, so the next Tangent goes to the one not held yet.
+    for own in sketch.open_ends(spline)? {
+        for met in theirs {
+            if !sketch.joined_points(met.0, own.0) {
+                continue;
+            }
+            let Some(held) = tangent_at(sketch, [spline, other], [own, met], &mut next_id) else {
+                continue;
+            };
+            if !sketch.has_equivalent(&held.1) {
+                return Some(held);
+            }
+            first = first.or(Some(held));
+        }
+    }
+    first
+}
+
+/// The Tangent of a spline and another curve where their ends `own` and `met`, each with the direction out of its curve, are joined.
+fn tangent_at(
+    sketch: &Sketch,
+    [spline, other]: [Uuid; 2],
+    [own, met]: [(Uuid, (f64, f64)); 2],
+    mut next_id: impl FnMut() -> Uuid,
+) -> Option<(Vec<SketchChange>, SketchConstraint)> {
+    let through = sketch.spline_points(spline)?;
+    let index = through.iter().position(|p| p.point == own.0)?;
+    let mut changes = Vec::new();
+    // The spline goes on the way the other curve comes in.
+    let (at, out) = (sketch.point_position(own.0)?, met.1);
+    let (forward, _) = sketch.arm_ends(spline, index)?;
+    let reach = forward.distance(at);
+    // An arm points toward the next point, so at the last one it leaves the curve.
+    let sign = if index == 0 { 1.0 } else { -1.0 };
+    let (handle, arm) = arm_changes(
+        sketch,
+        spline,
+        index,
+        Point2D::new(
+            math::mul_add(out.0 * reach, sign, at.x),
+            math::mul_add(out.1 * reach, sign, at.y),
+        ),
+        &mut next_id,
+    )?;
+    changes.extend(arm);
+    if sketch.spline_points(other).is_some() {
+        let other_index = sketch
+            .spline_points(other)?
+            .iter()
+            .position(|p| p.point == met.0)?;
+        let (as_it_is, _) = sketch.arm_ends(other, other_index)?;
+        let (other_handle, arm) = arm_changes(sketch, other, other_index, as_it_is, &mut next_id)?;
+        changes.extend(arm);
+        return Some((
+            changes,
+            SketchConstraint::Parallel {
+                a: handle,
+                b: other_handle,
+            },
+        ));
+    }
+    let constraint = match sketch.entity(other)? {
+        SketchEntity::Line { .. } => SketchConstraint::Parallel {
+            a: other,
+            b: handle,
+        },
+        SketchEntity::Arc { .. } => SketchConstraint::Tangent {
+            a: handle,
+            b: other,
+            internal: false,
+        },
+        _ => return None,
+    };
+    Some((changes, constraint))
 }
