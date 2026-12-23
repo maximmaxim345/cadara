@@ -83,8 +83,11 @@ impl AssemblyWorkspace {
         }
     }
 
-    /// Why `instance`'s part fails with its overrides where it builds with its own values.
+    /// Why `instance`'s source fails with the values it sets where it builds with its own.
     pub(crate) fn override_failure(&self, cx: &ViewCx<'_>, instance: &Instance) -> Option<String> {
+        if instance.flexible.is_some() {
+            return self.position_failure(cx, instance);
+        }
         let part = Self::placed_part(cx, instance.source)?;
         if part.effective_overrides(&instance.overrides).is_empty() {
             return None;

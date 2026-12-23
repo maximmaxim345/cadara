@@ -289,7 +289,10 @@ impl AssemblyWorkspace {
 
     /// Why the draft can't be accepted yet, `None` when Accept works.
     pub(crate) fn accept_blocker(&self, cx: &ViewCx<'_>) -> Option<String> {
-        if self.has_invalid_number(cx) || self.has_invalid_override(cx) {
+        if self.has_invalid_number(cx)
+            || self.has_invalid_override(cx)
+            || self.has_invalid_position(cx)
+        {
             return Some(String::new());
         }
         match &Self::draft(cx)?.draft.item {
@@ -398,6 +401,8 @@ impl AssemblyWorkspace {
         self.offset_box = None;
         self.typed_overrides.clear();
         self.typed_override = None;
+        self.typed_positions.clear();
+        self.typed_position = None;
         self.batch.end();
         self.joint_dialog = JointDialog::default();
         self.deactivate_field(&cx.read());
@@ -410,6 +415,7 @@ impl AssemblyWorkspace {
             self.numbers.clear();
             self.offset_box = None;
             self.typed_overrides.clear();
+            self.typed_positions.clear();
             self.end_preview_hold(cx);
             if let Some(field) = self.field {
                 self.activate_field(&cx.read(), field);
@@ -602,6 +608,42 @@ impl AssemblyWorkspace {
                 } => Some("solving joints together".into()),
                 _ => None,
             })
+        })
+        .or_else(|| {
+            named(&|t| match t {
+                T::EditInstance {
+                    id,
+                    change: InstanceChange::SetFlexible(flexible),
+                } => Some(format!(
+                    "making {} {}",
+                    part(*id),
+                    if *flexible { "flexible" } else { "rigid" }
+                )),
+                _ => None,
+            })
+        })
+        .or_else(|| {
+            let moved = transactions.iter().filter_map(|t| match t {
+                T::EditInstance {
+                    id,
+                    change: InstanceChange::SetPosition(to),
+                } => Some((*id, to)),
+                _ => None,
+            });
+            let (id, _) = moved.clone().next()?;
+            let (set, reset): (Vec<_>, Vec<_>) =
+                moved.map(|(_, to)| to).partition(|to| to.value.is_some());
+            // The rest of a loop may stand elsewhere once one of its joints is back.
+            let one = (reset.first()).filter(|first| {
+                (reset.iter()).all(|to| (&to.path, to.joint) == (&first.path, first.joint))
+            });
+            if one.is_none() && !set.is_empty() {
+                return Some(format!("moving parts of {}", part(id)));
+            }
+            let reset = one
+                .and_then(|to| Self::joint_inside(cx, assembly.instance(id)?, &to.path, to.joint))
+                .unwrap_or_else(|| "joints".into());
+            Some(format!("resetting {reset} of {}", part(id)))
         })
         .or_else(|| {
             let id = transactions.iter().find_map(|t| match t {

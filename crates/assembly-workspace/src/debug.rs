@@ -6,8 +6,10 @@ use crate::dialogs::{Number, LIMITS};
 use crate::export::ExportMessage;
 use crate::joints::SnapField;
 use crate::panels::RowTarget;
+use crate::positions::{Position, PositionMessage};
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace_kit::analysis::{AnalysisMessage, SectionMessage};
+use workspace_kit::documents::instance_name;
 use workspace_kit::parameters::ParamMessage;
 
 use assembly_module::freedom::Freedom;
@@ -168,6 +170,20 @@ impl AssemblyWorkspace {
                     .id;
                 Message::Draft(DraftMessage::Override(id, text.into()))
             }
+            "partflexible" => Message::Row(RowMessage::ToggleFlexible(nth_instance(arg)?)),
+            "partpositions" => Message::Row(RowMessage::Positions(nth_instance(arg)?)),
+            "position" => {
+                let (name, text) = arg.split_once('=')?;
+                let position = Self::debug_position(cx, name)?;
+                Message::Draft(DraftMessage::Position(PositionMessage::Type(
+                    position,
+                    text.into(),
+                )))
+            }
+            "positionreset" => {
+                let position = Self::debug_position(cx, arg)?;
+                Message::Draft(DraftMessage::Position(PositionMessage::Reset(position)))
+            }
             "part" => Message::Row(RowMessage::Select(nth_instance(arg)?)),
             "parthide" => Message::Row(RowMessage::ToggleHidden(nth_instance(arg)?)),
             "partopen" => Message::Row(RowMessage::Open(nth_instance(arg)?)),
@@ -220,6 +236,69 @@ impl AssemblyWorkspace {
             "openparams" => Message::OpenParamsPanel,
             _ => return None,
         })
+    }
+
+    /// The number of a joint in the open Positions dialog that `name` stands for, `Hinge` its first
+    /// one and `Hinge/offset` a certain one, spaces written as `_`.
+    fn debug_position(cx: &ViewCx<'_>, name: &str) -> Option<Position> {
+        let (joint, number) = name.split_once('/').unwrap_or((name, ""));
+        let moving = Self::moving_joints(cx, Self::draft_instance(cx)?);
+        let joint = (moving.iter()).find(|m| m.name.replace(' ', "_") == joint)?;
+        let position = joint
+            .positions()
+            .find(|p| number.is_empty() || p.number.label().eq_ignore_ascii_case(number));
+        position
+    }
+
+    /// A line per flexible instance with its positions and per part in it with how it moves.
+    fn flexible_lines(&self, cx: &ViewCx<'_>) -> Vec<String> {
+        let mut lines = Vec::new();
+        for instance in Self::instances(cx).iter().filter(|i| i.flexible.is_some()) {
+            let name = Self::instance_name(cx, instance.id);
+            let positions: Vec<String> = (Self::moving_joints(cx, instance).iter())
+                .flat_map(|joint| {
+                    let shown = |position: Position| {
+                        let [own, set] = joint.values(position.number);
+                        let label = position.number.label().to_lowercase();
+                        let said = (self.position_note(cx, instance, joint, &position))
+                            .map_or_else(String::new, |said| format!(" said={said}"));
+                        format!("{} {label}={set} in document={own}{said}", joint.name)
+                    };
+                    joint.positions().map(shown).collect::<Vec<_>>()
+                })
+                .collect();
+            lines.push(format!(
+                "debug dump positions: {name} {positions:?} note={:?} fails={:?}",
+                Self::positions_note(cx, instance),
+                self.position_failure(cx, instance)
+            ));
+        }
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>();
+        for (path, motion) in state.iter().flat_map(|s| &s.inbox.part_motions) {
+            let [outer @ .., part] = &path[..] else {
+                continue;
+            };
+            let Some(around) = (!outer.is_empty())
+                .then(|| self.assembly_around(cx, path))
+                .flatten()
+            else {
+                continue;
+            };
+            let name = instance_name(cx.view, around.assembly.instances(), *part);
+            let moves = match motion {
+                PartMotion::Linkage { .. } => "linkage",
+                _ => "joint",
+            };
+            let stands = (around.built.model.occurrences.iter())
+                .find(|o| o.id == *part)
+                .map(|o| frame_text(&(around.placement * o.placement)));
+            lines.push(format!(
+                "debug dump inside: {} {name} moves={moves} {}",
+                Self::instance_name(cx, path[0]),
+                stands.unwrap_or_default()
+            ));
+        }
+        lines
     }
 
     /// The lines the debug driver logs for `command`.
@@ -285,6 +364,7 @@ impl AssemblyWorkspace {
                 expressions(&instance.expressions),
             ));
         }
+        lines.extend(self.flexible_lines(cx));
         for instance in Self::instances(cx)
             .iter()
             .filter(|i| Self::keeps_draft(cx, i))

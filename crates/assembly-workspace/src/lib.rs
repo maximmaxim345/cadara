@@ -23,6 +23,7 @@ mod panels;
 mod parameters;
 mod picker;
 mod placed;
+mod positions;
 mod suggestions;
 
 pub use boundary::{Message, PickerMessage, OPEN_DIALOG_TIP};
@@ -74,6 +75,10 @@ pub struct AssemblyWorkspace {
     typed_overrides: BTreeMap<Uuid, String>,
     /// The parameter field typed into since it took the focus, whose Enter keeps the value.
     typed_override: Option<Uuid>,
+    /// Text typed into the open dialog's fields of a flexible instance's joints.
+    typed_positions: BTreeMap<positions::Position, String>,
+    /// The joint field with the focus, and whether it was typed into since it took it.
+    typed_position: Option<(positions::Position, bool)>,
     /// The field the newest draft undo step groups typing in, extended while it continues.
     batch: module::tool::Batches<dialogs::Batch>,
     /// The joint's angle and offset from before the batch typing a limit began.
@@ -131,6 +136,8 @@ impl AssemblyWorkspace {
             focused_number: None,
             typed_overrides: BTreeMap::new(),
             typed_override: None,
+            typed_positions: BTreeMap::new(),
+            typed_position: None,
             batch: module::tool::Batches::default(),
             limit_start: None,
             hovered_joint: None,
