@@ -397,6 +397,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `interference.md`: the Interference tool, which lists the parts of an Assembly that overlap
 - `joint-alignment.md`: joint snap frames, aligning by edge or axis and moving jointed parts
 - `joint-snaps.md`: the snaps a joint offers on arcs, holes and cylinders
+- `lid.md`: the Lid step making a plate with a lip for the rim of a hollow body
 - `materials.md`: materials and mass of bodies, a draft not built yet
 - `named-views.md`: named views and the render setup of a document, a draft not built yet
 - `naming.md`: stable names for faces and edges and how picks are repaired

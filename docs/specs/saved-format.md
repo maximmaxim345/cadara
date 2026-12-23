@@ -101,6 +101,7 @@ Builds on: the CRDT log of the `project` crate, attachments
     limits and cylinder end snaps, the flags of section 11, the saved
     view's `window` and `face_view`, the assembly draft's
     `parameters_only`). Version 1 args and drafts read unchanged.
+  - 3, modeling only: the Lid step (`lid.md`).
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -540,7 +541,7 @@ message:
   a sketch length bound to a parameter that was changed and then deleted
   with its value (`settled-sketch`), the same for a sketch angle
   (`settled-angle`), sketch offsets of a rectangle by
-  a parameter, a circle and a slot (`sketch-offset`) and four assemblies whose
+  a parameter, a circle and a slot (`sketch-offset`), a box with a lid (`lid`) and four assemblies whose
   joints close a loop, two that have to be solved (`four-bar`,
   `slider-crank`), one that already holds (`door-on-two-hinges`) and one
   that can't hold (`joint-conflict`), all in

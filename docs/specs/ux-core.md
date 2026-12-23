@@ -500,6 +500,7 @@ constraints) have their own checks.
 | Nothing, a part with bodies | Sketch |
 | An origin plane | Sketch on it, Datum |
 | One flat face | Extrude, Sketch on face, Shell with this face open, Measure |
+| A flat face that is mostly opening | Extrude, Sketch on face, Lid, Measure |
 | Several flat faces | Extrude, Shell with these faces open, Measure (two faces) |
 | A curved face | Fillet its edges, Shell with this face open, Measure |
 | One straight edge | Fillet, Chamfer, Measure |
@@ -870,7 +871,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   in gallery order. The search names are:
   - Part: Extrude by extrusion, pad, boss. Revolve by lathe, revolution.
     Sweep by swept. Hole by drill, counterbore, countersink. Fillet by
-    round. Chamfer by bevel. Shell by hollow. Combine by boolean, union,
+    round. Chamfer by bevel. Shell by hollow. Lid by cover, cap,
+    box, enclosure. Combine by boolean, union,
     subtract, intersect. Pattern by array, linear pattern, rectangular
     pattern. Move by transform, translate, rotate. Datum by plane, work
     plane, construction plane. Image by canvas, picture, photo, reference
