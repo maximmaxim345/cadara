@@ -245,6 +245,11 @@ impl PickField {
         matches!(self, Self::EndFace | Self::MoveBody | Self::Target)
     }
 
+    /// Whether the field holds a list of picks, which it keeps when the model changes under it.
+    pub(crate) const fn holds_list(self) -> bool {
+        !self.takes_one() && !matches!(self, Self::Plane | Self::SecondPlane | Self::Axis)
+    }
+
     /// Whether the field picks whole bodies, by a face or their Parts row.
     pub(crate) const fn picks_bodies(self) -> bool {
         matches!(
@@ -2223,6 +2228,8 @@ impl PartWorkspace {
         if !self.seed_on_land {
             Self::show_picks(&cx.read(), field, &draft.item.operation);
         }
+        self.unshown_picks.clear();
+        self.picks_shown_in = None;
         // Only picks made after activation change the field.
         self.read_picks = cx
             .viewport
@@ -2342,25 +2349,16 @@ impl PartWorkspace {
     }
 
     /// Drops the picks of faces, edges, sketch curves, regions and bodies the model they were
-    /// picked on no longer holds. Of those the active list field took, the build says which are
-    /// lost, since it finds others again by their place.
+    /// picked on no longer holds. Those of a field with a list stay until the view draws the
+    /// model, see [`Self::reshow_held_picks`].
     pub(crate) fn drop_vanished_picks(&mut self, cx: &ViewCx<'_>) {
         let Some(shown) = self.shown_ready(cx) else {
             return;
         };
         let model = shown.model();
-        // A previewed Fillet, Chamfer or Hole picks on the body before it, `None` until that lands.
-        let picked_on = if matches!(
-            self.active_field,
-            Some(PickField::Edges | PickField::References | PickField::Centers)
-        ) && Self::draft(cx).is_some_and(|d| d.preview)
-        {
-            self.cache
-                .before_draft_placed_ready(cx.view, cx.data, Self::placed(cx))
-        } else {
-            Some(std::sync::Arc::clone(model))
-        };
-        self.recheck_picks = self.cache.building(cx.data) || picked_on.is_none();
+        self.recheck_picks = self.cache.building(cx.data);
+        let listed =
+            self.active_field.is_some_and(PickField::holds_list) && Self::draft(cx).is_some();
         let sketch = |id: Uuid| {
             model
                 .sketches
@@ -2369,29 +2367,24 @@ impl PartWorkspace {
                 .map(|(_, s)| s)
         };
         let steps: Vec<Uuid> = Self::steps(cx).iter().map(|s| s.id).collect();
-        let held = self
-            .active_field
-            .zip(Self::draft(cx))
-            .map_or_else(Vec::new, |(field, d)| field.held_names(&d.item.operation));
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                if let Some(picked_on) = &picked_on {
-                    s.view.selected.retain(|p| {
-                        held.contains(&p.name)
-                            || !picked_on.names.resolve_or_twins(&p.name).is_empty()
+                if !listed {
+                    s.view
+                        .selected
+                        .retain(|p| !model.names.resolve_or_twins(&p.name).is_empty());
+                    s.view.picked_regions.retain(|(id, region)| {
+                        sketch(*id).is_some_and(|sketch| {
+                            modeling_module::profile::shown_profile(*id, sketch)
+                                .is_none_or(|profile| !profile.covered_by(region).is_empty())
+                        })
+                    });
+                    s.view.picked_curves.retain(|(id, curve)| {
+                        sketch(*id)
+                            .is_some_and(|sketch| sketch.entities.iter().any(|(e, _)| e == curve))
                     });
                 }
-                s.view.picked_regions.retain(|(id, region)| {
-                    sketch(*id).is_some_and(|sketch| {
-                        modeling_module::profile::shown_profile(*id, sketch)
-                            .is_none_or(|profile| !profile.covered_by(region).is_empty())
-                    })
-                });
-                s.view.picked_curves.retain(|(id, curve)| {
-                    sketch(*id)
-                        .is_some_and(|sketch| sketch.entities.iter().any(|(e, _)| e == curve))
-                });
                 s.view.selected_sketch = s
                     .view
                     .selected_sketch

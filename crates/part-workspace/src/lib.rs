@@ -84,8 +84,10 @@ pub struct PartWorkspace {
     active_field: Option<crate::selection::PickField>,
     /// Viewport picks the active field last read.
     read_picks: Option<crate::selection::PickSnapshot>,
-    /// The picks of the active field the view doesn't show, since the model lost them.
+    /// The picks of the active field the view doesn't show, most since the model lost them.
     unshown_picks: Vec<modeling_module::step_error::ListPick>,
+    /// The model the picks of the active field were last shown in.
+    picks_shown_in: Option<std::sync::Arc<modeling_module::persistent_data::BuiltModel>>,
     /// Text typed into the draft dialog's number fields.
     numbers: std::collections::BTreeMap<crate::numbers::Number, String>,
     /// A number field was typed into since the dialog opened.
@@ -229,6 +231,7 @@ impl PartWorkspace {
             active_field: None,
             read_picks: None,
             unshown_picks: Vec::new(),
+            picks_shown_in: None,
             numbers: std::collections::BTreeMap::new(),
             numbers_edited: false,
             left_draft: None,

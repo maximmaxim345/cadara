@@ -483,6 +483,28 @@ impl WorkspaceHarness {
         self.click_world(at);
     }
 
+    /// Applies `change` to the open part outside its tab, as another person's change arrives.
+    ///
+    /// # Panics
+    /// Panics when no part is open or the change does not apply.
+    pub fn change_part(&mut self, change: modeling_module::persistent_data::ModelingTransaction) {
+        let mut cb = project::ChangeBuilder::from(&*self.view);
+        self.view
+            .open_data_by_id::<ModelingModule>(self.data)
+            .expect("a part is open")
+            .apply_persistent(change, &mut cb);
+        self.project
+            .apply_changes(cb, &self.reg)
+            .expect("the change applies");
+        self.view = Arc::new(
+            self.project
+                .create_view(&self.reg)
+                .expect("modules of an applied change are registered"),
+        );
+        self.refresh();
+        self.settle();
+    }
+
     fn run_msg(&mut self, name: &str) {
         match name {
             "undo" | "redo" => {

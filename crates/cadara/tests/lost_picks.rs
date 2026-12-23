@@ -8,8 +8,9 @@ use modeling_module::operation::chamfer::ChamferTarget;
 use modeling_module::operation::extrude::{Extrude, RegionSelection};
 use modeling_module::operation::fillet::FilletTarget;
 use modeling_module::operation::pattern::PatternSource;
-use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::{BuiltModel, PersistentData};
+use modeling_module::operation::sketch::SketchChange;
+use modeling_module::operation::{ModelingChange, ModelingOperation};
+use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData};
 use modeling_module::ModelingModule;
 
 type At = (f64, f64);
@@ -313,18 +314,13 @@ fn a_click_before_the_mesh_of_the_changed_model_replaces_the_lost_edge_for_good(
 #[test]
 fn an_edge_a_parameter_takes_and_gives_back_under_the_open_dialog_stays_picked() {
     let mut part = tall_middle_box_with_a_fillet();
-    let set = |part: &mut WorkspaceHarness, tall: &str| {
-        part.msg("editparam:tall");
-        part.msg(&format!("paramexpr:{tall}"));
-        part.msg("paramcommit");
-    };
-    set(&mut part, "0");
+    set_parameter(&mut part, "tall", "0");
     assert_eq!(
         status(&mut part),
         ["warning: Edges: 1 of 2 picked edges was lost after an earlier step changed."]
     );
     assert_eq!(held(&part), 2);
-    set(&mut part, "10");
+    set_parameter(&mut part, "tall", "10");
     assert_eq!(status(&mut part), [""; 0]);
     part.click_world(front_edge(BOXES[2]));
     assert_eq!(held(&part), 3);
@@ -591,8 +587,8 @@ fn a_pick_found_again_by_its_place_stays_when_a_parameter_changes() {
     assert_eq!(last(&part), before, "after Undo");
 }
 
-/// The open dialog of an Extrude of two regions, the second gone from its sketch.
-fn lost_region() -> WorkspaceHarness {
+/// An Extrude of two regions of one sketch.
+fn two_regions() -> WorkspaceHarness {
     let mut part = WorkspaceHarness::part();
     part.msg("add:sketch");
     part.msg("plane:xy");
@@ -610,6 +606,12 @@ fn lost_region() -> WorkspaceHarness {
     part.click_world([20.0, 0.0, 0.0]);
     part.msg("accept");
     assert_eq!((regions(&part), complaints(&part)), (2, vec![]));
+    part
+}
+
+/// The open dialog of an Extrude of two regions, the second gone from its sketch.
+fn lost_region() -> WorkspaceHarness {
+    let mut part = two_regions();
     part.msg("edit:0");
     part.click_sketch(30.0, 3.0);
     part.ui_key("Delete");
@@ -793,4 +795,108 @@ fn a_new_reference_edge_of_a_hole_replaces_the_lost_one() {
     assert_ne!(now[1].edge, before[1].edge);
     part.msg("accept");
     assert_eq!(complaints(&part), [""; 0]);
+}
+
+/// Sets the parameter `name` of the part.
+fn set_parameter(part: &mut WorkspaceHarness, name: &str, value: &str) {
+    part.msg(&format!("editparam:{name}"));
+    part.msg(&format!("paramexpr:{value}"));
+    part.msg("paramcommit");
+}
+
+/// Two boxes 10 high, each with a pocket in its top, the first as deep as the parameter `deep`.
+fn two_pockets(deep: &str) -> WorkspaceHarness {
+    let mut part = WorkspaceHarness::part();
+    part.msg(&format!("addparam:deep={deep}"));
+    for x in POCKETS {
+        add_box(&mut part, (x - 20.0, -20.0), (x + 20.0, 20.0), "10");
+    }
+    part.msg("add:datum");
+    part.msg("plane:xy");
+    part.msg("value:10");
+    part.msg("accept");
+    for (x, depth) in POCKETS.into_iter().zip(["-deep", "-3"]) {
+        part.msg("row:4");
+        part.msg("add:sketch");
+        part.msg("tool:rect");
+        part.click_sketch(x - 10.0, -10.0);
+        part.click_sketch(x + 10.0, 10.0);
+        part.msg("finish");
+        part.msg("add:extrude");
+        part.msg("emode:subtract");
+        part.msg(&format!("value:{depth}"));
+        part.msg("accept");
+    }
+    part.msg("view:iso");
+    part.msg("fit");
+    let built = built(&part);
+    assert_eq!((built.errors.len(), built.bodies.len()), (0, 2));
+    part
+}
+
+/// The centers of the boxes with the pockets.
+const POCKETS: [f64; 2] = [-30.0, 30.0];
+
+const fn floor(x: f64) -> [f64; 3] {
+    [x, 0.0, 7.0]
+}
+
+/// Opens a new Pattern of `source` along y, clear of both boxes, with the pick at `at`.
+fn pattern(part: &mut WorkspaceHarness, source: &str, at: [f64; 3]) {
+    part.msg("add:pattern");
+    part.msg("ptype:linear");
+    part.msg(&format!("psource:{source}"));
+    part.msg("axis:y");
+    part.msg("value:spacing=60");
+    part.msg(&format!("field:{source}"));
+    part.click_world(at);
+    assert_eq!(held(part), 1);
+}
+
+#[test]
+fn a_patterned_pocket_picked_by_its_floor_stays_once_it_cuts_through() {
+    let mut part = two_pockets("3");
+    pattern(&mut part, "features", floor(POCKETS[0]));
+    let before = last(&part);
+    set_parameter(&mut part, "deep", "15");
+    assert_eq!(last(&part), before);
+    part.click_world(floor(POCKETS[1]));
+    assert_eq!(held(&part), 2, "the pocket is added to the first");
+    part.msg("undo");
+    assert_eq!(last(&part), before);
+}
+
+#[test]
+fn a_picked_body_stays_when_it_gets_another_face() {
+    let mut part = two_pockets("15");
+    pattern(&mut part, "bodies", [POCKETS[0] - 15.0, 15.0, 10.0]);
+    let before = last(&part);
+    set_parameter(&mut part, "deep", "3");
+    assert_eq!(last(&part), before);
+    part.click_world([POCKETS[1] + 15.0, 15.0, 10.0]);
+    assert_eq!(held(&part), 2, "the body is added to the first");
+    part.click_world(floor(POCKETS[0]));
+    assert_eq!(held(&part), 1, "the new face shows the body as picked");
+}
+
+#[test]
+fn a_region_another_person_deletes_under_the_open_dialog_stays_until_it_is_removed() {
+    let mut part = two_regions();
+    edit_last(&mut part);
+    part.msg("pickagain:profiles");
+    let sketch = data(&part).steps()[0].clone();
+    let ModelingOperation::Sketch(squares) = &sketch.operation else {
+        panic!("a sketch, not {:?}", sketch.operation);
+    };
+    let (id, _) = *squares.entities.iter().last().expect("two squares");
+    part.change_part(ModelingTransaction::Edit {
+        step_id: sketch.id,
+        change: ModelingChange::Sketch(SketchChange::DeleteEntity { id }),
+    });
+    // A changed parameter checks the picks of the open dialog.
+    part.msg("addparam:other=5");
+    assert_eq!(regions(&part), 2);
+    assert_eq!(buttons(&mut part), [false, true]);
+    part.msg("removelost:profiles");
+    assert_eq!(regions(&part), 1);
 }

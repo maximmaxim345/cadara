@@ -12,8 +12,9 @@ use modeling_module::step_error::{
     ChamferError, CombineError, FilletError, HoleError, ListPick, LostPick, PatternError,
     ProfileError, ShellError, WalkError,
 };
-use modeling_module::topo::name::{TopoName, TopoRef};
+use modeling_module::topo::name::TopoRef;
 use modeling_workspace::viewport::state::{ModelingViewportState, SelectedPick};
+use std::sync::Arc;
 use uuid::Uuid;
 use workspace::Read;
 
@@ -318,14 +319,6 @@ impl PickField {
         });
     }
 
-    /// The names of the faces and edges a list field holds.
-    pub(crate) fn held_names(self, operation: &ModelingOperation) -> Vec<TopoName> {
-        subshapes(self.entries(operation))
-            .into_iter()
-            .map(|reference| reference.name)
-            .collect()
-    }
-
     /// Drops the `lost` picks of the field.
     fn drop_lost(self, operation: &mut ModelingOperation, lost: &[LostPick]) {
         let mut picks = self.entries(operation);
@@ -363,6 +356,11 @@ fn unshow(state: &mut ModelingViewportState, gone: impl Fn(&ListPick) -> bool) {
         .view
         .picked_curves
         .retain(|(_, curve)| !gone(&ListPick::SketchItem(*curve)));
+    // A Loft holds a section as its sketch.
+    state
+        .view
+        .picked_regions
+        .retain(|(sketch, _)| !gone(&ListPick::Step(*sketch)));
 }
 
 /// The picks of `step` that `model` lost.
@@ -431,49 +429,60 @@ impl PartWorkspace {
         }
     }
 
-    /// Takes the lost picks of the active list field out of the view's picks, so a click on what
-    /// is left of one picks it rather than unpicking the lost one, and shows those the model has
-    /// again.
-    pub(crate) fn unshow_lost_picks(&mut self, cx: &mut Cx<'_>) {
-        let picks = self
+    /// Shows what the active list field holds again once the view draws another model, whose
+    /// faces, bodies and curves can be other ones. Lost picks stay out of the view's picks, so a
+    /// click on what is left of one picks it rather than unpicking the lost one.
+    pub(crate) fn reshow_held_picks(&mut self, cx: &Cx<'_>) {
+        let picking = self
             .active_field
-            .zip(Self::draft(&cx.read()))
-            .map(|(field, draft)| {
-                let entries = field.entries(&draft.item.operation);
-                let mut lost = lost_in(&Self::model_in_view(&cx.read()), draft.item.id);
-                lost.retain(|l| holds(&entries, &l.pick));
-                (field, entries, lost)
-            });
-        let Some((field, entries, lost)) = picks else {
+            .filter(|field| field.holds_list())
+            .zip(Self::draft(&cx.read()).cloned());
+        let Some((field, draft)) = picking else {
             self.unshown_picks.clear();
+            self.picks_shown_in = None;
             return;
         };
-        if self
-            .unshown_picks
-            .iter()
-            .any(|pick| holds(&entries, pick) && found(&lost, pick).is_none())
+        let model = Self::model_in_view(&cx.read());
+        let shown = self.picks_shown_in.as_ref();
+        // A click just made is in the field by the next refresh.
+        if self.seed_on_land
+            || shown.is_some_and(|shown| Arc::ptr_eq(shown, &model))
+            || !self.all_picks_read(&cx.read())
         {
-            if !self.all_picks_read(&cx.read()) {
-                // The next refresh shows them, once the click just made is in the field.
-                return;
-            }
-            self.activate_field(cx, field);
-        }
-        self.unshown_picks = lost.iter().map(|l| l.pick.clone()).collect();
-        if lost.is_empty() {
             return;
         }
-        let all_read = self.all_picks_read(&cx.read());
-        let left = cx
-            .viewport
-            .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                unshow(s, |pick| found(&lost, pick).is_some());
-                pick_snapshot(s)
-            });
-        if all_read {
-            self.read_picks = left;
+        let entries = field.entries(&draft.item.operation);
+        let mut lost = lost_in(&model, draft.item.id);
+        lost.retain(|l| holds(&entries, &l.pick));
+        let mut unshown = Self::unshown(&cx.read(), field, &draft.item);
+        if unshown.iter().any(|pick| found(&lost, pick).is_none()) {
+            Self::show_picks(&cx.read(), field, &draft.item.operation);
+            unshown = Self::unshown(&cx.read(), field, &draft.item);
         }
+        self.read_picks =
+            cx.viewport
+                .state
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                    unshow(s, |pick| found(&lost, pick).is_some());
+                    pick_snapshot(s)
+                });
+        unshown.retain(|pick| found(&lost, pick).is_none());
+        unshown.extend(lost.into_iter().map(|l| l.pick));
+        self.unshown_picks = unshown;
+        self.picks_shown_in = Some(model);
+    }
+
+    /// The picks `field` of the drafted `step` holds that the picks in the view don't stand for.
+    fn unshown(cx: &ViewCx<'_>, field: PickField, step: &Step) -> Vec<ListPick> {
+        let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
+            return Vec::new();
+        };
+        let (mut operation, mut state) = (step.operation.clone(), (*state).clone());
+        Self::read_picks_into(cx, field, step, &mut operation, &mut state);
+        let shown = field.entries(&operation);
+        let mut held = field.entries(&step.operation);
+        held.retain(|pick| !holds(&shown, pick));
+        held
     }
 
     /// Whether the active field holds every pick made in the view.
