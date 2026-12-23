@@ -314,3 +314,36 @@ fn f2_in_an_assembly_leaves_a_parameter_selected_before_a_part_or_joint() {
     shell.ui_key("F2");
     assert_eq!(shell.field_count(), fields + 2);
 }
+
+#[test]
+fn tab_goes_both_ways_between_the_name_and_value_of_a_parameter() {
+    let _serial = serial();
+    let mut shell = part();
+    let type_in = |shell: &mut ShellHarness, text: &str| {
+        for letter in text.chars() {
+            shell.ui_key(&letter.to_string());
+        }
+    };
+    let closed = shell.field_count();
+    until(&mut shell, "F6", "+ Parameter");
+    shell.ui_key("Enter");
+    let fields = shell.field_count();
+    assert_eq!(fields, closed + 2);
+    shell.ui_key("Enter");
+    assert_eq!(shell.field_count(), closed, "an empty row closes");
+    until(&mut shell, "F6", "+ Parameter");
+    shell.ui_key("Enter");
+    shell.ui_key("Tab");
+    type_in(&mut shell, "12");
+    shell.ui_key("Enter");
+    assert!(shell.shows_text("Enter a name."));
+    assert_eq!(shell.field_count(), fields, "the typed value stays");
+    shell.ui_key_with("Tab", &["shift"]);
+    type_in(&mut shell, "depth");
+    shell.ui_key("Tab");
+    shell.ui_key("Tab");
+    type_in(&mut shell, "width");
+    shell.ui_key("Enter");
+    assert!(line(&shell, "parameters:").contains("width"));
+    assert!(shell.shows_text("12 mm"), "{:?}", shell.texts());
+}
