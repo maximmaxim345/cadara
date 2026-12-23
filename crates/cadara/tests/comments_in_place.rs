@@ -288,13 +288,16 @@ fn the_rows_of_the_parts_panel_count_the_open_comments_on_their_part() {
     comment_whole(&mut shell, "Or not");
     shell.workspace_msg("commentopen:3");
     shell.workspace_msg("commentresolve");
+    shell.workspace_msg("commentmine:on");
     open(&mut shell, 1);
     assert_eq!(counts(&shell), 4, "one per placement: {:?}", shell.texts());
     assert_has(&line(&shell, "comments"), "threads=0");
     shell.click_text("2");
     shell.settle();
     assert_eq!(shell.tab_kind(), Some("Part"));
-    assert_has(&line(&shell, "comments"), "threads=3");
+    let comments = line(&shell, "comments");
+    assert_has(&comments, "threads=3");
+    assert_has(&comments, "mine=false");
 }
 
 #[test]
@@ -358,4 +361,57 @@ fn undo_of_the_move_leaves_the_comments_written_after_it() {
     shell.workspace_msg("commentopen:2");
     post(&mut shell, "Painted too");
     assert_has(&line(&shell, "comment 2:"), "comments=2");
+}
+
+#[test]
+fn a_document_on_the_project_page_counts_the_open_comments_in_it() {
+    let _serial = serial();
+    let mut shell = assembly();
+    let page = |shell: &mut ShellHarness| {
+        shell.msg("home");
+        shell.settle();
+    };
+    let counts = |shell: &ShellHarness| -> Vec<String> {
+        let mut texts = shell.texts();
+        texts.retain(|text| text.parse::<usize>().is_ok());
+        texts
+    };
+    page(&mut shell);
+    assert_eq!(counts(&shell), [""; 0]);
+
+    shell.msg("tab:1");
+    shell.workspace_msg("partopen:4");
+    shell.settle();
+    comment_whole(&mut shell, "Print it");
+    comment_whole(&mut shell, "Paint it");
+    shell.workspace_msg("commentmine:on");
+    page(&mut shell);
+    assert_eq!(counts(&shell), ["2"], "the inline part is in the Assembly");
+    shell.click_text("2");
+    shell.settle();
+    assert_eq!(shell.tab_kind(), Some("Part"), "they show in its tab");
+    let comments = line(&shell, "comments");
+    assert_has(&comments, "threads=2");
+    assert_has(&comments, "mine=false");
+
+    open(&mut shell, 1);
+    comment_whole(&mut shell, "Too wide");
+    shell.workspace_msg("commentmine:on");
+    page(&mut shell);
+    assert_eq!(counts(&shell), ["3"]);
+    shell.msg("docparts:1");
+    assert_eq!(counts(&shell), ["3", "2"], "the row of the inline part");
+    shell.click_text("2");
+    shell.settle();
+    assert_eq!(shell.tab_kind(), Some("Part"));
+    page(&mut shell);
+    shell.msg("docparts:1");
+    shell.click_text("3");
+    shell.settle();
+    assert_eq!(shell.tab_kind(), Some("Assembly"));
+    assert_has(&line(&shell, "comments"), "mine=false");
+    shell.workspace_msg("commentopen:3");
+    shell.workspace_msg("commentresolve");
+    page(&mut shell);
+    assert_eq!(counts(&shell), ["2"], "a resolved one does not count");
 }

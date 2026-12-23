@@ -198,6 +198,60 @@ fn comments_are_signed_with_the_name_their_writer_gave() {
     assert!(part.ui_text("You").is_some());
 }
 
+/// `part` as another person opens it.
+fn opened_by_someone_else(part: &WorkspaceHarness) -> WorkspaceHarness {
+    let folder = std::env::temp_dir().join(format!("cadara-comments-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&folder).expect("a writable folder");
+    part.save(&folder);
+    let mut opened = WorkspaceHarness::load(&folder, part.data());
+    std::fs::remove_dir_all(&folder).expect("made above");
+    opened.show_side_panels();
+    opened
+}
+
+#[test]
+fn mine_lists_the_threads_the_user_wrote_in_and_hides_the_other_pins() {
+    let _serial = serial();
+    let mut part = block();
+    comment_on(&mut part, TOP, "Too thin");
+    comment_on(&mut part, [40.0, 12.0, 5.0], "Too long");
+    assert!(part.ui_text("Mine").is_none(), "nobody else wrote here");
+
+    let mut part = opened_by_someone_else(&part);
+    let pin = part.on_screen(TOP) + iced::Vector::new(8.0, -8.0);
+    let mine = part.ui_text("Mine").expect("someone else wrote here");
+    part.ui_click(mine.center());
+    assert_has(&line(&part, "comments"), "mine=true");
+    assert!(part.ui_text("Comments (0 of 2)").is_some());
+    assert!(part
+        .ui_text("You wrote none of the comments here")
+        .is_some());
+    assert!(part.ui_text("1").is_none(), "no row and no pin");
+    part.ui_click(pin);
+    assert_has(&line(&part, "comments"), "card=None");
+
+    comment_on(&mut part, [0.0, 12.0, 5.0], "Too short");
+    assert!(part.ui_text("Comments (1 of 3)").is_some());
+    assert!(part.ui_text("3").is_some());
+    part.msg("commentopen:1");
+    part.msg("commenttext:8 mm now");
+    part.msg("commentpost");
+    part.msg("commentclose");
+    assert!(part.ui_text("Comments (2 of 3)").is_some());
+    assert!(part.ui_text("1").is_some());
+    assert!(part.ui_text("2").is_none());
+    part.ui_click(pin);
+    assert_has(&line(&part, "comments"), "card=Some(\"1\")");
+    part.msg("commentresolve");
+    assert!(part.ui_text("Comments (1 of 2)").is_some());
+    assert!(part.ui_text("Resolved (1)").is_some());
+
+    let all = part.ui_text("All").expect("beside Mine");
+    part.ui_click(all.center());
+    assert!(part.ui_text("Comments (2)").is_some());
+    assert!(part.ui_text("2").is_some());
+}
+
 #[test]
 fn a_comment_leaves_undo_and_redo_of_the_design_alone() {
     let _serial = serial();
@@ -455,6 +509,54 @@ fn shell() -> ShellHarness {
         shell.workspace_msg(name);
     }
     shell
+}
+
+#[test]
+fn an_earlier_point_of_history_shows_the_comments_as_they_were_then() {
+    let _serial = serial();
+    let mut shell = shell();
+    let comment = |shell: &mut ShellHarness, text: &str| {
+        for name in ["comment", "commentwhole"] {
+            shell.workspace_msg(name);
+        }
+        shell.workspace_msg(&format!("commenttext:{text}"));
+        shell.workspace_msg("commentpost");
+    };
+    comment(&mut shell, "Too thin");
+    for name in ["add:datum", "plane:xy", "accept"] {
+        shell.workspace_msg(name);
+    }
+    comment(&mut shell, "Too long");
+    for name in ["commentopen:1", "commentresolve"] {
+        shell.workspace_msg(name);
+    }
+    assert!(shell.shows_text("Resolved (1)"), "{:?}", shell.texts());
+    let threads = |shell: &ShellHarness| -> Vec<String> {
+        let mut lines = shell.dump();
+        lines.retain(|line| line.starts_with("debug dump comment "));
+        lines
+    };
+    assert_eq!(threads(&shell).len(), 2);
+
+    shell.msg("history");
+    shell.msg("drawer");
+    shell.msg("historyprev");
+    shell.settle();
+    assert!(shell.shows_text("Comments (1)"), "{:?}", shell.texts());
+    assert!(!shell.shows_text("Resolved (1)"));
+    let then = threads(&shell);
+    assert_eq!(then.len(), 1);
+    assert_has(&then[0], "resolved=false comments=1 first=\"Too thin\"");
+    shell.workspace_msg("commentopen:1");
+    assert!(shell
+        .dump()
+        .iter()
+        .any(|line| line.contains("card=Some(\"1\")")));
+    assert!(!shell.shows_text("Resolve"));
+
+    shell.msg("present");
+    assert!(shell.shows_text("Resolved (1)"));
+    assert_eq!(threads(&shell).len(), 2);
 }
 
 #[test]
