@@ -3,7 +3,7 @@
 //! hidden input opens the system keyboard for text fields.
 
 use crate::Message;
-use icara::system_keyboard::{Edit, Keyboard};
+use icara::system_keyboard::{is_for_app, Edit, Keyboard};
 use iced::futures::StreamExt;
 use std::cell::{Cell, RefCell};
 use std::ops::Range;
@@ -198,9 +198,6 @@ const INPUT_STYLE: &str = "position: fixed; opacity: 0; pointer-events: none; \
     font-size: 16px; border: 0; padding: 0; margin: 0; background: transparent; \
     color: transparent; caret-color: transparent";
 
-/// The keys a text field acts on that the hidden input passes on to the app.
-const FORWARDED: [&str; 3] = ["Enter", "Escape", "Tab"];
-
 /// Passes Up and Down on to the app too, which move the tool search's highlight.
 pub fn forward_arrows(on: bool) {
     ARROWS.set(on);
@@ -292,17 +289,29 @@ impl Shared {
 struct WebKeyboard {
     input: web_sys::HtmlInputElement,
     shared: Rc<Shared>,
+    /// The same around a `<textarea>`, for fields of several lines.
+    lines: Option<Box<Self>>,
 }
 
 impl WebKeyboard {
     fn new() -> Option<Self> {
+        Some(Self {
+            lines: Some(Box::new(Self::around("textarea")?)),
+            ..Self::around("input")?
+        })
+    }
+
+    /// The keyboard for a hidden `<input>` or `<textarea>`.
+    fn around(element: &str) -> Option<Self> {
         let document = web_sys::window()?.document()?;
+        let several_lines = element == "textarea";
+        // A `<textarea>` has every member of an `<input>` used here.
         let input: web_sys::HtmlInputElement =
-            document.create_element("input").ok()?.dyn_into().ok()?;
+            document.create_element(element).ok()?.unchecked_into();
         for (name, value) in [
             ("style", INPUT_STYLE),
             ("inputmode", "text"),
-            ("enterkeyhint", "done"),
+            ("enterkeyhint", if several_lines { "enter" } else { "done" }),
             ("autocomplete", "off"),
             ("aria-hidden", "true"),
         ] {
@@ -330,15 +339,19 @@ impl WebKeyboard {
                 };
                 // An input method confirms its candidate with Enter.
                 let key = event.key();
-                let arrow = matches!(key.as_str(), "ArrowUp" | "ArrowDown") && ARROWS.get();
-                if !(FORWARDED.contains(&key.as_str()) || arrow) || event.is_composing() {
+                let command = event.ctrl_key() || event.meta_key();
+                if event.is_composing() || !is_for_app(&key, command, several_lines, ARROWS.get()) {
                     return;
                 }
-                event.prevent_default();
+                if !matches!(key.as_str(), "Shift" | "Control" | "Meta") {
+                    event.prevent_default();
+                }
                 let init = web_sys::KeyboardEventInit::new();
                 init.set_key(&event.key());
                 init.set_code(&event.code());
                 init.set_shift_key(event.shift_key());
+                init.set_ctrl_key(event.ctrl_key());
+                init.set_meta_key(event.meta_key());
                 init.set_bubbles(true);
                 init.set_cancelable(true);
                 let forwarded = web_sys::KeyboardEvent::new_with_keyboard_event_init_dict(
@@ -389,7 +402,11 @@ impl WebKeyboard {
                 }
             });
         }
-        Some(Self { input, shared })
+        Some(Self {
+            input,
+            shared,
+            lines: None,
+        })
     }
 }
 
@@ -486,5 +503,9 @@ impl Keyboard for WebKeyboard {
 
     fn take(&self) -> Option<Edit> {
         self.shared.edit.borrow_mut().take()
+    }
+
+    fn lines(&self) -> Option<&dyn Keyboard> {
+        self.lines.as_deref().map(|lines| lines as &dyn Keyboard)
     }
 }

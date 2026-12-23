@@ -10,8 +10,11 @@
 
 use iced::advanced::input_method;
 use iced::advanced::layout::{self, Layout};
+use iced::advanced::text::highlighter::PlainText;
+use iced::advanced::widget::operation::Focusable;
 use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
+use iced::widget::text_editor;
 use iced::widget::text_input::{self, Value};
 use iced::{touch, window, Element, Event, Length, Rectangle, Size, Vector};
 use std::cell::RefCell;
@@ -47,6 +50,25 @@ pub trait Keyboard {
     fn hide(&self);
     /// The edit the keyboard made since the last call.
     fn take(&self) -> Option<Edit>;
+    /// The keyboard for a field of several lines, on which Enter starts a new line, where that
+    /// is another one.
+    fn lines(&self) -> Option<&dyn Keyboard> {
+        None
+    }
+}
+
+/// Whether a keyboard passes the key a browser calls `key` on to the app, `command` with Ctrl or
+/// Cmd held. All others edit the text it holds, `lines` when that has several. `arrows` asks for
+/// Up and Down too.
+#[must_use]
+pub fn is_for_app(key: &str, command: bool, lines: bool, arrows: bool) -> bool {
+    match key {
+        "Enter" => !lines || command,
+        // Where the keyboard wraps the lines, the app does not.
+        "ArrowUp" | "ArrowDown" => lines || arrows,
+        // The app hears of the modifiers of a key only after the key.
+        _ => matches!(key, "Escape" | "Tab" | "Shift" | "Control" | "Meta"),
+    }
 }
 
 thread_local! {
@@ -61,12 +83,22 @@ pub fn install(keyboard: impl Keyboard + 'static) {
 /// Focuses the text input `id` like [`iced::widget::operation::focus`], opening the system
 /// keyboard with the tap that asked for it.
 pub fn focus<T>(id: impl Into<iced::widget::Id>) -> iced::Task<T> {
-    with_keyboard(|k| k.expect());
+    with_keyboard(false, |k| k.expect());
     iced::widget::operation::focus(id)
 }
 
-fn with_keyboard<T>(f: impl FnOnce(&dyn Keyboard) -> T) -> Option<T> {
-    KEYBOARD.with(|k| k.borrow().as_deref().map(f))
+/// [`focus`] for the [`text_area`](crate::text_area()) `id`.
+pub fn focus_lines<T>(id: impl Into<iced::widget::Id>) -> iced::Task<T> {
+    with_keyboard(true, |k| k.expect());
+    iced::widget::operation::focus(id)
+}
+
+fn with_keyboard<T>(lines: bool, f: impl FnOnce(&dyn Keyboard) -> T) -> Option<T> {
+    KEYBOARD.with(|k| {
+        k.borrow()
+            .as_deref()
+            .map(|keyboard| f(keyboard.lines().filter(|_| lines).unwrap_or(keyboard)))
+    })
 }
 
 /// Wraps `input`, a text input holding `value` or a widget around one, so
@@ -78,12 +110,38 @@ pub fn system_keyboard<'a, Message: 'a>(
     crate::hit_area(Element::new(SystemKeyboard {
         content: input.into(),
         value: value.to_owned(),
+        lines: None,
+    }))
+}
+
+/// [`system_keyboard`] for `editor`, a text editor holding `value` with `selection` as byte
+/// offsets, which sends `on_edit` with both after an edit on the keyboard.
+pub(crate) fn system_keyboard_lines<'a, Message: 'a>(
+    editor: impl Into<Element<'a, Message>>,
+    value: String,
+    selection: Range<usize>,
+    on_edit: impl Fn(String, Range<usize>) -> Message + 'a,
+) -> Element<'a, Message> {
+    crate::hit_area(Element::new(SystemKeyboard {
+        content: editor.into(),
+        value,
+        lines: Some(Lines {
+            selection,
+            on_edit: Box::new(on_edit),
+        }),
     }))
 }
 
 struct SystemKeyboard<'a, Message> {
     content: Element<'a, Message>,
     value: String,
+    /// Set for a text editor, whose text and caret the app holds instead of the widget.
+    lines: Option<Lines<'a, Message>>,
+}
+
+struct Lines<'a, Message> {
+    selection: Range<usize>,
+    on_edit: Box<dyn Fn(String, Range<usize>) -> Message + 'a>,
 }
 
 #[derive(Default)]
@@ -95,16 +153,19 @@ struct State {
     shown: Option<(String, Range<usize>)>,
     /// A finger down on the field, which focuses it once it lifts in place.
     press: crate::pointer::HeldPress,
+    /// The field has several lines.
+    lines: bool,
 }
 
 impl Drop for State {
     fn drop(&mut self) {
         if self.shown.is_some() {
-            with_keyboard(|k| k.hide());
+            with_keyboard(self.lines, |k| k.hide());
         }
     }
 }
 
+type EditorState = text_editor::State<PlainText>;
 type InputState = text_input::State<<iced::Renderer as iced::advanced::text::Renderer>::Paragraph>;
 
 fn input_state(tree: &mut Tree) -> Option<&mut InputState> {
@@ -112,6 +173,17 @@ fn input_state(tree: &mut Tree) -> Option<&mut InputState> {
         Some(tree.state.downcast_mut::<InputState>())
     } else {
         tree.children.iter_mut().find_map(input_state)
+    }
+}
+
+/// The text input or text editor inside the widget.
+fn field(tree: &mut Tree) -> Option<&mut dyn Focusable> {
+    if tree.tag == tree::Tag::of::<InputState>() {
+        Some(tree.state.downcast_mut::<InputState>())
+    } else if tree.tag == tree::Tag::of::<EditorState>() {
+        Some(tree.state.downcast_mut::<EditorState>())
+    } else {
+        tree.children.iter_mut().find_map(field)
     }
 }
 
@@ -155,7 +227,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SystemKeyboard<'_
     }
 
     fn state(&self) -> tree::State {
-        tree::State::new(State::default())
+        let mut state = State::default();
+        state.lines = self.lines.is_some();
+        tree::State::new(state)
     }
 
     fn children(&self) -> Vec<Tree> {
@@ -234,41 +308,60 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SystemKeyboard<'_
         viewport: &Rectangle,
     ) {
         use crate::pointer::Held;
+        let lines = self.lines.is_some();
         let state = tree.state.downcast_mut::<State>();
         // The keyboard's own focus takes the window's, which would hide the field's caret and
         // selection, also when it opens for a field the app focused.
         let keyboard_focus = matches!(event, Event::Window(window::Event::Unfocused))
             && (state.shown.is_some()
                 || (crate::pointer::last_kind() == crate::pointer::Kind::Touch
-                    && with_keyboard(|_| ()).is_some()
-                    && input_state(&mut tree.children[0]).is_some_and(|i| i.is_focused())));
+                    && with_keyboard(lines, |_| ()).is_some()
+                    && field(&mut tree.children[0]).is_some_and(|f| f.is_focused())));
         let lifted = match state.press.update(event, cursor, layout.bounds(), shell) {
             Held::Pressed { offset } => {
                 state.offset = offset;
-                with_keyboard(|k| k.prepare(Some(layout.bounds() + offset)));
+                with_keyboard(lines, |k| k.prepare(Some(layout.bounds() + offset)));
                 return;
             }
             Held::Dropped => {
-                with_keyboard(|k| k.prepare(None));
+                with_keyboard(lines, |k| k.prepare(None));
                 false
             }
             Held::Tap { finger, position } => {
-                self.content.as_widget_mut().update(
-                    &mut tree.children[0],
-                    &Event::Touch(touch::Event::FingerPressed {
+                // A text editor knows no fingers, so it takes a click.
+                let press = if lines {
+                    vec![
+                        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+                        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+                    ]
+                } else {
+                    vec![Event::Touch(touch::Event::FingerPressed {
                         id: finger,
                         position,
-                    }),
-                    layout,
-                    cursor,
-                    renderer,
-                    clipboard,
-                    shell,
-                    viewport,
-                );
+                    })]
+                };
+                for event in press {
+                    self.content.as_widget_mut().update(
+                        &mut tree.children[0],
+                        &event,
+                        layout,
+                        cursor,
+                        renderer,
+                        clipboard,
+                        shell,
+                        viewport,
+                    );
+                }
                 true
             }
-            Held::Pass => false,
+            Held::Pass => {
+                if lines && matches!(event, Event::Touch(touch::Event::FingerPressed { .. })) {
+                    if let Some(field) = field(&mut tree.children[0]) {
+                        field.unfocus();
+                    }
+                }
+                false
+            }
         };
         if !keyboard_focus {
             self.content.as_widget_mut().update(
@@ -286,13 +379,14 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SystemKeyboard<'_
         let mut opened = false;
         let edit = {
             let state = tree.state.downcast_mut::<State>();
-            let Some(input) = input_state(&mut tree.children[0]) else {
+            let Some(input) = field(&mut tree.children[0]) else {
                 return;
             };
             match (&state.shown, input.is_focused()) {
                 (None, true) => {
                     if crate::pointer::last_kind() != crate::pointer::Kind::Touch
-                        || with_keyboard(|k| k.show(layout.bounds() + state.offset)).is_none()
+                        || with_keyboard(lines, |k| k.show(layout.bounds() + state.offset))
+                            .is_none()
                     {
                         return;
                     }
@@ -300,19 +394,19 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SystemKeyboard<'_
                     opened = true;
                 }
                 (Some(_), false) => {
-                    with_keyboard(|k| k.hide());
+                    with_keyboard(lines, |k| k.hide());
                     state.shown = None;
                     return;
                 }
                 (None, false) => {
                     if lifted {
-                        with_keyboard(|k| k.prepare(None));
+                        with_keyboard(lines, |k| k.prepare(None));
                     }
                     return;
                 }
                 (Some(_), true) => {}
             }
-            with_keyboard(|k| k.take()).flatten()
+            with_keyboard(lines, |k| k.take()).flatten()
         };
         match edit {
             Some(Edit::Text {
@@ -320,7 +414,13 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SystemKeyboard<'_
                 selection,
                 typed,
             }) => {
-                if typed || value != self.value {
+                if let Some(lines) = &mut self.lines {
+                    if typed || value != self.value || selection != lines.selection {
+                        shell.publish((lines.on_edit)(value.clone(), selection.clone()));
+                        shell.capture_event();
+                    }
+                    lines.selection = selection.clone();
+                } else if typed || value != self.value {
                     if let Some(input) = input_state(&mut tree.children[0]) {
                         input.select_all();
                     }
@@ -343,8 +443,8 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SystemKeyboard<'_
                 return;
             }
             Some(Edit::Dismissed) => {
-                if let Some(input) = input_state(&mut tree.children[0]) {
-                    input.unfocus();
+                if let Some(field) = field(&mut tree.children[0]) {
+                    field.unfocus();
                 }
                 tree.state.downcast_mut::<State>().shown = None;
                 shell.request_redraw();
@@ -352,13 +452,17 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SystemKeyboard<'_
             }
             None => {}
         }
-        let Some(input) = input_state(&mut tree.children[0]) else {
-            return;
+        let selection = match &self.lines {
+            Some(lines) => lines.selection.clone(),
+            None => match input_state(&mut tree.children[0]) {
+                Some(input) => selection(input, &self.value),
+                None => return,
+            },
         };
-        let synced = (self.value.clone(), selection(input, &self.value));
+        let synced = (self.value.clone(), selection);
         let state = tree.state.downcast_mut::<State>();
         if opened || state.shown.as_ref() != Some(&synced) {
-            with_keyboard(|k| k.sync(&synced.0, synced.1.clone()));
+            with_keyboard(lines, |k| k.sync(&synced.0, synced.1.clone()));
             state.shown = Some(synced);
         }
     }
