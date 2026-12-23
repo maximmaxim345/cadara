@@ -35,7 +35,7 @@ pub fn card<'a, Message: Clone + 'a>(
     ]
     .spacing(6)
     .width(iced::Length::Fill);
-    let area = tap_area(
+    let area = outlined(
         container(content)
             .padding(14)
             .width(iced::Length::Fill)
@@ -43,8 +43,70 @@ pub fn card<'a, Message: Clone + 'a>(
                 text_color: Some(ink),
                 ..container::Style::default()
             }),
+        disabled,
+    );
+    match on_press {
+        Some(message) => area
+            .on_click(message)
+            .interaction(iced::mouse::Interaction::Pointer),
+        None => area,
+    }
+}
+
+/// A clickable card with a `picture` over its `title` and `body`, and the name of its `action` at
+/// the bottom right, where a button would be.
+///
+/// It acts like a [`card`], so a finger drag on it scrolls the page.
+pub fn tile<'a, Message: Clone + 'a>(
+    picture: impl Into<Element<'a, Message>>,
+    title: impl text::IntoFragment<'a>,
+    body: Option<&'a str>,
+    action: &'a str,
+    on_press: Message,
+) -> TapArea<'a, Message> {
+    const PADDING: f32 = 12.0;
+    let line = crate::density::line(TEXT_BODY);
+    let content = column![
+        container(picture).center_x(iced::Length::Fill),
+        column![card_title(title)]
+            .push(body.map(|body| text(body).size(TEXT_BODY)))
+            .spacing(4),
+    ]
+    .spacing(8)
+    .width(iced::Length::Fill);
+    let action = text(action).size(TEXT_BODY).font(iced::Font {
+        family: crate::theme::SANS,
+        weight: iced::font::Weight::Semibold,
+        ..iced::Font::DEFAULT
+    });
+    let layers = iced::widget::stack![
+        // Keeps the line of the action free, which stays at the bottom of the tallest tile.
+        container(content).padding(iced::Padding {
+            bottom: PADDING + 4.0 + line,
+            ..iced::Padding::from(PADDING)
+        }),
+        container(action)
+            .padding(PADDING)
+            .align_right(iced::Length::Fill)
+            .align_bottom(iced::Length::Fill),
+    ];
+    outlined(
+        container(layers).style(|_theme| container::Style {
+            text_color: Some(INK),
+            ..container::Style::default()
+        }),
+        false,
     )
-    .style(move |hovered| container::Style {
+    .on_click(on_press)
+    .interaction(iced::mouse::Interaction::Pointer)
+}
+
+/// The outline and the hover fill of a card around `content`.
+fn outlined<'a, Message>(
+    content: impl Into<Element<'a, Message>>,
+    disabled: bool,
+) -> TapArea<'a, Message> {
+    tap_area(content).style(move |hovered| container::Style {
         background: Some(Background::Color(if hovered && !disabled {
             HOVER_FILL
         } else {
@@ -57,13 +119,7 @@ pub fn card<'a, Message: Clone + 'a>(
         },
         shadow: Shadow::default(),
         ..container::Style::default()
-    });
-    match on_press {
-        Some(message) => area
-            .on_click(message)
-            .interaction(iced::mouse::Interaction::Pointer),
-        None => area,
-    }
+    })
 }
 
 /// Semibold title text of a card, in the card's text color.

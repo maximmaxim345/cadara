@@ -66,7 +66,7 @@ pub use button::{
     joined_pill, joined_value, labeled_button, link_button, menu_button, pill_button,
     quiet_pill_button, segment_button, Button, GlyphButton, ICON_PILL_WIDTH,
 };
-pub use card::{card, card_title, display_heading};
+pub use card::{card, card_title, display_heading, tile};
 pub use card_row::card_row;
 pub use dialog::{Dialog, DialogChip, SheetHeight};
 pub use dimension_line::dimension_line;
