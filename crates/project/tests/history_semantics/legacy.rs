@@ -399,6 +399,8 @@ baselines!(
     "sketch-fillets",
     "sketch-offset",
     "slider-crank",
+    "step-import",
+    "step-import-mirrored",
     "sweep-chain",
     "tester-a",
     "tester-b-limits",
