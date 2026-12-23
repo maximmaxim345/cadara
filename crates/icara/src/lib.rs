@@ -59,6 +59,7 @@ pub mod tooltip;
 pub mod touch_hover;
 mod touch_tip;
 pub mod tree_row;
+pub mod two_finger_tap;
 pub mod value_box;
 
 pub use button::{
@@ -117,4 +118,5 @@ pub use tooltip::{accent_icon_tip, icon_tip, side_tooltip, tip, tooltip};
 pub use touch_hover::touch_hover;
 pub(crate) use tree_row::{error_badge, info_badge, warning_badge};
 pub use tree_row::{tree_row, NameCell, RowIcon, RowState, TreeRow};
+pub use two_finger_tap::two_finger_tap;
 pub use value_box::{ValueBox, VALUE_BOX_HEIGHT, VALUE_BOX_WIDTH};
