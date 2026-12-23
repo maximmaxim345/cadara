@@ -1,0 +1,173 @@
+//! Joints on an edge whose sketch line was deleted and drawn again since.
+#![cfg(debug_driver)]
+
+use assembly_module::AssemblyModule;
+use cadara_lib::harness::WorkspaceHarness;
+use cadara_lib::workspaces::{ASSEMBLY, PART};
+use project::DataId;
+
+type At = (f64, f64);
+
+fn draw(part: &mut WorkspaceHarness, through: &[At]) {
+    part.msg("tool:line");
+    for (x, y) in through {
+        part.click_sketch(*x, *y);
+    }
+    part.msg("escape");
+}
+
+/// Draws an 80 x 50 plate in the part on screen, `height` high.
+fn plate(part: &mut WorkspaceHarness, height: f64) {
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    let corners = [(-40.0, -25.0), (40.0, -25.0), (40.0, 25.0), (-40.0, 25.0)];
+    draw(part, &corners);
+    draw(part, &[corners[3], corners[0]]);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg(&format!("value:{height}"));
+    part.msg("accept");
+}
+
+/// Deletes the front line of the plate on screen and draws a notch in its place.
+fn notch(part: &mut WorkspaceHarness) {
+    part.msg("edit:0");
+    part.click_sketch(-16.0, -25.0);
+    part.ui_key("Delete");
+    let through = [
+        (-40.0, -25.0),
+        (-10.0, -25.0),
+        (-10.0, -15.0),
+        (10.0, -15.0),
+        (10.0, -25.0),
+        (40.0, -25.0),
+    ];
+    draw(part, &through);
+    part.msg("finish");
+}
+
+/// Hinges the lid at x 90 with its front edge onto the front edge of the plate at the origin,
+/// clicked on its top.
+fn hinge(assembly: &mut WorkspaceHarness) {
+    assembly.msg("view:iso");
+    assembly.msg("fit");
+    assembly.msg("joint");
+    assembly.click_world([90.0, -24.0, 3.0]);
+    assembly.click_world([0.0, -24.0, 10.0]);
+    assembly.msg("jtype:revolute");
+    assembly.msg("accept");
+}
+
+/// A plate and a lid in documents of their own, hinged in the assembly on screen, with the data
+/// of the plate and of the assembly.
+fn hinged() -> (WorkspaceHarness, DataId, DataId) {
+    let mut tabs = WorkspaceHarness::part();
+    let base = tabs.data();
+    plate(&mut tabs, 10.0);
+    tabs.create_tab(PART, "/Lid");
+    plate(&mut tabs, 3.0);
+    let assembly = tabs.create_tab(ASSEMBLY, "/Hinge");
+    // The documents count by name: Hinge, Lid, Untitled 1.
+    for source in ["insertsrc:2", "insertsrc:1"] {
+        tabs.msg(source);
+        tabs.msg("accept");
+    }
+    hinge(&mut tabs);
+    (tabs, base, assembly)
+}
+
+/// The dumped lines of the assembly on screen starting with `debug dump KIND:`.
+fn dumped(assembly: &WorkspaceHarness, kind: &str) -> Vec<String> {
+    let start = format!("debug dump {kind}: ");
+    let lines = assembly.dump().into_iter();
+    lines
+        .filter_map(|l| l.strip_prefix(&start).map(str::to_owned))
+        .collect()
+}
+
+/// Where the second snap of the only joint lies, and which way its X axis runs.
+fn second_snap(assembly: &WorkspaceHarness) -> String {
+    let [joint] = &dumped(assembly, "joint")[..] else {
+        panic!("the assembly has one joint");
+    };
+    let (_, second) = joint.split_once("second=[").expect("it has two snaps");
+    let (second, _) = second.split_once(" z=").expect("the snap has a frame");
+    second.to_owned()
+}
+
+const NEAREST: &str = "origin=(-25, -25, 10) x=(0, 1, 0)";
+
+#[test]
+fn a_lid_hinged_on_a_front_edge_stays_there_when_a_notch_cuts_it() {
+    let (mut tabs, base, assembly) = hinged();
+    assert_eq!(
+        second_snap(&tabs),
+        "edge midpoint on Untitled 1 origin=(0, -25, 10) x=(0, 1, 0)"
+    );
+    tabs.show_tab_of(base);
+    notch(&mut tabs);
+    tabs.show_tab_of(assembly);
+    assert!(
+        second_snap(&tabs).ends_with(NEAREST),
+        "{}",
+        second_snap(&tabs)
+    );
+
+    let warning = "warning: Snap 2 was found by its position, check it.";
+    tabs.msg("editjoint:0");
+    assert!(dumped(&tabs, "status").iter().any(|l| l == warning));
+    tabs.msg("field:second");
+    tabs.click_world([-25.0, -25.0, 10.0]);
+    let status = dumped(&tabs, "status");
+    assert!(status.iter().all(|l| l != warning), "{status:?}");
+    tabs.msg("accept");
+    assert!(
+        second_snap(&tabs).ends_with(NEAREST),
+        "{}",
+        second_snap(&tabs)
+    );
+}
+
+#[test]
+fn a_joint_on_an_inline_part_stays_on_its_front_edge_too() {
+    let mut tabs = WorkspaceHarness::part();
+    plate(&mut tabs, 3.0);
+    let assembly = tabs.create_tab(ASSEMBLY, "/Hinge");
+    tabs.msg("newpart");
+    let base = {
+        let view = tabs.view();
+        let data = view.open_data_by_id::<AssemblyModule>(assembly);
+        data.expect("it is open").persistent.instances()[0].source
+    };
+    tabs.open_tab(base);
+    plate(&mut tabs, 10.0);
+    tabs.show_tab_of(assembly);
+    tabs.msg("insertsrc:1");
+    tabs.msg("accept");
+    hinge(&mut tabs);
+    assert!(second_snap(&tabs).ends_with("origin=(0, -25, 10) x=(0, 1, 0)"));
+    tabs.show_tab_of(base);
+    notch(&mut tabs);
+    tabs.show_tab_of(assembly);
+    assert!(
+        second_snap(&tabs).ends_with(NEAREST),
+        "{}",
+        second_snap(&tabs)
+    );
+}
+
+#[test]
+fn the_other_face_of_a_repaired_edge_can_be_chosen() {
+    let (mut tabs, base, assembly) = hinged();
+    tabs.show_tab_of(base);
+    notch(&mut tabs);
+    tabs.show_tab_of(assembly);
+    tabs.msg("editjoint:0");
+    tabs.msg("jface:second");
+    tabs.msg("accept");
+    assert!(
+        second_snap(&tabs).ends_with("origin=(-25, -25, 10) x=(0, 0, -1)"),
+        "{}",
+        second_snap(&tabs)
+    );
+}
