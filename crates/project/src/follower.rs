@@ -171,7 +171,7 @@ impl Follower {
     ) -> Result<CaughtUp, CatchUpError> {
         let project = &mut self.project;
         project.branch = news.branch;
-        project.receive(&news.own, reg);
+        project.receive_again(&news.own, reg);
         let waiting = std::mem::take(&mut project.received.aside);
         let mut arrived: Vec<LogEntry> = waiting.into_values().map(|aside| aside.entry).collect();
         arrived.extend(news.arrived.iter().cloned());
@@ -246,7 +246,7 @@ fn attempt(
     // A panic leaves nothing behind that `Checkpoint::roll_back` does not take back: the kept
     // replay is gone by then, and snapshots are checked before a replay starts from one.
     catch_unwind(AssertUnwindSafe(|| {
-        project.receive(arrived, reg);
+        project.receive_again(arrived, reg);
         let replay = project.replayed(reg, project.branch, u64::MAX)?;
         let parts = replay.state.to_view(reg);
         Ok((replay, parts))

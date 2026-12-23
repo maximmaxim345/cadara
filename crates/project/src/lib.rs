@@ -171,6 +171,7 @@
 
 mod attachment;
 mod beside;
+mod bounds;
 mod branch;
 mod branches;
 mod checkpoint;
@@ -220,6 +221,7 @@ use std::sync::Arc;
 // Public reexports
 pub use attachment::{Attachment, AttachmentId, ParseAttachmentIdError};
 pub use beside::ReadBesideError;
+pub use bounds::MAX_TEXT;
 pub use branch::BranchId;
 pub use branches::{
     Branch, BranchLine, BranchList, BranchListArgs, BranchesModule, CreateBranchError,

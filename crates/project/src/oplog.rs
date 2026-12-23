@@ -89,6 +89,14 @@ impl LogEntry {
         crate::receive::invalid(self)
     }
 
+    /// The bound of what another peer takes that this entry passes: a text longer than
+    /// [`MAX_TEXT`](crate::MAX_TEXT), a number that is not finite, or args their module refuses
+    /// (`module::DataSection::check`).
+    #[must_use]
+    pub fn past_bounds(&self, reg: &crate::ModuleRegistry) -> Option<crate::Invalid> {
+        crate::bounds::past_bounds(self, reg)
+    }
+
     /// The key that orders this entry in the log.
     #[must_use]
     pub const fn key(&self) -> LogKey {

@@ -1,0 +1,226 @@
+//! What a receiver refuses in an entry of another peer because of its size, judged from the
+//! entry alone. Every text and number of an entry is looked at as it serializes, so the args of
+//! every module, also of a later one, keep to the same bounds.
+
+use crate::oplog::{Change, LogEntry};
+use crate::receive::{changes, Invalid};
+use crate::ModuleRegistry;
+use serde::ser::{self, Serialize};
+use std::fmt::Display;
+
+/// The most bytes a text in an entry of another peer takes.
+pub const MAX_TEXT: usize = 64 << 10;
+
+/// The bound an entry passes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+enum Passed {
+    #[error("A text is longer than a receiver takes.")]
+    Text,
+    #[error("A number is not finite.")]
+    NotFinite,
+    /// The entry does not serialize, so no peer can send it.
+    #[error("The entry does not serialize.")]
+    Unserializable,
+}
+
+/// The bound `entry` passes, of its texts and numbers first and then of the args of its modules
+/// (`DataSection::check`). A module `reg` lacks is not asked.
+pub fn past_bounds(entry: &LogEntry, reg: &ModuleRegistry) -> Option<Invalid> {
+    if let Err(passed) = entry.serialize(Look) {
+        return Some(match passed {
+            Passed::Text => Invalid::TextTooLong,
+            Passed::NotFinite | Passed::Unserializable => Invalid::NumberNotFinite,
+        });
+    }
+    let checked = |change: &Change| match change {
+        Change::Transaction { args, .. }
+        | Change::Resolve {
+            args: Some(args), ..
+        } => reg.0.get(&args.module).map(|entry| (entry.check)(args)),
+        Change::UserTransaction { args, .. } => reg
+            .0
+            .get(&args.module)
+            .map(|entry| (entry.check_user)(args)),
+        _ => None,
+    };
+    changes(entry)
+        .iter()
+        .find_map(|change| checked(change)?.err())
+        .map(Invalid::Args)
+}
+
+impl ser::Error for Passed {
+    fn custom<T: Display>(_: T) -> Self {
+        Self::Unserializable
+    }
+}
+
+/// Walks a value without writing it.
+#[derive(Clone, Copy)]
+struct Look;
+
+type Looked = Result<(), Passed>;
+
+const fn finite(number: bool) -> Looked {
+    if number {
+        Ok(())
+    } else {
+        Err(Passed::NotFinite)
+    }
+}
+
+macro_rules! nothing_to_check {
+    ($($name:ident: $type:ty),*) => {
+        $(fn $name(self, _: $type) -> Looked {
+            Ok(())
+        })*
+    };
+}
+
+impl ser::Serializer for Look {
+    type Ok = ();
+    type Error = Passed;
+    type SerializeSeq = Self;
+    type SerializeTuple = Self;
+    type SerializeTupleStruct = Self;
+    type SerializeTupleVariant = Self;
+    type SerializeMap = Self;
+    type SerializeStruct = Self;
+    type SerializeStructVariant = Self;
+
+    nothing_to_check!(
+        serialize_bool: bool, serialize_char: char, serialize_bytes: &[u8],
+        serialize_i8: i8, serialize_i16: i16, serialize_i32: i32, serialize_i64: i64,
+        serialize_u8: u8, serialize_u16: u16, serialize_u32: u32, serialize_u64: u64,
+        serialize_i128: i128, serialize_u128: u128, serialize_unit_struct: &'static str
+    );
+
+    fn serialize_f32(self, v: f32) -> Looked {
+        finite(v.is_finite())
+    }
+
+    fn serialize_f64(self, v: f64) -> Looked {
+        finite(v.is_finite())
+    }
+
+    fn serialize_str(self, v: &str) -> Looked {
+        if v.len() > MAX_TEXT {
+            Err(Passed::Text)
+        } else {
+            Ok(())
+        }
+    }
+
+    fn serialize_none(self) -> Looked {
+        Ok(())
+    }
+
+    fn serialize_some<T: ?Sized + Serialize>(self, value: &T) -> Looked {
+        value.serialize(self)
+    }
+
+    fn serialize_unit(self) -> Looked {
+        Ok(())
+    }
+
+    fn serialize_unit_variant(self, _: &'static str, _: u32, _: &'static str) -> Looked {
+        Ok(())
+    }
+
+    fn serialize_newtype_struct<T: ?Sized + Serialize>(self, _: &'static str, value: &T) -> Looked {
+        value.serialize(self)
+    }
+
+    fn serialize_newtype_variant<T: ?Sized + Serialize>(
+        self,
+        _: &'static str,
+        _: u32,
+        _: &'static str,
+        value: &T,
+    ) -> Looked {
+        value.serialize(self)
+    }
+
+    fn serialize_seq(self, _: Option<usize>) -> Result<Self, Passed> {
+        Ok(self)
+    }
+
+    fn serialize_tuple(self, _: usize) -> Result<Self, Passed> {
+        Ok(self)
+    }
+
+    fn serialize_tuple_struct(self, _: &'static str, _: usize) -> Result<Self, Passed> {
+        Ok(self)
+    }
+
+    fn serialize_tuple_variant(
+        self,
+        _: &'static str,
+        _: u32,
+        _: &'static str,
+        _: usize,
+    ) -> Result<Self, Passed> {
+        Ok(self)
+    }
+
+    fn serialize_map(self, _: Option<usize>) -> Result<Self, Passed> {
+        Ok(self)
+    }
+
+    fn serialize_struct(self, _: &'static str, _: usize) -> Result<Self, Passed> {
+        Ok(self)
+    }
+
+    fn serialize_struct_variant(
+        self,
+        _: &'static str,
+        _: u32,
+        _: &'static str,
+        _: usize,
+    ) -> Result<Self, Passed> {
+        Ok(self)
+    }
+}
+
+macro_rules! look_at_each {
+    ($($trait:ident: $method:ident($($name:ty)?)),*) => {
+        $(impl ser::$trait for Look {
+            type Ok = ();
+            type Error = Passed;
+
+            fn $method<T: ?Sized + Serialize>(&mut self, $(_: $name,)? value: &T) -> Looked {
+                value.serialize(*self)
+            }
+
+            fn end(self) -> Looked {
+                Ok(())
+            }
+        })*
+    };
+}
+
+look_at_each!(
+    SerializeSeq: serialize_element(),
+    SerializeTuple: serialize_element(),
+    SerializeTupleStruct: serialize_field(),
+    SerializeTupleVariant: serialize_field(),
+    SerializeStruct: serialize_field(&'static str),
+    SerializeStructVariant: serialize_field(&'static str)
+);
+
+impl ser::SerializeMap for Look {
+    type Ok = ();
+    type Error = Passed;
+
+    fn serialize_key<T: ?Sized + Serialize>(&mut self, key: &T) -> Looked {
+        key.serialize(*self)
+    }
+
+    fn serialize_value<T: ?Sized + Serialize>(&mut self, value: &T) -> Looked {
+        value.serialize(*self)
+    }
+
+    fn end(self) -> Looked {
+        Ok(())
+    }
+}

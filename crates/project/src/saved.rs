@@ -94,7 +94,7 @@ impl Project {
         project.rebuild_heads();
         project.rebuild_clock();
         project.load_reports =
-            crate::receive::load_reports(&project.log, project.unrecorded_root());
+            crate::receive::load_reports(&project.log, project.unrecorded_root(), reg);
         for report in &project.load_reports {
             log::warn!(
                 "The project {} breaks a rule of its stored form: {report:?}",

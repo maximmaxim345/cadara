@@ -1,6 +1,7 @@
 //! Receiving entries of another peer: the checks of the stored form, entries waiting aside for
 //! their history, refused entries, and the reports a load gives for a file that breaks a rule.
 
+use crate::bounds::past_bounds;
 use crate::fixed::{fixed_id, known_purpose};
 use crate::graph::Index;
 use crate::history::LogKey;
@@ -61,6 +62,15 @@ pub struct Received {
     pub reports: Vec<LogKey>,
 }
 
+/// Where received entries come from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Trust {
+    /// Another peer, whose entries stay within the bounds.
+    Bounded,
+    /// This project or a copy of its file.
+    Known,
+}
+
 /// What one delivery did.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Delivery {
@@ -104,13 +114,19 @@ pub enum Invalid {
     ChoiceWithoutField,
     CopyNamesDataTwice,
     DocumentWithoutName,
+    /// A text is longer than [`MAX_TEXT`](crate::MAX_TEXT).
+    TextTooLong,
+    /// A number is infinite or none.
+    NumberNotFinite,
+    /// A module refuses the args of a transaction.
+    Args(module::CheckError),
 }
 
 fn sorted_once(keys: &[LogKey]) -> bool {
     keys.windows(2).all(|pair| pair[0] < pair[1])
 }
 
-fn changes(entry: &LogEntry) -> &[Change] {
+pub fn changes(entry: &LogEntry) -> &[Change] {
     match &entry.payload {
         LogPayload::Changes(changes) | LogPayload::UserState(changes) => changes,
         _ => &[],
@@ -264,7 +280,11 @@ fn creates_fixed_data(entry: &LogEntry) -> bool {
 /// The reports a load gives for `log`: sessions of format version 1 with a gap, entries a
 /// receiver would refuse, unknown purposes and kinds, and second starts of a session.
 /// `unrecorded` is the root of a history that records none.
-pub fn load_reports(log: &[LogEntry], unrecorded: uuid::Uuid) -> Vec<LoadReport> {
+pub fn load_reports(
+    log: &[LogEntry],
+    unrecorded: uuid::Uuid,
+    reg: &ModuleRegistry,
+) -> Vec<LoadReport> {
     let index = Index::new(log);
     let mut reports = Vec::new();
     for (session, clocks) in &index.by_session {
@@ -291,7 +311,8 @@ pub fn load_reports(log: &[LogEntry], unrecorded: uuid::Uuid) -> Vec<LoadReport>
     });
     let mut starts: HashSet<SessionId> = HashSet::new();
     for (key, entry) in &index.entries {
-        let invalid = invalid(entry).or_else(|| {
+        let invalid = invalid(entry).or_else(|| past_bounds(entry, reg));
+        let invalid = invalid.or_else(|| {
             (creates_fixed_data(entry)
                 && wrong_fixed_id(entry, index.root_of(entry).unwrap_or(unrecorded)))
             .then_some(Invalid::NotTheFixedId)
@@ -331,7 +352,8 @@ impl Project {
     ///
     /// An entry with other content at a key this project holds (in its log, aside or refused)
     /// or one the stored form makes invalid, such as one whose clock is not one above the highest
-    /// its `seen` names, is refused alone, kept as a key and a hash and reported once. Other entries wait
+    /// its `seen` names, or one past the bounds of [`LogEntry::past_bounds`], is refused alone,
+    /// kept as a key and a hash and reported once. Other entries wait
     /// aside until their history is in the log, and one whose history taken lies outside what
     /// its `seen` reaches, that reads a branch at a history without its fork, or that creates
     /// data at an id not fixed under the root of its history is refused then.
@@ -339,12 +361,23 @@ impl Project {
     ///
     /// After [`Project::defer_arrivals`] all of them wait aside for a [`Follower`](crate::Follower).
     pub fn receive(&mut self, entries: &[LogEntry], reg: &ModuleRegistry) -> Delivery {
-        let mut out = self.put_aside(entries, reg);
+        let mut out = self.put_aside(entries, reg, Trust::Bounded);
+        self.expose_received(reg, &mut out);
+        out
+    }
+
+    /// [`Project::receive`] of entries this project or a copy of it took before, which its own
+    /// edits are among, so no bound refuses them.
+    pub(crate) fn receive_again(&mut self, entries: &[LogEntry], reg: &ModuleRegistry) {
+        let mut out = self.put_aside(entries, reg, Trust::Known);
+        self.expose_received(reg, &mut out);
+    }
+
+    fn expose_received(&mut self, reg: &ModuleRegistry, out: &mut Delivery) {
         if !self.received.deferred {
             out.refused += self.expose_ready(reg, None, &mut out.exposed);
         }
         self.bound_received();
-        out
     }
 
     /// [`Project::receive`] of the entries of `log` missing here, which do not wait for a
@@ -355,7 +388,7 @@ impl Project {
         log: &[LogEntry],
         reg: &ModuleRegistry,
     ) {
-        self.put_aside(missing, reg);
+        self.put_aside(missing, reg, Trust::Known);
         let keys: Option<HashSet<LogKey>> = self
             .received
             .deferred
@@ -365,7 +398,7 @@ impl Project {
     }
 
     /// Checks `entries` alone and puts those aside this project holds nowhere yet.
-    fn put_aside(&mut self, entries: &[LogEntry], reg: &ModuleRegistry) -> Delivery {
+    fn put_aside(&mut self, entries: &[LogEntry], reg: &ModuleRegistry, trust: Trust) -> Delivery {
         let mut out = Delivery::default();
         self.index_log();
         for entry in entries {
@@ -393,7 +426,9 @@ impl Project {
                     out.refused += 1;
                     self.report(key);
                 }
-                None if invalid(entry).is_some() => {
+                None if invalid(entry).is_some()
+                    || (trust == Trust::Bounded && past_bounds(entry, reg).is_some()) =>
+                {
                     out.refused += 1;
                     self.refuse(key, content_hash(entry));
                 }

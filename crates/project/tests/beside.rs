@@ -6,8 +6,8 @@ mod minimal_test_module;
 
 use minimal_test_module::MinimalTestModule;
 use project::{
-    Access, BranchId, ChangeBuilder, DataId, LogEntry, LogKey, LogPayload, ModuleRegistry, Project,
-    ReadBesideError, SessionId, UserId, MAX_REFUSED, MAX_WAITING_BYTES,
+    Access, BranchId, Change, ChangeBuilder, DataId, LogEntry, LogKey, LogPayload, ModuleRegistry,
+    Project, ReadBesideError, SessionId, UserId, MAX_REFUSED, MAX_WAITING_BYTES,
 };
 use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -225,7 +225,10 @@ fn a_flood_of_waiting_entries_is_bounded_and_loses_no_entry_a_peer_sends_again()
                 lamport: n + 1,
                 session: session(2),
             };
-            filler(key, Some(vec![missing]), 1 << 20)
+            let name = format!("/{}", "x".repeat(60 << 10));
+            let folder = Change::CreateFolder(name.as_str().try_into().unwrap());
+            let folders = LogPayload::Changes(vec![folder; 17]);
+            LogEntry::new(key, 0, None, Some(vec![missing]), folders)
         })
         .collect();
     host.receive(&sent[1..], &reg);

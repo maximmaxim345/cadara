@@ -25,6 +25,25 @@ struct Waiting {
     log: Vec<LogEntry>,
     /// The refused keys in the order they were refused, with the hash of the content refused.
     refused: Vec<(LogKey, String)>,
+    /// The build whose bounds the refused keys were judged by, `None` from a build before them.
+    #[serde(default)]
+    judged_by: Option<Judge>,
+}
+
+/// What decides whether an entry is refused.
+#[derive(Serialize, Deserialize, PartialEq, Eq)]
+struct Judge {
+    format: u16,
+    modules: ModuleVersions,
+}
+
+impl Judge {
+    fn of(reg: &ModuleRegistry) -> Self {
+        Self {
+            format: format::FORMAT_VERSION,
+            modules: reg.versions(),
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -108,13 +127,15 @@ impl Project {
             uuid: self.uuid,
             log,
             refused,
+            judged_by: Some(Judge::of(reg)),
         })
         .map(Some)
     }
 
     /// Takes back what [`Project::waiting_to_bytes`] wrote, by the rules of
     /// [`Project::receive`]: an entry whose history the log holds by now joins it, or waits for
-    /// a replay when the project defers its arrivals.
+    /// a replay when the project defers its arrivals. Keys another version refused are forgotten,
+    /// so a peer sends their entries again and this one judges them.
     ///
     /// # Errors
     /// Returns [`ReadBesideError`] and takes nothing when `bytes` are damaged, of a newer build
@@ -126,12 +147,13 @@ impl Project {
     ) -> Result<(), ReadBesideError> {
         let waiting: Waiting = read(bytes, reg)?;
         check(waiting.version, waiting.uuid, self)?;
-        for (key, hash) in waiting.refused {
+        let judged_here = waiting.judged_by == Some(Judge::of(reg));
+        for (key, hash) in waiting.refused.into_iter().filter(|_| judged_here) {
             if let Ok(hash) = blake3::Hash::from_hex(hash) {
                 self.refuse(key, hash);
             }
         }
-        self.receive(&waiting.log, reg);
+        self.receive_again(&waiting.log, reg);
         Ok(())
     }
 
