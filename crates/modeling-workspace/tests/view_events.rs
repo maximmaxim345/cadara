@@ -4,6 +4,7 @@ use iced::widget::shader::Program;
 use iced::{mouse, Point, Rectangle};
 use model_cache::ModelCache;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::operation::hole::{Hole, HoleKind};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
@@ -13,7 +14,7 @@ use modeling_module::ModelingModule;
 use modeling_workspace::viewport::reference_images::ImageDrawData;
 use modeling_workspace::viewport::scene_nodes::{rich_mesh, RenderNode, SceneGeometryNode};
 use modeling_workspace::viewport::sketch_overlay::SketchDrawData;
-use modeling_workspace::viewport::state::{ModelingViewportState, SelectedPick};
+use modeling_workspace::viewport::state::{ModelingViewportState, PickMode, SelectedPick};
 use modeling_workspace::viewport::{ModelingViewportPlugin, SharedCache};
 use project::{ChangeBuilder, Project};
 use std::cell::Cell;
@@ -373,5 +374,66 @@ fn events_and_frames_keep_the_profiles_of_a_shown_sketch() {
         profiles(&viewport),
         before,
         "a hover or a frame shares the profiles instead of copying them"
+    );
+}
+
+/// The plate drilled through by `side` by `side` holes.
+fn drilled_plate(side: u32) -> (Project, project::DataId) {
+    let reg = modules::registry();
+    let (mut project, id) = plate(0);
+    let view = project.create_view(&reg).unwrap();
+    let data = view.open_data_by_id::<ModelingModule>(id).unwrap();
+    let mut cb = ChangeBuilder::from(&data);
+    let at = |i: u32| (f64::from(i) + 0.5) * 60.0 / f64::from(side);
+    data.apply_persistent(
+        ModelingTransaction::Create(Create {
+            id: Uuid::from_u128(4),
+            before: None,
+            name: "Hole 1".to_string(),
+            operation: ModelingOperation::Hole(Hole {
+                centers: (0..side * side)
+                    .map(|i| Point2D::new(at(i % side), at(i / side)))
+                    .collect(),
+                kind: HoleKind::Simple { diameter: 2.0 },
+                extent: ExtrudeExtent::ThroughAll,
+                drill: None,
+                ..Hole::default()
+            }),
+            part_number: None,
+        }),
+        &mut cb,
+    );
+    project.apply_changes(cb, &reg).unwrap();
+    (project, id)
+}
+
+#[test]
+fn a_joint_pick_on_a_face_copies_no_names_for_the_snaps_it_passes_over() {
+    let hover = |side: u32| {
+        let viewport = framed(drilled_plate(side));
+        // The plate and its mesh may land some frames later, and frame the view anew.
+        let ready = (0..2000).any(|_| {
+            viewport
+                .state
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                    s.inbox.pick_mode = PickMode::Snaps;
+                    s.fit_all();
+                });
+            redraw(&viewport);
+            let top = on_top(&viewport);
+            moved(&viewport, Point::new(top.x + 1.0, top.y));
+            let offered = state(&viewport).view.snap_candidates.len();
+            offered > (side * side) as usize || {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                false
+            }
+        });
+        assert!(ready, "each hole offers a snap");
+        allocated(|| moved(&viewport, on_top(&viewport)))
+    };
+    let (few, many) = (hover(4), hover(16));
+    assert!(
+        many < 5 * few,
+        "a move over 16 times the holes takes {many} bytes instead of {few}"
     );
 }

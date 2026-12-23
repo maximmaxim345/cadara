@@ -1,4 +1,5 @@
 use modeling_module::topo::name::{NameTag, TopoName};
+use std::collections::HashSet;
 use uuid::Uuid;
 
 use super::shared::Shared;
@@ -118,18 +119,17 @@ pub(super) fn model_hit(
                 face: Box::new(selected_pick(hit)),
             }))
         }
+        // Joints place instances, so snaps skip the filter below.
         PickMode::Snaps => {
-            // Joints place instances, so snaps skip the filter below.
-            let near = |at: glam::Vec3| {
-                to_screen(camera, bounds, at).map_or(f32::INFINITY, |p| {
-                    p.distance(glam::Vec2::new(position.x, position.y))
-                })
-            };
             let face = snap_face(state, mesh, position, bounds)?;
-            let radius = state.edge_pick_radius();
-            return snap_at(mesh, &face, camera, position, bounds, radius, near).map(|snap| {
-                ModelHit::Snap(Box::new(snap), face.lit.then(|| face.face.name.clone()))
-            });
+            return snap_hit(
+                state,
+                mesh,
+                &face,
+                &joint_snaps(mesh, face.face),
+                position,
+                bounds,
+            );
         }
         PickMode::Measure => {
             let Some(hit) = topo() else {
@@ -293,26 +293,82 @@ fn snap_face<'m>(
     (!skipped(found.face)).then_some(found)
 }
 
-/// The snap a joint pick takes on `face`: on a flat face the nearest of its snaps within
+/// A snap a face offers: its own without an edge, else one of an edge around it.
+///
+/// A face can offer thousands, so a [`SnapPick`] with its names is made for the chosen one only.
+#[derive(Clone, Copy)]
+struct FaceSnap<'m> {
+    edge: Option<&'m PickableEdge>,
+    point: SnapPoint,
+}
+
+impl FaceSnap<'_> {
+    /// The pick of this snap on `face`, an edge's snap picked from `on`.
+    fn pick(&self, face: &PickableFace, on: Option<&PickableFace>) -> SnapPick {
+        SnapPick {
+            pick: self.edge.map_or_else(|| face_pick(face), edge_pick),
+            point: self.point,
+            on: self.edge.and(on).map(face_pick),
+        }
+    }
+}
+
+/// The edges around `face`, in the order of the mesh.
+fn edges_around<'m>(
+    mesh: &'m RichMesh,
+    face: &'m PickableFace,
+) -> impl Iterator<Item = &'m PickableEdge> {
+    let around: HashSet<&TopoName> = face.edges.iter().collect();
+    mesh.edges.iter().filter(move |e| around.contains(&e.name))
+}
+
+/// The hit of a joint pick on `face`, which offers `snaps`.
+fn snap_hit(
+    state: &ModelingViewportState,
+    mesh: &RichMesh,
+    face: &SnapFace<'_>,
+    snaps: &[FaceSnap<'_>],
+    position: iced::Point,
+    bounds: iced::Rectangle,
+) -> Option<ModelHit> {
+    let radius = state.edge_pick_radius();
+    let snap = snap_at(
+        mesh,
+        face.face,
+        snaps,
+        &state.view.camera,
+        position,
+        bounds,
+        radius,
+    )?;
+    let lit = face.lit.then(|| face.face.name.clone());
+    Some(ModelHit::Snap(Box::new(snap), lit))
+}
+
+/// The snap of `snaps` a joint pick takes on `face`: on a flat face the nearest of its snaps within
 /// [`SNAP_MARKER_PX`], else the center of its circular edge within `radius`, else its center,
 /// on a cylinder or cone the center of the rim [`rim_snap`] finds, else its axis, on another
 /// curved face the nearest of its snaps.
 fn snap_at(
     mesh: &RichMesh,
-    face: &SnapFace<'_>,
+    face: &PickableFace,
+    snaps: &[FaceSnap<'_>],
     camera: &super::camera::Camera,
     position: iced::Point,
     bounds: iced::Rectangle,
     radius: f32,
-    near: impl Fn(glam::Vec3) -> f32,
 ) -> Option<SnapPick> {
-    let face = face.face;
-    let snaps = joint_snaps(mesh, face);
+    let near = |snap: &FaceSnap<'_>| {
+        to_screen(camera, bounds, snap.point.at).map_or(f32::INFINITY, |p| {
+            p.distance(glam::Vec2::new(position.x, position.y))
+        })
+    };
+    let pick = |snap: &FaceSnap<'_>| snap.pick(face, edge_snaps_on(face));
     // A face center that gives way to a circle center leaves that circle center as the face's own.
     let own = || {
         snaps
             .iter()
-            .find(|s| s.pick.name == face.name)
+            .find(|s| s.edge.is_none())
             .or_else(|| {
                 let center = face.snap?.at;
                 snaps
@@ -325,44 +381,45 @@ fn snap_at(
                             .total_cmp(&b.point.at.distance(center))
                     })
             })
-            .cloned()
+            .map(pick)
     };
     if !face.planar && face.snap.is_some() {
         return rim_snap(mesh, face, camera, position, bounds).or_else(own);
     }
     let nearest = snaps
         .iter()
-        .min_by(|a, b| near(a.point.at).total_cmp(&near(b.point.at)))
-        .cloned();
+        .map(|s| (near(s), s))
+        .min_by(|a, b| a.0.total_cmp(&b.0));
     let rim = || {
         if !face.planar {
             return None;
         }
-        let on = face_pick(face);
-        rims(mesh, face, Some(&on), camera, position, bounds)
+        rims(mesh, face, camera, position, bounds)
             .into_iter()
             .next()
             .filter(|(distance, _)| *distance <= radius)
-            .map(|(_, center)| cylinder_end(mesh, &center, None).unwrap_or(center))
+            .map(|(_, center)| cylinder_end(mesh, &center, None).unwrap_or_else(|| pick(&center)))
     };
     // A hole's center is its cylinder's end, unless another circle shares that center.
-    let hole_end = |snap: SnapPick| {
+    let hole_end = |snap: &FaceSnap<'_>| {
         let shared = snaps
             .iter()
             .filter(|s| s.point.kind == SnapKind::CircleCenter)
-            .any(|s| s.pick.name != snap.pick.name && s.point.at.distance(snap.point.at) < 1e-6);
+            .any(|s| {
+                s.point.at.distance(snap.point.at) < 1e-6
+                    && s.edge.map(|e| &e.name) != snap.edge.map(|e| &e.name)
+            });
         let end = (face.planar && !shared)
-            .then(|| cylinder_end(mesh, &snap, None))
+            .then(|| cylinder_end(mesh, snap, None))
             .flatten();
-        end.unwrap_or(snap)
+        end.unwrap_or_else(|| pick(snap))
     };
     nearest
-        .clone()
-        .filter(|s| !face.planar || near(s.point.at) <= SNAP_MARKER_PX)
-        .map(hole_end)
+        .filter(|(distance, _)| !face.planar || *distance <= SNAP_MARKER_PX)
+        .map(|(_, snap)| hole_end(snap))
         .or_else(rim)
         .or_else(own)
-        .or(nearest)
+        .or_else(|| nearest.map(|(_, snap)| pick(snap)))
 }
 
 /// The center of the rim of a curved face whose edge lies nearest the cursor on screen,
@@ -375,7 +432,7 @@ fn rim_snap(
     position: iced::Point,
     bounds: iced::Rectangle,
 ) -> Option<SnapPick> {
-    let rims = rims(mesh, face, None, camera, position, bounds);
+    let rims = rims(mesh, face, camera, position, bounds);
     let (nearest, center) = rims.first()?;
     let third = rims.get(1).map_or(0.0, |(next, _)| (nearest + next) / 3.0);
     (*nearest <= SNAP_MARKER_PX.max(third)).then(|| {
@@ -383,18 +440,19 @@ fn rim_snap(
             .is_some()
             .then(|| cylinder_end(mesh, center, Some(face)))
             .flatten()
-            .unwrap_or_else(|| center.clone())
+            .unwrap_or_else(|| center.pick(face, None))
     })
 }
 
 /// The end of the cylinder whose closed rim `rim` is the center of, picked from the cylinder
 /// `on`, else from a flat face, which offers only a hole's end. `None` when no cylinder or
 /// several have that rim.
-fn cylinder_end(mesh: &RichMesh, rim: &SnapPick, on: Option<&PickableFace>) -> Option<SnapPick> {
-    let edge = mesh
-        .edges
-        .iter()
-        .find(|e| e.name == rim.pick.name && e.fingerprint == rim.pick.fingerprint)?;
+fn cylinder_end(
+    mesh: &RichMesh,
+    rim: &FaceSnap<'_>,
+    on: Option<&PickableFace>,
+) -> Option<SnapPick> {
+    let edge = rim.edge?;
     let closed = !edge
         .snaps
         .iter()
@@ -413,7 +471,7 @@ fn cylinder_end(mesh: &RichMesh, rim: &SnapPick, on: Option<&PickableFace>) -> O
             |on| on.name == cylinder.name,
         );
     only.then(|| SnapPick {
-        pick: rim.pick.clone(),
+        pick: edge_pick(edge),
         point: SnapPoint {
             kind: SnapKind::CylinderEnd,
             at: rim.point.at,
@@ -422,25 +480,22 @@ fn cylinder_end(mesh: &RichMesh, rim: &SnapPick, on: Option<&PickableFace>) -> O
     })
 }
 
-/// The centers of the circular edges of `face`, picked from `on`, nearest the cursor on screen
-/// first, with their distance from it.
-fn rims(
-    mesh: &RichMesh,
-    face: &PickableFace,
-    on: Option<&SelectedPick>,
+/// The centers of the circular edges of `face` nearest the cursor on screen first, with their
+/// distance from it.
+fn rims<'m>(
+    mesh: &'m RichMesh,
+    face: &'m PickableFace,
     camera: &super::camera::Camera,
     position: iced::Point,
     bounds: iced::Rectangle,
-) -> Vec<(f32, SnapPick)> {
+) -> Vec<(f32, FaceSnap<'m>)> {
     let cursor = glam::Vec2::new(position.x, position.y);
-    let mut rims: Vec<(f32, SnapPick)> = mesh
-        .edges
-        .iter()
-        .filter(|e| face.edges.contains(&e.name))
+    let mut rims: Vec<(f32, FaceSnap<'m>)> = edges_around(mesh, face)
         .filter_map(|edge| {
-            let center = edge_snaps_of(edge, on)
-                .into_iter()
-                .find(|s| s.point.kind == SnapKind::CircleCenter)?;
+            let center = edge
+                .snaps
+                .iter()
+                .find(|s| s.kind == SnapKind::CircleCenter)?;
             let points: Vec<glam::Vec2> = edge
                 .polyline
                 .iter()
@@ -450,6 +505,10 @@ fn rims(
                 .windows(2)
                 .map(|w| point_segment_distance(cursor, w[0], w[1]).0)
                 .reduce(f32::min)?;
+            let center = FaceSnap {
+                edge: Some(edge),
+                point: *center,
+            };
             Some((distance, center))
         })
         .collect();
@@ -469,34 +528,40 @@ fn snap_of(
     near: impl Fn(glam::Vec3) -> f32,
 ) -> Option<SnapPick> {
     use modeling_module::topo::name::SubshapeKind;
-    let curved_end = |snap: &SnapPick| {
-        matches!(snap.point.kind, SnapKind::EdgeEnd(_))
-            && mesh.edges.iter().any(|e| {
-                e.name == snap.pick.name
-                    && !e.snaps.iter().any(|s| s.kind == SnapKind::EdgeMidpoint)
-            })
-    };
-    let nearest = |snaps: Vec<SnapPick>| {
-        snaps
-            .into_iter()
-            .filter(|s| !curved_end(s))
-            .min_by(|a, b| near(a.point.at).total_cmp(&near(b.point.at)))
-    };
     if hit.kind == SubshapeKind::Edge {
         let edge = mesh
             .edges
             .iter()
             .find(|e| e.name == hit.name && e.fingerprint == hit.fingerprint)?;
-        let on = edge_face(mesh, edge, under, view).map(face_pick);
-        return nearest(edge_snaps_of(edge, on.as_ref()));
+        let snap = nearest_measured(edge_snaps(edge), near)?;
+        return Some(SnapPick {
+            pick: edge_pick(edge),
+            point: snap.point,
+            on: edge_face(mesh, edge, under, view).map(face_pick),
+        });
     }
     let face = mesh
         .faces
         .iter()
         .find(|f| f.name == hit.name && f.fingerprint == hit.fingerprint)?;
-    let mut snaps = face_snaps(mesh, face);
-    snaps.retain(|s| matches!(s.point.kind, SnapKind::EdgeEnd(_) | SnapKind::CircleCenter));
-    nearest(snaps)
+    let snaps = face_snaps(mesh, face)
+        .into_iter()
+        .filter(|s| matches!(s.point.kind, SnapKind::EdgeEnd(_) | SnapKind::CircleCenter));
+    nearest_measured(snaps, near).map(|snap| snap.pick(face, edge_snaps_on(face)))
+}
+
+/// The snap nearest the cursor, as `near` measures it, without the ends of curved edges.
+fn nearest_measured<'m>(
+    snaps: impl Iterator<Item = FaceSnap<'m>>,
+    near: impl Fn(glam::Vec3) -> f32,
+) -> Option<FaceSnap<'m>> {
+    let straight =
+        |edge: &PickableEdge| edge.snaps.iter().any(|s| s.kind == SnapKind::EdgeMidpoint);
+    snaps
+        .filter(|s| !matches!(s.point.kind, SnapKind::EdgeEnd(_)) || s.edge.is_none_or(straight))
+        .map(|s| (near(s.point.at), s))
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, snap)| snap)
 }
 
 pub(super) fn face_pick(face: &PickableFace) -> SelectedPick {
@@ -524,14 +589,18 @@ fn edge_face<'m>(
         return Some(face);
     }
     let facing = |face: &PickableFace| {
-        let on = face_pick(face);
         let frame = mesh.model.as_ref().and_then(|model| {
             // A circle center's frame ignores a curved face, so it can't tell the faces apart.
-            let snaps = edge_snaps_of(edge, Some(&on));
-            let snap = snaps
+            let point = edge
+                .snaps
                 .iter()
-                .find(|s| s.point.kind != SnapKind::CircleCenter)
-                .or_else(|| snaps.first())?;
+                .find(|s| s.kind != SnapKind::CircleCenter)
+                .or_else(|| edge.snaps.first())?;
+            let snap = SnapPick {
+                pick: edge_pick(edge),
+                point: *point,
+                on: Some(face_pick(face)),
+            };
             snap.frame(&model.0)
         });
         frame.map_or(f64::NEG_INFINITY, |frame| {
@@ -547,7 +616,7 @@ fn edge_face<'m>(
 
 /// The snaps a joint picks on `face`: those of [`face_snaps`], without the center of a flat face
 /// that lies off its material, so a hole wins over the face around it.
-fn joint_snaps(mesh: &RichMesh, face: &PickableFace) -> Vec<SnapPick> {
+fn joint_snaps<'m>(mesh: &'m RichMesh, face: &'m PickableFace) -> Vec<FaceSnap<'m>> {
     let mut snaps = face_snaps(mesh, face);
     if face.planar {
         snaps.retain(|s| {
@@ -570,31 +639,30 @@ fn on_material(mesh: &RichMesh, face: &PickableFace, at: glam::Vec3) -> bool {
 
 /// Snaps a face offers: its own center or axis and its edges' snaps, only the circle
 /// centers among those when the face is curved and has an axis.
-fn face_snaps(mesh: &RichMesh, face: &PickableFace) -> Vec<SnapPick> {
-    let pick = face_pick(face);
-    let on = (face.planar || face.snap.is_none()).then(|| pick.clone());
-    face.snap
-        .map(|point| SnapPick {
-            pick,
-            point,
-            on: None,
-        })
-        .into_iter()
-        .chain(
-            mesh.edges
-                .iter()
-                .filter(|e| face.edges.contains(&e.name))
-                .flat_map(|e| edge_snaps_of(e, on.as_ref())),
-        )
+fn face_snaps<'m>(mesh: &'m RichMesh, face: &'m PickableFace) -> Vec<FaceSnap<'m>> {
+    let own = face.snap.map(|point| FaceSnap { edge: None, point });
+    own.into_iter()
+        .chain(edges_around(mesh, face).flat_map(edge_snaps))
         .filter(|s| {
-            face.planar
-                || face.snap.is_none()
+            edge_snaps_on(face).is_some()
                 || matches!(
                     s.point.kind,
                     SnapKind::CircleCenter | SnapKind::CylinderAxis
                 )
         })
         .collect()
+}
+
+/// The face the snaps of the edges around `face` are picked from, `None` when it is curved and has an axis.
+fn edge_snaps_on(face: &PickableFace) -> Option<&PickableFace> {
+    (face.planar || face.snap.is_none()).then_some(face)
+}
+
+fn edge_snaps(edge: &PickableEdge) -> impl Iterator<Item = FaceSnap<'_>> {
+    edge.snaps.iter().map(move |&point| FaceSnap {
+        edge: Some(edge),
+        point,
+    })
 }
 
 pub(super) fn edge_pick(edge: &PickableEdge) -> SelectedPick {
@@ -605,17 +673,6 @@ pub(super) fn edge_pick(edge: &PickableEdge) -> SelectedPick {
         planar: true,
         adjacency: edge.adjacency.clone(),
     }
-}
-
-fn edge_snaps_of(edge: &PickableEdge, on: Option<&SelectedPick>) -> Vec<SnapPick> {
-    edge.snaps
-        .iter()
-        .map(|&point| SnapPick {
-            pick: edge_pick(edge),
-            point,
-            on: on.cloned(),
-        })
-        .collect()
 }
 
 /// The model edge or planar face the Project tool would project.
@@ -655,17 +712,18 @@ pub(super) fn model_hover(
     state.view.hovered_snap = None;
     state.view.hovered_snap_pick = None;
     state.view.plane_hover = None;
-    state.view.snap_candidates = if state.inbox.pick_mode == PickMode::Snaps {
-        snap_face(state, mesh, position, bounds).map_or_default(|found| {
-            joint_snaps(mesh, found.face)
-                .iter()
-                .map(|s| s.point.at)
-                .collect()
+    let mut candidates = Vec::new();
+    let hit = if state.inbox.pick_mode == PickMode::Snaps {
+        snap_face(state, mesh, position, bounds).and_then(|face| {
+            let snaps = joint_snaps(mesh, face.face);
+            candidates = snaps.iter().map(|s| s.point.at).collect();
+            snap_hit(state, mesh, &face, &snaps, position, bounds)
         })
     } else {
-        Vec::new()
+        model_hit(state, sketches, mesh, position, bounds)
     };
-    match model_hit(state, sketches, mesh, position, bounds) {
+    state.view.snap_candidates = candidates;
+    match hit {
         Some(ModelHit::Pick(hit)) => {
             state.view.hovered_piece = Some((hit.name.clone(), hit.fingerprint));
             state.view.hovered = Some(hit.name);
@@ -717,11 +775,7 @@ pub(super) fn face_edges(mesh: &RichMesh, hit: &PickHit) -> Option<Vec<SelectedP
         .faces
         .iter()
         .find(|f| f.name == hit.name && f.fingerprint == hit.fingerprint)?;
-    let around: Vec<&PickableEdge> = mesh
-        .edges
-        .iter()
-        .filter(|e| face.edges.contains(&e.name))
-        .collect();
+    let around: Vec<&PickableEdge> = edges_around(mesh, face).collect();
     let sharp = around.iter().any(|e| !e.smooth);
     let edges: Vec<SelectedPick> = around
         .into_iter()
