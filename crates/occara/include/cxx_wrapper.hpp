@@ -587,6 +587,10 @@ inline std::uint64_t Shape_identity_hash(const Shape& s) {
     return std::hash<TopoDS_Shape>{}(s.shape);
 }
 
+inline std::unique_ptr<Shape> Shape_solid_of_faces(const ShapeList& faces) {
+    return std::make_unique<Shape>(Shape::solid_of_faces(faces));
+}
+
 inline std::unique_ptr<Shape> Shape_from_face(const Face& face) {
     return std::make_unique<Shape>(Shape::from_face(face));
 }
@@ -825,6 +829,10 @@ inline std::unique_ptr<ShapeList> ShapeOperation_generated_pipe(const ShapeOpera
 
 inline std::unique_ptr<ShapeOperation> Face_revolve_op(const Face& f, const geom::Axis& axis, double angle) {
     return std::make_unique<ShapeOperation>(ShapeOperation::revolve(f, axis, angle));
+}
+
+inline std::unique_ptr<ShapeOperation> Face_offset_outline_op(const Face& f, double distance) {
+    return std::make_unique<ShapeOperation>(ShapeOperation::offset_outline(f, distance));
 }
 
 inline std::unique_ptr<ShapeOperation> Face_extrude_op(const Face& f, const geom::Vector& v) {

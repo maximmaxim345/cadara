@@ -451,6 +451,16 @@ impl Shape {
         VertexIterator(ffi::VertexIterator_create(&self.0))
     }
 
+    /// The solid `faces` close around, in any orientation. Faces that meet share their edges.
+    ///
+    /// # Errors
+    /// Returns [`OperationError`] when the faces leave an opening or close around several solids.
+    pub fn solid_of_faces(faces: &[Self]) -> Result<Self, OperationError> {
+        Ok(Self(
+            ffi::Shape_solid_of_faces(&shape_list(faces)).map_err(KernelError::from)?,
+        ))
+    }
+
     #[must_use]
     pub fn from_face(face: &Face) -> Self {
         Self(ffi::Shape_from_face(&face.0))
@@ -1596,6 +1606,16 @@ impl Face {
     #[must_use]
     pub fn extrude_op(&self, vec: &geom::Vector) -> ShapeOperation {
         ShapeOperation::from(ffi::Face_extrude_op(&self.0, &vec.0))
+    }
+
+    /// This flat face, which has no holes, with its outline moved by `distance` in its plane,
+    /// outward or for a negative distance inward, as a compound of the faces it leaves. They
+    /// look the way this face does, and each moved edge is generated from its edge. Corners
+    /// stay sharp. An outline moved in past its middle may come out wrong, so check that it
+    /// lies `distance` away.
+    #[must_use]
+    pub fn offset_outline_op(&self, distance: f64) -> ShapeOperation {
+        ShapeOperation::from(ffi::Face_offset_outline_op(&self.0, distance))
     }
 
     /// Revolution of this face around `axis` by `angle` radians, with history.

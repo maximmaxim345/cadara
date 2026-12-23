@@ -372,6 +372,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Shape_split_op(a: &Shape, tools: &ShapeList) -> Result<UniquePtr<ShapeOperation>>;
         #[namespace = "occara::shape"]
+        fn Face_offset_outline_op(face: &Face, distance: f64) -> Result<UniquePtr<ShapeOperation>>;
+        #[namespace = "occara::shape"]
         fn Face_extrude_op(face: &Face, vector: &Vector) -> Result<UniquePtr<ShapeOperation>>;
         #[namespace = "occara::shape"]
         fn Face_revolve_op(
@@ -618,6 +620,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Shape_identity_hash(shape: &Shape) -> u64;
 
+        #[namespace = "occara::shape"]
+        fn Shape_solid_of_faces(faces: &ShapeList) -> Result<UniquePtr<Shape>>;
         #[namespace = "occara::shape"]
         fn Shape_from_face(face: &Face) -> UniquePtr<Shape>;
         #[namespace = "occara::shape"]

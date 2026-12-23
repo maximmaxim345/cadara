@@ -24,6 +24,9 @@
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
+#include <BRepOffsetAPI_MakeOffset.hxx>
+#include <BRepOffset_MakeOffset.hxx>
+#include <ShapeFix_Shell.hxx>
 #include <BRepClass_FaceClassifier.hxx>
 #include <ChFi3d.hxx>
 #include <GCPnts_TangentialDeflection.hxx>
@@ -48,6 +51,7 @@
 #include <StdFail_NotDone.hxx>
 #include <NCollection_Array1.hxx>
 #include <TopoDS_Iterator.hxx>
+#include <NCollection_DataMap.hxx>
 #include <NCollection_IndexedDataMap.hxx>
 #include <NCollection_List.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
@@ -801,6 +805,27 @@ ShapeList Shape::smooth_edges() const {
   return list;
 }
 
+Shape Shape::solid_of_faces(const ShapeList &faces) {
+  BRep_Builder builder;
+  TopoDS_Shell shell;
+  builder.MakeShell(shell);
+  for (const Shape &face : faces.shapes) {
+    builder.Add(shell, TopoDS::Face(face.shape));
+  }
+  ShapeFix_Shell fix;
+  fix.FixFaceOrientation(shell);
+  if (fix.NbShells() > 1 || !BRep_Tool::IsClosed(fix.Shell())) {
+    throw StdFail_NotDone("The faces do not close around one solid");
+  }
+  shell = fix.Shell();
+  shell.Closed(true);
+  TopoDS_Solid solid;
+  builder.MakeSolid(solid);
+  builder.Add(solid, shell);
+  BRepLib::OrientClosedSolid(solid);
+  return Shape{solid};
+}
+
 Shape Shape::from_face(const Face &face) { return Shape{face.face}; }
 
 Shape Shape::from_edge(const Edge &edge) { return Shape{edge.edge}; }
@@ -875,6 +900,160 @@ ShapeOperation ShapeOperation::intersect_all(const Shape &a,
 
 ShapeOperation ShapeOperation::split(const Shape &a, const ShapeList &tools) {
   return with_tools<BRepAlgoAPI_Splitter>(a, tools);
+}
+
+namespace {
+// Moves the outline of a flat face without holes in its plane. The result is a compound of the
+// faces it leaves, looking the same way, and each moved edge counts as generated from its edge.
+class OutlineOffset : public BRepBuilderAPI_MakeShape {
+public:
+  OutlineOffset(const TopoDS_Face &face, double distance) {
+    const BRepAdaptor_Surface surface(face);
+    if (surface.GetType() != GeomAbs_Plane) {
+      throw Standard_ConstructionError("The face to offset is not flat");
+    }
+    gp_Dir normal = surface.Plane().Axis().Direction();
+    if (surface.Plane().Direct() == (face.Orientation() == TopAbs_REVERSED)) {
+      normal.Reverse();
+    }
+    plane = gp_Pln(surface.Plane().Location(), normal);
+    BRep_Builder().MakeCompound(result);
+    bool simple = true;
+    for (TopExp_Explorer it(face, TopAbs_EDGE); it.More(); it.Next()) {
+      const GeomAbs_CurveType type =
+          BRepAdaptor_Curve(TopoDS::Edge(it.Current())).GetType();
+      simple = simple && (type == GeomAbs_Line || type == GeomAbs_Circle);
+    }
+    // The flat offset makes invalid outlines of splines. Moving walls is exact there, but fails
+    // when it takes an inner arc down to nothing.
+    if (simple ? move_outline(face, distance) : move_walls(face, distance)) {
+      myShape = result;
+      Done();
+    }
+  }
+
+  const NCollection_List<TopoDS_Shape> &
+  Generated(const TopoDS_Shape &sub) override {
+    const NCollection_List<TopoDS_Shape> *found = images.Seek(sub);
+    return found ? *found : none;
+  }
+
+  bool IsDeleted(const TopoDS_Shape &sub) override {
+    return Generated(sub).IsEmpty();
+  }
+
+private:
+  gp_Pln plane;
+  TopoDS_Compound result;
+  NCollection_DataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>,
+                      TopTools_ShapeMapHasher>
+      images;
+  NCollection_List<TopoDS_Shape> none;
+
+  void add_face(const TopoDS_Wire &wire) {
+    BRepBuilderAPI_MakeFace maker(plane, wire, true);
+    if (!maker.IsDone()) {
+      throw_not_done(maker);
+    }
+    BRep_Builder().Add(result, maker.Face());
+  }
+
+  bool move_outline(const TopoDS_Face &face, double distance) {
+    TopExp_Explorer edges(face, TopAbs_EDGE);
+    const TopoDS_Edge first = TopoDS::Edge(edges.Current());
+    edges.Next();
+    // The kernel moves a whole circle that runs backwards, like the edge of a round hole, the wrong way.
+    if (!edges.More()) {
+      gp_Circ circle = BRepAdaptor_Curve(first).Circle();
+      NCollection_List<TopoDS_Shape> moved;
+      if (circle.Radius() + distance > Precision::Confusion()) {
+        circle.SetRadius(circle.Radius() + distance);
+        const TopoDS_Edge edge = BRepBuilderAPI_MakeEdge(circle);
+        add_face(BRepBuilderAPI_MakeWire(edge));
+        moved.Append(edge);
+      }
+      images.Bind(first, moved);
+      return true;
+    }
+    BRepOffsetAPI_MakeOffset offset(face, GeomAbs_Intersection);
+    offset.Perform(distance);
+    if (!offset.IsDone()) {
+      return false;
+    }
+    if (offset.Shape().IsNull()) {
+      return true;
+    }
+    for (TopExp_Explorer it(offset.Shape(), TopAbs_WIRE); it.More();
+         it.Next()) {
+      add_face(TopoDS::Wire(it.Current()));
+    }
+    for (TopExp_Explorer it(face, TopAbs_EDGE); it.More(); it.Next()) {
+      images.Bind(it.Current(), offset.Generated(it.Current()));
+    }
+    return true;
+  }
+
+  // Moves the side faces of a block under the face and reads the outline off its top.
+  bool move_walls(const TopoDS_Face &face, double distance) {
+    const double depth = 5.0;
+    BRepPrimAPI_MakePrism prism(face,
+                                gp_Vec(plane.Axis().Direction()) * -depth);
+    // The offset writes into the shape it reads.
+    BRepBuilderAPI_Copy copy(prism.Shape());
+    BRepOffset_MakeOffset offset;
+    offset.Initialize(copy.Shape(), 0.0, 1.e-4, BRepOffset_Skin, false, false,
+                      GeomAbs_Intersection);
+    NCollection_IndexedDataMap<TopoDS_Shape, TopoDS_Shape,
+                               TopTools_ShapeMapHasher>
+        walls;
+    for (TopExp_Explorer it(face, TopAbs_EDGE); it.More(); it.Next()) {
+      for (const TopoDS_Shape &side : prism.Generated(it.Current())) {
+        const TopoDS_Shape wall = copy.ModifiedShape(side);
+        walls.Add(it.Current(), wall);
+        offset.SetOffsetOnFace(TopoDS::Face(wall), distance);
+      }
+    }
+    offset.MakeOffsetShape();
+    if (!offset.IsDone() || offset.Shape().IsNull()) {
+      return false;
+    }
+    NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher> outline;
+    for (TopExp_Explorer it(offset.Shape(), TopAbs_FACE); it.More();
+         it.Next()) {
+      const TopoDS_Face &moved = TopoDS::Face(it.Current());
+      const BRepAdaptor_Surface surface(moved);
+      if (surface.GetType() != GeomAbs_Plane ||
+          !surface.Plane().Axis().IsParallel(plane.Axis(), 1.e-6) ||
+          plane.Distance(surface.Plane().Location()) > 1.e-6) {
+        continue;
+      }
+      const TopoDS_Wire wire = BRepTools::OuterWire(moved);
+      add_face(wire);
+      for (TopExp_Explorer edge(wire, TopAbs_EDGE); edge.More(); edge.Next()) {
+        outline.Add(edge.Current());
+      }
+    }
+    for (int i = 1; i <= walls.Extent(); ++i) {
+      NCollection_List<TopoDS_Shape> edges;
+      for (const TopoDS_Shape &moved : offset.Generated(walls(i))) {
+        for (TopExp_Explorer it(moved, TopAbs_EDGE); it.More(); it.Next()) {
+          if (outline.Contains(it.Current())) {
+            edges.Append(it.Current());
+          }
+        }
+      }
+      images.Bind(walls.FindKey(i), edges);
+    }
+    return true;
+  }
+};
+} // namespace
+
+ShapeOperation ShapeOperation::offset_outline(const Face &face,
+                                              double distance) {
+  ShapeOperation op;
+  op.maker = std::make_unique<OutlineOffset>(face.face, distance);
+  return op;
 }
 
 ShapeOperation ShapeOperation::extrude(const Face &face,

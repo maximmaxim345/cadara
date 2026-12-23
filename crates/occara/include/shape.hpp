@@ -155,6 +155,8 @@ struct Shape {
   ShapeList smooth_edges() const;
 
   static Shape from_face(const Face &face);
+  // The solid inside `faces`, which share their edges. Throws when they leave an opening.
+  static Shape solid_of_faces(const ShapeList &faces);
   static Shape from_edge(const Edge &edge);
   static Shape from_vertex(const Vertex &vertex);
   // Downcasts are only valid after checking shape_type().
@@ -330,6 +332,8 @@ struct ShapeOperation {
   static ShapeOperation intersect_all(const Shape &a, const ShapeList &tools,
                                       double fuzzy = 0.0);
   static ShapeOperation split(const Shape &a, const ShapeList &tools);
+  // The flat `face`, which has no holes, with its outline moved outward in its plane.
+  static ShapeOperation offset_outline(const Face &face, double distance);
   static ShapeOperation extrude(const Face &face,
                                 const occara::geom::Vector &vector);
   static ShapeOperation revolve(const Face &face, const occara::geom::Axis &axis,
