@@ -1144,6 +1144,10 @@ inline bool Face_cylinder_span(const Face& f, rust::Slice<double> out) {
     return out.size() == 7 && f.cylinder_span(out.data());
 }
 
+inline bool Face_sphere_axes(const Face& f, rust::Slice<double> out) {
+    return out.size() == 10 && f.sphere_axes(out.data());
+}
+
 inline bool Face_edge_tangent(const Face& f, const Edge& edge, const Vertex& vertex, rust::Slice<double> out) {
     return out.size() == 3 && f.edge_tangent(edge, vertex, out.data());
 }

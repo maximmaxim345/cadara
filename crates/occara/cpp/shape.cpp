@@ -1297,6 +1297,25 @@ bool Face::cylinder_span(double *out) const {
   return true;
 }
 
+bool Face::sphere_axes(double *out) const {
+  const BRepAdaptor_Surface surface(face);
+  if (surface.GetType() != GeomAbs_Sphere) {
+    return false;
+  }
+  const gp_Ax3 position = surface.Sphere().Position();
+  const gp_Pnt center = position.Location();
+  out[0] = center.X();
+  out[1] = center.Y();
+  out[2] = center.Z();
+  put_direction(out + 3, position.Direction());
+  put_direction(out + 6, position.XDirection());
+  gp_Pnt point;
+  gp_Vec normal;
+  middle_normal(face, surface, point, normal);
+  out[9] = normal.Dot(gp_Vec(center, point)) > 0.0 ? 1.0 : 0.0;
+  return true;
+}
+
 bool Face::outer_wire(Wire &wire) const {
   const TopoDS_Wire outer = BRepTools::OuterWire(face);
   if (outer.IsNull()) {
