@@ -132,6 +132,7 @@ In sketch mode the header replaces the Document and Create groups with:
     wins over the reach past 3 degrees.
   - A line that leaves an arc's end closer along the arc than along the
     axis keeps its angle past 3 degrees, so the arc runs on without a kink.
+    An arc that itself ends within 3 degrees of the axis doesn't count.
 - `Constr` becomes `Construction` (toggle, X): converts selected curves to
   construction (dashed) or back. With nothing selected it arms the next drawn
   shape as construction.

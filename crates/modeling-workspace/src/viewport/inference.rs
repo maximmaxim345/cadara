@@ -693,7 +693,7 @@ fn nearest_direction(
 }
 
 /// The axis a drawn line from `anchor` to `to` snaps onto within `reach`, `None`
-/// where it runs closer along an arc ending at `anchor`.
+/// where it runs closer along an arc that ends at `anchor` clearly off the axis.
 fn near_axis(
     sketch: &Sketch,
     line: Uuid,
@@ -714,7 +714,11 @@ fn near_axis(
             SketchEntity::Arc { center, start, end } if *start == anchor || *end == anchor => {
                 point_pos(sketch, *center, &[])
                     .and_then(|center| unit(center, start_pos))
-                    .is_some_and(|radial| miss(d, radial, true) < off - 1e-9)
+                    .is_some_and(|radial| {
+                        miss(d, radial, true) < off
+                            && miss(along, radial, true)
+                                >= AUTO_CONSTRAINT_DEGREES.to_radians().sin()
+                    })
             }
             _ => false,
         })

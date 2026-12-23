@@ -244,7 +244,13 @@ fn arc_ending_at_start(degrees: f64) -> Sketch {
 
 #[test]
 fn a_line_going_on_along_an_arc_keeps_its_angle() {
-    for (arc, drawn, level) in [(6.0, 4.5, false), (0.0, 4.5, true), (40.0, 4.5, true)] {
+    // An arc drawn by hand never ends exactly level.
+    for (arc, drawn, level) in [
+        (6.0, 4.5, false),
+        (0.01, 4.5, true),
+        (2.0, 4.5, true),
+        (40.0, 4.5, true),
+    ] {
         let sketch = arc_ending_at_start(arc);
         let mut state = pen(true);
         let _ = tool_click(SketchTool::Line, &mut state, at(START), &sketch);
