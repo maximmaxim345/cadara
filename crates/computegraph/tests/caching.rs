@@ -631,8 +631,8 @@ fn test_caching_with_cacheable_fallback() -> Result<()> {
     );
     assert_eq!(
         get_op_log_set(),
-        ["op3", "op5"].into_iter().collect(),
-        "fallbacks should be discarded from the cache, but `op4` should still be detected as unchanged"
+        ["op3", "op4", "op5"].into_iter().collect(),
+        "a discarded fallback counts as changed for both nodes reading it"
     );
 
     Ok(())
@@ -876,4 +876,38 @@ fn a_change_seen_by_one_output_reaches_the_other() -> Result<()> {
     assert_eq!(compute(2, false)?, 3);
     assert_eq!(compute(2, true)?, 4);
     Ok(())
+}
+
+#[test]
+fn a_changed_fallback_reruns_every_node_reading_it() {
+    let mut graph = ComputeGraph::new();
+    let read = |graph: &mut ComputeGraph, name: &str| {
+        graph
+            .add_node(TestNodeNumToString::new(), name.to_string())
+            .unwrap()
+    };
+    let (a, b) = (read(&mut graph, "a"), read(&mut graph, "b"));
+    #[derive(Debug, Clone, PartialEq)]
+    struct Join;
+    #[node(Join)]
+    fn run(&self, a: &String, b: &String) -> String {
+        format!("{a} {b}")
+    }
+    let join = graph.add_node(Join, "join".to_string()).unwrap();
+    graph.connect(a.output(), join.input_a()).unwrap();
+    graph.connect(b.output(), join.input_b()).unwrap();
+
+    let mut cache = ComputationCache::new();
+    let mut compute = |value: usize| {
+        let mut context = ComputationContext::new();
+        context.set_fallback_cached(value);
+        let options = ComputationOptions {
+            context: Some(&context),
+        };
+        graph
+            .compute_with(join.output(), &options, Some(&mut cache))
+            .unwrap()
+    };
+    assert_eq!(compute(1), "1 1");
+    assert_eq!(compute(2), "2 2");
 }
