@@ -22,7 +22,7 @@ How projects were stored and read before, with the names of that time.
 - The walk reads other documents through `InsertSource`, implemented over a
   `ProjectView` or a `TrackedProjectView` by `ProjectInserts`.
 - STEP export uses `STEPCAFControl_Writer` and writes into a stream, so
-  the browser writes it too (Part 4).
+  the browser writes it too (Part 5).
 
 ## Part 1: attachments
 
@@ -133,6 +133,8 @@ pub struct Import {
     pub placed_as_written: bool,
     /// `None` for every solid of the file, where the file places it.
     pub part: Option<FilePart>,
+    /// The names of its faces, edges and vertices once the file was replaced (Part 4).
+    pub names: Option<project::AttachmentId>,
 }
 
 /// A part of a file, found by its name.
@@ -145,8 +147,8 @@ pub struct FilePart {
 }
 ```
 
-`ModelingOperation::Import(Import)`. It has no editable inputs, so it has
-no change type. `placed_as_written` is set on every new step and says that
+`ModelingOperation::Import(Import)`. Its only edit is a new file
+(Part 4). `placed_as_written` is set on every new step and says that
 mirrored and scaled parts come in as the file means them (below). The step
 is named after the file (`bracket.step`). Opening it shows a read-only dialog
 with the file name, its size and the part it takes.
@@ -182,8 +184,8 @@ with the file name, its size and the part it takes.
   come in as the file means them. Their scale and mirror go into the geometry
   of the solids. An Import step saved before `Import::placed_as_written`
   keeps what the kernel read (`read_tree_as_kernel`) and warns: "The file
-  mirrors or scales parts and they came in wrong. Import the file again to
-  correct them."
+  mirrors or scales parts and they came in wrong. Use Replace file… with the
+  same file to correct them."
 - A placement without a name reads as unnamed, where the kernel would name it
   by its id.
 - Our native OCCT build already has XCAF (`TKXCAF`, `STEPCAFControl_Reader`
@@ -361,7 +363,103 @@ its project asks what it becomes, before the project changes:
 - Debug driver: `msg stepimport:assembly`, `part`, `accept`, `cancel` and
   `open` (`docs/debug-driver.md`).
 
-## Part 4: STEP export in the browser
+## Part 4: a new file for an Import step
+
+A supplier sends revision B. The step takes it, and later steps keep what they
+use of the part wherever it is still the same.
+
+### Dialog
+
+`Replace file…` is a button in the dialog of an Import step and an entry of its
+row menu in the Design tree. It asks for a STEP file, reads it like Part 2 with
+"Reading gearbox_revB.step, 34 %" and `Stop` in the dialog, and compares:
+
+```
+┌ Import ────────────────────────────────────┐
+│ File: gearbox_revB.step (4 MB)             │
+│ was gearbox.step                           │
+│ Part  [ Housing                          ] │
+│ 214 of 220 faces kept                      │
+│ 6 changed or gone, 9 new                   │
+│ [ Replace file… ]                          │
+│                    [ Cancel ] [ Accept ]   │
+└────────────────────────────────────────────┘
+```
+
+- Nothing is saved and the view keeps showing the old file until Accept, which
+  waits until the comparison is done. It writes one change with the file, its
+  names and the step, so one Undo brings the old file back. Undo in the open
+  dialog drops the new file, and Esc keeps it like any other change.
+- `Part` shows for a step that imports one part. It holds the part of the same
+  product name and `nth`, else the only part the new file has
+  (`Outline::counterpart`). Without either it is empty, Accept is off and a
+  line asks for the part that takes its place. Pressing it lists the parts of
+  the new file. A mirrored or scaled part stays mirrored or scaled.
+- A step still named after its file takes the name of the new one.
+- "Nothing lies where it lay. The file may use another origin." when no face is
+  kept. Accept stays on, and nearly every pick of the part asks again.
+- A file that can't be read or holds no solids says so in the dialog, which goes
+  on with the old file.
+- When someone else replaces the file while the dialog is open, it compares
+  again with what they left.
+- Two people replacing at once: the later change wins as a whole
+  (`ImportChange::ReplaceFile`), so the file of one never meets the names of the
+  other. Their new faces have different numbers, so a pick on a face only one of
+  them has asks again in the merge. The name of the step is a change of its
+  own, so it may be the name of the other file.
+
+### Names
+
+A position in one file says nothing about another file. So the names of the new
+part are compared once, when the file is replaced, and saved
+(`import::compare`, `ImportNames`).
+
+- A face keeps its name when it is surely the same: each of the two lies on the
+  surface of the other within 1e-5 mm, both face the same way, they overlap, and
+  no other face of either file does (`occara::matching::Matches`). A hole through
+  a face, a longer edge or a chamfer beside it therefore keep it. Two exports of
+  one unchanged model by the kernel differ by less than 1e-12 mm.
+- An edge keeps its name with the same curve and ends, else as the only edge
+  between two kept faces. An edge without a length, like the tip of a cone,
+  keeps it at the same point of a kept face. A vertex keeps it at the same
+  point.
+- Everything else gets a number the step doesn't have: they start at a random
+  one from 2^31 on, above every position, drawn again while they would meet
+  one the step has.
+- Bodies pair by the most kept faces, then by a part name only one of each file
+  has. A body keeps its `BodyId`, and with it its name and part number, also when
+  the face it was known by is gone (`BodyNames::seed`).
+- A pick whose name is gone is repaired by its neighbors or its place with a
+  warning and `Looks right`, else it asks for `Pick again` (`naming.md`).
+
+| Change in the new file | What happens |
+|---|---|
+| None, or its faces in another order | everything kept |
+| A hole through a face | the face is kept, the hole is new |
+| A wall 2 mm further out | its face and edges ask or warn, the rest is kept |
+| A face split in two | two candidates, so it asks or warns |
+| A body gone | steps on it ask, the others are kept |
+| Another origin | the dialog says so, picks ask |
+
+- `Import::names` refers to an attachment of its own (JSON with runs of body,
+  first number and count), since the names of a part with 60,000 of them would
+  put 700 KB into the log. A step without it names by position, as before. So
+  does one whose new file has every name where its position puts it.
+- They are saved because comparing again would make the comparison part of the
+  format: a better one in a later version would rename faces in old projects.
+- Names saved for a file with other bodies, faces, edges or vertices fail the
+  step rather than name the wrong ones.
+
+### On the web
+
+The project's worker reads and compares (`Replica::compare`). The page sends it
+what changed in the project, the import and the new file. Without a worker the
+page does it itself.
+
+Debug driver: `msg replacefile:<path>`, `msg replacefile:drop` and
+`msg replacepart:<n>` (`docs/debug-driver.md`).
+
+## Part 5: STEP export in the browser
 
 - The Export dialog offers STEP in the browser as on the desktop and opens
   on it, so the note "STEP export needs the desktop app." goes away.
@@ -382,7 +480,8 @@ its project asks what it becomes, before the project changes:
 
 - Garbage collection of blobs.
 - Fetching missing blobs from a peer.
-- Replacing the file of an Import step, re-import of a newer revision.
+- Replacing the file of an Assembly as a whole.
+- Finding by how much a file with another origin moved.
 - Direct edits (delete face, defeaturing), colors, IGES, STL and other
   formats.
 - Importing STEP into an existing document from its toolbar.

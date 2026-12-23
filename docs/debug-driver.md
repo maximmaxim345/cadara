@@ -981,6 +981,11 @@ the Assembly, `dump` logs each instance whose part keeps a draft
 
 ## Reference images
 
+`msg replacefile:<path>` reads the STEP file at `path` as the new file of the open Import dialog,
+like `Replace file…`, which `shot` and `dump` wait for, `msg replacefile:drop` goes back to the file
+the step has, and `msg replacepart:<n>` picks the n-th part of the new file, counted from 0. `dump`
+lists what the dialog says of it.
+
 `msg image:<path>` opens an Image draft with the PNG or JPEG file at `path`,
 without the file picker, and offers planes: `msg plane:<xy|yz|xz>` or a click
 on a planar face picks one. `msg value:<x|y|rotation|width|opacity>=<value>`

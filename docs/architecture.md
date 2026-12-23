@@ -36,7 +36,7 @@ the browser.
 | Crate | Owns |
 |---|---|
 | `cadara` | The app: shell, Projects page, tabs, the list of kinds, the autosave loop, import, debug driver, web glue |
-| `workspace-kit` | What the shell and both workspaces share: the kinds of document and what the shell lends a workspace, the settings of the projects folder and reopening the drafts of its recovery file, background work, Section, Measure and Interference, export, the free part of the view, value boxes, the Parameters panel, undo notices |
+| `workspace-kit` | What the shell and both workspaces share: the kinds of document and what the shell lends a workspace, the settings of the projects folder and reopening the drafts of its recovery file, background work, reading and comparing STEP files, Section, Measure and Interference, export, the free part of the view, value boxes, the Parameters panel, undo notices |
 | `part-workspace` | The Part workspace: steps, sketches, the Design tree, the Parts and Parameters panels |
 | `assembly-workspace` | The Assembly workspace: inserting, moving and joining parts, the Parts, Joints and Parameters panels |
 | `modeling-module` | Part data: steps, the walk that builds them, topological names, sketches, drafts |
@@ -432,8 +432,9 @@ The complete list found, since it is the part most likely to matter:
   and decoding the meshes the worker sends.
 
 What does not run there: walks (natively on build threads, on the web in
-the worker), reading a picked STEP file (the same,
-`crates/cadara/src/step_import.rs`, `Replica::read`) and, natively, meshing
+the worker), reading a picked STEP file and comparing it with the import it
+replaces (the same, `crates/workspace-kit/src/step_file.rs`, `Replica::read`,
+`Replica::compare`) and, natively, meshing
 of built models.
 
 ## 3. The areas

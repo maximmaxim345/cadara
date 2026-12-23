@@ -106,6 +106,9 @@ Builds on: the CRDT log of the `project` crate, attachments
   - Modeling 4 and Assembly 3: STEP files as Assemblies (`Import::part`,
     `Assembly::files` with `AddFile`, `Instance::origin`). Older args and
     drafts read unchanged.
+  - Modeling 5: a new file for an Import step (`Import::names` with the
+    attachment it refers to, `ImportChange::ReplaceFile`). Older args and
+    drafts read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -555,8 +558,9 @@ message:
   `slider-crank`), one that already holds (`door-on-two-hinges`) and one
   that can't hold (`joint-conflict`), two imported STEP files with
   chamfered bodies (`step-import`), one of mirrored and scaled parts
-  (`step-import-mirrored`) and two imported as Assemblies, one
-  placing a mirrored and scaled part (`step-assembly`), all in
+  (`step-import-mirrored`), two imported as Assemblies, one placing a
+  mirrored and scaled part (`step-assembly`), and an Import step whose file
+  was replaced (`step-replaced`), all in
   `tests/data/baselines/`, read
   as Import reads them and build every step of every part (error, warnings,
   bodies, solids, faces, edges, vertices, volume, bounds) and every
