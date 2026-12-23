@@ -3,9 +3,11 @@
 //! Touch density is process wide, so each test holds [`serial`] while it runs.
 #![cfg(debug_driver)]
 
-use assembly_module::assembly::Assembly;
+use assembly_module::assembly::{Assembly, AssemblyTransaction};
+use assembly_module::joint::{JointChange, Snap};
 use assembly_module::AssemblyModule;
 use cadara_lib::harness::ShellHarness;
+use modeling_module::snap::SnapGeometry;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// Keeps the tests of this file from running at the same time in one process.
@@ -81,4 +83,38 @@ fn all_tools_deletes_the_selected_part_or_joint() {
         shell.workspace_msg("confirmdelete");
     }
     assert_eq!(model(&shell).instances().len(), 2);
+}
+
+#[test]
+fn the_joint_dialog_speaks_of_a_hole_only_for_two_cylinder_ends() {
+    let _serial = serial();
+    let mut shell = pinned(1440.0, 900.0);
+    shell.workspace_msg("editjoint:0");
+    shell.settle();
+    assert!(shell.shows_text("Seated in the hole"));
+    shell.workspace_msg("cancel");
+
+    let joint = model(&shell).joints()[0].clone();
+    let first = joint.first.expect("the joint has both snaps");
+    let SnapGeometry::CylinderEnd { rim, .. } = first.at.clone() else {
+        panic!("the pin is joined at a cylinder end, not {:?}", first.at);
+    };
+    let assembly = shell.tab_data().expect("a tab is on screen");
+    shell.change_assembly(
+        assembly,
+        AssemblyTransaction::EditJoint {
+            id: joint.id,
+            change: JointChange::SetFirst(Some(Box::new(Snap {
+                at: SnapGeometry::CircleCenter(rim),
+                ..*first
+            }))),
+        },
+    );
+    shell.workspace_msg("editjoint:0");
+    shell.settle();
+
+    assert!(shell.shows_text("Flip"), "the dialog is open");
+    for note in ["Seated in the hole", "Not seated in a hole"] {
+        assert!(!shell.shows_text(note), "{note}");
+    }
 }

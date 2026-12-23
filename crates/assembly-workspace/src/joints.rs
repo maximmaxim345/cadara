@@ -405,14 +405,14 @@ impl AssemblyWorkspace {
         ))
     }
 
-    /// Whether the build seated a boss in a hole, said only once both snaps are picked and one is a cylinder end.
+    /// Whether the build seated a boss in a hole, said only once both snaps are cylinder ends.
     pub(crate) fn seat_note(&self, cx: &ViewCx<'_>, joint: &Joint) -> Option<&'static str> {
         let (Some(first), Some(second)) = (&joint.first, &joint.second) else {
             return None;
         };
         let ends = [first, second]
             .into_iter()
-            .any(|snap| matches!(snap.at, SnapGeometry::CylinderEnd { .. }));
+            .all(|snap| matches!(snap.at, SnapGeometry::CylinderEnd { .. }));
         let seated = self.built(cx)?.seated.contains(&joint.id);
         ends.then_some(if seated {
             "Seated in the hole"
