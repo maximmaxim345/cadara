@@ -2,9 +2,10 @@
 
 mod common;
 
-use common::peers::{bracket, depth, depth_of, user};
+use common::peers::{bracket, depth, depth_of, user, EXTRUDE};
 use common::{large_changes, Device, End, Wire, World};
-use project::{Change, LogEntry, LogKey, LogPayload, Project, SessionId};
+use modeling_module::persistent_data::{ModelingTransaction, Rename};
+use project::{Change, Invalid, LogEntry, LogKey, LogPayload, Project, SessionId};
 use std::cell::RefCell;
 use std::rc::Rc;
 use sync::{Cause, Event, LinkError, Local, NoFiles, Stuck};
@@ -206,6 +207,26 @@ fn devices_of_two_projects_exchange_nothing() {
         .iter()
         .any(|e| matches!(e, Some(LinkError::OtherProject))));
     assert_eq!(world.devices[1].keys(), before);
+}
+
+/// The other peer would refuse the change and leave out all that builds on it.
+#[wasm_bindgen_test(unsupported = test)]
+fn a_project_holding_a_change_others_refuse_is_not_shared_past_it() {
+    let mut world = World::new(2);
+    let reg = modules::registry();
+    let rename = ModelingTransaction::Rename(Rename {
+        id: EXTRUDE,
+        new_name: "x".repeat(project::MAX_TEXT + 1),
+    });
+    let key = world.devices[0].part.commit(&reg, rename);
+    let cable = world.connect(0, 1);
+    world.run();
+    let end = &world.cables[cable].errors[0];
+    assert!(
+        matches!(end, Some(LinkError::PastBounds(k, Invalid::TextTooLong)) if *k == key),
+        "{end:?}"
+    );
+    assert!(!world.devices[1].keys().contains(&key));
 }
 
 /// An entry of its own session on top of everything the project holds, which only its clock

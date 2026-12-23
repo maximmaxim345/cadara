@@ -10,8 +10,8 @@ use crate::transport::{Channel, Disconnected, FileRead, Files, Transport};
 use crate::unsaved::{Origin, SlotKey, Slots, Unsaved, UnsavedTooLarge, Update};
 use crate::versions::{VersionMismatch, Versions};
 use project::{
-    AttachmentId, Delivery, InsertAttachmentError, LogEntry, LogKey, ModuleRegistry, Project,
-    ProjectSource,
+    AttachmentId, Delivery, InsertAttachmentError, Invalid, LogEntry, LogKey, ModuleRegistry,
+    Project, ProjectSource,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Bound;
@@ -82,6 +82,9 @@ pub enum LinkError {
     Broken(&'static str),
     #[error("A change of this project is too large to share.")]
     TooLarge(LogKey),
+    /// The other peer would refuse the entry and leave out all that builds on it.
+    #[error("A change of this project holds a text or number that can't be shared.")]
+    PastBounds(LogKey, Invalid),
 }
 
 fn refused(mismatch: Option<&VersionMismatch>) -> String {
@@ -733,7 +736,7 @@ impl Peer {
         if let Some(file) = self.next_have(link, local.project) {
             return reliable(message::have(file));
         }
-        if let Some(entries) = next_entries(link, local.project)? {
+        if let Some(entries) = next_entries(link, local.project, local.reg)? {
             return reliable(entries);
         }
         // An entry the other peer got meanwhile is not sent, only told as stored.
@@ -970,7 +973,11 @@ fn deny(link: &mut Link, file: AttachmentId) -> Vec<u8> {
 }
 
 /// The next entries the other peer lacks, as many as fit in one message and in the window.
-fn next_entries(link: &mut Link, project: &Project) -> Result<Option<Vec<u8>>, LinkError> {
+fn next_entries(
+    link: &mut Link,
+    project: &Project,
+    reg: &ModuleRegistry,
+) -> Result<Option<Vec<u8>>, LinkError> {
     let log = project.log();
     let (mut batch, mut size) = (Vec::new(), 0);
     while link.flying_bytes < WINDOW && size < BATCH {
@@ -981,6 +988,9 @@ fn next_entries(link: &mut Link, project: &Project) -> Result<Option<Vec<u8>>, L
         if link.theirs.has(&key) {
             link.status.stored.insert(key);
             continue;
+        }
+        if let Some(bound) = log[at].past_bounds(reg) {
+            return Err(LinkError::PastBounds(key, bound));
         }
         let json = message::entry_json(&log[at]);
         let files: BTreeSet<AttachmentId> = log[at].attachments().collect();
