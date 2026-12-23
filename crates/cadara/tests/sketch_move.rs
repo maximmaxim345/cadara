@@ -110,6 +110,31 @@ fn drag(part: &mut WorkspaceHarness, from: iced::Point, by: iced::Vector) {
 }
 
 #[test]
+fn a_fixed_circle_refuses_the_move_and_the_dialog_names_it() {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:circle");
+    part.click_sketch(20.0, 0.0);
+    part.click_sketch(25.0, 0.0);
+    part.msg("escape");
+    part.msg("constraint:fix");
+    part.click_sketch(20.0, 0.0);
+    part.msg("escape");
+    part.msg("smove");
+    part.msg("smcurve:0");
+    part.msg("smvalue:x=10");
+    let line = dialog(&part);
+    assert!(
+        line.contains(r#"blocker=Some("Point 1 is fixed and holds the selection.")"#),
+        "{line}"
+    );
+    let before = points(&part);
+    part.msg("accept");
+    assert_eq!(points(&part), before);
+}
+
+#[test]
 fn typed_distances_move_the_selection_in_one_undo_step() {
     let mut part = selected_rectangle();
     let (before, steps) = drafted(&part);

@@ -188,7 +188,8 @@ pub enum PickError {
 /// Why the picked geometry does not move this way.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum TransformError {
-    #[error("A fixed point holds the selection.")]
+    /// The point or curve that is fixed.
+    #[error("Fixed geometry holds the selection.")]
     Fixed(Uuid),
     #[error("An arc outside the selection cannot follow.")]
     ArcStays(Uuid),
@@ -922,7 +923,7 @@ fn lost(before: &Sketch, after: &Sketch, named: &[Uuid]) -> Option<Uuid> {
 ///
 /// # Errors
 ///
-/// A [`TransformError`] when a fixed point holds a picked curve, an arc cannot follow, a dimension
+/// A [`TransformError`] when a Fix or a fixed point holds what would move, an arc cannot follow, a dimension
 /// cannot scale, or a curve or loop would collapse.
 pub fn move_changes(
     sketch: &Sketch,
@@ -952,6 +953,10 @@ pub fn move_changes(
     changes.extend(scale_changes(&group, transform, expressions, &let_go)?);
     let broken_before: HashSet<Uuid> = unmet(sketch).into_iter().collect();
     let placed = applied(sketch, &changes);
+    let held = |after: &Sketch| {
+        moved_despite_fix(sketch, after).map_or(Ok(()), |id| Err(TransformError::Fixed(id)))
+    };
+    held(&placed)?;
     within_reach(sketch, &placed, transform)?;
     let followed = follow(&group, &placed, &broken_before)?;
     changes.extend(followed);
@@ -977,6 +982,7 @@ pub fn move_changes(
             .map(|id| SketchChange::DeleteConstraint { id: *id }),
     );
     let after = applied(sketch, &changes);
+    held(&after)?;
     within_reach(sketch, &after, transform)?;
     if let Some(collapse) = after.new_collapse(sketch) {
         return Err(TransformError::Collapses(collapse));
@@ -995,6 +1001,36 @@ pub fn move_changes(
         let_go,
         copied: vec![],
     })
+}
+
+/// The geometry a Fix of `before` holds that lies elsewhere or has another radius in `after`.
+fn moved_despite_fix(before: &Sketch, after: &Sketch) -> Option<Uuid> {
+    let moved = |a: Uuid, b: Uuid| match (before.point_position(a), after.point_position(b)) {
+        (Some(a), Some(b)) => a.distance(b) > STILL,
+        _ => false,
+    };
+    let radius = |sketch: &Sketch, curve: Uuid| match sketch.entity(curve) {
+        Some(SketchEntity::Circle { radius, .. }) => radius,
+        _ => 0.0,
+    };
+    let held = |geometry: Uuid| {
+        // A curve may have let go of a point that stayed, so its own points count before and after.
+        let own = before.entity(geometry).zip(after.entity(geometry));
+        own.is_some_and(|(was, is)| {
+            was.points()
+                .into_iter()
+                .zip(is.points())
+                .any(|(a, b)| moved(a, b))
+        }) || (radius(before, geometry) - radius(after, geometry)).abs() > STILL
+            || before.fixed_points(geometry).iter().any(|p| moved(*p, *p))
+    };
+    before
+        .constraints
+        .iter()
+        .find_map(|(_, constraint)| match *constraint {
+            SketchConstraint::Fix { geometry } if held(geometry) => Some(geometry),
+            _ => None,
+        })
 }
 
 /// Refuses an `after` that goes beyond [`REACH`], or beyond any number if `before` does so already.

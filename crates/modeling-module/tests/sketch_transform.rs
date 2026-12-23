@@ -293,6 +293,61 @@ fn a_fixed_point_refuses_the_move() {
     assert_eq!(refused, Err(TransformError::Fixed(id(1))));
 }
 
+/// The rectangle with geometry `n` held by a Fix.
+fn rectangle_fixed_at(n: u128) -> Sketch {
+    with(
+        rectangle(),
+        [held(90, SketchConstraint::Fix { geometry: id(n) })],
+    )
+}
+
+#[test]
+fn what_a_fix_holds_refuses_the_move_picked_or_dragged_along() {
+    for (fixed, picks) in [(1, 1), (1, 11), (11, 11), (11, 1), (11, 14)] {
+        let sketch = rectangle_fixed_at(fixed);
+        let refused = move_changes(&sketch, &[id(picks)], shift(1.0, 2.0), &[], DIALOG);
+        assert_eq!(
+            refused,
+            Err(TransformError::Fixed(id(fixed))),
+            "{picks} moves while {fixed} is fixed"
+        );
+    }
+}
+
+#[test]
+fn a_fix_leaves_the_move_of_other_geometry_and_a_copy_alone() {
+    let sketch = rectangle_fixed_at(11);
+    move_changes(&sketch, &[id(13)], shift(0.0, 5.0), &[], DIALOG).expect("the far side moves");
+    let copied = copy_changes(&sketch, &[id(11)], shift(1.0, 2.0), DIALOG).expect("it copies");
+    let after = with(sketch.clone(), copied.changes);
+    assert_eq!(after.point_position(id(1)), sketch.point_position(id(1)));
+}
+
+#[test]
+fn a_fixed_circle_refuses_a_scale_about_its_center() {
+    let circle = SketchEntity::Circle {
+        center: id(1),
+        radius: 5.0,
+    };
+    let sketch = with(
+        Sketch::default(),
+        [
+            point(1, 3.0, 4.0),
+            SketchChange::AddEntity {
+                id: id(11),
+                entity: circle,
+            },
+            held(90, SketchConstraint::Fix { geometry: id(11) }),
+        ],
+    );
+    let scale = Transform {
+        factor: 2.0,
+        ..turn(Point2D::new(3.0, 4.0), 0.0)
+    };
+    let refused = move_changes(&sketch, &[id(11)], scale, &[], DIALOG);
+    assert_eq!(refused, Err(TransformError::Fixed(id(11))));
+}
+
 #[test]
 fn a_move_onto_the_opposite_side_is_refused() {
     let refused = move_changes(&rectangle(), &[id(13)], shift(0.0, -20.0), &[], DIALOG);

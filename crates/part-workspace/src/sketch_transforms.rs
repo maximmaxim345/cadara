@@ -164,10 +164,17 @@ fn build(
         move_changes(sketch, &dialog.picks, transform, expressions, id)
     };
     built.map_err(|error| match error {
-        TransformError::Fixed(point) => format!(
-            "{} is fixed and holds the selection.",
-            element_name(sketch, SketchPick::Point(point))
-        ),
+        TransformError::Fixed(held) => {
+            let held = if sketch.entity(held).is_some() {
+                SketchPick::Entity(held)
+            } else {
+                SketchPick::Point(held)
+            };
+            format!(
+                "{} is fixed and holds the selection.",
+                element_name(sketch, held)
+            )
+        }
         TransformError::ArcStays(arc) => format!(
             "{} cannot follow this move. Select it too, or move less.",
             element_name(sketch, SketchPick::Entity(arc))

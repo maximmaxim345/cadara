@@ -87,8 +87,10 @@ and Construction answer "Finish the move first." while the dialog is open.
   pattern) goes over to the copies of the new point. Would a move still take
   something away that it does not name, it is refused ("Line 4 needs a
   pattern copy that this move takes away. Delete it first, or tick Copy.").
-- A point marked fixed in the data refuses the move ("Point 2 is fixed and
-  holds the selection."). No tool marks one.
+- What a Fix holds (`sketch.md`) refuses the move, whether it is picked or
+  would only go along ("Line 2 is fixed and holds the selection."), and so
+  does a scale that would change the radius of a fixed circle. Copy leaves the
+  fixed geometry where it is and works.
 - A move or copy that would close a curve or loop to nothing is refused with
   the words of a dimension that does it. One that takes a point further than
   1 km from the origin, or makes a radius larger than that, is refused, unless
