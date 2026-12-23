@@ -58,6 +58,8 @@ fn writes(
     let by = Repairs {
         reg,
         rules,
+        branch,
+        history,
         effective: &effective,
     };
     // The transaction as the state names what it writes, one for each name of it, none when that

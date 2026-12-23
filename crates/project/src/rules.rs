@@ -8,7 +8,7 @@ use crate::history::LogKey;
 use crate::module_data::{ModuleId, ModuleRegistry};
 use crate::names::{ChangeKey, Names};
 use crate::oplog::{Change, LogEntry, LogPayload};
-use crate::reach::{Marked, Reach, Seen};
+use crate::reach::{Marked, Marks, Reach, Seen};
 use crate::replay::Upto;
 use crate::user::{SessionId, UserId};
 use crate::{resolve, DataId};
@@ -75,6 +75,19 @@ struct Memo {
     touches: HashMap<(DataId, String), Touches>,
     names: HashMap<(DataId, Option<LogKey>), Rc<Names>>,
     removals: HashMap<DataId, Rc<Vec<LogKey>>>,
+    solving: HashMap<DataId, Rc<Solving>>,
+    applied: HashMap<(BranchId, blake3::Hash), Rc<Vec<u32>>>,
+}
+
+/// The entries that change something a solve reads or places, by the text of what
+/// [`SolvesParts::changes`](crate::SolvesParts::changes) names.
+type Solving = HashMap<String, Changing>;
+
+/// The entries that change one thing in key order, `marks` when [`Reach`] can tell what their
+/// writers had.
+struct Changing {
+    keys: Vec<LogKey>,
+    marks: Option<Marks>,
 }
 
 /// What an entry does to an object: adds it, sets it, which adds a missing one, drops it, or
@@ -429,6 +442,69 @@ impl<'a> Rules<'a> {
             .touches
             .insert(memo_key, Rc::clone(&touches));
         touches
+    }
+
+    /// The entries that change what a solve of a part of `data` reads or places.
+    fn solving(&self, reg: &ModuleRegistry, data: DataId) -> Rc<Solving> {
+        if let Some(solving) = self.memo.borrow().solving.get(&data) {
+            return Rc::clone(solving);
+        }
+        let mut solving: HashMap<String, Vec<LogKey>> = HashMap::new();
+        for (key, entry) in &self.index.entries {
+            let LogPayload::Changes(changes) = &entry.payload else {
+                continue;
+            };
+            let applied = changes.iter().filter_map(Change::applied);
+            for (_, args) in applied.filter(|(id, _)| *id == data) {
+                let Some(hooks) = reg.hooks(args.module).solves else {
+                    continue;
+                };
+                for object in (hooks.changes)(args) {
+                    let keys = solving.entry(object.to_string()).or_default();
+                    if keys.last() != Some(key) {
+                        keys.push(*key);
+                    }
+                }
+            }
+        }
+        let reach = self.reach();
+        let solving = solving.into_iter().map(|(object, keys)| {
+            let marks = reach.map(|reach| reach.marks(&keys));
+            (object, Changing { keys, marks })
+        });
+        let solving = Rc::new(solving.collect::<Solving>());
+        let mut memo = self.memo.borrow_mut();
+        memo.solving.insert(data, Rc::clone(&solving));
+        solving
+    }
+
+    /// Whether the writer of `key` had other entries that change `object` of `data` than those
+    /// `branch` applies before it at `history`.
+    pub fn solved_other(
+        &self,
+        reg: &ModuleRegistry,
+        (data, object): (DataId, &Value),
+        key: &LogKey,
+        (branch, history): (BranchId, &Rc<History>),
+    ) -> bool {
+        let solving = self.solving(reg, data);
+        let Some(changing) = solving.get(&object.to_string()) else {
+            return false;
+        };
+        if let Some((reach, marks)) = self.reach().zip(changing.marks.as_ref()) {
+            let memo_key = (branch, history.id);
+            let applied = self.memo.borrow().applied.get(&memo_key).cloned();
+            let applied = applied.unwrap_or_else(|| {
+                let applied = Rc::new(reach.applied_at(branch, history));
+                let mut memo = self.memo.borrow_mut();
+                memo.applied.insert(memo_key, Rc::clone(&applied));
+                applied
+            });
+            return !reach.had_just(marks, key, &applied);
+        }
+        let effective = self.effective(branch, history);
+        let mut earlier = changing.keys.iter().take_while(|earlier| *earlier < key);
+        earlier.any(|earlier| effective.contains(earlier) != self.used(earlier, key))
     }
 
     /// The entries that drop an object of `data` or set one, which can take others along, in key

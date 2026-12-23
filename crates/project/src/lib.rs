@@ -242,7 +242,7 @@ pub use history::{
 };
 pub use hooks::{
     Around, BuiltOn, EditsObjects, FieldWrite, FieldWrites, Followed, Naming, Put, RemapReferences,
-    StandIn, StandIns, TakenHistory, TakenObject, TakesHistories, TextAt, Went,
+    SolvesParts, StandIn, StandIns, TakenHistory, TakenObject, TakesHistories, TextAt, Went,
 };
 pub use merge::MergeError;
 pub use module_data::{ModuleId, ModuleRegistry, ModuleVersions, VersionError};

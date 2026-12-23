@@ -16,6 +16,7 @@ use std::rc::Rc;
 type Counts = Rc<[u32]>;
 
 struct Session {
+    id: SessionId,
     branch: Option<BranchId>,
     clocks: Vec<u64>,
     /// What the writer had at each entry. The count of this session can be too low.
@@ -29,6 +30,55 @@ struct Session {
 /// Some entries of a log, by the place of their session and their place in it, both sorted.
 #[derive(Debug, Default)]
 pub struct Marked(BTreeMap<usize, Vec<u32>>);
+
+/// Entries that change one thing, to tell quickly whether a writer had just those of them a
+/// branch applies.
+#[derive(Debug)]
+pub struct Marks(Vec<SessionMarks>);
+
+/// The entries of one session in [`Marks`], by their place in it.
+#[derive(Debug)]
+struct SessionMarks {
+    session: usize,
+    /// Those never undone, sorted.
+    kept: Vec<u32>,
+    /// The others, sorted, each with the last entry that undid or restored it or one before it.
+    switched: Vec<(u32, u32)>,
+    /// Those of `switched` that are active after a number of entries.
+    active: RefCell<HashMap<u32, Rc<[u32]>>>,
+    /// Whether the entries a writer had show the same of `switched` after another number of
+    /// entries. Both numbers stay the same through everything a writer does offline.
+    alike: RefCell<HashMap<(u32, u32), bool>>,
+}
+
+impl SessionMarks {
+    /// Whether those active after `had` entries are those below `before` that are active after
+    /// `applied`, where `had` is no more than `before`.
+    fn same(&self, session: &Session, had: u32, applied: u32, before: u32) -> bool {
+        let kept = |end| self.kept.partition_point(|place| *place < end);
+        if kept(had) != kept(applied.min(before)) {
+            return false;
+        }
+        let mut active = self.active.borrow_mut();
+        let active = active.entry(applied).or_insert_with(|| {
+            let places = self.switched.iter().map(|(place, _)| *place);
+            places.filter(|p| session.active(*p, applied)).collect()
+        });
+        let next = active.partition_point(|place| *place < had);
+        if active.get(next).is_some_and(|place| *place < before) {
+            return false;
+        }
+        let mut alike = self.alike.borrow_mut();
+        *alike.entry((had, applied)).or_insert_with(|| {
+            let end = self.switched.partition_point(|(place, _)| *place < had);
+            // What undid an entry before both numbers is the same to both.
+            let differing = self.switched[..end].iter().rev();
+            let mut differing = differing.take_while(|(_, last)| *last >= had.min(applied));
+            differing
+                .all(|(place, _)| session.active(*place, had) == session.active(*place, applied))
+        })
+    }
+}
 
 /// What a branch showed a writer of the entries in a [`Marked`]: how many of each session, with
 /// the entries that undid or restored one.
@@ -85,6 +135,7 @@ impl Reach {
             let mut turns: Vec<u32> = switches.values().flatten().copied().collect();
             turns.sort_unstable();
             Session {
+                id: session,
                 branch: branch_of(session),
                 had: Vec::with_capacity(clocks.len()),
                 clocks,
@@ -255,12 +306,7 @@ impl Reach {
     /// For each entry of `history`, whether what `branch` applies of the entries before it is
     /// just what its writer had.
     pub fn knew(&self, branch: BranchId, history: &History) -> Vec<bool> {
-        let mut counts = vec![0; self.sessions.len()];
-        for (session, clocks) in &history.sessions {
-            counts[self.places[session]] =
-                u32::try_from(clocks.len()).expect("a session has fewer entries than 2^32");
-        }
-        let applied = self.applied(branch, counts.into());
+        let applied = self.applied_at(branch, history);
         // Between an entry and one that undoes or restores it, the branch shows something else
         // than it did.
         let turned: Vec<Vec<bool>> = self
@@ -290,6 +336,56 @@ impl Reach {
             }
         }
         knew
+    }
+
+    /// The entries of each session `branch` applies at `history`.
+    pub fn applied_at(&self, branch: BranchId, history: &History) -> Vec<u32> {
+        let mut counts = vec![0; self.sessions.len()];
+        for (session, clocks) in &history.sessions {
+            counts[self.places[session]] =
+                u32::try_from(clocks.len()).expect("a session has fewer entries than 2^32");
+        }
+        self.applied(branch, counts.into())
+    }
+
+    /// The entries at `keys`, sorted.
+    pub fn marks(&self, keys: &[LogKey]) -> Marks {
+        let mut sessions: BTreeMap<usize, SessionMarks> = BTreeMap::new();
+        for key in keys {
+            let (session, place) = self.place(key);
+            let marks = sessions.entry(session).or_insert_with(|| SessionMarks {
+                session,
+                kept: Vec::new(),
+                switched: Vec::new(),
+                active: RefCell::default(),
+                alike: RefCell::default(),
+            });
+            match self.sessions[session].switches.get(&place) {
+                Some(by) => {
+                    let last = *by.last().expect("something undid it");
+                    let before = marks.switched.last().map_or(0, |(_, last)| *last);
+                    marks.switched.push((place, last.max(before)));
+                }
+                None => marks.kept.push(place),
+            }
+        }
+        Marks(sessions.into_values().collect())
+    }
+
+    /// Whether the writer of `key` had just those of `marks` before it that a branch applies,
+    /// which applies the first `applied` entries of each session.
+    pub fn had_just(&self, marks: &Marks, key: &LogKey, applied: &[u32]) -> bool {
+        let Some(shown) = self.shown(key) else {
+            return false;
+        };
+        marks.0.iter().all(|marks| {
+            let session = &self.sessions[marks.session];
+            let (shown, applied) = (shown[marks.session], applied[marks.session]);
+            let before = session.place(key.lamport);
+            let tied = session.clocks.get(before as usize) == Some(&key.lamport);
+            let before = before + u32::from(tied && session.id < key.session);
+            marks.same(session, shown, applied, before)
+        })
     }
 
     /// Whether `counts` is what the branch of the writer of `key` showed them.

@@ -4,12 +4,12 @@
 
 use crate::branch::BranchId;
 use crate::history::LogKey;
-use crate::hooks::{Around, Followed, Naming, ObjectHooks, Put, StandIn, StandIns};
+use crate::hooks::{Around, Followed, Naming, ObjectHooks, Put, SolveHooks, StandIn, StandIns};
 use crate::module_data::{ErasedDataTransactionArgs, ModuleRegistry};
 use crate::names::{self, ChangeKey, Named, Names, Objects};
 use crate::oplog::{Change, LogPayload};
 use crate::replay::{self, Observed, State, Upto};
-use crate::rules::{Rules, Touch};
+use crate::rules::{History, Rules, Touch};
 use crate::{DataId, Project, ProjectViewError};
 use serde_json::Value;
 use std::borrow::Cow;
@@ -100,6 +100,8 @@ fn had(rules: &Rules, earlier: ChangeKey, at: ChangeKey) -> bool {
 pub struct Repairs<'a> {
     pub reg: &'a ModuleRegistry,
     pub rules: &'a Rules<'a>,
+    pub branch: BranchId,
+    pub history: &'a Rc<History>,
     /// The entries the branch applies.
     pub effective: &'a BTreeSet<LogKey>,
 }
@@ -376,6 +378,34 @@ impl Repairs<'_> {
         let mut before = removals[..before].iter();
         before.any(|key| self.effective.contains(key) && apart(self.rules, key, &at.0))
             || self.undone_maker(state, at, data, object).is_some()
+    }
+
+    /// The parts of `data` that `args`, written at `key`, changes while their solve is another one
+    /// than its writer had: an entry the branch applies was unseen, or one they had is undone.
+    /// `rewritten` tells that they wrote other `args`.
+    pub fn solved_apart(
+        &self,
+        state: &State,
+        hooks: &SolveHooks,
+        key: &LogKey,
+        data: DataId,
+        args: &ErasedDataTransactionArgs,
+        rewritten: bool,
+    ) -> Vec<Value> {
+        let Some(current) = state.data.get(&data) else {
+            return Vec::new();
+        };
+        let apart = |object: &Value| {
+            let shows = (self.branch, self.history);
+            self.rules
+                .solved_other(self.reg, (data, object), key, shows)
+        };
+        let solved = (hooks.solved)(current, args, rewritten).into_iter();
+        solved
+            .filter(|(part, _)| !(hooks.solves_again)(current, part))
+            .filter(|(_, objects)| objects.iter().any(apart))
+            .map(|(part, _)| part)
+            .collect()
     }
 
     /// Where the entry at `key`, whose `args` move an object that is gone, would have put it:
@@ -1028,6 +1058,8 @@ impl Project {
             by: Repairs {
                 reg,
                 rules: &rules,
+                branch,
+                history: &history,
                 effective: &effective,
             },
             branch,

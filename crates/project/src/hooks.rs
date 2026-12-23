@@ -254,6 +254,25 @@ pub trait EditsObjects: Module {
     }
 }
 
+/// Modules whose data holds parts a solve places together, such as a sketch, which it leaves in
+/// the wrong place when its transactions were written apart.
+pub trait SolvesParts: Module {
+    /// What `args` changes that a solve reads or places, whatever data it applies to.
+    fn changes(args: &<Self::PersistentData as DataSection>::Args) -> Vec<Value>;
+    /// The parts of `data` that `args` changes, each with what an entry written apart from it
+    /// changes when the part needs another solve, as [`SolvesParts::changes`] names it.
+    /// `rewritten` tells that a repair made `args` of what their writer wrote.
+    fn solved(
+        data: &Self::PersistentData,
+        args: &<Self::PersistentData as DataSection>::Args,
+        rewritten: bool,
+    ) -> Vec<(Value, Vec<Value>)>;
+    /// Marks `part` of `data` so that whoever builds it solves it again.
+    fn solve_again(data: &mut Self::PersistentData, part: &Value);
+    /// Whether `part` of `data` has the mark.
+    fn solves_again(data: &Self::PersistentData, part: &Value) -> bool;
+}
+
 /// A history a transaction reads, such as the source of a pin.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TakenHistory {
@@ -283,6 +302,7 @@ pub type PutBackFn = fn(
     &ErasedDataTransactionArgs,
     &[ErasedDataTransactionArgs],
 ) -> Option<Around<ErasedDataTransactionArgs>>;
+pub type SolvedFn = fn(&ErasedData, &ErasedDataTransactionArgs, bool) -> Vec<(Value, Vec<Value>)>;
 pub type RemapFn = fn(&mut ErasedData, &HashMap<DataId, DataId>);
 
 /// The hooks of [`EditsObjects`].
@@ -317,12 +337,24 @@ pub struct ObjectHooks {
         fn(&ErasedDataTransactionArgs, &Value, &Value) -> Followed<ErasedDataTransactionArgs>,
 }
 
+/// The hooks of [`SolvesParts`].
+#[derive(Clone, Copy, Debug)]
+pub struct SolveHooks {
+    /// The module they are of.
+    pub of: TypeId,
+    pub changes: ObjectsFn,
+    pub solved: SolvedFn,
+    pub solve_again: fn(&mut ErasedData, &Value),
+    pub solves_again: fn(&ErasedData, &Value) -> bool,
+}
+
 /// The hooks a module was registered with.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Hooks {
     pub project_wide: bool,
     pub field_writes: Option<(FieldWritesFn, WriteFieldFn, FieldValueFn)>,
     pub objects: Option<ObjectHooks>,
+    pub solves: Option<SolveHooks>,
     pub taken: Option<TakenFn>,
     pub remap: Option<RemapFn>,
 }
@@ -333,6 +365,8 @@ pub struct ReplayHooks {
     project_wide: bool,
     /// The module whose [`EditsObjects`] it is.
     objects: Option<TypeId>,
+    /// The module whose [`SolvesParts`] it is.
+    solves: Option<TypeId>,
     /// The address of the remap. The same remap at two addresses only costs a replay.
     remap: Option<usize>,
 }
@@ -342,6 +376,7 @@ impl Hooks {
         ReplayHooks {
             project_wide: self.project_wide,
             objects: self.objects.map(|objects| objects.of),
+            solves: self.solves.map(|solves| solves.of),
             remap: self.remap.map(|remap| remap as usize),
         }
     }
@@ -476,6 +511,36 @@ impl ModuleRegistry {
                         }
                     }
                 })
+            },
+        });
+    }
+
+    /// Registers `M` with the parts of its data a solve places, which replay marks where they
+    /// were changed apart.
+    pub fn register_solves_parts<M: SolvesParts>(&mut self)
+    where
+        M::PersistentData: for<'de> serde::Deserialize<'de>,
+    {
+        self.hooks_mut::<M>().solves = Some(SolveHooks {
+            of: TypeId::of::<M>(),
+            changes: |args| {
+                args.downcast_ref::<M>()
+                    .map_or_else(Vec::new, |args| M::changes(&args.0))
+            },
+            solved: |data, args, rewritten| {
+                let read = data.downcast_ref::<M>().zip(args.downcast_ref::<M>());
+                read.map_or_else(Vec::new, |(data, args)| {
+                    M::solved(&data.persistent, &args.0, rewritten)
+                })
+            },
+            solve_again: |data, part| {
+                if let Some(data) = data.downcast_mut::<M>() {
+                    M::solve_again(&mut data.persistent, part);
+                }
+            },
+            solves_again: |data, part| {
+                data.downcast_ref::<M>()
+                    .is_some_and(|data| M::solves_again(&data.persistent, part))
             },
         });
     }

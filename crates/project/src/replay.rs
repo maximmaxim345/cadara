@@ -430,6 +430,8 @@ impl Replay {
             by: Some(Repairs {
                 reg,
                 rules: &rules,
+                branch,
+                history: &history,
                 effective: &effective,
             }),
             ..Apply::new(reg, viewer, Some(&rules), &sources)
@@ -867,6 +869,8 @@ fn replay_history(
         by: Some(Repairs {
             reg: ctx.reg,
             rules,
+            branch,
+            history,
             effective: &effective,
         }),
         ..*ctx
@@ -1018,7 +1022,7 @@ fn transact(
         }
         Repaired::Several(all) => {
             for args in &all {
-                apply_transaction(&mut state.data, id, args, ctx.reg)?;
+                apply_solving(state, ctx, &key, id, args, true)?;
             }
             return Ok(());
         }
@@ -1100,7 +1104,7 @@ fn apply_taking(
     }
     let takes = (hooks.takes)(before, args);
     let place = (hooks.puts)(before, args);
-    apply_transaction(&mut state.data, id, args, ctx.reg)?;
+    apply_solving(state, ctx, &key, id, args, !as_written)?;
     note_taken(state, hooks, id, key, takes);
     if let (Some(put), Some(by)) = (&place, ctx.by) {
         if let Some(vain) = by.moved_in_vain(state, hooks, &key, id, args, put) {
@@ -1110,6 +1114,32 @@ fn apply_taking(
     let stands = |put: &Put| (hooks.exists)(&state.data[&id], &put.object);
     let put = place.filter(|put| as_written && stands(put));
     state.shift(id, key, put.map(|put| (put.at, put.object)));
+    Ok(())
+}
+
+/// Applies `args` of the entry at `key` to the data `id`, marking the parts it changes that were
+/// solved for something else. `rewritten` tells that the entry holds other `args`.
+fn apply_solving(
+    state: &mut State,
+    ctx: &Apply,
+    key: &LogKey,
+    id: DataId,
+    args: &ErasedDataTransactionArgs,
+    rewritten: bool,
+) -> Result<(), ProjectViewError> {
+    let solves = ctx
+        .by
+        .and_then(|by| Some((by, ctx.reg.hooks(args.module).solves?)));
+    let apart = solves.map(|(by, hooks)| {
+        let apart = by.solved_apart(state, &hooks, key, id, args, rewritten);
+        (hooks, apart)
+    });
+    apply_transaction(&mut state.data, id, args, ctx.reg)?;
+    if let (Some((hooks, apart)), Some(data)) = (apart, state.data.get_mut(&id)) {
+        for part in &apart {
+            (hooks.solve_again)(Arc::make_mut(data), part);
+        }
+    }
     Ok(())
 }
 
