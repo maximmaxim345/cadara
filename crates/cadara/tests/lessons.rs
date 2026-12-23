@@ -486,13 +486,15 @@ fn show_me_scrolls_to_a_tool_outside_the_window() {
     player.shell.resize(600.0, 900.0);
     player.shell.settle_page();
     let tool = player.shell.text_bounds("Fillet").expect("a tool");
+    // The row of tools ends before this button, wherever the font puts the tool.
+    let end = player.shell.text_bounds("All tools").expect("a button").x;
     assert!(
-        tool.x + tool.width + 10.0 > 600.0,
-        "the tool shows: {tool:?}"
+        tool.x + tool.width > end,
+        "the tool shows: {tool:?} before {end}"
     );
     player.shows("View");
     let ring = player.ring();
-    let holds = |ring: iced::Rectangle| ring.x >= 0.0 && ring.x + ring.width <= 600.0;
+    let holds = |ring: iced::Rectangle| ring.x >= 0.0 && ring.x + ring.width <= end;
     let beside = |ring: iced::Rectangle| ring.y <= tool.y && ring.y + ring.height >= tool.y;
     assert!(holds(ring) && beside(ring), "{ring:?} with {tool:?}");
     player.wheel_back(ring.center());
