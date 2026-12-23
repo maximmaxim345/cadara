@@ -550,8 +550,8 @@ message:
   a parameter, a circle and a slot (`sketch-offset`) and four assemblies whose
   joints close a loop, two that have to be solved (`four-bar`,
   `slider-crank`), one that already holds (`door-on-two-hinges`) and one
-  that can't hold (`joint-conflict`), all in
-  `tests/data/baselines/`, read
+  that can't hold (`joint-conflict`), and a printed screw and its nut
+  (`thread`), all in `tests/data/baselines/`, read
   as Import reads them and build every step of every part (error, warnings,
   bodies, solids, faces, edges, vertices, volume, bounds) and every
   assembly's placements and joint errors and warnings as recorded, and the

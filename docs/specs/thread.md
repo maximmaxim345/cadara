@@ -44,7 +44,8 @@ boolean of `coil.md`.
    - Extent is Whole face up to twice the diameter, and Distance of twice
      the diameter on a longer one. Switching to Distance by hand starts at
      one diameter, or at the length it had before.
-   This holds until something in the dialog is changed by hand.
+   A size, diameter or pitch chosen by hand before that stays, and so does an
+   extent or length. The rest still follows the face.
 5. Play starts at 0.15 mm, and after that at the play of the last thread
    accepted, since it belongs to a printer rather than to a part.
 6. Diameter is the nominal one, the outer diameter of the screw, for both
@@ -52,7 +53,9 @@ boolean of `coil.md`.
    0.2 mm too thick or a hole 0.2 mm too narrow comes out right. M10 with
    0.15 mm of play makes a rod 9.7 mm thick.
 7. The thread starts at the end of the face that is free, and at the upper
-   one when both are. Flip starts it at the other.
+   one when both are. Flip starts it at the other. It counts from the end
+   the step chooses, so a head an earlier step adds later can move a flipped
+   thread to the other end.
 8. While the dialog is open the view shows the thread itself, its cut faces
    tinted red. The part under a thread that removes little is easier to read
    this way than under the material taken away. It stays on while Faces
@@ -62,11 +65,20 @@ boolean of `coil.md`.
 
 | When | Line |
 |---|---|
+| More than the depth of the groove is turned off each side of a rod | This face is 16 mm wide, so 6.3 mm is turned off for M10. |
+| The same for a hole | This hole is 4 mm wide, so it is widened by 4.68 mm for M10. |
 | The diameter is below 6 mm | Too fine for most printers. Use M6 or larger, or a heat-set insert. |
 | The play is above a fifth of the pitch | With this much play a screw and its nut barely hold. Enter less play. |
 | 30 turns or more | This thread has 40 turns, so every change takes some seconds. |
 
-These are info lines: they don't mark the step. The errors:
+These are info lines: they don't mark the step.
+
+A hole as wide as a screw takes a larger one, so while the size is the one
+it was fitted to, the line under Size reads "A 10 mm hole fits M12. M10
+needs 8.5 mm." and for a hole of no size "An 8 mm hole fits no size in the
+list. M8 needs 6.8 mm." Else that line tells where the pitch comes from.
+
+The errors:
 
 | When | Error |
 |---|---|
@@ -78,12 +90,28 @@ These are info lines: they don't mark the step. The errors:
 | The groove would reach the axis | The pitch is too coarse for this diameter. Enter a smaller pitch. |
 | Under 2 turns, or both ends run into each other | The thread is too short for its pitch. Make it longer or enter a smaller pitch. |
 | Over 100 turns | The thread has more than 100 turns. Make it shorter or enter a larger pitch. |
+| A rib, a key or another solid part stands on the wall where the thread runs | Something stands on the face where the thread runs, like a rib or a key. Set a Distance that ends before it, or put this step before the one that adds it. |
+| The groove opens into a bore, a socket or a side of the part behind the wall | The groove cuts through the material behind the face. Pick a smaller size, or leave more material there. |
 | The kernel's result fails a check | The thread could not be built. Try another length or play. |
 
-## The profile
+## What stays
 
-Every saved thread depends on these numbers, so they stay. A change is a
-new `ThreadKind`. The start value of Play may change.
+Every saved thread is built anew from its numbers, so what shapes it stays
+as it is once it ships:
+
+- the profile below
+- the ends below: the lead in and how much deeper than the groove it goes,
+  the run out over one pitch and the 0.05 P it keeps from a closed end, and
+  the quarter of a pitch below which a Distance threads the whole face
+- the angle the groove starts at, and the 0.5 rad from there where the
+  turned faces close, since the strips of the wall are split there
+- a wall within 0.002 mm of its size isn't turned, and one that covers less
+  than 55 % of a turn takes no thread
+
+A change is a new `ThreadKind`, or a new field that means today's shape
+where a saved step lacks it. The start value of Play may change.
+
+## The profile
 
 With P the pitch, D the diameter, c the play and H = P cos 30 degrees, the
 height of the sharp triangle of ISO 68-1:
@@ -120,19 +148,25 @@ For each wall the step makes one tool: a turned ring that takes the wall to
 size with its lead ins, joined with the groove. The groove is the profile
 swept by the sweep of Coil, longer than the thread at both ends, cut to
 length by a second turned ring, so no flat end of the sweep is ever left in
-the part. All tools then go through one checked boolean with the solids that
-own the picked faces, so another body that reaches into the thread keeps its
-shape.
+the part. Each solid then goes through one checked boolean with the tools of
+its own walls, so a screw and its nut can be picked in one step, and another
+body that reaches into the thread keeps its shape.
 
 What is checked, each failing the step rather than showing a wrong shape:
 
 - The groove has the volume its profile and length give, within 0.1 %.
 - The boolean passes the checks of Coil: validity, the volume removed
   against points spread through the tool and against the shared volume.
+- Every face of the result comes from the part or from the thread. What
+  stands on the wall would keep a face of the tool instead.
+- The groove is there, and it doesn't meet a face that looks away from the
+  wall, like the bore of a tube. A face that crosses the wall may meet it,
+  like a cross hole, a flat or a keyway.
 
 A pattern repeats a thread together with its hole or rod, and a mirrored
 copy is left handed. What isn't checked is how much material stays below
-the groove, so a deep thread in a thin tube cuts through it.
+the groove, so in a thin tube only a skin may be left. Whether that holds is
+the user's choice.
 
 Threading both halves takes about 1 s for 5 turns and 2.5 s for 20 on one
 core, in the background (`background-rebuild.md`).
@@ -143,7 +177,13 @@ Each face of the thread is named by the wall it was cut into, what it is
 (flank, bottom, lead in, run out, step) and its turn counted from the start
 of the thread. The outer strip left of the wall keeps the wall's own name,
 whether it was turned or not, so what was built on the wall still finds it.
-A change of size, play or length keeps every name of the turns that stay.
+A change of size, play or length keeps every name of the turns that stay. A
+wall that had several names, like a rod two steps made, hands all of them on.
+
+An axis or a joint on the wall runs through all of its strips and sits in the
+middle between the outer two. The lead in makes the wall shorter there, so on
+a screw with a head a joint moves by half of the lead in, like it does for a
+chamfer.
 
 ## Tests
 
