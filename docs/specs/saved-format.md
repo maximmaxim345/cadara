@@ -101,6 +101,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     limits and cylinder end snaps, the flags of section 11, the saved
     view's `window` and `face_view`, the assembly draft's
     `parameters_only`). Version 1 args and drafts read unchanged.
+  - 3, the modeling module only: `unsolved` in what a `DeleteParameter`
+    stores (section 13). Version 2 args and drafts read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -566,7 +568,8 @@ message:
   also after another session undoes a change below it, while a change
   without one still solves. A test in `crates/cadara/tests/part_workspace.rs`
   deletes a parameter through the app and finds the stored solve in the
-  saved log.
+  saved log, and `lost_parameter.rs` beside it deletes one a sketch
+  contradicting itself reads.
 - `crates/cadara/tests/every_change.rs`: a log using every variant of every
   enum the stored changes reach decodes and replays to its recorded state.
   Lines are only added, so a field without a default fails to read it, and
@@ -725,6 +728,14 @@ replay applies that without running the solver.
   moved nothing as `{"step":"S2"}`, and `"settled":{}` records a solve
   that moved nothing or did not converge. A sketch the list leaves out was
   not solved when the change was made and moves nothing on replay.
+- From modeling version 3 `{"step":"S2","unsolved":true}` in a
+  `DeleteParameter` list marks a sketch that does not solve with the
+  parameter's value. It keeps the value as its expression, text in place of
+  the parameter's name, so the walk goes on solving it and reports that its
+  constraints don't solve (`sketch.md` section 3, "Over defined sketches").
+  The next change that settles it with constraints that solve stores plain
+  numbers. A sketch listed without the mark replays as before, also one
+  that did not solve, so an older delete still shows no error.
 - `settled` left out means the solver runs on replay as before. Every
   entry written before modeling version 2 is like that and is never
   rewritten (a migration that rewrites old entries could come out

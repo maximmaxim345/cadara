@@ -355,7 +355,10 @@ the constraints that cause it, so nobody searches the whole sketch.
     selects it like a click on its glyph, with its Remove beside the glyph,
     clicking a dimension opens its value like a click on its pill. The line
     replaces the walk's "do not solve with these dimension values" error
-    and its error for projected geometry, which say the same.
+    and its error for projected geometry, which say the same. Deleting a
+    parameter one of the dimensions reads puts the parameter's value in its
+    place and keeps the walk's error on the step until the sketch solves
+    again (`saved-format.md` section 13).
 21. Rule 16 names the constraints a refused one conflicts with by the same
     rule 18 and the same names: "This would over define the sketch
     (conflicts with Distance 20 mm, Vertical 2)". Only the geometry the
