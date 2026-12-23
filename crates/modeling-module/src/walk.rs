@@ -548,6 +548,21 @@ impl<'a> WalkState<'a> {
         names: NameRegistry,
         check: Option<Check>,
     ) -> Result<Shape, OperationError> {
+        // Fusing the whole model would also merge the bodies that only touch each other.
+        let pieces = tool.solids();
+        let picks = |solid: &Shape| pieces.iter().any(|piece| touches(solid, piece));
+        self.fuse_into_solids(step, tool, names, check, picks)
+    }
+
+    /// [`Self::fuse_into_body`] with only the solids of the body that `picks` accepts.
+    fn fuse_into_solids(
+        &mut self,
+        step: Uuid,
+        tool: Shape,
+        names: NameRegistry,
+        check: Option<Check>,
+        picks: impl Fn(&Shape) -> bool,
+    ) -> Result<Shape, OperationError> {
         if body_is_empty(&self.body) {
             if self.preview_adds(step, &tool) {
                 self.keep_preview_model(&tool, names, &[]);
@@ -557,11 +572,7 @@ impl<'a> WalkState<'a> {
             }
             return Ok(tool);
         }
-        // Fusing the whole model would also merge the bodies that only touch each other.
-        let pieces = tool.solids();
-        let (reached, untouched) = split_reached(&self.body, |solid| {
-            pieces.iter().any(|piece| touches(solid, piece))
-        });
+        let (reached, untouched) = split_reached(&self.body, picks);
         if reached.is_empty() {
             let result = Compound::builder().add(&self.body).add(&tool).build();
             if self.preview_adds(step, &tool) {
@@ -604,7 +615,7 @@ impl<'a> WalkState<'a> {
                 .judged_body(arguments.as_ref(), &untouched)
                 .ok_or(OperationError::Invalid)?;
             let tool_volume = check.volume;
-            let samples = ToolSamples::new(&check, &body);
+            let samples = ToolSamples::new(&check, &target);
             let slack = 1e-6 * (body_volume + tool_volume);
             let least = tool_volume * 1e-3;
             let shared = Shared::new(
@@ -682,16 +693,30 @@ impl<'a> WalkState<'a> {
         names: NameRegistry,
         check: Option<Check>,
     ) -> Result<(), CutError> {
+        // Touching bodies make the whole model a self-interfering argument, so only reached solids go in.
+        let (reached, _) = split_reached(&self.body, |solid| {
+            tools.iter().any(|tool| overlaps(solid, tool))
+                || check.as_ref().is_some_and(|check| check.reaches(solid))
+        });
+        let picks = |solid: &Shape| reached.iter().any(|r| r.is_same(solid));
+        self.subtract_from_solids(step, tools, names, check, picks)
+    }
+
+    /// [`Self::subtract_from_body`] from only the solids of the body that `picks` accepts.
+    fn subtract_from_solids(
+        &mut self,
+        step: Uuid,
+        tools: &[Shape],
+        names: NameRegistry,
+        check: Option<Check>,
+        picks: impl Fn(&Shape) -> bool,
+    ) -> Result<(), CutError> {
         let body = self.body.clone();
         // A cut removes at most its tools' volume, so a checked cut that leaves nothing of a larger body failed.
         let can_remove_all = check
             .as_ref()
             .is_none_or(|check| self.volume_of(&body) <= check.volume * (1.0 + 1e-6));
-        // Touching bodies make the whole model a self-interfering argument, so only reached solids go in.
-        let (reached, untouched) = split_reached(&self.body, |solid| {
-            tools.iter().any(|tool| overlaps(solid, tool))
-                || check.as_ref().is_some_and(|check| check.reaches(solid))
-        });
+        let (reached, untouched) = split_reached(&self.body, picks);
         let target = if let ([_], []) = (reached.as_slice(), untouched.as_slice()) {
             self.body.clone()
         } else {
@@ -763,12 +788,12 @@ impl<'a> WalkState<'a> {
             let defect = |made: &Shape| leaves_two_sided_face(made, &untouched, &body);
             let run = |fuzzy| shared.alongside(fuzzy, || cut(fuzzy));
             let checked = checked_boolean(run, &body, judge, defect, CutError::Kernel)?;
-            self.preview_cuts(step, tools);
+            self.preview_cuts(step, &target, tools);
             self.take_checked(names, checked);
             return Ok(());
         }
         let (op, result) = cut(None)?;
-        self.preview_cuts(step, tools);
+        self.preview_cuts(step, &target, tools);
         self.names.merge(names);
         self.names.apply_history(&op, &result);
         self.body = unify_same_domain(&mut self.names, result, &self.body);
