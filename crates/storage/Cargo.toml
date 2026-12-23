@@ -45,6 +45,7 @@ web-sys = { workspace = true, features = [
   "IdbTransactionMode",
   "Navigator",
   "Node",
+  "Storage",
   "StorageManager",
   "Window",
 ] }
@@ -61,5 +62,5 @@ uuid.workspace = true
 wasm-bindgen-test.workspace = true
 wasm-bindgen-futures.workspace = true
 js-sys.workspace = true
-web-sys = { workspace = true, features = ["DomException", "Window"] }
+web-sys = { workspace = true, features = ["DomException", "Storage", "Window"] }
 wasm-libc.workspace = true

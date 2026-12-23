@@ -124,6 +124,35 @@ pub trait Store: Send + Sync {
     /// The files guarded writes found replaced since the last call.
     fn take_changed(&self) -> Vec<Changed>;
 
+    /// Whether a guarded write of `path` has yet to land, so the window may still lose it.
+    fn unsettled(&self, _path: &Path) -> bool {
+        false
+    }
+
+    /// Keeps `bytes`, meant for the file at `path`, as `name`, where a window that goes away
+    /// right now still leaves them for others.
+    ///
+    /// `false` for a store whose writes are over when they return, which never needs this.
+    ///
+    /// # Errors
+    /// Returns the [`io::Error`] of the failed write, as when there is no room.
+    fn set_aside(&self, _path: &Path, _name: &str, _bytes: &[u8]) -> io::Result<bool> {
+        Ok(false)
+    }
+
+    /// The names of what windows set aside for the file at `path`.
+    fn aside(&self, _path: &Path) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// What was set aside for the file at `path` as `name`.
+    fn read_aside(&self, _path: &Path, _name: &str) -> Option<Vec<u8>> {
+        None
+    }
+
+    /// Drops what was set aside for the file at `path` as `name`.
+    fn drop_aside(&self, _path: &Path, _name: &str) {}
+
     fn exists(&self, path: &Path) -> bool;
 
     /// Entries directly inside `dir`.

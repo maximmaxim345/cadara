@@ -2,10 +2,10 @@
 //! keeps the projects root in memory alone.
 
 use super::{Changed, Entry, GuardedWriteError, Revision, Rewrite, Rewritten};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// A stored file or folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -193,10 +193,11 @@ impl MemoryFs {
 }
 
 /// The files of the projects root in memory alone, as tests use them. Every write finishes
-/// before it returns, as on disk.
-#[derive(Debug, Default)]
+/// before it returns, as on disk, unless [`Self::stop_landing`] says otherwise.
+#[derive(Debug, Clone, Default)]
 pub struct MemoryStore {
-    state: Mutex<MemoryState>,
+    /// Shared with its clones, so a test keeps one of the store it installs.
+    state: Arc<Mutex<MemoryState>>,
 }
 
 #[derive(Debug, Default)]
@@ -204,6 +205,10 @@ struct MemoryState {
     fs: MemoryFs,
     changed: Vec<Changed>,
     blobs: Vec<(PathBuf, io::Result<Vec<u8>>)>,
+    /// What windows set aside, by path and name.
+    aside: BTreeMap<(PathBuf, String), Vec<u8>>,
+    /// The guarded writes that never landed, once they stopped landing.
+    lost: Option<BTreeSet<PathBuf>>,
 }
 
 impl MemoryStore {
@@ -211,10 +216,10 @@ impl MemoryStore {
     #[must_use]
     pub fn new(fs: MemoryFs) -> Self {
         Self {
-            state: Mutex::new(MemoryState {
+            state: Arc::new(Mutex::new(MemoryState {
                 fs,
                 ..MemoryState::default()
-            }),
+            })),
         }
     }
 
@@ -222,6 +227,12 @@ impl MemoryStore {
     #[must_use]
     pub fn files(&self) -> MemoryFs {
         self.state().fs.clone()
+    }
+
+    /// Whether guarded writes from now on are lost, as in a browser whose page goes away before
+    /// they land.
+    pub fn stop_landing(&self, stop: bool) {
+        self.state().lost = stop.then(BTreeSet::new);
     }
 
     fn state(&self) -> MutexGuard<'_, MemoryState> {
@@ -271,6 +282,10 @@ impl super::Store for MemoryStore {
     ) -> Result<bool, GuardedWriteError> {
         let now = crate::layout::now_secs();
         let mut state = self.state();
+        if let Some(lost) = &mut state.lost {
+            lost.insert(path.to_path_buf());
+            return Ok(true);
+        }
         let stored = match state.fs.read(path) {
             Ok(stored) => Some(stored),
             Err(e) if e.kind() == io::ErrorKind::NotFound => None,
@@ -313,6 +328,38 @@ impl super::Store for MemoryStore {
 
     fn take_changed(&self) -> Vec<Changed> {
         std::mem::take(&mut self.state().changed)
+    }
+
+    fn unsettled(&self, path: &Path) -> bool {
+        self.state()
+            .lost
+            .as_ref()
+            .is_some_and(|lost| lost.contains(path))
+    }
+
+    fn set_aside(&self, path: &Path, name: &str, bytes: &[u8]) -> io::Result<bool> {
+        let kept = (path.to_path_buf(), name.to_string());
+        self.state().aside.insert(kept, bytes.to_vec());
+        Ok(true)
+    }
+
+    fn aside(&self, path: &Path) -> Vec<String> {
+        self.state()
+            .aside
+            .keys()
+            .filter(|(kept, _)| kept == path)
+            .map(|(_, name)| name.clone())
+            .collect()
+    }
+
+    fn read_aside(&self, path: &Path, name: &str) -> Option<Vec<u8>> {
+        let kept = (path.to_path_buf(), name.to_string());
+        self.state().aside.get(&kept).cloned()
+    }
+
+    fn drop_aside(&self, path: &Path, name: &str) {
+        let kept = (path.to_path_buf(), name.to_string());
+        self.state().aside.remove(&kept);
     }
 
     fn exists(&self, path: &Path) -> bool {

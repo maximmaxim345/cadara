@@ -86,7 +86,12 @@ pub fn create_project_folder(
     registry: &project::ModuleRegistry,
 ) -> Result<(), SaveError> {
     crate::fs::store().create_dir_all(path)?;
-    let written = write_project(&crate::layout::log_path(path), project, registry);
+    // Set aside for a project that was here before.
+    let log = crate::layout::log_path(path);
+    for name in crate::fs::store().aside(&log) {
+        crate::fs::store().drop_aside(&log, &name);
+    }
+    let written = write_project(&log, project, registry);
     if written.is_err() {
         // A folder without a log would list as a collection.
         let _ = crate::fs::store().remove_dir_all(path);
@@ -174,6 +179,67 @@ fn store_attachments(
     Ok(())
 }
 
+/// Names of logs set aside beside the stored one ([`crate::fs::Store::set_aside`]).
+pub type Aside = BTreeSet<String>;
+
+/// What [`join_aside`] took in.
+#[derive(Debug, Default)]
+pub struct JoinedAside {
+    names: Aside,
+    /// Those that do not join.
+    strange: Aside,
+    /// The project holds edits it did not hold before.
+    pub grew: bool,
+}
+
+/// Joins into `project`, open from the project folder `path`, the logs set aside there by windows
+/// that went away before theirs was stored, except the `known` ones.
+///
+/// A log that does not join stays set aside, and one that holds nothing new leaves the project
+/// and its undo alone.
+pub fn join_aside(
+    path: &std::path::Path,
+    project: &mut project::Project,
+    registry: &project::ModuleRegistry,
+    known: &Aside,
+) -> JoinedAside {
+    let mut joined = JoinedAside::default();
+    let log = crate::layout::log_path(path);
+    for name in crate::fs::store().aside(&log) {
+        if known.contains(&name) {
+            continue;
+        }
+        let Some(bytes) = crate::fs::store().read_aside(&log, &name) else {
+            continue;
+        };
+        let merged = project::Project::load(&bytes, registry)
+            .map_err(|e| e.to_string())
+            .and_then(|loaded| {
+                let mut both = loaded.project;
+                both.merge_remote(project, registry)
+                    .map_err(|e| e.to_string())?;
+                let grew = both.log_len() > project.log_len();
+                if grew {
+                    project
+                        .merge_remote(&both, registry)
+                        .map_err(|e| e.to_string())?;
+                }
+                Ok(grew)
+            });
+        match merged {
+            Ok(grew) => {
+                joined.names.insert(name);
+                joined.grew |= grew;
+            }
+            Err(e) => {
+                log::warn!("a log set aside in {} does not join: {e}", path.display());
+                joined.strange.insert(name);
+            }
+        }
+    }
+    joined
+}
+
 /// The drafts open in a view that the recovery file keeps.
 pub type KeepDrafts =
     fn(&project::ProjectView) -> Result<Vec<crate::recovery::KeptDraft>, serde_json::Error>;
@@ -207,6 +273,10 @@ pub struct Autosave {
     backup_at: Option<std::path::PathBuf>,
     /// The last log write was held back, since another writer replaced the log first.
     held: bool,
+    /// Logs set aside whose edits the project holds, dropped once its own log is stored.
+    aside: Aside,
+    /// Logs set aside that do not join.
+    strange: Aside,
 }
 
 impl Autosave {
@@ -244,6 +314,8 @@ impl Autosave {
             backed_up: None,
             backup_at: None,
             held: false,
+            aside: Aside::new(),
+            strange: Aside::new(),
             path,
             keep,
             stored: project.attachments().map(|(id, _)| id).collect(),
@@ -277,6 +349,89 @@ impl Autosave {
         self.held = false;
         self.saved_len = usize::MAX;
         self.seen_len = usize::MAX;
+    }
+
+    /// Sets the log aside when it may go away with the window before it is stored, for the next
+    /// window that opens the project or shows it.
+    ///
+    /// # Errors
+    /// Returns [`SaveError`] when serializing or writing fails.
+    pub fn leave(
+        &mut self,
+        project: &project::Project,
+        registry: &project::ModuleRegistry,
+    ) -> Result<(), SaveError> {
+        if self.stored(project) {
+            return Ok(());
+        }
+        let log = crate::layout::log_path(&self.path);
+        let store = crate::fs::store();
+        // The page is going, so a log just handed to the store is not serialized again.
+        let issued = store.read(&log).ok().filter(|bytes| {
+            !self.log_due(project) && Some(crate::fs::Revision::of(bytes)) == self.base
+        });
+        let bytes = match issued {
+            Some(bytes) => bytes,
+            None => serialize_project(project, registry)?,
+        };
+        let name = crate::fs::Revision::of(&bytes).hex();
+        if self.aside.contains(&name) {
+            return Ok(());
+        }
+        let mut set = store.set_aside(&log, &name, &bytes);
+        if set.is_err() && !self.aside.is_empty() {
+            // Those before it may take the room, and it holds what they hold.
+            let before: Vec<(&String, Vec<u8>)> = self
+                .aside
+                .iter()
+                .filter_map(|name| Some((name, store.read_aside(&log, name)?)))
+                .collect();
+            for name in &self.aside {
+                store.drop_aside(&log, name);
+            }
+            set = store.set_aside(&log, &name, &bytes);
+            if set.is_err() {
+                for (name, bytes) in before {
+                    store.set_aside(&log, name, &bytes)?;
+                }
+            }
+        }
+        if set? {
+            self.drop_aside();
+            self.aside.insert(name);
+        }
+        Ok(())
+    }
+
+    /// The logs set aside that [`join_aside`] need not look at again.
+    #[must_use]
+    pub fn known_aside(&self) -> Aside {
+        self.aside.union(&self.strange).cloned().collect()
+    }
+
+    /// Notes what [`join_aside`] took into the project, which the next write stores.
+    pub fn note_aside(&mut self, mut joined: JoinedAside) {
+        self.aside.append(&mut joined.names);
+        self.strange.append(&mut joined.strange);
+        if joined.grew {
+            self.saved_len = usize::MAX;
+            self.seen_len = usize::MAX;
+        }
+    }
+
+    /// Drops the logs set aside whose edits the project holds.
+    pub fn drop_aside(&mut self) {
+        let log = crate::layout::log_path(&self.path);
+        for name in std::mem::take(&mut self.aside) {
+            crate::fs::store().drop_aside(&log, &name);
+        }
+    }
+
+    /// Storage holds every edit of `project` that calls for a write.
+    fn stored(&self, project: &project::Project) -> bool {
+        !self.held
+            && !self.log_due(project)
+            && !crate::fs::store().unsettled(&crate::layout::log_path(&self.path))
     }
 
     /// The last log write was held back, since another writer replaced the log first, and the
@@ -339,6 +494,7 @@ impl Autosave {
         registry: &project::ModuleRegistry,
         now: web_time::Instant,
     ) -> Option<Result<(), SaveError>> {
+        self.settle_aside(project);
         let view_changed = !std::ptr::eq(self.seen_view.as_ptr(), std::sync::Arc::as_ptr(view));
         if project.log_len() != self.seen_len || view_changed {
             self.seen_len = project.log_len();
@@ -376,6 +532,12 @@ impl Autosave {
         self.write_changes(project, view, registry).map(|_| ())
     }
 
+    fn settle_aside(&mut self, project: &project::Project) {
+        if !self.aside.is_empty() && self.stored(project) {
+            self.drop_aside();
+        }
+    }
+
     /// Writes every change not yet on disk, `true` when anything was written.
     fn write_changes(
         &mut self,
@@ -383,6 +545,7 @@ impl Autosave {
         view: &std::sync::Arc<project::ProjectView>,
         registry: &project::ModuleRegistry,
     ) -> Result<bool, SaveError> {
+        self.settle_aside(project);
         let log_changed = self.log_due(project);
         if log_changed {
             store_attachments(project, &mut self.stored)?;

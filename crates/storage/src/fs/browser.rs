@@ -318,9 +318,18 @@ async fn open(tab: u32) -> Result<(IdbDatabase, MemoryFs), JsValue> {
 /// Loads the stored files, noting a failure for the banner when browser storage is unavailable.
 async fn load() {
     let tab = STATE.with_borrow(|state| state.tab);
+    // Listed first, so a project stored since is not taken for one that is gone.
+    let kept = local_storage().map_or_else(|_| Vec::new(), |storage| all_aside(&storage));
     let opened = open(tab).await;
     in_tab(tab, |state| match opened {
         Ok((db, fs)) => {
+            for (name, path) in kept.iter().filter(|(_, path)| !fs.exists(path)) {
+                log::warn!(
+                    "dropping a log set aside for no project: {}",
+                    path.display()
+                );
+                drop_aside(path, name);
+            }
             state.db = Some(db);
             state.fs = fs;
         }
@@ -496,7 +505,9 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
 /// # Errors
 /// Returns the [`io::Error`] of [`MemoryFs::rename`].
 fn rename(from: &Path, to: &Path) -> io::Result<()> {
-    change(|fs| fs.rename(from, to))
+    change(|fs| fs.rename(from, to))?;
+    move_aside(from, Some(to));
+    Ok(())
 }
 
 /// # Errors
@@ -508,7 +519,9 @@ fn remove_file(path: &Path) -> io::Result<()> {
 /// # Errors
 /// Returns the [`io::Error`] of [`MemoryFs::remove_dir_all`].
 fn remove_dir_all(path: &Path) -> io::Result<()> {
-    change(|fs| fs.remove_dir_all(path))
+    change(|fs| fs.remove_dir_all(path))?;
+    move_aside(path, None);
+    Ok(())
 }
 
 /// # Errors
@@ -1100,6 +1113,95 @@ fn take_changed() -> Vec<Changed> {
     STATE.with_borrow_mut(|state| std::mem::take(&mut state.changed))
 }
 
+/// Whether a guarded write of `path` is waiting, in flight or refused.
+fn unsettled(path: &Path) -> bool {
+    STATE.with_borrow(|state| {
+        state
+            .guarded
+            .get(path)
+            .is_some_and(|guard| guard.in_flight || guard.next.is_some() || guard.refused.is_some())
+    })
+}
+
+const ASIDE: &str = "cadara aside ";
+
+fn local_storage() -> io::Result<web_sys::Storage> {
+    web_sys::window()
+        .ok_or_else(|| io::Error::other("The page has no window."))?
+        .local_storage()
+        .map_err(|e| io::Error::other(describe(&e)))?
+        .ok_or_else(|| io::Error::other("The browser keeps no local storage."))
+}
+
+/// The key of what is set aside for `path` as `name`.
+fn aside_key(path: &Path, name: &str) -> String {
+    format!("{ASIDE}{name} {}", path.to_string_lossy())
+}
+
+/// The names and paths of everything set aside.
+fn all_aside(storage: &web_sys::Storage) -> Vec<(String, PathBuf)> {
+    (0..storage.length().unwrap_or(0))
+        .filter_map(|index| storage.key(index).ok().flatten())
+        .filter_map(|key| {
+            let (name, path) = key.strip_prefix(ASIDE)?.split_once(' ')?;
+            Some((name.to_string(), PathBuf::from(path)))
+        })
+        .collect()
+}
+
+/// Keeps `bytes` in `localStorage`, one character for each byte.
+///
+/// `IndexedDB` can lose them when the page goes away: a refused write learns that only later,
+/// and Chrome drops a value of more than about 64 KB it has not taken over yet. `localStorage`
+/// has them when the call returns, but holds only about 5 MB for all of the app.
+///
+/// # Errors
+/// Returns an [`io::Error`] when `localStorage` is unavailable or full.
+fn set_aside(path: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
+    let text: String = bytes.iter().copied().map(char::from).collect();
+    local_storage()?
+        .set_item(&aside_key(path, name), &text)
+        .map_err(|e| io::Error::other(describe(&e)))
+}
+
+fn aside(path: &Path) -> Vec<String> {
+    let kept = local_storage().map_or_else(|_| Vec::new(), |storage| all_aside(&storage));
+    kept.into_iter()
+        .filter(|(_, kept)| kept == path)
+        .map(|(name, _)| name)
+        .collect()
+}
+
+fn read_aside(path: &Path, name: &str) -> Option<Vec<u8>> {
+    let text = local_storage().ok()?.get_item(&aside_key(path, name));
+    text.ok()??.chars().map(|c| u8::try_from(c).ok()).collect()
+}
+
+fn drop_aside(path: &Path, name: &str) {
+    if let Ok(storage) = local_storage() {
+        let _ = storage.remove_item(&aside_key(path, name));
+    }
+}
+
+/// Follows what is set aside inside the folder `from` to the folder `to`, dropped for `None`.
+fn move_aside(from: &Path, to: Option<&Path>) {
+    let Ok(storage) = local_storage() else {
+        return;
+    };
+    for (name, path) in all_aside(&storage) {
+        let Ok(inside) = path.strip_prefix(from) else {
+            continue;
+        };
+        let kept = storage.get_item(&aside_key(&path, &name)).ok().flatten();
+        drop_aside(&path, &name);
+        if let (Some(to), Some(kept)) = (to, kept) {
+            if let Err(e) = storage.set_item(&aside_key(&to.join(inside), &name), &kept) {
+                log::error!("moving what a tab set aside failed: {}", describe(&e));
+            }
+        }
+    }
+}
+
 /// Starts every guarded write that waits for nothing.
 fn start_waiting_guarded(state: &mut State) {
     let waiting: Vec<PathBuf> = state
@@ -1324,6 +1426,26 @@ impl super::Store for BrowserStore {
 
     fn take_changed(&self) -> Vec<Changed> {
         take_changed()
+    }
+
+    fn unsettled(&self, path: &Path) -> bool {
+        unsettled(path)
+    }
+
+    fn set_aside(&self, path: &Path, name: &str, bytes: &[u8]) -> io::Result<bool> {
+        set_aside(path, name, bytes).map(|()| true)
+    }
+
+    fn aside(&self, path: &Path) -> Vec<String> {
+        aside(path)
+    }
+
+    fn read_aside(&self, path: &Path, name: &str) -> Option<Vec<u8>> {
+        read_aside(path, name)
+    }
+
+    fn drop_aside(&self, path: &Path, name: &str) {
+        drop_aside(path, name);
     }
 
     fn exists(&self, path: &Path) -> bool {

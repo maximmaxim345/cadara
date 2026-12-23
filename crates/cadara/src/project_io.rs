@@ -162,11 +162,51 @@ impl App {
     /// camera from before it.
     #[cfg(any(target_arch = "wasm32", debug_driver))]
     pub(crate) fn save_now(&mut self) {
+        self.take_in_aside();
         self.in_present(|app| {
             app.with_workspace(WorkspaceState::leave);
             let _ = app.flush_autosave();
+            app.leave_projects();
             app.with_workspace(WorkspaceState::enter);
         });
+    }
+
+    /// Takes in the logs other tabs set aside for the open projects as they went away.
+    #[cfg(any(target_arch = "wasm32", debug_driver))]
+    fn take_in_aside(&mut self) {
+        let paths: Vec<std::path::PathBuf> = self
+            .autosave
+            .iter()
+            .chain(self.open_projects.iter().map(|open| &open.autosave))
+            .map(|autosave| autosave.path().to_path_buf())
+            .collect();
+        let reg = self.reg.clone();
+        for path in paths {
+            let Some((project, _, autosave)) = self.open_project_mut(&path) else {
+                continue;
+            };
+            let joined = storage::files::join_aside(&path, project, &reg, &autosave.known_aside());
+            let grew = joined.grew;
+            autosave.note_aside(joined);
+            if grew {
+                self.show_joined(&path);
+            }
+        }
+    }
+
+    /// Sets the logs that may not be stored before the page is gone aside.
+    #[cfg(any(target_arch = "wasm32", debug_driver))]
+    fn leave_projects(&mut self) {
+        let mut results = Vec::new();
+        if let Some(autosave) = &mut self.autosave {
+            results.push(autosave.leave(&self.project, &self.reg));
+        }
+        for open in &mut self.open_projects {
+            results.push(open.autosave.leave(&open.project, &self.reg));
+        }
+        for e in results.into_iter().filter_map(Result::err) {
+            log::error!("setting a project aside failed: {e}");
+        }
     }
 
     /// Reads or stores the user of the install when an attempt is due.
@@ -356,7 +396,7 @@ impl App {
     /// beside it as a copy.
     fn take_in_stored(&mut self, path: &std::path::Path, stored: &[u8]) {
         let reg = self.reg.clone();
-        let Some((project, view, autosave)) = self.open_project_mut(path) else {
+        let Some((project, _, autosave)) = self.open_project_mut(path) else {
             return;
         };
         let joined = project::Project::load(stored, &reg)
@@ -376,6 +416,15 @@ impl App {
             }
         };
         autosave.rebase(stored, upgraded);
+        self.show_joined(path);
+    }
+
+    /// Shows what was joined into the open project at `path` from another window, and says so.
+    fn show_joined(&mut self, path: &std::path::Path) {
+        let reg = self.reg.clone();
+        let Some((project, view, _)) = self.open_project_mut(path) else {
+            return;
+        };
         *view = Arc::new(
             project
                 .create_view(&reg)
@@ -467,6 +516,9 @@ impl App {
                 ErrorOn::Saving,
             );
             return;
+        }
+        if let Some((_, _, autosave)) = self.open_project_mut(path) {
+            autosave.drop_aside();
         }
         self.follow_project_copy(path, &target);
         let copy = ui::library::project_name(&target);
@@ -561,6 +613,19 @@ impl App {
             Ok((mut project, mut view, stored, upgraded)) => {
                 // Undo must not unwind the load itself.
                 project.reset_session();
+                let joined = storage::files::join_aside(
+                    path,
+                    &mut project,
+                    &self.reg,
+                    &storage::files::Aside::new(),
+                );
+                if joined.grew {
+                    view = Arc::new(
+                        project
+                            .create_view(&self.reg)
+                            .expect("modules of a joined project are registered"),
+                    );
+                }
                 let mut kept = Vec::new();
                 match storage::recovery::read(path, &self.reg) {
                     Ok(read) => {
@@ -597,6 +662,7 @@ impl App {
                     upgraded,
                 );
                 autosave.note_kept(kept);
+                autosave.note_aside(joined);
                 let root = storage::layout::projects_root();
                 for id in project.missing_attachments() {
                     if self.loading_attachments.insert(id) {

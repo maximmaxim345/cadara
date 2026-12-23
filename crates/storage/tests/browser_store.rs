@@ -117,6 +117,27 @@ impl Writer {
             .unwrap();
     }
 
+    /// Writes what is due.
+    fn save(&mut self) {
+        let view = Arc::new(self.project.create_view(&self.reg).unwrap());
+        self.autosave
+            .flush(&self.project, &view, &self.reg)
+            .unwrap();
+    }
+
+    /// What the app does last as the page goes away.
+    fn leave(&mut self) {
+        self.autosave.leave(&self.project, &self.reg).unwrap();
+    }
+
+    fn join_aside(&mut self) {
+        let path = self.autosave.path().to_path_buf();
+        let known = self.autosave.known_aside();
+        let joined = storage::files::join_aside(&path, &mut self.project, &self.reg, &known);
+        assert!(joined.grew);
+        self.autosave.note_aside(joined);
+    }
+
     fn take_in(&mut self, changed: &[fs::Changed]) -> Result<(), project::FromBytesError> {
         for changed in changed {
             let loaded = Project::load(&changed.stored, &self.reg)?;
@@ -339,6 +360,174 @@ async fn two_tabs_editing_in_turn_and_at_the_same_moment_keep_every_edit() {
         }
         assert_eq!(steps(&in_storage(&path).await, data), sorted(&edits));
     }
+}
+
+/// How many logs are set aside for the project folder `path`.
+fn aside(path: &Path) -> usize {
+    fs::store().aside(&log_path(path)).len()
+}
+
+#[wasm_bindgen_test]
+async fn a_tab_that_goes_away_with_its_write_refused_loses_no_edit() {
+    wasm_libc::init();
+    fs::store().load().await;
+    let (path, data) = new_project("Leaving").await;
+    let mut other = OtherTab::new();
+    fs::swap_tab(&mut other);
+    fs::store().load().await;
+    let mut leaving = Writer::open(&path, data, registry(false));
+    let mut leaving_too = Writer::open(&path, data, registry(false));
+    fs::swap_tab(&mut other);
+    let mut staying = Writer::open(&path, data, registry(false));
+
+    // A write that lands leaves nothing behind.
+    staying.add_sketch("Staying");
+    staying.leave();
+    assert_eq!(aside(&path), 1);
+    settle(&mut staying).await;
+    staying.save();
+    assert_eq!(aside(&path), 0);
+
+    // The page is gone before it learns that its write was refused.
+    fs::swap_tab(&mut other);
+    leaving.add_sketch("Leaving");
+    leaving.add_sketch("Leaving, behind a write in flight");
+    leaving.leave();
+    drop(leaving);
+    changed().await;
+    assert_eq!(aside(&path), 1);
+    fs::swap_tab(&mut other);
+    assert_eq!(steps(&in_storage(&path).await, data), ["Staying"]);
+
+    // The tab still open takes it in when it shows.
+    staying.join_aside();
+    staying.save();
+    settle(&mut staying).await;
+    staying.save();
+    let mut edits = vec!["Staying", "Leaving", "Leaving, behind a write in flight"];
+    edits.sort_unstable();
+    assert_eq!(steps(&in_storage(&path).await, data), edits);
+    assert_eq!(aside(&path), 0);
+
+    // Nothing is open anymore, and the next page finds it in the project's folder, now renamed.
+    fs::store()
+        .set_aside(&log_path(&path), "strange", b"no log")
+        .unwrap();
+    leaving_too.add_sketch("Last");
+    leaving_too.leave();
+    drop(leaving_too);
+    changed().await;
+    let renamed = path.with_file_name(format!("Renamed {}", Uuid::new_v4()));
+    fs::store().rename(&path, &renamed).unwrap();
+    stored().await;
+    assert_eq!((aside(&path), aside(&renamed)), (0, 2));
+    let mut next = OtherTab::new();
+    fs::swap_tab(&mut next);
+    fs::store().load().await;
+    let mut reopened = Writer::open(&renamed, data, registry(false));
+    reopened.join_aside();
+    reopened.save();
+    settle(&mut reopened).await;
+    reopened.save();
+    edits.push("Last");
+    edits.sort_unstable();
+    assert_eq!(steps(&in_storage(&renamed).await, data), edits);
+    assert_eq!(aside(&renamed), 1, "what does not join stays");
+    fs::store().remove_dir_all(&renamed).unwrap();
+    assert_eq!(aside(&renamed), 0);
+}
+
+#[wasm_bindgen_test]
+async fn what_is_set_aside_for_a_project_that_is_gone_reaches_no_later_one() {
+    wasm_libc::init();
+    fs::store().load().await;
+    let (path, _) = new_project("Gone").await;
+    let (log, stays) = (log_path(&path), new_project("Stays").await.0);
+    fs::store().remove_dir_all(&path).unwrap();
+    stored().await;
+    for path in [&path, &stays] {
+        let log = log_path(path);
+        fs::store().set_aside(&log, "late", b"a log").unwrap();
+    }
+
+    create_project_folder(&path, &Project::new(), &registry(false)).unwrap();
+    stored().await;
+    assert_eq!(aside(&path), 0, "a new project starts without it");
+
+    fs::store().remove_dir_all(&path).unwrap();
+    stored().await;
+    fs::store().set_aside(&log, "late", b"a log").unwrap();
+    let mut next = OtherTab::new();
+    fs::swap_tab(&mut next);
+    fs::store().load().await;
+    assert_eq!((aside(&path), aside(&stays)), (0, 1));
+    fs::store().drop_aside(&log_path(&stays), "late");
+}
+
+/// Fills `localStorage` up to `room` characters.
+fn leave_room(room: usize) {
+    let window = web_sys::window().expect("tests run in a page");
+    let storage = window.local_storage().unwrap().expect("local storage");
+    storage.set_item("room", &"x".repeat(room)).unwrap();
+    let mut size = 4_000_000;
+    let mut filler = 0;
+    while size > 0 {
+        let key = format!("filler {filler}");
+        if storage.set_item(&key, &"x".repeat(size)).is_ok() {
+            filler += 1;
+        } else {
+            size /= 2;
+        }
+    }
+    storage.remove_item("room").unwrap();
+}
+
+fn free_room() {
+    let window = web_sys::window().expect("tests run in a page");
+    let storage = window.local_storage().unwrap().expect("local storage");
+    let mut filler = 0;
+    while storage
+        .get_item(&format!("filler {filler}"))
+        .unwrap()
+        .is_some()
+    {
+        storage.remove_item(&format!("filler {filler}")).unwrap();
+        filler += 1;
+    }
+}
+
+#[wasm_bindgen_test]
+async fn a_log_set_aside_takes_the_room_of_the_one_before_it() {
+    wasm_libc::init();
+    fs::store().load().await;
+    let (path, data) = new_project("Room").await;
+    let mut writer = Writer::open(&path, data, registry(false));
+    writer.add_sketch("First");
+    let size = fs::store().read(&log_path(&path)).unwrap().len();
+    leave_room(size * 3 / 2);
+    writer.leave();
+    writer.add_sketch("Second");
+    writer.leave();
+    let kept = fs::store().aside(&log_path(&path));
+    let newest = fs::store().read_aside(&log_path(&path), &kept[0]).unwrap();
+    // The third is larger than all the room there is.
+    writer.add_sketch(
+        &(0..size)
+            .map(|_| Uuid::new_v4().to_string())
+            .collect::<String>(),
+    );
+    let left = writer.autosave.leave(&writer.project, &writer.reg);
+    let still = fs::store().aside(&log_path(&path));
+    free_room();
+    assert_eq!(steps(&newest, data), ["First", "Second"]);
+    assert!(left.is_err());
+    assert_eq!(
+        still, kept,
+        "the one before stays when the new one never fits"
+    );
+    stored().await;
+    writer.save();
+    assert_eq!(aside(&path), 0);
 }
 
 #[wasm_bindgen_test]
