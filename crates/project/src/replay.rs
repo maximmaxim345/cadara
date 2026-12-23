@@ -268,6 +268,11 @@ pub struct Replay {
     by_rules: bool,
     /// The entries it read that none of the others names, by the rules of version 2.
     heads: BTreeSet<LogKey>,
+    /// The project wide data created so far, by the rules of version 2.
+    wide: HashSet<DataId>,
+    /// Whether an entry names one with no lower key, as no writer does, so a later entry can
+    /// join a history taken before it.
+    names_ahead: bool,
 }
 
 impl Replay {
@@ -386,6 +391,8 @@ impl Replay {
             trail,
             by_rules: false,
             heads: BTreeSet::new(),
+            wide: HashSet::new(),
+            names_ahead: false,
         })
     }
 
@@ -439,8 +446,10 @@ impl Replay {
         line.thin(log.len());
 
         let mut heads = BTreeSet::new();
+        let mut ahead = false;
         for key in &history.keys {
             pass(&mut heads, rules.entry(key));
+            ahead |= names_ahead(rules.entry(key));
         }
         let sessions: HashMap<SessionId, UserId> = history
             .sessions
@@ -469,6 +478,8 @@ impl Replay {
             trail,
             by_rules: true,
             heads,
+            wide: plan.wide,
+            names_ahead: ahead,
         })
     }
 
@@ -482,23 +493,27 @@ impl Replay {
         let Some(appended) = log.get(self.len..) else {
             return false;
         };
-        if self.branch != branch || self.registered != registered(reg) {
+        if self.branch != branch || self.registered != registered(reg) || self.names_ahead {
             return false;
         }
         let mut last = self.last;
         let mut seen = HashSet::new();
         let mut started = HashMap::new();
         let mut heads = Cow::Borrowed(&self.heads);
+        let mut wide = Cow::Borrowed(&self.wide);
         for entry in appended {
             let key = (entry.lamport, entry.session);
             if last.is_some_and(|last| key <= last) {
                 return false;
             }
             last = Some(key);
-            if !self.follows_rules_of(entry) {
+            if !self.follows_rules_of(entry) || names_ahead(entry) {
                 return false;
             }
             match &entry.payload {
+                // What a branch took from others stays as it was then, so a merge into another
+                // branch shows nothing new here.
+                LogPayload::MergeBranch { into, .. } if self.by_rules && *into != self.branch => {}
                 LogPayload::Undo | LogPayload::Redo | LogPayload::MergeBranch { .. } => {
                     return false;
                 }
@@ -511,18 +526,30 @@ impl Replay {
                     started.insert(entry.session, *branch);
                 }
                 // By the rules of version 2 an entry appended by a session of the branch applies
-                // all its changes, since its walk keeps it and every branch shows project wide
-                // data. Entries of other sessions can reach the branch through an import, so the
-                // view replays them from the start.
+                // all its changes, since its walk keeps it, and one of another session only those
+                // to project wide data, since no import took it.
                 LogPayload::Changes(changes) | LogPayload::UserState(changes) if self.by_rules => {
                     let own = started
                         .get(&entry.session)
                         .or_else(|| self.session_branch.get(&entry.session))
                         == Some(&self.branch);
-                    // No rule for what others did apart concerns an entry whose writer had
-                    // everything before it, or one that does not say what they had.
-                    let apart = entry.seen.is_some() && !had(&heads, entry);
-                    if !own || apart || changes.iter().any(places_documents) {
+                    if created_wide(changes, reg).next().is_some() {
+                        wide.to_mut().extend(created_wide(changes, reg));
+                    }
+                    if own {
+                        // No rule for what others did apart concerns user state, an entry whose
+                        // writer had everything before it, or one that does not say what they had.
+                        let user_state = |c: &Change| matches!(c, Change::UserTransaction { .. });
+                        let apart = entry.seen.is_some()
+                            && !changes.iter().all(user_state)
+                            && !had(&heads, entry);
+                        if apart || changes.iter().any(places_documents) {
+                            return false;
+                        }
+                    } else if changes
+                        .iter()
+                        .any(|c| is_wide(c, &wide) && is_repaired(c, reg))
+                    {
                         return false;
                     }
                 }
@@ -557,6 +584,7 @@ impl Replay {
             self.seen.insert(entry.session);
             if self.by_rules {
                 pass(&mut self.heads, entry);
+                self.names_ahead |= names_ahead(entry);
             }
             match &entry.payload {
                 LogPayload::NewSession { user, branch, .. } => {
@@ -575,9 +603,12 @@ impl Replay {
                             )
                         }) =>
                 {
+                    let own = self.session_branch.get(&entry.session) == Some(&self.branch);
                     let mark = if self.by_rules {
+                        self.wide.extend(created_wide(changes, reg));
+                        let other = if own { APPLIES_OTHER } else { 0 };
                         (
-                            entry.lamport | BY_RULES | APPLIES_OTHER | APPLIES_WIDE,
+                            entry.lamport | BY_RULES | APPLIES_WIDE | other,
                             entry.session,
                         )
                     } else {
@@ -586,6 +617,9 @@ impl Replay {
                     self.trail.push(mark);
                     let user = self.sessions.get(&entry.session).copied();
                     for (i, change) in changes.iter().enumerate() {
+                        if self.by_rules && !own && !is_wide(change, &self.wide) {
+                            continue;
+                        }
                         apply_change(change, &mut self.state, &ctx, (entry.key(), i), user)?;
                     }
                 }
@@ -618,6 +652,45 @@ fn pass(heads: &mut BTreeSet<LogKey>, entry: &LogEntry) {
         heads.retain(|head| head.session != entry.session);
     }
     heads.insert(entry.key());
+}
+
+/// Whether `entry` names one with no lower key, as seen or as what a merge or a copy took.
+fn names_ahead(entry: &LogEntry) -> bool {
+    let ahead = |names: &Vec<LogKey>| names.iter().any(|name| *name >= entry.key());
+    entry.seen.as_ref().is_some_and(ahead)
+        || match &entry.payload {
+            LogPayload::MergeBranch { taken, .. } => taken.as_ref().is_some_and(ahead),
+            LogPayload::Changes(changes) => changes.iter().any(
+                |change| matches!(change, Change::DuplicateDocument { taken, .. } if ahead(taken)),
+            ),
+            _ => false,
+        }
+}
+
+/// The ids of the project wide data `changes` create.
+fn created_wide<'c>(
+    changes: &'c [Change],
+    reg: &'c ModuleRegistry,
+) -> impl Iterator<Item = DataId> + 'c {
+    changes.iter().filter_map(|change| match change {
+        Change::CreateData { id, module, .. } | Change::EnsureData { id, module, .. } => {
+            reg.hooks(*module).project_wide.then_some(*id)
+        }
+        _ => None,
+    })
+}
+
+/// Whether `change` writes to data in `wide`.
+fn is_wide(change: &Change, wide: &HashSet<DataId>) -> bool {
+    rules::target(change).is_some_and(|id| wide.contains(&id))
+}
+
+/// Whether the repairs of what others did apart can concern `change`.
+fn is_repaired(change: &Change, reg: &ModuleRegistry) -> bool {
+    change.applied().is_some_and(|(_, args)| {
+        let hooks = reg.hooks(args.module);
+        hooks.objects.is_some() || hooks.solves.is_some()
+    })
 }
 
 /// Whether `change` puts down, moves or deletes a document or folder by its path, which the
