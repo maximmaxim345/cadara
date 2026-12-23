@@ -336,6 +336,14 @@ inline std::unique_ptr<Shape> Shape_deep_copy(const Shape& s) {
     return std::make_unique<Shape>(s.deep_copy());
 }
 
+inline std::unique_ptr<ShapeState> Shape_state(const Shape& s) {
+    return std::make_unique<ShapeState>(ShapeState::create(s));
+}
+
+inline void ShapeState_restore(const ShapeState& state) {
+    state.restore();
+}
+
 inline rust::Vec<std::uint8_t> Shape_write_binary(const Shape& s) {
     std::ostringstream out(std::ios::binary);
     BinTools::Write(s.shape, out, true, false, BinTools_FormatVersion_CURRENT);

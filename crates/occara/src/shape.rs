@@ -211,6 +211,12 @@ impl Shape {
         ))
     }
 
+    /// What a kernel call that fails may still write into the shape, to put back with [`ShapeState::restore`].
+    #[must_use]
+    pub fn state(&self) -> ShapeState {
+        ShapeState(ffi::Shape_state(&self.0))
+    }
+
     /// The shape in OCCT's binary format with its triangulation, which
     /// [`Self::read_binary`] reads back with every shared subshape shared.
     ///
@@ -645,6 +651,29 @@ unsafe impl Send for Shape {}
 // operations write into them (`docs/architecture.md`, "Thread safety"), so a shape other threads
 // hold must be triangulated before they get it, and copied with `deep_copy` before such an operation.
 unsafe impl Sync for Shape {}
+
+/// The tolerances, flags, points and curves the vertices, edges and faces of a shape had when
+/// [`Shape::state`] took them, without the surfaces.
+pub struct ShapeState(cxx::UniquePtr<ffi::ShapeState>);
+
+impl ShapeState {
+    /// Puts the state back into the shape and every clone of it, for as often as needed.
+    ///
+    /// What a successful operation made shares faces and edges with the shape, so it must be gone.
+    pub fn restore(&self) {
+        ffi::ShapeState_restore(&self.0);
+    }
+}
+
+impl fmt::Debug for ShapeState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ShapeState").finish_non_exhaustive()
+    }
+}
+
+// SAFETY: Safe because the underlying C++ type contains no thread-local state
+// and all internal data is properly encapsulated.
+unsafe impl Send for ShapeState {}
 
 /// Where a point lies against a solid, `Unknown` when the kernel cannot tell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
