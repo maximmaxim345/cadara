@@ -9,6 +9,7 @@
 
 pub mod dxf;
 pub mod flat;
+pub mod interlock;
 pub mod measure;
 pub mod mesh_export;
 pub mod path2;

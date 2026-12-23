@@ -1,7 +1,8 @@
 //! Bodies laid flat side by side on the plate of a 3D printer.
 
+use crate::together::{bounds, Bounds};
 use nalgebra::{Matrix3, Vector2, Vector3};
-use occara::shape::{MeshError, Shape};
+use occara::shape::{MeshError, Shape, SurfaceType};
 use occara::step::Location;
 
 /// How far a point may lie off a plane and still touch it, in millimetres, well below a layer.
@@ -43,7 +44,28 @@ pub struct Printable {
     /// The face of each triangle.
     pub faces: Vec<usize>,
     flats: Vec<Option<Flat>>,
+    bends: Vec<Bend>,
     center: Vector3<f64>,
+}
+
+/// Where a face lies and how it bends.
+#[derive(Debug, Clone, Copy)]
+struct Bend {
+    bounds: Option<Bounds>,
+    /// What a round face runs around.
+    axis: Option<Vector3<f64>>,
+    /// Neither flat nor round, like the flank of a thread.
+    free: bool,
+}
+
+/// What a face tells of how its body can move along others.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Side {
+    pub bounds: Option<Bounds>,
+    pub axis: Option<Vector3<f64>>,
+    pub free: bool,
+    /// Where a flat face looks, and its area.
+    pub flat: Option<(Vector3<f64>, f64)>,
 }
 
 /// Why a body can't be laid on a plate.
@@ -102,12 +124,29 @@ impl Printable {
         let mut triangles = Vec::with_capacity(mesh.indices().len() / 3);
         let mut faces = Vec::with_capacity(triangles.capacity());
         let mut flats = Vec::new();
+        let mut bends = Vec::new();
         let mut shown = shape.faces();
         for (face, span) in mesh.face_spans().iter().enumerate() {
             let own = mesh.indices()[span.start..span.start + span.count]
                 .as_chunks::<3>()
                 .0;
-            let plane = shown.next().and_then(|face| face.surface().as_plane());
+            let shown = shown.next();
+            let surface = shown.as_ref().and_then(occara::shape::Face::surface_type);
+            let round = match surface {
+                Some(
+                    SurfaceType::Cylinder { axis, .. }
+                    | SurfaceType::Cone { axis, .. }
+                    | SurfaceType::Torus { axis, .. },
+                ) => Vector3::from(axis).try_normalize(1e-9),
+                _ => None,
+            };
+            let corners = own.iter().flatten().map(|corner| vertices[*corner].into());
+            bends.push(Bend {
+                bounds: bounds(corners),
+                axis: round,
+                free: matches!(surface, None | Some(SurfaceType::Other)),
+            });
+            let plane = shown.and_then(|face| face.surface().as_plane());
             let axis = plane.map(|plane| {
                 let (x, y, z) = plane.axis().get_components();
                 Vector3::new(x, y, z)
@@ -125,7 +164,52 @@ impl Printable {
             triangles,
             faces,
             flats,
+            bends,
             center,
+        })
+    }
+
+    /// Bodies modeled in one place as a single one, whose faces count through them in order.
+    #[must_use]
+    pub fn joined(bodies: &[&Self]) -> Self {
+        let mut joined = Self {
+            vertices: Vec::new(),
+            triangles: Vec::new(),
+            faces: Vec::new(),
+            flats: Vec::new(),
+            bends: Vec::new(),
+            center: Vector3::zeros(),
+        };
+        for body in bodies {
+            let (corner, face) = (joined.vertices.len(), joined.flats.len());
+            let triangles = body.triangles.iter();
+            (joined.triangles).extend(triangles.map(|triangle| triangle.map(|at| corner + at)));
+            joined.faces.extend(body.faces.iter().map(|at| face + at));
+            joined.vertices.extend_from_slice(&body.vertices);
+            joined.flats.extend_from_slice(&body.flats);
+            joined.bends.extend_from_slice(&body.bends);
+        }
+        joined.center = center_of_mass(&joined.vertices, &joined.triangles);
+        joined
+    }
+
+    /// How many faces the body has.
+    #[must_use]
+    pub const fn face_count(&self) -> usize {
+        self.flats.len()
+    }
+
+    pub(crate) fn bounds(&self) -> Option<Bounds> {
+        bounds(self.vertices.iter().map(|vertex| (*vertex).into()))
+    }
+
+    pub(crate) fn sides(&self) -> impl Iterator<Item = Side> + '_ {
+        let faces = self.bends.iter().zip(&self.flats);
+        faces.map(|(bend, flat)| Side {
+            bounds: bend.bounds,
+            axis: bend.axis,
+            free: bend.free,
+            flat: flat.map(|flat| (flat.normal, flat.area)),
         })
     }
 
