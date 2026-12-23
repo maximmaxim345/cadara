@@ -174,7 +174,7 @@ impl Sketched {
         })
     }
 
-    /// What adds it to a sketch, with an `id` for every point and curve.
+    /// What adds it to a sketch at its real size, with an `id` for every point and curve.
     pub fn changes(&self, mut id: impl FnMut() -> Uuid) -> Vec<SketchChange> {
         let ids: Vec<Uuid> = self.points.iter().map(|_| id()).collect();
         let points = ids.iter().zip(&self.points).map(|(id, [x, y])| {
@@ -206,6 +206,7 @@ impl Sketched {
                 },
             },
         }));
+        changes.push(SketchChange::KeepSize);
         changes
     }
 }
