@@ -101,11 +101,12 @@ pub struct Field {
     /// The label of the field, such as `Depth`.
     pub label: String,
     pub inputs: Vec<Input>,
-    /// The value the result uses, with its unit.
+    /// The value the result uses, with its unit, `None` when it no longer has the field.
     pub used: Option<String>,
     /// The place among `inputs` of the one the result uses, `None` for another value.
     pub used_input: Option<usize>,
-    /// The value chosen in this review.
+    /// The value chosen in this review. The result can use another one, such as an offset held
+    /// to the limits of its joint.
     pub chosen: Option<Value>,
 }
 
@@ -284,6 +285,33 @@ fn joined(a: Option<MergeSide>, b: Option<MergeSide>) -> Option<MergeSide> {
     }
 }
 
+/// What the changes of `item` did, without what the result uses.
+fn what_happened(fields: &Fields, item: &ReviewItem, inputs: &[Input]) -> String {
+    let across = inputs.iter().any(|i| i.side == Some(MergeSide::Into))
+        && inputs.iter().any(|i| i.side == Some(MergeSide::From));
+    if item.put_back.is_empty() {
+        let what = if across {
+            "Both branches changed this"
+        } else {
+            "Two changes made apart set this"
+        };
+        return what.into();
+    }
+    let (back, changed): (Vec<_>, Vec<_>) = item
+        .keys
+        .iter()
+        .partition(|key| item.put_back.contains(key));
+    let on = |keys: &[&LogKey], side| keys.iter().all(|key| (fields.sides)(key) == Some(side));
+    let (into, from) = (fields.into, fields.from.unwrap_or("the other branch"));
+    if on(&changed, MergeSide::Into) && on(&back, MergeSide::From) {
+        format!("{into} changed this, and a later change on {from} put it back")
+    } else if on(&changed, MergeSide::From) && on(&back, MergeSide::Into) {
+        format!("{from} changed this, and a later change on {into} put it back")
+    } else {
+        "One change set this, and another made apart put it back".into()
+    }
+}
+
 /// `left` for one that stayed open after its merge, which names the branches with their inputs.
 fn field_item(
     fields: &Fields,
@@ -333,11 +361,20 @@ fn field_item(
             input.text = format!("{}, as on {name}", input.text);
         }
     }
-    let current = chosen.or(item.current.as_ref());
-    let used_input = current.and_then(|now| inputs.iter().position(|i| same(&i.value, now)));
-    let used = used_input
-        .map(|at| inputs[at].text.clone())
-        .or_else(|| text(current?));
+    let shown = |value: &Value| {
+        let input = inputs.iter().find(|input| same(&input.value, value));
+        input
+            .map(|input| input.text.clone())
+            .or_else(|| text(value))
+    };
+    let written = item.alternatives.last().map(|(_, value)| value);
+    let current = written.and_then(|value| view.field_value(reg, data, target, value));
+    let used_input = current
+        .as_ref()
+        .and_then(|now| inputs.iter().position(|i| same(&i.value, now)));
+    let used = current
+        .as_ref()
+        .map(|now| shown(now).unwrap_or_else(|| "Another input".into()));
     let set: Vec<String> = inputs
         .iter()
         .map(|input| {
@@ -348,16 +385,15 @@ fn field_item(
             )
         })
         .collect();
-    let across = inputs.iter().any(|i| i.side == Some(MergeSide::Into))
-        && inputs.iter().any(|i| i.side == Some(MergeSide::From));
-    let what = if across {
-        "Both branches changed this"
-    } else {
-        "Two changes made apart set this"
-    };
+    let what = what_happened(fields, item, &inputs);
+    let other = chosen.filter(|chosen| !current.as_ref().is_some_and(|now| same(chosen, now)));
+    let other = other.map(|chosen| shown(chosen).unwrap_or_else(|| "another input".into()));
     let text = match (&used, left) {
-        (Some(used), false) => format!("{what}. The result uses {used}."),
-        (None, false) => format!("{what}."),
+        (Some(used), false) => other.map_or_else(
+            || format!("{what}. The result uses {used}."),
+            |chosen| format!("{what}. You chose {chosen}, but the result uses {used}."),
+        ),
+        (None, false) => format!("{what}. The result no longer has this setting."),
         (Some(used), true) => format!(
             "{what}: {}. {} has {used} now.",
             set.join(", "),

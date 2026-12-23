@@ -8,6 +8,7 @@ mod peers;
 use merge_review::{review_left, review_merge, About, Builds, Review};
 use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::number::{Input, Number};
+use modeling_module::operation::extrude::{ExtrudeChange, ExtrudeExtent};
 use modeling_module::operation::fillet::FilletChange;
 use modeling_module::operation::sketch::{Point2D, SketchChange, SketchConstraint};
 use modeling_module::operation::ModelingChange;
@@ -40,11 +41,24 @@ impl Rng {
     }
 }
 
+/// An extent, some without the depth others have.
+fn extent(rng: &mut Rng) -> ModelingTransaction {
+    ModelingTransaction::Edit {
+        step_id: EXTRUDE,
+        change: ModelingChange::Extrude(ExtrudeChange::SetExtent(match rng.below(4) {
+            0 => ExtrudeExtent::ThroughAll,
+            1 => ExtrudeExtent::Blind { depth: 6.0 },
+            2 => ExtrudeExtent::Symmetric { depth: 8.0 },
+            _ => ExtrudeExtent::Symmetric { depth: 12.0 },
+        })),
+    }
+}
+
 /// One random edit of the project on the branch `peer` has open.
 fn edit(rng: &mut Rng, made: &mut u128, peer: &mut Peer, reg: &ModuleRegistry) {
     *made += 1;
     let names = ["w", "h", "width"];
-    let args = match rng.below(14) {
+    let args = match rng.below(18) {
         0 | 1 => depth(*rng.pick(&[6.0, 8.0, 12.0])),
         2 => ModelingTransaction::SetExpression {
             step_id: EXTRUDE,
@@ -75,6 +89,7 @@ fn edit(rng: &mut Rng, made: &mut u128, peer: &mut Peer, reg: &ModuleRegistry) {
             id: point(2),
             pos: Point2D::new(40.0 + f64::from(u8::from(rng.below(2) == 0)), 25.0),
         }),
+        14..=17 => extent(rng),
         9 => sketch_edit(SketchChange::DeletePoint { id: point(0) }),
         10 => sketch_edit(SketchChange::AddConstraint {
             id: Uuid::from_u128(1000 + *made),
@@ -121,6 +136,8 @@ fn a_review_never_depends_on_the_order_its_entries_arrived_in_and_writes_nothing
     let reg = modules::registry();
     let kinds = modules::kinds();
     let mut seen = std::collections::BTreeSet::new();
+    // How often a choice opened or closed another item.
+    let mut changed = 0;
     for seed in 0..120 {
         let mut rng = Rng(seed);
         let mut made = 0;
@@ -131,6 +148,13 @@ fn a_review_never_depends_on_the_order_its_entries_arrived_in_and_writes_nothing
         let base = alex.snapshot();
         let mut robin = alex.fork(2);
         robin.project.open_branch(tall);
+        if seed % 2 == 0 {
+            // A choice of the extent opens or closes the item of the depth.
+            for peer in [&mut alex, &mut robin] {
+                peer.commit(&reg, depth(*rng.pick(&[6.0, 8.0, 12.0])));
+                peer.commit(&reg, extent(&mut rng));
+            }
+        }
         for _ in 0..rng.below(8) + 2 {
             let peer = *rng.pick(&[0, 1]);
             let peer = [&mut alex, &mut robin].into_iter().nth(peer).unwrap();
@@ -164,13 +188,16 @@ fn a_review_never_depends_on_the_order_its_entries_arrived_in_and_writes_nothing
 
         let first = &mut peers[0];
         let mut proposal = first.project.propose_merge(&reg, tall).unwrap();
-        let items = proposal.items().to_vec();
-        for item in &items {
-            if rng.below(2) == 0 {
-                continue;
+        for _ in 0..rng.below(6) {
+            if proposal.items().is_empty() {
+                break;
             }
+            let item = rng.pick(proposal.items()).clone();
             let (_, value) = rng.pick(&item.alternatives).clone();
-            proposal.choose(&reg, item, Some(value)).unwrap();
+            let value = (rng.below(5) > 0).then_some(value);
+            let before = proposal.items().len();
+            proposal.choose(&reg, &item, value).unwrap();
+            changed += usize::from(proposal.items().len() != before);
         }
         let shown = proposal.result().create_view(&reg).unwrap();
         let shown = shown
@@ -190,6 +217,7 @@ fn a_review_never_depends_on_the_order_its_entries_arrived_in_and_writes_nothing
             assert_eq!(theirs, left, "seed {seed}");
         }
     }
+    assert!(changed > 0, "no choice changed the list");
     for kind in ["field", "deleted", "anchor", "renamed", "numbered"] {
         assert!(seen.contains(kind), "no review had {kind}: {seen:?}");
     }

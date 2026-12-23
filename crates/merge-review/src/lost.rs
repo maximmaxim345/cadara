@@ -333,11 +333,14 @@ pub fn reported(states: &States, reg: &ModuleRegistry) -> (Vec<Item>, Vec<Item>)
                     continue;
                 };
                 let asked = asked.get("parameter").and_then(Value::as_str);
-                let asked = asked.map_or_else(|| "the same".into(), |asked| format!("named {asked}"));
+                let two = asked.map_or_else(
+                    || "Two have the same name".into(),
+                    |asked| format!("Two parameters are named {asked}"),
+                );
                 items.push(Item {
                     data: Some(*data),
                     object: Some(now.clone()),
-                    text: format!("Both branches added one {asked}. This one shows as {name}."),
+                    text: format!("{two}. This one shows as {name}."),
                     name: Some(name),
                     about: About::Numbered,
                 });

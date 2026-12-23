@@ -8,17 +8,20 @@ mod peers;
 
 use assemblies::{assemble, instance, joint, new_assembly, origin, JOINT, LEG, TOP};
 use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
-use assembly_module::joint::JointChange;
+use assembly_module::joint::{Joint, JointChange, JointKind, JointLimits, Limits};
 use assembly_module::number::Number as AssemblyNumber;
 use merge_review::{review_left, review_merge, About, Builds, Field, Item, Review};
 use model_cache::ModelCache;
-use modeling_module::expression::{Expression, Units};
+use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::number::{Input, Number};
-use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::operation::extrude::{
+    Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
+};
 use modeling_module::operation::fillet::{Fillet, FilletChange, FilletTarget};
 use modeling_module::operation::sketch::{Point2D, SketchChange, SketchConstraint, SketchEntity};
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{BuiltModel, Delete, ModelingTransaction};
+use modeling_module::placement::Placement;
 use modeling_module::snap::SnapGeometry;
 use modeling_module::topo::name::TopoRef;
 use modeling_module::topo::registry::NameRegistry;
@@ -663,6 +666,138 @@ fn a_part_deleted_on_one_branch_is_missing_from_the_assembly_that_places_it() {
         .items()
         .find(|item| item.name.as_deref() == Some("Shelf"));
     assert_eq!(shelf.map(|item| &item.about), Some(&About::LostAnchor));
+}
+
+fn extent(extent: ExtrudeExtent) -> ModelingTransaction {
+    ModelingTransaction::Edit {
+        step_id: EXTRUDE,
+        change: ModelingChange::Extrude(ExtrudeChange::SetExtent(extent)),
+    }
+}
+
+/// The one item of `proposal` whose field is labeled `label`, without building models.
+fn labeled(proposal: &MergeProposal, reg: &ModuleRegistry, label: &str) -> Item {
+    let review = review_merge(proposal, reg, None).unwrap();
+    let mut fields = review.items().filter(|item| field(item).label == label);
+    fields.next().unwrap().clone()
+}
+
+/// Chooses the input of `item` that reads `text`.
+fn choose(proposal: &mut MergeProposal, reg: &ModuleRegistry, item: &Item, text: &str) {
+    let field = field(item);
+    let input = field.inputs.iter().find(|input| input.text == text);
+    let value = input.unwrap().value.clone();
+    proposal.choose(reg, &field.item, Some(value)).unwrap();
+}
+
+#[test]
+fn an_item_tells_the_value_the_result_has_where_it_is_not_the_chosen_one() {
+    let mut shop = Workshop::new();
+    shop.assemble(AssemblyTransaction::AddJoint(Joint {
+        kind: JointKind::Slider,
+        ..joint(origin(), origin())
+    }));
+    shop.bring_to_tall();
+    let edit = |change| AssemblyTransaction::EditJoint { id: JOINT, change };
+    let offset = |offset| edit(JointChange::SetOffset([0.0, 0.0, offset]));
+    shop.assemble(offset(10.0));
+    shop.assemble(edit(JointChange::SetLimits(JointLimits {
+        offset: Limits {
+            max: Some(20.0),
+            ..Limits::default()
+        },
+        ..JointLimits::default()
+    })));
+    shop.on_tall(|shop| shop.assemble(offset(50.0)));
+
+    let mut proposal = shop.propose();
+    let item = labeled(&proposal, &shop.reg, "Offset");
+    choose(&mut proposal, &shop.reg, &item, "50 mm");
+    let item = labeled(&proposal, &shop.reg, "Offset");
+    assert_eq!(
+        item.text,
+        "Both branches changed this. You chose 50 mm, but the result uses 20 mm."
+    );
+    assert_eq!(field(&item).used.as_deref(), Some("20 mm"));
+    assert_eq!(field(&item).used_input, None);
+    assert!(!item.needs_choice());
+
+    choose(&mut proposal, &shop.reg, &item, "10 mm");
+    let item = labeled(&proposal, &shop.reg, "Offset");
+    assert_eq!(
+        item.text,
+        "Both branches changed this. The result uses 10 mm."
+    );
+    assert_eq!(field(&item).used_input, Some(0));
+}
+
+#[test]
+fn a_chosen_depth_the_result_has_no_place_for_says_so() {
+    let mut shop = Workshop::new();
+    shop.part(depth(8.0));
+    shop.part(extent(ExtrudeExtent::ThroughAll));
+    shop.on_tall(|shop| shop.part(extent(ExtrudeExtent::Symmetric { depth: 12.0 })));
+    let mut proposal = shop.propose();
+    let item = labeled(&proposal, &shop.reg, "Depth");
+    choose(&mut proposal, &shop.reg, &item, "8 mm");
+    let item = labeled(&proposal, &shop.reg, "Extent");
+    choose(&mut proposal, &shop.reg, &item, "All");
+
+    let item = labeled(&proposal, &shop.reg, "Depth");
+    assert_eq!(
+        item.text,
+        "Both branches changed this. The result no longer has this setting."
+    );
+    assert_eq!(field(&item).used, None);
+    assert_eq!(field(&item).used_input, None);
+}
+
+#[test]
+fn a_drag_that_put_back_another_one_says_whose_it_was() {
+    let placed = |x, y| AssemblyTransaction::EditInstance {
+        id: LEG,
+        change: InstanceChange::SetPlacement(Placement {
+            translation: [x, y, 0.0],
+            rotation_deg: [0.0; 3],
+        }),
+    };
+    let mut shop = Workshop::new();
+    shop.assemble(placed(10.0, 0.0));
+    shop.on_tall(|shop| shop.assemble(placed(0.0, 20.0)));
+    let item = shop.only();
+    assert_eq!(field(&item).label, "X");
+    assert_eq!(
+        item.text,
+        "Main changed this, and a later change on Tall put it back. The result uses 0 mm."
+    );
+    let [into, from] = BOTH_SIDES;
+    assert_eq!(inputs(&item), [("10 mm", into), ("0 mm", from)]);
+
+    let proposal = shop.propose();
+    proposal.accept(&mut shop.peer.project, &shop.reg).unwrap();
+    let left = review_left(&shop.peer.project, &shop.reg).unwrap();
+    assert_eq!(
+        only(&left).text,
+        "Main changed this, and a later change on Tall put it back: 10 mm on Main, 0 mm on Tall. \
+         Main has 0 mm now."
+    );
+}
+
+#[test]
+fn a_parameter_added_under_a_name_the_other_branch_renamed_one_to_blames_nobody() {
+    let mut shop = Workshop::new();
+    shop.part(rename("w", "width"));
+    shop.on_tall(|shop| {
+        shop.part(ModelingTransaction::SetParameter(Parameter::new(
+            "width", "4",
+        )));
+    });
+    let item = shop.only();
+    assert_eq!(item.about, About::Numbered);
+    let name = item.name.clone().unwrap();
+    assert_ne!(name, "width");
+    let text = format!("Two parameters are named width. This one shows as {name}.");
+    assert_eq!(item.text, text);
 }
 
 impl Workshop {

@@ -208,6 +208,24 @@ impl ProjectView {
         (reg.0.get(&data.module)?.describe.value_text)(data, target, value)
     }
 
+    /// The value the field `target` of the data `data` holds, `None` when it has no such field,
+    /// see [`crate::FieldWrites::field_value`]. `written` is a value some write of it stores.
+    #[must_use]
+    pub fn field_value(
+        &self,
+        reg: &ModuleRegistry,
+        data: DataId,
+        target: &serde_json::Value,
+        written: &serde_json::Value,
+    ) -> Option<serde_json::Value> {
+        let data = self.data.get(&data)?;
+        let hooks = reg.hooks(data.module);
+        let exists = hooks
+            .objects
+            .is_none_or(|objects| (objects.exists)(data, target));
+        exists.then(|| (hooks.fields?.value)(data, target, written))?
+    }
+
     /// Whether two values of the field `target` of the data `data` are the same input, see
     /// [`crate::FieldWrites::same_value`].
     #[must_use]
