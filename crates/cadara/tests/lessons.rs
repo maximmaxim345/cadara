@@ -1125,6 +1125,150 @@ fn the_card_keeps_clear_of_the_dialog_the_bar_and_the_sheet() {
     }
 }
 
+/// A phone upright and on its side, and a small one on its side.
+const PHONES: [(f32, f32); 3] = [PHONE, (844.0, 390.0), (667.0, 375.0)];
+
+/// A large phone held sideways, which gets the layout with a toolbar.
+const LOW: (f32, f32) = (932.0, 430.0);
+
+const PICK_PLANE: &str = "Pick a plane or a flat face in the view.";
+
+#[test]
+fn the_prompt_of_a_sketch_shows_beside_the_card_on_a_phone() {
+    let _serial = serial();
+    for size in PHONES {
+        let mut player = Player::started(size);
+        player.shell.driver_msg("add:sketch");
+        player.shell.settle_page();
+        for form in ["fold", "unfold"] {
+            player.shell.msg(&format!("lesson:{form}"));
+            player.shell.settle_page();
+            assert!(player.shell.shows_text(PICK_PLANE), "{form} at {size:?}");
+            player.clear(size, form);
+        }
+        let below_prompt = player.shell.lesson_card().expect("the card shows").y;
+        player.shell.driver_msg("plane:xy");
+        player.shell.settle_page();
+        assert!(!player.shell.shows_text(PICK_PLANE));
+        player.shell.msg("lesson:unfold");
+        player.shell.settle_page();
+        let card = player.shell.lesson_card().expect("the card shows");
+        assert!(
+            card.y < below_prompt,
+            "the card moves up once the plane is picked"
+        );
+    }
+}
+
+#[test]
+fn the_card_keeps_off_the_suggestion_bar_of_a_low_window() {
+    let _serial = serial();
+    for size in [LOW, (900.0, 500.0), (1280.0, 520.0)] {
+        let mut player = Player::started(size);
+        player.clear(size, "at the start");
+        for message in ["add:sketch", "plane:xy"] {
+            player.shell.driver_msg(message);
+            player.shell.settle_page();
+            for form in ["fold", "unfold"] {
+                player.shell.msg(&format!("lesson:{form}"));
+                player.shell.settle_page();
+                player.clear(size, message);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_card_ends_above_a_notice() {
+    let _serial = serial();
+    for size in PHONES.into_iter().chain([LOW]) {
+        let mut player = Player::started(size);
+        player.shell.driver_msg("add:sketch");
+        player.shell.settle_page();
+        player.shell.msg("lesson:unfold");
+        player.shell.show_notice(LONG_NOTICE);
+        player.shell.settle_page();
+        assert!(player.shell.shows_text(LONG_NOTICE), "{size:?}");
+        player.clear(size, "over a notice");
+    }
+}
+
+/// As long as the longest notices of the app.
+const LONG_NOTICE: &str = "The file could not be read as a STEP file, so nothing was \
+                           imported. Check that it opens in the app that wrote it.";
+
+/// Where the value box of the open step lies, as the driver's `dump` says.
+fn value_box(shell: &ShellHarness) -> iced::Rectangle {
+    let lines = shell.dump();
+    let at = lines
+        .iter()
+        .find_map(|line| line.strip_prefix("debug dump value box: at=("))
+        .and_then(|rest| rest.split_once(')'))
+        .unwrap_or_else(|| panic!("no value box in {lines:#?}"))
+        .0;
+    let (x, y) = at.split_once(", ").expect("two numbers");
+    let center = Point::new(x.parse().expect("a number"), y.parse().expect("a number"));
+    // Narrower and lower than any value box.
+    iced::Rectangle::new(center - iced::Vector::new(40.0, 12.0), (80.0, 24.0).into())
+}
+
+/// Drags the view with the middle button.
+fn pan(shell: &mut ShellHarness, from: Point, by: iced::Vector) {
+    use iced::mouse::{Button::Middle, Event as Mouse};
+    for event in [
+        Mouse::CursorMoved { position: from },
+        Mouse::ButtonPressed(Middle),
+        Mouse::CursorMoved {
+            position: from + by * 0.5,
+        },
+        Mouse::CursorMoved {
+            position: from + by,
+        },
+        Mouse::ButtonReleased(Middle),
+    ] {
+        shell.page_event(&iced::Event::Mouse(event));
+    }
+    shell.settle_page();
+}
+
+#[test]
+fn the_value_box_of_a_handle_keeps_clear_of_the_card() {
+    let _serial = serial();
+    for size in PHONES {
+        let mut player = Player::started(size);
+        player.shell.driver_msg("add:sketch");
+        player.shell.driver_msg("plane:xy");
+        player.shell.settle_page();
+        // The open card would take the first corner.
+        player.shell.msg("lesson:fold");
+        player.shell.settle_page();
+        player.outline();
+        player.press_text("Finish and extrude");
+        let shell = &mut player.shell;
+        shell.settle_page();
+        let mut hidden = 0;
+        // Moves the arrow through the card, up and to the left.
+        for _ in 0..16 {
+            shell.msg("lesson:hide");
+            shell.settle_page();
+            let free = value_box(shell);
+            shell.msg("lesson:show");
+            shell.msg("lesson:unfold");
+            shell.settle_page();
+            let card = shell.lesson_card().expect("the card shows");
+            hidden += usize::from(card.intersects(&free));
+            let shown = value_box(shell);
+            assert!(
+                !card.intersects(&shown),
+                "at {size:?} the card at {card:?} covers the value box at {shown:?}"
+            );
+            let from = Point::new(size.0 * 0.7, size.1 * 0.4);
+            pan(shell, from, iced::Vector::new(-size.0 / 40.0, -10.0));
+        }
+        assert!(hidden > 0, "at {size:?} the box never came near the card");
+    }
+}
+
 #[test]
 fn a_part_is_framed_beside_the_card() {
     let _serial = serial();
@@ -1162,7 +1306,8 @@ fn a_part_is_framed_beside_the_card() {
 impl Player {
     /// Asserts that the card covers nothing the user may need, `when`.
     fn clear(&self, size: (f32, f32), when: &str) {
-        let card = self.shell.lesson_card().expect("the card shows");
+        let card =
+            (self.shell.lesson_card()).unwrap_or_else(|| panic!("no card {when} at {size:?}"));
         for (name, bounds) in self.shell.texts_beside_card() {
             assert!(
                 card.intersection(&bounds).is_none(),

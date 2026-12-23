@@ -503,6 +503,42 @@ fn the_card_never_covers_the_dialog() {
     }
 }
 
+/// Asserts that the card covers no text of the page and stays inside the window.
+fn assert_card_is_clear(shell: &ShellHarness, size: (f32, f32), when: &str) {
+    let card = shell.lesson_card().expect("the card shows");
+    for (text, at) in shell.texts_beside_card() {
+        assert!(
+            !card.intersects(&at),
+            "{when} at {size:?} the card at {card:?} covers `{text}` at {at:?}"
+        );
+    }
+    let window = iced::Rectangle::with_size(size.into());
+    let shown = card.intersection(&window).unwrap_or_default();
+    assert!(
+        (shown.area() - card.area()).abs() < 1.0,
+        "{when} at {size:?} the card at {card:?} leaves the window"
+    );
+}
+
+#[test]
+fn the_card_leaves_the_hints_of_a_phone_readable() {
+    let _serial = serial();
+    for size in [PHONE, (844.0, 390.0), (667.0, 375.0)] {
+        let mut part = open(size, "newdoc");
+        ask(&mut part, &["goal:open:Make a lid for a box"]);
+        play(&mut part, &["add:sketch"]);
+        for form in ["goal:fold", "goal:unfold"] {
+            ask(&mut part, &[form]);
+            assert!(part.shows_text("Pick a plane or a flat face in the view."));
+            assert_card_is_clear(&part, size, form);
+        }
+        let mut assembly = open(size, "newassembly");
+        ask(&mut assembly, &["goal:open:Make a hinge that turns"]);
+        assert!(assembly.shows_text("New part"));
+        assert_card_is_clear(&assembly, size, "in an empty Assembly");
+    }
+}
+
 #[test]
 fn the_card_stays_until_closed() {
     let _serial = serial();
