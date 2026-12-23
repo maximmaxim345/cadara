@@ -1,11 +1,12 @@
 //! Floating panels: framed, titled surfaces.
 
+use crate::button::{self, button, Button};
 use crate::theme::{
     error_banner_style, panel_style, INK, OUTLINE, PANEL_OUTLINE, RADIUS_SM, RADIUS_XL, SERIF,
     TEXT_BODY, TEXT_HEADING,
 };
 use iced::border::Radius;
-use iced::widget::{button, column, container, rule, text};
+use iced::widget::{column, container, rule, text};
 use iced::{Element, Font, Padding};
 
 fn heading_rule(theme: &iced::Theme) -> rule::Style {
@@ -221,7 +222,7 @@ pub(crate) fn footer_button<'a, Message: Clone + 'a>(
     content: impl Into<Element<'a, Message>>,
     on_press: Option<Message>,
     radius: Radius,
-) -> button::Button<'a, Message> {
+) -> Button<'a, Message> {
     button(content)
         .style(move |_theme, status| {
             let mut style = crate::theme::button_style(status, false, 0.0, 0.0);

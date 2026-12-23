@@ -802,7 +802,7 @@ impl App {
         left: f32,
         bottom: f32,
     ) -> Option<iced::Element<'_, Message>> {
-        use iced::widget::{button, container, mouse_area, row, space, text};
+        use iced::widget::{container, mouse_area, row, space, text};
         use iced::Length::Fill;
         if !self.tab_strip.switcher {
             return None;
@@ -828,7 +828,7 @@ impl App {
                 .push(kept.then(|| icara::inline_icon(icara::Icon::Draft, 14.0)))
                 .spacing(8)
                 .align_y(iced::Alignment::Center);
-            let pick = button(label)
+            let pick = icara::button(label)
                 .style(move |_theme, status| {
                     icara::theme::button_style(status, active, 0.0, icara::theme::RADIUS_SM)
                 })

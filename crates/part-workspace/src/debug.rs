@@ -13,6 +13,8 @@ use crate::pick_list::PickListMessage;
 use crate::sketch::SketchMessage;
 use crate::step_kind::StepKind;
 use crate::{Cx, Message, PartWorkspace, ViewCx};
+#[cfg(debug_driver)]
+use modeling_module::operation::sketch_spline::named_by_curves;
 use modeling_module::operation::{
     coil::CoilSection,
     extrude::ExtrudeMode,
@@ -472,6 +474,7 @@ impl PartWorkspace {
             lines.push(format!("debug dump inferred: {inferred:?}"));
             if let Some((_, sketch)) = Self::active_sketch(cx) {
                 let named = |constraint: &SketchConstraint| {
+                    let constraint = &named_by_curves(&sketch, constraint);
                     let names: Vec<String> = constraint_picks(&sketch, constraint)
                         .into_iter()
                         .map(|pick| element_name(&sketch, pick))
@@ -1282,6 +1285,7 @@ fn tool_named(name: &str) -> Option<SketchTool> {
         "select" => SketchTool::Select,
         "line" => SketchTool::Line,
         "slot" => SketchTool::Slot,
+        "spline" => SketchTool::Spline,
         "point" => SketchTool::Point,
         "trim" => SketchTool::Trim,
         "project" => SketchTool::Project,

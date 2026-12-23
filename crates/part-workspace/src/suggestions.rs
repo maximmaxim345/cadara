@@ -16,6 +16,7 @@ use crate::{Cx, Message, PartWorkspace, ViewCx};
 use icara::suggestion_bar::{PickChip, PickState};
 use icara::Icon;
 use modeling_module::body::{BodyId, PartId};
+use modeling_module::free_curve::{sampled, Chain};
 use modeling_module::operation::extrude::RegionSelection;
 use modeling_module::operation::pattern::{Axis, AxisRef, Pattern};
 use modeling_module::operation::sketch::{
@@ -26,7 +27,9 @@ use modeling_module::operation::sketch_fillet::CornerShape;
 use modeling_module::operation::sketch_pattern::PatternKind;
 use modeling_module::operation::sketch_polygon::PolygonPart;
 use modeling_module::operation::sketch_solve::{self, solve_sketch};
+use modeling_module::operation::sketch_spline::held_by_arms;
 use modeling_module::operation::ModelingOperation;
+use modeling_module::operation::Operation;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::SketchTool;
@@ -865,6 +868,7 @@ fn takes_freedom(kind: ConstraintKind, sketch: &Sketch, selection: &[SketchPick]
 
 /// Whether adding `constraints` takes freedom from `sketch` without contradicting it.
 fn constrains(sketch: &Sketch, constraints: Vec<SketchConstraint>) -> bool {
+    let (arms, constraints) = held_by_arms(sketch, constraints);
     let changes: Vec<SketchChange> = constraints
         .into_iter()
         .filter(|c| !sketch.has_equivalent(c))
@@ -873,7 +877,14 @@ fn constrains(sketch: &Sketch, constraints: Vec<SketchConstraint>) -> bool {
             constraint,
         })
         .collect();
-    !changes.is_empty() && sketch_solve::constrains(sketch, &changes)
+    if arms.is_empty() || changes.is_empty() {
+        return !changes.is_empty() && sketch_solve::constrains(sketch, &changes);
+    }
+    let mut armed = sketch.clone();
+    for change in arms {
+        Operation::apply_change(&mut armed, change);
+    }
+    sketch_solve::constrains(&armed, &changes)
 }
 
 /// Extrude, Revolve about a line of the sketch and Edit sketch for picked sketch regions.
@@ -956,8 +967,7 @@ fn one_side(sketch: &Sketch, a: [f64; 2], b: [f64; 2]) -> bool {
     }
     let side = |p: [f64; 2]| along[0].mul_add(p[1] - a[1], -along[1] * (p[0] - a[0])) / length;
     let mut extents: Vec<(f64, f64)> = sketch
-        .points
-        .iter()
+        .drawn_points()
         .map(|(_, p)| {
             let s = side([p.pos.x, p.pos.y]);
             (s, s)
@@ -974,6 +984,15 @@ fn one_side(sketch: &Sketch, a: [f64; 2], b: [f64; 2]) -> bool {
                     continue;
                 };
                 (*center, (s.x - c.x).hypot(s.y - c.y))
+            }
+            SketchEntity::Spline { .. } => {
+                let sides =
+                    Chain::of(sketch, entity).map_or_default(|chain| sampled(chain.pieces(), 64));
+                extents.extend(sides.into_iter().map(|p| {
+                    let s = side([p.x, p.y]);
+                    (s, s)
+                }));
+                continue;
             }
             _ => continue,
         };
@@ -1027,6 +1046,7 @@ fn tool_name(tool: SketchTool) -> &'static str {
             match tool {
                 SketchTool::Line => "Line",
                 SketchTool::Slot => "Slot",
+                SketchTool::Spline => "Spline",
                 SketchTool::Point => "Point",
                 SketchTool::Trim => "Trim",
                 SketchTool::Extend => "Extend",
@@ -1099,8 +1119,10 @@ fn sketch_candidates(
     }
     let mut lines = Vec::new();
     let (mut circles, mut arcs, mut points, mut axes) = (0, 0, 0, 0);
+    let (mut splines, mut spline_arms) = (0, 0);
     for pick in selection {
         match *pick {
+            SketchPick::Point(id) if sketch.arm_of(id).is_some() => spline_arms += 1,
             SketchPick::Point(_) => points += 1,
             SketchPick::Entity(id) => match sketch.entity(id) {
                 Some(SketchEntity::Line { start, end }) => {
@@ -1109,6 +1131,7 @@ fn sketch_candidates(
                 }
                 Some(SketchEntity::Circle { .. }) => circles += 1,
                 Some(SketchEntity::Arc { .. }) => arcs += 1,
+                Some(SketchEntity::Spline { .. }) => splines += 1,
                 _ => {}
             },
         }
@@ -1122,6 +1145,8 @@ fn sketch_candidates(
         count(axes, "axis", "axes"),
         count(circles, "circle", "circles"),
         count(arcs, "arc", "arcs"),
+        count(splines, "spline", "splines"),
+        count(spline_arms, "arm", "arms"),
     ]
     .into_iter()
     .flatten()
@@ -1162,7 +1187,42 @@ fn sketch_candidates(
     });
     let constraint = |kind, label: &str| Some(Candidate::Constraint(kind, label.into()));
     let rounds = circles + arcs;
-    let candidates: Vec<Option<Candidate>> = match (points, lines.len(), rounds) {
+    // Where nothing but a spline of three points or more uses it, deleting a point takes just it out.
+    let removes = matches!(selection, [SketchPick::Point(id)] if copy_of(&selection[0]).is_none()
+    && !sketch.splines_through(*id).is_empty()
+    && sketch.entities.iter().all(|(_, e)| match e {
+        SketchEntity::Spline { through, .. } => through.len() > 2 || !e.points().contains(id),
+        _ => !e.points().contains(id),
+    }));
+    // An arm end is worked with as the point it is, a constraint takes it as its arm.
+    let ends = points + spline_arms;
+    let candidates: Vec<Option<Candidate>> = match (ends, lines.len(), rounds) {
+        (0, 0, 0) if splines == 1 => {
+            let own = matches!(selection, [pick] if copy_of(pick).is_none());
+            vec![
+                own.then(|| {
+                    Candidate::Action(
+                        "Add point".into(),
+                        Icon::Point,
+                        Message::Sketch(SketchMessage::AddSplinePoint),
+                    )
+                }),
+                construction,
+                delete,
+            ]
+        }
+        (0, _, _) if splines > 0 && splines + lines.len() + arcs == selection.len() => {
+            vec![constraint(K::Tangent, "Tangent"), construction, delete]
+        }
+        _ if splines > 0 => vec![construction, delete],
+        (0 | 1, _, _) | (2, 0, 0) if spline_arms > 0 => vec![
+            constraint(K::Horizontal, "Horizontal"),
+            constraint(K::Vertical, "Vertical"),
+            constraint(K::Parallel, "Parallel"),
+            constraint(K::Tangent, "Tangent"),
+            constraint(K::Dimension, "Dimension"),
+            delete,
+        ],
         (0, 1, 0) => {
             // A line already held horizontal or vertical would only collapse under the other.
             let free = [K::Horizontal, K::Vertical]
@@ -1178,13 +1238,20 @@ fn sketch_candidates(
         }
         (0, 0, 1) => vec![constraint(K::Dimension, "Dimension"), construction, delete],
         (1, 0, 0) => vec![
+            removes.then(|| {
+                Candidate::Action(
+                    "Remove point".into(),
+                    Icon::Delete,
+                    Message::Sketch(SketchMessage::DeleteSelection),
+                )
+            }),
             Some(Candidate::ConstraintWith(
                 K::Coincident,
                 "Coincident with origin",
                 SketchPick::Point(ORIGIN),
             )),
             constraint(K::Dimension, "Dimension"),
-            delete,
+            delete.filter(|_| !removes),
         ],
         (2, 0, 0) => vec![
             constraint(K::Coincident, "Coincident"),

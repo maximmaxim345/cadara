@@ -415,7 +415,7 @@ fn constrain_some(pen: &mut Pen) {
                     value: 0.0,
                 })
             }
-            SketchEntity::Projected { .. } => None,
+            SketchEntity::Spline { .. } | SketchEntity::Projected { .. } => None,
         })
         .filter_map(|c| c.measured(&pen.sketch))
         .collect();

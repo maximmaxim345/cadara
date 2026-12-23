@@ -662,7 +662,14 @@ impl PartWorkspace {
                         .pattern
                         .region_left_out(&sketch, &profile, &boundary)
                         .len();
-                    if left > 0 {
+                    let spline = boundary
+                        .iter()
+                        .map(|key| key.entity)
+                        .find(|id| sketch.spline_points(*id).is_some())
+                        .filter(|_| matches!(edit.pattern.kind, PatternKind::Offset { .. }));
+                    if let Some(spline) = spline {
+                        self.notify(spline_left_out(&sketch, spline));
+                    } else if left > 0 {
                         self.notify(projected_left_out(&edit.pattern, left));
                     }
                 }
@@ -712,6 +719,19 @@ impl PartWorkspace {
                     continue;
                 }
             };
+            let spline = match (field, pick) {
+                (PatternField::Curves, SketchPick::Entity(id)) if !boxed => sketch
+                    .connected_chain(id)
+                    .into_iter()
+                    .find(|c| sketch.spline_points(*c).is_some()),
+                _ => None,
+            };
+            if let (Some(spline), Some(PatternKind::Offset { .. })) = (
+                spline,
+                Self::pattern_draft(&cx.read()).map(|edit| &edit.pattern.kind),
+            ) {
+                self.notify(spline_left_out(&sketch, spline));
+            }
             let mut taken = true;
             Self::change_pattern(cx, |edit| match (field, pick) {
                 (PatternField::Curves, SketchPick::Entity(id))
@@ -1475,6 +1495,14 @@ fn branches(sketch: &Sketch, pattern: &SketchPattern) -> bool {
         .any(|a| ends.iter().filter(|b| a.distance(**b) <= 1e-6).count() > 2)
 }
 
+/// That an offset passed over spline `id`.
+fn spline_left_out(sketch: &Sketch, id: Uuid) -> String {
+    format!(
+        "Offset takes lines, arcs and circles. {} is left out.",
+        crate::glyphs::element_name(sketch, SketchPick::Entity(id))
+    )
+}
+
 /// Why a pattern takes no projected edge, and what to do instead.
 fn projected_refusal(pattern: &SketchPattern) -> String {
     format!(
@@ -1528,6 +1556,9 @@ pub fn source_names(sketch: &Sketch, pattern: &SketchPattern) -> Vec<String> {
 fn curve_refusal(sketch: &Sketch, pattern: &SketchPattern, id: Uuid) -> Option<String> {
     if sketch.pattern_copy(id).is_some() {
         return Some("A pattern's copies can't be copied again. Pick the curves they copy.".into());
+    }
+    if sketch.spline_points(id).is_some() && matches!(pattern.kind, PatternKind::Offset { .. }) {
+        return Some(spline_left_out(sketch, id));
     }
     (sketch.is_projected(id) && !pattern.can_copy(sketch, id)).then(|| projected_refusal(pattern))
 }

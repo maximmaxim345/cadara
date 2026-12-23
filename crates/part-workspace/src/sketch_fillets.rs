@@ -109,6 +109,19 @@ fn fillet_error(sketch: &Sketch, shape: CornerShape, error: FilletError) -> Stri
     }
 }
 
+/// Whether `pick` is a spline or a corner one ends at.
+fn on_spline(sketch: &Sketch, pick: SketchPick) -> bool {
+    match pick {
+        SketchPick::Entity(id) => sketch.spline_points(id).is_some(),
+        SketchPick::Point(point) => sketch.entities.iter().any(|(id, entity)| {
+            matches!(entity, SketchEntity::Spline { .. })
+                && sketch
+                    .end_points(*id)
+                    .is_some_and(|ends| ends.iter().any(|end| sketch.joined_points(*end, point)))
+        }),
+    }
+}
+
 fn corner_error(sketch: &Sketch, error: CornerError) -> String {
     match error {
         CornerError::Owned(owner) => sketch.fillet(owner).map_or_else(
@@ -763,7 +776,12 @@ impl PartWorkspace {
                 }
             }),
             Err(error) => {
-                self.notify(corner_error(&base, error));
+                self.notify(if on_spline(&base, pick) {
+                    "A corner with a spline can't be rounded here. Round the edge of the solid with Fillet."
+                        .into()
+                } else {
+                    corner_error(&base, error)
+                });
                 self.blink_prompt();
             }
         }

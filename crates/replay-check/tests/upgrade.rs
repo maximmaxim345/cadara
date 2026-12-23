@@ -16,6 +16,7 @@ use modeling_module::operation::sketch_pattern::{AngleSpread, PatternKind, Sketc
 use modeling_module::operation::{ModelingOperation, Operation};
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
 use modeling_module::ModelingModule;
+use module::Module;
 use project::{ChangeBuilder, DataId, ModuleRegistry, Project};
 use serde_json::Value;
 use std::io::Read;
@@ -188,7 +189,8 @@ fn saved(project: &Project, reg: &ModuleRegistry) -> Value {
         .expect("the body is JSON")
 }
 
-/// The entries of `saved`, each without its session and wall clock, which differ by copy.
+/// The entries of `saved`, each without its wall clock, its session and those its `seen` names,
+/// which differ by copy.
 fn entries(saved: &Value) -> Vec<String> {
     saved["log"]
         .as_array()
@@ -199,6 +201,14 @@ fn entries(saved: &Value) -> Vec<String> {
             let fields = entry.as_object_mut().expect("an entry is a map");
             fields.remove("session");
             fields.remove("wall_clock");
+            for key in fields
+                .get_mut("seen")
+                .and_then(Value::as_array_mut)
+                .into_iter()
+                .flatten()
+            {
+                key.as_array_mut().expect("a key is a pair").truncate(1);
+            }
             serde_json::to_string(&entry).expect("JSON serializes")
         })
         .collect()
@@ -242,11 +252,10 @@ fn an_upgraded_copy_writes_the_entries_of_the_recorded_copy() {
         serde_json::from_slice(&project::format::decode(&baseline_log()).expect("a CADara file"))
             .expect("the body is JSON");
     assert_eq!(copy["modules"], other["modules"]);
-    assert!(copy["modules"]
-        .as_object()
-        .expect("module versions")
-        .values()
-        .all(|version| version == 2));
+    assert_eq!(
+        copy["modules"][ModelingModule::uuid().to_string()],
+        ModelingModule::version()
+    );
 
     let (copy, other, old) = (entries(&copy), entries(&other), entries(&baseline));
     assert_eq!(copy.len(), other.len());

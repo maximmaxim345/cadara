@@ -3,6 +3,7 @@
 use super::sketch::{projected_point_ids, Point2D, Sketch, SketchEntity, SketchPoint, ORIGIN};
 use super::sketch_offset::{offset_plan, offset_sides, turned_source, OffsetPlan};
 use super::sketch_polygon::{polygon_part, PolygonPart};
+use super::sketch_spline::SplinePoint;
 use crate::number::Number;
 use crate::profile::{Profile, RegionRef};
 use crate::topo::name::{CurveFragmentKey, FragmentStart};
@@ -414,8 +415,13 @@ impl SketchPattern {
         };
         matches!(
             entity,
-            SketchEntity::Line { .. } | SketchEntity::Circle { .. } | SketchEntity::Arc { .. }
-        ) && !entity.points().iter().any(projected)
+            SketchEntity::Line { .. }
+                | SketchEntity::Circle { .. }
+                | SketchEntity::Arc { .. }
+                | SketchEntity::Spline { .. }
+        ) && !(matches!(entity, SketchEntity::Spline { .. })
+            && matches!(self.kind, PatternKind::Offset { .. }))
+            && !entity.points().iter().any(projected)
             && sketch.pattern_copy(id).is_none()
             && !self.kind.references().contains(&id)
     }
@@ -972,6 +978,7 @@ impl Sketch {
                         SketchEntity::Line { .. }
                             | SketchEntity::Circle { .. }
                             | SketchEntity::Arc { .. }
+                            | SketchEntity::Spline { .. }
                     )
             })
             .map(|(id, _)| *id)
@@ -1249,7 +1256,7 @@ fn offset_entity(source: &SketchEntity, plan: &OffsetPlan, copy: &PatternCopy) -
             start: point(start),
             end: point(end),
         },
-        SketchEntity::Projected { .. } => source.clone(),
+        SketchEntity::Spline { .. } | SketchEntity::Projected { .. } => source.clone(),
     }
 }
 
@@ -1277,6 +1284,17 @@ fn copied_entity(source: &SketchEntity, kind: &PatternKind, copy: &PatternCopy) 
                 end: point(end),
             }
         }
+        SketchEntity::Spline { through, closed } => SketchEntity::Spline {
+            through: through
+                .iter()
+                .map(|p| SplinePoint {
+                    point: point(&p.point),
+                    handle: p.handle.as_ref().map(point),
+                    back: p.back,
+                })
+                .collect(),
+            closed: *closed,
+        },
         SketchEntity::Projected { .. } => source.clone(),
     }
 }

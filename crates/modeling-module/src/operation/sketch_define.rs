@@ -204,7 +204,7 @@ impl Definer {
                     center,
                     ends: Some((start, end)),
                 }),
-                SketchEntity::Projected { .. } => {}
+                SketchEntity::Spline { .. } | SketchEntity::Projected { .. } => {}
             }
         }
         Self {

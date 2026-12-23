@@ -4,6 +4,7 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::Step;
 use modeling_module::session_data::{Draft, DraftOrigin, SessionChange};
 use modeling_module::ModelingModule;
+use module::Module;
 use std::sync::Arc;
 use storage::files::{deserialize_project, write_project, Autosave};
 use storage::layout::{log_path, opening_path, recovery_path};
@@ -443,26 +444,32 @@ fn kept_drafts_the_app_wrote_reopen_and_are_written_back_byte_for_byte() {
     // Documents list in hash order, so the drafts come back in the file's order only once sorted.
     again.sort_by_key(|draft| kept.iter().position(|k| k.data == draft.data));
     assert_eq!(again, kept);
-    // The file was written at module version 1, so only the versions in its header change.
-    let body = |bytes: &[u8]| String::from_utf8(project::format::decode(bytes).unwrap()).unwrap();
-    let (written, again_written) = (
-        body(&written),
-        body(&storage::recovery::encode(&again, &reg).unwrap()),
-    );
-    let drafts = |body: &str| body[body.find(r#","drafts":"#).unwrap()..].to_owned();
+    // The file was written at version 1 of the format and the modules, so only the versions in
+    // its prefix and header change.
+    let again_written = storage::recovery::encode(&again, &reg).unwrap();
+    assert_eq!(&written[..8], b"CADARA\x01\x00");
+    assert_eq!(&again_written[..8], b"CADARA\x02\x00");
+    let body = |bytes: &[u8]| -> serde_json::Value {
+        serde_json::from_slice(&project::format::decode(bytes).unwrap()).unwrap()
+    };
+    let drafts = |bytes: &[u8]| {
+        let text = String::from_utf8(project::format::decode(bytes).unwrap()).unwrap();
+        text[text.find(r#","drafts":"#).unwrap()..].to_owned()
+    };
     assert_eq!(drafts(&again_written), drafts(&written));
-    let modules =
-        |body: &str| serde_json::from_str::<serde_json::Value>(body).unwrap()["modules"].clone();
-    assert!(modules(&written)
-        .as_object()
-        .unwrap()
-        .values()
-        .all(|v| v == 1));
-    assert!(modules(&again_written)
-        .as_object()
-        .unwrap()
-        .values()
-        .all(|v| v == 2));
+    let part = ModelingModule::uuid().to_string();
+    let assembly = assembly_module::AssemblyModule::uuid().to_string();
+    assert_eq!(
+        body(&written)["modules"],
+        serde_json::json!({ &part: 1, &assembly: 1 })
+    );
+    assert_eq!(
+        body(&again_written)["modules"],
+        serde_json::json!({
+            &part: ModelingModule::version(),
+            &assembly: assembly_module::AssemblyModule::version(),
+        })
+    );
 
     let (extrude, sketching, notice) = part_draft(&view, EXTRUDE_PART);
     let ModelingOperation::Extrude(op) = &extrude.item.operation else {

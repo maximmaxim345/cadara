@@ -286,7 +286,7 @@ pub fn point_hit(
     let cursor = glam::Vec2::new(cursor.x, cursor.y);
     let mut best: Option<(f32, (Uuid, Uuid))> = None;
     for visible in sketches {
-        for (id, point) in &visible.sketch.points {
+        for (id, point) in visible.sketch.drawn_points() {
             let Some(screen) = to_screen(camera, bounds, world(&visible.frame, point.pos)) else {
                 continue;
             };

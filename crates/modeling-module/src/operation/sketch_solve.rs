@@ -8,6 +8,7 @@ use crate::operation::sketch_freedom::{nudge, rigid_groups, slide, Moving, Sketc
 use crate::operation::sketch_offset::{OffsetCurve, OffsetPoint};
 use crate::operation::sketch_pattern::{copy_id, linear_instance, row_counts, PatternKind};
 use crate::operation::sketch_polygon::{polygon_part, PolygonFit, PolygonPart};
+use crate::operation::sketch_spline::carry_arms;
 use crate::operation::Operation;
 use sketch_solver::math;
 use sketch_solver::{
@@ -54,7 +55,9 @@ fn round_handles(
     let (_, entity) = sketch.entities.iter().find(|(i, _)| *i == id)?;
     let center = match entity {
         SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. } => center,
-        SketchEntity::Line { .. } | SketchEntity::Projected { .. } => return None,
+        SketchEntity::Line { .. }
+        | SketchEntity::Spline { .. }
+        | SketchEntity::Projected { .. } => return None,
     };
     Some((*points.get(center)?, *scalars.get(&id)?))
 }
@@ -138,7 +141,10 @@ pub(super) fn translate(sketch: &Sketch, fixed_radii: &HashSet<Uuid>) -> Transla
                     });
                 }
             }
-            SketchEntity::Line { .. } | SketchEntity::Projected { .. } => {}
+            // A spline is worked out from its points and arms, which carry everything the solver moves.
+            SketchEntity::Line { .. }
+            | SketchEntity::Spline { .. }
+            | SketchEntity::Projected { .. } => {}
         }
     }
 
@@ -512,7 +518,11 @@ pub fn solve_sketch(sketch: &Sketch, drag: Option<(Uuid, Point2D)>) -> SolvedSke
 
     let result = translated.sys.solve();
     let state = (result.status == SolveStatus::Converged).then(|| translated.sys.analyze());
-    let (positions, radii) = read_solution(sketch, &translated);
+    let (mut positions, radii) = read_solution(sketch, &translated);
+    if result.status == SolveStatus::Converged {
+        let pulled: Vec<Uuid> = drag.iter().map(|(id, _)| *id).collect();
+        carry_arms(sketch, &pulled, &mut positions);
+    }
     SolvedSketch {
         status: result.status,
         state,
@@ -542,7 +552,8 @@ pub fn solve_typed(sketch: &Sketch) -> SolvedSketch {
     if translated.sys.solve_keeping(&kept).status != SolveStatus::Converged {
         return plain;
     }
-    let (positions, radii) = read_solution(sketch, &translated);
+    let (mut positions, radii) = read_solution(sketch, &translated);
+    carry_arms(sketch, &[], &mut positions);
     let shaped = SolvedSketch {
         status: SolveStatus::Converged,
         state: Some(translated.sys.analyze()),
@@ -566,7 +577,8 @@ fn solve_polygons(sketch: &Sketch) -> SolvedSketch {
     if circles.is_empty() || translated.sys.solve().status != SolveStatus::Converged {
         return solve_sketch(sketch, None);
     }
-    let (positions, radii) = read_solution(sketch, &translated);
+    let (mut positions, radii) = read_solution(sketch, &translated);
+    carry_arms(sketch, &[], &mut positions);
     SolvedSketch {
         status: SolveStatus::Converged,
         state: None,
@@ -845,13 +857,10 @@ pub fn touch_point(sketch: &Sketch, a: Uuid, b: Uuid) -> Option<Uuid> {
         }
     }
     let on = |curve: Uuid| {
-        let ends = match sketch.entity(curve) {
-            Some(SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. }) => {
-                vec![start, end]
-            }
-            _ => vec![],
-        };
-        ends.into_iter()
+        sketch
+            .end_points(curve)
+            .into_iter()
+            .flatten()
             .chain(held.iter().filter(|(_, e)| *e == curve).map(|(p, _)| *p))
             .collect::<Vec<_>>()
     };
@@ -1776,6 +1785,8 @@ fn solve_pulls(
             }
         }
     }
+    let pulled: Vec<Uuid> = pulls.iter().map(|(id, _)| *id).collect();
+    carry_arms(sketch, &pulled, &mut solved.positions);
     Some(solved)
 }
 
@@ -1822,6 +1833,7 @@ fn follow(
             .into_iter()
             .filter(|r| !group.geometry.contains(r))
             .flat_map(|r| match sketch.entity(r) {
+                _ if sketch.arm_of(r).is_some() => vec![r],
                 None => vec![r],
                 Some(SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. }) => {
                     vec![center]
@@ -1983,6 +1995,24 @@ fn solve_pulled(
 }
 
 type Solution = (Vec<(Uuid, Point2D)>, Vec<(Uuid, f64)>);
+
+/// Where the arm ends `tied` settle while every other point of `still` holds, `None` when their constraints have no place for them.
+pub(super) fn arms_tied(still: &Sketch, tied: &HashSet<Uuid>) -> Option<HashMap<Uuid, Point2D>> {
+    let seeds: Vec<Uuid> = tied.iter().copied().collect();
+    let local = connected(still, &seeds);
+    let circles = local.entities.iter().map(|(id, _)| *id).collect();
+    let mut translated = translate(&local, &circles);
+    if translated.sys.solve().status != SolveStatus::Converged {
+        return None;
+    }
+    let (positions, _) = read_solution(&local, &translated);
+    Some(
+        positions
+            .into_iter()
+            .filter(|(id, _)| tied.contains(id))
+            .collect(),
+    )
+}
 
 /// The solved positions of every point of `sketch` and the radii of its circles.
 fn read_solution(sketch: &Sketch, translated: &Translated) -> Solution {
@@ -2170,6 +2200,7 @@ pub fn sketch_definition(sketch: &Sketch) -> SketchDefinition {
             SketchEntity::Arc { center, start, end } => {
                 point(center) && point(start) && point(end) && radius(id)
             }
+            SketchEntity::Spline { .. } => entity.points().iter().all(point),
             SketchEntity::Projected { .. } => true,
         })
         .map(|(id, _)| *id)

@@ -158,8 +158,17 @@ fn curve_segments(sketch: &Sketch) -> Vec<(Point2D, Point2D)> {
         };
         out.extend((0..steps).map(|i| (at(i), at(i + 1))));
     };
-    for (_, entity) in &sketch.entities {
+    for (id, entity) in &sketch.entities {
         match entity {
+            SketchEntity::Spline { .. } => {
+                let points = super::sketch_mode::tessellate_entity(sketch, *id, &[], &[]);
+                out.extend(
+                    points
+                        .unwrap_or_default()
+                        .windows(2)
+                        .map(|pair| (pair[0], pair[1])),
+                );
+            }
             SketchEntity::Line { start, end } => {
                 if let (Some(a), Some(b)) =
                     (sketch.point_position(*start), sketch.point_position(*end))

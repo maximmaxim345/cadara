@@ -6,14 +6,75 @@ use crate::theme::{
     armed_style, button_style, ACCENT, ACTIVE_FILL, DANGER, DISABLED_INK, HOVER_FILL, INK, OUTLINE,
     RADIUS_MD, RADIUS_SM, TEXT_BODY, TEXT_TINY, TOOL_ICON,
 };
-use iced::widget::{button, container, text};
-use iced::{Background, Border, Element, Shadow};
+use iced::widget::{container, text};
+use iced::{Background, Border, Element, Length, Padding, Shadow, Theme};
+
+pub use iced::widget::button::{Status, Style};
+
+/// A button of the design language around `content`, disabled until it gets a message.
+///
+/// Every button of the app is one of these, built like iced's button of the same name.
+pub struct Button<'a, Message> {
+    inner: iced::widget::Button<'a, Message>,
+}
+
+/// A bare [`Button`], for a look none of the others here has.
+pub fn button<'a, Message>(content: impl Into<Element<'a, Message>>) -> Button<'a, Message> {
+    Button {
+        inner: iced::widget::button(content),
+    }
+}
+
+impl<'a, Message> Button<'a, Message> {
+    #[must_use]
+    pub fn width(mut self, width: impl Into<Length>) -> Self {
+        self.inner = self.inner.width(width);
+        self
+    }
+
+    #[must_use]
+    pub fn height(mut self, height: impl Into<Length>) -> Self {
+        self.inner = self.inner.height(height);
+        self
+    }
+
+    #[must_use]
+    pub fn padding(mut self, padding: impl Into<Padding>) -> Self {
+        self.inner = self.inner.padding(padding);
+        self
+    }
+
+    /// Sends `message` when pressed.
+    #[must_use]
+    pub fn on_press(self, message: Message) -> Self {
+        self.on_press_maybe(Some(message))
+    }
+
+    /// Sends `message` when pressed, disabled when `None`.
+    #[must_use]
+    pub fn on_press_maybe(mut self, message: Option<Message>) -> Self {
+        self.inner = self.inner.on_press_maybe(message);
+        self
+    }
+
+    #[must_use]
+    pub fn style(mut self, style: impl Fn(&Theme, Status) -> Style + 'a) -> Self {
+        self.inner = self.inner.style(style);
+        self
+    }
+}
+
+impl<'a, Message: Clone + 'a> From<Button<'a, Message>> for Element<'a, Message> {
+    fn from(button: Button<'a, Message>) -> Self {
+        button.inner.into()
+    }
+}
 
 /// Pill-shaped labelled button, the default control of panels.
 pub fn pill_button<'a, Message: Clone + 'a>(
     label: impl text::IntoFragment<'a>,
     on_press: Option<Message>,
-) -> button::Button<'a, Message> {
+) -> Button<'a, Message> {
     button(text(label).size(TEXT_BODY))
         .style(|_theme, status| button_style(status, false, 1.2, RADIUS_MD))
         .padding([density::padding(4.0, density::line(TEXT_BODY)), 10.0])
@@ -31,7 +92,7 @@ pub fn joined_pill<'a, Message: 'a>(
     )
     .padding([2.0, 6.0])
     .style(|_theme| {
-        let style = button_style(button::Status::Active, false, 1.2, RADIUS_MD);
+        let style = button_style(Status::Active, false, 1.2, RADIUS_MD);
         container::Style {
             background: style.background,
             border: style.border,
@@ -52,8 +113,8 @@ pub fn joined_value<'a, Message: Clone + 'a>(
     let value = button(text(label).size(TEXT_BODY).wrapping(text::Wrapping::None))
         .padding([density::padding(2.0, density::line(TEXT_BODY) + 4.0), 4.0])
         .on_press(on_press)
-        .style(move |_theme, status| button::Style {
-            background: matches!(status, button::Status::Hovered | button::Status::Pressed)
+        .style(move |_theme, status| Style {
+            background: matches!(status, Status::Hovered | Status::Pressed)
                 .then_some(Background::Color(HOVER_FILL)),
             text_color: INK,
             border: if ready {
@@ -75,8 +136,8 @@ pub fn joined_value<'a, Message: Clone + 'a>(
 pub fn quiet_pill_button<'a, Message: Clone + 'a>(
     label: impl text::IntoFragment<'a>,
     on_press: Option<Message>,
-) -> button::Button<'a, Message> {
-    pill_button(label, on_press).style(|_theme, status| button::Style {
+) -> Button<'a, Message> {
+    pill_button(label, on_press).style(|_theme, status| Style {
         text_color: DISABLED_INK,
         ..button_style(status, false, 1.2, RADIUS_MD)
     })
@@ -86,10 +147,10 @@ pub fn quiet_pill_button<'a, Message: Clone + 'a>(
 pub fn alert_pill_button<'a, Message: Clone + 'a>(
     label: impl text::IntoFragment<'a>,
     on_press: Option<Message>,
-) -> button::Button<'a, Message> {
+) -> Button<'a, Message> {
     pill_button(label, on_press).style(|_theme, status| {
         let style = button_style(status, false, 1.2, RADIUS_MD);
-        button::Style {
+        Style {
             text_color: DANGER,
             border: Border {
                 color: DANGER,
@@ -104,7 +165,7 @@ pub fn alert_pill_button<'a, Message: Clone + 'a>(
 pub fn link_button<'a, Message: Clone + 'a>(
     label: impl text::IntoFragment<'a>,
     on_press: Option<Message>,
-) -> button::Button<'a, Message> {
+) -> Button<'a, Message> {
     button(text(label).size(TEXT_BODY))
         .style(|_theme, status| button_style(status, false, 0.0, RADIUS_SM))
         .padding([density::padding(2.0, density::line(TEXT_BODY)), 6.0])
@@ -115,7 +176,7 @@ pub fn link_button<'a, Message: Clone + 'a>(
 pub fn menu_button<'a, Message: Clone + 'a>(
     label: impl text::IntoFragment<'a>,
     on_press: Option<Message>,
-) -> button::Button<'a, Message> {
+) -> Button<'a, Message> {
     let content = iced::widget::row![
         text(label).size(TEXT_BODY),
         inline_icon(Icon::ChevronDown, 10.0)
@@ -136,7 +197,7 @@ pub const ICON_PILL_WIDTH: f32 = 32.0;
 pub fn icon_pill_button<'a, Message: Clone + 'a>(
     glyph: Icon,
     on_press: Option<Message>,
-) -> button::Button<'a, Message> {
+) -> Button<'a, Message> {
     button(inline_icon(glyph, ICON_PILL_GLYPH))
         .style(|_theme, status| button_style(status, false, 1.2, RADIUS_MD))
         .padding([
@@ -150,7 +211,7 @@ pub fn icon_pill_button<'a, Message: Clone + 'a>(
 pub fn icon_button<'a, Message: Clone + 'a>(
     glyph: Icon,
     on_press: Option<Message>,
-) -> button::Button<'a, Message> {
+) -> Button<'a, Message> {
     button(inline_icon(glyph, 18.0))
         .style(|_theme, status| button_style(status, false, 0.0, RADIUS_SM))
         .padding([density::padding(2.0, 18.0), 6.0])
@@ -212,9 +273,8 @@ impl<'a, Message: Clone + 'a> From<GlyphButton<Message>> for Element<'a, Message
         crate::hit_area(
             button(inline_icon(glyph, 16.0))
                 .style(move |_theme, status| {
-                    let hovered =
-                        matches!(status, button::Status::Hovered | button::Status::Pressed);
-                    button::Style {
+                    let hovered = matches!(status, Status::Hovered | Status::Pressed);
+                    Style {
                         background: (selected || hovered).then_some(Background::Color(
                             if selected { ACTIVE_FILL } else { HOVER_FILL },
                         )),
@@ -263,7 +323,7 @@ pub fn labeled_button<'a, Message: Clone + 'a>(
     label: impl text::IntoFragment<'a>,
     active: bool,
     on_press: Option<Message>,
-) -> button::Button<'a, Message> {
+) -> Button<'a, Message> {
     tool_button(
         inline_icon(glyph, TOOL_ICON),
         tool_label(label).into(),
@@ -299,7 +359,7 @@ pub(crate) fn tool_button<'a, Message: Clone + 'a>(
     label: Element<'a, Message>,
     look: Look,
     on_press: Option<Message>,
-) -> button::Button<'a, Message> {
+) -> Button<'a, Message> {
     sized_tool_button(icon, label, look, on_press, TOUCH_TOOL)
 }
 
@@ -310,7 +370,7 @@ pub(crate) fn sized_tool_button<'a, Message: Clone + 'a>(
     look: Look,
     on_press: Option<Message>,
     touch_size: iced::Size,
-) -> button::Button<'a, Message> {
+) -> Button<'a, Message> {
     let content = iced::widget::column![icon, label]
         .align_x(iced::Alignment::Center)
         .spacing(1);
@@ -350,7 +410,7 @@ pub fn colored_segment_button<'a, Message: Clone + 'a>(
     color: iced::Color,
     active: bool,
     on_press: Option<Message>,
-) -> button::Button<'a, Message> {
+) -> Button<'a, Message> {
     button(text(label).size(TEXT_BODY).color(color))
         .style(move |_theme, status| button_style(status, active, 1.2, 0.0))
         .padding([density::padding(4.0, density::line(TEXT_BODY)), 10.0])
@@ -362,7 +422,7 @@ pub fn segment_button<'a, Message: Clone + 'a>(
     label: impl text::IntoFragment<'a>,
     active: bool,
     on_press: Option<Message>,
-) -> button::Button<'a, Message> {
+) -> Button<'a, Message> {
     button(text(label).size(TEXT_BODY))
         .style(move |_theme, status| button_style(status, active, 1.2, 0.0))
         .padding([density::padding(4.0, density::line(TEXT_BODY)), 10.0])

@@ -10,6 +10,8 @@ use workspace_kit::ui;
 pub enum ErrorOn {
     /// Every page, until a write succeeds.
     Saving,
+    /// Every page, until the user of the install is stored.
+    User,
     /// Every page, until dismissed or replaced.
     Shell,
     /// The tab of this data, until its next notice or its closing.
@@ -140,13 +142,13 @@ impl App {
             self.close_history(index);
         }
         self.with_workspace(WorkspaceState::leave);
-        let error_showing = matches!(self.file_error, Some((_, false, ErrorOn::Saving)));
         let failed = self.flush_autosave().is_err();
         // Changes autosave could not store go to a copy, so closing loses none.
         if failed && self.keep_unsaved_as_copies() == Some(true) {
             return iced::window::close(window);
         }
-        if failed && !error_showing {
+        if failed && !self.close_refused {
+            self.close_refused = true;
             if let Some((_, dismissed, _)) = &mut self.file_error {
                 *dismissed = false;
             }
@@ -167,8 +169,69 @@ impl App {
         });
     }
 
+    /// Reads or stores the user of the install when an attempt is due.
+    pub(crate) fn poll_user(&mut self) {
+        let root = storage::layout::projects_root();
+        if let Some(stored) = self.user.poll(&root, iced::time::Instant::now()) {
+            self.take_user(stored);
+        }
+    }
+
+    /// Tells of a user file that held no user once no other error shows.
+    fn tell_user_reset(&mut self) {
+        if self.shows_no_error() {
+            if let Some(reset) = self.user.take_reset() {
+                self.report_file_error(reset.to_string());
+            }
+        }
+    }
+
+    /// Whether nothing would be lost by showing another error.
+    const fn shows_no_error(&self) -> bool {
+        matches!(
+            self.file_error,
+            None | Some((_, true, ErrorOn::Shell | ErrorOn::Tab(_) | ErrorOn::Notice))
+        )
+    }
+
+    /// Has every open project write as the user once that is stored, with the user state held
+    /// back until then, or says once why it is not, never over another error.
+    fn take_user(&mut self, stored: Result<(), ui::install_user::InstallUserError>) {
+        if let Err(e) = stored {
+            log::error!("storing the user of this install failed: {e}");
+            if self.shows_no_error() && self.user.tells_error() {
+                self.report_error_on(
+                    format!("Cameras, sections and shown or hidden parts are not saved yet, retrying. The user file of this install could not be read or stored. {e}"),
+                    ErrorOn::User,
+                );
+            }
+        }
+        if !self.user.stored() {
+            return;
+        }
+        let open = self
+            .open_projects
+            .iter_mut()
+            .map(|open| (&mut open.project, &mut open.view));
+        for (project, view) in
+            std::iter::once((&mut self.project, &mut self.project_view)).chain(open)
+        {
+            self.user.write_as(project);
+            *view = Arc::new(
+                project
+                    .create_view(&self.reg)
+                    .expect("modules of a loaded project are registered"),
+            );
+        }
+        if matches!(self.file_error, Some((_, _, ErrorOn::User))) {
+            self.file_error = None;
+        }
+        self.tell_user_reset();
+    }
+
     /// Autosaves every open project once its changes settle.
     pub(crate) fn poll_autosave(&mut self) {
+        self.poll_user();
         let now = iced::time::Instant::now();
         let mut results: Vec<Result<(), storage::files::SaveError>> = Vec::new();
         if let Some(autosave) = &mut self.autosave {
@@ -204,6 +267,11 @@ impl App {
     /// Writes pending changes of every open project right away, also after joining a log
     /// another window saved in between.
     pub(crate) fn flush_autosave(&mut self) -> Result<(), storage::files::SaveError> {
+        if !self.user.stored() {
+            let root = storage::layout::projects_root();
+            let stored = self.user.store(&root, iced::time::Instant::now());
+            self.take_user(stored);
+        }
         let mut result = self.flush_open_projects();
         for _ in 0..MAX_JOINS {
             if !self.receive_saves() {
@@ -408,8 +476,13 @@ impl App {
     fn end_save_error(&mut self) {
         let held = self.autosave.iter().any(storage::files::Autosave::held)
             || self.open_projects.iter().any(|open| open.autosave.held());
-        if !held && matches!(self.file_error, Some((_, _, ErrorOn::Saving))) {
+        if held {
+            return;
+        }
+        self.close_refused = false;
+        if matches!(self.file_error, Some((_, _, ErrorOn::Saving))) {
             self.file_error = None;
+            self.tell_user_reset();
         }
     }
 
@@ -666,7 +739,8 @@ impl App {
         self.close_vanished_tabs();
     }
 
-    /// Writes and drops open projects that no tab and no page shows.
+    /// Writes and drops open projects that no tab and no page shows, except those holding user
+    /// state back until the user of the install is stored.
     pub(crate) fn release_unused_projects(&mut self) {
         let shown = self
             .home_view
@@ -676,7 +750,9 @@ impl App {
         let mut joins = 0;
         while index < self.open_projects.len() {
             let path = self.open_projects[index].autosave.path().to_path_buf();
-            let used = shown.as_ref() == Some(&path) || self.tabs.iter().any(|t| t.path == path);
+            let used = shown.as_ref() == Some(&path)
+                || self.tabs.iter().any(|t| t.path == path)
+                || self.open_projects[index].project.holds_user_state();
             if used {
                 index += 1;
                 continue;
@@ -926,8 +1002,9 @@ impl App {
         storage::files::LoadError,
     > {
         let stored = storage::fs::store().read(&storage::layout::log_path(path))?;
-        let loaded =
+        let mut loaded =
             project::Project::load(&stored, &self.reg).map_err(storage::files::LoadError::from)?;
+        self.user.write_as(&mut loaded.project);
         let view = Arc::new(loaded.project.create_view(&self.reg)?);
         Ok((loaded.project, view, stored, loaded.upgraded))
     }
@@ -936,7 +1013,8 @@ impl App {
         &self,
         bytes: &[u8],
     ) -> Result<(project::Project, Arc<project::ProjectView>), storage::files::LoadError> {
-        let project = storage::files::deserialize_project(bytes, &self.reg)?;
+        let mut project = storage::files::deserialize_project(bytes, &self.reg)?;
+        self.user.write_as(&mut project);
         let view = Arc::new(project.create_view(&self.reg)?);
         Ok((project, view))
     }
@@ -951,6 +1029,7 @@ impl App {
                 if let Some((_, dismissed, _)) = &mut self.file_error {
                     *dismissed = true;
                 }
+                self.tell_user_reset();
             }
         }
     }

@@ -28,7 +28,16 @@ impl DataId {
     pub const fn uuid(self) -> Uuid {
         self.0
     }
+
+    /// The data with this id.
+    #[must_use]
+    pub const fn from_uuid(id: Uuid) -> Self {
+        Self(id)
+    }
 }
+
+/// The scope of forks, which no tab undoes and no data may take as its id.
+pub const FORKS_SCOPE: DataId = DataId(Uuid::from_u128(0x3551_003a_5643_48de_9d95_0dde_7bc9_4002));
 
 impl fmt::Display for DataId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
