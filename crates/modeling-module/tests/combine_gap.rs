@@ -603,6 +603,68 @@ fn a_closed_hollow_in_a_tool_counts_as_full() {
     assert_eq!(built.shape.solids().len(), 3);
 }
 
+/// How far from the middle of a 20 mm rod the flat lies that meets its round side at `degrees`.
+fn flat_at(degrees: f64) -> f64 {
+    5.0 * degrees.to_radians().cos()
+}
+
+/// A 20 mm rod with a flat that meets its round side at `degrees`.
+fn flattened_rod(degrees: f64) -> Shape {
+    cylinder([0.0, 0.0, -10.0], &Direction::z(), 5.0, 20.0)
+        .subtract(&cuboid([flat_at(degrees), -6.0, -11.0], [6.0, 6.0, 11.0]))
+        .unwrap()
+}
+
+/// The part of a circle of `radius` farther than `from` to one side and within `half` of the middle to both others.
+fn segment(radius: f64, from: f64, half: f64) -> f64 {
+    half.mul_add(
+        (radius * radius - half * half).sqrt(),
+        radius * radius * (half / radius).asin(),
+    ) - 2.0 * half * from
+}
+
+#[test]
+fn a_tool_whose_faces_meet_at_a_few_degrees_leaves_a_sound_cut() {
+    for (degrees, gap) in [(2.0, 0.4), (5.0, 0.2), (5.0, 0.4)] {
+        let (built, _, taken) = cut_out(&flattened_rod(degrees), gap);
+        assert!(
+            built.errors.is_empty(),
+            "{degrees} {gap}: {:?}",
+            built.errors
+        );
+        let (radius, flat) = (5.0 + gap, flat_at(degrees) + gap);
+        let half = (radius * radius - flat * flat).sqrt();
+        let area = PI.mul_add(radius * radius, -segment(radius, flat, half));
+        let expected = area * 2.0f64.mul_add(gap, 20.0);
+        let cut = target_of(&built);
+        // The kernel adds up faces that miss their loose edges a little.
+        assert!(
+            (taken - expected).abs() < expected * 1e-3,
+            "{degrees} {gap}: {taken} instead of {expected}"
+        );
+        assert!(cut.is_valid() && cut.is_closed_solid());
+        let part = Product {
+            name: "Cut".into(),
+            content: Content::Part(cut.clone()),
+        };
+        let file = occara::step::write(&part).expect("the cut exports");
+        let model = occara::step::read(&file).expect("the file reads");
+        let [read] = &model.solids[..] else {
+            panic!("one solid comes back");
+        };
+        let read = &read.shape;
+        assert!(read.is_valid() && read.is_closed_solid());
+        assert!((60.0f64.powi(3) - read.volume() - expected).abs() < expected * 1e-3);
+    }
+    // At 1 mm the kernel leaves the corner 0.09 mm loose, more than the 0.05 mm allowed.
+    let (built, _, taken) = cut_out(&flattened_rod(5.0), 1.0);
+    assert!(taken.abs() < 1e-6, "a failed cut leaves the target alone");
+    assert!(matches!(
+        combine_errors(&built)[..],
+        [CombineError::GapTooLarge { .. }]
+    ));
+}
+
 #[test]
 fn a_tool_that_can_not_grow_fails_the_cut_with_its_cause() {
     let drilled = cuboid([-10.0; 3], [10.0; 3])

@@ -221,15 +221,22 @@ bodies, so the Design tree refuses to move it above them, like a Move.
   again.
 - The kernel returns some broken solids as good ones, so a grown tool is used
   only when it is one valid, closed solid that doesn't cross itself, also not
-  when the kernel can't tell, and has more volume than the tool. Its edges may
-  lie at most 0.01 mm farther beside their faces than those of the tool, which
-  matters for imported tools, and never more than half of the gap. It has to
+  when the kernel can't tell, and has more volume than the tool. It has to
   hold points spread over all faces of the tool moved out by 0.9 of the gap,
   and at most a quarter of them moved out by 1.1 of the gap, not counting those
   the gap around another part of the tool covers, like the next winding of a
   spring. A tool that fails any of these can't grow. For a tool of flat faces
   the app then tries once more, with every new face cut by every other instead
   of only its neighbors, which is what closes a slot.
+- The corners of a grown tool may lie at most 0.01 mm farther beside their
+  faces than those of the tool, which matters for imported tools, and never
+  more than half of the gap. Where faces meet at a few degrees the kernel
+  places a corner less exactly. Such a corner is measured: its error may be a
+  tenth of the gap and at most 0.05 mm, and the corner itself and points along
+  each edge that ends there, inside its error, have to lie at least 0.99 of
+  the gap away from the tool. So the room is there, which is what a print
+  needs, but the corner isn't exact: it can lie too far out by up to that
+  error.
 - With Keep tools on, the boolean takes copies of the Tools, whose faces,
   edges and vertices are named as copies of the tool's
   (`NameTag::CombineTool`, the first parent the tool subshape's name), so
