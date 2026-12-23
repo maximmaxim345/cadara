@@ -13,6 +13,7 @@ pub mod hole;
 pub mod import;
 pub mod loft;
 pub mod move_body;
+mod numbered;
 pub mod open_chain;
 pub mod pattern;
 pub mod reference_image;

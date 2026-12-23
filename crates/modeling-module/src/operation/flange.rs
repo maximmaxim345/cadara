@@ -1,5 +1,6 @@
 //! Flange steps: walls bent up from the straight edges of a sheet.
 
+use super::numbered;
 use crate::topo::name::TopoRef;
 use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
@@ -63,51 +64,22 @@ impl Flange {
         self.inset[0] > 0.0 || self.inset[1] > 0.0
     }
 
-    /// Every edge that ever got a number with it, the picked ones too.
-    fn given(&self) -> Vec<(TopoRef, u32)> {
-        let mut given = self.twins.clone();
-        number(&mut given, &self.edges);
-        given
-    }
-
     /// The number of each edge among those of its name.
     #[must_use]
     pub fn numbers(&self) -> Vec<u32> {
-        let given = self.given();
-        let number = |edge| given.iter().find(|(other, _)| other == edge);
-        let numbers = self.edges.iter().filter_map(number);
-        numbers.map(|(_, number)| *number).collect()
-    }
-
-    /// Picks `edges` with the numbers of `given`, and numbers those that have none.
-    fn pick(&mut self, mut given: Vec<(TopoRef, u32)>, edges: Vec<TopoRef>) {
-        number(&mut given, &edges);
-        given.retain(|(edge, number)| *number > 0 || !edges.contains(edge));
-        (self.edges, self.twins) = (edges, given);
+        numbered::numbers(&self.edges, &self.twins)
     }
 
     /// Numbers the edges that share a name after they were set as a whole.
     pub(crate) fn number_edges(&mut self) {
-        self.pick(self.twins.clone(), self.edges.clone());
+        self.twins = numbered::twins(&self.edges, self.twins.clone());
     }
 
-    /// Puts `to` in place of the picked edge `from`. The same edge found again keeps its number, one of
-    /// another name or that has a number already counts as another pick.
+    /// Puts `to` in place of the picked edge `from`.
     pub(crate) fn replace_edge(&mut self, from: &TopoRef, to: &TopoRef) {
-        if !self.edges.contains(from) {
-            return;
+        if self.edges.contains(from) {
+            self.twins = numbered::replace(&mut self.edges, &self.twins, from, to);
         }
-        let mut given = self.given();
-        if from.name == to.name && given.iter().all(|(edge, _)| edge != to) {
-            for (edge, _) in given.iter_mut().filter(|(edge, _)| edge == from) {
-                edge.clone_from(to);
-            }
-        }
-        let mut edges = self.edges.clone();
-        for edge in edges.iter_mut().filter(|edge| *edge == from) {
-            edge.clone_from(to);
-        }
-        self.pick(given, edges);
     }
 
     /// How far the outside of a bend in a sheet of `thickness` reaches along each side from where the
@@ -116,19 +88,6 @@ impl Flange {
     #[allow(clippy::disallowed_methods)]
     pub fn bend_reach(&self, thickness: f64) -> f64 {
         (self.bend_radius + thickness) * (self.angle / 2.0).tan().min(1.0)
-    }
-}
-
-/// Gives each of `edges` that has no number in `given` the lowest one no edge of its name was given.
-fn number(given: &mut Vec<(TopoRef, u32)>, edges: &[TopoRef]) {
-    for edge in edges {
-        if given.iter().any(|(other, _)| other == edge) {
-            continue;
-        }
-        let of_name = given.iter().filter(|(other, _)| other.name == edge.name);
-        let taken: Vec<u32> = of_name.map(|(_, number)| *number).collect();
-        let free = (0..=u32::MAX).find(|number| !taken.contains(number));
-        given.push((edge.clone(), free.unwrap_or(u32::MAX)));
     }
 }
 
@@ -212,7 +171,10 @@ impl crate::operation::Operation for Flange {
 
     fn apply_change(&mut self, change: FlangeChange) {
         match change {
-            FlangeChange::SetEdges(edges) => self.pick(self.given(), edges),
+            FlangeChange::SetEdges(edges) => {
+                self.twins = numbered::twins(&edges, numbered::given(&self.edges, &self.twins));
+                self.edges = edges;
+            }
             FlangeChange::SetLength(v) => self.length = v,
             FlangeChange::SetAngle(v) => self.angle = v,
             FlangeChange::SetBendRadius(v) => self.bend_radius = v,
