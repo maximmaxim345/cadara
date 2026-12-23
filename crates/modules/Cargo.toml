@@ -16,6 +16,7 @@ project.workspace = true
 modeling-module.workspace = true
 assembly-module.workspace = true
 render-setup.workspace = true
+annotations.workspace = true
 model-cache.workspace = true
 
 [dev-dependencies]

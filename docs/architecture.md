@@ -47,6 +47,7 @@ the browser.
 | `computegraph` (+ `computegraph_macros`) | Cached DAG of typed nodes, background node outputs |
 | `assembly-module` | Assembly data: instances, joints, inline parts, the assembly build |
 | `render-setup` | A document's render setup: its named views, the camera they share with the user data (`SavedView`) and the `ViewKind` trait a kind writes and recalls its view state through |
+| `annotations` | A document's comments: threads pinned to a face, an edge, a placed part or the document, and the look-up of a pin in the finished model |
 | `model-cache` | Built models shared by tabs, thumbnails and export, background and worker builds |
 | `model-io` | STL and 3MF export of solids, Measure's quantities and the document a STEP file imports as, without a UI |
 | `storage` | The projects root and its project folders on disk and in the browser's IndexedDB: folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI |
@@ -78,6 +79,7 @@ flowchart TD
     cadara --> scene
     cadara --> modules
     cadara --> render-setup
+    cadara --> annotations
     cadara --> assembly-module
     cadara --> modeling-module
     cadara --> icara
@@ -146,6 +148,7 @@ flowchart TD
     modules --> assembly-module
     modules --> modeling-module
     modules --> render-setup
+    modules --> annotations
     modules --> project
     model-cache --> assembly-module
     model-cache --> modeling-module
@@ -173,6 +176,10 @@ flowchart TD
     viewport --> computegraph
     viewport --> project
     computegraph --> computegraph_macros
+    annotations --> modeling-module
+    annotations --> project
+    annotations --> module
+    annotations --> occara
     render-setup --> project
     render-setup --> module
     project --> module
@@ -569,10 +576,11 @@ saved and undone, `PersistentUserData` saved per user and never undone,
 other users), a UUID and a `version()`. A `DataSection` has an `Args` type
 and `apply(&mut self, args)`, documented as deterministic and infallible.
 Two modules make documents: `ModelingModule` (`crates/modeling-module/src/lib.rs`)
-and `AssemblyModule` (`crates/assembly-module/src/lib.rs`). Two hold data
-beside them: the branch list of `project` (`crates/project/src/branches.rs`)
-and the render setup of a document (`RenderSetupModule`,
-`crates/render-setup/src/lib.rs`), both at ids fixed by their purpose
+and `AssemblyModule` (`crates/assembly-module/src/lib.rs`). Three hold data
+beside them: the branch list of `project` (`crates/project/src/branches.rs`),
+the render setup of a document (`RenderSetupModule`,
+`crates/render-setup/src/lib.rs`) and its comments (`AnnotationsModule`,
+`crates/annotations/src/lib.rs`), all at ids fixed by their purpose
 (`crates/project/src/fixed.rs`).
 `modules::registry` (`crates/modules/src/lib.rs`) registers them, and the
 app, its web worker and the tests that need both modules call it. The
@@ -608,6 +616,19 @@ content and name as fields, and a delete competes with both. The data keeps
 what a deleted view held, so a choice in the review can bring it back.
 `kind_view` reads the views ever saved from the project's log, so what a
 recall copied into the user's data is stored as what it copies.
+
+**The comments.** `Annotations` (`crates/annotations/src/data.rs`) holds the
+threads of one document in its persistent data. Its first change creates it
+with `EnsureData`, and that entry and every change lie in the data's own
+scope, so no tab's Undo reaches a comment and none clears a Redo
+(`annotations::plan_change`). A pin stores a `TopoRef` and a point in the
+frame of its part, and `PartPins` (`crates/annotations/src/look_up.rs`)
+finds it in the model the cache holds, never saving the result. It refuses
+a name whose step is deleted or suppressed, which the names of a finished
+model alone would repair onto another step's face. `NameRegistry::repairs`
+gathers the candidates for lost names once per model. The model cache never
+reads the comments, so writing one builds nothing. Duplicating a document
+points the pins at the copy through `RemapReferences`.
 
 **The draft engine.** `module::draft::Draft<I>` (`crates/module/src/draft.rs`)
 is an item open in its dialog with its own undo: the item, where it comes
