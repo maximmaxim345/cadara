@@ -315,7 +315,13 @@ Rules:
 - A click on a Parameters row's value opens the row with the value
   selected, a double click on the row with the name selected, and Tab from
   the name selects the value, so typing replaces it.
+- Enter in the name moves on to the value while the value can't be saved
+  yet, as in a new row, and else saves the row. Enter in the value saves it.
 - A new row's fields read Name and Value.
+- What more typing can mend (no value yet, a name that is a unit or taken
+  so far) shows under the row in red only once Enter or a press outside it
+  tried to save it, and goes away with the next key. Every other error
+  shows while typing.
 - A plain number shows the unit the inputs reading it take, directly or
   through other parameters (mm when nothing reads it, none when they
   disagree or take a count).
