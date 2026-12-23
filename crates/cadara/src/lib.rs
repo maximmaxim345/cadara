@@ -29,6 +29,7 @@ mod native_pinch;
 #[cfg(target_os = "macos")]
 mod native_quit;
 mod place_drop;
+mod project_import;
 mod project_io;
 mod recent;
 mod refresh;
@@ -100,6 +101,9 @@ struct App {
     tab_strip: tabs::TabStrip,
     /// STEP files being read for their import, oldest first.
     step_reads: Vec<step_import::StepRead>,
+    /// `.cadara` archives being read for their import, oldest first.
+    #[cfg(not(target_arch = "wasm32"))]
+    archive_reads: Vec<project_import::ArchiveRead>,
     /// Files read for an Assembly that still builds.
     step_placings: Vec<step_import::StepPlacing>,
     /// Files read that wait for the user to say how to import them.
@@ -166,6 +170,8 @@ enum Message {
     StopBuild,
     /// Stops reading a STEP file, which is then not imported.
     StopStepRead(uuid::Uuid),
+    #[cfg(not(target_arch = "wasm32"))]
+    CancelArchiveRead(uuid::Uuid),
     StepImport(step_dialog::StepImportMessage),
     /// The header of the document tab on screen got this size.
     HeaderResized(iced::Size),
@@ -308,6 +314,8 @@ impl App {
             active_doc: None,
             tab_strip: tabs::TabStrip::default(),
             step_reads: Vec::new(),
+            #[cfg(not(target_arch = "wasm32"))]
+            archive_reads: Vec::new(),
             step_placings: Vec::new(),
             step_imports: Vec::new(),
             step_asked: None,
@@ -388,6 +396,8 @@ impl App {
             Message::Poll | Message::ViewportChanged | Message::ModelLanded => {}
             Message::StopBuild => self.stop_build(),
             Message::StopStepRead(id) => self.stop_step_read(id),
+            #[cfg(not(target_arch = "wasm32"))]
+            Message::CancelArchiveRead(id) => self.cancel_archive_read(id),
             Message::StepImport(message) => self.update_step_import(message),
             Message::Touched => icara::density::set_touched(true),
             Message::TogglePanels => self.show_panels(!self.panels_shown()),

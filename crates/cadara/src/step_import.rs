@@ -439,6 +439,13 @@ impl App {
                     vec![answer("Stop", Message::StopStepRead(read.id))],
                 )
             });
+        #[cfg(target_arch = "wasm32")]
+        let unpacking = std::iter::empty();
+        #[cfg(not(target_arch = "wasm32"))]
+        let unpacking = self.slow_archive_reads().into_iter().map(|(id, name)| {
+            let cancel = answer("Cancel", Message::CancelArchiveRead(id));
+            notice(format!("Reading {name}"), vec![cancel])
+        });
         let shown = self.shown_step_import().map(|import| import.id);
         let waiting = self
             .step_imports
@@ -461,7 +468,8 @@ impl App {
                     ],
                 )
             });
-        let notices: Vec<iced::Element<'_, Message>> = reading.chain(waiting).collect();
+        let notices: Vec<iced::Element<'_, Message>> =
+            reading.chain(unpacking).chain(waiting).collect();
         (!notices.is_empty()).then(|| {
             iced::widget::column(notices)
                 .spacing(8)

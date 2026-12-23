@@ -512,10 +512,7 @@ impl App {
                 } else if let Some(file) = name.strip_prefix("replaceassembly:") {
                     self.debug_replace_file(std::path::Path::new(file));
                 } else if let Some(file) = name.strip_prefix("importproject:") {
-                    match std::fs::read(file) {
-                        Ok(bytes) => self.import_project_bytes(std::path::Path::new(file), &bytes),
-                        Err(e) => log::error!("debug importproject: {e}"),
-                    }
+                    self.read_archive(file.into());
                 } else if let Some(text) = name.strip_prefix("kbtype:") {
                     debug_driver::DebugKeyboard::type_text(text.replace('_', " "));
                 } else if name == "kbdismiss" {

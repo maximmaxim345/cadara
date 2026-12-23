@@ -1506,6 +1506,12 @@ impl ShellHarness {
         self.frame();
     }
 
+    /// Imports the `.cadara` archive `file` as a new project, without the picker.
+    pub fn import_archive(&mut self, file: &std::path::Path) {
+        self.app.read_archive(file.to_path_buf());
+        self.frame();
+    }
+
     /// Opens `data` of the project of the tab on screen in its own tab, or shows that tab.
     ///
     /// # Panics
