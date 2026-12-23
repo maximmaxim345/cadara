@@ -67,7 +67,8 @@ the rest.
 | Swipe with two fingers on a touchpad | Pans |
 | Double click a view | Opens its dialog |
 | Double click paper, F | Fits the sheet |
-| B, S | Base view, Side view |
+| B | Base view |
+| S, Space | The tool search, as in every document |
 | Delete, Backspace | Deletes the selected view |
 | Esc | Drops a drag, closes the menu or the dialog, clears the selection |
 | Tap with two fingers | Undo, with a notice naming what it undid or "Nothing to undo" |
