@@ -6,6 +6,7 @@ use crate::operation::sketch::{BoundaryEdge, SketchRegion};
 use crate::step_error::{ProfileError, ProfileFeature};
 use crate::topo::name::{CapSide, CurveFragmentKey, NameTag, RegionKey, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
+use occara::closed_loft::ClosedLoft;
 use occara::pipe_shell::PipeShell;
 use occara::shape::{Edge, Face, LoftError, LoftSection, Shape, ShapeHistory, Vertex, Wire};
 use uuid::Uuid;
@@ -56,6 +57,20 @@ impl WalkState<'_> {
         }))
     }
 
+    /// Whether all `sketches` lie on one plane.
+    fn on_one_plane(&self, sketches: &[Uuid]) -> bool {
+        let mut frames = sketches
+            .iter()
+            .filter_map(|sketch| Some(&self.sketch_outputs.get(sketch)?.frame));
+        let Some(first) = frames.next() else {
+            return true;
+        };
+        frames.all(|frame| {
+            frame.normal.cross(&first.normal).norm() < 1e-9
+                && (frame.origin - first.origin).dot(&first.normal).abs() < 1e-7
+        })
+    }
+
     /// The solid through `sections` with the names of its faces and tips, `regions` being those of them that are regions.
     fn skin(
         &self,
@@ -64,6 +79,16 @@ impl WalkState<'_> {
         sections: &[Section],
         regions: &[&SketchRegion],
     ) -> Result<(Shape, NameRegistry), ProfileError> {
+        let points = || sections.iter().filter_map(Section::point);
+        if l.closed && points().next().is_some() {
+            return Err(ProfileError::LoftClosedPoint);
+        }
+        if l.closed && l.centerline.curves.is_empty() {
+            if self.on_one_plane(&l.sections) {
+                return Err(ProfileError::NoVolume(ProfileFeature::Loft));
+            }
+            return ring(step, regions);
+        }
         if l.centerline.curves.is_empty() {
             let (loft, solid) = through(sections).map_err(|_| ProfileError::LoftSections)?;
             let names = if regions.len() == sections.len() {
@@ -82,7 +107,6 @@ impl WalkState<'_> {
             };
             return Ok((solid, names));
         }
-        let points = || sections.iter().filter_map(Section::point);
         if regions.len() > 1 && points().next().is_some() {
             return Err(ProfileError::LoftPointRegions);
         }
@@ -90,6 +114,9 @@ impl WalkState<'_> {
             ChainError::Missing => ProfileError::MissingCenterline,
             ChainError::Wire => ProfileError::CenterlineWire,
         })?;
+        if l.closed && !Shape::from_wire(&spine).is_closed() {
+            return Err(ProfileError::LoftClosedCenterlineOpen);
+        }
         // The points moved level with the end of the centerline, where the kernel ends the solid.
         let tips = sections
             .iter()
@@ -116,8 +143,8 @@ impl WalkState<'_> {
     }
 
     pub(super) fn apply_loft(&mut self, step: Uuid, l: &Loft) {
-        // A loft still missing its second section builds nothing.
-        if l.sections.len() < 2 {
+        // A loft still missing its second section, or a closed one its third, builds nothing.
+        if l.sections.len() < 2 || l.closes_too_few() {
             return;
         }
         let mut sections: Vec<Section> = Vec::new();
@@ -188,6 +215,26 @@ fn through(sections: &[Section]) -> Result<(occara::shape::Loft, Shape), LoftErr
         .ensure_wire_compatibility(true);
     let solid = loft.build()?;
     Ok((loft, solid))
+}
+
+/// The ring through `regions` with the names of its sides, which are those of the open loft where the regions have as many corners.
+fn ring(step: Uuid, regions: &[&SketchRegion]) -> Result<(Shape, NameRegistry), ProfileError> {
+    let outlines: Vec<_> = regions.iter().map(|region| &region.outer).collect();
+    let loft = ClosedLoft::through(&outlines).map_err(|_| ProfileError::LoftSections)?;
+    let solid = loft.shape();
+    // The kernel's checks can crash on a solid without volume.
+    if solid.volume() <= flat_volume(regions) || !solid.is_valid() {
+        return Err(ProfileError::LoftClosedBroken);
+    }
+    match solid.crosses_itself() {
+        Some(false) => {}
+        Some(true) => return Err(ProfileError::LoftClosedBroken),
+        None => return Err(ProfileError::LoftClosedUnchecked),
+    }
+    let swept = grown(regions[0], |edge| loft.generated(edge));
+    let mut names = NameRegistry::default();
+    insert_told_apart(&mut names, &grown_sides(step, regions[0], &swept, true));
+    Ok((solid, names))
 }
 
 fn grown(first: &SketchRegion, generated: impl Fn(&Shape) -> Vec<Shape>) -> Grown {

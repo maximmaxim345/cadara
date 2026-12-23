@@ -428,6 +428,7 @@ fn changes_to_reproduce_every_changed_field() {
                     curves: vec![Uuid::from_u128(10)],
                 },
                 points: Vec::new(),
+                closed: true,
             }),
         ),
         (

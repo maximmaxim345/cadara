@@ -978,6 +978,7 @@ fn a_sketch_without_a_region_makes_no_point_on_its_own() {
         &mut pd,
         &Loft {
             points: Vec::new(),
+            closed: false,
             ..loft(&[BASE, TIP])
         },
     );

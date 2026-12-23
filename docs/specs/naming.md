@@ -477,6 +477,18 @@ no section at whose corners its side faces could be found.
   point, changing the profile and adding a corner to it.
 - Tests: `tests/loft_to_point.rs`.
 
+## 17. A closed loft
+
+A closed loft (`sweep-loft.md`) has no caps. Its sides are
+`LoftSide { section: 0, boundary }` after the fragments of the first section
+they run through, by the history of the build. That is the name they have in
+the open loft while every section has as many corners, so closing or opening
+a loft keeps the picks on its sides. Where another section cuts a fragment,
+its faces share the name and are told apart by their order along it.
+
+- User sees: a fillet on an edge along the ring survives a move of a section.
+- Tests: `tests/closed_loft.rs`.
+
 ## Tests
 
 Sections 1 to 5, in `tests/pickable_names.rs` with one shared

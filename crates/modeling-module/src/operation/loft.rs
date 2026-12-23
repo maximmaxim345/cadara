@@ -20,6 +20,9 @@ pub struct Loft {
     /// The sections that are a point instead of a region, empty for none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub points: Vec<LoftPoint>,
+    /// Runs on from the last section to the first and makes a ring without ends.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub closed: bool,
 }
 
 /// A sketch point the loft runs into, as its first or last section.
@@ -39,6 +42,12 @@ impl Loft {
             .map(|p| p.point)
     }
 
+    /// Whether it is to close around fewer than the three sections a ring needs.
+    #[must_use]
+    pub const fn closes_too_few(&self) -> bool {
+        self.closed && self.centerline.curves.is_empty() && self.sections.len() < 3
+    }
+
     /// How many of the sections are regions.
     #[must_use]
     pub fn region_count(&self) -> usize {
@@ -56,6 +65,7 @@ pub enum LoftChange {
     SetCenterline(CurveChain),
     SetOwnsFaces(bool),
     SetPoints(Vec<LoftPoint>),
+    SetClosed(bool),
 }
 
 impl crate::operation::Operation for Loft {
@@ -68,6 +78,7 @@ impl crate::operation::Operation for Loft {
             LoftChange::SetCenterline(c) => self.centerline = c,
             LoftChange::SetOwnsFaces(owns) => self.owns_faces = owns,
             LoftChange::SetPoints(p) => self.points = p,
+            LoftChange::SetClosed(closed) => self.closed = closed,
         }
     }
 
@@ -88,6 +99,9 @@ impl crate::operation::Operation for Loft {
         if self.points != target.points {
             changes.push(LoftChange::SetPoints(target.points.clone()));
         }
+        if self.closed != target.closed {
+            changes.push(LoftChange::SetClosed(target.closed));
+        }
         changes
     }
 }
@@ -99,6 +113,8 @@ impl LoftChange {
             Self::SetSections(_) | Self::SetPoints(_) => "Set sections",
             Self::SetMode(_) | Self::SetOwnsFaces(_) => "Set mode",
             Self::SetCenterline(_) => "Set centerline",
+            Self::SetClosed(true) => "Close loft",
+            Self::SetClosed(false) => "Open loft",
         }
     }
 }

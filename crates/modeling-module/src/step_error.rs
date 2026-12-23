@@ -330,6 +330,14 @@ pub enum ProfileError {
     LoftPointBetween,
     #[error("A loft needs a region. Pick a region for one of its sections.")]
     LoftPointsOnly,
+    #[error("A loft that ends at a point can't close. Take the point out, or clear Closed.")]
+    LoftClosedPoint,
+    #[error("A closed loft needs a closed centerline. Pick one, leave it out, or clear Closed.")]
+    LoftClosedCenterlineOpen,
+    #[error("The closed loft comes out broken. Pick the sections in their order around the ring, or use sections that are more alike.")]
+    LoftClosedBroken,
+    #[error("Whether the closed loft crosses itself could not be told. Move a section a little, or use sections that are more alike.")]
+    LoftClosedUnchecked,
     #[error("The sketch or a curve of the centerline was deleted. Pick the centerline again.")]
     MissingCenterline,
     #[error("The centerline curves don't join end to end. Pick curves that form one chain.")]
