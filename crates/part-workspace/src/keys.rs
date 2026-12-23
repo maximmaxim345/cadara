@@ -32,11 +32,13 @@ impl PartWorkspace {
         let polygon_open = Self::polygon_draft(&cx.read()).is_some();
         let fillet_open = Self::fillet_draft(&cx.read()).is_some();
         match message {
-            // The delete confirms are modal: Esc cancels, other keys wait, and Enter confirms a step's.
+            // The delete confirms are modal: Esc cancels, Enter confirms, other keys wait.
             Message::Confirm if self.confirm_delete_step.is_some() => {
                 Some(self.update_tree(cx, &StepMessage::ConfirmDeleteStep))
             }
-            Message::Confirm if confirming_delete => Some(iced::Task::none()),
+            Message::Confirm if confirming_delete => {
+                Some(self.update_parameters(cx, parameters::ParamMessage::ConfirmDelete))
+            }
             Message::Confirm | Message::Step(StepMessage::AcceptStep) if polygon_open => {
                 self.update_sketch_polygon(cx, PolygonMessage::Accept);
                 Some(iced::Task::none())
