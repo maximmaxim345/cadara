@@ -327,7 +327,7 @@ impl Picture {
     #[must_use]
     pub fn of(lines: &[ViewLine], factor: f64, hidden: bool) -> Self {
         Self {
-            strokes: strokes(view(lines, factor, [0.0; 2], hidden)),
+            strokes: strokes(view(lines, factor, [0.0; 2], hidden).map(|(_, line)| line)),
             size: seen(lines).size().map(|side| side * factor),
         }
     }

@@ -1,9 +1,10 @@
 //! Sheets as pages, and pages as PDF and DXF files.
 
 use drawing_module::{
-    Drawing, DrawingTransaction, Paper, ProjectionAngle, Scale, Sheet, SheetChange, TitleField,
+    Drawing, DrawingTransaction, Note, Paper, ProjectionAngle, Scale, Sheet, SheetChange,
+    TitleField,
 };
-use model_io::page::{pdf, Line, Page, Pen, TextAs};
+use model_io::page::{pdf, Line, Page, Pen, Text, TextAs};
 use model_io::{font, sheet};
 use module::DataSection;
 use std::io::Read;
@@ -20,6 +21,11 @@ fn edge(curve: Curve2, hidden: bool) -> ViewLine {
             item: Item::Edge(0),
         },
     }
+}
+
+/// `lines` as they lie on a sheet with the middle of their view at 100, 80.
+fn placed(lines: &[ViewLine], factor: f64, hidden: bool) -> impl Iterator<Item = Line> + '_ {
+    sheet::view(lines, factor, [100.0, 80.0], hidden).map(|(_, line)| line)
 }
 
 /// A drawing of one sheet of `paper`, its long side level.
@@ -156,8 +162,7 @@ fn an_edge_of_100_mm_at_1_to_2_is_50_mm_in_the_pdf() {
     let drawing = drawing(Paper::A4, &[]);
     let mut page = sheet::blank(&drawing.sheets()[0]);
     let half = Scale::new(1, 2).unwrap().factor();
-    page.lines
-        .extend(sheet::view(&lines, half, [100.0, 80.0], false));
+    page.lines.extend(placed(&lines, half, false));
     let file = pdf(&[page], "Bracket").unwrap();
 
     let text = String::from_utf8_lossy(&file).into_owned();
@@ -185,8 +190,7 @@ fn pens_are_as_wide_as_the_paper_asks_for() {
     ] {
         let drawing = drawing(paper, &[]);
         let mut page = sheet::blank(&drawing.sheets()[0]);
-        page.lines
-            .extend(sheet::view(&lines, 1.0, [100.0, 80.0], true));
+        page.lines.extend(placed(&lines, 1.0, true));
         let operators = operators(&pdf(std::slice::from_ref(&page), "Bracket").unwrap());
         let widths: Vec<_> = operators
             .iter()
@@ -241,8 +245,7 @@ fn a_circle_in_the_pdf_is_round_and_closed() {
     // The middle of a view is that of its box, which is exact for straight lines.
     let across = edge(Curve2::Line([[-50.0, -50.0], [50.0, 50.0]]), false);
     let lines = [edge(circle, false), across];
-    page.lines
-        .extend(sheet::view(&lines, 1.0, [100.0, 80.0], false));
+    page.lines.extend(placed(&lines, 1.0, false));
     let operators = operators(&pdf(&[page], "Bracket").unwrap());
     for at in drawn_points(&operators) {
         let radius = (at[0] - 100.0).hypot(at[1] - 80.0);
@@ -441,8 +444,7 @@ fn the_projection_symbol_has_its_circles_where_the_view_from_the_left_lies() {
 fn a_line_that_lies_nowhere_makes_no_file() {
     let lost = edge(Curve2::Line([[0.0, 0.0], [f64::NAN, 1.0]]), false);
     let mut page = sheet::blank(&drawing(Paper::A4, &[]).sheets()[0]);
-    page.lines
-        .extend(sheet::view(&[lost], 1.0, [100.0, 80.0], false));
+    page.lines.extend(placed(&[lost], 1.0, false));
     assert!(pdf(std::slice::from_ref(&page), "Bracket").is_err());
     assert!(page.dxf(TextAs::Text).is_err());
 }
@@ -476,4 +478,90 @@ fn only_a_view_with_another_scale_says_it_below() {
     let width = font::width("1:5", text.height);
     assert!((text.at[0] + width / 2.0).abs() < 1e-9, "in the middle");
     assert!(text.at[1] + text.height < -20.0, "clear of the view");
+}
+
+#[test]
+fn arrows_and_turned_numbers_reach_both_files() {
+    let mut page = sheet::blank(&drawing(Paper::A4, &[]).sheets()[0]);
+    page.arrows.push([[50.0, 60.0], [53.0, 60.5], [53.0, 59.5]]);
+    let number = Text::new([80.0, 70.0], 3.5, "Ø6");
+    let turn = std::f64::consts::FRAC_PI_2;
+    page.texts.push(number.turned(turn, Pen::Dimension));
+
+    let file = pdf(std::slice::from_ref(&page), "Bracket").unwrap();
+    assert_eq!(searched(&file), ["Ø6"]);
+    let operators = operators(&file);
+    let filled = operators.iter().position(|line| line == "f").unwrap();
+    let corners: Vec<_> = operators[filled - 3..filled]
+        .iter()
+        .map(|line| numbers(line))
+        .collect();
+    assert_eq!(corners, [[50.0, 60.0], [53.0, 60.5], [53.0, 59.5]]);
+    let placed = operators.iter().find(|line| line.ends_with(" Tm")).unwrap();
+    for (found, expected) in numbers(placed)
+        .iter()
+        .zip([0.0, 1.0, -1.0, 0.0, 80.0, 70.0])
+    {
+        assert!((found - expected).abs() < 1e-6, "{placed}");
+    }
+
+    let file = page.dxf(TextAs::Text).unwrap();
+    assert_eq!(file.matches("\nSOLID\n").count(), 1);
+    let text = file.split("\nTEXT\n").last().unwrap();
+    assert!(text.contains("\\U+00D86"), "{text}");
+    assert!(text.contains("\n 50\n90"), "{text}");
+    page.arrows[0][1][0] = f64::NAN;
+    assert!(pdf(std::slice::from_ref(&page), "Bracket").is_err());
+    assert!(page.dxf(TextAs::Text).is_err());
+}
+
+#[test]
+fn whole_circles_get_a_center_mark_and_rounded_corners_none() {
+    let arc = |center: [f64; 2], radius: f64, sweep: f64, hidden: bool| {
+        let curve = Curve2::Arc {
+            center,
+            radius,
+            start: 0.0,
+            sweep,
+        };
+        edge(curve, hidden)
+    };
+    let whole = std::f64::consts::TAU;
+    let lines = [
+        edge(Curve2::Line([[-50.0, -40.0], [50.0, 40.0]]), false),
+        // A hole with a wider one around it, in two halves.
+        arc([10.0, 0.0], 5.0, whole, false),
+        arc([10.0, 0.0], 8.0, whole / 2.0, false),
+        arc([10.0, 0.0], 8.0, whole / 2.0, false),
+        arc([40.0, 30.0], 10.0, whole / 4.0, false),
+        arc([-30.0, 0.0], 2.0, whole, true),
+    ];
+    let marks = |hidden| {
+        let marks = sheet::centers(&lines, 0.5, [100.0, 80.0], hidden);
+        assert!(marks.iter().all(|line| line.pen == Pen::Center));
+        marks
+    };
+    let reach = |marks: &[Line]| {
+        let points = marks.iter().flat_map(|line| line.curve.points(0.1));
+        points.map(|[x, _]| x).fold(f64::NEG_INFINITY, f64::max)
+    };
+    let shown = marks(false);
+    assert_eq!(shown.len(), 6, "a cross and four lines");
+    // The outer circle has a radius of 4 mm on paper around 105, and its mark passes it by 2.
+    assert!((reach(&shown) - 111.0).abs() < 1e-9);
+    assert_eq!(marks(true).len(), 8, "a small circle gets one cross");
+}
+
+#[test]
+fn the_lines_of_a_note_stand_below_each_other() {
+    let note = Note {
+        id: uuid::Uuid::from_u128(1),
+        at: [0.0, 0.0].map(|at| at.try_into().unwrap()),
+        text: "Deburr all edges\n\nPart is symmetric".into(),
+    };
+    let texts = sheet::note(&note, [20.0, 100.0]);
+    let words: Vec<_> = texts.iter().map(Text::words).collect();
+    assert_eq!(words, ["Deburr all edges", "Part is symmetric"]);
+    assert_eq!(texts[0].at, [20.0, 100.0]);
+    assert_eq!(texts[1].at, [20.0, 88.0], "the empty line keeps its room");
 }

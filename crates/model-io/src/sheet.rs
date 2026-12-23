@@ -1,10 +1,11 @@
-//! What stands on a sheet of a drawing: its border, its title block and the lines of its views
-//! (`docs/specs/drawings.md`).
+//! What stands on a sheet of a drawing: its border, its title block, the lines of its views and its
+//! notes (`docs/specs/drawings.md`).
 
+use crate::dimension::HEIGHT;
 use crate::font;
 use crate::page::{plain, Line, Page, Pen, Text};
 use drawing_module::{
-    Area, Drawing, LengthUnit, Paper, ProjectionAngle, Scale, Sheet, TITLE_BLOCK,
+    Area, Drawing, LengthUnit, Note, Paper, ProjectionAngle, Scale, Sheet, TITLE_BLOCK,
 };
 use view_lines::{Curve2, LineKind, ViewLine};
 
@@ -21,6 +22,10 @@ const TITLES: [f64; 2] = [5.0, 3.5];
 const SCALE_GAP: f64 = 2.5;
 /// Millimeters between the lines of a title in two.
 const LEADING: f64 = 5.5;
+/// Circles whose middles and radii are closer than this, in millimeters, are the same.
+const SAME_CIRCLE: f64 = 1e-3;
+/// Millimeters between the lines of a note.
+const NOTE_LEADING: f64 = 6.0;
 /// The smallest text that prints well.
 const SMALLEST: f64 = 1.8;
 
@@ -88,13 +93,13 @@ pub fn blank(sheet: &Sheet) -> Page {
 }
 
 /// The view of `lines` drawn with its middle `at` and `factor` millimeters of paper for one of the
-/// model, with its hidden lines when `hidden`.
+/// model, each with the line it draws, with its hidden lines when `hidden`.
 pub fn view(
     lines: &[ViewLine],
     factor: f64,
     at: [f64; 2],
     hidden: bool,
-) -> impl Iterator<Item = Line> + '_ {
+) -> impl Iterator<Item = (&ViewLine, Line)> {
     let middle = seen(lines).middle();
     let place = move |point: [f64; 2]| {
         [0, 1].map(|axis| (point[axis] - middle[axis]).mul_add(factor, at[axis]))
@@ -131,8 +136,101 @@ pub fn view(
                 sweep,
             },
         };
-        Some(Line { pen, curve })
+        Some((line, Line { pen, curve }))
     })
+}
+
+/// Marks in the middles of the circles `lines` show face on, placed like [`view`] does. Of circles
+/// around one middle the largest gets the mark.
+#[must_use]
+pub fn centers(lines: &[ViewLine], factor: f64, at: [f64; 2], hidden: bool) -> Vec<Line> {
+    /// A circle, how much of it there is and whether any of that is drawn.
+    type Seen = ([f64; 2], f64, f64, bool);
+    let mut circles: Vec<Seen> = Vec::new();
+    for line in lines.iter().filter(|line| line.kind != LineKind::Smooth) {
+        let Curve2::Arc {
+            center,
+            radius,
+            sweep,
+            ..
+        } = line.curve
+        else {
+            continue;
+        };
+        let drawn = pen(line, hidden).is_some();
+        let same = |known: &&mut Seen| {
+            let apart = (known.0[0] - center[0]).hypot(known.0[1] - center[1]);
+            apart < SAME_CIRCLE && (known.1 - radius).abs() < SAME_CIRCLE
+        };
+        match circles.iter_mut().find(same) {
+            Some(known) => {
+                known.2 += sweep.abs();
+                known.3 |= drawn;
+            }
+            None => circles.push((center, radius, sweep.abs(), drawn)),
+        }
+    }
+    circles.retain(|(_, _, sweep, drawn)| *drawn && *sweep > std::f64::consts::TAU - 1e-3);
+    circles.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let mut marked: Vec<[f64; 2]> = Vec::new();
+    let middle = seen(lines).middle();
+    let mut marks = Vec::new();
+    for (center, radius, ..) in circles {
+        let near =
+            |other: &[f64; 2]| (other[0] - center[0]).hypot(other[1] - center[1]) < SAME_CIRCLE;
+        if marked.iter().any(near) {
+            continue;
+        }
+        marked.push(center);
+        let place = [0, 1].map(|axis| (center[axis] - middle[axis]).mul_add(factor, at[axis]));
+        marks.extend(center_mark(place, radius * factor));
+    }
+    marks
+}
+
+/// A cross in the middle of a circle of `radius` with a line past the circle on every side, or one
+/// large cross where there is no room for that.
+fn center_mark(at: [f64; 2], radius: f64) -> impl Iterator<Item = Line> {
+    const CROSS: f64 = 1.5;
+    const SPACE: f64 = 1.0;
+    const PAST: f64 = 2.0;
+    let end = radius + PAST;
+    let pieces = if radius > 2.0f64.mul_add(SPACE, CROSS) {
+        vec![
+            [-CROSS, CROSS],
+            [CROSS + SPACE, end],
+            [-CROSS - SPACE, -end],
+        ]
+    } else {
+        vec![[-end, end]]
+    };
+    [0, 1].into_iter().flat_map(move |axis| {
+        let line = move |ends: [f64; 2]| {
+            let ends = ends.map(|along| {
+                let mut place = at;
+                place[axis] += along;
+                place
+            });
+            Line {
+                pen: Pen::Center,
+                curve: Curve2::Line(ends),
+            }
+        };
+        pieces.clone().into_iter().map(line)
+    })
+}
+
+/// The lines of `note` as they stand on the sheet when it starts `at` a place.
+#[must_use]
+pub fn note(note: &Note, at: [f64; 2]) -> Vec<Text> {
+    (note.text.lines())
+        .scan(at[1], |y, words| {
+            let text = Text::new([at[0], *y], HEIGHT, words);
+            *y -= NOTE_LEADING;
+            Some(text)
+        })
+        .filter(|text| !text.words().is_empty())
+        .collect()
 }
 
 /// The scale `own` of a view of `size` whose middle is the origin, written below it as ISO 5455 has

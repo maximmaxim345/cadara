@@ -391,12 +391,8 @@ fn page_of(
             continue;
         };
         let scale = drawing.scale_of(id).unwrap_or(sheet.scale);
-        (page.lines).extend(model_io::sheet::view(
-            lines,
-            scale.factor(),
-            at,
-            view.hidden,
-        ));
+        let drawn = model_io::sheet::view(lines, scale.factor(), at, view.hidden);
+        page.lines.extend(drawn.map(|(_, line)| line));
         let below = scale_below(scale, sheet.scale, size_of(view));
         page.texts.extend(below.map(|text| text.moved(at)));
     }
