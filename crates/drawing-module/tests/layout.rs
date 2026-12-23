@@ -4,7 +4,8 @@ mod common;
 
 use common::{data_id, finite, front, sheet, side};
 use drawing_module::{
-    Direction, Drawing, DrawingTransaction, ProjectionAngle, Seen, Side, ViewChange,
+    Direction, Drawing, DrawingTransaction, Finite, Paper, ProjectionAngle, Scale, Seen, Sheet,
+    Side, ViewChange,
 };
 use module::DataSection;
 use uuid::Uuid;
@@ -154,4 +155,36 @@ fn sides_follow_the_view_they_belong_to() {
     for ((id, at), (_, moved)) in before.into_iter().zip(places(&drawing)) {
         assert_eq!(moved, [at[0] + 7.0, at[1] - 3.0], "{id}");
     }
+}
+
+#[test]
+fn the_title_block_lies_in_the_lower_right_corner_of_every_paper() {
+    let own = |width: f64, height: f64| Paper::Custom {
+        width: Finite::try_from(width).unwrap(),
+        height: Finite::try_from(height).unwrap(),
+    };
+    let papers = [
+        Paper::A4,
+        Paper::A0,
+        Paper::AnsiA,
+        own(60.0, 25.0),
+        own(900.0, 20.0),
+    ];
+    for paper in papers {
+        for landscape in [false, true] {
+            let mut sheet = Sheet::new("Sheet 1", paper, Scale::FULL);
+            sheet.landscape = landscape;
+            let (border, block, room) = (sheet.border(), sheet.title_block(), sheet.room());
+            assert_eq!(block.high[0].to_bits(), border.high[0].to_bits());
+            assert_eq!(block.low[1].to_bits(), border.low[1].to_bits());
+            assert!(border.grown(1e-9).holds(&block), "{paper:?} {landscape}");
+            assert!(border.holds(&room) && !room.overlaps(&block));
+            assert!(room.size().iter().all(|side| *side > 0.0), "{room:?}");
+        }
+    }
+    let mut sheet = Sheet::new("Sheet 1", Paper::A4, Scale::FULL);
+    sheet.landscape = true;
+    let border = sheet.border();
+    assert_eq!((border.low, border.high), ([20.0, 10.0], [287.0, 200.0]));
+    assert_eq!(sheet.title_block().size(), [180.0, 22.0]);
 }

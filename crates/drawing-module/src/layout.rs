@@ -1,8 +1,105 @@
-//! What each view of a sheet looks at, and where it lies.
+//! What each view of a sheet looks at, where it lies, and which part of the paper is taken.
 
-use crate::{Direction, Drawing, ProjectionAngle, Shows, Side, View};
+use crate::{Direction, Drawing, ProjectionAngle, Sheet, Shows, Side, View};
 use project::DataId;
 use uuid::Uuid;
+
+/// Millimeters of paper between the left edge of a sheet, where it is bound, and its border.
+const BINDING: f64 = 20.0;
+/// Millimeters of paper between the other edges of a sheet and its border.
+const MARGIN: f64 = 10.0;
+/// Width and height of the title block where the border has room for it, the width of ISO 7200.
+pub const TITLE_BLOCK: [f64; 2] = [180.0, 22.0];
+
+/// A rectangle on a sheet.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Area {
+    /// The lower left corner.
+    pub low: [f64; 2],
+    /// The upper right corner.
+    pub high: [f64; 2],
+}
+
+impl Area {
+    #[must_use]
+    pub fn around(middle: [f64; 2], size: [f64; 2]) -> Self {
+        let corner = |way: f64| [0, 1].map(|axis| way.mul_add(size[axis] / 2.0, middle[axis]));
+        Self {
+            low: corner(-1.0),
+            high: corner(1.0),
+        }
+    }
+
+    #[must_use]
+    pub fn size(&self) -> [f64; 2] {
+        [0, 1].map(|axis| self.high[axis] - self.low[axis])
+    }
+
+    #[must_use]
+    pub fn middle(&self) -> [f64; 2] {
+        [0, 1].map(|axis| self.low[axis].midpoint(self.high[axis]))
+    }
+
+    /// The area `by` further out on every side.
+    #[must_use]
+    pub fn grown(&self, by: f64) -> Self {
+        Self {
+            low: self.low.map(|at| at - by),
+            high: self.high.map(|at| at + by),
+        }
+    }
+
+    #[must_use]
+    pub fn holds(&self, other: &Self) -> bool {
+        (0..2).all(|axis| self.low[axis] <= other.low[axis] && other.high[axis] <= self.high[axis])
+    }
+
+    /// Whether the two share more than an edge.
+    #[must_use]
+    pub fn overlaps(&self, other: &Self) -> bool {
+        // Room for rounding, so two that touch are clear of each other.
+        (0..2).all(|axis| {
+            self.low[axis].max(other.low[axis]) + 1e-6 < self.high[axis].min(other.high[axis])
+        })
+    }
+}
+
+impl Sheet {
+    /// What the border goes around, after ISO 5457. On paper too small for its margins they shrink.
+    #[must_use]
+    pub fn border(&self) -> Area {
+        let size = self.size();
+        let margin = |wanted: f64, axis: usize| wanted.min(size[axis] / 4.0);
+        Area {
+            low: [margin(BINDING, 0), margin(MARGIN, 1)],
+            high: [0, 1].map(|axis| size[axis] - margin(MARGIN, axis)),
+        }
+    }
+
+    /// The title block, in the lower right corner of the border. One wider than the border or
+    /// higher than half of it is smaller as a whole.
+    #[must_use]
+    pub fn title_block(&self) -> Area {
+        let border = self.border();
+        let [wide, high] = border.size();
+        let shrunk = (wide / TITLE_BLOCK[0])
+            .min(high / 2.0 / TITLE_BLOCK[1])
+            .min(1.0);
+        let [width, height] = TITLE_BLOCK.map(|side| side * shrunk);
+        Area {
+            low: [border.high[0] - width, border.low[1]],
+            high: [border.high[0], border.low[1] + height],
+        }
+    }
+
+    /// The border above the title block, which views have to themselves.
+    #[must_use]
+    pub fn room(&self) -> Area {
+        let mut room = self.border();
+        room.low[1] = self.title_block().high[1].min(room.high[1]);
+        room
+    }
+}
 
 /// How a view turns the model it shows, with its side views worked out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
