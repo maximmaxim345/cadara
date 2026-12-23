@@ -1,7 +1,7 @@
 //! Files and folders kept in memory, reporting each change for persisting, and the store that
 //! keeps the projects root in memory alone.
 
-use super::{Changed, Entry, GuardedWriteError, Revision};
+use super::{Changed, Entry, GuardedWriteError, Revision, Rewrite, Rewritten};
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -298,6 +298,17 @@ impl super::Store for MemoryStore {
         drop(state);
         written?;
         Ok(true)
+    }
+
+    fn rewrite(&self, path: &Path, rewrite: Rewrite) -> io::Result<()> {
+        let now = crate::layout::now_secs();
+        let mut state = self.state();
+        let stored: Vec<Vec<u8>> = state.fs.read(path).into_iter().collect();
+        match rewrite(&stored)? {
+            Rewritten::Same => Ok(()),
+            Rewritten::Bytes(bytes) => state.fs.write(path, &bytes, now).map(drop),
+            Rewritten::Removed => state.fs.remove_file(path).map(drop),
+        }
     }
 
     fn take_changed(&self) -> Vec<Changed> {

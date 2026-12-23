@@ -4,7 +4,9 @@
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use storage::fs::{DiskStore, GuardedWriteError, MemoryFs, MemoryStore, Revision, Store};
+use storage::fs::{
+    DiskStore, GuardedWriteError, MemoryFs, MemoryStore, Revision, Rewritten, Store,
+};
 use uuid::Uuid;
 
 /// Runs `check` on a disk store over a fresh temp folder and on a memory store, each with an
@@ -140,5 +142,37 @@ fn files_folders_and_blobs_behave_alike() {
         assert!(store.take_blobs().is_empty());
         assert!(!store.busy());
         assert!(store.poll_writes().is_none());
+    });
+}
+
+#[test]
+fn a_rewrite_makes_a_file_from_what_it_holds() {
+    on_every_store(|store, root| {
+        let file = root.join("notes");
+        let append = |line: &'static str| {
+            store.rewrite(
+                &file,
+                Box::new(move |stored| {
+                    let mut bytes = stored.last().cloned().unwrap_or_default();
+                    bytes.extend_from_slice(line.as_bytes());
+                    Ok(Rewritten::Bytes(bytes))
+                }),
+            )
+        };
+        store
+            .rewrite(&file, Box::new(|_| Ok(Rewritten::Same)))
+            .unwrap();
+        assert!(!store.exists(&file));
+        append("one ").unwrap();
+        append("two").unwrap();
+        assert_eq!(store.read(&file).unwrap(), b"one two");
+
+        let refused = store.rewrite(&file, Box::new(|_| Err(ErrorKind::InvalidData.into())));
+        assert_eq!(refused.unwrap_err().kind(), ErrorKind::InvalidData);
+        assert_eq!(store.read(&file).unwrap(), b"one two");
+        store
+            .rewrite(&file, Box::new(|_| Ok(Rewritten::Removed)))
+            .unwrap();
+        assert!(!store.exists(&file));
     });
 }

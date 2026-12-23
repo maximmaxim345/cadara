@@ -1,6 +1,6 @@
 //! Storage on the file system.
 
-use super::{Changed, Entry, GuardedWriteError, Revision};
+use super::{Changed, Entry, GuardedWriteError, Revision, Rewrite, Rewritten};
 use std::io;
 use std::path::Path;
 
@@ -286,6 +286,36 @@ fn write_guarded(
     Ok(true)
 }
 
+/// Replaces the file at `path` with what `rewrite` makes of it.
+///
+/// It holds the lock of [`write_guarded`] from the read to the rename. A file that stays the
+/// same takes no lock, so looking leaves the folder as it was.
+///
+/// # Errors
+/// Returns the error of `rewrite`, or the [`io::Error`] of the failed read or write.
+fn rewrite(path: &Path, rewrite: &Rewrite) -> io::Result<()> {
+    let stored = || match std::fs::read(path) {
+        Ok(stored) => Ok(vec![stored]),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(e),
+    };
+    let seen = stored()?;
+    let mut made = rewrite(&seen)?;
+    if made == Rewritten::Same {
+        return Ok(());
+    }
+    let _lock = lock_beside(path)?;
+    let now = stored()?;
+    if now != seen {
+        made = rewrite(&now)?;
+    }
+    match made {
+        Rewritten::Same => Ok(()),
+        Rewritten::Bytes(bytes) => write_atomic(path, &bytes),
+        Rewritten::Removed => remove_file(path),
+    }
+}
+
 /// The files guarded writes found replaced since the last call.
 #[must_use]
 fn take_changed() -> Vec<Changed> {
@@ -322,6 +352,10 @@ impl super::Store for DiskStore {
         backup: Option<&Path>,
     ) -> Result<bool, GuardedWriteError> {
         write_guarded(path, bytes, base, backup)
+    }
+
+    fn rewrite(&self, path: &Path, rewrite: Rewrite) -> io::Result<()> {
+        self::rewrite(path, &rewrite)
     }
 
     fn take_changed(&self) -> Vec<Changed> {

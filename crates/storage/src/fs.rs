@@ -111,6 +111,16 @@ pub trait Store: Send + Sync {
         backup: Option<&Path>,
     ) -> Result<bool, GuardedWriteError>;
 
+    /// Replaces the file at `path` with what `rewrite` makes of what it holds, in one step
+    /// against other windows.
+    ///
+    /// A store whose writes finish later may learn only then that another window had stored
+    /// something else. It then runs `rewrite` again on that and stores the outcome.
+    ///
+    /// # Errors
+    /// Returns the error of `rewrite`, or the [`io::Error`] of the failed read or write.
+    fn rewrite(&self, path: &Path, rewrite: Rewrite) -> io::Result<()>;
+
     /// The files guarded writes found replaced since the last call.
     fn take_changed(&self) -> Vec<Changed>;
 
@@ -181,6 +191,20 @@ pub trait Store: Send + Sync {
     fn busy(&self) -> bool {
         false
     }
+}
+
+/// Makes the content of a file from the versions of it that count, none when there is no file.
+///
+/// They are more than one when windows wrote over each other. The last one is the latest.
+pub type Rewrite = Box<dyn Fn(&[Vec<u8>]) -> io::Result<Rewritten>>;
+
+/// What a [`Rewrite`] makes of a file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Rewritten {
+    /// The last version stays.
+    Same,
+    Bytes(Vec<u8>),
+    Removed,
 }
 
 /// One entry of a folder.

@@ -5,11 +5,14 @@
 // JS values are bound to the browser thread, so its futures never need `Send`.
 #![allow(clippy::future_not_send)]
 
-use super::{Change, Changed, Entry, GuardedWriteError, MemoryFs, Node, Revision};
+use super::{
+    Change, Changed, Entry, GuardedWriteError, MemoryFs, Node, Revision, Rewrite, Rewritten,
+};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{IdbDatabase, IdbRequest, IdbTransactionMode};
 use web_time::{Duration, Instant};
@@ -47,6 +50,18 @@ struct State {
     changed: Vec<Changed>,
     /// Files [`create_file`] is storing, or failed to with the error not told yet.
     creating: BTreeMap<PathBuf, Option<String>>,
+    /// Files written through [`rewrite`].
+    rewrites: BTreeMap<PathBuf, Rewriting>,
+}
+
+/// A file whose content is made from what storage holds.
+struct Rewriting {
+    /// The last call's, which any later write of the file uses.
+    rewrite: Rc<dyn Fn(&[Vec<u8>]) -> io::Result<Rewritten>>,
+    /// What this tab last stored.
+    put: Option<Vec<u8>>,
+    /// What other tabs had stored where this one wrote over it, not taken in yet.
+    missed: Vec<Option<Vec<u8>>>,
 }
 
 /// The guarded writes of one path.
@@ -110,6 +125,7 @@ impl State {
             guarded: BTreeMap::new(),
             changed: Vec::new(),
             creating: BTreeMap::new(),
+            rewrites: BTreeMap::new(),
         }
     }
 }
@@ -405,6 +421,10 @@ fn change(apply: impl FnOnce(&mut MemoryFs) -> io::Result<Vec<Change>>) -> io::R
             return Err(io::Error::other("Browser storage is unavailable"));
         }
         let changes = apply(&mut state.fs)?;
+        let fs = &state.fs;
+        state
+            .rewrites
+            .retain(|path, _| path.parent().is_none_or(|dir| fs.exists(dir)));
         persist(state, &changes, false);
         Ok(())
     })
@@ -428,8 +448,12 @@ fn poll_writes() -> Option<Result<(), String>> {
         if state.next_retry.is_some_and(|at| Instant::now() >= at) {
             state.next_retry = None;
             for path in std::mem::take(&mut state.retry) {
-                let change = current_change(&state.fs, path);
-                persist(state, &[change], true);
+                if state.rewrites.contains_key(&path) {
+                    settle(state, path, true);
+                } else {
+                    let change = current_change(&state.fs, path);
+                    persist(state, &[change], true);
+                }
             }
             for (path, value) in std::mem::take(&mut state.blob_retry) {
                 put_blob(state, path, value, true);
@@ -541,12 +565,17 @@ fn put_blob(state: &mut State, path: PathBuf, value: JsValue, retry: bool) {
             }
             state.unstored_blobs.remove(&path);
             if state.unstored_blobs.is_empty() && !state.held.is_empty() {
-                let held = std::mem::take(&mut state.held);
+                let (rewritten, held): (BTreeSet<_>, BTreeSet<_>) = std::mem::take(&mut state.held)
+                    .into_iter()
+                    .partition(|path| state.rewrites.contains_key(path));
                 let changes: Vec<Change> = held
                     .into_iter()
                     .map(|path| current_change(&state.fs, path))
                     .collect();
                 persist(state, &changes, false);
+                for path in rewritten {
+                    settle(state, path, false);
+                }
             }
             if state.unstored_blobs.is_empty() {
                 start_waiting_guarded(state);
@@ -752,6 +781,214 @@ impl Create {
         }
         Ok(writes)
     }
+}
+
+/// The bytes of the file a request read, `None` when there is none.
+fn file_of(stored: &IdbRequest) -> Result<Option<Vec<u8>>, JsValue> {
+    Ok(match decode(&stored.result()?) {
+        Some(Node::File { bytes, .. }) => Some(bytes),
+        _ => None,
+    })
+}
+
+/// Makes the mirror hold `bytes` at `path`, no file for `None`.
+fn mirror(state: &mut State, path: &Path, bytes: Option<&[u8]>) -> io::Result<()> {
+    match bytes {
+        Some(bytes) => state.fs.write(path, bytes, crate::layout::now_secs())?,
+        None if state.fs.exists(path) => state.fs.remove_file(path)?,
+        None => Vec::new(),
+    };
+    Ok(())
+}
+
+/// Replaces the file at `path` with what `rewrite` makes of it.
+///
+/// It is made from the mirror and committed at once, since a page that goes away would drop a
+/// transaction that first waits for a read. The transaction also reads what it replaces, and
+/// when that is not what the mirror held, another tab had written and [`settle`] takes that in.
+/// A file that stays the same is only looked at.
+///
+/// # Errors
+/// Returns the error of `rewrite` or an [`io::Error`] when browser storage is unavailable.
+fn rewrite(path: &Path, rewrite: Rewrite) -> io::Result<()> {
+    STATE.with_borrow_mut(|state| {
+        if state.db.is_none() {
+            return Err(io::Error::other("Browser storage is unavailable"));
+        }
+        let held = state.fs.read(path).ok();
+        let made = rewrite(held.as_slice())?;
+        let same = made == Rewritten::Same;
+        let bytes = match made {
+            Rewritten::Same => held.clone(),
+            Rewritten::Bytes(bytes) => Some(bytes),
+            Rewritten::Removed => None,
+        };
+        mirror(state, path, bytes.as_deref())?;
+        let rewriting = Rewriting {
+            rewrite: rewrite.into(),
+            put: bytes,
+            missed: Vec::new(),
+        };
+        let earlier = state.rewrites.insert(path.to_path_buf(), rewriting);
+        if let (Some(earlier), Some(rewriting)) = (earlier, state.rewrites.get_mut(path)) {
+            rewriting.missed = earlier.missed;
+        }
+        if !state.unstored_blobs.is_empty() {
+            state.held.insert(path.to_path_buf());
+        } else if same {
+            settle(state, path.to_path_buf(), false);
+        } else {
+            put_rewritten(state, path.to_path_buf(), held);
+        }
+        Ok(())
+    })
+}
+
+/// Stores the file at `path` as the mirror holds it, where storage should hold `expected`.
+fn put_rewritten(state: &mut State, path: PathBuf, expected: Option<Vec<u8>>) {
+    let Some(db) = state.db.clone() else {
+        return;
+    };
+    let change = current_change(&state.fs, path.clone());
+    let issued = (|| {
+        let transaction = db.transaction_with_str_and_mode(STORE, IdbTransactionMode::Readwrite)?;
+        let files = transaction.object_store(STORE)?;
+        let stored = files.get(&key(&path))?;
+        match &change {
+            Change::Put(path, node) => files.put_with_key(&encode(node)?, &key(path))?,
+            Change::Delete(path) => files.delete(&key(path))?,
+        };
+        // Without it a page that goes away drops the transaction before its automatic commit.
+        #[allow(deprecated)]
+        let _ = transaction.commit();
+        Ok::<_, JsValue>((transaction, stored))
+    })();
+    let (transaction, stored) = match issued {
+        Ok(issued) => issued,
+        Err(e) => {
+            failed(state, vec![path], &describe(&e), false);
+            return;
+        }
+    };
+    when_over(state, &transaction, move |state, error| {
+        if let Some(error) = error {
+            failed(state, vec![path], &error, false);
+            return;
+        }
+        let found = file_of(&stored).ok().flatten();
+        if found == expected {
+            return;
+        }
+        if let Some(rewriting) = state.rewrites.get_mut(&path) {
+            rewriting.missed.push(found);
+            settle(state, path, false);
+        }
+    });
+}
+
+/// Makes the file at `path` again from what storage holds and what this tab wrote over, reading
+/// and writing in one transaction, and mirrors it.
+fn settle(state: &mut State, path: PathBuf, retry: bool) {
+    let Some(db) = state.db.clone() else {
+        return;
+    };
+    if retry {
+        state.retries_in_flight += 1;
+    }
+    let issued = (|| {
+        let transaction = db.transaction_with_str_and_mode(STORE, IdbTransactionMode::Readwrite)?;
+        let files = transaction.object_store(STORE)?;
+        let stored = files.get(&key(&path))?;
+        let (reading, aborting, settling) = (stored.clone(), transaction.clone(), path.clone());
+        let read = wasm_bindgen::closure::Closure::once_into_js(move || {
+            let settled =
+                STATE.with_borrow_mut(|state| settle_from(state, &files, &settling, &reading));
+            if let Err(e) = settled {
+                log::error!("joining what another tab stored failed: {}", describe(&e));
+                let _ = aborting.abort();
+            }
+        });
+        stored.set_onsuccess(Some(read.unchecked_ref()));
+        Ok::<_, JsValue>(transaction)
+    })();
+    let transaction = match issued {
+        Ok(transaction) => transaction,
+        Err(e) => {
+            failed(state, vec![path], &describe(&e), retry);
+            return;
+        }
+    };
+    when_over(state, &transaction, move |state, error| match error {
+        Some(error) => {
+            // The mirror may hold what was taken in and did not land.
+            let held = state.fs.read(&path).ok();
+            if let Some(rewriting) = state.rewrites.get_mut(&path) {
+                rewriting.missed.push(held);
+            }
+            failed(state, vec![path], &error, retry);
+        }
+        None if retry => retry_succeeded(state),
+        None => {}
+    });
+}
+
+/// Writes the file at `path` as [`Rewriting::rewrite`] makes it now that `stored` was read.
+fn settle_from(
+    state: &mut State,
+    files: &web_sys::IdbObjectStore,
+    path: &Path,
+    stored: &IdbRequest,
+) -> Result<(), JsValue> {
+    let found = file_of(stored)?;
+    let Some(rewriting) = state.rewrites.get_mut(path) else {
+        return Ok(());
+    };
+    let mut versions = std::mem::take(&mut rewriting.missed);
+    // What this tab stored itself may hold drafts another tab ended before.
+    if versions.is_empty() || found != rewriting.put {
+        versions.push(found.clone());
+    }
+    let versions: Vec<Vec<u8>> = versions.into_iter().flatten().collect();
+    let made = (rewriting.rewrite)(&versions).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let bytes = match made {
+        Rewritten::Same => versions.last().cloned(),
+        Rewritten::Bytes(bytes) => Some(bytes),
+        Rewritten::Removed => None,
+    };
+    rewriting.put.clone_from(&bytes);
+    mirror(state, path, bytes.as_deref()).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    if bytes == found {
+        return Ok(());
+    }
+    match current_change(&state.fs, path.to_path_buf()) {
+        Change::Put(path, node) => files.put_with_key(&encode(&node)?, &key(&path))?,
+        Change::Delete(path) => files.delete(&key(&path))?,
+    };
+    Ok(())
+}
+
+/// Counts `transaction` as in flight and runs `then` once it is over, with the error of one that
+/// failed.
+fn when_over(
+    state: &mut State,
+    transaction: &web_sys::IdbTransaction,
+    then: impl FnOnce(&mut State, Option<String>) + 'static,
+) {
+    state.writes_in_flight += 1;
+    let watched = transaction.clone();
+    let done = wasm_bindgen::closure::Closure::once_into_js(move |event: web_sys::Event| {
+        let error = (event.type_() != "complete").then(|| {
+            watched
+                .error()
+                .map_or_else(|| "The write was aborted.".into(), |e| e.message())
+        });
+        STATE.with_borrow_mut(|state| {
+            state.writes_in_flight -= 1;
+            then(state, error);
+        });
+    });
+    transaction.set_oncomplete(Some(done.unchecked_ref()));
+    transaction.set_onabort(Some(done.unchecked_ref()));
 }
 
 /// The key in the blob store whose presence says that `path` holding `base` was replaced.
@@ -1060,6 +1297,10 @@ impl super::Store for BrowserStore {
         backup: Option<&Path>,
     ) -> Result<bool, GuardedWriteError> {
         write_guarded(path, bytes, base, backup)
+    }
+
+    fn rewrite(&self, path: &Path, rewrite: Rewrite) -> io::Result<()> {
+        self::rewrite(path, rewrite)
     }
 
     fn take_changed(&self) -> Vec<Changed> {
