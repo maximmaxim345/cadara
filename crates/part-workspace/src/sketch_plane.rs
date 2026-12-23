@@ -216,6 +216,7 @@ impl PartWorkspace {
             ModelingOperation::Sketch(sketch) => sketch.plane.with_base(&for_sketch(plane)),
             _ => for_sketch(plane),
         };
+        cx.request(workspace::Request::HideDialogPopover);
         Self::commit(cx, |data, cb| {
             if pick == PlanePick::Change {
                 data.apply_session(SessionChange::CheckpointDraft, cb);

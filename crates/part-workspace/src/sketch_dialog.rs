@@ -6,6 +6,7 @@ use workspace::Read;
 use crate::constraint_tool::ConstraintMessage;
 use crate::design_panel::StepMessage;
 use crate::numbers::{Field, Input, Unit};
+use crate::params::DraftMessage;
 use crate::sketch::SketchMessage;
 use crate::sketch_plane::PlanePick;
 
@@ -44,7 +45,14 @@ impl PartWorkspace {
         } else {
             (prompt, None)
         };
-        let mut body = column![self.plane_chip(cx, &sketch.plane)].spacing(8);
+        let plane = column![self.plane_chip(cx, &sketch.plane)].spacing(3);
+        let plane = plane.push(self.plane_pick.map(|pick| {
+            Self::origin_plane_buttons(
+                (pick == PlanePick::Change).then_some(&sketch.plane),
+                DraftMessage::SetPlane,
+            )
+        }));
+        let mut body = column![plane].spacing(8);
         let offset_error = self.offset_error(cx);
         if self.plane_pick.is_none() {
             body = body.push(self.number_field(

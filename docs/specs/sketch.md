@@ -47,8 +47,15 @@ a planar face, plane or Datum row is selected, then `Sketch` enters step 5 direc
 
 Changing the plane later: the dialog's `Plane` row shows the chosen plane as a
 selection chip (`selection_field`), clicking it re-enters "choose plane".
-Geometry keeps its 2D coordinates on the new plane. Origin planes pick in
-the view like datums and faces: the dialog has no XY, XZ and YZ buttons.
+Geometry keeps its 2D coordinates on the new plane.
+
+While the sketch waits for its plane, the first time and when it changes, the
+XY, XZ and YZ buttons sit under the `Plane` field as in Datum and Image. One
+does what a click on that plane in the view does, so a plane a body hides, or
+one picked with the keyboard, is a press away. The button of the plane a
+changed sketch sits on draws pressed. They go once the plane is chosen. On
+Phone they lie in the popover of the sketch's chip, which closes with the
+choice.
 
 Sketch frames follow the standard views: X is the screen right and Y the
 screen up of the view facing the sketch (XY opens as TOP, XZ as FRONT, YZ
