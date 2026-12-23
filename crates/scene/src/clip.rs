@@ -81,6 +81,14 @@ impl Clip {
     pub fn keeps(&self, p: Vec3) -> bool {
         self.planes().iter().all(|plane| plane.keeps(p))
     }
+
+    /// Whether `p`, which every plane keeps, lies on one of them, where a cap ends.
+    #[must_use]
+    pub fn cuts_at(&self, p: Vec3) -> bool {
+        self.planes()
+            .iter()
+            .any(|plane| plane.distance - plane.normal.dot(p) <= 2.0 * SLICE_TOLERANCE)
+    }
 }
 
 /// The clip plane of `section`, `None` when its datum or face is not in `mesh`.

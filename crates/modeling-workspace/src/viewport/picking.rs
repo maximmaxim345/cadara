@@ -393,7 +393,8 @@ impl<'a> Probe<'a> {
     /// Whether the model hides no part of `edge` at `point`.
     fn visible(&self, edge: &PickableEdge, point: Vec3) -> bool {
         let origin = self.ray.origin;
-        let cutting = !self.clip.planes().is_empty();
+        // An edge in a cutting plane borders the cap instead of lying behind it.
+        let under_cap = !self.clip.planes().is_empty() && !self.clip.cuts_at(point);
         let within_reach = self
             .to_pixels(point)
             .is_some_and(|px| px.distance(self.cursor) <= self.reach);
@@ -409,7 +410,7 @@ impl<'a> Probe<'a> {
         };
         self.clip.keeps(point)
             && !occluded
-            && !(cutting && behind_cap(self.mesh, edge, point, point - origin))
+            && !(under_cap && behind_cap(self.mesh, edge, point, point - origin))
     }
 
     /// Where the screen line from the cursor along `dir` crosses `edge`: the

@@ -125,7 +125,8 @@ in `saved-format.md` section 6, how edges behind a cap pick in
 - A body keeps its hatching while the model rebuilds and while other bodies
   or instances hide. Bodies count in the order they were made, instances in
   the Parts panel's order.
-- Caps never pick.
+- Caps never pick. An edge in the cutting plane does, one behind a cap
+  doesn't.
 - A sketch's slice shows a light slab instead, hatched per body like the
   caps but faint, outlined in gray where the plane cuts the faces.
 - Caps and the slab sit just behind their plane in depth: edges on or in
