@@ -725,7 +725,10 @@ work budget (`conflicts.rs`). Profiles and regions come from
 `src/profile.rs`. A spline's pieces come from `src/free_curve.rs`, worked
 out from its points and arms whenever a profile is built, their crossings
 from `src/curve_crossings.rs`, and its edits from
-`src/operation/sketch_spline.rs`. Specs: `docs/specs/sketch.md`,
+`src/operation/sketch_spline.rs`. The walk turns a projected edge into a
+line, circle or arc where it is one (`src/walk/sketch.rs`, `recognize`),
+else into the same cubic pieces (`src/walk/projected_curve.rs`,
+`SketchEntity::Curve`). Specs: `docs/specs/sketch.md`,
 `drag-constrain.md`, `sketch-splines.md`, `sketch-patterns.md`,
 `sketch-polygons.md`, `sketch-fillets.md`, `sketch-offset.md`.
 

@@ -750,11 +750,21 @@ Extrude flow B, tool first:
   dimension references, shown with the same hover tint.
 - A model edge projects as the line, circle or arc its projection onto the
   sketch plane is, whatever curve the kernel stores: a fillet's spline rim
-  as an arc, a circle seen side on as its diameter, like Fusion. An edge
-  that projects to another curve (a circle seen at a slant, a free-form
-  spline) neither projects nor snaps, and the Project tool says why in a
-  notice. The curve is recognized from points sampled along the edge
-  (`walk::sketch::recognize`).
+  as an arc, a circle seen side on as its diameter, like Fusion. The curve
+  is recognized from points sampled along the edge (`walk::sketch::recognize`).
+- An edge that projects to any other curve (a circle seen at a slant, a
+  spline, the rim of a hole through a round wall) becomes a fixed curve
+  that follows the model like the rest. It is the edge's own curve in cubic
+  pieces, exact for a spline and within 1e-6 mm for others
+  (`walk/projected_curve.rs`). A closed one and a part of a circle or ellipse
+  run counterclockwise in the sketch whichever way the model's edge runs, so
+  the pieces a line cuts them into keep their names when the plane faces the
+  other way. Where it runs back along itself, as that rim
+  does seen from the side, it is drawn once and is open there. It bounds
+  regions, carries a Sweep path, cuts in Trim and is copied by Mirror and
+  the patterns, and its ends take what a projected line's ends take. Offset,
+  a dimension of its size, Tangent and a point held on it don't take it yet
+  and say so. Drawing doesn't snap to such an edge before it is projected.
 - Drawing and point drags snap onto model vertices and edges as projected
   onto the sketch plane (Fusion's auto project on reference). A click or
   release that commits Coincident onto a model vertex or Point on curve
