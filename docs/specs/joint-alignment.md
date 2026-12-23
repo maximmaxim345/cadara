@@ -68,6 +68,7 @@ turn open.
 | `EdgeMidpoint(edge)` | edge midpoint | outward normal of `on` at the origin | across the edge into `on` |
 | `Vertex { vertex, edge }` | the vertex | outward normal of `on` at the origin | across `edge` into `on` |
 | `CylinderEnd { face, rim }` | the center of the cylinder's rim, `joint-snaps.md` | out of the material | part X laid across the axis |
+| `SphereCenter(face)` | the center of the sphere, `joint-snaps.md` | the sphere's own axis, reversed in a hollow one | the sphere's own X axis |
 | `Origin { axis }` | part origin | that axis | part X laid across it (as today) |
 
 Y is always Z x X, so on edge and vertex snaps Y runs along the edge.

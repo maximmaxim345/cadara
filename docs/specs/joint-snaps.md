@@ -1,6 +1,6 @@
-# Joint snaps: arc ends, hole centers and cylinder ends
+# Joint snaps: arc ends, hole centers, cylinder ends and sphere centers
 
-Scope: three snaps the Joint dialog adds to those of `joint-alignment.md`
+Scope: four snaps the Joint dialog adds to those of `joint-alignment.md`
 (snap frames, section 1) and the picking rule of `model_picks::snap_at`,
 and how a pin seats in its hole.
 
@@ -8,7 +8,8 @@ Input: "joint edge endpoint and cylindrical face snaps" and a test
 report: "A Revolute joint from a hole's top center to a pin's end
 center seats the pin on the plate, not in the hole, only an Offset found
 by trial puts it in. A hint or a snap along the hole axis would help
-newcomers."
+newcomers." Then the test round of 2026-12-23: a click on a ball does
+nothing, so a joint can't hold a ball in its socket.
 
 ## What the user does and sees
 
@@ -42,6 +43,16 @@ click takes as a triad with its name beside it.
   a tube's end), since it can't tell which cylinder is meant. A pin's end
   face offers its rim center and face center as before, never the pin's
   cylinder end, which only its wall offers.
+- Sphere centers: a spherical face offers one snap, the center of its sphere
+  ("Sphere center"), wherever the cursor lies on it. A whole ball, a ball on a
+  stem, a socket, half a ball and the rounded corner where three fillets meet
+  all do. The rims and corners of the face are not offered from it, also
+  within 16 px, since next to its rim a socket would else take the rim's
+  center in place of the ball's. The flat face around the rim offers the rim's
+  center as before. Only an edge between two spheres, as on a lens or where
+  two balls grew into each other, still offers its rim center within the reach
+  of an edge pick, since no other face does. The marker shows through the
+  model, like the middle of a cylinder.
 
 So a click on a hole from the plate, which used to store the plate's face
 center or the rim's circle center, now stores the hole's cylinder end, and
@@ -117,6 +128,41 @@ A Revolute or Cylindrical joint on these snaps turns the pin about the
 hole axis, a Slider or Cylindrical slides it along, and the limits of
 `assembly.md` read along the same axis.
 
+A sphere center has the axes of the sphere itself: Z runs along the line the
+ball was revolved about, a quarter turn counterclockwise in the sketch from
+the side its half circle was drawn on (up for a half circle on the right of an
+upright line, down on the left), and X lies across it where the revolve
+starts. They turn and move with the part, so a Move step, another place in the
+assembly or another build never flips them, and neither do the size of the
+ball, the direction of the axis picked for the revolve or a cut into the ball.
+Redrawing the half circle on the other side of its line does, and starting the
+revolve elsewhere (Symmetric, two sides) turns X.
+
+A rounded corner takes its axes from one of the faces it joins, and which one
+depends on the order its edges were picked in. Unpicking an edge of the Fillet
+and picking it again can turn a part joined there by 90 degrees.
+
+A mirrored half of a ball has the mirrored axis, so in a ball made of a dome
+and its mirror image the two halves point opposite ways. The kernel can also
+join them into one face, which keeps the axis of either half, and a hole or a
+stem added before the mirror can change which. A joint there may need Flip after
+such an edit.
+
+In a hollow sphere (a socket) Z runs the other way. The joint turns the two Z
+axes against each other, so a ball in a socket stands as both were drawn: stem
+up and opening up in their parts, stem up out of the opening in the assembly.
+When the two half circles were drawn on different sides of their lines the
+ball would hang upside down, so the pick that completes a ball and a socket
+turns Flip on then (`Joint::flip_as_drawn`), and off when it is not needed.
+The ball can still stand half a turn around its line, which Angle corrects.
+The dialog decides this once, at the pick, and stores it in `flip` like a
+press on Flip: a build never judges it again, a later pick of another snap
+does. A press on Flip wins over every later pick, and picks in the dialog of a
+joint accepted before leave Flip alone. Two balls, or two sockets, turn one
+part upside down like two faces touching. Flip turns the result round. A
+sphere has no seating line in the dialog and the two radii are not compared,
+since a ball in a wider socket is as common as one that fits.
+
 Each build judges each joint's seating once (`Joint::seats_inside`) and
 keeps the joints it seated in `BuiltAssembly::seated`, which the joint
 overlay, the dialog and the Joints row read while drawing.
@@ -129,6 +175,9 @@ pub enum SnapGeometry {
     ...
     /// The end of a cylindrical face at its closed circular edge `rim`.
     CylinderEnd { face: Box<TopoRef>, rim: TopoRef },
+    /// Center of a spherical face, Z and X along the axes of its surface, Z
+    /// reversed in a hollow one.
+    SphereCenter(TopoRef),
     ...
 }
 ```
@@ -146,6 +195,15 @@ pub enum SnapGeometry {
   snaps ("The edge this joint used is no longer in the part. Pick the
   snap again."). A face that isn't a cylinder fails with "A cylinder end
   needs a cylindrical face. Pick another snap." (`SnapError::NotCylinder`).
+- `SphereCenter` is a new variant too, from version 3 of the assembly module
+  on (`saved-format.md` section 2), so an older build refuses a project
+  holding it instead of dropping the joint. It stores the spherical face
+  alone and `on` stays empty. When the face lost its name the build repairs
+  the snap by the face's neighbors or fingerprint and warns, and when no face
+  is near enough it fails with "The face this joint used is no longer in the
+  part. Pick the snap again.", both as for a face center. A face that isn't a
+  sphere any more fails with "A sphere center needs a spherical face. Pick
+  another snap." (`SnapError::NotSpherical`).
 - The joint stores no facing: whether a boss end meets a hole end it fits
   is read from the two parts at every build, and `flip` turns the result
   round.
@@ -162,23 +220,27 @@ pub enum SnapGeometry {
   outward normal points away from the axis).
 - `Face::edge_tangent`: the direction the face's boundary runs along an
   edge at one of its vertices.
+- `Face::sphere_axes`: the center of a spherical face, the directions of its
+  surface's own Z and X axes and whether the face is a boss.
 
-Both reach Rust as `Result` like their neighbors.
+All reach Rust as `Result` like their neighbors.
 
 ## Left out
 
-- Ends on cones, spheres and tori (a countersink offers its rim centers),
+- Ends on cones and tori (a countersink offers its rim centers),
   and an axis point at a picked height (Fusion's "between two faces"
   origin).
 - Ends of a cylinder whose rims aren't circles (a hole through a curved
   wall): it offers its axis middle as before.
 - Middle points of curved edges.
+- Spheres in imported files that hold them as free form faces, which offer the
+  snaps of their edges, and the center of a sphere in Measure.
 
 ## Debug driver
 
 No new messages: snaps are picked with `move`, `press` and `release` as
 before, and `dump` names the hovered candidate's kind
-(`CylinderEnd`, `EdgeEnd(0)`) like the others.
+(`CylinderEnd`, `SphereCenter`, `EdgeEnd(0)`) like the others.
 
 ## Acceptance
 
@@ -200,3 +262,11 @@ before, and `dump` names the hovered candidate's kind
    end at the same rim. A fillet over that rim repairs the snap and warns
    on the Joints row and in the dialog, and a small fillet on a large pin
    fails with the edge gone error.
+6. Hovering a ball, a ball on a stem and a socket, in the middle and next to
+   their rim, shows one marker at the center of the sphere, named "Sphere
+   center". A ball on a stem joined to a socket stands with its stem out of
+   the opening, however the socket lies in the assembly and on whichever side
+   of their lines the two half circles were drawn.
+7. The frame of a sphere center turns with its body through any Move step,
+   also across the horizontal and upside down, and stays through a change of
+   the radius. When the ball is cut away the joint names the lost face.
