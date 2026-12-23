@@ -117,6 +117,8 @@ In sketch mode the header replaces the Document and Create groups with:
   Select.
 - `Spline` draws a smooth curve through the clicked points with the rules of
   `Line`, and a click on its first point closes it (`sketch-splines.md`).
+- `Text` places letters on a line starting at the click and opens their
+  dialog (`sketch-text.md`).
 - The last point of a running Line chain or spline draws a check dot
   (`ToolState::chain_end`, a widget that lets clicks through). A click or tap that would snap onto that point (or lands on the dot with snapping off), so also a double click, or Enter ends the chain and hands back to Select, while a nearer point or a click closing the loop draws (`on_check_dot`). Its hover shows no line. Enter with only the start point placed drops it and leaves Line armed, like Esc. Done ends a running chain and the tool at once. Esc ends a running chain first and leaves Line armed, and the tool on the next press. A locked Line (section "Locking a tool") stays armed after a chain ends, also on the first Esc, and disarms on Done or the next Esc.
 - `Constr` becomes `Construction` (toggle, X): converts selected curves to
@@ -880,7 +882,7 @@ ones stay automatic.
   middle of a side. The sketch stores an editable polygon that owns its
   lines (`sketch-polygons.md`).
 
-Debug driver: `msg tool:<rect|rect-center|rect-3pt|circle|circle-2pt|circle-3pt|arc|arc-center|arc-tangent|spline|slot|polygon|polygon-out>`
+Debug driver: `msg tool:<rect|rect-center|rect-3pt|circle|circle-2pt|circle-3pt|arc|arc-center|arc-tangent|spline|text|slot|polygon|polygon-out>`
 arms a variant and remembers it like the menu, `msg toolmenu:<label>` opens
 the `▾` menu of the toolbar button with that label (`rect`, `circle`,
 `arc`, `polygon`).
@@ -949,7 +951,7 @@ diameter, 1 for the height or a polygon's sides) like a click on its pill.
 
 ## 10. Points
 
-`Point` (N) is the last button of the Draw group, after Polygon, with a dot
+`Point` (N) comes after Polygon in the Draw group, before Text, with a dot
 in a crosshair as its glyph. It places lone points: sketch points no curve
 uses, for dimensions and constraints to refer to and for holes to drill at,
 like Fusion's Point.

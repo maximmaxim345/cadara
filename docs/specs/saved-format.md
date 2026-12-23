@@ -114,6 +114,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     plane (`docs/specs/sketch.md` section 7). What is saved is the same
     reference to the edge, but an older build fails the sketch over one
     that is no line, circle or arc.
+  - 6, Part module: texts in sketches (`docs/specs/sketch-text.md`). Args
+    and drafts of older versions read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails

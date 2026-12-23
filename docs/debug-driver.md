@@ -726,7 +726,7 @@ assembly.
 
 ## Sketch
 
-`msg tool:<select|line|rect|rect-center|rect-3pt|circle|circle-2pt|circle-3pt|arc|arc-center|arc-tangent|spline|slot|polygon|polygon-out|point|trim|project|extend>`
+`msg tool:<select|line|rect|rect-center|rect-3pt|circle|circle-2pt|circle-3pt|arc|arc-center|arc-tangent|spline|text|slot|polygon|polygon-out|point|trim|project|extend>`
 picks a tool (a Rect, Circle, Arc or Polygon variant also becomes its button's
 remembered variant), `msg selecttool` presses the `Select` button of the
 toolbar on screen (in a Part or an Assembly outside a sketch it closes
@@ -832,6 +832,14 @@ center, sides and fit, the side count of the next one (`next_sides`,
 remembered per user) and the open
 dialog's values, what blocks Accept and the warning of what its side
 count removes (`drops`) (`debug dump polygons:`).
+
+Texts: `msg tool:text` arms the Text tool and a click opens the dialog.
+`msg text:<words>` types into its text field, `msg value:height=<text>` into
+Height, `msg textfont:<sans|serif|stencil|mono>`,
+`msg textalign:<left|center|right>` and `msg textstands:<on|middle|under>`
+press the choices, and `msg edittext:<n>` opens the dialog of the n-th text
+(from 0). `dump` logs the texts and the open dialog's blocker and missing
+letters (`debug dump texts:`).
 
 Offsets: `msg spattern:offset` presses Offset and opens its dialog (Curves
 picks while nothing was selected before). A click on a curve picks its

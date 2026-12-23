@@ -248,8 +248,8 @@ their ids, lost edges, constraints on the copies) is in
 
 - Round corners (Fusion's API offers them as an option). Sharp corners
   keep a rectangle a rectangle, which is what an offset wall needs.
-- Offsetting points or copies of patterns, and splines and projected edges
-  that are no line, circle or arc.
+- Offsetting points or copies of patterns, and splines, texts and projected
+  edges that are no line, circle or arc.
 - Offsetting both sides at once, dissolving an offset into plain curves, and
   dragging the offset dimension's value to another spot.
 

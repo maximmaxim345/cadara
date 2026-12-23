@@ -52,6 +52,7 @@ the browser.
 | `model-mesh` | The mesh of a built model with its faces and edges named for picking, and the mesh cache, without a UI |
 | `scene` | What a renderer draws of a shown model (source meshes, occurrences, a material slot per body, clip planes, the view) and the depth convention of the overlays, without a UI |
 | `sketch-solver` | Levenberg-Marquardt 2D constraint solver |
+| `sketch-text` | The outlines of letters in the fonts a sketch text may have, and the files of those fonts |
 | `wasm-libc` | The libc symbols C++ needs on `wasm32-unknown-unknown` |
 | `viewport` | The plugin pipeline that turns compute graphs into an iced shader widget |
 | `workspace` | The `Workspace` trait between shell and workspaces |
@@ -165,6 +166,7 @@ flowchart TD
     modeling-module --> module
     modeling-module --> occara
     modeling-module --> sketch-solver
+    modeling-module --> sketch-text
     viewport --> computegraph
     viewport --> project
     computegraph --> computegraph_macros
@@ -551,7 +553,7 @@ the registry from its caller. What each keeps where:
 - `PersistentUserData`: the camera, the sections, and the shown steps and
   hidden parts of a part (`persistent_user_data.rs`), or the hidden
   instances of an assembly (`AssemblyUserData`, `user_data.rs`).
-- `SessionData`: the draft and the sketch pattern, polygon and fillet
+- `SessionData`: the draft and the sketch pattern, polygon, fillet and text
   drafts, the rollback bar, the active sketch and tool and the session's
   copy of the visibility of a part (`session_data.rs`), the draft, the live
   drag, the animated joints and hidden instances of an assembly
@@ -621,8 +623,8 @@ to itself (`Operation::apply_change`).
 it splices in (`Splice::Insert` or `Replace`), whether it previews, and its
 own undo checkpoints. `StepDraft::accept` turns it into the persistent
 transactions of one undo step, and `src/saved_draft.rs` gives its
-serialized form. Sketch pattern, polygon and fillet dialogs are sub drafts
-(`PatternDraft`, `PolygonDraft`, `FilletDraft`). Specs:
+serialized form. Sketch pattern, polygon, fillet and text dialogs are sub
+drafts (`PatternDraft`, `PolygonDraft`, `FilletDraft`, `TextDraft`). Specs:
 `docs/specs/sketch.md`, `docs/specs/background-rebuild.md`.
 
 **The step tool.** `StepTool` (`src/tool.rs`, section 3.2) is the step
@@ -728,8 +730,10 @@ from `src/curve_crossings.rs`, and its edits from
 `src/operation/sketch_spline.rs`. The walk turns a projected edge into a
 line, circle or arc where it is one (`src/walk/sketch.rs`, `recognize`),
 else into the same cubic pieces (`src/walk/projected_curve.rs`,
-`SketchEntity::Curve`). Specs: `docs/specs/sketch.md`,
-`drag-constrain.md`, `sketch-splines.md`, `sketch-patterns.md`,
+`SketchEntity::Curve`). A text is stored as its words on a line, and
+`src/operation/sketch_text.rs` places the outlines `sketch-text` makes of them
+whenever a profile is built or the view draws. Specs: `docs/specs/sketch.md`,
+`drag-constrain.md`, `sketch-splines.md`, `sketch-text.md`, `sketch-patterns.md`,
 `sketch-polygons.md`, `sketch-fillets.md`, `sketch-offset.md`.
 
 **Transfer.** `src/transfer.rs` writes built models as one kernel compound
@@ -1355,7 +1359,8 @@ through the parts (`overlay_layer/ghosts.rs`).
 
 ### 3.10 `icara` (`crates/icara`)
 
-Widgets and theme, depending only on iced. `theme.rs` holds the palette,
+Widgets and theme, depending only on iced and on `sketch-text`, which holds two
+of its fonts. `theme.rs` holds the palette,
 the rest are buttons, panels, dialogs and sheets (`dialog.rs`), the
 toolbar, the Design timeline (`timeline.rs`), tree rows, tabs, the
 suggestion bar, and touch helpers (`pointer.rs`, `hit_area.rs`,
