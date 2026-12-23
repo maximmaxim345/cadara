@@ -13,7 +13,7 @@ use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData, Step};
 use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
 use modeling_module::step_error::{CombineError, Length, WalkError};
-use modeling_module::topo::name::{RefSelector, SubshapeKind, TopoName, TopoRef};
+use modeling_module::topo::name::{SubshapeKind, TopoName};
 use modeling_module::topo::registry::NameRegistry;
 use module::DataSection;
 use occara::geom::{Direction, Point, Vector};
@@ -234,6 +234,18 @@ fn every_tool_grows_whatever_the_order_and_keeps_its_names() {
 
 #[test]
 fn a_fillet_on_an_edge_of_the_cut_survives_a_change_of_the_gap() {
+    fillet_follows_the_rim_at(10.0, false);
+}
+
+#[test]
+fn a_fillet_on_the_rim_where_the_tool_ended_flush_survives_a_gap_and_its_removal() {
+    // The tools start in the bottom face of the cube, which a gap moves them out of.
+    fillet_follows_the_rim_at(0.0, true);
+}
+
+/// Rounds the edge of the first hole at `height`, then sets gaps and removes them again. With `repaired` a gap
+/// makes the fillet find its edge by the faces beside it and say so.
+fn fillet_follows_the_rim_at(height: f64, repaired: bool) {
     let (mut pd, target, tools) = cube_and_tools();
     add(
         &mut pd,
@@ -251,7 +263,7 @@ fn a_fillet_on_an_edge_of_the_cut_survives_a_change_of_the_gap() {
         .map(|e| Shape::from_edge(&e))
         .find(|e| {
             let at = NameRegistry::fingerprint(e).centroid;
-            [3.0, 2.0, 10.0]
+            [3.0, 2.0, height]
                 .iter()
                 .zip(at)
                 .all(|(a, b)| (a - b).abs() < 1e-6)
@@ -262,20 +274,35 @@ fn a_fillet_on_an_edge_of_the_cut_survives_a_change_of_the_gap() {
         COMBINE + 1,
         ModelingOperation::Fillet(Fillet {
             radius: 0.5,
-            target: FilletTarget::Edges(vec![TopoRef {
-                name: built.names.name_of(&rim).expect("named").clone(),
-                selector: RefSelector::Single,
-                fingerprint: NameRegistry::fingerprint(&rim),
-                adjacency: vec![],
-            }]),
+            // Like a pick in the app, which knows the faces beside the edge.
+            target: FilletTarget::Edges(vec![built
+                .names
+                .reference(&rim, &built.shape)
+                .expect("named")]),
         }),
     );
-    for gap in [0.1, 0.4, 1.0] {
+    // What a quarter round of the radius takes along one side of the hole, without its ends.
+    let round = 0.25 * (1.0 - PI / 4.0);
+    for gap in [0.0, 0.2, 0.0, 0.1, 0.4, 1.0, 0.0] {
         change(&mut pd, CombineChange::SetGap(gap));
         let built = pd.build();
         assert!(built.errors.is_empty(), "{gap}: {:?}", built.errors);
-        assert!(built.warnings.is_empty(), "{gap}: {:?}", built.warnings);
-        assert!(volume_of(&built, &target) < 10.0f64.mul_add(-(2.0 + 2.0 * gap).powi(2), 1000.0));
+        let warnings: Vec<&str> = built.warnings.iter().map(|w| w.message.as_str()).collect();
+        if repaired && gap > 0.0 {
+            assert_eq!(
+                warnings,
+                ["A pick was repaired from its neighbors, check it."],
+                "{gap}"
+            );
+        } else {
+            assert_eq!(warnings, [""; 0], "{gap}");
+        }
+        let side = 2.0f64.mul_add(gap, 2.0);
+        let rounded = 10.0f64.mul_add(-side.powi(2), 1000.0) - volume_of(&built, &target);
+        assert!(
+            (rounded - round * side).abs() < 1e-6,
+            "{gap}: the fillet took {rounded} from an edge of {side}"
+        );
     }
 }
 

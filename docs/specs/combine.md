@@ -215,7 +215,9 @@ bodies, so the Design tree refuses to move it above them, like a Move.
   the one it came from, so the names of the result don't depend on the gap
   and picks on it survive a change of the gap. That holds from and to 0 too,
   except for edges where a tool ended in a face of the Target, which a gap
-  moves out of it.
+  moves out of it. A pick on such an edge is found again by the faces
+  beside it, with the warning to check it, and is as before once the gap is 0
+  again.
 - The kernel returns some broken solids as good ones, so a grown tool is used
   only when it is one valid, closed solid that doesn't cross itself, also not
   when the kernel can't tell, and has more volume than the tool. Its edges may
