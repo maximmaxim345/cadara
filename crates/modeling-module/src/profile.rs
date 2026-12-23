@@ -1991,8 +1991,17 @@ impl Profile {
                 .or_else(|| self.between_renumbered_cuts(r))
                 .unwrap_or_default();
         }
+        // The piece at the start of an arc trimmed from a circle goes by the curve cutting there, the whole circle went by its own start.
+        let by_own_start = |reg: &ProfileRegion, k: &CurveFragmentKey| {
+            let own = |key: &CurveFragmentKey| {
+                key.entity == k.entity
+                    && find_fragment(self, *key).is_some_and(|f| !f.of_circle && f.is_named(k))
+            };
+            k.start == FragmentStart::Own && reg.key.boundary.iter().any(own)
+        };
         let kept = |reg: &ProfileRegion| {
-            let bounds = |k: &&CurveFragmentKey| reg.key.boundary.contains(k);
+            let bounds =
+                |k: &&CurveFragmentKey| reg.key.boundary.contains(k) || by_own_start(reg, k);
             r.boundary.iter().filter(bounds).count()
         };
         let keeps_half = |reg: &ProfileRegion| 2 * kept(reg) >= r.boundary.len();

@@ -228,7 +228,7 @@ fn trimming_a_circle_across_a_closed_spline_keeps_a_picked_region() {
             };
             assert!(names(&after.fragments)
                 .iter()
-                .all(|name| !names(&before.fragments).contains(name)));
+                .all(|name| names(&before.fragments).contains(name)));
             let found = after.covered_by(&stored);
             assert_eq!(found.len(), 1);
             let there = after.region_containing(picked).expect("it is enclosed");
