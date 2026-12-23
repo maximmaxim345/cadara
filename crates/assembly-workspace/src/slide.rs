@@ -260,10 +260,10 @@ impl AssemblyWorkspace {
             (false, false) => (icara::Icon::Play, "Play the parts together"),
         };
         let play = icara::tooltip(
-            icara::icon_button(glyph, Some(Message::Slide(SlideMessage::TogglePlay))),
+            icara::icon_button(glyph, Some(Message::Slide(SlideMessage::TogglePlay))).name("Play"),
             tip,
         );
-        let slider = icara::slider(0..=Extent::FULL, amount, |to| {
+        let slider = icara::slider("How far apart", 0..=Extent::FULL, amount, |to| {
             Message::Slide(SlideMessage::To(to))
         });
         let ends = cx.layout.bar.width >= ENDS_FROM;

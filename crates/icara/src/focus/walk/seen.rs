@@ -235,7 +235,7 @@ impl Seen {
 fn value(stop: &FoundStop, name: &str) -> String {
     let (words, between) = match stop.role {
         Role::Text => return stop.words.concat(),
-        Role::Number => (stop.words.as_slice(), " "),
+        Role::Number | Role::Slider => (stop.words.as_slice(), " "),
         Role::Row | Role::Button => (stop.words.as_slice(), ", "),
         Role::Choice | Role::Check => (&[][..], ", "),
     };

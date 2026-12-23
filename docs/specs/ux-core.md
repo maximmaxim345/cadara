@@ -1180,10 +1180,10 @@ Keyboard.
 
 - Without a dialog Tab enters the page. Each part of it is one stop, in this
   order: the toolbar, the title box, the side panels from the top (their rows
-  are in `design-panel.md`, Keyboard), the suggestion bar, the buttons over the
-  view with the notices, and the document tabs (`icara::focus::Part`). A part
-  without a button is passed over. After the last comes the first, and
-  Shift+Tab goes back.
+  are in `design-panel.md`, Keyboard), the controls of an exploded view, the
+  suggestion bar, the buttons over the view with the notices, and the document
+  tabs (`icara::focus::Part`). A part without a button is passed over. After the
+  last comes the first, and Shift+Tab goes back.
 - F6 and Shift+F6 go from part to part at any time, also out of an open step
   dialog and back into it. Without a ring F6 goes to the part used last, like
   the tool that opened the dialog. A dialog that covers the page and an open

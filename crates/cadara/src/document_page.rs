@@ -319,7 +319,7 @@ impl App {
                 .style(icara::theme::panel_style)
                 .width(shape.width())
                 .height(controls.height);
-            shield(content)
+            self.page_part(Part::Controls, shield(content))
         });
         let bar = self.page_part(Part::Suggestions, bar);
         if page.small() {

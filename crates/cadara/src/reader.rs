@@ -202,6 +202,7 @@ impl Shown<'_> {
         let (role, name) = match self.area.map(|(area, _)| area) {
             Some(Area::Part(Part::Toolbar)) => (Role::Toolbar, Some("Tools")),
             Some(Area::Part(Part::Title)) => (Role::Group, Some("Document")),
+            Some(Area::Part(Part::Controls)) => (Role::Group, Some("Controls")),
             Some(Area::Part(Part::Suggestions)) => (Role::Toolbar, Some("Suggestions")),
             Some(Area::Part(Part::View)) => (Role::Group, Some("View")),
             Some(Area::Part(Part::Tabs)) => (Role::TabList, Some("Documents")),
@@ -258,6 +259,7 @@ fn control(seen: &Seen) -> (Node, Option<(NodeId, Node)>) {
         Some(Control::Number) => Role::NumberInput,
         Some(Control::Row) => Role::ListItem,
         Some(Control::Text) => Role::TextInput,
+        Some(Control::Slider) => Role::Slider,
     };
     let mut node = Node::new(role);
     // What is scrolled out of its list has no place on screen, so only its order leads to it.
@@ -293,6 +295,7 @@ fn control(seen: &Seen) -> (Node, Option<(NodeId, Node)>) {
         Role::Button if seen.active => node.set_toggled(Toggled::True),
         Role::MenuItem if seen.active => node.set_expanded(true),
         Role::Tab | Role::ListItem => node.set_selected(seen.active),
+        Role::Slider => node.set_value(seen.value.clone()),
         _ => {}
     }
     let mut text = None;
@@ -301,7 +304,7 @@ fn control(seen: &Seen) -> (Node, Option<(NodeId, Node)>) {
         let id = NodeId(key_of(&("text", seen.id)));
         node.set_children([id]);
         text = Some((id, line(&seen.value, bounds)));
-    } else if !seen.value.is_empty() {
+    } else if role != Role::Slider && !seen.value.is_empty() {
         node.set_description(seen.value.clone());
     }
     (node, text)

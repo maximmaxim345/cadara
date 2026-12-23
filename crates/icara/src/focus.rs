@@ -59,6 +59,8 @@ pub enum Role {
     Row,
     /// A text field without a ring, which Tab gives the caret.
     Text,
+    /// Left and Right move it.
+    Slider,
 }
 
 /// A part of the page, in the order [`jump`] visits them.
@@ -69,6 +71,8 @@ pub enum Part {
     Title,
     /// A panel under the title box, counted from the top.
     Panel(usize),
+    /// What a workspace shows above the suggestion bar.
+    Controls,
     Suggestions,
     /// The buttons over the view and the notices.
     View,

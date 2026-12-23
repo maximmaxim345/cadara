@@ -1567,3 +1567,34 @@ fn the_controls_slide_the_view_at_every_window_size() {
         shell.workspace_msg("slide:1000");
     }
 }
+
+#[test]
+fn the_keyboard_moves_the_slider_and_puts_the_parts_together() {
+    let mut shell = shell();
+    lift(&mut shell);
+    let ring = |shell: &mut ShellHarness| shell.ui_ring().unwrap_or_default();
+    for _ in 0..12 {
+        shell.ui_key("Tab");
+        if ring(&mut shell) == "Play" {
+            break;
+        }
+    }
+    assert_eq!(ring(&mut shell), "Play");
+    shell.ui_key("ArrowRight");
+    assert_eq!(ring(&mut shell), "How far apart");
+    for (key, amount) in [("ArrowLeft", 950), ("ArrowLeft", 900), ("ArrowRight", 950)] {
+        shell.ui_key(key);
+        let line = slide_line(&shell);
+        assert!(line.contains(&format!("amount=Some({amount})")), "{line}");
+        assert_eq!(ring(&mut shell), "How far apart");
+    }
+    shell.ui_key("Home");
+    assert_eq!(ring(&mut shell), "Play");
+    shell.ui_key("Space");
+    assert!(slide_line(&shell).contains("playing=true"));
+    shell.ui_key("End");
+    assert_eq!(ring(&mut shell), "Put together");
+    shell.ui_key("Enter");
+    shell.settle();
+    assert!(!shell.shows_text("Put together"));
+}
