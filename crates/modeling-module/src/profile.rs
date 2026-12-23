@@ -673,7 +673,7 @@ pub(crate) fn entity_geom(sketch: &Sketch, entity: &SketchEntity) -> Option<Enti
                 sweep,
             })
         }
-        SketchEntity::Spline { .. } => Chain::of(sketch, entity)
+        SketchEntity::Spline { .. } | SketchEntity::Curve(_) => Chain::of(sketch, entity)
             .map(Arc::new)
             .map(EntityGeom::Spline),
         // The walk replaces projected edges with lines before profiles run.
@@ -780,9 +780,9 @@ fn runs_into(on: (&EntityGeom, f64), around: (&EntityGeom, f64)) -> Option<bool>
     (turn.abs() > least).then_some((turn > 0.0) == counterclockwise)
 }
 
-/// Numbers for the cuts at `params` of the closed spline `entity`, counted from its first point.
+/// Numbers for the cuts at `params` of the closed spline or fixed curve `entity`, counted from its start.
 ///
-/// That count shifts when its points change, so each number also holds between which points all of the cuts lie and, where `ways` tells it, whether the spline runs into the other curve there.
+/// That count shifts when its points change, so each number also holds between which points or on which pieces all of the cuts lie and, where `ways` tells it, whether the spline runs into the other curve there.
 /// Once a cut moves into another gap the numbers are new. Only where all of the cuts move on until that list reads the same again does a number go to another cut.
 fn cut_numbers(
     sketch: &Sketch,
@@ -802,7 +802,11 @@ fn cut_numbers(
     // FNV-1a, which gives the same number in every version.
     let mut gaps: u64 = 0xcbf2_9ce4_8422_2325;
     for at in &order {
-        let point = through[chain.passed(params[*at])].point;
+        let gap = chain.passed(params[*at]);
+        let point = through.get(gap).map_or_else(
+            || Uuid::from_u128((chain.pieces().len() as u128) << 64 | gap as u128),
+            |p| p.point,
+        );
         // A copy counts by the points of its source, as their curves share their names in a picked pattern.
         let source = copies.iter().find(|(id, _)| *id == point);
         let point = source.map_or(point, |(_, copy)| copy.source).into_bytes();

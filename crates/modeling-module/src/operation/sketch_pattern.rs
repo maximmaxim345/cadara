@@ -4,6 +4,7 @@ use super::sketch::{projected_point_ids, Point2D, Sketch, SketchEntity, SketchPo
 use super::sketch_offset::{offset_plan, offset_sides, turned_source, OffsetPlan};
 use super::sketch_polygon::{polygon_part, PolygonPart};
 use super::sketch_spline::SplinePoint;
+use crate::free_curve::{Cubic, FixedCurve};
 use crate::number::Number;
 use crate::profile::{Profile, RegionRef};
 use crate::topo::name::{CurveFragmentKey, FragmentStart};
@@ -400,7 +401,7 @@ impl SketchPattern {
             .collect();
     }
 
-    /// Whether the pattern may copy `id`: a line, circle or arc, drawn or resolved from a projected edge, that is no copy and none of its references.
+    /// Whether the pattern may copy `id`: a curve, drawn or resolved from a projected edge, that is no copy and none of its references. An offset takes lines, circles and arcs only.
     #[must_use]
     pub fn can_copy(&self, sketch: &Sketch, id: Uuid) -> bool {
         let Some((_, entity)) = sketch.entities.iter().find(|(i, _)| *i == id) else {
@@ -412,7 +413,8 @@ impl SketchPattern {
                 | SketchEntity::Circle { .. }
                 | SketchEntity::Arc { .. }
                 | SketchEntity::Spline { .. }
-        ) && !(matches!(entity, SketchEntity::Spline { .. })
+                | SketchEntity::Curve(_)
+        ) && !(matches!(entity, SketchEntity::Spline { .. } | SketchEntity::Curve(_))
             && matches!(self.kind, PatternKind::Offset { .. }))
             && sketch.pattern_copy(id).is_none()
             && !self.kind.references().contains(&id)
@@ -939,9 +941,15 @@ impl Sketch {
                     };
                     let entity = projected.copy_points(*source, entity);
                     let id = copy_id(*pattern_id, *source, index);
-                    let entity = match &offset {
-                        Some((plan, _)) => offset_entity(&entity, plan, &copy(*source)),
-                        None => copied_entity(&entity, &pattern.kind, &copy(*source)),
+                    let entity = if let Some((plan, _)) = &offset {
+                        offset_entity(&entity, plan, &copy(*source))
+                    } else {
+                        let place = |p| self.pattern_place(&pattern.kind, index, p);
+                        let copied = copied_entity(&entity, &pattern.kind, &copy(*source), place);
+                        let Some(copied) = copied else {
+                            continue;
+                        };
+                        copied
                     };
                     if let Some(&at) = entity_at.get(&id) {
                         self.entities[at].1 = entity;
@@ -1264,14 +1272,21 @@ fn offset_entity(source: &SketchEntity, plan: &OffsetPlan, copy: &PatternCopy) -
             start: point(start),
             end: point(end),
         },
-        SketchEntity::Spline { .. } | SketchEntity::Projected { .. } => source.clone(),
+        SketchEntity::Spline { .. } | SketchEntity::Curve(_) | SketchEntity::Projected { .. } => {
+            source.clone()
+        }
     }
 }
 
-/// The copy of `source` in instance `copy.index`, a mirrored arc running the other way.
-fn copied_entity(source: &SketchEntity, kind: &PatternKind, copy: &PatternCopy) -> SketchEntity {
+/// The copy of `source` in instance `copy.index`, a mirrored arc running the other way. `None` while `place`, which says where the instance puts a point, can't tell for a curve that holds more than its points.
+fn copied_entity(
+    source: &SketchEntity,
+    kind: &PatternKind,
+    copy: &PatternCopy,
+    place: impl Fn(Point2D) -> Option<Point2D>,
+) -> Option<SketchEntity> {
     let point = |id: &Uuid| copy_id(copy.pattern, *id, copy.index);
-    match source {
+    Some(match source {
         SketchEntity::Line { start, end } => SketchEntity::Line {
             start: point(start),
             end: point(end),
@@ -1303,6 +1318,20 @@ fn copied_entity(source: &SketchEntity, kind: &PatternKind, copy: &PatternCopy) 
                 .collect(),
             closed: *closed,
         },
+        SketchEntity::Curve(curve) => {
+            let piece = |piece: &Cubic| {
+                let [a, b, c, d] = piece.control;
+                Some(Cubic {
+                    control: [place(a)?, place(b)?, place(c)?, place(d)?],
+                    ..*piece
+                })
+            };
+            SketchEntity::Curve(Box::new(FixedCurve {
+                ends: curve.ends.as_ref().map(|ends| ends.each_ref().map(point)),
+                pieces: curve.pieces.iter().map(piece).collect::<Option<_>>()?,
+                projected: false,
+            }))
+        }
         SketchEntity::Projected { .. } => source.clone(),
-    }
+    })
 }

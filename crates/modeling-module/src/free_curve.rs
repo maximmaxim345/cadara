@@ -8,7 +8,9 @@
 
 use crate::operation::sketch::{Point2D, Sketch, SketchEntity};
 use crate::operation::sketch_spline::SplinePoint;
+use serde::{Deserialize, Serialize};
 use std::f64::consts::TAU;
+use std::hash::{Hash, Hasher};
 use uuid::Uuid;
 
 /// Points of a spline closer than this to the one before them are left out of its curve.
@@ -68,11 +70,31 @@ impl Arm {
 }
 
 /// One cubic Bezier piece.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Cubic {
     pub control: [Point2D; 4],
     /// How much of the curve's own parameter the piece takes. Across pieces of one curve the speed over it runs on.
     pub span: f64,
+}
+
+impl Eq for Cubic {}
+
+impl Hash for Cubic {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.control.hash(state);
+        self.span.to_bits().hash(state);
+    }
+}
+
+/// A curve only the model moves: a projected edge that is no line, circle or arc, or the copy a pattern makes of one.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct FixedCurve {
+    /// The points at its start and end, `None` where it runs back into itself.
+    pub ends: Option<[Uuid; 2]>,
+    /// Joined end to end.
+    pub pieces: Vec<Cubic>,
+    /// Whether it is the projection itself and no copy.
+    pub projected: bool,
 }
 
 fn along(from: Point2D, to: Point2D, factor: f64) -> Point2D {
@@ -225,7 +247,7 @@ pub fn flattened(pieces: &[Cubic], gap: f64) -> Vec<Point2D> {
 }
 
 /// The cubic pieces of one curve joined end to end. Its parameter runs from 0 over whole numbers at the joints.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Chain {
     pub(crate) pieces: Vec<Cubic>,
     /// The place of the point each piece starts at in the list the chain was made of.
@@ -496,13 +518,27 @@ impl Chain {
         })
     }
 
-    /// The curve of `entity`, `None` for one that is no spline or has less than two points apart.
+    /// The curve of a spline or fixed curve, `None` for other entities and a spline with less than two points apart.
     #[must_use]
     pub fn of(sketch: &Sketch, entity: &SketchEntity) -> Option<Self> {
-        let SketchEntity::Spline { through, closed } = entity else {
-            return None;
-        };
-        Self::placed(through, *closed, |id| sketch.point_position(id))
+        match entity {
+            SketchEntity::Spline { through, closed } => {
+                Self::placed(through, *closed, |id| sketch.point_position(id))
+            }
+            SketchEntity::Curve(curve) => Self::joined(curve.pieces.clone(), curve.ends.is_none()),
+            _ => None,
+        }
+    }
+
+    /// The curve along `pieces`, `None` without one.
+    #[must_use]
+    pub fn joined(pieces: Vec<Cubic>, closed: bool) -> Option<Self> {
+        (!pieces.is_empty()).then(|| Self {
+            starts: (0..pieces.len() + usize::from(!closed)).collect(),
+            pieces,
+            closed,
+            loose: [None, None],
+        })
     }
 
     /// The curve through the points of a spline where `position` has them, passing over one it doesn't have.
@@ -534,8 +570,8 @@ impl Chain {
     /// The curve of the spline `id` of `sketch`.
     #[must_use]
     pub fn of_spline(sketch: &Sketch, id: Uuid) -> Option<Self> {
-        let (_, entity) = sketch.entities.iter().find(|(i, _)| *i == id)?;
-        Self::of(sketch, entity)
+        sketch.spline_points(id)?;
+        Self::of(sketch, &sketch.entity(id)?)
     }
 
     #[must_use]

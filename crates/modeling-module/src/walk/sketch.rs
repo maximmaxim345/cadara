@@ -1,3 +1,4 @@
+use super::projected_curve::fixed_curve;
 use super::{point3, SketchOutput, WalkState};
 use crate::free_curve::Chain;
 use crate::operation::datum::{angled_frame, midway_frame, DatumKind, DatumPlane};
@@ -184,13 +185,17 @@ impl WalkState<'_> {
                                 .find(|(_, at)| at.distance(pos) <= SAME_POINT)
                                 .filter(|_| is_end && !used.contains(&pid));
                             if let Some((shared, _)) = shared {
-                                if let SketchEntity::Line { start, end }
-                                | SketchEntity::Arc { start, end, .. } = &mut projected
-                                {
-                                    for point in [start, end] {
-                                        if *point == pid {
-                                            *point = *shared;
-                                        }
+                                let ends = match &mut projected {
+                                    SketchEntity::Line { start, end }
+                                    | SketchEntity::Arc { start, end, .. } => vec![start, end],
+                                    SketchEntity::Curve(curve) => {
+                                        curve.ends.iter_mut().flatten().collect()
+                                    }
+                                    _ => vec![],
+                                };
+                                for point in ends {
+                                    if *point == pid {
+                                        *point = *shared;
                                     }
                                 }
                                 continue;
@@ -243,7 +248,7 @@ fn solve_moved(sketch: &mut Sketch) -> bool {
 const SAME_POINT: f64 = 1e-9;
 
 /// Fixed points and the entity a projected edge resolves to.
-type Projection = (Vec<(Uuid, Point2D)>, SketchEntity);
+pub(super) type Projection = (Vec<(Uuid, Point2D)>, SketchEntity);
 
 /// The fixed point a model vertex projects to as the projection `id`.
 #[must_use]
@@ -296,7 +301,7 @@ pub fn project_edge(
         return Ok(None);
     };
     let samples: Vec<Point2D> = samples.iter().map(|p| frame.project(world(p))).collect();
-    recognize(&samples, a, b, ids)
+    recognize(&samples, a, b, ids).or_else(|_| fixed_curve(edge, frame, [a, b], id))
 }
 
 /// Points taken along an edge that is neither a line nor a circle facing the sketch plane.
@@ -540,7 +545,9 @@ fn entity_edge(entity: &SketchEntity, sketch: &Sketch, frame: &ResolvedFrame) ->
             }
             Edge::circle(&frame.lift(c), &frame.normal_dir(), *radius).ok()
         }
-        SketchEntity::Spline { .. } => spline_edge(Chain::of(sketch, entity)?.pieces(), frame).ok(),
+        SketchEntity::Spline { .. } | SketchEntity::Curve(_) => {
+            spline_edge(Chain::of(sketch, entity)?.pieces(), frame).ok()
+        }
         SketchEntity::Projected { .. } => None,
         SketchEntity::Arc { start, end, .. } => {
             let (s, e) = (pos(start)?, pos(end)?);

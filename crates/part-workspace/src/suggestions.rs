@@ -985,7 +985,7 @@ fn one_side(sketch: &Sketch, a: [f64; 2], b: [f64; 2]) -> bool {
                 };
                 (*center, (s.x - c.x).hypot(s.y - c.y))
             }
-            SketchEntity::Spline { .. } => {
+            SketchEntity::Spline { .. } | SketchEntity::Curve(_) => {
                 let sides =
                     Chain::of(sketch, entity).map_or_default(|chain| sampled(chain.pieces(), 64));
                 extents.extend(sides.into_iter().map(|p| {
@@ -1109,7 +1109,7 @@ fn sketch_candidates(
     }
     let mut lines = Vec::new();
     let (mut circles, mut arcs, mut points, mut axes) = (0, 0, 0, 0);
-    let (mut splines, mut spline_arms) = (0, 0);
+    let (mut splines, mut spline_arms, mut bent) = (0, 0, 0);
     for pick in selection {
         match *pick {
             SketchPick::Point(id) if sketch.arm_of(id).is_some() => spline_arms += 1,
@@ -1122,6 +1122,7 @@ fn sketch_candidates(
                 Some(SketchEntity::Circle { .. }) => circles += 1,
                 Some(SketchEntity::Arc { .. }) => arcs += 1,
                 Some(SketchEntity::Spline { .. }) => splines += 1,
+                Some(SketchEntity::Curve(_)) => bent += 1,
                 _ => {}
             },
         }
@@ -1136,6 +1137,7 @@ fn sketch_candidates(
         count(circles, "circle", "circles"),
         count(arcs, "arc", "arcs"),
         count(splines, "spline", "splines"),
+        count(bent, "curve", "curves"),
         count(spline_arms, "arm", "arms"),
     ]
     .into_iter()
@@ -1187,7 +1189,7 @@ fn sketch_candidates(
     // An arm end is worked with as the point it is, a constraint takes it as its arm.
     let ends = points + spline_arms;
     let candidates: Vec<Option<Candidate>> = match (ends, lines.len(), rounds) {
-        (0, 0, 0) if splines == 1 => {
+        (0, 0, 0) if splines == 1 && bent == 0 => {
             let own = matches!(selection, [pick] if copy_of(pick).is_none());
             vec![
                 own.then(|| {
@@ -1204,7 +1206,7 @@ fn sketch_candidates(
         (0, _, _) if splines > 0 && splines + lines.len() + arcs == selection.len() => {
             vec![constraint(K::Tangent, "Tangent"), construction, delete]
         }
-        _ if splines > 0 => vec![construction, delete],
+        _ if splines + bent > 0 => vec![construction, delete],
         (0 | 1, _, _) | (2, 0, 0) if spline_arms > 0 => vec![
             constraint(K::Horizontal, "Horizontal"),
             constraint(K::Vertical, "Vertical"),

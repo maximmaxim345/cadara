@@ -50,6 +50,15 @@ pub fn default_depth(sketch: &Sketch) -> f64 {
                         .map(|p| (p, 0.0)),
                 );
             }
+            SketchEntity::Curve(curve) => {
+                extents.extend(
+                    curve
+                        .pieces
+                        .iter()
+                        .flat_map(|p| p.control)
+                        .map(|p| (p, 0.0)),
+                );
+            }
             SketchEntity::Projected { .. } => {}
         }
     }

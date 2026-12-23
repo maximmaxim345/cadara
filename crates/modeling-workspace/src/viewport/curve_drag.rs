@@ -99,7 +99,7 @@ impl CurveDrag {
                 let radius = sketch.point_position(*start)?.distance(center);
                 Some(rim_at(center, radius, grab))
             }
-            SketchEntity::Projected { .. } => return None,
+            SketchEntity::Projected { .. } | SketchEntity::Curve(_) => return None,
         };
         Some(Self {
             curve,

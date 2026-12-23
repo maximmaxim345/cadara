@@ -15,6 +15,7 @@ impl ProjectedPoints {
         let [own_start, own_end, own_center] = projected_point_ids(id);
         match entity {
             SketchEntity::Projected { .. } => true,
+            SketchEntity::Curve(curve) => curve.projected,
             SketchEntity::Spline { .. } => false,
             SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. } => {
                 *center == own_center
@@ -36,6 +37,10 @@ impl ProjectedPoints {
         match entity {
             SketchEntity::Line { .. } => SketchEntity::Line { start, end },
             SketchEntity::Arc { center, .. } => SketchEntity::Arc { center, start, end },
+            SketchEntity::Curve(mut curve) => {
+                curve.ends = curve.ends.map(|_| [start, end]);
+                SketchEntity::Curve(curve)
+            }
             other => other,
         }
     }
@@ -93,6 +98,7 @@ impl Sketch {
             let [own_start, own_end, own_center] = projected_point_ids(*id);
             match entity {
                 SketchEntity::Projected { .. } => true,
+                SketchEntity::Curve(curve) => curve.projected,
                 SketchEntity::Spline { .. } => false,
                 SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. } => {
                     *center == own_center

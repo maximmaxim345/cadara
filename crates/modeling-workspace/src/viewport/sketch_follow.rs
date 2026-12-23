@@ -192,7 +192,7 @@ fn changed(
             SketchEntity::Line { start, end } => vec![*start, *end],
             SketchEntity::Circle { center, .. } => vec![*center],
             SketchEntity::Arc { center, start, end } => vec![*center, *start, *end],
-            SketchEntity::Spline { .. } => entity.points(),
+            SketchEntity::Spline { .. } | SketchEntity::Curve(_) => entity.points(),
             SketchEntity::Projected { .. } => continue,
         };
         let moved: Vec<(Point2D, f64)> = ends
@@ -248,7 +248,7 @@ fn extent(sketch: &Sketch, entity: &SketchEntity) -> Vec<Point2D> {
                 })
                 .collect()
         }
-        SketchEntity::Spline { .. } => Chain::of(sketch, entity)
+        SketchEntity::Spline { .. } | SketchEntity::Curve(_) => Chain::of(sketch, entity)
             .map_or_default(|chain| modeling_module::free_curve::sampled(chain.pieces(), 16)),
         SketchEntity::Projected { .. } => vec![],
     }

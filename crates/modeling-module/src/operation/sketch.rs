@@ -1,4 +1,4 @@
-use crate::free_curve::Cubic;
+use crate::free_curve::{Cubic, FixedCurve};
 use crate::operation::sketch_fillet::{CornerShape, SketchFillet};
 use crate::operation::sketch_pattern::{PatternKind, SketchPattern};
 use crate::operation::sketch_polygon::{PolygonPart, SketchPolygon};
@@ -407,12 +407,14 @@ pub enum SketchEntity {
         end: Uuid,
     },
     /// A model edge or vertex projected into the sketch plane. Resolved on
-    /// every rebuild: an edge into a fixed line, circle or arc on
+    /// every rebuild: an edge into a fixed line, circle, arc or [`Self::Curve`] on
     /// [`projected_point_ids`], a vertex into the fixed point of the first id.
     Projected {
         /// Boxed: a reference dwarfs the other variants.
         reference: Box<TopoRef>,
     },
+    /// What the walk resolves a projected edge to that is no line, circle or arc. No change stores one.
+    Curve(Box<FixedCurve>),
     /// Smooth through its points in their order, see [`crate::free_curve::Chain`].
     Spline {
         through: Vec<SplinePoint>,
@@ -445,6 +447,10 @@ impl Hash for SketchEntity {
             Self::Projected { reference } => {
                 3u8.hash(state);
                 reference.hash(state);
+            }
+            Self::Curve(curve) => {
+                5u8.hash(state);
+                curve.hash(state);
             }
             Self::Spline { through, closed } => {
                 4u8.hash(state);
@@ -1299,6 +1305,7 @@ impl SketchEntity {
             Self::Circle { center, .. } => vec![*center],
             Self::Arc { center, start, end } => vec![*center, *start, *end],
             Self::Projected { .. } => vec![],
+            Self::Curve(curve) => curve.ends.into_iter().flatten().collect(),
             Self::Spline { through, .. } => through
                 .iter()
                 .map(|p| p.point)
@@ -1350,6 +1357,7 @@ impl SketchConstraint {
                     SketchEntity::Arc { center, start, .. } => pos(center)?.distance(pos(start)?),
                     SketchEntity::Line { .. }
                     | SketchEntity::Spline { .. }
+                    | SketchEntity::Curve(_)
                     | SketchEntity::Projected { .. } => return None,
                 };
             }
@@ -1733,7 +1741,7 @@ impl SketchChange {
                 {
                     "Project point"
                 }
-                SketchEntity::Projected { .. } => "Project edge",
+                SketchEntity::Projected { .. } | SketchEntity::Curve(_) => "Project edge",
                 SketchEntity::Spline { .. } => "Add spline",
             },
             Self::DeleteEntity { .. } => "Del entity",

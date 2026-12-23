@@ -57,6 +57,7 @@ fn round_handles(
         SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. } => center,
         SketchEntity::Line { .. }
         | SketchEntity::Spline { .. }
+        | SketchEntity::Curve(_)
         | SketchEntity::Projected { .. } => return None,
     };
     Some((*points.get(center)?, *scalars.get(&id)?))
@@ -144,6 +145,7 @@ fn translate(sketch: &Sketch, fixed_radii: &HashSet<Uuid>) -> Translated {
             // A spline is worked out from its points and arms, which carry everything the solver moves.
             SketchEntity::Line { .. }
             | SketchEntity::Spline { .. }
+            | SketchEntity::Curve(_)
             | SketchEntity::Projected { .. } => {}
         }
     }
@@ -1148,7 +1150,9 @@ impl Groups {
                 sketch
                     .entities
                     .iter()
-                    .filter(|(_, e)| !matches!(e, SketchEntity::Projected { .. }))
+                    .filter(|(_, e)| {
+                        !matches!(e, SketchEntity::Projected { .. } | SketchEntity::Curve(_))
+                    })
                     .map(|(id, _)| *id),
             )
             .collect();
@@ -2202,7 +2206,9 @@ pub fn sketch_definition(sketch: &Sketch) -> SketchDefinition {
             SketchEntity::Arc { center, start, end } => {
                 point(center) && point(start) && point(end) && radius(id)
             }
-            SketchEntity::Spline { .. } => entity.points().iter().all(point),
+            SketchEntity::Spline { .. } | SketchEntity::Curve(_) => {
+                entity.points().iter().all(point)
+            }
             SketchEntity::Projected { .. } => true,
         })
         .map(|(id, _)| *id)

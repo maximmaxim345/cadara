@@ -106,7 +106,7 @@ fn trim_steps(
         SketchEntity::Arc { center, .. } | SketchEntity::Circle { center, .. } => {
             SketchEntity::Arc { center, start, end }
         }
-        SketchEntity::Spline { .. } | SketchEntity::Projected { .. } => {
+        SketchEntity::Spline { .. } | SketchEntity::Curve(_) | SketchEntity::Projected { .. } => {
             unreachable!("splines and projected edges are refused above")
         }
     };
@@ -254,7 +254,7 @@ fn trimmed(
         || sketch.polygon_of(entity).is_some()
         || matches!(
             definition,
-            SketchEntity::Spline { .. } | SketchEntity::Projected { .. }
+            SketchEntity::Spline { .. } | SketchEntity::Curve(_) | SketchEntity::Projected { .. }
         )
     {
         return None;
@@ -309,10 +309,10 @@ fn cut_end(
 ) -> Uuid {
     let point = point_at(sketch, added, changes, pos, next_id);
     let held = cutters.iter().any(|cutter| holds(sketch, *cutter, point));
-    // Nothing holds a point on a spline yet, so an end cut by one alone stays free.
+    // Nothing holds a point on such a curve yet, so an end cut by one alone stays free.
     let mut can_hold = cutters
         .iter()
-        .filter(|cutter| sketch.spline_points(**cutter).is_none());
+        .filter(|cutter| !sketch.bends_freely(**cutter));
     if let (false, Some(cutter)) = (held, can_hold.next()) {
         changes.push(SketchChange::AddConstraint {
             id: next_id(),
@@ -505,6 +505,7 @@ pub fn extend_changes(sketch: &Sketch, entity: Uuid, endpoint: Uuid) -> Option<V
         }
         SketchEntity::Circle { .. }
         | SketchEntity::Spline { .. }
+        | SketchEntity::Curve(_)
         | SketchEntity::Projected { .. } => return None,
     };
     Some(vec![SketchChange::MovePoint {

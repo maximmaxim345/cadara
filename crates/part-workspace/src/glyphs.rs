@@ -70,6 +70,7 @@ pub fn element_name(sketch: &Sketch, pick: SketchPick) -> String {
         SketchEntity::Circle { .. } => "Circle",
         SketchEntity::Arc { .. } => "Arc",
         SketchEntity::Spline { .. } => "Spline",
+        SketchEntity::Curve(_) => "Curve",
         SketchEntity::Projected { .. } => "Projected edge",
     };
     match pick {
@@ -123,8 +124,8 @@ fn anchor(sketch: &Sketch, pick: SketchPick) -> Option<Point2D> {
             Some(Point2D::new(c.x - half, c.y + half))
         }
         SketchEntity::Arc { center, .. } => sketch.point_position(center),
-        SketchEntity::Spline { .. } => {
-            let chain = Chain::of_spline(sketch, id)?;
+        curve @ (SketchEntity::Spline { .. } | SketchEntity::Curve(_)) => {
+            let chain = Chain::of(sketch, &curve)?;
             #[allow(clippy::cast_precision_loss)]
             let middle = chain.pieces().len() as f64 / 2.0;
             Some(chain.at(middle))

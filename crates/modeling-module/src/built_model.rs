@@ -358,7 +358,7 @@ impl BuiltModel {
     /// The named vertices and edges of the model projected into sketch
     /// `sketch`, nearest its plane first. Where several project onto the same
     /// geometry only the one nearest the plane is kept. Seams and edges that
-    /// project to a point or can't be projected are left out.
+    /// project to a point or to no line, circle or arc are left out.
     #[must_use]
     pub fn projectable(&self, sketch: Uuid) -> Vec<ModelProjection> {
         let Some((_, frame)) = self.sketch_frames.iter().find(|(id, _)| *id == sketch) else {
@@ -422,6 +422,10 @@ impl BuiltModel {
             let Ok(Some((points, curve))) = project_edge(&edge, frame, id) else {
                 continue;
             };
+            // Drawing holds nothing on such a curve, so it would only cost time.
+            if matches!(curve, SketchEntity::Curve(_)) {
+                continue;
+            }
             let Some(middle) = edge.centroid() else {
                 continue;
             };

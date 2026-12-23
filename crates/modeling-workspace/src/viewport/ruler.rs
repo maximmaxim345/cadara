@@ -176,6 +176,7 @@ impl Ruler {
                     SketchEntity::Arc { center, .. } => (*center, false),
                     SketchEntity::Line { .. }
                     | SketchEntity::Spline { .. }
+                    | SketchEntity::Curve(_)
                     | SketchEntity::Projected { .. } => return None,
                 };
                 let center = sketch.point_position(center)?;

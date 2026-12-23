@@ -167,7 +167,7 @@ impl Sketch {
         }
     }
 
-    /// The points an open curve starts and ends at, `None` for closed curves and projections.
+    /// The points an open curve starts and ends at, `None` for closed curves and projections the walk has yet to resolve.
     #[must_use]
     pub fn end_points(&self, id: Uuid) -> Option<[Uuid; 2]> {
         match self.entity(id)? {
@@ -180,6 +180,7 @@ impl Sketch {
                 };
                 (!closed).then_some([first.point, last.point])
             }
+            SketchEntity::Curve(curve) => curve.ends,
             SketchEntity::Circle { .. } | SketchEntity::Projected { .. } => None,
         }
     }
@@ -233,7 +234,7 @@ impl Sketch {
                 let (ex, ey) = unit(e.x - c.x, e.y - c.y)?;
                 Some([(s, (sy, -sx)), (e, (-ey, ex))])
             }
-            entity @ SketchEntity::Spline { .. } => {
+            entity @ (SketchEntity::Spline { .. } | SketchEntity::Curve(_)) => {
                 let chain = Chain::of(self, &entity).filter(|chain| !chain.is_closed())?;
                 let (from, to) = (chain.direction(0.0), chain.direction(chain.end()));
                 let (sx, sy) = unit(from.x, from.y)?;

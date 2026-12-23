@@ -384,8 +384,8 @@ fn point_targets(
     let (edges, curves): (Vec<_>, Vec<_>) = sketch
         .entities
         .iter()
-        // The solver can't hold a point on a spline.
-        .filter(|(id, e)| is_target(*id) && !matches!(e, SketchEntity::Spline { .. }))
+        // The solver can't hold a point on such a curve.
+        .filter(|(id, _)| is_target(*id) && !sketch.bends_freely(*id))
         .filter_map(|(id, e)| {
             Some((
                 SketchConstraint::PointOnEntity {
@@ -529,6 +529,7 @@ fn touches(sketch: &Sketch, round: Uuid, anchor: Uuid, at: Point2D) -> Option<bo
         SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. } => center,
         SketchEntity::Line { .. }
         | SketchEntity::Spline { .. }
+        | SketchEntity::Curve(_)
         | SketchEntity::Projected { .. } => return None,
     };
     let d = unit(point_pos(sketch, anchor, &[])?, at)?;
@@ -616,7 +617,9 @@ pub(super) fn rim_tangent(
                 radius.min(dist2d(other, at)),
             )
         }
-        SketchEntity::Spline { .. } | SketchEntity::Projected { .. } => return None,
+        SketchEntity::Spline { .. } | SketchEntity::Curve(_) | SketchEntity::Projected { .. } => {
+            return None
+        }
     };
     Zone::along(off, TANGENT_DEGREES, radius * px_per_world)
         .capped()
@@ -926,7 +929,9 @@ pub(super) fn zone(
                         .capped(),
                     );
                 }
-                SketchEntity::Spline { .. } | SketchEntity::Projected { .. } => return None,
+                SketchEntity::Spline { .. }
+                | SketchEntity::Curve(_)
+                | SketchEntity::Projected { .. } => return None,
             };
             along(
                 line,

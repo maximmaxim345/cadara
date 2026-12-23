@@ -654,9 +654,9 @@ impl PartWorkspace {
             let spline = boundary
                 .iter()
                 .map(|key| key.entity)
-                .find(|id| sketch.spline_points(*id).is_some());
+                .find(|id| sketch.bends_freely(*id));
             if let Some(spline) = spline.filter(|_| grew) {
-                self.notify(spline_left_out(&sketch, spline));
+                self.notify(curve_left_out(&sketch, spline));
             }
             if !toggled {
                 let refused = Self::pattern_draft(&cx.read())
@@ -720,14 +720,14 @@ impl PartWorkspace {
                 (PatternField::Curves, SketchPick::Entity(id)) if !boxed => sketch
                     .connected_chain(id)
                     .into_iter()
-                    .find(|c| sketch.spline_points(*c).is_some()),
+                    .find(|c| sketch.bends_freely(*c)),
                 _ => None,
             };
             if let (Some(spline), Some(PatternKind::Offset { .. })) = (
                 spline,
                 Self::pattern_draft(&cx.read()).map(|edit| &edit.pattern.kind),
             ) {
-                self.notify(spline_left_out(&sketch, spline));
+                self.notify(curve_left_out(&sketch, spline));
             }
             let mut taken = true;
             Self::change_pattern(cx, |edit| match (field, pick) {
@@ -1517,8 +1517,8 @@ fn crowded(ends: &[Point2D], at: Point2D) -> bool {
     ends.iter().filter(|b| at.distance(**b) <= 1e-6).count() > 2
 }
 
-/// That an offset passed over spline `id`.
-fn spline_left_out(sketch: &Sketch, id: Uuid) -> String {
+/// That an offset passed over the spline or projected curve `id`.
+fn curve_left_out(sketch: &Sketch, id: Uuid) -> String {
     format!(
         "Offset takes lines, arcs and circles. {} is left out.",
         crate::glyphs::element_name(sketch, SketchPick::Entity(id))
@@ -1563,8 +1563,8 @@ fn curve_refusal(sketch: &Sketch, pattern: &SketchPattern, id: Uuid) -> Option<S
     if sketch.pattern_copy(id).is_some() {
         return Some("A pattern's copies can't be copied again. Pick the curves they copy.".into());
     }
-    (sketch.spline_points(id).is_some() && matches!(pattern.kind, PatternKind::Offset { .. }))
-        .then(|| spline_left_out(sketch, id))
+    (sketch.bends_freely(id) && matches!(pattern.kind, PatternKind::Offset { .. }))
+        .then(|| curve_left_out(sketch, id))
 }
 
 /// What a click fills `field` with: curves to copy, or a line or point outside the pattern.

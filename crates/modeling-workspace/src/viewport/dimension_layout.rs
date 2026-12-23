@@ -159,7 +159,7 @@ fn curve_segments(sketch: &Sketch) -> Vec<(Point2D, Point2D)> {
     };
     for (id, entity) in &sketch.entities {
         match entity {
-            SketchEntity::Spline { .. } => {
+            SketchEntity::Spline { .. } | SketchEntity::Curve(_) => {
                 let points = super::sketch_mode::tessellate_entity(sketch, *id, &[], &[]);
                 out.extend(
                     points

@@ -42,7 +42,7 @@ impl Sketch {
                         .iter()
                         .map(|p| gap(through[0].point, p.point))
                         .try_fold(0.0, |size: f64, gap| Some(size.max(gap?))),
-                    SketchEntity::Projected { .. } => None,
+                    SketchEntity::Projected { .. } | SketchEntity::Curve(_) => None,
                 };
                 size.is_some_and(|size| size < COLLAPSE_TOLERANCE)
             })
@@ -94,6 +94,7 @@ impl Sketch {
                         }
                         SketchEntity::Circle { .. }
                         | SketchEntity::Spline { .. }
+                        | SketchEntity::Curve(_)
                         | SketchEntity::Projected { .. } => {
                             return None;
                         }

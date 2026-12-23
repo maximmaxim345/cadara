@@ -20,14 +20,14 @@ pub(crate) fn point_pos(
     sketch.point_position(id)
 }
 
-/// The curve of `entity` with its points at `overrides`, `None` for one that is no spline.
+/// The curve of a spline or fixed curve with the points of a spline at `overrides`, `None` for other entities.
 pub(crate) fn spline_chain(
     sketch: &Sketch,
     entity: &SketchEntity,
     overrides: &[(Uuid, Point2D)],
 ) -> Option<Chain> {
     let SketchEntity::Spline { through, closed } = entity else {
-        return None;
+        return Chain::of(sketch, entity);
     };
     Chain::placed(through, *closed, |id| point_pos(sketch, id, overrides))
 }
@@ -66,7 +66,7 @@ pub fn tessellate_entity(
             let sweep = (end_angle - start_angle).rem_euclid(TAU);
             Some(arc_polyline(c, radius, start_angle, sweep))
         }
-        SketchEntity::Spline { .. } => {
+        SketchEntity::Spline { .. } | SketchEntity::Curve(_) => {
             let chain = spline_chain(sketch, entity, overrides)?;
             Some(sampled(chain.pieces(), CIRCLE_SEGMENTS as usize))
         }
@@ -198,7 +198,7 @@ pub(super) fn closest_on_entity(
                 radius.mul_add(cursor_angle.sin(), c.y),
             ))
         }
-        SketchEntity::Spline { .. } => {
+        SketchEntity::Spline { .. } | SketchEntity::Curve(_) => {
             let chain = spline_chain(sketch, entity, &[])?;
             Some(chain.at(chain.nearest(cursor).0))
         }
@@ -359,7 +359,9 @@ pub fn edit_snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64) -> Snap {
             SketchEntity::Line { start: anchor, .. }
             | SketchEntity::Arc { center: anchor, .. }
             | SketchEntity::Circle { center: anchor, .. } => !is_fixed(sketch, *anchor),
-            SketchEntity::Spline { .. } | SketchEntity::Projected { .. } => false,
+            SketchEntity::Spline { .. }
+            | SketchEntity::Curve(_)
+            | SketchEntity::Projected { .. } => false,
         })
         .filter_map(|(id, e)| {
             let p = closest_on_entity(sketch, e, cursor)?;

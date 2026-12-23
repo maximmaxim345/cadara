@@ -36,6 +36,7 @@ mod move_body;
 mod naming;
 mod pattern;
 mod preview;
+mod projected_curve;
 mod reference_image;
 mod references;
 mod revolve;

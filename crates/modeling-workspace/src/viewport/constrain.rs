@@ -72,27 +72,41 @@ const POINT_ON_SPLINE: &str =
 const SPLINE_SIZE: &str = "A spline has no single size. Dimension its points.";
 const SPLINE_TANGENT: &str =
     "Tangent on a spline needs a line, arc or spline that shares one of its ends";
+const POINT_ON_CURVE: &str =
+    "A point can't stay on a projected curve yet. Use one of its ends or another point.";
+const CURVE_SIZE: &str = "A projected curve has no single size. Dimension its ends.";
+const CURVE_TANGENT: &str = "Tangent can't take a projected curve yet.";
 
-/// Why an armed `kind` can't take the spline `pick`, `None` for other picks.
+/// Why an armed `kind` can't take the spline or projected curve `pick`, `None` for other picks.
 #[must_use]
 pub fn refusal(kind: ConstraintKind, sketch: &Sketch, pick: SketchPick) -> Option<&'static str> {
     let SketchPick::Entity(id) = pick else {
         return None;
     };
-    sketch.spline_points(id)?;
+    if !sketch.bends_freely(id) {
+        return None;
+    }
+    let drawn = sketch.spline_points(id).is_some();
     Some(match kind {
-        ConstraintKind::Coincident => POINT_ON_SPLINE,
-        ConstraintKind::Dimension => SPLINE_SIZE,
-        ConstraintKind::Tangent => SPLINE_TANGENT,
+        ConstraintKind::Coincident if drawn => POINT_ON_SPLINE,
+        ConstraintKind::Coincident => POINT_ON_CURVE,
+        ConstraintKind::Dimension if drawn => SPLINE_SIZE,
+        ConstraintKind::Dimension => CURVE_SIZE,
+        ConstraintKind::Tangent if drawn => SPLINE_TANGENT,
+        ConstraintKind::Tangent => CURVE_TANGENT,
         _ => needs(kind),
     })
 }
 
-/// What `picks` with a spline among them amount to: only Tangent takes one, where it shares an end with another curve.
+/// What `picks` with a spline or projected curve among them amount to: only Tangent takes one, where it shares an end with another curve.
 fn with_spline(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> Option<Fit> {
     let refusal = picks.iter().find_map(|pick| refusal(kind, sketch, *pick))?;
     if kind != ConstraintKind::Tangent {
         return Some(Fit::Invalid(refusal));
+    }
+    let fixed = |pick: &SketchPick| matches!(pick, SketchPick::Entity(id) if matches!(sketch.entity(*id), Some(SketchEntity::Curve(_))));
+    if picks.iter().any(fixed) {
+        return Some(Fit::Invalid(CURVE_TANGENT));
     }
     let curves: Vec<Uuid> = picks
         .iter()
@@ -187,7 +201,9 @@ impl Roles {
                     SketchEntity::Circle { .. } | SketchEntity::Arc { .. } => {
                         roles.rounds.push(*id);
                     }
-                    SketchEntity::Spline { .. } | SketchEntity::Projected { .. } => return None,
+                    SketchEntity::Spline { .. }
+                    | SketchEntity::Curve(_)
+                    | SketchEntity::Projected { .. } => return None,
                 },
             }
         }

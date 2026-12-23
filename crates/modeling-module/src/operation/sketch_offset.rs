@@ -101,6 +101,7 @@ impl Curve {
             }
             SketchEntity::Circle { .. }
             | SketchEntity::Spline { .. }
+            | SketchEntity::Curve(_)
             | SketchEntity::Projected { .. } => return None,
         };
         let projection = projected.resolves(id, &entity);
@@ -154,6 +155,7 @@ impl Curve {
             }
             SketchEntity::Circle { .. }
             | SketchEntity::Spline { .. }
+            | SketchEntity::Curve(_)
             | SketchEntity::Projected { .. } => None,
         }
     }
@@ -501,6 +503,7 @@ pub fn turned_source(
         }
         SketchEntity::Circle { .. }
         | SketchEntity::Spline { .. }
+        | SketchEntity::Curve(_)
         | SketchEntity::Projected { .. } => None,
     };
     sources.iter().copied().find(|id| match sketch.entity(*id) {
