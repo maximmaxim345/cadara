@@ -1,6 +1,7 @@
 //! Creating and deleting the inline parts of an assembly.
 
 use crate::assembly::{AssemblyTransaction, InlinePart, Instance, InstanceTarget};
+use crate::build::BuiltAssembly;
 use crate::AssemblyModule;
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::parameters::Parameters;
@@ -93,7 +94,10 @@ pub fn new_inline_part(
 }
 
 /// Plans deleting the inline part `part` of `assembly` with its instances
-/// and every joint on them, as one entry.
+/// and every joint on them, as one entry. The parts those joints held stay
+/// where `built` shows them, see [`Assembly::kept_without`].
+///
+/// [`Assembly::kept_without`]: crate::assembly::Assembly::kept_without
 ///
 /// # Errors
 /// Returns [`DeletePartError::NotInlinePart`] when `part` is not an inline part of `assembly`.
@@ -105,6 +109,7 @@ pub fn delete_inline_part(
     cb: &mut ChangeBuilder,
     assembly: DataId,
     part: DataId,
+    built: Option<&BuiltAssembly>,
 ) -> Result<(), DeletePartError> {
     let host = view
         .open_data_by_id::<AssemblyModule>(assembly)
@@ -113,10 +118,16 @@ pub fn delete_inline_part(
     let data = view
         .open_data_by_id::<ModelingModule>(part)
         .ok_or(DeletePartError::NotInlinePart)?;
-    for instance in host.persistent.instances() {
-        if instance.source == part {
-            host.apply_persistent(AssemblyTransaction::RemoveInstance(instance.id), cb);
-        }
+    let removed: Vec<AssemblyTransaction> = host
+        .persistent
+        .instances()
+        .iter()
+        .filter(|i| i.source == part)
+        .map(|i| AssemblyTransaction::RemoveInstance(i.id))
+        .collect();
+    let kept = built.map_or_default(|built| host.persistent.kept_without(&removed, built));
+    for tx in removed.into_iter().chain(kept) {
+        host.apply_persistent(tx, cb);
     }
     host.apply_persistent(AssemblyTransaction::RemoveInlinePart(part), cb);
     data.delete(cb);

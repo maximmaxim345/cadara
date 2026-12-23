@@ -82,7 +82,7 @@ impl Fixture {
 fn deleting_an_inline_part_takes_its_instances_and_joints() {
     let mut f = Fixture::new();
     let (table, part) = f.table();
-    f.apply(|view, cb| delete_inline_part(view, cb, table, part).unwrap());
+    f.apply(|view, cb| delete_inline_part(view, cb, table, part, None).unwrap());
     let view = f.view();
     let assembly = view.open_data_by_id::<AssemblyModule>(table).unwrap();
     assert!(assembly.persistent.instances().is_empty());
@@ -96,7 +96,7 @@ fn one_undo_brings_a_deleted_inline_part_back_with_its_joints() {
     let mut f = Fixture::new();
     let (table, part) = f.table();
     let before = f.view();
-    f.apply(|view, cb| delete_inline_part(view, cb, table, part).unwrap());
+    f.apply(|view, cb| delete_inline_part(view, cb, table, part, None).unwrap());
     f.project.undo();
     let view = f.view();
     let assembly = view.open_data_by_id::<AssemblyModule>(table).unwrap();

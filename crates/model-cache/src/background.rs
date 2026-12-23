@@ -171,10 +171,21 @@ impl ModelCache {
         view: &Arc<ProjectView>,
         data: DataId,
     ) -> Option<Arc<BuiltModel>> {
+        self.committed_ready(view, data)
+            .map(|shown| Arc::clone(shown.model()))
+    }
+
+    /// Like [`Self::built_ready`], with what the build made besides the model.
+    #[must_use]
+    pub fn committed_ready(
+        self: &Arc<Self>,
+        view: &Arc<ProjectView>,
+        data: DataId,
+    ) -> Option<Shown> {
         let key = (data, Build::Built);
         let stand_in = || self.last_used(key);
         let (found, _) = self.ready(view, key, stand_in);
-        found.value.ok().map(|shown| Arc::clone(shown.model()))
+        found.value.ok()
     }
 
     /// The part `data` built to its end with its open draft spliced in and its own values, as

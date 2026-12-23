@@ -607,7 +607,7 @@ impl AssemblyWorkspace {
                 Some(RowTarget::Instance(id)) => {
                     self.commit_delete(cx, AssemblyTransaction::RemoveInstance(id));
                 }
-                Some(RowTarget::Part(part)) => Self::delete_part(cx, part),
+                Some(RowTarget::Part(part)) => self.delete_part(cx, part),
                 Some(RowTarget::Joint(_)) | None => {}
             },
             RowMessage::Place(part) if editable => self.insert(cx, part),
