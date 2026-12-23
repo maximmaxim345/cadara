@@ -64,7 +64,11 @@ pub(super) fn copies(shapes: &[Shape]) -> Option<Vec<Shape>> {
 
 /// The volume of each of `solids`, `None` when the kernel can't measure one.
 pub(super) fn volumes(solids: &[Shape]) -> Option<Vec<f64>> {
-    solids.iter().map(Shape::accurate_volume).collect()
+    solids.iter().map(measured_volume).collect()
+}
+
+fn measured_volume(shape: &Shape) -> Option<f64> {
+    shape.measures().map(|measures| measures.volume)
 }
 
 /// The volume a boolean should give.
@@ -96,7 +100,7 @@ impl Expected {
                 .zip(&boxes)
                 .filter(|(_, piece)| !boxes_apart(&bounds, piece))
             {
-                volume -= body.intersect_op(piece).shape().ok()?.accurate_volume()?;
+                volume -= measured_volume(&body.intersect_op(piece).shape().ok()?)?;
             }
         }
         Some(Self {
@@ -128,11 +132,7 @@ impl Expected {
                 .map(|(piece, _)| piece.clone())
                 .collect();
             if !near.is_empty() {
-                volume -= body
-                    .intersect_all_op(&near)
-                    .shape()
-                    .ok()?
-                    .accurate_volume()?;
+                volume -= measured_volume(&body.intersect_all_op(&near).shape().ok()?)?;
             }
         }
         Some(Self {

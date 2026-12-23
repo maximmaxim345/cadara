@@ -3,9 +3,11 @@
 mod common;
 
 use common::{add, rect_sketch, saved_before_joining, saved_part};
+use modeling_module::inputs::ProjectInputs;
 use modeling_module::operation::coil::{Coil, CoilSection, CoilSize};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::hole::{Hole, HoleKind};
+use modeling_module::operation::import::Import;
 use modeling_module::operation::loft::Loft;
 use modeling_module::operation::pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::revolve::{Revolve, RevolveExtent};
@@ -20,6 +22,7 @@ use modeling_module::step_error::{ProfileError, StepError, WalkError};
 use modeling_module::topo::name::TopoName;
 use occara::shape::Shape;
 use std::f64::consts::{PI, TAU};
+use std::sync::Arc;
 use uuid::Uuid;
 
 const NEW: ExtrudeMode = ExtrudeMode::NewBody;
@@ -177,7 +180,7 @@ fn sound(pd: &PersistentData, volume: f64) {
         assert!(built.warnings.is_empty(), "{:?}", built.warnings);
         assert!(built.shape.is_valid());
         assert_eq!(built.shape.solids().len(), 1);
-        let made = built.shape.accurate_volume().unwrap();
+        let made = built.shape.measures().unwrap().volume;
         assert!((made - volume).abs() < 1e-5 * volume, "{made} vs {volume}");
         assert!(!new || !built.shape.has_two_sided_face(FLUSH));
     }
@@ -663,7 +666,7 @@ fn a_pattern_of_a_cut_through_a_pin_on_a_box_cuts_both() {
     pin_at(&mut bodies, 3, (0.0, 0.0), (2.0, 4.0), 0.8);
     let mut pd = bodies.clone();
     block(&mut pd, 5, (-0.9, -0.1), (-0.7, 0.1), (0.0, 4.0), CUT);
-    let volume = |pd: &PersistentData| pd.build().shape.accurate_volume().unwrap();
+    let volume = |pd: &PersistentData| pd.build().shape.measures().unwrap().volume;
     let (before, one) = (volume(&bodies), volume(&pd));
     for (copies, pattern) in [
         (1.0, linear(&[6], 2, 0.5)),
@@ -684,7 +687,7 @@ fn a_pattern_of_a_small_cut_through_two_large_bodies_cuts_both() {
     add(&mut pd, 7, ModelingOperation::Pattern(linear(&[6], 2, 5.0)));
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
-    let volume = built.shape.accurate_volume().unwrap();
+    let volume = built.shape.measures().unwrap().volume;
     assert!((volume - 63_999_820.0).abs() < 0.1, "{volume}");
 }
 
@@ -728,7 +731,7 @@ fn a_pattern_of_a_block_far_smaller_than_the_plates_it_joins_copies_it() {
     for pd in [&pd, &saved_before_joining(&pd)] {
         let built = pd.build();
         assert!(built.errors.is_empty(), "{:?}", built.errors);
-        let volume = built.shape.accurate_volume().unwrap();
+        let volume = built.shape.measures().unwrap().volume;
         assert!((volume - 2_000_108.0).abs() < 1e-3, "{volume}");
     }
 }
@@ -832,4 +835,100 @@ fn a_copy_outside_a_pin_on_a_box_is_named_after_the_block() {
             "{name:?}"
         );
     }
+}
+
+/// A project with one attached file.
+struct Attached(Arc<project::Attachment>);
+
+impl ProjectInputs for Attached {
+    fn attachment(&self, _id: project::AttachmentId) -> Option<Arc<project::Attachment>> {
+        Some(Arc::clone(&self.0))
+    }
+}
+
+/// The volume of [`wavy_disc`], from the area inside the cubic pieces of its spline.
+const DISC: f64 = 12_566.860_7;
+
+/// `data/wavy-disc.step`, 10 mm tall with a side along one closed spline of 24 pieces, 20 mm around the z axis
+/// on average.
+fn wavy_disc() -> (Attached, PersistentData) {
+    let reg = project::ModuleRegistry::new();
+    let mut project = project::Project::new();
+    let mut changes = project::ChangeBuilder::from(&project);
+    let attachment = changes.add_attachment(include_bytes!("data/wavy-disc.step").to_vec());
+    project.apply_changes(changes, &reg).unwrap();
+    let view = project.create_view(&reg).unwrap();
+    let files = Attached(Arc::clone(view.attachment(attachment).unwrap()));
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        1,
+        ModelingOperation::Import(Import {
+            attachment,
+            file_name: "wavy-disc.step".into(),
+        }),
+    );
+    (files, pd)
+}
+
+/// [`wavy_disc`] and a box of 4000 mm³ on it as a body of its own.
+fn wavy_disc_under_a_box() -> (Attached, PersistentData) {
+    let (files, mut pd) = wavy_disc();
+    block(&mut pd, 2, (-10.0, -10.0), (10.0, 10.0), (10.0, 20.0), NEW);
+    (files, pd)
+}
+
+/// `pd` built, also as saved before `Step::joins_touching`, which both have to give `solids` of `volume` and
+/// nothing to warn of. The new one is returned.
+fn measured(files: &Attached, pd: &PersistentData, solids: usize, volume: f64) -> BuiltModel {
+    let [new, _] = [pd.clone(), saved_before_joining(pd)].map(|pd| {
+        let built = pd.build_with(files);
+        assert!(built.errors.is_empty(), "{:?}", built.errors);
+        assert!(built.warnings.is_empty(), "{:?}", built.warnings);
+        assert!(built.shape.is_valid());
+        assert_eq!(built.shape.solids().len(), solids);
+        let made = built.shape.measures().unwrap().volume;
+        assert!((made - volume).abs() < 1e-6 * volume, "{made} vs {volume}");
+        built
+    });
+    new
+}
+
+#[test]
+fn a_cut_through_a_body_with_a_spline_side_warns_of_nothing() {
+    let (files, mut pd) = wavy_disc_under_a_box();
+    block(&mut pd, 4, (-4.0, -4.0), (4.0, 4.0), (5.0, 22.0), CUT);
+    measured(&files, &pd, 2, DISC + 4000.0 - 64.0 * 15.0);
+}
+
+#[test]
+fn an_add_across_a_body_with_a_spline_side_leaves_no_wall() {
+    let (files, mut pd) = wavy_disc_under_a_box();
+    block(&mut pd, 4, (-26.0, -2.0), (26.0, 2.0), (9.0, 11.0), ADD);
+    // The bar lies 1 mm deep in the disc and 1 mm deep in the box.
+    let shared = 170.658_460 + 80.0;
+    let built = measured(&files, &pd, 1, DISC + 4000.0 + 416.0 - shared);
+    assert!(!built.shape.has_two_sided_face(FLUSH));
+}
+
+#[test]
+fn a_pattern_across_two_bodies_with_spline_sides_keeps_them() {
+    let (files, mut pd) = wavy_disc();
+    let disc = pd.build_with(&files).bodies[0].id.clone();
+    let stacked = Pattern::Linear {
+        source: PatternSource::Bodies {
+            bodies: vec![disc],
+            new_body: true,
+        },
+        direction: Axis::world(WorldAxis::Z),
+        count: 2,
+        spacing: 10.0,
+    };
+    add(&mut pd, 2, ModelingOperation::Pattern(stacked));
+    block(&mut pd, 4, (12.0, -3.0), (22.0, 3.0), (6.0, 14.0), ADD);
+    let copies = circular(&[5], WorldAxis::Z, 3, TAU);
+    add(&mut pd, 6, ModelingOperation::Pattern(copies));
+    // What the block and its two copies have outside the discs, each 8 mm tall.
+    let added = 8.0 * (5.522_360 + 5.493_605 + 5.433_886);
+    measured(&files, &pd, 1, 2.0 * DISC + added);
 }
