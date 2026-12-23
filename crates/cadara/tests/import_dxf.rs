@@ -1,7 +1,7 @@
 //! Importing a DXF drawing into a sketch of a Part, through its dialog.
 #![cfg(debug_driver)]
 
-use cadara_lib::harness::WorkspaceHarness;
+use cadara_lib::harness::{ShellHarness, WorkspaceHarness};
 use modeling_module::operation::sketch::{Sketch, SketchConstraint, SketchEntity};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::ModelingModule;
@@ -456,4 +456,37 @@ fn a_sketch_keeps_its_size_until_everything_in_it_is_deleted() {
     dimension(&mut part, (-20.0, -10.0), (-20.0, -16.0), "40");
     let (points, _) = places(&sketch(&part));
     assert!(points.iter().all(|[_, y]| *y == -10_000), "{points:?}");
+}
+
+#[test]
+fn a_drawing_that_opens_ends_the_error_of_the_one_before() {
+    let folder = std::env::temp_dir().join(format!("cadara-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&folder).unwrap();
+    let whole = plate(Some(4), 0.0);
+    let write = |name: &str, text: &str| {
+        let path = folder.join(name);
+        std::fs::write(&path, text).unwrap();
+        format!("dxf:{}", path.display())
+    };
+    let broken = write("broken.dxf", &whole[..whole.len() / 2]);
+    let good = write("plate.dxf", &whole);
+
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("newproject:Personal");
+    shell.msg("newdoc");
+    shell.workspace_msg("add:sketch");
+    shell.workspace_msg("plane:xy");
+    let failed = |shell: &ShellHarness| {
+        let banner = shell.file_banner();
+        banner.is_some_and(|text| text.starts_with("Importing the drawing failed."))
+    };
+    shell.workspace_msg(&broken);
+    assert!(failed(&shell));
+    shell.workspace_msg(&good);
+    assert_eq!(shell.file_banner(), None);
+    shell.workspace_msg("accept");
+    shell.workspace_msg(&broken);
+    assert!(failed(&shell), "the same error shows again");
+    std::fs::remove_dir_all(&folder).unwrap();
 }

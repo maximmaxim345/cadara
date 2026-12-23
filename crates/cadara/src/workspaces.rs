@@ -152,6 +152,14 @@ impl App {
             .map_or_else(iced::Task::none, |task| task.map(Message::Workspace))
     }
 
+    /// Ends the file error of the tab on screen.
+    fn end_tab_error(&mut self) {
+        let tab = self.tab().map(|tab| tab.data);
+        if matches!(self.file_error, Some((_, _, ErrorOn::Tab(on))) if Some(on) == tab) {
+            self.file_error = None;
+        }
+    }
+
     fn handle_request(&mut self, request: Request) {
         match request {
             Request::OpenTab { document, data } => {
@@ -171,11 +179,9 @@ impl App {
                 }
             }
             Request::ForceTouchDensity(forced) => self.force_touch_density(forced),
+            Request::FileOpened => self.end_tab_error(),
             Request::Notice(text) => {
-                let tab = self.tab().map(|tab| tab.data);
-                if matches!(self.file_error, Some((_, _, ErrorOn::Tab(on))) if Some(on) == tab) {
-                    self.file_error = None;
-                }
+                self.end_tab_error();
                 self.show_notice(text);
             }
             Request::ShowDialogInputs if self.sheet.collapsed => {
