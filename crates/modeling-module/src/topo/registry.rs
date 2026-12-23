@@ -87,6 +87,13 @@ impl NameRegistry {
         }
     }
 
+    /// Every name with its live subshapes, in registration order.
+    pub fn named(&self) -> impl Iterator<Item = (&TopoName, &[LiveSubshape])> {
+        self.entries
+            .iter()
+            .map(|(name, live)| (name, live.as_slice()))
+    }
+
     pub(crate) fn entries(&self) -> &[(TopoName, Vec<LiveSubshape>)] {
         &self.entries
     }
@@ -653,18 +660,25 @@ impl NameRegistry {
         pieces
     }
 
-    /// How many of the names in `adjacency` hold a subshape touching `candidate`, the pieces of
-    /// [`Self::pieces_of`] included, so the piece of a split that kept the names counts no more.
+    /// How many of the names in `adjacency` hold a subshape touching each of `candidates`, the
+    /// pieces of [`Self::pieces_of`] included, so the piece of a split that kept the names counts
+    /// no more.
     #[must_use]
-    pub fn touched(&self, candidate: &Shape, adjacency: &[TopoName]) -> usize {
-        adjacency
+    pub fn touched(&self, candidates: &[&LiveSubshape], adjacency: &[TopoName]) -> Vec<usize> {
+        let around: Vec<Vec<&LiveSubshape>> =
+            adjacency.iter().map(|name| self.pieces_of(name)).collect();
+        let near = |shape: &Shape, pieces: &[&LiveSubshape]| {
+            pieces.iter().any(|piece| touches(shape, &piece.shape))
+        };
+        candidates
             .iter()
-            .filter(|name| {
-                self.pieces_of(name)
+            .map(|candidate| {
+                let touching = around
                     .iter()
-                    .any(|piece| touches(candidate, &piece.shape))
+                    .filter(|pieces| near(&candidate.shape, pieces));
+                touching.count()
             })
-            .count()
+            .collect()
     }
 
     fn adjacency_score(&self, candidate: &Shape, adjacency: &[TopoName]) -> usize {
