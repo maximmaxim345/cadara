@@ -24,6 +24,7 @@ pub fn front(id: u128, source: DataId) -> View {
         source,
         direction: Direction::Front,
         at: [100.0, 150.0].map(finite),
+        explosion: None,
     });
     view.id = Uuid::from_u128(id);
     view

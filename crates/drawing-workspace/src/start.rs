@@ -68,6 +68,7 @@ pub fn first_sheet(
         source,
         direction,
         at: middle(&sheet),
+        explosion: None,
     });
     Ok((sheet, view))
 }

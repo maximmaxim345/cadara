@@ -71,6 +71,7 @@ fn views(shell: &ShellHarness) -> Vec<(DataId, Direction, [f64; 2])> {
                 source,
                 direction,
                 at,
+                ..
             } => (source, direction, at.map(drawing_module::Finite::get)),
             Shows::Side { .. } => panic!("the drawing has no side view"),
         })

@@ -73,7 +73,7 @@ impl module::Module for DrawingModule {
     }
 
     fn version() -> u32 {
-        1
+        2
     }
 }
 

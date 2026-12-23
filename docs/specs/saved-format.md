@@ -91,10 +91,12 @@ Builds on: the CRDT log of the `project` crate, attachments
   file instead of dropping what it does not know and saving the file
   without it, and the sync handshake catches it. Session and shared args
   are never stored, they only matter to the handshake.
-- Module versions so far. The Drawing module is at version 1
-  (`drawings.md`), and a project lists only the modules whose data it holds,
-  so one without a drawing still opens in builds without that module. The
-  Part and the Assembly module share their versions up to 2:
+- Module versions so far. The Drawing module (`drawings.md`) is at version 2,
+  which adds the exploded view a view shows (`Shows::Model::explosion`,
+  `SetExplosion`). Version 1 reads unchanged. A project lists only the
+  modules whose data it holds, so one without a drawing still opens in builds
+  without that module. The Part and the Assembly module share their versions up
+  to 2:
   - 1: the user test build of 2026-11-30 (8a68e48ac).
   - 2: everything added after it up to 2026-12-20 (the Combine and Coil
     steps and their names, twin names, Datum planes at an angle and

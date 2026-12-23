@@ -394,6 +394,7 @@ impl DrawingWorkspace {
                 source,
                 direction,
                 at,
+                ..
             } => Showing::Model {
                 source: Some(source),
                 direction,
@@ -479,6 +480,7 @@ impl DrawingWorkspace {
                     source,
                     direction,
                     at: free,
+                    explosion: None,
                 };
                 (sheet, shows)
             }
