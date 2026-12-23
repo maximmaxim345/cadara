@@ -102,8 +102,6 @@ pub struct PlannedDocument<'a, 'b> { pub id: DocumentId, pub primary: DataId, /*
   (section 5).
 - Part documents have no Insert, no joints and no Ground. Several bodies in a
   part stay, as today.
-- `CLAUDE.md`: the principle "no separate part and assembly document types"
-  is replaced by the kinds in `refactor/document-kinds`, not before.
 
 ## 2. The assembly module
 
@@ -155,12 +153,11 @@ pub struct Snap { pub instance: Uuid, pub at: SnapGeometry, pub on: Option<TopoR
 ```
 
 - Joints reference (instance, stable name): `SnapGeometry` and `on` hold
-  `TopoRef`s in the source's names, as `PartRef::Insert` snaps do today.
-  `PartRef::Own` is gone, an assembly has no own body.
+  `TopoRef`s in the source's names. An assembly has no own body to snap on.
 - `Placement`, `SnapGeometry`, `Occurrence` and the frame of a snap on one
   part stay in `modeling-module`, since they describe part geometry
-  (`snap.rs` gets `frame_at(names, shape, at, on)` that `snap_frame` and the
-  assembly both call). `JointKind`, `Joint`, `Snap`, `JointConstraint` and
+  (`frame_at` in `snap.rs`, which the assembly and the viewport both call).
+  `JointKind`, `Joint`, `Snap`, `JointConstraint` and
   the solver live in `assembly-module`.
 - Instance and joint values are plain numbers in mm and degrees in 0.1
   (question 2). The number fields still accept units ("2 in").
@@ -264,7 +261,7 @@ pub struct BuiltAssembly {
   and thumbnails keep working on `model`. `Occurrence.id` holds the
   instance id.
 - Joints in list order (creation order, there is no timeline): the same
-  propagation and Levenberg-Marquardt solve as `walk/assembly.rs`, with
+  propagation and Levenberg-Marquardt solve as before this spec, with
   groups of instances and a group grounded when one of its instances is.
   A joint that can't hold fails with `JointError::Conflict` naming the
   joint holding its parts, the newer joint fails, as today. A joint with a
@@ -615,7 +612,7 @@ pub struct History<M> {
 }
 ```
 
-- As built in `refactor/workspace-boundary`: `ViewContext` and `Read` exist
+- As built: `ViewContext` and `Read` exist
   because iced draws through `view(&self)`, `Shared` holds what all tabs of
   a workspace share (panel collapse, last sizes, the preview guards for the
   Part workspace) so the shell keeps no workspace fields of its own, and the
@@ -829,6 +826,8 @@ Decided as recommended below.
    them into their own crates also needs the shared UI helpers (number
    fields, pick fields, dialog layout) out of `cadara` first, which fits
    better with the tool layer after 0.1, or phase 8 for build times.
+   Since then they are crates of their own, `crates/part-workspace` and
+   `crates/assembly-workspace`.
 2. Parameters in assemblies: today an insert placement or a joint offset can
    use the document's parameters. Recommendation: plain values with units in
    0.1, assembly parameters later (they need the parameter table outside the
