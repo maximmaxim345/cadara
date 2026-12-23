@@ -5,12 +5,12 @@ use crate::boundary::DialogMessage;
 use crate::dialog::{drop_list, lines, scale_field, segments, Dialog, List, Steps};
 use crate::lines::{Subject, Trouble};
 use crate::panels::{note, scale_name, view_name};
-use crate::place::{clear_place, inside, Taken};
+use crate::place::{clear_place, over, Over};
 use crate::sheet_view::UNKNOWN;
 use crate::{start, Cx, DrawingWorkspace, Message, ViewCx};
 use drawing_module::{
-    Direction, Drawing, DrawingModule, DrawingTransaction, Finite, Scale, Sheet, Shows, Side, View,
-    ViewChange,
+    Area, Direction, Drawing, DrawingModule, DrawingTransaction, Finite, Scale, Sheet, Shows, Side,
+    View, ViewChange,
 };
 use iced::widget::{column, text};
 use iced::Element;
@@ -332,7 +332,7 @@ impl DrawingWorkspace {
     }
 
     /// The first side of the view `of` without a view where a new one at `scale`, `gap` away, lies
-    /// inside the border and clear of the others, else the first without a view.
+    /// inside the border, clear of the title block and the others, else the first without a view.
     fn free_side(&self, cx: &ViewCx<'_>, of: Uuid, gap: Finite, scale: Option<Scale>) -> Side {
         let drawing = Self::drawing(cx.view, self.data);
         let Some((sheet, _)) = drawing.view(of) else {
@@ -362,14 +362,15 @@ impl DrawingWorkspace {
             let mut own = None;
             for (placed, at) in tried.places(sheet.id, size) {
                 let size = tried.view(placed).map_or(UNKNOWN, |(_, view)| size(view));
+                let area = Area::around(at, size);
                 if placed == id {
-                    own = Some(Taken { at, size });
+                    own = Some(area);
                 } else {
-                    others.push(Taken { at, size });
+                    others.push(area);
                 }
             }
             own.is_some_and(|own| {
-                inside(sheet.size(), own.at, own.size) && !others.iter().any(|o| o.covers(&own))
+                over(sheet, &own).is_none() && !others.iter().any(|other| other.overlaps(&own))
             })
         };
         let free: Vec<_> = (SIDES.iter())
@@ -555,12 +556,9 @@ impl DrawingWorkspace {
         let size = self.lines.size_of(subject, scale).unwrap_or(UNKNOWN);
         let size_of = |view: &View| self.size_of(drawing, view);
         let taken: Vec<_> = (drawing.places(sheet.id, size_of).into_iter())
-            .filter_map(|(id, at)| {
-                let size = size_of(drawing.view(id)?.1);
-                Some(Taken { at, size })
-            })
+            .filter_map(|(id, at)| Some(Area::around(at, size_of(drawing.view(id)?.1))))
             .collect();
-        clear_place(sheet.size(), &taken, size).map(|at| Finite::try_from(at).unwrap_or_default())
+        clear_place(sheet, &taken, size).map(|at| Finite::try_from(at).unwrap_or_default())
     }
 
     /// The parts and assemblies of the project by name, which a view can show.
@@ -704,25 +702,31 @@ impl DrawingWorkspace {
             .into()
     }
 
-    /// Says which view passes the border of the sheet, the first among `of` and the side views
-    /// that move with it, or among all without one.
-    pub(crate) fn outside(&self, cx: &ViewCx<'_>, of: Option<Uuid>) -> Option<String> {
+    /// Says which view passes the border of the sheet or lies on its title block, the first among
+    /// `of` and the side views that move with it, or among all without one.
+    pub(crate) fn misplaced(&self, cx: &ViewCx<'_>, of: Option<Uuid>) -> Option<String> {
         let state = Self::state(cx)?;
+        let preview = self.preview(cx);
+        let sheet = self.sheet_of(&preview)?;
         let mut along: Vec<Uuid> = of.into_iter().collect();
-        let passes = state.sheet.views.iter().find(|view| {
+        let (id, over) = state.sheet.views.iter().find_map(|view| {
             // A view comes before its sides.
             if view.rail.is_some_and(|rail| along.contains(&rail.of)) {
                 along.push(view.id);
             }
-            (of.is_none() || along.contains(&view.id))
-                && !inside(state.sheet.size, view.at, view.size)
+            let over = over(sheet, &Area::around(view.at, view.size))?;
+            (of.is_none() || along.contains(&view.id)).then_some((view.id, over))
         })?;
-        if of == Some(passes.id) {
-            return Some("It passes the border of the sheet.".into());
-        }
-        let preview = self.preview(cx);
-        let name = view_name(&preview, preview.view(passes.id)?.1);
-        Some(format!("{name} passes the border of the sheet."))
+        let name = if of == Some(id) {
+            "It"
+        } else {
+            view_name(&preview, preview.view(id)?.1)
+        };
+        let does = match over {
+            Over::Border => "passes the border of the sheet",
+            Over::TitleBlock => "lies on the title block",
+        };
+        Some(format!("{name} {does}."))
     }
 
     /// What is wrong with the view of `dialog`, and why Accept is off.
@@ -736,9 +740,9 @@ impl DrawingWorkspace {
         });
         // The status already says that what it showed is gone.
         let hint = (self.blocker(cx)).filter(|_| trouble != Some(Trouble::Gone));
-        let outside = self.outside(cx, Some(dialog.id));
+        let misplaced = self.misplaced(cx, Some(dialog.id));
         // Above the footer, so the inputs stay in place when a line comes or goes.
-        let below = lines(hint.map(str::to_owned).into_iter().chain(outside));
+        let below = lines(hint.map(str::to_owned).into_iter().chain(misplaced));
         (status.is_some() || below.is_some())
             .then(|| column![icara::status_block(status)].push(below).into())
     }

@@ -1,6 +1,7 @@
 //! How the lines of a view are drawn on paper.
 
-use drawing_workspace::lines::{Pen, Picture, Stroke};
+use drawing_workspace::lines::{Picture, Stroke};
+use model_io::page::Pen;
 use view_lines::{Curve2, Item, LineKind, Source, ViewLine};
 
 fn line(kind: LineKind, hidden: bool, ends: [[f64; 2]; 2]) -> ViewLine {

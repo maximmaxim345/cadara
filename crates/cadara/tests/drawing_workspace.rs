@@ -22,6 +22,9 @@ use modeling_module::ModelingModule;
 use project::DataId;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+/// The middle of the room above the title block of a landscape A4 sheet.
+const MIDDLE: [f64; 2] = [153.5, 116.0];
+
 /// Keeps the tests of this file from running at the same time in one process.
 fn serial() -> MutexGuard<'static, ()> {
     static SERIAL: Mutex<()> = Mutex::new(());
@@ -116,7 +119,7 @@ fn a_new_drawing_of_a_part_shows_its_front_in_the_middle_of_a_sheet() {
     shell.msg("newdrawing");
     shell.settle();
     assert_eq!(shell.tab_kind(), Some("Drawing"));
-    assert_eq!(views(&shell), [(part, Direction::Front, [148.5, 105.0])]);
+    assert_eq!(views(&shell), [(part, Direction::Front, MIDDLE)]);
     let line = line(&shell, "Front");
     assert!(
         line.contains("scale=1:1") && line.contains("size=(80.00, 8.00)"),
@@ -133,6 +136,29 @@ fn a_new_drawing_of_a_part_shows_its_front_in_the_middle_of_a_sheet() {
     assert!(!view.is_some_and(|view| view.documents().any(|d| d.name() == "Plate drawing 2")));
 }
 
+/// What stands in the title block and beside the border.
+fn texts(shell: &ShellHarness) -> String {
+    let dump = shell.dump();
+    let texts = dump.iter().find(|line| line.starts_with("texts="));
+    texts.expect("a sheet is on screen").clone()
+}
+
+#[test]
+fn the_title_block_names_the_document_and_the_scale() {
+    let _serial = serial();
+    let mut shell = showing("Plate");
+    shell.msg("newdrawing");
+    shell.settle();
+    let shown = texts(&shell);
+    for text in ["Plate drawing 2", "1:1", "1/1", "A4", "mm"] {
+        assert!(shown.contains(&format!("{text:?}")), "{text} in {shown}");
+    }
+    shell.workspace_msg("editsheet");
+    shell.workspace_msg("scale:1:2");
+    let shown = texts(&shell);
+    assert!(shown.contains("\"1:2\""), "previewed: {shown}");
+}
+
 #[test]
 fn a_new_drawing_of_an_assembly_shows_all_its_parts() {
     let _serial = serial();
@@ -140,10 +166,7 @@ fn a_new_drawing_of_an_assembly_shows_all_its_parts() {
     let assembly = shell.tab_data().unwrap();
     shell.msg("newdrawing");
     shell.settle();
-    assert_eq!(
-        views(&shell),
-        [(assembly, Direction::Front, [148.5, 105.0])]
-    );
+    assert_eq!(views(&shell), [(assembly, Direction::Front, MIDDLE)]);
     let line = line(&shell, "Front");
     // 180 x 8 mm at the scale of the sheet.
     assert!(
@@ -186,7 +209,7 @@ fn a_drawing_without_a_sheet_gets_one_with_its_first_view() {
     assert!(shown.contains("size=(160.00, 100.00)"), "{shown}");
     shell.workspace_msg("accept");
     shell.settle();
-    assert_eq!(views(&shell), [(part, Direction::Top, [148.5, 105.0])]);
+    assert_eq!(views(&shell), [(part, Direction::Top, MIDDLE)]);
 
     shell.msg("undo");
     assert_eq!(
@@ -214,8 +237,8 @@ fn new_views_keep_clear_of_the_others() {
     let places: Vec<_> = views(&shell).into_iter().map(|(_, _, at)| at).collect();
     assert_eq!(
         places[1],
-        [148.5 + 40.0 + 10.0 + 40.0, 105.0],
-        "on the right"
+        [153.5, 116.0 - 4.0 - 10.0 - 25.0],
+        "below, since the border is too near on the right"
     );
     let box_of = |name: &str| {
         let line = line(&shell, name);
@@ -421,7 +444,9 @@ fn an_earlier_state_shows_its_views_and_changes_nothing() {
     shell.msg("historypoint:1");
     shell.settle();
     let at = on_screen(&shell, "Front");
-    assert_eq!(shell.dump().len(), 2, "{:#?}", shell.dump());
+    let dump = shell.dump();
+    let shown = dump.iter().filter(|line| line.starts_with("view "));
+    assert_eq!(shown.count(), 1, "{dump:#?}");
     shell.drag_view(&[
         at,
         Point::new(at.x + 30.0, at.y),
@@ -1274,6 +1299,28 @@ fn a_dialog_names_the_view_that_passes_the_border() {
     shell.workspace_msg("editsheet");
     assert_eq!(says(&mut shell, "3:2"), side);
     assert_eq!(says(&mut shell, "1:1"), None);
+}
+
+#[test]
+fn a_dialog_names_the_view_on_the_title_block() {
+    let _serial = serial();
+    let mut shell = showing("Plate");
+    shell.msg("newdrawing");
+    shell.settle();
+    let front = drawing(&shell).sheets()[0].views()[0].id;
+    let [x, y] = [200.0, 30.0].map(|at| at.try_into().expect("finite"));
+    change_drawing(
+        &mut shell,
+        DrawingTransaction::EditView {
+            id: front,
+            change: ViewChange::SetPlace([x, y]),
+        },
+    );
+    shell.workspace_msg("editsheet");
+    assert!(shell.shows_text("Front lies on the title block."));
+    shell.workspace_msg("cancel");
+    shell.workspace_msg("editview:0");
+    assert!(shell.shows_text("It lies on the title block."));
 }
 
 #[test]

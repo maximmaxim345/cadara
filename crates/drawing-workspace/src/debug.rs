@@ -96,6 +96,10 @@ impl DrawingWorkspace {
             self.lines.asks,
             self.lines.pictures(),
         )];
+        if state.sheet.id.is_some() {
+            let texts = state.sheet.texts.iter().map(|text| text.words());
+            out.push(format!("texts={:?}", texts.collect::<Vec<_>>()));
+        }
         for view in &state.sheet.views {
             let of =
                 (view.rail).and_then(|rail| Some(view_name(&drawing, drawing.view(rail.of)?.1)));

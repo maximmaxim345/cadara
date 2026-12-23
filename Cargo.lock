@@ -1148,6 +1148,7 @@ dependencies = [
  "icara",
  "iced",
  "model-cache",
+ "model-io",
  "modeling-module",
  "module",
  "project",

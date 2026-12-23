@@ -23,6 +23,7 @@ pub mod sheet_view;
 mod sizes;
 mod start;
 mod view_dialog;
+mod words;
 
 pub use boundary::{DialogMessage, Message};
 pub use dialog::List;
@@ -44,6 +45,13 @@ pub struct DrawingWorkspace {
     data: DataId,
     cache: Arc<model_cache::ModelCache>,
     lines: lines::Lines,
+    /// The border and the title block of the sheet on screen, what they were made from and what
+    /// draws them.
+    frame: Option<(
+        model_io::sheet::Frame,
+        model_io::page::Page,
+        Arc<lines::Picture>,
+    )>,
     /// What is wrong with the views of the sheet on screen, `None` for those that are fine.
     troubles: Vec<(Uuid, Option<lines::Trouble>)>,
     /// The sheet on screen, the first one while it is `None` or gone.
@@ -68,6 +76,7 @@ impl DrawingWorkspace {
             data,
             cache,
             lines: lines::Lines::default(),
+            frame: None,
             troubles: Vec::new(),
             sheet: None,
             dialog: None,

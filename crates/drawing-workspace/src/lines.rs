@@ -5,20 +5,17 @@ use crate::failure::{Failure, Search};
 use crate::sizes::Sizes;
 use drawing_module::{Scale, Seen};
 use model_cache::{AskedLines, ModelCache, Soon, ViewParts};
+use model_io::page::{Line, Pen, DASHES};
+use model_io::sheet::{seen, view};
 use modeling_module::persistent_data::BuiltModel;
 use project::{DataId, ProjectView};
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 use uuid::Uuid;
-use view_lines::{Frame, LineKind, ViewLine};
+use view_lines::{Frame, ViewLine};
 
 /// How far, in millimeters of paper, a chord may lie from the curve it stands for.
 const CHORD: f64 = 0.005;
-/// The same in millimeters of the model, for the box around what a view shows.
-const BOX_CHORD: f64 = 0.002;
-/// Millimeters of paper of a dash of a hidden line and of the space after it.
-pub const DASH: f64 = 3.0;
-pub const SPACE: f64 = 1.0;
 
 /// What a view shows, and how.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -29,15 +26,8 @@ pub struct Subject {
     pub smooth: bool,
 }
 
-/// How a line of a view is drawn, first what lies below the others.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Pen {
-    Hidden,
-    Smooth,
-    Visible,
-}
-
-/// The lines of a view in millimeters of paper around its middle, X to the right and Y up.
+/// The lines of a view in millimeters of paper around its middle, or those of the border and the
+/// title block from the corner of the sheet, X to the right and Y up.
 #[derive(Debug, Default, PartialEq)]
 pub struct Picture {
     /// By pen.
@@ -213,7 +203,7 @@ impl Held {
     ) -> bool {
         let Subject {
             source,
-            seen,
+            seen: from,
             smooth,
         } = subject;
         if view.module_of(source).is_none() {
@@ -235,11 +225,11 @@ impl Held {
         if !std::ptr::eq(self.model.as_ptr(), Arc::as_ptr(&model)) {
             // The lines of the old model stop before the new ones start.
             self.asked = None;
-            match cache.view_lines(view, source, ViewParts::All, frame_of(seen), smooth) {
+            match cache.view_lines(view, source, ViewParts::All, frame_of(from), smooth) {
                 Some(Soon::Built(Ok(lines))) => {
                     if self.size.is_none() {
                         self.size = sizes.of(&model).map(|sides| {
-                            let [width, height, _] = crate::start::extent(sides, seen);
+                            let [width, height, _] = crate::start::extent(sides, from);
                             [width, height]
                         });
                     }
@@ -264,7 +254,7 @@ impl Held {
             match lines {
                 Ok(lines) if lines.is_empty() => self.fail(Trouble::Empty),
                 Ok(lines) => {
-                    self.size = Some(sides(bounds(&lines)));
+                    self.size = Some(seen(&lines).size());
                     self.lines = Some(lines);
                     self.pictures.clear();
                 }
@@ -312,64 +302,40 @@ impl Picture {
     /// views stay in line.
     #[must_use]
     pub fn of(lines: &[ViewLine], factor: f64, hidden: bool) -> Self {
-        let (low, high) = bounds(lines);
-        let middle = [0, 1].map(|axis| f64::midpoint(low[axis], high[axis]));
-        let mut strokes = Vec::new();
-        for line in lines {
-            let pen = match (line.hidden, line.kind) {
-                (false, LineKind::Smooth) => Pen::Smooth,
-                (false, _) => Pen::Visible,
-                // Dashed ones would only clutter the view.
-                (true, LineKind::Smooth) => continue,
-                (true, _) if hidden => Pen::Hidden,
-                (true, _) => continue,
-            };
-            let points: Vec<_> = (line.curve.points(CHORD / factor).into_iter())
-                .map(|point| [0, 1].map(|axis| (point[axis] - middle[axis]) * factor))
-                .collect();
-            let mut run = 0.0;
-            for ends in points.windows(2) {
-                let [from, to] = [ends[0], ends[1]];
-                strokes.push(Stroke {
-                    pen,
-                    ends: [from, to].map(single),
-                    run: single([run, 0.0])[0],
-                });
-                // Reduced here, where the length of a long line still fits the numbers.
-                run = (run + (to[0] - from[0]).hypot(to[1] - from[1])) % (DASH + SPACE);
-            }
-        }
-        strokes.sort_by_key(|stroke| stroke.pen);
         Self {
-            strokes,
-            size: sides((low, high)).map(|side| side * factor),
+            strokes: strokes(view(lines, factor, [0.0; 2], hidden)),
+            size: seen(lines).size().map(|side| side * factor),
+        }
+    }
+
+    /// What stands on a sheet beside its views.
+    #[must_use]
+    pub fn around(page: &model_io::page::Page) -> Self {
+        Self {
+            strokes: strokes(page.lines.iter().cloned()),
+            size: page.size,
         }
     }
 }
 
-/// The lower left and the upper right corner of the box around the visible ones of `lines`.
-fn bounds(lines: &[ViewLine]) -> ([f64; 2], [f64; 2]) {
-    let mut low = [f64::INFINITY; 2];
-    let mut high = [f64::NEG_INFINITY; 2];
-    for line in lines {
-        if line.hidden || line.kind == LineKind::Smooth {
-            continue;
-        }
-        for point in line.curve.points(BOX_CHORD) {
-            for axis in 0..2 {
-                low[axis] = low[axis].min(point[axis]);
-                high[axis] = high[axis].max(point[axis]);
-            }
+/// `lines` in straight pieces by pen.
+fn strokes(lines: impl Iterator<Item = Line>) -> Vec<Stroke> {
+    let mut strokes = Vec::new();
+    for Line { pen, curve } in lines {
+        let mut run = 0.0;
+        for ends in curve.points(CHORD).windows(2) {
+            let [from, to] = [ends[0], ends[1]];
+            strokes.push(Stroke {
+                pen,
+                ends: [from, to].map(single),
+                run: single([run, 0.0])[0],
+            });
+            // Reduced here, where the length of a long line still fits the numbers.
+            run = (run + (to[0] - from[0]).hypot(to[1] - from[1])) % (DASHES[0] + DASHES[1]);
         }
     }
-    if low[0] > high[0] {
-        return ([0.0; 2], [0.0; 2]);
-    }
-    (low, high)
-}
-
-fn sides((low, high): ([f64; 2], [f64; 2])) -> [f64; 2] {
-    [0, 1].map(|axis| high[axis] - low[axis])
+    strokes.sort_by_key(|stroke| stroke.pen);
+    strokes
 }
 
 #[expect(clippy::cast_possible_truncation, reason = "a sheet is small")]

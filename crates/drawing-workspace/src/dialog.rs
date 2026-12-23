@@ -355,8 +355,8 @@ impl DrawingWorkspace {
                 (dialog.id, body, below)
             }
             Dialog::Sheet(dialog) => {
-                let outside = lines(self.outside(cx, None));
-                (dialog.id, self.sheet_body(cx, dialog), outside)
+                let misplaced = lines(self.misplaced(cx, None));
+                (dialog.id, self.sheet_body(cx, dialog), misplaced)
             }
         };
         let accept = Message::Dialog(DialogMessage::Accept);

@@ -20,9 +20,9 @@ pub const SCALES: [(u32, u32); 10] = [
     (1, 50),
     (1, 100),
 ];
-/// The share of a sheet's width and height that the first view with one beside and one below it
-/// fill at most.
-const FILL: f64 = 0.7;
+/// The share of the room above the title block that the first view with one beside and one below it
+/// fill at most either way.
+const FILL: f64 = 0.8;
 
 /// What a drawing was asked of has nothing to draw.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -53,8 +53,8 @@ pub fn start(
     Ok(ids)
 }
 
-/// The first sheet of a drawing, level A4, with a view of `source`, a model of `sides`, in its
-/// middle.
+/// The first sheet of a drawing, level A4, with a view of `source`, a model of `sides`, in the
+/// middle of the room above the title block.
 pub fn first_sheet(
     source: DataId,
     direction: Direction,
@@ -63,7 +63,7 @@ pub fn first_sheet(
     let mut sheet = Sheet::new("Sheet 1", Paper::A4, Scale::FULL);
     sheet.landscape = true;
     let [width, height, depth] = extent(sides.ok_or(NoShape)?, direction.into());
-    sheet.scale = fitting([width + depth, height + depth], sheet.size());
+    sheet.scale = fitting([width + depth, height + depth], sheet.room().size());
     let view = View::new(Shows::Model {
         source,
         direction,
@@ -74,13 +74,14 @@ pub fn first_sheet(
 
 pub fn middle(sheet: &Sheet) -> [Finite; 2] {
     sheet
-        .size()
-        .map(|side| Finite::try_from(side / 2.0).unwrap_or_default())
+        .room()
+        .middle()
+        .map(|at| Finite::try_from(at).unwrap_or_default())
 }
 
-/// The largest scale at which `size` fills no more than [`FILL`] of `sheet` either way.
-fn fitting(size: [f64; 2], sheet: [f64; 2]) -> Scale {
-    let fits = |scale: &Scale| (0..2).all(|axis| size[axis] * scale.factor() <= sheet[axis] * FILL);
+/// The largest scale at which `size` fills no more than [`FILL`] of `room` either way.
+fn fitting(size: [f64; 2], room: [f64; 2]) -> Scale {
+    let fits = |scale: &Scale| (0..2).all(|axis| size[axis] * scale.factor() <= room[axis] * FILL);
     let mut scales = SCALES
         .into_iter()
         .filter_map(|(paper, model)| Scale::new(paper, model));

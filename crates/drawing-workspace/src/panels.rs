@@ -3,6 +3,7 @@
 use crate::lines::Trouble;
 use crate::sheet_view::SheetState;
 use crate::view_dialog::direction_name;
+use crate::words::words;
 use crate::{DrawingWorkspace, Message, ViewCx};
 use drawing_module::{Drawing, Paper, Scale, Seen, Sheet, Shows, Side, View};
 use iced::widget::{column, container, pin, scrollable, text};
@@ -77,7 +78,11 @@ impl DrawingWorkspace {
         let state = Self::state(cx);
         let blank = Self::drawing(cx.view, self.data).sheets().is_empty() && self.dialog.is_none();
         Panels {
-            annotations: state.map_or_default(|state| self.notes(&state)),
+            annotations: state.map_or_default(|state| {
+                let mut layers = vec![words(&state)];
+                layers.extend(self.notes(&state));
+                layers
+            }),
             empty_state: blank.then(|| {
                 icara::empty_state(
                     "Add a view of a part or an assembly.",

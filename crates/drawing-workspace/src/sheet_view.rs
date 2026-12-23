@@ -6,6 +6,7 @@ mod paint;
 use crate::lines::Picture;
 use computegraph::{node, ComputeGraph};
 use iced::{mouse, Point, Rectangle, Size, Vector};
+use model_io::page::Text;
 use paint::SheetPrimitive;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -28,10 +29,6 @@ pub use paint::pieces;
 /// Millimeters of paper, X to the right and Y up.
 pub type Place = [f64; 2];
 
-/// Millimeters of paper between the left edge of a sheet, where it is bound, and its border.
-pub const BINDING: f64 = 20.0;
-/// Millimeters of paper between the other edges of a sheet and its border.
-pub const BORDER: f64 = 10.0;
 /// Pixels between a sheet framed whole and the edge of the free part of the view.
 const FRAME_GAP: f32 = 16.0;
 /// Pixels past a view that still hit it.
@@ -49,6 +46,10 @@ pub struct Sheet {
     pub id: Option<Uuid>,
     /// Width and height, zero while there is no sheet.
     pub size: [f64; 2],
+    /// The border and the title block.
+    pub frame: Shown,
+    /// What is written into it.
+    pub texts: Vec<Text>,
     /// Bottom to top.
     pub views: Vec<PlacedView>,
 }

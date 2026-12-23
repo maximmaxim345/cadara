@@ -2,7 +2,7 @@
 //! the drawing.
 
 use crate::dialog::{Dialog, List};
-use crate::lines::Trouble;
+use crate::lines::{Picture, Trouble};
 use crate::sheet_view::{PlacedView, Rail, Sheet, SheetPlugin, SheetRequest, SheetState, Shown};
 use crate::view_dialog::ViewMessage;
 use crate::{Cx, DrawingWorkspace, Shared, ViewCx};
@@ -11,6 +11,7 @@ use drawing_module::{
     ViewChange,
 };
 use iced::keyboard::{key::Named, Key, Modifiers};
+use model_io::sheet::Frame;
 use project::{ChangeBuilder, DataId, ProjectView};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -173,11 +174,14 @@ impl DrawingWorkspace {
     }
 
     /// The sheet of `drawing` on screen with its views `shown`.
-    fn placed(&mut self, drawing: &Drawing, shown: &[View]) -> Sheet {
+    fn placed(&mut self, view: &ProjectView, drawing: &Drawing, shown: &[View]) -> Sheet {
         let Some(sheet) = self.sheet_of(drawing) else {
             self.troubles.clear();
+            self.frame = None;
             return Sheet::default();
         };
+        let document = workspace_kit::documents::source_name(view, self.data);
+        let made_of = Frame::of(drawing, sheet, &document);
         let places = drawing.places(sheet.id, |view| self.size_of(drawing, view));
         let (id, size) = (sheet.id, sheet.size());
         let mut views: Vec<PlacedView> = Vec::new();
@@ -215,9 +219,20 @@ impl DrawingWorkspace {
             });
         }
         self.lines.keep_shown();
+        let frame = match self.frame.take() {
+            Some(kept) if kept.0 == made_of => kept,
+            _ => {
+                let page = made_of.page();
+                let picture = Arc::new(Picture::around(&page));
+                (made_of, page, picture)
+            }
+        };
+        let (_, page, picture) = self.frame.insert(frame);
         Sheet {
             id: Some(id),
             size,
+            frame: Shown(Some(Arc::clone(picture))),
+            texts: page.texts.clone(),
             views,
         }
     }
@@ -263,7 +278,7 @@ impl DrawingWorkspace {
             drawing = self.preview(&read);
             shown = self.views_on_screen(&drawing);
         }
-        let sheet = self.placed(&drawing, &shown);
+        let sheet = self.placed(cx.view, &drawing, &shown);
         let edited = self.dialog.as_ref().and_then(Dialog::view);
         let still = matches!(self.dialog, Some(Dialog::Sheet(_)));
         let layout = cx.layout;
