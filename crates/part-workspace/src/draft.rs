@@ -508,7 +508,7 @@ pub struct LastSizes {
 pub struct LastHole {
     pub(crate) diameter: f64,
     size: Option<HoleSize>,
-    thread: Option<Thread>,
+    thread: Option<Box<Thread>>,
     pocket: Option<HoleKind>,
 }
 

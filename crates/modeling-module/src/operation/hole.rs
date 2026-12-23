@@ -42,7 +42,7 @@ pub struct Hole {
     pub size: Option<HoleSize>,
     /// The thread cut into the hole, which its shape doesn't show.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub thread: Option<Thread>,
+    pub thread: Option<Box<Thread>>,
     /// The round edge the first center follows, which stays where `centers` puts it once
     /// that is gone or no longer round.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -557,7 +557,7 @@ pub enum HoleChange {
     SetReferences(Vec<EdgeDistance>),
     SetDrill(Option<Drill>),
     SetSize(Option<HoleSize>),
-    SetThread(Option<Thread>),
+    SetThread(Option<Box<Thread>>),
     SetConcentric(Option<Box<TopoRef>>),
     SetAlong(Option<Box<Along>>),
 }

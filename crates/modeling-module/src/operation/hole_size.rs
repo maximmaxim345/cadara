@@ -563,14 +563,14 @@ impl Hole {
             .map(MetricSize::thread);
         if thread.is_some() {
             self.pick_fit(HoleFit::TapDrill);
-            self.thread = thread;
+            self.thread = thread.map(Box::new);
         }
     }
 
     /// A threaded hole takes the thread of `row`, which only a tap drill leaves room for.
     fn follow_thread(&mut self, fit: HoleFit, row: &MetricSize) {
         if self.thread.is_some() {
-            self.thread = (fit == HoleFit::TapDrill).then(|| row.thread());
+            self.thread = (fit == HoleFit::TapDrill).then(|| Box::new(row.thread()));
         }
     }
 
