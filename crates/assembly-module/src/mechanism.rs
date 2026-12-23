@@ -131,7 +131,7 @@ struct Step {
     by: Vec<f64>,
     /// The largest component of `by`.
     longest: f64,
-    /// How many ways the loops leave open where it starts.
+    /// How many ways the loops leave open where it starts, those a limit holds too.
     ways: usize,
 }
 
@@ -1234,6 +1234,8 @@ impl Mechanism {
             .map(|(_, way)| way)
             .collect();
         let ways = free.len();
+        // A limit that holds takes a way, which is no dead point left when it lets go.
+        let open = ways + self.columns(&[]).len() - n;
         let point = self.point_moves(pull, placed, columns);
         // How each free way moves the point, one row per direction across the line of sight.
         let mut rows = vec![vec![0.0; ways]; 2];
@@ -1255,7 +1257,7 @@ impl Mechanism {
             }
         }
         // At a dead point more ways open up than before, where the last movement goes on.
-        if memory.ways > 0 && ways > memory.ways {
+        if memory.ways > 0 && open > memory.ways {
             let heading: Vec<f64> = free
                 .iter()
                 .map(|way| {
@@ -1291,7 +1293,11 @@ impl Mechanism {
             *part /= over;
         }
         let longest = largest(by.iter().copied());
-        (longest > 1e-12).then_some(Step { by, longest, ways })
+        (longest > 1e-12).then_some(Step {
+            by,
+            longest,
+            ways: open,
+        })
     }
 
     /// Goes from `values` along `step`, or the largest part of it after which the loops close on
@@ -1299,14 +1305,17 @@ impl Mechanism {
     fn advance(&self, values: &[f64], columns: &[usize], step: &Step, pull: &Pull) -> Advance {
         let before = squared(self.off(pull, &self.place(values)));
         let mut by = 1.0;
+        let mut held = None;
         for _ in 0..MAX_HALVINGS {
             let part = by;
             by /= 2.0;
             let trial = self.moved(values, columns, &step.by, part);
-            let Some((next, limit)) = self
-                .close(trial, columns)
-                .and_then(|closed| self.within_limits(closed, columns))
-            else {
+            let Some(closed) = self.close(trial, columns) else {
+                continue;
+            };
+            let Some((next, limit)) = self.within_limits(&closed, columns) else {
+                // It takes several limits to hold what stands at them.
+                held = (self.past(&closed, columns)).find(|u| self.at_limit(*u, values[*u]));
                 continue;
             };
             if !self.near(values, &next, FAR * step.longest * part + 1e-6) {
@@ -1325,7 +1334,7 @@ impl Mechanism {
                 return Advance::Held(unknown);
             }
         }
-        Advance::Stuck
+        held.map_or(Advance::Stuck, Advance::Held)
     }
 
     /// The most a value of `a` and `b` differs.
@@ -1348,25 +1357,35 @@ impl Mechanism {
         low <= value && value <= high
     }
 
-    /// The closed `values`, held at the limit the first of the `columns` passes, with that
-    /// unknown. `None` when the loops don't close there.
+    /// The closed `values`, held at the first limit the `columns` pass that brings them all within
+    /// theirs, with that unknown. `None` when none does or the loops don't close there.
     fn within_limits(
         &self,
-        mut values: Vec<f64>,
+        values: &[f64],
         columns: &[usize],
     ) -> Option<(Vec<f64>, Option<usize>)> {
-        let past = columns.iter().find(|u| !self.in_range(**u, values[**u]));
-        let Some(&past) = past else {
-            return Some((values, None));
-        };
-        let [low, high] = self.unknowns[past].range;
-        values[past] = values[past].max(low).min(high);
-        let others: Vec<usize> = columns.iter().copied().filter(|u| *u != past).collect();
-        let held = self.close(values, &others)?;
-        others
-            .iter()
-            .all(|u| self.in_range(*u, held[*u]))
-            .then_some((held, Some(past)))
+        let mut past = self.past(values, columns).peekable();
+        if past.peek().is_none() {
+            return Some((values.to_vec(), None));
+        }
+        past.find_map(|past| {
+            let [low, high] = self.unknowns[past].range;
+            let mut held = values.to_vec();
+            held[past] = held[past].max(low).min(high);
+            let others: Vec<usize> = columns.iter().copied().filter(|u| *u != past).collect();
+            let held = self.close(held, &others)?;
+            let within = self.past(&held, &others).next().is_none();
+            within.then_some((held, Some(past)))
+        })
+    }
+
+    /// Those of the `columns` whose value is beyond a limit.
+    fn past<'a>(
+        &'a self,
+        values: &'a [f64],
+        columns: &'a [usize],
+    ) -> impl Iterator<Item = usize> + 'a {
+        (columns.iter().copied()).filter(|u| !self.in_range(*u, values[*u]))
     }
 
     /// Whether the grabbed point stops or turns back on the way from `from` to `to`, at a dead point.
