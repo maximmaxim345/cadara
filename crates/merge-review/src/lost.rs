@@ -89,6 +89,10 @@ pub fn without_effect(
     reg: &ModuleRegistry,
 ) -> Result<Vec<Item>, ProjectViewError> {
     let merge = states.proposal;
+    let lost = merge.result().lost_edits(reg, merge.into())?;
+    if lost.is_empty() {
+        return Ok(Vec::new());
+    }
     let known: HashSet<(DataId, _, String)> = [
         merge.before().lost_edits(reg, merge.into())?,
         merge.source().lost_edits(reg, merge.from())?,
@@ -97,7 +101,6 @@ pub fn without_effect(
     .flatten()
     .map(|lost| (lost.data, lost.entry, lost.object.to_string()))
     .collect();
-    let lost = merge.result().lost_edits(reg, merge.into())?;
     let whole: HashSet<(DataId, String)> = lost
         .iter()
         .filter(|lost| lost.object.get("sketch").is_none())

@@ -80,6 +80,15 @@ impl SessionMarks {
     }
 }
 
+/// Some entries of a log in key order, to tell quickly which of them the writers of others among
+/// them had.
+pub struct Line {
+    /// The place of the session of each, with its place in it.
+    places: Vec<(usize, u32)>,
+    /// What the writer of each had of each session on their branch.
+    shown: Vec<Option<Counts>>,
+}
+
 /// What a branch showed a writer of the entries in a [`Marked`]: how many of each session, with
 /// the entries that undid or restored one.
 pub type Seen = Vec<(usize, usize)>;
@@ -278,6 +287,67 @@ impl Reach {
         let (session, place) = self.place(earlier);
         self.shown(later)
             .is_some_and(|shown| self.sessions[session].active(place, shown[session]))
+    }
+
+    /// The entries at `keys`, which hold changes and are sorted.
+    pub fn line<'k>(&self, keys: impl Iterator<Item = &'k LogKey>) -> Line {
+        let (places, shown) = keys.map(|key| (self.place(key), self.shown(key))).unzip();
+        Line { places, shown }
+    }
+
+    /// Whether the writer of the entry `later` of `line` had the entry `earlier` as input, see
+    /// [`Self::used`].
+    pub fn had_in(&self, line: &Line, earlier: usize, later: usize) -> bool {
+        let (session, place) = line.places[earlier];
+        line.shown[later]
+            .as_ref()
+            .is_some_and(|shown| self.sessions[session].active(place, shown[session]))
+    }
+
+    /// For each entry of `line`, whether another of them can be apart from it: `false` only where
+    /// its writer had all those before it and the writers of all after it had it.
+    pub fn apart_in(&self, line: &Line) -> Vec<bool> {
+        /// The entries of one session never undone, of which a writer had those up to a place.
+        #[derive(Default)]
+        struct Kept {
+            entries: Vec<usize>,
+            /// The first and the end of those some writer had not seen.
+            unseen: Option<(usize, usize)>,
+        }
+        let mut apart = vec![false; line.places.len()];
+        let mut kept: BTreeMap<usize, Kept> = BTreeMap::new();
+        let mut switched = Vec::new();
+        for (later, (session, place)) in line.places.iter().enumerate() {
+            for (session, kept) in &mut kept {
+                let seen = line.shown[later]
+                    .as_ref()
+                    .map_or(0, |shown| shown[*session]);
+                let place = |entry: &usize| line.places[*entry].1;
+                let first = kept.entries.partition_point(|entry| place(entry) < seen);
+                if first < kept.entries.len() {
+                    apart[later] = true;
+                    let before = kept.unseen.map_or(first, |(before, _)| before);
+                    kept.unseen = Some((first.min(before), kept.entries.len()));
+                }
+            }
+            for &earlier in &switched {
+                if !self.had_in(line, earlier, later) {
+                    (apart[earlier], apart[later]) = (true, true);
+                }
+            }
+            if self.sessions[*session].switches.contains_key(place) {
+                switched.push(later);
+            } else {
+                kept.entry(*session).or_default().entries.push(later);
+            }
+        }
+        for Kept { entries, unseen } in kept.values() {
+            let (first, end) = unseen.unwrap_or_default();
+            for entry in &entries[first..end] {
+                apart[*entry] = true;
+            }
+        }
+        apart
     }
 
     /// Adds the entry at `key`, higher than all in `marked`.

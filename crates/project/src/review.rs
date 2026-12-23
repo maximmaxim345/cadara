@@ -8,7 +8,7 @@ use crate::names::ChangeKey;
 use crate::oplog::{Change, LogEntry, LogPayload, FIELD};
 use crate::repairs::{Repaired, Repairs};
 use crate::replay::{self, State, Upto};
-use crate::rules::{History, Rules};
+use crate::rules::{Between, History, Rules};
 use crate::user::UserId;
 use crate::{DataId, Project, ProjectViewError, WriteRefusal};
 use serde_json::Value;
@@ -283,15 +283,17 @@ impl<'a> Origins<'a> {
 
 /// The writes of one field, in key order.
 struct Field<'a> {
-    rules: &'a Rules<'a>,
     writes: &'a [Write],
+    between: Between<'a>,
+    /// Those another write can compete with.
+    contested: Vec<bool>,
     same: &'a dyn Fn(&Value, &Value) -> bool,
 }
 
 impl Field<'_> {
     /// Whether the writer of the write `j` had the write `i`.
     fn before(&self, i: usize, j: usize) -> bool {
-        self.rules.used(&self.writes[i].key, &self.writes[j].key)
+        self.between.used(i, j)
     }
 
     fn apart(&self, i: usize, j: usize) -> bool {
@@ -339,7 +341,10 @@ impl Field<'_> {
                     && !over.is_null()
                     && !(self.same)(over, &write.value)
             };
-            if current.is_some_and(|now| (self.same)(now, &write.value)) && set.iter().any(undoes) {
+            if self.contested[i]
+                && current.is_some_and(|now| (self.same)(now, &write.value))
+                && set.iter().any(undoes)
+            {
                 competing.push((i, true));
             }
         }
@@ -348,18 +353,21 @@ impl Field<'_> {
 
     /// The writes of the pairs of `competing` that differ and no choice settled.
     fn unsettled(&self, competing: &[(usize, bool)]) -> Vec<usize> {
+        let contested = competing.iter().map(|(i, _)| *i);
+        let competing: Vec<usize> = contested.filter(|i| self.contested[*i]).collect();
         // The newest write of each line of edits that competes with `i`.
         let rivals = |i: usize| -> Vec<usize> {
-            let all = competing.iter().map(|(j, _)| *j);
+            let all = competing.iter().copied();
             let concurrent: Vec<usize> = all.filter(|&j| self.apart(i, j)).collect();
-            concurrent
-                .iter()
-                .copied()
-                .filter(|&j| !concurrent.iter().any(|&k| k != j && self.before(j, k)))
-                .collect()
+            // The next write of a line stands right after, and one is only before higher keys.
+            let newest = |(at, &j): (usize, &usize)| {
+                let later = &concurrent[at + 1..];
+                (!later.iter().any(|&k| self.before(j, k))).then_some(j)
+            };
+            concurrent.iter().enumerate().filter_map(newest).collect()
         };
         let rivals: BTreeMap<usize, Vec<usize>> =
-            competing.iter().map(|(i, _)| (*i, rivals(*i))).collect();
+            competing.iter().map(|i| (*i, rivals(*i))).collect();
         let mut pairs = Vec::new();
         for (&i, of) in &rivals {
             let (key, value) = (&self.writes[i].key, &self.writes[i].value);
@@ -423,9 +431,11 @@ fn items(
         let current = hooks
             .fields
             .and_then(|fields| (fields.value)(current_data, &target, &writes.last()?.value));
+        let between = rules.between(writes.iter().map(|write| write.key).collect());
         let field = Field {
-            rules,
             writes: &writes,
+            contested: between.apart(),
+            between,
             same: &same,
         };
         let origin = |written: &Value| origins.of(data, &target, written);

@@ -8,7 +8,7 @@ use crate::history::LogKey;
 use crate::module_data::{ModuleId, ModuleRegistry};
 use crate::names::{ChangeKey, Names};
 use crate::oplog::{Change, LogEntry, LogPayload};
-use crate::reach::{Marked, Marks, Reach, Seen};
+use crate::reach::{Line, Marked, Marks, Reach, Seen};
 use crate::replay::Upto;
 use crate::user::{SessionId, UserId};
 use crate::{resolve, DataId};
@@ -220,6 +220,17 @@ impl<'a> Rules<'a> {
         };
         let history = self.history_of(later);
         history.contains(earlier) && self.effective(branch, &history).contains(earlier)
+    }
+
+    /// The entries at `keys`, which hold changes and are sorted, to ask often which of them the
+    /// writers of others had.
+    pub fn between(&self, keys: Vec<LogKey>) -> Between<'_> {
+        let line = self.reach().map(|reach| (reach, reach.line(keys.iter())));
+        Between {
+            rules: self,
+            line,
+            keys,
+        }
     }
 
     /// Adds the entry at `key`, higher than all in `marked`, for [`Rules::seen`].
@@ -597,6 +608,32 @@ impl<'a> Rules<'a> {
             }
         }
         out
+    }
+}
+
+/// Some entries of a log, by their place among them in key order.
+pub struct Between<'a> {
+    rules: &'a Rules<'a>,
+    keys: Vec<LogKey>,
+    line: Option<(&'a Reach, Line)>,
+}
+
+impl Between<'_> {
+    /// Whether the writer of `later` had `earlier` as input, see [`Rules::used`].
+    pub fn used(&self, earlier: usize, later: usize) -> bool {
+        self.line.as_ref().map_or_else(
+            || self.rules.used(&self.keys[earlier], &self.keys[later]),
+            |(reach, line)| reach.had_in(line, earlier, later),
+        )
+    }
+
+    /// For each entry, whether another can be apart from it, neither writer having seen the
+    /// other one.
+    pub fn apart(&self) -> Vec<bool> {
+        self.line.as_ref().map_or_else(
+            || vec![true; self.keys.len()],
+            |(reach, line)| reach.apart_in(line),
+        )
     }
 }
 
