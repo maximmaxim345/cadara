@@ -247,7 +247,7 @@ impl Upto {
 ///
 /// [`Replay::extend`] relies on a replay of the whole log, built up to [`Upto::Tip`], or on one
 /// up to [`Upto::Key`] standing for a log of exactly the entries it read, in key order.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Replay {
     pub state: State,
     branch: BranchId,
@@ -483,6 +483,25 @@ impl Replay {
         })
     }
 
+    /// The number of entries of the log it replayed, from its start.
+    pub const fn len(&self) -> usize {
+        self.len
+    }
+
+    /// This replay for `branch`, which shows the same.
+    pub fn on(&self, branch: BranchId) -> Self {
+        Self {
+            branch,
+            ..self.clone()
+        }
+    }
+
+    /// Whether a history taken at `taken` holds every entry of this replay, by the rules of
+    /// version 2.
+    pub fn is_all_of(&self, taken: &[LogKey]) -> bool {
+        self.by_rules && self.heads.iter().all(|head| taken.contains(head))
+    }
+
     /// Whether `entry` needs no rules of version 2, or this replay followed them.
     pub fn follows_rules_of(&self, entry: &LogEntry) -> bool {
         self.by_rules || !by_rules(std::slice::from_ref(entry))
@@ -655,7 +674,7 @@ fn pass(heads: &mut BTreeSet<LogKey>, entry: &LogEntry) {
 }
 
 /// Whether `entry` names one with no lower key, as seen or as what a merge or a copy took.
-fn names_ahead(entry: &LogEntry) -> bool {
+pub fn names_ahead(entry: &LogEntry) -> bool {
     let ahead = |names: &Vec<LogKey>| names.iter().any(|name| *name >= entry.key());
     entry.seen.as_ref().is_some_and(ahead)
         || match &entry.payload {
@@ -668,7 +687,7 @@ fn names_ahead(entry: &LogEntry) -> bool {
 }
 
 /// The ids of the project wide data `changes` create.
-fn created_wide<'c>(
+pub fn created_wide<'c>(
     changes: &'c [Change],
     reg: &'c ModuleRegistry,
 ) -> impl Iterator<Item = DataId> + 'c {

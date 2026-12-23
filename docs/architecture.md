@@ -399,7 +399,7 @@ The complete list found, since it is the part most likely to matter:
   replay (`Replay::extend`).
 - Every Undo or Redo outside a draft replays the log again:
   `Replay::continues` (`crates/project/src/replay.rs`) refuses any appended
-  `Undo`, `Redo`, `MergeBranch` or repeated `NewSession`, so
+  `Undo`, `Redo`, merge into the branch or repeated `NewSession`, so
   `create_view_at` falls back to `Replay::full`, which sorts the whole log
   (with a `TODO`), works out what every entry means and applies the changes
   after the newest replay snapshot it can start from (section 3.13), sketch
@@ -462,9 +462,12 @@ the file format.
   `Replay::extend` replays only appended entries when `Replay::continues`
   says they cannot change what was replayed, which excludes Undo and Redo
   (section 2). A log with any entry carrying `seen` replays by the rules
-  of `docs/specs/history-semantics.md` instead (`Replay::full_by_rules`):
-  `rules.rs` reads each branch's history from what the entries name, the
-  imports it routes and the entries in effect, and `review.rs` lists the
+  of `docs/specs/history-semantics.md` instead (`Replay::full_by_rules`).
+  There `Replay::extend` also goes on past changes, user state and merges of
+  other branches, of which it applies only changes to project wide data. An
+  Undo or Redo on another branch still replays from a snapshot. In that
+  replay `rules.rs` reads each branch's history from what the entries name,
+  the imports it routes and the entries in effect, and `review.rs` lists the
   writes that compete (`Project::review_items`, `choose`). The repairs of
   its section 16 run in the replay for entries with `seen`. `places.rs`
   puts down documents and folders: one that would share a path is
@@ -528,15 +531,20 @@ the file format.
   a merge that brought neither. Edits of other branches show through the
   merge that brought them (`History::brought`, by today's clock bounded
   visibility), and their Undos and Redos while the branch shows them.
-  It replays the log once per branch applying only changes of documents
-  and data and the transactions of modules with references (`LightReplay`,
-  the history's only use of `Replay`), again at a merge and at an Undo or
-  Redo of a merge, of a document or data change or of any transaction of
-  a module with references (every Assembly edit), from the newest snapshot
-  of a line of its own. That line is never shared with views, since the
-  light registry keeps the module ids a snapshot's fingerprint checks. It
-  is built whole and not cached. The History timeline of the shell builds
-  it when History opens and again when the log grew (section 3.9).
+  `history/shapes.rs` replays the log for it in one pass, applying only
+  changes of documents and data and the transactions of modules with
+  references. It replays each entry only on the branches the entry
+  changes, so the cost follows the entries and not the entries times the
+  branches. A branch goes on from the replay of the one it starts from at
+  the point it took. The branch is replayed again at a later merge into it
+  and at an Undo or Redo of a merge, of a document or data change or of
+  any transaction of a module with references (every Assembly edit), from
+  the newest snapshot of a line of its own. A log with a merge of format
+  version 1 replays each entry on every branch. The lines are never shared
+  with views, since the light registry keeps the module ids a snapshot's
+  fingerprint checks. The history is built whole and not cached. The
+  History timeline of the shell builds it when History opens and again
+  when the log grew (section 3.9).
 - `Project::read_only_at` (`read_only.rs`) copies the project right after
   one entry, a full `LogKey`: the entries up to it in key order, with
   `UserStateAt::Present` the per user state entries after it, and no
