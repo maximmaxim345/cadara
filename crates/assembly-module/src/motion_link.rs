@@ -126,6 +126,11 @@ pub enum MotionLinkChange {
 /// Why a motion link holds nothing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum LinkError {
+    #[error(
+        "This link holds nothing until all joints are solved together. \
+         Choose Solve joints together in the menu of a joint."
+    )]
+    NotTogether,
     #[error("A joint this link uses is gone. Pick another one.")]
     MissingJoint,
     #[error("{0} holds nothing, so this link can't move it. Fix that joint first.")]

@@ -435,7 +435,12 @@ impl Assembly {
         state.open_flexible(&joints, &|id| around(self.instances(), id));
         let placed = state.stands.iter();
         state.placements = placed.map(|part| (part.id, part.placement)).collect();
-        let mut state = self.joined(&state, joints, self.motion_links());
+        let links = if self.solves_together() {
+            self.motion_links()
+        } else {
+            &[]
+        };
+        let mut state = self.joined(&state, joints, links);
         state.moves = state.jointed().hung();
         let bodies = Bodies::of(state.jointed());
         let Some(own) = state.applied.iter().position(|j| j.id == edited.id) else {
@@ -937,6 +942,10 @@ impl BuildState {
     /// their limits. Leaves them where they were when they can't.
     fn link(&mut self, link: &MotionLink, joints: &[Joint]) {
         if link.motion.both().is_none() {
+            return;
+        }
+        if !self.together {
+            self.link_errors.push((link.id, LinkError::NotTogether));
             return;
         }
         if let Err(e) = self.try_link(link, joints) {

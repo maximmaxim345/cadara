@@ -709,3 +709,47 @@ fn a_grounded_linked_part_still_stands_and_reads_back_as_written() {
     });
     assert_stand(&f.build(), &[(SECOND, Offset, 20.0)]);
 }
+
+/// `rack` linked 360° per 10 mm, its angle the parameter `drive`, which gives 90°.
+fn driven(link_first: bool, together: bool) -> Fixture {
+    let mut f = rack();
+    let drive = Expression::new("drive", Units::default());
+    let typed = JointChange::SetExpression(Angle, Some(drive));
+    let parameter = AssemblyTransaction::SetParameter(Parameter::new("drive", "0"));
+    f.assembly.apply(parameter);
+    let mut f = f.edit(FIRST, typed);
+    let motion = link((FIRST, Angle, 360.0), (SECOND, Offset, 10.0));
+    if link_first {
+        // Someone who had not seen that all joints are solved together adds one.
+        f = f.link(motion).join(THIRD, (HINGE, Z), [ONE, TWO], 5.0);
+        f = f.edit(THIRD, JointChange::SetFirst(None));
+        f = f.edit(THIRD, JointChange::SetTogether(together));
+    } else {
+        // Their undo leaves the joints as saved before, and the link of someone else.
+        for joint in [FIRST, SECOND] {
+            f = f.edit(joint, JointChange::SetTogether(together));
+        }
+        f = f.link(motion);
+    }
+    let parameter = AssemblyTransaction::SetParameter(Parameter::new("drive", "90"));
+    f.assembly.apply(parameter);
+    f
+}
+
+#[test]
+fn a_link_holds_nothing_while_the_joints_are_not_solved_together() {
+    for link_first in [true, false] {
+        let built = driven(link_first, true).build();
+        assert_built(&built);
+        assert_stand(&built, &[(FIRST, Angle, 90.0), (SECOND, Offset, 2.5)]);
+
+        let f = driven(link_first, false);
+        let built = f.build();
+        assert_eq!(built.link_errors, [(id(LINK), LinkError::NotTogether)]);
+        assert_stand(&built, &[(FIRST, Angle, 90.0), (SECOND, Offset, 0.0)]);
+        let mut edited = f.assembly.joint(id(SECOND)).unwrap().clone();
+        edited.apply_change(JointChange::SetOffset([5.0, 0.0, 0.0]));
+        let settled = f.assembly.settled(&edited, &built);
+        assert_eq!(settled.len(), 1, "the link holds nothing there either");
+    }
+}
