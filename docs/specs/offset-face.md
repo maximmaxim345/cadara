@@ -38,6 +38,13 @@ handles (`ux-core.md`).
 - The kernel's `BRepOffset_MakeOffset` moves the faces and meets them again
   with the ones around, which keep their surface: a slanted neighbor stays
   slanted, a chamfer beside a moved side gets wider or narrower.
+- The kernel moves every face of the body, the ones nobody picked by 0, and
+  fails when one of those does not come back, like a rounded edge far from
+  the picked hole. Then the step shows it only the picked faces and the ones
+  that touch them (`occara/cpp/offset_patch.cpp`) and leaves the rest of the
+  body as it was. So a face whose neighbors can follow moves whatever the
+  rest of the body looks like. A body the kernel moves as a whole still goes
+  that way and keeps the shape and names it had.
 - A fillet that moves along keeps its middle line, so its radius grows by
   the offset on an outer edge and shrinks by it on an inner one. A hole
   changes its radius by the offset.
@@ -68,8 +75,11 @@ the picked faces.
   offset. Delete face removes a hole (`delete-face.md`).
 - "The faces around the picked ones can't follow them. Pick other faces, or
   fewer.": not even a small part of the offset works. Known cases are the
-  wall of a rod with a hole across it, a hole across a rod, a rounded rim
-  over sharp corners and a rounded pocket floor under sharp corners.
+  wall of a rod with a hole across it, a hole across a rod, a cone or
+  another bent wall, the round wall of a revolved pocket that ends in a
+  point, a rounded rim over sharp corners and a rounded pocket floor under
+  sharp corners. The wall of a hole with a pointed tip moves when a Hole step
+  made it and not when it came from a STEP file.
 - "A picked face runs smoothly into one that is not picked, like a fillet,
   and can't move without it. Pick that face too.": only after an earlier
   step changed, since a click brings such faces.
@@ -100,6 +110,22 @@ balls, several faces at once and faces moved with their smooth neighbors:
   behind, and the cases listed under "can't follow them". So the step
   brings the smooth neighbors along and refuses the rest.
 - An imported body gives the same results as one built here.
+
+The faces around the moved ones against the rest of the body: a hole, a
+blind hole, a boss, a pad and a pocket on the top and a hole across, in
+five bodies (a block, a cone and three lofts, two of them with bent sides),
+each plain, with one or all side edges rounded, with its top or bottom
+edges rounded, hollow, and hollow with rounded side edges, where the kernel
+builds that body. Each moved out and in, 600 moves, every face compared by
+its area with the body built at that size:
+
+| | Moved as one body | With the faces around as well |
+| --- | --- | --- |
+| Holes, bosses, pads and pockets on the flat top | 300 of 540 | 540 of 540 |
+| Holes across the sides | 22 of 60 | 34 of 60 |
+
+The other 26 are holes across a bent side, which fail in the plain body
+too. Nothing that moved before failed or changed.
 
 ## What is stored
 
