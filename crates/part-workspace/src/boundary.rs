@@ -491,7 +491,7 @@ impl Workspace for PartWorkspace {
     }
 
     fn change_name(&self, cx: &ViewCx<'_>, changes: &[project::Change]) -> Option<String> {
-        Self::changes_name(cx, changes)
+        self.changes_name(cx, changes)
     }
 
     fn reads_only(&self, message: &Message) -> bool {

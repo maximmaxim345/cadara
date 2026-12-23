@@ -96,7 +96,7 @@ impl PartWorkspace {
         let before = Self::steps(&cx.read());
         let data_before = Self::persistent(&cx.read()).clone();
         let view_before = std::sync::Arc::clone(cx.view);
-        let reached = Self::history_name(&cx.read(), !undo);
+        let reached = self.history_name(&cx.read(), !undo);
         cx.step_history(!undo);
         let after = Self::steps(&cx.read());
         let named = |steps: &[modeling_module::persistent_data::Step]| -> Vec<_> {
@@ -148,12 +148,16 @@ impl PartWorkspace {
     }
 
     /// The step or change Undo, or Redo for `redo`, would reach, as its tip names it.
-    pub(crate) fn history_name(cx: &ViewCx<'_>, redo: bool) -> Option<String> {
-        Self::changes_name(cx, cx.project.history_changes_in(cx.data, redo))
+    pub(crate) fn history_name(&self, cx: &ViewCx<'_>, redo: bool) -> Option<String> {
+        self.changes_name(cx, cx.project.history_changes_in(cx.data, redo))
     }
 
     /// What `changes` did to the part, as the tip of Undo names it.
-    pub(crate) fn changes_name(cx: &ViewCx<'_>, changes: &[project::Change]) -> Option<String> {
+    pub(crate) fn changes_name(
+        &self,
+        cx: &ViewCx<'_>,
+        changes: &[project::Change],
+    ) -> Option<String> {
         use modeling_module::persistent_data::{
             Delete, ModelingTransaction as T, PersistentData, Rename, RenameBody, Reorder,
         };
@@ -177,7 +181,10 @@ impl PartWorkspace {
                     T::SetParameter(parameter) => {
                         return workspace_kit::history::setting(
                             &parameter.name,
-                            &Self::parameter_expression_text(cx, parameter),
+                            &crate::parameters::shown_expression(
+                                &self.parameter_reads(cx),
+                                parameter,
+                            ),
                         )
                     }
                     T::Reorder(Reorder { id, .. }) => {

@@ -167,6 +167,8 @@ pub struct PartWorkspace {
     suggestion_cache: std::cell::RefCell<crate::suggestions::SuggestionCache>,
     /// The last sketch the sketch dialog showed and how its solve ended.
     solved_sketch: std::cell::RefCell<crate::sketch_dialog::SolvedState>,
+    /// The rows the Parameters panel last showed.
+    shown_rows: std::cell::RefCell<Option<crate::parameters::ShownRows>>,
     /// The sketch and fillet dialog the fillet blocker last judged, with its answer.
     fillet_blocked: std::cell::RefCell<crate::sketch_fillets::BlockedState>,
     /// The draft's number being typed into.
@@ -262,6 +264,7 @@ impl PartWorkspace {
             tool_fits: std::cell::RefCell::default(),
             suggestion_cache: std::cell::RefCell::default(),
             solved_sketch: std::cell::RefCell::default(),
+            shown_rows: std::cell::RefCell::default(),
             fillet_blocked: std::cell::RefCell::default(),
             number_edit: None,
             number_target: None,

@@ -729,11 +729,11 @@ impl PartWorkspace {
                 ));
             }
         }
-        for parameter in part.parameters().iter() {
-            for note in Self::parameter_notes(cx, parameter) {
+        for row in self.parameter_rows(cx) {
+            for note in &row.notes {
                 lines.push(format!(
                     "debug dump in place parameter: {}: {note}",
-                    parameter.name
+                    row.name
                 ));
             }
         }

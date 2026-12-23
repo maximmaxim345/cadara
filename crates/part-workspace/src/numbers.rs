@@ -5,11 +5,9 @@ use workspace::Read;
 
 use crate::draft::DraftBatch;
 
-use modeling_module::expression::Parameter;
 use modeling_module::expression::{Expression, ExpressionError, Units};
 pub use modeling_module::number::{Input, Number, Unit};
 use modeling_module::persistent_data::{ModelingTransaction, Step};
-use modeling_module::session_data::SessionChange;
 use modeling_workspace::viewport::ruler::Measure;
 use std::borrow::Cow;
 
@@ -147,6 +145,18 @@ impl PartWorkspace {
         workspace_kit::ui::numbers::value_text(Self::units(cx), unit, value)
     }
 
+    /// The text of a stored formula of a field of `unit`, meaning the same typed now.
+    pub(crate) fn formula_text(cx: &ViewCx<'_>, expression: &Expression, unit: Unit) -> String {
+        expression.text_in(Self::units(cx), Some(unit), &Self::scope_parameters(cx))
+    }
+
+    /// Whether `typed` is the `stored` formula of a field of `unit` as the field shows it.
+    fn is_shown(cx: &ViewCx<'_>, stored: &Expression, typed: &Expression, unit: Unit) -> bool {
+        stored == typed
+            || (typed.units == Self::units(cx)
+                && typed.text == Self::formula_text(cx, stored, unit))
+    }
+
     /// The expression to store for typed text, `None` for a plain number.
     pub(crate) fn typed_expression(cx: &ViewCx<'_>, text: &str) -> Option<Expression> {
         let expression = Expression::new(text.trim(), Self::units(cx));
@@ -162,6 +172,22 @@ impl PartWorkspace {
         })
     }
 
+    /// Whether `input` of step `step_id` reads `expression`, also as typed in another unit.
+    fn holds_formula(
+        cx: &ViewCx<'_>,
+        step_id: uuid::Uuid,
+        input: Input,
+        expression: Option<&Expression>,
+    ) -> bool {
+        match (Self::step_expression(cx, step_id, input), expression) {
+            (None, None) => true,
+            (Some(stored), Some(typed)) => Self::step(cx, step_id).is_some_and(|step| {
+                Self::is_shown(cx, &stored, typed, input.unit(&step.operation))
+            }),
+            _ => false,
+        }
+    }
+
     /// Types `expression` into the draft as its own undo step, or as part of `batch` while it runs.
     pub(crate) fn type_draft_expression(
         &mut self,
@@ -172,7 +198,7 @@ impl PartWorkspace {
         expression: Option<Expression>,
     ) {
         if !Self::drafting(&cx.read(), step_id)
-            || Self::tool(&cx.read()).holds_expression(step_id, input, expression.as_ref())
+            || Self::holds_formula(&cx.read(), step_id, input, expression.as_ref())
         {
             return;
         }
@@ -192,7 +218,7 @@ impl PartWorkspace {
         input: Input,
         expression: Option<Expression>,
     ) {
-        if Self::step_expression(&cx.read(), step_id, input) == expression {
+        if Self::holds_formula(&cx.read(), step_id, input, expression.as_ref()) {
             return;
         }
         let to_draft = Self::drafting(&cx.read(), step_id);
@@ -211,69 +237,53 @@ impl PartWorkspace {
         });
     }
 
-    /// Switches the document units, keeping every value.
+    /// Switches the document units, writing the old ones out in texts still being typed.
     pub(crate) fn set_units(&mut self, cx: &mut Cx<'_>, units: Units) {
-        let data = Self::persistent(&cx.read());
+        let before = Self::units(&cx.read());
         let scope = Self::scope_parameters(&cx.read());
-        let parameters = data.parameters();
-        let explicit = |expression: &Expression, unit: Option<Unit>| {
-            (expression.units != units)
-                .then(|| expression.explicit(unit, &scope))
-                .flatten()
-                .map(|text| Expression::new(text, units))
+        let retyped = |text: &str, unit: Unit| {
+            Expression::new(text.trim(), before).text_in(units, Some(unit), &scope)
         };
-        let mut persistent: Vec<ModelingTransaction> = parameters
-            .iter()
-            .filter_map(|p| {
-                Some(ModelingTransaction::SetParameter(Parameter {
-                    id: p.id,
-                    name: p.name.clone(),
-                    expression: explicit(&p.expression, None)?,
-                }))
-            })
-            .collect();
-        let step_expressions = |step: &Step| -> Vec<ModelingTransaction> {
-            step.expressions
-                .iter()
-                .filter_map(|(input, expression)| {
-                    Some(ModelingTransaction::SetExpression {
-                        step_id: step.id,
-                        input: *input,
-                        expression: Some(explicit(expression, Some(input.unit(&step.operation)))?),
-                        settled: None,
-                    })
-                })
-                .collect()
-        };
-        persistent.extend(data.steps().iter().flat_map(step_expressions));
-        persistent.push(ModelingTransaction::SetUnits(units));
-        let draft = Self::draft(&cx.read()).map_or_default(|d| step_expressions(&d.item));
-        let typed: Vec<(Number, String)> = self
-            .numbers
-            .iter()
-            .map(|(number, text)| {
-                let typed = Expression::new(text.trim(), Self::units(&cx.read()));
-                let text =
-                    explicit(&typed, Some(number.unit())).map_or_else(|| text.clone(), |e| e.text);
-                (*number, text)
-            })
-            .collect();
-        Self::commit(cx, |data, cb| {
-            crate::draft::record_persistent(data, cb, persistent);
-            for tx in draft {
-                data.apply_session(SessionChange::EditDraft(tx), cb);
+        let dimension = self.dimension_edit.as_ref().map(|e| {
+            let untouched = e.input == Self::dimension_text(&cx.read(), &e.ruler, e.existing);
+            (!untouched).then(|| retyped(&e.input, self.field_unit(Field::Dimension)))
+        });
+        // A field still showing its stored formula keeps following it.
+        if let Some(draft) = Self::draft(&cx.read()).map(|d| d.item.clone()) {
+            let read = cx.read();
+            self.numbers.retain(|number, text| {
+                let input = Input::Number(*number);
+                let stored = draft.expressions.iter().find(|(i, _)| *i == input);
+                let typed = Expression::new(text.trim(), before);
+                !stored.is_some_and(|(_, e)| Self::is_shown(&read, e, &typed, number.unit()))
+            });
+        }
+        for (number, text) in &mut self.numbers {
+            *text = retyped(text, number.unit());
+        }
+        if let Some(text) = self
+            .calibration
+            .as_mut()
+            .and_then(|calibration| calibration.distance.as_mut())
+        {
+            *text = retyped(text, Unit::Millimeter);
+        }
+        Self::commit_tx(cx, ModelingTransaction::SetUnits(units));
+        Self::change_pattern(cx, |edit| {
+            for (value, text) in &mut edit.texts {
+                *text = retyped(text, value.number().unit());
             }
         });
-        self.numbers.extend(typed);
+        Self::change_fillet(cx, |edit| {
+            for (value, text) in &mut edit.texts {
+                *text = retyped(text, crate::sketch_fillets::fillet_unit(*value));
+            }
+        });
         self.sync_offset_input(&cx.read());
-        self.analysis.sync_section_offset(Self::units(&cx.read()));
-        let plain = self
-            .dimension_edit
-            .as_ref()
-            .filter(|e| Self::typed_expression(&cx.read(), &e.input).is_none())
-            .map(|e| Self::dimension_text(&cx.read(), &e.ruler, e.existing));
-        if let (Some(edit), Some(text)) = (&mut self.dimension_edit, plain) {
-            edit.input = text;
+        self.analysis.sync_section_offset(units);
+        if let (Some(edit), Some(typed)) = (&mut self.dimension_edit, dimension) {
+            edit.input = typed
+                .unwrap_or_else(|| Self::dimension_text(&cx.read(), &edit.ruler, edit.existing));
         }
     }
 
@@ -479,7 +489,12 @@ impl PartWorkspace {
             .iter()
             .find(|(input, _)| *input == Input::Number(number))
             .map(|(_, e)| e);
-        if expression.as_ref() != stored {
+        let same = match (&expression, stored) {
+            (Some(typed), Some(stored)) => Self::is_shown(cx, stored, typed, number.unit()),
+            (None, None) => true,
+            _ => false,
+        };
+        if !same {
             return false;
         }
         let mut operation = step.operation.clone();
@@ -524,7 +539,7 @@ impl PartWorkspace {
                         .get(&step.operation)
                         .map_or_default(|value| Self::value_text(cx, number.unit(), value))
                 },
-                |(_, expression)| expression.text.clone(),
+                |(_, expression)| Self::formula_text(cx, expression, number.unit()),
             )
     }
 
