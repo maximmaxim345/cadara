@@ -2087,6 +2087,15 @@ impl ShellHarness {
             .plugin_state::<ModelingViewportState>()
             .map(|state| state.inbox.touch_density)
     }
+
+    /// Whether the view of the tab on screen lights a face or edge under the pointer.
+    #[must_use]
+    pub fn view_lights(&self) -> bool {
+        self.app
+            .tab()
+            .and_then(|tab| tab.viewport.state.plugin_state::<ModelingViewportState>())
+            .is_some_and(|state| state.view.hovered.is_some())
+    }
 }
 
 fn headless_renderer() -> iced::Renderer {

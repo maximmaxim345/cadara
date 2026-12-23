@@ -18,7 +18,7 @@ impl App {
         self.sync_in_place();
         self.close_vanished_tabs();
         self.sync_scroll_input();
-        self.sync_touch_density();
+        self.sync_touch();
         self.drop_expired_notice();
         self.notice_failed_build();
         self.undo_for_tap();
@@ -44,9 +44,11 @@ impl App {
         }
     }
 
-    /// Tells the view on screen whether the controls are at touch density.
-    fn sync_touch_density(&self) {
+    /// Tells the view on screen whether the controls are at touch density and whether a finger was
+    /// the last pointer, also one a button over the view took.
+    fn sync_touch(&self) {
         let touch = icara::density::touch();
+        let finger = icara::pointer::last_kind() == icara::pointer::Kind::Touch;
         let Some(tab) = self.tab() else {
             return;
         };
@@ -54,12 +56,13 @@ impl App {
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
-            .is_some_and(|s| s.inbox.touch_density != touch);
+            .is_some_and(|s| s.inbox.touch_density != touch || (finger && !s.view.pointer_touch));
         if stale {
             tab.viewport
                 .state
                 .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                     s.inbox.touch_density = touch;
+                    s.view.pointer_touch |= finger;
                 });
         }
     }

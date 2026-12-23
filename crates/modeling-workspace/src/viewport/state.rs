@@ -248,7 +248,8 @@ pub struct ViewState {
     pub restored: Option<(SavedView, SavedView)>,
     /// The camera when the touch gesture in progress began, restored when it is cancelled.
     pub gesture_start: Option<Camera>,
-    /// The gesture being handled comes from a finger.
+    /// The gesture being handled comes from a finger, also set by the application once a finger
+    /// was the last pointer on the window.
     pub pointer_touch: bool,
     /// Where the last orbit turned.
     pub pivot: Option<super::navigation::OrbitPivot>,

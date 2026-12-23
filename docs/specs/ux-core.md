@@ -187,6 +187,8 @@ along both axes at once, which a shifted or tilted wheel never sends.
 - Touch has no hover. Highlights that hover gives (the face under the
   cursor, a tool tip, the inferred constraint glyphs) show while the finger
   is down instead, and a tool's tip shows on a long press of its button.
+  Once the last finger is gone nothing stays lit, also after a tap on a
+  button that closed a dialog or ended a sketch.
 - While a finger draws or drags a handle, the point being placed shows
   40 px above the finger with a thin line down to it, so the finger never
   hides the snap. The press that starts a drawn shape places its first

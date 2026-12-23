@@ -136,6 +136,18 @@ fn the_one_part_row_edits_the_part_where_its_instance_sits() {
 }
 
 #[test]
+fn a_tap_beside_the_view_ends_what_a_mouse_lit_in_it() {
+    let _serial = serial();
+    let mut shell = assembly();
+    let at = on_screen(&shell, SECOND_CENTER);
+    shell.click_view(at);
+    assert!(shell.view_lights());
+    shell.tap_at(shell.text_bounds("Untitled 2").expect("the title").center());
+    shell.settle();
+    assert!(!shell.view_lights());
+}
+
+#[test]
 fn the_debug_driver_edits_in_place_and_goes_back() {
     let _serial = serial();
     let mut shell = assembly();

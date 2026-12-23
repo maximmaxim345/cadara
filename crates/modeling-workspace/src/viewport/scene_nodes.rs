@@ -833,13 +833,21 @@ pub fn run(
         active_sketch.as_ref(),
         event.bounds,
     );
-    // The camera moved under a resting pointer, or what covered it went, so the hover names what lies under it now.
-    if (uncovered
-        || state
-            .view
-            .hover_camera
-            .as_ref()
-            .is_some_and(|camera| *camera != state.view.camera))
+    // A finger lights what it touches and nothing once it is gone, however the gesture ended.
+    if state.view.pointer_touch
+        && !state.view.recognizer.holding()
+        && state.tools.pick_list.is_none()
+    {
+        state.clear_hover();
+    }
+    // The camera moved under a resting mouse, or what covered it went, so the hover names what lies under it now.
+    if !state.view.pointer_touch
+        && (uncovered
+            || state
+                .view
+                .hover_camera
+                .as_ref()
+                .is_some_and(|camera| *camera != state.view.camera))
         && state.view.pointer_free
         && state.tools.pick_list.is_none()
         && state.tools.dimension_drag.is_none()
