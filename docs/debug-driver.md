@@ -582,9 +582,11 @@ Fit, `msg hthread:<on|off>` its Threaded. `dump` logs the first two
 (`debug dump size: M5 Normal`, `M3 x 5.7 Normal`, `M3 nut`,
 `5 x 4.5 mm D shaft`, `custom`) and the thread
 (`debug dump thread: M5 x 0.8`, `none`), and for a hexagon or D the direction
-in its plane its first flat runs along at an angle of 0
-(`debug dump pocket: along=(1.000, 0.000)`, `along=none`). Its numbers type by label, such as
-`msg value:counterbore_depth=3` or `msg value:from_edge_1=4`.
+in its plane its first flat ran along at an angle of 0 when it was placed and
+whether the edge it follows is stored
+(`debug dump pocket: along=(1.000, 0.000) edge=stored`, `along=none`). Its
+numbers type by label, such as `msg value:counterbore_depth=3` or
+`msg value:from_edge_1=4`.
 `msg sweeptype:<path|guide>` sets the Sweep's Type (`guide` also starts
 picking its Guide rail), `msg orientation:<perpendicular|parallel>` its
 Orientation and `msg scaling:<none|scale>` the Profile scaling of a guide rail

@@ -137,8 +137,10 @@ frames (sketch.md).
    dragged or saved before stays.
    While the list is open it takes the keys: digits mark the first size they
    start, so `8` finds M8 and `1` `2` M12, the arrows move the mark, Tab
-   goes to the next group, Enter picks the marked size, and Esc closes the list and nothing else, like a
-   press outside. The next new hole starts with the size and fit of the last
+   goes to the next group, Enter picks the marked size, and Esc closes the
+   list and nothing else, like a press outside. A group the hole's size is
+   not in marks nothing until a key does, so Enter there changes nothing.
+   The next new hole starts with the size and fit of the last
    one. While the hole's Design tree row is
    selected the suggestion bar names its size under the step's name, like
    "M5, normal fit".
@@ -152,8 +154,9 @@ frames (sketch.md).
    the first one makes the hole a Countersink as wide as the screw's head,
    at 90 degrees. The type changed after stays with the next size of the
    same group. Both take the thread away and grey Threaded and Fit. A screw
-   picked after an insert brings the Depth from before the insert back,
-   unless one was typed.
+   picked after an insert or nut brings the Depth from before it back, typed
+   or not, with its expression (`StepTool::own_depth`), or twice the diameter
+   in a hole saved with the insert. A Depth typed over the insert's stays.
 10. A Hexagon takes a nut or a hexagon head, a D shaft the shaft of a motor
    or a knob. Both are pockets with a flat floor, so Tip shows Flat, greyed
    with "Tip, always flat for a hexagon or D". A Hexagon has "Across flats",
@@ -166,20 +169,25 @@ frames (sketch.md).
    makes it round again. A shaft has 0.25 mm play on both numbers and leaves
    the Depth. Every number can be changed after, and another width or
    diameter, or a D's other "Across flat", makes the size Custom. Switching
-   between a round type, Hexagon and D shaft and back brings back the size,
-   the numbers and the Depth the draft had (`StepTool::reshaped`), unless
-   another size was picked since: then Hexagon takes the nut of that screw,
-   and a round type the screw of that nut, as for a saved nut pocket. The
+   between a round type, Hexagon and D shaft and back, in any order, brings
+   back the size, the thread, the numbers with their expressions and the
+   Depth the draft had (`StepTool::reshaped`), unless another size was picked
+   since: then Hexagon takes the nut of that screw, and a round type the
+   screw of that nut, as for a saved nut pocket. The
    next new hole starts as the last pocket, at an Angle of 0, and a size
    without a depth then makes it twice as deep as it started wide. The Angle stays.
    At an Angle of 0 a flat runs along the longest straight edge of the face,
    of two as long the one nearer the face's horizontal, and along the
    horizontal on a face with round edges only. A pocket on sketch points
-   takes the face under the sketch. It lines up when it is placed, moved to
-   another point or made a pocket, not when the face changes later
-   (`Hole::along`). The Angle turns every pocket of the step, typed or with a
-   knob on an arc around the first one while Angle takes typing, from -360 to
-   360 degrees.
+   takes the face under the sketch. It picks that edge when it is placed,
+   moved to another point or made a pocket, and stays with it: the flat
+   follows when the edge tilts or turns with the body or gets longer, also
+   when another edge is the longest then (`Hole::along`). A D has its flat
+   on the side away from the edge, so a half turn of the body turns it too.
+   Once the edge is gone the pocket stands as it was placed and the step
+   warns. The Angle turns every pocket of the step, typed or with a knob on
+   an arc around the first one while Angle takes typing, from -360 to 360
+   degrees.
    The pocket has no hole for the screw. Drill that first, then place a
    second Hole on its round edge and pick the nut: it stays centered on the
    screw hole and follows it.
@@ -277,9 +285,14 @@ frames (sketch.md).
   hole stays where it was placed." is the same warning, with both buttons,
   once that hole moved from its face to sketch points, also when the edge is
   on a patterned copy of it or was cut anew by a later step.
-  When the face the hole sits on is gone
-  too, like the top of a round boss drawn anew as a slot, the step fails
-  on the face instead.
+  When the face the hole sits on is gone too, like the top of a round boss
+  drawn anew as a slot, the step fails on the face instead.
+- "The edge the pocket lines up with is gone, so the pocket keeps the
+  direction it was placed in." as a warning, with Pick again on Centers and
+  Looks right, which lets go of the edge. While the step the edge is on is
+  suppressed the warning names it, without Looks right: "The edge the pocket
+  lines up with is on Extrude 2, which is suppressed, so the pocket keeps
+  the direction it was placed in."
 - "The hole would remove the whole body. Enter a smaller diameter or move
   the hole."
 - "The hole could not be cut into the body. Try another size or position."
@@ -316,7 +329,13 @@ pub struct Hole {
     #[serde(default)]
     pub concentric: Option<Box<TopoRef>>, // the round edge it follows, left out when None
     #[serde(default)]
-    pub along: Option<Box<Point2D>>,    // a pocket's first flat runs this way, left out when None
+    pub along: Option<Box<Along>>,      // a pocket's first flat runs this way, left out when None
+}
+
+pub struct Along {
+    pub direction: Point2D,             // as it was placed
+    #[serde(default)]
+    pub edge: Option<TopoRef>,          // the edge it was read from, left out when None
 }
 
 pub struct SketchPoints { pub sketch: Uuid, pub points: Vec<Uuid> }
@@ -342,7 +361,7 @@ HoleChange::SetDrill(Option<Drill>)
 HoleChange::SetSize(Option<HoleSize>)
 HoleChange::SetThread(Option<Thread>)
 HoleChange::SetConcentric(Option<Box<TopoRef>>)
-HoleChange::SetAlong(Option<Box<Point2D>>)
+HoleChange::SetAlong(Option<Box<Along>>)
 ```
 
 Lengths are in mm, angles in radians as full cone angles, and the
@@ -357,9 +376,12 @@ edge is gone or its hole drills at `points`. A step with several `centers`,
 which the app no longer makes, ignores it. A hole saved without it, also one
 placed by "Hole at center" before, stays where it was placed.
 
-`along` is a unit vector in the frame of the plane and `turn` the angle in
-radians counterclockwise from it, seen against the frame's normal. The
-first flat's outward normal lies a quarter turn further. A round hole has no
+`along.direction` is a unit vector in the frame of the plane and `turn` the
+angle in radians counterclockwise from it, seen against the frame's normal.
+The first flat's outward normal lies a quarter turn further. Each build
+reads the direction again from `along.edge`, with the face on the left seen
+from outside, and takes `direction` once the edge is gone, curved or was
+never there. A pocket without a `drill` fails. A round hole has no
 `along`, and a pocket without one starts from the frame's x axis.
 
 `size` only names what the numbers were filled for: a hole builds from
@@ -498,9 +520,13 @@ has no floor.
     in its floor would double the numbers of the dialog, and the nut often
     sits on the other side of the part. Two Hole steps on one center do it
     today, and a screw hole can be added to the step later.
-20. The direction of the Angle 0 is stored when the pocket is placed. Read
-    from the face on each build it would jump to another edge once a later
-    edit makes that one the longest.
+20. The edge of the Angle 0 is chosen when the pocket is placed and stored.
+    Chosen from the face on each build it would jump to another edge once a
+    later edit makes that one the longest. The direction alone is not
+    enough: it is stored in the frame of the face, which turns a quarter
+    when a level face tilts, however little. The way along the edge comes
+    from the side the face lies on, since the order of the edge's ends can
+    change with the model.
 21. A nut pocket is made by the nut's greatest size in the standard and a
     play for a print: nuts of any make fit. The middle of what the guides
     ask for is 0.3 mm across the flats and 0.25 mm in the depth.

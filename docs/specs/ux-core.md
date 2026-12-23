@@ -906,8 +906,10 @@ switcher next to the panel button, on the Projects page too (5.6).
   in gallery order. The search names are:
   - Part: Extrude by extrusion, pad, boss. Revolve by lathe, revolution.
     Sweep by swept. Hole by drill, counterbore, countersink,
-    clearance, tap, screw, thread. Fillet by round. Chamfer by bevel. Shell by hollow. Combine by boolean, union,
-    subtract, intersect. Pattern by array, linear pattern, rectangular
+    clearance, tap, screw, thread, nut, insert, heat-set insert, hexagon, D
+    shaft, shaft, wood screw, potentiometer. Fillet by round. Chamfer by
+    bevel. Shell by hollow. Combine by boolean, union, subtract, intersect.
+    Pattern by array, linear pattern, rectangular
     pattern. Move by transform, translate, rotate. Datum by plane, work
     plane, construction plane. Image by canvas, picture, photo, reference
     image.
