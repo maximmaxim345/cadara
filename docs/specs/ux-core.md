@@ -514,6 +514,12 @@ suggestion bar can never disagree with the toolbar.
   its message wraps before its close button in a narrow window. While a
   sheet is open (5.2) both sit above a bottom sheet and its floating
   buttons or beside a side sheet, and over an open drawer (5.1).
+  The file banner draws over everything else on the page and its close
+  button always works, also while a modal dialog or a question like
+  `Delete` keeps the rest of the page from taking presses. While the tool
+  gallery or such a question shows in a small window, the banner sits at
+  the top of the window, clear of the buttons. In a wide window it sits
+  left of the open gallery.
 - `More` opens the tool gallery (5.3), which starts with a group `For this
   selection` holding every candidate.
 - Framing counts the bar as covered in every mode.
