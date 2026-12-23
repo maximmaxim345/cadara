@@ -1,7 +1,7 @@
 //! The Assembly workspace behind the shell's `Workspace` boundary.
 
 use crate::animation::AnimationMessage;
-use crate::dialogs::{edit_placement, evaluate, Batch, Number, UNITS};
+use crate::dialogs::{edit_placement, Batch, Number, UNITS};
 use crate::export::ExportMessage;
 use crate::joints::SnapField;
 use crate::panels::RowTarget;
@@ -403,7 +403,7 @@ impl AssemblyWorkspace {
             }
             Message::DialogResized(size, framed) => self.dialog_resized(size, framed),
             Message::SectionOffset(text) => {
-                let offset = evaluate(Number::Offset, &text, &[]).ok();
+                let offset = self.section_offset(&text).ok();
                 self.analysis.set_section_offset(text, offset);
             }
         }
@@ -976,7 +976,7 @@ impl AssemblyWorkspace {
                     let text = self.analysis.section_offset_input()?;
                     let field = icara::value_field("Offset", text, "mm")
                         .on_input(Message::SectionOffset)
-                        .error(evaluate(Number::Offset, text, &[]).err());
+                        .error(self.section_offset(text).err());
                     self.analysis
                         .section_dialog(plane_label, field.into(), Message::Analysis)
                         .map(|dialog| (dialog, self.analysis.section_edited()))

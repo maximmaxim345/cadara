@@ -275,8 +275,15 @@ pub fn edit_joint_unbinding(joint: &Joint, changes: Vec<JointChange>) -> Vec<Ass
         .collect()
 }
 
-/// The value `text` stands for in `number`, in mm or degrees, reading `parameters`.
+/// The value `text` typed into `number` stands for, in mm or degrees, reading `parameters`.
 pub fn evaluate(number: Number, text: &str, parameters: &[Parameter]) -> Result<f64, String> {
+    let value = read(number, text, parameters)?;
+    let refusal = number.unit().size_refusal(value);
+    refusal.map_or(Ok(value), |hint| Err(hint.to_string()))
+}
+
+/// The value `text` stands for in `number`, however long.
+fn read(number: Number, text: &str, parameters: &[Parameter]) -> Result<f64, String> {
     Expression::new(text, UNITS)
         .evaluate(number.unit(), parameters)
         .map_err(|e| match e {
@@ -310,7 +317,10 @@ pub fn value(
     } else {
         &[]
     };
-    let value = evaluate(number, text, parameters)?;
+    let value = read(number, text, parameters)?;
+    if number.get(item) != Some(value) {
+        evaluate(number, text, parameters)?;
+    }
     match item {
         DraftItem::Joint(joint) => number.order_error(joint, value).map_or(Ok(value), Err),
         DraftItem::Instance(_) => Ok(value),
@@ -339,6 +349,18 @@ pub const fn axis_color(index: usize) -> iced::Color {
 }
 
 impl AssemblyWorkspace {
+    /// The offset in mm `text` typed for the section stands for.
+    pub(crate) fn section_offset(&self, text: &str) -> Result<f64, String> {
+        let shown =
+            |offset| workspace_kit::ui::numbers::value_text(UNITS, Number::Offset.unit(), offset);
+        let value = read(Number::Offset, text, &[])?;
+        // A section across a longer model starts past the limit.
+        if self.analysis.section_offset().map(shown) == Some(shown(value)) {
+            return Ok(value);
+        }
+        evaluate(Number::Offset, text, &[])
+    }
+
     /// The text a number field shows: what was typed, else the draft's expression or value.
     pub(crate) fn number_text(&self, cx: &ViewCx<'_>, number: Number) -> String {
         self.numbers
@@ -528,7 +550,7 @@ impl AssemblyWorkspace {
                 workspace_kit::ui::numbers::value_text(UNITS, number.unit(), offset)
             });
         let note = (error.is_none() && number.bound().is_some() && is_expression(&text))
-            .then(|| evaluate(number, &text, Self::assembly(cx).parameters()).ok())
+            .then(|| read(number, &text, Self::assembly(cx).parameters()).ok())
             .flatten()
             .map(|v| format!("= {}", value_with_unit(number.unit(), v)));
         let suggestions = if self.params.typing == Some(number) && number.bound().is_some() {

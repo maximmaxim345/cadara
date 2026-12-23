@@ -328,7 +328,12 @@ impl AssemblyWorkspace {
 
     /// Why the typed row cannot be saved, `None` when it can.
     fn edit_error(cx: &ViewCx<'_>, edit: &ParamEdit) -> Option<String> {
-        workspace_kit::parameters::edit_error(Self::assembly(cx).parameters(), &[], edit, UNITS)
+        let assembly = Self::assembly(cx);
+        let uses = edit
+            .original
+            .as_ref()
+            .map_or_else(Vec::new, |name| parameter_units(cx.view, assembly, name));
+        workspace_kit::parameters::edit_error(assembly.parameters(), &[], edit, &uses, UNITS)
             .or_else(|| Self::rename_refusal(cx, edit))
     }
 
