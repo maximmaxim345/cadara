@@ -1682,8 +1682,10 @@ impl ShellHarness {
 
     /// Hands the shell `event` as the window does when no widget takes it, then draws a frame.
     pub fn event(&mut self, event: &iced::Event) {
-        if let Some(message) = crate::keys::app_event(event, iced::event::Status::Ignored) {
-            let _ = self.app.update(message);
+        for listener in [crate::keys::app_event, crate::home::event_message] {
+            if let Some(message) = listener(event, iced::event::Status::Ignored) {
+                let _ = self.app.update(message);
+            }
         }
         self.frame();
     }
