@@ -161,7 +161,7 @@ fn run(
             Some(meshes) => idle_regions.extend(meshes.into_iter().map(|mesh| (step.id, mesh))),
             None => regions_hidden.push(step.id),
         }
-        for (point_id, point) in &sk.points {
+        for (point_id, point) in sk.drawn_points() {
             idle_points.push((step.id, *point_id, lifted(&frame.1, point.pos)));
         }
         idle_lone.extend(sk.lone_points().into_iter().map(|point| (step.id, point)));

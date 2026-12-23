@@ -369,8 +369,7 @@ impl PartWorkspace {
         );
         let definition = sketch_definition(&sketch);
         let free_points = sketch
-            .points
-            .iter()
+            .drawn_points()
             .filter(|(id, _)| definition.free_points.binary_search(id).is_ok())
             .flat_map(|(_, p)| {
                 [(reach, 0.0), (-reach, 0.0), (0.0, reach), (0.0, -reach)]

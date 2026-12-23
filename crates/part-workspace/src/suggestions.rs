@@ -16,6 +16,7 @@ use crate::{Cx, Message, PartWorkspace, ViewCx};
 use icara::suggestion_bar::{PickChip, PickState};
 use icara::Icon;
 use modeling_module::body::{BodyId, PartId};
+use modeling_module::free_curve::{sampled, Chain};
 use modeling_module::operation::extrude::RegionSelection;
 use modeling_module::operation::pattern::{Axis, AxisRef, Pattern};
 use modeling_module::operation::sketch::{
@@ -956,8 +957,7 @@ fn one_side(sketch: &Sketch, a: [f64; 2], b: [f64; 2]) -> bool {
     }
     let side = |p: [f64; 2]| along[0].mul_add(p[1] - a[1], -along[1] * (p[0] - a[0])) / length;
     let mut extents: Vec<(f64, f64)> = sketch
-        .points
-        .iter()
+        .drawn_points()
         .map(|(_, p)| {
             let s = side([p.pos.x, p.pos.y]);
             (s, s)
@@ -974,6 +974,15 @@ fn one_side(sketch: &Sketch, a: [f64; 2], b: [f64; 2]) -> bool {
                     continue;
                 };
                 (*center, (s.x - c.x).hypot(s.y - c.y))
+            }
+            SketchEntity::Spline { .. } => {
+                let sides =
+                    Chain::of(sketch, entity).map_or_default(|chain| sampled(chain.pieces(), 64));
+                extents.extend(sides.into_iter().map(|p| {
+                    let s = side([p.x, p.y]);
+                    (s, s)
+                }));
+                continue;
             }
             _ => continue,
         };
@@ -1089,6 +1098,7 @@ fn sketch_candidates(
     }
     let mut lines = Vec::new();
     let (mut circles, mut arcs, mut points, mut axes) = (0, 0, 0, 0);
+    let mut splines = 0;
     for pick in selection {
         match *pick {
             SketchPick::Point(_) => points += 1,
@@ -1099,6 +1109,7 @@ fn sketch_candidates(
                 }
                 Some(SketchEntity::Circle { .. }) => circles += 1,
                 Some(SketchEntity::Arc { .. }) => arcs += 1,
+                Some(SketchEntity::Spline { .. }) => splines += 1,
                 _ => {}
             },
         }
@@ -1112,6 +1123,7 @@ fn sketch_candidates(
         count(axes, "axis", "axes"),
         count(circles, "circle", "circles"),
         count(arcs, "arc", "arcs"),
+        count(splines, "spline", "splines"),
     ]
     .into_iter()
     .flatten()
@@ -1153,6 +1165,7 @@ fn sketch_candidates(
     let constraint = |kind, label: &str| Some(Candidate::Constraint(kind, label.into()));
     let rounds = circles + arcs;
     let candidates: Vec<Option<Candidate>> = match (points, lines.len(), rounds) {
+        _ if splines > 0 => vec![construction, delete],
         (0, 1, 0) => {
             // A line already held horizontal or vertical would only collapse under the other.
             let free = [K::Horizontal, K::Vertical]

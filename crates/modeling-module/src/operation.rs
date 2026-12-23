@@ -27,6 +27,7 @@ pub mod sketch_pattern;
 pub mod sketch_polygon;
 pub mod sketch_scale;
 pub mod sketch_solve;
+pub mod sketch_spline;
 pub mod sweep;
 
 pub trait Operation:

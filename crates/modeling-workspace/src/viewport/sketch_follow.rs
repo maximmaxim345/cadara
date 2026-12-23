@@ -4,6 +4,7 @@ use super::picking::screen_ray;
 use super::sketch_mode::cursor_on_plane;
 use super::state::ModelingViewportState;
 use iced::time::Instant;
+use modeling_module::free_curve::Chain;
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchEntity};
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -191,6 +192,7 @@ fn changed(
             SketchEntity::Line { start, end } => vec![*start, *end],
             SketchEntity::Circle { center, .. } => vec![*center],
             SketchEntity::Arc { center, start, end } => vec![*center, *start, *end],
+            SketchEntity::Spline { .. } => entity.points(),
             SketchEntity::Projected { .. } => continue,
         };
         let moved: Vec<(Point2D, f64)> = ends
@@ -246,6 +248,8 @@ fn extent(sketch: &Sketch, entity: &SketchEntity) -> Vec<Point2D> {
                 })
                 .collect()
         }
+        SketchEntity::Spline { .. } => Chain::of(sketch, entity)
+            .map_or_default(|chain| modeling_module::free_curve::sampled(chain.pieces(), 16)),
         SketchEntity::Projected { .. } => vec![],
     }
 }

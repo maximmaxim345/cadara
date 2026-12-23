@@ -22,8 +22,8 @@ use super::{
     plane_pick,
     point_drag::PointDrag,
     sketch_mode::{
-        cursor_on_plane, curve_snap, drag_draws, edit_snap, pick_at, snap, tool_click, tool_hover,
-        Cursor, SketchPick, Snap,
+        cursor_on_plane, curve_snap, drag_draws, edit_refusal, edit_snap, pick_at, snap,
+        tool_click, tool_hover, Cursor, SketchPick, Snap,
     },
     sketch_picks::VisibleSketch,
     state::{ModelingViewportState, PickMode},
@@ -773,6 +773,11 @@ pub(super) fn handle_left_release(
                         }
                         constrain::Click::Rejected => {
                             state.outbox.replace(ViewRequest::PickRejected);
+                            let refusal =
+                                pick.and_then(|pick| constrain::refusal(kind, sketch, pick));
+                            if let Some(refusal) = refusal {
+                                state.outbox.replace(ViewRequest::Refused(refusal));
+                            }
                         }
                         constrain::Click::Ignored | constrain::Click::Changed => {}
                     }
@@ -793,6 +798,9 @@ pub(super) fn handle_left_release(
                 } else if let Some((_, cursor)) =
                     plane_cursor(state, active_sketch, state.view.cursor_position, bounds)
                 {
+                    if let Some(refusal) = edit_refusal(session.active_tool, sketch, cursor) {
+                        state.outbox.replace(ViewRequest::Refused(refusal));
+                    }
                     state.tools.tool_state.model = model_snaps(state, mesh, bounds, cursor);
                     let output = tool_click(
                         session.active_tool,

@@ -1,11 +1,13 @@
+use crate::free_curve::Cubic;
 use crate::operation::sketch_fillet::{CornerShape, SketchFillet};
 use crate::operation::sketch_pattern::{PatternKind, SketchPattern};
 use crate::operation::sketch_polygon::{PolygonPart, SketchPolygon};
+use crate::operation::sketch_spline::SplinePoint;
 use crate::profile::{build_profile, FragmentCurve, Profile, ProfileLoop};
 use crate::topo::name::{CurveFragmentKey, FragmentStart, RegionKey, SubshapeKind, TopoRef};
 use nalgebra::{Point3, Vector3};
 use occara::geom::{Direction, Point, Transformable, Transformation};
-use occara::shape::{Edge, Face, OperationError, Shape, ShapeHistory, Wire};
+use occara::shape::{Edge, EdgeError, Face, OperationError, Shape, ShapeHistory, Wire};
 use serde::{Deserialize, Serialize};
 use sketch_solver::math;
 use std::collections::HashSet;
@@ -411,6 +413,12 @@ pub enum SketchEntity {
         /// Boxed: a reference dwarfs the other variants.
         reference: Box<TopoRef>,
     },
+    /// Smooth through its points in their order, see [`crate::free_curve::Chain`].
+    Spline {
+        through: Vec<SplinePoint>,
+        /// Runs on from the last point to the first.
+        closed: bool,
+    },
 }
 
 impl Eq for SketchEntity {}
@@ -438,10 +446,16 @@ impl Hash for SketchEntity {
                 3u8.hash(state);
                 reference.hash(state);
             }
+            Self::Spline { through, closed } => {
+                4u8.hash(state);
+                through.hash(state);
+                closed.hash(state);
+            }
         }
     }
 }
 
+/// How the curves and points of a sketch relate. The end of a used spline arm stands for the arm where a constraint takes a line.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum SketchConstraint {
     /// Two points.
@@ -784,6 +798,30 @@ pub enum SketchChange {
         id: Uuid,
         constraint: SketchConstraint,
     },
+    /// Puts `point` on spline `entity` between the two points `between`, in the order they lie along the line between those with points another writer put there. Beside the one left when the other is gone, at the end without both.
+    AddSplinePoint {
+        entity: Uuid,
+        between: [Option<Uuid>; 2],
+        point: SplinePoint,
+    },
+    /// Takes `point` out of spline `entity` with its arm. A spline left with one point is deleted.
+    RemoveSplinePoint {
+        entity: Uuid,
+        point: Uuid,
+    },
+    /// Gives `point` of spline `entity` the arm ending at `handle` and as long as `back` on its other side, `None` takes it. An arm end no spline uses is deleted.
+    SetSplineHandle {
+        entity: Uuid,
+        point: Uuid,
+        handle: Option<Uuid>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        back: Option<f64>,
+    },
+    /// Runs spline `entity` on from its last point to the first, or opens it there. One with less than three points stays open.
+    SetSplineClosed {
+        entity: Uuid,
+        closed: bool,
+    },
 }
 
 impl Eq for SketchChange {}
@@ -913,6 +951,38 @@ impl Hash for SketchChange {
                 id.hash(state);
                 constraint.hash(state);
             }
+            Self::AddSplinePoint {
+                entity,
+                between,
+                point,
+            } => {
+                26u8.hash(state);
+                entity.hash(state);
+                between.hash(state);
+                point.hash(state);
+            }
+            Self::RemoveSplinePoint { entity, point } => {
+                27u8.hash(state);
+                entity.hash(state);
+                point.hash(state);
+            }
+            Self::SetSplineHandle {
+                entity,
+                point,
+                handle,
+                back,
+            } => {
+                28u8.hash(state);
+                entity.hash(state);
+                point.hash(state);
+                handle.hash(state);
+                back.map(f64::to_bits).hash(state);
+            }
+            Self::SetSplineClosed { entity, closed } => {
+                29u8.hash(state);
+                entity.hash(state);
+                closed.hash(state);
+            }
         }
     }
 }
@@ -982,15 +1052,17 @@ impl Sketch {
             .map(|(_, p)| p.pos)
     }
 
-    /// A stored entity or the line of a sketch axis.
+    /// A stored entity, the line of a sketch axis, or a used spline arm by the id of its end.
     #[must_use]
     pub fn entity(&self, id: Uuid) -> Option<SketchEntity> {
-        axis_line(id).or_else(|| {
-            self.entities
-                .iter()
-                .find(|(i, _)| *i == id)
-                .map(|(_, e)| e.clone())
-        })
+        axis_line(id)
+            .or_else(|| {
+                self.entities
+                    .iter()
+                    .find(|(i, _)| *i == id)
+                    .map(|(_, e)| e.clone())
+            })
+            .or_else(|| self.arm_line(id))
     }
 
     /// Whether `id` is a projected edge or vertex, which the walk resolves onto fixed points.
@@ -1220,7 +1292,7 @@ pub const fn projected_point_ids(entity: Uuid) -> [Uuid; 3] {
 }
 
 impl SketchEntity {
-    /// Point ids the entity references.
+    /// Point ids the entity references, the ends of used arms after the points of a spline.
     #[must_use]
     pub fn points(&self) -> Vec<Uuid> {
         match self {
@@ -1228,6 +1300,11 @@ impl SketchEntity {
             Self::Circle { center, .. } => vec![*center],
             Self::Arc { center, start, end } => vec![*center, *start, *end],
             Self::Projected { .. } => vec![],
+            Self::Spline { through, .. } => through
+                .iter()
+                .map(|p| p.point)
+                .chain(through.iter().filter_map(|p| p.handle))
+                .collect(),
         }
     }
 
@@ -1272,7 +1349,9 @@ impl SketchConstraint {
                 *value = match sketch.entity(*entity)? {
                     SketchEntity::Circle { radius, .. } => radius,
                     SketchEntity::Arc { center, start, .. } => pos(center)?.distance(pos(start)?),
-                    SketchEntity::Line { .. } | SketchEntity::Projected { .. } => return None,
+                    SketchEntity::Line { .. }
+                    | SketchEntity::Spline { .. }
+                    | SketchEntity::Projected { .. } => return None,
                 };
             }
             Self::Angle {
@@ -1368,7 +1447,11 @@ impl crate::operation::Operation for Sketch {
         | SketchChange::SetPointFixed { id, .. }
         | SketchChange::SetConstruction { id, .. }
         | SketchChange::MovePoint { id, .. }
-        | SketchChange::SetCircleRadius { id, .. } = &change
+        | SketchChange::SetCircleRadius { id, .. }
+        | SketchChange::AddSplinePoint { entity: id, .. }
+        | SketchChange::RemoveSplinePoint { entity: id, .. }
+        | SketchChange::SetSplineHandle { entity: id, .. }
+        | SketchChange::SetSplineClosed { entity: id, .. } = &change
         {
             if !self.patterns.is_empty() && self.pattern_copy(*id).is_some() {
                 return;
@@ -1389,7 +1472,22 @@ impl crate::operation::Operation for Sketch {
                 | SketchChange::SetPolygon { .. }
                 | SketchChange::DeletePolygon { .. }
                 | SketchChange::BreakPolygon { .. }
+                | SketchChange::AddSplinePoint { .. }
+                | SketchChange::RemoveSplinePoint { .. }
+                | SketchChange::SetSplineHandle { .. }
+                | SketchChange::SetSplineClosed { .. }
         );
+        let mut arms: HashSet<Uuid> = if structural {
+            self.used_arms().into_iter().map(|(_, end)| end).collect()
+        } else {
+            HashSet::new()
+        };
+        if let SketchChange::SetSplineHandle {
+            handle: Some(end), ..
+        } = &change
+        {
+            arms.insert(*end);
+        }
         let copies: HashSet<Uuid> = if structural {
             self.pattern_copies()
                 .into_iter()
@@ -1427,6 +1525,8 @@ impl crate::operation::Operation for Sketch {
                 }
             }
             SketchChange::DeletePoint { id } => {
+                // A spline goes on without the point, other curves need theirs.
+                self.leave_splines(None, id);
                 let dead_entities: Vec<Uuid> = self
                     .entities
                     .iter()
@@ -1442,7 +1542,7 @@ impl crate::operation::Operation for Sketch {
             }
             SketchChange::AddEntity { id, entity } => {
                 if self.entities.iter().all(|(i, _)| *i != id) {
-                    self.entities.push((id, entity));
+                    self.entities.push((id, entity.checked()));
                 }
             }
             SketchChange::SetEntity { id, entity } => {
@@ -1451,7 +1551,7 @@ impl crate::operation::Operation for Sketch {
                         (&*stored, &entity),
                         (SketchEntity::Circle { .. }, SketchEntity::Arc { .. })
                     );
-                    *stored = entity;
+                    *stored = entity.checked();
                     if to_arc {
                         self.offset_circle_to_arc(id);
                     }
@@ -1569,9 +1669,25 @@ impl crate::operation::Operation for Sketch {
                     None => self.fillets.push((id, fillet)),
                 }
             }
+            SketchChange::AddSplinePoint {
+                entity,
+                between,
+                point,
+            } => self.add_spline_point(entity, between, point),
+            SketchChange::RemoveSplinePoint { entity, point } => {
+                self.leave_splines(Some(entity), point);
+            }
+            SketchChange::SetSplineHandle {
+                entity,
+                point,
+                handle,
+                back,
+            } => self.set_spline_handle(entity, point, handle, back),
+            SketchChange::SetSplineClosed { entity, closed } => self.close_spline(entity, closed),
             SketchChange::DeleteFillet { id } => self.delete_fillet(id),
             SketchChange::ReleaseFillet { id } => self.release_fillet(id),
         }
+        self.drop_unused_arms(&arms);
         if structural && !self.polygons.is_empty() {
             self.reconcile_polygons();
         } else if moved.is_some() && !self.polygons.is_empty() {
@@ -1619,6 +1735,7 @@ impl SketchChange {
                     "Project point"
                 }
                 SketchEntity::Projected { .. } => "Project edge",
+                SketchEntity::Spline { .. } => "Add spline",
             },
             Self::DeleteEntity { .. } => "Del entity",
             Self::SetEntity { .. } => "Change entity",
@@ -1650,6 +1767,10 @@ impl SketchChange {
                 CornerShape::Chamfer(_) => "Chamfer",
             },
             Self::DeleteFillet { .. } => "Del fillet",
+            Self::AddSplinePoint { .. } => "Add spline point",
+            Self::RemoveSplinePoint { .. } => "Remove spline point",
+            Self::SetSplineHandle { .. } => "Shape spline",
+            Self::SetSplineClosed { .. } => "Close spline",
         }
     }
 }
@@ -1726,6 +1847,7 @@ pub enum ComputeRegionsError {
 /// `None` for degenerate fragments.
 pub(crate) fn fragment_edge(curve: &FragmentCurve, frame: &ResolvedFrame) -> Option<Edge> {
     match curve {
+        FragmentCurve::Spline { pieces } => spline_edge(pieces, frame).ok(),
         FragmentCurve::Line { from, to } => {
             if from.distance(*to) <= 1e-12 {
                 return None;
@@ -1763,8 +1885,17 @@ pub(crate) fn fragment_edge(curve: &FragmentCurve, frame: &ResolvedFrame) -> Opt
     }
 }
 
+/// The B-Rep edge along `pieces`, one edge however many there are.
+pub(crate) fn spline_edge(pieces: &[Cubic], frame: &ResolvedFrame) -> Result<Edge, EdgeError> {
+    let pieces: Vec<([Point; 4], f64)> = pieces
+        .iter()
+        .map(|p| (p.control.map(|c| frame.lift(c)), p.span))
+        .collect();
+    Edge::spline(&pieces)
+}
+
 /// One boundary curve traversed in loop direction, the unit of joining.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum DirectedCurve {
     Seg {
         a: Point2D,
@@ -1777,10 +1908,20 @@ enum DirectedCurve {
         from: f64,
         sweep: f64,
     },
+    Spline {
+        pieces: Vec<Cubic>,
+    },
 }
 
 fn directed_curve(curve: &FragmentCurve, forward: bool) -> DirectedCurve {
     match *curve {
+        FragmentCurve::Spline { ref pieces } => DirectedCurve::Spline {
+            pieces: if forward {
+                pieces.clone()
+            } else {
+                pieces.iter().rev().map(Cubic::reversed).collect()
+            },
+        },
         FragmentCurve::Line { from, to } => {
             let (a, b) = if forward { (from, to) } else { (to, from) };
             DirectedCurve::Seg { a, b }
@@ -1806,11 +1947,28 @@ fn arc_point(center: Point2D, radius: f64, angle: f64) -> Point2D {
     )
 }
 
-/// Joins two consecutive boundary curves when they continue the same line
-/// or circle, so interior loop vertices do not split the built edge.
-fn join_curves(first: &DirectedCurve, second: &DirectedCurve) -> Option<DirectedCurve> {
+/// Joins two consecutive boundary curves when they continue the same line,
+/// circle or spline, so interior loop vertices do not split the built edge.
+fn join_curves(
+    first: &DirectedCurve,
+    second: &DirectedCurve,
+    same_entity: bool,
+) -> Option<DirectedCurve> {
     const TOL: f64 = 1e-7;
-    match (*first, *second) {
+    match (first.clone(), second.clone()) {
+        (DirectedCurve::Spline { mut pieces }, DirectedCurve::Spline { pieces: next }) => {
+            let (last, onset) = (pieces.last()?, next.first()?);
+            let (out, on) = (last.first(1.0), onset.first(0.0));
+            let cross = math::mul_add(out.x, on.y, -(out.y * on.x));
+            let dot = math::mul_add(out.x, on.x, out.y * on.y);
+            // Where a spline crosses itself a loop may turn from one branch into the other.
+            let runs_on = dot > 0.0 && cross.abs() < 1e-6 * dot;
+            if !same_entity || !runs_on || last.control[3].distance(onset.control[0]) >= TOL {
+                return None;
+            }
+            pieces.extend(next);
+            Some(DirectedCurve::Spline { pieces })
+        }
         (DirectedCurve::Seg { a, b }, DirectedCurve::Seg { a: c, b: d }) => {
             if b.distance(c) >= TOL {
                 return None;
@@ -1855,6 +2013,9 @@ fn join_curves(first: &DirectedCurve, second: &DirectedCurve) -> Option<Directed
 }
 
 fn directed_edge(c: &DirectedCurve, frame: &ResolvedFrame) -> Option<Edge> {
+    if let DirectedCurve::Spline { pieces } = c {
+        return spline_edge(pieces, frame).ok();
+    }
     // A full circle starts at the loop's vertex and runs the loop's way, so a loop pinched there stays one wire.
     if let DirectedCurve::Arc {
         center,
@@ -1874,6 +2035,7 @@ fn directed_edge(c: &DirectedCurve, frame: &ResolvedFrame) -> Option<Edge> {
         }
     }
     let curve = match *c {
+        DirectedCurve::Spline { .. } => unreachable!("splines are built above"),
         DirectedCurve::Seg { a, b } => FragmentCurve::Line { from: a, to: b },
         DirectedCurve::Arc {
             center,
@@ -1891,7 +2053,7 @@ fn directed_edge(c: &DirectedCurve, frame: &ResolvedFrame) -> Option<Edge> {
 }
 
 /// Fragment-attributed edges of one loop, in loop order. Runs of collinear
-/// segments or same-circle arcs become one edge, keyed by [`run_key`].
+/// segments, same-circle arcs or parts of one spline become one edge, keyed by [`run_key`].
 fn loop_edges(
     profile: &Profile,
     l: &ProfileLoop,
@@ -1904,7 +2066,8 @@ fn loop_edges(
         };
         let curve = directed_curve(&f.curve, forward);
         if let Some((pieces, last)) = runs.last_mut() {
-            if let Some(joined) = join_curves(last, &curve) {
+            let same_entity = pieces.last().is_some_and(|(k, _)| k.entity == key.entity);
+            if let Some(joined) = join_curves(last, &curve, same_entity) {
                 *last = joined;
                 pieces.push((key, forward));
                 continue;
@@ -1914,7 +2077,9 @@ fn loop_edges(
     }
     // The loop is cyclic: the last run may continue into the first.
     if runs.len() >= 2 {
-        if let Some(joined) = join_curves(&runs[runs.len() - 1].1, &runs[0].1) {
+        let (end, start) = (&runs[runs.len() - 1], &runs[0]);
+        let same_entity = end.0[0].0.entity == start.0[0].0.entity;
+        if let Some(joined) = join_curves(&end.1, &start.1, same_entity) {
             let (mut pieces, _) = runs.pop().expect("the loop has at least two runs");
             pieces.append(&mut runs[0].0);
             runs[0] = (pieces, joined);

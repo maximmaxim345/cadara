@@ -607,7 +607,7 @@ pub(super) fn build_overlay_buffers(
             fixed: false,
         },
     );
-    for (id, point) in active.sketch.points.iter().chain([&origin]) {
+    for (id, point) in active.sketch.drawn_points().chain([&origin]) {
         let pos = state
             .tools
             .drag_preview

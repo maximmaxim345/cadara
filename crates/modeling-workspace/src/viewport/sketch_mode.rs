@@ -1,5 +1,6 @@
 //! Pure sketch-mode logic: tessellation, plane math, snapping, tools.
 
+use modeling_module::free_curve::{sampled, Chain};
 use modeling_module::operation::sketch::{Point2D, ResolvedFrame, Sketch, SketchEntity};
 use std::f64::consts::TAU;
 use uuid::Uuid;
@@ -19,10 +20,23 @@ pub(crate) fn point_pos(
     sketch.point_position(id)
 }
 
+/// The curve of `entity` with its points at `overrides`, `None` for one that is no spline.
+pub(crate) fn spline_chain(
+    sketch: &Sketch,
+    entity: &SketchEntity,
+    overrides: &[(Uuid, Point2D)],
+) -> Option<Chain> {
+    let SketchEntity::Spline { through, closed } = entity else {
+        return None;
+    };
+    Chain::placed(through, *closed, |id| point_pos(sketch, id, overrides))
+}
+
 /// Polyline for one entity, 2D sketch coordinates. Circles and arcs use 64
 /// segments. `overrides` replace stored point positions and `radii` stored
 /// circle radii (drag previews).
 #[must_use]
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 pub fn tessellate_entity(
     sketch: &Sketch,
     id: Uuid,
@@ -51,6 +65,10 @@ pub fn tessellate_entity(
             let end_angle = (e.y - c.y).atan2(e.x - c.x);
             let sweep = (end_angle - start_angle).rem_euclid(TAU);
             Some(arc_polyline(c, radius, start_angle, sweep))
+        }
+        SketchEntity::Spline { .. } => {
+            let chain = spline_chain(sketch, entity, overrides)?;
+            Some(sampled(chain.pieces(), CIRCLE_SEGMENTS as usize))
         }
         // Projected edges coincide with the model edges already drawn.
         SketchEntity::Projected { .. } => None,
@@ -180,6 +198,10 @@ pub(super) fn closest_on_entity(
                 radius.mul_add(cursor_angle.sin(), c.y),
             ))
         }
+        SketchEntity::Spline { .. } => {
+            let chain = spline_chain(sketch, entity, &[])?;
+            Some(chain.at(chain.nearest(cursor).0))
+        }
         SketchEntity::Projected { .. } => None,
     }
 }
@@ -243,8 +265,7 @@ pub fn snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64, touch: bool) ->
     let px_per_world = px_per_world.max(1e-9);
     let point_radius = POINT_SNAP_PX / px_per_world;
     let best_point = sketch
-        .points
-        .iter()
+        .drawn_points()
         .map(|(id, p)| (*id, p.pos, dist2d(cursor, p.pos)))
         .filter(|(_, _, d)| *d <= point_radius)
         .min_by(|a, b| a.2.total_cmp(&b.2));
@@ -338,7 +359,7 @@ pub fn edit_snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64) -> Snap {
             SketchEntity::Line { start: anchor, .. }
             | SketchEntity::Arc { center: anchor, .. }
             | SketchEntity::Circle { center: anchor, .. } => !is_fixed(sketch, *anchor),
-            SketchEntity::Projected { .. } => false,
+            SketchEntity::Spline { .. } | SketchEntity::Projected { .. } => false,
         })
         .filter_map(|(id, e)| {
             let p = closest_on_entity(sketch, e, cursor)?;
@@ -347,6 +368,20 @@ pub fn edit_snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64) -> Snap {
         .filter(|(_, _, d)| *d <= entity_radius)
         .min_by(|a, b| a.2.total_cmp(&b.2))
         .map_or(Snap::Free(cursor), |(id, pos, _)| Snap::OnEntity(id, pos))
+}
+
+/// Why Trim and Extend leave the spline alone that lies nearest under `cursor`, `None` over every other curve.
+#[must_use]
+pub fn edit_refusal(tool: SketchTool, sketch: &Sketch, cursor: Cursor) -> Option<&'static str> {
+    let Snap::OnEntity(id, _) = curve_snap(sketch, cursor.pos, cursor.px_per_world) else {
+        return None;
+    };
+    sketch.spline_points(id)?;
+    match tool {
+        SketchTool::Trim => Some("Trim can't cut a spline yet. Its regions still work: finish the sketch and pick only the area you need."),
+        SketchTool::Extend => Some("Extend can't lengthen a spline yet. Drag its last point instead."),
+        _ => None,
+    }
 }
 
 use modeling_module::operation::sketch::{
@@ -732,6 +767,10 @@ fn closes_loop(sketch: &Sketch, start: Uuid, end: Uuid, chain_start: Uuid) -> bo
             SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. } => {
                 Some([*start, *end])
             }
+            SketchEntity::Spline {
+                through,
+                closed: false,
+            } => Some([through.first()?.point, through.last()?.point]),
             _ => None,
         })
         .collect();
@@ -1645,11 +1684,15 @@ pub fn delete_changes(sketch: &Sketch, picks: &[SketchPick]) -> Vec<SketchChange
             .iter()
             .any(|(other, _)| *other != entity && projected_point_ids(*other).contains(point))
     };
-    // A deleted point takes the entities built on it along.
+    // A deleted point takes the entities built on it along, a spline goes on without it while two are left.
     let entities: Vec<Uuid> = sketch
         .entities
         .iter()
         .filter(|(id, entity)| {
+            if let SketchEntity::Spline { through, .. } = entity {
+                let left = through.iter().filter(|p| !points.contains(&p.point));
+                return picks.contains(&SketchPick::Entity(*id)) || left.count() < 2;
+            }
             picks.contains(&SketchPick::Entity(*id))
                 || entity
                     .points()
