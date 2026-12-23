@@ -10,7 +10,7 @@ use occara::geom::{Direction, Point, Transformable, Transformation};
 use occara::shape::{Edge, EdgeError, Face, OperationError, Shape, ShapeHistory, Wire};
 use serde::{Deserialize, Serialize};
 use sketch_solver::math;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::f64::consts::TAU;
 use std::hash::{Hash, Hasher};
 use uuid::Uuid;
@@ -1488,6 +1488,11 @@ impl crate::operation::Operation for Sketch {
         {
             arms.insert(*end);
         }
+        let sides = if arms.is_empty() {
+            HashMap::new()
+        } else {
+            self.arm_sides()
+        };
         let copies: HashSet<Uuid> = if structural {
             self.pattern_copies()
                 .into_iter()
@@ -1688,6 +1693,9 @@ impl crate::operation::Operation for Sketch {
             SketchChange::ReleaseFillet { id } => self.release_fillet(id),
         }
         self.drop_unused_arms(&arms);
+        if structural {
+            self.settle_arm_sides(&sides);
+        }
         if structural && !self.polygons.is_empty() {
             self.reconcile_polygons();
         } else if moved.is_some() && !self.polygons.is_empty() {

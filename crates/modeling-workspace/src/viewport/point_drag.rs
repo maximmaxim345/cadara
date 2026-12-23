@@ -74,7 +74,7 @@ struct PulledArm {
     end: ArmEnd,
     /// The change that adds its stored end, `None` for one used before.
     adds: Option<SketchChange>,
-    /// How long its side toward the point before is while the drag runs.
+    /// How long its side toward the point before is while the drag runs, `None` at a free end of the curve, where both sides are as long.
     back: Option<f64>,
 }
 
@@ -83,22 +83,26 @@ impl PulledArm {
     fn stores(&self, sketch: &Sketch, handle: Uuid, only_moved: bool) -> Vec<SketchChange> {
         let ArmEnd { spline, index, .. } = self.end;
         let own = sketch.spline_points(spline).and_then(|p| p.get(index));
-        let (Some(own), Some(back)) = (own, self.back) else {
+        let Some(own) = own else {
             return vec![];
         };
         let before = sketch
             .arm_ends(spline, index)
             .map(|(_, behind)| dist2d(behind, self.end.from));
-        if only_moved && before.is_some_and(|before| (back - before).abs() < 1e-6) {
+        let as_long = self
+            .back
+            .zip(before)
+            .is_none_or(|(back, before)| (back - before).abs() < 1e-6);
+        if only_moved && as_long {
             return vec![];
         }
         let shapes = SketchChange::SetSplineHandle {
             entity: spline,
             point: own.point,
             handle: Some(handle),
-            back: Some(back),
+            back: self.back,
         };
-        let same = own.handle == Some(handle) && own.back == Some(back);
+        let same = own.handle == Some(handle) && own.back == self.back;
         let shapes = (!same).then_some(shapes);
         self.adds.iter().cloned().chain(shapes).collect()
     }
@@ -357,7 +361,8 @@ impl PointDrag {
         let adds = changes
             .into_iter()
             .find(|change| matches!(change, SketchChange::AddPoint { .. }));
-        let back = Some(dist2d(behind, end.from));
+        let free = Chain::of_spline(sketch, end.spline)?.is_free_end(end.index);
+        let back = (!free).then(|| dist2d(behind, end.from));
         Some(Self {
             arm: Some(PulledArm { end, adds, back }),
             ..Self::new(handle)
@@ -399,22 +404,14 @@ impl PointDrag {
         let model = self.model.onto(sketch);
         let mut solved = self.step(&model, Cursor { pos: to, ..cursor }, false)?;
         let mut length = back;
-        let end = position(&solved, self.point);
-        // A constraint may hold the direction. Then the pulled side goes as far along it as the cursor, and the other stays as long.
-        if let Some(end) = end.filter(|end| dist2d(*end, to) > 1e-9) {
+        let end = position(&solved, self.point).filter(|end| dist2d(*end, to) > 1e-9);
+        // A constraint may hold the direction. Then the side toward the point before goes as far along it as the cursor, and the other stays as long.
+        if let (false, Some(back), Some(end)) = (ahead, back, end) {
             let reach = dist2d(end, from);
-            if ahead {
-                let chain = Chain::of_spline(sketch, spline)?;
-                // At a free end both sides are as long.
-                length = if chain.is_free_end(index) {
-                    reach
-                } else {
-                    back
-                };
-            } else if reach > 1e-9 {
+            if reach > 1e-9 {
                 let (x, y) = ((end.x - from.x) / reach, (end.y - from.y) / reach);
                 let past = (from.x - cursor.pos.x).mul_add(x, (from.y - cursor.pos.y) * y);
-                length = if past > 1e-6 { past } else { back };
+                length = Some(if past > 1e-6 { past } else { back });
                 let kept = dist2d(to, from);
                 let pos = Point2D::new(x.mul_add(kept, from.x), y.mul_add(kept, from.y));
                 solved = self
@@ -423,7 +420,7 @@ impl PointDrag {
             }
         }
         if let Some(arm) = &mut self.arm {
-            arm.back = Some(length);
+            arm.back = length;
         }
         Some(solved)
     }

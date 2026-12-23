@@ -4,11 +4,13 @@ use crate::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
 
 use crate::constraint_tool::ConstraintMessage;
+use crate::glyphs::element_name;
 use crate::sketch_plane;
 
 use modeling_module::operation::sketch::{axis_line, Sketch, SketchChange, SketchEntity};
 use modeling_module::operation::sketch_collapse::Collapse;
 use modeling_module::operation::sketch_commit::{self, EditError};
+use modeling_module::operation::sketch_edit;
 use modeling_module::operation::Operation;
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::ModelingTransaction;
@@ -671,8 +673,38 @@ impl PartWorkspace {
             deleted.apply_change(change.clone());
         }
         if deleted != sketch {
+            self.name_arm_drops(cx, step_id, (&sketch, &deleted), &picks, &changes);
             Self::edit_sketch(cx, step_id, changes);
         }
+    }
+
+    /// Names in a notice what `changes` drop from the arms of splines that stay, as when the point after one goes and its other side shapes the curve from then on.
+    fn name_arm_drops(
+        &mut self,
+        cx: &Cx<'_>,
+        step: Uuid,
+        (sketch, after): (&Sketch, &Sketch),
+        picks: &[SketchPick],
+        changes: &[SketchChange],
+    ) {
+        let stays = |id: Uuid| after.point_position(id).is_some() || after.entity(id).is_some();
+        let on_kept_arm = |id: &Uuid| {
+            let asked = changes
+                .iter()
+                .any(|c| matches!(c, SketchChange::DeleteConstraint { id: i } if i == id));
+            let constraint = sketch.constraints.iter().find(|(i, _)| i == id);
+            constraint.filter(|_| !asked).is_some_and(|(_, c)| {
+                let refs = c.refs();
+                refs.iter().all(|r| stays(*r)) && refs.iter().any(|r| after.arm_of(*r).is_some())
+            })
+        };
+        let mut removed = sketch_edit::dropped(sketch, changes);
+        removed.retain(on_kept_arm);
+        let what = match picks {
+            [pick] => element_name(sketch, *pick),
+            _ => "the selection".to_string(),
+        };
+        self.name_removed(cx, step, sketch, removed, &format!("Deleting {what}"));
     }
 
     /// Sketch mode messages: entering a sketch, its tools, the ruler and the constraint glyphs.
