@@ -13,6 +13,7 @@ use modeling_module::operation::{
     datum::{DatumKind, DatumPlane},
     extrude::{Extrude, ExtrudeExtent, RegionSelection},
     fillet::FilletTarget,
+    flange::Flange,
     hole::{held_center, EdgeDistance, EdgeLine, Hole, SketchPoints},
     pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis},
     sketch::{Plane, PlaneFrame, ResolvedFrame, Sketch, SketchEntity, SketchPlane},
@@ -23,7 +24,7 @@ use modeling_module::persistent_data::{BuiltModel, Step};
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::{DraftOrigin, SessionChange};
 use modeling_module::step_error::WalkError;
-use modeling_module::tool::{contour_flange, extrude};
+use modeling_module::tool::{contour_flange, extrude, flange};
 use modeling_module::topo::name::{
     Fingerprint, NameTag, RegionKey, SubshapeKind, TopoName, TopoRef,
 };
@@ -94,8 +95,8 @@ impl PickField {
     pub const fn failed(error: &WalkError, operation: &ModelingOperation) -> Option<Self> {
         use modeling_module::step_error::{
             ChamferError, CoilError, CombineError, ContourFlangeError, DatumError, ExtentError,
-            FilletError, HoleError, MoveError, PatternError, ProfileError, ProfileFeature,
-            ShellError,
+            FilletError, FlangeError, HoleError, MoveError, PatternError, ProfileError,
+            ProfileFeature, ShellError,
         };
         Some(match error {
             WalkError::Fillet(
@@ -113,6 +114,9 @@ impl PickField {
                 | ChamferError::Meets { .. }
                 | ChamferError::NarrowFace { .. }
                 | ChamferError::Corner(_),
+            )
+            | WalkError::Flange(
+                FlangeError::MissingEdge | FlangeError::Edge { .. } | FlangeError::Meet { .. },
             ) => Self::Edges,
             WalkError::Shell(
                 ShellError::MissingFace | ShellError::FaceWithHoles | ShellError::SmoothOpening,
@@ -357,6 +361,9 @@ impl PickField {
                 ModelingOperation::Chamfer(_) => {
                     "Pick the edges to chamfer, or faces for all their edges."
                 }
+                ModelingOperation::Flange(_) => {
+                    "Pick the edges of the sheet to bend flanges up at."
+                }
                 _ => "Pick the edges to round, or faces for all their edges.",
             },
             Self::Centers => "Pick a face or sketch points for the hole.",
@@ -398,7 +405,9 @@ impl PickField {
                 PatternSource::Bodies { .. } => Self::Bodies,
             }),
             ModelingOperation::Hole(_) => Some(Self::Centers),
-            ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_) => Some(Self::Edges),
+            ModelingOperation::Fillet(_)
+            | ModelingOperation::Chamfer(_)
+            | ModelingOperation::Flange(_) => Some(Self::Edges),
             ModelingOperation::Shell(_) => Some(Self::OpenFaces),
             ModelingOperation::Move(_) => Some(Self::MoveBody),
             ModelingOperation::Combine(_) => Some(Self::Target),
@@ -444,7 +453,9 @@ impl PickField {
                 }
                 fields
             }
-            ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_) => vec![Self::Edges],
+            ModelingOperation::Fillet(_)
+            | ModelingOperation::Chamfer(_)
+            | ModelingOperation::Flange(_) => vec![Self::Edges],
             ModelingOperation::Shell(_) => vec![Self::OpenFaces],
             ModelingOperation::Datum(d) => match d.kind {
                 DatumKind::Offset => vec![Self::Plane],
@@ -538,6 +549,7 @@ impl PickField {
                 let ChamferTarget::Edges(edges) = &c.target;
                 count(edges.len(), "edge", "edges")
             }
+            (Self::Edges, ModelingOperation::Flange(f)) => count(f.edges.len(), "edge", "edges"),
             (Self::OpenFaces, ModelingOperation::Shell(s)) => count(s.faces.len(), "face", "faces"),
             (Self::MoveBody, ModelingOperation::Move(m)) => {
                 m.body.as_ref().map(|_| "1 body".into())
@@ -574,6 +586,7 @@ impl PickField {
             (Self::Edges, ModelingOperation::Chamfer(c)) => {
                 c.target = ChamferTarget::Edges(vec![]);
             }
+            (Self::Edges, ModelingOperation::Flange(f)) => f.edges.clear(),
             (Self::OpenFaces, ModelingOperation::Shell(s)) => s.faces.clear(),
             (Self::Profiles, ModelingOperation::Revolve(r)) => {
                 r.regions = RegionSelection::Regions(vec![]);
@@ -693,6 +706,12 @@ impl PickField {
                     .view
                     .selected
                     .extend(edges.iter().map(|r| to_pick(r, SubshapeKind::Edge)));
+            }
+            (Self::Edges, ModelingOperation::Flange(f)) => {
+                state
+                    .view
+                    .selected
+                    .extend(f.edges.iter().map(|r| to_pick(r, SubshapeKind::Edge)));
             }
             (Self::OpenFaces, ModelingOperation::Shell(s)) => {
                 state
@@ -1112,6 +1131,9 @@ impl PickField {
             (Self::Edges, ModelingOperation::Chamfer(c)) => {
                 let ChamferTarget::Edges(current) = &c.target;
                 c.target = ChamferTarget::Edges(refs(state, SubshapeKind::Edge, current));
+            }
+            (Self::Edges, ModelingOperation::Flange(f)) => {
+                f.edges = refs(state, SubshapeKind::Edge, &f.edges);
             }
             (Self::OpenFaces, ModelingOperation::Shell(s)) => {
                 s.faces = refs(state, SubshapeKind::Face, &s.faces);
@@ -2389,7 +2411,7 @@ impl PartWorkspace {
             return;
         };
         let model = shown.model();
-        // A previewed Fillet, Chamfer or Hole picks on the body before it, `None` until that lands.
+        // A previewed Fillet, Chamfer, Flange or Hole picks on the body before it, `None` until that lands.
         let picked_on = if matches!(
             self.active_field,
             Some(PickField::Edges | PickField::References | PickField::Centers)
@@ -2776,7 +2798,7 @@ impl PartWorkspace {
             });
     }
 
-    /// Draws the edges of the open Fillet or Chamfer as picked while its Edges field does not pick.
+    /// Draws the edges of the open Fillet, Chamfer or Flange as picked while its Edges field does not pick.
     pub(crate) fn sync_held_picks(&self, cx: &ViewCx<'_>) {
         let held: Vec<SelectedPick> = Self::draft(cx)
             .filter(|_| {
@@ -2792,6 +2814,7 @@ impl PartWorkspace {
                     let ChamferTarget::Edges(edges) = &c.target;
                     edges.clone()
                 }
+                ModelingOperation::Flange(f) => f.edges.clone(),
                 _ => Vec::new(),
             })
             .iter()
@@ -2911,12 +2934,17 @@ impl PartWorkspace {
             }
             return;
         }
-        // Fillet and chamfer keep the size their dialog shows, like Fusion. A contour flange sizes
-        // the numbers nobody typed yet.
-        let first_pick = (field.summary(&draft.item.operation).is_none()
+        // Fillet and chamfer keep the size their dialog shows, like Fusion. A contour flange and a
+        // flange size the numbers nobody typed yet.
+        let first_pick = ((field.summary(&draft.item.operation).is_none()
+            || matches!(&draft.item.operation, ModelingOperation::Flange(f)
+                if Self::flange_thickness(&cx.read(), f).is_none()))
             && matches!(draft.origin, DraftOrigin::New(_))
             && (self.numbers_edited.is_empty()
-                || matches!(operation, ModelingOperation::ContourFlange(_)))
+                || matches!(
+                    operation,
+                    ModelingOperation::ContourFlange(_) | ModelingOperation::Flange(_)
+                ))
             && !matches!(
                 operation,
                 ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_)
@@ -2942,6 +2970,13 @@ impl PartWorkspace {
         }
     }
 
+    /// How thick the sheet is at the first edge of `flange` that lies at the rim of one.
+    fn flange_thickness(cx: &ViewCx<'_>, flange: &Flange) -> Option<f64> {
+        let built = Self::model_in_view(cx);
+        let mut edges = flange.edges.iter();
+        edges.find_map(|edge| built.sheet_thickness(edge))
+    }
+
     /// Scales a new draft's default size to what was picked first.
     pub(crate) fn size_to_first_pick(cx: &ViewCx<'_>, operation: &mut ModelingOperation) {
         match operation {
@@ -2962,6 +2997,11 @@ impl PartWorkspace {
             ModelingOperation::ContourFlange(flange) => {
                 if let Some(chain) = Self::model_in_view(cx).open_chain(&flange.curve) {
                     contour_flange::size_to_curve(flange, &chain, Self::last_sheet(cx));
+                }
+            }
+            ModelingOperation::Flange(f) => {
+                if let Some(thickness) = Self::flange_thickness(cx, f) {
+                    flange::size_to_sheet(f, thickness, Self::last_sheet(cx));
                 }
             }
             ModelingOperation::Extrude(e) => {

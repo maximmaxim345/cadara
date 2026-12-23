@@ -151,6 +151,36 @@ pub enum NameTag {
     ContourEnd { entity: Uuid, side: CapSide },
     /// Flat side of a contour flange at the lower or upper end of its width along the sketch's normal.
     ContourFlank { side: CapSide },
+    /// Flat face of a flange. The first parent of every flange tag is the picked edge.
+    FlangeLeg { face: BendSide },
+    /// Bend of a flange.
+    FlangeBend { face: BendSide },
+    /// Rim at the tip of a flange.
+    FlangeTip,
+    /// Rim at the start or end of a flange along its edge, with that of its bend unless another flange meets it there.
+    FlangeFlank { side: CapSide },
+    /// Rim at the start or end of a flange's bend where another flange meets it.
+    FlangeBendFlank { side: CapSide },
+    /// Wall of the relief at the start or end of a flange, or of the one at the corner it shares with the next flange.
+    FlangeRelief { side: CapSide, wall: ReliefWall },
+}
+
+/// The two faces of a bent sheet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum BendSide {
+    Inside,
+    Outside,
+}
+
+/// The walls of a relief beside a bend.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum ReliefWall {
+    /// Beside the bend, under it.
+    Inner,
+    /// Deepest in the sheet.
+    Back,
+    /// Across from the bend.
+    Outer,
 }
 
 /// The two large faces of a sheet built from a curve.

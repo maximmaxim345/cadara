@@ -13,8 +13,8 @@ use crate::operation::sweep::Sweep;
 use crate::operation::ModelingOperation;
 use crate::persistent_data::{PersistentData, Step};
 use crate::step_error::{
-    AxisError, ChamferError, CoilError, DatumError, ExtentError, FilletError, HoleError,
-    PatternError, PlaneError, ProfileError, ShellError, SketchError, WalkError,
+    AxisError, ChamferError, CoilError, DatumError, ExtentError, FilletError, FlangeError,
+    HoleError, PatternError, PlaneError, ProfileError, ShellError, SketchError, WalkError,
 };
 use crate::topo::name::TopoRef;
 use uuid::Uuid;
@@ -105,6 +105,11 @@ impl ModelingOperation {
             Self::Chamfer(chamfer) => {
                 let ChamferTarget::Edges(edges) = &chamfer.target;
                 for edge in edges {
+                    topo_refs(edge, &mut refs);
+                }
+            }
+            Self::Flange(flange) => {
+                for edge in &flange.edges {
                     topo_refs(edge, &mut refs);
                 }
             }
@@ -220,6 +225,7 @@ impl ModelingOperation {
         Some(match self {
             Self::Fillet(_) => FilletError::MissingTarget.into(),
             Self::Chamfer(_) => ChamferError::MissingTarget.into(),
+            Self::Flange(_) => FlangeError::MissingEdge.into(),
             Self::Shell(_) => ShellError::MissingFace.into(),
             Self::Extrude(extrude) if extrude.faces.contains(reference) => {
                 ProfileError::MissingFace.into()
@@ -252,6 +258,10 @@ impl ModelingOperation {
 
     /// Puts `to` in place of every reference equal to `from`.
     pub(crate) fn replace_reference(&mut self, from: &TopoRef, to: &TopoRef) {
+        if let Self::Flange(flange) = self {
+            flange.replace_edge(from, to);
+            return;
+        }
         for reference in self.topo_references_mut() {
             if reference == from {
                 reference.clone_from(to);
@@ -286,6 +296,7 @@ impl ModelingOperation {
                 let ChamferTarget::Edges(edges) = &mut chamfer.target;
                 refs.extend(edges);
             }
+            Self::Flange(flange) => refs.extend(&mut flange.edges),
             Self::Datum(datum) => {
                 plane_refs_mut(&mut datum.base, &mut refs);
                 match &mut datum.kind {

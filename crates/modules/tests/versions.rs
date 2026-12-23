@@ -82,7 +82,7 @@ fn baseline(name: &str) -> Vec<u8> {
 #[test]
 fn a_new_project_holds_the_modules_at_their_versions() {
     let modules = modules_of(&saved_project());
-    assert_eq!(modules[ModelingModule::uuid().to_string()], 4);
+    assert_eq!(modules[ModelingModule::uuid().to_string()], 5);
     assert_eq!(modules[AssemblyModule::uuid().to_string()], 2);
 }
 
@@ -107,7 +107,7 @@ fn a_project_saved_at_version_1_opens_and_saves_the_same_changes_at_the_new_vers
     let project = Project::from_bytes(&old, &reg).expect("a version 1 project opens");
     project.create_view(&reg).expect("it replays");
     let resaved = project.to_bytes(&reg).expect("it saves");
-    assert_eq!(modules_of(&resaved)[&modeling], 4);
+    assert_eq!(modules_of(&resaved)[&modeling], 5);
     assert_eq!(modules_of(&resaved)[&assembly], 2);
     let log = |bytes| {
         let body = project::format::decode(bytes).expect("a CADara file");

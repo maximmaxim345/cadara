@@ -237,6 +237,9 @@ impl PartWorkspace {
             ModelingOperation::ContourFlange(flange) => {
                 modeling_module::tool::contour_flange::start(flange, Self::last_sheet(cx));
             }
+            ModelingOperation::Flange(flange) => {
+                modeling_module::tool::flange::start(flange, Self::last_sheet(cx));
+            }
             ModelingOperation::Revolve(revolve) => {
                 if let Some((sketch_id, _)) = &last_sketch {
                     revolve.sketch_id = *sketch_id;

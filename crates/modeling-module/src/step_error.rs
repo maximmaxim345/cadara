@@ -76,6 +76,8 @@ pub enum WalkError {
     Halted(#[from] crate::inputs::Halt),
     #[error(transparent)]
     ContourFlange(#[from] ContourFlangeError),
+    #[error(transparent)]
+    Flange(#[from] FlangeError),
     /// A sketch the step builds from failed, so it gave nothing to build from.
     #[error("{input} failed, so {step} can't build.")]
     InputFailed {
@@ -102,7 +104,10 @@ impl WalkError {
                 | ChamferError::Meets { edge, .. }
                 | ChamferError::NarrowFace { edge, .. }
                 | ChamferError::Corner(Corner { edge, .. }),
-            ) => edge.0,
+            )
+            | Self::Flange(FlangeError::Edge { edge, .. } | FlangeError::Meet { edge, .. }) => {
+                edge.0
+            }
             _ => None,
         }
     }
@@ -715,6 +720,189 @@ impl From<ChainError> for ContourFlangeError {
         match error {
             ChainError::Gap => Self::Gap,
             ChainError::Closed => Self::Closed,
+        }
+    }
+}
+
+/// Why a flange could not be built.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum FlangeError {
+    #[error("The picked edges are no longer in the model. Pick the edges again.")]
+    MissingEdge,
+    #[error("{}", why.about(*edge))]
+    Edge { edge: PickedEdge, why: EdgeRefusal },
+    #[error("{}", why.about(*edge, *other))]
+    Meet {
+        edge: PickedEdge,
+        other: PickedEdge,
+        why: MeetRefusal,
+    },
+    #[error("The flange is too short for its bend, which needs {0}. Make it longer, or enter a smaller inside radius.")]
+    TooShort(Length),
+    #[error(
+        "A flush flange on part of an edge needs reliefs. Pick Square or Round, or Beyond edge."
+    )]
+    FlushWithoutRelief,
+    #[error(
+        "A round relief is at least half as deep as it is wide. Enter a depth of {0} or more."
+    )]
+    ShallowRelief(Length),
+    #[error("The flange could not be joined to the sheet. Try a slightly different size.")]
+    Kernel,
+}
+
+/// Why no flange can be bent from one picked edge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EdgeRefusal {
+    Curved,
+    /// One of its faces is curved, as along a bend or a fillet.
+    Rounded,
+    /// It isn't where a flat part ends.
+    NoRim,
+    SlantedRim,
+    /// The rim's other edge is rounded or chamfered.
+    BrokenRim,
+    /// It runs through the sheet's thickness.
+    Across,
+    TooThick(Length),
+    Uneven,
+    /// The sheet goes on past one of its ends, which needs this inset.
+    RunsOn(Length),
+    /// A flush bend would run out of the sheet at a corner that isn't square, unless set in this much.
+    FlushCorner(Length),
+    /// The sheet gets narrower before a flush bend starts, which needs this inset.
+    Narrows(Length),
+    /// A relief would cut a corner that isn't square off, unless set in this much.
+    CutCorner(Length),
+    /// What is cut out for it takes some other piece of the sheet off.
+    CutOff,
+    /// The insets and reliefs leave nothing of it.
+    NoRoom,
+    /// The flush bends beside it leave nothing of it.
+    NoRoomFlush,
+    /// The corners with the flanges beside it take all of it.
+    TooNarrow,
+    /// A flush bend takes more than there is of the sheet.
+    FlushTooDeep(Length),
+    /// The part is thicker than the sheet within this much behind the edge, which a flush bend takes.
+    ThickerBend(Length),
+    /// The part is thicker than the sheet where a relief is cut.
+    ThickerRelief,
+    /// The part is thicker than the sheet where the corner with another flange is cut out.
+    ThickerCorner,
+    /// Its flange ends in a point between two neighbors.
+    Pointed,
+}
+
+impl EdgeRefusal {
+    fn about(self, edge: PickedEdge) -> String {
+        match self {
+            Self::Curved => format!("{edge} is curved. Pick a straight edge at the rim of a sheet."),
+            Self::Rounded => format!(
+                "{edge} runs along a bend or a rounding. Pick a sharp edge where a flat part of the sheet ends."
+            ),
+            Self::NoRim => format!(
+                "{edge} isn't at the rim of a sheet. Pick an edge where a flat part of the sheet ends."
+            ),
+            Self::SlantedRim => format!(
+                "The rim at {edge} isn't square to the sheet. Pick an edge with a square rim, or suppress the step that slants it."
+            ),
+            Self::BrokenRim => format!(
+                "The other side of the rim at {edge} is rounded or chamfered. Suppress that step, or put the flange before it."
+            ),
+            Self::Across => format!(
+                "{edge} runs through the thickness of the sheet. Pick a long edge of its rim."
+            ),
+            Self::TooThick(thickness) => format!(
+                "The part is {thickness} thick at {edge}, too thick for a sheet of its size. Pick an edge of a thin flat part."
+            ),
+            Self::Uneven => format!(
+                "The sheet isn't equally thick all along {edge}. Set the flange in from the ends, or pick another edge."
+            ),
+            Self::RunsOn(inset) => format!(
+                "The sheet goes on past an end of {edge}, where a flange would tear it. Set the flange in there by {inset} or more. For flanges that meet at a corner, pick their edges in one step."
+            ),
+            Self::FlushCorner(inset) => format!(
+                "{edge} ends at a corner that isn't square, so its flange can't lie flush there. Pick Beyond edge, or set the flange in there by {inset} or more."
+            ),
+            Self::Narrows(inset) => format!(
+                "The sheet gets narrower right behind an end of {edge}, so its flange can't lie flush there. Pick Beyond edge, or set the flange in there by {inset} or more."
+            ),
+            Self::CutOff => format!(
+                "The reliefs at {edge} cut a piece of the sheet off. Enter a smaller relief, or other insets."
+            ),
+            Self::CutCorner(inset) => format!(
+                "The relief at {edge} cuts the corner beside it off. Set the flange in there by {inset} or more, or enter a smaller relief."
+            ),
+            Self::NoRoom => format!("Nothing is left of {edge} for a bend. Enter smaller insets."),
+            Self::NoRoomFlush => format!(
+                "The flush bends beside {edge} leave nothing of it for its own. Enter a smaller inside radius, or pick Beyond edge."
+            ),
+            Self::TooNarrow => format!(
+                "{edge} is too short for the corners with the flanges beside it. Enter a smaller corner gap, or take the edge out of Edges."
+            ),
+            Self::FlushTooDeep(depth) => format!(
+                "A flush bend takes {depth} of the sheet at {edge}, more than there is. Pick Beyond edge, or enter a smaller inside radius."
+            ),
+            Self::ThickerBend(depth) => format!(
+                "A flush bend takes {depth} of the sheet at {edge}, where the part gets thicker. Pick Beyond edge, or enter a smaller inside radius."
+            ),
+            Self::ThickerRelief => format!(
+                "The part gets thicker than the sheet within the relief at {edge}. Enter a smaller relief."
+            ),
+            Self::ThickerCorner => format!(
+                "The part gets thicker than the sheet within the corner cut out beside {edge}. Set the flanges in there."
+            ),
+            Self::Pointed => format!(
+                "The flange at {edge} is too long for the angle, as its neighbors meet above it. Make the flanges shorter."
+            ),
+        }
+    }
+}
+
+/// Why the flanges of two picked edges don't go together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MeetRefusal {
+    /// Both lie on one rim, on its two sides.
+    SameRim,
+    /// Their corner isn't square, so both need this inset there.
+    SlantedCorner(Length),
+    /// Their reliefs and bends need this inset at both edges of their corner.
+    Corner(Length),
+    /// The same at a square corner, where they also go together without insets.
+    SquareCorner(Length),
+    /// The sheet between them is too narrow for two flush bends with their reliefs.
+    NarrowFlush,
+    /// The sheet between them is too narrow for their reliefs.
+    NarrowReliefs,
+    /// Their flanges run into each other.
+    Crossing,
+}
+
+impl MeetRefusal {
+    fn about(self, edge: PickedEdge, other: PickedEdge) -> String {
+        match self {
+            Self::SameRim => format!(
+                "{edge} and {other} are the two sides of one rim. Keep only the one on the side to bend to."
+            ),
+            Self::SlantedCorner(inset) => format!(
+                "{edge} and {other} meet at a corner that isn't square. Set both flanges in there by {inset} or more, or give each its own step."
+            ),
+            Self::Corner(inset) => format!(
+                "The flanges at {edge} and {other} take each other's sheet at their corner. Set both in there by {inset} or more."
+            ),
+            Self::SquareCorner(inset) => format!(
+                "The flanges at {edge} and {other} take each other's sheet at their corner. Set both in there by {inset} or more, or neither."
+            ),
+            Self::NarrowFlush => format!(
+                "The sheet between {edge} and {other} is too narrow for two flush bends. Enter a smaller inside radius or relief, or pick Beyond edge."
+            ),
+            Self::NarrowReliefs => format!(
+                "The sheet between {edge} and {other} is too narrow for the reliefs. Enter a smaller relief."
+            ),
+            Self::Crossing => format!(
+                "The flanges at {edge} and {other} run into each other. Make them shorter, or set them in at their corner."
+            ),
         }
     }
 }

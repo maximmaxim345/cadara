@@ -35,6 +35,7 @@
 
 pub mod contour_flange;
 pub mod extrude;
+pub mod flange;
 pub mod hole;
 pub mod sizes;
 

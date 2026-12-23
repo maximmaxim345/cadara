@@ -20,6 +20,7 @@ use modeling_module::operation::{
     datum::DatumKind,
     extrude::{ExtrudeExtent, ExtrudeMode, RegionSelection},
     fillet::FilletTarget,
+    flange::{Flange, FlangePosition, Relief},
     hole::{Hole, HoleKind, HoleTip},
     pattern::PatternSource,
     revolve::RevolveExtent,
@@ -337,6 +338,7 @@ impl PartWorkspace {
             modeling_module::operation::ModelingOperation::Combine(_) => "Combine",
             modeling_module::operation::ModelingOperation::Coil(_) => "Coil",
             modeling_module::operation::ModelingOperation::ContourFlange(_) => "Contour flange",
+            modeling_module::operation::ModelingOperation::Flange(_) => "Flange",
         };
         let drafting = Self::draft(cx).is_some();
         let blocker = drafting
@@ -390,6 +392,10 @@ impl PartWorkspace {
                 panel = panel.push(sheet_rows(flange));
                 panel = panel.push(self.number_fields(cx, &step.operation));
                 panel = panel.push(caption("Operation", mode_row(flange.mode)));
+            }
+            ModelingOperation::Flange(flange) => {
+                panel = panel.push(self.pick_field(cx, PickField::Edges, &step.operation));
+                panel = panel.push(self.flange_fields(cx, &step.operation, flange));
             }
             ModelingOperation::Combine(combine) => {
                 use modeling_module::operation::combine::CombineMode;
@@ -934,6 +940,53 @@ impl PartWorkspace {
         .into()
     }
 
+    /// The Position row and the numbers of a flange, with the Relief row where it leaves some of an edge free.
+    fn flange_fields<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+        operation: &ModelingOperation,
+        flange: &Flange,
+    ) -> iced::Element<'a, Message> {
+        use iced::widget::{column, row};
+        let position = |label, position| {
+            icara::segment_button(
+                label,
+                flange.position == position,
+                Some(Message::Draft(DraftMessage::SetFlangePosition(position))),
+            )
+        };
+        let relief = |label, relief| {
+            icara::segment_button(
+                label,
+                flange.relief == relief,
+                Some(Message::Draft(DraftMessage::SetRelief(relief))),
+            )
+        };
+        let mut fields = column![caption(
+            "Position",
+            row![
+                position("Beyond edge", FlangePosition::Beyond),
+                position("Flush", FlangePosition::Flush),
+            ],
+        )]
+        .spacing(4);
+        for number in Number::of(operation) {
+            fields = fields.push(self.step_number_field(cx, operation, *number));
+            // The rows a set in flange adds come below the insets, so no field above them moves.
+            if *number == Number::EndInset && flange.is_set_in() {
+                fields = fields.push(caption(
+                    "Relief",
+                    row![
+                        relief("Square", Relief::Square),
+                        relief("Round", Relief::Round),
+                        relief("None", Relief::None),
+                    ],
+                ));
+            }
+        }
+        fields.into()
+    }
+
     /// The number fields of a hole through all or to a face, holding the places of the numbers a hole to a depth shows, the End face field in the Depth row's.
     fn through_hole_fields<'a>(
         &'a self,
@@ -1070,6 +1123,7 @@ impl PartWorkspace {
                 Some(PickField::Profiles)
             }
             ModelingOperation::ContourFlange(f) if f.curve.is_empty() => Some(PickField::Curve),
+            ModelingOperation::Flange(f) if f.edges.is_empty() => Some(PickField::Edges),
             ModelingOperation::Datum(d) => match d.kind {
                 DatumKind::Angle { axis: None, .. } => Some(PickField::Axis),
                 DatumKind::Midway { second: None } => Some(PickField::SecondPlane),

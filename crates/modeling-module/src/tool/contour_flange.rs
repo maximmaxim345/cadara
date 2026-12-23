@@ -8,15 +8,15 @@ use crate::operation::open_chain::OpenChain;
 use crate::operation::ModelingOperation;
 use uuid::Uuid;
 
-/// What the sheets of a part have in common, in mm.
+/// What the sheets of a part have in common, in mm. A flange has the thickness of the sheet it is bent from, which isn't known here.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Sheet {
-    pub thickness: f64,
+    pub thickness: Option<f64>,
     pub bend_radius: f64,
 }
 
 impl StepTool<'_> {
-    /// The sheet of the newest unsuppressed contour flange before the step `before`, or of all, with
+    /// The sheet of the newest unsuppressed contour flange or flange before the step `before`, or of all, with
     /// the values its expressions have now. `outer` holds the parameters of the assembly around the
     /// part.
     #[must_use]
@@ -27,11 +27,20 @@ impl StepTool<'_> {
             .iter()
             .rev()
             .filter(|step| !step.suppressed)
-            .find(|step| matches!(step.operation, ModelingOperation::ContourFlange(_)))
+            .find(|step| {
+                matches!(
+                    step.operation,
+                    ModelingOperation::ContourFlange(_) | ModelingOperation::Flange(_)
+                )
+            })
             .and_then(
                 |step| match &self.persistent.resolved(step, outer).0.operation {
                     ModelingOperation::ContourFlange(flange) => Some(Sheet {
-                        thickness: flange.thickness,
+                        thickness: Some(flange.thickness),
+                        bend_radius: flange.bend_radius,
+                    }),
+                    ModelingOperation::Flange(flange) => Some(Sheet {
+                        thickness: None,
                         bend_radius: flange.bend_radius,
                     }),
                     _ => None,
@@ -43,20 +52,24 @@ impl StepTool<'_> {
 /// Starts a new contour flange with the `last` sheet, as a part is mostly bent from one.
 pub const fn start(flange: &mut ContourFlange, last: Option<Sheet>) {
     if let Some(last) = last {
-        flange.thickness = last.thickness;
+        if let Some(thickness) = last.thickness {
+            flange.thickness = thickness;
+        }
         flange.bend_radius = last.bend_radius;
     }
 }
 
-/// Makes a new contour flange half as wide as its curve is long, and one without a `last` sheet
-/// before it thin enough for a small curve.
+/// Makes a new contour flange half as wide as its curve is long, and what no
+/// `last` sheet before it says thin enough for a small curve.
 pub fn size_to_curve(flange: &mut ContourFlange, curve: &OpenChain, last: Option<Sheet>) {
     let length = curve.length();
     flange.width = round_nice(length / 2.0);
-    if last.is_none() {
-        let start = ContourFlange::default();
-        let most = round_nice(length / 20.0);
+    let start = ContourFlange::default();
+    let most = round_nice(length / 20.0);
+    if last.is_none_or(|last| last.thickness.is_none()) {
         flange.thickness = start.thickness.min(most);
+    }
+    if last.is_none() {
         flange.bend_radius = start.bend_radius.min(most);
     }
 }

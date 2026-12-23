@@ -28,9 +28,11 @@ mod contour_flange;
 mod drill;
 mod edge_feature;
 mod extrude;
+mod flange;
 mod hole;
 mod overlaps;
 pub use drill::edge_line;
+pub use flange::sheet_thickness;
 mod import;
 mod loft;
 mod move_body;
@@ -927,6 +929,7 @@ impl<'a> WalkState<'a> {
             ModelingOperation::Combine(c) => self.apply_combine(step.id, c),
             ModelingOperation::Coil(c) => self.apply_coil(step.id, c),
             ModelingOperation::ContourFlange(f) => self.apply_contour_flange(step.id, f),
+            ModelingOperation::Flange(f) => self.apply_flange(step.id, f),
         }
         if let Some(name) = step
             .operation

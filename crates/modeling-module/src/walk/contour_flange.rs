@@ -308,7 +308,7 @@ fn shifted(span: Span, left: f64) -> Option<Span> {
 }
 
 /// `length` rounded up to the two digits its message shows, so the number it names is enough.
-fn rounded_up(length: f64) -> Length {
+pub(super) fn rounded_up(length: f64) -> Length {
     let digit = 10f64.powf(length.log10().floor() - 1.0);
     Length::mm((length / digit - 1e-9).ceil() * digit)
 }

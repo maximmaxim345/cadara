@@ -23,6 +23,7 @@ pub enum StepKind {
     Image,
     Import,
     ContourFlange,
+    Flange,
 }
 
 /// Step kind of an operation, for icons and per-kind tree controls.
@@ -45,6 +46,7 @@ pub const fn step_kind(operation: &ModelingOperation) -> StepKind {
         ModelingOperation::Combine(_) => StepKind::Combine,
         ModelingOperation::Coil(_) => StepKind::Coil,
         ModelingOperation::ContourFlange(_) => StepKind::ContourFlange,
+        ModelingOperation::Flange(_) => StepKind::Flange,
     }
 }
 
@@ -68,5 +70,6 @@ pub const fn step_icon(kind: StepKind) -> Icon {
         StepKind::Image => Icon::Image,
         StepKind::Import => Icon::Import,
         StepKind::ContourFlange => Icon::ContourFlange,
+        StepKind::Flange => Icon::Flange,
     }
 }

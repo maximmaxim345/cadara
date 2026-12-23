@@ -561,7 +561,7 @@ edited, so a set shot on another day can differ there.
 ## Steps
 
 `msg add:NAME` takes `sketch`, `extrude`, `fillet`, `chamfer`, `hole`,
-`datum`, `shell`, `combine`, `revolve`, `sweep`, `loft`, `coil`, `contourflange`, `pattern` and `move`. The Move dialog starts on the picked or only body,
+`datum`, `shell`, `combine`, `revolve`, `sweep`, `loft`, `coil`, `contourflange`, `flange`, `pattern` and `move`. The Move dialog starts on the picked or only body,
 `msg field:body` then takes the body of the next face clicked, and the
 manipulator or `msg value:x=<mm>` / `msg value:rotate_z=<deg>` place it.
 `msg plane:<xy|yz|xz|face>` puts the sketch being placed, or else the open
@@ -592,6 +592,11 @@ such as `msg value:revolutions=10` or `msg value:section_size=1.5`, and
 `msg flip` also presses the Contour flange's Flip, `msg widthside:<one|symmetric|other>`
 sets its Direction, `msg emode:` its Operation, and its numbers type as
 `msg value:width=<mm>`, `msg value:thickness=<mm>` and `msg value:inside_radius=<mm>`.
+`msg position:<beyond|flush>` sets a Flange's Position and
+`msg relief:<square|round|none>` its Relief, `msg field:edges` takes the edges
+clicked next, and its numbers type as `msg value:length=<mm>`, `angle` (degrees),
+`inside_radius`, `start_inset`, `end_inset`, `relief_width`, `relief_depth` and
+`corner_gap`.
 `msg rextent:<oneside|symmetric|twosides>` sets the Revolve Extent, and
 `msg value:second_angle=<deg>` types its Second angle. `dump` logs the drafted
 axis, the axis drawn in the view (`shown`) and the one under the cursor
@@ -628,7 +633,7 @@ shape may be wrong" warning, keeping the repaired picks, and `msg looksright:<n>
 presses the n-th Looks right of the step, counted from 0.
 
 Value handles: a previewed Extrude (Distance or Symmetric), Revolve, Fillet,
-Chamfer or Shell shows a drag handle on its number (an arrow, or a knob on
+Chamfer, Shell or Flange shows a drag handle on its number (an arrow, or a knob on
 the Revolve arc). `dump` logs the label and value its box shows and its `grab` point: drag it
 with `move`/`press`/`move`/`release` split over several command files. Drags
 snap to steps by the distance dragged, the value and zoom (see `docs/specs/ux-core.md` section 2.5), Shift drags freely. The

@@ -17,6 +17,7 @@ use modeling_module::operation::{
     coil::CoilSection,
     contour_flange::WidthSide,
     extrude::ExtrudeMode,
+    flange::{FlangePosition, Relief},
     pattern::WorldAxis,
     sketch::{Plane, SketchConstraint, SketchPlane},
     sweep::SweepOrientation,
@@ -835,6 +836,7 @@ impl PartWorkspace {
                 "loft" => StepKind::Loft,
                 "coil" => StepKind::Coil,
                 "contourflange" => StepKind::ContourFlange,
+                "flange" => StepKind::Flange,
                 "pattern" => StepKind::Pattern,
                 "move" => StepKind::Move,
                 "combine" => StepKind::Combine,
@@ -932,6 +934,17 @@ impl PartWorkspace {
                 "one" => WidthSide::One,
                 "symmetric" => WidthSide::Symmetric,
                 "other" => WidthSide::Other,
+                _ => return None,
+            })),
+            "position" => Message::Draft(DraftMessage::SetFlangePosition(match arg {
+                "beyond" => FlangePosition::Beyond,
+                "flush" => FlangePosition::Flush,
+                _ => return None,
+            })),
+            "relief" => Message::Draft(DraftMessage::SetRelief(match arg {
+                "square" => Relief::Square,
+                "round" => Relief::Round,
+                "none" => Relief::None,
                 _ => return None,
             })),
             "htype" => Message::Draft(DraftMessage::SetHoleType(match arg {

@@ -216,11 +216,12 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   (`selection::Preselection`): each field in dialog order takes the picks
   it can hold that no earlier field took, picks no field holds are
   ignored.
-- Faces stand for their edges in Fillet and Chamfer (only the sharp ones
+- Faces stand for their edges in Fillet, Chamfer and Flange (only the sharp ones
   when a face has any), also when clicked while the Edges field picks (a
   click on a face whose edges are all picked drops them), and a Fillet or
   Chamfer keeps the size its open dialog shows when edges are picked into
-  it, like Fusion.
+  it, like Fusion. A Flange takes its sizes from the sheet at the first edge
+  (`flange.md`).
 - A selected Parts row stands for its body in Pattern (which then copies
   Bodies) and Move, a selected Design tree row for its feature in
   Pattern's Features (a press on the toolbar keeps the row selected, a

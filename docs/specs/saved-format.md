@@ -108,6 +108,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     args and drafts read unchanged.
   - 4, the Part only: the Contour flange step and its names. Older args and
     drafts read unchanged.
+  - 5, the Part only: the Flange step and its names. Older args and drafts
+    read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails

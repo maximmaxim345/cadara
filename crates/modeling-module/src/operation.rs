@@ -8,6 +8,7 @@ pub mod contour_flange;
 pub mod datum;
 pub mod extrude;
 pub mod fillet;
+pub mod flange;
 pub mod hole;
 pub mod import;
 pub mod loft;
@@ -59,6 +60,7 @@ pub enum ModelingOperation {
     Combine(combine::Combine),
     Coil(coil::Coil),
     ContourFlange(contour_flange::ContourFlange),
+    Flange(flange::Flange),
 }
 
 /// A change to the operation of one step.
@@ -84,6 +86,7 @@ pub enum ModelingChange {
     Combine(combine::CombineChange),
     Coil(coil::CoilChange),
     ContourFlange(contour_flange::ContourFlangeChange),
+    Flange(flange::FlangeChange),
 }
 
 impl ModelingChange {
@@ -108,6 +111,7 @@ impl ModelingChange {
             Self::Combine(c) => c.undo_name(),
             Self::Coil(c) => c.undo_name(),
             Self::ContourFlange(c) => c.undo_name(),
+            Self::Flange(c) => c.undo_name(),
         }
     }
 
@@ -134,6 +138,7 @@ impl ModelingChange {
             (Self::Combine(a), Self::Combine(b)) => kind(a) == kind(b),
             (Self::Coil(a), Self::Coil(b)) => kind(a) == kind(b),
             (Self::ContourFlange(a), Self::ContourFlange(b)) => kind(a) == kind(b),
+            (Self::Flange(a), Self::Flange(b)) => kind(a) == kind(b),
             _ => false,
         }
     }
@@ -160,6 +165,7 @@ impl Operation for ModelingOperation {
             (Self::Combine(op), ModelingChange::Combine(c)) => op.apply_change(c),
             (Self::Coil(op), ModelingChange::Coil(c)) => op.apply_change(c),
             (Self::ContourFlange(op), ModelingChange::ContourFlange(c)) => op.apply_change(c),
+            (Self::Flange(op), ModelingChange::Flange(c)) => op.apply_change(c),
             (operation @ Self::Fillet(_), ModelingChange::ToChamfer) => {
                 if let Self::Fillet(fillet) = &*operation {
                     if let Some(chamfer) = fillet.to_chamfer() {
@@ -202,6 +208,7 @@ impl Operation for ModelingOperation {
             (Self::ContourFlange(a), Self::ContourFlange(b)) => {
                 wrap(a.changes_to(b), ModelingChange::ContourFlange)
             }
+            (Self::Flange(a), Self::Flange(b)) => wrap(a.changes_to(b), ModelingChange::Flange),
             (Self::Fillet(a), Self::Chamfer(b)) => a.to_chamfer().map_or_else(Vec::new, |a| {
                 std::iter::once(ModelingChange::ToChamfer)
                     .chain(wrap(a.changes_to(b), ModelingChange::Chamfer))

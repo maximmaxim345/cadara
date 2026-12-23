@@ -14,10 +14,11 @@ use crate::suggestions::Preset;
 use modeling_module::operation::pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::{
     coil::{Coil, CoilSection, CoilSize},
-    contour_flange::WidthSide,
+    contour_flange::{ContourFlange, WidthSide},
     datum::{DatumKind, NEW_ANGLE},
     extrude::{Extrude, ExtrudeExtent, ExtrudeMode},
     fillet::Fillet,
+    flange::{Flange, FlangePosition, Relief},
     hole::{Drill, Hole, HoleKind, HoleTip},
     move_body::{default_pivot, MoveBody},
     revolve::RevolveExtent,
@@ -163,6 +164,8 @@ pub enum DraftMessage {
     /// Moves the sheet of a contour flange to the other side of its curve.
     FlipSheet,
     SetWidthSide(WidthSide),
+    SetFlangePosition(FlangePosition),
+    SetRelief(Relief),
 }
 
 impl PartWorkspace {
@@ -181,7 +184,7 @@ impl PartWorkspace {
         }
     }
 
-    /// The sheet of the newest contour flange before the open new step, or before the one added next.
+    /// The sheet of the newest contour flange or flange before the open new step, or before the one added next.
     pub(crate) fn last_sheet(cx: &ViewCx<'_>) -> Option<Sheet> {
         let before = match Self::draft(cx).map(|draft| &draft.origin) {
             Some(DraftOrigin::New(before)) => *before,
@@ -366,6 +369,16 @@ impl PartWorkspace {
             DraftMessage::SetWidthSide(side) => self.edit_draft(cx, |op| {
                 if let ModelingOperation::ContourFlange(f) = op {
                     f.side = *side;
+                }
+            }),
+            DraftMessage::SetFlangePosition(position) => self.edit_draft(cx, |op| {
+                if let ModelingOperation::Flange(f) = op {
+                    f.position = *position;
+                }
+            }),
+            DraftMessage::SetRelief(relief) => self.edit_draft(cx, |op| {
+                if let ModelingOperation::Flange(f) = op {
+                    f.relief = *relief;
                 }
             }),
             DraftMessage::SetPatternObjects(objects) => self.set_pattern_objects(cx, *objects),
@@ -594,11 +607,10 @@ impl PartWorkspace {
                 "Combine",
             ),
             StepKind::ContourFlange => (
-                ModelingOperation::ContourFlange(
-                    modeling_module::operation::contour_flange::ContourFlange::default(),
-                ),
+                ModelingOperation::ContourFlange(ContourFlange::default()),
                 "Contour flange",
             ),
+            StepKind::Flange => (ModelingOperation::Flange(Flange::default()), "Flange"),
             // Images and imports open their file pickers.
             StepKind::Image | StepKind::Import => return None,
         })
