@@ -308,6 +308,8 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SystemKeyboard<'_
         viewport: &Rectangle,
     ) {
         use crate::pointer::Held;
+        let for_field = crate::modifiers::for_text_fields(event);
+        let event = for_field.as_ref().unwrap_or(event);
         let lines = self.lines.is_some();
         let state = tree.state.downcast_mut::<State>();
         // The keyboard's own focus takes the window's, which would hide the field's caret and

@@ -345,6 +345,42 @@ fn a_focused_field_keeps_command_keys_and_escape_goes_on() {
     assert!(!idle.captured, "a field without focus takes a key");
 }
 
+/// The press of `key` with Cmd held as a field sees it in a browser on a Mac.
+fn cmd(key: Key, code: Code, text: Option<&str>) -> Event {
+    let event = Event::Keyboard(keyboard::Event::KeyPressed {
+        key: key.clone(),
+        modified_key: key,
+        physical_key: Physical::Code(code),
+        location: Location::Standard,
+        modifiers: Modifiers::LOGO,
+        text: text.map(Into::into),
+        repeat: false,
+    });
+    icara::modifiers::command_as_control(&event).expect("Cmd is held")
+}
+
+#[test]
+fn cmd_works_like_ctrl_in_a_browser_on_a_mac() {
+    let letter = |letter: &str, code| cmd(Key::Character(letter.into()), code, Some(letter));
+    let mut field = Field::focused("");
+    field.write("thin");
+    field.event(&letter("z", Code::KeyZ));
+    assert_eq!(field.content.text(), "");
+    field.write("thin");
+    field.event(&letter("a", Code::KeyA));
+    field.event(&letter("c", Code::KeyC));
+    assert_eq!(field.clipboard.0.as_deref(), Some("thin"));
+    field.event(&letter("x", Code::KeyX));
+    field.event(&letter("v", Code::KeyV));
+    field.event(&letter("s", Code::KeyS));
+    assert_eq!(field.content.text(), "thin");
+    assert!(field.captured, "Cmd+S reaches the app");
+    field.event(&cmd(Key::Named(Named::Enter), Code::Enter, Some("\r")));
+    assert_eq!((field.submitted, field.content.text()), (1, "thin".into()));
+    let plain = Event::Keyboard(keyboard::Event::ModifiersChanged(Modifiers::SHIFT));
+    assert_eq!(icara::modifiers::command_as_control(&plain), None);
+}
+
 type Synced = Option<(String, Range<usize>)>;
 
 #[derive(Clone, Default)]

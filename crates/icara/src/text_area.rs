@@ -263,7 +263,7 @@ fn binding<Message: Clone>(
         return None;
     }
     let modifiers = press.modifiers;
-    if modifiers.command() && !modifiers.alt() {
+    if crate::modifiers::primary_held(modifiers) && !modifiers.alt() {
         let nothing = || Some(Binding::Sequence(Vec::new()));
         match press.key.to_latin(press.physical_key) {
             Some('z') if modifiers.shift() => {
@@ -271,6 +271,10 @@ fn binding<Message: Clone>(
             }
             Some('z') => return Some(Binding::Custom(on_change(TextAreaChange::Undo))),
             Some('y') => return Some(Binding::Custom(on_change(TextAreaChange::Redo))),
+            // On a Mac Ctrl with a letter moves the caret, as in its other text fields.
+            Some(_) if !modifiers.command() => {
+                return Binding::from_key_press(press).or_else(nothing);
+            }
             Some('a' | 'c' | 'v' | 'x') => {}
             Some(_) => return nothing(),
             None => {
