@@ -811,6 +811,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   tools` stays whole at the right. A tool armed while less than half of it
   shows, by its key, the gallery or the suggestion bar, scrolls into view
   (`side_scroll::armed`), in the Phone tool strip too.
+  A toolbar that takes the place of another, as when a sketch opens or ends,
+  starts at its beginning.
   The tool cut at an edge with more fades out, the border stays solid, so
   it shows there is more without a label. The order never changes, with
   the selection or the width.

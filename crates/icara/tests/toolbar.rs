@@ -113,3 +113,57 @@ fn a_tool_armed_out_of_view_scrolls_into_view() {
     assert!(!clickable_tools(false).contains(&"C 7".to_string()));
     assert!(clickable_tools(true).contains(&"C 7".to_string()));
 }
+
+/// The tool a click takes in the middle of a toolbar 300 wide of one group named `caption`,
+/// after a wheel scroll by `lines`.
+fn tool_in_the_middle(tree: &mut Tree, caption: &str, lines: f32) -> Vec<String> {
+    let renderer = renderer();
+    let named = |caption: &str, tools: usize| {
+        let tools = (0..tools)
+            .map(|i| {
+                let label = format!("{caption} {i}");
+                Tool::new(Icon::Check, label.clone(), false, Some(label))
+            })
+            .collect();
+        ToolGroup::new(caption, tools)
+    };
+    let groups = [named("History", 1), named(caption, 12)];
+    let mut toolbar = scrolling_toolbar(&groups, space().into(), |_, _| String::new());
+    tree.diff(&toolbar);
+    let limits = layout::Limits::new(Size::ZERO, Size::new(300.0, 200.0));
+    let node = toolbar.as_widget_mut().layout(tree, &renderer, &limits);
+    let mut taken = Vec::new();
+    for event in [
+        mouse::Event::WheelScrolled {
+            delta: mouse::ScrollDelta::Lines { x: 0.0, y: -lines },
+        },
+        mouse::Event::ButtonPressed(mouse::Button::Left),
+        mouse::Event::ButtonReleased(mouse::Button::Left),
+    ] {
+        toolbar.as_widget_mut().update(
+            tree,
+            &Event::Mouse(event),
+            Layout::new(&node),
+            mouse::Cursor::Available(Point::new(180.0, 25.0)),
+            &renderer,
+            &mut clipboard::Null,
+            &mut Shell::new(&mut taken),
+            &Rectangle::with_size(Size::new(1000.0, 1000.0)),
+        );
+    }
+    taken
+}
+
+#[test]
+fn a_toolbar_in_the_place_of_another_starts_at_its_beginning() {
+    let mut tree = Tree::empty();
+    let first = tool_in_the_middle(&mut tree, "Draw", 0.0);
+    assert_eq!(first.len(), 1);
+    let scrolled = tool_in_the_middle(&mut tree, "Draw", 5.0);
+    assert_ne!(scrolled, first);
+    assert_eq!(tool_in_the_middle(&mut tree, "Draw", 0.0), scrolled);
+    assert_eq!(
+        tool_in_the_middle(&mut tree, "Create", 0.0),
+        tool_in_the_middle(&mut Tree::empty(), "Create", 0.0),
+    );
+}
