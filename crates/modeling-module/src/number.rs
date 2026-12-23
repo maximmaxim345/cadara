@@ -11,10 +11,14 @@ use crate::operation::{
     pattern::Pattern,
     revolve::{Revolve, RevolveExtent},
     sweep::SweepOrientation,
+    thread_step::{ThreadLength, ThreadStep},
     ModelingOperation,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+
+/// The most play a thread takes, in mm.
+const MAX_PLAY: f64 = 1.0;
 
 /// One numeric input of a step dialog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -66,6 +70,10 @@ pub enum Number {
     Height,
     /// A coil section's diameter or side.
     SectionSize,
+    /// How far a thread runs from the end it starts at.
+    ThreadLength,
+    /// How far a thread moves away from its partner on each side.
+    Play,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -116,6 +124,8 @@ impl Number {
             Self::Pitch => "Pitch",
             Self::Height => "Height",
             Self::SectionSize => "Section size",
+            Self::ThreadLength => "Length",
+            Self::Play => "Play",
         }
     }
 
@@ -166,7 +176,9 @@ impl Number {
             | Self::FromEdge2
             | Self::Pitch
             | Self::Height
-            | Self::SectionSize => Unit::Millimeter,
+            | Self::SectionSize
+            | Self::ThreadLength
+            | Self::Play => Unit::Millimeter,
         }
     }
 
@@ -234,6 +246,7 @@ impl Number {
                 Self::Height,
                 Self::SectionSize,
             ],
+            ModelingOperation::Thread(t) => Self::of_thread(t),
             _ => &[],
         }
     }
@@ -295,6 +308,13 @@ impl Number {
             (Self::Height, ModelingOperation::Coil(c)) => match c.size {
                 CoilSize::Height { height } => Some(height),
                 CoilSize::Pitch { .. } => None,
+            },
+            (Self::Diameter, ModelingOperation::Thread(t)) => Some(t.diameter),
+            (Self::Pitch, ModelingOperation::Thread(t)) => Some(t.pitch),
+            (Self::Play, ModelingOperation::Thread(t)) => Some(t.play),
+            (Self::ThreadLength, ModelingOperation::Thread(t)) => match t.length {
+                ThreadLength::Distance { length } => Some(length),
+                ThreadLength::WholeFace => None,
             },
             (_, ModelingOperation::Move(MoveBody { placement, .. })) => {
                 match self.placement_index() {
@@ -371,6 +391,14 @@ impl Number {
                     *height = value;
                 }
             }
+            (Self::Diameter, ModelingOperation::Thread(t)) => t.diameter = value,
+            (Self::Pitch, ModelingOperation::Thread(t)) => t.pitch = value,
+            (Self::Play, ModelingOperation::Thread(t)) => t.play = value,
+            (Self::ThreadLength, ModelingOperation::Thread(t)) => {
+                if let ThreadLength::Distance { length } = &mut t.length {
+                    *length = value;
+                }
+            }
             (_, ModelingOperation::Move(MoveBody { placement, .. })) => {
                 match self.placement_index() {
                     Some(i) if i < 3 => placement.translation[i] = value,
@@ -379,6 +407,18 @@ impl Number {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// The diameter and the pitch come from the size, so only a thread without one types them.
+    const fn of_thread(thread: &ThreadStep) -> &'static [Self] {
+        match (&thread.size, thread.length) {
+            (None, ThreadLength::Distance { .. }) => {
+                &[Self::Diameter, Self::Pitch, Self::ThreadLength, Self::Play]
+            }
+            (None, ThreadLength::WholeFace) => &[Self::Diameter, Self::Pitch, Self::Play],
+            (Some(_), ThreadLength::Distance { .. }) => &[Self::ThreadLength, Self::Play],
+            (Some(_), ThreadLength::WholeFace) => &[Self::Play],
         }
     }
 
@@ -594,7 +634,9 @@ impl Number {
             | Self::FromEdge2
             | Self::Pitch
             | Self::Height
-            | Self::SectionSize => value > 1e-12,
+            | Self::SectionSize
+            | Self::ThreadLength => value > 1e-12,
+            Self::Play => (0.0..=MAX_PLAY).contains(&value),
             Self::Revolutions => value > 1e-12 && value <= 100.0,
             Self::CountersinkAngle | Self::TipAngle => (30.0..=170.0).contains(&value),
             Self::Opacity => (0.0..=100.0).contains(&value),
@@ -649,7 +691,9 @@ impl Number {
             | Self::FromEdge2
             | Self::Pitch
             | Self::Height
-            | Self::SectionSize => "Enter a length above 0, like 2 or 0.5 mm.",
+            | Self::SectionSize
+            | Self::ThreadLength => "Enter a length above 0, like 2 or 0.5 mm.",
+            Self::Play => "Enter a length from 0 to 1, like 0.15 mm.",
             Self::Revolutions => "Enter a number of turns above 0 and up to 100, like 5 or 2.5.",
             Self::CountersinkAngle | Self::TipAngle => {
                 "Enter an angle from 30 to 170, like 90 or 118 deg."

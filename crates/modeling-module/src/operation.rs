@@ -59,6 +59,7 @@ pub enum ModelingOperation {
     Import(import::Import),
     Combine(combine::Combine),
     Coil(coil::Coil),
+    Thread(thread_step::ThreadStep),
 }
 
 /// A change to the operation of one step.
@@ -83,6 +84,7 @@ pub enum ModelingChange {
     ToFillet,
     Combine(combine::CombineChange),
     Coil(coil::CoilChange),
+    Thread(thread_step::ThreadChange),
 }
 
 impl ModelingChange {
@@ -106,6 +108,7 @@ impl ModelingChange {
             Self::ToFillet => "Make fillet",
             Self::Combine(c) => c.undo_name(),
             Self::Coil(c) => c.undo_name(),
+            Self::Thread(c) => c.undo_name(),
         }
     }
 
@@ -131,6 +134,7 @@ impl ModelingChange {
             (Self::ReferenceImage(a), Self::ReferenceImage(b)) => kind(a) == kind(b),
             (Self::Combine(a), Self::Combine(b)) => kind(a) == kind(b),
             (Self::Coil(a), Self::Coil(b)) => kind(a) == kind(b),
+            (Self::Thread(a), Self::Thread(b)) => kind(a) == kind(b),
             _ => false,
         }
     }
@@ -156,6 +160,7 @@ impl Operation for ModelingOperation {
             (Self::ReferenceImage(op), ModelingChange::ReferenceImage(c)) => op.apply_change(c),
             (Self::Combine(op), ModelingChange::Combine(c)) => op.apply_change(c),
             (Self::Coil(op), ModelingChange::Coil(c)) => op.apply_change(c),
+            (Self::Thread(op), ModelingChange::Thread(c)) => op.apply_change(c),
             (operation @ Self::Fillet(_), ModelingChange::ToChamfer) => {
                 if let Self::Fillet(fillet) = &*operation {
                     if let Some(chamfer) = fillet.to_chamfer() {
@@ -195,6 +200,7 @@ impl Operation for ModelingOperation {
             }
             (Self::Combine(a), Self::Combine(b)) => wrap(a.changes_to(b), ModelingChange::Combine),
             (Self::Coil(a), Self::Coil(b)) => wrap(a.changes_to(b), ModelingChange::Coil),
+            (Self::Thread(a), Self::Thread(b)) => wrap(a.changes_to(b), ModelingChange::Thread),
             (Self::Fillet(a), Self::Chamfer(b)) => a.to_chamfer().map_or_else(Vec::new, |a| {
                 std::iter::once(ModelingChange::ToChamfer)
                     .chain(wrap(a.changes_to(b), ModelingChange::Chamfer))

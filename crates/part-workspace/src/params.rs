@@ -11,6 +11,7 @@ use crate::selection::PickField;
 use crate::selection::Preselection;
 use crate::step_kind::StepKind;
 use crate::suggestions::Preset;
+use crate::thread_dialog::ThreadEdit;
 use modeling_module::operation::pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::{
     coil::{Coil, CoilSection, CoilSize},
@@ -23,6 +24,7 @@ use modeling_module::operation::{
     revolve::RevolveExtent,
     sketch::{Sketch, SketchChange, SketchPlane},
     sweep::{SweepGuide, SweepOrientation},
+    thread_step::ThreadStep,
     ModelingOperation,
 };
 use modeling_module::persistent_data::ModelingTransaction;
@@ -165,6 +167,7 @@ pub enum DraftMessage {
     /// The coil's Size by, keeping the coil as it is.
     SetCoilSize(CoilSizeKind),
     SetCoilSection(CoilSection),
+    Thread(ThreadEdit),
 }
 
 impl PartWorkspace {
@@ -235,7 +238,8 @@ impl PartWorkspace {
                     c.section = *section;
                     if resize {
                         c.set_pitch(Coil::default().pitch());
-                        Self::size_to_first_pick(&cx.read(), &mut operation);
+                        let model = Self::model_in_view(&cx.read());
+                        Self::size_to_first_pick(&cx.read(), &model, &mut operation);
                     }
                 }
                 self.edit_draft(cx, |op| *op = operation);
@@ -356,6 +360,7 @@ impl PartWorkspace {
                 let edits = Self::tool(&cx.read()).thread_edits(*threaded);
                 self.size_hole(cx, edits);
             }
+            DraftMessage::Thread(edit) => self.edit_thread(cx, *edit),
             DraftMessage::SetSweepOrientation(orientation) => self.edit_draft(cx, |op| {
                 if let ModelingOperation::Sweep(s) = op {
                     s.orientation = *orientation;
@@ -588,6 +593,7 @@ impl PartWorkspace {
                 "Chamfer",
             ),
             StepKind::Hole => (ModelingOperation::Hole(Hole::default()), "Hole"),
+            StepKind::Thread => (ModelingOperation::Thread(ThreadStep::default()), "Thread"),
             StepKind::Datum => (
                 ModelingOperation::Datum(modeling_module::operation::datum::DatumPlane::default()),
                 "Datum",
@@ -1057,7 +1063,9 @@ impl PartWorkspace {
             }
             let step = Self::step(cx, id)?;
             let subtractive = match &step.operation {
-                ModelingOperation::Hole(_) | ModelingOperation::Shell(_) => true,
+                ModelingOperation::Hole(_)
+                | ModelingOperation::Shell(_)
+                | ModelingOperation::Thread(_) => true,
                 ModelingOperation::Sketch(_) | ModelingOperation::Datum(_) => return None,
                 operation => operation.mode() == Some(ExtrudeMode::Subtract),
             };

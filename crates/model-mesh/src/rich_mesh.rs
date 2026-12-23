@@ -295,6 +295,41 @@ fn semantic_name(names: &NameRegistry, sub: &Shape) -> Option<TopoName> {
     names.name_of(sub).cloned()
 }
 
+/// The edges where the surface of a face closes, by identity.
+fn seams(built: &BuiltModel) -> std::collections::HashSet<u64> {
+    built
+        .shape
+        .faces()
+        .flat_map(|face| {
+            face.edges()
+                .filter(|edge| face.is_seam(edge))
+                .map(|edge| Shape::from_edge(&edge).identity_hash())
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// The edges where one turn of a thread goes on as the next, by identity.
+fn between_turns(built: &BuiltModel) -> std::collections::HashSet<u64> {
+    let mut strips: std::collections::HashMap<u64, TopoName> = std::collections::HashMap::new();
+    let mut between = std::collections::HashSet::new();
+    for face in built.shape.faces() {
+        let name = built.names.name_of(&Shape::from_face(&face));
+        let Some(name) = name.filter(|name| matches!(name.tag, NameTag::Thread { .. })) else {
+            continue;
+        };
+        for edge in face.edges() {
+            let edge = Shape::from_edge(&edge).identity_hash();
+            if let Some(other) = strips.insert(edge, name.clone()) {
+                if other.same_strip(name) {
+                    between.insert(edge);
+                }
+            }
+        }
+    }
+    between
+}
+
 /// Triangulates `built` and its preview until meshing them only reads, keeping the triangles in
 /// the model. A model placing others shares the
 /// triangles their own builds made.
@@ -694,16 +729,8 @@ impl SourceMesh {
                 unnamed += 1;
             }
         }
-        let seams: std::collections::HashSet<u64> = built
-            .shape
-            .faces()
-            .flat_map(|face| {
-                face.edges()
-                    .filter(|edge| face.is_seam(edge))
-                    .map(|edge| Shape::from_edge(&edge).identity_hash())
-                    .collect::<Vec<_>>()
-            })
-            .collect();
+        let mut seams = seams(built);
+        seams.extend(between_turns(built));
         let smooth: std::collections::HashSet<u64> = built
             .shape
             .smooth_edges()
@@ -715,7 +742,7 @@ impl SourceMesh {
         let polylines = mapped.map_or_else(Vec::new, MappedMesh::edge_polylines);
         for (polyline, edge) in polylines.into_iter().zip(built.shape.edges()) {
             let sub = Shape::from_edge(&edge);
-            // Degenerate edges have no geometry, and seams only split a face where its surface closes.
+            // Degenerate edges have no geometry, and seams only split a face where its surface closes, like the turns of a thread.
             if polyline.len() < 2 || seams.contains(&sub.identity_hash()) {
                 continue;
             }

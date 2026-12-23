@@ -176,7 +176,8 @@ impl PartWorkspace {
         let plane = crate::selection::plane_of(&operation).cloned();
         let filled = Self::fill_new_step(&cx.read(), &mut operation, preselection, id, preset).took;
         if filled {
-            Self::size_to_first_pick(&cx.read(), &mut operation);
+            let model = Self::model_in_view(&cx.read());
+            Self::size_to_first_pick(&cx.read(), &model, &mut operation);
         }
         // A datum whose other fields the selection filled still picks its base plane.
         let plane_left = matches!(operation, ModelingOperation::Datum(_))
@@ -283,6 +284,11 @@ impl PartWorkspace {
                     *hole = Hole::new(last.diameter);
                     hole.size.clone_from(&last.size);
                     hole.thread.clone_from(&last.thread);
+                }
+            }
+            ModelingOperation::Thread(thread) => {
+                if let Some(play) = cx.shared.last_sizes.play {
+                    thread.play = play;
                 }
             }
             _ => {}
@@ -445,6 +451,8 @@ pub struct LastSizes {
     pub(crate) fillet: Option<f64>,
     pub(crate) chamfer: Option<f64>,
     pub(crate) shell: Option<f64>,
+    /// The play of a thread, which fits one printer.
+    pub(crate) play: Option<f64>,
 }
 
 /// The diameter of the last hole, with the screw size it was picked for and its thread.
@@ -468,6 +476,7 @@ impl LastSizes {
             ModelingOperation::Fillet(fillet) => self.fillet = Some(fillet.radius),
             ModelingOperation::Chamfer(chamfer) => self.chamfer = Some(chamfer.distance),
             ModelingOperation::Shell(shell) => self.shell = Some(shell.thickness),
+            ModelingOperation::Thread(thread) => self.play = Some(thread.play),
             _ => {}
         }
     }

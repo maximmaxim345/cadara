@@ -452,6 +452,7 @@ impl PartWorkspace {
                 (n == 2).then_some(Candidate::Measure),
             ],
             (n, 0) => vec![
+                Some(Candidate::Tool(StepKind::Thread, "Thread")),
                 Some(Candidate::Tool(StepKind::Fillet, "Fillet edges")),
                 Some(Candidate::Tool(
                     StepKind::Shell,

@@ -324,6 +324,7 @@ impl PartWorkspace {
             modeling_module::operation::ModelingOperation::Fillet(_) => "Fillet",
             modeling_module::operation::ModelingOperation::Chamfer(_) => "Chamfer",
             modeling_module::operation::ModelingOperation::Hole(_) => "Hole",
+            modeling_module::operation::ModelingOperation::Thread(_) => "Thread",
             modeling_module::operation::ModelingOperation::Datum(_) => "Datum",
             modeling_module::operation::ModelingOperation::Shell(_) => "Shell",
             modeling_module::operation::ModelingOperation::Revolve(_) => "Revolve",
@@ -441,7 +442,7 @@ impl PartWorkspace {
                 }
                 let to_face = self.dialog.end_face_pending || hole.extent.ends_on_face_or_datum();
                 panel = panel.push(hole_rows(hole, to_face));
-                panel = panel.push(self.hole_size_rows(cx, hole));
+                panel = panel.push(self.hole_size_rows(cx, &step.operation, hole));
                 // A hole waiting for its end face shows the numbers it will have once the face is picked.
                 let numbered =
                     if self.dialog.end_face_pending && !hole.extent.ends_on_face_or_datum() {
@@ -457,6 +458,10 @@ impl PartWorkspace {
                 } else {
                     panel = panel.push(self.number_fields(cx, &numbered));
                 }
+            }
+            ModelingOperation::Thread(thread) => {
+                panel = panel.push(self.pick_field(cx, PickField::Faces, &step.operation));
+                panel = panel.push(self.thread_rows(cx, &step.operation, thread));
             }
             ModelingOperation::Shell(_) => {
                 panel = panel.push(self.pick_field(cx, PickField::Faces, &step.operation));
@@ -957,7 +962,7 @@ impl PartWorkspace {
     }
 
     /// The field of one number of the drafted operation.
-    fn step_number_field<'a>(
+    pub(crate) fn step_number_field<'a>(
         &'a self,
         cx: &ViewCx<'a>,
         operation: &ModelingOperation,
@@ -1025,6 +1030,7 @@ impl PartWorkspace {
                     HoleInput::EndFace => PickField::EndFace,
                 })
             }
+            ModelingOperation::Thread(t) if t.faces.is_empty() => Some(PickField::Faces),
             ModelingOperation::Sweep(sw) => {
                 if no_regions(&sw.regions) {
                     Some(PickField::Profiles)

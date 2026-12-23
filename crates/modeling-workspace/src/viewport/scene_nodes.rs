@@ -147,15 +147,18 @@ pub struct BeforeDraftNode {
 }
 
 #[node(BeforeDraftNode)]
-/// The model before a previewed Fillet, Chamfer or Hole draft, whose edges its field picks, once it is built.
+/// The model before a previewed Fillet, Chamfer, Hole or Thread draft, whose edges or walls its field picks, once it is built.
 fn run(&self, project: &ProjectState) -> Option<SharedModel> {
     let part = project.open_data_by_id::<ModelingModule>(self.data_uuid)?;
     let draft = part.session_data().draft.as_ref()?;
-    let picks_edges = matches!(
+    let picks_before = matches!(
         draft.item.operation,
-        ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_) | ModelingOperation::Hole(_)
+        ModelingOperation::Fillet(_)
+            | ModelingOperation::Chamfer(_)
+            | ModelingOperation::Hole(_)
+            | ModelingOperation::Thread(_)
     );
-    if !draft.preview || !picks_edges {
+    if !draft.preview || !picks_before {
         return None;
     }
     let model = self.cache.0.before_draft_placed_tracked(
@@ -343,7 +346,7 @@ pub fn run(
     sketch: &SketchDrawData,
 ) -> ModelingViewportState {
     let mut state = (*state).clone();
-    // A previewed draft's edge field picks on the model before the draft.
+    // A previewed draft's edge or wall field picks on the model before the draft.
     let picks: &RichMesh = before_draft.as_deref().unwrap_or(mesh);
     // Keep the pick camera on the aspect the renderer draws with.
     state

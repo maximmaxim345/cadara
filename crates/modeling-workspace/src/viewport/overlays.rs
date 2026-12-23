@@ -129,6 +129,9 @@ impl Highlights {
         );
         let face_selected = |face: &PickableFace| {
             is_selected(&face.name, &face.fingerprint)
+                // The preview may have cut the picked wall into several strips.
+                || content.before_draft.is_some()
+                    && state.view.selected.iter().any(|p| p.name == face.name)
                 || selected_body.is_some_and(|body| face_body(mesh, face) == Some(body))
         };
         let boxed = state.tools.box_drag.as_ref().map(|b| &b.picks);

@@ -1,13 +1,16 @@
-//! The Size and Fit of the hole dialog, whose open list of screws takes the keys.
+//! The Size of the hole and thread dialogs, whose open list of screws takes the keys, and the hole's Fit.
 
 use crate::design_panel::{StepMessage, TreeKey};
 use crate::numbers::{NumberMessage, Unit};
 use crate::params::DraftMessage;
 use crate::sketch::SketchMessage;
+use crate::thread_dialog::ThreadEdit;
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use icara::caption;
 use modeling_module::operation::hole::{Hole, HoleKind};
-use modeling_module::operation::hole_size::{HoleFit, HoleSize, ISO_METRIC};
+use modeling_module::operation::hole_size::{HoleFit, HoleSize, MetricSize, ISO_METRIC};
+use modeling_module::operation::thread_step::{ThreadSize, ThreadStep};
+use modeling_module::operation::ModelingOperation;
 use workspace::Read;
 use workspace_kit::analysis::{AnalysisMessage, SectionMessage};
 
@@ -45,36 +48,10 @@ impl PartWorkspace {
     pub(crate) fn hole_size_rows<'a>(
         &self,
         cx: &ViewCx<'_>,
+        operation: &ModelingOperation,
         hole: &Hole,
     ) -> iced::Element<'a, Message> {
         let fit = listed_size(hole).map(|size| size.fit);
-        let diameter = |value| {
-            format!(
-                "{} {}",
-                Self::value_text(cx, Unit::Millimeter, value),
-                Self::units(cx).suffix(Unit::Millimeter)
-            )
-        };
-        let mut choices = vec![icara::Choice {
-            label: "Custom".into(),
-            detail: String::new(),
-            on_pick: Message::Draft(DraftMessage::SetHoleSize(None)),
-        }];
-        choices.extend(ISO_METRIC.iter().map(|row| icara::Choice {
-            label: row.designation.into(),
-            detail: diameter(row.diameter(fit.unwrap_or(HoleFit::Normal))),
-            on_pick: Message::Draft(DraftMessage::SetHoleSize(Some(row.designation))),
-        }));
-        let field = icara::choice_field(
-            "Size",
-            choices,
-            chosen_size(hole),
-            self.size_list.is_some(),
-            Message::ToggleSizeList,
-            LIST,
-        )
-        .marked(self.size_list.as_ref().map(|list| list.marked))
-        .hint(size_hint(hole));
         let segment = |label, value| {
             icara::segment_button(
                 label,
@@ -83,7 +60,7 @@ impl PartWorkspace {
             )
         };
         iced::widget::column![
-            iced::Element::from(field),
+            self.size_list_field(cx, operation),
             caption(
                 "Fit",
                 iced::widget::row![
@@ -104,17 +81,65 @@ impl PartWorkspace {
         .into()
     }
 
-    /// Opens or closes the list of the Size field, scrolled to the size of the hole.
+    /// The Size field of a hole or a thread, listing what each screw gives it.
+    pub(crate) fn size_list_field<'a>(
+        &self,
+        cx: &ViewCx<'_>,
+        operation: &ModelingOperation,
+    ) -> iced::Element<'a, Message> {
+        let detail = |row: &MetricSize| {
+            let value = match operation {
+                ModelingOperation::Hole(hole) => {
+                    row.diameter(listed_size(hole).map_or(HoleFit::Normal, |size| size.fit))
+                }
+                _ => row.thread().pitch,
+            };
+            format!(
+                "{} {}",
+                Self::value_text(cx, Unit::Millimeter, value),
+                Self::units(cx).suffix(Unit::Millimeter)
+            )
+        };
+        let choice = |row: Option<&MetricSize>| icara::Choice {
+            label: row.map_or("Custom", |row| row.designation).into(),
+            detail: row.map_or_else(String::new, detail),
+            on_pick: Message::Draft(pick_size(operation, row.map(|row| row.designation))),
+        };
+        let choices = std::iter::once(None)
+            .chain(ISO_METRIC.iter().map(Some))
+            .map(choice)
+            .collect();
+        let hint = match operation {
+            ModelingOperation::Hole(hole) => size_hint(hole),
+            ModelingOperation::Thread(ThreadStep { size: None, .. }) => {
+                "Pick a screw size, or enter the numbers below.".into()
+            }
+            _ => "Coarse pitch, as on bought screws and nuts.".into(),
+        };
+        icara::choice_field(
+            "Size",
+            choices,
+            chosen_size(operation),
+            self.size_list.is_some(),
+            Message::ToggleSizeList,
+            LIST,
+        )
+        .marked(self.size_list.as_ref().map(|list| list.marked))
+        .hint(hint)
+        .into()
+    }
+
+    /// Opens or closes the list of the Size field, scrolled to the size of the draft.
     pub(crate) fn toggle_size_list(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
         if self.size_list.take().is_some() {
             return iced::Task::none();
         }
         self.end_typing(cx);
-        let Some(hole) = Self::drafted_hole(&cx.read()) else {
+        let Some(marked) = Self::draft(&cx.read()).map(|d| chosen_size(&d.item.operation)) else {
             return iced::Task::none();
         };
         self.size_list = Some(SizeList {
-            marked: chosen_size(&hole),
+            marked,
             typed: String::new(),
         });
         self.show_marked_size()
@@ -133,7 +158,10 @@ impl PartWorkspace {
                     .marked
                     .checked_sub(1)
                     .map(|i| ISO_METRIC[i].designation);
-                self.update_params(cx, &DraftMessage::SetHoleSize(row));
+                let operation = Self::draft(&cx.read()).map(|d| d.item.operation.clone());
+                if let Some(operation) = operation {
+                    self.update_params(cx, &pick_size(&operation, row));
+                }
                 return Some(iced::Task::none());
             }
             Message::Number(NumberMessage::TypeKey(text)) => list.find(text),
@@ -182,12 +210,22 @@ fn listed_size(hole: &Hole) -> Option<&HoleSize> {
     hole.size.as_ref().filter(|size| size.row().is_some())
 }
 
-/// The entry of the Size field's list that `hole` has, Custom first.
-fn chosen_size(hole: &Hole) -> usize {
-    hole.size
-        .as_ref()
-        .and_then(HoleSize::row)
-        .and_then(|row| ISO_METRIC.iter().position(|r| r == row))
+/// The message that sizes `operation` for the screw `size`, or makes it a custom one.
+const fn pick_size(operation: &ModelingOperation, size: Option<&'static str>) -> DraftMessage {
+    match operation {
+        ModelingOperation::Thread(_) => DraftMessage::Thread(ThreadEdit::Size(size)),
+        _ => DraftMessage::SetHoleSize(size),
+    }
+}
+
+/// The entry of the Size field's list that `operation` has, Custom first.
+fn chosen_size(operation: &ModelingOperation) -> usize {
+    let row = match operation {
+        ModelingOperation::Hole(hole) => hole.size.as_ref().and_then(HoleSize::row),
+        ModelingOperation::Thread(thread) => thread.size.as_ref().and_then(ThreadSize::row),
+        _ => None,
+    };
+    row.and_then(|row| ISO_METRIC.iter().position(|r| r == row))
         .map_or(0, |i| i + 1)
 }
 

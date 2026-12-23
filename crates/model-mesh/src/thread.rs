@@ -2,11 +2,11 @@
 //! flat openings, the sign for a thread on a drawing.
 
 use modeling_module::persistent_data::{BuiltModel, WallThread};
-use modeling_module::topo::name::{hole_section, NameTag, TopoName};
+use modeling_module::topo::name::NameTag;
 use modeling_module::VIEW_DEFLECTION;
 use nalgebra::{Point3, Vector3};
 use occara::shape::{Face, FaceSpan, Shape};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::f64::consts::{FRAC_PI_2, TAU};
 use std::iter::successors;
 
@@ -49,12 +49,20 @@ pub fn lines(
             }
         }
     }
+    let cut = edges_of_cut_threads(built);
     let mut lines = Vec::new();
     for (face, triangles) in &faces {
+        // A wall a real thread was cut into shows that one.
+        if face
+            .edges()
+            .any(|edge| cut.contains(&Shape::from_edge(&edge).identity_hash()))
+        {
+            continue;
+        }
         let thread = built
             .names
             .live_of(&Shape::from_face(face))
-            .and_then(|(name, _)| thread_of(built, name));
+            .and_then(|(name, _)| built.thread_on(name));
         let Some((thread, wall)) = thread.and_then(|t| Some((t, Wall::of(face, t)?))) else {
             continue;
         };
@@ -64,6 +72,21 @@ pub fn lines(
         }
     }
     lines
+}
+
+/// The edges of the faces a Thread step cut, by identity.
+fn edges_of_cut_threads(built: &BuiltModel) -> HashSet<u64> {
+    let cut = |face: &Face| {
+        let name = built.names.name_of(&Shape::from_face(face));
+        name.is_some_and(|name| matches!(name.tag, NameTag::Thread { .. }))
+    };
+    built
+        .shape
+        .faces()
+        .filter(cut)
+        .flat_map(|face| face.edges().collect::<Vec<_>>())
+        .map(|edge| Shape::from_edge(&edge).identity_hash())
+        .collect()
 }
 
 /// The helix of `thread` on the walls of `cut`, the material a hole takes away.
@@ -80,15 +103,6 @@ pub fn cut_lines(cut: &Shape, thread: &WallThread) -> Vec<Vec<Exact>> {
         }
     }
     lines
-}
-
-/// The thread of the hole wall `name` names, also of its copies in a pattern.
-fn thread_of<'a>(built: &'a BuiltModel, name: &TopoName) -> Option<&'a WallThread> {
-    if let NameTag::HoleWall { section, .. } = name.tag {
-        let (_, thread) = built.threads.iter().find(|(step, _)| *step == name.step)?;
-        return (section == hole_section::BORE).then_some(thread);
-    }
-    thread_of(built, name.parents.first()?)
 }
 
 /// The cylinder a thread is cut into.

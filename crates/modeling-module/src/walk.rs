@@ -42,6 +42,7 @@ mod revolve;
 mod shell;
 mod sketch;
 mod sweep;
+mod thread;
 
 pub use cache::{WalkCache, Walking};
 pub use references::{axis_line, face_frame};
@@ -709,6 +710,18 @@ impl<'a> WalkState<'a> {
         names: NameRegistry,
         check: Option<Check>,
     ) -> Result<(), CutError> {
+        self.subtract_from_solids(step, tools, names, check, None)
+    }
+
+    /// [`Self::subtract_from_body`] that leaves every solid but the ones `among` lists alone.
+    fn subtract_from_solids(
+        &mut self,
+        step: Uuid,
+        tools: &[Shape],
+        names: NameRegistry,
+        check: Option<Check>,
+        among: Option<&[Shape]>,
+    ) -> Result<(), CutError> {
         let body = self.body.clone();
         // A cut removes at most its tools' volume, so a checked cut that leaves nothing of a larger body failed.
         let can_remove_all = check
@@ -716,8 +729,13 @@ impl<'a> WalkState<'a> {
             .is_none_or(|check| self.volume_of(&body) <= check.volume * (1.0 + 1e-6));
         // Touching bodies make the whole model a self-interfering argument, so only reached solids go in.
         let (reached, untouched) = split_reached(&self.body, |solid| {
-            tools.iter().any(|tool| overlaps(solid, tool))
-                || check.as_ref().is_some_and(|check| check.reaches(solid))
+            among.map_or_else(
+                || {
+                    tools.iter().any(|tool| overlaps(solid, tool))
+                        || check.as_ref().is_some_and(|check| check.reaches(solid))
+                },
+                |among| among.iter().any(|a| a.is_same(solid)),
+            )
         });
         let target = if let ([_], []) = (reached.as_slice(), untouched.as_slice()) {
             self.body.clone()
@@ -760,7 +778,8 @@ impl<'a> WalkState<'a> {
                 .judged_body(arguments.as_ref(), &untouched)
                 .ok_or(CutError::Kernel)?;
             let tool_volume = check.volume;
-            let samples = ToolSamples::new(&check, &body);
+            // What the tool shares with the solids left alone stays.
+            let samples = ToolSamples::new(&check, if among.is_some() { &target } else { &body });
             let slack = 1e-6 * (body_volume + tool_volume);
             let least = tool_volume * 1e-3;
             let shared = Shared::new(union.as_ref().unwrap_or(&target), tools, tool_volume);
@@ -790,7 +809,9 @@ impl<'a> WalkState<'a> {
             let defect = |made: &Shape| leaves_two_sided_face(made, &untouched, &body);
             let run = |fuzzy| shared.alongside(fuzzy, || cut(fuzzy));
             let checked = checked_boolean(run, &body, judge, defect, CutError::Kernel)?;
-            self.preview_cuts(step, tools);
+            if among.is_none() {
+                self.preview_cuts(step, tools);
+            }
             self.take_checked(names, checked);
             return Ok(());
         }
@@ -928,6 +949,7 @@ impl<'a> WalkState<'a> {
             ModelingOperation::Import(i) => self.apply_import(step.id, i),
             ModelingOperation::Combine(c) => self.apply_combine(step.id, c),
             ModelingOperation::Coil(c) => self.apply_coil(step.id, c),
+            ModelingOperation::Thread(t) => self.apply_thread(step.id, t),
         }
         if let Some(name) = step
             .operation
@@ -940,7 +962,10 @@ impl<'a> WalkState<'a> {
             }
         }
         self.warn_of_failed_sketches(step);
-        self.preview_diff(step.id, &before);
+        // A thread shows itself, since what it removes would cover it.
+        if !matches!(step.operation, ModelingOperation::Thread(_)) {
+            self.preview_diff(step.id, &before);
+        }
         let heir = self.heir.take();
         if self
             .snapshots

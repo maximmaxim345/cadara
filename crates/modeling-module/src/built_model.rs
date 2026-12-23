@@ -3,9 +3,10 @@ use crate::operation::coil::Coil;
 use crate::operation::extrude::RegionSelection;
 use crate::operation::pattern::Axis;
 use crate::operation::sketch::{PlaneFrame, Point2D, ResolvedFrame, Sketch, SketchEntity};
+use crate::operation::thread_step::RoundWall;
 use crate::profile::ProfileRegion;
 use crate::step_error::{AxisError, ProjectionError, StepError, StepNote, StepWarning};
-use crate::topo::name::{TopoName, TopoRef};
+use crate::topo::name::{hole_section, NameTag, TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
 use crate::walk::{axis_line, face_frame, project_edge, project_vertex};
 use nalgebra::{Point3, Vector3};
@@ -505,6 +506,35 @@ impl BuiltModel {
         })?;
         let face = around.reference(&Shape::from_face(&face))?;
         Some((face, [center.x(), center.y(), center.z()]))
+    }
+
+    /// The round wall `face` names, `None` for any other face.
+    #[must_use]
+    pub fn round_wall(&self, face: &TopoRef) -> Option<RoundWall> {
+        let face = self.names.resolve_single(face)?.as_face()?;
+        let span = face.cylinder_span()?;
+        let sub = Shape::from_face(&face);
+        let marked = self
+            .names
+            .name_of(&sub)
+            .and_then(|name| self.thread_on(name))
+            .map(|thread| [thread.diameter, thread.pitch]);
+        Some(RoundWall {
+            diameter: face.cylinder_radius()? * 2.0,
+            length: (Point3::from(span.end) - Point3::from(span.start)).norm(),
+            boss: span.boss,
+            marked,
+        })
+    }
+
+    /// The thread the hole wall `name` names is marked with, also on its copies in a pattern.
+    #[must_use]
+    pub fn thread_on(&self, name: &TopoName) -> Option<&WallThread> {
+        if let NameTag::HoleWall { section, .. } = name.tag {
+            let (_, thread) = self.threads.iter().find(|(step, _)| *step == name.step)?;
+            return (section == hole_section::BORE).then_some(thread);
+        }
+        self.thread_on(name.parents.first()?)
     }
 
     /// The sketch frame on a planar face, as a face sketch plane resolves it.

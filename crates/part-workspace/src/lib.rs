@@ -40,6 +40,7 @@ mod sketch_plane;
 mod sketch_polygons;
 mod step_kind;
 mod suggestions;
+mod thread_dialog;
 mod tool_fit;
 mod toolbar;
 mod value_box;
@@ -93,7 +94,7 @@ pub struct PartWorkspace {
     left_draft: Option<modeling_module::persistent_data::Step>,
     /// What the step dialog keeps beside its draft: the running undo batch and a pending End face.
     dialog: modeling_module::tool::StepDialog,
-    /// The open list of the Hole dialog's Size field.
+    /// The open list of the Hole or Thread dialog's Size field.
     size_list: Option<size_field::SizeList>,
     /// Typed distance of the drafted image's calibration, `None` while it is not calibrating.
     calibration: Option<crate::reference_images::CalibrationInput>,

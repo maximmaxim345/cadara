@@ -3,7 +3,7 @@ use crate::expression::{Expression, Units};
 use crate::number::{Input, Number};
 use crate::operation::{
     chamfer::ChamferTarget, coil::CoilChange, fillet::FilletTarget, hole::HoleChange,
-    ModelingOperation, Operation,
+    thread_step::ThreadChange, ModelingOperation, Operation,
 };
 use crate::parameters::Parameters;
 use crate::topo::name::TopoName;
@@ -93,12 +93,14 @@ impl Step {
                     change,
                     crate::operation::ModelingChange::Coil(
                         CoilChange::SetSize(_) | CoilChange::SetSection(_)
+                    ) | crate::operation::ModelingChange::Thread(
+                        ThreadChange::SetSize(_) | ThreadChange::SetLength(_)
                     )
                 );
                 let edges = self.hole_edges();
                 self.operation.apply_change(change);
                 self.follow_hole_edges(&edges);
-                // Switching what sizes a coil or its section drops the expressions of the numbers that stop being typed.
+                // Switching what sizes a coil, its section or a thread drops the expressions of the numbers that stop being typed.
                 if resized {
                     let operation = &self.operation;
                     self.expressions.retain(|(input, _)| input.is_in(operation));

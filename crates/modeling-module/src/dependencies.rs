@@ -13,7 +13,7 @@ use crate::operation::ModelingOperation;
 use crate::persistent_data::{PersistentData, Step};
 use crate::step_error::{
     AxisError, ChamferError, CoilError, DatumError, ExtentError, FilletError, HoleError,
-    PatternError, PlaneError, ProfileError, ShellError, SketchError, WalkError,
+    PatternError, PlaneError, ProfileError, ShellError, SketchError, ThreadError, WalkError,
 };
 use crate::topo::name::TopoRef;
 use uuid::Uuid;
@@ -132,11 +132,7 @@ impl ModelingOperation {
                 }
                 extent_refs(&hole.extent, &mut refs);
             }
-            Self::Shell(shell) => {
-                for face in &shell.faces {
-                    topo_refs(face, &mut refs);
-                }
-            }
+            Self::Shell(shell) => refs.topo.extend(&shell.faces),
             Self::Revolve(revolve) => {
                 refs.steps.push(revolve.sketch_id);
                 if let Some(axis) = &revolve.axis {
@@ -171,6 +167,7 @@ impl ModelingOperation {
                     axis_refs(&axis.reference, &mut refs);
                 }
             }
+            Self::Thread(thread) => refs.topo.extend(&thread.faces),
         }
         refs
     }
@@ -232,6 +229,7 @@ impl ModelingOperation {
             Self::Hole(hole) if hole.drill.is_some() => HoleError::MissingEndFace.into(),
             Self::Revolve(_) => ProfileError::Axis(AxisError::MissingEdge).into(),
             Self::Coil(_) => CoilError::Axis(AxisError::MissingEdge).into(),
+            Self::Thread(_) => ThreadError::MissingFace.into(),
             Self::Pattern(Pattern::Mirror { .. }) => {
                 PatternError::Plane(PlaneError::MissingFace).into()
             }
@@ -303,6 +301,7 @@ impl ModelingOperation {
                 }
             }
             Self::Shell(shell) => refs.extend(&mut shell.faces),
+            Self::Thread(thread) => refs.extend(&mut thread.faces),
             Self::Revolve(revolve) => {
                 if let Some(axis) = &mut revolve.axis {
                     axis_refs_mut(&mut axis.reference, &mut refs);

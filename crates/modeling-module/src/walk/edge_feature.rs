@@ -63,6 +63,13 @@ impl EdgeFeature {
         }
     }
 
+    const fn thread_error(self) -> WalkError {
+        match self {
+            Self::Fillet { .. } => WalkError::Fillet(FilletError::OnThread),
+            Self::Chamfer { .. } => WalkError::Chamfer(ChamferError::OnThread),
+        }
+    }
+
     const fn too_large_error(self, edge: PickedEdge, builds: Length) -> WalkError {
         match self {
             Self::Fillet { .. } => WalkError::Fillet(FilletError::TooLarge { edge, builds }),
@@ -408,6 +415,22 @@ impl WalkState<'_> {
         }
     }
 
+    /// Whether one of `edges` bounds the groove of a thread.
+    fn on_thread(&self, edges: &[Edge]) -> bool {
+        let edges: Vec<Shape> = edges.iter().map(Shape::from_edge).collect();
+        self.body.faces().any(|face| {
+            let grooved = |name: &TopoName| {
+                matches!(name.tag, NameTag::Thread { face, .. } if face.in_groove())
+            };
+            self.names
+                .name_of(&Shape::from_face(&face))
+                .is_some_and(grooved)
+                && face
+                    .edges()
+                    .any(|edge| edges.iter().any(|e| e.is_same(&Shape::from_edge(&edge))))
+        })
+    }
+
     /// Builds the feature on `chosen` and names the faces and boundary edges it creates.
     /// `picks` holds the place in the pick list of each chosen edge.
     fn apply_edge_feature(
@@ -417,6 +440,10 @@ impl WalkState<'_> {
         picks: &[Option<usize>],
         feature: EdgeFeature,
     ) {
+        if self.on_thread(chosen) {
+            self.fail(step, feature.thread_error());
+            return;
+        }
         let edges: Vec<&Edge> = chosen.iter().collect();
         let Some(mut builder) = feature.builder(&self.body, &edges) else {
             self.fail(step, feature.kernel_error(picks));

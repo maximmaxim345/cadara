@@ -55,6 +55,7 @@ const fn takes(kind: StepKind) -> &'static str {
         StepKind::Datum => "Datum takes flat faces or planes",
         StepKind::Image => "Image takes a flat face or plane",
         StepKind::Hole => "Hole takes a click on a face or sketch points",
+        StepKind::Thread => "Thread takes the round face of a rod or a hole",
         StepKind::Import => "Import picks a file",
     }
 }
@@ -195,6 +196,7 @@ impl PartWorkspace {
             | StepKind::Chamfer
             | StepKind::Shell
             | StepKind::Hole
+            | StepKind::Thread
             | StepKind::Pattern
             | StepKind::Move
                 if !has_solid() =>

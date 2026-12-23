@@ -142,6 +142,41 @@ pub enum NameTag {
         boundary: CurveFragmentKey,
         turn: u32,
     },
+    /// Face of a thread, on turn `turn` of its groove counted from its start. The first
+    /// parent is the wall it is cut into.
+    Thread { face: ThreadFace, turn: u32 },
+}
+
+/// The faces a thread makes, their sides counted from the end it starts at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum ThreadFace {
+    /// What a turned wall leaves between the turns, which takes the wall's own name when it has one.
+    Crest,
+    Flank {
+        side: CapSide,
+    },
+    /// The bottom of the groove.
+    Root,
+    /// The cone at a free end.
+    LeadIn {
+        side: CapSide,
+    },
+    /// The cone the groove fades out along.
+    RunOut {
+        side: CapSide,
+    },
+    /// The step from the turned part to the rest of the wall.
+    Shoulder {
+        side: CapSide,
+    },
+}
+
+impl ThreadFace {
+    /// Whether the face lies in the groove, rather than on what the wall was turned to.
+    #[must_use]
+    pub const fn in_groove(self) -> bool {
+        matches!(self, Self::Flank { .. } | Self::Root | Self::RunOut { .. })
+    }
 }
 
 /// The sections of a drilled hole its face names tell apart.
@@ -177,6 +212,17 @@ impl TopoName {
             kind: self.kind,
             tag: NameTag::Twin { index },
             parents: vec![self],
+        }
+    }
+
+    /// Whether this names the same strip of a thread as `other`, maybe on another turn.
+    #[must_use]
+    pub fn same_strip(&self, other: &Self) -> bool {
+        match (&self.tag, &other.tag) {
+            (NameTag::Thread { face, .. }, NameTag::Thread { face: of, .. }) => {
+                face == of && self.step == other.step && self.parents == other.parents
+            }
+            _ => false,
         }
     }
 

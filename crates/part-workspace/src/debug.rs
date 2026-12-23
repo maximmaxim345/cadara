@@ -12,6 +12,7 @@ use crate::parts_panel::PanelMessage;
 use crate::pick_list::PickListMessage;
 use crate::sketch::SketchMessage;
 use crate::step_kind::StepKind;
+use crate::thread_dialog::ThreadEdit;
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use modeling_module::operation::{
     coil::CoilSection,
@@ -34,6 +35,12 @@ use modeling_workspace::viewport::value_handle::{HandleShape, HandleTarget};
 use uuid::Uuid;
 use workspace::Read;
 use workspace_kit::analysis::{AnalysisMessage, SectionMessage};
+
+/// The designation of the metric screw `name` names, in any case.
+fn metric_size(name: &str) -> Option<&'static str> {
+    let mut sizes = ISO_METRIC.iter().map(|row| row.designation);
+    sizes.find(|designation| designation.eq_ignore_ascii_case(name))
+}
 
 impl PartWorkspace {
     /// Adds a parameter from `name=expression` through the panel's own row editing.
@@ -385,6 +392,15 @@ impl PartWorkspace {
                         .as_ref()
                         .map_or_else(|| "none".into(), ToString::to_string)
                 ));
+            }
+            if let ModelingOperation::Thread(thread) = &draft.item.operation {
+                let size = thread.size.as_ref();
+                lines.push(format!(
+                    "debug dump size: {}",
+                    size.map_or("custom", |size| size.designation.as_str())
+                ));
+                let hand = if thread.left_handed { " left hand" } else { "" };
+                lines.push(format!("debug dump thread: {}{hand}", thread.label()));
             }
         }
         let fits: Vec<String> = self
@@ -841,6 +857,7 @@ impl PartWorkspace {
                 "fillet" => StepKind::Fillet,
                 "chamfer" => StepKind::Chamfer,
                 "hole" => StepKind::Hole,
+                "thread" => StepKind::Thread,
                 "datum" => StepKind::Datum,
                 "shell" => StepKind::Shell,
                 "revolve" => StepKind::Revolve,
@@ -924,6 +941,23 @@ impl PartWorkspace {
             {
                 Message::Draft(DraftMessage::FlipHole)
             }
+            "flip"
+                if Self::draft(cx)
+                    .is_some_and(|d| matches!(d.item.operation, ModelingOperation::Thread(_))) =>
+            {
+                Message::Draft(DraftMessage::Thread(ThreadEdit::Flip))
+            }
+            "hsize" | "tsize" if arg == "list" => Message::ToggleSizeList,
+            "tsize" => Message::Draft(DraftMessage::Thread(ThreadEdit::Size(match arg {
+                "custom" => None,
+                _ => Some(metric_size(arg)?),
+            }))),
+            "tlength" => Message::Draft(DraftMessage::Thread(ThreadEdit::WholeFace(match arg {
+                "whole" => true,
+                "distance" => false,
+                _ => return None,
+            }))),
+            "tleft" => Message::Draft(DraftMessage::Thread(ThreadEdit::LeftHand)),
             "htype" => Message::Draft(DraftMessage::SetHoleType(match arg {
                 "simple" => HoleType::Simple,
                 "counterbore" => HoleType::Counterbore,
@@ -941,15 +975,9 @@ impl PartWorkspace {
                 "angle" => true,
                 _ => return None,
             })),
-            "hsize" if arg == "list" => Message::ToggleSizeList,
             "hsize" => Message::Draft(DraftMessage::SetHoleSize(match arg {
                 "custom" => None,
-                _ => Some(
-                    ISO_METRIC
-                        .iter()
-                        .find(|row| row.designation.eq_ignore_ascii_case(arg))?
-                        .designation,
-                ),
+                _ => Some(metric_size(arg)?),
             })),
             "hfit" => Message::Draft(DraftMessage::SetHoleFit(match arg {
                 "close" => HoleFit::Close,
