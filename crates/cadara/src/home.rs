@@ -604,6 +604,12 @@ impl App {
         if self.active_tab != ActiveTab::Projects {
             return iced::Task::none();
         }
+        if let Some(delete) = self.delete_answer() {
+            return match key {
+                Key::Enter => self.update_home(delete),
+                Key::Rename | Key::Delete => iced::Task::none(),
+            };
+        }
         if let (
             Key::Enter,
             Some(Menu {
@@ -628,6 +634,20 @@ impl App {
             Key::Rename => E::StartRename(item),
             Key::Delete => E::AskDelete(item),
         })
+    }
+
+    /// What Delete sends in the Delete question on screen, `None` without one.
+    fn delete_answer(&self) -> Option<HomeMessage> {
+        if self.delete_dialog().is_some() {
+            Some(HomeMessage::Explorer(
+                crate::explorer::ExplorerMessage::ConfirmDelete,
+            ))
+        } else if self.delete_project_dialog().is_some() {
+            Some(HomeMessage::DeleteProject)
+        } else {
+            self.delete_collection_dialog()
+                .map(|_| HomeMessage::DeleteCollection)
+        }
     }
 
     fn submit_draft(&mut self) {
