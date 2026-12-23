@@ -73,6 +73,10 @@ pub fn joined_names(placed: &[NameRegistry]) -> NameRegistry {
             .iter()
             .flat_map(|names| names.entries().iter().cloned())
             .collect(),
+        placed
+            .iter()
+            .flat_map(|names| names.lofts().iter().copied())
+            .collect(),
     )
 }
 
@@ -126,7 +130,7 @@ impl Occurrence {
             }
             shape = moved;
         }
-        let mut names = NameRegistry::default();
+        let mut names = built.names.emptied();
         for (source, fingerprint, subs) in tracked {
             let fingerprint = fingerprint.transformed(&self.placement);
             for sub in subs {

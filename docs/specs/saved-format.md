@@ -483,7 +483,9 @@ promise covers more than the bytes:
   subshape or to none. Names numbered by fingerprint order tie numbers
   while each gap between them in sorted order is under 1e-6, and a pick of
   one whose subshape no longer matches its stored fingerprint takes the one
-  subshape numbered alike that does, warning that it was repaired.
+  subshape numbered alike that does, warning that it was repaired. On a loft
+  a pick that finds no such match keeps the subshape its number leads to, and
+  warns unless that one is clearly the nearest (`naming.md` section 18).
 - Face normals: a face plane, a face extrude and a joint snap saved without
   `PlaneFrame::oriented`, `Extrude::faces_oriented` or `Snap::oriented`
   read a flat face's normal from the plane's axis turned by the face's

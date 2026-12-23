@@ -81,6 +81,7 @@ impl Writer {
                     (name.clone(), live)
                 })
                 .collect(),
+            lofts: model.names.lofts().clone(),
             errors: model.errors.clone(),
             warnings: model.warnings.clone(),
             notes: model.notes.clone(),
@@ -281,7 +282,7 @@ impl Reader {
         Some(BuiltModel {
             shape: shape(model.shape)?,
             occurrences,
-            names: NameRegistry::from_entries(names),
+            names: NameRegistry::from_entries(names, model.lofts),
             errors: model.errors,
             warnings: model.warnings,
             notes: model.notes,
@@ -312,6 +313,7 @@ struct Model {
     shape: usize,
     occurrences: Vec<PlacedSource>,
     names: Vec<(TopoName, Vec<(usize, Fingerprint)>)>,
+    lofts: BTreeSet<Uuid>,
     errors: Vec<StepError>,
     warnings: Vec<StepWarning>,
     notes: Vec<StepNote>,

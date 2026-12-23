@@ -489,6 +489,34 @@ its faces share the name and are told apart by their order along it.
 - User sees: a fillet on an edge along the ring survives a move of a section.
 - Tests: `tests/closed_loft.rs`.
 
+## 18. A numbered side of a loft that may be another one
+
+Where the sections of a loft have different numbers of corners, some of its
+sides, and the edges between them, are told apart only by a number given by
+where they lie (`FaceAmong`, `EdgeBetween`, `Twin`). Another order of the
+sections, or one of them drawn anew, can give that number to another side
+while the name still exists.
+
+- It concerns a pick on a loft whose name holds such a number, or has several
+  subshapes numbered alike. Where its subshape no longer matches the stored
+  fingerprint, and none numbered alike does either, the pick stays on the
+  subshape its number leads to. It says "A pick was repaired from its
+  position, check it." unless that one faces the same way and its middle lies
+  at most a third as far from the old place as the middle of any other face, or
+  edge, of the loft. So the shape of a saved project never changes by this, it
+  only gains the warning.
+- Looks right stores what the pick resolves to now, as for every repaired pick.
+- It holds for picks of later steps and for joints on the loft, also after a
+  later step has cut or joined it.
+- The third is measured, not derived. It compares with every side of the loft,
+  since two edges from the same corner have different names and a pick can
+  change from the one to the other.
+- Left for later: names for these sides that hold no number. A side could be
+  named after the fragments it touches on every section, from the kernel's
+  history as in a closed loft. Saved names must still resolve, so it needs a
+  mark on new lofts as `follows_turns` is one.
+- Tests: `tests/loft_order.rs`.
+
 ## Tests
 
 Sections 1 to 5, in `tests/pickable_names.rs` with one shared

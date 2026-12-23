@@ -5,7 +5,7 @@ use super::name::{
     SubshapeKind, TopoName, TopoRef,
 };
 use occara::shape::{CurveType, Shape, ShapeHistory, SurfaceType};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use uuid::Uuid;
 
 /// Maps semantic [`TopoName`]s to live subshapes of the model being built.
@@ -18,6 +18,8 @@ pub struct NameRegistry {
     by_shape: HashMap<u64, Vec<usize>>,
     /// The steps whose lost names may be repaired, `None` for every step.
     repairable: Option<HashSet<Uuid>>,
+    /// The loft steps, whose sides carry numbers that a changed section can hand to another side.
+    lofts: BTreeSet<Uuid>,
 }
 
 /// One live B-Rep subshape a semantic name currently resolves to.
@@ -90,9 +92,33 @@ impl NameRegistry {
         &self.entries
     }
 
-    pub(crate) fn from_entries(entries: Vec<(TopoName, Vec<LiveSubshape>)>) -> Self {
+    /// An empty registry that knows the same lofts, for names copied over from this one.
+    #[must_use]
+    pub fn emptied(&self) -> Self {
+        Self {
+            lofts: self.lofts.clone(),
+            ..Self::default()
+        }
+    }
+
+    /// The loft steps among those that made the named subshapes.
+    pub(crate) const fn lofts(&self) -> &BTreeSet<Uuid> {
+        &self.lofts
+    }
+
+    /// Notes that `step` is a loft, whose numbered sides [`Self::found_by_fingerprint`] looks at closer.
+    pub(crate) fn note_loft(&mut self, step: Uuid) {
+        self.lofts.insert(step);
+    }
+
+    /// A registry of `entries`, `lofts` being the loft steps among those that made them.
+    pub(crate) fn from_entries(
+        entries: Vec<(TopoName, Vec<LiveSubshape>)>,
+        lofts: BTreeSet<Uuid>,
+    ) -> Self {
         let mut registry = Self {
             entries,
+            lofts,
             ..Self::default()
         };
         registry.reindex();
@@ -229,6 +255,7 @@ impl NameRegistry {
     /// Adds all entries of `other`, used when a feature merges freshly named
     /// topology into the model registry before a boolean remap.
     pub fn merge(&mut self, other: Self) {
+        self.lofts.extend(other.lofts);
         self.entries.extend(other.entries);
         self.reindex();
     }
@@ -488,7 +515,8 @@ impl NameRegistry {
         self.resolution(r).0
     }
 
-    /// Whether `r` resolves by its fingerprint to another subshape than its index or neighbors pick, or with its name gone.
+    /// Whether `r` resolves by its fingerprint to another subshape than its index or neighbors pick, or with its name gone,
+    /// or by a number on a loft that may have gone to another side since.
     #[must_use]
     pub fn found_by_fingerprint(&self, r: &TopoRef) -> bool {
         self.resolution(r).1
@@ -540,12 +568,46 @@ impl NameRegistry {
             .then(|| self.matching_alike(&r.name, &r.fingerprint))
             .flatten()
             .map_or_else(
-                || (chosen.into_iter().collect(), false),
+                || {
+                    let doubted =
+                        chosen.is_some_and(|c| !chosen_matches && self.numbered_anew(c, r));
+                    (chosen.into_iter().collect(), doubted)
+                },
                 |found| {
                     let moved = chosen.is_none_or(|c| !c.is_same(&found.shape));
                     (vec![&found.shape], moved)
                 },
             )
+    }
+
+    /// Whether the name of `r` holds a number on a loft and `chosen` is not clearly the nearest to `r` of the loft's sides.
+    fn numbered_anew(&self, chosen: &Shape, r: &TopoRef) -> bool {
+        if !r.name.holds_step_of(&self.lofts) || !self.told_apart_by_number(&r.name) {
+            return false;
+        }
+        let sides = self
+            .entries
+            .iter()
+            .filter(|(name, _)| name.kind == r.name.kind && name.holds_step_of(&self.lofts));
+        let (mut own, mut next) = (f64::INFINITY, f64::INFINITY);
+        for side in sides.flat_map(|(_, live)| live) {
+            let off = distance(&side.fingerprint.centroid, &r.fingerprint.centroid);
+            if !side.shape.is_same(chosen) {
+                next = next.min(off);
+            } else if facing_alike(&side.fingerprint.geometry, &r.fingerprint.geometry) {
+                own = off;
+            }
+        }
+        next.is_finite() && own > NEAREST_RATIO * next
+    }
+
+    /// Whether only a number tells the subshape of `name` from another one, or tells the sides next to it apart.
+    fn told_apart_by_number(&self, name: &TopoName) -> bool {
+        let alike = self
+            .entries
+            .iter()
+            .filter(|(other, _)| other.alike_but_order(name));
+        name.holds_side_number() || alike.map(|(_, live)| live.len()).sum::<usize>() > 1
     }
 
     /// The one live subshape of `name`, its twins or the names numbered alike whose fingerprint matches `fingerprint`.
@@ -751,6 +813,9 @@ const REPAIR_SCORE: f64 = 0.25;
 /// How much better than the second best candidate the best must score.
 const REPAIR_MARGIN: f64 = 0.1;
 
+/// How far from its old place a numbered side of a loft may lie, over the way to the next side.
+const NEAREST_RATIO: f64 = 1.0 / 3.0;
+
 /// Largest angle, as its cosine, between a target's and a candidate's direction.
 const REPAIR_COS_ANGLE: f64 = 0.984_807_753_012_208; // cos(10 degrees)
 
@@ -792,15 +857,14 @@ fn repair_score(candidate: &Fingerprint, target: &Fingerprint) -> f64 {
         _ => target.size.sqrt(),
     }
     .max(1e-9);
-    let distance = candidate
-        .centroid
-        .iter()
-        .zip(&target.centroid)
-        .map(|(x, y)| (x - y).powi(2))
-        .sum::<f64>()
-        .sqrt();
+    let off = distance(&candidate.centroid, &target.centroid);
     let resized = (candidate.size - target.size).abs() / target.size.max(1e-9);
-    distance / scale + if target.size > 0.0 { resized } else { 0.0 }
+    off / scale + if target.size > 0.0 { resized } else { 0.0 }
+}
+
+fn distance(a: &[f64; 3], b: &[f64; 3]) -> f64 {
+    let squares = a.iter().zip(b).map(|(x, y)| (x - y).powi(2));
+    squares.sum::<f64>().sqrt()
 }
 
 /// Whether a candidate lies on the same kind of geometry, oriented and sized alike.

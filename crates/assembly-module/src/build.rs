@@ -12,7 +12,6 @@ use modeling_module::persistent_data::{BuiltModel, Derived};
 use modeling_module::placement::Placement;
 use modeling_module::snap::SnapError;
 use modeling_module::step_error::InputError;
-use modeling_module::topo::registry::NameRegistry;
 use modeling_module::transfer::{ModelIndex, Reader, Writer};
 use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 use occara::shape::{Compound, Shape};
@@ -252,7 +251,7 @@ fn select(target: &InstanceTarget, built: Arc<BuiltModel>) -> Result<Arc<BuiltMo
         .find(|b| b.id == *id)
         .ok_or(SourceError::MissingBody)?
         .clone();
-    let mut names = NameRegistry::default();
+    let mut names = built.names.emptied();
     let subshapes = body
         .shape
         .faces()

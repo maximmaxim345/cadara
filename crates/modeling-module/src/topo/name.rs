@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
+use std::collections::BTreeSet;
 use std::hash::{Hash, Hasher};
 use uuid::Uuid;
 
@@ -216,6 +217,21 @@ impl TopoName {
     #[must_use]
     pub fn holds_order_index(&self) -> bool {
         self.tag.unordered().is_some() || self.parents.iter().any(Self::holds_order_index)
+    }
+
+    /// Whether this name or one of its parents is a face numbered among others of one name.
+    pub(crate) fn holds_side_number(&self) -> bool {
+        matches!(self.tag, NameTag::FaceAmong { .. } | NameTag::Twin { .. })
+            || self.parents.iter().any(Self::holds_side_number)
+    }
+
+    /// Whether one of `steps` made what this name holds or comes from.
+    pub(crate) fn holds_step_of(&self, steps: &BTreeSet<Uuid>) -> bool {
+        steps.contains(&self.step)
+            || self
+                .parents
+                .iter()
+                .any(|parent| parent.holds_step_of(steps))
     }
 
     /// Whether `other` is this name with other indices numbered by fingerprint order, twins counting as their shared name.
