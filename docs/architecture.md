@@ -424,6 +424,9 @@ The complete list found, since it is the part most likely to matter:
   also reads the outline of the picked face (`Flat::of_face`), once per model,
   while it is drawn (`OutlineCache`), but never waits there for the model
   (`ModelCache::built_now`, `ModelCache::shown_now`).
+- The picture of the Print dialog, drawn again when it is turned, zoomed or
+  changed, and the turning of one body when a face is put down. On the web
+  also reading the bodies once per change of the model.
 - On the web: writing the solids of an export into the request of its worker
   (`crates/workspace-kit/src/export/remote.rs`), without their triangles, and
   the text of a DXF file, whose curves the dialog already read.
@@ -1290,7 +1293,12 @@ through the parts (`overlay_layer/ghosts.rs`).
   The dialog both workspaces open is `export/dialog.rs` of `workspace-kit`
   (`ExportDialog`), generic over how a workspace names its parts: a
   workspace lists them and builds the checked ones, the dialog keeps the
-  choices and saves. `export/files.rs` names the files of an export per part
+  choices and saves. Print is the same dialog with a `Print`
+  (`export/print.rs`): it holds the bodies with the side each lies on, read
+  from the triangles the view made (`Printable`, `crates/model-io/src/print.rs`,
+  which also picks sides and arranges the plate), draws them in software on a
+  canvas whose pixels know their face (`export/picture.rs`) and hands the
+  file to a program (`export/slicer.rs`). `export/files.rs` names the files of an export per part
   and writes them into a folder, or into one zip on the web. The STL, 3MF and
   OBJ writers are in
   `crates/model-io/src/mesh_export.rs` and the document a STEP file
@@ -1703,7 +1711,8 @@ background or remote builds. Natively the asking thread may wait up to
 Drawing must never build or wait (`NoBuildsHere`). The one walk outside the
 cache is the debug driver's (`crates/part-workspace/src/debug.rs`,
 `build_with`). Natively an export meshes and writes on a thread of
-`background::spawn_kernel_work` (`crates/workspace-kit/src/export/job.rs`).
+`background::spawn_kernel_work` (`crates/workspace-kit/src/export/job.rs`),
+and an opened Print dialog reads its bodies on another (`export/print.rs`).
 The click takes the model, whose shapes nothing changes once they are
 published, and the thread only reads them: meshing and STEP both work on
 copies. The dialog holds the running export (`Job`) for its first half second

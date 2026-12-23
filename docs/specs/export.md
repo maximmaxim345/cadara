@@ -4,7 +4,8 @@ Scope: exporting a Part or an Assembly as STEP, STL, 3MF or OBJ, and a flat
 face or a sketch as DXF, from the
 document's Export dialog (`crates/workspace-kit/src/export.rs`). Where Export sits
 on each screen size is in `ux-core.md` section 5, the `.cadara` project
-export in `attachments-and-step-import.md`.
+export in `attachments-and-step-import.md`. Laying parts flat for a 3D
+printer and opening them in a slicer is Print, `print.md`.
 
 ## The dialog and its notices
 
