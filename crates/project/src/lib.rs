@@ -1111,11 +1111,21 @@ impl Project {
     /// The changes [`Project::undo_in`] on `scope` would cancel, or [`Project::redo_in`] restore for `redo`.
     #[must_use]
     pub fn history_changes_in(&self, scope: DataId, redo: bool) -> &[Change] {
+        self.next_changes(Some(scope), redo)
+    }
+
+    /// The changes [`Project::undo`] would cancel, or [`Project::redo`] restore for `redo`.
+    #[must_use]
+    pub fn history_changes(&self, redo: bool) -> &[Change] {
+        self.next_changes(None, redo)
+    }
+
+    fn next_changes(&self, scope: Option<DataId>, redo: bool) -> &[Change] {
         let Some(history) = self.session_history() else {
             return &[];
         };
         let next = if redo { &history.redo } else { &history.undo };
-        match next.get(&Some(scope)).map(|&i| &self.log[i].payload) {
+        match next.get(&scope).map(|&i| &self.log[i].payload) {
             Some(LogPayload::Changes(changes)) => changes,
             _ => &[],
         }
