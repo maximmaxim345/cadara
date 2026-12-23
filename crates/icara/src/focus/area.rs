@@ -107,7 +107,7 @@ enum Answer<Message> {
     Pass(Message),
 }
 
-/// `content` with none of its stops in reach of the keyboard.
+/// `content` with none of its stops and areas in reach of the keyboard, as under a drawer.
 pub fn unreachable<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {

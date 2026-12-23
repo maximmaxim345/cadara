@@ -1072,6 +1072,30 @@ fn a_row_that_picks_is_picked_by_a_key_and_not_by_the_ring() {
 }
 
 #[test]
+fn what_lies_out_of_reach_keeps_no_ring() {
+    let covered: Shared<bool> = std::rc::Rc::default();
+    let cover = std::rc::Rc::clone(&covered);
+    let mut page = Page::new(move || {
+        let under = row![
+            focus::part(pill("Under"), Part::Toolbar, 0),
+            dialog(pill("Beside")),
+        ];
+        let under = if cover.get() {
+            focus::unreachable(under)
+        } else {
+            under.into()
+        };
+        row![under, focus::part(pill("Drawer"), Part::View, 0)].into()
+    });
+    assert_eq!(page.jump(Direction::Forward).as_deref(), Some("Under"));
+    covered.set(true);
+    assert_eq!(page.ring(), None);
+    for _ in 0..2 {
+        assert_eq!(page.step(Direction::Forward).as_deref(), Some("Drawer"));
+    }
+}
+
+#[test]
 fn a_list_in_a_dialog_is_one_stop() {
     let mut page = Page::new(|| {
         let row = |name: &str| {

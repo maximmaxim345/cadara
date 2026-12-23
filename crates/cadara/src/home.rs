@@ -622,6 +622,10 @@ impl App {
                 Key::Rename | Key::Delete => iced::Task::none(),
             };
         }
+        // The selected row lies under the drawer.
+        if self.drawer_open() {
+            return iced::Task::none();
+        }
         if let (
             Key::Enter,
             Some(Menu {
@@ -646,6 +650,11 @@ impl App {
             Key::Rename => E::StartRename(item),
             Key::Delete => E::AskDelete(item),
         })
+    }
+
+    /// The Collection or Project panel is open as a drawer over the dimmed page.
+    fn drawer_open(&self) -> bool {
+        self.page().dims() && !matches!(self.home_view, HomeView::Overview)
     }
 
     /// What Delete sends in the Delete question on screen, `None` without one.
@@ -1040,6 +1049,11 @@ impl App {
         )
         .on_show(|size| Message::Home(HomeMessage::Resized(size)))
         .on_resize(|size| Message::Home(HomeMessage::Resized(size)));
+        let content: iced::Element<'_, Message> = if self.drawer_open() {
+            icara::focus::unreachable(content)
+        } else {
+            content.into()
+        };
         let mut layers = iced::widget::stack![content];
         if page.small() {
             layers = layers.push(self.in_safe_area(self.home_floating(page, side)));

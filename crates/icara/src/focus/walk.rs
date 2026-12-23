@@ -20,7 +20,8 @@ const SCROLL_MARGIN: f32 = 8.0;
 pub struct Walk {
     memory: Memory,
     areas: Vec<Found>,
-    /// The areas around what is visited now, `None` for one inside an area at least as high.
+    /// The areas around what is visited now, `None` for one out of reach or inside an area at least
+    /// as high.
     open_areas: Vec<Option<usize>>,
     unreachable: usize,
     scrolls: Vec<Scroll>,
@@ -815,6 +816,8 @@ impl<T> Operation<T> for Walk {
     fn custom(&mut self, _id: Option<&Id>, bounds: Rectangle, state: &mut dyn Any) {
         if let Some(memory) = state.downcast_ref::<Memory>() {
             self.memory = memory.clone();
+        } else if state.is::<AreaMark>() && self.unreachable > 0 {
+            self.open_areas.push(None);
         } else if let Some(mark) = state.downcast_ref::<AreaMark>() {
             let around = self.area();
             let part = matches!(mark.area, Area::Part(_));
