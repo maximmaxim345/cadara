@@ -508,8 +508,8 @@ the file format.
   branch it opens, so each branch keeps its Undo and open drafts.
   `create_branch_at` and `merge_branch_at` check the history they take
   (`check_taken`) before writing. The shell calls them from
-  `crates/cadara/src/branch_switch.rs`, reached only by the debug driver
-  until the branch menu.
+  `crates/cadara/src/branch_switch.rs`, the merge only for the debug driver
+  until its review exists.
 - `branches.rs` is the module of the project wide branch list, writes
   forks (`create_branch_at`) and lists the branches with their authors
   (`branches`), `duplicate.rs` writes the copy of a document, and
@@ -1262,8 +1262,9 @@ through the parts (`overlay_layer/ghosts.rs`).
   build places the instance elsewhere it moves the camera by the change
   (`ModelingViewportState::move_view`) and rebuilds the pipeline. Back and
   closing the tab call `ModelCache::release_hosting`.
-- **Branches.** `src/branch_switch.rs` creates, switches and merges the
-  branches of an open project. A switch takes every tab of the project out
+- **Branches.** `src/branch_switch.rs` creates, switches, renames, deletes
+  and merges the branches of an open project, and
+  `src/branch_dialog.rs` holds the questions History asks before. A switch takes every tab of the project out
   of History (`App::close_history`), so each goes on with its own viewport
   and camera, lets the tab on screen leave,
   flushes autosave so the drafts of the branch left are in the recovery
@@ -1307,7 +1308,7 @@ through the parts (`overlay_layer/ghosts.rs`).
   `docs/specs/ux-core.md` section 5.
 - **History.** `crates/cadara/src/history_mode.rs` puts a tab into History
   (`docs/specs/history.md`): `Tab::history` holds a `HistoryMode` with a
-  copy of the project at the selected point (`Project::read_only_at`), a
+  copy of the project at the selected point (`Project::read_only_on`), a
   fresh `WorkspaceState` marked read only and a fresh `Viewport` drawing the
   copy, while the tab's own workspace and viewport wait in
   `HistoryMode::present` with their draft, selection and camera untouched,
@@ -1344,7 +1345,15 @@ through the parts (`overlay_layer/ghosts.rs`).
   can take longer. The view after one change is kept as the one before the
   next (`LastView`). `history_mode/timeline.rs` draws
   the line on a canvas, `history_mode/local_time.rs` makes the local date
-  labels. `Page::history` gives the timeline the suggestion bar's place in
+  labels. The points of a branch come from `History::line`, which leads
+  through the branches it came from, and a point keeps the branch it shows
+  the project on, so its copy (`Project::read_only_on`) is what a branch
+  from there starts as. With every branch shown (`Lines`) each has a `Row`
+  of the points on it. `history_mode/branch_rows.rs` draws the row of
+  buttons, the names beside the rows and the empty view of a point at
+  which the document doesn't exist, where the page draws no panels of the
+  workspace (`App::view_absent`). `Page::branches` carries the rows to the
+  layout, which the timeline's height depends on. `Page::history` gives the timeline the suggestion bar's place in
   the layout, so framing counts it as covered.
 - **Autosave and storage.** The `storage` crate holds `files.rs`
   (`Autosave`, project logs, `.cadara` archives), `fs.rs` and `fs/` (disk,

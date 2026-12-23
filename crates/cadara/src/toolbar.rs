@@ -10,6 +10,8 @@ use workspace_kit::view_frame::FLOAT_MARGIN;
 
 /// Gap between the toolbar and the Search and `All tools` buttons at its end.
 const TOOLBAR_SPACING: f32 = 10.0;
+/// Least height the branch menu takes, over its button where there is no room above it.
+const LEAST_MENU: f32 = 220.0;
 pub const SEARCH_BUTTON_ID: &str = "tool-search-button";
 
 impl App {
@@ -67,6 +69,10 @@ impl App {
         let Some((workspace, show)) = self.shown_workspace() else {
             return Vec::new();
         };
+        let absent = self.view_absent();
+        if absent && gallery {
+            return Vec::new();
+        }
         let read_only = self.shown_history().is_some();
         let history = workspace.history(show);
         let tool = |glyph, label, shortcut: String, message, enabled: bool, tip: Option<&str>| {
@@ -130,6 +136,14 @@ impl App {
         if read_only {
             groups = working(groups);
         }
+        // Greyed in place, so the header keeps its height.
+        let absent_greys = |mut group: ToolGroup<Message>| {
+            for tool in group.tools.iter_mut().filter(|_| absent) {
+                tool.on_press = None;
+                tool.inert = true;
+            }
+            group
+        };
         std::iter::once(ToolGroup::new(history.label, tools).pinned())
             .filter(|group| !group.tools.is_empty())
             .chain(
@@ -137,11 +151,38 @@ impl App {
                     .into_iter()
                     .map(|group| group.map(Message::Workspace)),
             )
+            .map(absent_greys)
             .collect()
     }
 
+    /// The branch menu above its button at `position`, whose branches scroll where the window has
+    /// no room for all of them.
+    fn branch_menu(&self, position: iced::Point) -> Option<iced::Element<'_, Message>> {
+        let [branches, picked] = self.branch_menu_items()?;
+        let window = self.tab()?.viewport.bounds();
+        let button = icara::density::height(crate::history_mode::BRANCH_BUTTON);
+        let above = position.y - button - STRIP_GAP;
+        let most = (above - FLOAT_MARGIN)
+            .max(LEAST_MENU)
+            .min(2.0f32.mul_add(-FLOAT_MARGIN, window.height));
+        let height = icara::menu::footed_height(&branches, &picked).min(most);
+        let right = window.width - icara::menu::MENU_WIDTH - FLOAT_MARGIN;
+        let position = iced::Point::new(
+            position.x.min(right).max(FLOAT_MARGIN),
+            (above - height).max(FLOAT_MARGIN),
+        );
+        Some(icara::menu::footed_context_menu(
+            position,
+            most,
+            &branches,
+            &picked,
+            Message::HoverMenu,
+            Message::CloseMenu,
+        ))
+    }
+
     /// The open title, toolbar or tool `strip` menu as a full-window layer, the title menu with
-    /// the workspace's `title_entries`, the strip's opening upward.
+    /// the workspace's `title_entries`, the strip's and the branch menu opening upward.
     pub(crate) fn menu_layer(
         &self,
         title_entries: Vec<icara::MenuItem<Message>>,
@@ -166,6 +207,7 @@ impl App {
                 .iter()
                 .map(|item| item.clone().map(&|m| Message::MenuPick(Box::new(m))))
                 .collect(),
+            ShellMenu::Branches => return self.branch_menu(position),
         };
         let window = tab.viewport.bounds();
         let height = icara::menu::menu_height(&items);

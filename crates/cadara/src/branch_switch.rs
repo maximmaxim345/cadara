@@ -1,6 +1,6 @@
 //! Creating, switching and merging the branches of an open project
-//! (`docs/specs/branches.md`), which only the debug driver reaches until
-//! History shows the branches.
+//! (`docs/specs/branches.md`). The branch row of History asks for each of them
+//! but the merge, which only the debug driver reaches until its review exists.
 //!
 //! A switch moves every tab of the project to the branch: each tab leaves, so
 //! its camera stays saved on the branch it showed, the drafts of the branch
@@ -30,6 +30,13 @@ pub enum BranchMessage {
     Rename(String, String),
     /// Deletes the branch with this name.
     Delete(String),
+}
+
+/// A point of a branch, where a new branch starts.
+#[derive(Debug, Clone, Copy)]
+pub struct ForkPoint {
+    pub from: project::BranchId,
+    pub key: project::LogKey,
 }
 
 /// The project, view and autosave of the open project at `path`.
@@ -62,7 +69,7 @@ impl App {
             return;
         };
         let result = match message {
-            BranchMessage::New(name) => self.new_branch(&path, name),
+            BranchMessage::New(name) => self.new_branch(&path, name, None),
             BranchMessage::Switch(name) => self
                 .branch_named(&path, name)
                 .map(|branch| self.switch_branch_of(&path, branch)),
@@ -119,9 +126,15 @@ impl App {
             .ok_or_else(|| format!("This project has no branch named {name}."))
     }
 
-    /// Starts the branch `name` of the project at `path` from the open one at its newest point,
-    /// also when leaving finds that another window deleted that one.
-    fn new_branch(&mut self, path: &Path, name: &str) -> Result<(), String> {
+    /// Creates a branch named `name` from `at`, the open branch at its newest point while
+    /// `None`, and moves every tab of the project to it. The start stays when leaving finds that
+    /// another window deleted that branch.
+    pub(crate) fn new_branch(
+        &mut self,
+        path: &Path,
+        name: &str,
+        at: Option<ForkPoint>,
+    ) -> Result<(), String> {
         let branch = project::BranchId::new();
         self.starting_branch = Some(name.trim().to_string());
         let left = self.leave_branch(path);
@@ -137,7 +150,13 @@ impl App {
             path,
         )
         .ok_or_else(|| "The project is not open.".to_string())?;
-        let created = project.create_branch(branch, name, &self.reg);
+        let created = match at {
+            Some(ForkPoint { from, key }) => {
+                let taken = project.heads_at(key);
+                project.create_branch_at(branch, name, from, taken, &self.reg)
+            }
+            None => project.create_branch(branch, name, &self.reg),
+        };
         *view = Arc::new(
             project
                 .create_view(&self.reg)
@@ -153,7 +172,7 @@ impl App {
     }
 
     /// Names `branch` of the project at `path` `name`.
-    fn rename_branch(
+    pub(crate) fn rename_branch(
         &mut self,
         path: &Path,
         branch: project::BranchId,
@@ -168,7 +187,11 @@ impl App {
     }
 
     /// Deletes `branch` of the project at `path` with the drafts kept on it.
-    fn delete_branch(&mut self, path: &Path, branch: project::BranchId) -> Result<(), String> {
+    pub(crate) fn delete_branch(
+        &mut self,
+        path: &Path,
+        branch: project::BranchId,
+    ) -> Result<(), String> {
         let reg = self.reg.clone();
         self.change_list(path, |project| {
             project
@@ -377,7 +400,7 @@ impl App {
     }
 
     /// Moves every tab of the project at `path` to `branch`.
-    fn switch_branch_of(&mut self, path: &Path, branch: project::BranchId) {
+    pub(crate) fn switch_branch_of(&mut self, path: &Path, branch: project::BranchId) {
         if self
             .project_of(path)
             .is_some_and(|(project, _)| project.current_branch() == branch)

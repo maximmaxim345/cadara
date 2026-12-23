@@ -5,12 +5,18 @@
 //! viewport of its own, and keeps its own workspace and viewport, the draft and camera with
 //! them, untouched until History ends.
 
+mod branch_rows;
 mod local_time;
 mod timeline;
 
+#[cfg(debug_driver)]
+use crate::branch_dialog::DialogMessage;
 use crate::layout::{Page, SizeClass};
 use crate::{home, App, Message};
-use icara::theme::{DIMMED_INK, INK, INVERSE_INK, TEXT_HEADING, TEXT_SMALL};
+#[cfg(debug_driver)]
+pub use branch_rows::ROWS_ID as BRANCH_ROWS;
+pub use branch_rows::{Shape, BUTTON as BRANCH_BUTTON};
+use icara::theme::{INK, INVERSE_INK, TEXT_HEADING, TEXT_SMALL};
 use iced::widget::{column, container, row, space, text};
 use iced::Length::Fill;
 pub use local_time::Local;
@@ -18,8 +24,8 @@ use model_cache::ModelCache;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use project::{
-    Change, DataId, EntryDescription, EntryKind, History, LogKey, ModuleRegistry, Project,
-    ProjectView, Relation, UserStateAt,
+    BranchId, Change, DataId, EntryDescription, EntryKind, History, LinePoint, LogKey,
+    ModuleRegistry, PointKind, Project, ProjectView, Relation, UserStateAt,
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -43,8 +49,8 @@ const TOP_ROW: f32 = 46.0;
 const TOP_GAP: f32 = 10.0;
 /// Most width of the document's name in the legend.
 const LEGEND_NAME: f32 = 120.0;
-/// Least width of the description beside the legend, which hides below it.
-const WORDS_LEAST: f32 = 220.0;
+/// Least width of the description beside the buttons of a Phone held sideways.
+const WORDS_LEAST: f32 = 160.0;
 /// Gap beside an arrow that steps.
 const STEP_GAP: f32 = 6.0;
 /// Most width the button that leaves History takes.
@@ -99,6 +105,10 @@ pub enum HistoryMessage {
     Point(usize),
     /// Opens the gallery of the tools History allows, on Phone.
     Tools,
+    /// Shows a row per branch, or the picked one's line again.
+    AllBranches,
+    /// Shows the line of this branch at its newest point.
+    Branch(BranchId),
 }
 
 /// Leads the name of an item a change edited.
@@ -117,6 +127,12 @@ struct Words {
 struct Point {
     /// The last entry of the log the point holds.
     key: LogKey,
+    /// The branch it shows the project on, one the line's branch came from before its start.
+    branch: BranchId,
+    /// The branch whose row it sits on.
+    row: usize,
+    /// The document exists there.
+    exists: bool,
     /// Position of that entry in log order.
     position: usize,
     kind: timeline::Kind,
@@ -129,26 +145,51 @@ struct Point {
     time: Option<SystemTime>,
 }
 
+/// The tab whose branches show, how many rows there are, whether a dialog covers them and the
+/// row of the selected point.
+pub type ShownRow = (Option<DataId>, usize, bool, usize);
+
+/// A branch of the timeline with its marks among the points.
+#[derive(Debug, Clone)]
+pub struct Row {
+    pub branch: BranchId,
+    pub name: String,
+    pub marks: timeline::Row,
+}
+
+/// Which branches the timeline shows: the line of the picked one, or `all` of them, each on a
+/// row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Lines {
+    picked: BranchId,
+    all: bool,
+}
+
+/// What the timeline shows of the log.
+struct Marks {
+    entries: Arc<History>,
+    points: Vec<Point>,
+    rows: Vec<Row>,
+}
+
 /// The view right after the change looked up last, which the next one starts from.
 #[derive(Debug, Default)]
-struct LastView(Option<(LogKey, Arc<ProjectView>)>);
+struct LastView(Option<((LogKey, BranchId), Arc<ProjectView>)>);
 
 impl LastView {
     fn right_after(
         &mut self,
         project: &Project,
         reg: &ModuleRegistry,
+        branch: BranchId,
         key: LogKey,
     ) -> Option<Arc<ProjectView>> {
-        if let Some((_, view)) = self.0.as_ref().filter(|(last, _)| *last == key) {
+        let at = (key, branch);
+        if let Some((_, view)) = self.0.as_ref().filter(|(last, _)| *last == at) {
             return Some(Arc::clone(view));
         }
-        let view = Arc::new(
-            project
-                .view_right_after(reg, project.current_branch(), key)
-                .ok()?,
-        );
-        self.0 = Some((key, Arc::clone(&view)));
+        let view = Arc::new(project.view_right_after(reg, branch, key).ok()?);
+        self.0 = Some((at, Arc::clone(&view)));
         Some(view)
     }
 }
@@ -166,7 +207,13 @@ pub struct HistoryMode {
     present: Option<(WorkspaceState, viewport::Viewport)>,
     /// Length of the project's log the points were made from.
     log_len: usize,
-    entries: History,
+    entries: Arc<History>,
+    /// The branch the project has open.
+    open: BranchId,
+    /// Every branch of the project.
+    branches: Vec<project::Branch>,
+    lines: Lines,
+    rows: Vec<Row>,
     points: Vec<Point>,
     dots: Vec<timeline::Dot>,
     /// The words looked up so far by the change's key and position: an entry that joins the log
@@ -202,20 +249,66 @@ impl std::fmt::Debug for HistoryMode {
 }
 
 impl HistoryMode {
-    const fn present(&self) -> usize {
-        self.points.len() - 1
+    /// The branch the selected point's row shows.
+    fn row(&self) -> &Row {
+        &self.rows[self.points[self.selected].row]
+    }
+
+    /// The points of the selected one's branch, which stepping goes along.
+    fn line(&self) -> &[usize] {
+        &self.row().marks.line
+    }
+
+    fn present(&self) -> usize {
+        present_of(self.row())
     }
 
     /// `Present` sits right of the newest change, a point of its own.
     fn separate_present(&self) -> bool {
-        self.points
-            .last()
-            .is_some_and(|point| point.kind == timeline::Kind::Present)
+        self.points[self.present()].kind == timeline::Kind::Present
     }
 
     /// The number of changes, `Present` not counted where it is a point of its own.
     fn changes(&self) -> usize {
-        self.points.len() - usize::from(self.separate_present())
+        self.line().len() - usize::from(self.separate_present())
+    }
+
+    /// Where the selected point stands on its line, from 0.
+    fn place(&self) -> usize {
+        let line = self.line();
+        let at = line.iter().position(|point| *point == self.selected);
+        at.unwrap_or(line.len() - 1)
+    }
+
+    /// The point after the selected one on its line, or before it.
+    fn beside(&self, next: bool) -> usize {
+        let line = self.line();
+        let at = self.place();
+        if next {
+            line[(at + 1).min(line.len() - 1)]
+        } else {
+            line[at.saturating_sub(1)]
+        }
+    }
+
+    /// The change a separate `Present` takes its words from, else the point itself.
+    fn change_at(&self, point: usize) -> usize {
+        if self.points[point].kind != timeline::Kind::Present {
+            return point;
+        }
+        let line = &self.rows[self.points[point].row].marks.line;
+        let before = line.len().checked_sub(2);
+        before.map_or(point, |before| line[before])
+    }
+
+    /// The branch shown while it is not the open one, on which the project stays.
+    pub fn preview(&self) -> Option<&Row> {
+        Some(self.row()).filter(|row| row.branch != self.open)
+    }
+
+    /// The document doesn't exist at the selected point, so the view is empty.
+    pub fn absent(&self) -> bool {
+        !self.points[self.selected].exists
     }
 
     /// Shows `copy`, taken at `point` with its view and its log's length, once its model lands.
@@ -230,17 +323,24 @@ impl HistoryMode {
         self.landing = Landing::Taking;
     }
 
+    /// Selects `point`, at which there is nothing to show.
+    fn leave_view(&mut self, point: usize) {
+        self.selected = point;
+        self.passing = None;
+        self.asked.clear();
+        self.landing = Landing::Landed;
+    }
+
     /// The next change to look up the words of, one the timeline names or is about to, the
     /// selected one first.
     fn wanted(&self) -> Option<usize> {
         let near = self.selected.saturating_sub(NEAR)..=self.selected + NEAR;
-        // A separate `Present` names the newest change.
-        let newest = self.changes() - 1;
         std::iter::once(self.selected)
             .chain(self.hovered)
             .chain(near)
             .chain(self.scale.named(&self.dots))
-            .map(move |point| point.min(newest))
+            .filter(|point| *point < self.points.len())
+            .map(|point| self.change_at(point))
             .find(|point| self.points[*point].pending)
     }
 
@@ -250,12 +350,9 @@ impl HistoryMode {
         let words = words.unwrap_or_else(|| point.words.clone());
         self.found
             .insert((point.key, point.position), words.clone());
-        let last = if self.separate_present() && at + 1 == self.changes() {
-            at + 1
-        } else {
-            at
-        };
-        for index in at..=last {
+        let takes = |point: &usize| self.change_at(*point) == at;
+        let named: Vec<usize> = (0..self.points.len()).filter(takes).collect();
+        for index in named {
             self.dots[index].name.clone_from(&words.label);
             self.dots[index].short.clone_from(&words.short);
             self.dots[index].pending = false;
@@ -278,7 +375,7 @@ impl HistoryMode {
 
     /// The label of `point`'s time, like "17 Dec, 10:38" or "Present".
     fn when(&self, point: usize) -> String {
-        if point == self.present() {
+        if point == present_of(&self.rows[self.points[point].row]) {
             return "Present".into();
         }
         self.points[point]
@@ -286,23 +383,36 @@ impl HistoryMode {
             .map_or_else(|| "Present".into(), |time| Local::of(time).label())
     }
 
-    /// Whether the view shows or waits for an earlier state than `Present`.
-    const fn in_past(&self) -> bool {
-        self.on_screen != self.present() || self.selected != self.present()
+    /// Whether the view shows or waits for another state than the project's present.
+    fn in_past(&self) -> bool {
+        self.on_screen != self.present()
+            || self.selected != self.present()
+            || self.preview().is_some()
     }
 
     /// What leaving History is called: at `Present` it leads nowhere back.
-    pub const fn leave_label(&self) -> &'static str {
-        LEAVE_LABELS[if self.in_past() { 0 } else { 1 }]
+    pub fn leave_label(&self) -> &'static str {
+        LEAVE_LABELS[usize::from(!self.in_past())]
     }
 
     /// The tag naming the point on screen, then the selected one while its model is not.
     fn tag(&self) -> String {
-        let shown = format!("Read only · {}", self.when(self.on_screen));
+        let when = |point: usize| {
+            let row = &self.rows[self.points[point].row];
+            if row.branch == self.open {
+                self.when(point)
+            } else {
+                format!("{} · {}", row.name, self.when(point))
+            }
+        };
+        if self.absent() {
+            return format!("Read only · {}", when(self.selected));
+        }
+        let shown = format!("Read only · {}", when(self.on_screen));
         if self.on_screen == self.selected {
             return shown;
         }
-        let selected = self.when(self.selected);
+        let selected = when(self.selected);
         if matches!(self.landing, Landing::Missing(_)) {
             format!("{shown} · {selected} did not build")
         } else {
@@ -320,15 +430,9 @@ impl HistoryMode {
     }
 }
 
-/// Whether `entry` changes what every user sees of the project.
-const fn changes_project(entry: &EntryDescription) -> bool {
-    matches!(
-        entry.kind,
-        EntryKind::Edit { .. }
-            | EntryKind::Undo { .. }
-            | EntryKind::Redo { .. }
-            | EntryKind::Merge { .. }
-    )
+/// The newest point of the branch `row` shows.
+fn present_of(row: &Row) -> usize {
+    *row.marks.line.last().expect("every line has a present")
 }
 
 /// Says what changes did for a tab in History, by the names of its workspace and of those of the
@@ -340,6 +444,8 @@ struct Names<'a> {
     app: &'a App,
     /// The workspaces of the other data whose changes it named.
     others: RefCell<HashMap<DataId, Option<WorkspaceState>>>,
+    /// The branch list, which also names the deleted ones.
+    list: project::BranchList,
 }
 
 impl<'a> Names<'a> {
@@ -350,7 +456,12 @@ impl<'a> Names<'a> {
             show,
             app,
             others: RefCell::default(),
+            list: show.project.branch_list(show.reg).ok()?.unwrap_or_default(),
         })
+    }
+
+    fn branch_name(&self, branch: BranchId) -> &str {
+        self.list.name(branch).unwrap_or("a deleted branch")
     }
 
     /// What `call` gives for the workspace of `data`, which `view` holds, shown in that view.
@@ -378,56 +489,142 @@ impl<'a> Names<'a> {
         call(other, show)
     }
 
-    /// The timeline's points of the tab: the marks at which its data exists, then `Present` where
-    /// the project's newest change has no mark. Their words are pending.
-    fn points(&self) -> Option<(History, Vec<Point>)> {
-        let entries = self.show.project.history(self.show.reg).ok()?;
-        let mut points: Vec<Point> = entries
-            .marks(self.show.data)
-            .into_iter()
-            .filter(|mark| entries.holds(mark.position, self.show.data))
-            .filter_map(|mark| {
-                let entry = entries.entry(mark.position)?;
-                let kind = if mark.relation == Relation::Direct {
-                    timeline::Kind::Own
-                } else {
-                    timeline::Kind::Used
-                };
-                Some(Point {
-                    key: entry.key,
-                    position: mark.position,
-                    kind,
-                    words: self.words(&entries, entry, kind, &[self.show.view], None),
-                    pending: true,
-                    time: Some(entry.time),
-                })
+    /// The timeline of the tab: for each branch `lines` shows the marks at which its data exists,
+    /// then `Present` where the branch's newest change has no mark. Their words are pending.
+    /// `known` is the history of the project while its log is the same, as reading it takes long.
+    fn marks(
+        &self,
+        branches: &[project::Branch],
+        lines: Lines,
+        known: Option<Arc<History>>,
+    ) -> Option<Marks> {
+        let entries = match known {
+            Some(entries) => entries,
+            None => Arc::new(self.show.project.history(self.show.reg).ok()?),
+        };
+        let shown = if lines.all {
+            let mut shown: Vec<BranchId> = branches.iter().map(|branch| branch.id).collect();
+            // The open branch leads.
+            shown.sort_by_key(|branch| *branch != self.show.project.current_branch());
+            shown
+        } else {
+            vec![lines.picked]
+        };
+        let row_of: HashMap<BranchId, usize> = shown.iter().copied().zip(0..).collect();
+        let lines: Vec<_> = shown
+            .iter()
+            .zip(0..)
+            .map(|(branch, row)| rows_along(entries.line(self.show.data, *branch), row, &row_of))
+            .collect();
+        let mut points: Vec<Point> = Vec::new();
+        for (row, (branch, line)) in shown.iter().zip(&lines).enumerate() {
+            let own = line.iter().filter(|(_, on)| *on == row);
+            points.extend(own.filter_map(|(at, _)| self.point(&entries, *at, row)));
+            let last = line.last().map(|(at, _)| at);
+            let newest = entries
+                .newest_on(*branch)
+                .unwrap_or_else(|| entries.entries().len().saturating_sub(1));
+            if last.is_none_or(|last| last.position != newest) {
+                points.push(self.present(&entries, last, newest, *branch, row)?);
+            }
+        }
+        points.sort_by_key(|point| (point.position, point.row));
+        let mut own = vec![Vec::new(); shown.len()];
+        let mut mark_at = HashMap::new();
+        for (index, point) in points.iter().enumerate() {
+            own[point.row].push(index);
+            mark_at.insert((point.position, point.row), index);
+        }
+        let rows = shown
+            .iter()
+            .zip(lines)
+            .zip(own)
+            .enumerate()
+            .map(|(row, ((branch, line), own))| {
+                let came = line.iter().filter(|(_, on)| *on != row);
+                let mut line: Vec<usize> = came
+                    .filter_map(|(at, on)| mark_at.get(&(at.position, *on)).copied())
+                    .collect();
+                let from = line.last().copied();
+                line.extend(own);
+                Row {
+                    branch: *branch,
+                    name: self.branch_name(*branch).to_owned(),
+                    marks: timeline::Row { line, from },
+                }
             })
             .collect();
-        let newest = entries.entries().iter().rposition(changes_project);
-        let last = points.last()?;
-        if let Some(newest) = newest.filter(|newest| *newest != last.position) {
-            points.push(Point {
-                key: entries.entries()[newest].key,
-                position: newest,
-                kind: timeline::Kind::Present,
-                words: last.words.clone(),
-                pending: false,
-                time: None,
-            });
-        }
-        Some((entries, points))
+        Some(Marks {
+            entries,
+            points,
+            rows,
+        })
+    }
+
+    fn point(&self, entries: &History, at: LinePoint, row: usize) -> Option<Point> {
+        let entry = entries.entry(at.position)?;
+        let kind = match at.kind {
+            PointKind::Fork => timeline::Kind::Fork,
+            PointKind::Merge(relation) => timeline::Kind::Merge {
+                used: relation != Relation::Direct,
+            },
+            PointKind::Change(Relation::Direct) => timeline::Kind::Own,
+            PointKind::Change(_) => timeline::Kind::Used,
+        };
+        Some(Point {
+            key: entry.key,
+            branch: at.branch,
+            row,
+            exists: true,
+            position: at.position,
+            kind,
+            words: self.words(entries, entry, kind, &[self.show.view], None),
+            pending: true,
+            time: Some(entry.time),
+        })
+    }
+
+    /// `Present` of `branch` right after the entry at `newest`, which has no mark, in the words of
+    /// the `last` change.
+    fn present(
+        &self,
+        entries: &History,
+        last: Option<&LinePoint>,
+        newest: usize,
+        branch: BranchId,
+        row: usize,
+    ) -> Option<Point> {
+        let words = last
+            .and_then(|last| self.point(entries, *last, row))
+            .map_or_else(
+                || Words {
+                    label: "No changes".into(),
+                    short: "No changes".into(),
+                },
+                |last| last.words,
+            );
+        Some(Point {
+            key: entries.entry(newest)?.key,
+            branch,
+            row,
+            exists: entries.holds_on(newest, self.show.data, branch),
+            position: newest,
+            kind: timeline::Kind::Present,
+            words,
+            pending: false,
+            time: None,
+        })
     }
 
     /// What the change of `point` among `entries` did, by the names things had then and with the
     /// numbers it set.
     fn look_up(&self, entries: &History, point: &Point, last: &mut LastView) -> Option<Words> {
         let entry = entries.entry(point.position)?;
-        let earlier = &entries.entries()[..point.position];
-        let mut right_after = |key| last.right_after(self.show.project, self.show.reg, key);
-        let before = earlier
-            .iter()
-            .rfind(|entry| changes_project(entry))
-            .and_then(|entry| right_after(entry.key));
+        let mut right_after =
+            |key| last.right_after(self.show.project, self.show.reg, point.branch, key);
+        let before = entries
+            .previous_on_branch(point.position)
+            .and_then(|before| right_after(entries.entry(before)?.key));
         let after = right_after(entry.key)?;
         let numbers = before
             .as_ref()
@@ -445,6 +642,59 @@ impl<'a> Names<'a> {
         Some(self.words(entries, entry, point.kind, &views, numbers))
     }
 
+    /// What a start of a branch, a merge or an Undo or Redo of one did, `None` for other entries.
+    fn branch_words(
+        &self,
+        entries: &History,
+        entry: &EntryDescription,
+        views: &[&Arc<ProjectView>],
+    ) -> Option<Words> {
+        let (merge, verb) = match entry.kind {
+            EntryKind::Merge { .. } => (entry, ""),
+            EntryKind::Undo { target } => (entries.entry(target?)?, "Undo "),
+            EntryKind::Redo { target } => (entries.entry(target?)?, "Redo "),
+            _ => return None,
+        };
+        let EntryKind::Merge { from, into, .. } = merge.kind else {
+            return None;
+        };
+        let position = entries.position_of(merge.key)?;
+        let starts = entries
+            .fork_of(into)
+            .is_some_and(|fork| fork.position == position);
+        let (from, into_name) = (self.branch_name(from), self.branch_name(into));
+        if starts {
+            let label = format!("Started {into_name} from {from}");
+            let short = label.clone();
+            return Some(Words { label, short });
+        }
+        let short = if verb.is_empty() {
+            format!("Merged {from} into {into_name}")
+        } else {
+            format!("{verb}merge of {from}")
+        };
+        let shown = entries.marks_on(self.show.data, into);
+        let brought: Vec<_> = shown
+            .iter()
+            .filter(|mark| entries.brought(position).contains(&mark.position))
+            .collect();
+        let label = match brought[..] {
+            [] => short.clone(),
+            [one] => {
+                let kind = if one.relation == Relation::Direct {
+                    timeline::Kind::Own
+                } else {
+                    timeline::Kind::Used
+                };
+                let edit = entries.entry(one.position)?;
+                let what = self.words(entries, edit, kind, views, None);
+                format!("{short} · {}", what.label)
+            }
+            _ => format!("{short} · {} changes", brought.len()),
+        };
+        Some(Words { label, short })
+    }
+
     /// What `entry` did, with the `numbers` it set. Things go by their name in the first of
     /// `views` that holds them.
     fn words(
@@ -455,6 +705,9 @@ impl<'a> Names<'a> {
         views: &[&Arc<ProjectView>],
         numbers: Option<NumbersSet>,
     ) -> Words {
+        if let Some(words) = self.branch_words(entries, entry, views) {
+            return words;
+        }
         let lead = lead(entry, changed_by(entries, entry), kind, views);
         let mut what = describe(entries, entry, &|changes| {
             let data = changed_data(changes).unwrap_or(self.show.data);
@@ -614,8 +867,28 @@ fn capitalized(label: &str) -> String {
     })
 }
 
+/// The points of the `line` of the branch at `row` with the row each shows on: that of its own
+/// branch, and a change of a branch without one on the row of the next branch of the line.
+fn rows_along(
+    line: Vec<LinePoint>,
+    row: usize,
+    row_of: &HashMap<BranchId, usize>,
+) -> Vec<(LinePoint, usize)> {
+    let mut on = row;
+    let mut along: Vec<_> = line
+        .into_iter()
+        .rev()
+        .map(|at| {
+            on = row_of.get(&at.branch).copied().unwrap_or(on);
+            (at, on)
+        })
+        .collect();
+    along.reverse();
+    along
+}
+
 /// The marks of the timeline as drawn.
-fn dots(points: &[Point]) -> Vec<timeline::Dot> {
+fn dots(entries: &History, points: &[Point]) -> Vec<timeline::Dot> {
     let mut before: Option<(SystemTime, Local)> = None;
     let mut pauses = 0;
     points
@@ -639,20 +912,37 @@ fn dots(points: &[Point]) -> Vec<timeline::Dot> {
                 at: at.map(|(_, local)| local),
                 new_day,
                 pending: point.pending,
+                row: point.row,
+                joins: joins(entries, points, point),
             }
         })
         .collect()
 }
 
-/// A copy of `project` right after `key`, taking over what `from` kept for the user past its
-/// first entries, with its view and its log's length before that.
+/// The last of `points` on another row the merge at `point` took of its source.
+fn joins(entries: &History, points: &[Point], point: &Point) -> Option<usize> {
+    let EntryKind::Merge { from, .. } = entries.entry(point.position)?.kind else {
+        return None;
+    };
+    points.iter().rposition(|taken| {
+        matches!(point.kind, timeline::Kind::Merge { .. })
+            && taken.row != point.row
+            && taken.branch == from
+            && taken.position < point.position
+    })
+}
+
+/// A copy of `project` at `point`, taking over what `from` kept for the user past its first
+/// entries, with its view and its log's length before that.
 fn copy_at(
     project: &Project,
     reg: &ModuleRegistry,
-    key: LogKey,
+    point: &Point,
     from: Option<(&Project, usize)>,
 ) -> Option<Copied> {
-    let mut copy = project.read_only_at(reg, Some(key), USER_STATE).ok()?;
+    let mut copy = project
+        .read_only_on(reg, point.branch, Some(point.key), USER_STATE)
+        .ok()?;
     let since = copy.log_len();
     if let Some((from, since)) = from {
         copy.carry_view_state(from, since);
@@ -704,16 +994,13 @@ fn padding(page: Page) -> iced::Padding {
 
 /// Height of the whole timeline on `page`.
 pub fn height(page: Page) -> f32 {
-    let below = match (page.class, page.landscape) {
-        (SizeClass::Phone, true) => timeline::LOW_HEIGHT,
-        _ => timeline::HEIGHT,
-    };
-    collapsed_height(page) + below
+    collapsed_height(page) + page.branches.line_height(page) + branch_rows::buttons_height(page)
 }
 
-/// Height of the timeline on `page` collapsed to its top row, beside or above a sheet.
+/// Height of the timeline on `page` collapsed to its top row, beside or above a sheet, with the
+/// line of a preview.
 pub fn collapsed_height(page: Page) -> f32 {
-    padding(page).y() + TOP_ROW
+    padding(page).y() + TOP_ROW + page.branches.preview_height(page)
 }
 
 /// Left edge and width of the timeline on `page`.
@@ -737,7 +1024,8 @@ fn line_width(page: Page) -> f32 {
     } else {
         PAD
     };
-    2.0f32.mul_add(-beside, span(page).1).max(1.0)
+    let names = page.branches.names_width(page);
+    (2.0f32.mul_add(-beside, span(page).1) - names).max(1.0)
 }
 
 /// `‹`, or `›` for the `next` change.
@@ -746,7 +1034,7 @@ fn step_button(history: &HistoryMode, next: bool) -> iced::Element<'_, Message> 
         let enabled = history.selected != history.present();
         (icara::Icon::Forward, "Next change", enabled)
     } else {
-        (icara::Icon::Back, "Previous change", history.selected > 0)
+        (icara::Icon::Back, "Previous change", history.place() > 0)
     };
     let step = Message::History(HistoryMessage::Step(next));
     icara::tooltip(icara::icon_pill_button(glyph, enabled.then_some(step)), tip)
@@ -834,11 +1122,7 @@ impl App {
             }
             HistoryMessage::Step(next) => {
                 if let Some(history) = &self.tabs[index].history {
-                    let point = if next {
-                        (history.selected + 1).min(history.present())
-                    } else {
-                        history.selected.saturating_sub(1)
-                    };
+                    let point = history.beside(next);
                     self.select_point(index, point);
                 }
             }
@@ -847,7 +1131,7 @@ impl App {
                     if present {
                         history.present()
                     } else {
-                        0
+                        history.line()[0]
                     }
                 });
                 self.select_point(index, point);
@@ -866,6 +1150,21 @@ impl App {
             HistoryMessage::Timeline(timeline::Event::Scaled(scale)) => {
                 if let Some(history) = &mut self.tabs[index].history {
                     history.scale = scale;
+                }
+            }
+            HistoryMessage::AllBranches => {
+                if let Some(history) = &self.tabs[index].history {
+                    let lines = Lines {
+                        picked: history.row().branch,
+                        all: !history.lines.all,
+                    };
+                    self.show_lines(index, lines, false);
+                }
+            }
+            HistoryMessage::Branch(picked) => {
+                if let Some(history) = &self.tabs[index].history {
+                    let all = history.lines.all;
+                    self.show_lines(index, Lines { picked, all }, true);
                 }
             }
             HistoryMessage::Tools => {
@@ -915,13 +1214,23 @@ impl App {
             return;
         }
         let data = self.tabs[index].data;
-        let Some((entries, points)) = Names::new(self, index).and_then(|names| names.points())
+        let open = self.project.current_branch();
+        let lines = Lines {
+            picked: open,
+            all: false,
+        };
+        let branches = self.project.branches(&self.reg).unwrap_or_default();
+        let Some(Marks {
+            entries,
+            points,
+            rows,
+        }) = Names::new(self, index).and_then(|names| names.marks(&branches, lines, None))
         else {
             return;
         };
         let selected = points.len() - 1;
         let Some((project, view, since)) =
-            copy_at(&self.project, &self.reg, points[selected].key, None)
+            copy_at(&self.project, &self.reg, &points[selected], None)
         else {
             return;
         };
@@ -935,7 +1244,7 @@ impl App {
         viewport
             .state
             .set_spawner(workspace_kit::background::spawner());
-        let dots = dots(&points);
+        let dots = dots(&entries, &points);
         let scale = timeline::Scale {
             width: line_width(self.page()),
             ..timeline::Scale::default()
@@ -959,6 +1268,10 @@ impl App {
             present: Some(present),
             log_len: self.project.log_len(),
             entries,
+            open,
+            branches,
+            lines,
+            rows,
             points,
             dots,
             found: HashMap::new(),
@@ -1064,16 +1377,20 @@ impl App {
     fn go_to_point(&mut self, index: usize, point: usize) -> Option<(usize, Copied)> {
         let width = line_width(self.page());
         let history = self.tabs[index].history.as_deref_mut()?;
-        let point = point.min(history.present());
+        let point = point.min(history.points.len() - 1);
         history.scale.width = width;
         history.scale = history.scale.reveal(point, &history.dots);
         if point == history.selected {
             return None;
         }
+        if !history.points[point].exists {
+            history.leave_view(point);
+            return None;
+        }
         let copy = copy_at(
             &self.project,
             &self.reg,
-            history.points[point].key,
+            &history.points[point],
             Some((&history.project, history.since)),
         )?;
         Some((point, copy))
@@ -1192,15 +1509,40 @@ impl App {
         }
     }
 
-    /// Adds the marks of changes made in other tabs, keeping the selection on its point.
+    /// Adds the marks of changes made in other tabs, keeping the selection on its point. A branch
+    /// deleted meanwhile gives way to the open one.
     fn add_new_points(&mut self, index: usize) {
+        if let Some(history) = &self.tabs[index].history {
+            self.show_lines(index, history.lines, false);
+        }
+    }
+
+    /// Makes the timeline of the tab at `index` again to show `lines`, at the present of the
+    /// picked branch or keeping the selection on its point.
+    fn show_lines(&mut self, index: usize, mut lines: Lines, at_present: bool) {
         let log_len = self.project.log_len();
-        let fresh = Names::new(self, index).and_then(|names| names.points());
+        let open = self.project.current_branch();
+        let branches = self.project.branches(&self.reg).unwrap_or_default();
+        let listed = branches.iter().any(|branch| branch.id == lines.picked);
+        if !listed {
+            lines.picked = open;
+        }
+        let known = self.tabs[index].history.as_deref().and_then(|history| {
+            let same = history.log_len == log_len && history.open == open;
+            same.then(|| Arc::clone(&history.entries))
+        });
+        let fresh = Names::new(self, index).and_then(|names| names.marks(&branches, lines, known));
+        let width = line_width(self.page());
         let Some(history) = self.tabs[index].history.as_deref_mut() else {
             return;
         };
         history.log_len = log_len;
-        let Some((entries, mut fresh)) = fresh else {
+        let Some(Marks {
+            entries,
+            points: mut fresh,
+            rows,
+        }) = fresh
+        else {
             return;
         };
         for point in &mut fresh {
@@ -1209,38 +1551,66 @@ impl App {
                 point.pending = false;
             }
         }
-        if let [.., newest, present] = fresh.as_mut_slice() {
-            if present.kind == timeline::Kind::Present {
-                present.words = newest.words.clone();
+        for row in &rows {
+            if let [.., newest, present] = row.marks.line[..] {
+                if fresh[present].kind == timeline::Kind::Present {
+                    fresh[present].words = fresh[newest].words.clone();
+                }
             }
         }
-        let find = |key: LogKey| {
-            fresh
-                .iter()
-                .rposition(|point| point.key <= key)
-                .unwrap_or(0)
+        let present = rows
+            .iter()
+            .find(|row| row.branch == lines.picked)
+            .map_or(fresh.len() - 1, present_of);
+        let find = |old: &Point| {
+            let same = |point: &Point| point.key == old.key && point.branch == old.branch;
+            let line = rows.iter().find(|row| row.branch == lines.picked);
+            let line = line.map_or(&[][..], |row| &row.marks.line);
+            // A change of a deleted branch can show on several rows.
+            let picked = line.iter().rfind(|point| same(&fresh[**point])).copied();
+            let found = picked.or_else(|| fresh.iter().rposition(same));
+            found.unwrap_or_else(|| {
+                let before = line.iter().rfind(|point| fresh[**point].key <= old.key);
+                before.or_else(|| line.first()).copied().unwrap_or(0)
+            })
         };
-        let selected = find(history.points[history.selected].key);
-        let on_screen = find(history.points[history.on_screen].key);
+        let was = history.points[history.selected].clone();
+        let selected = if at_present || !listed {
+            present
+        } else {
+            find(&was)
+        };
+        let on_screen = find(&history.points[history.on_screen]);
         // The same change moves along the log when another window's earlier changes join it.
-        let moved = fresh[selected].position != history.points[history.selected].position;
+        let moved =
+            fresh[selected].position != was.position || fresh[selected].branch != was.branch;
         for (point, _) in &mut history.asked {
-            *point = find(history.points[*point].key);
+            *point = find(&history.points[*point]);
         }
-        history.taken = find(history.points[history.taken].key);
+        history.taken = find(&history.points[history.taken]);
         history.selected = selected;
         history.on_screen = on_screen;
-        history.dots = dots(&fresh);
+        history.dots = dots(&entries, &fresh);
+        history.scale.width = width;
         history.scale = history.scale.clamped(&history.dots);
+        if moved {
+            history.scale = history.scale.reveal(selected, &history.dots);
+        }
         history.points = fresh;
+        history.rows = rows;
+        history.lines = lines;
+        history.open = open;
+        history.branches = branches;
         history.entries = entries;
         history.last_view = LastView::default();
         history.hovered = None;
-        if moved || history.passing.is_some() {
+        if !history.points[selected].exists {
+            history.leave_view(selected);
+        } else if moved || !was.exists || history.passing.is_some() {
             let Some(copy) = copy_at(
                 &self.project,
                 &self.reg,
-                history.points[selected].key,
+                &history.points[selected],
                 Some((&history.project, history.since)),
             ) else {
                 return;
@@ -1258,10 +1628,10 @@ impl App {
         let history = self.shown_history()?;
         let room = 2.0f32.mul_add(-PAD, span(page).1);
         let steps = !arrows_beside_line(page);
-        let body = column![
-            self.top_row(page, history, room, steps),
-            Self::line_row(page, history),
-        ];
+        let body = column![Self::top_row(history, page, room, steps, true)]
+            .push(branch_rows::preview_line(page, history))
+            .push(Self::line_row(page, history))
+            .push(self.bottom_row(page, history));
         let (left, width) = span(page);
         if page.small() {
             let sheet = icara::shield(
@@ -1303,23 +1673,26 @@ impl App {
     ) -> Option<iced::Element<'_, Message>> {
         let history = self.shown_history()?;
         let room = 2.0f32.mul_add(-PAD, page.window.width) - sheet;
+        let top = column![Self::top_row(history, page, room, true, false)]
+            .push(branch_rows::preview_line(page, history));
         Some(icara::shield(
-            container(self.top_row(page, history, room, true))
+            container(top)
                 .padding(padding(page))
                 .width(Fill)
                 .style(icara::theme::panel_style),
         ))
     }
 
-    /// What the selected change did with its time and number, the legend and the buttons, in a
+    /// What the selected change did with its time and number and the buttons, in a
     /// row `room` px wide. The arrows are left out where they stand beside the line.
-    fn top_row<'a>(
-        &'a self,
+    /// On Phone held sideways the `whole` timeline has the branch buttons here.
+    fn top_row(
+        history: &HistoryMode,
         page: Page,
-        history: &'a HistoryMode,
         room: f32,
         steps: bool,
-    ) -> iced::Element<'a, Message> {
+        whole: bool,
+    ) -> iced::Element<'_, Message> {
         let point = &history.points[history.selected];
         let mut place = vec![history.when(history.selected)];
         if history.selected != history.present() {
@@ -1329,11 +1702,14 @@ impl App {
             }
             place.push(format!(
                 "Change {} of {}",
-                history.selected + 1,
+                history.place() + 1,
                 history.changes()
             ));
-        } else if history.separate_present() {
+        } else if history.separate_present() && history.changes() > 0 {
             place.push("Includes later changes of other documents".into());
+        }
+        if sideways(page) {
+            place.extend(branch_rows::preview_text(history));
         }
         let steps_room = if steps {
             2.0f32.mul_add(icara::ICON_PILL_WIDTH, STEP_GAP) + TOP_GAP
@@ -1341,13 +1717,18 @@ impl App {
             0.0
         };
         let room = (room - LEAVE - TOP_GAP - steps_room).max(40.0);
-        let (legend, room) = if page.class == SizeClass::Phone {
-            (None, room)
-        } else {
-            self.legend(history, room)
-        };
+        let buttons = (sideways(page) && whole).then(|| {
+            let (buttons, width) = branch_rows::branch_buttons(history, f32::INFINITY);
+            let width = width.min(room - WORDS_LEAST).max(0.0);
+            (container(buttons).max_width(width), width + TOP_GAP)
+        });
+        let room = room - buttons.as_ref().map_or(0.0, |(_, width)| *width);
+        let label = history.preview().map_or_else(
+            || point.words.label.clone(),
+            |row| format!("{} · {}", row.name, point.words.label),
+        );
         let words = column![
-            icara::ellipsized_heading(point.words.label.clone(), TEXT_HEADING, room),
+            icara::ellipsized_heading(label, TEXT_HEADING, room),
             icara::ellipsized(place.join(" · "), TEXT_SMALL, room),
         ]
         .width(Fill);
@@ -1355,7 +1736,7 @@ impl App {
             row![step_button(history, false), step_button(history, true)].spacing(STEP_GAP)
         });
         row![words]
-            .push(legend)
+            .push(buttons.map(|(buttons, _)| buttons))
             .push(steps)
             .push(leave_button(history))
             .spacing(TOP_GAP)
@@ -1364,62 +1745,50 @@ impl App {
             .into()
     }
 
-    /// The line with its marks, between the arrows where they stand beside it.
+    /// The line with its marks, or the rows of every branch with their names, between the arrows
+    /// where they stand beside it.
     fn line_row(page: Page, history: &HistoryMode) -> iced::Element<'_, Message> {
+        let marks: Vec<_> = history.rows.iter().map(|row| &row.marks).collect();
         let line = timeline::Line {
             dots: &history.dots,
+            rows: marks,
             selected: history.selected,
             scale: history.scale,
+            scrolls: page.branches.scrolls(page),
             dates: !sideways(page),
             today: Local::now(),
         };
+        let line_y = line.line_y();
         let arrow = |next| {
             let height = icara::density::TOUCH_TARGET;
             container(step_button(history, next)).padding(iced::Padding {
-                top: line.line_y() - height / 2.0,
+                top: line_y - height / 2.0,
                 ..iced::Padding::ZERO
             })
         };
         let arrows = arrows_beside_line(page).then(|| (arrow(false), arrow(true)));
+        let dates = line.dates_below();
         let line = line.view(|event| Message::History(HistoryMessage::Timeline(event)));
+        let names = page.branches.names_width(page);
+        let line = if names > 0.0 {
+            row![branch_rows::names(history, names, line_y), line].into()
+        } else {
+            line
+        };
+        let line: iced::Element<'_, Message> = if page.branches.scrolls(page) {
+            let below = dates.map(|dates| row![space().width(names), dates]);
+            let rows = container(branch_rows::scrolled(line)).height(Fill);
+            column![rows].push(below).into()
+        } else {
+            line
+        };
+        let line = container(line)
+            .width(Fill)
+            .height(page.branches.line_height(page));
         match arrows {
             Some((back, on)) => row![back, line, on].spacing(STEP_GAP).into(),
-            None => line,
+            None => line.into(),
         }
-    }
-
-    /// The marks named: a black dot with the document's name, a grey one "Used parts", and what
-    /// they leave the description of its `room` px. `None` where that is too little.
-    fn legend<'a>(
-        &self,
-        history: &HistoryMode,
-        room: f32,
-    ) -> (Option<iced::Element<'a, Message>>, f32) {
-        const GAP: f32 = 4.0;
-        const BETWEEN: f32 = 16.0;
-        let used = history
-            .points
-            .iter()
-            .any(|point| point.kind == timeline::Kind::Used);
-        let entry = |glyph: &'static str, label: &str, color| {
-            let label = icara::cut_to_width(label, TEXT_SMALL, LEGEND_NAME);
-            let width = [glyph, &label].map(|part| icara::text_width(part, TEXT_SMALL));
-            let entry = row![
-                text(glyph).size(TEXT_SMALL).color(color),
-                text(label).size(TEXT_SMALL).color(DIMMED_INK),
-            ]
-            .spacing(GAP);
-            (entry, width[0] + GAP + width[1])
-        };
-        let (own, own_width) = entry("●", &self.document_name(), INK);
-        let used = used.then(|| entry("○", "Used parts", DIMMED_INK));
-        let used_width = used.as_ref().map_or(0.0, |(_, width)| BETWEEN + width);
-        let left = room - own_width - used_width - TOP_GAP;
-        if left < WORDS_LEAST {
-            return (None, room);
-        }
-        let legend = row![own].push(used.map(|(used, _)| used)).spacing(BETWEEN);
-        (Some(legend.into()), left)
     }
 
     /// The tag naming the point on screen at the top left of the view.
@@ -1539,6 +1908,33 @@ impl App {
                 let point = arg.parse::<usize>().ok()?.checked_sub(1)?;
                 HistoryMessage::Timeline(timeline::Event::Drag(point))
             }
+            "allbranches" => HistoryMessage::AllBranches,
+            "branchpick" => HistoryMessage::Branch(self.debug_branch(arg)?),
+            "branchmenu" => {
+                let page = self.page();
+                let buttons = page.window.height - padding(page).bottom;
+                let at = iced::Point::new(span(page).0 + PAD, buttons);
+                return Some(Message::OpenMenu(crate::tabs::ShellMenu::Branches, at));
+            }
+            "branchfromhere" => return Some(Message::BranchDialog(DialogMessage::New)),
+            "switchproject" => {
+                let branch = self.shown_history()?.preview()?.branch;
+                return Some(Message::BranchDialog(DialogMessage::Switch(branch)));
+            }
+            "branchrename" => {
+                let branch = self.debug_branch(arg)?;
+                return Some(Message::BranchDialog(DialogMessage::Rename(branch)));
+            }
+            "branchdelete" => {
+                let branch = self.debug_branch(arg)?;
+                return Some(Message::BranchDialog(DialogMessage::Delete(branch)));
+            }
+            "branchname" => {
+                let name = arg.replace('_', " ");
+                return Some(Message::BranchDialog(DialogMessage::Name(name)));
+            }
+            "branchaccept" => return Some(Message::BranchDialog(DialogMessage::Accept)),
+            "branchcancel" => return Some(Message::BranchDialog(DialogMessage::Cancel)),
             "historyrest" => HistoryMessage::Timeline(timeline::Event::Rest),
             "historyzoom" => {
                 let history = self.shown_history()?;
@@ -1551,6 +1947,14 @@ impl App {
             _ => return None,
         };
         Some(Message::History(message))
+    }
+
+    /// The branch the timeline can show named `name`, `_` standing for a space.
+    fn debug_branch(&self, name: &str) -> Option<BranchId> {
+        let name = name.replace('_', " ");
+        let branches = self.shown_history()?.branches();
+        let named = |branch: &&project::Branch| branch.name.eq_ignore_ascii_case(&name);
+        branches.iter().find(named).map(|branch| branch.id)
     }
 
     /// How many marks of the tab on screen in History still lack their words.
@@ -1569,13 +1973,19 @@ impl App {
             if point == history.present() {
                 "present".to_owned()
             } else {
-                format!("change {} of {}", point + 1, history.changes())
+                let line = &history.rows[history.points[point].row].marks.line;
+                let place = line.iter().position(|index| *index == point);
+                format!(
+                    "change {} of {}",
+                    place.unwrap_or(point) + 1,
+                    history.changes()
+                )
             }
         };
         let names = self.active_doc.and_then(|index| Names::new(self, index));
         let mut last = LastView::default();
         let mut label = |point: usize| {
-            let point = &history.points[point.min(history.changes() - 1)];
+            let point = &history.points[history.change_at(point)];
             let words = names
                 .as_ref()
                 .filter(|_| point.pending)
@@ -1618,6 +2028,21 @@ impl App {
                 label(index),
             )
         }));
+        if history.branches.len() > 1 {
+            lines.push(format!(
+                "debug dump history: branch {}, the project on {}, {}",
+                history.row().name,
+                history.branch_name(history.open),
+                if history.lines.all {
+                    "all branches"
+                } else {
+                    "one line"
+                },
+            ));
+        }
+        if let Some(text) = self.absent_text() {
+            lines.push(format!("debug dump history: {text}"));
+        }
         let kept = self.model_cache.copies().held();
         lines.push(format!(
             "debug dump history: keeps {} models of points visited, about {} kB",

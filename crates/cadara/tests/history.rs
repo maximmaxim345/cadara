@@ -869,7 +869,7 @@ fn the_button_that_leaves_history_leads_back_only_from_an_earlier_point() {
 }
 
 #[test]
-fn the_legend_stands_in_the_top_row_where_it_has_room() {
+fn the_legend_stands_at_the_right_under_the_line() {
     let _serial = serial();
     let mut shell = part_with_a_draft();
     shell.resize(1280.0, 800.0);
@@ -882,13 +882,11 @@ fn the_legend_stands_in_the_top_row_where_it_has_room() {
     shell.msg("tab:2");
     shell.msg("history");
     let legend = shell.text_bounds("Used parts").expect("the legend");
-    let leave = leave_button(&shell);
+    let start = shell.text_bounds("Branch from here").expect("the button");
     assert!(
-        (legend.center_y() - leave.center_y()).abs() < 2.0 && legend.x < leave.x,
-        "{legend:?} {leave:?}"
+        (legend.center_y() - start.center_y()).abs() < 2.0 && legend.x > start.x,
+        "{legend:?} {start:?}"
     );
-    shell.resize(610.0, 900.0);
-    assert!(!shell.shows_text("Used parts"), "the description needs it");
     shell.resize(390.0, 844.0);
     assert!(!shell.shows_text("Used parts"), "on Phone");
 }

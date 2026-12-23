@@ -237,7 +237,8 @@ impl App {
         entries: Vec<icara::MenuItem<Message>>,
     ) -> Vec<icara::MenuItem<Message>> {
         let inline = self.tab().and_then(|tab| self.inline_of(tab)).is_some();
-        let export = self.shown_workspace().and_then(|(workspace, show)| {
+        let present = self.shown_workspace().filter(|_| !self.view_absent());
+        let export = present.and_then(|(workspace, show)| {
             let history = workspace.history(show);
             history.export.map(|export| (export, history.export_tip))
         });

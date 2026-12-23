@@ -1,11 +1,12 @@
 //! The line of the History timeline: one mark per change, a break where work paused, the
-//! selected point in blue, dates under it, zoomed and scrolled sideways.
+//! selected point in blue, dates under it, zoomed and scrolled sideways. With every branch shown
+//! each has a row of its own, all on one scale.
 
 use super::local_time::Local;
 use icara::theme::{ACCENT, DIMMED_INK, INK, OUTLINE, PANEL, SEPARATOR, TEXT_CAPTION, TEXT_SMALL};
 use iced::time::{Duration, Instant};
 use iced::widget::canvas::{self, Frame, Geometry, Path, Stroke};
-use iced::{mouse, touch, window, Point, Rectangle, Renderer, Size, Theme};
+use iced::{mouse, touch, window, Color, Point, Rectangle, Renderer, Size, Theme};
 
 /// Height of the line with its tip row above and dates below.
 pub const HEIGHT: f32 = 64.0;
@@ -18,6 +19,16 @@ const LINE_Y: f32 = 34.0;
 /// Where names and tips start, below a gap that sets them off from the description.
 const NAMES_Y: f32 = 6.0;
 const DOT: f32 = 9.0;
+/// Height of the row of each branch.
+pub const ROW: f32 = 30.0;
+/// Radius of the curve a branch leaves its parent's row or a merge joins one with.
+const BEND: f32 = 9.0;
+/// Room under the last row while the dates stand apart below rows that scroll.
+const UNDER: f32 = ROW / 2.0;
+/// Height of the dates below rows that scroll.
+pub const DATES: f32 = HEIGHT - LINE_Y - UNDER;
+/// How far the dates run below the last row.
+const DATES_BELOW: f32 = 13.0;
 const SELECTED_DOT: f32 = 12.0;
 /// Below this spacing marks draw as narrow lines.
 const CROWDED: f32 = 12.0;
@@ -49,6 +60,10 @@ pub enum Kind {
     Own,
     /// A change of a part or assembly the document used, hollow grey.
     Used,
+    /// A merge that changed the document, black, or what it used, grey.
+    Merge { used: bool },
+    /// The branch starts here.
+    Fork,
     /// `Present` after the newest mark.
     Present,
 }
@@ -69,6 +84,29 @@ pub struct Dot {
     pub new_day: bool,
     /// Its name is still to be looked up, see [`Event::Hover`].
     pub pending: bool,
+    /// The row of [`Line::rows`] it sits on.
+    pub row: usize,
+    /// The last mark a merge took of its source where that shows.
+    pub joins: Option<usize>,
+}
+
+/// The marks of one branch.
+#[derive(Debug, Clone, Default)]
+pub struct Row {
+    /// The branch's line: the marks of the branches it came from, then its own.
+    pub line: Vec<usize>,
+    /// The mark of another row it started from.
+    pub from: Option<usize>,
+}
+
+impl Row {
+    /// Its own marks, those on its row.
+    fn own<'a>(&'a self, dots: &'a [Dot], row: usize) -> impl Iterator<Item = usize> + 'a {
+        self.line
+            .iter()
+            .copied()
+            .filter(move |index| dots[*index].row == row)
+    }
 }
 
 impl Dot {
@@ -228,8 +266,12 @@ pub enum Event {
 /// The line as drawn, with its dots, the selected one and how it is scaled.
 pub struct Line<'a> {
     pub dots: &'a [Dot],
+    /// The rows of the marks, one unless every branch shows.
+    pub rows: Vec<&'a Row>,
     pub selected: usize,
     pub scale: Scale,
+    /// The rows are taller than the timeline, which scrolls them by the wheel above the dates.
+    pub scrolls: bool,
     /// Shows the dates and names, on Phone held sideways the marks alone.
     pub dates: bool,
     pub today: Local,
@@ -252,20 +294,65 @@ pub struct State {
 
 impl<'a> Line<'a> {
     pub fn view<M: 'a>(self, on: impl Fn(Event) -> M + 'a) -> iced::Element<'a, M> {
-        let height = if self.dates { HEIGHT } else { LOW_HEIGHT };
+        let apart = if self.dates_apart() { DATES } else { 0.0 };
+        let height = height(self.rows.len(), self.dates) - apart;
         canvas::Canvas::new(Program { line: self, on })
             .width(iced::Length::Fill)
             .height(height)
             .into()
     }
+
+    /// The dates that stand below rows that scroll, `None` where the line itself shows them.
+    pub fn dates_below<M: 'a>(&self) -> Option<iced::Element<'a, M>> {
+        let dates = self.dates_apart().then_some(Dates {
+            dots: self.dots,
+            scale: self.scale,
+            today: self.today,
+        })?;
+        let dates = canvas::Canvas::new(dates).width(iced::Length::Fill);
+        Some(dates.height(DATES).into())
+    }
+
+    const fn dates_apart(&self) -> bool {
+        self.dates && self.scrolls
+    }
 }
 
 impl Line<'_> {
-    /// The mark the pointer at `x` across the line rests on.
-    fn hovered(&self, scale: Scale, x: f32) -> Option<usize> {
-        let index = scale.nearest(x, self.dots);
-        let near = scale.spacing(self.dots).max(DOT) / 2.0;
-        ((scale.x(index, self.dots) - x).abs() <= near).then_some(index)
+    /// The mark nearest to `at`, on the row there where every branch shows.
+    fn nearest(&self, scale: Scale, at: Point) -> usize {
+        if self.rows.len() < 2 {
+            return scale.nearest(at.x, self.dots);
+        }
+        #[allow(clippy::cast_precision_loss, reason = "row counts are small")]
+        let away = |row: usize| (self.row_y(row) - at.y).abs();
+        let off = |index: usize| (scale.x(index, self.dots) - at.x).abs();
+        (0..self.rows.len())
+            .filter(|row| self.rows[*row].own(self.dots, *row).next().is_some())
+            .min_by(|a, b| away(*a).total_cmp(&away(*b)))
+            .and_then(|row| {
+                self.rows[row]
+                    .own(self.dots, row)
+                    .min_by(|a, b| off(*a).total_cmp(&off(*b)))
+            })
+            .unwrap_or(self.selected)
+    }
+
+    /// The mark the pointer `at` a place on the timeline rests on.
+    fn hovered(&self, scale: Scale, at: Point) -> Option<usize> {
+        let index = self.nearest(scale, at);
+        let near = if self.rows.len() < 2 {
+            scale.spacing(self.dots).max(DOT) / 2.0
+        } else {
+            DOT
+        };
+        ((scale.x(index, self.dots) - at.x).abs() <= near).then_some(index)
+    }
+
+    /// Where `row` runs, from the top.
+    #[allow(clippy::cast_precision_loss, reason = "row counts are small")]
+    const fn row_y(&self, row: usize) -> f32 {
+        (row as f32).mul_add(ROW, self.line_y())
     }
 
     /// The mark a drag held `x` across the line in `bounds` moves on to, `None` inside it.
@@ -281,10 +368,12 @@ impl Line<'_> {
         )]
         // The window has as much room right of the line as left of it.
         let marks = 1 + (over / PAST_END_FASTER.min(bounds.x / 2.0).max(1.0)) as usize;
+        let line = &self.rows[self.dots[self.selected].row].line;
+        let at = line.iter().position(|index| *index == self.selected)?;
         Some(if x < 0.0 {
-            self.selected.saturating_sub(marks)
+            line[at.saturating_sub(marks)]
         } else {
-            (self.selected + marks).min(self.dots.len().saturating_sub(1))
+            line[(at + marks).min(line.len() - 1)]
         })
     }
 
@@ -298,6 +387,13 @@ impl Line<'_> {
     }
 }
 
+/// Height of a timeline of `rows` branches, with its dates or on Phone held sideways without.
+#[allow(clippy::cast_precision_loss, reason = "row counts are small")]
+pub const fn height(rows: usize, dates: bool) -> f32 {
+    let line = if dates { HEIGHT } else { LOW_HEIGHT };
+    (rows.saturating_sub(1) as f32).mul_add(ROW, line)
+}
+
 struct Program<'a, F> {
     line: Line<'a>,
     on: F,
@@ -308,9 +404,9 @@ impl<M, F: Fn(Event) -> M> Program<'_, F> {
         canvas::Action::publish((self.on)(event)).and_capture()
     }
 
-    fn drag(&self, scale: Scale, x: f32) -> canvas::Action<M> {
-        let mark = scale.nearest(x.clamp(0.0, scale.width), self.line.dots);
-        self.publish(Event::Drag(mark))
+    fn drag(&self, scale: Scale, at: Point) -> canvas::Action<M> {
+        let at = Point::new(at.x.clamp(0.0, scale.width), at.y);
+        self.publish(Event::Drag(self.line.nearest(scale, at)))
     }
 
     fn scroll(&self, scale: Scale, by: f32) -> canvas::Action<M> {
@@ -343,7 +439,7 @@ impl<M, F: Fn(Event) -> M> Program<'_, F> {
                 let one = state.fingers.len() == 1;
                 state.drag = one.then_some(position.x - bounds.x);
                 if one {
-                    return Some(self.drag(scale, position.x - bounds.x));
+                    return Some(self.drag(scale, within(*position, bounds)));
                 }
                 Some(canvas::Action::capture())
             }
@@ -353,7 +449,7 @@ impl<M, F: Fn(Event) -> M> Program<'_, F> {
                 finger.1 = *position;
                 if state.fingers.len() == 1 {
                     state.drag = Some(position.x - bounds.x);
-                    return Some(self.drag(scale, position.x - bounds.x));
+                    return Some(self.drag(scale, within(*position, bounds)));
                 }
                 let (mid_before, spread_before) = before?;
                 let (mid, spread) = midpoint_and_spread(&state.fingers)?;
@@ -421,16 +517,16 @@ impl<M, F: Fn(Event) -> M> canvas::Program<M> for Program<'_, F> {
                 let at = cursor.position_in(bounds)?;
                 state.pressed = true;
                 state.drag = Some(at.x);
-                Some(self.drag(scale, at.x))
+                Some(self.drag(scale, at))
             }
             iced::Event::Mouse(mouse::Event::CursorMoved { .. }) => {
                 if state.pressed {
                     let at = cursor.position_from(bounds.position())?;
                     state.drag = Some(at.x);
-                    return Some(self.drag(scale, at.x));
+                    return Some(self.drag(scale, at));
                 }
                 let at = cursor.position_in(bounds)?;
-                let hovered = self.line.hovered(scale, at.x);
+                let hovered = self.line.hovered(scale, at);
                 if std::mem::replace(&mut state.hovered, hovered) != hovered {
                     if let Some(index) = hovered.filter(|index| dots[*index].pending) {
                         return Some(canvas::Action::publish((self.on)(Event::Hover(index))));
@@ -451,6 +547,8 @@ impl<M, F: Fn(Event) -> M> canvas::Program<M> for Program<'_, F> {
                 };
                 if workspace_kit::modifiers::primary_held(state.modifiers) {
                     Some(self.zoom(scale, (y / 200.0).exp(), at.x))
+                } else if self.line.scrolls && y.abs() > x.abs() {
+                    None
                 } else {
                     let along = if x.abs() > y.abs() { x } else { y };
                     Some(self.scroll(scale, -along))
@@ -480,21 +578,25 @@ impl<M, F: Fn(Event) -> M> canvas::Program<M> for Program<'_, F> {
             ..line.scale
         }
         .clamped(dots);
-        let y = line.line_y();
         let x = |index| scale.x(index, dots);
         let spacing = scale.spacing(dots);
+        let one = line.rows.len() < 2;
         let hovered = cursor
             .position_in(bounds)
             .filter(|_| !state.pressed && state.fingers.is_empty())
-            .and_then(|at| line.hovered(scale, at.x));
-        draw_line(&mut frame, line, scale, bounds.width);
+            .and_then(|at| line.hovered(scale, at));
+        if one {
+            draw_line(&mut frame, line, scale, bounds.width);
+        } else {
+            draw_rows(&mut frame, line, scale, bounds.width);
+        }
         for (index, dot) in dots.iter().enumerate() {
             let at = x(index);
             if at > -DOT && at < bounds.width + DOT {
                 draw_mark(
                     &mut frame,
                     dot.kind,
-                    Point::new(at, y),
+                    Point::new(at, line.row_y(dot.row)),
                     spacing < CROWDED,
                     hovered == Some(index),
                 );
@@ -502,6 +604,7 @@ impl<M, F: Fn(Event) -> M> canvas::Program<M> for Program<'_, F> {
         }
         let selected = x(line.selected);
         if selected > -DOT && selected < bounds.width + DOT {
+            let y = line.row_y(dots[line.selected].row);
             let at = Point::new(selected, y);
             // Sets the dot off from the marks beside it.
             frame.fill(&Path::circle(at, SELECTED_DOT / 2.0 + 2.0), PANEL);
@@ -512,15 +615,19 @@ impl<M, F: Fn(Event) -> M> canvas::Program<M> for Program<'_, F> {
             );
             frame.fill(&Path::circle(at, SELECTED_DOT / 2.0), ACCENT);
         }
-        if line.dates {
-            draw_labels(&mut frame, line, scale, bounds.width);
-            if spacing >= NAMED {
+        if line.dates && !line.dates_apart() {
+            let y = line.row_y(line.rows.len().saturating_sub(1)) + DATES_BELOW;
+            draw_labels(&mut frame, dots, scale, bounds.width, y, one, line.today);
+            if one && spacing >= NAMED {
                 draw_names(&mut frame, line, scale, bounds.width);
             }
         }
         if let Some(index) = hovered {
             let above = if line.dates { NAMES_Y } else { 0.0 };
-            let at = Point::new(x(index), above);
+            let at = Point::new(
+                x(index),
+                line.row_y(dots[index].row) - line.line_y() + above,
+            );
             draw_tip(&mut frame, &dots[index].tip(), at, bounds.width);
         }
         vec![frame.into_geometry()]
@@ -538,6 +645,50 @@ impl<M, F: Fn(Event) -> M> canvas::Program<M> for Program<'_, F> {
             mouse::Interaction::default()
         }
     }
+}
+
+/// The dates of the marks alone, below the rows of the branches.
+struct Dates<'a> {
+    dots: &'a [Dot],
+    scale: Scale,
+    today: Local,
+}
+
+impl<M> canvas::Program<M> for Dates<'_> {
+    type State = ();
+
+    fn draw(
+        &self,
+        (): &(),
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let scale = Scale {
+            width: bounds.width,
+            ..self.scale
+        }
+        .clamped(self.dots);
+        if !self.dots.is_empty() {
+            draw_labels(
+                &mut frame,
+                self.dots,
+                scale,
+                bounds.width,
+                0.0,
+                false,
+                self.today,
+            );
+        }
+        vec![frame.into_geometry()]
+    }
+}
+
+/// `at` from the top left of `bounds`.
+fn within(at: Point, bounds: Rectangle) -> Point {
+    Point::new(at.x - bounds.x, at.y - bounds.y)
 }
 
 /// The midpoint of two or more fingers and how far apart the first two are.
@@ -583,10 +734,103 @@ fn draw_line(frame: &mut Frame, line: &Line<'_>, scale: Scale, width: f32) {
     run(from, scale.x(line.dots.len() - 1, line.dots));
 }
 
+/// The row of each branch and the curves its start and its merges join it to others with, ink on
+/// the line up to the selected mark.
+fn draw_rows(frame: &mut Frame, line: &Line<'_>, scale: Scale, width: f32) {
+    let dots = line.dots;
+    let place = |index: usize| Point::new(scale.x(index, dots), line.row_y(dots[index].row));
+    let mut shown = vec![false; dots.len()];
+    for index in &line.rows[dots[line.selected].row].line {
+        shown[*index] = true;
+        if *index == line.selected {
+            break;
+        }
+    }
+    let ink = |from: usize, to: usize| {
+        if shown[from] && shown[to] {
+            INK
+        } else {
+            SEPARATOR
+        }
+    };
+    let in_view = |from: Point, to: Point| from.x.max(to.x) >= 0.0 && from.x.min(to.x) <= width;
+    let mut paths = Vec::new();
+    for (row, branch) in line.rows.iter().enumerate() {
+        let mut own = branch.own(dots, row);
+        let Some(first) = own.next() else {
+            continue;
+        };
+        if let Some(from) = branch.from {
+            let (start, end) = (place(from), place(first));
+            if in_view(start, end) {
+                paths.push((bend(start, end, true), ink(from, first)));
+            }
+        }
+        let mut join = |index: usize| {
+            let Some(from) = dots[index].joins.map(place) else {
+                return;
+            };
+            let to = place(index);
+            if in_view(from, to) {
+                paths.push((bend(from, to, false), SEPARATOR));
+            }
+        };
+        join(first);
+        // Neighbors of one color make one stroke.
+        let mut runs: Vec<(usize, usize, Color)> = Vec::new();
+        let mut last = first;
+        for index in own {
+            join(index);
+            let color = ink(last, index);
+            match runs.last_mut() {
+                Some((_, to, of)) if *of == color => *to = index,
+                _ => runs.push((last, index, color)),
+            }
+            last = index;
+        }
+        for (from, to, color) in runs {
+            let (from, to) = (place(from), place(to));
+            if in_view(from, to) {
+                paths.push((Path::line(from, to), color));
+            }
+        }
+    }
+    // Ink runs over the grey it crosses.
+    paths.sort_by_key(|(_, color)| *color == INK);
+    frame.with_clip(
+        Rectangle::new(Point::ORIGIN, Size::new(width, frame.height())),
+        |frame| {
+            for (path, color) in paths {
+                let stroke = Stroke::default().with_color(color).with_width(2.0);
+                frame.stroke(&path, stroke);
+            }
+        },
+    );
+}
+
+/// From one row to another: down or up at `from` and on to `to` where `leaves`, else along the row
+/// of `from` and down or up at `to`.
+fn bend(from: Point, to: Point, leaves: bool) -> Path {
+    let corner = if leaves {
+        Point::new(from.x, to.y)
+    } else {
+        Point::new(to.x, from.y)
+    };
+    let radius = BEND.min((to.x - from.x).abs()).min((to.y - from.y).abs());
+    Path::new(|path| {
+        path.move_to(from);
+        path.arc_to(corner, to, radius);
+        path.line_to(to);
+    })
+}
+
 /// One mark at `at`, larger while the pointer rests on it.
 fn draw_mark(frame: &mut Frame, kind: Kind, at: Point, crowded: bool, hovered: bool) {
     let grown = if hovered { 1.5 } else { 0.0 };
-    let color = if kind == Kind::Own { INK } else { DIMMED_INK };
+    let color = match kind {
+        Kind::Used | Kind::Merge { used: true } => DIMMED_INK,
+        _ => INK,
+    };
     let mut bar = |half: f32, color| {
         frame.fill_rectangle(
             Point::new(at.x - 1.0, at.y - half),
@@ -598,6 +842,25 @@ fn draw_mark(frame: &mut Frame, kind: Kind, at: Point, crowded: bool, hovered: b
         Kind::Present => bar(7.0 + grown, INK),
         _ if crowded => bar(2.0f32.mul_add(grown, 8.0), color),
         Kind::Own => frame.fill(&Path::circle(at, DOT / 2.0 + grown), INK),
+        Kind::Merge { .. } => {
+            let half = DOT / 2.0 - 0.5 + grown;
+            frame.fill_rectangle(
+                Point::new(at.x - half, at.y - half),
+                Size::new(2.0 * half, 2.0 * half),
+                color,
+            );
+        }
+        Kind::Fork => {
+            let half = DOT / 2.0 + 1.0 + grown;
+            let diamond = Path::new(|path| {
+                path.move_to(Point::new(at.x, at.y - half));
+                path.line_to(Point::new(at.x + half, at.y));
+                path.line_to(Point::new(at.x, at.y + half));
+                path.line_to(Point::new(at.x - half, at.y));
+                path.close();
+            });
+            frame.fill(&diamond, INK);
+        }
         Kind::Used => {
             let ring = Path::circle(at, DOT / 2.0 - 1.0 + grown);
             frame.fill(&ring, PANEL);
@@ -610,21 +873,32 @@ fn draw_mark(frame: &mut Frame, kind: Kind, at: Point, crowded: bool, hovered: b
 }
 
 /// The dates under the line, the clock where work went on after a pause and at each mark once
-/// they are far enough apart, and `Present` at the right end.
-fn draw_labels(frame: &mut Frame, line: &Line<'_>, scale: Scale, width: f32) {
-    let dots = line.dots;
+/// they are far enough apart, `y` down, and `Present` at the right end of `one` line.
+fn draw_labels(
+    frame: &mut Frame,
+    dots: &[Dot],
+    scale: Scale,
+    width: f32,
+    y: f32,
+    one: bool,
+    today: Local,
+) {
     let last = dots.len() - 1;
     let spacing = scale.spacing(dots);
-    let y = LINE_Y + 13.0;
     let present = scale.x(last, dots);
     let present_right = (present + icara::text_width("Present", TEXT_SMALL) / 2.0).min(width);
     let present_left = present_right - icara::text_width("Present", TEXT_SMALL);
-    let shown = present <= width + 1.0;
+    // With every branch shown each has a present of its own.
+    let shown = one && present <= width + 1.0;
     let end = if shown { present_left } else { width };
     let mut last_end = f32::NEG_INFINITY;
     let mut last_label = String::new();
     let mut paused = 0;
-    for (index, dot) in dots.iter().enumerate().take(last) {
+    for (index, dot) in dots
+        .iter()
+        .enumerate()
+        .take(if one { last } else { last + 1 })
+    {
         let resumed = dot.pauses > paused;
         paused = dot.pauses;
         let at = scale.x(index, dots) - DOT / 2.0;
@@ -635,7 +909,7 @@ fn draw_labels(frame: &mut Frame, line: &Line<'_>, scale: Scale, width: f32) {
             continue;
         };
         let label = if dot.new_day {
-            time.day(line.today)
+            time.day(today)
         } else if resumed || spacing >= CLOCKED {
             time.clock()
         } else {

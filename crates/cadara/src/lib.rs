@@ -6,6 +6,7 @@
 use iced::{time, Subscription};
 use std::sync::Arc;
 
+mod branch_dialog;
 mod branch_switch;
 mod build_notice;
 mod builds;
@@ -137,6 +138,10 @@ struct App {
     dialog_hidden: Option<u64>,
     gallery: Option<layout::Gallery>,
     tool_search: Option<tool_search::ToolSearch>,
+    /// What History asks before it starts, renames, switches to or deletes a branch.
+    branch_dialog: Option<branch_dialog::BranchDialog>,
+    /// The branch row History scrolled into view last.
+    shown_row: Option<history_mode::ShownRow>,
     /// File-driven UI automation, `None` outside debug sessions.
     #[cfg(debug_driver)]
     debug: Option<debug_driver::DebugDriver>,
@@ -249,6 +254,7 @@ enum Message {
     Undo,
     Redo,
     Branch(branch_switch::BranchMessage),
+    BranchDialog(branch_dialog::DialogMessage),
     #[cfg(debug_driver)]
     DebugWriteShot(iced::window::Screenshot, String, shots::Info),
 }
@@ -329,6 +335,8 @@ impl App {
             dialog_hidden: None,
             gallery: None,
             tool_search: None,
+            branch_dialog: None,
+            shown_row: None,
             #[cfg(debug_driver)]
             debug: debug_driver::DebugDriver::from_env(),
         };
@@ -379,6 +387,7 @@ impl App {
         #[cfg(debug_driver)]
         viewport::frame_timing::note_view(|| self.debug_timed_document());
         self.drop_stale_tool_search();
+        self.drop_stale_branch_dialog();
         #[cfg(target_arch = "wasm32")]
         web::forward_arrows(self.tool_search.is_some());
         iced::Task::batch([task, self.refresh()])
@@ -503,6 +512,7 @@ impl App {
             }
             Message::File(message) => self.update_files(&message),
             Message::Branch(message) => self.update_branches(&message),
+            Message::BranchDialog(message) => return self.update_branch_dialog(message),
             Message::Thumbnails(event) => self.update_thumbnails(event),
             Message::Undo | Message::Redo => {
                 self.route_undo_redo(matches!(message, Message::Undo));

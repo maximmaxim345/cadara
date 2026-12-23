@@ -83,6 +83,8 @@ pub enum ShellMenu {
     Toolbar(icara::Dropdown),
     /// The variants of the tool at this index of the tool strip.
     Strip(usize),
+    /// The branches of the project, in History.
+    Branches,
 }
 
 impl Tab {

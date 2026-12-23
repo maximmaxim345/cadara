@@ -203,10 +203,14 @@ proposal: where the text below depends on one, it names the open point.
 - Under the line, the dates ("Today", "Yesterday", "Tue 15 Dec", in another
   year "15 Dec 2025"), the time where work went on after a pause and at each
   mark as the user zooms in, and `Present` at the last mark.
-- At the right of the top row, before the buttons, a legend names the marks:
-  a black dot with the document's name, cut short past 120 px, and a grey
-  dot "Used parts" in a document that has grey marks. It hides where it would
-  leave the description less than 220 px, and on Phone (section 8).
+- Under the line, a row of buttons holds `Branch from here`, and once the
+  project has two branches the branch menu and `Switch project` before it
+  and `All branches` after it (`branches.md` section 2).
+- At the right end of that row a legend names the marks: a black dot with
+  the document's name, cut short past 120 px, and where the timeline has
+  them a grey dot "Used parts", a diamond "Branch start" and a square
+  "Merge". It hides where the buttons leave it too little room, and on
+  Phone (section 8).
 - A mouse pointer resting on a mark shows its description and time as a
   tip.
 
@@ -370,7 +374,8 @@ proposal: where the text below depends on one, it names the open point.
 - Handles are hidden: a picked face offers no extrude arrow, a selected
   part no move gizmo and no joint handles, and parts and joints take no
   drag, since nothing there can change.
-- Enter confirms nothing in History: what it confirms in the present (a
+- Enter confirms only the questions about a branch in History
+  (`branches.md` section 3): what else it confirms in the present (a
   dialog, a value field, a sketch tool, a delete) cannot be open there.
   Enter on a selected row of the Design tree would edit the step, so it
   shows the tip.

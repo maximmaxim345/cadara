@@ -205,6 +205,8 @@ pub struct Page {
     pub safe_area: iced::Padding,
     /// The tab on screen shows an earlier state in History.
     pub history: bool,
+    /// The branches its timeline shows.
+    pub branches: crate::history_mode::Shape,
 }
 
 impl Page {
@@ -394,6 +396,7 @@ impl App {
     /// The layout of the pages at the window's size.
     pub(crate) fn page(&self) -> Page {
         let window = self.window;
+        let history = self.shown_history();
         Page {
             class: SizeClass::of(window),
             landscape: window.width > window.height,
@@ -403,7 +406,8 @@ impl App {
             sheet_collapsed: self.sheet.collapsed,
             sheet_full: self.sheet.full,
             safe_area: self.safe_area,
-            history: self.shown_history().is_some(),
+            history: history.is_some(),
+            branches: history.map_or_else(Default::default, crate::history_mode::Shape::of),
         }
     }
 

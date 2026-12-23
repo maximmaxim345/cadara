@@ -323,6 +323,7 @@ impl WorkspaceHarness {
             sheet_full: false,
             safe_area: iced::Padding::ZERO,
             history: false,
+            branches: crate::history_mode::Shape::default(),
         }
         .layout();
         let shared = workspaces.shared(
@@ -1843,6 +1844,85 @@ impl ShellHarness {
         for event in crate::debug_driver::key_press(name, std::iter::empty()) {
             self.event(&event);
         }
+    }
+
+    /// Presses the key `name` while the text field `field` has the focus, which takes it first.
+    pub fn key_in_field(&mut self, field: &'static str, name: &str) {
+        let mut renderer = headless_renderer();
+        let mut messages = Vec::new();
+        let events = crate::debug_driver::key_press(name, std::iter::empty());
+        let statuses = {
+            let mut ui = iced_runtime::UserInterface::build(
+                self.app.view(),
+                self.app.window,
+                iced_runtime::user_interface::Cache::default(),
+                &mut renderer,
+            );
+            let mut focus = iced::advanced::widget::operation::focusable::focus::<()>(field.into());
+            ui.operate(&renderer, &mut focus);
+            let (_, statuses) = ui.update(
+                &events,
+                iced::mouse::Cursor::Unavailable,
+                &mut renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut messages,
+            );
+            statuses
+        };
+        let left = events.iter().zip(statuses);
+        messages.extend(left.filter_map(|(event, status)| crate::keys::app_event(event, status)));
+        for message in messages {
+            self.run(message);
+        }
+        self.frame();
+    }
+
+    /// How far the rows of the branches scroll to show that of the selected point, from their
+    /// first, `None` while they don't scroll.
+    pub fn branch_rows_scroll(&mut self) -> Option<f32> {
+        use iced::advanced::widget::{operation, Operation};
+        use iced::futures::{FutureExt, StreamExt};
+
+        #[derive(Default)]
+        struct Offset(Option<f32>);
+        impl Operation for Offset {
+            fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+                operate(self);
+            }
+
+            fn scrollable(
+                &mut self,
+                id: Option<&iced::widget::Id>,
+                _bounds: iced::Rectangle,
+                _content: iced::Rectangle,
+                translation: iced::Vector,
+                _state: &mut dyn operation::Scrollable,
+            ) {
+                if id == Some(&crate::history_mode::BRANCH_ROWS.into()) {
+                    self.0 = Some(translation.y);
+                }
+            }
+        }
+
+        self.app.shown_row = None;
+        let task = self.app.reveal_branch_row();
+        let mut renderer = headless_renderer();
+        let mut ui = iced_runtime::UserInterface::build(
+            self.app.view(),
+            self.app.window,
+            iced_runtime::user_interface::Cache::default(),
+            &mut renderer,
+        );
+        if let Some(mut stream) = iced_runtime::task::into_stream(task) {
+            while let Some(Some(action)) = stream.next().now_or_never() {
+                if let iced_runtime::Action::Widget(mut reveal) = action {
+                    ui.operate(&renderer, reveal.as_mut());
+                }
+            }
+        }
+        let mut offset = Offset::default();
+        ui.operate(&renderer, &mut offset);
+        offset.0
     }
 
     /// Presses the key `name` with Cmd on macOS and Ctrl elsewhere, as for `Ctrl/Cmd+Z`.

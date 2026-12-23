@@ -692,8 +692,8 @@ that branch into the open one, one step of the project's Undo
 (`docs/specs/branches.md`). Each tab that stays open keeps its camera.
 `msg branch:rename:<name>=<new>` renames a branch and
 `msg branch:delete:<name>` deletes one that isn't open, with the drafts
-kept on it. Names ignore case, two branches of one name take the first listed, and
-`_` types a space.
+kept on it. Names ignore case, two branches of one name take the first
+listed, and `_` types a space.
 `dump` logs the branches with their authors, the open one starred
 (`debug dump branches: Main by -, *Tall by Robin`, `-` for no display
 name).
@@ -1069,14 +1069,24 @@ zooms the timeline around the selected point, and `msg historytools`
 presses `Tools`, which opens the gallery with the tools History allows.
 The keys Left, Right, Home and End step too.
 
+`msg allbranches` presses `All branches` or `One line`, `msg branchmenu`
+opens the branch menu and `msg branchpick:<name>` picks a branch in it.
+`msg branchfromhere`, `msg branchrename:<name>`, `msg switchproject` (the
+previewed branch) and `msg branchdelete:<name>` open their dialogs, `msg
+branchname:<name>` types into the open one's name field, `_` for a space,
+and `msg branchaccept` and `msg branchcancel` press its buttons.
+
 `dump` logs the selected point with its description, time, log position
 and the view's tag (`debug dump history: selected change 3 of 11 "Sketch
 1" 20 Dec, 01:15 position 3 tag "Read only · 20 Dec, 01:15"`), the point
 whose model is on screen while another one builds (`debug dump history: on
 screen ...`), the log position of `Present` and whether it is a point of
-its own, the timeline's zoom and offset, and each mark with its kind (`Own`,
-`Used` or `Present`), log position and description (`debug dump history
-mark 2: Own position 2 "Renamed to Bracket"`). The last line counts the
+its own, the timeline's zoom and offset, and each mark with its kind (`Own`, `Used`,
+`Merge`, `Fork` or `Present`), log position and description (`debug dump history
+mark 2: Own position 2 "Renamed to Bracket"`). With two branches a line
+names the one shown (`debug dump history: branch Tall, the project on Main,
+one line`), and one says when the document doesn't exist at the point. The
+last line counts the
 models kept for the points visited in all projects (`debug dump history:
 keeps 3 models of points visited, about 120 kB`). In the present it logs no
 History lines.

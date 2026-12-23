@@ -30,7 +30,7 @@ impl App {
         self.poll_history();
         self.show_kept_view();
         self.sync_retained_images();
-        task.map(Message::Workspace)
+        iced::Task::batch([task.map(Message::Workspace), self.reveal_branch_row()])
     }
 
     /// Says once when the build of the tab on screen failed, so the view keeps the model from before.

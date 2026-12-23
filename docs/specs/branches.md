@@ -2,8 +2,9 @@
 
 Status: agreed (step 25 of the foundations plan). The owner agreed to the
 picks of the open points on 2026-12-23, and the sections below state them.
-Step 26 builds it in two parts: sections 1 to 4 and 8 to 10 first, then
-the merge review (sections 5 to 7). What is built so far is under "Today".
+Step 26 builds it in two parts: sections 1 to 4 and 8 to 10 are built,
+the merge review (sections 5 to 7) follows. What the parts left open looks
+like now is under "Today".
 
 Scope: branches of a project as History shows them, previewing a branch,
 switching the project to it, starting a branch from any point, merging one
@@ -62,9 +63,9 @@ keeps the source frozen while the review is open (section 5).
   and `branch:merge` take the first of them, and a rename (section 2)
   tells them apart.
 - Switching parks the session and the open drafts of the branch left and
-  resumes those of the branch opened (section 8). The app reaches it only
-  through the debug driver (section 10) until step 26 adds the branch
-  menu: every tab of the project is made again from the branch, a tab
+  resumes those of the branch opened (section 8). `Switch project` and
+  `Create and switch` in History reach it: every tab of the project is
+  made again from the branch, a tab
   whose data the branch lacks closes and comes back on switching back, and
   each tab keeps the camera it had (section 3), while a tab that opens
   fresh on the branch takes the camera last saved there. A switch to the
@@ -84,9 +85,10 @@ keeps the source frozen while the review is open (section 5).
   the edit times and thumbnails of that branch and a pencil mark for a
   draft on any branch (section 1). A thumbnail the branch never drew shows
   the placeholder until the tab or the project page shows its document.
-- The project renames and deletes branches, `Project::rename_branch` and
-  `delete_branch`, which only the debug driver reaches until the branch
-  menu (section 2).
+- The bottom row of History has the branch menu, `All branches`, `Branch
+  from here` and `Switch project`. `Review merge…`, `Review 1 item` and
+  `Show merge` come with the merge review, so only the debug driver merges
+  until then (`msg branch:merge:<name>`).
 - Undo of the project's own changes (scope `None`) is reached only on the
   Projects page while it shows the project (`route_undo_redo`,
   `crates/cadara/src/undo.rs:11`). A tab's Undo steps its own data.
@@ -136,9 +138,9 @@ keeps the source frozen while the review is open (section 5).
  │ Tall · Top · Thickness 24 to 48 mm                       [‹] [›]  Back to │
  │ Alex · 18 Dec, 10:14 · Change 9 of 12                             present │
  │ Preview only. The project is still on Main.                               │
- │ Main   ──●──○──◆──────●──────────────○──────────■──                       │
- │ Tall               ╰────────┃─────────○───────╯                           │
- │ [Main ▾] [One line] [Branch from here] [Switch project] [Review merge…]   │
+ │ Main   ──●──○──┬──────●──────────────○──────────■──                       │
+ │ Tall           ╰───◆──────┃─────────○───────────╯                         │
+ │ [Main ▾] [Switch project] [Branch from here] [One line] [Review merge…]   │
  └───────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -147,18 +149,23 @@ keeps the source frozen while the review is open (section 5).
   there from the right of the top row (`history.md` section 2) and still
   hidden on Phone. So a project with only `Main` starts its first branch
   the way it starts every other. Once the project has more than one
-  branch, the row also holds the branch menu, `All branches`, `Switch
-  project` and `Review merge…`.
+  branch, the row holds the branch menu, `Switch project` while another
+  branch shows, `Branch from here`, `All branches` and `Review merge…`, in
+  this order at every size.
 - While the open branch has items to review, `Review 1 item` shows in the
   bottom row too, also in a project with one branch, where the items come
   from two people changing the same thing (section 7).
 - The branch menu (`Main ▾`) lists every branch with its name, who made it
   and "open" on the open one. Picking one selects its newest point and, in
-  one line, shows that branch's line. Each row has a menu with `Rename`
-  and `Delete`. The open branch can't be deleted, `Main` or another: its
-  `Delete` is greyed with "Switch to another branch first."
-- `Rename` follows the rule for names of `Branch from here` (section 4):
-  not empty, and none another branch has, ignoring case. It is no step of
+  one line, shows that branch's line. Below the list `Rename Tall` and
+  `Delete Tall` act on the branch the timeline shows, so neither needs a
+  menu inside the menu, which a finger can't open. The open branch can't be
+  deleted, `Main` or another: its `Delete` is greyed with "Switch to
+  another branch first." Where the window has no room for every branch the
+  list scrolls, and `Rename` and `Delete` stay below it.
+- `Rename` opens a dialog like that of `Branch from here` with the name
+  selected for typing and follows its rule for names (section 4): not
+  empty, and none another branch has, ignoring case. It is no step of
   Undo.
 - `Delete` asks first: "Delete the branch Tall?", "Its drafts are
   dropped. What was merged into other branches stays there.", `Cancel`
@@ -204,35 +211,52 @@ keeps the source frozen while the review is open (section 5).
   earlier run whose branch was deleted here.
 - History opens on the open branch as one line. `All branches` expands it
   into one row per branch, named at its left, aligned in time, and then
-  reads `One line`.
-- A branch's row starts where it started, joined to the point of its
-  parent's row it came from, and a merge joins the last point it took of
-  its source to the merge's mark on its destination. A fork shows in
-  the timeline of every document that existed at it, since a branch
-  starts from the whole project. Forks and merges have marks of their
-  own, black, grey and blue as `history.md` sets them for the other marks.
+  reads `One line`. The open branch's row is the first, the others follow
+  in the order of the list. Four rows show at once, three on an upright
+  Phone and two on one held sideways, the others by scrolling. A press on
+  a name picks the branch like the menu. `One line` shows the branch of the
+  selected point.
+- A branch's row starts with the mark of its start (a black diamond),
+  joined by a curve to the point of its parent's row it came from, and a
+  merge (a square) joins the last point it took of its source to its mark
+  on its destination. In one line the changes from before the start show
+  first, those of the branch it came from, then the diamond, then its own.
+  The parent's line has no mark of the start, since nothing changed on it.
+  A start shows in the timeline of every document that existed at it,
+  since a branch starts from the whole project. A merge is black where it
+  changed the document and grey where it changed only what the document
+  uses, and the selected mark is blue as `history.md` sets it.
+- The mark of a start reads "Started Tall from Main".
 - Selecting any point of any row works as in `history.md`: the tab shows
   the whole project at that point, read only.
 - A merge shows in a document's timeline when it brought a change to the
   document or to a part or assembly it uses, and reads "Merged Tall into
-  Main" with what it brought ("Leg · Length 680 to 900 mm"). Merges that
+  Main" with what it brought: one change by its own words ("Merged Tall
+  into Main · Leg · Length 680 to 900 mm"), more as "· 3 changes". The
+  changes it brought have no marks of their own on the destination. An
+  Undo of it reads "Undo merge of Tall". Merges that
   touched nothing of it don't show, like other changes outside it.
 - A document that doesn't exist at the selected point of a branch (made
   later, or deleted there) shows an empty view with "Table doesn't exist
-  at this point of Tall." over it, and the timeline keeps working.
+  at this point of Tall." over it, without the panels, the tools greyed and
+  their keys off, and the timeline keeps working. `Branch from here`
+  works there too, since a branch is of the whole project.
 - The merge mark's description offers `Show merge`, which opens the review
   of that merge read only with the three states as they were.
 
 ## 3. Previewing and switching
 
 - A point of another branch is a preview: the other tabs stay on the open
-  branch, and under the top row a line reads "Preview only. The project is
-  still on Main."
+  branch, the heading starts with the branch's name ("Tall · Added
+  Datum 3"), History's tag does too ("Read only · Tall · 18 Dec"), and
+  under the top row a line reads "Preview only. The project is still on
+  Main."
 - While the preview shows another branch, the bottom row offers `Switch
   project`. It asks in a confirm, an opaque box in the middle at every
   size like the Delete confirmation (`ux-core.md` section 5.2): "Switch
   Workshop to Tall?", "Every tab of this project shows the latest state of
-  Tall. Your drafts stay on Main.", `Cancel` and `Switch project`.
+  Tall. Your drafts stay on Main.", `Cancel` and `Switch project`. Enter
+  confirms it and the question before a deletion, Esc cancels.
 - Switching moves every tab of this project to the branch's newest state,
   even when an earlier point was selected. Tabs of other projects stay as
   they are. The tab leaves History and can edit.
@@ -270,8 +294,9 @@ keeps the source frozen while the review is open (section 5).
   `Present` one with Shaft.
 - Its dialog names what it starts from: "Starts the whole Workshop project
   from Main at 16 Dec, 10:38. Your drafts stay on Main." A `Branch name`
-  field holds a free name, selected for typing, above `Cancel` and
-  `Create and switch`.
+  field holds a free name ("Variant 1"), selected for typing, above
+  `Cancel` and `Create and switch`. The dialog follows the timeline: at
+  another point it names that one. At `Present` it names the branch alone.
 - An empty name, or one another branch has (ignoring case), is refused
   under the field with "Enter a name no other branch of this project
   has.", and the dialog and the selected point stay.
@@ -483,14 +508,20 @@ say what a session is here and where a merge and its choices undo.
 ## 9. Screen sizes and touch
 
 - The expanded timeline gives each branch a row of its own. More rows
-  than fit in the timeline's height scroll in it, the open branch's row
-  first.
-- On Phone the bottom row of buttons scrolls sideways like the tool strip
+  than fit in the timeline's height scroll in it by the wheel or by a
+  finger on the names, the open branch's row first. The dates stay below
+  them, and a branch picked in the menu scrolls into view.
+- On Phone held sideways the buttons of the bottom row stand in the top
+  row before `‹` and `›`, where there is width but no height to spare, and
+  "Preview only" follows the date.
+- On Phone held upright the button of the branch menu cuts a long name, so
+  that `Switch project` and `Branch from here` fit beside it.
+- On Phone the row of buttons scrolls sideways like the tool strip
   (`ux-core.md` section 5.5), `Back to present` staying in the top row, `‹`
   and `›` where `history.md` section 8 puts them and `Tools` floating above
   the timeline, and row names end in an ellipsis.
 - The confirm of `Switch project` is an opaque box in the middle (section
-  3). The `Branch from here` dialog and the merge review are dialogs, so
+  3). The dialogs of `Branch from here` and `Rename` and the merge review are dialogs, so
   the shell places them by size: floating on Wide and Medium, a bottom
   sheet held upright and a side sheet held sideways on Compact and Phone
   (`ux-core.md` section 5), with the timeline collapsed to its top row
@@ -505,17 +536,16 @@ say what a session is here and where a merge and its choices undo.
 
 ## 10. Debug driver
 
-Today `msg branch:new:<name>` creates a branch from the open one at its
-newest point and switches to it, `msg branch:switch:<name>` switches,
-`msg branch:merge:<name>` merges that branch into the open one, and
-`dump` logs the branches with their authors, the open one marked
-(`docs/debug-driver.md`). The branch menu of step 26 adds:
-- `msg allbranches` toggles `All branches`, `msg branchpick:<name>` picks
-  a branch in the branch menu.
-- `msg switchproject` presses `Switch project` and confirms.
-- `msg branchfromhere:<name>` creates a branch at the selected point and
-  switches to it.
-- `msg reviewmerge` opens the review of the previewed branch into the open
+- `msg branch:<new|switch|merge|rename|delete>` act on the project without
+  History, and `dump` logs the branches with their authors, the open one
+  marked (`docs/debug-driver.md`).
+- In History `msg allbranches` presses `All branches`, `msg branchmenu`
+  opens the branch menu and `msg branchpick:<name>` picks a branch in it.
+- `msg branchfromhere`, `msg branchrename:<name>`, `msg switchproject` and
+  `msg branchdelete:<name>` open their dialogs, `msg branchname:<name>`
+  types into the name field, and `msg branchaccept` and `msg branchcancel`
+  press the buttons.
+- The merge review adds `msg reviewmerge`, which opens the review of the previewed branch into the open
   one, `msg reviewstate:<dest|source|result>` switches the view,
   `msg reviewchoose:<item>=<value>` chooses an input, `msg mergeaccept`
   and `msg mergecancel` press the footer.
@@ -597,7 +627,4 @@ newest point and switches to it, `msg branch:switch:<name>` switches,
 
 ## Left to the implementation
 
-- The shapes of fork and merge marks (the draft drew diamonds and
-  squares), row heights and where row names cut.
-- The name offered for a new branch (the draft offered "Variant 1").
 - The exact wording of tips and notices beyond those quoted here.
