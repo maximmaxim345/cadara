@@ -1083,7 +1083,12 @@ impl AssemblyWorkspace {
         {
             self.renaming = None;
         }
-        self.selected_joint = self.selected_joint(&cx.read());
+        let selected = self.selected_joint(&cx.read());
+        if selected != self.selected_joint {
+            // Only a mouse leaves the row, a tap or a key keeps the joint lit.
+            self.hovered_joint = None;
+        }
+        self.selected_joint = selected;
     }
 
     /// Once an undo or redo built, brings the parts it placed elsewhere into view when they lie under a panel, the suggestion bar or out of the view.
