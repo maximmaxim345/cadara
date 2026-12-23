@@ -1311,3 +1311,122 @@ fn a_failed_step_marks_a_view_and_its_sides_and_moves_neither() {
         assert!(marked.contains("trouble=Part(Step"), "{marked}");
     }
 }
+
+/// The shell with a part modeled inside the assembly `Two plates` on screen: the plate again,
+/// named `Rib`.
+fn with_inline_part() -> (ShellHarness, DataId) {
+    let mut shell = showing("Two plates");
+    let assembly = shell.tab_data().unwrap();
+    let plate = source_of(&shell, "Plate");
+    shell.workspace_msg("newpart");
+    shell.settle();
+    let part = shell.tab_data().unwrap();
+    assert_ne!(part, assembly);
+    shell.change_project(|view, cb| {
+        let steps = view.open_data_by_id::<ModelingModule>(plate).unwrap();
+        let part_data = view.open_data_by_id::<ModelingModule>(part).unwrap();
+        for step in steps.persistent.steps() {
+            let create = Create {
+                id: step.id,
+                before: None,
+                name: step.name.clone(),
+                operation: step.operation.clone(),
+                part_number: step.part_number,
+            };
+            part_data.apply_persistent(ModelingTransaction::Create(create), cb);
+        }
+    });
+    shell.change_assembly(
+        assembly,
+        AssemblyTransaction::RenameInlinePart {
+            data: part,
+            name: "Rib".into(),
+        },
+    );
+    shell.settle();
+    (shell, part)
+}
+
+#[test]
+fn a_part_modeled_inside_an_assembly_gets_a_drawing_that_follows_it() {
+    let _serial = serial();
+    let (mut shell, part) = with_inline_part();
+    shell.msg("newdrawing");
+    shell.settle();
+    assert_eq!(shell.tab_kind(), Some("Drawing"));
+    assert_eq!(views(&shell), [(part, Direction::Front, [148.5, 105.0])]);
+    let view = shell.project_view().unwrap();
+    assert!(view.documents().any(|d| d.name() == "Rib drawing"));
+    let before = line(&shell, "Front");
+    assert!(before.contains("size=(80.00, 8.00)"), "{before}");
+
+    // The extrude of the plate.
+    shell.workspace_msg("opensource:0");
+    shell.settle();
+    assert_eq!(shell.tab_data(), Some(part));
+    shell.workspace_msg("edit:1");
+    shell.workspace_msg("value:12");
+    shell.workspace_msg("accept");
+    // It keeps its views once it has a document of its own.
+    shell.msg("owndoc");
+    shell.settle();
+    let view = shell.project_view().unwrap();
+    assert!(view.documents().any(|d| d.name() == "Rib"));
+    shell.msg("tab:3");
+    shell.settle();
+    let after = line(&shell, "Front");
+    assert!(
+        after.contains("size=(80.00, 12.00)") && !after.contains("trouble"),
+        "{after}"
+    );
+}
+
+#[test]
+fn a_view_can_show_a_part_modeled_inside_an_assembly() {
+    let _serial = serial();
+    let (mut shell, part) = with_inline_part();
+    shell.msg("home");
+    open(&mut shell, "Plate drawing");
+    shell.workspace_msg("editview:0");
+    shell.workspace_msg("viewlist:sources");
+    // Listed below its assembly, which comes after the plate.
+    let texts = shell.texts();
+    let at = |name: &str| texts.iter().rposition(|text| text == name);
+    assert!(at("Two plates") < at("Rib"), "{texts:#?}");
+    shell.workspace_msg("viewsource:2");
+    shell.settle();
+    assert!(
+        shell.shows_text("Rib in Two plates"),
+        "{:#?}",
+        shell.texts()
+    );
+    shell.workspace_msg("accept");
+    shell.settle();
+    assert_eq!(views(&shell)[0].0, part);
+    let shown = line(&shell, "Front");
+    assert!(!shown.contains("trouble"), "{shown}");
+}
+
+#[test]
+fn deleting_a_part_modeled_inside_an_assembly_names_the_drawing_of_it() {
+    let _serial = serial();
+    let (mut shell, _) = with_inline_part();
+    shell.msg("newdrawing");
+    shell.settle();
+    shell.msg("home");
+    let question = |shell: &mut ShellHarness, asks: &str| {
+        shell.msg(asks);
+        let question = shell.delete_question().expect("the confirm is open");
+        shell.key("Escape");
+        question
+    };
+    assert_eq!(
+        question(&mut shell, "delinline:0"),
+        "Delete Rib? Rib goes with it. Rib drawing uses it."
+    );
+    // The drawing shows nothing of the assembly but that part.
+    assert_eq!(
+        question(&mut shell, "deldoc:3"),
+        "Delete Two plates? Rib drawing and Two plates drawing use it."
+    );
+}
