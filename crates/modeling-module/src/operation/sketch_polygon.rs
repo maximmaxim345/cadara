@@ -1,7 +1,7 @@
 //! Regular sketch polygons that own their sides, corners and construction circle.
 
 use super::sketch::{Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint};
-use super::sketch_pattern::{copy_base, PatternKind};
+use super::sketch_pattern::PatternKind;
 use crate::topo::name::{CurveFragmentKey, FragmentStart, RegionKey};
 use serde::{Deserialize, Serialize};
 use sketch_solver::math;
@@ -401,9 +401,16 @@ impl Sketch {
             self.patterns
                 .iter()
                 .filter(|(_, p)| !matches!(p.kind, PatternKind::Offset { .. }))
-                .find_map(|(pattern, _)| {
+                .find_map(|(pattern, p)| {
+                    if p.mixed_ids {
+                        return (0..MAX_SIDES).find_map(|k| {
+                            let side = polygon_part(*polygon, PolygonPart::Side(k));
+                            let index = p.copy_index(*pattern, side, id)?;
+                            Some((*polygon, Some((*pattern, index))))
+                        });
+                    }
                     // A copy id holds the part index of its source in its high half and the instance in its low half.
-                    let rest = id.as_u128() ^ copy_base(*pattern, Uuid::from_u128(base));
+                    let rest = id.as_u128() ^ p.copy_base(*pattern, Uuid::from_u128(base));
                     let index = u32::try_from(rest & u128::from(u64::MAX))
                         .ok()
                         .filter(|index| *index != 0)?;

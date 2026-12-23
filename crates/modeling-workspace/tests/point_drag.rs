@@ -5,7 +5,7 @@ use iced::time::{Duration, Instant};
 use modeling_module::operation::sketch::{
     Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint, ORIGIN, Y_AXIS,
 };
-use modeling_module::operation::sketch_pattern::{copy_id, PatternKind, SketchPattern};
+use modeling_module::operation::sketch_pattern::{mixed_copy_id, PatternKind, SketchPattern};
 use modeling_module::operation::sketch_solve::{solve_sketch, DragSolve};
 use modeling_module::operation::Operation;
 use modeling_module::session_data::SketchTool;
@@ -354,7 +354,7 @@ fn a_dragged_copy_snaps_and_moves_its_source() {
         id: id(30),
         pattern: SketchPattern::new(vec![id(11)], PatternKind::Mirror { axis: Y_AXIS }),
     });
-    let copy = copy_id(id(30), id(2), 1);
+    let copy = mixed_copy_id(id(30), id(2), 1);
     let mut point_drag = PointDrag::new(copy);
     let solved = drag(&mut point_drag, &sketch, &[(1.0, 0.6), (1.97, 0.6)]);
     assert_eq!(

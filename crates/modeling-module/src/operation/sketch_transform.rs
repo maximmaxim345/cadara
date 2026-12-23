@@ -677,11 +677,14 @@ impl Edit {
                 };
                 let instances = pattern.kind.instances();
                 pattern.sources.push(bridge);
-                self.push(SketchChange::SetPattern { id, pattern });
+                self.push(SketchChange::SetPattern {
+                    id,
+                    pattern: pattern.clone(),
+                });
                 for index in instances {
-                    let copy = copy_id(id, from, index);
+                    let copy = pattern.copy_id(id, from, index);
                     if referred.contains(&copy) {
-                        self.carry_over(copy, copy_id(id, to, index));
+                        self.carry_over(copy, pattern.copy_id(id, to, index));
                     }
                 }
             }

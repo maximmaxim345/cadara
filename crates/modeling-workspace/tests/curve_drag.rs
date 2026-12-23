@@ -1,7 +1,7 @@
 use modeling_module::operation::sketch::{
     DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint,
 };
-use modeling_module::operation::sketch_pattern::{copy_id, PatternKind, SketchPattern};
+use modeling_module::operation::sketch_pattern::{mixed_copy_id, PatternKind, SketchPattern};
 use modeling_module::operation::sketch_solve::DragSolve;
 use modeling_module::operation::Operation;
 use modeling_module::session_data::SketchTool;
@@ -504,7 +504,7 @@ fn projected_and_copied_curves_never_drag() {
     });
     assert!(CurveDrag::new(
         &patterned,
-        copy_id(pattern, source, 1),
+        mixed_copy_id(pattern, source, 1),
         Point2D::new(1.0, -0.5)
     )
     .is_none());

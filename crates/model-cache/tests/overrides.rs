@@ -6,7 +6,9 @@ use modeling_module::operation::sketch::{
     DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint,
     ORIGIN, X_AXIS,
 };
-use modeling_module::operation::sketch_pattern::{copy_id, PatternKind, PatternRow, SketchPattern};
+use modeling_module::operation::sketch_pattern::{
+    mixed_copy_id, PatternKind, PatternRow, SketchPattern,
+};
 use modeling_module::operation::{ModelingOperation, Operation};
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction};
 use std::sync::Arc;
@@ -168,7 +170,7 @@ fn row_along_its_own_copy() -> (Sketch, Uuid) {
         id: id(n),
         constraint,
     };
-    let copied = copy_id(id(21), id(2), 1);
+    let copied = mixed_copy_id(id(21), id(2), 1);
     let changes = [
         SketchChange::SettleCopies,
         point(1, 0.0, 0.0),

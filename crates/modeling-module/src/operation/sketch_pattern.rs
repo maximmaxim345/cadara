@@ -20,6 +20,10 @@ pub struct SketchPattern {
     /// Drawn lines, circles and arcs to copy.
     pub sources: Vec<Uuid>,
     pub kind: PatternKind,
+    /// The ids of the copies are made with [`mixed_copy_id`]. Absent in patterns made before it, whose
+    /// copies of copies can share an id, since picks hold the ids of theirs.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mixed_ids: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -259,10 +263,35 @@ pub(crate) const fn copy_base(pattern: Uuid, source: Uuid) -> u128 {
     pattern.as_u128() ^ source.as_u128().rotate_left(64) ^ COPY_SALT
 }
 
-/// Id of the copy of point or entity `source` in instance `index` of `pattern`.
+/// Id of what `pattern` makes of point or entity `source` in instance `index`, in patterns without
+/// [`SketchPattern::mixed_ids`] and for what the Move dialog copies.
+///
+/// Two copies of copies of a polygon's corners can share an id, since turning a source twice puts
+/// the number of its corner back where the instance goes.
 #[must_use]
 pub fn copy_id(pattern: Uuid, source: Uuid, index: u32) -> Uuid {
     Uuid::from_u128(copy_base(pattern, source) ^ u128::from(index))
+}
+
+const MIXED_COPY_SALT: u128 = 0x9b05_688c_2b3e_6c1f_1f83_d9ab_fb41_bd6b;
+
+/// `n` scrambled so that a change of its low bits reaches the others, no two alike.
+const fn mix(n: u128) -> u128 {
+    // An odd factor and a shift onto itself can both be undone.
+    let n = n.wrapping_mul(0x2360_ed05_1fc6_5da4_4385_df64_9fcc_f645);
+    let n = (n ^ (n >> 64)).wrapping_mul(0x9e37_79b9_7f4a_7c15_f39c_c060_5ced_c835);
+    n ^ (n >> 64)
+}
+
+const fn mixed_copy_base(pattern: Uuid, source: Uuid) -> u128 {
+    pattern.as_u128() ^ mix(source.as_u128()) ^ MIXED_COPY_SALT
+}
+
+/// Id of the copy of point or entity `source` in instance `index` of `pattern`, which copies of
+/// copies share with nothing else.
+#[must_use]
+pub fn mixed_copy_id(pattern: Uuid, source: Uuid, index: u32) -> Uuid {
+    Uuid::from_u128(mixed_copy_base(pattern, source) ^ u128::from(index))
 }
 
 /// Instance index of the copy `column` steps along the first direction and `row` along the second of a linear pattern.
@@ -372,7 +401,26 @@ impl SketchPattern {
     /// A new pattern, as opposed to one read from a project.
     #[must_use]
     pub const fn new(sources: Vec<Uuid>, kind: PatternKind) -> Self {
-        Self { sources, kind }
+        Self {
+            sources,
+            kind,
+            mixed_ids: true,
+        }
+    }
+
+    /// Id of the copy of point or entity `source` in instance `index` of this pattern, whose id is `id`.
+    #[must_use]
+    pub fn copy_id(&self, id: Uuid, source: Uuid, index: u32) -> Uuid {
+        Uuid::from_u128(self.copy_base(id, source) ^ u128::from(index))
+    }
+
+    /// The ids of the copies of `source` in this pattern, `id`, without the instance in their low 32 bits.
+    pub(crate) const fn copy_base(&self, id: Uuid, source: Uuid) -> u128 {
+        if self.mixed_ids {
+            mixed_copy_base(id, source)
+        } else {
+            copy_base(id, source)
+        }
     }
 
     /// The ids of the copies of `sources` in every instance of this pattern, `id`.
@@ -381,9 +429,16 @@ impl SketchPattern {
         let copies = |index| {
             sources
                 .iter()
-                .map(move |source| copy_id(id, *source, index))
+                .map(move |source| self.copy_id(id, *source, index))
         };
         instances.flat_map(copies).collect()
+    }
+
+    /// The instance `copy` is of `source` in this pattern, `id`, whether or not it still exists.
+    pub(crate) fn copy_index(&self, id: Uuid, source: Uuid, copy: Uuid) -> Option<u32> {
+        u32::try_from(copy.as_u128() ^ self.copy_base(id, source))
+            .ok()
+            .filter(|index| *index != 0)
     }
 
     /// How an offset places its copies, `None` for other patterns.
@@ -698,7 +753,7 @@ impl Sketch {
             for index in pattern.kind.instances() {
                 for source in points.iter().chain(&pattern.sources) {
                     out.push((
-                        copy_id(*pattern_id, *source, index),
+                        pattern.copy_id(*pattern_id, *source, index),
                         PatternCopy {
                             pattern: *pattern_id,
                             source: *source,
@@ -719,9 +774,7 @@ impl Sketch {
                 .into_iter()
                 .chain(pattern.sources.iter().copied())
                 .find_map(|source| {
-                    let index = u32::try_from(id.as_u128() ^ copy_base(*pattern_id, source))
-                        .ok()
-                        .filter(|index| *index != 0)?;
+                    let index = pattern.copy_index(*pattern_id, source, id)?;
                     Some(PatternCopy {
                         pattern: *pattern_id,
                         source,
@@ -917,7 +970,7 @@ impl Sketch {
                     index,
                 };
                 for source in &points {
-                    let id = copy_id(*pattern_id, *source, index);
+                    let id = pattern.copy_id(*pattern_id, *source, index);
                     let from = point_at
                         .get(source)
                         .map(|&at| self.points[at].1.pos)
@@ -944,10 +997,10 @@ impl Sketch {
                     else {
                         continue;
                     };
-                    let id = copy_id(*pattern_id, *source, index);
+                    let id = pattern.copy_id(*pattern_id, *source, index);
                     let entity = match &offset {
-                        Some((plan, _)) => offset_entity(&entity, plan, &copy(*source)),
-                        None => copied_entity(&entity, &pattern.kind, &copy(*source)),
+                        Some((plan, _)) => offset_entity(&entity, &pattern, plan, &copy(*source)),
+                        None => copied_entity(&entity, &pattern, &copy(*source)),
                     };
                     if let Some(&at) = entity_at.get(&id) {
                         self.entities[at].1 = entity;
@@ -1043,7 +1096,10 @@ impl Sketch {
             .points
             .iter()
             .filter_map(|(source, _)| {
-                Some((*source, self.point_position(copy_id(id, *source, 1))?))
+                Some((
+                    *source,
+                    self.point_position(pattern.copy_id(id, *source, 1))?,
+                ))
             })
             .collect();
         turned_source(self, &plan, &copies, &pattern.sources)
@@ -1059,7 +1115,7 @@ impl Sketch {
         pattern
             .sources
             .iter()
-            .filter_map(|source| self.offset_span_of(id, *source))
+            .filter_map(|source| self.offset_span_of(id, pattern, *source))
             .reduce(|best, span| {
                 let (a, b) = (best.0, span.0);
                 let higher = b.y - a.y > SAME_SPOT || ((b.y - a.y).abs() <= SAME_SPOT && b.x < a.x);
@@ -1071,8 +1127,13 @@ impl Sketch {
             })
     }
 
-    fn offset_span_of(&self, id: Uuid, source: Uuid) -> Option<(Point2D, Point2D)> {
-        let copy = self.entity(copy_id(id, source, 1))?;
+    fn offset_span_of(
+        &self,
+        id: Uuid,
+        pattern: &SketchPattern,
+        source: Uuid,
+    ) -> Option<(Point2D, Point2D)> {
+        let copy = self.entity(pattern.copy_id(id, source, 1))?;
         let pos = |id: Uuid| self.point_position(id);
         match (self.entity(source)?, copy) {
             (
@@ -1203,11 +1264,11 @@ impl Sketch {
                     let mut keys: Vec<CurveFragmentKey> = sources
                         .iter()
                         .map(|k| CurveFragmentKey {
-                            entity: copy_id(id, k.entity, index),
+                            entity: pattern.copy_id(id, k.entity, index),
                             start: match k.start {
                                 FragmentStart::Cut { by, nth } => FragmentStart::Cut {
                                     by: if sources_of.contains(&by) {
-                                        copy_id(id, by, index)
+                                        pattern.copy_id(id, by, index)
                                     } else {
                                         by
                                     },
@@ -1257,8 +1318,13 @@ impl Sketch {
 }
 
 /// The offset copy of `source` on its source's center, a copy circle with its radius changed as `plan` says.
-fn offset_entity(source: &SketchEntity, plan: &OffsetPlan, copy: &PatternCopy) -> SketchEntity {
-    let point = |id: &Uuid| copy_id(copy.pattern, *id, copy.index);
+fn offset_entity(
+    source: &SketchEntity,
+    pattern: &SketchPattern,
+    plan: &OffsetPlan,
+    copy: &PatternCopy,
+) -> SketchEntity {
+    let point = |id: &Uuid| pattern.copy_id(copy.pattern, *id, copy.index);
     let delta = plan
         .radii
         .iter()
@@ -1283,8 +1349,12 @@ fn offset_entity(source: &SketchEntity, plan: &OffsetPlan, copy: &PatternCopy) -
 }
 
 /// The copy of `source` in instance `copy.index`, a mirrored arc running the other way.
-fn copied_entity(source: &SketchEntity, kind: &PatternKind, copy: &PatternCopy) -> SketchEntity {
-    let point = |id: &Uuid| copy_id(copy.pattern, *id, copy.index);
+fn copied_entity(
+    source: &SketchEntity,
+    pattern: &SketchPattern,
+    copy: &PatternCopy,
+) -> SketchEntity {
+    let point = |id: &Uuid| pattern.copy_id(copy.pattern, *id, copy.index);
     match source {
         SketchEntity::Line { start, end } => SketchEntity::Line {
             start: point(start),
@@ -1295,7 +1365,7 @@ fn copied_entity(source: &SketchEntity, kind: &PatternKind, copy: &PatternCopy) 
             radius: *radius,
         },
         SketchEntity::Arc { center, start, end } => {
-            let (start, end) = if matches!(kind, PatternKind::Mirror { .. }) {
+            let (start, end) = if matches!(pattern.kind, PatternKind::Mirror { .. }) {
                 (end, start)
             } else {
                 (start, end)

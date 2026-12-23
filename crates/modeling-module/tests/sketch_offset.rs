@@ -6,7 +6,7 @@ use modeling_module::operation::sketch::{
     Y_AXIS,
 };
 use modeling_module::operation::sketch_edit::{extend_changes, trim_changes};
-use modeling_module::operation::sketch_pattern::{copy_id, PatternKind, SketchPattern};
+use modeling_module::operation::sketch_pattern::{mixed_copy_id, PatternKind, SketchPattern};
 use modeling_module::operation::sketch_polygon::{
     polygon_part, PolygonFit, PolygonPart, SketchPolygon,
 };
@@ -79,7 +79,7 @@ fn offset_as(sketch: &mut Sketch, pattern_id: u128, sources: Vec<Uuid>, distance
 
 fn copy_of(sketch: &Sketch, point: u128) -> Point2D {
     sketch
-        .point_position(copy_id(id(OFFSET), id(point), 1))
+        .point_position(mixed_copy_id(id(OFFSET), id(point), 1))
         .expect("the offset copies every end point")
 }
 
@@ -129,8 +129,8 @@ fn a_dimension_on_a_copy_resizes_the_source() {
     sketch.apply_change(SketchChange::AddConstraint {
         id: id(50),
         constraint: SketchConstraint::Distance {
-            a: copy_id(id(OFFSET), id(1), 1),
-            b: copy_id(id(OFFSET), id(2), 1),
+            a: mixed_copy_id(id(OFFSET), id(1), 1),
+            b: mixed_copy_id(id(OFFSET), id(2), 1),
             value: 20.0,
             axis: DistanceAxis::Horizontal,
         },
@@ -159,7 +159,7 @@ fn a_circle_copy_follows_its_source_radius() {
         radius: 3.0,
     });
     let Some(SketchEntity::Circle { center, radius }) =
-        sketch.entity(copy_id(id(OFFSET), id(11), 1))
+        sketch.entity(mixed_copy_id(id(OFFSET), id(11), 1))
     else {
         panic!("the offset copies the circle");
     };
@@ -212,7 +212,9 @@ fn a_mirror_has_no_offset_span() {
         id: id(OFFSET),
         pattern: SketchPattern::new(vec![id(12)], PatternKind::Mirror { axis: Y_AXIS }),
     });
-    assert!(sketch.entity(copy_id(id(OFFSET), id(12), 1)).is_some());
+    assert!(sketch
+        .entity(mixed_copy_id(id(OFFSET), id(12), 1))
+        .is_some());
     assert_eq!(sketch.offset_span(id(OFFSET)), None);
 }
 
@@ -259,7 +261,7 @@ fn trim(sketch: &mut Sketch, entity: u128, x: f64, y: f64) {
 /// The distances from `center` of both ends of the copy of `source`.
 fn copy_radii(sketch: &Sketch, source: u128, center: Point2D) -> Vec<f64> {
     let copy = sketch
-        .entity(copy_id(id(OFFSET), id(source), 1))
+        .entity(mixed_copy_id(id(OFFSET), id(source), 1))
         .expect("the offset copies the curve");
     copy.points()
         .into_iter()
@@ -314,7 +316,8 @@ fn trimming_and_extending_a_source_line_keeps_its_copy_side() {
     trim(&mut sketch, 11, 8.0, 0.0);
     let changes = extend_changes(&sketch, id(11), id(1));
     edit(&mut sketch, changes);
-    let Some(SketchEntity::Line { start, end }) = sketch.entity(copy_id(id(OFFSET), id(11), 1))
+    let Some(SketchEntity::Line { start, end }) =
+        sketch.entity(mixed_copy_id(id(OFFSET), id(11), 1))
     else {
         panic!("the offset copies the line");
     };
@@ -380,7 +383,7 @@ fn hexagon_offset(distance: f64) -> Sketch {
 /// How far the copy of corner `k` of the polygon lies from `center`.
 fn polygon_copy_radius(sketch: &Sketch, k: u32, center: Point2D) -> f64 {
     sketch
-        .point_position(copy_id(
+        .point_position(mixed_copy_id(
             id(OFFSET),
             polygon_part(id(POLYGON), PolygonPart::Corner(k)),
             1,

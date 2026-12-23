@@ -1,7 +1,7 @@
 //! Placing what a sketch derives, its polygons and pattern copies, each after what it is placed from.
 
 use super::sketch::{Point2D, Sketch, SketchChange, SketchEntity, SketchPoint};
-use super::sketch_pattern::{copy_base, PatternKind, SketchPattern};
+use super::sketch_pattern::{PatternKind, SketchPattern};
 use super::sketch_polygon::{polygon_part, PolygonPart, SketchPolygon};
 use crate::operation::Operation;
 use std::collections::{HashMap, HashSet};
@@ -91,9 +91,9 @@ impl<'a> Makers<'a> {
             by_prefix.entry(base >> 32).or_default().push((at, None));
         }
         let first = sketch.polygons.len();
-        for (at, (id, _)) in sketch.patterns.iter().enumerate() {
+        for (at, (id, pattern)) in sketch.patterns.iter().enumerate() {
             for source in &reads[first + at] {
-                let base = copy_base(*id, *source);
+                let base = pattern.copy_base(*id, *source);
                 by_prefix
                     .entry(base >> 32)
                     .or_default()

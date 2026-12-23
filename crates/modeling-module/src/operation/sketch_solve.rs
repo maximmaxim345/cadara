@@ -6,9 +6,7 @@ use super::sketch::{
 };
 use crate::operation::sketch_freedom::{nudge, rigid_groups, slide, Moving, SketchFreedom};
 use crate::operation::sketch_offset::{OffsetCurve, OffsetPoint};
-use crate::operation::sketch_pattern::{
-    copy_id, linear_instance, row_counts, PatternKind, SketchPattern,
-};
+use crate::operation::sketch_pattern::{linear_instance, row_counts, PatternKind, SketchPattern};
 use crate::operation::sketch_placement::{Derived, Group};
 use crate::operation::sketch_polygon::{polygon_part, PolygonFit, PolygonPart, SketchPolygon};
 use crate::operation::Operation;
@@ -337,7 +335,7 @@ fn translate_pattern_points(
     points: &mut HashMap<Uuid, PointHandle>,
 ) {
     let sources = pattern.source_points(sketch);
-    let copy = |source: Uuid, index: u32| copy_id(pattern_id, source, index);
+    let copy = |source: Uuid, index: u32| pattern.copy_id(pattern_id, source, index);
     match &pattern.kind {
         PatternKind::Linear { first, second } => {
             let Some(along) = line_handles(sketch, points, first.direction) else {
@@ -423,7 +421,7 @@ fn translate_offset_points(
     };
     for (source, def) in &plan.points {
         if let Some(handle) = offset_handle(sys, points, *def) {
-            points.insert(copy_id(pattern_id, *source, 1), handle);
+            points.insert(pattern.copy_id(pattern_id, *source, 1), handle);
         }
     }
 }
@@ -473,7 +471,7 @@ fn translate_pattern_scalars(
                 if let Some(&scalar) = scalars.get(source) {
                     let delta = radii.iter().find(|(id, _)| id == source);
                     let copy = delta.map_or(scalar, |(_, d)| sys.add_offset_scalar(scalar, *d));
-                    scalars.insert(copy_id(*pattern_id, *source, index), copy);
+                    scalars.insert(pattern.copy_id(*pattern_id, *source, index), copy);
                 }
             }
         }

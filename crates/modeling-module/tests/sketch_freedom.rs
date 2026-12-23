@@ -6,7 +6,9 @@ use modeling_module::operation::sketch::{
     X_AXIS,
 };
 use modeling_module::operation::sketch_freedom::{SketchFreedom, Slide};
-use modeling_module::operation::sketch_pattern::{copy_id, PatternKind, PatternRow, SketchPattern};
+use modeling_module::operation::sketch_pattern::{
+    mixed_copy_id, PatternKind, PatternRow, SketchPattern,
+};
 use modeling_module::operation::sketch_solve::sketch_freedom;
 use modeling_module::operation::Operation;
 use uuid::Uuid;
@@ -253,7 +255,7 @@ fn a_pattern_copy_slides_with_its_source() {
             },
         ),
     });
-    let copy = copy_id(id(100), id(2), 1);
+    let copy = mixed_copy_id(id(100), id(2), 1);
     let freedom = sketch_freedom(&sketch);
     let slide = |point: Uuid| {
         freedom

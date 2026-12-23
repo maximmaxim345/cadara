@@ -12,7 +12,7 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::sketch_commit::solve_edit;
 use modeling_module::operation::sketch_edit::trim_changes;
 use modeling_module::operation::sketch_pattern::{
-    copy_id, AngleSpread, PatternKind, PatternRow, SketchPattern,
+    copy_id, mixed_copy_id, AngleSpread, PatternKind, PatternRow, SketchPattern,
 };
 use modeling_module::operation::sketch_polygon::{
     polygon_part, PolygonFit, PolygonPart, SketchPolygon,
@@ -21,7 +21,7 @@ use modeling_module::operation::{ModelingOperation, Operation};
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
 use module::DataSection;
 use std::collections::HashSet;
-use uuid::Uuid;
+use uuid::{uuid, Uuid};
 
 /// Row of the first line, and of what is drawn on its copy.
 const FIRST: u128 = 21;
@@ -136,12 +136,12 @@ fn assert_at(sketch: &Sketch, point: Uuid, x: f64, y: f64) {
 
 /// The copy of the end of the first line.
 fn copied_end() -> Uuid {
-    copy_id(id(FIRST), id(2), 1)
+    mixed_copy_id(id(FIRST), id(2), 1)
 }
 
 /// Its copy in the second pattern.
 fn copy_of_the_copy() -> Uuid {
-    copy_id(id(SECOND), copied_end(), 1)
+    mixed_copy_id(id(SECOND), copied_end(), 1)
 }
 
 /// A line with a copy 50 to its right, and a line from the end of that copy with one 100 further.
@@ -220,7 +220,7 @@ fn copies_of_copies_follow_a_moved_point() {
     let hexagon = applied(made(polygon_on_a_copy()), [move_to(2, 10.0, 8.0)]);
     let opposite = polygon_part(id(HEXAGON), PolygonPart::Corner(3));
     assert_at(&hexagon, opposite, 50.0, 16.0);
-    assert_at(&hexagon, copy_id(id(24), opposite, 1), 350.0, 16.0);
+    assert_at(&hexagon, mixed_copy_id(id(24), opposite, 1), 350.0, 16.0);
 }
 
 #[test]
@@ -435,7 +435,7 @@ fn letting_copies_follow_keeps_what_another_window_set() {
         unreachable!("a row");
     };
     first.count = 5;
-    let fourth = copy_id(id(FIRST), id(2), 4);
+    let fourth = mixed_copy_id(id(FIRST), id(2), 4);
     let more = [
         SketchChange::SetPattern {
             id: id(FIRST),
@@ -613,7 +613,7 @@ fn row_of_a_line_on_its_own_copy() -> Vec<SketchChange> {
 #[test]
 fn a_row_of_a_line_on_its_own_copy_follows() {
     let sketch = made(row_of_a_line_on_its_own_copy());
-    let copies = |n| copy_id(id(FIRST), copied_end(), n);
+    let copies = |n| mixed_copy_id(id(FIRST), copied_end(), n);
     let moved = applied(sketch.clone(), [move_to(2, 10.0, 8.0)]);
     assert_at(&moved, copies(1), 110.0, 8.0);
     assert_at(&moved, copies(2), 160.0, 8.0);
@@ -963,6 +963,133 @@ fn a_pattern_can_only_be_measured_from_what_does_not_follow_its_copies() {
     }
 }
 
+/// The ids of points and curves do not change with the build or the platform, since picks hold them.
+#[test]
+fn copies_keep_the_ids_they_were_saved_with() {
+    let pattern = uuid!("0c0f5b0e-8f0a-4a3b-9d5e-2f7a6b1c3d4e");
+    let source = uuid!("51a964c2-7be0-4d18-8a37-e09c15f2b7d6");
+    assert_eq!(
+        copy_id(pattern, source, 3),
+        uuid!("ba5648e0-646c-05c6-69b8-be824fe146a4")
+    );
+    assert_eq!(
+        mixed_copy_id(pattern, source, 3),
+        uuid!("2866f8ae-453a-3f1d-aada-813b445d7d85")
+    );
+}
+
+/// Lines between copied corners of a hexagon with corner 0 at the right, and `count` of each in a row.
+fn lines_between_copied_corners(count: u32, mixed_ids: bool) -> Sketch {
+    let with_ids = |n, sources, count, spacing| {
+        let mut pattern = SketchPattern::new(
+            sources,
+            PatternKind::Linear {
+                first: PatternRow {
+                    direction: X_AXIS,
+                    count,
+                    spacing,
+                },
+                second: None,
+            },
+        );
+        pattern.mixed_ids = mixed_ids;
+        SketchChange::SetPattern { id: id(n), pattern }
+    };
+    let mut sketch = applied(made([point(1, 0.0, 0.0)]), hexagon_around(id(1), 10.0, 0.0));
+    let sides = sketch.polygon_curves(id(HEXAGON));
+    sketch.apply_change(with_ids(FIRST, sides, 2, 40.0));
+    let corners = [(1, 2), (0, 1), (2, 4), (0, 3)];
+    for (n, (a, b)) in (0..).zip(corners) {
+        let on = |k| {
+            let (_, row) = &sketch.patterns[0];
+            row.copy_id(
+                id(FIRST),
+                polygon_part(id(HEXAGON), PolygonPart::Corner(k)),
+                1,
+            )
+        };
+        let drawn = line(500 + n, on(a), on(b));
+        sketch.apply_change(drawn);
+        sketch.apply_change(with_ids(600 + n, vec![id(500 + n)], count, 30.0));
+    }
+    sketch
+}
+
+/// How many copies `sketch` has fewer points and curves for than its patterns make.
+fn shared_ids(sketch: &Sketch) -> usize {
+    let copies = sketch.pattern_copies();
+    let ids: HashSet<Uuid> = copies.iter().map(|(id, _)| *id).collect();
+    copies.len() - ids.len()
+}
+
+#[test]
+fn copies_of_copies_have_ids_of_their_own() {
+    for count in [3, 4, 6, 8, 50] {
+        let sketch = lines_between_copied_corners(count, true);
+        assert_eq!(shared_ids(&sketch), 0, "{count} instances");
+        for (n, (id, _)) in sketch.patterns.iter().enumerate().skip(1) {
+            // Every instance is as long as the line it copies.
+            let source = line_of(&sketch, sketch.patterns[n].1.sources[0]);
+            for index in 1..count {
+                let copy =
+                    sketch.patterns[n]
+                        .1
+                        .copy_id(*id, sketch.patterns[n].1.sources[0], index);
+                let copy = line_of(&sketch, copy);
+                let by = 30.0 * f64::from(index);
+                assert!(
+                    (copy.0.x - source.0.x - by).abs() < 1e-9,
+                    "{count} instances"
+                );
+                assert!(
+                    (copy.1.x - source.1.x - by).abs() < 1e-9,
+                    "{count} instances"
+                );
+            }
+        }
+    }
+}
+
+fn line_of(sketch: &Sketch, id: Uuid) -> (Point2D, Point2D) {
+    let Some(SketchEntity::Line { start, end }) = sketch.entity(id) else {
+        panic!("{id} is a line");
+    };
+    let at = |id| sketch.point_position(id).expect("the end exists");
+    (at(start), at(end))
+}
+
+/// Saved picks and constraints hold these ids, so a pattern keeps them also where two copies share one.
+#[test]
+fn a_pattern_saved_before_keeps_its_ids_when_it_is_edited() {
+    let old = lines_between_copied_corners(4, false);
+    assert!(shared_ids(&old) > 0);
+    let ids = |sketch: &Sketch| -> Vec<Uuid> {
+        sketch
+            .pattern_copies()
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect()
+    };
+    let (first, row) = &old.patterns[0];
+    let corner = polygon_part(id(HEXAGON), PolygonPart::Corner(2));
+    assert!(ids(&old).contains(&copy_id(*first, corner, 1)));
+    let json = serde_json::to_value(row).expect("it serializes");
+    assert_eq!(json.get("mixed_ids"), None);
+    let read: SketchPattern = serde_json::from_value(json).expect("it reads");
+    assert_eq!(&read, row);
+
+    let mut wider = row.clone();
+    wider.kind = row_along(X_AXIS, 45.0);
+    let changes = vec![SketchChange::SetPattern {
+        id: *first,
+        pattern: wider,
+    }];
+    let changes = solve_edit(&old, None, changes, false).expect("it solves");
+    let edited = applied(old.clone(), changes);
+    assert_eq!(ids(&edited), ids(&old));
+    assert_at(&edited, copy_id(*first, id(1), 1), 45.0, 0.0);
+}
+
 struct Random(u64);
 
 impl Random {
@@ -1082,6 +1209,7 @@ fn random_sketches_leave_no_copy_behind() {
             sketch.apply_change(SketchChange::MovePoint { id, pos });
             let off = behind(&sketch);
             assert!(off < 1e-6, "seed {seed}: {off} behind");
+            assert_eq!(shared_ids(&sketch), 0, "seed {seed}");
         }
     }
     assert!(nested > 50, "only {nested} moves left copies behind before");
