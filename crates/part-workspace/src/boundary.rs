@@ -131,6 +131,7 @@ pub enum Message {
     ValueBox(crate::value_box::ValueBoxMessage),
     DrawSize(crate::draw_size::DrawSizeMessage),
     Suggest(crate::suggestions::Suggest),
+    Comment(workspace_kit::comments::CommentMessage),
     /// The `Select` button: disarms the sketch tool, or ends Measure and Section.
     Select,
 }
@@ -171,6 +172,7 @@ impl PartWorkspace {
                     | Step::CancelStep
                     | Step::TreeKey(TreeKey::Up | TreeKey::Down | TreeKey::ToggleVisibility)
             ),
+            Message::Comment(comment) => comment.reads(),
             Message::Params(param) => {
                 matches!(
                     param,
@@ -271,16 +273,13 @@ impl PartWorkspace {
             Message::ValueBox(message) => return self.update_value_box(cx, &message),
             Message::DrawSize(message) => return self.update_draw_size(&cx.read(), message),
             Message::Suggest(suggest) => return self.suggest(cx, suggest),
+            Message::Comment(message) => return self.update_comments(cx, message),
         }
         iced::Task::none()
     }
 
-    /// The document page's layers of the part on screen.
-    fn layers<'a>(&'a self, cx: &ViewCx<'a>) -> Panels<'a, Message> {
-        use iced::widget::{container, stack};
-        use iced::Length::Fill;
-
-        let bar = self.suggestion_bar(cx);
+    /// The open dialog, the comment sheet behind all others.
+    fn dialog<'a>(&'a self, cx: &ViewCx<'a>) -> Option<workspace::Dialog<'a, Message>> {
         let section = || {
             self.analysis.section_dialog(
                 |plane| Self::section_plane_label(cx, plane),
@@ -295,8 +294,7 @@ impl PartWorkspace {
                 Message::Analysis,
             )
         };
-        let dialog = self
-            .export_dialog(cx)
+        self.export_dialog(cx)
             .or_else(|| {
                 self.param_dialog(cx).or_else(section).map(|content| {
                     workspace::Dialog::measured(
@@ -315,8 +313,18 @@ impl PartWorkspace {
                         workspace_kit::analysis::MeasuredPart::Instance(_) => "Part".into(),
                     })
                     .map(|panel| workspace::Dialog::unmeasured(panel.map(Message::Analysis)))
-            });
-        let overlays: [Option<iced::Element<'a, Message>>; 11] = [
+            })
+            .or_else(|| self.comment_sheet(cx))
+    }
+
+    /// The document page's layers of the part on screen.
+    fn layers<'a>(&'a self, cx: &ViewCx<'a>) -> Panels<'a, Message> {
+        use iced::widget::{container, stack};
+        use iced::Length::Fill;
+
+        let bar = self.suggestion_bar(cx);
+        let overlays: [Option<iced::Element<'a, Message>>; 12] = [
+            self.comment_card(cx),
             self.ruler_overlay(cx),
             self.pick_tip(cx),
             Self::inference_tip(cx),
@@ -346,6 +354,7 @@ impl PartWorkspace {
                 )
                 .into(),
                 container(workspace_kit::box_select::overlay(cx.viewport)).into(),
+                container(self.comment_pins(cx)).into(),
             ],
             empty_state: None,
             side: [
@@ -358,6 +367,7 @@ impl PartWorkspace {
                     Message::Analysis,
                 ),
                 Some(self.parts_panel(cx)),
+                self.comments_panel(cx),
                 Some(self.parameters_panel(cx)),
             ]
             .into_iter()
@@ -368,7 +378,7 @@ impl PartWorkspace {
                 && self.params.edit.is_none())
             .then(|| Self::folded_parameters_panel(cx)),
             view_controls: Some(Self::view_controls(cx)),
-            dialog,
+            dialog: self.dialog(cx),
             overlays: overlays
                 .into_iter()
                 .map(|layer| container(layer).into())
@@ -455,6 +465,10 @@ impl Workspace for PartWorkspace {
         }
         if cx.shown && workspace_kit::view_frame::animating(cx.viewport) {
             subscriptions.push(iced::window::frames().map(|_| Message::Poll));
+        }
+        if cx.shown && self.comments.unsettled() {
+            subscriptions
+                .push(time::every(time::Duration::from_millis(100)).map(|_| Message::Poll));
         }
         iced::Subscription::batch(subscriptions)
     }

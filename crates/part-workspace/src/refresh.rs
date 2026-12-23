@@ -267,7 +267,7 @@ impl PartWorkspace {
         self.sync_pattern_highlight(&cx.read());
         self.sync_fillet_highlight(&cx.read());
         Self::sync_picked_image(&cx.read());
-        placement
+        iced::Task::batch([placement, self.sync_comments(cx)])
     }
 
     /// Tells the view whether the active field takes one pick, so a drag in it draws no box.

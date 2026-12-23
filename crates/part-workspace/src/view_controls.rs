@@ -20,6 +20,8 @@ pub struct DialogKey {
     pattern: bool,
     polygon: bool,
     section: Option<uuid::Uuid>,
+    /// The comment on a sheet.
+    comment: Option<u64>,
 }
 
 impl PartWorkspace {
@@ -27,7 +29,10 @@ impl PartWorkspace {
     /// parameter dialog or the Section panel, the view cube, and the suggestion bar.
     pub(crate) fn viewport_insets(&self, cx: &ViewCx<'_>) -> Option<iced::Padding> {
         let bar = self.bar_shown(cx);
-        if self.selected_step.is_none() && !self.analysis.section_shown() {
+        if self.selected_step.is_none()
+            && !self.analysis.section_shown()
+            && !self.comment_sheet_shown(cx)
+        {
             let insets = workspace_kit::view_frame::column_insets(cx.viewport, &cx.layout);
             return Some(if bar {
                 iced::Padding {
@@ -201,6 +206,9 @@ impl PartWorkspace {
             pattern: Self::pattern_draft(cx).is_some() || Self::fillet_draft(cx).is_some(),
             polygon: Self::polygon_draft(cx).is_some(),
             section: self.analysis.section_edited(),
+            comment: self
+                .comment_sheet_shown(cx)
+                .then(|| self.comments.card_key()),
         }
     }
 

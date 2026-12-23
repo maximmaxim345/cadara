@@ -136,6 +136,8 @@ enum Candidate {
     ConstraintWith(ConstraintKind, &'static str, SketchPick),
     Preset(StepKind, Preset, &'static str, Icon),
     Measure,
+    /// A comment on the picked face or edge.
+    Comment,
     Hide(BodyId),
     Edit(Uuid, &'static str, Icon),
     Repair(Uuid),
@@ -203,6 +205,7 @@ impl PartWorkspace {
             bar.done = Some(done);
             bar.picks = picks;
             bar.suggestions.clear();
+            bar.suggestions.extend(self.whole_document_suggestion());
         }
         if bar.done.is_none() && state.tools.show_free && state.tools.sketch_selection.is_empty() {
             bar.done = Some(Message::Sketch(SketchMessage::ToggleShowFree));
@@ -217,7 +220,7 @@ impl PartWorkspace {
         Some(bar)
     }
 
-    /// Whether the bar shows: no step dialog, sketch pattern dialog, Section or Measure is open.
+    /// Whether the bar shows: no step dialog, sketch pattern dialog, Section, Measure or comment sheet is open.
     pub(crate) fn bar_shown(&self, cx: &ViewCx<'_>) -> bool {
         let dialog = if Self::session(cx).active_sketch.is_some() {
             Self::pattern_draft(cx).is_some()
@@ -227,7 +230,10 @@ impl PartWorkspace {
             Self::draft(cx)
                 .is_some_and(|d| !matches!(d.item.operation, ModelingOperation::Sketch(_)))
         };
-        !dialog && !self.analysis.measuring() && !self.analysis.section_shown()
+        !dialog
+            && !self.analysis.measuring()
+            && !self.analysis.section_shown()
+            && !self.comment_sheet_shown(cx)
     }
 
     /// The armed tool's name, its prompt, the message that ends it and its picks.
@@ -240,6 +246,14 @@ impl PartWorkspace {
             return Some((
                 "Sketch".into(),
                 Some(tap("Click a plane or a flat face")),
+                Message::Suggest(Suggest::Done),
+                Vec::new(),
+            ));
+        }
+        if self.comments.waiting().is_some() {
+            return Some((
+                "Comment".into(),
+                Some(tap("Click a face or an edge")),
                 Message::Suggest(Suggest::Done),
                 Vec::new(),
             ));
@@ -427,6 +441,7 @@ impl PartWorkspace {
             (1, 0) if faces[0].planar => vec![
                 Some(Candidate::Tool(StepKind::Extrude, "Extrude")),
                 Some(Candidate::Tool(StepKind::Sketch, "Sketch on face")),
+                Some(Candidate::Comment),
                 Some(Candidate::Tool(StepKind::Shell, "Shell, face open")),
                 Some(Candidate::Measure),
             ],
@@ -445,6 +460,7 @@ impl PartWorkspace {
                         "Shell, faces open"
                     },
                 )),
+                (n == 1).then_some(Candidate::Comment),
                 measure(n),
             ],
             (0, 1) if Self::circular_edge(cx, state) => vec![
@@ -458,10 +474,12 @@ impl PartWorkspace {
                 )),
                 Some(Candidate::Tool(StepKind::Hole, "Hole at center")),
                 Some(Candidate::Measure),
+                Some(Candidate::Comment),
             ],
             (f, e) => vec![
                 Some(Candidate::Tool(StepKind::Fillet, "Fillet")),
                 Some(Candidate::Tool(StepKind::Chamfer, "Chamfer")),
+                (f + e == 1).then_some(Candidate::Comment),
                 measure(f + e),
             ],
         };
@@ -677,6 +695,7 @@ impl PartWorkspace {
         takes_freedom(kind, &sketch, &selection).then_some(())
     }
 
+    #[allow(clippy::too_many_lines, reason = "one arm for each kind of candidate")]
     fn suggestion(
         cx: &ViewCx<'_>,
         candidate: Candidate,
@@ -738,6 +757,17 @@ impl PartWorkspace {
                 Icon::Measure,
                 Message::Suggest(Suggest::Measure),
             ),
+            Candidate::Comment => {
+                // Comments are written in the part's own tab.
+                if cx.in_place.is_some() {
+                    return None;
+                }
+                (
+                    "Comment".into(),
+                    Icon::Comment,
+                    Message::Comment(workspace_kit::comments::CommentMessage::Tool),
+                )
+            }
             Candidate::Hide(body) => {
                 let part = PartId::Body(body);
                 let hidden = Self::part_hidden(cx, &part);

@@ -121,7 +121,7 @@ impl PartWorkspace {
     }
 
     /// Why the toolbar greys out while a draft is open, naming the open dialog's accept button.
-    fn open_step_tip(cx: &ViewCx<'_>) -> Option<&'static str> {
+    pub(crate) fn open_step_tip(cx: &ViewCx<'_>) -> Option<&'static str> {
         Self::draft(cx).map(|draft| {
             if matches!(draft.item.operation, ModelingOperation::Sketch(_)) {
                 OPEN_SKETCH_TIP
@@ -197,6 +197,7 @@ impl PartWorkspace {
                 .tools(open_tip)
                 .into_iter()
                 .map(|tool| tool.map(Message::Analysis))
+                .chain([self.comment_tool(cx, open_tip)])
                 .collect(),
         );
         [create, inspect]
