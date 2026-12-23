@@ -1,12 +1,15 @@
 use modeling_module::body::BodyId;
 use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
-use modeling_module::operation::move_body::MoveBody;
+use modeling_module::operation::move_body::{MoveBody, MoveBodyChange};
 use modeling_module::operation::pattern::{Pattern, PatternSource};
 use modeling_module::operation::sketch::{Plane, SketchPlane};
-use modeling_module::operation::ModelingOperation;
+use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData, Reorder};
-use modeling_module::placement::Placement;
+use modeling_module::placement::{MovedNumbers, Placement};
+use modeling_module::session_data::{
+    Draft, DraftOrigin, Rollback, SessionChange, SessionData, StepDraft,
+};
 use modeling_module::step_error::{MoveError, WalkError};
 use module::DataSection;
 use occara::shape::Shape;
@@ -316,4 +319,69 @@ fn a_saved_move_without_a_body_builds_and_moves_nothing() {
     for index in 0..2 {
         assert_eq!(bounds_of(&after, index), bounds_of(&before, index));
     }
+}
+
+/// What an edit draft of a Move step at `from` with `edits` writes.
+fn written(from: Placement, edits: &[MovedNumbers]) -> Vec<MovedNumbers> {
+    let id = Uuid::from_u128(MIRROR);
+    let mut pd = PersistentData::default();
+    let step = MoveBody {
+        placement: from,
+        ..MoveBody::default()
+    };
+    common::add(&mut pd, MIRROR, ModelingOperation::Move(step));
+    let committed = pd.steps()[0].clone();
+    let mut session = SessionData::default();
+    session.apply(SessionChange::OpenDraft(Draft {
+        item: committed.clone(),
+        origin: DraftOrigin::Edit { edits: vec![] },
+        preview: true,
+        history: vec![],
+        redo: vec![],
+    }));
+    for moved in edits {
+        session.apply(SessionChange::EditDraft(ModelingTransaction::Edit {
+            step_id: id,
+            change: ModelingChange::Move(MoveBodyChange::MoveNumbers(*moved)),
+        }));
+    }
+    let draft = session.draft.expect("the draft is open");
+    let (transactions, _) = draft.accept(Some(&committed), Rollback::End);
+    let moves = transactions.into_iter().map(|edit| match edit {
+        ModelingTransaction::Edit {
+            change: ModelingChange::Move(MoveBodyChange::MoveNumbers(moved)),
+            ..
+        } => moved,
+        other => panic!("only moves are written, not {other:?}"),
+    });
+    moves.collect()
+}
+
+#[test]
+fn a_move_step_writes_only_the_numbers_that_moved() {
+    let from = Placement {
+        translation: [1.0, 2.0, 3.0],
+        rotation_deg: [0.0, 0.0, 45.0],
+    };
+    let moves = |x, y, turned| MovedNumbers {
+        translation: [x, y, None],
+        rotation_deg: turned,
+    };
+    let x = |x| moves(Some(x), None, None);
+    let y = moves(None, Some(9.0), None);
+    let turn = |z| moves(None, None, Some([0.0, 0.0, z]));
+    assert_eq!(written(from, &[x(4.0), x(5.0), y]), [x(5.0), y]);
+    assert_eq!(written(from, &[x(4.0), y, x(1.0)]), [y]);
+    assert_eq!(written(from, &[turn(10.0), y, turn(45.0)]), [y]);
+    assert_eq!(written(from, &[turn(10.0), y]), [turn(10.0), y]);
+
+    let mut to = from;
+    to.translation[1] = 9.0;
+    to.translation[0] += 1e-12;
+    let step = |placement| MoveBody {
+        placement,
+        ..MoveBody::default()
+    };
+    let changes = step(from).changes_to(&step(to));
+    assert_eq!(changes, [MoveBodyChange::MoveNumbers(y)]);
 }

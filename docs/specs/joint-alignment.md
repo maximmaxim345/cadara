@@ -234,11 +234,11 @@ impl Joint {
   and parts in loops are `Held` in 0.1 ("Moves through several joints, edit
   a joint to move it").
 - A drag edits in place, as decided: a free part commits one
-  `EditInstance { SetPlacement }` on release, a jointed part the `EditJoint`
+  `EditInstance { MoveNumbers }` on release, a jointed part the `EditJoint`
   changes `dragged` returns (`SetAngle`, `SetOffset`). One undo entry per drag,
   no draft, no new row. While dragging, the session previews the value and
   nothing reaches the log. `supersedes` already merges repeated
-  `SetPlacement`, `SetAngle` and `SetOffset` of one item inside an edit
+  `MoveNumbers`, `SetAngle` and `SetOffset` of one item inside an edit
   draft.
 - This replaces `assembly.md` decision 3 (session only joint motion): the
   dragged angle is the joint's stored rest angle, the same number its

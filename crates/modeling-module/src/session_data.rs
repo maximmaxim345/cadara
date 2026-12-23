@@ -1,6 +1,10 @@
+use crate::expression::Expression;
+use crate::number::{Input, Number};
+use crate::operation::move_body::MoveBodyChange;
 use crate::operation::sketch_solve::{solve_typed, typed_moves};
-use crate::operation::ModelingChange;
+use crate::operation::{ModelingChange, ModelingOperation};
 use crate::persistent_data::{Create, ModelingTransaction, Rename, Step};
+use crate::placement::{differs, MovedNumbers};
 use module::draft::Drafted;
 use module::DataSection;
 use serde::{Deserialize, Serialize};
@@ -318,7 +322,7 @@ impl StepDraft for Draft {
                 {
                     vec![]
                 } else {
-                    edits.clone()
+                    without_moves_back(edits, step, &self.item)
                 };
                 if step.name != self.item.name {
                     txs.push(ModelingTransaction::Rename(Rename {
@@ -361,6 +365,69 @@ impl StepDraft for Draft {
             return (self.clone().rebased(steps).0, true);
         }
         (draft, false)
+    }
+}
+
+/// `edits`, which lead from `committed` to `item`, without what they did to a number of a Move step
+/// that ends as it was, so they don't undo a move of it made apart.
+fn without_moves_back(
+    edits: &[ModelingTransaction],
+    committed: &Step,
+    item: &Step,
+) -> Vec<ModelingTransaction> {
+    const NUMBERS: [Number; 6] = [
+        Number::X,
+        Number::Y,
+        Number::Z,
+        Number::RotateX,
+        Number::RotateY,
+        Number::RotateZ,
+    ];
+    let mut kept = edits.to_vec();
+    // A draft an older build kept can hold whole placements, which set every number again.
+    let whole = kept.iter().any(|edit| {
+        matches!(
+            edit,
+            ModelingTransaction::Edit {
+                change: ModelingChange::Move(MoveBodyChange::SetPlacement(_)),
+                ..
+            }
+        )
+    });
+    if whole || !matches!(item.operation, ModelingOperation::Move(_)) {
+        return kept;
+    }
+    let typed = |step: &Step, number: Number| -> Option<Expression> {
+        let mut own = step.expressions.iter();
+        let typed = own.find(|(input, _)| *input == Input::Number(number));
+        typed.map(|(_, expression)| expression.clone())
+    };
+    let stays = |number: Number| {
+        let was = number.get(&committed.operation);
+        let is = number.get(&item.operation);
+        typed(committed, number) == typed(item, number)
+            && was.zip(is).is_some_and(|(was, is)| !differs(was, is))
+    };
+    let moves = kept.iter_mut().filter_map(moved_numbers);
+    MovedNumbers::settle(moves, |i| stays(NUMBERS[i]));
+    kept.retain_mut(|edit| match edit {
+        ModelingTransaction::SetExpression {
+            input: Input::Number(number),
+            ..
+        } => !stays(*number),
+        edit => moved_numbers(edit).is_none_or(|moved| !moved.is_empty()),
+    });
+    kept
+}
+
+/// The numbers `edit` moves a body by, `None` for any other edit.
+const fn moved_numbers(edit: &mut ModelingTransaction) -> Option<&mut MovedNumbers> {
+    match edit {
+        ModelingTransaction::Edit {
+            change: ModelingChange::Move(MoveBodyChange::MoveNumbers(moved)),
+            ..
+        } => Some(moved),
+        _ => None,
     }
 }
 

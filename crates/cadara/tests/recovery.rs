@@ -520,7 +520,7 @@ fn kept_drafts_the_app_wrote_reopen_and_are_written_back_byte_for_byte() {
     let mut expected = body(&written);
     for version in expected["modules"].as_object_mut().unwrap().values_mut() {
         assert_eq!(*version, 1);
-        *version = 2.into();
+        *version = 3.into();
     }
     for draft in expected["drafts"].as_array_mut().unwrap() {
         draft["branch"] = serde_json::json!(project::BranchId::main());

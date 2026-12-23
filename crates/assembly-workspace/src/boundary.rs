@@ -12,7 +12,7 @@ use assembly_module::session::{AssemblyDraft, DraftItem, DraftOrigin, SessionCha
 use assembly_module::user_data::UserChange;
 use assembly_module::AssemblyModule;
 use modeling_module::occurrence::isometry;
-use modeling_module::placement::Placement;
+use modeling_module::placement::{MovedNumbers, Placement};
 use modeling_workspace::viewport::manipulator::{Manipulator, Moved};
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::state::{FitIfCovered, ModelingViewportState};
@@ -717,12 +717,13 @@ impl AssemblyWorkspace {
                 })
                 .unwrap_or_default();
             if instance.placement != start || before != instance.expressions {
+                let back = MovedNumbers::between(&instance.placement, &start);
                 let restored = before
                     .iter()
                     .map(|(number, expression)| {
                         InstanceChange::SetExpression(*number, Some(expression.clone()))
                     })
-                    .chain([InstanceChange::SetPlacement(start)])
+                    .chain((!back.is_empty()).then_some(InstanceChange::MoveNumbers(back)))
                     .map(|change| AssemblyTransaction::EditInstance {
                         id: instance.id,
                         change,

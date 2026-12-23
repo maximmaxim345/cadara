@@ -192,3 +192,42 @@ fn a_free_part_follows_the_cursor_in_the_view_plane() {
         assert!((got - want).abs() < 1e-3, "{:?}", moved.shift);
     }
 }
+
+#[test]
+fn a_free_part_dragged_in_a_straight_view_stays_on_the_axis_into_the_screen() {
+    let free = PartMotion::Free { root: Uuid::nil() };
+    let views = [
+        (StandardView::Top, 2),
+        (StandardView::Front, 1),
+        (StandardView::Right, 0),
+    ];
+    let low = Vec3::new(211.7, -343.3, 87.9);
+    for (view, into) in views {
+        for step in 1..200u8 {
+            let k = f32::from(step);
+            // In perspective, framed on parts away from the origin, the picked points round.
+            let mut camera = camera(view);
+            camera.set_orthographic(false);
+            camera.fit(low + k * 0.3, low + 180.0 + k, bounds());
+            let grab = low + 60.0 + k * 0.37;
+            let mut by = Vec3::new(2.37, -4.11, 1.73) * k * 0.003;
+            by[into] = 0.0;
+            let at = screen(&camera, grab);
+            let mut drag = PartDrag::new(Uuid::nil(), free, grab, &camera, bounds(), at, false);
+            drag.update(&camera, bounds(), screen(&camera, grab + by), false);
+            for (i, moved) in drag.shift.into_iter().enumerate() {
+                assert_eq!(moved == 0.0, i == into, "{view:?} {:?}", drag.shift);
+            }
+        }
+    }
+    let grab = Vec3::new(1.0, 2.0, 3.0);
+    let shift = drag(
+        StandardView::Iso,
+        free,
+        grab,
+        Vec3::new(5.0, 9.0, 4.0),
+        false,
+    )
+    .shift;
+    assert!(shift.iter().all(|c| *c != 0.0), "{shift:?}");
+}

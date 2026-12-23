@@ -8,7 +8,7 @@ use modeling_module::expression::{self, Expression, Parameter, ParameterOverride
 use modeling_module::number::Unit;
 use modeling_module::occurrence::{isometry, placement};
 use modeling_module::parameters::Parameters;
-use modeling_module::placement::Placement;
+use modeling_module::placement::{MovedNumbers, Placement};
 use module::DataSection;
 use project::DataId;
 use serde::{Deserialize, Serialize};
@@ -63,7 +63,10 @@ pub struct InlinePart {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum InstanceChange {
+    /// The whole placement, which builds before [`Self::MoveNumbers`] wrote for every move.
     SetPlacement(Placement),
+    /// Only the numbers that moved, so moves along other axes made apart both stay.
+    MoveNumbers(MovedNumbers),
     SetGrounded(bool),
     SetTarget(InstanceTarget),
     Rename(String),
@@ -73,10 +76,12 @@ pub enum InstanceChange {
 }
 
 impl InstanceChange {
-    /// Whether this change and `earlier` set the same field.
+    /// Whether this change sets all that `earlier` set.
     #[must_use]
-    pub fn same_field(&self, earlier: &Self) -> bool {
+    pub fn covers(&self, earlier: &Self) -> bool {
         match (self, earlier) {
+            (Self::SetPlacement(_), Self::MoveNumbers(_)) => true,
+            (Self::MoveNumbers(own), Self::MoveNumbers(earlier)) => own.covers(earlier),
             (Self::SetExpression(a, _), Self::SetExpression(b, _)) => a == b,
             _ => std::mem::discriminant(self) == std::mem::discriminant(earlier),
         }
@@ -87,6 +92,7 @@ impl Instance {
     pub fn apply_change(&mut self, change: InstanceChange) {
         match change {
             InstanceChange::SetPlacement(placement) => self.placement = placement,
+            InstanceChange::MoveNumbers(moved) => moved.apply(&mut self.placement),
             InstanceChange::SetGrounded(grounded) => self.grounded = grounded,
             InstanceChange::SetTarget(target) => self.target = target,
             InstanceChange::Rename(name) => self.name = name,
@@ -144,7 +150,7 @@ impl AssemblyTransaction {
                     id: earlier_id,
                     change: earlier_change,
                 },
-            ) => id == earlier_id && change.same_field(earlier_change),
+            ) => id == earlier_id && change.covers(earlier_change),
             (
                 Self::EditJoint { id, change },
                 Self::EditJoint {
@@ -274,7 +280,7 @@ impl Assembly {
             .map(|o| o.placement)
             .filter(|shown| !instance.grounded && *shown != isometry(&instance.placement));
         shown
-            .map_or_default(|shown| instance.moved_to(placement(&shown)))
+            .map_or_default(|shown| instance.placed_at(placement(&shown)))
             .into_iter()
             .map(|change| AssemblyTransaction::EditInstance { id, change })
             .chain([AssemblyTransaction::EditInstance {
@@ -367,7 +373,9 @@ impl DataSection for Assembly {
             }
             AssemblyTransaction::AddInstance(_) => "Insert",
             AssemblyTransaction::EditInstance { change, .. } => match change {
-                InstanceChange::SetPlacement(_) | InstanceChange::SetExpression(..) => "Move part",
+                InstanceChange::SetPlacement(_)
+                | InstanceChange::MoveNumbers(_)
+                | InstanceChange::SetExpression(..) => "Move part",
                 InstanceChange::SetGrounded(true) => "Ground part",
                 InstanceChange::SetGrounded(false) => "Unground part",
                 InstanceChange::SetTarget(_) => "Set placed body",

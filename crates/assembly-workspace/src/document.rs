@@ -606,7 +606,7 @@ impl AssemblyWorkspace {
             words(&|t| match t {
                 T::EditInstance {
                     id,
-                    change: InstanceChange::SetPlacement(_),
+                    change: InstanceChange::SetPlacement(_) | InstanceChange::MoveNumbers(_),
                 } => Some(workspace_kit::history::moving(&part(*id))),
                 _ => None,
             })

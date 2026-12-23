@@ -146,7 +146,14 @@ impl PartDrag {
                     on_plane(&self.press, self.grab, normal),
                 ) {
                     let shift = to - from;
-                    self.shift = [shift.x, shift.y, shift.z].map(f64::from);
+                    self.shift = std::array::from_fn(|i| {
+                        // An axis along the normal stays out of the plane, which rounding leaves.
+                        if Vec3::AXES[i].cross(normal).length() > 1e-4 {
+                            f64::from(shift[i])
+                        } else {
+                            0.0
+                        }
+                    });
                 }
             }
             PartMotion::Joint {

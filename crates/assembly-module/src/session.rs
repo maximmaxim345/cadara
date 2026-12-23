@@ -2,8 +2,9 @@
 
 use crate::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
 use crate::joint::{Joint, JointChange};
-use crate::number::Numbered;
+use crate::number::{Number, Numbered};
 use modeling_module::expression::ParameterOverrides;
+use modeling_module::placement::{differs, MovedNumbers};
 use module::draft::Drafted;
 use module::DataSection;
 use serde::{Deserialize, Serialize};
@@ -159,6 +160,56 @@ impl DraftItem {
     }
 }
 
+/// `edits`, which lead from `committed` to `item`, without what they did to a number of a placement
+/// that ends as it was, so they don't undo a move of it made apart.
+fn without_moves_back(
+    edits: &[AssemblyTransaction],
+    committed: &DraftItem,
+    item: &DraftItem,
+) -> Vec<AssemblyTransaction> {
+    let mut kept = edits.to_vec();
+    let (DraftItem::Instance(was), DraftItem::Instance(is)) = (committed, item) else {
+        return kept;
+    };
+    // A draft an older build kept can hold whole placements, which set every number again.
+    let whole = kept.iter().any(|edit| {
+        matches!(
+            edit,
+            AssemblyTransaction::EditInstance {
+                change: InstanceChange::SetPlacement(_),
+                ..
+            }
+        )
+    });
+    let stays = |number: Number| {
+        let values = was.value(number).zip(is.value(number));
+        !whole
+            && was.expressions.get(number) == is.expressions.get(number)
+            && values.is_some_and(|(was, is)| !differs(was, is))
+    };
+    let moves = kept.iter_mut().filter_map(moved_numbers);
+    MovedNumbers::settle(moves, |i| stays(Number::PLACEMENT[i]));
+    kept.retain_mut(|edit| match edit {
+        AssemblyTransaction::EditInstance {
+            change: InstanceChange::SetExpression(number, _),
+            ..
+        } => !stays(*number),
+        edit => moved_numbers(edit).is_none_or(|moved| !moved.is_empty()),
+    });
+    kept
+}
+
+/// The numbers `edit` moves a part by, `None` for any other edit.
+const fn moved_numbers(edit: &mut AssemblyTransaction) -> Option<&mut MovedNumbers> {
+    match edit {
+        AssemblyTransaction::EditInstance {
+            change: InstanceChange::MoveNumbers(moved),
+            ..
+        } => Some(moved),
+        _ => None,
+    }
+}
+
 impl AssemblyDraft {
     /// Puts the draft into the lists as the build sees them: appended when new, replacing its item when edited.
     pub fn splice_into(&self, instances: &mut Vec<Instance>, joints: &mut Vec<Joint>) {
@@ -179,7 +230,9 @@ impl AssemblyDraft {
                 vec![AssemblyTransaction::AddJoint(joint.clone())]
             }
             (DraftOrigin::Edit { edits }, item) => match item.committed(assembly) {
-                Some(committed) if committed != *item => edits.clone(),
+                Some(committed) if committed != *item => {
+                    without_moves_back(edits, &committed, item)
+                }
                 _ => vec![],
             },
         }

@@ -150,6 +150,18 @@ fn each_number(change: &mut ModelingChange, f: Visit) {
                 f(number, value);
             }
         }
+        ModelingChange::Move(MoveBodyChange::MoveNumbers(moved)) => {
+            let shifts = [Number::X, Number::Y, Number::Z].into_iter();
+            for (number, value) in shifts.zip(&mut moved.translation) {
+                if let Some(value) = value {
+                    f(number, value);
+                }
+            }
+            let turns = [Number::RotateX, Number::RotateY, Number::RotateZ].into_iter();
+            for (number, value) in turns.zip(moved.rotation_deg.iter_mut().flatten()) {
+                f(number, value);
+            }
+        }
         ModelingChange::ReferenceImage(ReferenceImageChange::SetPlacement {
             center: [x, y],
             rotation_deg,
@@ -221,7 +233,9 @@ const fn is_only_numbers(change: &ModelingChange) -> bool {
             | ModelingChange::Datum(DatumChange::SetOffset(_))
             | ModelingChange::Revolve(RevolveChange::SetAngle(_))
             | ModelingChange::Sweep(SweepChange::SetTwist(_) | SweepChange::SetTaper(_))
-            | ModelingChange::Move(MoveBodyChange::SetPlacement(_))
+            | ModelingChange::Move(
+                MoveBodyChange::SetPlacement(_) | MoveBodyChange::MoveNumbers(_)
+            )
             | ModelingChange::ReferenceImage(
                 ReferenceImageChange::SetPlacement { .. }
                     | ReferenceImageChange::SetWidth(_)
@@ -491,7 +505,7 @@ impl FieldWrites for ModelingModule {
         };
         matches!(
             change,
-            ModelingChange::Move(MoveBodyChange::SetPlacement(_))
+            ModelingChange::Move(MoveBodyChange::SetPlacement(_) | MoveBodyChange::MoveNumbers(_))
                 | ModelingChange::ReferenceImage(ReferenceImageChange::SetPlacement { .. })
                 | ModelingChange::Sketch(
                     SketchChange::SetPlane(_)

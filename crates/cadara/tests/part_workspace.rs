@@ -2,7 +2,10 @@
 //! messages and clicks at sketch coordinates.
 #![cfg(debug_driver)]
 
+mod common;
+
 use cadara_lib::harness::WorkspaceHarness;
+use common::logged_transactions;
 use modeling_module::operation::datum::DatumKind;
 use modeling_module::operation::extrude::ExtrudeExtent;
 use modeling_module::operation::fillet::FilletTarget;
@@ -1389,26 +1392,6 @@ fn picked_fillet_edges_stay_drawn_once_the_field_is_idle() {
     }
 }
 
-/// The modeling transactions of the saved log of `part`, as JSON, oldest first.
-fn logged_transactions(part: &WorkspaceHarness) -> Vec<serde_json::Value> {
-    let folder = std::env::temp_dir().join(format!("cadara-settled-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&folder).unwrap();
-    part.save(&folder);
-    let bytes = std::fs::read(storage::layout::log_path(&folder)).unwrap();
-    std::fs::remove_dir_all(&folder).unwrap();
-    let body: serde_json::Value =
-        serde_json::from_slice(&project::format::decode(&bytes).unwrap()).unwrap();
-    let mut transactions = Vec::new();
-    for entry in body["log"].as_array().unwrap() {
-        for change in entry["payload"]["Changes"].as_array().into_iter().flatten() {
-            if let Some(data) = change.pointer("/Transaction/args/data") {
-                transactions.push(data.clone());
-            }
-        }
-    }
-    transactions
-}
-
 #[test]
 fn a_deleted_parameter_stores_the_solve_of_the_sketch_it_reads() {
     let mut part = WorkspaceHarness::part();
@@ -1474,4 +1457,47 @@ fn a_deleted_parameter_stores_the_solve_of_the_sketch_it_reads() {
         before,
         "the reopened sketch replays the stored solve"
     );
+}
+
+#[test]
+fn a_drag_leaves_a_number_alone_whose_parameter_changed_since() {
+    let mut part = WorkspaceHarness::part();
+    part.msg("addparam:side=12");
+    part.msg("addparam:tilt=10");
+    extruded_rectangle(&mut part);
+    part.msg("add:move");
+    part.msg("value:x=side");
+    part.msg("value:rotate_z=tilt");
+    part.msg("accept");
+    for (name, value) in [("side", "20"), ("tilt", "15")] {
+        part.msg(&format!("editparamvalue:{name}"));
+        part.msg(&format!("paramexpr:{value}"));
+        part.msg("paramcommit");
+    }
+
+    part.msg("view:top");
+    part.msg("edit:2");
+    let at = part.view_state().inbox.manipulator.expect("Move shows it");
+    assert_eq!(at.placement.translation, [20.0, 0.0, 0.0]);
+    let grab = part.on_screen(at.origin().to_array().map(f64::from));
+    part.move_to(grab);
+    part.press();
+    for step in 1..=6u8 {
+        part.wait(30);
+        part.move_to(grab - iced::Vector::new(0.0, 10.0 * f32::from(step)));
+    }
+    part.release();
+    part.msg("accept");
+
+    let logged = logged_transactions(&part);
+    let moves = logged.iter().filter_map(|t| t.pointer("/Edit/change/Move"));
+    let moves: Vec<_> = moves.collect();
+    assert_eq!(moves.len(), 1, "{moves:?}");
+    let moved = &moves[0]["MoveNumbers"];
+    assert_eq!(moved["rotation_deg"], serde_json::Value::Null, "{moved}");
+    let [x, y, z] = [0, 1, 2].map(|i| moved["translation"][i].as_f64());
+    assert!(y.is_some_and(|y| y > 1.0), "{moved}");
+    assert_eq!((x, z), (None, None), "{moved}");
+    let last = logged.last().expect("something is stored");
+    assert!(last.get("Edit").is_some(), "the expressions stay: {last}");
 }

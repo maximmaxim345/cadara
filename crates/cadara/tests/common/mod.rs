@@ -42,3 +42,24 @@ pub fn differences(at: &str, recorded: &Value, now: &Value, tolerance: f64, out:
         _ => {}
     }
 }
+
+/// The transactions of the saved log of the project `part` is in, as JSON, oldest first.
+#[cfg(debug_driver)]
+pub fn logged_transactions(part: &cadara_lib::harness::WorkspaceHarness) -> Vec<serde_json::Value> {
+    let folder = std::env::temp_dir().join(format!("cadara-settled-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&folder).unwrap();
+    part.save(&folder);
+    let bytes = std::fs::read(storage::layout::log_path(&folder)).unwrap();
+    std::fs::remove_dir_all(&folder).unwrap();
+    let body: serde_json::Value =
+        serde_json::from_slice(&project::format::decode(&bytes).unwrap()).unwrap();
+    let mut transactions = Vec::new();
+    for entry in body["log"].as_array().unwrap() {
+        for change in entry["payload"]["Changes"].as_array().into_iter().flatten() {
+            if let Some(data) = change.pointer("/Transaction/args/data") {
+                transactions.push(data.clone());
+            }
+        }
+    }
+    transactions
+}

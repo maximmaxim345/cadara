@@ -363,7 +363,7 @@ turns, the group's other parts drag the group.
   a loop doesn't move. Dragging a chain through several joints at once is after
   0.1.
 - A free part or group moves its root instance's placement
-  (`EditInstance { SetPlacement }`), translation only. A jointed part
+  (`EditInstance { MoveNumbers }`, the numbers that moved), translation only. A jointed part
   changes its joint's stored Angle and Offset (`Joint::dragged`, `SetAngle`
   and `SetOffset`), the same numbers its dialog shows.
 - Snapping: the angle snaps to 15, 5 or 1 degree and the offset to the

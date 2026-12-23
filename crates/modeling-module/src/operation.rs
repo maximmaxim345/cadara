@@ -109,7 +109,8 @@ impl ModelingChange {
     /// Whether this change sets the same whole field as `earlier`, so applying both equals applying this one.
     ///
     /// Every variant of every change enum sets one whole field, except sketch
-    /// changes, which edit parts of the sketch and can read earlier positions.
+    /// changes, which edit parts of the sketch and can read earlier positions, and moves, which
+    /// set some numbers of a placement.
     #[must_use]
     pub fn sets_same_field(&self, earlier: &Self) -> bool {
         use std::mem::discriminant as kind;
@@ -124,7 +125,7 @@ impl ModelingChange {
             (Self::Sweep(a), Self::Sweep(b)) => kind(a) == kind(b),
             (Self::Loft(a), Self::Loft(b)) => kind(a) == kind(b),
             (Self::Pattern(a), Self::Pattern(b)) => kind(a) == kind(b),
-            (Self::Move(a), Self::Move(b)) => kind(a) == kind(b),
+            (Self::Move(a), Self::Move(b)) => a.covers(b),
             (Self::ReferenceImage(a), Self::ReferenceImage(b)) => kind(a) == kind(b),
             (Self::Combine(a), Self::Combine(b)) => kind(a) == kind(b),
             (Self::Coil(a), Self::Coil(b)) => kind(a) == kind(b),
