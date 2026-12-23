@@ -502,6 +502,7 @@ checksum = "1e748733b7cbc798e1434b6ac524f0c1ff2ab456fe201501e6497c8417a4fc33"
 name = "cadara"
 version = "0.1.0"
 dependencies = [
+ "annotations",
  "assembly-module",
  "assembly-workspace",
  "block2 0.6.2",
