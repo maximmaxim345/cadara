@@ -106,14 +106,14 @@ says which one it is, and offers Pick again on Tools.
 - "The app can't grow this tool. Set Gap to 0, or cut with a simpler body."
   when none of the smaller gaps works either.
 
-What grows was measured on 83 made bodies and 58 bodies of saved projects:
+What grows was measured on 83 made bodies and 61 bodies of saved projects:
 
 | Gap | made bodies | bodies of saved projects |
 | --- | --- | --- |
-| 0.1 mm | 64 of 83 | 47 of 58 |
-| 0.2 mm | 62 of 83 | 42 of 58 |
-| 0.4 mm | 58 of 83 | 33 of 58 |
-| 1 mm | 57 of 83 | 29 of 58 |
+| 0.1 mm | 64 of 83 | 50 of 61 |
+| 0.2 mm | 62 of 83 | 45 of 61 |
+| 0.4 mm | 58 of 83 | 36 of 61 |
+| 1 mm | 57 of 83 | 32 of 61 |
 
 - These grow: boxes, prisms, cylinders, cones, balls and rings, whole or
   halved, with holes, pockets, bosses, fillets and chamfers, open shells,
@@ -214,11 +214,15 @@ bodies, so the Design tree refuses to move it above them, like a Move.
   except for edges where a tool ended in a face of the Target, which a gap
   moves out of it.
 - The kernel returns some broken solids as good ones, so a grown tool is used
-  only when it is one valid, closed solid that doesn't cross itself, has more
-  volume than the tool, has no edge more than 0.01 mm beside its faces, and
-  holds points spread over all faces of the tool moved out by 0.9 of the
-  gap. A tool that fails any of these can't grow. For a tool of flat faces the
-  app then tries once more, with every new face cut by every other instead
+  only when it is one valid, closed solid that doesn't cross itself, also not
+  when the kernel can't tell, and has more volume than the tool. Its edges may
+  lie at most 0.01 mm farther beside their faces than those of the tool, which
+  matters for imported tools, and never more than half of the gap. It has to
+  hold points spread over all faces of the tool moved out by 0.9 of the gap,
+  and at most a quarter of them moved out by 1.1 of the gap, not counting those
+  the gap around another part of the tool covers, like the next winding of a
+  spring. A tool that fails any of these can't grow. For a tool of flat faces
+  the app then tries once more, with every new face cut by every other instead
   of only its neighbors, which is what closes a slot.
 - With Keep tools on, the boolean takes copies of the Tools, whose faces,
   edges and vertices are named as copies of the tool's

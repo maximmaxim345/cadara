@@ -883,8 +883,10 @@ namespace {
 // A solid with all its faces moved out by the same distance, sharp edges staying sharp. Its history modifies each
 // face, edge and corner into the one it became.
 class SolidGrowth : public BRepBuilderAPI_MakeShape {
-  // How far in mm an edge or corner may lie beside its faces, beyond what it did in the solid.
+  // How far in mm an edge or corner may lie beside its faces, beyond what it did in the solid,
+  // and at most in all, as a share of the distance.
   static constexpr double MOST_LOOSENED = 0.01;
+  static constexpr double MOST_LOOSE = 0.5;
 
 public:
   SolidGrowth(const TopoDS_Shape &solid, double distance, bool cross_all) {
@@ -903,7 +905,8 @@ public:
     BRepLib::UpdateTolerances(myShape);
     // Between faces that meet at a few degrees it takes the edge for smooth and leaves its curve beside them.
     if (BRep_Tool::MaxTolerance(myShape, TopAbs_VERTEX) <=
-        BRep_Tool::MaxTolerance(solid, TopAbs_VERTEX) + MOST_LOOSENED) {
+        std::min(BRep_Tool::MaxTolerance(solid, TopAbs_VERTEX) + MOST_LOOSENED,
+                 distance * MOST_LOOSE)) {
       Done();
     }
   }

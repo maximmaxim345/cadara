@@ -222,7 +222,7 @@ fn checked_sweep(
             ProfileError::SweepFlat
         });
     }
-    if swept.0.self_intersects() {
+    if swept.0.self_intersects() == Some(true) {
         return Err(ProfileError::SweepSelfIntersects);
     }
     Ok(swept)

@@ -6,7 +6,7 @@ use super::WalkState;
 use crate::body::Body;
 use crate::step_error::{CombineError, Length};
 use occara::geom::Point;
-use occara::shape::{Face, PointState, Shape, ShapeOperation, SurfaceType};
+use occara::shape::{Face, PointState, Shape, ShapeOperation, SurfaceType, Vertex};
 use std::time::Duration;
 
 /// The least distance in mm, below which the kernel's tolerance hides what it did.
@@ -14,8 +14,10 @@ const SMALLEST: f64 = 1e-3;
 /// How many points beside the solid are checked at most, and at least on each face.
 const MOST_POINTS: usize = 240;
 const LEAST_ON_FACE: usize = 3;
-/// How far inside the new faces the points lie, as a share of the distance.
-const INSIDE: f64 = 0.1;
+/// How far beside the new faces the points lie, as a share of the distance.
+const BESIDE: f64 = 0.1;
+/// At most one in so many points may lie inside when moved out too far, as some do at inner corners.
+const ONE_BEYOND_IN: usize = 4;
 /// The smaller gaps tried to name one that works, as shares of the gap.
 const TRIALS: [f64; 3] = [0.5, 0.25, 0.1];
 
@@ -44,10 +46,11 @@ fn is_grown(solid: &Shape, made: &Shape, distance: f64) -> bool {
         && made.shells_are_closed()
         && made.is_valid()
         && covers(solid, made, distance)
-        && !made.self_intersects()
+        && made.self_intersects() == Some(false)
 }
 
-/// Whether points spread over `solid` and moved out by almost `distance` lie inside `made`.
+/// Whether points spread over `solid` lie inside `made` when moved out by a little less than `distance`,
+/// and most of them outside when moved out by a little more.
 fn covers(solid: &Shape, made: &Shape, distance: f64) -> bool {
     // Meshing writes into the shape, so it works on a copy.
     let Some((copy, mesh)) = solid.deep_copy().ok().and_then(|copy| {
@@ -60,7 +63,8 @@ fn covers(solid: &Shape, made: &Shape, distance: f64) -> bool {
     };
     let faces: Vec<Face> = copy.faces().collect();
     let on_face = (MOST_POINTS / faces.len().max(1)).max(LEAST_ON_FACE);
-    let mut points = Vec::new();
+    let mut inner = Vec::new();
+    let mut outer = Vec::new();
     for (face, span) in faces.iter().zip(mesh.face_spans()) {
         let triangles: Vec<&[usize]> = mesh.indices()[span.start..span.start + span.count]
             .chunks(3)
@@ -79,13 +83,35 @@ fn covers(solid: &Shape, made: &Shape, distance: f64) -> bool {
                 continue;
             };
             let normal: [f64; 3] = normal.get_components().into();
-            points.push(std::array::from_fn(|i| {
-                (normal[i] * distance).mul_add(1.0 - INSIDE, at[i])
-            }));
+            let moved = |share: f64| -> [f64; 3] {
+                std::array::from_fn(|i| (normal[i] * distance).mul_add(share, at[i]))
+            };
+            inner.push(moved(1.0 - BESIDE));
+            outer.push(moved(1.0 + BESIDE));
         }
     }
-    made.classify_points(&points, 1e-6).is_some_and(|states| {
-        !states.is_empty() && states.iter().all(|state| *state == PointState::Inside)
+    let held = |points: &[[f64; 3]]| -> Option<Vec<[f64; 3]>> {
+        let states = made.classify_points(points, 1e-6)?;
+        let inside = points
+            .iter()
+            .zip(states)
+            .filter(|(_, state)| *state == PointState::Inside);
+        Some(inside.map(|(at, _)| *at).collect())
+    };
+    if inner.is_empty() || held(&inner).is_none_or(|held| held.len() < inner.len()) {
+        return false;
+    }
+    let few = |points: &[[f64; 3]]| points.len() * ONE_BEYOND_IN <= outer.len();
+    held(&outer).is_some_and(|mut beyond| {
+        if !few(&beyond) {
+            // Between the windings of a spring they lie near the next one. Measuring that takes far longer.
+            beyond.retain(|at| {
+                Shape::from_vertex(&Vertex::from_point(&Point::new(at[0], at[1], at[2])))
+                    .distance(&copy)
+                    .is_none_or(|to| to.value > distance)
+            });
+        }
+        few(&beyond)
     })
 }
 
