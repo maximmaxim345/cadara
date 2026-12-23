@@ -251,6 +251,40 @@ pub use background::{Background, Job, Spawn};
 /// # assert_eq!(<Node as NodeFactory>::inputs(), <Node2 as NodeFactory>::inputs());
 /// # assert_eq!(<Node as NodeFactory>::outputs(), <Node2 as NodeFactory>::outputs());
 /// ```
+///
+/// ### Generic nodes
+///
+/// Declare the type and const parameters of a generic node after its name, with the bounds the
+/// node needs. A port can carry any type made from them. A type parameter of a cached output
+/// needs all of the bounds below.
+///
+/// ```rust
+/// # use computegraph::{node, ComputeGraph};
+/// # use std::fmt::Debug;
+/// #[derive(Debug, Clone, PartialEq)]
+/// struct Repeat<T> {
+///     value: T,
+/// }
+///
+/// #[node(Repeat<T: Debug + Clone + PartialEq + Send + Sync + 'static>)]
+/// fn run(&self, count: &usize) -> Vec<T> {
+///     vec![self.value.clone(); *count]
+/// }
+/// # #[derive(Debug, Clone, PartialEq)]
+/// # struct Two;
+/// # #[node(Two)]
+/// # fn run(&self) -> usize {
+/// #     2
+/// # }
+///
+/// let mut graph = ComputeGraph::new();
+/// # let two = graph.add_node(Two, "two".to_string()).unwrap();
+/// let repeat: RepeatHandle<char> = graph
+///     .add_node(Repeat { value: 'a' }, "repeat".to_string())
+///     .unwrap();
+/// # graph.connect(two.output(), repeat.input_count()).unwrap();
+/// assert_eq!(graph.compute(repeat.output()).unwrap(), ['a', 'a']);
+/// ```
 pub use computegraph_macros::node;
 
 use dyn_clone::DynClone;

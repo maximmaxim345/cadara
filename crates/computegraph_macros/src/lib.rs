@@ -9,8 +9,8 @@ use quote::{format_ident, quote};
 use syn::{
     parenthesized,
     parse::{Parse, ParseStream},
-    parse_macro_input, token, Error, FnArg, Ident, ItemFn, Pat, PatType, ReceiverKind, Result,
-    ReturnType, Token, Type, TypeReference, TypeTuple,
+    parse_macro_input, token, Error, FnArg, Generics, Ident, ItemFn, Pat, PatType, ReceiverKind,
+    Result, ReturnType, Token, Type, TypeReference, TypeTuple,
 };
 
 /// Parsed arguments passed in the `node` macro.
@@ -20,6 +20,8 @@ struct NodeArgs {
     ///
     /// The run method will be implemented on this struct
     node_name: Ident,
+    /// Parameters of a generic node, declared with their bounds
+    generics: Generics,
     /// Names for how the type returned by `run` should be named
     output_names: OutputNames,
 }
@@ -27,10 +29,18 @@ struct NodeArgs {
 impl Parse for NodeArgs {
     fn parse(input: ParseStream) -> Result<Self> {
         let node_name: Ident = input.parse()?;
+        let generics: Generics = input.parse()?;
+        if let Some(lifetime) = generics.lifetimes().next() {
+            return Err(Error::new_spanned(
+                lifetime,
+                "a node can't have lifetime parameters, since the graph keeps it",
+            ));
+        }
         let output_names = input.parse::<OutputNames>()?;
 
         Ok(Self {
             node_name,
+            generics,
             output_names,
         })
     }
@@ -139,6 +149,7 @@ pub fn node(args: TokenStream, input: TokenStream) -> TokenStream {
 fn node_impl(args: TokenStream, input: TokenStream) -> TokenStream {
     let NodeArgs {
         node_name,
+        generics,
         output_names,
     } = parse_macro_input!(args as NodeArgs);
 
@@ -149,6 +160,15 @@ fn node_impl(args: TokenStream, input: TokenStream) -> TokenStream {
         return Error::new_spanned(signature.ident, "node function must be named `run`")
             .to_compile_error()
             .into();
+    }
+
+    if let Some(parameter) = signature.generics.params.first() {
+        return Error::new_spanned(
+            parameter,
+            format!("`run` can't have parameters of its own, declare them on the node: #[node({node_name}<T>)]"),
+        )
+        .to_compile_error()
+        .into();
     }
 
     let mut input_args: Vec<InputArg> = vec![];
@@ -481,25 +501,37 @@ fn node_impl(args: TokenStream, input: TokenStream) -> TokenStream {
         }
     };
 
+    let (impl_generics, type_generics, _) = generics.split_for_impl();
+    // `fn() -> Node<T>` uses every parameter and keeps the handle `Send` and `Sync`.
+    let (node_type_field, node_type_value) = if generics.params.is_empty() {
+        (quote!(), quote!())
+    } else {
+        (
+            quote!(node_type: ::std::marker::PhantomData<fn() -> #node_name #type_generics>,),
+            quote!(node_type: ::std::marker::PhantomData,),
+        )
+    };
+
     quote! {
         #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-        pub struct #handle_name {
-            pub handle: ::computegraph::NodeHandle
+        pub struct #handle_name #generics {
+            pub handle: ::computegraph::NodeHandle,
+            #node_type_field
         }
 
-        impl #handle_name {
+        impl #impl_generics #handle_name #type_generics {
             #(#handle_input_ports)*
             #(#handle_output_ports)*
         }
 
-        impl Into<::computegraph::NodeHandle> for #handle_name {
+        impl #impl_generics Into<::computegraph::NodeHandle> for #handle_name #type_generics {
             fn into(self) -> ::computegraph::NodeHandle {
                 self.handle
             }
         }
 
-        impl ::computegraph::NodeFactory for #node_name {
-            type Handle = #handle_name;
+        impl #impl_generics ::computegraph::NodeFactory for #node_name #type_generics {
+            type Handle = #handle_name #type_generics;
 
             fn inputs() -> ::std::vec::Vec<(&'static str, ::core::any::TypeId)> {
                 ::std::vec![
@@ -516,11 +548,12 @@ fn node_impl(args: TokenStream, input: TokenStream) -> TokenStream {
             fn create_handle(gnode: &::computegraph::GraphNode) -> Self::Handle {
                 Self::Handle {
                     handle: gnode.handle().clone(),
+                    #node_type_value
                 }
             }
         }
 
-        impl ::computegraph::ExecutableNode for #node_name {
+        impl #impl_generics ::computegraph::ExecutableNode for #node_name #type_generics {
             fn run(&self, input: &[&dyn ::std::any::Any]) -> Vec<::computegraph::NodeOutput> {
                 #(#assert_impls;)*
                 let res = self.run(
@@ -532,7 +565,7 @@ fn node_impl(args: TokenStream, input: TokenStream) -> TokenStream {
             }
         }
 
-        impl #node_name {
+        impl #impl_generics #node_name #type_generics {
             #[allow(clippy::missing_const_for_fn)]
             #[allow(clippy::unused_self)]
             #[allow(clippy::trivially_copy_pass_by_ref)]

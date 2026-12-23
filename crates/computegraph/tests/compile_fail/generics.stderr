@@ -1,0 +1,11 @@
+error: a node can't have lifetime parameters, since the graph keeps it
+ --> tests/compile_fail/generics.rs:4:18
+  |
+4 | #[node(Borrowing<'a>)]
+  |                  ^^
+
+error: `run` can't have parameters of its own, declare them on the node: #[node(GenericRun<T>)]
+  --> tests/compile_fail/generics.rs:11:8
+   |
+11 | fn run<T: Clone>(&self, value: &T) -> T {
+   |        ^^^^^^^^

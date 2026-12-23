@@ -44,8 +44,6 @@ fn test_macro_node() {
         text.repeat(*repeat_count)
     }
 
-    // TODO: generics support
-
     assert_eq!(<Node1 as NodeFactory>::inputs(), vec![]);
     assert_eq!(<Node1 as NodeFactory>::outputs(), vec![]);
     let res = ExecutableNode::run(&Node1 {}, &[]);
