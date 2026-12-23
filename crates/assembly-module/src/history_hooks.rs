@@ -158,6 +158,16 @@ impl FieldWrites for AssemblyModule {
         vec![FieldWrite { target, value }]
     }
 
+    fn writes_whole(args: &AssemblyTransaction) -> bool {
+        matches!(
+            args,
+            AssemblyTransaction::EditInstance {
+                change: InstanceChange::SetPlacement(_),
+                ..
+            }
+        )
+    }
+
     fn write_field(data: &Assembly, target: &Value, value: &Value) -> Option<AssemblyTransaction> {
         if let Some(name) = target.get("parameter") {
             return Some(AssemblyTransaction::SetParameter(Parameter {

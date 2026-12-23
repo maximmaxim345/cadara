@@ -24,6 +24,13 @@ pub trait FieldWrites: Module {
     /// The fields `args` sets, each with the value it stores, in the order it sets them. Null
     /// is a write that names no value, which another one of the same entry stands in for.
     fn field_writes(args: &<Self::PersistentData as DataSection>::Args) -> Vec<FieldWrite>;
+    /// Whether `args` writes its fields as a whole, those its writer left alone among them, such
+    /// as the numbers of a placement moved along one axis. A number written so has no effect on
+    /// a field that holds an expression.
+    #[must_use]
+    fn writes_whole(_args: &<Self::PersistentData as DataSection>::Args) -> bool {
+        false
+    }
     /// The args that set `target` of `data` to `value`, `None` when the module can not write it.
     fn write_field(
         data: &Self::PersistentData,
@@ -304,6 +311,7 @@ pub trait RemapReferences: Module {
 #[derive(Clone, Copy, Debug)]
 pub struct FieldHooks {
     pub writes: fn(&ErasedDataTransactionArgs) -> Vec<FieldWrite>,
+    pub whole: fn(&ErasedDataTransactionArgs) -> bool,
     pub write: fn(&ErasedData, &Value, &Value) -> Option<ErasedDataTransactionArgs>,
     pub value: fn(&ErasedData, &Value, &Value) -> Option<Value>,
     pub same: fn(&ErasedData, &Value, &Value, &Value) -> bool,
@@ -420,6 +428,10 @@ impl ModuleRegistry {
             writes: |args| {
                 args.downcast_ref::<M>()
                     .map_or_else(Vec::new, |args| M::field_writes(&args.0))
+            },
+            whole: |args| {
+                args.downcast_ref::<M>()
+                    .is_some_and(|args| M::writes_whole(&args.0))
             },
             write: |data, target, value| {
                 M::write_field(&data.downcast_ref::<M>()?.persistent, target, value)

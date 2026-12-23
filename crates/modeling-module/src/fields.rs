@@ -485,6 +485,22 @@ impl FieldWrites for ModelingModule {
         vec![FieldWrite { target, value }]
     }
 
+    fn writes_whole(args: &ModelingTransaction) -> bool {
+        let ModelingTransaction::Edit { change, .. } = args else {
+            return false;
+        };
+        matches!(
+            change,
+            ModelingChange::Move(MoveBodyChange::SetPlacement(_))
+                | ModelingChange::ReferenceImage(ReferenceImageChange::SetPlacement { .. })
+                | ModelingChange::Sketch(
+                    SketchChange::SetPlane(_)
+                        | SketchChange::SetPattern { .. }
+                        | SketchChange::SetPolygon { .. }
+                )
+        )
+    }
+
     fn write_field(
         data: &PersistentData,
         target: &Value,

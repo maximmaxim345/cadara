@@ -7,11 +7,13 @@ mod assemblies;
 mod peers;
 
 use assemblies::{assemble, instance, joint, new_assembly, origin, JOINT, LEG, TOP};
-use assembly_module::assembly::AssemblyTransaction;
+use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
 use assembly_module::joint::JointChange;
 use assembly_module::number::Number as AssemblyNumber;
-use modeling_module::expression::{Expression, Units};
+use assembly_module::AssemblyModule;
+use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::number::Input;
+use modeling_module::operation::move_body::{MoveBody, MoveBodyChange};
 use modeling_module::operation::shell::{Shell, ShellChange};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPlane, SketchPoint,
@@ -20,12 +22,14 @@ use modeling_module::operation::sketch_commit::solve_edit;
 use modeling_module::operation::sketch_pattern::{PatternKind, PatternRow, SketchPattern};
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::ModelingTransaction;
+use modeling_module::placement::Placement;
 use modeling_module::ModelingModule;
 use peers::{
     bracket_of, commit_all, create, hexagon, line, plain_rectangle, polygon, sketch_edit, Peer,
     POLYGON, SKETCH,
 };
 use project::{BranchId, DataId, MergeProposal, ModuleRegistry, ReviewItem};
+use serde_json::{json, Value};
 use uuid::Uuid;
 
 const SHELL: Uuid = Uuid::from_u128(0x601);
@@ -434,4 +438,172 @@ fn a_point_dragged_on_both_branches_is_no_field() {
     };
     let items = sketched(circle(), moved(95.0), moved(99.0), |_, _, _| {});
     assert_eq!(items, []);
+}
+
+const MOVE: Uuid = Uuid::from_u128(0x606);
+
+const fn at(x: f64, y: f64) -> Placement {
+    Placement {
+        translation: [x, y, 0.0],
+        rotation_deg: [0.0; 3],
+    }
+}
+
+const fn leg(change: InstanceChange) -> AssemblyTransaction {
+    AssemblyTransaction::EditInstance { id: LEG, change }
+}
+
+const fn placed(x: f64, y: f64) -> AssemblyTransaction {
+    leg(InstanceChange::SetPlacement(at(x, y)))
+}
+
+fn typed_x(text: Option<&str>) -> AssemblyTransaction {
+    let expression = text.map(|text| Expression::new(text, Units::default()));
+    leg(InstanceChange::SetExpression(
+        AssemblyNumber::Position(0),
+        expression,
+    ))
+}
+
+/// The writes of `merge` that only put a value back, as their values.
+fn put_back(merge: &Merge) -> Vec<Value> {
+    let items = merge.proposal.items().iter();
+    let values = items.flat_map(|item| {
+        let restored = |(key, _): &&(_, _)| item.put_back.contains(key);
+        item.alternatives.iter().filter(restored)
+    });
+    values.map(|(_, value)| value.clone()).collect()
+}
+
+#[test]
+fn a_drag_competes_only_for_what_it_moved_or_put_back() {
+    let shop = Workshop::new;
+    // Tall's placement is the later one, so the X Main dragged goes back to 0.
+    let merge = shop().tables(&[placed(10.0, 0.0)], &[placed(0.0, 20.0)]);
+    let x = item("X", ["10 mm", "0 mm"], "0 mm");
+    assert_eq!(merge.items(), [x]);
+    assert_eq!(put_back(&merge), [json!(0.0)]);
+
+    let merge = shop().tables(&[placed(10.0, 0.0)], &[placed(15.0, 0.0)]);
+    let x = item("X", ["10 mm", "15 mm"], "15 mm");
+    assert_eq!(merge.items(), [x]);
+    assert!(put_back(&merge).is_empty());
+
+    let merge = shop().tables(&[placed(10.0, 0.0)], &[placed(10.0, 0.0)]);
+    assert_eq!(merge.items(), []);
+}
+
+#[test]
+fn a_drag_after_another_one_of_its_branch_competes_with_the_newest() {
+    let mut shop = Workshop::new();
+    shop.branch();
+    assemble(&mut shop.peer, &shop.reg, shop.table, [placed(10.0, 0.0)]);
+    assemble(&mut shop.peer, &shop.reg, shop.table, [placed(10.0, 5.0)]);
+    shop.peer.project.open_branch(shop.tall);
+    assemble(&mut shop.peer, &shop.reg, shop.table, [placed(30.0, 0.0)]);
+    assemble(&mut shop.peer, &shop.reg, shop.table, [placed(30.0, 0.0)]);
+    let merge = shop.merge();
+    let x = item("X", ["10 mm", "30 mm"], "30 mm");
+    let y = item("Y", ["5 mm", "0 mm"], "0 mm");
+    assert_eq!(merge.items(), [x, y]);
+    assert_eq!(put_back(&merge), [json!(0.0)]);
+}
+
+#[test]
+fn a_drag_leaves_an_expression_on_another_axis_alone() {
+    let with = |also: Option<[AssemblyTransaction; 2]>| {
+        let mut shop = Workshop::new();
+        let side = AssemblyTransaction::SetParameter(Parameter::new("side", "12"));
+        let made = std::iter::once(side).chain(also.into_iter().flatten());
+        assemble(&mut shop.peer, &shop.reg, shop.table, made);
+        shop
+    };
+    // Main types X, Tall drags along Y.
+    let typed = [typed_x(Some("side"))];
+    let merge = with(None).tables(&typed, &[placed(0.0, 20.0)]);
+    assert_eq!(merge.items(), []);
+
+    // X is typed on both. Main drops it for a number and Tall drags along Y, which stores the
+    // number the expression had.
+    let base = || with(Some([typed_x(Some("side")), placed(12.0, 0.0)]));
+    let dragged = [typed_x(None), placed(50.0, 0.0)];
+    let merge = base().tables(&dragged, &[placed(12.0, 20.0)]);
+    let x = item("X", ["50 mm", "12 mm"], "12 mm");
+    assert_eq!(merge.items(), [x]);
+    assert_eq!(put_back(&merge), [json!(12.0)]);
+
+    let back = [placed(12.0, 0.0)];
+    assert_eq!(base().tables(&back, &[placed(12.0, 20.0)]).items(), []);
+    let merge = base().tables(&back, &dragged);
+    assert_eq!(merge.items(), []);
+}
+
+#[test]
+fn a_choice_settles_a_number_a_drag_put_back() {
+    let mut merge = Workshop::new().tables(&[placed(10.0, 0.0)], &[placed(0.0, 20.0)]);
+    let reg = &merge.shop.reg;
+    let x = merge.proposal.items()[0].clone();
+    let main = x.alternatives[0].1.clone();
+    merge.proposal.choose(reg, &x, Some(main)).unwrap();
+    let project = &mut merge.shop.peer.project;
+    merge.proposal.accept(project, reg).unwrap();
+    assert_eq!(project.review_items(reg, BranchId::main()).unwrap(), []);
+    let view = project.create_view(reg).unwrap();
+    let table = view.open_data_by_id::<AssemblyModule>(merge.shop.table);
+    let leg = table.unwrap().persistent.instance(LEG).unwrap().clone();
+    assert_eq!(leg.placement, at(10.0, 20.0));
+}
+
+#[test]
+fn an_item_a_drag_put_back_stays_after_the_merge_and_a_further_drag() {
+    let merge = Workshop::new().tables(&[placed(10.0, 0.0)], &[placed(0.0, 20.0)]);
+    let Merge { mut shop, proposal } = merge;
+    let project = &mut shop.peer.project;
+    proposal.accept(project, &shop.reg).unwrap();
+    let left = project.review_items(&shop.reg, BranchId::main()).unwrap();
+    assert_eq!(left, proposal.items());
+    assemble(&mut shop.peer, &shop.reg, shop.table, [placed(0.0, 25.0)]);
+    let project = &shop.peer.project;
+    let still = project.review_items(&shop.reg, BranchId::main()).unwrap();
+    assert_eq!(still, left);
+}
+
+#[test]
+fn a_copied_assembly_tells_what_a_drag_moved_too() {
+    let mut shop = Workshop::new();
+    assemble(&mut shop.peer, &shop.reg, shop.table, [placed(7.0, 0.0)]);
+    let view = shop.peer.project.create_view(&shop.reg).unwrap();
+    let source = view.owner_of(shop.table).unwrap();
+    let project = &mut shop.peer.project;
+    let path = "/Table copy".try_into().unwrap();
+    let copy = project.duplicate_document(source, path, &shop.reg).unwrap();
+    let view = project.create_view(&shop.reg).unwrap();
+    shop.table = view.open_document(copy).unwrap().primary();
+    let merge = shop.tables(&[placed(10.0, 0.0)], &[placed(7.0, 20.0)]);
+    let x = item("X", ["10 mm", "7 mm"], "7 mm");
+    assert_eq!(merge.items(), [x]);
+    assert_eq!(put_back(&merge), [json!(7.0)]);
+}
+
+#[test]
+fn a_move_step_and_a_sketch_compete_only_for_what_changed() {
+    let made = ModelingOperation::Move(MoveBody::default());
+    let to = |x, y| {
+        let placement = MoveBodyChange::SetPlacement(at(x, y));
+        [step(MOVE, ModelingChange::Move(placement))]
+    };
+    let shop = Workshop::with(vec![create(MOVE, "Move 1", made)]);
+    let merge = shop.parts(&to(10.0, 0.0), &to(0.0, 20.0));
+    assert_eq!(merge.items(), [item("X", ["10 mm", "0 mm"], "0 mm")]);
+
+    // Main moves the plane away, Tall picks another one.
+    let away = SketchChange::SetPlane(SketchPlane::default().with_offset(10.0));
+    let other = SketchChange::SetPlane(SketchPlane::World(Plane::XZ));
+    let items = sketched(Vec::new(), away, other, |_, _, _| {});
+    assert_eq!(items, [item("Offset", ["10 mm", "0 mm"], "0 mm")]);
+
+    let made = circle().into_iter().chain([sketch_edit(row(3, 30.0))]);
+    let items = sketched(made.collect(), row(4, 30.0), row(3, 50.0), |_, _, _| {});
+    let count = item("Count", ["4 total", "3 total"], "3 total");
+    assert_eq!(items, [count]);
 }
