@@ -174,8 +174,12 @@ Layout as `project.png`: left `Project` panel (name, description, tags,
   documents, each group sorted by name. Row 44 px for documents (thumbnail
   64x40 px, `project.png`), 36 px for folders. Hairline separators, no boxes.
 - Folder row: disclosure chevron, folder glyph, name, item count. Click the
-  chevron or double-click the row toggles it inline. Expanded state is
-  remembered per user.
+  chevron or double-click the row toggles it inline. A collapsed folder
+  shows the pencil mark of a kept draft (`saved-format.md` section 7) when
+  a document inside it or in a folder below holds one, and so does an
+  assembly whose inline parts are hidden for a draft of one of them.
+  Expanded state is remembered per user (not built yet): every folder
+  starts collapsed when the app starts.
 - Document row: thumbnail, name, `edited <relative time>` right aligned.
   Double-click or Enter opens it in a tab (focuses the tab if already open).
   Single click selects.
@@ -274,7 +278,7 @@ Two search surfaces, as the mockups draw both:
   again when the document opens, also after a restart (`saved-format.md`
   section 7). After closing, the tab to the right becomes active (the left
   one if it was last, `Projects` if none).
-- Ctrl/Cmd+Shift+T reopens the last closed document.
+- Ctrl/Cmd+Shift+T reopens the last closed document (not built yet).
 - Ctrl/Cmd+Tab and Ctrl/Cmd+Shift+Tab cycle tabs, Ctrl/Cmd+1..9 jump.
 - Drag a document tab horizontally to reorder (4 px threshold, insertion gap
   animates). Esc cancels.

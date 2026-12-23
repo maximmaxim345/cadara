@@ -359,7 +359,8 @@ step would revert it.
 - On open the draft comes back as session data, never as a log entry, and
   its dialog reopens silently (no notice). Only Accept (Finish for a
   sketch) or Cancel end a draft. A kept draft shows a pencil mark on its
-  document in the Projects page, on its project card and in the tab bar,
+  document in the Projects page, on the collapsed folders that hide it
+  (`projects.md`), on its project card and in the tab bar,
   which reads only the entry list of the file.
 - `draft.opening` next to it (a record in the browser build) holds a JSON
   array of the data ids whose draft preview is guarded. Showing a draft

@@ -1658,12 +1658,18 @@ impl ShellHarness {
         self.run(crate::Message::ModelLanded);
     }
 
-    /// The paths of the folders of the project whose page shows.
+    /// The folders of the project whose page shows, by path, and whether a document inside each
+    /// keeps an open draft, which its collapsed row marks.
     #[must_use]
-    pub fn folders(&self) -> Vec<String> {
-        let path = self.app.home_view.project_path();
-        path.and_then(|path| self.app.project_view_of(path))
-            .map_or_default(|view| view.folders().iter().map(ToString::to_string).collect())
+    pub fn folders(&self) -> Vec<(String, bool)> {
+        let Some(path) = self.app.home_view.project_path() else {
+            return Vec::new();
+        };
+        let view = self.app.project_view_of(path).expect("the page shows it");
+        view.folders()
+            .iter()
+            .map(|f| (f.to_string(), self.app.folder_keeps_draft(path, f)))
+            .collect()
     }
 
     /// Whether the side panels show, on Compact and Phone as the open drawer.

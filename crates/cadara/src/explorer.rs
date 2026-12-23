@@ -631,6 +631,16 @@ impl App {
         self.home.selected = None;
     }
 
+    /// Whether a document in `folder` of the open project at `path`, or below it, keeps an open
+    /// draft.
+    pub(crate) fn folder_keeps_draft(&self, path: &Path, folder: &DocPath) -> bool {
+        self.project_view_of(path).is_some_and(|view| {
+            view.documents()
+                .filter(|d| d.path().is_some_and(|p| p.is_inside(folder)))
+                .any(|d| self.keeps_draft(path, d.id))
+        })
+    }
+
     /// Whether `document` of the shown project no longer holds its primary data.
     pub(crate) fn lost_content(&self, document: project::DocumentId) -> bool {
         self.page_project()
@@ -1169,7 +1179,14 @@ impl Tree<'_> {
                 expanded,
                 on_toggle: explorer(ExplorerMessage::ToggleFolder(folder.clone())),
             },
-            name: self.name_or_editor(&item, folder.get_name().into_owned(), icara::theme::INK),
+            name: iced::widget::row![]
+                .push(kept_mark(
+                    !expanded && self.app.folder_keeps_draft(self.path, folder),
+                ))
+                .push(self.name_or_editor(&item, folder.get_name().into_owned(), icara::theme::INK))
+                .spacing(8)
+                .align_y(iced::Alignment::Center)
+                .into(),
             meta: match count {
                 1 => "1 item".to_string(),
                 n => format!("{n} items"),
@@ -1239,6 +1256,8 @@ impl Tree<'_> {
             .and_then(crate::workspaces::kind_of);
         let edited = edited_label(self.edited.get(&id).copied(), self.now);
         let listed = location.is_some();
+        // The rows of its inline parts mark their own drafts while they show.
+        let hides_draft = (listed || !self.parts_open(id)) && self.app.keeps_draft(self.path, id);
         let meta = match location {
             _ if kind.is_none() => LOST_CONTENT.to_string(),
             Some(location) if !location.is_empty() => format!("in {location}  \u{b7}  {edited}"),
@@ -1252,14 +1271,14 @@ impl Tree<'_> {
         let name = match kind {
             Some(kind) => {
                 iced::widget::row![icara::icon(kind.icon(), KIND_GLYPH_SIZE, icara::theme::INK)]
-                    .push(kept_mark(kept))
+                    .push(kept_mark(kept || hides_draft))
                     .push(self.name_or_editor(&item, name, icara::theme::INK))
                     .spacing(8)
                     .align_y(iced::Alignment::Center)
                     .into()
             }
             None => iced::widget::row![]
-                .push(kept_mark(kept))
+                .push(kept_mark(kept || hides_draft))
                 .push(self.name_or_editor(&item, name, icara::theme::DISABLED_INK))
                 .spacing(8)
                 .align_y(iced::Alignment::Center)
@@ -1334,7 +1353,7 @@ const LOST_CONTENT: &str = "This document lost its content";
 /// Size of the kind glyph before a document's name.
 const KIND_GLYPH_SIZE: f32 = 16.0;
 
-/// The pencil before the name of a document that keeps an open draft.
+/// The pencil before the name of a row that keeps an open draft or hides one that does.
 pub fn kept_mark(kept: bool) -> Option<iced::Element<'static, Message>> {
     kept.then(|| icara::icon(icara::Icon::Draft, 14.0, icara::theme::INK))
 }
