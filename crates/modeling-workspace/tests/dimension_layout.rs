@@ -1,6 +1,11 @@
 use modeling_module::inputs::NoProject;
 use modeling_module::operation::sketch::{
-    DimensionPlacement, DistanceAxis, Point2D, Sketch, SketchConstraint, SketchEntity, SketchPoint,
+    DimensionPlacement, DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint,
+    SketchEntity, SketchPoint, ORIGIN,
+};
+use modeling_module::operation::sketch_pattern::{copy_id, PatternKind, SketchPattern};
+use modeling_module::operation::sketch_text::{
+    PlacedLetter, PlacedSide, SketchFont, SketchText, TextAlign, TextPlace,
 };
 use modeling_module::operation::Operation;
 use modeling_workspace::viewport::dimension_layout::{
@@ -583,5 +588,76 @@ fn a_live_length_keeps_its_pill_a_click_away_from_a_steep_line() {
             "line to {to:?}: the pill at {spot:?} is {} px from the line",
             off_px - reach_px
         );
+    }
+}
+
+#[test]
+fn an_offset_value_keeps_off_the_letters_on_the_copy() {
+    let (oval, offset, text) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
+    let major = Uuid::from_u128(4);
+    let mut sketch = Sketch::default();
+    for change in [
+        SketchChange::AddPoint {
+            id: major,
+            point: SketchPoint {
+                pos: Point2D::new(0.0, -25.0),
+                fixed: false,
+            },
+        },
+        SketchChange::AddEntity {
+            id: oval,
+            entity: SketchEntity::Ellipse {
+                center: ORIGIN,
+                major,
+                minor: 45.0,
+            },
+        },
+        SketchChange::SetPattern {
+            id: offset,
+            pattern: SketchPattern {
+                sources: vec![oval],
+                kind: PatternKind::Offset {
+                    distance: -9.0,
+                    right: vec![],
+                },
+            },
+        },
+        SketchChange::AddEntity {
+            id: text,
+            entity: SketchEntity::Text(Box::new(SketchText {
+                on: copy_id(offset, oval, 1),
+                content: "GARAGE 7".to_owned(),
+                font: SketchFont::default(),
+                height: 5.0,
+                align: TextAlign::Center,
+                stands: TextPlace::OnLine,
+                mirrored: false,
+                turned: false,
+            })),
+        },
+    ] {
+        sketch.apply_change(change);
+    }
+    let letters = sketch
+        .placed_text(text, &NoProject)
+        .expect("the letters stand")
+        .letters;
+    let corners = |letter: &PlacedLetter| -> Vec<Point2D> {
+        let sides = letter.areas.iter().flatten().flatten();
+        sides
+            .map(|(_, side)| match side {
+                PlacedSide::Line(from, _) => *from,
+                PlacedSide::Curve(pieces) => pieces[0].control[0],
+            })
+            .collect()
+    };
+    for world_per_px in [0.08, 0.14, 0.2, 0.3] {
+        let placed = layout(&sketch, &[], &[], world_per_px, &[], None, &[], &[]);
+        let at = placed[0].at.expect("the value shows");
+        let half = |px: f64| px / 2.0 * world_per_px;
+        let under = letters.iter().flat_map(corners).any(|p| {
+            (p.x - at.x).abs() < half(84.0) && (p.y - at.y).abs() < half(pill_height_px(false))
+        });
+        assert!(!under, "the value at {at:?} covers a letter");
     }
 }

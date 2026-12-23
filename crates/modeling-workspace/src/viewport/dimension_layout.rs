@@ -144,8 +144,16 @@ impl Rect {
     }
 }
 
-/// The sketch's curves as straight segments.
-fn curve_segments(sketch: &Sketch, inputs: &dyn ProjectInputs) -> Vec<(Point2D, Point2D)> {
+const fn is_text(entity: &SketchEntity) -> bool {
+    matches!(entity, SketchEntity::Text(_))
+}
+
+/// The curves of the sketch that `kind` takes, as straight segments.
+fn curve_segments(
+    sketch: &Sketch,
+    inputs: &dyn ProjectInputs,
+    kind: impl Fn(&SketchEntity) -> bool,
+) -> Vec<(Point2D, Point2D)> {
     let mut out = vec![];
     let ring = |out: &mut Vec<_>, center: Point2D, radius: f64, start: f64, sweep: f64| {
         let steps = 24;
@@ -158,7 +166,7 @@ fn curve_segments(sketch: &Sketch, inputs: &dyn ProjectInputs) -> Vec<(Point2D, 
         };
         out.extend((0..steps).map(|i| (at(i), at(i + 1))));
     };
-    for (id, entity) in &sketch.entities {
+    for (id, entity) in sketch.entities.iter().filter(|(_, entity)| kind(entity)) {
         match entity {
             SketchEntity::Ellipse { .. }
             | SketchEntity::EllipticalArc { .. }
@@ -584,6 +592,23 @@ fn candidates(
     }
 }
 
+/// Points tried last for an offset's value in a sketch with a text, past the copy and past the source, where letters
+/// around the copy leave none beside the span.
+fn past_ends(ruler: &Ruler, world_per_px: f64, width_px: f64, half_height_px: f64) -> [Point2D; 2] {
+    let span = ruler.span().max(1e-12);
+    let half = (width_px / 2.0).mul_add(
+        (ruler.to.x - ruler.from.x).abs(),
+        half_height_px * (ruler.to.y - ruler.from.y).abs(),
+    ) / span;
+    let along = (half + CLEAR_PX[0] + PILL_MARGIN_PX).mul_add(world_per_px, span / 2.0);
+    [along, -along].map(|along| {
+        ruler.placed_at(DimensionPlacement {
+            along: Some(along),
+            across: 0.0,
+        })
+    })
+}
+
 /// Where every dimension and offset distance of `sketch` shows its value, an offset by its pattern id.
 ///
 /// The geometry is moved to `preview` points and `radii`, `widths` holds the
@@ -591,7 +616,7 @@ fn candidates(
 /// the boxes the floating panels hide. Values the user placed stay put. The
 /// others keep their `kept` spot while it overlaps no panel, no other value
 /// and no curve. Else they take, in constraint order, the first such spot,
-/// else the one under the fewest panels over the fewest values, crossing the fewest curves.
+/// else the one under the fewest panels over the fewest values, crossing the fewest letters and then the fewest curves.
 /// Values left over another value then take their spots first when that leaves fewer so.
 #[must_use]
 #[allow(clippy::too_many_arguments)]
@@ -617,6 +642,7 @@ pub fn layout(
             .map_or(DEFAULT_PILL_PX, |(_, w)| *w)
     };
     let moved = ruler::moved(sketch, preview, radii);
+    let letters = curve_segments(&moved, inputs, is_text);
     let dimensions: Vec<(Uuid, Ruler, Vec<Point2D>)> = moved
         .constraints
         .iter()
@@ -641,11 +667,15 @@ pub fn layout(
         })
         .chain(moved.patterns.iter().filter_map(|(id, _)| {
             let ruler = ruler::of_offset(&moved, *id)?;
-            let spots = candidates(&ruler, None, world_per_px, width(*id), pill_height_px / 2.0);
+            let half_height = pill_height_px / 2.0;
+            let mut spots = candidates(&ruler, None, world_per_px, width(*id), half_height);
+            if !letters.is_empty() {
+                spots.extend(past_ends(&ruler, world_per_px, width(*id), half_height));
+            }
             Some((*id, ruler, spots))
         }))
         .collect();
-    let curves = curve_segments(&moved, inputs);
+    let curves = curve_segments(&moved, inputs, |entity| !is_text(entity));
     let covered: Vec<Rect> = covered
         .iter()
         .map(|&(min, max)| Rect { min, max })
@@ -663,8 +693,17 @@ pub fn layout(
         .collect();
     let natural: Vec<usize> = (0..dimensions.len()).collect();
     let pill = |at: Point2D, id: Uuid| pill(at, width(id));
-    let place =
-        |order: &[usize]| place_in_order(order, &dimensions, pill, &fixed, &covered, &curves, kept);
+    let place = |order: &[usize]| {
+        place_in_order(
+            order,
+            &dimensions,
+            pill,
+            &fixed,
+            &covered,
+            [&letters, &curves],
+            kept,
+        )
+    };
     let (mut spots, on_values) = place(&natural);
     if !on_values.is_empty() {
         let first: Vec<usize> = on_values
@@ -699,7 +738,7 @@ fn place_in_order(
     pill: impl Fn(Point2D, Uuid) -> Rect,
     fixed: &[Rect],
     covered: &[Rect],
-    curves: &[(Point2D, Point2D)],
+    lines: [&[(Point2D, Point2D)]; 2],
     kept: &[(Uuid, usize)],
 ) -> (Vec<Spot>, Vec<usize>) {
     let mut taken = fixed.to_vec();
@@ -713,32 +752,35 @@ fn place_in_order(
         }
         let clashes = |at: Point2D| {
             let pill = pill(at, *id);
-            (
+            let [letters, curves] =
+                lines.map(|lines| lines.iter().filter(|(a, b)| pill.crosses(*a, *b)).count());
+            [
                 covered.iter().filter(|c| c.overlaps(&pill)).count(),
                 taken.iter().filter(|t| t.overlaps(&pill)).count(),
-                curves.iter().filter(|(a, b)| pill.crosses(*a, *b)).count(),
-            )
+                letters,
+                curves,
+            ]
         };
         let held = kept
             .iter()
             .find(|(k, _)| k == id)
             .map(|(_, spot)| *spot)
-            .filter(|spot| spots.get(*spot).is_some_and(|at| clashes(*at) == (0, 0, 0)));
+            .filter(|spot| spots.get(*spot).is_some_and(|at| clashes(*at) == [0; 4]));
         let spot = held.unwrap_or_else(|| {
-            let mut best = ((usize::MAX, usize::MAX, usize::MAX), 0);
+            let mut best = ([usize::MAX; 4], 0);
             for (n, at) in spots.iter().enumerate() {
                 let count = clashes(*at);
                 if count < best.0 {
                     best = (count, n);
                 }
-                if count == (0, 0, 0) {
+                if count == [0; 4] {
                     break;
                 }
             }
             best.1
         });
         let at = spots[spot];
-        if clashes(at).1 > 0 {
+        if clashes(at)[1] > 0 {
             on_values.push(i);
         }
         taken.push(pill(at, *id));
