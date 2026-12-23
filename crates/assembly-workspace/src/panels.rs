@@ -202,21 +202,11 @@ impl AssemblyWorkspace {
         source: project::DataId,
         count: usize,
     ) -> Option<iced::Element<'a, Message>> {
-        let plural = if count == 1 { "" } else { "s" };
-        let name = Self::source_name(cx, source);
-        (count > 0).then(|| {
-            icara::tooltip(
-                icara::count_button(
-                    icara::Icon::Comment,
-                    count,
-                    Some(Message::Row(RowMessage::OpenPart(source))),
-                ),
-                format!(
-                    "{count} comment{plural} on {name}. {}",
-                    icara::pointer::tap_word("Click to open it")
-                ),
-            )
-        })
+        workspace_kit::comments::count_mark(
+            count,
+            &Self::source_name(cx, source),
+            Message::Row(RowMessage::OpenPart(source)),
+        )
     }
 
     /// What a Parts row shows after its name: the comments on its part, a pencil while the part

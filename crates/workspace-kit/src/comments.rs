@@ -19,6 +19,7 @@ use std::collections::HashMap;
 use uuid::Uuid;
 use workspace::{Context, Request, ViewContext};
 
+pub use panel::count_mark;
 pub use pins::Sight;
 
 /// Why no pick can go to a comment while Section or Measure takes them.

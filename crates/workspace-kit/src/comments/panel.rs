@@ -160,6 +160,21 @@ impl Comments {
     }
 }
 
+/// The `count` of open comments on what `name` says, which a press on it opens. `None` without
+/// any.
+pub fn count_mark<'a, M: Clone + 'a>(count: usize, name: &str, open: M) -> Option<Element<'a, M>> {
+    let plural = if count == 1 { "" } else { "s" };
+    (count > 0).then(|| {
+        icara::tooltip(
+            icara::count_button(icara::Icon::Comment, count, Some(open)),
+            format!(
+                "{count} comment{plural} on {name}. {}",
+                icara::pointer::tap_word("Click to open it")
+            ),
+        )
+    })
+}
+
 /// `All` and `Mine`, of which `chosen` is on.
 fn filter<'a>(chosen: ThreadFilter) -> Element<'a, CommentMessage> {
     let choice = |label, choice| {
