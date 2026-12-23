@@ -223,7 +223,9 @@ Layout as `project.png`: left `Project` panel (name, description, tags,
 - `+ New folder`: inserts a folder row with an inline name field. Enter
   creates it. A new folder's name gets a numeric suffix when taken.
 - Empty project: centered empty state "This project has no documents yet.
-  Start with a part." with `New part` and `New assembly` pills.
+  Start with a part." with `New part` and `New assembly` pills. It stays
+  while the title or the panel of the project is edited, only the row of a
+  new folder takes its place.
 
 New names: the name of a new collection, project or folder is kept by
 Enter or a press or tap outside its field, Esc drops it, and so does a

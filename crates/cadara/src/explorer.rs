@@ -814,8 +814,9 @@ impl App {
         } else {
             tree.matches(&root, &self.home.filter.to_lowercase(), &mut rows);
         }
+        let names_folder = matches!(self.home.draft, Some(Draft::NewFolder { .. }));
         let listing: iced::Element<'_, Message> =
-            if count == 0 && view.folders().is_empty() && self.home.draft.is_none() {
+            if count == 0 && view.folders().is_empty() && !names_folder {
                 iced::widget::container(icara::empty_state_with(
                     "This project has no documents yet. Start with a part.",
                     crate::workspaces::kinds().iter().map(|kind| {
