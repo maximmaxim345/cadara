@@ -24,9 +24,9 @@ frames (sketch.md).
    places the hole where the click lands and ends picking, so the handle
    shows. Picking again from the field, a click on a face
    moves the hole there, also onto another face. Clicking a point of a shown
-   sketch (a line end, a circle center, a point) adds a hole there
-   (`Hole::points`, following the points), and
-   each further point of the same sketch adds one more, a second click on a
+   sketch (a line end, a circle center, a point, drawn or projected) adds a
+   hole there (`Hole::points`, following the points), and each further point
+   of the same sketch adds one more, a second click on a
    point takes its hole away. A point of another sketch, or a face click
    after sketch points, starts over with that pick. The picked points show
    as dots, and the holes preview while Centers picks, picked on the model
@@ -38,13 +38,14 @@ frames (sketch.md).
    Hole opens, for which the suggestion bar offers "Hole at center"
    (`picking.md`, Pick modes, says which clicks take the edge). That
    hole follows the edge (`Hole::concentric`): when its boss moves or grows,
-   the hole stays at its center, and so do the copies of a pattern. The
-   Centers field then reads "Center of a round edge" and the edge draws
-   picked while the dialog is open. A click on the face or a sketch point
-   lets go of it. The rim of a hole that drills at sketch points stands for
-   its sketch point: the field takes that point, reads "1 point" and the
-   hole follows the point, since the rim would pass to the next hole once a
-   point before it is taken away (`BuiltModel::round_seat`). Where a hole at
+   the hole stays at its center, and so do the copies of a pattern, also
+   once a wall cuts the edge into arcs. The Centers field then reads "Center
+   of a round edge" and the edge draws picked while the dialog is open. A
+   click on the face or a sketch point lets go of it. The rim of a hole that
+   drills at sketch points stands for its sketch point: the field takes that
+   point, reads "1 point" and the hole follows the point, since the rim would
+   pass to the next hole once a point before it is taken away
+   (`BuiltModel::round_seat`). Where a hole at
    the point would not drill into the clicked face from there, like on the
    far side of a through hole, and on the rim of a patterned copy of such a
    hole, the hole is placed at the center and stays there, reading "1 point
@@ -371,10 +372,11 @@ first center to where their distances meet. While `points` is set,
 `plane`, `centers`, `references` and `concentric` are left unused.
 
 `concentric` moves the center to where the axis of that circle or arc meets
-the plane, and `centers` keeps the place it was picked at for the day the
-edge is gone or its hole drills at `points`. A step with several `centers`,
-which the app no longer makes, ignores it. A hole saved without it, also one
-placed by "Hole at center" before, stays where it was placed.
+the plane. An edge a later change cuts into several arcs still counts while
+they share one center, and `centers` keeps the place it was picked at for the
+day the edge is gone or its hole drills at `points`. A step with several
+`centers`, which the app no longer makes, ignores it. A hole saved without it,
+also one placed by "Hole at center" before, stays where it was placed.
 
 `along.direction` is a unit vector in the frame of the plane and `turn` the
 angle in radians counterclockwise from it, seen against the frame's normal.
