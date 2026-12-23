@@ -9,7 +9,7 @@ use crate::topo::name::{NameTag, SubshapeKind, TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
 use nalgebra::Vector3;
 use occara::shape::{ChamferBuilder, Compound, Edge, Face, FilletBuilder, Shape, ShapeHistory};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 use web_time::Duration;
 
@@ -106,6 +106,13 @@ impl EdgeFeature {
         }
     }
 
+    const fn touched_error(self, corner: Corner) -> WalkError {
+        match self {
+            Self::Fillet { .. } => WalkError::Fillet(FilletError::Touched(corner)),
+            Self::Chamfer { .. } => WalkError::Chamfer(ChamferError::Touched(corner)),
+        }
+    }
+
     /// How far the feature reaches into each face beside an edge whose outward face normals are `angle` apart, per unit of size.
     fn reach(self, angle: f64) -> f64 {
         match self {
@@ -147,8 +154,10 @@ impl EdgeFeature {
     }
 
     fn builds(self, body: &Shape, edges: &[&Edge]) -> bool {
-        self.builder(body, edges)
-            .is_some_and(|mut builder| builder.build(body).is_some())
+        self.builder(body, edges).is_some_and(|mut builder| {
+            touched_edge(body, edges, &[], &builder.contours()).is_none()
+                && builder.build(body).is_some()
+        })
     }
 }
 
@@ -422,6 +431,11 @@ impl WalkState<'_> {
             self.fail(step, feature.kernel_error(picks));
             return;
         };
+        // The kernel never builds such an edge and crashes on some of them.
+        if let Some(corner) = touched_edge(&self.body, &edges, picks, &builder.contours()) {
+            self.fail(step, feature.touched_error(corner));
+            return;
+        }
         let mut built = builder.build(&self.body);
         if built.is_none() {
             if chosen.iter().all(|e| self.body.is_smooth_edge(e)) {
@@ -573,6 +587,112 @@ fn other_starts(picked: &[&Edge], contours: &[Vec<Shape>]) -> Option<Vec<Edge>> 
     changed.then_some(starts)
 }
 
+/// The pick whose chain of tangent edges holds `contour_edge`.
+fn pick_of(
+    contour_edge: &Shape,
+    edges: &[&Edge],
+    picks: &[Option<usize>],
+    contours: &[Vec<Shape>],
+) -> PickedEdge {
+    let contour = contours
+        .iter()
+        .find(|c| c.iter().any(|e| e.is_same(contour_edge)));
+    let picked = edges.iter().zip(picks).find(|(edge, _)| {
+        let sub = Shape::from_edge(edge);
+        sub.is_same(contour_edge) || contour.is_some_and(|c| c.iter().any(|e| e.is_same(&sub)))
+    });
+    PickedEdge(picked.and_then(|(_, pick)| *pick))
+}
+
+/// The first of the picked `edges`, or of the `contours` they run on into, that another edge of
+/// a face beside it touches in a point where only three faces meet, like the rim of a plate a
+/// round boss touches. Where more faces meet, some of these edges build.
+fn touched_edge(
+    body: &Shape,
+    edges: &[&Edge],
+    picks: &[Option<usize>],
+    contours: &[Vec<Shape>],
+) -> Option<Corner> {
+    let picked: Vec<Shape> = edges.iter().map(|e| Shape::from_edge(e)).collect();
+    let ends: HashSet<u64> = picked
+        .iter()
+        .chain(contours.iter().flatten())
+        .flat_map(corner_hashes)
+        .collect();
+    // Most faces of a large body lie apart from the edges, so their edges are not read.
+    let boundaries: Vec<Boundary> = body
+        .faces()
+        .filter(|face| !ends.is_disjoint(&corner_hashes(&Shape::from_face(face))))
+        .map(|face| Boundary::of(&face))
+        .collect();
+    let mut faces_at: HashMap<u64, Vec<&Boundary>> = HashMap::new();
+    for boundary in &boundaries {
+        for corner in boundary.passes.keys() {
+            faces_at.entry(*corner).or_default().push(boundary);
+        }
+    }
+    let touched = |edge: &Shape| {
+        let hash = edge.identity_hash();
+        corner_hashes(edge).iter().any(|corner| {
+            let faces = faces_at.get(corner).map_or(&[][..], Vec::as_slice);
+            faces.len() == 3
+                && faces
+                    .iter()
+                    .any(|face| face.edges.contains(&hash) && face.passes[corner] > 2)
+        })
+    };
+    let smooth = |edge: &Shape| edge.as_edge().is_some_and(|e| body.is_smooth_edge(&e));
+    let refused = |edge: &&Shape| touched(edge) && !smooth(edge);
+    let (edge, on_chain) = picked
+        .iter()
+        .find(refused)
+        .map(|edge| (edge, false))
+        .or_else(|| Some((contours.iter().flatten().find(refused)?, true)))?;
+    Some(Corner {
+        edge: pick_of(edge, edges, picks, contours),
+        on_chain,
+    })
+}
+
+/// The identity hashes of the vertices of `shape`.
+fn corner_hashes(shape: &Shape) -> HashSet<u64> {
+    shape
+        .vertices()
+        .map(|v| Shape::from_vertex(&v).identity_hash())
+        .collect()
+}
+
+/// The identity hashes of the edges and vertices around a face.
+struct Boundary {
+    /// The edges the face ends at, without its seams.
+    edges: HashSet<u64>,
+    /// How many of these edges start or end at each vertex, two where the boundary passes once.
+    passes: HashMap<u64, usize>,
+}
+
+impl Boundary {
+    fn of(face: &Face) -> Self {
+        let mut boundary = Self {
+            edges: HashSet::new(),
+            passes: HashMap::new(),
+        };
+        for edge in face.edges() {
+            let sub = Shape::from_edge(&edge);
+            let corners = corner_hashes(&sub);
+            let seam = face.is_seam(&edge);
+            if !seam && !boundary.edges.insert(sub.identity_hash()) {
+                continue;
+            }
+            // A closed edge starts and ends at its only vertex.
+            let ends = if corners.len() == 1 { 2 } else { 1 };
+            for corner in corners {
+                *boundary.passes.entry(corner).or_default() += if seam { 0 } else { ends };
+            }
+        }
+        boundary
+    }
+}
+
 /// Why the feature does not build on `edges`, naming only what building its advice confirms.
 fn edge_feature_error(
     body: &Shape,
@@ -587,16 +707,7 @@ fn edge_feature_error(
     if contours.len() > DIAGNOSED_CHAINS {
         return kernel_error;
     }
-    let pick_of = |contour_edge: &Shape| -> PickedEdge {
-        let contour = contours
-            .iter()
-            .find(|c| c.iter().any(|e| e.is_same(contour_edge)));
-        let picked = edges.iter().zip(picks).find(|(edge, _)| {
-            let sub = Shape::from_edge(edge);
-            sub.is_same(contour_edge) || contour.is_some_and(|c| c.iter().any(|e| e.is_same(&sub)))
-        });
-        PickedEdge(picked.and_then(|(_, pick)| *pick))
-    };
+    let pick_of = |contour_edge: &Shape| pick_of(contour_edge, edges, picks, contours);
     if let Some((edge, on_chain)) = failed_corner(body, edges, contours, failed, feature, time_left)
     {
         return feature.corner_error(Corner {

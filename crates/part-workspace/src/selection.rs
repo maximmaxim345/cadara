@@ -100,7 +100,8 @@ impl PickField {
                 | FilletError::TooLarge { .. }
                 | FilletError::Meets { .. }
                 | FilletError::NarrowFace { .. }
-                | FilletError::Corner(_),
+                | FilletError::Corner(_)
+                | FilletError::Touched(_),
             )
             | WalkError::Chamfer(
                 ChamferError::MissingTarget
@@ -108,7 +109,8 @@ impl PickField {
                 | ChamferError::TooLarge { .. }
                 | ChamferError::Meets { .. }
                 | ChamferError::NarrowFace { .. }
-                | ChamferError::Corner(_),
+                | ChamferError::Corner(_)
+                | ChamferError::Touched(_),
             ) => Self::Edges,
             WalkError::Shell(
                 ShellError::MissingFace | ShellError::FaceWithHoles | ShellError::SmoothOpening,

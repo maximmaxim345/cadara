@@ -596,3 +596,87 @@ fn a_fillet_leaving_a_face_that_cannot_mesh_fails_and_names_a_radius_that_builds
     let radius = advised(&errors).unwrap_or_else(|| panic!("the error names a radius: {errors:?}"));
     assert_eq!(probe_errors(pd, fillet(vec![rim], radius)), []);
 }
+
+/// A 20 x 20 x 6 plate, its upright corners rounded by 3 when `rounded`, with a boss of radius 5
+/// that stands `gap` off its side at x 20, or reaches past it when negative.
+fn plate_with_boss(gap: f64, rounded: bool) -> PersistentData {
+    let mut pd = PersistentData::default();
+    let xy = SketchPlane::World(Plane::XY);
+    let plate = rect_sketch(xy, 100, (0.0, 0.0), (20.0, 20.0));
+    add(&mut pd, 1, ModelingOperation::Sketch(plate));
+    extrude(&mut pd, 2, 1, 6.0);
+    if rounded {
+        let corners = [(0.0, 0.0), (20.0, 0.0), (20.0, 20.0), (0.0, 20.0)];
+        let upright = corners.map(|(x, y)| edge_at(&pd, [x, y, 3.0]));
+        add(&mut pd, 3, fillet(upright.into(), 3.0));
+    }
+    let boss = circle_sketch((15.0 - gap, 10.0), 5.0, 200);
+    add(&mut pd, 4, ModelingOperation::Sketch(boss));
+    extrude(&mut pd, 5, 4, 15.0);
+    pd
+}
+
+#[test]
+fn an_edge_that_another_one_only_just_touches_is_refused_by_name() {
+    let pd = plate_with_boss(0.0, false);
+    let sound = edge_at(&pd, [0.0, 10.0, 6.0]);
+    let rim = edge_at(&pd, [20.0, 5.0, 6.0]);
+    let around_the_boss = edge_at(&pd, [15.0, 10.0, 6.0]);
+    assert_eq!(
+        probe_errors(pd.clone(), fillet(vec![sound.clone()], 1.0)),
+        []
+    );
+    let second = Corner {
+        edge: PickedEdge(Some(1)),
+        on_chain: false,
+    };
+    for touched in [rim.clone(), around_the_boss] {
+        let picked = vec![sound.clone(), touched];
+        assert_eq!(
+            probe_errors(pd.clone(), fillet(picked.clone(), 1.0)),
+            [WalkError::Fillet(FilletError::Touched(second))]
+        );
+        assert_eq!(
+            probe_errors(pd.clone(), chamfer(picked, 0.1)),
+            [WalkError::Chamfer(ChamferError::Touched(second))]
+        );
+    }
+    let error = probe_errors(pd, fillet(vec![rim], 1.0));
+    assert_eq!(
+        error[0].to_string(),
+        "Another edge of the same face only just touches Edge 1, so the fillet can't be built there. \
+         Change an earlier step to leave a gap or an overlap larger than the radius."
+    );
+}
+
+#[test]
+fn a_gap_or_an_overlap_larger_than_the_size_builds_as_the_refusal_says() {
+    let gap = plate_with_boss(1.5, false);
+    let whole_rim = edge_at(&gap, [20.0, 10.0, 6.0]);
+    let overlap = plate_with_boss(-1.5, false);
+    // The boss reaches past the side from y 10 - 3.57 on.
+    let half_rim = edge_at(&overlap, [20.0, 3.215, 6.0]);
+    for (pd, edge) in [(gap, whole_rim), (overlap, half_rim)] {
+        for operation in [fillet(vec![edge.clone()], 1.0), chamfer(vec![edge], 1.0)] {
+            assert_eq!(probe_errors(pd.clone(), operation), []);
+        }
+    }
+}
+
+#[test]
+fn a_chain_that_runs_on_into_a_touched_edge_is_refused() {
+    let pd = plate_with_boss(0.0, true);
+    let front = edge_at(&pd, [10.0, 0.0, 6.0]);
+    let chain = Corner {
+        edge: PickedEdge(Some(0)),
+        on_chain: true,
+    };
+    assert_eq!(
+        probe_errors(pd.clone(), fillet(vec![front.clone()], 1.0)),
+        [WalkError::Fillet(FilletError::Touched(chain))]
+    );
+    assert_eq!(
+        probe_errors(pd, chamfer(vec![front], 1.0)),
+        [WalkError::Chamfer(ChamferError::Touched(chain))]
+    );
+}
