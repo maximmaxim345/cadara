@@ -1,6 +1,6 @@
 mod common;
 
-use assembly_module::interference::{compare, Check, Gap, Kept, Overlap, Piece, PieceId};
+use assembly_module::interference::{compare, serve, Check, Gap, Kept, Overlap, Piece, PieceId};
 use common::{cube, source_cube, source_rod, source_tube};
 use modeling_module::body::PartId;
 use modeling_module::occurrence::Occurrence;
@@ -308,6 +308,82 @@ fn bodies_of_a_part_are_checked_without_the_hidden_ones() {
     assert!((gap.distance - 0.1).abs() < 1e-9, "{gap:?}");
 }
 
+/// Serves `check` as a worker would, landing what it replies.
+fn serve_check(check: &Check) {
+    let request = check.request().unwrap();
+    serve(&request, |reply| check.land(Some(&reply))).unwrap();
+}
+
+#[test]
+fn served_check_finds_what_this_thread_finds() {
+    let cube = source_cube();
+    let sheet = Arc::new(BuiltModel {
+        shape: Shape::from_face(&cube.shape.faces().next().unwrap()),
+        ..(*cube).clone()
+    });
+    let parts = vec![
+        placed(1, &cube, [0.0; 3]),
+        placed(2, &cube, [0.5, 0.0, 0.0]),
+        placed(3, &cube, [-1.0, 0.0, 0.0]),
+        placed(4, &source_rod(0.1, 0.5), [2.0, 0.5, 0.0]),
+        placed(5, &sheet, [0.0, 0.0, 3.0]),
+    ];
+    let own = Check::new(parts.clone(), None, 5.0, &mut Kept::default());
+    own.run();
+    let served = Check::new(parts, None, 5.0, &mut Kept::default());
+    serve_check(&served);
+
+    assert!(served.done());
+    assert_eq!(served.progress(), (10, 10));
+    for (own, served) in own.pairs().iter().zip(served.pairs()) {
+        match (own.overlap.as_ref().unwrap(), served.overlap.unwrap()) {
+            (Overlap::Clear(own), Overlap::Clear(served)) => assert_eq!(*own, served),
+            (Overlap::Contact(own), Overlap::Contact(served)) => assert_eq!(*own, served),
+            (
+                Overlap::Interference { volume, solid },
+                Overlap::Interference {
+                    volume: served,
+                    solid: served_solid,
+                },
+            ) => {
+                assert_eq!(*volume, served);
+                assert_eq!(
+                    solid.bounding_box().unwrap(),
+                    served_solid.bounding_box().unwrap()
+                );
+            }
+            (own, served) => panic!("{own:?} was served as {served:?}"),
+        }
+    }
+}
+
+#[test]
+fn pair_a_worker_broke_down_on_is_compared_again_by_the_next_check() {
+    let cube = source_cube();
+    let parts = vec![
+        placed(1, &cube, [0.0; 3]),
+        placed(2, &cube, [0.5, 0.0, 0.0]),
+        placed(3, &cube, [0.75, 0.0, 0.0]),
+    ];
+    let mut kept = Kept::default();
+    let check = Check::new(parts.clone(), None, 0.0, &mut kept);
+    check.land(None);
+    serve_check(&check);
+
+    let pairs = check.pairs();
+    assert!(check.done() && check.broke_down());
+    assert!(matches!(pairs[0].overlap, Some(Overlap::BrokeDown)));
+    assert_volume(pairs[1].overlap.as_ref().unwrap(), 0.25);
+    assert_volume(pairs[2].overlap.as_ref().unwrap(), 0.75);
+
+    check.keep(&mut kept);
+    let again = Check::new(parts, None, 0.0, &mut kept);
+    assert_eq!(again.progress(), (2, 3));
+    serve_check(&again);
+    assert!(!again.broke_down());
+    assert_volume(again.pairs()[0].overlap.as_ref().unwrap(), 0.5);
+}
+
 #[test]
 fn released_results_stay_known_while_their_model_lives() {
     let cube = source_cube();
@@ -323,4 +399,19 @@ fn released_results_stay_known_while_their_model_lives() {
     kept.release();
 
     assert!(Check::new(parts, None, 0.0, &mut kept).done());
+}
+
+#[test]
+fn pair_that_lands_after_the_check_stopped_is_dropped() {
+    let cube = source_cube();
+    let parts = vec![
+        placed(1, &cube, [0.0; 3]),
+        placed(2, &cube, [0.5, 0.0, 0.0]),
+    ];
+    let check = Check::new(parts, None, 0.0, &mut Kept::default());
+    let request = check.request().unwrap();
+    check.stop();
+    serve(&request, |reply| check.land(Some(&reply))).unwrap();
+
+    assert_eq!(check.progress(), (0, 1));
 }

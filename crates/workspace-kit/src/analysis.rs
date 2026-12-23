@@ -8,6 +8,8 @@ mod section;
 #[cfg(debug_driver)]
 pub use interference::checking as interference_checking;
 pub use interference::InterferenceMessage;
+#[cfg(target_arch = "wasm32")]
+pub use interference::{Answer, Away, AWAY};
 #[cfg(debug_driver)]
 pub use measure::computing as measure_computing;
 pub use measure::MeasuredPart;

@@ -1,12 +1,17 @@
 //! Which parts of an assembly or bodies of a part overlap, touch or nearly do, and where
 //! (`docs/specs/interference.md`).
 
+mod remote;
+
+pub use remote::{serve, ServeError};
+
 use modeling_module::body::{BodyId, PartId};
 use modeling_module::occurrence::{placed_shape, Occurrence};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::VIEW_DEFLECTION;
 use nalgebra::{Isometry3, Point3};
 use occara::shape::{Closest, Shape};
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Weak};
@@ -72,7 +77,7 @@ impl Piece {
 }
 
 /// Where two parts that don't touch are closest, in the frame they are placed in.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Gap {
     pub distance: f64,
     /// The parts are nowhere closer than this. Below `distance` only when the search gave up
@@ -93,6 +98,8 @@ pub enum Overlap {
     Interference { volume: f64, solid: Shape },
     /// The kernel can't compare them.
     Failed,
+    /// What compared them broke down, so the next check compares them again.
+    BrokeDown,
 }
 
 /// What `a` and `b` share where they are placed.
@@ -499,6 +506,14 @@ impl Check {
         self.compared.load(Ordering::SeqCst)
     }
 
+    /// Whether what compared a pair broke down, so another check can still find what it shares.
+    #[must_use]
+    pub fn broke_down(&self) -> bool {
+        self.overlaps()
+            .iter()
+            .any(|overlap| matches!(overlap, Some(Overlap::BrokeDown)))
+    }
+
     /// How many pairs have their overlap, and how many pairs the check holds.
     #[must_use]
     pub fn progress(&self) -> (usize, usize) {
@@ -544,7 +559,7 @@ impl Check {
             .filter_map(|(&(a, b), overlap)| {
                 Some(Compared {
                     key: PairKey::of(&self.parts[a], &self.parts[b]),
-                    overlap: overlap?,
+                    overlap: overlap.filter(|o| !matches!(o, Overlap::BrokeDown))?,
                 })
             })
             .collect();

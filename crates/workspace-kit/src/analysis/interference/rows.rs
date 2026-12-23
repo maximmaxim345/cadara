@@ -80,7 +80,7 @@ pub fn of(check: &Check, limit: f64) -> Vec<Row> {
         .filter_map(|pair| {
             let found = match pair.overlap? {
                 Overlap::Interference { volume, .. } => Found::Overlap(volume),
-                Overlap::Failed => Found::Failed,
+                Overlap::Failed | Overlap::BrokeDown => Found::Failed,
                 // The kernel can find a gap of exactly the size a rounding below it.
                 Overlap::Clear(gap) if gap.least < limit - 1e-6 => Found::Gap(gap),
                 Overlap::Clear(_) => return None,

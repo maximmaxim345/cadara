@@ -1,9 +1,14 @@
 //! The Interference tool: lists the parts of an assembly or a part that overlap, lie closer than a
 //! typed size or touch, and draws where.
 
+#[cfg(target_arch = "wasm32")]
+mod away;
 mod marks;
 mod panel;
 mod rows;
+
+#[cfg(target_arch = "wasm32")]
+pub use away::{Answer, Away, AWAY};
 
 use crate::analysis::Analysis;
 use assembly_module::interference::{Check, Kept, Overlap, Piece, PieceId};
@@ -70,6 +75,9 @@ pub struct InterferenceTool {
     /// The parts selected when it opened.
     chosen: Vec<PieceId>,
     check: Option<Arc<Check>>,
+    /// Where the web compares the pairs of `check`.
+    #[cfg(target_arch = "wasm32")]
+    away: Option<std::rc::Rc<away::Runner>>,
     /// The model `check` runs on.
     checked: Option<SharedModel>,
     /// The size `check` finds gaps below.
@@ -141,6 +149,14 @@ impl InterferenceTool {
         self.checked = model;
         self.drawn = None;
         self.rows = Arc::default();
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.away = self
+                .check
+                .as_ref()
+                .filter(|check| !check.done())
+                .map(|check| std::rc::Rc::new(away::Runner::start(check)));
+        }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(check) = self.check.as_ref().filter(|check| !check.done()) {
             run(check);
@@ -350,6 +366,10 @@ impl Analysis {
                 if let Some(check) = &tool.check {
                     check.stop();
                 }
+                #[cfg(target_arch = "wasm32")]
+                {
+                    tool.away = None;
+                }
             }
             // The next sync checks again, reusing what this check found.
             InterferenceMessage::Again => {
@@ -392,9 +412,8 @@ impl Analysis {
             tool.start(model, hidden, limit, &mut self.interference_kept);
         }
         #[cfg(target_arch = "wasm32")]
-        if let Some(check) = tool.check.as_ref().filter(|c| !c.done() && !c.stopped()) {
-            check.step();
-            crate::background::wake();
+        if let (Some(check), Some(away)) = (&tool.check, &tool.away) {
+            away.go_on(check);
         }
         let landed = tool.check.as_ref().is_some_and(|c| c.done() || c.stopped());
         tool.framed = !drafting && (tool.framed || (!held && landed));

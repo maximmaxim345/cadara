@@ -109,7 +109,7 @@ impl Analysis {
         }
         let action = if running {
             Some(("Stop", InterferenceMessage::Stop))
-        } else if !check.done() && !tool.held {
+        } else if (!check.done() || check.broke_down()) && !tool.held {
             Some(("Check again", InterferenceMessage::Again))
         } else {
             None
