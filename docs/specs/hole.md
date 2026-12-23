@@ -142,7 +142,8 @@ frames (sketch.md).
    While the list is open it takes the keys: digits mark the first size they
    start, so `8` finds M8 and `1` `2` M12, the arrows move the mark, Enter
    picks the marked size, and Esc closes the list and nothing else, like a
-   press outside. The next new hole starts with the size and fit of the last
+   press outside. Space on Size opens it with the keyboard, and Tab goes on
+   from Size once it is closed. The next new hole starts with the size and fit of the last
    one. While the hole's Design tree row is
    selected the suggestion bar names its size under the step's name, like
    "M5, normal fit".
