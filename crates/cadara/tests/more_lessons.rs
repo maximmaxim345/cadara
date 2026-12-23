@@ -379,6 +379,38 @@ fn the_card_leads_through_the_knob() {
     plays_to_the_end("knob", KNOB);
 }
 
+/// The Hole's tall sheet shows the plate at the top of the window, where the card opens next.
+#[test]
+fn the_card_of_a_phone_opens_beside_the_plate_after_each_step() {
+    let _serial = serial();
+    let mut player = Player::learns("wall-plate", PHONE);
+    player.follows_steps("wall-plate", PLATE, 3);
+    for (n, (step, parts)) in PLATE.iter().enumerate().take(5).skip(3) {
+        for part in *parts {
+            player.follows(part);
+        }
+        assert_eq!(player.shell.lesson(), at("wall-plate", PLATE, n + 1));
+        let before = player.shell.camera();
+        player.shell.msg("lesson:unfold");
+        player.shell.settle_page();
+        let card = player.shell.lesson_card().expect("the card shows");
+        for along in (0..=20).map(|part| f64::from(part) / 20.0 - 0.5) {
+            for [x, y] in [[along, -0.5], [along, 0.5], [-0.5, along], [0.5, along]] {
+                for z in [0.0, 10.0] {
+                    let shown = player.shell.world_point([x * 80.0, y * 40.0, z]);
+                    assert!(
+                        !card.contains(shown),
+                        "after {step} the card at {card:?} covers the plate at {shown:?}"
+                    );
+                }
+            }
+        }
+        assert_eq!(player.shell.camera(), before, "opening it moves nothing");
+        player.shell.msg("lesson:fold");
+        player.shell.settle_page();
+    }
+}
+
 #[test]
 fn undo_opens_a_step_again() {
     let _serial = serial();

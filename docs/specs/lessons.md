@@ -148,8 +148,10 @@ The knob, which starts with an upright sketch and half the outline:
   Where little height is left its text scrolls. Menus, the drawer and the
   tool gallery draw above it.
 - The card counts as covered for framing (`framing.md`), so a part is
-  framed beside it. In a sketch and on a phone it doesn't, so it never
-  moves the drawing.
+  framed beside it. In a sketch it doesn't, so it never moves the drawing.
+- On a phone the view leaves the room of the open card free once a sheet
+  closes and with Fit, also while the card is folded. So the next step can
+  be read without covering the part, and opening the card moves nothing.
 - `Show me` beside `Skip` or `Done` scrolls to the control the text names and
   draws a ring around it. Pressing it again goes to the next one the text
   names, starting over with another step or text. The next press anywhere

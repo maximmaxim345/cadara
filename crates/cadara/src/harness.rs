@@ -326,6 +326,7 @@ impl WorkspaceHarness {
             class: SizeClass::of(WINDOW),
             landscape: true,
             window: WINDOW,
+            opened_card: None,
             panels: true,
             toolbar: 0.0,
             sheet_collapsed: false,

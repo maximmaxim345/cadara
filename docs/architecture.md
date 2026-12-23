@@ -1252,7 +1252,8 @@ through the parts (`overlay_layer/ghosts.rs`).
   step's goal with them, so the shell knows no sketch or step and nothing
   goes into the project. What lasts is `LessonsState` in the library
   state. The card's size goes into `workspace::Layout::card`, one more
-  cover to `view_frame.rs`. `Show me` finds the control by the label the
+  cover to `view_frame.rs`. On a phone `Layout::opened_card` keeps the room of the
+  opened card free. `Show me` finds the control by the label the
   text names: `icara::point_out` wraps the document page, looks for the
   label among its widgets on each frame of a step, scrolls to it and draws
   the ring, so no tool knows of the lessons. `icara::NO_CONTROL` marks a

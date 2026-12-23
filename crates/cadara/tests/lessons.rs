@@ -745,6 +745,28 @@ fn a_part_is_framed_beside_the_card() {
 }
 
 impl Player {
+    /// Makes a plate of these sizes around the origin, 4 mm thick, through the Extrude dialog.
+    fn make_plate(&mut self, [width, height]: [f64; 2]) {
+        let shell = &mut self.shell;
+        shell.driver_msg("add:sketch");
+        shell.driver_msg("plane:xy");
+        shell.driver_msg("tool:rect");
+        shell.settle_page();
+        for side in [-0.5, 0.5] {
+            shell.click_view(shell.sketch_point(side * width, side * height));
+        }
+        shell.driver_msg("finish");
+        shell.driver_msg("add:extrude");
+        shell.driver_msg("value:4");
+        shell.settle_page();
+        shell.driver_msg("accept");
+        shell.settle_page();
+        let text = shell.lesson_text().expect("a card shows");
+        assert!(!text.contains("[Cancel]"), "the dialog closed: {text}");
+        let made = shell.drawn_height().expect("the plate is made");
+        assert!((made - 4.0).abs() < 1e-3, "it is {made} mm thick");
+    }
+
     /// Asserts that the card covers nothing the user may need, `when`.
     fn clear(&mut self, size: (f32, f32), when: &str) {
         let card = self.shell.lesson_card().expect("the card shows");
@@ -931,4 +953,48 @@ fn a_selected_plane_hides_only_what_the_bar_offers_without_it() {
     let crossing = player.shell.world_point([0.0; 3]);
     player.press(crossing + iced::Vector::new(0.0, 25.0));
     assert_eq!(player.shell.deselected_actions(), ["Sketch"]);
+}
+
+/// The part of the lesson's plate, `width` by `height` mm around the origin, is clear of the card.
+fn assert_part_beside_card(player: &Player, [width, height]: [f64; 2], when: &str) {
+    let card = player.shell.lesson_card().expect("the card shows");
+    for step in 0..=20 {
+        let along = f64::from(step) / 20.0 - 0.5;
+        for side in [-0.5, 0.5] {
+            for [x, y] in [[along, side], [side, along]] {
+                for z in [0.0, 4.0] {
+                    let shown = player.shell.world_point([x * width, y * height, z]);
+                    assert!(
+                        !card.contains(shown),
+                        "{when} the card at {card:?} covers the part at {shown:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_card_of_a_phone_opens_beside_the_part_once_a_sheet_closed() {
+    let _serial = serial();
+    for size in [PHONE, (360.0, 640.0), (844.0, 390.0)] {
+        for [width, height] in [[60.0, 30.0], [30.0, 60.0], [80.0, 80.0]] {
+            let mut player = Player::started(size);
+            player.make_plate([width, height]);
+            player.shell.msg("lesson:fold");
+            player.shell.settle_page();
+            let before = player.shell.camera().expect("a part is open");
+            player.shell.msg("lesson:unfold");
+            player.shell.settle_page();
+
+            let when = format!("at {size:?} after a {width} x {height} mm plate");
+            assert_part_beside_card(&player, [width, height], &when);
+            let after = player.shell.camera().expect("a part is open");
+            assert_eq!(before, after, "opening the card moves nothing");
+
+            player.shell.driver_msg("fit");
+            player.shell.settle_page();
+            assert_part_beside_card(&player, [width, height], &format!("{when} and Fit"));
+        }
+    }
 }

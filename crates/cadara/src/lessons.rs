@@ -17,6 +17,9 @@ use workspace_kit::ui::library;
 pub const CARD_ID: &str = "lesson-card";
 /// The size the card is taken for before it was on screen.
 const USUAL_SIZE: iced::Size = iced::Size::new(260.0, 205.0);
+/// The size of the opened card on a phone at the step with the longest text. A step that comes up
+/// again at the end can be a line or two taller.
+const OPENED_SIZE: iced::Size = iced::Size::new(260.0, 225.0);
 /// Degrees the camera turns before the user has looked around.
 const TURN: f32 = 20.0;
 /// Thousandths a number moves before it counts as another one.
@@ -355,6 +358,12 @@ impl Lessons {
     pub fn cover(&self) -> Option<iced::Size> {
         let sketching = matches!(&self.shown, Some(Shown::Step { facts, .. }) if facts.sketching);
         (self.shown.is_some() && !sketching).then(|| self.measured.unwrap_or(USUAL_SIZE))
+    }
+
+    /// The size the card on a phone has once opened, whatever its step, `None` in a sketch. The
+    /// view leaves it free while the card is folded, so opening the card covers no part.
+    pub fn opened(&self) -> Option<iced::Size> {
+        self.cover().map(|_| OPENED_SIZE)
     }
 }
 
