@@ -1082,14 +1082,15 @@ impl Tree<'_> {
             .push(self.name_or_editor(&item, part.name.clone(), icara::theme::INK))
             .spacing(8)
             .align_y(iced::Alignment::Center);
+        let preview = icara::thumbnail(
+            self.app.thumbnails.handle(self.path, part.data).as_ref(),
+            PART.icon(),
+            64.0,
+            40.0,
+        );
         let row = icara::file_row(icara::FileRow {
             depth,
-            lead: icara::RowLead::Document(icara::thumbnail(
-                self.app.thumbnails.handle(self.path, part.data).as_ref(),
-                PART.icon(),
-                64.0,
-                40.0,
-            )),
+            lead: icara::RowLead::Document(self.app.watched_row(self.path, part.data, preview)),
             name: name.into(),
             meta: location
                 .filter(|l| !l.is_empty())
@@ -1259,7 +1260,10 @@ impl Tree<'_> {
                 .align_y(iced::Alignment::Center)
                 .into(),
         };
-        let preview = self.app.document_preview(self.path, id, 64.0, 40.0);
+        let mut preview = self.app.document_preview(self.path, id, 64.0, 40.0);
+        if let Some(document) = self.view.open_document(id) {
+            preview = self.app.watched_row(self.path, document.primary(), preview);
+        }
         let lead = if listed || self.inline_parts(id).is_empty() {
             icara::RowLead::Document(preview)
         } else {

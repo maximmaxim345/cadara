@@ -1543,7 +1543,12 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   document (`ProjectCard::contents`), so `App::renew_thumbnails` finds the
   outdated thumbnail of a closed project without opening it, and only the
   render job replays the log. Raise `LOOK` in `thumbnails.rs` when thumbnails
-  look different or another kind starts to have one.
+  look different or another kind starts to have one. A job stays in the app
+  until a render worker is free, and only then `App::next_job` picks one, so
+  the rows that came into view meanwhile (a sensor on each row that waits)
+  go first and `App::user_waits` can hold all of them back. In the browser an
+  assembly's job first hands out one job per part (`Job::parts`), as the Web
+  Worker of a project answers nothing else while it builds.
 - **Interference results** (`Kept`, `crates/assembly-module/src/interference.rs`),
   one per tab's `Analysis`: the last 1000 pairs compared with their
   overlaps, and the boxes of the last 1000 sources, both pruned of sources

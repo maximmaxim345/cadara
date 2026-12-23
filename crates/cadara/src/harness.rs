@@ -1564,6 +1564,88 @@ impl ShellHarness {
         )
     }
 
+    /// Renders the thumbnail that is next, as [`Self::render_next_thumbnail`] does, and returns
+    /// the name of its document. `None` when none is left to render.
+    pub fn render_next_document(&mut self) -> Option<String> {
+        let (path, data) = self.app.render_waiting_thumbnail()?;
+        let view = self.app.project_view_of(&path)?;
+        let document = view.open_document(view.owner_of(data)?)?;
+        Some(document.name().into_owned())
+    }
+
+    /// Runs the next job of a render worker, `true` when it rendered a thumbnail and `false` when
+    /// it prepared one.
+    ///
+    /// # Panics
+    /// Panics when no job waits.
+    pub fn run_thumbnail_job(&mut self) -> bool {
+        let event = self.app.run_thumbnail_job().expect("a job waits");
+        matches!(event, crate::thumbnails::Event::Rendered(..))
+    }
+
+    /// Orders thumbnails as the app in the browser does, the parts of an assembly before it.
+    pub const fn build_parts_first(&mut self) {
+        self.app.build_parts_first();
+    }
+
+    /// Whether a render worker that is free takes the next thumbnail, or leaves the machine to
+    /// what the user waits for.
+    #[must_use]
+    pub fn starts_thumbnails(&self) -> bool {
+        !self.app.user_waits()
+    }
+
+    /// Shows the page of the folder `name` of the project on the Projects page.
+    ///
+    /// # Panics
+    /// Panics when no project is shown there or `name` can't name a folder.
+    pub fn show_folder(&mut self, name: &str) {
+        let project = self.app.home_view.project_path();
+        self.app.navigate(crate::home::HomeView::Project {
+            path: project.expect("a project is shown").to_path_buf(),
+            folder: Some(
+                project::Path::try_from(format!("/{name}")).expect("the name fits a folder"),
+            ),
+        });
+        self.frame();
+    }
+
+    /// Turns the mouse wheel by `lines` over the middle of the window, then draws what it shows
+    /// and runs what its widgets report of that.
+    pub fn draw_scrolled(&mut self, lines: f32) {
+        use iced::mouse::{Event, ScrollDelta};
+        let window = self.app.window;
+        let middle = iced::Point::new(window.width / 2.0, window.height / 2.0);
+        let mut renderer = headless_renderer();
+        let mut messages = Vec::new();
+        {
+            let mut ui = iced_runtime::UserInterface::build(
+                self.app.view(),
+                window,
+                iced_runtime::user_interface::Cache::default(),
+                &mut renderer,
+            );
+            let _ = ui.update(
+                &[
+                    iced::Event::Mouse(Event::WheelScrolled {
+                        delta: ScrollDelta::Lines { x: 0.0, y: lines },
+                    }),
+                    iced::Event::Window(iced::window::Event::RedrawRequested(
+                        iced::time::Instant::now(),
+                    )),
+                ],
+                iced::mouse::Cursor::Available(middle),
+                &mut renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut messages,
+            );
+        }
+        for message in messages {
+            self.run(message);
+        }
+        self.frame();
+    }
+
     /// The pixels of the thumbnail the shell holds for `document` of the project in the folder
     /// `project`.
     ///

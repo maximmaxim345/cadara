@@ -74,12 +74,24 @@ pub struct Thumbnails {
     renewing: Option<(PathBuf, project::DataId)>,
     /// The thumbnails the search results or the recent documents showed last.
     dropdown: Vec<(PathBuf, project::DataId)>,
+    /// The rows of a project page in view whose thumbnail waits, in the order they came into it.
+    in_view: Vec<(PathBuf, project::DataId)>,
     queue: Option<Queue>,
-    /// Jobs asked for before the render worker started.
+    /// Jobs no render worker took yet.
     waiting: Vec<Job>,
+    /// How many jobs the render worker holds.
+    rendering: usize,
+    /// Set by the harness to order the jobs as in the browser.
+    browser_order: bool,
 }
 
 impl Thumbnails {
+    /// Whether the parts of an assembly are built one by one before it, as in the browser, whose
+    /// worker answers nothing else while it builds.
+    const fn parts_first(&self) -> bool {
+        cfg!(target_arch = "wasm32") || self.browser_order
+    }
+
     /// The thumbnail of `data` of the project at `path`.
     pub fn handle(
         &self,
@@ -98,13 +110,45 @@ impl Thumbnails {
         self.projects.entry(path.to_path_buf()).or_default()
     }
 
-    fn submit(&mut self, job: Job) {
-        match &self.queue {
-            Some(Queue(queue)) => {
-                let _ = queue.unbounded_send(job);
+    fn waits(&self, path: &Path, data: project::DataId) -> bool {
+        self.waiting.iter().any(|job| job.of(path, data))
+    }
+
+    /// Takes the job at `index`, or while it has parts to build one that builds the first of
+    /// them: the part's own render, if that waits too.
+    fn take(&mut self, index: usize) -> Job {
+        self.rendering += 1;
+        let job = &self.waiting[index];
+        let part = job.parts.first().copied().filter(|_| self.parts_first());
+        let taken = match part {
+            None => self.waiting.remove(index),
+            Some(part) => {
+                let (path, source) = (job.path.clone(), job.source.clone());
+                let own = self.waiting.iter().position(|job| job.of(&path, part));
+                own.map_or_else(
+                    || Job {
+                        path,
+                        source,
+                        data: part,
+                        parts: Vec::new(),
+                        renders: false,
+                    },
+                    |own| self.waiting.remove(own),
+                )
             }
-            None => self.waiting.push(job),
+        };
+        for job in &mut self.waiting {
+            if job.path == taken.path {
+                job.parts.retain(|part| *part != taken.data);
+            }
         }
+        taken
+    }
+
+    /// Drops what waits for the project at `path`.
+    fn drop_waiting(&mut self, path: &Path) {
+        self.waiting.retain(|job| job.path != path);
+        self.renewing.take_if(|(renewed, _)| renewed == path);
     }
 }
 
@@ -113,6 +157,12 @@ impl Thumbnails {
 pub enum Event {
     /// The worker runs and takes jobs through this queue.
     Started(Queue),
+    /// The row of a data came into view on the page of its project, or left it.
+    InView(PathBuf, project::DataId, bool),
+    /// A job ended without a picture: it only built a part, or its thread died.
+    Freed,
+    /// The project stored at this folder is read, to render the data of it next.
+    Read(PathBuf, project::DataId, Loaded),
     Rendered(PathBuf, project::DataId, Rendered, Option<Content>),
 }
 
@@ -131,21 +181,33 @@ struct Job {
     path: PathBuf,
     source: Source,
     data: project::DataId,
+    /// The data it places, directly or through others, still to be built before it.
+    parts: Vec<project::DataId>,
+    /// Whether it renders the data, or only builds it.
+    renders: bool,
 }
 
 /// Where a render takes its project from.
+#[derive(Clone)]
 enum Source {
-    Open(Loaded),
-    /// The stored log, read with these modules, for a project that is not open.
+    Loaded(Loaded),
+    /// The stored log, to be read with these modules, for a project that is not open.
     Stored(project::ModuleRegistry),
 }
 
 /// A project to render from, its models built in `cache`.
-struct Loaded {
+#[derive(Clone)]
+pub struct Loaded {
     view: Arc<project::ProjectView>,
     cache: Arc<model_cache::ModelCache>,
     /// Whether it holds every attachment its log names.
     whole: bool,
+}
+
+impl std::fmt::Debug for Loaded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Loaded").finish_non_exhaustive()
+    }
 }
 
 impl Loaded {
@@ -180,6 +242,24 @@ impl Loaded {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
+    fn build(&self, data: project::DataId) -> std::future::Ready<()> {
+        let _ = self.cache.built(&self.view, data);
+        std::future::ready(())
+    }
+
+    /// Waits until the model cache's worker built the model, without blocking the page.
+    #[cfg(target_arch = "wasm32")]
+    async fn build(&self, data: project::DataId) {
+        loop {
+            let landed = workspace_kit::background::landed();
+            match self.cache.built_soon(&self.view, data) {
+                model_cache::Soon::Built(_) | model_cache::Soon::Failed => return,
+                model_cache::Soon::Building => landed.await,
+            }
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     fn render(&self, data: project::DataId) -> std::future::Ready<Rendered> {
         std::future::ready(render(&self.cache, &self.view, data))
     }
@@ -202,19 +282,45 @@ impl Loaded {
 }
 
 impl Job {
+    fn of(&self, path: &Path, data: project::DataId) -> bool {
+        self.data == data && self.path == path
+    }
+
+    /// Where the document of the data lies in the project, unknown before a stored one is read.
+    fn document(&self) -> Option<project::Path> {
+        let Source::Loaded(Loaded { view, .. }) = &self.source else {
+            return None;
+        };
+        view.open_document(view.owner_of(self.data)?)?
+            .path()
+            .cloned()
+    }
+
     #[allow(clippy::future_not_send)]
     async fn run(self) -> Event {
-        let Self { path, source, data } = self;
+        let Self {
+            path,
+            source,
+            data,
+            renders,
+            ..
+        } = self;
         let loaded = match source {
-            Source::Open(loaded) => loaded,
-            Source::Stored(reg) => match Loaded::stored(&path, &reg).await {
-                Ok(loaded) => loaded,
-                Err(e) => {
-                    log::error!("rendering a thumbnail of {} failed: {e}", path.display());
-                    return Event::Rendered(path, data, Rendered::Failed, None);
-                }
-            },
+            Source::Loaded(loaded) => loaded,
+            Source::Stored(reg) => {
+                return match Loaded::stored(&path, &reg).await {
+                    Ok(loaded) => Event::Read(path, data, loaded),
+                    Err(e) => {
+                        log::error!("rendering a thumbnail of {} failed: {e}", path.display());
+                        Event::Rendered(path, data, Rendered::Failed, None)
+                    }
+                };
+            }
         };
+        if !renders {
+            loaded.build(data).await;
+            return Event::Freed;
+        }
         let rendered = loaded.render(data).await;
         // A missing attachment may still arrive, and changes no content.
         let content = Contents::new(&loaded.view)
@@ -225,6 +331,33 @@ impl Job {
         }
         Event::Rendered(path, data, rendered, content)
     }
+}
+
+/// What `data` places, directly or through others, each after what it places itself.
+fn parts_of(view: &project::ProjectView, data: project::DataId) -> Vec<project::DataId> {
+    fn visit(
+        view: &project::ProjectView,
+        data: project::DataId,
+        seen: &mut HashSet<project::DataId>,
+        parts: &mut Vec<project::DataId>,
+    ) {
+        for part in view.references(data) {
+            if seen.insert(part) {
+                visit(view, part, seen, parts);
+                parts.push(part);
+            }
+        }
+    }
+    let mut parts = Vec::new();
+    visit(view, data, &mut HashSet::from([data]), &mut parts);
+    parts
+}
+
+/// The thumbnail on the card of `project`, of its last edited document.
+fn card_thumbnail(
+    project: &workspace_kit::ui::library::ProjectCard,
+) -> Option<(&Path, project::DataId)> {
+    Some((project.path.as_path(), project.last_edited()?.primary))
 }
 
 /// How thumbnails look. Raise it whenever the same model renders to another picture or a kind
@@ -303,9 +436,9 @@ fn hash(file: &[u8]) -> String {
     storage::fs::Revision::of(file).hex()
 }
 
-/// Renders running at once, leaving cores free for a document opened meanwhile.
-#[cfg(not(target_arch = "wasm32"))]
-const RENDERS_AT_ONCE: usize = 4;
+/// Renders running at once, leaving cores free for a document opened meanwhile. The browser runs
+/// one, as the Web Worker of a project builds one model at a time.
+const RENDERS_AT_ONCE: usize = if cfg!(target_arch = "wasm32") { 1 } else { 4 };
 
 /// Runs the jobs sent to the queue it starts with, a few at once on their own
 /// threads, or one at a time in the browser.
@@ -320,7 +453,7 @@ fn worker() -> impl Stream<Item = Event> {
             });
             result.into_stream()
         })
-        .filter_map(|result| std::future::ready(result.ok()));
+        .map(|result| result.unwrap_or(Event::Freed));
     #[cfg(target_arch = "wasm32")]
     let rendered = jobs.then(|job| async move {
         yield_to_browser().await;
@@ -671,7 +804,7 @@ impl App {
         else {
             return;
         };
-        let source = Source::Open(Loaded {
+        let source = Source::Loaded(Loaded {
             view: Arc::clone(view),
             cache: Arc::clone(cache),
             whole: project.missing_attachments().is_empty(),
@@ -680,27 +813,132 @@ impl App {
     }
 
     fn submit_render(&mut self, path: &Path, data: project::DataId, source: Source) {
+        let parts = match &source {
+            Source::Loaded(loaded) => parts_of(&loaded.view, data),
+            Source::Stored(_) => Vec::new(),
+        };
+        let waiting = &mut self.thumbnails.waiting;
+        if let Some(job) = waiting.iter_mut().find(|job| job.of(path, data)) {
+            job.source = source;
+            job.parts = parts;
+            return;
+        }
         let of = self.thumbnails.of(path);
         if !of.running.insert(data) {
             of.queued.insert(data);
             return;
         }
-        self.thumbnails.submit(Job {
+        self.thumbnails.waiting.push(Job {
             path: path.to_path_buf(),
             source,
             data,
+            parts,
+            renders: true,
         });
     }
 
-    /// The thumbnails the Projects page shows from top to bottom, then those of the other cards.
-    fn page_thumbnails(&self) -> Vec<(&Path, project::DataId)> {
-        let shown = self.shown_cards();
-        let others = self
-            .home_listing
-            .projects
-            .iter()
-            .filter(|project| !shown.iter().any(|shown| shown.path == project.path));
-        let cards = shown.iter().copied().chain(others);
+    /// Whether the user waits for the model of the tab on screen, or is likely to with the next
+    /// change of an open draft.
+    pub(crate) fn user_waits(&self) -> bool {
+        if self.active_tab != crate::home::ActiveTab::Document {
+            return false;
+        }
+        self.tab().is_some_and(|tab| {
+            let host = tab.host.as_ref().map(|host| host.data);
+            crate::workspaces::kinds().has_draft(&self.project_view, tab.data)
+                || std::iter::once(tab.data)
+                    .chain(host)
+                    .any(|data| self.model_cache.building(data))
+        })
+    }
+
+    /// Hands the render worker the next jobs, as many as it runs at once, and none while the
+    /// user waits for a model, which a render would hold up.
+    pub(crate) fn start_waiting_thumbnails(&mut self) {
+        if self.thumbnails.waiting.is_empty() || self.user_waits() {
+            return;
+        }
+        while self.thumbnails.rendering < RENDERS_AT_ONCE {
+            let Some(Queue(queue)) = self.thumbnails.queue.clone() else {
+                return;
+            };
+            let Some(job) = self.next_job() else {
+                return;
+            };
+            let _ = queue.unbounded_send(job);
+        }
+    }
+
+    /// Takes the job to run next: what is on screen from top to bottom, then the other documents
+    /// of the page's folder, then those of its project, then the rest. An assembly whose parts are
+    /// still to be built comes after the others on screen, and its parts come before it.
+    fn next_job(&mut self) -> Option<Job> {
+        let (page, folder) = match &self.home_view {
+            crate::home::HomeView::Project { path, folder } => {
+                (Some(path.as_path()), folder.as_ref())
+            }
+            _ => (None, None),
+        };
+        let rows = self.thumbnails.in_view.iter();
+        let shown: Vec<_> = rows
+            .filter(|(path, _)| page == Some(path))
+            .map(|(path, data)| (path.as_path(), *data))
+            .chain(self.thumbnails_on_screen())
+            .collect();
+        let rank = |job: &Job| {
+            let row = (job.path.as_path(), job.data);
+            let place = shown.iter().position(|shown| *shown == row);
+            let document = job.document();
+            let inside = document
+                .as_ref()
+                .is_some_and(|document| folder.is_none_or(|folder| document.is_inside(folder)));
+            let depth = document.as_ref().map_or(0, |document| {
+                workspace_kit::ui::library::folder_names(&document.parent()).len()
+            });
+            (
+                place.is_none(),
+                self.thumbnails.parts_first() && !job.parts.is_empty(),
+                place,
+                page != Some(job.path.as_path()),
+                !inside,
+                depth,
+                document.map(|document| document.get_name().to_lowercase()),
+            )
+        };
+        let waiting = &self.thumbnails.waiting;
+        let next = (0..waiting.len()).min_by_key(|&index| rank(&waiting[index]))?;
+        Some(self.thumbnails.take(next))
+    }
+
+    /// `preview` of the row of `data` on the page of the project at `path`, which says whether it
+    /// is in view while its thumbnail waits.
+    pub(crate) fn watched_row(
+        &self,
+        path: &Path,
+        data: project::DataId,
+        preview: iced::Element<'static, Message>,
+    ) -> iced::Element<'static, Message> {
+        if !self.thumbnails.waits(path, data) {
+            return preview;
+        }
+        let in_view = {
+            let path = path.to_path_buf();
+            move |shown| Message::Thumbnails(Event::InView(path.clone(), data, shown))
+        };
+        iced::widget::sensor(preview)
+            .key(data)
+            .on_hide(in_view(false))
+            .on_show(move |_| in_view(true))
+            .into()
+    }
+
+    /// Forgets which rows were in view, for a page that shows others.
+    pub(crate) fn forget_rows_in_view(&mut self) {
+        self.thumbnails.in_view.clear();
+    }
+
+    /// The thumbnails an open dropdown and the cards of the Projects page show, from top to bottom.
+    fn thumbnails_on_screen(&self) -> Vec<(&Path, project::DataId)> {
         let dropdown: &[_] = if self.home.recent_open || !self.home.search.text.is_empty() {
             &self.thumbnails.dropdown
         } else {
@@ -709,10 +947,19 @@ impl App {
         dropdown
             .iter()
             .map(|(path, data)| (path.as_path(), *data))
-            .chain(
-                cards.filter_map(|card| Some((card.path.as_path(), card.last_edited()?.primary))),
-            )
+            .chain(self.shown_cards().into_iter().filter_map(card_thumbnail))
             .collect()
+    }
+
+    /// The thumbnails the Projects page shows, then those of the other cards.
+    fn page_thumbnails(&self) -> Vec<(&Path, project::DataId)> {
+        let mut thumbnails = self.thumbnails_on_screen();
+        for other in self.home_listing.projects.iter().filter_map(card_thumbnail) {
+            if !thumbnails.contains(&other) {
+                thumbnails.push(other);
+            }
+        }
+        thumbnails
     }
 
     /// What `data` of the project at `path` is built from by the listing, when its thumbnail shows
@@ -788,6 +1035,17 @@ impl App {
         let Some(view) = self.project_view_of(path).map(Arc::clone) else {
             return;
         };
+        // What waits from before the project opened renders with its models, built once for both.
+        let waiting: Vec<_> = self
+            .thumbnails
+            .waiting
+            .iter()
+            .filter(|job| job.path == path)
+            .map(|job| job.data)
+            .collect();
+        for data in waiting {
+            self.refresh_thumbnail(path, data);
+        }
         let data: Vec<_> = view
             .documents()
             .flat_map(|d| {
@@ -812,37 +1070,74 @@ impl App {
         }
     }
 
+    /// Builds the parts of an assembly one by one before it, as the app in the browser does.
+    #[cfg(debug_driver)]
+    pub(crate) const fn build_parts_first(&mut self) {
+        self.thumbnails.browser_order = true;
+    }
+
     /// Renders what waits for a render worker, for the harness, which starts none.
     #[cfg(debug_driver)]
     pub(crate) fn render_waiting_thumbnails(&mut self) {
         while self.render_waiting_thumbnail().is_some() {}
     }
 
-    /// Renders the thumbnail that waits longest for a render worker, `None` when none does.
+    /// Renders the thumbnail that is next, `None` when none waits.
     #[cfg(debug_driver)]
     pub(crate) fn render_waiting_thumbnail(&mut self) -> Option<(PathBuf, project::DataId)> {
-        self.renew_thumbnails();
-        if self.thumbnails.waiting.is_empty() {
-            return None;
+        loop {
+            if let Event::Rendered(path, data, ..) = self.run_thumbnail_job()? {
+                return Some((path, data));
+            }
         }
-        let job = self.thumbnails.waiting.remove(0);
-        let rendered = (job.path.clone(), job.data);
-        self.update_thumbnails(block_on(job.run()));
-        Some(rendered)
     }
 
-    /// Hands waiting jobs to the render worker once it runs, and takes finished renders.
+    /// Runs the next job and takes what it reports, `None` when none waits.
+    #[cfg(debug_driver)]
+    pub(crate) fn run_thumbnail_job(&mut self) -> Option<Event> {
+        self.renew_thumbnails();
+        let event = block_on(self.next_job()?.run());
+        self.update_thumbnails(event.clone());
+        Some(event)
+    }
+
+    /// Notes the render worker once it runs and the rows in view, and takes finished renders.
     pub(crate) fn update_thumbnails(&mut self, event: Event) {
         let (path, data, rendered, content) = match event {
             Event::Started(queue) => {
                 self.thumbnails.queue = Some(queue);
-                for job in std::mem::take(&mut self.thumbnails.waiting) {
-                    self.thumbnails.submit(job);
+                return;
+            }
+            Event::InView(path, data, shown) => {
+                let row = (path, data);
+                self.thumbnails.in_view.retain(|seen| *seen != row);
+                if shown {
+                    self.thumbnails.in_view.push(row);
+                }
+                return;
+            }
+            Event::Freed => {
+                self.thumbnails.rendering -= 1;
+                return;
+            }
+            Event::Read(path, data, loaded) => {
+                self.thumbnails.rendering -= 1;
+                let of = self.thumbnails.projects.get_mut(&path);
+                if of.is_some_and(|of| {
+                    of.queued.remove(&data);
+                    of.running.remove(&data)
+                }) {
+                    if self.project_view_of(&path).is_some() {
+                        self.refresh_thumbnail(&path, data);
+                    } else {
+                        self.submit_render(&path, data, Source::Loaded(loaded));
+                    }
                 }
                 return;
             }
             Event::Rendered(path, data, rendered, content) => (path, data, rendered, content),
         };
+        self.thumbnails.rendering -= 1;
         self.thumbnails
             .renewing
             .take_if(|(renewed, of)| *renewed == path && *of == data);
@@ -887,6 +1182,7 @@ impl App {
     /// Moves the thumbnails of the project at `from` along to `to`, starting the renders
     /// running for it anew.
     pub(crate) fn move_thumbnails(&mut self, from: &Path, to: &Path) {
+        self.thumbnails.drop_waiting(from);
         self.thumbnails.projects.remove(to);
         let root = storage::layout::projects_root();
         let [from_dir, to_dir] =
@@ -913,6 +1209,7 @@ impl App {
 
     /// Drops the thumbnails of the project at `path`, whose folder is gone or taken by another.
     pub(crate) fn forget_thumbnails(&mut self, path: &Path) {
+        self.thumbnails.drop_waiting(path);
         self.thumbnails.projects.remove(path);
         let root = storage::layout::projects_root();
         let dir = storage::layout::project_thumbnails_dir(&root, path);

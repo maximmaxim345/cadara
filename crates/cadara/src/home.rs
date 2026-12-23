@@ -286,6 +286,7 @@ impl App {
             }
         }
         self.home_view = view;
+        self.forget_rows_in_view();
         self.refresh_missing_thumbnails();
         self.home.filter.clear();
         self.home.draft = None;

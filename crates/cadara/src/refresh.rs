@@ -26,10 +26,12 @@ impl App {
         // The workspace on screen retains the cache itself, between its syncs.
         let Some(task) = self.with_workspace(WorkspaceState::refresh) else {
             self.model_cache.retain(&self.project_view);
+            self.start_waiting_thumbnails();
             return iced::Task::none();
         };
         self.poll_history();
         self.sync_retained_images();
+        self.start_waiting_thumbnails();
         task.map(Message::Workspace)
     }
 
