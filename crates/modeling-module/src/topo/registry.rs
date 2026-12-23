@@ -808,7 +808,9 @@ impl NameRegistry {
         for c in around {
             // A side cut back at its ends leaves its middle in place, before the cuts.
             let cut_back = !pieces.is_empty() && place.is_behind(&r.fingerprint, &c.fingerprint);
-            if cut_back || !near(c) || !self.is_of_step(&c.shape, r.name.step) {
+            // One beside no neighbor adds nothing to its line, and there can be hundreds.
+            if cut_back || !near(c) || !self.is_of_step(&c.shape, r.name.step) || touched(&[c]) == 0
+            {
                 continue;
             }
             match lines.iter_mut().find(|line| lie_on_one(line[0], c)) {
