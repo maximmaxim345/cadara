@@ -211,8 +211,8 @@ impl Shape {
         ))
     }
 
-    /// The shape in OCCT's binary format with its triangulation, which
-    /// [`Self::read_binary`] reads back with every shared subshape shared.
+    /// The shape in OCCT's binary format with its triangulation and the deflection that was
+    /// made at, which [`Self::read_binary`] reads back with every shared subshape shared.
     ///
     /// # Errors
     /// Returns [`OperationError`] when the kernel can't write the shape.

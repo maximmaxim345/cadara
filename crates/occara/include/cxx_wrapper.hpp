@@ -14,10 +14,16 @@
 #include <IntCurvesFace_ShapeIntersector.hxx>
 #include <gp_Lin.hxx>
 #include <BRepCheck_Shell.hxx>
+#include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
 #include <TopoDS.hxx>
 #include <BRepTopAdaptor_FClass2d.hxx>
+#include <BRep_Tool.hxx>
 #include <BinTools.hxx>
+#include <NCollection_IndexedMap.hxx>
+#include <Poly_Triangulation.hxx>
+#include <Poly_TriangulationParameters.hxx>
 #include <Precision.hxx>
 #include <Standard_Failure.hxx>
 #include <Standard_NullObject.hxx>
@@ -341,9 +347,28 @@ inline std::unique_ptr<Shape> Shape_deep_copy(const Shape& s) {
     return std::make_unique<Shape>(s.deep_copy());
 }
 
+// Each distinct face of `shape` in the order its bytes read back.
+inline NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> distinct_faces(
+    const TopoDS_Shape& shape) {
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> faces;
+    TopExp::MapShapes(shape, TopAbs_FACE, faces);
+    return faces;
+}
+
+// The kernel's form, then the deflection each face was meshed at, which that form leaves out
+// and without which a face is meshed again. Negative for a face that names none.
 inline rust::Vec<std::uint8_t> Shape_write_binary(const Shape& s) {
     std::ostringstream out(std::ios::binary);
     BinTools::Write(s.shape, out, true, false, BinTools_FormatVersion_CURRENT);
+    for (const TopoDS_Shape& face : distinct_faces(s.shape)) {
+        TopLoc_Location place;
+        const Handle(Poly_Triangulation)& mesh =
+            BRep_Tool::Triangulation(TopoDS::Face(face), place);
+        const bool named = !mesh.IsNull() && !mesh->Parameters().IsNull() &&
+                           mesh->Parameters()->HasDeflection();
+        const double deflection = named ? mesh->Parameters()->Deflection() : -1.0;
+        out.write(reinterpret_cast<const char*>(&deflection), sizeof(deflection));
+    }
     const std::string bytes = out.str();
     rust::Vec<std::uint8_t> result;
     result.reserve(bytes.size());
@@ -358,6 +383,18 @@ inline std::unique_ptr<Shape> Shape_read_binary(rust::Slice<const std::uint8_t> 
         std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size()), std::ios::binary);
     TopoDS_Shape shape;
     BinTools::Read(shape, in);
+    for (const TopoDS_Shape& face : distinct_faces(shape)) {
+        double deflection;
+        if (!in.read(reinterpret_cast<char*>(&deflection), sizeof(deflection))) {
+            throw Standard_Failure("The bytes of a shape are cut short.");
+        }
+        TopLoc_Location place;
+        const Handle(Poly_Triangulation)& mesh =
+            BRep_Tool::Triangulation(TopoDS::Face(face), place);
+        if (!mesh.IsNull() && deflection >= 0.0) {
+            mesh->Parameters(new Poly_TriangulationParameters(deflection));
+        }
+    }
     return std::make_unique<Shape>(Shape{shape});
 }
 

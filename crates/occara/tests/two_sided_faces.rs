@@ -77,9 +77,13 @@ fn a_sliver_beside_a_face_of_its_plane_has_two_sides() {
     // Three faces of a pocket wall a coil passed 1.2e-6 mm outside of, the sliver it cut off among
     // them, and the two faces of the wall before, as a fuse left them. The probe line of the sliver
     // meets the wall's other piece only on the edge they share.
-    let read = |bytes: &[u8]| Shape::read_binary(bytes).unwrap();
-    let wall = read(include_bytes!("data/sliver-wall.bin"));
-    let before = read(include_bytes!("data/sliver-wall-before.bin"));
+    // The files hold the kernel's own form, the deflection of no mesh for each face follows here.
+    let read = |kernel: &[u8], faces| {
+        let deflections = (-1.0_f64).to_ne_bytes().repeat(faces);
+        Shape::read_binary(&[kernel, &deflections].concat()).unwrap()
+    };
+    let wall = read(include_bytes!("data/sliver-wall.bin"), 3);
+    let before = read(include_bytes!("data/sliver-wall-before.bin"), 2);
     assert_eq!(wall.faces().count(), 3);
     assert!(!wall.has_two_sided_face(STEP));
     assert!(!wall.has_new_two_sided_face(&before, STEP));
