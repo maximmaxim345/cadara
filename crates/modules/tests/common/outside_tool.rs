@@ -63,6 +63,7 @@ pub fn bracket() -> (Project, DataId) {
                 attachment,
                 file_name: "box.step".into(),
                 placed_as_written: true,
+                part: None,
             }),
             None,
         )

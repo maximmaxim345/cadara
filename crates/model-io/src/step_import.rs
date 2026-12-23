@@ -51,6 +51,7 @@ pub fn add_document(
                 attachment,
                 file_name,
                 placed_as_written: true,
+                part: None,
             }),
             part_number: None,
         }));

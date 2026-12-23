@@ -98,7 +98,7 @@ mod away {
         // The drawing thread asks for the id when it adds the file.
         let _ = contents.id();
         let read = import::read_ahead(&contents, watch)?;
-        Some(read.map(|()| contents).map_err(|e| e.to_string()))
+        Some(read.map(|_| contents).map_err(|e| e.to_string()))
     }
 }
 
@@ -164,7 +164,7 @@ mod away {
             };
             self.stop();
             Some(
-                read.map(|()| Arc::clone(&self.contents))
+                read.map(|_| Arc::clone(&self.contents))
                     .map_err(|e| e.to_string()),
             )
         }

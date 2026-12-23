@@ -2,13 +2,13 @@ mod common;
 use common::{add, cube};
 use modeling_module::inputs::{NoProject, ProjectInputs};
 use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
-use modeling_module::operation::import::{contents, read_ahead, Import};
+use modeling_module::operation::import::{contents, read_ahead, FilePart, Import, Scale};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::PersistentData;
 use modeling_module::step_error::{ImportError, WalkError};
 use modeling_module::topo::name::{NameTag, RefSelector, SubshapeKind, TopoName, TopoRef};
 use occara::geom::{Direction, Point, Vector};
-use occara::shape::{Edge, Shape, Wire};
+use occara::shape::{Compound, Edge, Shape, Wire};
 use occara::step::ReadWatch;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -48,6 +48,7 @@ fn imported(attachment: project::AttachmentId) -> PersistentData {
             attachment,
             file_name: "bracket.step".into(),
             placed_as_written: true,
+            part: None,
         }),
     );
     pd
@@ -141,6 +142,7 @@ fn an_unrelated_extrude_keeps_the_split_faces_of_an_import() {
             attachment,
             file_name: "split.step".into(),
             placed_as_written: true,
+            part: None,
         }),
     );
     cube(&mut pd, 5.0, 2);
@@ -153,7 +155,8 @@ fn an_unrelated_extrude_keeps_the_split_faces_of_an_import() {
 fn a_file_read_ahead_is_not_read_again() {
     let bytes = include_bytes!("../../occara/tests/data/bracket.step");
     let file = Arc::new(project::Attachment::new(bytes.to_vec()));
-    assert_eq!(read_ahead(&file, &ReadWatch::new()), Some(Ok(())));
+    let outline = read_ahead(&file, &ReadWatch::new()).unwrap();
+    assert!(outline.is_ok(), "{outline:?}");
     let kept = contents(&file);
     let built = imported(file.id()).build_with(&Files(Arc::clone(&file)));
     assert_eq!(built.bodies.len(), 3);
@@ -220,6 +223,54 @@ fn a_file_of_parts_in_other_files_names_them() {
 }
 
 #[test]
+fn a_part_of_a_file_warns_of_its_own_loose_surfaces_alone() {
+    use occara::step::{Content, Product, IDENTITY};
+    let base = Point::new(0.0, 0.0, 0.0).plane_axis_with(&Direction::z());
+    let rod = |radius| Shape::cylinder(&base, radius, 2.0).unwrap();
+    let face = Shape::from_face(&rod(5.0).faces().next().unwrap());
+    let plate = Compound::builder().add(&rod(1.0)).add(&face).build();
+    let part = |name: &str, shape| Product {
+        name: name.into(),
+        content: Content::Part(shape),
+    };
+    let file = occara::step::write(&Product {
+        name: "Rig".into(),
+        content: Content::Assembly(vec![
+            (IDENTITY, part("Plate", plate)),
+            (IDENTITY, part("Pin", rod(2.0))),
+        ]),
+    })
+    .unwrap();
+    let (files, attachment) = attached(file);
+    let warnings = |product: &str| {
+        let mut pd = PersistentData::default();
+        add(
+            &mut pd,
+            IMPORT,
+            ModelingOperation::Import(Import {
+                attachment,
+                file_name: "rig.step".into(),
+                placed_as_written: true,
+                part: Some(FilePart {
+                    product: product.into(),
+                    nth: 0,
+                    scale: Scale::default(),
+                }),
+            }),
+        );
+        let built = pd.build_with(&files);
+        assert!(built.errors.is_empty(), "{:?}", built.errors);
+        let messages = built.warnings.into_iter().map(|warning| warning.message);
+        messages.collect::<Vec<_>>()
+    };
+    assert_eq!(
+        warnings("Plate"),
+        ["Shells or faces outside of solids were left out: 1."]
+    );
+    assert!(warnings("Pin").is_empty());
+}
+
+#[test]
 fn a_step_saved_before_keeps_its_mirrored_and_scaled_parts_and_warns() {
     let (files, attachment) =
         attached(include_bytes!("../../occara/tests/data/mirrored.step").to_vec());
@@ -232,6 +283,7 @@ fn a_step_saved_before_keeps_its_mirrored_and_scaled_parts_and_warns() {
                 attachment,
                 file_name: "mirrored.step".into(),
                 placed_as_written,
+                part: None,
             }),
         );
         let built = pd.build_with(&files);

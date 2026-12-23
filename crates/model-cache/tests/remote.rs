@@ -4,12 +4,14 @@ use model_cache::{Halt, ModelCache, PartStep, ReadState, Remote, Replica, Soon, 
 use modeling_module::expression::{Expression, Parameter, ParameterOverrides, Units};
 use modeling_module::inputs::ProjectInputs;
 use modeling_module::number::{Input, Number};
+use modeling_module::operation::import::read_ahead;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::step_error::{ImportError, WalkError};
 use modeling_module::ModelingModule;
 use modeling_module::VIEW_DEFLECTION;
 use occara::shape::Shape;
+use occara::step::ReadWatch;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -582,8 +584,10 @@ fn file(wire: &Wire) -> (u64, Vec<u8>) {
 fn a_replica_reads_a_file_and_says_whether_a_step_can_import_it() {
     let (wire, cache) = remote();
     let mut replica = Replica::new(modules::kinds());
+    let outline = read_ahead(&bracket(), &ReadWatch::new()).unwrap();
+    assert!(outline.is_ok());
     for (contents, expected) in [
-        (bracket(), Ok(())),
+        (bracket(), outline),
         (
             Arc::new(project::Attachment::new(b"no STEP file".to_vec())),
             Err(ImportError::Unreadable),

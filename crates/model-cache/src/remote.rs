@@ -14,7 +14,7 @@ use crate::{Build, Built, Entry, Kinds, ModelCache, Shown};
 use assembly_module::build::SourceError;
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::inputs::Halt;
-use modeling_module::operation::import;
+use modeling_module::operation::import::{self, Outline};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::step_error::ImportError;
 use modeling_module::transfer::{ReadError, Reader, Writer};
@@ -65,12 +65,12 @@ struct FileRead {
 }
 
 /// How far the replica got with a file of [`ModelCache::read_file`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ReadState {
     /// The percent of the file it read.
     Running(u8),
-    /// Whether a step can import the file.
-    Read(Result<(), ImportError>),
+    /// What the file holds, or why no step can import it.
+    Read(Result<Outline, ImportError>),
     /// The replica ended on it, such as out of memory.
     Failed,
     /// No replica runs any more, so the file is read where it is asked for.
@@ -584,7 +584,7 @@ impl Replica {
         let read = import::read_ahead(&file, &ReadWatch::reporting(report))
             .expect("nothing stops the read of a replica");
         self.read.push_front(file);
-        serde_json::to_vec(&read).expect("an import error serializes to JSON")
+        serde_json::to_vec(&read).expect("an outline and an import error serialize to JSON")
     }
 
     /// Applies the changes of `request` and builds what it asks for, the reply for [`ModelCache::land`].

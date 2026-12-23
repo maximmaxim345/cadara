@@ -618,6 +618,8 @@ pub enum ImportError {
         .0.join(", ")
     )]
     OtherFiles(Vec<String>),
+    #[error("The imported file holds no such part. Import the file again.")]
+    MissingPart,
     #[error("The imported solids could not be copied. Import the file again.")]
     Kernel,
 }
