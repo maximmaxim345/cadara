@@ -2289,6 +2289,13 @@ impl ShellHarness {
             .name
     }
 
+    /// The branch a thumbnail of `data` is stored under, by the project that holds
+    /// it, open or closed.
+    #[must_use]
+    pub fn thumbnail_branch(&self, data: DataId) -> project::BranchId {
+        self.app.branch_showing(data)
+    }
+
     fn branch_list(&self) -> Vec<project::Branch> {
         self.app
             .project

@@ -253,3 +253,31 @@ fn a_switch_from_history_saves_the_camera_from_before_it_on_the_branch_left() {
     settle(&mut shell);
     assert_shows(&shell, &on_tall, "the document made on Tall");
 }
+
+#[test]
+fn an_inline_part_of_a_closed_project_shows_the_thumbnail_of_its_branch() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("newproject:Personal");
+    shell.msg("newassembly");
+    settle(&mut shell);
+    shell.workspace_msg("newpart");
+    settle(&mut shell);
+    let view = shell.project_view().expect("the project is open");
+    let mut inline = Vec::new();
+    for document in view.documents() {
+        let own = document.data().iter().copied();
+        inline.extend(own.filter(|data| *data != document.primary()));
+    }
+    assert_eq!(inline.len(), 1);
+    shell.msg("branch:new:Tall");
+    settle(&mut shell);
+    shell.msg("save");
+    let tall = shell.thumbnail_branch(inline[0]);
+    assert_ne!(tall, project::BranchId::main());
+
+    shell.restart();
+    shell.msg("home");
+    assert_eq!(shell.thumbnail_branch(inline[0]), tall);
+}

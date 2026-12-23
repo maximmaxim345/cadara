@@ -2,7 +2,7 @@
 //! holding a `project.log`, and app state in a hidden `.library` folder.
 
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use storage::layout::{
     collection_dir, epoch_secs, free_project_path, library_dir, log_path, valid_name, PERSONAL,
@@ -35,6 +35,39 @@ pub struct DocumentEntry {
     pub parts: Vec<assembly_module::assembly::InlinePart>,
 }
 
+/// A kept draft as the Projects page marks it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CardDraft {
+    pub document: project::DocumentId,
+    pub data: project::DataId,
+    /// The name of the branch it waits on, `None` for the open one.
+    pub branch: Option<String>,
+}
+
+/// The drafts `kept` of `project` as its card marks them, without those of a deleted branch.
+#[must_use]
+pub fn card_drafts(
+    kept: &[storage::recovery::KeptDraft],
+    project: &project::Project,
+    reg: &project::ModuleRegistry,
+) -> Vec<CardDraft> {
+    if kept.is_empty() {
+        return Vec::new();
+    }
+    let branches = project.branches(reg).unwrap_or_default();
+    let open = project.current_branch();
+    kept.iter()
+        .filter_map(|draft| {
+            let branch = branches.iter().find(|b| b.id == draft.branch)?;
+            Some(CardDraft {
+                document: draft.document,
+                data: draft.data,
+                branch: (branch.id != open).then(|| branch.name.clone()),
+            })
+        })
+        .collect()
+}
+
 /// One project folder found on disk.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectCard {
@@ -47,8 +80,10 @@ pub struct ProjectCard {
     pub opened: Option<u64>,
     pub documents: Vec<DocumentEntry>,
     pub folders: Vec<project::Path>,
-    /// Documents with a draft kept in the recovery file.
-    pub kept: BTreeSet<project::DocumentId>,
+    /// The drafts kept in the recovery file.
+    pub kept: Vec<CardDraft>,
+    /// The branch the documents, folders and thumbnails show.
+    pub branch: project::BranchId,
     /// Why the log can't be read, `None` when it can.
     pub error: Option<String>,
 }
@@ -660,8 +695,9 @@ pub fn delete_collection(root: &Path, name: &str) -> Result<(), DeleteCollection
 pub fn summarize(
     project: &project::Project,
     view: &project::ProjectView,
+    reg: &project::ModuleRegistry,
 ) -> (Vec<DocumentEntry>, Vec<project::Path>) {
-    let edited = project.document_edit_times(view);
+    let edited = project.document_edit_times(view, reg);
     let documents = view
         .documents()
         .map(|d| DocumentEntry {
@@ -694,15 +730,45 @@ pub fn folder_names(folder: &project::FolderPath) -> Vec<String> {
     }
 }
 
-/// Documents and folders of the project folder at `path`.
+/// What a card shows of a project on its open branch.
+#[derive(Default)]
+struct Contents {
+    documents: Vec<DocumentEntry>,
+    folders: Vec<project::Path>,
+    kept: Vec<CardDraft>,
+    branch: project::BranchId,
+}
+
+impl Contents {
+    fn of(
+        project: &project::Project,
+        view: &project::ProjectView,
+        reg: &project::ModuleRegistry,
+        kept: &[storage::recovery::KeptDraft],
+    ) -> Self {
+        let (documents, folders) = summarize(project, view, reg);
+        Self {
+            documents,
+            folders,
+            kept: card_drafts(kept, project, reg),
+            branch: project.current_branch(),
+        }
+    }
+}
+
+/// The contents of the project folder at `path` on the branch `user` has open.
 fn read_contents(
     path: &Path,
     reg: &project::ModuleRegistry,
-) -> Result<(Vec<DocumentEntry>, Vec<project::Path>), storage::files::LoadError> {
+    user: project::UserId,
+    kept: &[storage::recovery::KeptDraft],
+) -> Result<Contents, storage::files::LoadError> {
     let bytes = storage::fs::store().read(&log_path(path))?;
-    let project = storage::files::deserialize_project(&bytes, reg)?;
+    let mut project = storage::files::deserialize_project(&bytes, reg)?;
+    project.set_user(user, None);
+    project.switch_branch(project.open_branch_of_user(reg)?);
     let view = project.create_view(reg)?;
-    Ok(summarize(&project, &view))
+    Ok(Contents::of(&project, &view, reg, kept))
 }
 
 /// Reads one project folder into a card, noting why when it can't be read,
@@ -712,21 +778,18 @@ fn read_card(
     collection: &str,
     modified: u64,
     reg: &project::ModuleRegistry,
+    user: project::UserId,
     open: Option<(&project::Project, &project::ProjectView)>,
 ) -> ProjectCard {
+    let kept = storage::recovery::read(&path, reg).unwrap_or_default();
     let contents = open.map_or_else(
-        || read_contents(&path, reg),
-        |(project, view)| Ok(summarize(project, view)),
+        || read_contents(&path, reg, user, &kept),
+        |(project, view)| Ok(Contents::of(project, view, reg, &kept)),
     );
     let (contents, error) = match contents {
         Ok(contents) => (contents, None),
-        Err(e) => (Default::default(), Some(e.to_string())),
+        Err(e) => (Contents::default(), Some(e.to_string())),
     };
-    let kept = storage::recovery::read(&path, reg)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|k| k.document)
-        .collect();
     ProjectCard {
         name: path
             .file_name()
@@ -735,9 +798,10 @@ fn read_card(
         collection: collection.to_string(),
         modified,
         opened: None,
-        documents: contents.0,
-        folders: contents.1,
-        kept,
+        documents: contents.documents,
+        folders: contents.folders,
+        kept: contents.kept,
+        branch: contents.branch,
         error,
     }
 }
@@ -747,11 +811,13 @@ fn read_card(
 /// Folders holding a `project.log` in the root belong to the Personal
 /// collection, every other visible folder is a collection of the project
 /// folders inside it. Projects whose log is unchanged since `previous` are
-/// not read again, and the loaded projects in `open` are listed from memory.
+/// not read again, and the loaded projects in `open` are listed from memory. The others list as
+/// on the branch `user` has open.
 #[must_use]
 pub fn scan(
     root: &Path,
     reg: &project::ModuleRegistry,
+    user: project::UserId,
     previous: &Listing,
     open: &[(&Path, &project::Project, &project::ProjectView)],
 ) -> Listing {
@@ -770,7 +836,7 @@ pub fn scan(
             .project(&path)
             .filter(|p| loaded.is_none() && p.modified == modified && p.collection == collection)
             .cloned()
-            .unwrap_or_else(|| read_card(path, collection, modified, reg, loaded))
+            .unwrap_or_else(|| read_card(path, collection, modified, reg, user, loaded))
     };
     for (path, log) in visible_folders(root) {
         if let Some(modified) = log {

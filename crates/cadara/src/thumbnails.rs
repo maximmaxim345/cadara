@@ -30,13 +30,14 @@ pub enum Rendered {
     Failed,
 }
 
-/// Loaded thumbnails and the renders still running.
+/// Loaded thumbnails, each of the branch its project shows, and the renders still running.
 #[derive(Default)]
 pub struct Thumbnails {
     handles: HashMap<project::DataId, iced::widget::image::Handle>,
     /// Data whose stored thumbnail was looked up already.
     looked_up: HashSet<project::DataId>,
-    running: HashSet<project::DataId>,
+    /// The branch the newest render of each data shows.
+    running: HashMap<project::DataId, project::BranchId>,
     /// Renders asked for while one was running, redone once it finishes.
     queued: HashMap<project::DataId, PathBuf>,
     /// Data whose last render had nothing to show.
@@ -57,6 +58,16 @@ impl Thumbnails {
         &self.handles
     }
 
+    /// Forgets the thumbnails `of` accepts, which show another branch from now on.
+    pub fn forget(&mut self, of: impl Fn(project::DataId) -> bool) {
+        self.handles.retain(|data, _| !of(*data));
+        self.looked_up.retain(|data| !of(*data));
+        self.running.retain(|data, _| !of(*data));
+        self.queued.retain(|data, _| !of(*data));
+        self.blank.retain(|data| !of(*data));
+        self.last_refresh.take_if(|(data, _, _)| of(*data));
+    }
+
     fn submit(&mut self, job: Job) {
         match &self.queue {
             Some(Queue(queue)) => {
@@ -72,7 +83,7 @@ impl Thumbnails {
 pub enum Event {
     /// The worker runs and takes jobs through this queue.
     Started(Queue),
-    Rendered(project::DataId, Rendered),
+    Rendered(project::DataId, project::BranchId, Rendered),
 }
 
 /// Job queue of the render worker.
@@ -90,12 +101,14 @@ struct Job {
     view: Arc<project::ProjectView>,
     cache: Arc<model_cache::ModelCache>,
     data: project::DataId,
+    branch: project::BranchId,
 }
 
 impl Job {
     #[cfg(not(target_arch = "wasm32"))]
     fn run(self) -> Event {
-        stored(self.data, render(&self.cache, &self.view, self.data))
+        let rendered = render(&self.cache, &self.view, self.data);
+        stored(self.data, self.branch, rendered)
     }
 
     /// Renders once the model cache's worker built the model, which the page waits for without blocking.
@@ -112,17 +125,17 @@ impl Job {
                 }
             },
         };
-        stored(self.data, rendered)
+        stored(self.data, self.branch, rendered)
     }
 }
 
-fn stored(data: project::DataId, rendered: Rendered) -> Event {
+fn stored(data: project::DataId, branch: project::BranchId, rendered: Rendered) -> Event {
     if let Rendered::Image(pixels) = &rendered {
-        if let Err(e) = store(data, pixels) {
+        if let Err(e) = store(data, branch, pixels) {
             log::error!("storing a thumbnail failed: {e}");
         }
     }
-    Event::Rendered(data, rendered)
+    Event::Rendered(data, branch, rendered)
 }
 
 /// Renders running at once, leaving cores free for a document opened meanwhile.
@@ -271,9 +284,13 @@ pub fn render_shape(shape: &occara::shape::Shape) -> Option<Vec<u8>> {
     ))
 }
 
-/// Writes `pixels` as the stored thumbnail of `data`.
-fn store(data: project::DataId, pixels: &[u8]) -> Result<(), image::ImageError> {
-    let path = storage::layout::thumbnail_path(&storage::layout::projects_root(), data);
+/// Writes `pixels` as the stored thumbnail of `data` on `branch`.
+fn store(
+    data: project::DataId,
+    branch: project::BranchId,
+    pixels: &[u8],
+) -> Result<(), image::ImageError> {
+    let path = storage::layout::thumbnail_path(&storage::layout::projects_root(), data, branch);
     if let Some(dir) = path.parent() {
         storage::fs::store().create_dir_all(dir)?;
     }
@@ -397,6 +414,30 @@ impl App {
             .and_then(crate::workspaces::kind_of)
     }
 
+    /// The branch the project holding `data` shows, Main while no listed project holds it.
+    pub(crate) fn branch_showing(&self, data: project::DataId) -> project::BranchId {
+        std::iter::once((&self.project, &self.project_view))
+            .chain(
+                self.open_projects
+                    .iter()
+                    .map(|open| (&open.project, &open.view)),
+            )
+            .find(|(_, view)| view.module_of(data).is_some())
+            .map(|(project, _)| project.current_branch())
+            .or_else(|| {
+                self.home_listing
+                    .projects
+                    .iter()
+                    .find(|project| {
+                        project.documents.iter().any(|d| {
+                            d.primary == data || d.parts.iter().any(|part| part.data == data)
+                        })
+                    })
+                    .map(|project| project.branch)
+            })
+            .unwrap_or_default()
+    }
+
     /// Loads stored thumbnails of the primary data of `documents` not looked up yet.
     pub(crate) fn load_thumbnails(
         &mut self,
@@ -417,7 +458,11 @@ impl App {
                 continue;
             }
             let decoded = storage::fs::store()
-                .read(&storage::layout::thumbnail_path(&root, data))
+                .read(&storage::layout::thumbnail_path(
+                    &root,
+                    data,
+                    self.branch_showing(data),
+                ))
                 .ok()
                 .and_then(|bytes| {
                     image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).ok()
@@ -437,17 +482,23 @@ impl App {
     /// Renders the thumbnail of a data of the open project at `path`,
     /// again once the render already running for it finishes.
     pub(crate) fn refresh_thumbnail(&mut self, path: &std::path::Path, data: project::DataId) {
-        let (Some(view), Some(cache)) = (
-            self.project_view_of(path).map(Arc::clone),
-            self.model_cache_of(path).map(Arc::clone),
-        ) else {
+        let (Some((project, view)), Some(cache)) =
+            (self.project_of(path), self.model_cache_of(path))
+        else {
             return;
         };
-        if !self.thumbnails.running.insert(data) {
+        let job = Job {
+            view: Arc::clone(view),
+            cache: Arc::clone(cache),
+            data,
+            branch: project.current_branch(),
+        };
+        if self.thumbnails.running.contains_key(&data) {
             self.thumbnails.queued.insert(data, path.to_path_buf());
             return;
         }
-        self.thumbnails.submit(Job { view, cache, data });
+        self.thumbnails.running.insert(data, job.branch);
+        self.thumbnails.submit(job);
     }
 
     /// Whether a thumbnail of a document of the page's project is being rendered.
@@ -461,7 +512,7 @@ impl App {
             return false;
         };
         view.documents()
-            .any(|d| self.thumbnails.running.contains(&d.primary()))
+            .any(|d| self.thumbnails.running.contains_key(&d.primary()))
     }
 
     /// Renders every document of the page's project that has no thumbnail yet.
@@ -486,20 +537,29 @@ impl App {
                 )
             })
             .collect();
-        self.load_data_thumbnails(data.iter().copied());
         for data in data {
-            let known = self.thumbnails.handles.contains_key(&data)
-                || self.thumbnails.blank.contains(&data)
-                || self.thumbnails.running.contains(&data);
-            if !known {
-                self.refresh_thumbnail(path, data);
-            }
+            self.refresh_missing_thumbnail(path, data);
+        }
+    }
+
+    /// Renders `data` of the project at `path` when it has no thumbnail yet.
+    pub(crate) fn refresh_missing_thumbnail(
+        &mut self,
+        path: &std::path::Path,
+        data: project::DataId,
+    ) {
+        self.load_data_thumbnails([data]);
+        let known = self.thumbnails.handles.contains_key(&data)
+            || self.thumbnails.blank.contains(&data)
+            || self.thumbnails.running.contains_key(&data);
+        if !known {
+            self.refresh_thumbnail(path, data);
         }
     }
 
     /// Hands waiting jobs to the render worker once it runs, and takes finished renders.
     pub(crate) fn update_thumbnails(&mut self, event: Event) {
-        let (data, rendered) = match event {
+        let (data, branch, rendered) = match event {
             Event::Started(queue) => {
                 self.thumbnails.queue = Some(queue);
                 for job in std::mem::take(&mut self.thumbnails.waiting) {
@@ -507,8 +567,12 @@ impl App {
                 }
                 return;
             }
-            Event::Rendered(data, rendered) => (data, rendered),
+            Event::Rendered(data, branch, rendered) => (data, branch, rendered),
         };
+        if self.thumbnails.running.get(&data) != Some(&branch) {
+            // The project shows another branch since.
+            return;
+        }
         self.thumbnails.running.remove(&data);
         if matches!(rendered, Rendered::Image(_)) {
             self.thumbnails.blank.remove(&data);
@@ -531,6 +595,7 @@ impl App {
                 let _ = storage::fs::store().remove_file(&storage::layout::thumbnail_path(
                     &storage::layout::projects_root(),
                     data,
+                    branch,
                 ));
             }
             Rendered::Failed => {}

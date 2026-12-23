@@ -603,6 +603,31 @@ fn two_windows_deleting_each_others_open_branch_keep_both() {
 }
 
 #[wasm_bindgen_test(unsupported = test)]
+fn a_change_on_another_branch_is_no_edit_of_the_document_here() {
+    let reg = registry();
+    let (mut p, data) = project_with_data(&reg);
+    let times = |p: &Project| {
+        let view = p.create_view(&reg).unwrap();
+        let document = view.owner_of(data).unwrap();
+        p.document_edit_times(&view, &reg)[&document]
+    };
+    let on_main = times(&p);
+    let tall = BranchId::new();
+    p.create_branch(tall, "Tall", &reg).unwrap();
+    assert_eq!(times(&p), on_main, "a fork holds the edits before it");
+    let later = project::now_wall_clock() + 5;
+    while project::now_wall_clock() < later {}
+    edit(&mut p, &reg, data, 9);
+    let on_tall = times(&p);
+    assert!(on_tall > on_main);
+    p.switch_branch(BranchId::main());
+    assert_eq!(times(&p), on_main);
+    p.merge_branch_at(tall, BranchId::main(), p.heads())
+        .unwrap();
+    assert_eq!(times(&p), on_tall);
+}
+
+#[wasm_bindgen_test(unsupported = test)]
 fn a_project_with_one_branch_saves_nothing_of_branches() {
     let reg = registry();
     let (mut p, data) = project_with_data(&reg);

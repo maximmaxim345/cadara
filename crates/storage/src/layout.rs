@@ -80,10 +80,15 @@ pub fn stored_attachment(stored: &[u8]) -> std::io::Result<Vec<u8>> {
     project::format::inflate(stored)
 }
 
-/// Cached thumbnail of a data.
+/// Cached thumbnail of a data on `branch`.
 #[must_use]
-pub fn thumbnail_path(root: &Path, data: project::DataId) -> PathBuf {
-    thumbnails_dir(root).join(format!("{}.png", data.uuid()))
+pub fn thumbnail_path(root: &Path, data: project::DataId, branch: project::BranchId) -> PathBuf {
+    let name = if branch == project::BranchId::main() {
+        format!("{}.png", data.uuid())
+    } else {
+        format!("{}-{}.png", data.uuid(), branch.uuid())
+    };
+    thumbnails_dir(root).join(name)
 }
 
 /// Seconds since the epoch.

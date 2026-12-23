@@ -1676,8 +1676,12 @@ place of the page's start function. It is a crate of its own since
   edits, and a synthetic project of 250 KB whose every entry changes all
   of it keeps up to 64 MB (debt 13).
 - **Thumbnails** (`Thumbnails`, `crates/cadara/src/thumbnails.rs`): one
-  image handle per data whose thumbnail was loaded or rendered, kept for
-  the session, and the files under `.library/thumbnails`.
+  image handle per data whose thumbnail was loaded or rendered, showing the
+  branch its project has open and dropped when the project switches, and the
+  files under `.library/thumbnails`, one per data and branch.
+- **Card facts** (`CardFacts`, `crates/cadara/src/card_facts.rs`): per open
+  project when each document was last edited and which have a draft, read
+  from the whole log once per `ProjectView` for the Projects page.
 - **Interference results** (`Kept`, `crates/assembly-module/src/interference.rs`),
   one per tab's `Analysis`: the last 1000 pairs compared with their
   overlaps, and the boxes of the last 1000 sources, both pruned of sources

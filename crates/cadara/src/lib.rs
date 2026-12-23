@@ -9,6 +9,7 @@ use std::sync::Arc;
 mod branch_switch;
 mod build_notice;
 mod builds;
+mod card_facts;
 #[cfg(debug_driver)]
 mod debug_commands;
 #[cfg(debug_driver)]
@@ -86,8 +87,12 @@ struct App {
     home_view: home::HomeView,
     /// History, drafts, menus and selection of the Projects tab.
     home: home::HomeState,
+    /// What the page read from the logs of the open projects.
+    card_facts: card_facts::CardFacts,
     /// Cached scan of the projects folder.
     home_listing: workspace_kit::ui::library::Listing,
+    /// The user whose open branches the listing shows.
+    home_listing_user: project::UserId,
     /// Writes the project the App fields edit back to its file, `None`
     /// while no document tab shows.
     autosave: Option<storage::files::Autosave>,
@@ -299,7 +304,9 @@ impl App {
             active_tab: home::ActiveTab::Projects,
             home_view: home::HomeView::default(),
             home: home::HomeState::default(),
+            card_facts: card_facts::CardFacts::default(),
             home_listing: workspace_kit::ui::library::Listing::default(),
+            home_listing_user: project::UserId::local(),
             autosave: None,
             open_projects: Vec::new(),
             loading_attachments: std::collections::BTreeSet::new(),

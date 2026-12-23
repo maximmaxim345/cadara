@@ -917,11 +917,13 @@ impl Project {
     }
 
     /// Wall-clock time of the latest logged change to each document of
-    /// `view`, by the document or any data it holds in `view`.
+    /// `view`, by the document or any data it holds in `view`. A change made on another branch
+    /// counts once the open branch holds it.
     #[must_use]
     pub fn document_edit_times(
         &self,
         view: &ProjectView,
+        reg: &ModuleRegistry,
     ) -> HashMap<DocumentId, std::time::SystemTime> {
         let owner: HashMap<DataId, DocumentId> = view
             .documents
@@ -929,7 +931,23 @@ impl Project {
             .flat_map(|(id, d)| d.data.iter().map(move |data| (*data, *id)))
             .collect();
         let mut times: HashMap<DocumentId, std::time::SystemTime> = HashMap::new();
+        let elsewhere: BTreeSet<SessionId> = self
+            .log
+            .iter()
+            .filter(|entry| {
+                matches!(entry.payload, LogPayload::NewSession { branch, .. } if branch != self.branch)
+            })
+            .map(|entry| entry.session)
+            .collect();
+        let brought = (!elsewhere.is_empty()).then(|| {
+            let rules = rules::Rules::new(&self.log, reg);
+            rules.effective(self.branch, &rules.up_to(replay::Upto::Tip))
+        });
         for entry in &self.log {
+            let here = !elsewhere.contains(&entry.session);
+            if !here && !brought.as_ref().is_some_and(|b| b.contains(&entry.key())) {
+                continue;
+            }
             let LogPayload::Changes(changes) = &entry.payload else {
                 continue;
             };

@@ -93,9 +93,11 @@ impl App {
         self.home_listing = ui::library::scan(
             &storage::layout::projects_root(),
             &self.reg,
+            self.user.id(),
             &self.home_listing,
             &open,
         );
+        self.home_listing_user = self.user.id();
         let latest: Vec<project::DocumentId> = self
             .home_listing
             .projects
@@ -229,6 +231,12 @@ impl App {
             self.file_error = None;
         }
         self.tell_user_reset();
+        if self.home_listing_user != self.user.id() {
+            // The cards were read as another user, who may have other branches open.
+            self.home_listing.projects.clear();
+            self.thumbnails.forget(|_| true);
+            self.rescan();
+        }
     }
 
     /// Autosaves every open project once its changes settle.
@@ -405,7 +413,7 @@ impl App {
     }
 
     /// The autosave of every open project.
-    fn autosaves(&self) -> impl Iterator<Item = &storage::files::Autosave> {
+    pub(crate) fn autosaves(&self) -> impl Iterator<Item = &storage::files::Autosave> {
         self.autosave
             .iter()
             .chain(self.open_projects.iter().map(|open| &open.autosave))
@@ -553,24 +561,6 @@ impl App {
             .iter()
             .find(|p| p.autosave.path() == path)
             .map(|p| (&p.project, &p.view))
-    }
-
-    /// Whether `document` of the project at `path` keeps an open draft, live when the project is open.
-    pub(crate) fn keeps_draft(
-        &self,
-        path: &std::path::Path,
-        document: project::DocumentId,
-    ) -> bool {
-        if let Some(view) = self.project_view_of(path) {
-            return view.open_document(document).is_some_and(|d| {
-                d.data()
-                    .iter()
-                    .any(|&data| crate::workspaces::kinds().has_draft(view, data))
-            });
-        }
-        self.home_listing
-            .project(path)
-            .is_some_and(|p| p.kept.contains(&document))
     }
 
     /// Loads the project at `path` unless it is open already. Shows the

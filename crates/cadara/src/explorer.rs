@@ -755,7 +755,7 @@ impl App {
     ) -> (iced::Element<'_, Message>, iced::Element<'_, Message>) {
         use iced::widget::{column, text};
 
-        let Some((project, view)) = self.project_of(path) else {
+        let Some((_, view)) = self.project_of(path) else {
             return (
                 iced::widget::space().into(),
                 text("This project could not be opened.").into(),
@@ -763,11 +763,7 @@ impl App {
         };
         let small = self.page().small();
         let now = storage::layout::now_secs();
-        let edited: std::collections::HashMap<project::DocumentId, u64> = project
-            .document_edit_times(view)
-            .into_iter()
-            .map(|(id, t)| (id, storage::layout::epoch_secs(t)))
-            .collect();
+        let edited = self.edit_times(path);
         let name = workspace_kit::ui::library::project_name(path);
         let count = view.documents().count();
         let root = folder.map_or(FolderPath::Root, |f| FolderPath::Path(f.clone()));
@@ -809,6 +805,7 @@ impl App {
             view,
             edited: &edited,
             now,
+            drafts: self.card_drafts(path),
         };
         if self.home.filter.is_empty() {
             tree.children(&root, 0, &mut rows);
@@ -895,6 +892,7 @@ struct Tree<'a> {
     view: &'a project::ProjectView,
     edited: &'a std::collections::HashMap<project::DocumentId, u64>,
     now: u64,
+    drafts: std::sync::Arc<[workspace_kit::ui::library::CardDraft]>,
 }
 
 impl Tree<'_> {
@@ -1077,9 +1075,8 @@ impl Tree<'_> {
         landing: Option<icara::Landing>,
     ) -> iced::Element<'static, Message> {
         let item = Item::Part(part.data);
-        let kept = crate::workspaces::kinds().has_draft(self.view, part.data);
         let name = iced::widget::row![icara::icon(PART.icon(), KIND_GLYPH_SIZE, icara::theme::INK)]
-            .push(kept_mark(kept))
+            .push(kept_mark(&self.drafts, |draft| draft.data == part.data))
             .push(self.name_or_editor(&item, part.name.clone(), icara::theme::INK))
             .spacing(8)
             .align_y(iced::Alignment::Center);
@@ -1239,22 +1236,20 @@ impl Tree<'_> {
             Some(location) if !location.is_empty() => format!("in {location}  \u{b7}  {edited}"),
             _ => edited,
         };
-        let kept = self
-            .view
-            .open_document(id)
-            .is_some_and(|d| crate::workspaces::kinds().has_draft(self.view, d.primary()));
+        let primary = self.view.open_document(id).map(|d| d.primary());
+        let kept = kept_mark(&self.drafts, |draft| Some(draft.data) == primary);
         let name = name.to_string();
         let name = match kind {
             Some(kind) => {
                 iced::widget::row![icara::icon(kind.icon(), KIND_GLYPH_SIZE, icara::theme::INK)]
-                    .push(kept_mark(kept))
+                    .push(kept)
                     .push(self.name_or_editor(&item, name, icara::theme::INK))
                     .spacing(8)
                     .align_y(iced::Alignment::Center)
                     .into()
             }
             None => iced::widget::row![]
-                .push(kept_mark(kept))
+                .push(kept)
                 .push(self.name_or_editor(&item, name, icara::theme::DISABLED_INK))
                 .spacing(8)
                 .align_y(iced::Alignment::Center)
@@ -1329,9 +1324,32 @@ const LOST_CONTENT: &str = "This document lost its content";
 /// Size of the kind glyph before a document's name.
 const KIND_GLYPH_SIZE: f32 = 16.0;
 
-/// The pencil before the name of a document that keeps an open draft.
-pub fn kept_mark(kept: bool) -> Option<iced::Element<'static, Message>> {
-    kept.then(|| icara::icon(icara::Icon::Draft, 14.0, icara::theme::INK))
+/// The pencil before the name of what keeps an open draft `of` accepts, with a tip naming the
+/// other branches holding one while the open branch has none.
+pub fn kept_mark(
+    drafts: &[workspace_kit::ui::library::CardDraft],
+    of: impl Fn(&workspace_kit::ui::library::CardDraft) -> bool,
+) -> Option<iced::Element<'static, Message>> {
+    let mut branches: Vec<Option<&str>> = drafts
+        .iter()
+        .filter(|draft| of(draft))
+        .map(|draft| draft.branch.as_deref())
+        .collect();
+    branches.sort_unstable();
+    branches.dedup();
+    let icon = icara::icon(icara::Icon::Draft, 14.0, icara::theme::INK);
+    match branches[..] {
+        [] => None,
+        [None, ..] => Some(icon),
+        [Some(branch)] => Some(icara::tooltip(icon, format!("Open draft on {branch}"))),
+        _ => {
+            let names: Vec<&str> = branches.into_iter().flatten().collect();
+            Some(icara::tooltip(
+                icon,
+                format!("Open drafts on {}", names.join(", ")),
+            ))
+        }
+    }
 }
 
 /// `+ New document`, opening the menu of document kinds below it.

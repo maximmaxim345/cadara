@@ -64,7 +64,10 @@ impl App {
         data: Option<project::DataId>,
     ) -> bool {
         let Some((_, view)) = self.project_of(path) else {
-            return self.keeps_draft(path, document);
+            return self
+                .card_drafts(path)
+                .iter()
+                .any(|draft| draft.branch.is_none() && draft.document == document);
         };
         data.or_else(|| Some(view.open_document(document)?.primary()))
             .is_some_and(|data| crate::workspaces::kinds().has_draft(view, data))

@@ -353,6 +353,19 @@ impl Autosave {
         self.kept_due = !dropped.is_empty();
     }
 
+    /// Drops the drafts kept on the branches `keep` refuses, after they were deleted.
+    pub fn keep_drafts_on(&mut self, keep: impl Fn(project::BranchId) -> bool) {
+        let before = self.kept.len();
+        self.kept.retain(|draft| keep(draft.branch));
+        self.kept_due |= self.kept.len() != before;
+    }
+
+    /// The drafts the recovery file holds, those of the open branch as last written.
+    #[must_use]
+    pub fn kept(&self) -> &[crate::recovery::KeptDraft] {
+        &self.kept
+    }
+
     /// Notes that entries that waited beside the stored log, which holds `stored`, joined it, so
     /// the next write stores them.
     pub const fn note_joined(&mut self, stored: usize) {

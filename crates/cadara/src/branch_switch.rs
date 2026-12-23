@@ -285,6 +285,16 @@ impl App {
             }
         }
         self.sync_retained_images();
+        self.thumbnails
+            .forget(|data| view.module_of(data).is_some());
+        if let Some(data) = self
+            .active_doc
+            .map(|index| &self.tabs[index])
+            .filter(|tab| tab.path == path)
+            .map(|tab| tab.data)
+        {
+            self.refresh_missing_thumbnail(path, data);
+        }
     }
 
     /// Shows the camera the tab on screen kept across a switch of branch once its view exists,
