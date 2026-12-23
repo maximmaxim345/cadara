@@ -481,7 +481,9 @@ the file format.
   runs without the repairs, and only such an entry extends the last view
   (`continues`). The modeling module's `history_hooks.rs` gives its field
   writes and what each transaction edits, sets, adds, removes, releases
-  and follows (`EditsObjects`).
+  and follows (`EditsObjects`), and which sketches an entry changes
+  (`SolvesParts`). Replay marks a sketch edited apart (`Step::merged`), and
+  the walk solves it.
 - `graph.rs` reads what the entries name: the heads of a log, what a list
   of keys reaches and the root it records.
 - `receive.rs` takes entries of another peer (`Project::receive`): it
@@ -610,9 +612,11 @@ from (`Origin::New` with a place, or `Origin::Edit` with the edits Accept
 commits), whether it previews, and its checkpoints. It edits, checkpoints,
 undoes, redoes, reverts and rebases onto the committed item. The item type
 implements `Drafted`: how an edit applies and supersedes another, what a
-checkpoint holds and what a rebase takes from the committed item. The Part
-drafts a `Step`, the Assembly a `DraftItem`. The engine derives its
-serialized form, which a new kind uses as it is. The Part and the Assembly
+checkpoint holds, what a rebase takes from the committed item and which
+edits settle the item after a rebase onto another one than its edits were
+made on (`settle`, which solves a sketch). The Part drafts a `Step`, the
+Assembly a `DraftItem`. The engine derives its serialized form, which a new
+kind uses as it is. The Part and the Assembly
 keep the shape recovery files written before the engine hold
 (`crates/cadara/tests/data/recovery/four-drafts`) and write their drafts
 through `saved_draft.rs` instead.
@@ -755,7 +759,8 @@ typed value, a driven dimension and added constraints write, or why the
 sketch refuses them (`set_dimension_value`, `drive_dimension`,
 `driven_dimension`, `add_constraints`), and the app only turns a refusal
 into its notice. The walk solves again only when a sketch
-has projections or expressions (`Step::solves_in_walk`,
+has projections or expressions or was merged from edits made apart
+(`Step::solves_in_walk`,
 `src/persistent_data/expressions.rs`), and `apply` itself solves when a
 dimension expression turns plain (`settle_plain_expressions`, calling
 `converged_moves`). `Sketch::apply_change` keeps generated geometry in line

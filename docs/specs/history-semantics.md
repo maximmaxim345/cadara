@@ -416,8 +416,7 @@ So:
 The plan's exceptions to field writes (a deleted step wins over an edit
 to it, constraints and joints whose target is gone, a sketch solved
 again after unseen edits, two documents with one path, renames of one
-parameter) are repairs (section 16, and step 27 for a sketch solved
-again) and are not part of these items.
+parameter) are repairs (section 16) and are not part of these items.
 
 ## 7. Undo and Redo
 
@@ -1304,6 +1303,30 @@ the edit applied. They are sorted by entry, data and object.
   `EditsObjects`. The merge
   review of step 26 shows them.
 
+Sketches solved apart:
+
+- Each edit of a sketch stores the positions its solve gave. When an entry
+  changes a sketch and its writer had other edits of that sketch than the
+  branch applies before it, the positions need not fit what is there, and
+  replay marks the sketch. Another edit is one the writer had not used, or one they
+  had used that is undone. The walk solves a marked sketch from its stored
+  positions and shows the result, or the reason on the step when there is
+  none (`saved-format.md` section 8).
+- An edit of a sketch here is every change a solve reads or whose result it
+  places: a point, curve, constraint, dimension, pattern, polygon, fillet or
+  offset added, set, moved or removed, and the expression of a dimension or
+  of a pattern. The plane of the sketch, the place of a dimension's label and
+  whether a curve is construction are not.
+- A deletion of a parameter puts its value into the sketches that use it, so
+  it counts as an edit of each sketch whose positions it stored. It also
+  counts against any other deletion, and against an expression written apart
+  that used the parameter, for the sketches that use what it deletes.
+- A new value of a parameter needs no mark. A sketch that uses a parameter,
+  also through others, is solved by the walk anyway.
+- Undoing one of the two entries takes the mark away, unless a later edit in
+  effect was made with that entry there. An edit after both does not take it
+  away. The positions it stores are where the next solve starts and ends.
+
 Places of documents and folders:
 
 - An entry names a path as its writer knew it. A folder moved or renamed
@@ -1365,11 +1388,10 @@ What the keys still decide:
 - Whether a point nothing uses stays in the sketch, such as the far end of a
   line drawn on a copy of a pattern that went, or the center of a fillet the
   other side deleted while it became a chamfer.
-- Where the points of a sketch stand that both writers solved apart, until
-  plan step 27 solves it again (`saved-format.md` section 13, open points).
-  The same holds for the corners of a polygon that one side dragged while the
-  other took control of it: with the higher key the drag moves the first
-  corner and the center alone.
+- Where geometry stands that the constraints of a sketch leave free, when
+  both writers moved it: the solve starts from the positions of the higher
+  key. A hexagon one side dragged while the other took control of it stays a
+  regular hexagon in both key orders and can end with another size in each.
 - Whether a constraint on a side of a polygon stays or is a lost edit, when a
   second writer gave the polygon too few sides for it and a third enough, all
   apart.

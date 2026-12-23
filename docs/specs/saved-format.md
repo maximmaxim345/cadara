@@ -384,7 +384,8 @@ step would revert it.
 - Never in the history, never synced, never exported.
 - When the project changed since the draft was written (another device, a
   merge): an edit draft is rebuilt by applying its recorded edits to the
-  current step, each checkpoint the same way. A new draft whose insert
+  current step, each checkpoint the same way. A sketch that then differs from
+  what the draft showed is solved (section 8). A new draft whose insert
   position vanished appends. An edit draft whose step was deleted opens as
   a new step with a warning in its dialog status, and edits or picks that
   no longer apply show their step errors there, never dropped silently. Live collaboration later rebases open
@@ -392,26 +393,53 @@ step would revert it.
 
 ## 8. Sketches after a merge
 
-Today a merge never re-solves a sketch. `Sketch::apply_change` only writes
-stored positions on replay. The UI solves in `edit_sketch` and records the
-converged positions (`converged_moves`) as `MovePoint` and `SetCircleRadius`
-in the same step. The walk solves again only sketches with projected edges
-or dimension or pattern expressions (`solves_in_walk`, the `solve` flag of
-`apply_sketch`), into its output and never into the stored sketch.
-`merge_remote` only unions entries, ordered by `(lamport, session)`.
+A sketch is solved where somebody edits it, and the edit stores the
+positions the solve gave (`converged_moves`) as `MovePoint` and
+`SetCircleRadius`. Two edits made apart each store positions solved without
+the other, and the later one wins per point, so the merged sketch can break a
+constraint. Replay marks such a sketch (`Step::merged`, the rule is in
+`history-semantics.md` section 16), and the walk solves a marked sketch as it
+solves one with projected edges or expressions (`Step::solves_in_walk`): from
+the stored positions, into its output, never into the stored sketch.
 
-So when two peers edit one sketch concurrently, each stores positions solved
-without the other's change, the later `MovePoint` per point wins, and the
-merged sketch can break a constraint the other peer added. That is silent
-for sketches the walk does not solve. For those it does, the walk fixes the
-shown result or reports `Unsolved`.
-
-Collaboration needs: the walk solves any sketch whose stored positions break
-its constraints, shows a failed solve as a conflict in the step status, and
-the next local edit commits the solved positions as today. Every replica
-must solve the same input to the same result, so the solver has to be
-deterministic across native and wasm, which one math library gives
-(section 13). No format change.
+- The mark follows from the entries each writer had seen, so every peer gets
+  it, and a view replayed in full gets the same as one extended entry by
+  entry. A log written before entries recorded `seen` gets none and builds as
+  it did.
+- `merged` is state of the replay alone. No transaction carries it and no
+  project file, log or recovery file holds it as true, and it is left out when
+  false. A reopened draft takes it from the committed step. It belongs to what the walk builds a step from, so the model cache,
+  the walk cache and the web worker build the step anew when it changes.
+- The mark stays as long as both edits are in effect. The next edit of the
+  sketch starts from the positions shown and stores what its solve gives,
+  after which a further solve of the marked sketch moves nothing, bit for
+  bit. Undoing one of the two edits takes the mark away, unless a later
+  edit was made with it there.
+- A solve that finds no positions fails the step and shows why. With
+  constraints that contradict each other: "Edits that didn't know of each
+  other left this sketch with constraints that contradict each other. Remove a
+  constraint or change a value." The other edit was made apart, or an Undo
+  took away one the writer had. The open sketch names those constraints
+  instead (`sketch.md`). Otherwise: "Edits that didn't know of each other left
+  this sketch with no positions that fit its constraints. Move its points
+  closer to the shape you want, or change a value." The solve and the search
+  for a contradiction both start from the stored positions, so with points far
+  from every solution the first text can show for constraints another start
+  would solve, and the second one for a contradiction in a sketch so large
+  that the search gives up.
+- An open sketch is solved as it stood when it opened, and its entry is
+  written at Finish, when its writer has every entry in the log. So an edit
+  that arrived meanwhile, such as one of another window, leaves no mark.
+  Finish applies the draft's edits to the committed step instead. When that
+  gives what the draft shows, nothing came in and the edits are written as
+  they are. When it differs, the sketch is solved and the moves are written
+  with the edits in one entry. When it doesn't solve, nothing is written and
+  the sketch stays open with the other edit in it and its undo steps, naming
+  the constraints or showing the second text. Finish then works as on any
+  over defined sketch. A draft of the recovery file, which goes onto the
+  current step when it opens (section 7), is solved there the same way, with
+  each of its undo steps. A sketch with projections or expressions is left to
+  the walk.
 
 ## 9. Library state
 
@@ -470,7 +498,8 @@ promise covers more than the bytes:
   deflection (`VIEW_DEFLECTION`), at which a Fillet or Chamfer leaving a
   face without triangles fails.
 - Solver results: the walk solves a sketch with projections or dimension
-  expressions from its stored positions (`Step::solves_in_walk`), and
+  expressions, and one merged from edits made apart (section 8), from its
+  stored positions (`Step::solves_in_walk`), and
   `apply` solves a sketch and stores the result when a dimension
   expression turns plain (`SetExpression`, or deleting a parameter with a
   value, `settle_plain_expressions`). Both give the same geometry for
@@ -482,6 +511,15 @@ promise covers more than the bytes:
   replays that (section 13), so only changes written before solve again.
   They solve with the `libm` crate, pinned to one version in `Cargo.toml`,
   so a `libm` update changes how old changes replay and is a format change.
+  Until the next edit of a sketch with projections, or of one merged from
+  edits made apart, stores its positions, what it shows depends on the solver
+  of the build that opens it. Geometry the constraints leave free can then
+  land elsewhere in a build with another solver, which is why the promise
+  above holds the solver to what it gives today. A merged sketch gives the
+  same bits on every platform, one with projected edges, whose positions come
+  from the model, is within the 1e-6 above. The bits of merged sketches are
+  recorded in `crates/replay-check/tests/data/merged_sketches.txt` and
+  checked natively and on the web.
 - Topological names: `TopoName`, `NameTag` and the rule numbering names
   among equal parents. A change to how a name is built is a format change
   even when the JSON still parses, since old names then resolve to another
@@ -778,16 +816,9 @@ replay applies that without running the solver.
 - Version: modeling version 2, shared with the additions of section 2,
   since both reach users in one release. A build of section 2 without
   this one would drop `settled` and solve instead, which no release does.
-- A peer's concurrent edit of the same sketch meets the stored positions
-  as it meets a `MovePoint` today (section 8).
-
-Open points:
-
-- After a concurrent edit of the same sketch, or an undone change below
-  it, the stored positions are stale: replay applies them as they are,
-  which may break constraints the other change added, and reports nothing.
-  Plan step 27 recomputes the combined sketch deterministically and
-  reports a failure.
+- After an edit of the same sketch made apart, or an undone change below it,
+  the stored positions are stale. Replay applies them as they are and marks
+  the sketch, and the walk solves it from them (section 8).
 
 ## 14. Format version 2: history, branches and fixed ids
 
@@ -1221,6 +1252,11 @@ module that does not have it:
   once a name or a place in it means something else.
   The repairs read them (`history-semantics.md` section 16). The modeling
   module has them, assemblies do not yet.
+- the parts of its data a solve places together, such as a sketch: what a
+  transaction changes that a solve reads or places, which parts it changes in
+  the data it applies to, and marking such a part. Replay marks the parts
+  that were changed apart (`history-semantics.md` section 16). The modeling
+  module has it.
 - the histories its args take: for a pin, the branch and the `taken`
   list, which receiving checks against `seen` (`history-semantics.md`
   section 3). No module has it yet (step 36). The module that adds it
