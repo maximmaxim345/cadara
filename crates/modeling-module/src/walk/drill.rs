@@ -1,5 +1,6 @@
 use super::{
-    body_is_empty, kernel_direction, kernel_point, overlaps, pocket, point3, CutError, WalkState,
+    body_is_empty, kernel_direction, kernel_point, overlaps, pocket, point3, CutError,
+    WalkState,
 };
 use crate::built_model::HandleAnchor;
 use crate::number::Number;
@@ -71,9 +72,15 @@ impl WalkState<'_> {
             accept: None,
             pick_again: None,
         }));
-        let Ok(tool_and_names) =
-            hole_tool(step, hole, drill.tip, &frame, &centers, &lengths, direction)
-        else {
+        let bores = Bores {
+            hole,
+            tip: drill.tip,
+            frame: &frame,
+            centers: &centers,
+            lengths: &lengths,
+            direction,
+        };
+        let Ok(tool_and_names) = bores.tool(step) else {
             self.fail(step, HoleError::Kernel);
             return;
         };
@@ -91,11 +98,23 @@ impl WalkState<'_> {
         if before - self.volume_of(&body) > tool.volume() * 1e-6 {
             return;
         }
+        self.warn_of_no_cut(step, hole, drill, &frame, &centers);
+    }
+
+    /// Warns that `hole` removed nothing, and says to flip it when it drills material the other way.
+    fn warn_of_no_cut(
+        &mut self,
+        step: Uuid,
+        hole: &Hole,
+        drill: Drill,
+        frame: &ResolvedFrame,
+        centers: &[Point2D],
+    ) {
         let flipped = Drill {
             flipped: !drill.flipped,
             ..drill
         };
-        let message = if self.drills_material(step, hole, flipped, &frame, &centers) {
+        let message = if self.drills_material(step, hole, flipped, frame, centers) {
             "This hole removes nothing. Press Flip to drill the other way."
         } else {
             "This hole removes nothing, since there is no material where it drills."
@@ -214,9 +233,15 @@ impl WalkState<'_> {
         if check_sizes(hole, &lengths).is_err() {
             return false;
         }
-        let Ok(Some((tool, _))) =
-            hole_tool(step, hole, drill.tip, frame, centers, &lengths, direction)
-        else {
+        let bores = Bores {
+            hole,
+            tip: drill.tip,
+            frame,
+            centers,
+            lengths: &lengths,
+            direction,
+        };
+        let Ok(Some((tool, _))) = bores.tool(step) else {
             return false;
         };
         self.body
@@ -474,50 +499,66 @@ fn check_sizes(hole: &Hole, lengths: &[f64]) -> Result<(), HoleError> {
     Ok(())
 }
 
-/// The fused solid of every hole of `hole`, the one at each of `centers` drilling its length, with its face names.
-fn hole_tool(
-    step: Uuid,
-    hole: &Hole,
+/// Everything the tool of a hole step is made from.
+struct Bores<'a> {
+    hole: &'a Hole,
     tip: HoleTip,
-    frame: &ResolvedFrame,
-    centers: &[Point2D],
-    lengths: &[f64],
+    frame: &'a ResolvedFrame,
+    centers: &'a [Point2D],
+    /// How far the hole at each of `centers` drills.
+    lengths: &'a [f64],
     direction: Vector3<f64>,
-) -> Result<Option<(Shape, NameRegistry)>, OperationError> {
-    let mut names = NameRegistry::default();
-    let mut tool: Option<Shape> = None;
-    for ((index, center), &length) in (0..).zip(centers).zip(lengths) {
-        let top = point3(&frame.lift(*center));
-        let sections = if hole.is_pocket() {
-            let solid = pocket::solid(hole, frame, *center, direction, length)?;
-            let names = pocket::names(step, index, hole, &solid, frame, *center, direction);
-            vec![(solid, names)]
-        } else {
-            tool_sections(top, direction, hole, tip, length)?
-                .into_iter()
-                .map(|(section, solid)| {
-                    let names = section_names(step, index, section, &solid, top, direction);
-                    (solid, names)
-                })
-                .collect()
-        };
-        for (solid, solid_names) in sections {
-            tool = Some(match tool {
-                None => {
-                    names.merge(solid_names);
-                    solid
-                }
-                Some(acc) => {
-                    let op = acc.fuse_op(&solid);
-                    let fused = op.shape()?;
-                    names.merge(solid_names);
-                    names.apply_history(&op, &fused);
-                    fused
-                }
-            });
+}
+
+impl Bores<'_> {
+    /// The fused solid of every hole with its face names.
+    fn tool(&self, step: Uuid) -> Result<Option<(Shape, NameRegistry)>, OperationError> {
+        let mut names = NameRegistry::default();
+        let mut tool: Option<Shape> = None;
+        for ((index, center), &length) in (0..).zip(self.centers).zip(self.lengths) {
+            for (solid, solid_names) in self.solids(step, index, *center, length)? {
+                tool = Some(match tool {
+                    None => {
+                        names.merge(solid_names);
+                        solid
+                    }
+                    Some(acc) => {
+                        let op = acc.fuse_op(&solid);
+                        let fused = op.shape()?;
+                        names.merge(solid_names);
+                        names.apply_history(&op, &fused);
+                        fused
+                    }
+                });
+            }
         }
+        Ok(tool.map(|tool| (tool, names)))
     }
-    Ok(tool.map(|tool| (tool, names)))
+
+    /// The solids of the hole at `center` that drills `length`, each with its face names.
+    fn solids(
+        &self,
+        step: Uuid,
+        index: u32,
+        center: Point2D,
+        length: f64,
+    ) -> Result<Vec<(Shape, NameRegistry)>, OperationError> {
+        let (hole, frame, direction) = (self.hole, self.frame, self.direction);
+        if hole.is_pocket() {
+            let solid = pocket::solid(hole, frame, center, direction, length)?;
+            let names = pocket::names(step, index, hole, &solid, frame, center, direction);
+            return Ok(vec![(solid, names)]);
+        }
+        let top = point3(&frame.lift(center));
+        tool_sections(hole, self.tip, length)
+            .into_iter()
+            .map(|section| {
+                let solid = section.solid(top, direction)?;
+                let names = section_names(step, index, section.name, &solid, top, direction);
+                Ok((solid, names))
+            })
+            .collect()
+    }
 }
 
 /// Names the round walls of one section of the hole at `center` and its flat faces below `top`.
@@ -554,29 +595,56 @@ fn section_names(
     names
 }
 
-/// Solid sections of one hole drilled from `top` along `direction`, the bore first.
-fn tool_sections(
-    top: Point3<f64>,
-    direction: Vector3<f64>,
-    hole: &Hole,
-    tip: HoleTip,
-    length: f64,
-) -> Result<Vec<(u8, Shape)>, OperationError> {
-    let axis = kernel_direction(&direction).expect("a resolved frame's normal is a unit vector");
-    let axis_at =
-        |along: f64| geom::PlaneAxis::new(&kernel_point(&(top + direction * along)), &axis);
+/// A cylinder or cone of a hole's tool, along its drilling direction from the point it is placed on.
+#[derive(Debug, Clone, Copy)]
+struct Section {
+    name: u8,
+    from: f64,
+    height: f64,
+    /// The radius at `from`.
+    wide: f64,
+    /// The radius at the other end, `wide` for a cylinder.
+    narrow: f64,
+}
+
+impl Section {
+    const fn cylinder(name: u8, from: f64, to: f64, radius: f64) -> Self {
+        Self {
+            name,
+            from,
+            height: to - from,
+            wide: radius,
+            narrow: radius,
+        }
+    }
+
+    fn solid(&self, top: Point3<f64>, direction: Vector3<f64>) -> Result<Shape, OperationError> {
+        let axis =
+            kernel_direction(&direction).expect("a resolved frame's normal is a unit vector");
+        let at = geom::PlaneAxis::new(&kernel_point(&(top + direction * self.from)), &axis);
+        #[allow(clippy::float_cmp)]
+        if self.wide == self.narrow {
+            Shape::cylinder(&at, self.wide, self.height)
+        } else {
+            Shape::cone(&at, self.wide, self.narrow, self.height)
+        }
+    }
+}
+
+/// The sections of one hole that drills `length`, the bore first.
+fn tool_sections(hole: &Hole, tip: HoleTip, length: f64) -> Vec<Section> {
     let radius = hole.diameter() / 2.0;
-    let mut sections = vec![(
-        hole_section::BORE,
-        Shape::cylinder(&axis_at(0.0), radius, length)?,
-    )];
+    let mut sections = vec![Section::cylinder(hole_section::BORE, 0.0, length, radius)];
     if let (ExtrudeExtent::Blind { .. }, HoleTip::Angle { angle }) = (&hole.extent, tip) {
         let height = radius / (angle / 2.0).tan();
         if height > 1e-9 {
-            sections.push((
-                hole_section::TIP,
-                Shape::cone(&axis_at(length), radius, 0.0, height)?,
-            ));
+            sections.push(Section {
+                name: hole_section::TIP,
+                from: length,
+                height,
+                wide: radius,
+                narrow: 0.0,
+            });
         }
     }
     match hole.kind {
@@ -585,12 +653,12 @@ fn tool_sections(
             bore_diameter,
             bore_depth,
             ..
-        } => {
-            sections.push((
-                hole_section::COUNTER,
-                Shape::cylinder(&axis_at(0.0), bore_diameter / 2.0, bore_depth)?,
-            ));
-        }
+        } => sections.push(Section::cylinder(
+            hole_section::COUNTER,
+            0.0,
+            bore_depth,
+            bore_diameter / 2.0,
+        )),
         HoleKind::Countersink {
             sink_diameter,
             angle,
@@ -598,15 +666,17 @@ fn tool_sections(
         } => {
             let depth = hole.recess_depth().min(length);
             if depth > 1e-9 {
-                let narrow = (angle / 2.0).tan().mul_add(-depth, sink_diameter / 2.0);
-                sections.push((
-                    hole_section::COUNTER,
-                    Shape::cone(&axis_at(0.0), sink_diameter / 2.0, narrow, depth)?,
-                ));
+                sections.push(Section {
+                    name: hole_section::COUNTER,
+                    from: 0.0,
+                    height: depth,
+                    wide: sink_diameter / 2.0,
+                    narrow: (angle / 2.0).tan().mul_add(-depth, sink_diameter / 2.0),
+                });
             }
         }
     }
-    Ok(sections)
+    sections
 }
 
 /// The straight `edge` as a line across the plane of `frame`.
