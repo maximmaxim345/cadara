@@ -1141,3 +1141,128 @@ fn a_step_another_window_deleted_stays_in_the_open_dialog() {
     first.workspace_msg("accept");
     assert_eq!(offsets(&first), [12.0]);
 }
+
+/// Puts a tab of an empty document in place of the one on screen, whose project stays open.
+fn close_tab(harness: &mut WorkspaceHarness) {
+    let kind = workspace_kit::kinds::Kind::of_workspace::<part_workspace::PartWorkspace>();
+    harness.create_tab(kind, "/Other");
+}
+
+#[test]
+fn a_step_dialog_reads_a_parameter_renamed_while_its_tab_was_closed_by_its_new_name() {
+    let mut part = typed_with_width();
+    let data = part.data();
+
+    close_tab(&mut part);
+    part.change_elsewhere::<ModelingModule>(
+        data,
+        [ModelingTransaction::RenameParameter {
+            from: "width".into(),
+            to: "breadth".into(),
+        }],
+    );
+    part.open_tab(data);
+    part.msg("accept");
+
+    assert!(!part.has_dialog(), "{:#?}", part.dump());
+    assert_eq!(depth_text(&part), "breadth*2");
+}
+
+#[test]
+fn a_step_dialog_holds_the_value_of_a_parameter_deleted_while_its_tab_was_closed() {
+    let mut part = typed_with_width();
+    let data = part.data();
+
+    close_tab(&mut part);
+    part.change_elsewhere::<ModelingModule>(
+        data,
+        [ModelingTransaction::DeleteParameter {
+            name: "width".into(),
+            value: Some("10 mm".into()),
+            settled: None,
+        }],
+    );
+    part.open_tab(data);
+    part.msg("accept");
+
+    assert!(!part.has_dialog(), "{:#?}", part.dump());
+    let extrude = &steps(&part)[1];
+    assert!((depth(extrude) - 20.0).abs() < 1e-9);
+    assert!(extrude.expressions.is_empty(), "{:?}", extrude.expressions);
+}
+
+#[test]
+fn a_joint_dialog_reads_a_parameter_renamed_while_its_tab_was_closed_by_its_new_name() {
+    let mut assembly = joined();
+    let data = assembly.data();
+    assembly.msg("addparam:width=10");
+    assembly.msg("editjoint:0");
+    assembly.msg("value:offset=width*2");
+
+    close_tab(&mut assembly);
+    assembly.change_elsewhere::<AssemblyModule>(
+        data,
+        [AssemblyTransaction::RenameParameter {
+            from: "width".into(),
+            to: "breadth".into(),
+        }],
+    );
+    assembly.open_tab(data);
+    assembly.msg("accept");
+
+    assert!(!assembly.has_dialog(), "{:#?}", assembly.dump());
+    let joint = assembly_of(&assembly).joints()[0].clone();
+    assert!(
+        format!("{:?}", joint.expressions).contains("breadth*2"),
+        "{:?}",
+        joint.expressions
+    );
+}
+
+#[test]
+fn a_dialog_of_a_closed_tab_reads_a_parameter_another_window_renamed_by_its_new_name() {
+    let mut first = ShellHarness::new();
+    first.resize(1280.0, 800.0);
+    first.msg("newproject:Personal");
+    first.msg("newdoc");
+    first.msg("home");
+    first.msg("openproject:0");
+    first.msg("newdoc");
+    first.workspace_msg("addparam:width=10");
+    first.workspace_msg("add:datum");
+    first.workspace_msg("plane:xy");
+    first.workspace_msg("value:offset=width*2");
+    let part = first.tab_data().expect("a tab is open");
+    first.msg("save");
+    let mut second = first.another_window();
+    second.resize(1280.0, 800.0);
+    second.msg("openproject:0");
+    let index = (0..2).find(|index| {
+        second.msg(&format!("opendoc:{index}"));
+        second.tab_data() == Some(part)
+    });
+    let index = index.expect("the part is listed");
+
+    // The tab of the other document keeps the project open.
+    first.msg("closetab:2");
+    second.workspace_msg("editparam:width");
+    second.workspace_msg("paramname:breadth");
+    second.workspace_msg("paramcommit");
+    second.msg("save");
+    first.msg("docrename");
+    first.msg("docname:Bracket");
+    first.msg("doccommit");
+    first.msg("save");
+    first.msg("home");
+    first.msg("openproject:0");
+    first.msg(&format!("opendoc:{index}"));
+    assert_eq!(first.tab_data(), Some(part));
+    first.workspace_msg("accept");
+
+    let view = first.project_view().expect("a project is open");
+    let data = view
+        .open_data_by_id::<ModelingModule>(part)
+        .expect("the part is open");
+    let datum = data.persistent.steps().last().expect("the datum was added");
+    assert_eq!(datum.expressions[0].1.text, "breadth*2");
+}
