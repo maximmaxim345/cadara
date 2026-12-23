@@ -773,7 +773,8 @@ fn translate_constraint(
                         },
                     ));
                 }
-                _ => debug_assert!(false, "unsupported tangent pair"),
+                // Another device may name two lines or a curve that is gone.
+                _ => {}
             }
         }
         SketchConstraint::PointOnEntity { point: p, entity } => {
