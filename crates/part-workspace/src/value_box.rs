@@ -360,7 +360,20 @@ impl PartWorkspace {
         };
         self.typed_fit_pending |= self.numbers.get(&edit.number) != Some(&edit.original);
         self.apply_typed_numbers(cx);
+        self.show_turned_number(&cx.read(), edit.number);
         true
+    }
+
+    /// Gives a positive `number` typed into a cut Subtract turned into the body the sign it has.
+    fn show_turned_number(&mut self, cx: &ViewCx<'_>, number: Number) {
+        let typed = self.numbers.get(&number);
+        let value = typed.and_then(|text| self.parse_field(cx, Field::Step(number), text));
+        if value.is_some_and(|v| Self::tool(cx).types_into_body(&self.dialog, number, v)) {
+            if let Some(draft) = Self::draft(cx) {
+                let text = Self::step_field_text(cx, &draft.item, number);
+                self.numbers.insert(number, text);
+            }
+        }
     }
 
     /// Ends typing as the tab goes to the background, where no blur reaches its focused field.

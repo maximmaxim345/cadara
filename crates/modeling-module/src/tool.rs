@@ -85,6 +85,10 @@ pub struct StepDialog {
     pub end_face_pending: bool,
     /// The Extrude the last Flip made, whose status says when Flip changes nothing.
     pub flipped: Option<Extrude>,
+    /// The user picked the side a cut runs to, by Flip or by dragging its depth.
+    pub side_picked: bool,
+    /// Subtract turned the new Extrude around into the body, so a typed depth runs that way too.
+    pub cut_turned: bool,
 }
 
 /// The errors, warnings and info lines a build gave one step, in its dialog's order.
