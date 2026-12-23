@@ -94,7 +94,7 @@ pub fn decode(
 }
 
 /// Writes the recovery file of the project folder `project` whole, also over the drafts of other
-/// windows, removing it when `drafts` is empty. An open window writes through [`OpenDrafts`].
+/// windows, removing it when `drafts` is empty. An open window writes through `OpenDrafts`.
 ///
 /// # Errors
 /// Returns [`crate::files::SaveError`] when serializing or writing fails.
