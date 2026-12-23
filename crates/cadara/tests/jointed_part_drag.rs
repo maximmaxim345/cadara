@@ -3,7 +3,7 @@
 #![cfg(debug_driver)]
 
 use assembly_module::assembly::{Assembly, AssemblyTransaction, InstanceChange};
-use assembly_module::flexible::Position;
+use assembly_module::flexible::{PlacedValue, Position};
 use assembly_module::joint::JointChange;
 use assembly_module::number::Number;
 use assembly_module::AssemblyModule;
@@ -1106,6 +1106,107 @@ fn the_positions_dialog_sets_what_a_drag_does_within_the_limits() {
     assert_eq!(positions(&harness, 0), None);
     let name = harness.history_names().0;
     assert_eq!(name.as_deref(), Some("making Assembly rigid"));
+}
+
+/// An assembly seen from above that places `placed` once, flexible and turned by 90 degrees.
+fn turned_cabinet(mut placed: WorkspaceHarness) -> WorkspaceHarness {
+    placed.create_tab(ASSEMBLY, "/Cabinet");
+    placed.msg("insertsrc:0");
+    for value in ["rotate_z=90", "x=0", "y=0"] {
+        placed.msg(&format!("value:{value}"));
+    }
+    placed.msg("accept");
+    placed.msg("partflexible:0");
+    placed.msg("view:top");
+    placed.msg("fit");
+    placed
+}
+
+/// What the first instance has for its only joint that differs from the document.
+fn placed_value(harness: &WorkspaceHarness) -> PlacedValue {
+    let assembly = assembly(harness);
+    let flexible = assembly.instances()[0].flexible.as_ref();
+    let mut values = flexible.expect("it is flexible").iter();
+    values.next().cloned().unwrap_or_default()
+}
+
+#[test]
+fn a_planar_part_of_a_flexible_instance_slides_for_it_alone() {
+    let door = sliding_bar();
+    let own = assembly(&door);
+    let mut harness = turned_cabinet(door);
+    let placed = assembly(&harness);
+
+    drag(&mut harness, [0.0, 20.0, 10.0], [-15.0, 50.0, 10.0]);
+    let shown = lines(&harness, "debug dump part drag:");
+    assert!(shown[0].contains("X offset"), "{shown:?}");
+    harness.release();
+
+    let slid = placed_value(&harness);
+    let moved = slid.across.map(|at| at.map(f64::abs));
+    assert_eq!(moved, [Some(30.0), Some(15.0)], "{slid:?}");
+    assert_eq!((slid.angle_deg, slid.offset), (None, None));
+    let at = stands(&harness, 0).translation.vector;
+    assert!(
+        (at.x + 15.0).abs() < 1e-6 && (at.y - 30.0).abs() < 1e-6,
+        "{at}"
+    );
+    assert_eq!(assembly_inside(&harness, 0), own);
+
+    harness.msg("partpositions:0");
+    harness.msg("position:Planar_1/x_offset=12");
+    let note = lines(&harness, "debug dump positions:");
+    assert!(
+        note[0].contains("Planar 1 x offset=12 in document=0"),
+        "{note:?}"
+    );
+    harness.msg("position:Planar_1/angle=40");
+    harness.msg("accept");
+    let typed = placed_value(&harness);
+    assert_eq!(typed.across, [Some(12.0), slid.across[1]]);
+    assert_eq!(typed.angle_deg, Some(40.0));
+
+    harness.msg("undo");
+    harness.msg("undo");
+    assert_eq!(assembly(&harness), placed);
+}
+
+#[test]
+fn a_ball_part_of_a_flexible_instance_rolls_for_it_alone() {
+    let door = hanging_bar();
+    let own = assembly(&door);
+    let mut harness = turned_cabinet(door);
+    let placed = assembly(&harness);
+
+    // As in its own document, turned with the instance.
+    drag(&mut harness, [0.0, 30.0, 10.0], [0.0, 15.0, 10.0]);
+    let shown = lines(&harness, "debug dump part drag:");
+    assert!(shown[0].contains("Tilt 60"), "{shown:?}");
+    harness.release();
+
+    let rolled = placed_value(&harness);
+    assert_eq!((rolled.angle_deg, rolled.tilt_deg), (None, Some(60.0)));
+    let direction = rolled.direction_deg.expect("it leans");
+    assert!((direction.abs() - 180.0).abs() < 1.0, "{direction}");
+    assert_eq!(assembly_inside(&harness, 0), own);
+
+    harness.msg("partpositions:0");
+    harness.msg("position:Ball_1/direction=45");
+    harness.msg("position:Ball_1/tilt=200");
+    let note = lines(&harness, "debug dump positions:");
+    let held = "Ball 1 tilt=180 in document=0 said=Held at the maximum, 180\u{b0}.";
+    assert!(note[0].contains(held), "{note:?}");
+    harness.msg("position:Ball_1/tilt=20");
+    harness.msg("accept");
+    let typed = placed_value(&harness);
+    assert_eq!(typed.tilt_deg, Some(20.0));
+    assert_eq!(typed.direction_deg, Some(45.0));
+
+    harness.msg("partpositions:0");
+    harness.msg("positionreset:Ball_1/tilt");
+    harness.msg("positionreset:Ball_1/direction");
+    harness.msg("accept");
+    assert_eq!(assembly(&harness), placed);
 }
 
 #[test]
