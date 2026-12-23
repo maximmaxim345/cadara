@@ -58,7 +58,10 @@ can choose and see.
 A snap is an origin with X, Y and Z, all derived from named geometry of the
 instance's source, in the source's frame (`modeling-module/src/snap.rs`,
 `frame_at`). The part's X axis only fills in where the geometry leaves the
-turn open.
+turn open. On a placed assembly it is the X axis of that assembly, unless
+the instance is flexible: then it is that of the part inside that the snap
+lies on, however deep, so the frame moves with that part (`assembly.md`
+section 12).
 
 | Snap | Origin | Z | X |
 |---|---|---|---|

@@ -108,8 +108,12 @@ Builds on: the CRDT log of the `project` crate, attachments
   - 4, only the Assembly module: `Instance::flexible`, left out of the file
     for a rigid instance, and the changes `SetFlexible`, on or off, and
     `SetPosition`, one number of one joint. An instance saved
-    without it is rigid, as before. Version 3 args and drafts read
-    unchanged.
+    without it is rigid, as before. `Snap::turned`, how the frame of a
+    joint's snap is turned against the one its geometry gives, left out
+    while nothing is. `Make flexible` and `Make rigid` write it
+    (`assembly.md` section 12) with the changes `SetFirst` and `SetSecond`,
+    computed beforehand, so replaying asks the kernel nothing. Version 3
+    args and drafts read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails

@@ -891,7 +891,8 @@ Where the user sets it:
   "flexible, 2 positions set, from Door" for more.
 - `Make rigid` drops the instance's positions, so its parts go back to
   where the document has them. A grounded instance can be flexible: its
-  frame stays and its joints move.
+  frame stays and its joints move. Both entries are greyed with "The model
+  is building" while the assembly builds.
 
 How it behaves:
 - The instance builds with its positions, so the view, picks, joints,
@@ -901,7 +902,10 @@ How it behaves:
 - A position wins over the document's value and over an expression on that
   joint, and stays within the joint's limits, also when the document
   narrows them later.
-- A part joined to one inside, like a handle on a door's leaf, follows it.
+- A part joined to one inside, like a handle on a door's leaf, follows it
+  and turns with it, also when the door's own document moves the leaf. It
+  keeps its place on the leaf when the door becomes flexible or rigid, and
+  the joint keeps its numbers.
   The release of a drag and Accept store where such parts went (section 3).
   When that part is the held one, pulling the leaf leaves the leaf where it
   is and swings the rest of the door, since the joint places the instance
@@ -931,7 +935,14 @@ opened, and a late change makes no rigid instance flexible again.
 Snaps: a snap keeps a fingerprint of its geometry to find it once its name
 is gone. In a flexible instance it is written as the document has the
 part, and read from where the part stands
-(`Occurrence::stored_reference`), so opening a door loses no snap.
+(`Occurrence::stored_reference`), so opening a door loses no snap. Where
+the geometry leaves the turn of a snap's frame open, as a face or a circle
+does, a flexible instance reads it from the part the snap lies on and a
+rigid one from the placed assembly, as before (`joint-alignment.md`
+section 1). `Make flexible` and `Make rigid` store the turn between the two
+in `Snap::turned`, in the same undo step (`Assembly::switched`). It is left
+out while nothing is turned, so back to rigid removes it unless the
+document changed in between. Picking the snap again drops it.
 
 Builds: the model cache keys a flexible instance's build by the positions
 that change it, so instances that stand alike share a build, and one with

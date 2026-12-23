@@ -799,6 +799,10 @@ the Joint dialog does, with the parts of the build at hand, once per typed
 text on the UI thread, so the draft holds the values of the whole loop. `Occurrence::document` keeps the
 model as the document has it. `Occurrence::stored_reference` and
 `placed_reference` carry the fingerprint of a snap between the two.
+`Snap::frame_on` is the only reader of a stored snap's frame: it fixes the
+frame to the inner part in a flexible instance and applies `Snap::turned`,
+which `Assembly::switched` computes when an instance becomes flexible or
+rigid.
 
 A body instance is built by `select` (`src/build.rs`), which memoizes in a
 process wide `static SELECTED: Mutex<Vec<…>>` so a body keeps the same
