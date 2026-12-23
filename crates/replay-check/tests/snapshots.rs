@@ -152,6 +152,7 @@ baselines! {
     joint_conflict: "joint-conflict",
     pin_in_hole: "pin-in-hole",
     polygons: "polygons",
+    round_holes: "round-holes",
     settled_angle: "settled-angle",
     settled_sketch: "settled-sketch",
     sketch_fillets: "sketch-fillets",
