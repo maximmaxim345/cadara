@@ -4658,6 +4658,173 @@
                 },
                 "part_number": 1,
                 "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "0f03b0d8-b058-ecfa-56d6-82a64dda23a3",
+                "name": "a21fb8698aba1c153e8daa7532d8f60b2dd3c7396e8fc1b5619efd1f1d9c6206",
+                "operation": {
+                  "Sweep": {
+                    "along": [
+                      {
+                        "Sketch": {
+                          "curve": "8eeddb0b-39b9-fcf6-7f6f-59129b35728f",
+                          "sketch": "49d84348-c39c-307b-3228-5fbddeae76db"
+                        }
+                      }
+                    ],
+                    "chain": false,
+                    "mode": "NewBody",
+                    "orientation": "Parallel",
+                    "part": {
+                      "flipped": false,
+                      "length": {
+                        "Distance": 2.0
+                      },
+                      "start": {
+                        "curve": "2732a758-3b5e-1be2-55d9-2cd7a1781f55",
+                        "last": true
+                      }
+                    },
+                    "path": [
+                      "5e8dbd11-c4f1-6d8e-5df4-37a0af382cd5"
+                    ],
+                    "path_sketch": "d0d41898-9eb2-4205-59d0-13e644dd07c1",
+                    "profile_sketch": "252c5c1c-ffbb-da30-972a-3b8410fc2184",
+                    "regions": {
+                      "Regions": [
+                        {
+                          "accepted": [
+                            {
+                              "boundary": [],
+                              "ordinal": 2,
+                              "sketch": "ca28065a-020f-2d5b-ca59-2041dbe905c1"
+                            }
+                          ],
+                          "boundary": [
+                            {
+                              "entity": "33402b24-6b4c-70ec-e84a-1237d881530d",
+                              "start": {
+                                "Cut": {
+                                  "by": "699742e0-e96f-4e4e-122d-fc3d1c03c352",
+                                  "nth": 1
+                                }
+                              }
+                            }
+                          ],
+                          "key": {
+                            "boundary": [],
+                            "ordinal": 2,
+                            "sketch": "be975b7f-14f5-3f76-c477-a869e16dc888"
+                          },
+                          "pattern": null,
+                          "probe": {
+                            "x": 5.25,
+                            "y": 9.75
+                          }
+                        }
+                      ]
+                    },
+                    "round": {
+                      "diameter": 3.75,
+                      "wall": 2.0
+                    },
+                    "start_on_profile": true,
+                    "taper": 3.25,
+                    "twist": 3.75
+                  }
+                },
+                "part_number": 1,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "2cb34747-3ad0-9f4a-6a69-318a4a83acf4",
+                "name": "51bfe36e9cae497dd33ec4348ea229559c45dabaa0fae9cd53e5671c082eda0f",
+                "operation": {
+                  "Sweep": {
+                    "along": [
+                      {
+                        "Sketch": {
+                          "curve": "f076f89b-7a27-018b-96db-16b4bfb24d48",
+                          "sketch": "4ac806a5-cac7-e767-478d-1e0c6e955169"
+                        }
+                      }
+                    ],
+                    "chain": false,
+                    "guide": {
+                      "rail": {
+                        "curves": [
+                          "676dd84d-ca40-b0ff-8e53-06080b5bee5e"
+                        ],
+                        "sketch": "f61655ea-0b29-ac11-b99e-030b96c4db09"
+                      },
+                      "scale": false
+                    },
+                    "mode": "Subtract",
+                    "part": {
+                      "flipped": true,
+                      "length": {
+                        "Share": 2.25
+                      },
+                      "start": {
+                        "curve": "5991311f-9458-ecb5-336a-e7a80085d02c",
+                        "last": false
+                      }
+                    },
+                    "path": [
+                      "92d429da-15e8-0d5f-7ca3-01670f616a85"
+                    ],
+                    "path_sketch": "f7dd91bd-1774-c688-8b0b-b64032b08d05",
+                    "profile_sketch": "c50191cb-3f2f-a2d5-f953-aa054743e8d0",
+                    "regions": {
+                      "Regions": [
+                        {
+                          "accepted": [
+                            {
+                              "boundary": [],
+                              "ordinal": 1,
+                              "sketch": "be13ae81-4866-f5db-cb51-1b62d0102ef0"
+                            }
+                          ],
+                          "boundary": [
+                            {
+                              "entity": "82a2b0fc-4ea4-223d-53a1-75b611044539",
+                              "start": {
+                                "Cut": {
+                                  "by": "9b5136e4-ff8e-5374-d878-8d513a2f12d2",
+                                  "nth": 1
+                                }
+                              }
+                            }
+                          ],
+                          "key": {
+                            "boundary": [],
+                            "ordinal": 3,
+                            "sketch": "f72a9340-99db-e5f7-aefe-20248d57cffc"
+                          },
+                          "pattern": {
+                            "follows": false,
+                            "pattern": "af60e5b1-6d83-cd22-7993-498e927fc238"
+                          },
+                          "probe": {
+                            "x": 5.75,
+                            "y": 2.0
+                          }
+                        }
+                      ]
+                    },
+                    "round": {
+                      "diameter": 3.75,
+                      "wall": 7.0
+                    },
+                    "start_on_profile": false,
+                    "taper": 3.5,
+                    "twist": 6.75
+                  }
+                },
+                "part_number": 3,
+                "suppressed": false
               }
             ],
             "units": {

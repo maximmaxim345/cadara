@@ -1,15 +1,18 @@
 use super::naming::{boundary_name, cap_name};
+use super::path_part::{holds_profile, StartNear};
 use super::sketch::ArcSpan;
-use super::WalkState;
+use super::sweep_path::SweepPath;
+use super::{point3, WalkState};
 use crate::operation::extrude::RegionSelection;
 use crate::operation::sketch::{ResolvedFrame, SketchRegion};
-use crate::operation::sweep::{CurveChain, Sweep, SweepOrientation};
-use crate::step_error::{ProfileError, ProfileFeature, StepWarning};
+use crate::operation::sweep::{CurveChain, PartLength, Sweep, SweepOrientation};
+use crate::step_error::{Length, ProfileError, ProfileFeature, StepWarning};
 use crate::topo::name::{CapSide, CurveFragmentKey, NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use nalgebra::Point3;
 use occara::pipe_shell::{Orientation, PipeShell, PipeShellError};
 use occara::shape::{AddableToWire, Edge, OperationError, Shape, Wire};
+use std::cmp::Ordering;
 use std::f64::consts::TAU;
 use uuid::Uuid;
 
@@ -35,7 +38,37 @@ impl WalkState<'_> {
                 return;
             }
         };
+        if let Some((part, length)) = s.part.zip(path.length()) {
+            let swept = part.length.of(length);
+            if swept <= 1e-6 {
+                let error = match part.length {
+                    PartLength::Distance(_) => ProfileError::ZeroPart,
+                    PartLength::Share(_) => ProfileError::ZeroShare,
+                };
+                self.fail(step, error);
+                return;
+            }
+            if swept > length + 1e-6 {
+                let (end, smaller) = match part.length {
+                    PartLength::Distance(_) => (Length::mm(length).to_string(), "distance"),
+                    PartLength::Share(_) => ("100 %".into(), "share"),
+                };
+                self.warnings.push(StepWarning {
+                    step,
+                    message: format!(
+                        "The path ends after {end}, so the sweep does too. Enter a smaller \
+                         {smaller}, or sweep along the whole path."
+                    ),
+                    accept: None,
+                    pick_again: None,
+                });
+            }
+        }
         if let Some(round) = &s.round {
+            let Some(path) = self.swept_part(step, s, path, StartNear::Start) else {
+                self.fail(step, ProfileError::Kernel(ProfileFeature::Sweep));
+                return;
+            };
             self.apply_round_sweep(step, s, round, &path);
             return;
         }
@@ -62,12 +95,31 @@ impl WalkState<'_> {
                         let turned = path.arc.as_ref().and_then(|(arc, frame)| {
                             onto_profile_plane(arc, frame, profile_frame, region)
                         });
-                        let edges = turned.map_or_else(|| path.edges.clone(), |edge| vec![edge]);
+                        let whole = SweepPath {
+                            edges: turned.map_or_else(|| path.edges.clone(), |edge| vec![edge]),
+                            ..path.clone()
+                        };
+                        let uncut = s.part.map(|_| whole.edges.clone());
+                        let near = StartNear::Profile(profile_frame, region);
+                        let SweepPath {
+                            edges,
+                            keys,
+                            closed_in_space,
+                            ..
+                        } = this
+                            .swept_part(step, s, whole, near)
+                            .ok_or(ProfileError::Kernel(ProfileFeature::Sweep))?;
+                        if uncut.is_some_and(|uncut| {
+                            !holds_profile(&edges, &uncut, profile_frame, region)
+                        }) {
+                            return Err(ProfileError::PartMissesProfile);
+                        }
                         beside |= misses_plane(&edges, profile_frame, region);
-                        let start = if s.start_on_profile {
-                            StartCap::On(profile_frame)
-                        } else {
-                            StartCap::First
+                        let middle = s.part.and_then(|_| region.face.centroid());
+                        let start = match middle {
+                            _ if !s.start_on_profile => StartCap::First,
+                            Some(middle) => StartCap::Beside(profile_frame, point3(&middle)),
+                            None => StartCap::On(profile_frame),
                         };
                         let corner = || {
                             this.sketch_outputs
@@ -79,7 +131,7 @@ impl WalkState<'_> {
                             checked_sweep(
                                 region,
                                 step,
-                                (edges, &path.keys, path.closed_in_space),
+                                (edges, &keys, closed_in_space),
                                 (start, options),
                                 corner,
                             )
@@ -169,20 +221,37 @@ pub(super) type Options<'a> = Option<(&'a Sweep, Option<&'a (Wire, bool)>)>;
 pub(super) enum StartCap<'a> {
     /// The one where the spine starts.
     First,
-    /// The one nearest the profile's plane.
+    /// The one nearest the profile's plane. When both ends lie in it, rounding or the order the
+    /// path was picked in decides, as for every whole sweep saved so far.
     On(&'a ResolvedFrame),
+    /// The one nearest the profile's plane, and then the one nearest the profile's middle.
+    Beside(&'a ResolvedFrame, Point3<f64>),
     /// The one nearest a point.
     At(Point3<f64>),
 }
 
 impl StartCap<'_> {
-    /// How far an end around `center` lies from the start, `None` when that decides nothing.
-    fn distance(&self, center: Point3<f64>) -> Option<f64> {
+    /// Whether the end around `b` is the start rather than the one around `a`, the first.
+    fn is_last(&self, a: Point3<f64>, b: Point3<f64>) -> bool {
+        let off = |p: Point3<f64>, plane: &ResolvedFrame| (p - plane.origin).dot(&plane.normal);
         match self {
-            Self::First => None,
-            Self::On(plane) => Some((center - plane.origin).dot(&plane.normal).abs()),
-            Self::At(point) => Some((center - point).norm()),
+            Self::First => false,
+            Self::On(plane) => off(b, plane).abs() < off(a, plane).abs(),
+            Self::Beside(plane, middle) => {
+                let away = |p| [off(p, plane).abs(), (p - middle).norm()];
+                nearer(&away(b), &away(a)).is_lt()
+            }
+            Self::At(point) => (b - point).norm() < (a - point).norm(),
         }
+    }
+}
+
+/// Orders by the first distance, and by the second where the first are the same up to rounding.
+pub(super) fn nearer(a: &[f64; 2], b: &[f64; 2]) -> Ordering {
+    if (a[0] - b[0]).abs() > 1e-6 {
+        a[0].total_cmp(&b[0])
+    } else {
+        a[1].total_cmp(&b[1])
     }
 }
 
@@ -249,20 +318,22 @@ fn misses_plane(edges: &[Edge], plane: &ResolvedFrame, region: &SketchRegion) ->
             (Point3::from(max) - Point3::from(min)).norm()
         });
     let tolerance = (size * 0.1).max(0.01);
+    sides(edges, plane, tolerance).is_some_and(|sides| sides[0] != sides[1])
+}
+
+/// The sides of the plane the edges lie on, `None` when they come as near to it as `tolerance` or can't be sampled.
+fn sides(edges: &[Edge], plane: &ResolvedFrame, tolerance: f64) -> Option<[bool; 2]> {
     let mut sides = [false; 2];
     for edge in edges {
-        let Some(points) = edge.sample(64) else {
-            return false;
-        };
-        for p in points {
+        for p in edge.sample(64)? {
             let off = (Point3::new(p.x(), p.y(), p.z()) - plane.origin).dot(&plane.normal);
             if off.abs() <= tolerance {
-                return false;
+                return None;
             }
             sides[usize::from(off > 0.0)] = true;
         }
     }
-    sides[0] != sides[1]
+    Some(sides)
 }
 
 /// The spine moved along the plane's normal until its free end nearest the region lies on the
@@ -277,17 +348,7 @@ fn reaching_plane(
 ) -> Option<Vec<Edge>> {
     let point = |p: occara::geom::Point| Point3::new(p.x(), p.y(), p.z());
     let off = |p: &Point3<f64>| (p - plane.origin).dot(&plane.normal);
-    let mut sides = [false; 2];
-    for edge in edges {
-        for p in edge.sample(64)? {
-            let off = off(&point(p));
-            if off.abs() <= 1e-7 {
-                return None;
-            }
-            sides[usize::from(off > 0.0)] = true;
-        }
-    }
-    if sides[0] && sides[1] {
+    if sides(edges, plane, 1e-7)? == [true; 2] {
         return None;
     }
     let centroid = point(region.face.centroid()?);
@@ -437,12 +498,9 @@ fn name_caps(
     mut caps: [Option<Shape>; 2],
     start: StartCap<'_>,
 ) {
-    let away = |cap: &Option<Shape>| {
-        let [x, y, z] = NameRegistry::fingerprint(cap.as_ref()?).centroid;
-        start.distance(Point3::new(x, y, z))
-    };
-    if let (Some(first), Some(last)) = (away(&caps[0]), away(&caps[1])) {
-        if last < first {
+    if let [Some(first), Some(last)] = &caps {
+        let center = |cap| Point3::from(NameRegistry::fingerprint(cap).centroid);
+        if start.is_last(center(first), center(last)) {
             caps.swap(0, 1);
         }
     }

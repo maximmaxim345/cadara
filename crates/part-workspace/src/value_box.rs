@@ -52,15 +52,15 @@ impl Shown {
     pub fn of(state: &ModelingViewportState) -> Option<Self> {
         if let Some(drag) = &state.tools.value_drag {
             return Some(Self {
-                handle: drag.handle,
+                handle: drag.handle.clone(),
                 value: drag.value,
                 finger: drag.touch.then_some(state.view.cursor_position),
             });
         }
-        let handle = state.tools.value_handle?;
+        let handle = state.tools.value_handle.clone()?;
         Some(Self {
-            handle,
             value: handle.value,
+            handle,
             finger: None,
         })
     }

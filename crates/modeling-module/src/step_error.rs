@@ -339,6 +339,16 @@ pub enum ProfileError {
     ClosedPath,
     #[error("The path closes without lying in one plane, so the profile comes back turned and its ends don't meet. Leave out a curve so the path has two ends.")]
     TurningPath,
+    #[error(
+        "The sweep needs a distance above 0. Enter a larger one, or sweep along the whole path."
+    )]
+    ZeroPart,
+    #[error(
+        "The sweep needs a share above 0 %. Enter a larger one, or sweep along the whole path."
+    )]
+    ZeroShare,
+    #[error("The sweep ends before the path reaches the profile. Sweep a larger part of it, flip it, or draw the profile at the start of the path.")]
+    PartMissesProfile,
     #[error("The profile needs a diameter above 0. Enter a larger one.")]
     ZeroDiameter,
     #[error(

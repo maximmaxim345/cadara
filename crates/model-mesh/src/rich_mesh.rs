@@ -2,6 +2,7 @@ use modeling_module::body::PartId;
 use modeling_module::number::Number;
 use modeling_module::occurrence::Occurrence;
 use modeling_module::operation::sketch::ResolvedFrame;
+use modeling_module::operation::sweep::PathEnd;
 use modeling_module::persistent_data::{
     BuiltModel, Derive, HandleAnchor, StepError, StepNote, StepWarning,
 };
@@ -102,6 +103,7 @@ pub struct PreviewMesh {
     pub removed: GhostMesh,
     pub handle: Option<HandleAnchor>,
     pub number_handles: Vec<(Number, HandleAnchor)>,
+    pub path_start: Option<PathEnd>,
 }
 
 /// Triangles and edge polylines of preview solids, never pickable.
@@ -346,6 +348,7 @@ struct SentPreview {
     removed: Vec<Vec<glam::Vec3>>,
     handle: Option<HandleAnchor>,
     number_handles: Vec<(Number, HandleAnchor)>,
+    path_start: Option<PathEnd>,
 }
 
 impl Derive for RichMesh {
@@ -368,8 +371,9 @@ impl Derive for RichMesh {
             preview: self.preview.as_ref().map(|preview| SentPreview {
                 added: preview.added.edges.clone(),
                 removed: preview.removed.edges.clone(),
-                handle: preview.handle,
+                handle: preview.handle.clone(),
                 number_handles: preview.number_handles.clone(),
+                path_start: preview.path_start,
             }),
             buffers: meshes
                 .iter()
@@ -428,6 +432,7 @@ impl RichMesh {
                 },
                 handle: preview.handle,
                 number_handles: preview.number_handles,
+                path_start: preview.path_start,
             }),
             None => None,
         };
@@ -753,8 +758,9 @@ impl SourceMesh {
             preview: built.preview.as_ref().map(|preview| PreviewMesh {
                 added: GhostMesh::of(&preview.added),
                 removed: GhostMesh::of(&preview.removed),
-                handle: preview.handle,
+                handle: preview.handle.clone(),
                 number_handles: preview.number_handles.clone(),
+                path_start: preview.path_start,
             }),
             pieces: Vec::new(),
         };

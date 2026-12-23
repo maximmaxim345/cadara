@@ -10,6 +10,7 @@ use crate::built_model::{BuiltModel, Derived, HandleAnchor, Lookups, PlacedImage
 use crate::number::Number;
 use crate::occurrence::Occurrence;
 use crate::operation::sketch::{ResolvedFrame, Sketch};
+use crate::operation::sweep::PathEnd;
 use crate::step_error::{StepError, StepNote, StepWarning};
 use crate::topo::name::{Fingerprint, TopoName};
 use crate::topo::registry::{LiveSubshape, NameRegistry};
@@ -97,8 +98,9 @@ impl Writer {
             preview: model.preview.as_ref().map(|preview| Preview {
                 added: preview.added.iter().map(|s| self.shape(s)).collect(),
                 removed: preview.removed.iter().map(|s| self.shape(s)).collect(),
-                handle: preview.handle,
+                handle: preview.handle.clone(),
                 number_handles: preview.number_handles.clone(),
+                path_start: preview.path_start,
             }),
         };
         self.models.push(written);
@@ -275,6 +277,7 @@ impl Reader {
                     .collect::<Option<_>>()?,
                 handle: preview.handle,
                 number_handles: preview.number_handles,
+                path_start: preview.path_start,
             }),
             None => None,
         };
@@ -350,6 +353,7 @@ struct Preview {
     removed: Vec<usize>,
     handle: Option<HandleAnchor>,
     number_handles: Vec<(Number, HandleAnchor)>,
+    path_start: Option<PathEnd>,
 }
 
 /// Text the code names as a literal, an alias working around serde's derive, which borrows every field spelled `&str`.

@@ -34,6 +34,7 @@ mod import;
 mod loft;
 mod move_body;
 mod naming;
+mod path_part;
 mod pattern;
 mod preview;
 mod reference_image;

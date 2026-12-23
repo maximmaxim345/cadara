@@ -300,7 +300,7 @@ impl WalkState<'_> {
             } => sink_depth(diameter, sink_diameter, angle).max(0.0),
         };
         self.preview.handle = Some(across(top + direction * shoulder));
-        let mut handles = vec![(Number::HoleDepth, down)];
+        let mut handles = vec![(Number::HoleDepth, down.clone())];
         match hole.kind {
             HoleKind::Simple { .. } => {}
             HoleKind::Counterbore { .. } => {

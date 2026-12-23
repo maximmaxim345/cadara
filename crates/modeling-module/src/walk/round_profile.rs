@@ -53,7 +53,8 @@ impl WalkState<'_> {
         self.preview.handle = Some(arrow(start.center, start.up * 0.5));
         if round.wall.is_some() {
             let below = start.center - start.up * (round.diameter / 2.0);
-            self.preview.number_handles = vec![(Number::Thickness, arrow(below, start.up))];
+            let wall = (Number::Thickness, arrow(below, start.up));
+            self.preview.number_handles.push(wall);
         }
     }
 }

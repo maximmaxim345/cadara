@@ -10,7 +10,8 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction, PersistentData};
-use modeling_module::topo::name::{NameTag, TopoName};
+use modeling_module::topo::name::{CapSide, NameTag, TopoName};
+use modeling_module::topo::registry::NameRegistry;
 use module::DataSection;
 use occara::shape::Shape;
 use std::collections::HashMap;
@@ -240,4 +241,18 @@ pub fn assert_numbered_apart(built: &BuiltModel) {
             visit(name, &mut seen);
         }
     }
+}
+
+/// Where the middle of the end named `side` of the sweep `step` lies.
+#[track_caller]
+pub fn end_of(built: &BuiltModel, step: Uuid, side: CapSide) -> [f64; 3] {
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let mut faces = built.shape.faces().map(|f| Shape::from_face(&f));
+    let cap = faces.find(|f| {
+        built.names.name_of(f).is_some_and(|name| {
+            matches!(&name.tag, NameTag::ExtrudeCap { side: s, .. } if *s == side)
+                && name.step == step
+        })
+    });
+    NameRegistry::fingerprint(&cap.expect("the end has a name")).centroid
 }

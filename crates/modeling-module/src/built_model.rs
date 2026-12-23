@@ -202,10 +202,13 @@ pub struct ToolPreview {
     pub handle: Option<HandleAnchor>,
     /// Where the handles on the step's other numbers sit, for the steps that place them.
     pub number_handles: Vec<(crate::number::Number, HandleAnchor)>,
+    /// The end of its path a sweep's part runs from unless flipped, `None` on a closed path
+    /// that starts at a drawn profile.
+    pub path_start: Option<crate::operation::sweep::PathEnd>,
 }
 
 /// Where a previewed step's first number ends in the world, for its drag handle.
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum HandleAnchor {
     /// A length ends at `origin + direction * length`.
     Arrow {
@@ -222,6 +225,8 @@ pub enum HandleAnchor {
         /// The least and the most degrees the angle takes.
         range: [f64; 2],
     },
+    /// The number ends on a path through these points, each with the value there, least first.
+    Path(Vec<(f64, [f64; 3])>),
 }
 
 impl BuiltModel {

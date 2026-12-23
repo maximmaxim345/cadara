@@ -241,7 +241,8 @@ impl PartWorkspace {
             .is_some_and(|s| {
                 s.tools
                     .knob_draft
-                    .is_some_and(|(step, _)| Some(step) == drafted)
+                    .as_ref()
+                    .is_some_and(|(step, _)| Some(step) == drafted.as_ref())
             })
     }
 

@@ -19,6 +19,7 @@ use modeling_module::number::{Number, Unit};
 use modeling_module::operation::sketch_pattern::PatternValue;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::HandleAnchor;
+use std::sync::Arc;
 use uuid::Uuid;
 
 /// Half the side of the knob on an arc handle and the radius of an edge knob, in logical pixels.
@@ -105,7 +106,7 @@ pub enum SelectionTool {
 }
 
 /// A number of the drafted step, or of a step the selection fills, that the view lets the user drag.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ValueHandle {
     pub target: HandleTarget,
     pub number: Number,
@@ -114,7 +115,7 @@ pub struct ValueHandle {
     pub shape: HandleShape,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum HandleShape {
     /// An arrow from `zero + direction * value`, pointing away from `zero`.
     Arrow { zero: Vec3, direction: Vec3 },
@@ -137,6 +138,8 @@ pub enum HandleShape {
         from: Vec3,
         step: f32,
     },
+    /// A knob on the path through these points, each with the value there, with a short arrow along the path.
+    Path(Arc<[(f64, Vec3)]>),
 }
 
 /// A value produced by a drag, drained by the application.
@@ -164,11 +167,11 @@ pub fn value_handle(
         .filter(|number| Number::of(operation).contains(number))
         .and_then(|number| {
             let (_, anchor) = preview.number_handles.iter().find(|(n, _)| *n == number)?;
-            Some((number, *anchor))
+            Some((number, anchor.clone()))
         });
     let (number, anchor) = match placed {
         Some(placed) => placed,
-        None => (*Number::of(operation).first()?, preview.handle?),
+        None => (*Number::of(operation).first()?, preview.handle.clone()?),
     };
     let value = number.get(operation)?;
     let shape = match anchor {
@@ -189,6 +192,9 @@ pub fn value_handle(
             both_ways,
             range,
         },
+        HandleAnchor::Path(points) => {
+            HandleShape::Path(points.iter().map(|(at, p)| (*at, point(p))).collect())
+        }
     };
     Some(ValueHandle {
         target: HandleTarget::Step(step),
@@ -203,6 +209,7 @@ impl ValueHandle {
     #[must_use]
     pub fn at(&self, value: f64) -> Vec3 {
         match self.shape {
+            HandleShape::Path(ref points) => on_path(points, value).0,
             HandleShape::Arrow { zero, direction } | HandleShape::Knob { zero, direction } => {
                 zero + direction * value as f32
             }
@@ -225,6 +232,17 @@ impl ValueHandle {
         }
     }
 
+    /// The way an arrow, a knob or a path runs at `value`, as long as one unit of the value, `None` for an arc.
+    fn direction(&self, value: f64) -> Option<Vec3> {
+        match &self.shape {
+            HandleShape::Arrow { direction, .. } | HandleShape::Knob { direction, .. } => {
+                Some(*direction)
+            }
+            HandleShape::Path(points) => Some(on_path(points, value).1),
+            HandleShape::Arc { .. } | HandleShape::Steps { .. } => None,
+        }
+    }
+
     /// World polyline of the handle at `value`, `None` where the view gives it no length to drag.
     #[must_use]
     pub fn outline(
@@ -241,13 +259,13 @@ impl ValueHandle {
             0.97
         };
         match self.shape {
-            HandleShape::Arrow { direction, .. } | HandleShape::Knob { direction, .. } => {
-                let unit = direction.try_normalize()?;
+            HandleShape::Arrow { .. } | HandleShape::Knob { .. } | HandleShape::Path(_) => {
+                let unit = self.direction(value)?.try_normalize()?;
                 if unit.dot(view).abs() >= edge_on {
                     return None;
                 }
                 let (pointing, length) = match self.shape {
-                    HandleShape::Knob { .. } => (unit, KNOB_ARROW_PX),
+                    HandleShape::Knob { .. } | HandleShape::Path(_) => (unit, KNOB_ARROW_PX),
                     _ if value < 0.0 => (-unit, ARROW_PX),
                     _ => (unit, ARROW_PX),
                 };
@@ -301,7 +319,7 @@ impl ValueHandle {
     pub fn floor(&self, camera: &Camera, bounds: iced::Rectangle, touch: bool) -> f64 {
         let at = self.at(self.value);
         let px = camera.world_per_pixel_at(at, bounds.height);
-        match (self.shape, self.number.unit()) {
+        match (&self.shape, self.number.unit()) {
             (HandleShape::Arrow { .. } | HandleShape::Knob { .. }, Unit::Millimeter) => {
                 self.travel(camera, bounds).map_or(1.0, |travel| {
                     if touch {
@@ -311,27 +329,26 @@ impl ValueHandle {
                     }
                 })
             }
+            (HandleShape::Path(_), Unit::Millimeter) => self
+                .travel(camera, bounds)
+                .map_or(1.0, |travel| length_floor(travel.along, touch)),
             (HandleShape::Arc { center, axis, .. }, _) => {
                 let axis = axis.normalize_or_zero();
-                let hub = center + axis * axis.dot(at - center);
+                let hub = *center + axis * axis.dot(at - *center);
                 angle_step(at.distance(hub) / px)
             }
             _ => 1.0,
         }
     }
 
-    /// How an arrow or knob runs on screen at its value, `None` for an arc or where the view gives it no length.
+    /// How an arrow, a knob or a path runs on screen at its value, `None` for an arc or where the view gives it no length.
     fn travel(&self, camera: &Camera, bounds: iced::Rectangle) -> Option<Travel> {
-        let (HandleShape::Arrow { direction, .. } | HandleShape::Knob { direction, .. }) =
-            self.shape
-        else {
-            return None;
-        };
+        let direction = self.direction(self.value)?;
         let at = self.at(self.value);
         let px = camera.world_per_pixel_at(at, bounds.height);
         let delta = f64::from(ARROW_PX * px / direction.length().max(f32::EPSILON));
         let a = to_screen(camera, bounds, at)?;
-        let b = to_screen(camera, bounds, self.at(self.value + delta))?;
+        let b = to_screen(camera, bounds, at + direction * delta as f32)?;
         Some(Travel {
             along: f64::from(a.distance(b)) / delta,
             across: f64::from(direction.length() / px),
@@ -353,7 +370,7 @@ impl ValueHandle {
     pub const fn signed(&self) -> bool {
         matches!(self.target, HandleTarget::Selection(_))
             || matches!(
-                (self.target, self.shape),
+                (&self.target, &self.shape),
                 (HandleTarget::Step(_), HandleShape::Knob { .. })
             )
     }
@@ -417,7 +434,9 @@ impl ValueHandle {
         match self.shape {
             HandleShape::Arrow { .. } => on_arrow(),
             HandleShape::Arc { .. } => on_knob(),
-            HandleShape::Knob { .. } | HandleShape::Steps { .. } => on_knob() || on_arrow(),
+            HandleShape::Knob { .. } | HandleShape::Steps { .. } | HandleShape::Path(_) => {
+                on_knob() || on_arrow()
+            }
         }
     }
 }
@@ -476,6 +495,8 @@ pub struct ValueDrag {
     pub touch: bool,
     /// Where a finger pressed a length's arrow or knob and how the handle runs on screen.
     finger: Option<(iced::Point, Travel)>,
+    /// How far from the knob on a path the press landed on screen.
+    off_knob: Option<glam::Vec2>,
 }
 
 impl ValueDrag {
@@ -488,12 +509,15 @@ impl ValueDrag {
         touch: bool,
     ) -> Self {
         let floor = handle.floor(camera, bounds, touch);
+        let on_path = matches!(handle.shape, HandleShape::Path(_));
         let finger = handle
             .travel(camera, bounds)
-            .filter(|_| touch && handle.number.unit() == Unit::Millimeter)
+            .filter(|_| touch && !on_path && handle.number.unit() == Unit::Millimeter)
             .map(|travel| (cursor, travel));
+        let off_knob = to_screen(camera, bounds, handle.at(handle.value))
+            .filter(|_| on_path)
+            .map(|knob| glam::Vec2::new(cursor.x, cursor.y) - knob);
         Self {
-            handle,
             press: screen_ray(camera, cursor, bounds),
             value: handle.value,
             moved: false,
@@ -502,6 +526,8 @@ impl ValueDrag {
             step: Some(handle.step_at(handle.value, floor)),
             touch,
             finger,
+            off_knob,
+            handle,
         }
     }
 
@@ -518,6 +544,10 @@ impl ValueDrag {
         let ray = screen_ray(camera, cursor, bounds);
         let start = self.handle.value;
         let raw = match self.handle.shape {
+            HandleShape::Path(ref points) => {
+                let knob = glam::Vec2::new(cursor.x, cursor.y) - self.off_knob?;
+                nearest_on_path(points, camera, bounds, knob, self.value)?
+            }
             HandleShape::Arrow { .. } | HandleShape::Knob { .. } if self.finger.is_some() => {
                 let (press, travel) = self.finger?;
                 let moved = glam::Vec2::new(cursor.x - press.x, cursor.y - press.y);
@@ -558,6 +588,15 @@ impl ValueDrag {
                 range: [least, most],
                 ..
             } => value.clamp(least, most),
+            HandleShape::Path(ref points) => {
+                let end = points.last()?.0;
+                // The path rarely ends on a round step.
+                if value > end || end - raw < step.unwrap_or(0.0) / 2.0 {
+                    end
+                } else {
+                    value
+                }
+            }
             _ if whole => value.max(2.0),
             _ => value,
         };
@@ -587,6 +626,61 @@ impl ValueDrag {
         self.turned += (wrapped - self.turned + 180.0).rem_euclid(360.0) - 180.0;
         Some(self.turned)
     }
+}
+
+/// The point of a path at `value` and how it runs there, as long as one unit of the value. Past an end it stays there.
+fn on_path(points: &[(f64, Vec3)], value: f64) -> (Vec3, Vec3) {
+    let Some(pairs) = points.len().checked_sub(2) else {
+        return (points.first().map_or(Vec3::ZERO, |(_, p)| *p), Vec3::ZERO);
+    };
+    let next = points.partition_point(|(at, _)| *at < value);
+    let [(a, from), (b, to)] = [0, 1].map(|i| points[next.saturating_sub(1).min(pairs) + i]);
+    let span = (b - a).max(f64::EPSILON);
+    let share = ((value - a) / span).clamp(0.0, 1.0);
+    (from.lerp(to, share as f32), (to - from) / span as f32)
+}
+
+/// The value where a path comes nearest to `at` on screen. Of the places about as near, where the path crosses or closes on itself in the view, the one nearest to `value`.
+fn nearest_on_path(
+    points: &[(f64, Vec3)],
+    camera: &Camera,
+    bounds: iced::Rectangle,
+    at: glam::Vec2,
+    value: f64,
+) -> Option<f64> {
+    let ray = screen_ray(camera, iced::Point::new(at.x, at.y), bounds);
+    let on_screen: Vec<Option<glam::Vec2>> = points
+        .iter()
+        .map(|(_, p)| to_screen(camera, bounds, *p))
+        .collect();
+    // Per stretch its distance on screen and the value there, `None` behind the camera.
+    let stretches: Vec<Option<(f32, f64)>> = points
+        .windows(2)
+        .zip(on_screen.windows(2))
+        .map(|(pair, screen)| {
+            let [(a, from), (b, to)] = [pair[0], pair[1]];
+            let distance = segment_distance(at, screen[0]?, screen[1]?);
+            let along = (to - from)
+                .try_normalize()
+                .and_then(|unit| along_axis(&ray, from, unit))
+                .unwrap_or(0.0);
+            let share = f64::from(along / from.distance(to).max(f32::EPSILON)).clamp(0.0, 1.0);
+            Some((distance, (b - a).mul_add(share, a)))
+        })
+        .collect();
+    let distance = |i: usize| stretches[i].map_or(f32::INFINITY, |(distance, _)| distance);
+    let near: Vec<(f32, f64)> = (0..stretches.len())
+        .filter(|&i| {
+            (i == 0 || distance(i) <= distance(i - 1))
+                && (i + 1 == stretches.len() || distance(i) <= distance(i + 1))
+        })
+        .filter_map(|i| stretches[i])
+        .collect();
+    let least = near.iter().map(|(d, _)| *d).reduce(f32::min)?;
+    near.into_iter()
+        .filter(|(distance, _)| *distance <= least + KNOB_PX)
+        .map(|(_, at)| at)
+        .min_by(|a, b| (a - value).abs().total_cmp(&(b - value).abs()))
 }
 
 /// `from` turned `degrees` about `axis` through `center`.
@@ -631,7 +725,7 @@ pub(super) fn grab_value_handle(
     grab_px: f32,
     touch: bool,
 ) -> bool {
-    let Some(handle) = state.tools.value_handle else {
+    let Some(handle) = state.tools.value_handle.clone() else {
         return false;
     };
     let cursor = state.view.cursor_position;
@@ -694,7 +788,7 @@ fn pattern_handle_at(
             };
             distance(a).total_cmp(&distance(b))
         })
-        .copied()
+        .cloned()
 }
 
 /// A dragged pattern count raised at most [`COUNT_RISE_PER_MOVE`] past the dialog's count, and not at all once the regions build slowly.
@@ -746,6 +840,7 @@ pub(super) fn drag_value_handle(
     state.tools.value_handle_hover = state
         .tools
         .value_handle
+        .as_ref()
         .is_some_and(|h| h.grabs(&state.view.camera, bounds, position, state.grab_px(false)));
     state.tools.pattern_handle_hover =
         pattern_handle_at(state, bounds, position, state.grab_px(false)).map(|h| h.target);

@@ -129,7 +129,7 @@ impl PartWorkspace {
         lines: &mut Vec<String>,
         s: &ModelingViewportState,
     ) {
-        let Some(handle) = s.tools.value_handle else {
+        let Some(handle) = &s.tools.value_handle else {
             return;
         };
         let bounds = cx.viewport.bounds();
@@ -138,7 +138,9 @@ impl PartWorkspace {
             .and_then(|line| match handle.shape {
                 HandleShape::Arrow { .. } => Some(line[0].midpoint(line[1])),
                 HandleShape::Arc { .. } => line.last().copied(),
-                HandleShape::Knob { .. } | HandleShape::Steps { .. } => line.first().copied(),
+                HandleShape::Knob { .. } | HandleShape::Steps { .. } | HandleShape::Path(_) => {
+                    line.first().copied()
+                }
             })
             .and_then(|p| {
                 s.view

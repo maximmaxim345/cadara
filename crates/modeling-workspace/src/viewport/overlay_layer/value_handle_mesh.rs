@@ -20,13 +20,13 @@ pub(super) fn value_handle_triangles(
         .tools
         .value_drag
         .as_ref()
-        .map(|drag| (drag.handle, drag.value))
-        .or_else(|| state.tools.value_handle.map(|h| (h, h.value)))
+        .map(|drag| (&drag.handle, drag.value))
+        .or_else(|| state.tools.value_handle.as_ref().map(|h| (h, h.value)))
     else {
         return Vec::new();
     };
     let highlighted = state.tools.value_handle_hover || state.tools.value_drag.is_some();
-    handle_triangles(camera, bounds, state, &handle, value, highlighted)
+    handle_triangles(camera, bounds, state, handle, value, highlighted)
 }
 
 /// Triangles of the open sketch pattern dialog's handles at the dialog's values, which a drag sets.
@@ -86,7 +86,7 @@ fn handle_triangles(
                 let knob = KNOB_PX.mul_add(unit, grow);
                 shapes.square(at, camera.right() * knob, camera.up() * knob, color);
             }
-            HandleShape::Knob { .. } | HandleShape::Steps { .. } => {
+            HandleShape::Knob { .. } | HandleShape::Steps { .. } | HandleShape::Path(_) => {
                 shapes.strip(&line[..2], 0.6f32.mul_add(width, 2.0 * grow), color);
                 if let [_, base, tip] = line.as_slice() {
                     let (base, tip) = widen_head(*base, *tip, grow);
