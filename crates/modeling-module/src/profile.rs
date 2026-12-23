@@ -1402,6 +1402,8 @@ fn span_curve(geom: &EntityGeom, p0: f64, p1: f64) -> FragmentCurve {
 /// One piece of an entity between its ends and the points other entities cut it at.
 pub(crate) struct Piece {
     pub(crate) curve: FragmentCurve,
+    /// Where it starts and ends in the parameter of the entity.
+    pub(crate) span: (f64, f64),
     /// The entities cutting the entity at the start and at the end of the piece.
     pub(crate) cutters: [Vec<Uuid>; 2],
 }
@@ -1432,6 +1434,7 @@ pub(crate) fn pieces(sketch: &Sketch, entity: Uuid) -> Vec<Piece> {
         .filter(|(_, (p0, p1))| p1 - p0 > 1e-12)
         .map(|(i, (p0, p1))| Piece {
             curve: span_curve(&geom, p0, p1),
+            span: (p0, p1),
             cutters: [cutters(i), cutters(i + 1)],
         })
         .collect()

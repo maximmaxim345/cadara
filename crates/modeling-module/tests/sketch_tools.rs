@@ -363,8 +363,13 @@ fn extend_moves_endpoint_to_first_hit() {
         polygons: vec![],
         fillets: vec![],
     };
-    let changes = extend_changes(&sketch, Uuid::from_u128(11), Uuid::from_u128(2))
-        .expect("the extended line hits the vertical line");
+    let changes = extend_changes(
+        &sketch,
+        Uuid::from_u128(11),
+        Uuid::from_u128(2),
+        Uuid::new_v4,
+    )
+    .expect("the extended line hits the vertical line");
     let [SketchChange::MovePoint { id, pos }] = changes.as_slice() else {
         panic!("extend produces one move: {changes:?}");
     };
@@ -575,8 +580,8 @@ fn extending_an_arc_follows_its_circle_to_the_line() {
     };
     let half = 3f64.sqrt() / 2.0;
     for (endpoint, expected) in [(3, (-0.5, half)), (2, (-0.5, -half))] {
-        let changes =
-            extend_changes(&sketch, id(10), id(endpoint)).expect("the arc reaches the line");
+        let changes = extend_changes(&sketch, id(10), id(endpoint), Uuid::new_v4)
+            .expect("the arc reaches the line");
         let [SketchChange::MovePoint { id: moved, pos }] = changes.as_slice() else {
             panic!("extend produces one move: {changes:?}");
         };
@@ -968,7 +973,8 @@ fn extending_a_line_stops_at_a_circle() {
         ],
         ..Sketch::default()
     };
-    let changes = extend_changes(&sketch, id(10), id(2)).expect("the line reaches the circle");
+    let changes =
+        extend_changes(&sketch, id(10), id(2), Uuid::new_v4).expect("the line reaches the circle");
     assert_eq!(
         changes,
         vec![SketchChange::MovePoint {

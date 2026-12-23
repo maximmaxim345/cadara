@@ -269,13 +269,10 @@ fn constraints_take_an_ellipse_where_they_can() {
         (ConstraintKind::Coincident, [point, oval]),
         (ConstraintKind::Concentric, [circle, oval]),
         (ConstraintKind::Tangent, [line, oval]),
+        (ConstraintKind::Tangent, [circle, oval]),
     ] {
         assert!(matches!(fit(kind, &picks), Fit::Complete(_)), "{kind:?}");
     }
-    assert_eq!(
-        fit(ConstraintKind::Tangent, &[circle, oval]),
-        Fit::Invalid("Tangent on an ellipse needs a line")
-    );
     assert_eq!(
         fit(ConstraintKind::Equal, &[circle, oval]),
         Fit::Invalid("Equal can't take an ellipse. Dimension its axes instead.")
@@ -283,11 +280,10 @@ fn constraints_take_an_ellipse_where_they_can() {
 }
 
 #[test]
-fn trim_and_extend_say_what_to_do_instead() {
+fn trim_and_extend_take_an_ellipse() {
     let sketch = draw(SketchTool::Ellipse, &[(1.0, 1.0), (3.0, 1.0), (1.0, 2.0)]);
     for tool in [SketchTool::Trim, SketchTool::Extend] {
-        assert!(edit_refusal(tool, &sketch, at(1.0, 2.0)).is_some());
-        assert_eq!(edit_refusal(tool, &sketch, at(1.0, 1.4)), None);
+        assert_eq!(edit_refusal(tool, &sketch, at(1.0, 2.0)), None);
     }
 }
 

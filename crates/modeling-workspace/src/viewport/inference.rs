@@ -11,7 +11,7 @@ use modeling_module::oval::OvalPart;
 use modeling_module::persistent_data::ModelProjection;
 use uuid::Uuid;
 
-use super::sketch_mode::{closest_on_entity, dist2d, point_pos, Cursor, SketchPick};
+use super::sketch_mode::{closest_on_entity, dist2d, point_pos, spline_chain, Cursor, SketchPick};
 
 /// Point snap radius in logical pixels.
 pub(super) const POINT_SNAP_PX: f64 = 10.0;
@@ -385,8 +385,8 @@ fn point_targets(
     let (edges, curves): (Vec<_>, Vec<_>) = sketch
         .entities
         .iter()
-        // The solver can't hold a point on such a curve.
-        .filter(|(id, _)| is_target(*id) && !sketch.bends_freely(*id))
+        // Nothing is held on the outline of a letter.
+        .filter(|(id, _)| is_target(*id) && sketch.text(*id).is_none())
         .filter_map(|(id, e)| {
             Some((
                 SketchConstraint::PointOnEntity {
@@ -524,15 +524,22 @@ fn line_direction(
     })
 }
 
-/// The direction the ellipse or elliptical arc `id` runs in where it is nearest to `at`.
-fn oval_direction(sketch: &Sketch, id: Uuid, at: Point2D) -> Option<(f64, f64)> {
-    let oval = OvalPart::of(sketch, &sketch.entity(id)?)?.oval;
-    unit(Point2D::default(), oval.direction(oval.nearest(at)))
+/// The direction the ellipse, spline or projected curve `id` runs in where it is nearest to `at`, `None` for other curves.
+fn runs_at(sketch: &Sketch, id: Uuid, at: Point2D) -> Option<(f64, f64)> {
+    let entity = sketch.entity(id)?;
+    if let Some(part) = OvalPart::of(sketch, &entity) {
+        return unit(
+            Point2D::default(),
+            part.oval.direction(part.oval.nearest(at)),
+        );
+    }
+    let chain = spline_chain(sketch, &entity, &[])?;
+    unit(Point2D::default(), chain.direction(chain.nearest(at).0))
 }
 
-/// Whether a line from `anchor` ending at `at` on the circle, arc or ellipse `round` touches it.
+/// Whether a line from `anchor` ending at `at` on the curve `round` touches it.
 fn touches(sketch: &Sketch, round: Uuid, anchor: Uuid, at: Point2D) -> Option<bool> {
-    if let Some(along) = oval_direction(sketch, round, at) {
+    if let Some(along) = runs_at(sketch, round, at) {
         let d = unit(point_pos(sketch, anchor, &[])?, at)?;
         return Some(miss(d, along, false) < TANGENT_DEGREES.to_radians().sin());
     }
@@ -634,9 +641,8 @@ pub(super) fn rim_tangent(
         SketchEntity::Ellipse { .. }
         | SketchEntity::EllipticalArc { .. }
         | SketchEntity::Spline { .. }
-        | SketchEntity::Curve(_)
-        | SketchEntity::Text(_)
-        | SketchEntity::Projected { .. } => return None,
+        | SketchEntity::Curve(_) => (miss(runs_at(sketch, *curve, at)?, r, true), false, radius),
+        SketchEntity::Text(_) | SketchEntity::Projected { .. } => return None,
     };
     Zone::along(off, TANGENT_DEGREES, radius * px_per_world)
         .capped()
@@ -927,7 +933,7 @@ pub(super) fn zone(
         }
         SketchConstraint::Tangent { a, b, .. } => {
             let (line, round) = through(*a, *b);
-            if let Some(direction) = oval_direction(sketch, round, at) {
+            if let Some(direction) = runs_at(sketch, round, at) {
                 return along(line, direction, false, TANGENT_DEGREES).map(Zone::capped);
             }
             let center = match sketch.entity(round)? {

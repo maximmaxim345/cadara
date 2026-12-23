@@ -4,6 +4,7 @@ use super::sketch::{
     axis_ends, projected_point_ids, DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint,
     SketchEntity, SketchPoint, ORIGIN, X_AXIS, Y_AXIS,
 };
+use crate::operation::sketch_curves::add_curve;
 use crate::operation::sketch_freedom::{nudge, rigid_groups, slide, Moving, SketchFreedom};
 use crate::operation::sketch_offset::{OffsetCurve, OffsetPoint};
 use crate::operation::sketch_pattern::{copy_id, linear_instance, row_counts, PatternKind};
@@ -12,8 +13,8 @@ use crate::operation::sketch_spline::{carry_arms, moved_ovals};
 use crate::operation::Operation;
 use sketch_solver::math;
 use sketch_solver::{
-    Constraint, ConstraintState, Ellipse, Kept, PointHandle, ScalarHandle, SolveStatus, Swap,
-    System,
+    Constraint, ConstraintState, Contact, CurveHandle, Ellipse, Kept, PointHandle, ScalarHandle,
+    SolveStatus, Swap, System, Touched,
 };
 use std::collections::hash_map::Entry;
 use std::collections::HashMap;
@@ -223,6 +224,22 @@ fn translate(sketch: &Sketch, fixed_radii: &HashSet<Uuid>) -> Translated {
     }
 }
 
+/// Whether constraint `id` holds with everything where it is.
+pub(super) fn is_met(sketch: &Sketch, id: Uuid) -> bool {
+    /// The most a constraint is off after a solve, seen by one that reads the positions again.
+    const NEAR: f64 = 1e-7;
+    let mut still = sketch.clone();
+    still.constraints.retain(|(c, _)| *c == id);
+    for (_, point) in &mut still.points {
+        point.fixed = true;
+    }
+    let sizes = still.entities.iter().map(|(id, _)| *id).collect();
+    let mut sys = translate(&still, &sizes).sys;
+    // With nothing free the solver takes any sketch as solved, so it gets a number nothing reads.
+    sys.add_scalar(0.0);
+    sys.solve().residual < NEAR
+}
+
 /// The constraints of `sketch` that over define it, see [`System::conflicts`], among those `blamed` takes, automatic ones leaving a smallest set first.
 fn conflicts(sketch: &Sketch, blamed: impl Fn(Uuid) -> bool) -> Vec<Uuid> {
     let translated = translate(sketch, &HashSet::new());
@@ -234,7 +251,9 @@ fn conflicts(sketch: &Sketch, blamed: impl Fn(Uuid) -> bool) -> Vec<Uuid> {
             .map(|(_, index)| *index)
     };
     let mut swaps = Vec::new();
-    for (holder, without, tangents) in touch_holders(sketch) {
+    for (holder, without, mut tangents) in touch_holders(sketch) {
+        // A tangent along a spline adds points of its own, so its two forms don't share their handles.
+        tangents.retain(|id| !runs_along_curve(sketch, *id));
         // Both translations add the same points and radii in the same order, so the form's handles hold here.
         let alone = translate(&without, &HashSet::new());
         for tangent in tangents {
@@ -266,6 +285,21 @@ fn conflicts(sketch: &Sketch, blamed: impl Fn(Uuid) -> bool) -> Vec<Uuid> {
         .filter(|(_, index)| found.contains(index))
         .map(|(id, _)| id)
         .collect()
+}
+
+/// Whether `id` is a Tangent held at a place of a curve that [`add_curve`] adds.
+fn runs_along_curve(sketch: &Sketch, id: Uuid) -> bool {
+    let oval = |id: Uuid| sketch.entity(id).is_some_and(|e| e.oval().is_some());
+    let line = |id: Uuid| matches!(sketch.entity(id), Some(SketchEntity::Line { .. }));
+    sketch.constraints.iter().any(|(i, c)| match *c {
+        SketchConstraint::Tangent { a, b, .. } if *i == id => {
+            sketch.is_free_curve(a)
+                || sketch.is_free_curve(b)
+                || (oval(a) && !line(b))
+                || (oval(b) && !line(a))
+        }
+        _ => false,
+    })
 }
 
 /// The constraints a Tangent finds the point its curves touch at through, each with the sketch without it and the Tangents whose touch it changes.
@@ -576,7 +610,7 @@ pub fn solve_sketch(sketch: &Sketch, drag: Option<(Uuid, Point2D)>) -> SolvedSke
     }
 }
 
-/// Moves ellipses and the arms of splines along with their points like [`carry_arms`], then puts what is held on such a curve back onto it.
+/// Moves arms and ellipses along with their points like [`carry_arms`], then puts what is held on such a curve back onto it.
 fn carry(
     sketch: &Sketch,
     pulled: &[Uuid],
@@ -588,7 +622,9 @@ fn carry(
     if *positions == solved {
         return;
     }
-    let bends = |id: Uuid| sketch.entity(id).is_some_and(|e| e.oval().is_some());
+    let bends = |id: Uuid| {
+        sketch.is_free_curve(id) || sketch.entity(id).is_some_and(|e| e.oval().is_some())
+    };
     let held = sketch
         .constraints
         .iter()
@@ -649,7 +685,7 @@ fn carry(
             return;
         }
     }
-    // Where they leave no place for it, the curve bends as the solver had it.
+    // Where the arms leave no place for it, the curve bends as the solver had it.
     *positions = solved;
 }
 
@@ -734,6 +770,62 @@ fn turned_lines(sketch: &Sketch, solved: &SolvedSketch) -> usize {
                 <= FRAC_1_SQRT_2 * math::hypot(old.0, old.1) * math::hypot(new.0, new.1)
         })
         .count()
+}
+
+/// What a curve can be tangent to besides another curve.
+enum Partner {
+    Straight((PointHandle, PointHandle)),
+    Round((PointHandle, ScalarHandle)),
+}
+
+use Partner::{Round, Straight};
+
+/// Holds `curve` tangent to `partner`, at the point `touch` when they share one, else wherever they touch.
+fn tangent_along(
+    sys: &mut System,
+    curve: CurveHandle,
+    partner: Option<Partner>,
+    touch: Option<PointHandle>,
+) {
+    let constraint = match (partner, touch) {
+        (Some(Straight(b)), Some(touch)) => {
+            let a = sys.add_contact(curve, Contact::Nearest(touch));
+            Constraint::Parallel { a, b }
+        }
+        (Some(Round((center, _))), Some(touch)) => {
+            let a = sys.add_contact(curve, Contact::Nearest(touch));
+            let b = (center, touch);
+            Constraint::Perpendicular { a, b }
+        }
+        (Some(Straight((a, b))), None) => {
+            let touching = sys.touching_line(curve, a, b);
+            let contact = sys.add_contact(curve, touching);
+            let other = Touched::Line(a, b);
+            Constraint::Touch { contact, other }
+        }
+        (Some(Round((center, radius))), None) => {
+            let touching = sys.touching_circle(curve, center, radius);
+            let contact = sys.add_contact(curve, touching);
+            let other = Touched::Circle { center, radius };
+            Constraint::Touch { contact, other }
+        }
+        (None, _) => return,
+    };
+    sys.constrain(constraint);
+}
+
+/// Holds two curves tangent to each other, at the point `touch` when they share one, else wherever they touch.
+fn tangent_curves(sys: &mut System, curves: [CurveHandle; 2], touch: Option<PointHandle>) {
+    let [a, b] = curves;
+    if let Some(touch) = touch {
+        let [a, b] = curves.map(|curve| sys.add_contact(curve, Contact::Nearest(touch)));
+        sys.constrain(Constraint::Parallel { a, b });
+        return;
+    }
+    let [on_a, on_b] = sys.touching(a, b);
+    let (contact, (at, ahead)) = (sys.add_contact(a, on_a), sys.add_contact(b, on_b));
+    let other = Touched::Contact(at, ahead);
+    sys.constrain(Constraint::Touch { contact, other });
 }
 
 #[allow(clippy::too_many_lines, reason = "one arm per constraint kind")]
@@ -859,6 +951,17 @@ fn translate_constraint(
                 ));
                 return;
             }
+            let curves = [a, b].map(|id| add_curve(sketch, points, scalars, id, sys));
+            if curves.iter().any(Option::is_some) {
+                let other = |id: Uuid| line(id).map(Straight).or_else(|| round(id).map(Round));
+                match curves {
+                    [Some(a), Some(b)] => tangent_curves(sys, [a, b], touch),
+                    [Some(curve), None] => tangent_along(sys, curve, other(b), touch),
+                    [None, Some(curve)] => tangent_along(sys, curve, other(a), touch),
+                    [None, None] => {}
+                }
+                return;
+            }
             match (line(a), round(a), line(b), round(b)) {
                 (Some(l), _, _, Some((center, radius)))
                 | (_, Some((center, radius)), Some(l), _) => {
@@ -933,6 +1036,10 @@ fn translate_constraint(
                 });
             } else if let Some(ellipse) = oval(entity) {
                 sys.constrain(Constraint::PointOnEllipse { point: p, ellipse });
+            } else if let Some(curve) = add_curve(sketch, points, scalars, entity, sys) {
+                // On the line along the curve at the place nearest to it, so the point is held to the curve and slides along.
+                let (a, b) = sys.add_contact(curve, Contact::Nearest(p));
+                sys.constrain(Constraint::PointOnLine { point: p, a, b });
             }
         }
         SketchConstraint::Symmetric { a, b, axis } => {
@@ -946,7 +1053,12 @@ fn translate_constraint(
             }
         }
         SketchConstraint::EqualRadius { a, b } => {
-            if let (Some((_, a)), Some((_, b))) = (round(a), round(b)) {
+            // Two pieces of one ellipse share the axis that ends at a point, this keeps the other.
+            let radius = |id: Uuid| {
+                let across = || oval(id).map(|ellipse| ellipse.minor);
+                round(id).map(|(_, radius)| radius).or_else(across)
+            };
+            if let (Some(a), Some(b)) = (radius(a), radius(b)) {
                 sys.constrain(Constraint::EqualScalar(a, b));
             }
         }

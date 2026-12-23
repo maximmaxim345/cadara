@@ -1232,9 +1232,16 @@ fn sketch_candidates(
                 delete,
             ]
         }
-        (0, _, _) if splines > 0 && splines + lines.len() + arcs == selection.len() => {
+        (0, _, _)
+            if splines + bent > 0 && splines + bent + lines.len() + rounds == selection.len() =>
+        {
             vec![constraint(K::Tangent, "Tangent"), construction, delete]
         }
+        (1, 0, 0) if points == 1 && splines + bent == 1 && selection.len() == 2 => vec![
+            constraint(K::Coincident, "Coincident"),
+            construction,
+            delete,
+        ],
         _ if splines + bent + texts > 0 => vec![construction, delete],
         (0 | 1, _, _) | (2, 0, 0) if spline_arms > 0 => vec![
             constraint(K::Horizontal, "Horizontal"),

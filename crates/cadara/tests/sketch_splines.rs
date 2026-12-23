@@ -2,7 +2,8 @@
 #![cfg(debug_driver)]
 
 use cadara_lib::harness::WorkspaceHarness;
-use modeling_module::operation::sketch::{Sketch, SketchConstraint, SketchEntity};
+use modeling_module::free_curve::Chain;
+use modeling_module::operation::sketch::{Point2D, Sketch, SketchConstraint, SketchEntity};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::ModelingModule;
 use part_workspace::{Message, PartWorkspace};
@@ -85,16 +86,19 @@ fn line_of(part: &WorkspaceHarness, start: &str) -> String {
 
 /// A point of the wave's curve between its second and third point.
 fn on_curve(part: &WorkspaceHarness) -> (f64, f64) {
+    let at = chain(part).at(1.5);
+    (at.x, at.y)
+}
+
+/// The curve of the first spline.
+fn chain(part: &WorkspaceHarness) -> Chain {
     let sketch = sketch(part);
     let (_, entity) = sketch
         .entities
         .iter()
         .find(|(_, e)| matches!(e, SketchEntity::Spline { .. }))
         .expect("the spline is drawn");
-    let at = modeling_module::free_curve::Chain::of(&sketch, entity)
-        .expect("it draws")
-        .at(1.5);
-    (at.x, at.y)
+    Chain::of(&sketch, entity).expect("it draws")
 }
 
 #[test]
@@ -267,10 +271,84 @@ fn tangent_joins_a_spline_smoothly_to_a_line() {
 }
 
 #[test]
+fn trim_cuts_a_spline_at_the_line_across_it_in_one_undo_step() {
+    let mut part = start();
+    spline(&mut part, &WAVE);
+    enter(&mut part);
+    let before = chain(&part);
+    let at = before.at(1.5);
+    part.msg("tool:line");
+    click(&mut part, (at.x - 4.0, at.y - 9.0));
+    click(&mut part, (at.x + 4.0, at.y + 9.0));
+    let whole = sketch(&part);
+    part.msg("tool:trim");
+    let far = before.at(2.6);
+    click(&mut part, (far.x, far.y));
+    let after = chain(&part);
+    assert!(
+        after.at(after.end()).distance(at) < 6.0,
+        "it ends at the line"
+    );
+    for i in 0..=100 {
+        let p = after.at(after.end() * f64::from(i) / 100.0);
+        assert!(before.nearest(p).1 < 1e-9, "the kept part stays");
+    }
+    assert!(sketch(&part)
+        .constraints
+        .iter()
+        .any(|(_, c)| matches!(c, SketchConstraint::PointOnEntity { .. })));
+    part.msg("undo");
+    assert_eq!(sketch(&part), whole);
+}
+
+#[test]
+fn extend_runs_a_spline_straight_on_to_the_next_curve() {
+    let mut part = start();
+    spline(&mut part, &WAVE);
+    enter(&mut part);
+    let before = chain(&part);
+    let (end, way) = (before.at(before.end()), before.direction(before.end()));
+    let long = way.distance(Point2D::default());
+    let (x, y) = (way.x / long, way.y / long);
+    let hit = (end.x + 12.0 * x, end.y + 12.0 * y);
+    part.msg("tool:line");
+    click(&mut part, (hit.0 - 8.0 * y, hit.1 + 8.0 * x));
+    click(&mut part, (hit.0 + 8.0 * y, hit.1 - 8.0 * x));
+    part.msg("tool:extend");
+    let near = before.at(before.end() - 0.2);
+    click(&mut part, (near.x, near.y));
+    let after = chain(&part);
+    let reached = after.at(after.end());
+    assert!(
+        reached.distance(Point2D::new(hit.0, hit.1)) < 1e-2,
+        "{reached:?}"
+    );
+    for i in 0..=100 {
+        let p = before.at(before.end() * f64::from(i) / 100.0);
+        assert!(after.nearest(p).1 < 1e-9, "the part before stays");
+    }
+}
+
+#[test]
+fn a_dragged_point_snaps_onto_a_spline_and_stays_there() {
+    let mut part = start();
+    spline(&mut part, &WAVE);
+    enter(&mut part);
+    let at = chain(&part).at(1.5);
+    part.msg("tool:line");
+    click(&mut part, (at.x + 1.0, at.y + 25.0));
+    click(&mut part, (at.x, at.y));
+    part.msg("tool:select");
+    let after = sketch(&part);
+    let id = after.entities[0].0;
+    assert!(after.constraints.iter().any(
+        |(_, c)| matches!(c, SketchConstraint::PointOnEntity { entity, .. } if *entity == id)
+    ));
+}
+
+#[test]
 fn tools_that_take_no_spline_say_so_at_the_bottom() {
     for (tool, says) in [
-        ("tool:trim", "Trim can't cut a spline yet."),
-        ("tool:extend", "Extend can't lengthen a spline yet."),
         (
             "spattern:offset",
             "Offset takes lines, arcs and circles. Spline 1",
@@ -288,4 +366,23 @@ fn tools_that_take_no_spline_say_so_at_the_bottom() {
         assert!(notice.starts_with(says), "{tool}: {notice}");
         assert_eq!(splines(&part), [(4, false)], "{tool}");
     }
+}
+
+#[test]
+fn a_point_picked_with_a_spline_is_held_on_it_from_the_bar() {
+    let mut part = start();
+    spline(&mut part, &WAVE);
+    enter(&mut part);
+    part.msg("tool:point");
+    let off = (60.0, 30.0);
+    click(&mut part, off);
+    part.msg("tool:select");
+    click(&mut part, off);
+    let on = on_curve(&part);
+    click(&mut part, on);
+    press_tile(&mut part, "Coincident");
+    let held = sketch(&part);
+    let point = held.points.last().expect("the point is stored").1.pos;
+    assert!(point.distance(Point2D::new(off.0, off.1)) > 1.0);
+    assert_eq!(held.constraints.len(), 1);
 }

@@ -364,7 +364,7 @@ fn crossing(sketch: &Sketch, oval: Oval, cursor: Cursor) -> Option<(Uuid, Point2
     sketch
         .entities
         .iter()
-        .filter(|(id, _)| !sketch.bends_freely(*id))
+        .filter(|(id, _)| sketch.text(*id).is_none())
         .flat_map(|(id, entity)| {
             oval_crossings(sketch, whole(oval), entity)
                 .into_iter()

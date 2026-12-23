@@ -315,7 +315,7 @@ fn trimming_and_extending_a_source_line_keeps_its_copy_side() {
     add_line(&mut sketch, 13, 5, 6);
     offset(&mut sketch, vec![id(11)], 2.0);
     trim(&mut sketch, 11, 8.0, 0.0);
-    let changes = extend_changes(&sketch, id(11), id(1));
+    let changes = extend_changes(&sketch, id(11), id(1), Uuid::new_v4);
     edit(&mut sketch, changes);
     let Some(SketchEntity::Line { start, end }) = sketch.entity(copy_id(id(OFFSET), id(11), 1))
     else {

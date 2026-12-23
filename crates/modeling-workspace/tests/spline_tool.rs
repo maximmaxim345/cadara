@@ -188,7 +188,7 @@ fn an_undone_click_goes_on_from_the_point_before() {
 }
 
 #[test]
-fn the_curve_is_picked_where_it_runs_and_takes_no_point() {
+fn the_curve_is_picked_where_it_runs_and_holds_a_point() {
     let sketch = wave();
     let (id, ..) = spline(&sketch);
     let chain = modeling_module::free_curve::Chain::of_spline(&sketch, id).expect("it draws");
@@ -198,12 +198,11 @@ fn the_curve_is_picked_where_it_runs_and_takes_no_point() {
     };
     assert_eq!(hit, id);
     assert!(at.distance(on) < 1e-6);
-    // A line ending there stays loose.
+    // A line ending there is held on it.
     let lined = draw_on(sketch, &[(SketchTool::Line, &[(20.0, 40.0), (on.x, on.y)])]);
-    assert!(lined
-        .constraints
-        .iter()
-        .all(|(_, c)| !c.refs().contains(&id)));
+    assert!(lined.constraints.iter().any(
+        |(_, c)| matches!(c, SketchConstraint::PointOnEntity { entity, .. } if *entity == id)
+    ));
 }
 
 #[test]
@@ -578,15 +577,9 @@ fn a_spline_goes_tangent_to_a_curve_at_a_shared_end() {
 
 #[test]
 fn tools_that_take_no_spline_say_why() {
-    let sketch = draw_on(wave(), &[(SketchTool::Line, &[(50.0, 40.0), (60.0, 45.0)])]);
+    let sketch = wave();
     let (id, ..) = spline(&sketch);
     let pick = SketchPick::Entity(id);
-    let line = sketch
-        .entities
-        .iter()
-        .find(|(_, e)| matches!(e, SketchEntity::Line { .. }))
-        .map(|(id, _)| SketchPick::Entity(*id))
-        .expect("the line is drawn");
     let says = |kind, picks: &[SketchPick]| match evaluate(kind, &sketch, picks) {
         Fit::Invalid(reason) => reason,
         fit => panic!("{kind:?} takes it: {fit:?}"),
@@ -595,24 +588,57 @@ fn tools_that_take_no_spline_say_why() {
         says(ConstraintKind::Dimension, &[pick]),
         "A spline has no single size. Dimension its points."
     );
+    let own = sketch.spline_points(id).expect("it is a spline")[1].point;
     assert_eq!(
-        says(
-            ConstraintKind::Coincident,
-            &[SketchPick::Point(ORIGIN), pick]
-        ),
-        "A point can't stay on a spline yet. Use one of the spline's own points."
+        says(ConstraintKind::Coincident, &[SketchPick::Point(own), pick]),
+        "This point already shapes the spline"
     );
     assert_eq!(
         says(ConstraintKind::Parallel, &[pick]),
         "Parallel needs two lines"
     );
-    assert!(says(ConstraintKind::Tangent, &[pick, line]).contains("shares one of its ends"));
+    assert_eq!(
+        says(ConstraintKind::Coincident, &[pick, pick]),
+        "Coincident needs two points, a point and a curve, or two circles, arcs or ellipses"
+    );
+}
 
+#[test]
+fn a_spline_takes_a_point_on_it_and_a_tangent_anywhere() {
+    let sketch = draw_on(wave(), &[(SketchTool::Line, &[(50.0, 40.0), (60.0, 45.0)])]);
+    let (id, ..) = spline(&sketch);
+    let pick = SketchPick::Entity(id);
+    let (line, _) = *sketch
+        .entities
+        .iter()
+        .find(|(_, e)| matches!(e, SketchEntity::Line { .. }))
+        .expect("the line is drawn");
+    assert_eq!(
+        evaluate(
+            ConstraintKind::Coincident,
+            &sketch,
+            &[pick, SketchPick::Point(ORIGIN)]
+        ),
+        Fit::Complete(vec![SketchConstraint::PointOnEntity {
+            point: ORIGIN,
+            entity: id
+        }])
+    );
+    assert_eq!(
+        evaluate(
+            ConstraintKind::Tangent,
+            &sketch,
+            &[pick, SketchPick::Entity(line)]
+        ),
+        Fit::Complete(vec![SketchConstraint::Tangent {
+            a: line,
+            b: id,
+            internal: false
+        }])
+    );
     let chain = modeling_module::free_curve::Chain::of_spline(&sketch, id).expect("it draws");
     let on = cursor(chain.at(1.5));
-    assert!(edit_refusal(SketchTool::Trim, &sketch, on)
-        .is_some_and(|text| text.starts_with("Trim can't cut a spline yet.")));
-    assert!(edit_refusal(SketchTool::Extend, &sketch, on).is_some());
-    let away = cursor(Point2D::new(55.0, 42.5));
-    assert_eq!(edit_refusal(SketchTool::Trim, &sketch, away), None);
+    for tool in [SketchTool::Trim, SketchTool::Extend] {
+        assert_eq!(edit_refusal(tool, &sketch, on), None);
+    }
 }

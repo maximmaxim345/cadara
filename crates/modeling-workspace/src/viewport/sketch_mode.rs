@@ -455,13 +455,15 @@ pub fn edit_snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64) -> Snap {
         .filter(|(_, e)| match e {
             SketchEntity::Line { start: anchor, .. }
             | SketchEntity::Arc { center: anchor, .. }
-            | SketchEntity::Circle { center: anchor, .. } => !is_fixed(sketch, *anchor),
-            SketchEntity::Ellipse { .. }
-            | SketchEntity::EllipticalArc { .. }
-            | SketchEntity::Spline { .. }
-            | SketchEntity::Curve(_)
-            | SketchEntity::Text(_)
-            | SketchEntity::Projected { .. } => false,
+            | SketchEntity::Circle { center: anchor, .. }
+            | SketchEntity::Ellipse { center: anchor, .. }
+            | SketchEntity::EllipticalArc { center: anchor, .. } => !is_fixed(sketch, *anchor),
+            SketchEntity::Spline { through, .. } => {
+                through.iter().any(|p| !is_fixed(sketch, p.point))
+            }
+            SketchEntity::Curve(_) | SketchEntity::Text(_) | SketchEntity::Projected { .. } => {
+                false
+            }
         })
         .filter_map(|(id, e)| {
             let p = closest_on_entity(sketch, e, cursor)?;
@@ -476,28 +478,14 @@ pub fn edit_snap(sketch: &Sketch, cursor: Point2D, px_per_world: f64) -> Snap {
 pub(super) const LETTERS_MOVE: &str =
     "The letters of a text move with the line below them. Work on that line instead.";
 
-/// Why Trim and Extend leave the spline, ellipse or text alone that lies nearest under `cursor`, `None` over every other curve.
+/// Why Trim and Extend leave the text alone that lies nearest under `cursor`, `None` over every other curve.
 #[must_use]
 pub fn edit_refusal(tool: SketchTool, sketch: &Sketch, cursor: Cursor) -> Option<&'static str> {
     let Snap::OnEntity(id, _) = curve_snap(sketch, cursor.pos, cursor.px_per_world) else {
         return None;
     };
-    if sketch.text(id).is_some() {
-        return matches!(tool, SketchTool::Trim | SketchTool::Extend).then_some(LETTERS_MOVE);
-    }
-    if sketch.entity(id).is_some_and(|e| e.oval().is_some()) {
-        return match tool {
-            SketchTool::Trim => Some("Trim can't cut an ellipse yet. Its regions still work: finish the sketch and pick only the area you need."),
-            SketchTool::Extend => Some("Extend can't lengthen an elliptical arc yet. Drag its end instead."),
-            _ => None,
-        };
-    }
-    sketch.spline_points(id)?;
-    match tool {
-        SketchTool::Trim => Some("Trim can't cut a spline yet. Its regions still work: finish the sketch and pick only the area you need."),
-        SketchTool::Extend => Some("Extend can't lengthen a spline yet. Drag its last point instead."),
-        _ => None,
-    }
+    let cuts = matches!(tool, SketchTool::Trim | SketchTool::Extend);
+    (cuts && sketch.text(id).is_some()).then_some(LETTERS_MOVE)
 }
 
 /// Changes adding a point to spline `id` at `at`, else in the middle of its longest piece. `None` for other curves and copies.
@@ -1603,11 +1591,23 @@ pub fn edit_preview(
         }
         SketchTool::Extend => extension(snap, sketch)
             .and_then(|(endpoint, changes)| {
-                let [SketchChange::MovePoint { pos: to, .. }] = changes.as_slice() else {
-                    return None;
+                let to = match changes.first()? {
+                    SketchChange::MovePoint { pos, .. } => pos,
+                    SketchChange::AddPoint { point, .. } => &point.pos,
+                    _ => return None,
                 };
                 let from = point_pos(sketch, endpoint, &[])?;
                 let added = match sketch.entity(entity)? {
+                    arc @ SketchEntity::EllipticalArc { end, .. } => {
+                        let oval = OvalPart::of(sketch, &arc)?.oval;
+                        let (start, stop) = if end == endpoint {
+                            (oval.toward(from), oval.toward(*to))
+                        } else {
+                            (oval.toward(*to), oval.toward(from))
+                        };
+                        let sweep = (stop - start).rem_euclid(TAU);
+                        OvalPart { oval, start, sweep }.points(128)
+                    }
                     SketchEntity::Arc { center, end, .. } => {
                         let c = point_pos(sketch, center, &[])?;
                         let angle = |p: Point2D| (p.y - c.y).atan2(p.x - c.x);
@@ -1646,7 +1646,7 @@ fn trim_click(snap: &Snap, sketch: &Sketch, out: &mut ToolOutput) {
     }
 }
 
-/// Extends the end of the line or arc under the click nearest to it, up to the first curve it would hit.
+/// Extends the end of the curve under the click nearest to it, up to the first curve it would hit.
 fn extend_click(snap: &Snap, sketch: &Sketch, out: &mut ToolOutput) {
     if let Some((_, changes)) = extension(snap, sketch) {
         out.changes.extend(changes);
@@ -1654,23 +1654,23 @@ fn extend_click(snap: &Snap, sketch: &Sketch, out: &mut ToolOutput) {
     }
 }
 
-/// The end of the line or arc at `snap` an Extend click moves, and the changes moving it.
+/// The end of the curve at `snap` an Extend click takes further, and the changes doing so.
 fn extension(snap: &Snap, sketch: &Sketch) -> Option<(Uuid, Vec<SketchChange>)> {
     let Snap::OnEntity(entity, at) = *snap else {
         return None;
     };
-    let (SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. }) =
-        sketch.entity(entity)?
-    else {
-        return None;
-    };
-    let endpoint = [start, end]
+    let endpoint = sketch
+        .end_points(entity)?
         .into_iter()
         .filter_map(|p| Some((p, dist2d(point_pos(sketch, p, &[])?, at))))
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(p, _)| p)?;
-    let changes =
-        modeling_module::operation::sketch_edit::extend_changes(sketch, entity, endpoint)?;
+    let changes = modeling_module::operation::sketch_edit::extend_changes(
+        sketch,
+        entity,
+        endpoint,
+        Uuid::new_v4,
+    )?;
     Some((endpoint, changes))
 }
 

@@ -592,7 +592,7 @@ impl Chain {
     }
 
     /// The piece `param` lies on and its place there.
-    fn locate(&self, param: f64) -> (usize, f64) {
+    pub(crate) fn locate(&self, param: f64) -> (usize, f64) {
         let end = self.end();
         let param = if self.closed && param >= end {
             param - end
@@ -626,6 +626,11 @@ impl Chain {
         let (index, _) = self.locate(param);
         let next = (index + 1) % self.starts.len();
         (self.starts[index], self.starts[next])
+    }
+
+    /// The place in the list of the point the curve reaches at the whole parameter `joint`.
+    pub(crate) fn joint(&self, joint: usize) -> usize {
+        self.starts[joint % self.starts.len()]
     }
 
     /// The two parts of the piece `param` lies on, up to it and from it on, `None` where a point of the curve is.

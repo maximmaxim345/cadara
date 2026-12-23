@@ -196,13 +196,25 @@ fn a_line_becomes_tangent_to_an_ellipse() {
 }
 
 #[test]
+fn trim_makes_an_elliptical_arc_of_an_ellipse() {
+    let mut part = draw("ellipse", &LEVEL);
+    let whole = ovals(&part)[0];
+    part.msg("tool:line");
+    let c = whole.oval.center;
+    click(&mut part, (c.x - 40.0, c.y + 3.0));
+    click(&mut part, (c.x + 40.0, c.y + 4.0));
+    part.msg("tool:trim");
+    let top = whole.at(std::f64::consts::FRAC_PI_2);
+    click(&mut part, (top.x, top.y));
+    let after = ovals(&part);
+    assert_eq!(after.len(), 1);
+    assert_eq!(after[0].oval, whole.oval, "the rest stays where it was");
+    assert!(after[0].sweep < std::f64::consts::TAU - 1.0);
+}
+
+#[test]
 fn tools_that_take_no_ellipse_say_so_at_the_bottom() {
     for (tool, says) in [
-        ("tool:trim", "Trim can't cut an ellipse yet."),
-        (
-            "tool:extend",
-            "Extend can't lengthen an elliptical arc yet.",
-        ),
         (
             "spattern:offset",
             "Offset takes lines, arcs and circles. Ellipse 1",
