@@ -8,7 +8,7 @@ use std::pin::pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
-use view_lines::Direction;
+use view_lines::{Direction, LineKind};
 
 use assembly_module::explosion::Exploded;
 use assembly_module::session::SessionChange;
@@ -263,6 +263,44 @@ fn everything_of_a_model_shows_alike_here_and_from_a_replica() {
             assert_eq!(asked.get(), Some(own));
         }
     }
+}
+
+#[test]
+fn an_exploded_view_shows_alike_here_and_from_a_replica() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let assembly = f.assembly();
+    f.place(assembly, 1, part, 5.0);
+    f.place(assembly, 2, part, 9.0);
+    let id = uuid::Uuid::from_u128(30);
+    f.change(assembly, common::pulled_apart(id, 2, [7.0, 0.0, 0.0]));
+    let view = f.view();
+    let here = Arc::new(ModelCache::new(modules::kinds()));
+    here.built_ready(&view, assembly).unwrap();
+    let seen = |parts| ask(&here, &view, assembly, parts).get().unwrap();
+    let own = seen(ViewParts::Apart(id));
+    assert_eq!(across(&own), [5.0, 17.0]);
+    let trails = |lines: &Lines| {
+        let lines = lines.as_ref().unwrap().iter();
+        lines.filter(|line| line.kind == LineKind::Trail).count()
+    };
+    // From the middle of the part at x 9.5 to 16.5, the last half millimeter within it.
+    assert!(trails(&own) >= 1);
+    let together = seen(ViewParts::All);
+    assert_eq!((across(&together), trails(&together)), ([5.0, 10.0], 0));
+    let gone = seen(ViewParts::Apart(uuid::Uuid::from_u128(31)));
+    assert_eq!(gone, together, "one that is gone shows the parts together");
+
+    let (wire, cache) = remote();
+    cache.built_ready(&view, assembly).unwrap();
+    let asked = ask(&cache, &view, assembly, ViewParts::Apart(id));
+    let (request_id, request) = take(&wire.drawn);
+    let task = Replica::new(modules::kinds())
+        .lines(&request, f.registry())
+        .unwrap();
+    let lines = run(task, || true).unwrap();
+    cache.land_lines(request_id, &LinesTask::reply(Some(&lines)));
+    assert_eq!(asked.get(), Some(own));
 }
 
 #[test]
