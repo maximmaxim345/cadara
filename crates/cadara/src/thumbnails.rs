@@ -14,6 +14,7 @@ use modeling_module::ModelingModule;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
+use workspace_kit::documents;
 use workspace_kit::kinds::Kind;
 use workspace_kit::ui::thumbnail;
 pub use workspace_kit::ui::thumbnail::Rendered;
@@ -311,14 +312,26 @@ impl App {
         }
     }
 
-    /// Renders `data` and every data placing it.
+    /// Renders `data`, every data placing or drawing it and the parts modeled inside it that read
+    /// its parameters, with what draws them.
     pub(crate) fn refresh_with_users(&mut self, path: &std::path::Path, data: project::DataId) {
-        let users: Vec<project::DataId> = self
-            .project_view_of(path)
-            .map_or_default(|view| view.users(data).into_iter().collect());
+        let Some(view) = self.project_view_of(path) else {
+            return;
+        };
+        let mut outdated = view.users(data);
+        if let Some(assembly) = view.open_data_by_id::<AssemblyModule>(data) {
+            let assembly = assembly.persistent;
+            for parameter in assembly.parameters().iter() {
+                for part in documents::reading_parts(view, assembly, &parameter.name) {
+                    outdated.insert(part);
+                    outdated.extend(view.users(part));
+                }
+            }
+        }
+        outdated.remove(&data);
         self.refresh_thumbnail(path, data);
-        for user in users {
-            self.refresh_thumbnail(path, user);
+        for data in outdated {
+            self.refresh_thumbnail(path, data);
         }
     }
 
