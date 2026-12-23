@@ -3,6 +3,7 @@
 mod dialog;
 pub mod files;
 mod job;
+mod objects;
 mod outline;
 mod picture;
 mod print;
@@ -414,7 +415,9 @@ fn bytes(product: &Product, choices: Choices, progress: &Progress) -> Result<Vec
             let parts = named_meshes(product, triangles, progress)?;
             mesh_export::stl(&parts.into_iter().map(|(_, t)| t).collect::<Vec<_>>())
         }
-        Format::ThreeMf => mesh_export::three_mf(&named_meshes(product, triangles, progress)?),
+        Format::ThreeMf => {
+            mesh_export::three_mf(&objects::of(product, choices.refinement, progress)?)
+        }
         Format::Obj => mesh_export::obj(&named_meshes(product, shaded, progress)?),
         Format::Dxf => return Err(ExportError::NoOutline),
     })

@@ -2,7 +2,7 @@
 
 mod common;
 
-use model_io::mesh_export::{obj, stl, three_mf, Refinement, ShadedTriangles, Triangles};
+use model_io::mesh_export::{self, obj, stl, three_mf, Refinement, ShadedTriangles, Triangles};
 use std::collections::HashMap;
 
 #[test]
@@ -86,7 +86,7 @@ fn triangles_too_small_for_f32_are_dropped() {
 }
 
 /// Two parts whose names need escaping in XML, the second placed by a turn and a shift, with one degenerate triangle.
-fn two_parts() -> Vec<(String, Triangles)> {
+fn two_parts() -> [(String, Triangles); 3] {
     let wedge = Triangles {
         vertices: vec![
             [0.0, 0.0, 0.0],
@@ -105,7 +105,7 @@ fn two_parts() -> Vec<(String, Triangles)> {
         [1.0, 0.0, 0.0, -0.5],
         [0.0, 0.0, 1.0, 1.0 / 3.0],
     ];
-    vec![
+    [
         ("Wedge <A> & \"B\"".into(), wedge.clone()),
         ("Sliver".into(), sliver),
         ("Wedge turned".into(), wedge.placed(&turned)),
@@ -133,7 +133,11 @@ fn stl_bytes_stay_as_recorded() {
 
 #[test]
 fn three_mf_bytes_stay_as_recorded() {
-    let bytes = three_mf(&two_parts());
+    let objects = two_parts().map(|body| mesh_export::Object {
+        name: body.0.clone(),
+        bodies: vec![body],
+    });
+    let bytes = three_mf(&objects);
     assert!(bytes == recorded("two-parts.3mf", &bytes));
 }
 

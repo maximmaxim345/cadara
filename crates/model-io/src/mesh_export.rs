@@ -262,9 +262,17 @@ fn object_names<'a>(names: impl Iterator<Item = &'a str>) -> Vec<String> {
         .collect()
 }
 
-/// 3MF package with one object per part, named by its name.
+/// An object of a 3MF file: one body, or several a slicer keeps in place around each other.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Object {
+    pub name: String,
+    /// Each with its name, which the file only has of several.
+    pub bodies: Vec<(String, Triangles)>,
+}
+
+/// 3MF package of `objects`. One of several bodies has each body as a component.
 #[must_use]
-pub fn three_mf(parts: &[(String, Triangles)]) -> Vec<u8> {
+pub fn three_mf(objects: &[Object]) -> Vec<u8> {
     use std::fmt::Write as _;
     let mut model = String::from(concat!(
         r#"<?xml version="1.0" encoding="UTF-8"?>"#,
@@ -272,30 +280,33 @@ pub fn three_mf(parts: &[(String, Triangles)]) -> Vec<u8> {
         r#"<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">"#,
         "\n<resources>\n",
     ));
-    for (id, (name, part)) in (1..).zip(parts) {
-        let name = name
-            .replace('&', "&amp;")
-            .replace('<', "&lt;")
-            .replace('>', "&gt;")
-            .replace('"', "&quot;");
-        let _ = writeln!(
-            model,
-            r#"<object id="{id}" name="{name}" type="model"><mesh><vertices>"#
-        );
-        for [x, y, z] in &part.vertices {
-            let _ = writeln!(model, r#"<vertex x="{x}" y="{y}" z="{z}"/>"#);
+    let mut items = String::new();
+    let mut id = 0;
+    for object in objects {
+        if let [(_, body)] = object.bodies.as_slice() {
+            id += 1;
+            add_mesh(&mut model, id, &object.name, body);
+        } else {
+            let first = id + 1;
+            for (name, body) in &object.bodies {
+                id += 1;
+                add_mesh(&mut model, id, name, body);
+            }
+            let bodies = first..=id;
+            id += 1;
+            let name = escaped(&object.name);
+            let _ = write!(
+                model,
+                r#"<object id="{id}" name="{name}" type="model"><components>"#
+            );
+            for body in bodies {
+                let _ = write!(model, r#"<component objectid="{body}"/>"#);
+            }
+            model.push_str("</components></object>\n");
         }
-        model.push_str("</vertices><triangles>\n");
-        for [a, b, c] in &part.triangles {
-            let _ = writeln!(model, r#"<triangle v1="{a}" v2="{b}" v3="{c}"/>"#);
-        }
-        model.push_str("</triangles></mesh></object>\n");
+        let _ = writeln!(items, r#"<item objectid="{id}"/>"#);
     }
-    model.push_str("</resources>\n<build>\n");
-    for id in 1..=parts.len() {
-        let _ = writeln!(model, r#"<item objectid="{id}"/>"#);
-    }
-    model.push_str("</build>\n</model>\n");
+    let _ = write!(model, "</resources>\n<build>\n{items}</build>\n</model>\n");
     zip(&[
         (
             "[Content_Types].xml",
@@ -320,6 +331,31 @@ pub fn three_mf(parts: &[(String, Triangles)]) -> Vec<u8> {
         ),
         ("3D/3dmodel.model", model.as_bytes()),
     ])
+}
+
+/// Adds the object `id` of one body to the resources of `model`.
+fn add_mesh(model: &mut String, id: u32, name: &str, body: &Triangles) {
+    use std::fmt::Write as _;
+    let name = escaped(name);
+    let _ = writeln!(
+        model,
+        r#"<object id="{id}" name="{name}" type="model"><mesh><vertices>"#
+    );
+    for [x, y, z] in &body.vertices {
+        let _ = writeln!(model, r#"<vertex x="{x}" y="{y}" z="{z}"/>"#);
+    }
+    model.push_str("</vertices><triangles>\n");
+    for [a, b, c] in &body.triangles {
+        let _ = writeln!(model, r#"<triangle v1="{a}" v2="{b}" v3="{c}"/>"#);
+    }
+    model.push_str("</triangles></mesh></object>\n");
+}
+
+fn escaped(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
 /// A zip archive of deflated `files`.

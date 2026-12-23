@@ -8,7 +8,7 @@ mod common;
 
 use model_cache::ModelCache;
 use model_io::measure::{measure, BodyProperties, Measurement, Quantity, Target};
-use model_io::mesh_export::{obj, stl, three_mf, Refinement, ShadedTriangles, Triangles};
+use model_io::mesh_export::{obj, stl, three_mf, Object, Refinement, ShadedTriangles, Triangles};
 use modeling_module::body::Body;
 use modeling_module::ModelingModule;
 use serde_json::{json, Value};
@@ -172,7 +172,10 @@ fn body_record(body: &Body) -> Value {
     assert_eq!(count, triangles.triangles.len(), "{name}");
     assert_eq!(stl.len(), 84 + 50 * count, "{name}");
     assert_eq!(
-        three_mf_objects(three_mf(&[(name.clone(), triangles)])),
+        three_mf_objects(three_mf(&[Object {
+            name: name.clone(),
+            bodies: vec![(name.clone(), triangles)],
+        }])),
         [(name.clone(), count)]
     );
 
