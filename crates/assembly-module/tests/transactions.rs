@@ -1,5 +1,7 @@
-use assembly_module::assembly::{Assembly, AssemblyTransaction};
+use assembly_module::assembly::{Assembly, AssemblyTransaction, InstanceChange};
 use assembly_module::joint::{Joint, Snap};
+use assembly_module::number::{Number, Numbered};
+use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::snap::SnapGeometry;
 use module::DataSection;
@@ -45,4 +47,24 @@ fn removing_an_instance_removes_the_joints_on_it() {
     assembly.apply(AssemblyTransaction::RemoveInstance(Uuid::from_u128(2)));
     let joints: Vec<Uuid> = assembly.joints().iter().map(|j| j.id).collect();
     assert_eq!(joints, [Uuid::from_u128(11)]);
+}
+
+/// Another device may name a fourth axis.
+#[test]
+fn a_value_for_an_axis_there_is_not_moves_nothing() {
+    for text in ["5", "w"] {
+        for number in [Number::Position(3), Number::Rotation(usize::MAX)] {
+            let mut assembly = assembly_of(data_id(), &[(1, 7.0, true)]);
+            let expression = Expression::new(text, Units::default());
+            assembly.apply(AssemblyTransaction::SetParameter(Parameter::new("w", "5")));
+            assembly.apply(AssemblyTransaction::EditInstance {
+                id: Uuid::from_u128(1),
+                change: InstanceChange::SetExpression(number, Some(expression)),
+            });
+            let placed = &assembly.instances()[0];
+            assert_eq!(placed.value(number), None);
+            assert_eq!(placed.placement.translation, [7.0, 0.0, 0.0]);
+            assert_eq!(placed.placement.rotation_deg, [0.0; 3]);
+        }
+    }
 }

@@ -171,17 +171,20 @@ pub trait Numbered: Clone {
 impl Numbered for Instance {
     fn value(&self, number: Number) -> Option<f64> {
         match number {
-            Number::Position(i) => Some(self.placement.translation[i]),
-            Number::Rotation(i) => Some(self.placement.rotation_deg[i]),
+            Number::Position(i) => self.placement.translation.get(i).copied(),
+            Number::Rotation(i) => self.placement.rotation_deg.get(i).copied(),
             Number::Offset | Number::Angle => None,
         }
     }
 
     fn set_value(&mut self, number: Number, value: f64) {
-        match number {
-            Number::Position(i) => self.placement.translation[i] = value,
-            Number::Rotation(i) => self.placement.rotation_deg[i] = value,
-            Number::Offset | Number::Angle => {}
+        let place = match number {
+            Number::Position(i) => self.placement.translation.get_mut(i),
+            Number::Rotation(i) => self.placement.rotation_deg.get_mut(i),
+            Number::Offset | Number::Angle => None,
+        };
+        if let Some(place) = place {
+            *place = value;
         }
     }
 
