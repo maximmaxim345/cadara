@@ -29,6 +29,7 @@ mod drill;
 mod edge_feature;
 mod extrude;
 mod hole;
+mod moved_faces;
 mod offset_face;
 mod overlaps;
 pub use drill::edge_line;
