@@ -643,3 +643,154 @@ fn a_lost_region_offers_remove_and_no_pick_again() {
     part.msg("accept");
     assert_eq!(complaints(&part), [""; 0]);
 }
+
+/// Sketches the lines through `through` on `plane`.
+fn add_lines(part: &mut WorkspaceHarness, plane: &str, through: &[At]) {
+    part.msg("add:sketch");
+    part.msg(plane);
+    draw(part, through.iter().copied());
+    part.msg("finish");
+}
+
+/// Deletes the curve at `at` in the sketch `step` and draws lines through `through` instead.
+fn redraw(part: &mut WorkspaceHarness, step: usize, at: At, through: &[At]) {
+    part.msg(&format!("edit:{step}"));
+    part.click_sketch(at.0, at.1);
+    part.ui_key("Delete");
+    draw(part, through.iter().copied());
+    part.msg("finish");
+    part.msg("view:iso");
+    part.msg("fit");
+}
+
+#[test]
+fn a_new_guide_rail_curve_takes_the_place_of_a_lost_one() {
+    let mut part = WorkspaceHarness::part();
+    add_lines(&mut part, "plane:xy", &[(0.0, 0.0), (60.0, 0.0)]);
+    let rail = [(0.0, 15.0), (30.0, 15.0), (60.0, 15.0)];
+    add_lines(&mut part, "plane:xy", &rail);
+    part.msg("add:sketch");
+    part.msg("plane:yz");
+    part.msg("tool:rect");
+    part.click_sketch(-5.0, -5.0);
+    part.click_sketch(5.0, 5.0);
+    part.msg("finish");
+    part.msg("view:iso");
+    part.msg("fit");
+    part.msg("add:sweep");
+    part.msg("chain");
+    part.msg("field:path");
+    part.click_world([20.0, 0.0, 0.0]);
+    part.msg("sweeptype:guide");
+    part.click_world([15.0, 15.0, 0.0]);
+    part.click_world([45.0, 15.0, 0.0]);
+    part.msg("accept");
+    let curves = |part: &WorkspaceHarness| match last(part) {
+        ModelingOperation::Sweep(s) => s.guide.expect("the sweep has a guide rail").rail.curves,
+        other => panic!("a sweep, not {other:?}"),
+    };
+    let before = curves(&part);
+    assert_eq!((before.len(), complaints(&part)), (2, vec![]));
+    redraw(&mut part, 1, (48.0, 15.0), &rail[1..]);
+    assert_eq!(complaints(&part).len(), 1);
+    edit_last(&mut part);
+    part.msg("removelost:guide");
+    assert_eq!(curves(&part), before[..1]);
+    part.msg("undo");
+    assert_eq!(curves(&part), before);
+    part.msg("pickagain:guide");
+    part.click_world([45.0, 15.0, 0.0]);
+    let now = curves(&part);
+    assert_eq!((now.len(), now[0]), (2, before[0]));
+    assert_ne!(now[1], before[1]);
+    part.msg("accept");
+    assert_eq!(complaints(&part), [""; 0]);
+}
+
+#[test]
+fn a_new_centerline_curve_replaces_the_chain_with_the_lost_one() {
+    let mut part = WorkspaceHarness::part();
+    let square = |part: &mut WorkspaceHarness, half: f64| {
+        part.msg("tool:rect");
+        part.click_sketch(-half, -half);
+        part.click_sketch(half, half);
+        part.msg("finish");
+    };
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    square(&mut part, 20.0);
+    part.msg("add:datum");
+    part.msg("plane:xy");
+    part.msg("value:20");
+    part.msg("accept");
+    part.msg("row:1");
+    part.msg("add:sketch");
+    square(&mut part, 10.0);
+    let line = [(0.0, 0.0), (0.0, 10.0), (0.0, 20.0)];
+    add_lines(&mut part, "plane:xz", &line);
+    part.msg("view:iso");
+    part.msg("fit");
+    part.msg("add:loft");
+    part.click_world([-17.0, -17.0, 0.0]);
+    part.click_world([8.0, 8.0, 20.0]);
+    part.msg("field:centerline");
+    part.click_world([0.0, 0.0, 5.0]);
+    part.msg("accept");
+    let curves = |part: &WorkspaceHarness| match last(part) {
+        ModelingOperation::Loft(l) => l.centerline.curves,
+        other => panic!("a loft, not {other:?}"),
+    };
+    let before = curves(&part);
+    assert_eq!((before.len(), complaints(&part)), (2, vec![]));
+    redraw(&mut part, 3, (0.0, 17.0), &line[1..]);
+    assert_eq!(complaints(&part).len(), 1);
+    edit_last(&mut part);
+    part.msg("removelost:centerline");
+    assert_eq!(curves(&part), before[..1]);
+    part.msg("undo");
+    assert_eq!(curves(&part), before);
+    part.msg("pickagain:centerline");
+    part.click_world([0.0, 0.0, 16.0]);
+    let now = curves(&part);
+    assert_eq!(now.len(), 2, "the whole chain");
+    assert!(now.contains(&before[0]) && !now.contains(&before[1]));
+    part.msg("accept");
+    assert_eq!(complaints(&part), [""; 0]);
+}
+
+#[test]
+fn a_new_reference_edge_of_a_hole_replaces_the_lost_one() {
+    let mut part = three_boxes();
+    let side_edge = |x: f64| [x + 10.0, 0.0, 10.0];
+    part.msg("add:hole");
+    part.click_world(top(BOXES[0]));
+    part.msg("field:references");
+    part.click_world(front_edge(BOXES[0]));
+    part.click_world(side_edge(BOXES[1]));
+    part.msg("accept");
+    let references = |part: &WorkspaceHarness| match last(part) {
+        ModelingOperation::Hole(h) => h.references,
+        other => panic!("a hole, not {other:?}"),
+    };
+    let before = references(&part);
+    assert_eq!((before.len(), complaints(&part)), (2, vec![]));
+    delete_middle(&mut part);
+    assert_eq!(complaints(&part).len(), 1);
+    edit_last(&mut part);
+    part.msg("removelost:references");
+    assert_eq!(references(&part), before[..1]);
+    assert_eq!(status(&mut part), [""; 0]);
+    part.msg("undo");
+    assert_eq!(references(&part), before);
+    part.msg("pickagain:references");
+    part.click_world(side_edge(BOXES[2]));
+    let now = references(&part);
+    assert_eq!(now.len(), 2);
+    assert_eq!(
+        now[0], before[0],
+        "the edge that is left keeps its distance"
+    );
+    assert_ne!(now[1].edge, before[1].edge);
+    part.msg("accept");
+    assert_eq!(complaints(&part), [""; 0]);
+}
