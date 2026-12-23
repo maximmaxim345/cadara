@@ -318,11 +318,12 @@ impl BoxDrag {
             state.view.selected_parts.clear();
         }
         for pick in picks.picks {
+            let model = state.view.picks_model.as_ref();
             if !state
                 .view
                 .selected
                 .iter()
-                .any(|p| state.pick_is(p, &pick.name, &pick.fingerprint))
+                .any(|p| p.stands_for(&pick.name, &pick.fingerprint, model))
             {
                 state.view.last_pick = Some(pick.name.clone());
                 state.view.selected.insert(pick);

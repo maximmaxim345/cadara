@@ -157,8 +157,9 @@ fn a_pick_on_a_split_face_shows_on_its_own_piece() {
     assert_eq!(left, right);
 
     let state = state_on(built, pick(left, *left_print));
-    assert!(state.is_selected(left, left_print));
-    assert!(!state.is_selected(right, right_print));
+    let model = state.view.model.as_ref();
+    assert!(state.is_selected(left, left_print, model));
+    assert!(!state.is_selected(right, right_print, model));
 }
 
 /// A reference to one subshape of a twin case, taken after `step` by the
@@ -201,14 +202,7 @@ fn every_pick_taken_before_twins_shows_on_its_own_subshape() {
                     Some((at(&sub), name.clone(), fingerprint))
                 })
                 .collect();
-            let state = ModelingViewportState {
-                view: modeling_workspace::viewport::state::ViewState {
-                    model: Some(SharedModel(Arc::new(built), true)),
-                    ..Default::default()
-                }
-                .into(),
-                ..ModelingViewportState::default()
-            };
+            let model = SharedModel(Arc::new(built), true);
             for t in taken
                 .iter()
                 .filter(|t| t.case == case && t.step == step.name)
@@ -220,7 +214,7 @@ fn every_pick_taken_before_twins_shows_on_its_own_subshape() {
                 };
                 let shown: Vec<&String> = subshapes
                     .iter()
-                    .filter(|(_, name, print)| state.pick_is(&picked, name, print))
+                    .filter(|(_, name, print)| picked.stands_for(name, print, Some(&model)))
                     .map(|(at, _, _)| at)
                     .collect();
                 if shown.len() != 1 || !twin_cases::same_place(shown[0], &t.at) {

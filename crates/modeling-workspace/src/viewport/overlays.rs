@@ -121,14 +121,12 @@ impl Highlights {
             .hovered
             .as_ref()
             .and_then(|name| state.part_click_target(name));
-        let is_selected =
-            |name: &TopoName, fingerprint: &Fingerprint| state.is_selected(name, fingerprint);
         let (selected_body, hovered_body) = (
             body_index(mesh, state.inbox.selected_body.as_ref()),
             body_index(mesh, state.inbox.hovered_body.as_ref()),
         );
         let face_selected = |face: &PickableFace| {
-            is_selected(&face.name, &face.fingerprint)
+            state.is_selected(&face.name, &face.fingerprint, mesh.model.as_ref())
                 || selected_body.is_some_and(|body| face_body(mesh, face) == Some(body))
         };
         let boxed = state.tools.box_drag.as_ref().map(|b| &b.picks);
@@ -156,18 +154,19 @@ impl Highlights {
                     )
                 });
         let edge_mesh = content.before_draft.as_ref().unwrap_or(mesh);
+        let edge_model = edge_mesh.model.as_ref();
         let edges = (edge_mesh.edges.iter().enumerate())
             .filter_map(|(index, edge)| {
                 // A whole part shows as its outline so its shading stays readable.
                 let look = if state.inbox.named.as_ref() == Some(&edge.name) {
                     EdgeLook::Hovered
-                } else if is_selected(&edge.name, &edge.fingerprint)
+                } else if state.is_selected(&edge.name, &edge.fingerprint, edge_model)
                     || in_part(&edge.name, &state.view.selected_parts)
                     || edge
                         .adjacency
                         .iter()
                         .any(|face| state.inbox.picked_body_faces.contains(face))
-                    || state.holds(&edge.name, &edge.fingerprint)
+                    || state.holds(&edge.name, &edge.fingerprint, edge_model)
                 {
                     EdgeLook::Selected
                 } else if edge.name.tag == NameTag::Inserted

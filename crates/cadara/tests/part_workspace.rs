@@ -1389,6 +1389,86 @@ fn picked_fillet_edges_stay_drawn_once_the_field_is_idle() {
     }
 }
 
+/// The middles of the edges the view outlines as picked over the previewed Fillet of `part`, by x.
+fn outlined_over_the_preview(part: &WorkspaceHarness) -> Vec<f64> {
+    use model_mesh::mesh_cache::SharedModel;
+    use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction};
+    use modeling_workspace::viewport::overlays::{EdgeLook, Highlights, OverlayContent};
+    use modeling_workspace::viewport::scene_nodes::{rich_mesh, RichMesh};
+    use module::DataSection;
+    let view = part.view();
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    let mesh = |built: BuiltModel| {
+        let model = SharedModel(std::sync::Arc::new(built), true);
+        std::sync::Arc::new(RichMesh {
+            model: Some(model.clone()),
+            ..rich_mesh(&model.0)
+        })
+    };
+    let before = mesh(data.persistent.build());
+    let Draft { item, .. } = draft(part).expect("a Fillet dialog");
+    let mut previewed = data.persistent.clone();
+    previewed.apply(ModelingTransaction::Create(Create {
+        id: item.id,
+        before: None,
+        name: item.name,
+        operation: item.operation,
+        part_number: None,
+    }));
+    let content = OverlayContent {
+        state: (*part.view_state()).clone(),
+        mesh: mesh(previewed.build()),
+        before_draft: Some(std::sync::Arc::clone(&before)),
+        sketch: std::sync::Arc::default(),
+        images: Default::default(),
+    };
+    let mut middles: Vec<f64> = Highlights::of(&content)
+        .edges
+        .into_iter()
+        .filter(|(_, look)| *look == EdgeLook::Selected)
+        .map(|(index, _)| before.edges[index].fingerprint.centroid[0].round())
+        .collect();
+    middles.sort_by(f64::total_cmp);
+    middles
+}
+
+/// The rounded piece is gone from the previewed model, which holds only the other piece of its name.
+#[test]
+fn a_rounded_piece_of_a_split_edge_leaves_the_other_piece_unpicked() {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:rect");
+    part.click_sketch(-30.0, -10.0);
+    part.click_sketch(30.0, 10.0);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("value:10");
+    part.msg("accept");
+    // A slot across the box leaves two pieces of its front top edge.
+    part.msg("add:sketch");
+    part.msg("plane:xz");
+    part.msg("tool:rect");
+    part.click_sketch(-5.0, 6.0);
+    part.click_sketch(5.0, 14.0);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("extent:symmetric");
+    part.msg("emode:subtract");
+    part.msg("value:60");
+    part.msg("accept");
+
+    part.msg("add:fillet");
+    part.msg("value:2");
+    part.click_world([-20.0, -10.0, 10.0]);
+    assert_eq!(outlined_over_the_preview(&part), [-18.0]);
+
+    part.click_world([20.0, -10.0, 10.0]);
+    assert_eq!(outlined_over_the_preview(&part), [-18.0, 18.0]);
+    part.click_world([-20.0, -10.0, 10.0]);
+    assert_eq!(outlined_over_the_preview(&part), [18.0]);
+}
+
 /// The modeling transactions of the saved log of `part`, as JSON, oldest first.
 fn logged_transactions(part: &WorkspaceHarness) -> Vec<serde_json::Value> {
     let folder = std::env::temp_dir().join(format!("cadara-settled-{}", uuid::Uuid::new_v4()));

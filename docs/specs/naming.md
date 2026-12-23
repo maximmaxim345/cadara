@@ -381,7 +381,7 @@ selects both.
   before.
 - Pieces a later boolean splits a face or edge into still share its name.
   A pick stands for the piece nearest its fingerprint
-  (`ModelingViewportState::pick_is`), so a click selects and highlights one
+  (`SelectedPick::stands_for`), so a click selects and highlights one
   piece and a click on the other adds it.
 
 - Saved format: one new `NameTag` variant, written only for twins.
