@@ -9,6 +9,9 @@ use std::f64::consts::TAU;
 use std::hash::{Hash, Hasher};
 use uuid::Uuid;
 
+/// The most revolutions a coil builds, more than its field takes.
+pub const MAX_TURNS: f64 = 1_000.0;
+
 /// Which two of revolutions, pitch and height a coil is given by, with the one besides revolutions.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum CoilSize {
