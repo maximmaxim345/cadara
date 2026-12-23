@@ -360,7 +360,7 @@ impl Assembly {
                         state.edited = state.edited_inside(stored, edits, sources);
                     }
                 }
-                None => {}
+                Some(DraftItem::MotionLink(_)) | None => {}
             }
         }
         let mut built = self.joined(&state, items.joints, &items.motion_links);

@@ -1,5 +1,5 @@
-//! The Parts and Joints panels: one row per instance and per joint, their
-//! menus, inline rename, grounding, hiding and deleting.
+//! The Parts and Joints panels: one row per instance and per joint, a motion link under each of
+//! its joints, their menus, inline rename, grounding, hiding and deleting.
 
 use crate::animation::{self, AnimationMessage};
 use crate::boundary::{Message, RowMessage};
@@ -13,6 +13,7 @@ use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceChange};
 use assembly_module::build::SourceError;
 use assembly_module::freedom::Freedom;
 use assembly_module::joint::{JointChange, JointKind};
+use assembly_module::motion_link::{MotionLink, MotionLinkChange};
 use assembly_module::session::DraftItem;
 use icara::menu_item;
 use modeling_workspace::viewport::shared::Shared;
@@ -30,6 +31,7 @@ const RENAME_FIELD: &str = "assembly-rename";
 pub enum RowTarget {
     Instance(Uuid),
     Joint(Uuid),
+    MotionLink(Uuid),
     /// An inline part of the assembly that no instance places.
     Part(project::DataId),
 }
@@ -68,12 +70,15 @@ impl AssemblyWorkspace {
         part.filter(|id| instances.iter().any(|i| i.id == *id))
     }
 
-    /// The joint whose row a press selected, until a press outside the rows, a view selection or its deletion.
+    /// The joint or motion link whose row a press selected, until a press outside the rows, a view
+    /// selection or its deletion.
     pub(crate) fn selected_joint(&self, cx: &ViewCx<'_>) -> Option<Uuid> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let view_selects = !state.view.selected_parts.is_empty() || !state.view.selected.is_empty();
         self.selected_joint.filter(|id| {
-            !view_selects && Self::draft(cx).is_none() && Self::assembly(cx).joint(*id).is_some()
+            let assembly = Self::assembly(cx);
+            let listed = assembly.joint(*id).is_some() || assembly.motion_link(*id).is_some();
+            !view_selects && Self::draft(cx).is_none() && listed
         })
     }
 
@@ -148,7 +153,7 @@ impl AssemblyWorkspace {
         (!lines.is_empty()).then(|| lines.join("\n"))
     }
 
-    fn name_cell(
+    pub(crate) fn name_cell(
         &self,
         target: RowTarget,
         name: String,
@@ -349,6 +354,7 @@ impl AssemblyWorkspace {
         use iced::widget::{column, container, mouse_area, scrollable, text};
         let mut rows = column![];
         let joints = Self::joints(cx);
+        let links = Self::motion_links(cx);
         let drafted = Self::draft_joint(cx).map(|j| j.id);
         let selected = self.selected_joint(cx);
         if joints.is_empty() {
@@ -389,6 +395,17 @@ impl AssemblyWorkspace {
                 .on_enter(Message::Row(RowMessage::HoverJoint(Some(id))))
                 .on_exit(Message::Row(RowMessage::HoverJoint(None))),
             );
+            for link in links.iter().filter(|link| link.uses(id)) {
+                rows = rows.push(self.link_row(cx, link, Some(id)));
+            }
+        }
+        let listed = |link: &MotionLink| {
+            let mut sides = link.motion.sides.iter().flatten();
+            sides.any(|side| Self::assembly(cx).joint(side.joint).is_some())
+        };
+        // Someone else may have deleted its joints while it was made.
+        for link in links.iter().filter(|link| !listed(link)) {
+            rows = rows.push(self.link_row(cx, link, None));
         }
         let rows: iced::Element<'_, Message> = if selected.is_some() {
             icara::press_outside(rows, Message::Row(RowMessage::EndJointSelection))
@@ -412,6 +429,7 @@ impl AssemblyWorkspace {
     }
 
     /// Entries of a row's menu.
+    #[expect(clippy::too_many_lines, reason = "one arm per kind of row")]
     fn menu_items(&self, cx: &ViewCx<'_>, target: RowTarget) -> Vec<icara::MenuItem<Message>> {
         let free = Self::draft(cx).is_none();
         let when = |message| free.then_some(Message::Row(message));
@@ -488,10 +506,24 @@ impl AssemblyWorkspace {
                         |reason| menu_item("Solve joints together", None).detail(reason),
                     ));
                 }
+                items.push(Self::tool(cx).link_refusal().map_or_else(
+                    || {
+                        menu_item(
+                            "Motion link",
+                            free.then_some(Message::AddMotionLink(Some(id))),
+                        )
+                    },
+                    |reason| menu_item("Motion link", None).detail(reason.message()),
+                ));
                 items.push(menu_item("Rename", when(RowMessage::StartRename(target))));
                 items.push(menu_item("Delete", when(RowMessage::DeleteJoint(id))));
                 items
             }
+            RowTarget::MotionLink(id) => vec![
+                menu_item("Edit", when(RowMessage::EditLink(id))),
+                menu_item("Rename", when(RowMessage::StartRename(target))),
+                menu_item("Delete", when(RowMessage::DeleteLink(id))),
+            ],
             RowTarget::Part(data) => vec![
                 menu_item("Open", Some(Message::Row(RowMessage::OpenPart(data)))),
                 menu_item("Rename", when(RowMessage::StartRename(target))),
@@ -532,21 +564,32 @@ impl AssemblyWorkspace {
     ) -> Option<iced::Element<'a, Message>> {
         let question = match self.confirm_delete? {
             RowTarget::Instance(id) => {
-                let joints: Vec<String> = Self::assembly(cx)
-                    .joints()
-                    .iter()
-                    .filter(|j| j.uses(id))
-                    .map(|j| j.name.clone())
+                let assembly = Self::assembly(cx);
+                let deleted: Vec<Uuid> = (assembly.joints().iter())
+                    .filter(|joint| joint.uses(id))
+                    .map(|joint| joint.id)
                     .collect();
-                format!(
+                let joints: Vec<String> = (deleted.iter())
+                    .filter_map(|joint| Some(assembly.joint(*joint)?.name.clone()))
+                    .collect();
+                let links: Vec<String> = (assembly.motion_links().iter())
+                    .filter(|link| deleted.iter().any(|joint| link.uses(*joint)))
+                    .map(|link| link.name.clone())
+                    .collect();
+                let question = format!(
                     "Delete {}? {} {} it and will be deleted with it.",
                     Self::instance_name(cx, id),
                     and_list(&joints),
                     if joints.len() == 1 { "joins" } else { "join" },
-                )
+                );
+                if links.is_empty() {
+                    question
+                } else {
+                    format!("{question} So will {}.", and_list(&links))
+                }
             }
             RowTarget::Part(part) => delete_part_question(cx.view, cx.data, part),
-            RowTarget::Joint(_) => return None,
+            RowTarget::Joint(_) | RowTarget::MotionLink(_) => return None,
         };
         let body = iced::widget::text(question).size(icara::theme::TEXT_BODY);
         let footer = icara::dialog_footer(
@@ -630,7 +673,7 @@ impl AssemblyWorkspace {
                     Self::commit_delete(cx, AssemblyTransaction::RemoveInstance(id));
                 }
                 Some(RowTarget::Part(part)) => Self::delete_part(cx, part),
-                Some(RowTarget::Joint(_)) | None => {}
+                Some(RowTarget::Joint(_) | RowTarget::MotionLink(_)) | None => {}
             },
             RowMessage::Place(part) if editable => self.insert(cx, part),
             RowMessage::OpenPart(part) => cx.request(workspace::Request::OpenTab {
@@ -644,6 +687,11 @@ impl AssemblyWorkspace {
             }
             RowMessage::CancelDelete => self.confirm_delete = None,
             RowMessage::EditJoint(id) => self.edit_joint(cx, id),
+            RowMessage::SelectJoint(id) if Self::draft_link(&cx.read()).is_some() => {
+                if Self::assembly(&cx.read()).joint(id).is_some() {
+                    self.pick_link_joint(cx, id);
+                }
+            }
             RowMessage::SelectJoint(id) => {
                 self.hovered_joint = Some(id);
                 self.selected_joint = Some(id);
@@ -655,6 +703,13 @@ impl AssemblyWorkspace {
                     self.selected_joint = None;
                 }
                 Self::commit_delete(cx, AssemblyTransaction::RemoveJoint(id));
+            }
+            RowMessage::EditLink(id) => self.edit_link(cx, id),
+            RowMessage::DeleteLink(id) if editable => {
+                if self.selected_joint == Some(id) {
+                    self.selected_joint = None;
+                }
+                Self::commit_delete(cx, AssemblyTransaction::RemoveMotionLink(id));
             }
             RowMessage::SolveTogether if editable => {
                 let Some(built) = self.standing(cx) else {
@@ -674,6 +729,9 @@ impl AssemblyWorkspace {
                     RowTarget::Joint(id) => Self::assembly(&cx.read())
                         .joint(id)
                         .map_or_default(|j| j.name.clone()),
+                    RowTarget::MotionLink(id) => Self::assembly(&cx.read())
+                        .motion_link(id)
+                        .map_or_default(|link| link.name.clone()),
                     RowTarget::Part(part) => Self::source_name(&cx.read(), part),
                 };
                 self.renaming = Some((target, text));
@@ -698,6 +756,7 @@ impl AssemblyWorkspace {
             | RowMessage::PartOwnDocument(_)
             | RowMessage::DeletePart(_)
             | RowMessage::DeleteJoint(_)
+            | RowMessage::DeleteLink(_)
             | RowMessage::SolveTogether
             | RowMessage::StartRename(_) => {}
         }
@@ -728,6 +787,14 @@ impl AssemblyWorkspace {
                 AssemblyTransaction::EditJoint {
                     id,
                     change: JointChange::Rename(name),
+                }
+            }
+            RowTarget::MotionLink(id)
+                if (Self::assembly(&cx.read()).motion_link(id)).is_some_and(|l| l.name != name) =>
+            {
+                AssemblyTransaction::EditMotionLink {
+                    id,
+                    change: MotionLinkChange::Rename(name),
                 }
             }
             RowTarget::Part(data) if Self::source_name(&cx.read(), data) != name => {
@@ -822,7 +889,10 @@ impl AssemblyWorkspace {
     }
 }
 
-fn with_tip(row: icara::TreeRow<'_, Message>, tip: Option<String>) -> iced::Element<'_, Message> {
+pub fn with_tip(
+    row: icara::TreeRow<'_, Message>,
+    tip: Option<String>,
+) -> iced::Element<'_, Message> {
     match tip {
         Some(tip) => icara::tooltip(row, tip),
         None => row.into(),

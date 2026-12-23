@@ -1,0 +1,316 @@
+//! The Motion link dialog without UI: its joints and the values that set their ratio, its default
+//! name, the picks it refuses and what blocks its Accept.
+
+use crate::assembly::{Assembly, AssemblyTransaction};
+use crate::build::BuiltAssembly;
+use crate::joint::{Joint, JointChange};
+use crate::motion_link::{LinkedMotion, LinkedValue, MotionLink, MotionLinkChange};
+use crate::number::{axis_index, Number, Numbered};
+use crate::session::{AssemblyDraft, DraftItem, ItemDraft};
+use crate::tool::joint::edit_joint;
+use crate::tool::ItemTool;
+use uuid::Uuid;
+
+/// Why a motion link can't be added, or refuses a picked joint.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LinkRefusal {
+    /// The assembly was saved before all joints were solved together.
+    NotTogether,
+    /// The joints have fewer than two motions to link.
+    NothingToLink,
+    /// The joint, by its name, neither turns nor slides.
+    Rigid(String),
+    /// The other side has the only motion of the joint, by its name.
+    Taken(String),
+}
+
+impl LinkRefusal {
+    #[must_use]
+    pub fn message(&self) -> String {
+        match self {
+            Self::NotTogether => {
+                "Choose Solve joints together in the menu of a joint first".to_string()
+            }
+            Self::NothingToLink => "Add two joints that turn or slide first".to_string(),
+            Self::Rigid(name) => {
+                format!("{name} does not move. Pick a joint that turns or slides.")
+            }
+            Self::Taken(name) => {
+                format!("{name} is on the other side already. Pick another joint.")
+            }
+        }
+    }
+}
+
+/// What blocks Accept of a motion link.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkBlocker {
+    FirstJoint,
+    SecondJoint,
+    /// The build could not link the joints, which the dialog's status names.
+    Failed,
+}
+
+impl LinkBlocker {
+    /// The line under the dialog naming the pick it needs, empty when the status names the error.
+    #[must_use]
+    pub const fn message(self) -> &'static str {
+        match self {
+            Self::FirstJoint => "Pick the first joint.",
+            Self::SecondJoint => "Pick the joint to link it to.",
+            Self::Failed => "",
+        }
+    }
+}
+
+/// A full turn, or a round number of millimeters, which a newly picked joint moves.
+const fn default_per(number: Number) -> f64 {
+    match number {
+        Number::Offset => 10.0,
+        _ => 360.0,
+    }
+}
+
+/// `Motion link N`, numbered past every link of `assembly` already named so.
+#[must_use]
+pub fn next_link_name(assembly: &Assembly) -> String {
+    let number = |link: &MotionLink| link.name.strip_prefix("Motion link ")?.parse::<u32>().ok();
+    let last = assembly.motion_links().iter().filter_map(number).max();
+    format!("Motion link {}", last.unwrap_or(0) + 1)
+}
+
+impl<'a> ItemTool<'a> {
+    /// The motion link of the open Motion link dialog.
+    #[must_use]
+    pub const fn motion_link(&self) -> Option<&'a MotionLink> {
+        match self.draft() {
+            Some(AssemblyDraft {
+                draft:
+                    ItemDraft {
+                        item: DraftItem::MotionLink(link),
+                        ..
+                    },
+                ..
+            }) => Some(link),
+            _ => None,
+        }
+    }
+
+    /// Why no motion link can be added, `None` when one can but for an open dialog.
+    #[must_use]
+    pub fn link_refusal(&self) -> Option<LinkRefusal> {
+        let motions = self.assembly.joints().iter().map(|j| j.motions().len());
+        if motions.sum::<usize>() < 2 {
+            Some(LinkRefusal::NothingToLink)
+        } else if self.assembly.solves_together() {
+            None
+        } else {
+            Some(LinkRefusal::NotTogether)
+        }
+    }
+
+    /// A new motion link of the first two of the joints `from` that move. `None` while a dialog
+    /// is open or nothing can be linked.
+    #[must_use]
+    pub fn new_link(&self, from: &[Uuid], built: Option<&BuiltAssembly>) -> Option<MotionLink> {
+        if self.draft().is_some() || self.link_refusal().is_some() {
+            return None;
+        }
+        let mut moving = (from.iter())
+            .filter_map(|id| self.assembly.joint(*id))
+            .filter_map(|joint| linked(joint, None));
+        let motion = LinkedMotion {
+            sides: [moving.next(), moving.next()],
+            reversed: false,
+        };
+        Some(MotionLink {
+            id: Uuid::new_v4(),
+            name: next_link_name(self.assembly),
+            motion: where_joints_stand(motion, built),
+        })
+    }
+
+    /// The committed motion link `id` to open in the dialog, `None` while a dialog is open.
+    #[must_use]
+    pub fn link_to_edit(&self, id: Uuid) -> Option<MotionLink> {
+        if self.draft().is_some() {
+            return None;
+        }
+        self.assembly.motion_link(id).cloned()
+    }
+
+    /// The edits putting `joint` on `side` of the drafted link, linked where the joints stand in
+    /// `built`. It turns there where it can, and slides where the other side has its turn.
+    ///
+    /// # Errors
+    ///
+    /// Refuses a joint without a motion the other side doesn't have.
+    pub fn pick_linked(
+        &self,
+        side: usize,
+        joint: Uuid,
+        built: Option<&BuiltAssembly>,
+    ) -> Result<Vec<AssemblyTransaction>, LinkRefusal> {
+        let (Some(link), Some(joint)) = (self.motion_link(), self.assembly.joint(joint)) else {
+            return Ok(Vec::new());
+        };
+        let other = link.motion.sides[1 - side].filter(|other| other.joint == joint.id);
+        let Some(picked) = linked(joint, other.map(|other| other.number)) else {
+            return Err(if joint.motions().is_empty() {
+                LinkRefusal::Rigid(joint.name.clone())
+            } else {
+                LinkRefusal::Taken(joint.name.clone())
+            });
+        };
+        if link.motion.sides[side].is_some_and(|had| had.joint == joint.id) {
+            return Ok(Vec::new());
+        }
+        let mut motion = link.motion.clone();
+        motion.sides[side] = Some(picked);
+        Ok(with_motion(link, motion, built))
+    }
+
+    /// The edits emptying `side` of the drafted link.
+    #[must_use]
+    pub fn clear_linked(&self, side: usize) -> Vec<AssemblyTransaction> {
+        self.changed(None, |motion| motion.sides[side] = None)
+    }
+
+    /// The edits linking the angle or the offset, `number`, of the joint on `side`. Where the other
+    /// side has that motion of the same joint, the sides swap theirs.
+    #[must_use]
+    pub fn with_linked_number(
+        &self,
+        side: usize,
+        number: Number,
+        built: Option<&BuiltAssembly>,
+    ) -> Vec<AssemblyTransaction> {
+        self.changed(built, |motion| {
+            let [a, b] = [motion.sides[side], motion.sides[1 - side]];
+            let taken = |a: LinkedValue, b: LinkedValue| (a.joint, number) == (b.joint, b.number);
+            if a.zip(b).is_some_and(|(a, b)| taken(a, b)) {
+                motion.sides.swap(0, 1);
+            } else if let Some(of) = motion.sides[side].as_mut().filter(|of| of.number != number) {
+                of.number = number;
+                of.per = default_per(number);
+            }
+        })
+    }
+
+    /// The edits setting how far the joint on `side` moves while the other moves its own value.
+    #[must_use]
+    pub fn with_per(
+        &self,
+        side: usize,
+        per: f64,
+        built: Option<&BuiltAssembly>,
+    ) -> Vec<AssemblyTransaction> {
+        self.changed(built, |motion| {
+            if let Some(side) = &mut motion.sides[side] {
+                side.per = per;
+            }
+        })
+    }
+
+    /// The edits turning the direction of the drafted link around.
+    #[must_use]
+    pub fn link_reversed(&self, built: Option<&BuiltAssembly>) -> Vec<AssemblyTransaction> {
+        self.changed(built, |motion| motion.reversed = !motion.reversed)
+    }
+
+    /// What `edits` of the drafted joint leave to do so that a link between its own angle and
+    /// offset holds where they put it.
+    pub(super) fn threaded(&self, edits: &[AssemblyTransaction]) -> Option<AssemblyTransaction> {
+        let joint = self.joint()?;
+        let own = |link: &&MotionLink| {
+            (link.motion.both()).is_some_and(|sides| sides.iter().all(|s| s.joint == joint.id))
+        };
+        let link = self.assembly.motion_links().iter().find(own)?;
+        let along = |offset: &[f64; 3]| offset[axis_index(joint.axis)];
+        let mut set = edits.iter().filter_map(|edit| match edit {
+            AssemblyTransaction::EditJoint { change, .. } => match change {
+                JointChange::SetAngle(angle) => Some((Number::Angle, *angle)),
+                JointChange::SetOffset(offset) => Some((Number::Offset, along(offset))),
+                _ => None,
+            },
+            _ => None,
+        });
+        let (number, value) = set.next().filter(|_| set.next().is_none())?;
+        let side = (link.motion.both()?.iter()).position(|side| side.number == number)?;
+        let other = link.motion.both()?[1 - side].number;
+        let follows = link.motion.follows(side, value)?;
+        if joint.expressions.get(other).is_some() || !joint.frees(other) {
+            return None;
+        }
+        let change = if other == Number::Angle {
+            JointChange::SetAngle(follows)
+        } else {
+            let mut offset = joint.offset;
+            offset[axis_index(joint.axis)] = follows;
+            JointChange::SetOffset(offset)
+        };
+        Some(edit_joint(joint, change))
+    }
+
+    fn changed(
+        &self,
+        built: Option<&BuiltAssembly>,
+        change: impl FnOnce(&mut LinkedMotion),
+    ) -> Vec<AssemblyTransaction> {
+        let Some(link) = self.motion_link() else {
+            return Vec::new();
+        };
+        let mut motion = link.motion.clone();
+        change(&mut motion);
+        if motion == link.motion {
+            return Vec::new();
+        }
+        with_motion(link, motion, built)
+    }
+
+    /// What blocks Accept of the drafted motion link, reading the errors of `built`, a build with
+    /// the draft. `None` when nothing does or no Motion link dialog is open.
+    #[must_use]
+    pub fn link_blocker(&self, built: Option<&BuiltAssembly>) -> Option<LinkBlocker> {
+        let link = self.motion_link()?;
+        match link.motion.sides {
+            [None, _] => Some(LinkBlocker::FirstJoint),
+            [_, None] => Some(LinkBlocker::SecondJoint),
+            _ => built
+                .is_some_and(|b| b.link_errors.iter().any(|(l, _)| *l == link.id))
+                .then_some(LinkBlocker::Failed),
+        }
+    }
+}
+
+/// The first motion of `joint` but `taken`, `None` without one.
+fn linked(joint: &Joint, taken: Option<Number>) -> Option<LinkedValue> {
+    let mut motions = joint.motions().into_iter();
+    let number = motions.find(|number| Some(*number) != taken)?;
+    Some(LinkedValue {
+        joint: joint.id,
+        number,
+        per: default_per(number),
+        at: joint.value(number)?,
+    })
+}
+
+/// `motion` with its joints linked where they stand in `built`, so linking moves nothing.
+fn where_joints_stand(motion: LinkedMotion, built: Option<&BuiltAssembly>) -> LinkedMotion {
+    let stand = motion.sides.map(|side| {
+        let side = side?;
+        Some(built?.stands(side.joint)?.get(side.number))
+    });
+    motion.linked_at(stand)
+}
+
+fn with_motion(
+    link: &MotionLink,
+    motion: LinkedMotion,
+    built: Option<&BuiltAssembly>,
+) -> Vec<AssemblyTransaction> {
+    vec![AssemblyTransaction::EditMotionLink {
+        id: link.id,
+        change: MotionLinkChange::SetMotion(where_joints_stand(motion, built)),
+    }]
+}

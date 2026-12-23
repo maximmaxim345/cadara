@@ -16,6 +16,7 @@ mod export;
 mod in_place;
 mod inline;
 mod joints;
+mod links;
 mod offset_box;
 mod overlay;
 mod overrides;
@@ -83,9 +84,9 @@ pub struct AssemblyWorkspace {
     batch: module::tool::Batches<dialogs::Batch>,
     /// The joint's angle and offset from before the batch typing a limit began.
     limit_start: Option<(f64, [f64; 3])>,
-    /// Joint row under the pointer, whose snaps and parts show.
+    /// Joint row under the pointer, whose snaps and parts show, or motion link row.
     hovered_joint: Option<Uuid>,
-    /// Joint row selected by a press, while the view selects nothing.
+    /// Joint or motion link row selected by a press, while the view selects nothing.
     selected_joint: Option<Uuid>,
     /// The saved camera of a newly shown assembly still waits to be shown.
     restore_pending: bool,
@@ -177,6 +178,6 @@ pub struct Shared {
     pub joint_intro_dismissed: bool,
     /// Drafts whose preview crashed the app or still waits for its first drawn build, shared with the Part workspace.
     pub preview_guards: workspace_kit::ui::recovery::PreviewGuards,
-    /// Names of the parts and joints this session deleted, by id, for the Undo tip that brings them back.
+    /// Names of the parts, joints and motion links this session deleted, by id, for the Undo tip that brings them back.
     pub deleted_names: std::collections::HashMap<Uuid, String>,
 }

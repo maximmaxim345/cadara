@@ -1,11 +1,12 @@
-//! The tools of an assembly without a UI: what the Insert, Move and Joint dialogs do with a
-//! draft, which the dialog, a test and an outside program drive alike.
+//! The tools of an assembly without a UI: what the Insert, Move, Joint and Motion link
+//! dialogs do with a draft, which the dialog, a test and an outside program drive alike.
 //!
 //! An [`ItemTool`] reads an assembly and its session, with the open
 //! [`AssemblyDraft`], and returns the [`Writes`] each action makes: opening a dialog, editing
 //! its item, Accept, Cancel and Undo inside the draft. Builds include the open draft while its
 //! preview is on, and [`ItemTool::status`] reads what a build said about the drafted item.
-//! [`joint`] has the inputs of the Joint dialog, its refusals and what blocks its Accept.
+//! [`joint`] has the inputs of the Joint dialog, its refusals and what blocks its Accept, and
+//! [`motion_link`] those of the Motion link dialog.
 //!
 //! ```
 //! use assembly_module::assembly::Assembly;
@@ -28,10 +29,12 @@
 //! ```
 
 pub mod joint;
+pub mod motion_link;
 
 use crate::assembly::{Assembly, AssemblyTransaction, InstanceChange};
 use crate::build::{BuiltAssembly, JointError, SourceError};
 use crate::joint::Joint;
+use crate::motion_link::LinkError;
 use crate::session::SessionChange;
 use crate::session::{AssemblyDraft, AssemblySession, DraftItem, DraftOrigin, ItemDraft};
 use crate::AssemblyModule;
@@ -76,6 +79,7 @@ fn flexes(edits: &[AssemblyTransaction]) -> bool {
 pub struct ItemStatus<'a> {
     pub instance_errors: Vec<&'a SourceError>,
     pub joint_errors: Vec<&'a JointError>,
+    pub link_errors: Vec<&'a LinkError>,
     /// Expressions that do not evaluate, each number keeping its stored value.
     pub input_errors: Vec<&'a InputError>,
     /// The snaps the build found by their position, which may be the wrong ones.
@@ -151,7 +155,8 @@ impl<'a> ItemTool<'a> {
     }
 
     /// Makes `edits` to the drafted item, as a new undo step unless `batch` continues the
-    /// batch of the edit before. Empty when no dialog is open or there is nothing to edit.
+    /// batch of the edit before. A turn or slide of a joint whose own motions are linked takes
+    /// the other one along. Empty when no dialog is open or there is nothing to edit.
     #[must_use]
     pub fn edit<B: Copy + PartialEq>(
         &self,
@@ -166,7 +171,8 @@ impl<'a> ItemTool<'a> {
         if batches.starts(batch) {
             writes.session(SessionChange::CheckpointDraft);
         }
-        for edit in edits {
+        let along = self.threaded(&edits);
+        for edit in edits.into_iter().chain(along) {
             writes.session(SessionChange::EditDraft(edit));
         }
         writes
@@ -200,6 +206,9 @@ impl<'a> ItemTool<'a> {
                 _ if changes.is_empty() => Vec::new(),
                 DraftItem::Joint(joint) => built.kept(&accepted, joint.id),
                 DraftItem::Instance(_) => built.taken_along(self.assembly, &changes),
+                DraftItem::MotionLink(link) => (link.motion.sides.iter().flatten())
+                    .next()
+                    .map_or_default(|side| built.kept(&accepted, side.joint)),
             };
             changes.extend(kept);
         }
@@ -249,6 +258,12 @@ impl<'a> ItemTool<'a> {
                 .joint_errors
                 .iter()
                 .filter(|(j, _)| of_item(j))
+                .map(|(_, e)| e)
+                .collect(),
+            link_errors: built
+                .link_errors
+                .iter()
+                .filter(|(l, _)| of_item(l))
                 .map(|(_, e)| e)
                 .collect(),
             input_errors: built

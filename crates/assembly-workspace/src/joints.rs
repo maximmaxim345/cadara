@@ -1,5 +1,6 @@
 //! Joints between instances: picking their snaps in the view, the face an
-//! edge snap sits on, and what the Joint dialog says about them.
+//! edge snap sits on, and what the Joint dialog says about them. The joint fields of the Motion
+//! link dialog pick by the same field state.
 
 use crate::dialogs::{edit_joint, Number, LIMITS};
 use crate::{AssemblyWorkspace, Cx, ViewCx};
@@ -109,8 +110,13 @@ impl AssemblyWorkspace {
         self.joint_dialog.axis_chosen = true;
     }
 
-    /// Sends snap picks in the view to `field`, the draft's own snaps showing as markers.
+    /// Sends snap picks in the view to `field`, the draft's own snaps showing as markers. A joint
+    /// field of a motion link takes the parts the view selects.
     pub(crate) fn activate_field(&mut self, cx: &ViewCx<'_>, field: SnapField) {
+        if Self::draft_link(cx).is_some() {
+            self.field = Some(field);
+            return;
+        }
         let Some(joint) = Self::draft_joint(cx) else {
             return;
         };
@@ -164,7 +170,10 @@ impl AssemblyWorkspace {
 
     /// Takes a snap clicked in the view into the active field, then moves on to the empty one.
     pub(crate) fn sync_field(&mut self, cx: &mut Cx<'_>) {
-        let Some(field) = self.field else {
+        let Some(field) = self
+            .field
+            .filter(|_| Self::draft_link(&cx.read()).is_none())
+        else {
             return;
         };
         let Some(joint) = Self::draft_joint(&cx.read()).cloned() else {
@@ -244,10 +253,14 @@ impl AssemblyWorkspace {
 
     /// Empties `field` and picks into it.
     pub(crate) fn clear_snap(&mut self, cx: &mut Cx<'_>, field: SnapField) {
-        if Self::draft_joint(&cx.read()).is_none() {
+        let read = cx.read();
+        let edits = if Self::draft_link(&read).is_some() {
+            Self::tool(&read).clear_linked(field.index())
+        } else if Self::draft_joint(&read).is_some() {
+            Self::tool(&read).clear_snap(field)
+        } else {
             return;
-        }
-        let edits = Self::tool(&cx.read()).clear_snap(field);
+        };
         self.edit_draft(cx, None, edits);
         self.activate_field(&cx.read(), field);
     }
@@ -430,8 +443,13 @@ impl AssemblyWorkspace {
                 Self::commit_session(cx, SessionChange::SetDraftPreview(!picking));
             }
         }
+        let link = Self::draft_link(&cx.read()).cloned().or_else(|| {
+            let hovered = self.hovered_joint?;
+            Self::assembly(&cx.read()).motion_link(hovered).cloned()
+        });
         let outlined: Vec<Uuid> = match (Self::draft_joint(&cx.read()), self.hovered_joint) {
             (Some(joint), _) => self.moved_by(&cx.read(), joint.id).into_iter().collect(),
+            _ if link.is_some() => link.map_or_default(|link| self.linked_parts(&cx.read(), &link)),
             (None, Some(hovered)) => {
                 Self::assembly(&cx.read())
                     .joint(hovered)

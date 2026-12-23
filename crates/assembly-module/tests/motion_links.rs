@@ -7,7 +7,10 @@ use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, JointLimi
 use assembly_module::linkage::LinkageDrag;
 use assembly_module::motion_link::{LinkError, LinkedMotion, LinkedValue, MotionLink};
 use assembly_module::number::Number::{self, Angle, Offset};
-use assembly_module::session::{AssemblyDraft, AssemblySession, DraftItem, DraftOrigin, ItemDraft};
+use assembly_module::session::{
+    AssemblyDraft, AssemblySession, DraftItem, DraftOrigin, ItemDraft, SessionChange,
+};
+use assembly_module::tool::ItemTool;
 use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::snap::SnapGeometry;
@@ -469,6 +472,41 @@ fn two_loose_groups_follow_each_other() {
         for part in [GROUND, THREE] {
             assert_eq!(center(&built, part), center(&start, part));
         }
+    }
+}
+
+#[test]
+fn linking_joints_or_changing_their_ratio_moves_nothing() {
+    let f = rack()
+        .edit(FIRST, JointChange::SetAngle(30.0))
+        .edit(SECOND, JointChange::SetOffset([4.0, 0.0, 0.0]));
+    let before = f.build();
+    let session = AssemblySession::default();
+    let link = ItemTool::new(&f.assembly, &session)
+        .new_link(&[id(FIRST), id(SECOND)], Some(&before))
+        .unwrap();
+    let mut session = editing(DraftItem::MotionLink(link.clone()));
+    let f = f.link(link);
+    // The linked joints move on, then the ratio changes in the dialog.
+    let f = f
+        .edit(FIRST, JointChange::SetAngle(66.0))
+        .edit(SECOND, JointChange::SetOffset([5.0, 0.0, 0.0]));
+    let moved = f.build();
+    assert_built(&moved);
+    assert_stand(&moved, &[(FIRST, Angle, 66.0), (SECOND, Offset, 5.0)]);
+    for edit in 0..2 {
+        let tool = ItemTool::new(&f.assembly, &session);
+        let edits = if edit == 0 {
+            tool.with_per(1, 25.0, Some(&moved))
+        } else {
+            tool.link_reversed(Some(&moved))
+        };
+        for edit in edits {
+            session.apply(SessionChange::EditDraft(edit));
+        }
+        let built = f.build_with(&session);
+        assert_built(&built);
+        assert_stand(&built, &[(FIRST, Angle, 66.0), (SECOND, Offset, 5.0)]);
     }
 }
 

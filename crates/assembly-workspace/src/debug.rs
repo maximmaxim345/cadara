@@ -77,6 +77,7 @@ impl AssemblyWorkspace {
         let nth = |n: &str| n.parse::<usize>().ok();
         let nth_instance = |n: &str| Some(Self::instances(cx).get(nth(n)?)?.id);
         let nth_joint = |n: &str| Some(Self::assembly(cx).joints().get(nth(n)?)?.id);
+        let nth_link = |n: &str| Some(Self::assembly(cx).motion_links().get(nth(n)?)?.id);
         let nth_part = |n: &str| Some(Self::assembly(cx).parts().get(nth(n)?)?.data);
         let nth_document = |n: &str| {
             let mut docs: Vec<(String, project::DataId)> = cx
@@ -107,6 +108,26 @@ impl AssemblyWorkspace {
                 ),
             }),
             "joint" => Message::AddJoint,
+            "motionlink" => Message::AddMotionLink(nth_joint(arg)),
+            "linkmotion" => {
+                let (side, number) = arg.split_once('=')?;
+                let number = assembly_module::number::Number::JOINT
+                    .into_iter()
+                    .find(|n| n.label().eq_ignore_ascii_case(number))?;
+                Message::Draft(DraftMessage::SetLinked(field(side)?, number))
+            }
+            "reverse" => Message::Draft(DraftMessage::ToggleReverse),
+            "editlink" => Message::Row(RowMessage::EditLink(nth_link(arg)?)),
+            "dellink" => Message::Row(RowMessage::DeleteLink(nth_link(arg)?)),
+            "hoverlink" => Message::Row(RowMessage::HoverJoint(nth_link(arg))),
+            "selectlink" => Message::Row(RowMessage::SelectJoint(nth_link(arg)?)),
+            "linkrename" => Message::Row(RowMessage::StartRename(RowTarget::MotionLink(nth_link(
+                arg,
+            )?))),
+            "linkmenu" => Message::OpenMenu(
+                RowTarget::MotionLink(nth_link(arg)?),
+                iced::Point::new(200.0, 500.0),
+            ),
             "insert" => Message::Picker(PickerMessage::Open(nth_document(arg))),
             "insertsrc" => Message::Picker(PickerMessage::Insert(nth_document(arg)?)),
             "jtype" => Message::Draft(DraftMessage::SetKind(match arg {
@@ -430,6 +451,26 @@ impl AssemblyWorkspace {
                 snap(joint.second.as_deref()),
                 expressions(&joint.expressions),
                 joint.together,
+            ));
+        }
+        for link in Self::motion_links(cx) {
+            let sides: Vec<String> = (link.motion.sides.iter().flatten())
+                .map(|side| {
+                    let joint = Self::assembly(cx).joint(side.joint);
+                    format!(
+                        "{} {} per={} at={}",
+                        joint.map_or("gone", |joint| joint.name.as_str()),
+                        side.number.label(),
+                        side.per,
+                        side.at
+                    )
+                })
+                .collect();
+            lines.push(format!(
+                "debug dump motion link: {} {sides:?} reversed={} error={:?}",
+                link.name,
+                link.motion.reversed,
+                self.link_error(cx, link.id),
             ));
         }
         if let Some(state) = &state {

@@ -222,27 +222,46 @@ fn reopened_assembly(
 }
 
 #[test]
-fn an_open_joint_draft_of_an_assembly_is_kept_and_reopened() {
+fn an_open_joint_or_motion_link_draft_of_an_assembly_is_kept_and_reopened() {
     use assembly_module::joint::{Joint, JointKind};
+    use assembly_module::motion_link::{LinkedMotion, LinkedValue, MotionLink};
+    use assembly_module::number::Number;
     use assembly_module::session::{AssemblyDraft, DraftItem, DraftOrigin, ItemDraft};
-    let draft = AssemblyDraft {
-        draft: ItemDraft {
-            item: DraftItem::Joint(Joint {
-                id: Uuid::new_v4(),
-                name: "Revolute 1".into(),
-                kind: JointKind::Revolute,
-                ..Joint::default()
-            }),
-            origin: DraftOrigin::New(()),
-            preview: true,
-            history: vec![],
-            redo: vec![],
-        },
-        parameters_only: false,
+    let joint = DraftItem::Joint(Joint {
+        id: Uuid::new_v4(),
+        name: "Revolute 1".into(),
+        kind: JointKind::Revolute,
+        ..Joint::default()
+    });
+    let picked = LinkedValue {
+        joint: Uuid::new_v4(),
+        number: Number::Offset,
+        per: 2.5,
+        at: -7.0,
     };
-    let (_, session_data) = reopened_assembly(vec![], &draft);
-    assert_eq!(session_data.draft.as_ref(), Some(&draft));
-    assert_eq!(session_data.draft_notice, None);
+    let link = DraftItem::MotionLink(MotionLink {
+        id: Uuid::new_v4(),
+        name: "Motion link 1".into(),
+        motion: LinkedMotion {
+            sides: [Some(picked), None],
+            reversed: true,
+        },
+    });
+    for item in [joint, link] {
+        let draft = AssemblyDraft {
+            draft: ItemDraft {
+                item,
+                origin: DraftOrigin::New(()),
+                preview: true,
+                history: vec![],
+                redo: vec![],
+            },
+            parameters_only: false,
+        };
+        let (_, session_data) = reopened_assembly(vec![], &draft);
+        assert_eq!(session_data.draft.as_ref(), Some(&draft));
+        assert_eq!(session_data.draft_notice, None);
+    }
 }
 
 #[test]
