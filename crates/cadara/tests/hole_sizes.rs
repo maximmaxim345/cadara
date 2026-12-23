@@ -376,3 +376,25 @@ fn an_insert_picked_through_all_has_its_depth_once_drilled_to_one() {
     let filled = numbers(&part);
     assert!(filled.contains("Depth=\"6.7\""), "{filled}");
 }
+
+#[test]
+fn a_typed_depth_comes_back_after_inserts_and_nuts_were_looked_at() {
+    let mut part = plate_with_hole_dialog();
+    part.msg("hsize:m5");
+    part.msg("value:depth=18");
+    part.msg("hsize:m3x5.7");
+    part.msg("hsize:m5nut");
+    part.msg("hsize:m5");
+    assert_eq!(
+        numbers(&part),
+        r#"Diameter="5.5" Depth="18" Tip angle="118""#
+    );
+    part.msg("hsize:m3x5.7");
+    part.msg("hextent:all");
+    part.msg("hsize:m5");
+    part.msg("hextent:distance");
+    assert_eq!(
+        numbers(&part),
+        r#"Diameter="5.5" Depth="18" Tip angle="118""#
+    );
+}

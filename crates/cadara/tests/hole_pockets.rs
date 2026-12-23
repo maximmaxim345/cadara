@@ -231,6 +231,20 @@ fn a_flat_wider_than_the_shaft_says_what_to_enter() {
 }
 
 #[test]
+fn a_small_screw_comes_back_from_both_pockets() {
+    let mut part = plate_with_hole(40.0, 25.0);
+    part.msg("hsize:m2");
+    let screw = dumped(&part, "debug dump numbers:");
+    for pocket in ["Hexagon", "D shaft", "Hexagon"] {
+        click_text(&mut part, pocket);
+    }
+    assert_eq!(size(&part), "M2 nut");
+    click_text(&mut part, "Simple");
+    assert_eq!(size(&part), "M2 Normal");
+    assert_numbers(&part, &screw);
+}
+
+#[test]
 fn a_pocket_that_lost_its_edge_takes_another_one_picked_again() {
     let mut part = plate_with_hole(40.0, 25.0);
     part.msg("cancel");

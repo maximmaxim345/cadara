@@ -481,8 +481,11 @@ impl PartWorkspace {
             (HoleExtentKind::Distance, extent @ ExtrudeExtent::Blind { .. }) => extent,
             (HoleExtentKind::Distance, _) => ExtrudeExtent::Blind {
                 depth: Self::drafted_before(&cx.read(), |before| match before.extent {
+                    // The depth of an insert or nut is no other size's.
                     ExtrudeExtent::Blind { depth }
-                        if hole.size_depth().is_none() || before.size == hole.size =>
+                        if before.size == hole.size
+                            || (hole.size_depth().is_none()
+                                && before.size_depth() != Some(depth)) =>
                     {
                         Some(depth)
                     }

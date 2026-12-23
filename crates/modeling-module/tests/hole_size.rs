@@ -4,7 +4,9 @@ use modeling_module::expression::{Expression, Units};
 use modeling_module::number::{Input, Number};
 use modeling_module::operation::extrude::ExtrudeExtent;
 use modeling_module::operation::hole::{Hole, HoleKind};
-use modeling_module::operation::hole_size::{HoleFit, HoleSize, HoleStandard, ISO_METRIC};
+use modeling_module::operation::hole_size::{
+    HoleFit, HoleShape, HoleSize, HoleStandard, ISO_METRIC,
+};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
 use modeling_module::session_data::{SessionChange, SessionData};
@@ -64,6 +66,25 @@ impl Dialog {
         }
     }
 
+    /// Opens the dialog of a hole saved as `hole`.
+    fn open_saved(hole: Hole) -> Self {
+        let mut persistent = PersistentData::default();
+        persistent.apply(ModelingTransaction::Create(Create {
+            id: Uuid::from_u128(1),
+            before: None,
+            name: "Hole 1".into(),
+            operation: ModelingOperation::Hole(hole),
+            part_number: None,
+        }));
+        let mut session = SessionData::default();
+        let committed = persistent.steps()[0].clone();
+        session.apply(SessionChange::OpenDraft(StepTool::edit_draft(committed)));
+        Self {
+            persistent,
+            session,
+        }
+    }
+
     fn tool(&self) -> StepTool<'_> {
         StepTool::new(&self.persistent, &self.session)
     }
@@ -85,6 +106,14 @@ impl Dialog {
     fn pick_from(&mut self, standard: HoleStandard, designation: &str) {
         let size = HoleSize::new(standard, designation, HoleFit::Normal);
         self.edit(self.tool().size_edits(Some(size)));
+    }
+
+    /// Presses the type buttons of `shapes` one after another.
+    fn switch(&mut self, shapes: &[HoleShape]) {
+        for shape in shapes {
+            let hole = self.tool().reshaped(*shape).expect("another shape");
+            self.edit(self.tool().reshape_edits(hole));
+        }
     }
 
     fn depth(&self) -> f64 {
@@ -158,6 +187,138 @@ const STANDARD: [Row; 22] = [
     ("M33", [29.5, 34.0, 36.0, 38.0], None, None),
     ("M36", [32.0, 37.0, 39.0, 42.0], None, None),
 ];
+
+const THROUGH_BOTH_POCKETS: [[HoleShape; 3]; 2] = [
+    [HoleShape::Hexagon, HoleShape::DShaft, HoleShape::Round],
+    [HoleShape::DShaft, HoleShape::Hexagon, HoleShape::Round],
+];
+
+#[test]
+fn every_round_hole_comes_back_from_both_pockets() {
+    let mut holes = Vec::new();
+    for standard in [
+        HoleStandard::IsoMetric,
+        HoleStandard::HeatSetInsert,
+        HoleStandard::WoodScrew,
+    ] {
+        for name in standard.designations() {
+            let mut dialog = Dialog::open(Hole::default());
+            dialog.pick_from(standard, name);
+            holes.push(dialog.hole().clone());
+            if standard == HoleStandard::IsoMetric {
+                dialog.edit(dialog.tool().thread_edits(true));
+                assert!(dialog.hole().thread.is_some());
+                holes.push(dialog.hole().clone());
+            }
+        }
+    }
+    holes.extend([0.8, 2.4, 7.3, 60.0].map(Hole::new));
+    for hole in holes {
+        for shapes in THROUGH_BOTH_POCKETS {
+            let mut dialog = Dialog::open(hole.clone());
+            dialog.switch(&shapes);
+            assert_eq!(dialog.hole(), &hole, "through {shapes:?}");
+            dialog.switch(&shapes);
+            assert_eq!(dialog.hole(), &hole, "twice through {shapes:?}");
+        }
+    }
+}
+
+#[test]
+fn a_pocket_switched_to_after_the_other_one_fits_the_screw() {
+    let mut dialog = Dialog::open(Hole::default());
+    dialog.pick("M2", HoleFit::Normal);
+    dialog.switch(&[HoleShape::DShaft, HoleShape::Hexagon]);
+    let nut = HoleSize::new(HoleStandard::HexNut, "M2", HoleFit::Normal);
+    assert_eq!(dialog.hole().size, Some(nut));
+}
+
+#[test]
+fn a_size_picked_in_a_pocket_replaces_the_one_from_before() {
+    for (standard, picked, screw) in [
+        (HoleStandard::HexNut, "M8", Some("M8")),
+        (HoleStandard::DShaft, "6 x 4.5 mm", None),
+    ] {
+        let mut dialog = Dialog::open(Hole::default());
+        dialog.pick("M2", HoleFit::Normal);
+        dialog.switch(&[HoleShape::Hexagon, HoleShape::DShaft]);
+        dialog.pick_from(standard, picked);
+        dialog.switch(&[HoleShape::Round]);
+        let size = screw.map(|name| HoleSize::metric(name, HoleFit::Normal));
+        assert_eq!(dialog.hole().size, size, "after {picked}");
+    }
+}
+
+#[test]
+fn a_switch_brings_the_parameters_behind_the_numbers_back() {
+    let mut dialog = Dialog::open(Hole::default());
+    dialog.type_expression(Number::Diameter, "bore");
+    dialog.type_expression(Number::HoleDepth, "plate");
+    let typed = dialog.expressions();
+    assert_eq!(typed.len(), 2);
+    dialog.switch(&[HoleShape::DShaft, HoleShape::Hexagon]);
+    assert!(dialog.expressions().is_empty());
+    dialog.switch(&[HoleShape::Round]);
+    let mut back = dialog.expressions();
+    back.sort_by_key(|input| typed.iter().position(|typed| typed == input));
+    assert_eq!(back, typed);
+}
+
+#[test]
+fn a_typed_depth_comes_back_once_no_size_fills_it() {
+    let insert = (HoleStandard::HeatSetInsert, "M3 x 5.7");
+    let nut = (HoleStandard::HexNut, "M5");
+    for looked_at in [vec![insert], vec![nut], vec![insert, nut]] {
+        for size in ["M5", "M6"] {
+            let mut dialog = Dialog::open(Hole::default());
+            dialog.pick("M5", HoleFit::Normal);
+            dialog.type_value(Number::HoleDepth, 20.0);
+            for (standard, name) in &looked_at {
+                dialog.pick_from(*standard, name);
+                assert!(dialog.depth() < 7.0);
+            }
+            dialog.pick(size, HoleFit::Normal);
+            assert_eq!(
+                dialog.depth().to_bits(),
+                20.0_f64.to_bits(),
+                "{looked_at:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_typed_depth_comes_back_with_its_expression() {
+    let mut dialog = Dialog::open(Hole::default());
+    dialog.type_value(Number::HoleDepth, 21.0);
+    dialog.type_expression(Number::HoleDepth, "plate");
+    dialog.pick_from(HoleStandard::HeatSetInsert, "M3 x 5.7");
+    assert!(dialog.expressions().is_empty());
+    dialog.pick("M5", HoleFit::Normal);
+    assert_eq!(dialog.depth().to_bits(), 21.0_f64.to_bits());
+    assert_eq!(dialog.expressions(), [Input::Number(Number::HoleDepth)]);
+}
+
+#[test]
+fn a_saved_hole_gets_its_depth_back_after_an_insert_was_looked_at() {
+    let mut saved = Hole::default();
+    saved.pick_size(Some(HoleSize::metric("M5", HoleFit::Normal)));
+    saved.extent = ExtrudeExtent::Blind { depth: 17.0 };
+    let mut dialog = Dialog::open_saved(saved);
+    dialog.pick_from(HoleStandard::HeatSetInsert, "M3 x 5.7");
+    dialog.pick("M5", HoleFit::Normal);
+    assert_eq!(dialog.depth().to_bits(), 17.0_f64.to_bits());
+
+    let mut insert = Hole::default();
+    insert.pick_size(Some(HoleSize::new(
+        HoleStandard::HeatSetInsert,
+        "M3 x 5.7",
+        HoleFit::Normal,
+    )));
+    let mut dialog = Dialog::open_saved(insert);
+    dialog.pick("M5", HoleFit::Normal);
+    assert_eq!(dialog.depth().to_bits(), 11.0_f64.to_bits());
+}
 
 #[test]
 fn every_size_has_the_numbers_of_the_standards() {
@@ -294,22 +455,7 @@ fn a_size_keeps_a_typed_depth() {
 
 #[test]
 fn a_size_keeps_the_depth_of_a_hole_opened_again() {
-    let mut persistent = PersistentData::default();
-    let step = Uuid::from_u128(1);
-    persistent.apply(ModelingTransaction::Create(Create {
-        id: step,
-        before: None,
-        name: "Hole 1".into(),
-        operation: ModelingOperation::Hole(counterbore()),
-        part_number: None,
-    }));
-    let mut session = SessionData::default();
-    let committed = persistent.steps()[0].clone();
-    session.apply(SessionChange::OpenDraft(StepTool::edit_draft(committed)));
-    let mut dialog = Dialog {
-        persistent,
-        session,
-    };
+    let mut dialog = Dialog::open_saved(counterbore());
     dialog.pick("M10", HoleFit::Normal);
     assert_eq!(dialog.depth(), 10.0);
 }

@@ -449,7 +449,7 @@ impl HoleSize {
     }
 
     /// The thread or diameter the designation starts with, 3 for `M3 x 5.7`.
-    pub(crate) fn nominal(&self) -> Option<f64> {
+    fn nominal(&self) -> Option<f64> {
         let name = self.designation.trim_start_matches('M');
         name.split(' ').next()?.parse().ok()
     }
