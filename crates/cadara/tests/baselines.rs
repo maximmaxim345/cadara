@@ -11,7 +11,7 @@
 //! record says in its message why the recorded result was wrong, since a
 //! saved project that builds differently breaks the promise of
 //! `docs/specs/saved-format.md`. `data/baselines/build` holds the debug driver
-//! scripts that built the four projects with joint loops.
+//! scripts that built `thread` and the four projects with joint loops.
 
 mod common;
 
@@ -399,6 +399,11 @@ fn tester_a_parts_build_as_recorded() {
 #[test]
 fn drilled_holes_build_as_recorded() {
     check("holes");
+}
+
+#[test]
+fn threads_build_as_recorded() {
+    check("thread");
 }
 
 #[test]
