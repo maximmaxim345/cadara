@@ -49,6 +49,6 @@ impl module::Module for ModelingModule {
     }
 
     fn version() -> u32 {
-        1
+        2
     }
 }

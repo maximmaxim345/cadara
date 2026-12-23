@@ -2,8 +2,8 @@ use crate::body::BodyId;
 use crate::expression::{Expression, Units};
 use crate::number::{Input, Number};
 use crate::operation::{
-    chamfer::ChamferTarget, coil::CoilChange, fillet::FilletTarget, hole::HoleChange,
-    ModelingOperation, Operation,
+    chamfer::ChamferTarget, coil::CoilChange, combine::CombineChange, fillet::FilletTarget,
+    hole::HoleChange, ModelingOperation, Operation,
 };
 use crate::parameters::Parameters;
 use crate::topo::name::TopoName;
@@ -89,12 +89,12 @@ impl Step {
                     change,
                     crate::operation::ModelingChange::Coil(
                         CoilChange::SetSize(_) | CoilChange::SetSection(_)
-                    )
+                    ) | crate::operation::ModelingChange::Combine(CombineChange::SetMode(_))
                 );
                 let edges = self.hole_edges();
                 self.operation.apply_change(change);
                 self.follow_hole_edges(&edges);
-                // Switching what sizes a coil or its section drops the expressions of the numbers that stop being typed.
+                // Switching what sizes a coil, its section or a Combine's mode drops the expressions of numbers no longer typed.
                 if resized {
                     let operation = &self.operation;
                     self.expressions.retain(|(input, _)| input.is_in(operation));

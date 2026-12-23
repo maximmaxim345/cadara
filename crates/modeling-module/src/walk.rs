@@ -24,6 +24,7 @@ mod combine;
 mod drill;
 mod edge_feature;
 mod extrude;
+mod grow;
 mod hole;
 mod overlaps;
 pub use drill::edge_line;

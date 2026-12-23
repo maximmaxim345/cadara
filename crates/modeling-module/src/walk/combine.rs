@@ -1,4 +1,4 @@
-use super::{overlaps, touches, unify_same_domain, WalkState};
+use super::{grow, overlaps, touches, unify_same_domain, WalkState};
 use crate::body::{Body, Heir};
 use crate::operation::combine::{Combine, CombineMode};
 use crate::step_error::{CombineError, StepWarning};
@@ -33,6 +33,13 @@ impl WalkState<'_> {
             })
             .map(|body| body.shape)
             .collect();
+        let mut names = self.names.clone();
+        names.merge(copy_names);
+        let beside: Vec<&Shape> = std::iter::once(&target.shape).chain(&others).collect();
+        let Some(operands) = self.grown_tools(step, c, &tools, operands, &beside, &mut names)
+        else {
+            return;
+        };
         let removes =
             c.mode != CombineMode::Cut || operands.iter().any(|tool| overlaps(&target.shape, tool));
         // Intersect keeps what the Target shares with every Tool, so it takes them one at a time.
@@ -41,8 +48,6 @@ impl WalkState<'_> {
         } else {
             vec![&operands]
         };
-        let mut names = self.names.clone();
-        names.merge(copy_names);
         let mut combined = target.shape.clone();
         let mut pieces = Vec::new();
         let mut model = self.body.clone();
@@ -80,21 +85,7 @@ impl WalkState<'_> {
             combined = result;
         }
         match c.mode {
-            CombineMode::Join => {
-                let tools_volume: f64 = operands.iter().map(Shape::volume).sum();
-                let added =
-                    pieces.iter().map(Shape::volume).sum::<f64>() - self.volume_of(&target.shape);
-                let message = if pieces.len() > 1 || combined.solids().len() > pieces.len() {
-                    Some("A tool doesn't touch the target, so it stays a separate part.")
-                } else if added <= tools_volume * 1e-6 {
-                    Some("This adds nothing.")
-                } else {
-                    None
-                };
-                if let Some(message) = message {
-                    self.warn(step, message);
-                }
-            }
+            CombineMode::Join => self.warn_join(step, &target.shape, &operands, &pieces, &combined),
             CombineMode::Cut if pieces.is_empty() => {
                 self.fail(step, CombineError::RemovesTarget);
                 return;
@@ -130,6 +121,67 @@ impl WalkState<'_> {
             }
         }
         (!tools.is_empty()).then_some((target, tools))
+    }
+
+    /// `operands`, what `tools` cut with, grown by the gap of `c`. Their `names` move to the grown ones, those of
+    /// `beside` stay.
+    fn grown_tools(
+        &mut self,
+        step: Uuid,
+        c: &Combine,
+        tools: &[Body],
+        operands: Vec<Shape>,
+        beside: &[&Shape],
+        names: &mut NameRegistry,
+    ) -> Option<Vec<Shape>> {
+        let gap = c.growth();
+        if gap == 0.0 {
+            return Some(operands);
+        }
+        let mut grown = Vec::new();
+        let mut growths = Vec::new();
+        for (tool, operand) in tools.iter().zip(&operands) {
+            let started = self.sources.now();
+            let Some((growth, shape)) = grow::grown(operand, gap) else {
+                let spent = self.sources.now().duration_since(started);
+                let error = self.growth_error(tool, gap, spent);
+                self.fail(step, error);
+                return None;
+            };
+            grown.push(shape);
+            growths.push(growth);
+        }
+        // A growth drops the names of what the model lacks, so the tools still to grow are in it too.
+        let mut builder = Compound::builder();
+        for shape in beside.iter().copied().chain(&operands).chain(&grown) {
+            builder.add(shape);
+        }
+        let model = builder.build();
+        for growth in &growths {
+            names.apply_history(growth, &model);
+        }
+        Some(grown)
+    }
+
+    /// Warns of a Join of `tools` into `target` that left some of them apart or added nothing.
+    fn warn_join(
+        &mut self,
+        step: Uuid,
+        target: &Shape,
+        tools: &[Shape],
+        pieces: &[Shape],
+        combined: &Shape,
+    ) {
+        let tools_volume: f64 = tools.iter().map(Shape::volume).sum();
+        let added = pieces.iter().map(Shape::volume).sum::<f64>() - self.volume_of(target);
+        if pieces.len() > 1 || combined.solids().len() > pieces.len() {
+            self.warn(
+                step,
+                "A tool doesn't touch the target, so it stays a separate part.",
+            );
+        } else if added <= tools_volume * 1e-6 {
+            self.warn(step, "This adds nothing.");
+        }
     }
 
     fn warn(&mut self, step: Uuid, message: &str) {

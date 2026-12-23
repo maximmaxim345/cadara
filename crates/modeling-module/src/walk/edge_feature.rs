@@ -772,7 +772,7 @@ fn room(edge: &Shape, face: &Face, contours: &[Vec<Shape>]) -> (f64, Option<Shap
 const SLIVER: f64 = 0.1;
 
 /// `value` rounded down to two significant digits.
-fn round_down(value: f64) -> f64 {
+pub(super) fn round_down(value: f64) -> f64 {
     if !value.is_finite() || value <= 0.0 {
         return 0.0;
     }

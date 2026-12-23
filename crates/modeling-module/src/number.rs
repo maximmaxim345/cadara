@@ -4,6 +4,7 @@ use crate::operation::sketch::SketchConstraint;
 use crate::operation::sketch_pattern::PatternValue;
 use crate::operation::{
     coil::{Coil, CoilSection, CoilSize},
+    combine::{Combine, CombineMode},
     datum::DatumKind,
     extrude::ExtrudeExtent,
     hole::{Drill, Hole, HoleKind, HoleTip},
@@ -66,6 +67,8 @@ pub enum Number {
     Height,
     /// A coil section's diameter or side.
     SectionSize,
+    /// How far a Combine grows its tools before it cuts with them.
+    Gap,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -116,6 +119,7 @@ impl Number {
             Self::Pitch => "Pitch",
             Self::Height => "Height",
             Self::SectionSize => "Section size",
+            Self::Gap => "Gap",
         }
     }
 
@@ -166,7 +170,8 @@ impl Number {
             | Self::FromEdge2
             | Self::Pitch
             | Self::Height
-            | Self::SectionSize => Unit::Millimeter,
+            | Self::SectionSize
+            | Self::Gap => Unit::Millimeter,
         }
     }
 
@@ -210,6 +215,10 @@ impl Number {
             ModelingOperation::ReferenceImage(_) => {
                 &[Self::X, Self::Y, Self::Rotation, Self::Width, Self::Opacity]
             }
+            ModelingOperation::Combine(Combine {
+                mode: CombineMode::Cut,
+                ..
+            }) => &[Self::Gap],
             ModelingOperation::Coil(Coil {
                 section: CoilSection::Sketch,
                 size: CoilSize::Pitch { .. },
@@ -288,6 +297,7 @@ impl Number {
             (Self::Diameter, ModelingOperation::Coil(c)) => Some(c.diameter),
             (Self::Revolutions, ModelingOperation::Coil(c)) => Some(c.revolutions),
             (Self::SectionSize, ModelingOperation::Coil(c)) => Some(c.section_size),
+            (Self::Gap, ModelingOperation::Combine(c)) => Some(c.gap),
             (Self::Pitch, ModelingOperation::Coil(c)) => match c.size {
                 CoilSize::Pitch { pitch } => Some(pitch),
                 CoilSize::Height { .. } => None,
@@ -361,6 +371,7 @@ impl Number {
             (Self::Diameter, ModelingOperation::Coil(c)) => c.diameter = value,
             (Self::Revolutions, ModelingOperation::Coil(c)) => c.revolutions = value,
             (Self::SectionSize, ModelingOperation::Coil(c)) => c.section_size = value,
+            (Self::Gap, ModelingOperation::Combine(c)) => c.gap = value,
             (Self::Pitch, ModelingOperation::Coil(c)) => {
                 if let CoilSize::Pitch { pitch } = &mut c.size {
                     *pitch = value;
@@ -595,6 +606,8 @@ impl Number {
             | Self::Pitch
             | Self::Height
             | Self::SectionSize => value > 1e-12,
+            // The kernel takes a growth of less than 1e-4 for none.
+            Self::Gap => value == 0.0 || value >= 1e-3,
             Self::Revolutions => value > 1e-12 && value <= 100.0,
             Self::CountersinkAngle | Self::TipAngle => (30.0..=170.0).contains(&value),
             Self::Opacity => (0.0..=100.0).contains(&value),
@@ -650,6 +663,7 @@ impl Number {
             | Self::Pitch
             | Self::Height
             | Self::SectionSize => "Enter a length above 0, like 2 or 0.5 mm.",
+            Self::Gap => "Enter 0 for no gap, or a length from 0.001 mm up, like 0.2 mm.",
             Self::Revolutions => "Enter a number of turns above 0 and up to 100, like 5 or 2.5.",
             Self::CountersinkAngle | Self::TipAngle => {
                 "Enter an angle from 30 to 170, like 90 or 118 deg."

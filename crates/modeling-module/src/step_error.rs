@@ -1,3 +1,4 @@
+use crate::body::BodyId;
 use crate::expression::ExpressionError;
 use crate::operation::sketch::ComputeRegionsError;
 use crate::persistent_data::ModelingTransaction;
@@ -646,7 +647,7 @@ pub enum CoilError {
     ProfileTurnsOverlapByHeight,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum CombineError {
     #[error("The target body is no longer in the model. Pick it again.")]
     MissingTarget,
@@ -666,4 +667,24 @@ pub enum CombineError {
         "Each tool overlaps the target, but no part of it lies in all of them, so nothing would be left. Pick tools that overlap each other inside the target."
     )]
     NoCommonPart,
+    /// `works` is a smaller gap `tool` was seen to grow by.
+    #[error("This gap is too large for the tool. A gap of {works} works.")]
+    GapTooLarge { tool: Box<BodyId>, works: Length },
+    #[error("The app can't grow a tool with a closed hollow inside. Set Gap to 0, or open the hollow first.")]
+    GapHollow { tool: Box<BodyId> },
+    #[error("The app can't grow this tool. Set Gap to 0, or cut with a simpler body.")]
+    GapKernel { tool: Box<BodyId> },
+}
+
+impl CombineError {
+    /// The tool that can't grow by the gap.
+    #[must_use]
+    pub const fn ungrown(&self) -> Option<&BodyId> {
+        match self {
+            Self::GapTooLarge { tool, .. }
+            | Self::GapHollow { tool }
+            | Self::GapKernel { tool } => Some(tool),
+            _ => None,
+        }
+    }
 }
