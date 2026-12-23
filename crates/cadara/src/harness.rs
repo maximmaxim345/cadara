@@ -2248,6 +2248,16 @@ impl ShellHarness {
         self.app.lesson_text()
     }
 
+    /// What the suggestion bar offers once nothing is selected, as a lesson asks for it.
+    ///
+    /// # Panics
+    /// Panics while no document is on screen.
+    #[must_use]
+    pub fn deselected_actions(&self) -> Vec<String> {
+        let (workspace, show) = self.app.shown_workspace().expect("a document is open");
+        workspace.facts(show).deselected
+    }
+
     /// The control of the page the lesson draws a ring around.
     #[must_use]
     pub fn lesson_ring(&self) -> Option<iced::Rectangle> {

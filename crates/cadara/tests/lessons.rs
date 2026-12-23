@@ -1293,3 +1293,57 @@ fn the_project_of_the_lessons_is_followed_and_made_again_once_deleted() {
     assert_eq!(shell.lesson(), at_step(0));
     assert_eq!(lesson_projects(&shell), ["Lessons (2)"]);
 }
+
+#[test]
+fn a_selection_that_hides_the_named_control_is_cleared_first() {
+    let _serial = serial();
+    for size in [DESKTOP, PHONE] {
+        let mut player = Player::started(size);
+        let asks = |player: &Player| {
+            let text = player.shell.lesson_text().expect("a card shows");
+            text.contains("an empty spot of the view first")
+        };
+        let select_the_axis = |player: &mut Player| {
+            // Clear of the dimensions of the outline.
+            let axis = player.shell.sketch_point(0.0, 8.0);
+            player.press(axis);
+            let offered = player.shell.deselected_actions();
+            assert!(
+                offered.contains(&"Finish".to_owned()),
+                "{size:?}: {offered:?}"
+            );
+        };
+        let press_an_empty_spot = |player: &mut Player| {
+            let empty = player.shell.sketch_point(-10.0, 25.0);
+            player.press(empty);
+            assert_eq!(player.shell.deselected_actions(), [""; 0], "{size:?}");
+        };
+        player.start_sketch();
+        select_the_axis(&mut player);
+        assert!(!asks(&player), "{size:?}: the bar never offers Rect");
+        press_an_empty_spot(&mut player);
+        player.outline();
+        player.hole();
+        select_the_axis(&mut player);
+        assert_eq!(player.shell.text_bounds("Finish and extrude"), None);
+        assert!(asks(&player), "{size:?}");
+        press_an_empty_spot(&mut player);
+        assert!(!asks(&player), "{size:?}");
+        player.solid();
+        player.look_around();
+        player.round();
+        player.open_sketch();
+        select_the_axis(&mut player);
+        assert!(!asks(&player), "{size:?}: the page still shows Finish");
+    }
+}
+
+#[test]
+fn a_selected_plane_hides_only_what_the_bar_offers_without_it() {
+    let _serial = serial();
+    let mut player = Player::started(DESKTOP);
+    assert_eq!(player.shell.deselected_actions(), [""; 0]);
+    let crossing = player.shell.world_point([0.0; 3]);
+    player.press(crossing + iced::Vector::new(0.0, 25.0));
+    assert_eq!(player.shell.deselected_actions(), ["Sketch"]);
+}

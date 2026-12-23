@@ -28,6 +28,10 @@
       "mouse": "Click [Finish] first to leave the sketch.",
       "touch": "Tap [Finish] first to leave the sketch."
     },
+    "deselect": {
+      "mouse": "Click an empty spot of the view first. The button is there once nothing is selected.",
+      "touch": "Tap an empty spot of the view first. The button is there once nothing is selected."
+    },
     "again": {
       "mouse": "This step is still open. Do it now, or skip it."
     },

@@ -76,13 +76,15 @@ impl Place {
     }
 }
 
-/// The text of a step for the part's `facts`, and the lines above it.
+/// The text of a step for the part's `facts`, and the lines above it. The page shows a control
+/// it names while `named`.
 fn words<'a>(
     guide: Guide,
     step: &'a StepText,
     facts: &Facts,
     again: bool,
     page: Page,
+    named: bool,
 ) -> (Vec<&'a Words>, &'a Words) {
     let solid = guide == Guide::Hole && facts.solids > 0;
     let finished = guide == Guide::Extrude && facts.sketches > 0 && !facts.sketching;
@@ -107,8 +109,14 @@ fn words<'a>(
     let drawn = matches!(guide, Guide::Outline | Guide::Hole) && !solid;
     let sketched = guide == Guide::Solid || solid;
     let reopens = drawn && facts.sketches > 0 && !facts.sketching;
+    let text = step.when.get(case).unwrap_or(&step.words);
+    let controls = controls(text.now());
+    let hidden = controls
+        .iter()
+        .any(|label| facts.deselected.contains(label));
     let hints = [
         (again, "again"),
+        (hidden && !named, "deselect"),
         (reopens, "reopen-sketch"),
         (guide == Guide::Outline && facts.loose_curves, "gap"),
         (sketched && facts.sketching, "leave-sketch"),
@@ -126,7 +134,7 @@ fn words<'a>(
         .filter(|(shows, _)| *shows)
         .filter_map(|(_, hint)| texts().hints.get(hint))
         .collect();
-    (hints, step.when.get(case).unwrap_or(&step.words))
+    (hints, text)
 }
 
 /// The controls `text` names.
@@ -174,7 +182,7 @@ struct Said<'a> {
 
 impl Said<'_> {
     /// What the running lesson `shown` says, `None` for the offer.
-    fn of(shown: &Shown, page: Page) -> Option<Self> {
+    fn of(shown: &Shown, page: Page, named: bool) -> Option<Self> {
         let written = |id: &str| -> Option<&'static LessonText> { texts().lessons.get(id) };
         match shown {
             Shown::Offer => None,
@@ -188,7 +196,7 @@ impl Said<'_> {
                 let step = lesson(id)?.steps.get(*at)?;
                 let lesson = written(id)?;
                 let said = lesson.steps.get(step.id)?;
-                let (hints, text) = words(step.guide, said, facts, *again, page);
+                let (hints, text) = words(step.guide, said, facts, *again, page, named);
                 let count = format!("{}/{}", at + 1, done.len());
                 Some(Said {
                     lesson: &lesson.title,
@@ -403,8 +411,8 @@ fn framed<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> 
 }
 
 /// The lines and the text the card shows for `shown`.
-pub(super) fn shown_text(shown: &Shown, page: Page) -> Option<String> {
-    let said = Said::of(shown, page)?;
+pub(super) fn shown_text(shown: &Shown, page: Page, named: bool) -> Option<String> {
+    let said = Said::of(shown, page, named)?;
     let lines = said.hints.into_iter().chain([said.text]);
     Some(lines.collect::<Vec<_>>().join("\n"))
 }
@@ -413,7 +421,8 @@ impl App {
     /// The document `page` with a ring around the control the lesson names, once asked for.
     pub(crate) fn with_ring<'a>(&'a self, page: Element<'a, Message>) -> Element<'a, Message> {
         let shown = self.lessons.shown.as_ref();
-        let text = shown.and_then(|shown| shown_text(shown, self.page()));
+        let named = self.lessons.control.is_some();
+        let text = shown.and_then(|shown| shown_text(shown, self.page(), named));
         let labels = text.map_or_else(Vec::new, |text| controls(&text));
         let wanted = icara::PointOut {
             labels,
@@ -449,7 +458,7 @@ impl App {
             _ => Form::Full,
         };
         let named = self.lessons.control.is_some();
-        let card = Said::of(shown, page).map_or_else(offer, |said| match form {
+        let card = Said::of(shown, page, named).map_or_else(offer, |said| match form {
             Form::Full => full(&said, named),
             Form::Short => short(&said, phone, named),
             Form::Line => line(&said, place.width),

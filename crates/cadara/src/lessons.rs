@@ -363,7 +363,8 @@ impl App {
 
     /// The step `shown` is at and the text the card has for it.
     fn said(&self, shown: Option<&Shown>) -> Option<(&'static str, usize, String)> {
-        let text = card::shown_text(shown?, self.page())?;
+        let named = self.lessons.control.is_some();
+        let text = card::shown_text(shown?, self.page(), named)?;
         match shown? {
             Shown::Offer => None,
             Shown::Step { lesson, at, .. } => Some((*lesson, *at, text)),
@@ -587,7 +588,8 @@ impl App {
     /// The text of the card on screen, for the tests that play it.
     #[cfg(debug_driver)]
     pub(crate) fn lesson_text(&self) -> Option<String> {
-        card::shown_text(self.lessons.shown.as_ref()?, self.page())
+        let named = self.lessons.control.is_some();
+        card::shown_text(self.lessons.shown.as_ref()?, self.page(), named)
     }
 
     /// The control the ring is around, `None` while there is no ring.
