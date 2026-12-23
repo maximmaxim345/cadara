@@ -7,7 +7,7 @@
 use cadara_lib::harness::{ShellHarness, WorkspaceHarness};
 use modeling_workspace::viewport::navigation::view_cube::{PHONE_VIEW_CUBE_SIZE, VIEW_CUBE_MARGIN};
 use part_workspace::PartWorkspace;
-use project::Project;
+use project::{DataId, LogPayload, Project};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use workspace_kit::kinds::WorkspaceMessage;
 use workspace_kit::parameters::ParamMessage;
@@ -234,6 +234,58 @@ fn undo_and_redo_with_nothing_left_write_nothing() {
     // The project's own history holds the two documents.
     shell.msg("home");
     undo_and_redo_past_the_ends(&mut shell, "the Projects page");
+}
+
+/// Writes `payload` into the undo history of `scope` at the end of the log of the project in
+/// `folder`, as versions before this rule did for an Undo or a Redo with nothing left.
+fn write_entry(folder: &std::path::Path, scope: Option<DataId>, payload: &LogPayload) {
+    let file = storage::layout::log_path(folder);
+    let reg = modules::registry();
+    let mut project = Project::from_bytes(&std::fs::read(&file).unwrap(), &reg).unwrap();
+    let seen = project.heads();
+    let last = *seen.last().unwrap();
+    let entry = serde_json::json!({
+        "lamport": last.lamport + 1,
+        "session": last.session,
+        "wall_clock": 0,
+        "scope": scope,
+        "seen": seen,
+        "payload": payload,
+    });
+    project.write_unchecked(serde_json::from_value(entry).unwrap());
+    std::fs::write(&file, project.to_bytes(&reg).unwrap()).unwrap();
+}
+
+#[test]
+fn an_undo_of_nothing_an_earlier_version_wrote_is_no_change_in_history() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    std::fs::remove_dir_all(shell.projects_dir().join("Examples")).unwrap();
+    shell.msg("newproject:History test");
+    shell.msg("newdoc");
+    add_datum(&mut shell);
+    let data = shell.tab_data();
+    let marks = |shell: &mut ShellHarness| -> Vec<String> {
+        shell.msg("history");
+        let dump = shell.history_dump();
+        assert!(has(&dump, "separate false"), "{dump:?}");
+        dump.into_iter().filter(|l| l.contains(" mark ")).collect()
+    };
+    let before = marks(&mut shell);
+    shell.msg("present");
+    shell.quit();
+    let folder = shell.projects_dir().join("History test/New project");
+    for scope in [data, None] {
+        write_entry(&folder, scope, &LogPayload::Redo);
+    }
+    let gone = DataId::from_uuid(uuid::Uuid::from_u128(1));
+    write_entry(&folder, Some(gone), &LogPayload::Undo);
+    shell.restart();
+    shell.resize(1280.0, 800.0);
+    shell.msg("openproject:0");
+    shell.msg("opendoc:0");
+    assert_eq!(marks(&mut shell), before);
 }
 
 #[test]

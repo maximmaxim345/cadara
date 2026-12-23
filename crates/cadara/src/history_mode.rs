@@ -232,15 +232,7 @@ fn points(
         })
         .collect();
     let entries = history.entries();
-    let newest = entries.iter().rposition(|entry| {
-        matches!(
-            entry.kind,
-            EntryKind::Edit { .. }
-                | EntryKind::Undo { .. }
-                | EntryKind::Redo { .. }
-                | EntryKind::Merge { .. }
-        )
-    });
+    let newest = entries.iter().rposition(changes_project);
     let last = points.last()?.clone();
     if let Some(newest) = newest.filter(|newest| *newest != last.position) {
         points.push(Point {
@@ -252,6 +244,18 @@ fn points(
         });
     }
     Some(points)
+}
+
+/// Whether `entry` changes what every user sees of the project. An Undo or a Redo that had nothing
+/// left to reach, which earlier versions wrote, does not.
+const fn changes_project(entry: &EntryDescription) -> bool {
+    matches!(
+        entry.kind,
+        EntryKind::Edit { .. }
+            | EntryKind::Undo { target: Some(_) }
+            | EntryKind::Redo { target: Some(_) }
+            | EntryKind::Merge { .. }
+    )
 }
 
 /// What `entry` did as the tip of Undo names it, a change of a used part led by its name.
