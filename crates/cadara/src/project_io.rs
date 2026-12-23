@@ -94,13 +94,7 @@ impl App {
             &self.home_listing,
             &open,
         );
-        let latest: Vec<project::DocumentId> = self
-            .home_listing
-            .projects
-            .iter()
-            .filter_map(|p| p.last_edited().map(|d| d.id))
-            .collect();
-        self.load_thumbnails(latest);
+        self.load_card_thumbnails();
     }
 
     /// Moves the project at `path` to the front of the recents.

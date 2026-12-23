@@ -15,6 +15,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use workspace_kit::kinds::Kind;
+use workspace_kit::ui::library::{DocumentEntry, ProjectCard};
 use workspace_kit::ui::thumbnail;
 
 /// Shortest wait between refreshes of the document on screen.
@@ -409,6 +410,39 @@ impl App {
         self.load_data_thumbnails(data);
     }
 
+    /// The document whose thumbnail stands for the project of `card`: the most recently edited one
+    /// that has a thumbnail, or the most recently edited one while none has.
+    pub(crate) fn card_document<'a>(&self, card: &'a ProjectCard) -> Option<&'a DocumentEntry> {
+        card.documents
+            .iter()
+            .filter(|document| self.thumbnails.handles.contains_key(&document.primary))
+            .max_by_key(|document| document.edited)
+            .or_else(|| card.last_edited())
+    }
+
+    /// Loads the stored thumbnails [`Self::card_document`] chooses from, of each project from the
+    /// most recently edited document down to the first that has one.
+    pub(crate) fn load_card_thumbnails(&mut self) {
+        let cards: Vec<Vec<project::DataId>> = self
+            .home_listing
+            .projects
+            .iter()
+            .map(|card| {
+                let mut documents: Vec<_> = card.documents.iter().collect();
+                documents.sort_by_key(|document| document.edited);
+                documents.iter().rev().map(|d| d.primary).collect()
+            })
+            .collect();
+        for documents in cards {
+            for data in documents {
+                self.load_data_thumbnails([data]);
+                if self.thumbnails.handles.contains_key(&data) {
+                    break;
+                }
+            }
+        }
+    }
+
     /// Loads stored thumbnails of `data` not looked up yet.
     pub(crate) fn load_data_thumbnails(&mut self, data: impl IntoIterator<Item = project::DataId>) {
         let root = storage::layout::projects_root();
@@ -532,6 +566,7 @@ impl App {
                     &storage::layout::projects_root(),
                     data,
                 ));
+                self.load_card_thumbnails();
             }
             Rendered::Failed => {}
         }

@@ -95,7 +95,7 @@ impl App {
                 projects.push(Hit {
                     name: card.name.clone(),
                     location: card.collection.clone(),
-                    document: card.last_edited().map(|d| d.id),
+                    document: self.card_document(&card).map(|d| d.id),
                     part: None,
                     open: HomeMessage::OpenProject(card.path.clone()),
                 });

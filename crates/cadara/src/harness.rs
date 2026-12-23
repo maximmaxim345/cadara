@@ -2090,6 +2090,18 @@ impl ShellHarness {
         self.focused == Some(iced::widget::Id::new(crate::search::SEARCH_ID))
     }
 
+    /// The document whose picture the card of the project `name` shows, `None` while it shows the
+    /// placeholder.
+    #[must_use]
+    pub fn card_picture(&self, name: &str) -> Option<String> {
+        let cards = &self.app.home_listing.projects;
+        let document = self
+            .app
+            .card_document(cards.iter().find(|card| card.name == name)?)?;
+        self.app.thumbnails.handle(document.primary)?;
+        Some(document.name.clone())
+    }
+
     /// How many entries the log of the project on screen holds.
     #[must_use]
     pub const fn log_len(&self) -> usize {
