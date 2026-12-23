@@ -98,6 +98,7 @@ impl PartWorkspace {
         };
         let mut operation = draft.item.operation.clone();
         edit(&mut operation);
+        self.place_new_picks(&cx.read(), &mut operation, Some(&draft.item.operation));
         let edits = Self::tool(&cx.read()).edits(&operation);
         if edits.is_empty() {
             return;
@@ -179,6 +180,7 @@ impl PartWorkspace {
         let shown = Self::parts(&cx.read())
             .into_iter()
             .map(|(_, number)| number);
+        self.place_new_picks(&cx.read(), &mut operation, None);
         let part_number = Self::tool(&cx.read()).part_number(&operation, before, shown);
         self.open_draft(
             cx,

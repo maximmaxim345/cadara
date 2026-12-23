@@ -1279,7 +1279,10 @@ fn a_fillet_seeded_from_a_selected_edge_keeps_the_name_of_its_round_after_a_rebu
     let FilletTarget::Edges(seeded) = &fillet.target else {
         panic!("the fillet takes edges, not {:?}", fillet.target);
     };
-    assert_eq!(seeded, &[edge.reference()]);
+    let [seeded] = seeded.as_slice() else {
+        panic!("one edge, not {seeded:?}");
+    };
+    assert!(edge.stores(seeded));
     let fillet_id = draft(&part).expect("a dialog is open").item.id;
     part.msg("value:3");
     part.msg("accept");

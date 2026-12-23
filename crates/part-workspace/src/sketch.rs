@@ -308,7 +308,7 @@ impl PartWorkspace {
     fn solve_edit(
         cx: &mut Cx<'_>,
         step_id: Uuid,
-        changes: Vec<SketchChange>,
+        mut changes: Vec<SketchChange>,
         keep_shape: bool,
     ) -> Option<Collapse> {
         let step = Self::step(&cx.read(), step_id)?;
@@ -317,6 +317,19 @@ impl PartWorkspace {
         };
         if changes.is_empty() {
             return None;
+        }
+        let shown = Self::model_in_view(&cx.read());
+        let place = shown.placing();
+        for change in &mut changes {
+            if let SketchChange::AddEntity {
+                entity: SketchEntity::Projected { reference },
+                ..
+            } = change
+            {
+                if let Some(placed) = place(reference) {
+                    **reference = placed;
+                }
+            }
         }
         let walked = Self::walked_sketch(&cx.read(), step_id);
         let walked = walked

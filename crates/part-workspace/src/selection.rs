@@ -2474,6 +2474,31 @@ impl PartWorkspace {
         })
     }
 
+    /// `reference`, just picked in the view, holding its later repair to where it lies.
+    pub(crate) fn place_pick(&self, cx: &ViewCx<'_>, reference: &TopoRef) -> Option<TopoRef> {
+        (self.cache.before_draft_ready(cx.view, cx.data))
+            .and_then(|model| model.placing()(reference))
+            .or_else(|| Self::model_in_view(cx).placing()(reference))
+    }
+
+    /// Has the picks of `operation` that `before` lacks, just made in the view, hold their later
+    /// repair to where they lie.
+    pub(crate) fn place_new_picks(
+        &self,
+        cx: &ViewCx<'_>,
+        operation: &mut ModelingOperation,
+        before: Option<&ModelingOperation>,
+    ) {
+        // A field that keeps the preview on picks on the body before the draft.
+        let base = self.cache.before_draft_ready(cx.view, cx.data);
+        let shown = Self::model_in_view(cx);
+        let (on_base, on_shown) = (base.as_ref().map(|m| m.placing()), shown.placing());
+        operation.place_new_picks(before, |r| {
+            let on_base = on_base.as_ref().and_then(|place| place(r));
+            on_base.or_else(|| on_shown(r))
+        });
+    }
+
     /// Ends the preview hold of the open draft and drops its notice, `true` when it had one.
     pub(crate) fn end_preview_hold(cx: &mut Cx<'_>) -> bool {
         let folder = cx.path;
@@ -2854,6 +2879,7 @@ impl PartWorkspace {
         let next =
             (ends && field == PickField::Target && PickField::Tools.summary(&operation).is_none())
                 .then_some(PickField::Tools);
+        self.place_new_picks(&cx.read(), &mut operation, Some(&draft.item.operation));
         if operation == draft.item.operation {
             if ends {
                 self.deactivate_field(cx);
