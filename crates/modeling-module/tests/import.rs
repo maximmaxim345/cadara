@@ -7,8 +7,8 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::PersistentData;
 use modeling_module::step_error::{ImportError, WalkError};
 use modeling_module::topo::name::{NameTag, RefSelector, SubshapeKind, TopoName, TopoRef};
-use occara::geom::{Point, Vector};
-use occara::shape::{Edge, Wire};
+use occara::geom::{Direction, Point, Vector};
+use occara::shape::{Edge, Shape, Wire};
 use occara::step::ReadWatch;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -47,6 +47,7 @@ fn imported(attachment: project::AttachmentId) -> PersistentData {
         ModelingOperation::Import(Import {
             attachment,
             file_name: "bracket.step".into(),
+            placed_as_written: true,
         }),
     );
     pd
@@ -139,6 +140,7 @@ fn an_unrelated_extrude_keeps_the_split_faces_of_an_import() {
         ModelingOperation::Import(Import {
             attachment,
             file_name: "split.step".into(),
+            placed_as_written: true,
         }),
     );
     cube(&mut pd, 5.0, 2);
@@ -177,5 +179,96 @@ fn a_file_no_step_can_import_is_refused_before_it_is_added() {
     assert_eq!(
         read_ahead(&file, &ReadWatch::new()),
         Some(Err(ImportError::Unreadable))
+    );
+}
+
+/// A STEP file whose only part lies in the file `wheel.step`.
+fn master_file() -> Vec<u8> {
+    let base = Point::new(0.0, 0.0, 0.0).plane_axis_with(&Direction::z());
+    let file = occara::step::write(&occara::step::Product {
+        name: "Wheel".into(),
+        content: occara::step::Content::Part(Shape::cylinder(&base, 1.0, 2.0).unwrap()),
+    })
+    .unwrap();
+    let text = String::from_utf8(file).unwrap();
+    let (before, shape) = text
+        .split_once("ADVANCED_BREP_SHAPE_REPRESENTATION('',(")
+        .unwrap();
+    let (frame, rest) = shape.split_once(',').unwrap();
+    let (_, context) = rest.split_once(')').unwrap();
+    let text = format!("{before}SHAPE_REPRESENTATION('',({frame}){context}");
+    let (before, _) = text.split_once(" = PRODUCT_DEFINITION(").unwrap();
+    let definition = before.rsplit('\n').next().unwrap();
+    let reference = format!(
+        "#90001 = DOCUMENT_TYPE('geometry');\n\
+         #90002 = DOCUMENT_FILE('wheel.step','','',#90001,'',$);\n\
+         #90003 = APPLIED_DOCUMENT_REFERENCE(#90002,'',({definition}));\n"
+    );
+    let end = text.rfind("ENDSEC;").unwrap();
+    format!("{}{reference}{}", &text[..end], &text[end..]).into_bytes()
+}
+
+#[test]
+fn a_file_of_parts_in_other_files_names_them() {
+    let file = project::Attachment::new(master_file());
+    let error = read_ahead(&file, &ReadWatch::new()).unwrap().unwrap_err();
+    assert_eq!(error, ImportError::OtherFiles(vec!["wheel.step".into()]));
+    assert_eq!(
+        error.to_string(),
+        "The parts of the imported file lie in other files: wheel.step. Import those instead."
+    );
+}
+
+#[test]
+fn a_step_saved_before_keeps_its_mirrored_and_scaled_parts_and_warns() {
+    let (files, attachment) =
+        attached(include_bytes!("../../occara/tests/data/mirrored.step").to_vec());
+    let build = |placed_as_written| {
+        let mut pd = PersistentData::default();
+        add(
+            &mut pd,
+            IMPORT,
+            ModelingOperation::Import(Import {
+                attachment,
+                file_name: "mirrored.step".into(),
+                placed_as_written,
+            }),
+        );
+        let built = pd.build_with(&files);
+        assert!(built.errors.is_empty(), "{:?}", built.errors);
+        let centers: Vec<_> = built
+            .bodies
+            .iter()
+            .map(|body| body.shape.centroid_and_volume().unwrap())
+            .collect();
+        (centers, built.warnings)
+    };
+    let (written, warnings) = build(true);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let ([x, y, z], volume) = written[0];
+    // The second part is mirrored in Y and moved by 40 in X, the third twice as large and moved by 40 in Y.
+    for (found, center, scale) in [
+        (written[1], [40.0 + x, -y, z], 1.0_f64),
+        (written[2], [2.0 * x, 2.0 * (y + 20.0), 2.0 * z], 2.0),
+    ] {
+        for (found, expected) in found.0.iter().zip(center) {
+            assert!((found - expected).abs() < 1e-6, "{written:?}");
+        }
+        assert!(
+            (found.1 - volume * scale.powi(3)).abs() < 1e-3,
+            "{written:?}"
+        );
+    }
+
+    let (saved_before, warnings) = build(false);
+    assert!((saved_before[1].0[1] - written[1].0[1]).abs() > 1.0);
+    assert!(
+        (saved_before[2].1 - volume / 8.0).abs() < 1e-3,
+        "{saved_before:?}"
+    );
+    assert_eq!(warnings.len(), 1);
+    assert_eq!(
+        warnings[0].message,
+        "The file mirrors or scales parts and they came in wrong. Import the file again to correct them."
     );
 }

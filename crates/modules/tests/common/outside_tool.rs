@@ -62,6 +62,7 @@ pub fn bracket() -> (Project, DataId) {
             ModelingOperation::Import(Import {
                 attachment,
                 file_name: "box.step".into(),
+                placed_as_written: true,
             }),
             None,
         )

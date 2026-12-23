@@ -68,6 +68,7 @@ fn a_step_file_imports_as_a_document_that_builds_its_solids() {
         ModelingOperation::Import(Import {
             attachment,
             file_name: "cube.step".into(),
+            placed_as_written: true,
         })
     );
 

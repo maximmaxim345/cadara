@@ -22,7 +22,9 @@
           "solids": 3,
           "vertices": 54,
           "volume": 4143.1858497779,
-          "warnings": []
+          "warnings": [
+            "The file mirrors or scales parts and they came in wrong. Import the file again to correct them."
+          ]
         },
         {
           "bodies": 3,

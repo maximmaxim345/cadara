@@ -48,6 +48,7 @@ pub fn add_document(
             operation: ModelingOperation::Import(Import {
                 attachment,
                 file_name,
+                placed_as_written: true,
             }),
             part_number: None,
         }));

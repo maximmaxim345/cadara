@@ -13,7 +13,7 @@ impl WalkState<'_> {
             self.fail(step, ImportError::MissingFile);
             return;
         };
-        let contents = import::contents(&attachment);
+        let contents = import.contents(&attachment);
         let tree = match import::solids_of(&contents) {
             Ok(tree) => tree,
             Err(error) => {
@@ -22,7 +22,7 @@ impl WalkState<'_> {
             }
         };
         let model = &tree.flat;
-        for message in left_out(tree) {
+        for message in warnings(import, tree) {
             self.warnings.push(StepWarning {
                 step,
                 message,
@@ -56,9 +56,15 @@ impl WalkState<'_> {
     }
 }
 
-/// What of a file its import lacks.
-fn left_out(tree: &StepTree) -> Vec<String> {
+/// What `import` lacks of its file or reads wrong.
+fn warnings(import: &Import, tree: &StepTree) -> Vec<String> {
     let mut messages = Vec::new();
+    if tree.distorts && !import.placed_as_written {
+        messages.push(
+            "The file mirrors or scales parts and they came in wrong. Import the file again to correct them."
+                .to_owned(),
+        );
+    }
     if tree.flat.skipped > 0 {
         messages.push(format!(
             "Shells or faces outside of solids were left out: {}.",

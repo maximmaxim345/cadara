@@ -177,6 +177,7 @@ fn an_import_walked_without_its_file_builds_again_once_the_file_arrives() {
         ModelingOperation::Import(Import {
             attachment: id,
             file_name: "bracket.step".into(),
+            placed_as_written: true,
         }),
     );
     cube(&mut pd, 100.0, 2);

@@ -606,6 +606,7 @@ fn imported_bodies_combine_as_target_and_as_tool() {
         ModelingOperation::Import(Import {
             attachment,
             file_name: "bracket.step".into(),
+            placed_as_written: true,
         }),
     );
     let imported = pd.build_with(&files);
