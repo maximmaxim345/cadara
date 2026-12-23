@@ -379,6 +379,9 @@ impl PartWorkspace {
             if !sections.is_empty() {
                 lines.push(format!("debug dump sections: {}", sections.join(" ")));
             }
+            if let Some(list) = self.section_rows(cx) {
+                lines.push(format!("debug dump section list: {list}"));
+            }
         }
         let fits: Vec<String> = self
             .tool_fits(cx)
@@ -890,6 +893,12 @@ impl PartWorkspace {
             "keeptools" => Message::Draft(DraftMessage::ToggleKeepTools),
             "chain" => Message::Draft(DraftMessage::ToggleSweepChain),
             "closed" => Message::Draft(DraftMessage::ToggleLoftClosed),
+            "sectionup" | "sectiondown" => {
+                Message::Loft(crate::loft_sections::LoftMessage::Shift {
+                    from: arg.parse().ok()?,
+                    later: head == "sectiondown",
+                })
+            }
             "flip" if self.analysis.section_shown() => {
                 Message::Analysis(AnalysisMessage::Section(SectionMessage::ToggleFlip))
             }

@@ -185,6 +185,7 @@ pub fn key_press<'a>(
         "cmd" => m | Modifiers::LOGO,
         "ctrl" => m | Modifiers::CTRL,
         "shift" => m | Modifiers::SHIFT,
+        "alt" => m | Modifiers::ALT,
         _ => m,
     });
     let text = match &key {

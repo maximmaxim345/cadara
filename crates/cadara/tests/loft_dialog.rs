@@ -268,7 +268,7 @@ fn a_closed_loft_waits_for_a_third_section() {
 }
 
 #[test]
-fn a_closed_loft_numbers_its_sections_in_the_order_they_were_picked() {
+fn a_loft_numbers_its_sections_in_the_order_they_were_picked() {
     let mut part = loft_over_a_point(&[(20.0, 12.0)]);
     sketch_at(&mut part, 50, |part| {
         part.msg("tool:rect");
@@ -283,10 +283,8 @@ fn a_closed_loft_numbers_its_sections_in_the_order_they_were_picked() {
             .into_iter()
             .find(|line| line.starts_with("debug dump sections:"))
     };
-    assert_eq!(numbered(&part), None);
-    part.msg("closed");
     let [square, base] = [[20.0, 12.0, 50.0], [20.0, 12.5, 0.0]].map(|at| part.on_screen(at));
-    let line = numbered(&part).expect("a closed loft numbers its sections");
+    let line = numbered(&part).expect("a loft numbers its sections");
     let spots: Vec<iced::Point> = line
         .split('(')
         .skip(1)

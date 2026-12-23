@@ -737,7 +737,12 @@ impl WorkspaceHarness {
     /// Presses the key `name` like the debug driver's `key NAME`: into the focused widget, else
     /// to the workspace's shortcuts and the shell's Esc and Undo.
     pub fn ui_key(&mut self, name: &str) {
-        for event in crate::debug_driver::key_press(name, std::iter::empty()) {
+        self.ui_key_holding(name, &[]);
+    }
+
+    /// [`Self::ui_key`] with the `held` modifiers down, by their names in the debug driver.
+    pub fn ui_key_holding(&mut self, name: &str, held: &[&str]) {
+        for event in crate::debug_driver::key_press(name, held.iter().copied()) {
             self.ui_event(&event);
         }
         self.settle();

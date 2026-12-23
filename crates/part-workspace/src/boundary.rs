@@ -116,6 +116,7 @@ pub enum Message {
     /// A press some widget captured.
     PointerPressed,
     Draft(params::DraftMessage),
+    Loft(crate::loft_sections::LoftMessage),
     ReferenceImage(reference_images::ImageMessage),
     Analysis(workspace_kit::analysis::AnalysisMessage),
     Number(numbers::NumberMessage),
@@ -264,6 +265,7 @@ impl PartWorkspace {
             }
             Message::ReferenceImage(message) => self.update_reference_image(cx, &message),
             Message::Draft(message) => self.update_params(cx, &message),
+            Message::Loft(message) => return self.update_loft_sections(cx, &message),
             Message::AcceptRepair(n) => self.accept_repair(cx, n),
             Message::HoverNamed(name) => Self::hover_named(&cx.read(), name),
             Message::Export(message) => self.update_export(cx, message),

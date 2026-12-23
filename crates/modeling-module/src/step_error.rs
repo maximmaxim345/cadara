@@ -326,7 +326,7 @@ pub enum ProfileError {
     LoftSections,
     #[error("The sketch point of a section was deleted. Pick the sections again.")]
     MissingLoftPoint,
-    #[error("A point can only be the first or the last section. Pick the sections again in the order the loft runs.")]
+    #[error("A point can only be the first or the last section. Move it to an end of the list, or pick the sections again.")]
     LoftPointBetween,
     #[error("A loft needs a region. Pick a region for one of its sections.")]
     LoftPointsOnly,
@@ -334,7 +334,7 @@ pub enum ProfileError {
     LoftClosedPoint,
     #[error("A closed loft needs a closed centerline. Pick one, leave it out, or clear Closed.")]
     LoftClosedCenterlineOpen,
-    #[error("The closed loft comes out broken. Pick the sections in their order around the ring, or use sections that are more alike.")]
+    #[error("The closed loft comes out broken. Put the sections in their order around the ring, or use sections that are more alike.")]
     LoftClosedBroken,
     #[error("Whether the closed loft crosses itself could not be told. Move a section a little, or use sections that are more alike.")]
     LoftClosedUnchecked,

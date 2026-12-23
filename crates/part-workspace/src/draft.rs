@@ -137,6 +137,7 @@ impl PartWorkspace {
         let name = draft.item.name.clone();
         self.numbers_edited = false;
         self.dialog = StepDialog::default();
+        self.loft_rows = crate::loft_sections::LoftRows::default();
         self.number_target = None;
         self.number_edit = None;
         self.focused_number = None;

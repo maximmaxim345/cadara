@@ -7,6 +7,7 @@ use workspace_kit::history::KEEPS_CHANGES;
 use workspace_kit::ui::numbers::starts_number;
 
 use crate::design_panel::StepMessage;
+use crate::loft_sections::LoftMessage;
 use crate::numbers::NumberMessage;
 use crate::params::DraftMessage;
 use crate::sketch::SketchMessage;
@@ -82,6 +83,12 @@ impl PartWorkspace {
                 workspace_kit::analysis::AnalysisMessage::Section(_)
                 | workspace_kit::analysis::AnalysisMessage::ToggleMeasure,
             ) if confirming_delete => Some(iced::Task::none()),
+            Message::Step(StepMessage::TreeKey(
+                key @ (design_panel::TreeKey::Up | design_panel::TreeKey::Down),
+            )) if !confirming_delete && Self::lists_sections(&cx.read()) => {
+                let later = *key == design_panel::TreeKey::Down;
+                Some(self.step_section_row(&cx.read(), later))
+            }
             Message::Step(StepMessage::TreeKey(_))
                 if !self.tree_focused || self.renaming.is_some() =>
             {
@@ -398,6 +405,13 @@ pub fn shortcut(
         _ if design_panel::tree_key(key, modifiers).is_some() => {
             design_panel::tree_key(key, modifiers)
                 .map(|key| Message::Step(StepMessage::TreeKey(key)))
+        }
+        Key::Named(arrow @ (Named::ArrowUp | Named::ArrowDown))
+            if modifiers.alt() && !primary && !modifiers.shift() =>
+        {
+            Some(Message::Loft(LoftMessage::ShiftSelected(
+                arrow == Named::ArrowDown,
+            )))
         }
         _ if workspace_kit::analysis::shortcut(key, modifiers).is_some() => {
             workspace_kit::analysis::shortcut(key, modifiers).map(Message::Analysis)

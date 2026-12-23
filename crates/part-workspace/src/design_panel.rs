@@ -502,9 +502,10 @@ impl PartWorkspace {
     }
 
     /// Highlights in the view what the step of the hovered row made, else the selected row's,
-    /// while no draft is open. An open draft forgets the hovered row, since opening it can take
-    /// the rows away under the pointer (the drawer closes). So does a row whose step went away
-    /// or moved under the pointer: its widget then sends no exit, or the exit of another step.
+    /// while no draft is open. In the Loft dialog the rows of its section list do the same.
+    /// An open draft forgets the hovered row, since opening it can take the rows away under the
+    /// pointer (the drawer closes). So does a row whose step went away or moved under the
+    /// pointer: its widget then sends no exit, or the exit of another step.
     pub(crate) fn sync_step_highlight(&mut self, cx: &ViewCx<'_>) {
         let drafting = Self::draft(cx).is_some();
         if drafting {
@@ -516,7 +517,8 @@ impl PartWorkspace {
             .hovered_row
             .map(|(id, _)| id)
             .or(self.tree_selected)
-            .filter(|_| !drafting);
+            .filter(|_| !drafting)
+            .or_else(|| self.pointed_section(cx));
         if cx
             .viewport
             .state
