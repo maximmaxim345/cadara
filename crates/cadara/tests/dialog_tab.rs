@@ -303,6 +303,8 @@ fn tab_visits_every_control_of_the_assembly_dialogs() {
     walk(&mut parameters, "part parameters");
     let mut picker = assembly();
     picker.ui_msg("add:insert");
+    // Out of the filter onto a document, which lets Insert take a press.
+    picker.ui_key("Tab");
     walk(&mut picker, "insert");
 }
 
@@ -338,6 +340,44 @@ fn the_documents_of_the_insert_picker_are_one_list() {
     assembly.ui_key("Tab");
     let next = assembly.ui_ring().expect("a ring");
     assert!(!rows.contains(&next), "Tab leaves the list");
+}
+
+/// The state of the Insert picker, `picker=None` while it is closed.
+fn picker_state(assembly: &WorkspaceHarness) -> String {
+    let dump = assembly.dump();
+    let line = dump.iter().find_map(|line| line.split_once(" picker="));
+    let (_, rest) = line.expect("the dump tells the picker");
+    rest.split(" hidden=").next().expect("its state").to_owned()
+}
+
+#[test]
+fn typing_after_i_filters_the_documents_and_starts_no_tool() {
+    let mut assembly = assembly();
+    let data = assembly.data();
+    assembly.create_tab(PART, "/Bushing");
+    assembly.show_tab_of(data);
+
+    assembly.ui_key("i");
+    assembly.ui_type("bush");
+
+    assert_eq!(picker_state(&assembly), r#"Some((None, "bush"))"#);
+    let rows: Vec<String> = assembly
+        .ui_controls()
+        .into_iter()
+        .filter(|(_, role, _)| *role == Role::Row)
+        .map(|(name, ..)| name)
+        .collect();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert!(rows[0].contains("Bushing"), "{rows:?}");
+}
+
+#[test]
+fn one_esc_closes_the_insert_picker_from_its_filter() {
+    let mut assembly = assembly();
+    assembly.ui_key("i");
+    assembly.ui_type("b");
+    assembly.ui_key("Escape");
+    assert_eq!(picker_state(&assembly), "None");
 }
 
 #[test]

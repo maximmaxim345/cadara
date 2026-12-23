@@ -56,7 +56,9 @@ Path A, Insert dialog (toolbar Assemble > `Insert`, shortcut I):
 1. A wide dialog opens that looks like the project page (projects.md): the
    breadcrumb of this project, folders as an inline tree, document rows with
    64x40 thumbnails and names, a `Filter documents` field. Users see the
-   project exactly as they know it from the Projects tab.
+   project exactly as they know it from the Projects tab. The caret starts in
+   the filter, so typing after I narrows the list and starts no tool. On a
+   touch screen it waits for a tap, so no keyboard covers the list.
 2. The current document is shown greyed with the tooltip "A document can't be
    inserted into itself". Documents that already insert this one are greyed
    with "Crankshaft already uses this document".

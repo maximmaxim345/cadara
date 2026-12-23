@@ -55,6 +55,7 @@ pub struct SearchField<'a, Message> {
     id: Option<iced::widget::Id>,
     on_input: Option<Box<dyn Fn(String) -> Message + 'a>>,
     on_submit: Option<Message>,
+    on_escape: Option<Message>,
     scope: Option<(String, Message)>,
 }
 
@@ -67,6 +68,7 @@ pub fn search_field<'a, Message>(placeholder: &'a str, value: &'a str) -> Search
         id: None,
         on_input: None,
         on_submit: None,
+        on_escape: None,
         scope: None,
     }
 }
@@ -88,6 +90,13 @@ impl<'a, Message> SearchField<'a, Message> {
     #[must_use]
     pub fn on_submit(mut self, message: Message) -> Self {
         self.on_submit = Some(message);
+        self
+    }
+
+    /// Sends `message` on Esc while the field has the caret, which else only loses it.
+    #[must_use]
+    pub fn on_escape(mut self, message: Message) -> Self {
+        self.on_escape = Some(message);
         self
     }
 
@@ -146,6 +155,10 @@ impl<'a, Message: Clone + 'a> From<SearchField<'a, Message>> for Element<'a, Mes
                 .on_press(on_remove),
             );
         }
+        let input = match field.on_escape {
+            Some(message) => crate::select_on_focus(input, None, None, Some(message)),
+            None => input.into(),
+        };
         container(content.push(crate::system_keyboard(input, field.value)))
             .padding([4, 12])
             .width(Length::Fill)

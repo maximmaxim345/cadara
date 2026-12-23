@@ -342,7 +342,7 @@ impl AssemblyWorkspace {
             }
             Message::Animation(message) => self.update_animation(cx, message),
             Message::Export(message) => self.update_export(cx, message),
-            Message::Picker(message) => self.update_picker(cx, message),
+            Message::Picker(message) => return self.update_picker(cx, message),
             Message::Draft(message) => return self.update_draft(cx, message),
             Message::Row(message) => return self.update_rows(cx, message),
             Message::OpenMenu(target, at) => self.menu = Some((target, at)),
