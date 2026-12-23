@@ -13,6 +13,7 @@ members = [
   "crates/workspace-kit",
   "crates/part-workspace",
   "crates/assembly-workspace",
+  "crates/drawing-workspace",
   "crates/modeling-workspace",
   "crates/modeling-module",
   "crates/assembly-module",
@@ -45,6 +46,7 @@ workspace = { path = "crates/workspace" }
 workspace-kit = { path = "crates/workspace-kit" }
 part-workspace = { path = "crates/part-workspace" }
 assembly-workspace = { path = "crates/assembly-workspace" }
+drawing-workspace = { path = "crates/drawing-workspace" }
 modeling-workspace = { path = "crates/modeling-workspace" }
 modeling-module = { path = "crates/modeling-module" }
 assembly-module = { path = "crates/assembly-module" }

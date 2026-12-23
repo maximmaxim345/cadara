@@ -1136,6 +1136,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "drawing-workspace"
+version = "0.1.0"
+dependencies = [
+ "assembly-module",
+ "bytemuck",
+ "computegraph",
+ "drawing-module",
+ "icara",
+ "iced",
+ "model-cache",
+ "modeling-module",
+ "module",
+ "project",
+ "serde_json",
+ "thiserror 2.0.21",
+ "uuid",
+ "view-lines",
+ "viewport",
+ "workspace",
+ "workspace-kit",
+]
+
+[[package]]
 name = "dtor"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
