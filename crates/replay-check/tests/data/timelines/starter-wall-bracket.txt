@@ -1,0 +1,24 @@
+Wall bracket (Part)
+     1  +  0:00:00  other  ● Create Wall bracket
+     2  +  0:00:00  other  ● Set parameter
+     3  +  0:00:00  other  ● Set parameter
+     4  +  0:00:00  other  ● Set parameter
+     5  +  0:00:00  other  ● Set parameter
+     6  +  0:00:00  other  ● Set parameter
+     7  +  0:00:02  other  ● Create
+     8  +  0:00:02  other  ● Create
+     9  +  0:00:03  other  ● Create
+    10  +  0:00:04  other  ● Create
+    11  +  0:00:04  other  ● Create
+    12  +  0:00:04  other  ● Create
+    13  +  0:00:05  other  ● Create
+    14  +  0:00:05  other  ● Create
+    15  +  0:00:05  other  ● Rename
+    16  +  0:00:05  other  ● Rename
+    17  +  0:00:06  other  ● Rename
+    18  +  0:00:06  other  ● Rename
+    19  +  0:00:06  other  ● Rename
+    20  +  0:00:06  other  ● Rename
+    21  +  0:00:07  other  ● Rename
+    22  +  0:00:07  other  ● Rename
+    23  +  0:00:07  other  ● Rename part

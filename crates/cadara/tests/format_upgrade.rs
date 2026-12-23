@@ -7,6 +7,7 @@ use serde_json::Value;
 use std::path::PathBuf;
 use storage::files::{deserialize_project, serialize_project, unarchive_project};
 
+/// The baselines saved before format version 2.
 fn baselines() -> Vec<(String, Vec<u8>)> {
     let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/baselines");
     let mut files: Vec<_> = std::fs::read_dir(folder)
@@ -21,6 +22,7 @@ fn baselines() -> Vec<(String, Vec<u8>)> {
                 .project_file;
             (name, log)
         })
+        .filter(|(_, log)| log.starts_with(b"CADARA\x01\x00"))
         .collect();
     files.sort();
     files
@@ -78,7 +80,7 @@ fn assert_replays_alike(
 }
 
 #[test]
-fn every_baseline_opens_and_saves_as_version_2_with_its_entries_and_view_unchanged() {
+fn every_version_1_baseline_opens_and_saves_as_version_2_with_its_entries_and_view_unchanged() {
     let reg = modules::registry();
     let files = baselines();
     assert!(!files.is_empty(), "the folder holds baselines");
@@ -97,11 +99,6 @@ fn every_baseline_opens_and_saves_as_version_2_with_its_entries_and_view_unchang
         "v1 +101 file"
     )];
     for (name, log) in files {
-        assert_eq!(
-            &log[..8],
-            b"CADARA\x01\x00",
-            "{name} is of format version 1"
-        );
         let project = deserialize_project(&log, &reg).expect("the baseline loads");
         let before = serde_json::to_value(project.create_view(&reg).unwrap()).unwrap();
         let saved = serialize_project(&project, &reg).expect("the baseline saves");

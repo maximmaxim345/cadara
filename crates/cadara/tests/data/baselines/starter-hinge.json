@@ -1,0 +1,384 @@
+{
+  "assemblies": [],
+  "parts": [
+    {
+      "data": "4657814b-8fd2-4679-91bb-dac6a040220a",
+      "name": "Print-in-place hinge 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Inner leaf outline",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            5.6,
+            0.0,
+            0.0,
+            30.6,
+            50.0,
+            4.0
+          ],
+          "edges": 12,
+          "error": null,
+          "faces": 6,
+          "name": "Inner leaf",
+          "solids": 1,
+          "vertices": 8,
+          "volume": 4999.999999999999,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            5.6,
+            0.0,
+            0.0,
+            30.6,
+            50.0,
+            4.0
+          ],
+          "edges": 12,
+          "error": null,
+          "faces": 6,
+          "name": "Inner tab outline",
+          "solids": 1,
+          "vertices": 8,
+          "volume": 4999.999999999999,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            9.082676302422094e-14,
+            0.0,
+            0.0,
+            30.6,
+            50.0,
+            4.0
+          ],
+          "edges": 24,
+          "error": null,
+          "faces": 10,
+          "name": "Inner tab",
+          "solids": 1,
+          "vertices": 16,
+          "volume": 5218.623999999996,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            9.082676302422094e-14,
+            0.0,
+            0.0,
+            30.6,
+            50.0,
+            4.0
+          ],
+          "edges": 24,
+          "error": null,
+          "faces": 10,
+          "name": "Inner knuckle outline",
+          "solids": 1,
+          "vertices": 16,
+          "volume": 5218.623999999996,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -5.30000000000003,
+            0.0,
+            0.0,
+            30.6,
+            50.0,
+            10.600000000028668
+          ],
+          "edges": 24,
+          "error": null,
+          "faces": 10,
+          "name": "Inner knuckle",
+          "solids": 1,
+          "vertices": 16,
+          "volume": 5931.160392175631,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -5.30000000000003,
+            0.0,
+            0.0,
+            30.6,
+            50.0,
+            10.600000000028668
+          ],
+          "edges": 36,
+          "error": null,
+          "faces": 14,
+          "name": "Both inner knuckles",
+          "solids": 1,
+          "vertices": 24,
+          "volume": 6862.3207843517,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -5.30000000000003,
+            0.0,
+            0.0,
+            30.6,
+            50.0,
+            10.600000000028668
+          ],
+          "edges": 36,
+          "error": null,
+          "faces": 14,
+          "name": "Bore outline",
+          "solids": 1,
+          "vertices": 24,
+          "volume": 6862.3207843517,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -5.30000000000003,
+            0.0,
+            0.0,
+            30.6,
+            50.0,
+            10.600000000028668
+          ],
+          "edges": 42,
+          "error": null,
+          "faces": 16,
+          "name": "Bore",
+          "solids": 1,
+          "vertices": 28,
+          "volume": 6537.917413668066,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -5.30000000000003,
+            0.0,
+            0.0,
+            30.6,
+            50.0,
+            10.600000000028668
+          ],
+          "edges": 42,
+          "error": null,
+          "faces": 16,
+          "name": "Outer leaf outline",
+          "solids": 1,
+          "vertices": 28,
+          "volume": 6537.917413668066,
+          "warnings": []
+        },
+        {
+          "bodies": 2,
+          "bounds": [
+            -30.6,
+            0.0,
+            0.0,
+            30.6,
+            50.0,
+            10.600000000028668
+          ],
+          "edges": 54,
+          "error": null,
+          "faces": 22,
+          "name": "Outer leaf",
+          "solids": 2,
+          "vertices": 36,
+          "volume": 11537.917413669142,
+          "warnings": []
+        },
+        {
+          "bodies": 2,
+          "bounds": [
+            -30.6,
+            0.0,
+            0.0,
+            30.6,
+            50.0,
+            10.600000000028668
+          ],
+          "edges": 54,
+          "error": null,
+          "faces": 22,
+          "name": "Outer tab outline",
+          "solids": 2,
+          "vertices": 36,
+          "volume": 11537.917413669142,
+          "warnings": []
+        },
+        {
+          "bodies": 2,
+          "bounds": [
+            -30.6,
+            0.0,
+            0.0,
+            30.6,
+            50.0,
+            10.600000000028668
+          ],
+          "edges": 60,
+          "error": null,
+          "faces": 24,
+          "name": "Outer tab",
+          "solids": 2,
+          "vertices": 40,
+          "volume": 11756.54141366918,
+          "warnings": []
+        },
+        {
+          "bodies": 2,
+          "bounds": [
+            -30.6,
+            0.0,
+            0.0,
+            30.6,
+            50.0,
+            10.600000000028668
+          ],
+          "edges": 60,
+          "error": null,
+          "faces": 24,
+          "name": "Outer knuckle outline",
+          "solids": 2,
+          "vertices": 40,
+          "volume": 11756.54141366918,
+          "warnings": []
+        },
+        {
+          "bodies": 2,
+          "bounds": [
+            -30.6,
+            -5.872546392809164e-14,
+            0.0,
+            30.6,
+            50.0,
+            10.600000000028668
+          ],
+          "edges": 60,
+          "error": null,
+          "faces": 24,
+          "name": "Outer knuckle",
+          "solids": 2,
+          "vertices": 40,
+          "volume": 12469.07780584657,
+          "warnings": []
+        },
+        {
+          "bodies": 2,
+          "bounds": [
+            -30.6,
+            -5.872546392809164e-14,
+            0.0,
+            30.6,
+            50.0000000000004,
+            10.600000000028668
+          ],
+          "edges": 78,
+          "error": null,
+          "faces": 30,
+          "name": "All outer knuckles",
+          "solids": 2,
+          "vertices": 52,
+          "volume": 14331.3985902024,
+          "warnings": []
+        },
+        {
+          "bodies": 2,
+          "bounds": [
+            -30.6,
+            -5.872546392809164e-14,
+            0.0,
+            30.6,
+            50.0000000000004,
+            10.600000000028668
+          ],
+          "edges": 78,
+          "error": null,
+          "faces": 30,
+          "name": "Pin outline",
+          "solids": 2,
+          "vertices": 52,
+          "volume": 14331.3985902024,
+          "warnings": []
+        },
+        {
+          "bodies": 2,
+          "bounds": [
+            -30.6,
+            -5.872546392809164e-14,
+            0.0,
+            30.6,
+            50.0000000000004,
+            10.600000000028668
+          ],
+          "edges": 84,
+          "error": null,
+          "faces": 32,
+          "name": "Pin",
+          "solids": 2,
+          "vertices": 56,
+          "volume": 14591.773789331934,
+          "warnings": []
+        },
+        {
+          "bodies": 2,
+          "bounds": [
+            -30.6,
+            -5.872546392809164e-14,
+            0.0,
+            30.6,
+            50.0000000000004,
+            10.600000000028668
+          ],
+          "edges": 84,
+          "error": null,
+          "faces": 32,
+          "name": "Screw points",
+          "solids": 2,
+          "vertices": 56,
+          "volume": 14591.773789331934,
+          "warnings": []
+        },
+        {
+          "bodies": 2,
+          "bounds": [
+            -30.6,
+            -5.872546392809164e-14,
+            0.0,
+            30.6,
+            50.0000000000004,
+            10.600000000028668
+          ],
+          "edges": 104,
+          "error": null,
+          "faces": 40,
+          "name": "Screw holes",
+          "solids": 2,
+          "vertices": 68,
+          "volume": 14256.670572948964,
+          "warnings": []
+        }
+      ]
+    }
+  ]
+}

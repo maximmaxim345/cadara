@@ -1,0 +1,156 @@
+{
+  "assemblies": [],
+  "parts": [
+    {
+      "data": "caeb26fc-563c-4685-8ac7-7dcb7b2646f8",
+      "name": "Wall bracket 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Arms outline",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            -60.0,
+            0.0,
+            60.0,
+            0.0,
+            25.0
+          ],
+          "edges": 18,
+          "error": null,
+          "faces": 8,
+          "name": "Arms",
+          "solids": 1,
+          "vertices": 12,
+          "volume": 14375.000000000011,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            -60.0,
+            0.0,
+            60.0,
+            0.0,
+            25.0
+          ],
+          "edges": 18,
+          "error": null,
+          "faces": 8,
+          "name": "Rib outline",
+          "solids": 1,
+          "vertices": 12,
+          "volume": 14375.000000000011,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            -60.0,
+            0.0,
+            60.0,
+            0.0,
+            25.0
+          ],
+          "edges": 24,
+          "error": null,
+          "faces": 10,
+          "name": "Rib",
+          "solids": 1,
+          "vertices": 16,
+          "volume": 17985.000000000007,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            -60.0,
+            0.0,
+            60.0,
+            0.0,
+            25.0
+          ],
+          "edges": 24,
+          "error": null,
+          "faces": 10,
+          "name": "Lower screw points",
+          "solids": 1,
+          "vertices": 16,
+          "volume": 17985.000000000007,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            -60.0,
+            0.0,
+            60.0,
+            0.0,
+            25.0
+          ],
+          "edges": 30,
+          "error": null,
+          "faces": 12,
+          "name": "Lower screw holes",
+          "solids": 1,
+          "vertices": 20,
+          "volume": 17825.95687191202,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            -60.0,
+            0.0,
+            60.0,
+            0.0,
+            25.0
+          ],
+          "edges": 30,
+          "error": null,
+          "faces": 12,
+          "name": "Upper screw points",
+          "solids": 1,
+          "vertices": 20,
+          "volume": 17825.95687191202,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            -60.0,
+            0.0,
+            60.0,
+            0.0,
+            25.0
+          ],
+          "edges": 36,
+          "error": null,
+          "faces": 14,
+          "name": "Upper screw holes",
+          "solids": 1,
+          "vertices": 24,
+          "volume": 17666.913743824043,
+          "warnings": []
+        }
+      ]
+    }
+  ]
+}

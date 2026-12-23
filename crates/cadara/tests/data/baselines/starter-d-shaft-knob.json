@@ -1,0 +1,156 @@
+{
+  "assemblies": [],
+  "parts": [
+    {
+      "data": "11d134eb-3843-4c05-af25-67e3d3e8033e",
+      "name": "Knob for a D shaft 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Knob outline",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -15.0,
+            -15.0,
+            0.0,
+            15.0,
+            15.0,
+            16.0
+          ],
+          "edges": 3,
+          "error": null,
+          "faces": 3,
+          "name": "Knob",
+          "solids": 1,
+          "vertices": 2,
+          "volume": 11309.733552923257,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -15.0,
+            -15.0,
+            0.0,
+            15.0,
+            15.0,
+            16.0
+          ],
+          "edges": 7,
+          "error": null,
+          "faces": 5,
+          "name": "Softened edges",
+          "solids": 1,
+          "vertices": 4,
+          "volume": 11217.580168417957,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -15.0,
+            -15.0,
+            0.0,
+            15.0,
+            15.0,
+            16.0
+          ],
+          "edges": 7,
+          "error": null,
+          "faces": 5,
+          "name": "Shaft outline",
+          "solids": 1,
+          "vertices": 4,
+          "volume": 11217.580168417957,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -15.0,
+            -15.0,
+            0.0,
+            15.0,
+            15.0,
+            16.0
+          ],
+          "edges": 13,
+          "error": null,
+          "faces": 8,
+          "name": "Shaft bore",
+          "solids": 1,
+          "vertices": 8,
+          "volume": 10903.271142685848,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -15.0,
+            -15.0,
+            0.0,
+            15.0,
+            15.0,
+            16.0
+          ],
+          "edges": 13,
+          "error": null,
+          "faces": 8,
+          "name": "Flute outline",
+          "solids": 1,
+          "vertices": 8,
+          "volume": 10903.271142685848,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -15.0000001,
+            -15.0000001,
+            -1e-7,
+            14.882812600000117,
+            15.0000001,
+            16.0000001
+          ],
+          "edges": 18,
+          "error": null,
+          "faces": 9,
+          "name": "Flute",
+          "solids": 1,
+          "vertices": 12,
+          "volume": 10820.878872857644,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -14.882812600000117,
+            -14.882812600000118,
+            -1e-7,
+            14.882812600000117,
+            14.882812600000117,
+            16.0000001
+          ],
+          "edges": 150,
+          "error": null,
+          "faces": 53,
+          "name": "Flutes around",
+          "solids": 1,
+          "vertices": 100,
+          "volume": 9914.565693887833,
+          "warnings": []
+        }
+      ]
+    }
+  ]
+}

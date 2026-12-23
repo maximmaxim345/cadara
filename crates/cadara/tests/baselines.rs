@@ -444,6 +444,26 @@ fn door_held_by_two_hinges_builds_as_recorded() {
 }
 
 #[test]
+fn starter_wall_bracket_builds_as_recorded() {
+    check("starter-wall-bracket");
+}
+
+#[test]
+fn starter_knob_builds_as_recorded() {
+    check("starter-d-shaft-knob");
+}
+
+#[test]
+fn starter_hinge_builds_as_recorded() {
+    check("starter-hinge");
+}
+
+#[test]
+fn starter_box_builds_as_recorded() {
+    check("starter-box-with-lid");
+}
+
+#[test]
 fn joint_a_shorter_shelf_breaks_fails_as_recorded() {
     check("joint-conflict");
 }

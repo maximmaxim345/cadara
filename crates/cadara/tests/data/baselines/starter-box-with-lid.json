@@ -1,0 +1,137 @@
+{
+  "assemblies": [],
+  "parts": [
+    {
+      "data": "0edc03c1-5f9c-46a2-9ebe-506161a3eba6",
+      "name": "Box with loose lid 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Box outline",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            64.0,
+            44.0,
+            32.0
+          ],
+          "edges": 24,
+          "error": null,
+          "faces": 10,
+          "name": "Box",
+          "solids": 1,
+          "vertices": 16,
+          "volume": 89864.77868423387,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            64.0,
+            44.0,
+            32.0
+          ],
+          "edges": 48,
+          "error": null,
+          "faces": 19,
+          "name": "Hollow",
+          "solids": 1,
+          "vertices": 32,
+          "volume": 17890.530904626172,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            64.0,
+            44.0,
+            32.0
+          ],
+          "edges": 48,
+          "error": null,
+          "faces": 19,
+          "name": "Lid outline",
+          "solids": 1,
+          "vertices": 32,
+          "volume": 17890.530904626172,
+          "warnings": []
+        },
+        {
+          "bodies": 2,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            138.0,
+            44.00000000000006,
+            32.0
+          ],
+          "edges": 72,
+          "error": null,
+          "faces": 29,
+          "name": "Lid",
+          "solids": 2,
+          "vertices": 48,
+          "volume": 23507.079572390812,
+          "warnings": []
+        },
+        {
+          "bodies": 2,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            138.0,
+            44.00000000000006,
+            32.0
+          ],
+          "edges": 72,
+          "error": null,
+          "faces": 29,
+          "name": "Lip outline",
+          "solids": 2,
+          "vertices": 48,
+          "volume": 23507.079572390812,
+          "warnings": []
+        },
+        {
+          "bodies": 2,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            138.0,
+            44.00000000000006,
+            32.0
+          ],
+          "edges": 108,
+          "error": null,
+          "faces": 43,
+          "name": "Lip",
+          "solids": 2,
+          "vertices": 72,
+          "volume": 24646.904350351513,
+          "warnings": []
+        }
+      ]
+    }
+  ]
+}
