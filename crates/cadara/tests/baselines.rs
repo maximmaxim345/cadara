@@ -434,6 +434,11 @@ fn four_bar_closed_by_its_last_joint_builds_as_recorded() {
 }
 
 #[test]
+fn four_bar_solved_together_closes_within_a_limit_as_recorded() {
+    check("four-bar-together");
+}
+
+#[test]
 fn slider_crank_closed_by_its_slider_builds_as_recorded() {
     check("slider-crank");
 }
