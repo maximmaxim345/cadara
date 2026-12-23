@@ -845,9 +845,7 @@ impl PartWorkspace {
                 .preview_from
                 .and_then(|at| Self::draft(cx)?.history.get(at))
                 .and_then(|checkpoint| match &checkpoint.snapshot.operation {
-                    ModelingOperation::Sketch(before) => {
-                        Some(Self::shown_sketch(cx, step, before.clone()))
-                    }
+                    ModelingOperation::Sketch(before) => Some(Self::shown_sketch(cx, step, before)),
                     _ => None,
                 });
             (!solves(&sketch) && before.is_some_and(|before| solves(&before)))

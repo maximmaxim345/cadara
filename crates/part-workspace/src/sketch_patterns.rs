@@ -41,6 +41,16 @@ impl PatternField {
     }
 }
 
+/// What the pattern dialog last judged, see `judge_pattern`.
+#[derive(Debug)]
+pub struct JudgedPattern {
+    sketch: Sketch,
+    id: Uuid,
+    solves: bool,
+    /// The source the offset's distance is too large for.
+    too_large: Option<Uuid>,
+}
+
 /// The kind of sketch pattern a dialog makes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PatternType {
@@ -801,14 +811,7 @@ impl PartWorkspace {
         let region_curves = (self.pattern_field == Some(PatternField::Curves))
             .then(|| Self::active_sketch(cx))
             .flatten()
-            .map(|(_, sketch)| {
-                sketch
-                    .entities
-                    .iter()
-                    .map(|(id, _)| *id)
-                    .filter(|id| edit.pattern.can_copy(&sketch, *id))
-                    .collect::<Vec<Uuid>>()
-            });
+            .map(|(_, sketch)| edit.pattern.copyable(&sketch));
         let curves_only = self
             .pattern_field
             .is_some_and(|field| field != PatternField::Center);
@@ -850,13 +853,34 @@ impl PartWorkspace {
             return Some("Fix the values first.");
         }
         let (_, sketch) = Self::active_sketch(cx)?;
-        if solve_sketch(&sketch, None).status != sketch_solver::SolveStatus::Converged {
+        let judged = self.judge_pattern(sketch, edit.id);
+        if !judged.solves {
             return Some("This would over define the sketch.");
         }
-        if sketch.offset_too_large(edit.id).is_some() {
+        if judged.too_large.is_some() {
             return Some("The distance is too large for a curve.");
         }
         None
+    }
+
+    /// How `sketch` takes its pattern `id`, judged again only once one of them changed.
+    fn judge_pattern(&self, sketch: Sketch, id: Uuid) -> std::cell::Ref<'_, JudgedPattern> {
+        let known = self
+            .judged_pattern
+            .borrow()
+            .as_ref()
+            .is_some_and(|judged| judged.id == id && judged.sketch == sketch);
+        if !known {
+            *self.judged_pattern.borrow_mut() = Some(JudgedPattern {
+                solves: solve_sketch(&sketch, None).status == sketch_solver::SolveStatus::Converged,
+                too_large: sketch.offset_too_large(id),
+                id,
+                sketch,
+            });
+        }
+        std::cell::Ref::map(self.judged_pattern.borrow(), |judged| {
+            judged.as_ref().expect("judged above")
+        })
     }
 
     /// Whether `message` is the too large offset warning of only the offset the dialog's prompt names.
@@ -877,13 +901,14 @@ impl PartWorkspace {
     }
 
     /// The prompt naming the curve an offset's distance is too large for.
-    fn offset_trouble(cx: &ViewCx<'_>) -> Option<String> {
-        let edit = Self::pattern_draft(cx)?;
+    fn offset_trouble(&self, cx: &ViewCx<'_>) -> Option<String> {
+        let edit = Self::pattern_draft(cx).filter(|edit| !edit.pattern.sources.is_empty())?;
         let (_, sketch) = Self::active_sketch(cx)?;
-        let curve = sketch.offset_too_large(edit.id)?;
+        let judged = self.judge_pattern(sketch, edit.id);
+        let curve = judged.too_large?;
         Some(format!(
             "The distance is too large for {}.",
-            crate::glyphs::element_name(&sketch, SketchPick::Entity(curve))
+            crate::glyphs::element_name(&judged.sketch, SketchPick::Entity(curve))
         ))
     }
 
@@ -996,7 +1021,9 @@ impl PartWorkspace {
                 .pattern_blocker(cx)
                 .unwrap_or("Set the values, then press Accept."),
         };
-        let prompt = Self::offset_trouble(cx).unwrap_or_else(|| prompt.to_string());
+        let prompt = self
+            .offset_trouble(cx)
+            .unwrap_or_else(|| prompt.to_string());
         let segment = |label, kind_of| {
             icara::segment_button(
                 label,
@@ -1413,7 +1440,8 @@ fn toggle_chain(sketch: &Sketch, pattern: &mut SketchPattern, id: Uuid) -> bool 
             .retain(|(id, _)| coverings.of(*id).is_none());
         uncovered.connected_chain(id)
     };
-    chain.retain(|c| pattern.can_copy(sketch, *c));
+    let copyable = pattern.copyable(sketch);
+    chain.retain(|c| copyable.contains(c));
     let before = pattern.sources.clone();
     if pattern.sources.contains(&id) {
         pattern.sources.retain(|s| !chain.contains(s));

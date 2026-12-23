@@ -275,8 +275,12 @@ impl PartWorkspace {
         Self::edit_sketch(cx, step_id, changes);
     }
 
-    /// Sketch `step_id` as stored when the viewport last walked it, and as walked.
-    fn walked_sketch(cx: &ViewCx<'_>, step_id: Uuid) -> Option<(Sketch, Sketch)> {
+    /// What `read` makes of sketch `step_id` as stored when the viewport last walked it, and as walked.
+    fn walked_sketch<R>(
+        cx: &ViewCx<'_>,
+        step_id: Uuid,
+        read: impl FnOnce(&Sketch, &Sketch) -> R,
+    ) -> Option<R> {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
@@ -284,18 +288,21 @@ impl PartWorkspace {
                     .walked_sketches
                     .iter()
                     .find(|(id, _, _)| *id == step_id)
-                    .map(|(_, stored, walked)| (stored.clone(), walked.clone()))
+                    .map(|(_, stored, walked)| read(stored, walked))
             })
             .flatten()
     }
 
     /// `stored` as the viewport shows it, as walked when the walk solves it.
-    pub(crate) fn shown_sketch(cx: &ViewCx<'_>, step_id: Uuid, stored: Sketch) -> Sketch {
-        match Self::walked_sketch(cx, step_id) {
-            Some((built_from, walked)) if built_from == stored => walked,
-            Some((_, walked)) => stored.with_projections(&walked),
-            None => stored,
-        }
+    pub(crate) fn shown_sketch(cx: &ViewCx<'_>, step_id: Uuid, stored: &Sketch) -> Sketch {
+        Self::walked_sketch(cx, step_id, |built_from, walked| {
+            if built_from == stored {
+                walked.clone()
+            } else {
+                stored.with_projections(walked)
+            }
+        })
+        .unwrap_or_else(|| stored.clone())
     }
 
     /// Applies sketch changes plus the solver's `MovePoint`s as one undo step of the draft.
@@ -325,7 +332,9 @@ impl PartWorkspace {
         if changes.is_empty() {
             return None;
         }
-        let walked = Self::walked_sketch(&cx.read(), step_id);
+        let walked = Self::walked_sketch(&cx.read(), step_id, |built_from, walked| {
+            (built_from.clone(), walked.clone())
+        });
         let walked = walked
             .as_ref()
             .map(|(built_from, walked)| (built_from, walked));
