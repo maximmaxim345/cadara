@@ -1429,11 +1429,13 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   mesh from the Web Worker arrives with their ids only, and the page reads each
   part's source mesh from the mesh the worker sent with that part.
 - **Meshes kept with a model** (`BuiltModel::derived`), only on the web: the
-  worker keeps the mesh it made of each model, the page the bytes it came
-  as. Of these, the older models placing others keep at most `OLDER_BYTES`
-  on each side (256 MB, `drop_older_meshes`). Beyond it the page places the
-  meshes of the sources again if the mesh cache holds none, and the worker
-  meshes such a model again before sending it (`Replica::collect`). The
+  worker keeps the mesh it made of each part, the page the bytes the mesh of
+  each model came as. The worker lets the mesh of a model placing others go
+  once it is sent (`Replica::serve`) and places it again from those of its
+  sources before sending it again (`Replica::collect`). On the page the
+  older models placing others keep at most `OLDER_BYTES` (256 MB,
+  `drop_older_meshes`). Beyond it the page places the
+  meshes of the sources again if the mesh cache holds none. The
   meshes of the parts themselves are outside this limit. A landed assembly
   places the parts and assemblies the page already keeps where they hold the
   same as the ones sent (`Reader::read_sharing`), so its older states share

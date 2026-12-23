@@ -438,18 +438,11 @@ impl Replica {
         }
     }
 
-    /// Keeps at most `bytes` of the meshes of older models placing others.
+    /// About how many bytes the meshes kept with models placing others take.
     #[must_use]
-    pub fn keeping(mut self, bytes: usize) -> Self {
-        self.cache = self.cache.keeping(bytes);
-        self
-    }
-
-    /// About how many bytes the meshes of older models placing others take.
-    #[must_use]
-    pub fn older_meshes(&self) -> usize {
-        crate::older_placing(&self.cache.lock())
-            .map(|(_, model)| model.derived.size())
+    pub fn placed_meshes(&self) -> usize {
+        crate::placing(&self.cache.lock())
+            .map(|model| model.derived.size())
             .sum()
     }
 
@@ -483,7 +476,12 @@ impl Replica {
         let mut writer = Writer::new();
         let mut landed = Vec::new();
         self.collect(key, &view, &mut writer, &mut landed);
-        Ok(writer.finish(&landed)?)
+        let reply = writer.finish(&landed)?;
+        // The page has these meshes now, and one sent again is quick to place from its sources'.
+        for model in crate::placing(&self.cache.lock()) {
+            model.derived.clear();
+        }
+        Ok(reply)
     }
 
     /// Adds the entry at `key` holding on `view` to `landed` after the entries of its sources.
@@ -519,7 +517,7 @@ impl Replica {
                 let Some(kind) = self.cache.kinds.of_data(view, key.0) else {
                     return;
                 };
-                // An older build found again let go of its mesh.
+                // A model placing others let its mesh go once it was sent.
                 model_mesh::rich_mesh::mesh_with(shown.model());
                 let model = writer.model(shown.model());
                 (Some(model), Ok(kind.write(&shown, writer)))
