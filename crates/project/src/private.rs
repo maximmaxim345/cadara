@@ -146,7 +146,7 @@ impl Project {
 
     /// Whether user state made now stays beside the log, as all of a read only copy's does.
     pub(crate) const fn keeps_private(&self) -> bool {
-        self.read_only_copy || self.private.held || self.write_refusal().is_some()
+        self.copy_of.is_some() || self.private.held || self.write_refusal().is_some()
     }
 
     /// Keeps the user transactions `changes`, made on the open branch, beside the log.
