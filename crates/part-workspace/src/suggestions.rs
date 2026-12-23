@@ -419,7 +419,10 @@ impl PartWorkspace {
             return Some((label, region_candidates(cx, state)));
         }
         if state.view.selected.is_empty() {
-            return Some((label, curve_candidates(state)));
+            return Some(
+                Self::path_candidates(cx, state)
+                    .unwrap_or_else(|| (label, curve_candidates(state))),
+            );
         }
         let faces: Vec<&SelectedPick> = state
             .view
@@ -472,6 +475,25 @@ impl PartWorkspace {
             ],
         };
         Some((label, candidates.into_iter().flatten().collect()))
+    }
+
+    /// One 3D path alone offers a pipe along it and its dialog.
+    fn path_candidates(
+        cx: &ViewCx<'_>,
+        state: &ModelingViewportState,
+    ) -> Option<(String, Vec<Candidate>)> {
+        let [(path, curve)] = state.view.picked_curves[..] else {
+            return None;
+        };
+        if path != curve || !state.view.picked_points.is_empty() {
+            return None;
+        }
+        let name = Self::step(cx, path)?.name;
+        let candidates = vec![
+            Candidate::Preset(StepKind::Sweep, Preset::Round, "Pipe or tube", Icon::Sweep),
+            Candidate::Edit(path, "Edit path", Icon::Path3d),
+        ];
+        Some((name, candidates))
     }
 
     /// One datum picked in the view offers what takes a plane, with faces Mirror and with one other pick Measure.
@@ -921,6 +943,15 @@ fn curve_candidates(state: &ModelingViewportState) -> Vec<Candidate> {
             PointPick::Face { .. } => None,
         }));
     let first = sketches.next().flatten();
+    // A 3D path has no sketch and no center to drill at.
+    if state
+        .view
+        .picked_curves
+        .iter()
+        .any(|(step, curve)| step == curve)
+    {
+        return Vec::new();
+    }
     let mut candidates = vec![Candidate::Tool(StepKind::Hole, "Hole")];
     if let Some(sketch) = first.filter(|first| sketches.all(|s| s == Some(*first))) {
         candidates.push(Candidate::Edit(sketch, "Edit sketch", Icon::Sketch));

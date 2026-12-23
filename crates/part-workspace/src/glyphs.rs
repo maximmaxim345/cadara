@@ -442,8 +442,8 @@ impl PartWorkspace {
             .collect()
     }
 
-    /// Sketch annotations: dimension pills and constraint glyphs, nudged
-    /// apart so overlapping anchors stay readable.
+    /// The dots of a drafted 3D path and the sketch annotations: dimension pills and
+    /// constraint glyphs, nudged apart so overlapping anchors stay readable.
     #[allow(
         clippy::too_many_lines,
         reason = "one pass lays out every kind of annotation"
@@ -490,7 +490,7 @@ impl PartWorkspace {
         }
         let conflicts = self.shown_conflicts(cx);
         let bar_shown = self.bar_shown(cx);
-        let mut overlays = Vec::new();
+        let mut overlays: Vec<_> = self.path_dots(cx).into_iter().collect();
         for (id, pos, plate) in annotations {
             let mut row = iced::widget::row![].spacing(2);
             let mut offset = PLATE_OFFSET;

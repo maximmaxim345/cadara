@@ -2,11 +2,12 @@
 //! and points.
 
 use super::camera::Camera;
+use super::path_line::path_line;
 use super::picking::{screen_ray, Ray};
 use super::shared::Shared;
 use super::sketch_mode::{cursor_on_plane, tessellate_entity};
 use super::sketch_overlay::resolved_sketch;
-use modeling_module::operation::sketch::{ResolvedFrame, Sketch, SketchEntity};
+use modeling_module::operation::sketch::{Plane, ResolvedFrame, Sketch, SketchEntity};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::profile::{shown_profile, Profile, RegionRef};
 use uuid::Uuid;
@@ -18,16 +19,18 @@ pub(super) const PLAIN_CURVE_PICK_PX: f32 = 5.0;
 /// Cursor-to-point pick radius in logical pixels.
 const POINT_PICK_PX: f32 = 10.0;
 
-/// A sketch step drawn in the 3D view, with its resolved frame.
+/// A sketch step drawn in the 3D view, with its resolved frame, or a 3D path step.
 #[derive(Debug, Clone)]
 pub struct VisibleSketch {
     pub step_id: Uuid,
     pub sketch: Sketch,
     pub frame: ResolvedFrame,
     pub profile: Profile,
+    /// The line of a 3D path step, whose sketch is empty. It picks as the curve with the step's id.
+    pub path: Vec<glam::Vec3>,
 }
 
-/// Sketches drawn in the 3D view, pickable while modeling, profiles reused from `profiles`.
+/// Sketches and 3D paths drawn in the 3D view, pickable while modeling, profiles reused from `profiles`.
 pub(super) fn visible_sketches(
     session: &modeling_module::session_data::SessionData,
     steps: &[modeling_module::persistent_data::Step],
@@ -38,7 +41,7 @@ pub(super) fn visible_sketches(
         return Vec::new();
     }
     let hidden = session.hidden_steps(steps);
-    let sketches: Vec<VisibleSketch> = steps
+    let mut sketches: Vec<VisibleSketch> = steps
         .iter()
         .filter(|s| !hidden.contains(&s.id))
         .filter_map(|s| match &s.operation {
@@ -61,6 +64,7 @@ pub(super) fn visible_sketches(
                     sketch,
                     frame,
                     profile,
+                    path: Vec::new(),
                 })
             }
             _ => None,
@@ -78,6 +82,14 @@ pub(super) fn visible_sketches(
             .map(|v| (v.step_id, v.sketch.clone(), v.profile.clone()))
             .collect();
     }
+    let paths = model.paths.iter().filter(|(id, _)| !hidden.contains(id));
+    sketches.extend(paths.map(|(id, path)| VisibleSketch {
+        step_id: *id,
+        sketch: Sketch::default(),
+        frame: ResolvedFrame::world(Plane::XY),
+        profile: Profile::default(),
+        path: path_line(path),
+    }));
     sketches
 }
 
@@ -169,7 +181,7 @@ fn world(frame: &ResolvedFrame, p: modeling_module::operation::sketch::Point2D) 
     glam::Vec3::new(lifted.x() as f32, lifted.y() as f32, lifted.z() as f32)
 }
 
-/// The sketch curve nearest to the cursor within `radius` logical pixels, with its distance along the cursor ray.
+/// The sketch curve or 3D path nearest to the cursor within `radius` logical pixels, with its distance along the cursor ray.
 #[must_use]
 pub fn curve_hit<'a>(
     sketches: impl IntoIterator<Item = &'a VisibleSketch>,
@@ -190,6 +202,7 @@ pub fn line_hit<'a>(
     bounds: iced::Rectangle,
     radius: f32,
 ) -> Option<(f32, Uuid, Uuid)> {
+    let sketches = sketches.into_iter().filter(|shown| shown.path.is_empty());
     nearest_curve(sketches, camera, cursor, bounds, radius, |entity| {
         matches!(entity, SketchEntity::Line { .. })
     })
@@ -208,7 +221,7 @@ fn nearest_curve<'a>(
         .next()
 }
 
-/// Every sketch curve `keep` takes within `radius` logical pixels of the
+/// Every sketch curve `keep` takes and every 3D path within `radius` logical pixels of the
 /// cursor, with its distance along the cursor ray, nearest to the cursor first.
 pub fn curves_near<'a>(
     sketches: impl IntoIterator<Item = &'a VisibleSketch>,
@@ -222,12 +235,14 @@ pub fn curves_near<'a>(
     let cursor = glam::Vec2::new(cursor.x, cursor.y);
     let mut near: Vec<(f32, f32, (Uuid, Uuid))> = Vec::new();
     for visible in sketches {
-        for (entity, _) in visible.sketch.entities.iter().filter(|(_, e)| keep(e)) {
-            let Some(polyline) = tessellate_entity(&visible.sketch, *entity, &[], &[]) else {
-                continue;
-            };
-            let points: Vec<glam::Vec3> =
-                polyline.iter().map(|p| world(&visible.frame, *p)).collect();
+        let entities = visible.sketch.entities.iter().filter(|(_, e)| keep(e));
+        let curves = entities.filter_map(|(entity, _)| {
+            let polyline = tessellate_entity(&visible.sketch, *entity, &[], &[])?;
+            let points = polyline.iter().map(|p| world(&visible.frame, *p));
+            Some((*entity, points.collect::<Vec<glam::Vec3>>()))
+        });
+        let path = (!visible.path.is_empty()).then(|| (visible.step_id, visible.path.clone()));
+        for (entity, points) in curves.chain(path) {
             let screen: Vec<Option<glam::Vec2>> = points
                 .iter()
                 .map(|p| to_screen(camera, bounds, *p))
@@ -246,7 +261,7 @@ pub fn curves_near<'a>(
                 let distance = (cursor - (a + ab * along)).length();
                 if distance <= radius && best.is_none_or(|(d, _, _)| distance < d) {
                     let t = (ends[0].lerp(ends[1], along) - ray.origin).dot(ray.dir);
-                    best = Some((distance, t, (visible.step_id, *entity)));
+                    best = Some((distance, t, (visible.step_id, entity)));
                 }
             }
             near.extend(best);

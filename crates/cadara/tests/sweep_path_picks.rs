@@ -31,7 +31,7 @@ fn edges(part: &WorkspaceHarness) -> Vec<Uuid> {
     (sweep(part).path_curves().iter())
         .filter_map(|curve| match curve {
             PathCurve::Edge { id, .. } => Some(*id),
-            PathCurve::Sketch { .. } => None,
+            PathCurve::Sketch { .. } | PathCurve::Path { .. } => None,
         })
         .collect()
 }

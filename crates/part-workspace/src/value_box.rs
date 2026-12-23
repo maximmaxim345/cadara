@@ -223,7 +223,10 @@ impl PartWorkspace {
         let numbers = Number::of(operation);
         self.number_target
             .filter(|n| numbers.contains(n))
-            .or_else(|| numbers.first().copied())
+            .or_else(|| {
+                let shown = |n: &&Number| self.has_field(operation, **n);
+                numbers.iter().find(shown).copied()
+            })
     }
 
     /// The number shown ready for typing, `None` while one is typed into or its field has the focus.
@@ -462,13 +465,22 @@ impl PartWorkspace {
         let Some(index) = numbers.iter().position(|n| *n == current) else {
             return iced::Task::none();
         };
-        self.number_target = Some(numbers[(index + 1) % numbers.len()]);
+        let next = numbers[(index + 1) % numbers.len()];
+        self.number_target = Some(next);
+        if let Number::PathPoint { point, .. } = next {
+            self.path_point = Some(point);
+        }
         self.params.typing = None;
+        let shown = if matches!(next, Number::PathPoint { .. }) {
+            Self::show_open_point()
+        } else {
+            iced::Task::none()
+        };
         let typing = self.end_number_edit(cx) || self.focused_number.take().is_some();
         if typing {
-            return unfocus();
+            return unfocus().chain(shown);
         }
-        iced::Task::none()
+        shown
     }
 
     /// The box beside the tip of the draft's handle, while the handle shows.

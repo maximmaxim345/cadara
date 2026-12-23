@@ -9,6 +9,7 @@ use crate::params::{
     CoilSizeKind, DraftMessage, ExtentKind, HoleExtentKind, HoleType, RevolveExtentKind,
 };
 use crate::parts_panel::PanelMessage;
+use crate::path_dialog::PathMessage;
 use crate::pick_list::PickListMessage;
 use crate::sketch::SketchMessage;
 use crate::step_kind::StepKind;
@@ -17,6 +18,7 @@ use crate::{Cx, Message, PartWorkspace, ViewCx};
 use modeling_module::operation::{
     coil::CoilSection,
     extrude::ExtrudeMode,
+    path::PathBase,
     pattern::WorldAxis,
     sketch::{Plane, SketchConstraint, SketchPlane},
     sweep::SweepOrientation,
@@ -762,6 +764,7 @@ impl PartWorkspace {
                 }
                 lines.push(format!("debug dump drawsize: {}", self.draw_size_dump(cx)));
                 self.dump_images(cx, &mut lines);
+                self.dump_path(cx, &mut lines);
                 self.dump_in_place(cx, &mut lines);
             }
             _ => {}
@@ -837,6 +840,7 @@ impl PartWorkspace {
                 "sweep" => StepKind::Sweep,
                 "loft" => StepKind::Loft,
                 "coil" => StepKind::Coil,
+                "path" => StepKind::Path,
                 "pattern" => StepKind::Pattern,
                 "move" => StepKind::Move,
                 "combine" => StepKind::Combine,
@@ -1103,6 +1107,7 @@ impl PartWorkspace {
                     .and_then(|d| {
                         crate::numbers::Number::of(&d.item.operation)
                             .iter()
+                            .filter(|n| self.has_field(&d.item.operation, **n))
                             .find(|n| {
                                 name.is_empty()
                                     || n.label().eq_ignore_ascii_case(&name.replace('_', " "))
@@ -1184,6 +1189,19 @@ impl PartWorkspace {
                 "round" => true,
                 _ => return None,
             })),
+            "pathpoint" => Message::Path(match (arg, Self::debug_path_point(cx, arg)) {
+                ("add", _) => PathMessage::Add,
+                (_, Some(point)) => PathMessage::Open(point),
+                _ => return None,
+            }),
+            "pathremove" => Message::Path(PathMessage::Remove(Self::debug_path_point(cx, arg)?)),
+            "pathfrom" => Message::Path(PathMessage::From(match arg {
+                "previous" => PathBase::Previous,
+                "origin" => PathBase::Origin,
+                _ => return None,
+            })),
+            "pathradius" => Message::Path(PathMessage::ToggleOwnRadius),
+            "pathclosed" => Message::Path(PathMessage::ToggleClosed),
             "hollow" => Message::Draft(DraftMessage::ToggleSweepHollow),
             "sweeptype" => Message::Draft(DraftMessage::SetSweepGuided(match arg {
                 "path" => false,

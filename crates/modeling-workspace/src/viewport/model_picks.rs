@@ -106,8 +106,11 @@ pub(super) fn model_hit(
         }),
         PickMode::Regions => region_hit(sketches, camera, position, bounds)
             .map(|(_, sketch, region)| ModelHit::Region(sketch, region)),
-        PickMode::Curves => curve_hit(sketches, camera, position, bounds, CURVE_PICK_PX)
-            .map(|(_, sketch, entity)| ModelHit::Curve(sketch, entity)),
+        PickMode::Curves => {
+            let sketches = sketches.iter().filter(|shown| shown.path.is_empty());
+            curve_hit(sketches, camera, position, bounds, CURVE_PICK_PX)
+                .map(|(_, sketch, entity)| ModelHit::Curve(sketch, entity))
+        }
         // The nearer of the two on screen, the curve where it is drawn over an edge.
         PickMode::CurvesAndEdges => {
             let radius = state.edge_pick_radius();

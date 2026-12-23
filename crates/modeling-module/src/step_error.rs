@@ -72,6 +72,8 @@ pub enum WalkError {
     #[error(transparent)]
     Coil(#[from] CoilError),
     #[error(transparent)]
+    Path(#[from] PathShapeError),
+    #[error(transparent)]
     Halted(#[from] crate::inputs::Halt),
     /// A sketch the step builds from failed, so it gave nothing to build from.
     #[error("{input} failed, so {step} can't build.")]
@@ -121,6 +123,9 @@ pub enum InputError {
         #[serde(deserialize_with = "crate::transfer::label")]
         hint: crate::transfer::Label,
     },
+    /// A number of a 3D path's point, counting from 1.
+    #[error("Point {point}, {error}")]
+    OfPoint { point: usize, error: Box<Self> },
 }
 
 /// Why a sketch plane does not resolve.
@@ -257,12 +262,45 @@ pub enum PathError {
     /// The corner lies at an edge of the body.
     #[error("The path turns at a corner. Round the corner with a Fillet first, or pick edges that join without one.")]
     EdgeCorner,
+    /// The corner lies at a point of a 3D path without a bend.
+    #[error("The 3D path turns at a corner. Give each of its bends a radius above 0.")]
+    UnroundedPoint,
+    /// The last point of an open 3D path lies on the first.
+    #[error("The path ends where it starts. Remove the last point and turn on Closed.")]
+    EndsOnStart,
     /// The ends of the edges lie farther from their shared corner than the kernel sweeps across.
     #[error("The path edges meet too loosely to sweep along, as in some imported files. Pick a single edge, or draw the path in a sketch.")]
     Loose,
     /// The pieces of a split edge don't all lie on the path without a gap between them.
     #[error("An edge of the path was split by an earlier step. Pick the path again.")]
     EdgeSplit,
+}
+
+/// Why the points of a 3D path give no curves. Points count from 1, as the dialog lists them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum PathShapeError {
+    #[error("Points {0} and {1} lie in the same place. Move one of them.")]
+    SamePlace(usize, usize),
+    /// The last point of a closed path, which closes on its own.
+    #[error("Points 1 and {0} lie in the same place. Remove one.")]
+    EndsOnStart(usize),
+    #[error("The path turns back on itself at point {0}. Move the point.")]
+    TurnsBack(usize),
+    #[error("Two points can't close a path. Add a third point, or turn off Closed.")]
+    ClosesOnTwoPoints,
+    #[error("The bend at point {point} doesn't fit between points {first} and {second}. Use a radius up to {largest}.")]
+    BendTooLarge {
+        point: usize,
+        first: usize,
+        second: usize,
+        largest: Length,
+    },
+    #[error("The bends at points {first} and {second} don't fit between them. Use a radius up to {largest}.")]
+    BendsTooLarge {
+        first: usize,
+        second: usize,
+        largest: Length,
+    },
 }
 
 fn missing_path_edges(lost: usize, of: usize) -> String {
@@ -313,6 +351,8 @@ pub enum ProfileError {
     NoVolume(ProfileFeature),
     #[error("The sketch of the path was deleted. Pick another path.")]
     MissingPathSketch,
+    #[error("The 3D path of this sweep was deleted. Pick another path.")]
+    MissingPathStep,
     #[error("The path curve is no longer in its sketch. Pick the path again.")]
     MissingPath,
     #[error("{}", missing_path_edges(*.lost, *.of))]
@@ -392,6 +432,15 @@ impl Length {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     pub fn mm(value: f64) -> Self {
         Self((value.max(0.0) * 1e6).round() as u64)
+    }
+
+    /// The largest length of two significant digits that is not above `value` in mm.
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation)]
+    pub fn up_to(value: f64) -> Self {
+        let unit = 10f64.powi(value.max(1e-6).log10().floor() as i32 - 1);
+        // The nudge keeps a value already on two digits from dropping a step through float division.
+        Self::mm((value / unit + 1e-9).floor() * unit)
     }
 
     #[must_use]

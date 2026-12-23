@@ -8,12 +8,14 @@ use crate::operation::{
     extrude::ExtrudeExtent,
     hole::{Drill, Hole, HoleKind, HoleTip},
     move_body::MoveBody,
+    path::{Path3d, PointValue},
     pattern::Pattern,
     revolve::{Revolve, RevolveExtent},
     sweep::{RoundProfile, Sweep, SweepOrientation},
     ModelingOperation,
 };
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use uuid::Uuid;
 
 /// One numeric input of a step dialog.
@@ -66,6 +68,13 @@ pub enum Number {
     Height,
     /// A coil section's diameter or side.
     SectionSize,
+    /// The radius of the bends of a 3D path without their own, 0 for corners.
+    BendRadius,
+    /// A number of a point of a 3D path.
+    PathPoint {
+        point: Uuid,
+        value: PointValue,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -116,6 +125,8 @@ impl Number {
             Self::Pitch => "Pitch",
             Self::Height => "Height",
             Self::SectionSize => "Section size",
+            Self::BendRadius => "Bend radius",
+            Self::PathPoint { value, .. } => value.label(),
         }
     }
 
@@ -166,13 +177,37 @@ impl Number {
             | Self::FromEdge2
             | Self::Pitch
             | Self::Height
-            | Self::SectionSize => Unit::Millimeter,
+            | Self::SectionSize
+            | Self::BendRadius
+            | Self::PathPoint { .. } => Unit::Millimeter,
         }
     }
 
     /// The inputs a step dialog shows, in order.
     #[must_use]
-    pub const fn of(operation: &ModelingOperation) -> &'static [Self] {
+    pub fn of(operation: &ModelingOperation) -> Cow<'static, [Self]> {
+        match operation {
+            ModelingOperation::Path(path) => Cow::Owned(Self::of_path(path)),
+            operation => Cow::Borrowed(Self::fixed(operation)),
+        }
+    }
+
+    /// The numbers of each point of `path` in order, then the radius its bends share.
+    fn of_path(path: &Path3d) -> Vec<Self> {
+        path.points
+            .iter()
+            .flat_map(|point| {
+                PointValue::of(point).iter().map(|value| Self::PathPoint {
+                    point: point.id,
+                    value: *value,
+                })
+            })
+            .chain([Self::BendRadius])
+            .collect()
+    }
+
+    /// The inputs of an operation whose kind and choices alone say which it has.
+    const fn fixed(operation: &ModelingOperation) -> &'static [Self] {
         match operation {
             ModelingOperation::Extrude(e) => match e.extent {
                 ExtrudeExtent::Blind { .. } | ExtrudeExtent::Symmetric { .. } => &[Self::Depth],
@@ -247,8 +282,12 @@ impl Number {
 
     /// The value this input shows for the operation.
     #[must_use]
-    pub const fn get(self, operation: &ModelingOperation) -> Option<f64> {
+    pub fn get(self, operation: &ModelingOperation) -> Option<f64> {
         match (self, operation) {
+            (Self::BendRadius, ModelingOperation::Path(path)) => Some(path.radius),
+            (Self::PathPoint { point, value }, ModelingOperation::Path(path)) => {
+                path.point(point).and_then(|point| value.get(point))
+            }
             (Self::Depth, ModelingOperation::Extrude(e)) => match e.extent {
                 ExtrudeExtent::Blind { depth } | ExtrudeExtent::Symmetric { depth } => Some(depth),
                 _ => None,
@@ -292,7 +331,7 @@ impl Number {
                 ModelingOperation::Pattern(
                     Pattern::Linear { count, .. } | Pattern::Circular { count, .. },
                 ),
-            ) => Some(*count as f64),
+            ) => Some(f64::from(*count)),
             (Self::Spacing, ModelingOperation::Pattern(Pattern::Linear { spacing, .. })) => {
                 Some(*spacing)
             }
@@ -327,8 +366,20 @@ impl Number {
     }
 
     /// Writes a parsed value into the operation.
-    pub const fn set(self, operation: &mut ModelingOperation, value: f64) {
+    pub fn set(self, operation: &mut ModelingOperation, value: f64) {
         match (self, operation) {
+            (Self::BendRadius, ModelingOperation::Path(path)) => path.radius = value,
+            (
+                Self::PathPoint {
+                    point,
+                    value: field,
+                },
+                ModelingOperation::Path(path),
+            ) => {
+                if let Some(point) = path.point_mut(point) {
+                    field.set(point, value);
+                }
+            }
             (Self::Depth, ModelingOperation::Extrude(e)) => match &mut e.extent {
                 ExtrudeExtent::Blind { depth } | ExtrudeExtent::Symmetric { depth } => {
                     *depth = value;
@@ -637,6 +688,12 @@ impl Number {
             Self::SecondAngle | Self::DatumAngle => value.abs() <= 360.0,
             Self::Taper => value.abs() < 89.0 + 1e-9,
             Self::Twist => value.abs() <= 36000.0,
+            Self::Count => value >= 2.0 && value.fract() == 0.0,
+            Self::BendRadius
+            | Self::PathPoint {
+                value: PointValue::Radius,
+                ..
+            } => value >= 0.0,
             Self::Offset
             | Self::X
             | Self::Y
@@ -644,8 +701,8 @@ impl Number {
             | Self::RotateX
             | Self::RotateY
             | Self::RotateZ
-            | Self::Rotation => true,
-            Self::Count => value >= 2.0 && value.fract() == 0.0,
+            | Self::Rotation
+            | Self::PathPoint { .. } => true,
         }
     }
 
@@ -694,7 +751,14 @@ impl Number {
             Self::SecondAngle => "Enter an angle up to 360, like 90 deg.",
             Self::DatumAngle => "Enter an angle from -360 to 360, like 45 or -30 deg.",
             Self::Taper => "Enter an angle from -89 to 89, like 5 or -10 deg.",
-            Self::Offset | Self::X | Self::Y | Self::Z => "Enter a length, like 10 or -5 mm.",
+            Self::BendRadius
+            | Self::PathPoint {
+                value: PointValue::Radius,
+                ..
+            } => "Enter a radius, like 5 mm, or 0 for a corner.",
+            Self::Offset | Self::X | Self::Y | Self::Z | Self::PathPoint { .. } => {
+                "Enter a length, like 10 or -5 mm."
+            }
             Self::RotateX | Self::RotateY | Self::RotateZ | Self::Rotation => {
                 "Enter an angle, like 90 or -45 deg."
             }

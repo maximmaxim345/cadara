@@ -1,11 +1,13 @@
 use crate::occurrence::Occurrence;
 use crate::operation::coil::Coil;
 use crate::operation::extrude::RegionSelection;
+use crate::operation::path::{BuiltPath, PathSegment};
 use crate::operation::pattern::Axis;
 use crate::operation::sketch::{PlaneFrame, Point2D, ResolvedFrame, Sketch, SketchEntity};
+use crate::operation::sweep::{PathCurve, Sweep};
 use crate::profile::ProfileRegion;
 use crate::step_error::{AxisError, ProjectionError, StepError, StepNote, StepWarning};
-use crate::topo::name::{TopoName, TopoRef};
+use crate::topo::name::{GeometryKey, TopoName, TopoRef};
 use crate::topo::registry::{NameRegistry, Neighbors, Surroundings};
 use crate::walk::{axis_line, face_frame, project_edge, project_vertex, ChainEdges};
 use nalgebra::{Point3, Vector3};
@@ -33,6 +35,8 @@ pub struct BuiltModel {
     pub datum_frames: Vec<(Uuid, ResolvedFrame)>,
     /// Every walked reference image step, in step order.
     pub images: Vec<(Uuid, PlacedImage)>,
+    /// Every walked 3D path step, in step order.
+    pub paths: Vec<(Uuid, BuiltPath)>,
     /// The connected solids of the own body with their identities, oldest
     /// first. Placed instances are in `occurrences` instead.
     pub bodies: Vec<crate::body::Body>,
@@ -376,6 +380,40 @@ impl BuiltModel {
         face.edges()
             .filter_map(|edge| around.reference(&Shape::from_edge(&edge)))
             .collect()
+    }
+
+    /// The radius of the tightest bend on the path of `sweep`, `None` when it has none.
+    #[must_use]
+    pub fn tightest_bend(&self, sweep: &Sweep) -> Option<f64> {
+        let radii = |curve: &PathCurve| -> Vec<f64> {
+            match curve {
+                PathCurve::Sketch { sketch, curve } => (self.sketches.iter())
+                    .find(|(id, _)| id == sketch)
+                    .and_then(|(_, sketch)| {
+                        let position = |point| sketch.point_position(point);
+                        match sketch.entity(*curve)? {
+                            SketchEntity::Arc { center, start, .. } => {
+                                Some(position(center)?.distance(position(start)?))
+                            }
+                            SketchEntity::Circle { radius, .. } => Some(radius),
+                            _ => None,
+                        }
+                    })
+                    .into_iter()
+                    .collect(),
+                PathCurve::Edge { reference, .. } => match reference.fingerprint.geometry {
+                    GeometryKey::Circle { radius, .. } => vec![radius],
+                    _ => Vec::new(),
+                },
+                PathCurve::Path { step } => (self.paths.iter())
+                    .filter(|(id, _)| id == step)
+                    .flat_map(|(_, path)| path.curves.iter().filter_map(PathSegment::radius))
+                    .collect(),
+            }
+        };
+        (sweep.path_curves().iter())
+            .flat_map(radii)
+            .reduce(f64::min)
     }
 
     /// The named faces around each subshape of the model.

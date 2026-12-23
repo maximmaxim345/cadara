@@ -8,7 +8,7 @@
 //! draft while its preview is on, and [`StepTool::status`] reads the errors, warnings and info
 //! lines a build gave the draft's step. What the dialog keeps beside the draft between actions
 //! lives in a [`StepDialog`] its caller holds. [`extrude`] has the inputs of Extrude, [`hole`]
-//! what Accept of a Hole waits for.
+//! what Accept of a Hole waits for, [`path`] the points of a 3D path.
 //!
 //! ```
 //! use modeling_module::tool::{self, StepDialog, StepTool};
@@ -35,6 +35,7 @@
 
 pub mod extrude;
 pub mod hole;
+pub mod path;
 pub mod sizes;
 
 use crate::expression::{Expression, ExpressionError, Parameter};

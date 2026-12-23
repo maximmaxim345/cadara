@@ -105,7 +105,7 @@ impl PartWorkspace {
         // The dragged value replaces the expression of each placement number it changes.
         let after = Self::draft(&cx.read()).map(|d| d.item.operation.clone());
         if let (Some(before), Some(after)) = (before, after) {
-            for number in Number::of(&after) {
+            for number in Number::of(&after).iter() {
                 if number.get(&before) != number.get(&after) {
                     Self::set_step_expression(cx, moved.step, Input::Number(*number), None);
                 }

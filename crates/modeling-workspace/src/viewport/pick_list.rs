@@ -197,8 +197,10 @@ pub fn candidates(
         mode,
         PickMode::Normal | PickMode::Curves | PickMode::CurvesAndEdges
     ) {
+        let paths = mode != PickMode::Curves;
+        let curves = sketches.iter().filter(|s| paths || s.path.is_empty());
         out.extend(
-            curves_near(sketches, camera, at, bounds, CURVE_PICK_PX, |_| true)
+            curves_near(curves, camera, at, bounds, CURVE_PICK_PX, |_| true)
                 .into_iter()
                 .map(|(_, sketch, entity)| PickCandidate::Curve(sketch, entity)),
         );

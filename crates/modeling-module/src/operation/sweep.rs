@@ -89,6 +89,10 @@ pub enum PathCurve {
         id: Uuid,
         reference: Box<TopoRef>,
     },
+    /// Every leg and bend of a 3D path step.
+    Path {
+        step: Uuid,
+    },
 }
 
 /// How a sweep's profile keeps its orientation along the path.

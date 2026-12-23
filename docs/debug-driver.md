@@ -561,7 +561,7 @@ edited, so a set shot on another day can differ there.
 ## Steps
 
 `msg add:NAME` takes `sketch`, `extrude`, `fillet`, `chamfer`, `hole`,
-`datum`, `shell`, `combine`, `revolve`, `sweep`, `loft`, `coil`, `pattern` and `move`,
+`datum`, `shell`, `combine`, `revolve`, `sweep`, `loft`, `coil`, `path`, `pattern` and `move`,
 and `pipe` for a Sweep with a round profile, like the tool search's `Pipe or tube`. The Move dialog starts on the picked or only body,
 `msg field:body` then takes the body of the next face clicked, and the
 manipulator or `msg value:x=<mm>` / `msg value:rotate_z=<deg>` place it.
@@ -593,6 +593,14 @@ Coil, Pattern or Angle datum, and `msg flip` presses the field's Flip.
 its Profiles (`msg field:profiles`, regions picked by clicks). Its numbers type by label,
 such as `msg value:revolutions=10` or `msg value:section_size=1.5`, and
 `msg emode:<add|subtract|newbody>` sets its Operation.
+`msg pathpoint:<n>` opens the n-th point of a 3D path, counted from 1, and
+`msg pathpoint:add` adds one after the open one. `msg value:x=<mm>`, `y`, `z`
+and `radius` type into the open point, and `msg value:bend_radius=<mm>` into
+the path's own. `msg pathfrom:<previous|origin>` presses the open point's From,
+`msg pathradius` toggles its Own bend radius, `msg pathremove:<n>` presses the
+cross of the n-th point and `msg pathclosed` toggles Closed. `dump` logs the
+open point and, for every point, where it lies and where its dot sits in the
+view (`debug dump path:`, `debug dump path point:`).
 `msg rextent:<oneside|symmetric|twosides>` sets the Revolve Extent, and
 `msg value:second_angle=<deg>` types its Second angle. `dump` logs the drafted
 axis, the axis drawn in the view (`shown`) and the one under the cursor

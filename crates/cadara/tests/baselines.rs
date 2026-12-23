@@ -517,6 +517,11 @@ fn coil_project_builds_as_recorded() {
     check("coil");
 }
 
+#[test]
+fn sweeps_along_edges_and_3d_paths_build_as_recorded() {
+    check("pipes");
+}
+
 /// The face center and the centroid of the planar face of `document` in `file` whose centroid lies at `at`.
 fn face_center_of(file: &str, document: &str, at: [f64; 3]) -> ([f64; 3], [f64; 3]) {
     let view = open(file);

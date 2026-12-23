@@ -486,7 +486,11 @@ impl PartWorkspace {
             ModelingOperation::Sweep(s) => s.round,
             _ => None,
         })
-        .unwrap_or_else(|| Self::new_round_profile(&cx.read()));
+        .or_else(|| match &Self::draft(&cx.read())?.item.operation {
+            ModelingOperation::Sweep(sweep) => Some(Self::new_round_profile(&cx.read(), sweep)),
+            _ => None,
+        })
+        .unwrap_or_default();
         self.edit_draft(cx, |op| {
             if let ModelingOperation::Sweep(s) = op {
                 s.round = round.then(|| s.round.unwrap_or(before));
@@ -615,6 +619,13 @@ impl PartWorkspace {
             StepKind::Coil => (
                 ModelingOperation::Coil(modeling_module::operation::coil::Coil::default()),
                 "Coil",
+            ),
+            StepKind::Path => (
+                ModelingOperation::Path(modeling_module::tool::path::new_path([
+                    Uuid::new_v4(),
+                    Uuid::new_v4(),
+                ])),
+                "3D path",
             ),
             StepKind::Pattern => (
                 ModelingOperation::Pattern(Self::default_linear(cx, PatternSource::default())),

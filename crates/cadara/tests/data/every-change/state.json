@@ -447,6 +447,40 @@
                         "length": "Centimeter"
                       }
                     }
+                  ],
+                  [
+                    {
+                      "Number": {
+                        "PathPoint": {
+                          "point": "744aafe1-c1ed-a0a5-d412-60d6285af2a4",
+                          "value": "Radius"
+                        }
+                      }
+                    },
+                    {
+                      "text": "0754f85387525844b95f8e1a53ea87c9a197e5d592f6201efb3707ccde4dd6e2",
+                      "units": {
+                        "angle": "Degree",
+                        "length": "Centimeter"
+                      }
+                    }
+                  ],
+                  [
+                    {
+                      "Number": {
+                        "PathPoint": {
+                          "point": "9548e919-7d5f-e32c-ab04-d94fcbec17ea",
+                          "value": "Y"
+                        }
+                      }
+                    },
+                    {
+                      "text": "2ad8469bd46775f5d7812afb515ec1c5c5c4ed2a2bf0b06bd0e750448aab507e",
+                      "units": {
+                        "angle": "Radian",
+                        "length": "Centimeter"
+                      }
+                    }
                   ]
                 ],
                 "id": "cfb418ca-8700-4849-6941-a4902e277a99",
@@ -4654,6 +4688,94 @@
                     "start_on_profile": false,
                     "taper": 6.0,
                     "twist": 5.0
+                  }
+                },
+                "part_number": 1,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "2a228468-8330-828b-ec17-d7a8ccdb214e",
+                "name": "5646dbc26c6f27755828b4afcc3e4c46d2bdb3b8f268b3f9b67478776ed09222",
+                "operation": {
+                  "Path": {
+                    "closed": false,
+                    "points": [
+                      {
+                        "from": "Origin",
+                        "id": "ed83dc45-e3b2-e28f-7ac0-c7ca5188c48a",
+                        "offset": [
+                          1.5,
+                          9.5,
+                          10.0
+                        ],
+                        "radius": 4.0
+                      }
+                    ],
+                    "radius": 9.5
+                  }
+                },
+                "part_number": null,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "662cd890-d719-0acb-832a-9caec590ea1e",
+                "name": "7de5db8f1b0c1d0bd88af55532013abfa7c4314bbc05af1331c51a17ba6613be",
+                "operation": {
+                  "Path": {
+                    "closed": false,
+                    "points": [
+                      {
+                        "from": "Previous",
+                        "id": "3daaa68d-e274-c51f-b044-14b3ea888b55",
+                        "offset": [
+                          7.75,
+                          5.75,
+                          7.0
+                        ],
+                        "radius": 4.0
+                      }
+                    ],
+                    "radius": 7.25
+                  }
+                },
+                "part_number": null,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "3b78db48-a07a-3fa8-f9e3-3c592bee21d7",
+                "name": "43c52b03b30e210f86a2094b745e1de78c01b9a3453b73b6990b6e61db4cc008",
+                "operation": {
+                  "Sweep": {
+                    "along": [
+                      {
+                        "Path": {
+                          "step": "ec03de5a-9647-14d0-adf1-bde20dc6aef9"
+                        }
+                      }
+                    ],
+                    "chain": true,
+                    "guide": {
+                      "rail": {
+                        "curves": [
+                          "11b1caf8-15f2-59f5-0312-b134127d6006"
+                        ],
+                        "sketch": "b11138e5-1ae4-0839-963c-51273406ee69"
+                      },
+                      "scale": false
+                    },
+                    "mode": "Add",
+                    "path": [
+                      "59b52cf2-caa6-d963-bb49-981e058bac11"
+                    ],
+                    "path_sketch": "29ede753-91f4-21dd-a0a2-058ff2581ede",
+                    "profile_sketch": "efa4bb6a-657a-46ea-b06d-2bd2363248e7",
+                    "regions": "All",
+                    "start_on_profile": true,
+                    "taper": 5.75,
+                    "twist": 6.5
                   }
                 },
                 "part_number": 1,

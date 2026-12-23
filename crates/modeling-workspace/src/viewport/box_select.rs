@@ -219,6 +219,12 @@ impl BoxDrag {
                             _ => None,
                         },
                     );
+                    if kind == PickMode::CurvesAndEdges && !shown.path.is_empty() {
+                        let mut item = Item::new(Target::Curve(step, step));
+                        item.span = span_of(&view, shown.path.iter().copied());
+                        item.shown = samples(&view, &shown.path).map(|(_, at, _)| at).collect();
+                        items.push(item);
+                    }
                 }
             }
             _ => {}

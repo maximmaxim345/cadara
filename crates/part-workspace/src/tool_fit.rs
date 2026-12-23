@@ -43,9 +43,10 @@ const fn takes(kind: StepKind) -> &'static str {
         StepKind::Sketch => "Sketch takes one flat face or plane",
         StepKind::Extrude => "Extrude takes sketch regions or flat faces",
         StepKind::Revolve => "Revolve takes sketch regions and an axis",
-        StepKind::Sweep => "Sweep takes sketch regions and sketch curves or edges",
+        StepKind::Sweep => "Sweep takes sketch regions and sketch curves, edges or a 3D path",
         StepKind::Loft => "Loft takes sketch regions",
         StepKind::Coil => "Coil takes an axis: an edge, a face, a plane or a sketch line",
+        StepKind::Path => "3D path takes typed points",
         StepKind::Fillet => "Fillet takes edges or faces",
         StepKind::Chamfer => "Chamfer takes edges or faces",
         StepKind::Shell => "Shell takes faces",
@@ -183,14 +184,17 @@ impl PartWorkspace {
                 )
             })
         };
+        let has_path = || has(|op| matches!(op, ModelingOperation::Path(_)));
         match kind {
             StepKind::Combine if Self::model_in_view(cx).bodies.len() < 2 => {
                 Some("Make two bodies first")
             }
             StepKind::Extrude if !has_sketch() && !has_solid() => Some("Draw a sketch first"),
-            StepKind::Revolve | StepKind::Sweep | StepKind::Loft if !has_sketch() => {
-                Some("Draw a sketch first")
+            // A round profile runs along edges and 3D paths without a sketch.
+            StepKind::Sweep if !has_sketch() && !has_solid() && !has_path() => {
+                Some("Draw a sketch or 3D path first")
             }
+            StepKind::Revolve | StepKind::Loft if !has_sketch() => Some("Draw a sketch first"),
             StepKind::Fillet
             | StepKind::Chamfer
             | StepKind::Shell

@@ -57,6 +57,10 @@ fn run(
             points.extend(&ghost.mesh.vertices);
         }
     }
+    let drafted = (sketch.idle_curve_ids.iter())
+        .zip(&sketch.idle_curves)
+        .filter(|((step, _), _)| sketch.drafted == Some(*step));
+    points.extend(drafted.flat_map(|(_, curve)| curve));
     let changed = start..points.len();
     points.extend(sketch.idle_curves.iter().flatten());
     // Datum quads take their size from the model, so only their centers count.

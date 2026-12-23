@@ -610,7 +610,7 @@ Owns what a part is and how it builds.
 `ModelingOperation`, part number, typed expressions, suppressed flag),
 body names, parameters and units. `ModelingOperation` (`src/operation.rs`)
 has these kinds: Sketch, Extrude, Fillet, Chamfer, Datum, Hole, Shell, Revolve,
-Sweep, Loft, Pattern, Move, ReferenceImage, Import, Combine, Coil.
+Sweep, Loft, Pattern, Move, ReferenceImage, Import, Combine, Coil, Path.
 `ModelingTransaction`
 (`src/persistent_data/transaction.rs`) creates, deletes, renames, reorders,
 suppresses and edits steps, sets expressions and parameters, and replaces
@@ -643,8 +643,9 @@ generic part. The inputs of the other kinds still live in
 **The walk.** `PersistentData::build*` (`src/walk.rs`, with
 `src/walk/*.rs`) replays the steps into a `BuiltModel`
 (`src/built_model.rs`): the shape, named subshapes (`NameRegistry`),
-errors, warnings and notes per step, sketch frames and solved sketches, datum
-frames, images, bodies and a draft preview. A `Plan` lists the steps to
+errors, warnings and notes per step, sketch frames and solved sketches, 3D
+paths (points, lines and arcs as plain numbers, which a Sweep reads and the
+view draws), datum frames, images, bodies and a draft preview. A `Plan` lists the steps to
 apply (`Plan::until` stops at the rollback bar, `Plan::drafted` splices the
 draft in and stops after it, `Role::Trial` builds a hidden draft aside only
 for its errors). One `WalkState` holds the whole model as one compound
@@ -949,7 +950,7 @@ Assembly tabs (`src/viewport.rs`, `ModelingViewportPlugin`). Its scene graph
 nodes are in `src/viewport/scene_nodes.rs`: `ModelNode`, `MeshingNode`,
 `BeforeDraftNode` and its meshing, `SceneBoundsNode`, `SceneGeometryNode`, `RenderNode`,
 `UpdateStateNode`, `InitStateNode`, plus sketch overlay and definition
-nodes (`sketch_overlay.rs`) and reference images.
+nodes (`sketch_overlay.rs`, which also draws the 3D paths) and reference images.
 
 - **State.** `ModelingViewportState` (`src/viewport/state.rs`) has four
   parts of public fields. `view` (`ViewState`) is the camera, the drawn
@@ -1350,7 +1351,8 @@ through the parts (`overlay_layer/ghosts.rs`).
 Widgets and theme, depending only on iced. `theme.rs` holds the palette,
 the rest are buttons, panels, dialogs and sheets (`dialog.rs`), the
 toolbar, the Design timeline (`timeline.rs`), tree rows, tabs, the
-suggestion bar, and touch helpers (`pointer.rs`, `hit_area.rs`,
+suggestion bar, `pinned.rs` (controls on points of the view, the nearest
+takes a press), `reveal.rs` (scrolls a list to an item), and touch helpers (`pointer.rs`, `hit_area.rs`,
 `finger_tap.rs`, `touch_hover.rs`, `system_keyboard.rs`). `density.rs`
 holds what decides touch density, the only place that does: a finger
 touched the window this session, the user's setting, a Compact or Phone

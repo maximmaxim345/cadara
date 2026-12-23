@@ -221,7 +221,7 @@ impl PartWorkspace {
         step: &Step,
     ) -> Vec<icara::StatusLine<'static, Message>> {
         let mut lines = self.status_lines(cx, step, |_| false);
-        for number in Number::of(&step.operation) {
+        for number in Number::of(&step.operation).iter() {
             if let Some(Err(hint)) = self
                 .numbers
                 .get(number)
@@ -229,7 +229,7 @@ impl PartWorkspace {
             {
                 lines.push(icara::StatusLine::error(format!(
                     "{}: {hint}",
-                    number.label()
+                    Self::number_name(&step.operation, *number)
                 )));
             }
         }
@@ -335,6 +335,7 @@ impl PartWorkspace {
             modeling_module::operation::ModelingOperation::Import(_) => "Import",
             modeling_module::operation::ModelingOperation::Combine(_) => "Combine",
             modeling_module::operation::ModelingOperation::Coil(_) => "Coil",
+            modeling_module::operation::ModelingOperation::Path(_) => "3D path",
         };
         let drafting = Self::draft(cx).is_some();
         let blocker = drafting
@@ -382,6 +383,9 @@ impl PartWorkspace {
                 panel = panel.push(self.axis_field(cx, &step.operation));
                 panel = panel.push(self.coil_fields(cx, &step.operation, coil));
                 panel = panel.push(caption("Operation", mode_row(coil.mode)));
+            }
+            ModelingOperation::Path(path) => {
+                panel = panel.push(self.path_fields(cx, &step.operation, path));
             }
             ModelingOperation::Combine(combine) => {
                 use modeling_module::operation::combine::CombineMode;
@@ -784,7 +788,7 @@ impl PartWorkspace {
         operation: &ModelingOperation,
     ) -> iced::Element<'a, Message> {
         let mut fields = iced::widget::column![].spacing(4);
-        for number in Number::of(operation) {
+        for number in Number::of(operation).iter() {
             fields = fields.push(self.step_number_field(cx, operation, *number));
         }
         fields.into()
@@ -997,7 +1001,7 @@ impl PartWorkspace {
             ..hole.clone()
         });
         let mut fields = iced::widget::column![].spacing(4);
-        for number in Number::of(&blind) {
+        for number in Number::of(&blind).iter() {
             fields = fields.push(if shown.contains(number) {
                 self.step_number_field(cx, operation, *number)
             } else if *number == Number::TipAngle {
@@ -1013,7 +1017,7 @@ impl PartWorkspace {
     }
 
     /// The field of one number of the drafted operation.
-    fn step_number_field<'a>(
+    pub(crate) fn step_number_field<'a>(
         &'a self,
         cx: &ViewCx<'a>,
         operation: &ModelingOperation,

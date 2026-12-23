@@ -140,8 +140,10 @@ fn frame_if_covered(
         }
         return;
     };
+    // A straight line along a screen axis has a box without an area, which intersects nothing.
+    let area = screen.expand(1.0);
     let covered = request.covers.iter().any(|cover| {
-        screen.intersects(&iced::Rectangle {
+        area.intersects(&iced::Rectangle {
             x: cover.x.mul_add(bounds.width, bounds.x),
             y: cover.y.mul_add(bounds.height, bounds.y),
             width: cover.width * bounds.width,
