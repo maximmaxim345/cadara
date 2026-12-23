@@ -399,6 +399,19 @@ pub fn is_literal(text: &str) -> bool {
     }
 }
 
+/// Whether `text` names a unit itself, like `80 mm` or `2 * 3 in`.
+#[must_use]
+pub fn names_unit(text: &str) -> bool {
+    tokens(text)
+        .unwrap_or_default()
+        .iter()
+        .any(|(token, _)| match token {
+            Token::Name(name) => unit_quantity(name).is_some(),
+            Token::Symbol(symbol) => *symbol == '\u{b0}',
+            Token::Number(_) => false,
+        })
+}
+
 /// `text` with a space between each number and the unit written right after it, like `18 mm`.
 #[must_use]
 pub fn spaced_units(text: &str) -> String {

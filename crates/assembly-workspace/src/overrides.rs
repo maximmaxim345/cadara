@@ -259,13 +259,15 @@ impl AssemblyWorkspace {
                 (Some(value), Some(own)) => Some(format!("{value}, in {own}")),
                 (value, own) => value.or_else(|| own.map(|own| format!("In {own}"))),
             };
-            let field =
-                icara::value_field(&parameter.name, shown, unit.map_or("", |u| units.suffix(u)))
-                    .on_input(move |text| Message::Draft(DraftMessage::Override(id, text)))
-                    .on_focus(Message::Draft(DraftMessage::OverrideFocused))
-                    .on_submit(Message::Draft(DraftMessage::SubmitOverride(id)))
-                    .error(error)
-                    .note(note);
+            let suffix = unit
+                .filter(|_| !expression::names_unit(&shown))
+                .map_or("", |unit| units.suffix(unit));
+            let field = icara::value_field(&parameter.name, shown, suffix)
+                .on_input(move |text| Message::Draft(DraftMessage::Override(id, text)))
+                .on_focus(Message::Draft(DraftMessage::OverrideFocused))
+                .on_submit(Message::Draft(DraftMessage::SubmitOverride(id)))
+                .error(error)
+                .note(note);
             let reset = is_set.then(|| {
                 icara::link_button(
                     "Reset",

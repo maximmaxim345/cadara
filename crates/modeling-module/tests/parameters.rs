@@ -551,3 +551,13 @@ fn a_new_parameter_under_a_renamed_ones_old_name_takes_another_id_on_every_repla
     let ids = replay();
     assert_eq!((ids.len(), ids[0] != ids[1], replay()), (2, true, ids));
 }
+
+#[test]
+fn a_text_names_a_unit_only_with_one_in_it() {
+    for text in ["80 mm", "80mm", "45\u{b0}", "2 * 3 in", "width + 1 cm"] {
+        assert!(expression::names_unit(text), "{text}");
+    }
+    for text in ["80", "width * 2", "mm_wide", "80 +", ""] {
+        assert!(!expression::names_unit(text), "{text}");
+    }
+}

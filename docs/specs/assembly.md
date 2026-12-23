@@ -671,7 +671,8 @@ Where the user sets them:
 - One value field per parameter of the part, in the part's order,
   labeled with its name and the unit of the part's value, showing the
   expression in effect and its value when it is no plain number
-  ("= 120 mm"). An overridden field notes the part's own value ("In Leg:
+  ("= 120 mm"). An expression that names a unit itself, like `80 mm`,
+  shows none after it. An overridden field notes the part's own value ("In Leg:
   60 mm") with `Reset` beside it. Typing the part's own text back or clearing the field resets it.
   Enter in a field keeps what was typed with the dialog open, Enter with
   nothing typed since the field took the focus accepts the dialog, as in
