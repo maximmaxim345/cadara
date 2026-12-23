@@ -13,7 +13,7 @@ use super::state::{PointPick, SelectedPick};
 
 /// The center of the round `edge` near the cursor, on the flat face it bounds.
 ///
-/// `None` where a click means the flat face `under` the cursor instead: the edge bounds another
+/// `None` where a click means the flat face or cylinder `under` the cursor instead: the edge bounds another
 /// face and is not right under the cursor, or a hole at its center would miss the face or
 /// start under a boss.
 pub(super) fn center_of(
@@ -43,7 +43,11 @@ pub(super) fn center_of(
         .filter(|f| f.planar && f.edges.contains(&round.name))
         .collect();
     let clicked = flat.iter().copied().find(|f| is_under(f));
-    if clicked.is_none() && under.is_some() && edge.distance > radius * STRIP_EDGE_SHARE {
+    let bounds_under = mesh
+        .faces
+        .iter()
+        .any(|f| is_under(f) && f.edges.contains(&round.name));
+    if !bounds_under && under.is_some() && edge.distance > radius * STRIP_EDGE_SHARE {
         return None;
     }
     let face = clicked
