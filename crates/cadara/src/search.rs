@@ -171,6 +171,8 @@ impl App {
             SearchMessage::RemoveScope => {
                 search.unscoped = true;
                 self.load_hit_thumbnails();
+                // The press on the chip took the keyboard from the field.
+                return icara::system_keyboard::focus(SEARCH_ID);
             }
             SearchMessage::Move(step) => {
                 let count: usize = self.search_hits().iter().map(|(_, h)| h.len()).sum();

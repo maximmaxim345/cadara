@@ -1305,6 +1305,8 @@ pub struct ShellHarness {
     app: crate::App,
     /// The model builds held back, once [`Self::hold_builds`] made them wait.
     held: Option<Arc<HeldWork>>,
+    /// The text field a task focused last.
+    focused: Option<iced::widget::Id>,
 }
 
 impl ShellHarness {
@@ -1321,6 +1323,7 @@ impl ShellHarness {
             root,
             app: crate::App::new(),
             held: None,
+            focused: None,
         }
     }
 
@@ -1338,6 +1341,7 @@ impl ShellHarness {
             root,
             app: crate::App::new(),
             held: None,
+            focused: None,
         }
     }
 
@@ -1561,6 +1565,7 @@ impl ShellHarness {
             root: self.root.clone(),
             app: crate::App::new(),
             held: None,
+            focused: None,
         }
     }
 
@@ -2018,17 +2023,71 @@ impl ShellHarness {
         self.run_task(task);
     }
 
-    /// Runs the messages `task` sends without waiting.
+    /// Runs the messages `task` sends without waiting, and notes the text field it focuses.
     fn run_task(&mut self, task: iced::Task<crate::Message>) {
         use iced::futures::{FutureExt, StreamExt};
         let Some(mut stream) = iced_runtime::task::into_stream(task) else {
             return;
         };
         while let Some(Some(action)) = stream.next().now_or_never() {
-            if let iced_runtime::Action::Output(message) = action {
-                self.run(message);
+            match action {
+                iced_runtime::Action::Output(message) => self.run(message),
+                iced_runtime::Action::Widget(operation) => {
+                    self.focused = self.focuses(operation).or_else(|| self.focused.take());
+                }
+                _ => {}
             }
         }
+    }
+
+    /// The text field `operation` focuses in the window.
+    fn focuses(
+        &self,
+        mut operation: Box<dyn iced::advanced::widget::Operation>,
+    ) -> Option<iced::widget::Id> {
+        struct Focused(Option<iced::widget::Id>);
+        impl iced::advanced::widget::Operation for Focused {
+            fn traverse(
+                &mut self,
+                operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
+            ) {
+                operate(self);
+            }
+
+            fn focusable(
+                &mut self,
+                id: Option<&iced::widget::Id>,
+                _bounds: iced::Rectangle,
+                state: &mut dyn iced::advanced::widget::operation::Focusable,
+            ) {
+                if state.is_focused() {
+                    self.0 = id.cloned();
+                }
+            }
+        }
+        let mut renderer = headless_renderer();
+        let mut ui = iced_runtime::UserInterface::build(
+            self.app.view(),
+            self.app.window,
+            iced_runtime::user_interface::Cache::default(),
+            &mut renderer,
+        );
+        loop {
+            ui.operate(&renderer, operation.as_mut());
+            match operation.finish() {
+                iced::advanced::widget::operation::Outcome::Chain(next) => operation = next,
+                _ => break,
+            }
+        }
+        let mut focused = Focused(None);
+        ui.operate(&renderer, &mut focused);
+        focused.0
+    }
+
+    /// Whether the text field a task focused last is the header search.
+    #[must_use]
+    pub fn focused_search(&self) -> bool {
+        self.focused == Some(iced::widget::Id::new(crate::search::SEARCH_ID))
     }
 
     /// How many entries the log of the project on screen holds.

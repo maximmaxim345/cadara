@@ -247,7 +247,8 @@ Two search surfaces, as the mockups draw both:
 - Header `Search`: finds projects, folders and documents across everything,
   scoped. When on a collection or project page, the field shows a scope chip
   (`in 6 cylinder inline engine ✕`, macOS Finder convention). Removing the chip
-  searches all collections. On Home there is no chip.
+  searches all collections and leaves the cursor in the field, so typing goes
+  on. On Home there is no chip.
 - Typing shows a results dropdown under the field, grouped `Projects`,
   `Folders`, `Documents`, max 5 per group, each with thumbnail and its
   breadcrumb path in `DISABLED_INK`. Up/Down move, Enter opens the highlighted
