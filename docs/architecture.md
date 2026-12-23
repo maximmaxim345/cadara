@@ -434,8 +434,9 @@ The complete list found, since it is the part most likely to matter:
 What does not run there: walks (natively on build threads, on the web in
 the worker), reading a picked STEP file and comparing it with the imports it
 replaces (the same, `crates/workspace-kit/src/step_file.rs`, `Replica::read`,
-`Replica::compare`) and, natively, meshing
-of built models.
+`Replica::compare`) and, natively, reading, hashing and compressing the file of
+a reference image (`crates/workspace-kit/src/picked_file.rs`, which any file the
+user picks can go through) and meshing of built models.
 
 ## 3. The areas
 

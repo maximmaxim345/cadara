@@ -992,7 +992,7 @@ the step has, and `msg replacepart:<n>` picks the n-th part of the new file, cou
 lists what the dialog says of it.
 
 `msg image:<path>` opens an Image draft with the PNG or JPEG file at `path`,
-without the file picker, and offers planes: `msg plane:<xy|yz|xz>` or a click
+without the file picker, once it is read, which `shot` and `dump` wait for, and offers planes: `msg plane:<xy|yz|xz>` or a click
 on a planar face picks one. `msg value:<x|y|rotation|width|opacity>=<value>`
 sets the numbers and `msg flip` toggles Flip. Once it has a plane, the draft
 shows the manipulator in the image's plane: its two arrows, the ring about
