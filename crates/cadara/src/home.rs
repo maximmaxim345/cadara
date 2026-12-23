@@ -666,15 +666,14 @@ impl App {
         }
         let root = storage::layout::projects_root();
         let dir = storage::layout::collection_dir(&root, collection);
-        let path = storage::layout::free_project_path(&dir, name);
-        let written =
-            storage::files::create_project_folder(&path, &project::Project::new(), &self.reg);
-        if let Err(e) = written {
-            log::error!("saving new project failed: {e}");
-            self.report_file_error(format!("Creating the project failed. {e}"));
-            return;
+        let project = project::Project::new();
+        match storage::files::create_project_folder(&dir.join(name), &project, &self.reg) {
+            Ok(path) => self.open_project_file(&path),
+            Err(e) => {
+                log::error!("saving new project failed: {e}");
+                self.report_file_error(format!("Creating the project failed. {e}"));
+            }
         }
-        self.open_project_file(&path);
     }
 
     /// Renames a project folder, moving open tabs and recents along.
@@ -719,6 +718,12 @@ impl App {
             self.report_file_error(format!("Deleting the project failed: {e}."));
             return;
         }
+        self.forget_project(path);
+    }
+
+    /// Closes the tabs of the project at `path`, which is gone, and drops it from the recents and
+    /// the page history.
+    pub(crate) fn forget_project(&mut self, path: &Path) {
         self.drop_deleted_project(path);
         self.home.hovered_project = None;
         self.forget_project_pages(path);
@@ -808,6 +813,12 @@ impl App {
             self.report_file_error(format!("Renaming the collection failed. {e}"));
             return;
         }
+        self.follow_collection(from, name);
+    }
+
+    /// Moves the open tabs, autosaves and pages of the collection `from` along to `name`.
+    pub(crate) fn follow_collection(&mut self, from: &str, name: &str) {
+        let root = storage::layout::projects_root();
         for path in self.collection_projects(from) {
             let to = root.join(name).join(project_name(&path));
             self.follow_project_paths(&path, &to);
@@ -897,7 +908,7 @@ impl App {
         self.rescan();
     }
 
-    fn follow_project_paths(&mut self, from: &Path, to: &Path) {
+    pub(crate) fn follow_project_paths(&mut self, from: &Path, to: &Path) {
         let to = to.to_path_buf();
         self.home.hovered_project = None;
         if let Some(autosave) = self.autosave.as_mut().filter(|a| a.path() == from) {

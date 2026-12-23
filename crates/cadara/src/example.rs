@@ -54,7 +54,11 @@ pub fn add_to_fresh(
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Ok(None),
         claimed => claimed?,
     }
-    files::create_project_folder(&path, &project, reg)?;
+    if let Err(e) = files::write_project(&storage::layout::log_path(&path), &project, reg) {
+        // A folder without a log would list as a collection.
+        let _ = storage::fs::store().remove_dir_all(&path);
+        return Err(e.into());
+    }
     library::save_state(root, &library::LibraryState::default())?;
     Ok(Some(path))
 }

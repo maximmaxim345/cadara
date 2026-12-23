@@ -1,11 +1,16 @@
 //! Files and folders kept in memory, reporting each change for persisting, and the store that
 //! keeps the projects root in memory alone.
 
-use super::{Changed, Entry, GuardedWriteError, Revision, Rewrite, Rewritten};
+use super::{
+    another_project, Changed, Entry, FolderChange, GuardedWriteError, Revision, Rewrite, Rewritten,
+};
+use crate::layout::{log_path, PROJECT_LOG};
+use project::format::project_id;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use uuid::Uuid;
 
 /// A stored file or folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -168,6 +173,21 @@ impl MemoryFs {
         Ok(changes)
     }
 
+    /// Holds `node` at `path`, whatever was there.
+    pub fn put(&mut self, path: PathBuf, node: Node) {
+        self.nodes.insert(path, node);
+    }
+
+    /// What is at `dir` and inside it, by path.
+    #[must_use]
+    pub fn inside(&self, dir: &Path) -> BTreeMap<PathBuf, Node> {
+        let nodes = self.nodes.iter();
+        nodes
+            .filter(|(path, _)| path.starts_with(dir))
+            .map(|(path, node)| (path.clone(), node.clone()))
+            .collect()
+    }
+
     /// Entries directly inside `dir`.
     ///
     /// # Errors
@@ -209,6 +229,45 @@ struct MemoryState {
     aside: BTreeMap<(PathBuf, String), Vec<u8>>,
     /// The guarded writes that never landed, once they stopped landing.
     lost: Option<BTreeSet<PathBuf>>,
+    /// Where projects were moved, by their id and the place they left.
+    moved: BTreeMap<(Uuid, PathBuf), PathBuf>,
+    folders: Vec<FolderChange>,
+}
+
+impl MemoryState {
+    /// The id of the project whose log is at `path`.
+    fn project_at(&self, path: &Path) -> Option<Uuid> {
+        project_id(&self.fs.read(path).ok()?)
+    }
+
+    /// Whether the log at `path` is one of the project `id`.
+    fn has(&self, path: &Path, id: Option<Uuid>) -> bool {
+        self.fs.exists(path) && !another_project(id, self.project_at(path))
+    }
+
+    /// Where the project `id`, which is not at `path` any more, is now.
+    fn now_at(&self, id: Option<Uuid>, path: &Path) -> Option<PathBuf> {
+        let mut at = path.to_path_buf();
+        // As many moves as there are, since they may lead in a circle.
+        for _ in &self.moved {
+            at.clone_from(self.moved.get(&(id?, at.clone()))?);
+            if self.has(&log_path(&at), id) {
+                return Some(at);
+            }
+        }
+        None
+    }
+
+    /// Follows what is set aside inside the folder `from` to `to`, dropped for `None`.
+    fn move_aside(&mut self, from: &Path, to: Option<&Path>) {
+        for ((path, name), bytes) in std::mem::take(&mut self.aside) {
+            match (path.strip_prefix(from), to) {
+                (Err(_), _) => drop(self.aside.insert((path, name), bytes)),
+                (Ok(inside), Some(to)) => drop(self.aside.insert((to.join(inside), name), bytes)),
+                (Ok(_), None) => {}
+            }
+        }
+    }
 }
 
 impl MemoryStore {
@@ -291,6 +350,24 @@ impl super::Store for MemoryStore {
             Err(e) if e.kind() == io::ErrorKind::NotFound => None,
             Err(e) => return Err(e.into()),
         };
+        let project = path.parent().unwrap_or(path);
+        let id = project_id(bytes);
+        let gone = stored.is_none() && !state.fs.exists(project);
+        if base.is_some() && (gone || stored.is_some() && !state.has(path, id)) {
+            let (project, now_at) = (project.to_path_buf(), state.now_at(id, project));
+            state.folders.push(match &now_at {
+                Some(to) => FolderChange::Moved {
+                    from: project,
+                    to: to.clone(),
+                },
+                None => FolderChange::Deleted(project),
+            });
+            if let Some(path) = now_at.map(|to| log_path(&to)) {
+                let stored = state.fs.read(&path)?;
+                state.changed.push(Changed { path, stored });
+            }
+            return Ok(false);
+        }
         if let (Some(stored), Some(base)) = (&stored, base) {
             if Revision::of(stored) != base {
                 let changed = Changed {
@@ -330,6 +407,10 @@ impl super::Store for MemoryStore {
         std::mem::take(&mut self.state().changed)
     }
 
+    fn take_folders(&self) -> Vec<FolderChange> {
+        std::mem::take(&mut self.state().folders)
+    }
+
     fn unsettled(&self, path: &Path) -> bool {
         self.state()
             .lost
@@ -362,6 +443,37 @@ impl super::Store for MemoryStore {
         self.state().aside.remove(&kept);
     }
 
+    fn find_aside(&self) {
+        let mut state = self.state();
+        let kept: Vec<_> = state.aside.clone().into_iter().collect();
+        for ((log, name), bytes) in kept {
+            let project = log.parent().unwrap_or(&log).to_path_buf();
+            let id = project_id(&bytes);
+            if state.has(&log, id) {
+                continue;
+            }
+            state.aside.remove(&(log, name.clone()));
+            if let Some(to) = state.now_at(id, &project) {
+                state.aside.insert((log_path(&to), name), bytes);
+                state.folders.push(FolderChange::Aside(to));
+            } else if !name.ends_with(super::VIEW_ONLY) {
+                let now = crate::layout::now_secs();
+                let to = crate::layout::free_folder(&project, |path| state.fs.exists(path));
+                let made = state.fs.create_dir_all(&to);
+                if made
+                    .and_then(|_| state.fs.write(&log_path(&to), &bytes, now))
+                    .is_ok()
+                {
+                    let from = project;
+                    if let Some(id) = id {
+                        state.moved.insert((id, from.clone()), to.clone());
+                    }
+                    state.folders.push(FolderChange::Restored { from, to });
+                }
+            }
+        }
+    }
+
     fn exists(&self, path: &Path) -> bool {
         self.state().fs.exists(path)
     }
@@ -385,8 +497,32 @@ impl super::Store for MemoryStore {
         self.state().fs.create_dir_all(path).map(drop)
     }
 
+    fn create_folder(&self, path: &Path, file: Option<(&str, &[u8])>) -> io::Result<PathBuf> {
+        let now = crate::layout::now_secs();
+        let mut state = self.state();
+        let at = crate::layout::free_folder(path, |path| state.fs.exists(path));
+        state.fs.create_dir_all(&at)?;
+        if let Some((name, bytes)) = file {
+            state.fs.write(&at.join(name), bytes, now)?;
+        }
+        drop(state);
+        Ok(at)
+    }
+
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
-        self.state().fs.rename(from, to).map(drop)
+        let mut state = self.state();
+        state.fs.rename(from, to)?;
+        let inside = state.fs.inside(to);
+        for log in inside.keys().filter(|path| path.ends_with(PROJECT_LOG)) {
+            let (Some(id), Some(now)) = (state.project_at(log), log.parent()) else {
+                continue;
+            };
+            let old = from.join(now.strip_prefix(to).unwrap_or(now));
+            state.moved.insert((id, old), now.to_path_buf());
+        }
+        state.move_aside(from, Some(to));
+        drop(state);
+        Ok(())
     }
 
     fn remove_file(&self, path: &Path) -> io::Result<()> {
@@ -394,7 +530,11 @@ impl super::Store for MemoryStore {
     }
 
     fn remove_dir_all(&self, path: &Path) -> io::Result<()> {
-        self.state().fs.remove_dir_all(path).map(drop)
+        let mut state = self.state();
+        state.fs.remove_dir_all(path)?;
+        state.move_aside(path, None);
+        drop(state);
+        Ok(())
     }
 
     fn discard_dir(&self, path: &Path) -> io::Result<()> {

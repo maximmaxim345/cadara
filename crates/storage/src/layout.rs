@@ -167,11 +167,43 @@ pub fn collection_dir(root: &Path, collection: &str) -> PathBuf {
 /// `<dir>/<name>`, with a numeric suffix when taken.
 #[must_use]
 pub fn free_project_path(dir: &Path, name: &str) -> PathBuf {
-    let mut candidate = dir.join(name);
+    free_folder(&dir.join(name), |path| fs::store().exists(path))
+}
+
+/// `path`, with the first numeric suffix that is not `taken`.
+pub(crate) fn free_folder(path: &Path, taken: impl Fn(&Path) -> bool) -> PathBuf {
+    let mut candidate = path.to_path_buf();
     let mut n = 2;
-    while fs::store().exists(&candidate) {
-        candidate = dir.join(format!("{name} ({n})"));
+    while taken(&candidate) {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        candidate = path.with_file_name(format!("{name} ({n})"));
         n += 1;
     }
     candidate
+}
+
+/// `path` with the numeric suffix after the one it has, `Lamp (3)` for `Lamp (2)`, or the first
+/// after that is not `taken`.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn next_folder(path: &Path, taken: impl Fn(&Path) -> bool) -> PathBuf {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let base = unnumbered(&name);
+    let suffix = name[base.len()..].trim_matches([' ', '(', ')']);
+    let mut n: u64 = suffix.parse().unwrap_or(1);
+    loop {
+        n = n.saturating_add(1);
+        let candidate = path.with_file_name(format!("{base} ({n})"));
+        if !taken(&candidate) {
+            return candidate;
+        }
+    }
+}
+
+/// The name of a project folder without its numeric suffix.
+#[cfg(target_arch = "wasm32")]
+fn unnumbered(name: &str) -> &str {
+    name.strip_suffix(')')
+        .and_then(|rest| rest.rsplit_once(" ("))
+        .filter(|(_, n)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+        .map_or(name, |(base, _)| base)
 }

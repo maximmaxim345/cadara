@@ -20,6 +20,7 @@ log.workspace = true
 zip.workspace = true
 web-time.workspace = true
 blake3.workspace = true
+uuid.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 trash.workspace = true
@@ -38,6 +39,7 @@ web-sys = { workspace = true, features = [
   "HtmlElement",
   "IdbDatabase",
   "IdbFactory",
+  "IdbKeyRange",
   "IdbObjectStore",
   "IdbOpenDbRequest",
   "IdbRequest",
@@ -56,7 +58,6 @@ model-cache.workspace = true
 model-io.workspace = true
 modules.workspace = true
 serde_json.workspace = true
-uuid.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test.workspace = true

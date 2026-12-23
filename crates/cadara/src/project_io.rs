@@ -27,12 +27,11 @@ const CLOSING_KEEPS_A_COPY: &str = if cfg!(target_arch = "wasm32") {
     " Closing CADara now keeps your changes as a copy of the project beside it."
 };
 
-/// A free project folder beside the project folder `path`, named for it and the time.
+/// A project folder beside the project folder `path`, named for it and the time.
 fn copy_beside(path: &std::path::Path) -> std::path::PathBuf {
     let (date, time) = storage::layout::utc_date_time(storage::layout::now_secs());
     let name = format!("{} ({date} {time})", ui::library::project_name(path));
-    let dir = path.parent().map_or_default(std::path::Path::to_path_buf);
-    storage::layout::free_project_path(&dir, &name)
+    path.with_file_name(name)
 }
 
 /// Times a flush joins a log another window saved and writes again, in case it keeps saving.
@@ -484,9 +483,8 @@ impl App {
             let Some((project, _)) = self.project_of(&path) else {
                 continue;
             };
-            let target = copy_beside(&path);
-            match storage::files::create_project_folder(&target, project, &self.reg) {
-                Ok(()) => log::warn!(
+            match storage::files::create_project_folder(&copy_beside(&path), project, &self.reg) {
+                Ok(target) => log::warn!(
                     "kept the changes autosave could not store in {} as {}",
                     path.display(),
                     target.display()
@@ -506,17 +504,20 @@ impl App {
     /// Writes the open project at `path` to a new project folder beside it and follows it there,
     /// leaving the folder to the log another window saved, which reads with `error`.
     fn keep_as_copy(&mut self, path: &std::path::Path, error: &str) {
-        let target = copy_beside(path);
         let Some((project, _)) = self.project_of(path) else {
             return;
         };
-        if let Err(e) = storage::files::create_project_folder(&target, project, &self.reg) {
-            self.report_error_on(
-                format!("Another window saved this project in a way this CADara can't join, and keeping your changes as a copy failed. {e}"),
-                ErrorOn::Saving,
-            );
-            return;
-        }
+        let kept = storage::files::create_project_folder(&copy_beside(path), project, &self.reg);
+        let target = match kept {
+            Ok(target) => target,
+            Err(e) => {
+                self.report_error_on(
+                    format!("Another window saved this project in a way this CADara can't join, and keeping your changes as a copy failed. {e}"),
+                    ErrorOn::Saving,
+                );
+                return;
+            }
+        };
         if let Some((_, _, autosave)) = self.open_project_mut(path) {
             autosave.drop_aside();
         }
@@ -1053,19 +1054,21 @@ impl App {
             .file_stem()
             .map_or_else(|| "Imported".into(), |s| s.to_string_lossy().into_owned());
         let root = storage::layout::projects_root();
-        let target = storage::layout::free_project_path(&root, &stem);
         let stored = attachments
             .iter()
             .try_for_each(|(id, bytes)| storage::layout::store_attachment(&root, *id, bytes));
-        if let Err(e) = stored
+        let imported = stored
             .map_err(storage::files::SaveError::from)
-            .and_then(|()| storage::files::create_project_folder(&target, &project, &self.reg))
-        {
-            self.report_file_error(format!("Import failed. {e}"));
-            return;
+            .and_then(|()| {
+                storage::files::create_project_folder(&root.join(&stem), &project, &self.reg)
+            });
+        match imported {
+            Ok(target) => {
+                self.rescan();
+                self.open_project_file(&target);
+            }
+            Err(e) => self.report_file_error(format!("Import failed. {e}")),
         }
-        self.rescan();
-        self.open_project_file(&target);
     }
 
     /// Reads the log of a project folder, its view, the bytes it was read from and whether

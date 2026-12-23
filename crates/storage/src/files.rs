@@ -76,7 +76,11 @@ pub fn write_project(
     Ok(())
 }
 
-/// Creates the project folder `path` holding `project`, leaving no folder behind when that fails.
+/// Creates a project folder holding `project` at `path`, or with the next free number in its name.
+///
+/// Returns where it is. No other window sees it without its log, and nothing stays when it fails.
+/// In the browser another tab may turn out to have taken the name, which a later
+/// [`crate::fs::Store::take_folders`] tells.
 ///
 /// # Errors
 /// Returns [`SaveError`] when creating the folder or writing its log fails.
@@ -84,19 +88,10 @@ pub fn create_project_folder(
     path: &std::path::Path,
     project: &project::Project,
     registry: &project::ModuleRegistry,
-) -> Result<(), SaveError> {
-    crate::fs::store().create_dir_all(path)?;
-    // Set aside for a project that was here before.
-    let log = crate::layout::log_path(path);
-    for name in crate::fs::store().aside(&log) {
-        crate::fs::store().drop_aside(&log, &name);
-    }
-    let written = write_project(&log, project, registry);
-    if written.is_err() {
-        // A folder without a log would list as a collection.
-        let _ = crate::fs::store().remove_dir_all(path);
-    }
-    written
+) -> Result<std::path::PathBuf, SaveError> {
+    let log = serialize_project(project, registry)?;
+    let file = (crate::layout::PROJECT_LOG, &log[..]);
+    Ok(crate::fs::store().create_folder(path, Some(file))?)
 }
 
 const ARCHIVED_PROJECT: &str = crate::layout::PROJECT_LOG;
@@ -273,6 +268,8 @@ pub struct Autosave {
     backup_at: Option<std::path::PathBuf>,
     /// The last log write was held back, since another writer replaced the log first.
     held: bool,
+    /// How much of the log storage is known to hold, `usize::MAX` for none of it.
+    landed_len: usize,
     /// Logs set aside whose edits the project holds, dropped once its own log is stored.
     aside: Aside,
     /// Logs set aside that do not join.
@@ -314,6 +311,7 @@ impl Autosave {
             backed_up: None,
             backup_at: None,
             held: false,
+            landed_len: project.log_len(),
             aside: Aside::new(),
             strange: Aside::new(),
             path,
@@ -347,6 +345,7 @@ impl Autosave {
         self.backup_due = upgraded;
         self.backup_at = None;
         self.held = false;
+        self.landed_len = usize::MAX;
         self.saved_len = usize::MAX;
         self.seen_len = usize::MAX;
     }
@@ -374,7 +373,10 @@ impl Autosave {
             Some(bytes) => bytes,
             None => serialize_project(project, registry)?,
         };
-        let name = crate::fs::Revision::of(&bytes).hex();
+        let mut name = crate::fs::Revision::of(&bytes).hex();
+        if !self.changed_since_landed(project) {
+            name.push_str(crate::fs::VIEW_ONLY);
+        }
         if self.aside.contains(&name) {
             return Ok(());
         }
@@ -414,6 +416,7 @@ impl Autosave {
         self.aside.append(&mut joined.names);
         self.strange.append(&mut joined.strange);
         if joined.grew {
+            self.landed_len = usize::MAX;
             self.saved_len = usize::MAX;
             self.seen_len = usize::MAX;
         }
@@ -432,6 +435,22 @@ impl Autosave {
         !self.held
             && !self.log_due(project)
             && !crate::fs::store().unsettled(&crate::layout::log_path(&self.path))
+    }
+
+    /// `project` has changes beyond per-user state that storage may not hold, or drafts open in
+    /// `view`, which go with the window when another one deleted the project.
+    #[must_use]
+    pub fn holds_changes(
+        &self,
+        project: &project::Project,
+        view: &std::sync::Arc<project::ProjectView>,
+    ) -> bool {
+        self.changed_since_landed(project)
+            || (self.keep)(view).is_ok_and(|drafts| !drafts.is_empty())
+    }
+
+    fn changed_since_landed(&self, project: &project::Project) -> bool {
+        self.landed_len == usize::MAX || project.changes_since(self.landed_len)
     }
 
     /// The last log write was held back, since another writer replaced the log first, and the
@@ -494,7 +513,7 @@ impl Autosave {
         registry: &project::ModuleRegistry,
         now: web_time::Instant,
     ) -> Option<Result<(), SaveError>> {
-        self.settle_aside(project);
+        self.settle(project);
         let view_changed = !std::ptr::eq(self.seen_view.as_ptr(), std::sync::Arc::as_ptr(view));
         if project.log_len() != self.seen_len || view_changed {
             self.seen_len = project.log_len();
@@ -532,8 +551,10 @@ impl Autosave {
         self.write_changes(project, view, registry).map(|_| ())
     }
 
-    fn settle_aside(&mut self, project: &project::Project) {
-        if !self.aside.is_empty() && self.stored(project) {
+    /// Notes whether the writes before landed, and then drops the logs set aside until they did.
+    fn settle(&mut self, project: &project::Project) {
+        if self.stored(project) {
+            self.landed_len = project.log_len();
             self.drop_aside();
         }
     }
@@ -545,7 +566,7 @@ impl Autosave {
         view: &std::sync::Arc<project::ProjectView>,
         registry: &project::ModuleRegistry,
     ) -> Result<bool, SaveError> {
-        self.settle_aside(project);
+        self.settle(project);
         let log_changed = self.log_due(project);
         if log_changed {
             store_attachments(project, &mut self.stored)?;

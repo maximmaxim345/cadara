@@ -10,7 +10,7 @@ use project::{ChangeBuilder, DataId, ModuleId, ModuleRegistry, Project};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use storage::files::{create_project_folder, Autosave};
-use storage::fs::{self, OtherTab};
+use storage::fs::{self, FolderChange, OtherTab};
 use storage::layout::{backups_dir, log_path, recovery_path};
 use storage::recovery::{self, KeptDraft};
 use uuid::Uuid;
@@ -123,6 +123,11 @@ impl Writer {
         self.autosave
             .flush(&self.project, &view, &self.reg)
             .unwrap();
+    }
+
+    fn holds_changes(&self) -> bool {
+        let view = Arc::new(self.project.create_view(&self.reg).unwrap());
+        self.autosave.holds_changes(&self.project, &view)
     }
 
     /// What the app does last as the page goes away.
@@ -300,6 +305,14 @@ async fn settle(tab: &mut Writer) {
         if let Some(Err(e)) = fs::store().poll_writes() {
             panic!("a write failed: {e}");
         }
+        for folder in fs::store().take_folders() {
+            match folder {
+                FolderChange::Moved { from, to } if tab.autosave.path() == from => {
+                    tab.autosave.move_to(to);
+                }
+                folder => panic!("not expected here: {folder:?}"),
+            }
+        }
         let changed = fs::store().take_changed();
         if !changed.is_empty() {
             tab.take_in(&changed).unwrap();
@@ -410,8 +423,9 @@ async fn a_tab_that_goes_away_with_its_write_refused_loses_no_edit() {
     assert_eq!(aside(&path), 0);
 
     // Nothing is open anymore, and the next page finds it in the project's folder, now renamed.
+    let strange = of_a_newer_build(&in_storage(&path).await);
     fs::store()
-        .set_aside(&log_path(&path), "strange", b"no log")
+        .set_aside(&log_path(&path), "strange", &strange)
         .unwrap();
     leaving_too.add_sketch("Last");
     leaving_too.leave();
@@ -434,34 +448,65 @@ async fn a_tab_that_goes_away_with_its_write_refused_loses_no_edit() {
     assert_eq!(steps(&in_storage(&renamed).await, data), edits);
     assert_eq!(aside(&renamed), 1, "what does not join stays");
     fs::store().remove_dir_all(&renamed).unwrap();
+    stored().await;
     assert_eq!(aside(&renamed), 0);
+}
+
+/// `log` as a build with a later format would save it.
+fn of_a_newer_build(log: &[u8]) -> Vec<u8> {
+    let mut log = log.to_vec();
+    log[6..8].copy_from_slice(&u16::MAX.to_le_bytes());
+    log
 }
 
 #[wasm_bindgen_test]
 async fn what_is_set_aside_for_a_project_that_is_gone_reaches_no_later_one() {
-    wasm_libc::init();
-    fs::store().load().await;
-    let (path, _) = new_project("Gone").await;
-    let (log, stays) = (log_path(&path), new_project("Stays").await.0);
+    let (dir, mut other, path, data) = two_tabs().await;
+    let mut leaving = Writer::open(&path, data, registry(false));
+    fs::swap_tab(&mut other);
     fs::store().remove_dir_all(&path).unwrap();
     stored().await;
-    for path in [&path, &stays] {
-        let log = log_path(path);
-        fs::store().set_aside(&log, "late", b"a log").unwrap();
-    }
-
-    create_project_folder(&path, &Project::new(), &registry(false)).unwrap();
+    let later = create_project_folder(&path, &Project::new(), &registry(false)).unwrap();
     stored().await;
-    assert_eq!(aside(&path), 0, "a new project starts without it");
+    assert_eq!(later, path);
+    let log = in_storage(&path).await;
+    fs::swap_tab(&mut other);
+    leaving.add_sketch("Last");
+    leaving.leave();
+    drop(leaving);
+    fs::store()
+        .set_aside(&log_path(&path), "newer", &of_a_newer_build(&log))
+        .unwrap();
+    fs::store()
+        .set_aside(&log_path(&dir.join("Gone")), "torn", b"a log")
+        .unwrap();
+    let gone = Project::new().to_bytes(&registry(false)).unwrap();
+    fs::store()
+        .set_aside(
+            &log_path(&dir.join("Gone")),
+            "newer",
+            &of_a_newer_build(&gone),
+        )
+        .unwrap();
 
-    fs::store().remove_dir_all(&path).unwrap();
-    stored().await;
-    fs::store().set_aside(&log, "late", b"a log").unwrap();
     let mut next = OtherTab::new();
     fs::swap_tab(&mut next);
     fs::store().load().await;
-    assert_eq!((aside(&path), aside(&stays)), (0, 1));
-    fs::store().drop_aside(&log_path(&stays), "late");
+    stored_or_told().await;
+    let again = dir.join("Old (2)");
+    let restored = FolderChange::Restored {
+        from: path.clone(),
+        to: again.clone(),
+    };
+    assert_eq!(told(), [restored]);
+    assert_eq!(projects_in(&dir).await, [path.clone(), again.clone()]);
+    assert_eq!(in_storage(&path).await, log);
+    assert_eq!(steps(&in_storage(&again).await, data), ["Last"]);
+    assert_eq!(fs::store().aside(&log_path(&path)), ["newer"]);
+    let gone = log_path(&dir.join("Gone"));
+    assert_eq!(fs::store().aside(&gone), ["newer"], "it reads once updated");
+    fs::store().drop_aside(&gone, "newer");
+    fs::store().drop_aside(&log_path(&path), "newer");
 }
 
 /// Fills `localStorage` up to `room` characters.
@@ -587,6 +632,726 @@ async fn two_tabs_writing_over_a_stale_marker_at_once_both_keep_their_edits() {
         steps(&in_storage(&path).await, data),
         ["First", "Second", "Third"]
     );
+}
+
+/// The project logs storage holds under `dir`, listed as the Projects page finds them.
+async fn projects_in(dir: &Path) -> Vec<PathBuf> {
+    let mut reader = OtherTab::new();
+    fs::swap_tab(&mut reader);
+    fs::store().load().await;
+    let listed = fs::store().list(dir).unwrap_or_default();
+    let mut found: Vec<PathBuf> = listed
+        .into_iter()
+        .map(|entry| entry.path)
+        .filter(|path| fs::store().exists(&log_path(path)))
+        .collect();
+    found.sort();
+    stored().await;
+    fs::swap_tab(&mut reader);
+    found
+}
+
+/// A collection of its own for one test, two tabs that loaded storage with one project in it,
+/// the second one current, and that project's folder and data.
+async fn two_tabs() -> (PathBuf, OtherTab, PathBuf, DataId) {
+    wasm_libc::init();
+    fs::store().load().await;
+    let (made, data) = new_project("Shared").await;
+    let dir = PathBuf::from(format!("/Collection {}", Uuid::new_v4()));
+    fs::store().create_dir_all(&dir).unwrap();
+    let path = dir.join("Old");
+    fs::store().rename(&made, &path).unwrap();
+    stored().await;
+    let mut other = OtherTab::new();
+    fs::swap_tab(&mut other);
+    fs::store().load().await;
+    (dir, other, path, data)
+}
+
+#[wasm_bindgen_test]
+async fn renaming_a_project_keeps_what_another_tab_saved_and_that_tab_follows() {
+    let (dir, mut other, old, data) = two_tabs().await;
+    let mut editing = Writer::open(&old, data, registry(false));
+    editing.add_sketch("Before");
+    settle(&mut editing).await;
+
+    // The first tab still holds the log from before that.
+    fs::swap_tab(&mut other);
+    let new = dir.join("New");
+    fs::store().rename(&old, &new).unwrap();
+    let changed = changed().await;
+    assert_eq!(changed[0].path, log_path(&new));
+    assert_eq!(steps(&changed[0].stored, data), ["Before"]);
+    assert_eq!(
+        fs::store().read(&log_path(&new)).unwrap(),
+        changed[0].stored
+    );
+    stored().await;
+    assert_eq!(steps(&in_storage(&new).await, data), ["Before"]);
+
+    fs::swap_tab(&mut other);
+    editing.add_sketch("After");
+    editing.add_sketch("And more");
+    settle(&mut editing).await;
+    assert_eq!(editing.autosave.path(), new);
+    assert_eq!(
+        steps(&in_storage(&new).await, data),
+        ["After", "And more", "Before"]
+    );
+    assert_eq!(projects_in(&dir).await, [new.clone()]);
+
+    // Back again, where the markers of its first stay still are.
+    fs::swap_tab(&mut other);
+    fs::store().rename(&new, &old).unwrap();
+    stored_or_told().await;
+    fs::swap_tab(&mut other);
+    editing.add_sketch("Back");
+    settle(&mut editing).await;
+    assert_eq!(editing.autosave.path(), old);
+    assert_eq!(steps(&in_storage(&old).await, data).len(), 4);
+    assert_eq!(projects_in(&dir).await, [old]);
+}
+
+#[wasm_bindgen_test]
+async fn renaming_a_project_right_after_an_edit_keeps_the_edits_of_both_tabs() {
+    let (dir, mut other, old, data) = two_tabs().await;
+    let mut theirs = Writer::open(&old, data, registry(false));
+    fs::swap_tab(&mut other);
+    let mut ours = Writer::open(&old, data, registry(false));
+    fs::swap_tab(&mut other);
+    theirs.add_sketch("Theirs");
+    settle(&mut theirs).await;
+
+    // Neither the refused write nor the one behind it is over when the project moves.
+    fs::swap_tab(&mut other);
+    ours.add_sketch("Ours");
+    ours.add_sketch("Ours too");
+    let new = dir.join("New");
+    fs::store().rename(&old, &new).unwrap();
+    ours.autosave.move_to(new.clone());
+    ours.add_sketch("Ours, after");
+    settle(&mut ours).await;
+    let all = ["Ours", "Ours too", "Ours, after", "Theirs"];
+    assert_eq!(steps(&in_storage(&new).await, data), all);
+    assert_eq!(projects_in(&dir).await, [new]);
+}
+
+#[wasm_bindgen_test]
+async fn renaming_a_collection_takes_projects_along_as_other_tabs_left_them() {
+    let (dir, mut other, old, data) = two_tabs().await;
+    // The second tab edits one project, adds one and deletes one the first still knows.
+    let deleted = dir.join("Deleted");
+    fs::swap_tab(&mut other);
+    create_project_folder(&deleted, &Project::new(), &registry(false)).unwrap();
+    stored().await;
+    fs::swap_tab(&mut other);
+    fs::store().load().await;
+    let mut editing = Writer::open(&old, data, registry(false));
+    editing.add_sketch("Theirs");
+    settle(&mut editing).await;
+    create_project_folder(&dir.join("Added"), &Project::new(), &registry(false)).unwrap();
+    fs::store().remove_dir_all(&deleted).unwrap();
+    stored().await;
+
+    fs::swap_tab(&mut other);
+    let new = PathBuf::from(format!("{} renamed", dir.display()));
+    fs::store().rename(&dir, &new).unwrap();
+    stored_or_told().await;
+    let listed = [new.join("Added"), new.join("Old")];
+    assert_eq!(projects_in(&new).await, listed);
+    assert!(projects_in(&dir).await.is_empty());
+    // The tab that renamed it knows as much.
+    assert!(listed
+        .iter()
+        .all(|path| fs::store().exists(&log_path(path))));
+    assert_eq!(told(), [FolderChange::Deleted(new.join("Deleted"))]);
+
+    fs::swap_tab(&mut other);
+    editing.add_sketch("Later");
+    settle(&mut editing).await;
+    assert_eq!(editing.autosave.path(), new.join("Old"));
+    assert_eq!(
+        steps(&in_storage(&new.join("Old")).await, data),
+        ["Later", "Theirs"]
+    );
+}
+
+/// Waits for the writes of the current tab to be over, whatever they found.
+async fn stored_or_told() {
+    for _ in 0..500 {
+        let _ = fs::store().poll_writes();
+        let folders = fs::store().take_folders();
+        let changed = fs::store().take_changed();
+        let busy = fs::store().busy();
+        if !folders.is_empty() || !changed.is_empty() {
+            TOLD.with_borrow_mut(|told| told.extend(folders));
+        } else if !busy {
+            return;
+        }
+        pause().await;
+    }
+    panic!("writes still in flight after 5 s");
+}
+
+thread_local! {
+    /// What [`stored_or_told`] took.
+    static TOLD: std::cell::RefCell<Vec<FolderChange>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn told() -> Vec<FolderChange> {
+    TOLD.with_borrow_mut(std::mem::take)
+}
+
+#[wasm_bindgen_test]
+async fn a_write_to_a_project_another_tab_deleted_says_so_and_can_store_it_again() {
+    let (dir, mut other, path, data) = two_tabs().await;
+    let mut editing = Writer::open(&path, data, registry(false));
+    editing.add_sketch("Before");
+    settle(&mut editing).await;
+    // With its collection, which the second tab still knows.
+    fs::swap_tab(&mut other);
+    fs::store().remove_dir_all(&dir).unwrap();
+    stored_or_told().await;
+    assert!(told().is_empty());
+    assert!(projects_in(&dir).await.is_empty());
+
+    fs::swap_tab(&mut other);
+    editing.add_sketch("After");
+    for _ in 0..500 {
+        if !fs::store().exists(&path) {
+            break;
+        }
+        pause().await;
+    }
+    // Time goes on before the window hears of it.
+    editing.save();
+    assert!(editing.holds_changes(), "its edit is stored nowhere");
+    stored_or_told().await;
+    assert_eq!(told(), [FolderChange::Deleted(path.clone())]);
+    assert!(!fs::store().exists(&path));
+    assert!(projects_in(&dir).await.is_empty(), "nothing hidden stays");
+    create_project_folder(&path, &editing.project, &editing.reg).unwrap();
+    stored().await;
+    assert_eq!(projects_in(&dir).await, [path.clone()]);
+    assert_eq!(steps(&in_storage(&path).await, data), ["After", "Before"]);
+}
+
+#[wasm_bindgen_test]
+async fn deleting_a_collection_leaves_the_project_another_tab_added() {
+    let (dir, mut other, old, _) = two_tabs().await;
+    let added = dir.join("Added");
+    create_project_folder(&added, &Project::new(), &registry(false)).unwrap();
+    stored().await;
+    fs::swap_tab(&mut other);
+    fs::store().remove_dir_all(&dir).unwrap();
+    stored_or_told().await;
+    assert_eq!(projects_in(&dir).await, [added.clone()]);
+    assert!(fs::store().exists(&log_path(&added)));
+    assert!(!fs::store().exists(&old));
+}
+
+#[wasm_bindgen_test]
+async fn two_tabs_moving_one_project_or_to_one_name_lose_none() {
+    let (dir, mut other, old, data) = two_tabs().await;
+    let (first, second) = (dir.join("First"), dir.join("Second"));
+    let mut editing = Writer::open(&old, data, registry(false));
+    fs::swap_tab(&mut other);
+    fs::store().rename(&old, &first).unwrap();
+    stored().await;
+    // The second tab knows it only at the old place.
+    fs::swap_tab(&mut other);
+    fs::store().rename(&old, &second).unwrap();
+    editing.autosave.move_to(second.clone());
+    editing.add_sketch("Kept");
+    settle(&mut editing).await;
+    assert_eq!(projects_in(&dir).await, [second.clone()]);
+    assert_eq!(steps(&in_storage(&second).await, data), ["Kept"]);
+
+    // Deleting it at a place it left since tells where it is.
+    fs::swap_tab(&mut other);
+    fs::store().remove_dir_all(&first).unwrap();
+    stored_or_told().await;
+    let moved = FolderChange::Moved {
+        from: first,
+        to: second.clone(),
+    };
+    assert_eq!(told(), [moved]);
+    assert_eq!(steps(&in_storage(&second).await, data), ["Kept"]);
+
+    // A name the other tab gave away meanwhile.
+    let mine = dir.join("Mine");
+    create_project_folder(&mine, &Project::new(), &registry(false)).unwrap();
+    stored().await;
+    fs::swap_tab(&mut other);
+    let third = dir.join("Third");
+    fs::store().rename(&second, &third).unwrap();
+    stored().await;
+    fs::swap_tab(&mut other);
+    fs::store().rename(&mine, &third).unwrap();
+    stored_or_told().await;
+    let renamed = FolderChange::Renamed {
+        from: third.clone(),
+        to: dir.join("Third (2)"),
+    };
+    assert_eq!(told(), [renamed]);
+    assert_eq!(
+        projects_in(&dir).await,
+        [third.clone(), dir.join("Third (2)")]
+    );
+    assert_eq!(steps(&in_storage(&third).await, data), ["Kept"]);
+}
+
+#[wasm_bindgen_test]
+async fn a_draft_kept_in_a_project_another_tab_renamed_goes_along() {
+    let (dir, mut other, old, data) = two_tabs().await;
+    let reg = registry(false);
+    let project = Project::load(&fs::store().read(&log_path(&old)).unwrap(), &reg).unwrap();
+    let view = project.project.create_view(&reg).unwrap();
+    let document = view.documents().next().unwrap().id;
+    let mut drafting = DraftTab::open(&old);
+    fs::swap_tab(&mut other);
+    let new = dir.join("New");
+    fs::store().rename(&old, &new).unwrap();
+    stored().await;
+
+    fs::swap_tab(&mut other);
+    let draft = KeptDraft {
+        document,
+        data,
+        module: ModuleId::from_module::<ModelingModule>(),
+        draft: serde_json::json!({ "value": "open" }),
+    };
+    drafting.keep(std::slice::from_ref(&draft));
+    stored_or_told().await;
+    let moved = FolderChange::Moved {
+        from: old.clone(),
+        to: new.clone(),
+    };
+    assert_eq!(told(), [moved]);
+    drafting.autosave.move_to(new.clone());
+    drafting.keep(std::slice::from_ref(&draft));
+    stored().await;
+    assert_eq!(kept_in_storage(&new).await, ["open"]);
+    assert!(kept_in_storage(&old).await.is_empty());
+}
+
+#[wasm_bindgen_test]
+async fn what_a_tab_set_aside_for_a_project_moved_or_deleted_since_is_found() {
+    let (dir, mut other, old, data) = two_tabs().await;
+    let mut leaving = Writer::open(&old, data, registry(false));
+    let mut third = OtherTab::new();
+    fs::swap_tab(&mut third);
+    fs::store().load().await;
+    let mut leaving_too = Writer::open(&old, data, registry(false));
+    fs::swap_tab(&mut third);
+    let new = dir.join("New");
+    fs::swap_tab(&mut other);
+    fs::store().rename(&old, &new).unwrap();
+    stored().await;
+    fs::swap_tab(&mut other);
+    leaving.add_sketch("Last");
+    leaving.leave();
+    drop(leaving);
+    fs::swap_tab(&mut other);
+    assert_eq!((aside(&old), aside(&new)), (1, 0));
+    fs::store().find_aside();
+    stored_or_told().await;
+    assert_eq!(told(), [FolderChange::Aside(new.clone())]);
+    assert_eq!((aside(&old), aside(&new)), (0, 1));
+    let mut staying = Writer::open(&new, data, registry(false));
+    staying.join_aside();
+    staying.save();
+    settle(&mut staying).await;
+    assert_eq!(steps(&in_storage(&new).await, data), ["Last"]);
+
+    // Deleted, and only then changed by the tab that goes away, which the next page finds.
+    fs::store().remove_dir_all(&new).unwrap();
+    stored().await;
+    fs::swap_tab(&mut third);
+    leaving_too.add_sketch("Later");
+    leaving_too.leave();
+    drop(leaving_too);
+    let mut next = OtherTab::new();
+    fs::swap_tab(&mut next);
+    fs::store().load().await;
+    stored_or_told().await;
+    assert_eq!(
+        told(),
+        [FolderChange::Restored {
+            from: old.clone(),
+            to: old.clone()
+        }]
+    );
+    assert_eq!(aside(&old), 0);
+    assert_eq!(projects_in(&dir).await, [old.clone()]);
+    assert_eq!(steps(&in_storage(&old).await, data), ["Later"]);
+
+    // A look around brings nothing back.
+    fs::store().remove_dir_all(&old).unwrap();
+    stored().await;
+    let log = in_view_only(&old);
+    fs::store().find_aside();
+    stored_or_told().await;
+    assert!(told().is_empty());
+    assert_eq!(fs::store().aside(&log).len(), 0);
+    assert!(projects_in(&dir).await.is_empty());
+}
+
+/// Has the next `times` calls of `method` on a file of storage whose key starts with `prefix`
+/// fail.
+fn failing(method: &str, prefix: &str, times: u32) {
+    let body = "const stores = IDBObjectStore.prototype, real = stores[method]; let left = times;
+        stores[method] = function (...args) {
+            const key = args[args.length - 1];
+            if (typeof key !== 'string' || !key.startsWith(prefix)) return real.apply(this, args);
+            left -= 1;
+            if (left === 0) stores[method] = real;
+            throw new DOMException('No room, says a test.', 'QuotaExceededError');
+        };";
+    js_sys::Function::new_with_args("method, prefix, times", body)
+        .call3(
+            &js_sys::Object::new(),
+            &method.into(),
+            &prefix.into(),
+            &times.into(),
+        )
+        .unwrap();
+}
+
+/// Waits for the failed writes of the current tab to land.
+async fn landed_later() {
+    let mut failed = false;
+    for _ in 0..500 {
+        failed |= matches!(fs::store().poll_writes(), Some(Err(_)));
+        if !fs::store().busy() {
+            assert!(failed, "nothing failed");
+            return;
+        }
+        pause().await;
+    }
+    panic!("writes still in flight after 5 s");
+}
+
+fn empty_project(path: &Path) -> PathBuf {
+    create_project_folder(path, &Project::new(), &registry(false)).unwrap()
+}
+
+#[wasm_bindgen_test]
+async fn a_tab_never_follows_its_project_to_another_one_that_got_the_name() {
+    let (dir, mut other, old, data) = two_tabs().await;
+    let mut editing = Writer::open(&old, data, registry(false));
+    let mut third = OtherTab::new();
+    fs::swap_tab(&mut third);
+    fs::store().load().await;
+    fs::swap_tab(&mut third);
+    fs::swap_tab(&mut other);
+    let (desk, shelf) = (dir.join("Desk"), dir.join("Shelf"));
+    fs::store().rename(&old, &desk).unwrap();
+    fs::store().rename(&desk, &shelf).unwrap();
+    assert_eq!(empty_project(&desk), desk);
+    assert_eq!(empty_project(&old), old);
+    stored().await;
+    let names = [desk.clone(), old.clone(), shelf.clone()];
+    assert_eq!(projects_in(&dir).await, names);
+
+    // An edit goes to the project itself, and the tab lists the one that has its old name.
+    fs::swap_tab(&mut other);
+    editing.add_sketch("Edit");
+    stored_or_told().await;
+    let moved = FolderChange::Moved {
+        from: old.clone(),
+        to: shelf.clone(),
+    };
+    assert_eq!(told(), [moved]);
+    assert!(fs::store().exists(&log_path(&old)));
+    editing.autosave.move_to(shelf.clone());
+    let stored_there = in_storage(&shelf).await;
+    editing
+        .take_in(&[fs::Changed {
+            path: log_path(&shelf),
+            stored: stored_there,
+        }])
+        .unwrap();
+    settle(&mut editing).await;
+    assert_eq!(steps(&in_storage(&shelf).await, data), ["Edit"]);
+
+    // A tab that knows it at its first place moves it, not the one that is there.
+    fs::swap_tab(&mut third);
+    let table = dir.join("Table");
+    fs::store().rename(&old, &table).unwrap();
+    stored_or_told().await;
+    told();
+    let names = [desk.clone(), old.clone(), table.clone()];
+    assert_eq!(projects_in(&dir).await, names);
+    assert_eq!(steps(&in_storage(&table).await, data), ["Edit"]);
+
+    // Deleted, and another project has the name.
+    fs::store().remove_dir_all(&table).unwrap();
+    stored_or_told().await;
+    assert_eq!(empty_project(&table), table);
+    stored().await;
+    let another = in_storage(&table).await;
+    fs::swap_tab(&mut third);
+    editing.add_sketch("Late");
+    stored_or_told().await;
+    assert_eq!(told(), [FolderChange::Deleted(shelf)]);
+    assert!(editing.holds_changes());
+    assert_eq!(in_storage(&table).await, another);
+}
+
+#[wasm_bindgen_test]
+async fn a_tab_never_deletes_or_replaces_another_project_that_got_the_name() {
+    let (dir, mut other, old, data) = two_tabs().await;
+    let mut editing = Writer::open(&old, data, registry(false));
+    fs::swap_tab(&mut other);
+    fs::store().remove_dir_all(&old).unwrap();
+    assert_eq!(empty_project(&old), old);
+    stored().await;
+    let another = in_storage(&old).await;
+
+    fs::swap_tab(&mut other);
+    editing.add_sketch("Edit");
+    stored_or_told().await;
+    assert_eq!(told(), [FolderChange::Deleted(old.clone())]);
+    // It lists the other project now, so its own comes back beside that.
+    let kept = create_project_folder(&old, &editing.project, &editing.reg).unwrap();
+    assert_eq!(kept, dir.join("Old (2)"));
+    stored().await;
+    assert_eq!(in_storage(&old).await, another);
+    assert_eq!(steps(&in_storage(&kept).await, data), ["Edit"]);
+
+    // The first tab knows nothing of that and deletes the project at the name another got.
+    fs::store().remove_dir_all(&kept).unwrap();
+    assert_eq!(empty_project(&kept), kept);
+    stored().await;
+    fs::swap_tab(&mut other);
+    assert_eq!(empty_project(&kept), kept, "it knows of none");
+    fs::store().remove_dir_all(&kept).unwrap();
+    stored_or_told().await;
+    assert_eq!(told(), []);
+    assert_eq!(projects_in(&dir).await, [old, kept]);
+}
+
+#[wasm_bindgen_test]
+async fn a_tab_never_follows_its_collection_to_another_one_that_got_the_name() {
+    let (dir, mut other, old, data) = two_tabs().await;
+    let mut editing = Writer::open(&old, data, registry(false));
+    let mut third = OtherTab::new();
+    fs::swap_tab(&mut third);
+    fs::store().load().await;
+    fs::swap_tab(&mut third);
+    let beside = |name: &str| PathBuf::from(format!("{} {name}", dir.display()));
+    let (garage, shop) = (beside("garage"), beside("shop"));
+    fs::swap_tab(&mut other);
+    fs::store().rename(&dir, &garage).unwrap();
+    assert_eq!(empty_project(&old), old);
+    stored().await;
+
+    // A tab that knows only the first name renames the collection of its project.
+    fs::swap_tab(&mut third);
+    fs::store().rename(&dir, &shop).unwrap();
+    stored_or_told().await;
+    assert_eq!(told(), []);
+    assert_eq!(projects_in(&shop).await, [shop.join("Old")]);
+    assert_eq!(projects_in(&dir).await, [old.clone()]);
+    fs::swap_tab(&mut third);
+
+    fs::store().remove_dir_all(&old).unwrap();
+    stored().await;
+    fs::swap_tab(&mut other);
+    editing.add_sketch("Edit");
+    stored_or_told().await;
+    let moved = FolderChange::Moved {
+        from: old,
+        to: shop.join("Old"),
+    };
+    assert_eq!(told(), [moved]);
+    assert_eq!(steps(&in_storage(&shop.join("Old")).await, data), [""; 0]);
+}
+
+#[wasm_bindgen_test]
+async fn projects_created_with_one_name_in_two_tabs_are_both_kept() {
+    let (dir, mut other, _, data) = two_tabs().await;
+    let lamp = dir.join("Lamp");
+    fs::swap_tab(&mut other);
+    assert_eq!(empty_project(&lamp), lamp);
+    stored().await;
+    let first = in_storage(&lamp).await;
+
+    fs::swap_tab(&mut other);
+    assert_eq!(empty_project(&lamp), lamp, "it knows of none");
+    let mut writer = Writer::open(&lamp, data, registry(false));
+    let document = {
+        let view = writer.project.create_view(&writer.reg).unwrap();
+        let mut cb = ChangeBuilder::from(&view);
+        let data = view
+            .create_document::<ModelingModule>(&mut cb, "/Part".try_into().unwrap())
+            .primary;
+        writer.project.apply_changes(cb, &writer.reg).unwrap();
+        data
+    };
+    writer.data = document;
+    writer.add_sketch("Right after");
+    stored_or_told().await;
+    let second = dir.join("Lamp (2)");
+    let renamed = FolderChange::Renamed {
+        from: lamp.clone(),
+        to: second.clone(),
+    };
+    assert_eq!(told(), [renamed]);
+    writer.autosave.move_to(second.clone());
+    writer.add_sketch("Later");
+    stored().await;
+    assert_eq!(in_storage(&lamp).await, first);
+    assert_eq!(
+        steps(&in_storage(&second).await, document),
+        ["Later", "Right after"]
+    );
+    assert_eq!(projects_in(&dir).await.len(), 3);
+}
+
+#[wasm_bindgen_test]
+async fn a_folder_change_that_failed_never_reaches_what_came_after_it() {
+    let (dir, mut other, old, data) = two_tabs().await;
+    // Deleted without and then with room for markers, both of which fail.
+    failing("delete", &old.to_string_lossy(), 2);
+    fs::store().remove_dir_all(&old).unwrap();
+    assert_eq!(empty_project(&old), old);
+    landed_later().await;
+    assert_eq!(projects_in(&dir).await, [old.clone()]);
+    let new = in_storage(&old).await;
+    assert_eq!(fs::store().read(&log_path(&old)).unwrap(), new);
+
+    // Renamed and then deleted.
+    failing("delete", &old.to_string_lossy(), 1);
+    let next = dir.join("Next");
+    fs::store().rename(&old, &next).unwrap();
+    fs::store().remove_dir_all(&next).unwrap();
+    landed_later().await;
+    assert!(projects_in(&dir).await.is_empty());
+
+    // The other tab, which knew the first, replaced it before the deletion runs again.
+    let project = Project::load(&new, &registry(false)).unwrap().project;
+    create_project_folder(&old, &project, &registry(false)).unwrap();
+    stored().await;
+    failing("delete", &old.to_string_lossy(), 2);
+    fs::store().remove_dir_all(&old).unwrap();
+    while fs::store().poll_writes().is_none() {
+        pause().await;
+    }
+    fs::swap_tab(&mut other);
+    fs::store().load().await;
+    fs::store().remove_dir_all(&old).unwrap();
+    assert_eq!(empty_project(&old), old);
+    stored().await;
+    let theirs = in_storage(&old).await;
+    fs::swap_tab(&mut other);
+    stored_or_told().await;
+    told();
+    assert_eq!(in_storage(&old).await, theirs);
+    let _ = data;
+}
+
+#[wasm_bindgen_test]
+async fn deleting_a_project_needs_no_room() {
+    let (dir, mut other, old, data) = two_tabs().await;
+    let mut editing = Writer::open(&old, data, registry(false));
+    fs::swap_tab(&mut other);
+    failing("put", "replaced ", 1);
+    fs::store().remove_dir_all(&old).unwrap();
+    stored().await;
+    assert!(projects_in(&dir).await.is_empty());
+    assert_eq!(empty_project(&old), old);
+    stored().await;
+    let new = in_storage(&old).await;
+    fs::swap_tab(&mut other);
+    editing.add_sketch("Edit");
+    stored_or_told().await;
+    assert_eq!(told(), [FolderChange::Deleted(old.clone())]);
+    assert_eq!(in_storage(&old).await, new);
+}
+
+#[wasm_bindgen_test]
+async fn a_project_deleted_without_a_marker_is_listed_again_with_the_edits_of_another_tab() {
+    let (dir, mut other, old, data) = two_tabs().await;
+    let mut editing = Writer::open(&old, data, registry(false));
+    fs::swap_tab(&mut other);
+    // As an older build deletes it.
+    failing("put", "replaced ", 2);
+    fs::store().remove_dir_all(&old).unwrap();
+    stored().await;
+    assert!(projects_in(&dir).await.is_empty());
+    fs::swap_tab(&mut other);
+    editing.add_sketch("Edit");
+    stored_or_told().await;
+    let restored = FolderChange::Restored {
+        from: old.clone(),
+        to: old.clone(),
+    };
+    assert_eq!(told(), [restored]);
+    editing.add_sketch("Later");
+    stored().await;
+    assert_eq!(projects_in(&dir).await, [old.clone()]);
+    assert_eq!(steps(&in_storage(&old).await, data), ["Edit", "Later"]);
+}
+
+#[wasm_bindgen_test]
+async fn what_is_set_aside_moves_and_goes_only_with_its_project() {
+    let (dir, mut other, old, _) = two_tabs().await;
+    let ours = in_storage(&old).await;
+    let set = |path: &Path, log: &[u8]| {
+        fs::store().set_aside(&log_path(path), "late", log).unwrap();
+    };
+    set(&old, &ours);
+    let new = dir.join("New");
+    failing("delete", &old.to_string_lossy(), 1);
+    fs::store().rename(&old, &new).unwrap();
+    while fs::store().poll_writes().is_none() {
+        pause().await;
+    }
+    assert_eq!(
+        (aside(&old), aside(&new)),
+        (1, 0),
+        "the project is still there"
+    );
+    stored_or_told().await;
+    assert_eq!((aside(&old), aside(&new)), (0, 1));
+
+    // The name is another project's in storage, with something set aside too.
+    let taken = dir.join("Taken");
+    fs::swap_tab(&mut other);
+    assert_eq!(empty_project(&taken), taken);
+    stored().await;
+    let theirs = in_storage(&taken).await;
+    fs::store()
+        .set_aside(&log_path(&taken), "theirs", &theirs)
+        .unwrap();
+    fs::swap_tab(&mut other);
+    fs::store().rename(&new, &taken).unwrap();
+    stored_or_told().await;
+    let second = dir.join("Taken (2)");
+    assert_eq!(told().len(), 1);
+    assert_eq!(fs::store().aside(&log_path(&taken)), ["theirs"]);
+    assert_eq!(fs::store().aside(&log_path(&second)), ["late"]);
+
+    failing("delete", &second.to_string_lossy(), 2);
+    fs::store().remove_dir_all(&second).unwrap();
+    while fs::store().poll_writes().is_none() {
+        pause().await;
+    }
+    assert_eq!(aside(&second), 1, "the project is still there");
+    stored_or_told().await;
+    assert_eq!((aside(&second), aside(&taken)), (0, 1));
+    fs::store().drop_aside(&log_path(&taken), "theirs");
+}
+
+/// Sets a log that only moved the camera aside for `project`.
+fn in_view_only(project: &Path) -> PathBuf {
+    let bytes = Project::new().to_bytes(&registry(false)).unwrap();
+    let name = format!("name{}", fs::VIEW_ONLY);
+    let log = log_path(project);
+    fs::store().set_aside(&log, &name, &bytes).unwrap();
+    log
 }
 
 #[wasm_bindgen_test]
