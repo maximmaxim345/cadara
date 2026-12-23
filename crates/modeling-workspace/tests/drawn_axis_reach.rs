@@ -258,3 +258,116 @@ fn a_line_going_on_along_an_arc_keeps_its_angle() {
         assert_eq!(is_level(&added), level, "arc at {arc}: {added:?}");
     }
 }
+
+/// A circle of `radius` with its center `right` and `up` from `START`.
+fn circle(radius: f64, right: f64, up: f64) -> Sketch {
+    let center = Point2D::new(START.x + right, START.y + up);
+    Sketch {
+        points: vec![(
+            Uuid::from_u128(1),
+            SketchPoint {
+                pos: center,
+                fixed: false,
+            },
+        )],
+        entities: vec![(
+            Uuid::from_u128(11),
+            SketchEntity::Circle {
+                center: Uuid::from_u128(1),
+                radius,
+            },
+        )],
+        ..Sketch::default()
+    }
+}
+
+/// The constraints a line from `START` to `cursor` takes on `sketch`, and where it ends.
+fn drawn_onto(sketch: &Sketch, touch: bool, cursor: Point2D) -> (Vec<SketchConstraint>, Point2D) {
+    let mut state = pen(touch);
+    let _ = tool_click(SketchTool::Line, &mut state, at(START), sketch);
+    let end = tool_hover(SketchTool::Line, &mut state, at(cursor), sketch);
+    (state.hints, end)
+}
+
+#[test]
+fn a_level_line_stays_level_when_its_end_reaches_a_circle() {
+    // Past 3 degrees: 5 px off on 60 px with the mouse, 11 px off on 160 px with a finger.
+    for (touch, length, off) in [(false, 60.0, 5.0), (true, 160.0, 11.0)] {
+        let sketch = circle(100.0, length + 100.0, 0.0);
+        for before in [30.0, 10.0, 6.5, 5.0, 2.0, 0.0] {
+            let cursor = Point2D::new(START.x + length - before, START.y + off);
+            let (hints, end) = drawn_onto(&sketch, touch, cursor);
+            assert!(is_level(&of_lines(&hints)), "{touch} {before}: {hints:?}");
+            assert!((end.y - START.y).abs() < 1e-6, "{touch} {before}: {end:?}");
+        }
+        let (hints, end) = drawn_onto(&sketch, touch, toward(START, length, 0.5));
+        assert!(
+            matches!(
+                hints.as_slice(),
+                [
+                    SketchConstraint::PointOnEntity { .. },
+                    SketchConstraint::Horizontal { .. }
+                ]
+            ),
+            "{hints:?}"
+        );
+        assert!((end.x - START.x - length).abs() < 1e-6 && (end.y - START.y).abs() < 1e-6);
+    }
+}
+
+#[test]
+fn a_line_touching_a_circle_takes_tangent_and_stays_where_it_touches() {
+    // Beside the top of a small circle, 5 px off level at 60 px.
+    let sketch = circle(12.0, 60.0, 5.0 - 12.0);
+    let cursor = Point2D::new(START.x + 59.0, START.y + 5.0);
+    let (hints, end) = drawn_onto(&sketch, false, cursor);
+    assert!(
+        matches!(
+            hints.as_slice(),
+            [
+                SketchConstraint::PointOnEntity { .. },
+                SketchConstraint::Tangent { .. }
+            ]
+        ),
+        "{hints:?}"
+    );
+    assert!((end.y - cursor.y).abs() < 0.1, "{end:?}");
+}
+
+/// A line running `degrees` off level through `at`, which lies off its middle.
+fn edge(at: Point2D, degrees: f64) -> Sketch {
+    let point = |id, pos| (Uuid::from_u128(id), SketchPoint { pos, fixed: false });
+    Sketch {
+        points: vec![
+            point(1, toward(at, -100.0, degrees)),
+            point(2, toward(at, 300.0, degrees)),
+        ],
+        entities: vec![(
+            Uuid::from_u128(11),
+            SketchEntity::Line {
+                start: Uuid::from_u128(1),
+                end: Uuid::from_u128(2),
+            },
+        )],
+        ..Sketch::default()
+    }
+}
+
+#[test]
+fn a_line_ending_on_a_slanted_edge_stays_level() {
+    let cursor = toward(START, 160.0, 4.5);
+    let sketch = edge(cursor, 60.0);
+    let (hints, end) = drawn_onto(&sketch, true, cursor);
+    assert!(is_level(&of_lines(&hints)), "{hints:?}");
+    assert_eq!(hints.len(), 2, "the edge still holds the end: {hints:?}");
+    assert!((end.y - START.y).abs() < 1e-6, "{end:?}");
+}
+
+#[test]
+fn a_line_ending_on_a_curve_that_crosses_its_level_flat_keeps_its_angle() {
+    let through = toward(START, 160.0, 4.5);
+    let sketch = edge(through, 10.0);
+    let (hints, end) = drawn_onto(&sketch, true, through);
+    assert_eq!(of_lines(&hints), [], "{hints:?}");
+    assert!((end.y - through.y).abs() < 1e-6, "{end:?}");
+}

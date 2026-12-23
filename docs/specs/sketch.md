@@ -126,8 +126,15 @@ In sketch mode the header replaces the Document and Create groups with:
   like a slot's axis. What goes first:
   - Snapping turned off (the held key or the dialog's checkbox) turns this
     off too.
-  - An end that snaps onto something stays there and takes a direction
-    within 3 degrees only, unless it closes a loop.
+  - An end on a circle, an edge, an axis or another curve keeps the line
+    level or upright and lands where the two meet, so the start stays
+    where it was placed. Where they cross at a flat angle (under about 35
+    degrees), or where the line touches a circle and takes Tangent, the end
+    stays where it snapped and the line takes a direction within 3 degrees
+    only.
+  - An end that snaps onto a point, a midpoint or a mirror image stays
+    there and takes a direction within 3 degrees only, unless it closes a
+    loop.
   - Parallel or perpendicular to a line it starts on, within 3 degrees,
     wins over the reach past 3 degrees.
   - A line that leaves an arc's end closer along the arc than along the

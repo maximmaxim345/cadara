@@ -765,6 +765,68 @@ pub(super) fn infer_direction(
     Inference { pos, constraints }
 }
 
+/// The direction the drawn `line` from `anchor` to `subject` picks up with `subject` on
+/// `target`, and where it meets a curve it ends on in that direction.
+fn drawn_direction(
+    sketch: &Sketch,
+    subject: Uuid,
+    (line, anchor): (Uuid, Uuid),
+    target: Option<&(SketchConstraint, Point2D)>,
+    cursor: Cursor,
+    reach: AxisReach,
+) -> Option<(SketchConstraint, (f64, f64), Option<Point2D>)> {
+    let pos = target.map_or(cursor.pos, |(_, on)| *on);
+    let near = line_direction(sketch, line, anchor, pos);
+    let far = |at| near_axis(sketch, line, anchor, at, reach);
+    let (constraint, along) = match target {
+        None => near.or_else(|| far(pos))?,
+        Some((SketchConstraint::Coincident { b, .. }, _)) => near.or_else(|| {
+            closes_loop(sketch, anchor, *b, subject)
+                .then(|| far(pos))
+                .flatten()
+        })?,
+        Some((on @ SketchConstraint::PointOnEntity { entity, .. }, _))
+            if touches(sketch, *entity, anchor, pos) != Some(true) =>
+        {
+            let start = point_pos(sketch, anchor, &[])?;
+            let meets = |along| meeting(sketch, subject, on, (start, along), cursor);
+            if let Some((constraint, along)) = near {
+                return Some((constraint, along, meets(along)));
+            }
+            let (constraint, along) = far(cursor.pos)?;
+            return meets(along).map(|at| (constraint, along, Some(at)));
+        }
+        Some(_) => near?,
+    };
+    Some((constraint, along, None))
+}
+
+/// Where the line from `start` running `along` meets the curve `on` puts `subject` on, `None` where they cross at a flat angle.
+fn meeting(
+    sketch: &Sketch,
+    subject: Uuid,
+    on: &SketchConstraint,
+    (start, along): (Point2D, (f64, f64)),
+    cursor: Cursor,
+) -> Option<Point2D> {
+    let onto = |at: Point2D| {
+        let t = (at.x - start.x).mul_add(along.0, (at.y - start.y) * along.1);
+        Point2D::new(along.0.mul_add(t, start.x), along.1.mul_add(t, start.y))
+    };
+    let mut at = onto(cursor.pos);
+    // Going back and forth between both closes in on where they cross, in 64 rounds only
+    // where that is steeper than about 35 degrees, so the end never runs far along the curve.
+    for _ in 0..64 {
+        let on_curve = target(sketch, subject, on, at)?;
+        let next = onto(on_curve);
+        if dist2d(next, on_curve) * cursor.px_per_world < 1e-9 {
+            return Some(next);
+        }
+        at = next;
+    }
+    None
+}
+
 /// The Tangents the arcs ending at `subject` take with a line they leave along with it at `at`.
 fn arc_tangents(
     sketch: &Sketch,
@@ -799,7 +861,8 @@ fn arc_tangents(
 /// Only constraints that take freedom from the sketch with the ones before
 /// them are inferred, trying farther targets of a kind when the nearest is
 /// refused. The subject and the entities using it are never targets.
-/// The reach of `rules` counts for a line whose end lands on nothing or closes a loop.
+/// The reach of `rules` counts for a line whose end lands on nothing or on a
+/// curve, or closes a loop.
 #[must_use]
 pub(super) fn infer(
     sketch: &Sketch,
@@ -867,17 +930,24 @@ pub(super) fn infer(
         _ => None,
     };
     for (line, anchor) in &through {
-        let reach = reach.filter(|_| match &target {
-            None => true,
-            Some((SketchConstraint::Coincident { b, .. }, _)) => {
-                closes_loop(sketch, *anchor, *b, subject)
-            }
-            Some(_) => false,
-        });
-        let direction = line_direction(sketch, *line, *anchor, pos)
-            .or_else(|| near_axis(sketch, *line, *anchor, pos, reach?));
-        if let Some((direction, (dx, dy))) = direction {
-            if keep(&mut constraints, direction) && !follows {
+        let direction = reach.map_or_else(
+            || line_direction(sketch, *line, *anchor, pos).map(|(c, along)| (c, along, None)),
+            |reach| {
+                drawn_direction(
+                    sketch,
+                    subject,
+                    (*line, *anchor),
+                    target.as_ref(),
+                    cursor,
+                    reach,
+                )
+            },
+        );
+        if let Some((direction, (dx, dy), meeting)) = direction {
+            let kept = keep(&mut constraints, direction);
+            if kept && follows {
+                pos = meeting.unwrap_or(pos);
+            } else if kept {
                 follows = true;
                 if let Some(start) = point_pos(sketch, *anchor, &[]) {
                     let (x, y) = (cursor.pos.x - start.x, cursor.pos.y - start.y);
