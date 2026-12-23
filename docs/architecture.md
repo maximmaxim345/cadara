@@ -737,8 +737,10 @@ instance may hold overrides of its part's parameters, by
 `Parameter::id`, which `Sources::built` passes to the build of its part.
 When that build has errors, the assembly build also asks for the part
 with its own values and records in `BuiltAssembly::override_failures`
-the first step that fails only with the overrides, which the Parts panel
-and the dialog show without building.
+the first step that fails only with the overrides, and in
+`position_failures` the joints that fail only with the positions of a
+flexible instance, also inside one placed in it, which the Parts panel and
+the dialog show without building.
 Instances and joints keep the numbers typed as expressions beside their
 values (`src/number.rs`, `Numbered`), and the build resolves them against
 the table before it places and joins, recording what can't resolve in
@@ -785,6 +787,19 @@ values, so the build has no loop left to solve. Sources are read through the `So
 trait, which the model cache implements so placed parts come from its
 entries.
 
+A flexible instance (`src/flexible.rs`) holds values for joints of the
+assembly it places. `Assembly::flexed` puts them into a copy of that
+assembly, which the cache builds like any other, so nothing past the build
+knows of it. `BuiltAssembly::inside` keeps the inner `BuiltAssembly` for
+the drag, which moves inner joints with the same `freedom` and
+`LinkageDrag`, in the inner assembly's coordinates
+(`crates/assembly-workspace/src/placed.rs`). A value typed in the Positions
+dialog goes through `Assembly::settled`, which solves the inner assembly as
+the Joint dialog does, with the parts of the build at hand, once per typed
+text on the UI thread, so the draft holds the values of the whole loop. `Occurrence::document` keeps the
+model as the document has it. `Occurrence::stored_reference` and
+`placed_reference` carry the fingerprint of a snap between the two.
+
 A body instance is built by `select` (`src/build.rs`), which memoizes in a
 process wide `static SELECTED: Mutex<Vec<…>>` so a body keeps the same
 `Arc<BuiltModel>` while its part model lives. Identity based caches
@@ -824,9 +839,10 @@ the kind built beside it, `BuiltAssembly` for an assembly, read with
 `Shown::output`. Three builds per data: `Built` (to the
 end, ignoring the session), `Shown` (as the session shows it) and
 `BeforeDraft` (the steps before an open draft, for edge picks), plus
-`Overridden` for a part placed with parameter overrides, keyed by an id
-of the overrides that change it, so instances with equal values share
-one build. Two more serve a part edited in its assembly
+`Overridden` for a part placed with parameter overrides or an assembly
+placed with positions of its own, keyed by an id of the values that change
+it, so instances with equal values share one build. Two more serve a part
+edited in its assembly
 (`ModelCache::hosting_tracked`): `Drafted` builds a part with its open
 draft spliced in and every step to the end
 (`PersistentData::build_drafted`), and `Hosting { instance, edited }`

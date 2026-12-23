@@ -105,6 +105,11 @@ Builds on: the CRDT log of the `project` crate, attachments
     while it is off, and the change `SetTogether`. A joint saved without it
     keeps the loop solve of version 2 for its whole assembly. Version 2
     args and drafts read unchanged.
+  - 4, only the Assembly module: `Instance::flexible`, left out of the file
+    for a rigid instance, and the changes `SetFlexible`, on or off, and
+    `SetPosition`, one number of one joint. An instance saved
+    without it is rigid, as before. Version 3 args and drafts read
+    unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -553,7 +558,8 @@ message:
   joints close a loop, three that have to be solved (`four-bar`,
   `slider-crank` and, solved together, `four-bar-together`), one that
   already holds (`door-on-two-hinges`) and one that can't hold
-  (`joint-conflict`), all in
+  (`joint-conflict`), and a door assembly placed shut and, flexible, open in a
+  kitchen that is placed flexible itself (`flexible-door`), all in
   `tests/data/baselines/`, read
   as Import reads them and build every step of every part (error, warnings,
   bodies, solids, faces, edges, vertices, volume, bounds) and every

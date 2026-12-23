@@ -391,6 +391,8 @@ What moves, from `BuiltAssembly::freedom` of the pressed part:
 | On a loop that leaves motion, like a linkage or a door on two hinges | moves with every other part of the loop |
 | Free (no joint, not grounded), or in a group with no grounded part | the whole group moves in the view plane |
 | Grounded, Rigid on a grounded part, held by a loop | nothing, the drag pans |
+| Inside a flexible sub-assembly (section 12), where one of its joints leaves it motion | as in its own assembly, for this instance alone |
+| Inside any other placed assembly | the whole assembly, by the row it is in |
 
 A joint's motion wins over the group: a Revolute part in a loose group
 turns, the group's other parts drag the group.
@@ -747,7 +749,7 @@ Where the user sets them:
   which opens the same instance draft with only the `Parameters` group,
   titled "Parameters of Leg 2". It is greyed with "Leg has no
   parameters" for a part without any, and with "Only parts have
-  parameters" for a placed assembly. A held instance (jointed,
+  parameters" for a placed assembly, whose joints section 12 sets. A held instance (jointed,
   grounded) can be configured too, which Move can't do.
 - One value field per parameter of the part, in the part's order,
   labeled with its name and the unit of the part's value, showing the
@@ -849,6 +851,105 @@ Nth instance, `msg override:name=text` types into a parameter field of
 the open instance dialog (empty text resets it), and `dump` lists each
 instance's overrides.
 
+## 12. Flexible sub-assemblies
+
+A placed assembly is one rigid part, its joints standing where its own
+document has them. An instance made flexible moves those joints for
+itself, like SolidWorks' flexible sub-assemblies and Onshape's: in a
+cabinet that places one Door twice, one door can stand open at 90° while
+the other is shut, and the Door document stays as it is.
+
+Where the user sets it:
+- The row menu of a placed assembly has `Make flexible`, one undo step. It
+  is greyed with "No joint in Door can move" when that is so. Every
+  instance is rigid until then, also in projects saved before.
+- Dragging a part of a flexible instance moves it along the joints of its
+  own assembly (section 7), a loop of them too, with the same axis, label,
+  snapping, limits and Esc. The release stores one undo step, "moving
+  parts of Door 2". A part that no joint of its assembly moves drags the
+  instance as before.
+- `Positions` in the row menu, greyed with "Make it flexible first" while
+  the instance is rigid, opens "Positions of Door 2", the instance's draft
+  like `Parameters of Leg 2`. It has one group per joint that can move,
+  with an `Angle`, an `Offset` or both. A value that differs from the
+  document's notes it, "In Door: 0°", with `Reset` beside it. Clearing a
+  field resets it too. A number past a limit says "Held at the maximum,
+  110°.". A joint that closes a loop shows the values the others give it,
+  greyed with the reason of section 3.
+- A value typed for a joint in a loop moves the loop as in the Joint dialog
+  (section 3): that joint keeps it, or says "Held at 84° by the other
+  joints.", and the others follow. Their rows show where they stand, and
+  Accept stores that too, as a drag does. A joint with an expression gives
+  way only when the loop can't reach the typed value otherwise. Its value
+  then wins over the expression, while pulling another joint leaves it alone.
+  Of two values of one loop that can't both hold, the one typed last does.
+- `Reset` takes the loop back the same way. Where the loop can't go back
+  as a whole, since another of its joints stays apart, the reset joint
+  follows the document and the others stand where they fit it.
+- The Parts row notes it before the source: "flexible, from Door",
+  "flexible, 90°, from Door" for one value apart from the document's,
+  "flexible, 2 positions set, from Door" for more.
+- `Make rigid` drops the instance's positions, so its parts go back to
+  where the document has them. A grounded instance can be flexible: its
+  frame stays and its joints move.
+
+How it behaves:
+- The instance builds with its positions, so the view, picks, joints,
+  Measure, Section, thumbnails and every export show it as it stands.
+  Joints without a position of their own follow the document, also one that
+  a typed value or `Reset` puts at the value the document has.
+- A position wins over the document's value and over an expression on that
+  joint, and stays within the joint's limits, also when the document
+  narrows them later.
+- A part joined to one inside, like a handle on a door's leaf, follows it.
+  The release of a drag and Accept store where such parts went (section 3).
+  When that part is the held one, pulling the leaf leaves the leaf where it
+  is and swings the rest of the door, since the joint places the instance
+  by its leaf.
+- A sub-assembly that places a flexible one itself brings that one's
+  joints along: once the outer instance is flexible they drag and show in
+  `Positions` too, named with the whole way, "Cabinet 2, Door, Hinge".
+  An instance that is rigid in its document stays rigid inside.
+- A joint that holds in its document but not at the instance's positions,
+  also one farther down, marks the Parts row with the error badge. The
+  dialog names the first such joint with the way to it, "Hinge fails with
+  these positions.", says why, and "Give it another value or Reset it."
+- A position of a joint that was deleted, or whose motion no longer has
+  that value, stays stored and does nothing, like an override.
+
+What is stored: `Instance::flexible`, `None` for a rigid instance, else a
+list of positions (`crates/assembly-module/src/flexible.rs`): the instances
+leading to the joint's assembly, the joint's id, and its angle, its offset
+or both. `InstanceChange::SetFlexible` makes an instance flexible, which
+changes nothing on one that is, or rigid, which drops its positions.
+`InstanceChange::SetPosition` gives one number of one joint a value or
+takes it away, and does nothing on a rigid instance. A drag and the dialog
+write one per number that changed, all in one entry. So two people can
+move two doors of one cabinet at once, Undo shuts only the door its person
+opened, and a late change makes no rigid instance flexible again.
+
+Snaps: a snap keeps a fingerprint of its geometry to find it once its name
+is gone. In a flexible instance it is written as the document has the
+part, and read from where the part stands
+(`Occurrence::stored_reference`), so opening a door loses no snap.
+
+Builds: the model cache keys a flexible instance's build by the positions
+that change it, so instances that stand alike share a build, and one with
+no positions shares the document's.
+
+Left out: joints of the outer assembly that move a flexible one's joints
+(the instance keeps its positions and moves as a whole), expressions and
+limits per instance, moving a part inside that no joint moves, and
+Interference between the parts of one flexible instance, which counts as
+one part.
+
+Debug driver: `msg partflexible:N` makes the Nth instance flexible or
+rigid, `msg partpositions:N` opens its `Positions` dialog, `msg
+position:Hinge=90` types into the field of a joint (`Hinge/offset` for its
+offset, `_` for a space, empty text resets it) and `msg
+positionreset:Hinge` is its `Reset`. `dump` logs the positions of each
+flexible instance and how the parts in it drag.
+
 ## icara mapping
 
 Existing: `panel` (Insert, Move, Joint), `segment_button` (motion type),
@@ -888,7 +989,7 @@ Phase 3: in-context modeling on inserted geometry, motion studies, contact
 sets, exploded views, bill of materials.
 
 Out of scope: inserting from other projects (Notes.md: assemblies only work
-inside one project), flexible sub-assemblies, patterns of inserts.
+inside one project), patterns of inserts.
 
 ## Acceptance criteria
 
