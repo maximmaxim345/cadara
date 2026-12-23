@@ -814,7 +814,7 @@ impl PartWorkspace {
                     step,
                     mark,
                     draft.is_some(),
-                    (error, warning),
+                    (error, warning, Self::seat_note(cx, step)),
                     picked.contains(&step.id),
                     !finish_first,
                 ),
@@ -879,7 +879,7 @@ impl PartWorkspace {
         step: &Step,
         mark: RailMark,
         drafting: bool,
-        (error, warning): (Option<String>, Option<String>),
+        (error, warning, note): (Option<String>, Option<String>, Option<String>),
         picked: bool,
         tip: bool,
     ) -> iced::Element<'_, Message> {
@@ -954,7 +954,7 @@ impl PartWorkspace {
         let row = iced::widget::mouse_area(row)
             .on_enter(Message::Step(StepMessage::HoverRow(step.id, true)))
             .on_exit(Message::Step(StepMessage::HoverRow(step.id, false)));
-        match error.or(warning).filter(|_| tip) {
+        match error.or(warning).or(note).filter(|_| tip) {
             Some(notice) => icara::tooltip(row, notice),
             None => row.into(),
         }

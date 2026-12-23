@@ -6,6 +6,7 @@ use super::{
     outbox::ViewRequest,
     pick_list::PickCandidate,
     picking::{face_hit, near_edges, pick_within, point_segment_distance, screen_ray, PickHit},
+    plane_pick::PlaneCandidate,
     sketch_picks::{
         curve_hit, near_cursor, point_hit, region_hit, to_screen, VisibleSketch, CURVE_PICK_PX,
         PLAIN_CURVE_PICK_PX,
@@ -31,6 +32,8 @@ pub(super) enum ModelHit {
     Snap(Box<SnapPick>, Option<TopoName>),
     /// A shown datum plane where nothing of the model or a sketch lies under the cursor.
     Datum(Uuid),
+    /// An origin or shown datum plane beside the model, taken in place of a snap.
+    Plane(PlaneCandidate),
 }
 
 #[allow(clippy::too_many_lines)]
@@ -91,6 +94,7 @@ pub(super) fn model_hit(
                             planar: false,
                             adjacency: face.adjacency.clone(),
                             t: edge.t,
+                            at: edge.at,
                         })
                 })
             }
@@ -118,7 +122,13 @@ pub(super) fn model_hit(
                 face: Box::new(selected_pick(hit)),
             }))
         }
-        PickMode::Snaps => {
+        PickMode::PartSnaps { planes: true }
+            if face_hit(mesh, &screen_ray(camera, position, bounds), clip).is_none()
+                && snap_face(state, mesh, position, bounds).is_none() =>
+        {
+            super::plane_pick::plane_at(state, mesh, position, bounds).map(ModelHit::Plane)
+        }
+        PickMode::Snaps | PickMode::PartSnaps { .. } => {
             // Joints place instances, so snaps skip the filter below.
             let near = |at: glam::Vec3| {
                 to_screen(camera, bounds, at).map_or(f32::INFINITY, |p| {
@@ -243,7 +253,8 @@ const ACROSS_PX: f32 = 3.0;
 
 /// The face under the cursor, else, off the model, the face the view shows just across the
 /// nearest edge, else, unlit, the edge's face facing the camera most. Faces of
-/// [`Inbox::snaps_skip`](crate::viewport::state::Inbox::snaps_skip) take no pick.
+/// [`Inbox::snaps_skip`](crate::viewport::state::Inbox::snaps_skip), and of every instance while
+/// [`PickMode::PartSnaps`] picks, take no pick.
 fn snap_face<'m>(
     state: &ModelingViewportState,
     mesh: &'m RichMesh,
@@ -258,7 +269,9 @@ fn snap_face<'m>(
             .find(|f| f.name == hit.name && f.fingerprint == hit.fingerprint)
     };
     let skipped = |face: &PickableFace| {
-        face.name.tag == NameTag::Inserted && state.inbox.snaps_skip == Some(face.name.step)
+        face.name.tag == NameTag::Inserted
+            && (matches!(state.inbox.pick_mode, PickMode::PartSnaps { .. })
+                || state.inbox.snaps_skip == Some(face.name.step))
     };
     let found = if let Some(face) = face_at(position) {
         SnapFace { face, lit: true }
@@ -655,7 +668,10 @@ pub(super) fn model_hover(
     state.view.hovered_snap = None;
     state.view.hovered_snap_pick = None;
     state.view.plane_hover = None;
-    state.view.snap_candidates = if state.inbox.pick_mode == PickMode::Snaps {
+    state.view.snap_candidates = if matches!(
+        state.inbox.pick_mode,
+        PickMode::Snaps | PickMode::PartSnaps { .. }
+    ) {
         snap_face(state, mesh, position, bounds).map_or_default(|found| {
             joint_snaps(mesh, found.face)
                 .iter()
@@ -689,8 +705,9 @@ pub(super) fn model_hover(
             state.view.hovered_snap = Some((point, near));
         }
         Some(ModelHit::Datum(id)) => {
-            state.view.plane_hover = Some(super::plane_pick::PlaneCandidate::Datum(id));
+            state.view.plane_hover = Some(PlaneCandidate::Datum(id));
         }
+        Some(ModelHit::Plane(plane)) => state.view.plane_hover = Some(plane),
         Some(ModelHit::Point(PointPick::Sketch { .. })) | None => {}
     }
 }
@@ -742,7 +759,7 @@ pub(super) fn apply_candidate(
         PickCandidate::FaceEdges(face, edges) => ModelHit::FaceEdges(face.name, edges),
         PickCandidate::Region(sketch, region) => ModelHit::Region(sketch, region),
         PickCandidate::Curve(sketch, entity) => ModelHit::Curve(sketch, entity),
-        PickCandidate::Plane(super::plane_pick::PlaneCandidate::Datum(id))
+        PickCandidate::Plane(PlaneCandidate::Datum(id))
             if matches!(
                 state.inbox.pick_mode,
                 PickMode::Normal | PickMode::Measure | PickMode::FacesOrDatums
@@ -796,8 +813,9 @@ fn toggle_face_edges(state: &mut ModelingViewportState, edges: &[SelectedPick]) 
             state.view.selected.remove(p);
         }
     } else {
-        state.view.last_pick = missing.last().map(|e| e.name.clone());
-        state.view.selected.extend(missing);
+        for edge in missing {
+            state.view.select(edge, None);
+        }
     }
 }
 
@@ -831,6 +849,8 @@ fn apply_model_hit(
                 state.view.selected_parts.clear();
             }
             state.view.selected_sketch = None;
+            let at =
+                (hit.kind == modeling_module::topo::name::SubshapeKind::Face).then_some(hit.at);
             let entry = selected_pick(hit);
             if let Some(existing) = state
                 .view
@@ -841,8 +861,7 @@ fn apply_model_hit(
             {
                 state.view.selected.remove(&existing);
             } else {
-                state.view.last_pick = Some(entry.name.clone());
-                state.view.selected.insert(entry);
+                state.view.select(entry, at);
             }
         }
         Some(ModelHit::FaceEdges(_, edges)) => toggle_face_edges(state, &edges),
@@ -853,6 +872,7 @@ fn apply_model_hit(
             state.view.selected_sketch = None;
             toggle(&mut state.view.selected_datums, id);
         }
+        Some(ModelHit::Plane(plane)) => state.outbox.replace(ViewRequest::PlanePicked(plane)),
         Some(ModelHit::Region(sketch, region)) => {
             if let Some(index) = state
                 .view

@@ -5,6 +5,7 @@ use crate::Message;
 use crate::{Cx, PartWorkspace, ViewCx};
 use workspace::Read;
 
+use crate::align::MoveType;
 use crate::draft::DraftBatch;
 use crate::numbers::{Input, Number};
 use crate::selection::PickField;
@@ -132,6 +133,10 @@ pub enum DraftMessage {
     FlipExtrude,
     SetPatternKind(PatternKind),
     SetDatumType(DatumType),
+    SetMoveType(MoveType),
+    /// Puts the plane into the To field of an Align.
+    SetAlignPlane(SketchPlane),
+    FlipAlign,
     SetPatternObjects(PatternObjects),
     TogglePatternNewBody,
     SetCombineMode(modeling_module::operation::combine::CombineMode),
@@ -250,6 +255,15 @@ impl PartWorkspace {
             DraftMessage::FlipExtrude => self.flip_extrude(cx),
             DraftMessage::SetPatternKind(kind) => self.set_pattern_kind(cx, *kind),
             DraftMessage::SetDatumType(kind) => self.set_datum_type(cx, *kind),
+            DraftMessage::SetMoveType(kind) => self.set_move_type(cx, *kind),
+            DraftMessage::SetAlignPlane(plane) => {
+                self.set_plane_field(cx, PickField::AlignTo, plane.clone());
+            }
+            DraftMessage::FlipAlign => self.edit_draft(cx, |op| {
+                if let Some(align) = crate::align::align_of_mut(op) {
+                    align.flip = !align.flip;
+                }
+            }),
             DraftMessage::SetSecondPlane(plane) => {
                 self.set_plane_field(cx, PickField::SecondPlane, plane.clone());
             }
@@ -515,10 +529,14 @@ impl PartWorkspace {
                 }
                 s.view.selected_datums.clear();
             });
-        if let (Some(plane), StepKind::Sketch | StepKind::Datum | StepKind::Image) =
-            (held.or(view_datum), kind)
-        {
-            self.update_params(cx, &DraftMessage::SetPlane(plane));
+        match (held.or(view_datum), kind) {
+            (Some(plane), StepKind::Sketch | StepKind::Datum | StepKind::Image) => {
+                self.update_params(cx, &DraftMessage::SetPlane(plane));
+            }
+            (Some(plane), StepKind::Move) if preset == Some(&Preset::Align) => {
+                self.set_plane_field(cx, PickField::AlignTo, plane);
+            }
+            _ => {}
         }
     }
 

@@ -131,10 +131,9 @@ impl PartWorkspace {
             PlaneCandidate::Datum(id) => SketchPlane::Datum(id),
             PlaneCandidate::Face(face) => face_plane(face.reference()),
         };
-        if let Some(field) = self
-            .active_field
-            .filter(|f| self.plane_pick.is_none() && f.mode_is_plane())
-        {
+        if let Some(field) = self.active_field.filter(|f| {
+            self.plane_pick.is_none() && (f.mode_is_plane() || *f == PickField::AlignTo)
+        }) {
             self.set_plane_field(cx, field, plane);
             return;
         }
@@ -153,10 +152,7 @@ impl PartWorkspace {
 
     /// Whether a click on the Design tree row of `step` picks it as the plane being picked.
     pub(crate) fn picks_plane_row(&self, cx: &ViewCx<'_>, step: uuid::Uuid) -> bool {
-        (self.plane_pick.is_some()
-            || self
-                .active_field
-                .is_some_and(|f| f.mode_is_plane() || f == PickField::EndFace))
+        (self.plane_pick.is_some() || self.active_field.is_some_and(PickField::takes_plane_row))
             && Self::draft(cx).is_some_and(|d| d.item.id != step)
             && Self::model_in_view(cx)
                 .datum_frames
@@ -340,7 +336,7 @@ impl PartWorkspace {
         )
     }
 
-    /// The name of the plane or axis under the cursor, following it while planes or axes are offered.
+    /// The name of the plane, axis or snap a click takes, following the cursor while they are offered.
     pub(crate) fn pick_tip<'a>(&'a self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let label = if self.plane_pick.is_some()
@@ -350,6 +346,11 @@ impl PartWorkspace {
             Self::plane_candidate_label(cx, state.view.plane_hover.as_ref()?)
         } else if self.active_field == Some(PickField::Axis) {
             Self::axis_label(cx, &state.view.axis_hover.as_ref()?.reference())
+        } else if self.active_field.is_some_and(PickField::picks_snaps) {
+            match (&state.view.hovered_snap, &state.view.plane_hover) {
+                (Some((point, _)), _) => point.kind.label().into(),
+                (None, plane) => Self::plane_candidate_label(cx, plane.as_ref()?),
+            }
         } else {
             return None;
         };

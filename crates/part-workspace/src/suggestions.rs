@@ -64,6 +64,8 @@ pub enum Preset {
     },
     /// A datum of the type, which its picks don't change.
     Datum(DatumType),
+    /// A move that aligns, so faces and round edges become its From and To.
+    Align,
 }
 
 impl Preset {
@@ -97,6 +99,7 @@ impl Preset {
             {
                 datum.kind = kind.start();
             }
+            (Self::Align, ModelingOperation::Move(m)) => m.align = Some(Box::default()),
             _ => {}
         }
     }

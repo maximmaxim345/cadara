@@ -325,6 +325,82 @@ fn only_selection_and_snaps_reach_placed_faces() {
     assert!((x - 0.5).abs() + (y - 0.5).abs() + (z - 1.0).abs() < 1e-9);
 }
 
+/// Clicks the center of the view looking down on `x`, `y` in `pick_mode`.
+fn click_down(
+    f: &Fixture,
+    data: DataId,
+    (x, y): (f32, f32),
+    pick_mode: PickMode,
+) -> ModelingViewportState {
+    let down = -std::f32::consts::FRAC_PI_2;
+    let state = ModelingViewportState {
+        view: modeling_workspace::viewport::state::ViewState {
+            camera: camera(glam::Vec3::new(x, y, 5.0), (down, down)),
+            ..Default::default()
+        }
+        .into(),
+        inbox: modeling_workspace::viewport::state::Inbox {
+            pick_mode,
+            ..Default::default()
+        }
+        .into(),
+        ..ModelingViewportState::default()
+    };
+    f.run(data, state, &CLICK)
+}
+
+const PART_SNAPS: [PickMode; 2] = [
+    PickMode::PartSnaps { planes: false },
+    PickMode::PartSnaps { planes: true },
+];
+
+#[test]
+fn an_align_picks_snaps_of_its_own_part_and_leaves_placed_parts() {
+    use modeling_workspace::viewport::state::SnapPick;
+    let (f, part, assembly) = table();
+    let built = f.built(part);
+    for mode in PART_SNAPS {
+        let clicked = click_down(&f, part, (0.5, 0.5), mode);
+        let [snap] = clicked.view.picked_snaps.as_slice() else {
+            panic!("one snap picked, got {:?}", clicked.view.picked_snaps);
+        };
+        let pick = snap.align_pick(&built).unwrap();
+        let shown = SnapPick::of_align(&pick, &built).unwrap();
+        assert_eq!(shown.pick.name, snap.pick.name);
+        assert_eq!(shown.point.kind, snap.point.kind);
+        assert!(shown.point.at.distance(glam::Vec3::new(0.5, 0.5, 1.0)) < 1e-4);
+        assert!(clicked.outbox.iter().next().is_none());
+
+        let placed = click_down(&f, assembly, (2.5, 0.5), mode);
+        assert!(placed.view.picked_snaps.is_empty());
+        assert!(
+            placed.outbox.iter().next().is_none(),
+            "a placed part covers the planes behind it"
+        );
+    }
+}
+
+#[test]
+fn an_align_picks_an_origin_plane_beside_the_model_for_its_to_only() {
+    use modeling_module::operation::sketch::Plane;
+    use modeling_workspace::viewport::outbox::ViewRequest;
+    use modeling_workspace::viewport::plane_pick::PlaneCandidate;
+    let (f, part, _) = table();
+    let planes = PART_SNAPS.map(|mode| {
+        let clicked = click_down(&f, part, (6.0, -4.0), mode);
+        assert!(clicked.view.picked_snaps.is_empty());
+        clicked
+            .outbox
+            .iter()
+            .filter_map(|r| match r {
+                ViewRequest::PlanePicked(plane) => Some(plane.clone()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(planes, [vec![], vec![PlaneCandidate::World(Plane::XY)]]);
+}
+
 /// A view tilted down onto the front of the model, so hidden edges don't project onto the top ones.
 fn tilted(at: glam::Vec3) -> (glam::Vec3, (f32, f32)) {
     let front = glam::Vec3::new(0.0, -1.2f32.cos(), -1.2f32.sin());

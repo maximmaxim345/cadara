@@ -70,6 +70,7 @@ fn search_entries(kind: StepKind) -> Vec<icara::MenuItem<Message>> {
             entry("Midway datum", Preset::Datum(DatumType::Midway)),
         ],
         StepKind::Pattern => vec![entry("Circular pattern", Preset::Circular)],
+        StepKind::Move => vec![entry("Align", Preset::Align)],
         _ => Vec::new(),
     }
 }

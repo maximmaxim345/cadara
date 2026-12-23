@@ -4,6 +4,7 @@ use crate::{Cx, Message, PartWorkspace, ViewCx};
 use icara::caption;
 use workspace::Read;
 
+use crate::align::{align_of, MoveType};
 use crate::design_panel::StepMessage;
 use crate::numbers::{Field, Number};
 use crate::params::DraftMessage;
@@ -201,6 +202,10 @@ impl PartWorkspace {
         cx: &ViewCx<'_>,
         step: &Step,
     ) -> Vec<icara::StatusLine<'static, Message>> {
+        // An Align says how it seats beside Flip.
+        if align_of(&step.operation).is_some() {
+            return Vec::new();
+        }
         let notes = cx
             .viewport
             .state
@@ -416,9 +421,27 @@ impl PartWorkspace {
                         .size(icara::theme::TEXT_SMALL),
                 );
             }
-            ModelingOperation::Move(_) => {
-                panel = panel.push(self.pick_field(cx, PickField::MoveBody, &step.operation));
-                panel = panel.push(self.number_fields(cx, &step.operation));
+            ModelingOperation::Move(m) => {
+                let kind = |label, kind| {
+                    icara::segment_button(
+                        label,
+                        m.align.is_some() == (kind == MoveType::Align),
+                        Some(Message::Draft(DraftMessage::SetMoveType(kind))),
+                    )
+                };
+                panel = panel.push(caption(
+                    "Type",
+                    row![
+                        kind("Free move", MoveType::Free),
+                        kind("Align", MoveType::Align),
+                    ],
+                ));
+                if let Some(align) = &m.align {
+                    panel = panel.push(self.align_fields(cx, &step, align));
+                } else {
+                    panel = panel.push(self.pick_field(cx, PickField::MoveBody, &step.operation));
+                    panel = panel.push(self.number_fields(cx, &step.operation));
+                }
             }
             ModelingOperation::Chamfer(_) | ModelingOperation::Fillet(_) => {
                 if Self::draft(cx).is_some() {
@@ -694,7 +717,7 @@ impl PartWorkspace {
     }
 
     /// The selection field of one pick input of the drafted operation.
-    fn pick_field<'a>(
+    pub(crate) fn pick_field<'a>(
         &self,
         cx: &ViewCx<'_>,
         field: PickField,
@@ -708,6 +731,7 @@ impl PartWorkspace {
             PickField::Axis => crate::selection::axis_of(operation)
                 .map(|axis| Self::axis_label(cx, &axis.reference)),
             PickField::Centers => field.summary(&Self::without_lost_points(cx, operation)),
+            PickField::AlignFrom | PickField::AlignTo => Self::align_summary(cx, field, operation),
             _ => field.summary(operation),
         };
         let deleted = field == PickField::Axis
@@ -809,7 +833,7 @@ impl PartWorkspace {
     }
 
     /// Labelled number fields of the drafted operation, with units and hints.
-    fn number_fields<'a>(
+    pub(crate) fn number_fields<'a>(
         &'a self,
         cx: &ViewCx<'a>,
         operation: &ModelingOperation,
@@ -1036,6 +1060,7 @@ impl PartWorkspace {
                 }
             }
             ModelingOperation::Loft(l) if l.sections.len() < 2 => Some(PickField::Sections),
+            ModelingOperation::Move(m) if m.align.is_some() => PickField::opening(operation),
             ModelingOperation::Move(m) if m.body.is_none() => Some(PickField::MoveBody),
             ModelingOperation::Combine(c) if c.target.is_none() => Some(PickField::Target),
             ModelingOperation::Combine(c) if c.tools.is_empty() => Some(PickField::Tools),

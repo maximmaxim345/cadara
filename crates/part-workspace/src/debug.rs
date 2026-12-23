@@ -12,6 +12,7 @@ use crate::parts_panel::PanelMessage;
 use crate::pick_list::PickListMessage;
 use crate::sketch::SketchMessage;
 use crate::step_kind::StepKind;
+use crate::suggestions::{Preset, Suggest};
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use modeling_module::operation::{
     coil::CoilSection,
@@ -821,6 +822,9 @@ impl PartWorkspace {
                 .and_then(|i| steps.get(i).map(|s| s.id))
         };
         Some(match head {
+            "add" if arg == "align" => {
+                Message::Suggest(Suggest::Step(StepKind::Move, Preset::Align))
+            }
             "add" => Message::Draft(DraftMessage::AddStep(match arg {
                 "sketch" => StepKind::Sketch,
                 "extrude" => StepKind::Extrude,
@@ -868,6 +872,11 @@ impl PartWorkspace {
                 "midway" => crate::params::DatumType::Midway,
                 _ => return None,
             })),
+            "mtype" => Message::Draft(DraftMessage::SetMoveType(match arg {
+                "free" => crate::align::MoveType::Free,
+                "align" => crate::align::MoveType::Align,
+                _ => return None,
+            })),
             "psource" => Message::Draft(DraftMessage::SetPatternObjects(match arg {
                 "features" => crate::params::PatternObjects::Features,
                 "bodies" => crate::params::PatternObjects::Bodies,
@@ -910,6 +919,12 @@ impl PartWorkspace {
             {
                 Message::Draft(DraftMessage::FlipHole)
             }
+            "flip"
+                if Self::draft(cx)
+                    .is_some_and(|d| crate::align::align_of(&d.item.operation).is_some()) =>
+            {
+                Message::Draft(DraftMessage::FlipAlign)
+            }
             "htype" => Message::Draft(DraftMessage::SetHoleType(match arg {
                 "simple" => HoleType::Simple,
                 "counterbore" => HoleType::Counterbore,
@@ -945,15 +960,22 @@ impl PartWorkspace {
             }
             "pickchoose" => Message::PickList(PickListMessage::Choose(arg.parse().ok()?)),
             "pickhover" => Message::PickList(PickListMessage::Hover(arg.parse().ok())),
-            "plane" => match arg {
-                "face" => return Self::picked_face_plane(cx),
-                _ => Message::Draft(DraftMessage::SetPlane(SketchPlane::World(match arg {
+            "plane" if arg == "face" => return Self::picked_face_plane(cx),
+            "plane" => {
+                let plane = SketchPlane::World(match arg {
                     "xy" => Plane::XY,
                     "yz" => Plane::YZ,
                     "xz" => Plane::XZ,
                     _ => return None,
-                }))),
-            },
+                });
+                let aligns = Self::draft(cx)
+                    .is_some_and(|d| crate::align::align_of(&d.item.operation).is_some());
+                Message::Draft(if aligns {
+                    DraftMessage::SetAlignPlane(plane)
+                } else {
+                    DraftMessage::SetPlane(plane)
+                })
+            }
             "plane2" => Message::Draft(DraftMessage::SetSecondPlane(SketchPlane::World(
                 match arg {
                     "xy" => Plane::XY,
@@ -1136,6 +1158,8 @@ impl PartWorkspace {
                     "body" => PickField::MoveBody,
                     "target" => PickField::Target,
                     "tools" => PickField::Tools,
+                    "from" => PickField::AlignFrom,
+                    "to" => PickField::AlignTo,
                     _ => return None,
                 };
                 if head == "field" {

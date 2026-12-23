@@ -79,6 +79,8 @@ pub struct PickHit {
     pub adjacency: Vec<TopoName>,
     /// Ray parameter of the hit (world distance).
     pub t: f32,
+    /// The point hit, in the model.
+    pub at: Vec3,
 }
 
 /// A visible edge within the pick radius of the cursor.
@@ -382,6 +384,7 @@ impl<'a> Probe<'a> {
                             planar: true,
                             adjacency: edge.adjacency.clone(),
                             t: (b_t - a_t).mul_add(along, a_t),
+                            at: point,
                         },
                         distance,
                         toward: a_px.lerp(b_px, along) - self.cursor,
@@ -471,6 +474,7 @@ pub fn face_hit(mesh: &RichMesh, ray: &Ray, clip: Clip) -> Option<PickHit> {
                         planar: face.planar,
                         adjacency: face.adjacency.clone(),
                         t,
+                        at: ray.origin + ray.dir * t,
                     });
                 }
             }
