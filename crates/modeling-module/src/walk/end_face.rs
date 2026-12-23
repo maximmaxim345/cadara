@@ -61,6 +61,12 @@ impl EndFace {
             .unwrap_or_else(|| compound_of(&self.pieces))
     }
 
+    /// Whether the pick fits no single piece, so that the face counts as gone where its pieces
+    /// share no plane.
+    pub(super) const fn is_in_pieces(&self) -> bool {
+        self.piece.is_none()
+    }
+
     /// A point on the plane the face lies on and its normal, `None` for a curved face.
     pub(super) fn plane(&self) -> Option<(Point3<f64>, Vector3<f64>)> {
         if let Some(piece) = &self.piece {

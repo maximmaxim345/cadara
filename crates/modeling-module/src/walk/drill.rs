@@ -228,14 +228,17 @@ impl WalkState<'_> {
             }
             ExtrudeExtent::UpToFace(reference) => {
                 let face = self
-                    .names
-                    .resolve_single(reference)
-                    .and_then(Shape::as_face)
-                    .ok_or(HoleError::MissingEndFace)?;
-                let plane = face.surface().as_plane().ok_or(HoleError::CurvedEndFace)?;
-                let (x, y, z) = plane.axis().get_components();
+                    .end_face(reference)
+                    .map_err(|_| HoleError::MissingEndFace)?;
+                let (on, normal) = face.plane().ok_or_else(|| {
+                    if face.is_in_pieces() {
+                        HoleError::MissingEndFace
+                    } else {
+                        HoleError::CurvedEndFace
+                    }
+                })?;
                 let errors = (HoleError::EndFaceBehind, HoleError::EndFaceParallel);
-                (point3(&plane.location()), Vector3::new(x, y, z), errors)
+                (on, normal, errors)
             }
             ExtrudeExtent::UpToDatum(id) => {
                 let datum = self
