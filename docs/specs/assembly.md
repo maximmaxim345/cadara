@@ -224,15 +224,17 @@ Rules:
 - Closing a loop moves its joints as little as it needs to, and they stay
   within their limits. The joint being edited keeps its Angle and Offset,
   and so does a number with an expression, unless the loop closes only when
-  they move too. Accept stores the Angle and Offset the loop gave each of
-  its joints, so the next build has nothing to solve.
+  they move too. The numbers of a Planar joint or a Ball hold one by one:
+  an expression on one leaves the others to the loop. Only the Direction of
+  a Ball holds its whole turn. Accept stores the numbers the loop gave each
+  of its joints, so the next build has nothing to solve.
 - A loop never folds over to its mirrored way of closing. The parts go to an
   edited number in small steps, like in a drag (section 7), and only bars
   that stood in one line may fold to either side. An Angle with limits goes
   the way that stays within them. One without goes the shorter way round, or
   the longer one where that is stopped, unless another joint would end beyond
   its limit.
-- An Angle or Offset the other joints can't follow all the way moves the
+- A number the other joints can't follow all the way moves the
   parts as near to it as they go, and the dialog says "Angle: Held at 151.8°
   by the other joints." Accept then stores the value they reached.
 - Where the joints agree, the order they were made in doesn't change where
@@ -466,7 +468,10 @@ turns, the group's other parts drag the group.
   don't hold it, also when they are out of line by as little as the build
   accepts (`JOINT_TOLERANCE`). A loop of about 100 joints takes a tenth of
   a second per move, there is no time limit.
-- A loop drag stores the Angle and Offset of every joint it moved, also of
+- A Planar joint in a loop slides both ways and turns, a Ball turns every
+  way, each within its limits. A part pulled on past the cone or the highest
+  Angle of a Ball goes along that limit as far as the other joints let it.
+- A loop drag stores the numbers of every joint it moved, also of
   the joint that closes the loop, so the next build has nothing to solve.
   In a loop the build had to close itself, the first move also stores where
   the other joints of the group stood. The drop stores where the parts went
@@ -477,9 +482,11 @@ turns, the group's other parts drag the group.
   drag has brought the joint back within its limits, and it stays within
   them from there on. Meanwhile the label beside the cursor says why:
   "Revolute 1 is past its maximum, 50°".
-- A joint whose number is an expression holds still in a loop. Dragging the
-  part it places replaces the expression, as for a single joint. The joint
-  that closes the loop keeps its expression, which places nothing.
+- A number with an expression holds still in a loop, while the others of a
+  Planar or Ball joint move on. Only the Direction of a Ball holds its whole
+  turn. Dragging the part the joint places replaces the expression, as for a
+  single joint, once the drag moves that number. The joint that closes the
+  loop keeps its expression, which places nothing.
 - A free part or group moves its root instance's placement
   (`EditInstance { SetPlacement }`), translation only. A jointed part
   changes its joint's stored Angle and offsets (`Joint::dragged`,
@@ -709,8 +716,9 @@ its Angle, which the first 5 degrees beyond the cone fade out, so a drag
 around the cone never jumps (`BallTurn::rolled`). An Angle beyond its limits
 waits at the nearer one while the part leans on, also past upside down. Where
 a drag leaves the part depends only on where it started and where the cursor
-is. In a loop a Ball stops at its cone and does not slide along it, and a
-limit on its Angle also stops it upside down, where the Angle would jump.
+is. In a loop a Ball leans along its cone too, turning as the other joints
+ask, and a limit on its Angle also stops it upside down, where the Angle
+would jump.
 
 A joint that closes a loop takes limits like any other, a checked one at the
 angle or offset where the loop holds it. In an assembly not solved together

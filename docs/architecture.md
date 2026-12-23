@@ -763,8 +763,10 @@ splices the draft, the drag and the animated joints in, places every
 instance, then applies joints in list order (`BuildState::join`): a joint between two
 groups moves the ungrounded group onto the other, and only a joint inside
 one group (a loop) is solved. `src/linkage.rs` turns a loop into bodies,
-joint values and closing joints for `src/mechanism.rs`, which knows no
-shapes and gives the same bits on every platform. `src/together.rs` closes
+joint values and closing joints for `src/mechanism.rs`. A Planar joint
+becomes three bodies on each other, two slides and a turn, and a Ball the
+three parts of a turn vector, whose limits count as equations while it
+stands at them. The mechanism knows no shapes and gives the same bits on every platform. `src/together.rs` closes
 the loop with it within the limits of all joints and finds which joints
 keep one open. It goes there in small steps from where the parts stood, so
 the loop never folds over to its other side, and `src/build.rs` remembers
