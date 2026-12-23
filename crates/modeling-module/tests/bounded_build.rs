@@ -104,3 +104,13 @@ fn a_coil_of_too_many_turns_fails() {
     assert_eq!(turns(MAX_TURNS + 1.0), CoilError::TooManyTurns.into());
     assert_eq!(turns(1e9), CoilError::TooManyTurns.into());
 }
+
+/// The cells coincident curves are found by end far below what a number holds.
+#[test]
+fn a_triangle_larger_than_any_part_has_no_region() {
+    let mut sketch = star(1);
+    for (_, point) in &mut sketch.points {
+        point.pos = Point2D::new(point.pos.x * 1e18, point.pos.y * 1e18);
+    }
+    assert!(build_profile(STEP, &sketch).regions.is_empty());
+}

@@ -973,8 +973,9 @@ fn dedupe_coincident(fragments: Vec<CurveFragment>) -> Vec<CurveFragment> {
     for fragment in fragments {
         let samples = curve_samples(&fragment.curve);
         let (x, y) = cell(samples.2);
-        let coincident = (x - 1..=x + 1)
-            .flat_map(|x| (y - 1..=y + 1).map(move |y| (x, y)))
+        let around = |at: i64| at.saturating_sub(1)..=at.saturating_add(1);
+        let coincident = around(x)
+            .flat_map(|x| around(y).map(move |y| (x, y)))
             .filter_map(|c| grid.get(&c))
             .flatten()
             .any(|&i| coincident_samples(kept[i].1, samples));
