@@ -20,6 +20,7 @@ use modeling_module::operation::{
     extrude::{ExtrudeExtent, ExtrudeMode, RegionSelection},
     fillet::FilletTarget,
     hole::{Hole, HoleKind, HoleTip},
+    loft::Loft,
     pattern::PatternSource,
     revolve::RevolveExtent,
     sweep::SweepOrientation,
@@ -30,7 +31,7 @@ use modeling_module::session_data::SessionChange;
 use modeling_module::step_error::{SketchError, WalkError};
 use modeling_module::tool::extrude::{self, ExtrudeInput};
 use modeling_module::tool::hole::{self, HoleInput};
-use modeling_module::topo::name::TopoName;
+use modeling_module::topo::name::{CapSide, TopoName};
 use modeling_workspace::viewport::state::ModelingViewportState;
 
 impl PartWorkspace {
@@ -524,6 +525,9 @@ impl PartWorkspace {
                     Message::Draft(DraftMessage::ToggleLoftClosed)
                 }));
                 panel = panel.push(self.pick_field(cx, PickField::Centerline, &step.operation));
+                if loft.has_ends() {
+                    panel = panel.push(self.loft_end_fields(cx, &step.operation, loft));
+                }
                 panel = panel.push(caption("Operation", mode_row(loft.mode)));
             }
             ModelingOperation::Pattern(pattern) => {
@@ -848,6 +852,41 @@ impl PartWorkspace {
             .into()
     }
 
+    /// The Start and End rows of a loft, each with its weight beside it once it is tangent.
+    fn loft_end_fields<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+        operation: &ModelingOperation,
+        loft: &Loft,
+    ) -> iced::Element<'a, Message> {
+        let mut fields = iced::widget::column![].spacing(8);
+        for (label, side, end, weight) in [
+            ("Start", CapSide::Start, loft.start, Number::StartWeight),
+            ("End", CapSide::End, loft.end, Number::EndWeight),
+        ] {
+            let seg = |label, tangent: bool| {
+                icara::segment_button(
+                    label,
+                    end.is_free() != tangent,
+                    Some(Message::Draft(DraftMessage::SetLoftTangent(side, tangent))),
+                )
+            };
+            let ways = caption(
+                label,
+                iced::widget::row![seg("Free", false), seg("Tangent", true)],
+            );
+            // Beside its end, so choosing Tangent moves no row and hides none on a phone.
+            let weight = (!end.is_free()).then(|| {
+                caption(
+                    " ",
+                    self.labeled_step_field(cx, operation, weight, "Weight"),
+                )
+            });
+            fields = fields.push(iced::widget::row![ways].push(weight).spacing(12));
+        }
+        fields.into()
+    }
+
     /// The numbers, Size by and Section rows of a coil, the number Size by leaves untyped greyed with its value.
     fn coil_fields<'a>(
         &'a self,
@@ -965,6 +1004,17 @@ impl PartWorkspace {
         operation: &ModelingOperation,
         number: Number,
     ) -> iced::Element<'a, Message> {
+        self.labeled_step_field(cx, operation, number, number.label())
+    }
+
+    /// The field of a number of the drafted operation, labeled for where it stands.
+    fn labeled_step_field<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+        operation: &ModelingOperation,
+        number: Number,
+        label: &'a str,
+    ) -> iced::Element<'a, Message> {
         let text = self.numbers.get(&number).cloned().unwrap_or_else(|| {
             Self::draft(cx).map_or_else(
                 || {
@@ -978,7 +1028,7 @@ impl PartWorkspace {
         self.number_field(
             cx,
             Field::Step(number),
-            number.label(),
+            label,
             text,
             Some(Message::Number(crate::numbers::NumberMessage::Submit)),
             Some(crate::value_box::step_field_id(number)),

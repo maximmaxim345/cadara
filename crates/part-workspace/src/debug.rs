@@ -24,6 +24,7 @@ use modeling_module::operation::{
 use modeling_module::session_data::SketchTool;
 use modeling_module::session_data::StepDraft;
 use modeling_module::step_error::{SketchError, WalkError};
+use modeling_module::topo::name::CapSide;
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::constrain;
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
@@ -890,6 +891,18 @@ impl PartWorkspace {
             "keeptools" => Message::Draft(DraftMessage::ToggleKeepTools),
             "chain" => Message::Draft(DraftMessage::ToggleSweepChain),
             "closed" => Message::Draft(DraftMessage::ToggleLoftClosed),
+            "loftstart" | "loftend" => Message::Draft(DraftMessage::SetLoftTangent(
+                if head == "loftstart" {
+                    CapSide::Start
+                } else {
+                    CapSide::End
+                },
+                match arg {
+                    "free" => false,
+                    "tangent" => true,
+                    _ => return None,
+                },
+            )),
             "flip" if self.analysis.section_shown() => {
                 Message::Analysis(AnalysisMessage::Section(SectionMessage::ToggleFlip))
             }

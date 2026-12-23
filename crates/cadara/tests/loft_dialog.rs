@@ -2,7 +2,7 @@
 #![cfg(debug_driver)]
 
 use cadara_lib::harness::WorkspaceHarness;
-use modeling_module::operation::loft::Loft;
+use modeling_module::operation::loft::{Loft, LoftEnd};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::pick_list::PickCandidate;
@@ -352,4 +352,62 @@ fn a_loft_of_an_older_build_stays_unmarked_after_its_dialog() {
         };
         assert!(!saved.follows_turns, "after {change:?}");
     }
+}
+
+/// A 40 x 25 x 10 mm block with a sketch along the edges of its top, and a square 50 mm up.
+fn block_under_a_square() -> WorkspaceHarness {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:rect");
+    part.click_sketch(0.0, 0.0);
+    part.click_sketch(40.0, 25.0);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("value:10");
+    part.msg("accept");
+    for (height, from, to) in [
+        (10, (0.0, 0.0), (40.0, 25.0)),
+        (50, (15.0, 7.0), (25.0, 17.0)),
+    ] {
+        sketch_at(&mut part, height, |part| {
+            part.msg("tool:rect");
+            part.click_sketch(from.0, from.1);
+            part.click_sketch(to.0, to.1);
+        });
+    }
+    part
+}
+
+#[test]
+fn a_loft_goes_on_from_the_block_with_the_typed_weight() {
+    let mut part = block_under_a_square();
+    open_loft(&mut part);
+    part.click_world([35.0, 20.0, 10.0]);
+    part.click_world(IN_THE_SQUARE);
+    assert_eq!(drafted(&part).sections.len(), 2);
+    assert_eq!(drafted(&part).start, LoftEnd::Free);
+    part.msg("loftstart:tangent");
+    assert_eq!(drafted(&part).start, LoftEnd::Tangent { weight: 1.0 });
+    part.msg("value:start_weight=2.5");
+    assert_eq!(drafted(&part).start, LoftEnd::Tangent { weight: 2.5 });
+
+    // Closed hides both ends and gives them back.
+    part.msg("closed");
+    assert!(!drafted(&part).has_ends());
+    part.msg("closed");
+    assert_eq!(drafted(&part).start, LoftEnd::Tangent { weight: 2.5 });
+
+    part.msg("loftend:tangent");
+    part.msg("fit");
+    let status = part.dump().join("\n");
+    let reason = "The last section has an edge without a face beside it.";
+    assert!(status.contains(reason), "{status}");
+    part.msg("loftend:free");
+    part.msg("accept");
+    let view = part.view();
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    let built = data.persistent.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert_eq!(built.shape.solids().len(), 1);
 }

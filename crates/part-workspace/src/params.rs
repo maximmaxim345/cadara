@@ -18,6 +18,7 @@ use modeling_module::operation::{
     extrude::{Extrude, ExtrudeExtent, ExtrudeMode},
     fillet::Fillet,
     hole::{Drill, Hole, HoleKind, HoleTip},
+    loft::LoftEnd,
     move_body::{default_pivot, MoveBody},
     revolve::RevolveExtent,
     sketch::{Sketch, SketchChange, SketchPlane},
@@ -27,7 +28,7 @@ use modeling_module::operation::{
 use modeling_module::placement::Placement;
 use modeling_module::session_data::{Rollback, SessionChange};
 use modeling_module::tool::extrude::ExtentChoice;
-use modeling_module::topo::name::{NameTag, TopoRef};
+use modeling_module::topo::name::{CapSide, NameTag, TopoRef};
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::shared::Shared;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -140,6 +141,8 @@ pub enum DraftMessage {
     ToggleSweepChain,
     /// The Closed checkbox of the Loft dialog.
     ToggleLoftClosed,
+    /// Free or Tangent at an end of the Loft dialog.
+    SetLoftTangent(CapSide, bool),
     /// Puts the sketch being placed, the draft's Plane field or the selected sketch on the plane.
     SetPlane(SketchPlane),
     /// Puts the plane into the Second plane field of a Midway datum.
@@ -369,6 +372,26 @@ impl PartWorkspace {
                     s.chain = !s.chain;
                 }
             }),
+            DraftMessage::SetLoftTangent(side, tangent) => {
+                self.edit_draft(cx, |op| {
+                    if let ModelingOperation::Loft(l) = op {
+                        let end = match side {
+                            CapSide::Start => &mut l.start,
+                            CapSide::End => &mut l.end,
+                        };
+                        if end.is_free() == *tangent {
+                            *end = if *tangent {
+                                LoftEnd::Tangent {
+                                    weight: LoftEnd::WEIGHT,
+                                }
+                            } else {
+                                LoftEnd::Free
+                            };
+                        }
+                    }
+                });
+                self.load_numbers();
+            }
             DraftMessage::ToggleLoftClosed => self.edit_draft(cx, |op| {
                 if let ModelingOperation::Loft(l) = op {
                     l.closed = !l.closed;

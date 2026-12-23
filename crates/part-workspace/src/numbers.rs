@@ -362,7 +362,11 @@ impl PartWorkspace {
             .ready(ready)
             .note(note)
             .caption(placed_note)
-            .keep_note_line(field != Field::Dimension);
+            // A weight stands beside other buttons, where an empty line under it would move the rows below.
+            .keep_note_line(!matches!(
+                field,
+                Field::Dimension | Field::Step(Number::StartWeight | Number::EndWeight)
+            ));
         let error = evaluated.err().filter(|_| checked);
         // These dialogs list the hint above their footer, so their rows stay in place.
         input = if matches!(

@@ -607,6 +607,9 @@ toggles its Keep tools, and `msg field:target` and `msg field:tools` pick
 into its Target and Tools (a face click or `msg part:<n>` picks a body).
 `msg chain` toggles Chain selection under the Sweep dialog's Path field,
 `msg closed` the Closed checkbox of the Loft dialog.
+`msg loftstart:<free|tangent>` and `msg loftend:<free|tangent>` set the Start
+and End of the Loft dialog, `msg value:start_weight=<factor>` and
+`msg value:end_weight=<factor>` type their weights.
 A press held in place for 0.5 s or a right click (`rpress`, `rrelease`)
 outside sketch mode opens the pick list when more than one face, edge,
 region, sketch curve or plane the pick mode takes lies under it (`press`,
