@@ -112,14 +112,14 @@ impl App {
             if sheet_shown {
                 None
             } else {
-                self.build_notice(true)
+                self.running_notice(true, !modal)
             },
             notice_bottom,
         );
         // The open drawer would cover a notice, often the one its own rows asked for, so the
         // notice draws above it, unshielded so taps reach the rows under it.
         let above_drawer = drawer.is_some() && banner.is_none() && !sheet_shown;
-        let notice = self.notice(panels.notice, !above_drawer);
+        let notice = self.notice(panels.notice, !above_drawer, !modal);
         let (notice, sheet_notice) = if sheet_shown {
             (None, notice)
         } else {

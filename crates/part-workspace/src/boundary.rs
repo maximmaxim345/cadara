@@ -398,6 +398,10 @@ impl workspace_kit::kinds::KindWorkspace for PartWorkspace {
     ) -> PartSession {
         PartSession::new(library, guards.clone())
     }
+
+    fn take_export(&mut self, now: bool) -> Option<workspace_kit::export::Job> {
+        crate::export::ExportDialog::take_export(&mut self.export, now)
+    }
 }
 
 impl Workspace for PartWorkspace {
@@ -532,10 +536,6 @@ impl Workspace for PartWorkspace {
         self.params
             .selected
             .take_if(|name| part.parameters().iter().all(|row| row.name != *name));
-    }
-
-    fn end(&mut self) -> Option<String> {
-        crate::export::ExportDialog::end(&mut self.export)
     }
 
     fn leave(&mut self, cx: &mut Cx<'_>) {

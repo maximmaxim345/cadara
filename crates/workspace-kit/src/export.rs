@@ -9,7 +9,7 @@ pub mod remote;
 pub use dialog::{DialogMessage, ExportDialog, Exportable, Listed, Output};
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use job::finish_files;
-pub use job::{running, Progress};
+pub use job::{running, Job, Making, Progress};
 #[cfg(target_arch = "wasm32")]
 pub use job::{Away, AWAY};
 pub use outline::{Outline, OutlineCache, OutlineError, Picked};
@@ -105,6 +105,9 @@ pub enum ExportError {
         file: String,
         source: std::io::Error,
     },
+    /// Another export makes these files.
+    #[error("{}", .0.busy())]
+    Busy(Making),
     #[error("The export was stopped.")]
     Stopped,
     #[error("Something went wrong inside CADara.")]

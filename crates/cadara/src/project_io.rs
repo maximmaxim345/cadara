@@ -130,11 +130,17 @@ impl App {
         self.rescan();
     }
 
-    /// Writes pending changes, then closes the window. When a write fails, the projects
-    /// holding changes it could not store are written to copies beside them and the window
-    /// closes. When that fails too, the window stays open with the error showing, and closing
-    /// again closes anyway.
+    /// Asks first while an export runs. Else writes pending changes, then closes the window. When a
+    /// write fails, the projects holding changes it could not store are written to copies beside
+    /// them and the window closes. When that fails too, the window stays open with the error
+    /// showing, and closing again closes anyway.
     pub(crate) fn close_window(&mut self, window: iced::window::Id) -> iced::Task<Message> {
+        if self.asks_before_closing(window) {
+            // A field of the page behind the question takes no more letters.
+            return iced::advanced::widget::operate(
+                iced::advanced::widget::operation::focusable::unfocus(),
+            );
+        }
         // Every tab saves its camera from before History.
         for index in 0..self.tabs.len() {
             self.close_history(index);

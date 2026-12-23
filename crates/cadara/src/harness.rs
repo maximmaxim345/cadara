@@ -1320,6 +1320,8 @@ pub struct ShellHarness {
     app: crate::App,
     /// The model builds held back, once [`Self::hold_builds`] made them wait.
     held: Option<Arc<HeldWork>>,
+    /// A message closed the window.
+    closes: bool,
 }
 
 impl ShellHarness {
@@ -1336,6 +1338,7 @@ impl ShellHarness {
             root,
             app: crate::App::new(),
             held: None,
+            closes: false,
         }
     }
 
@@ -1353,6 +1356,7 @@ impl ShellHarness {
             root,
             app: crate::App::new(),
             held: None,
+            closes: false,
         }
     }
 
@@ -1576,6 +1580,7 @@ impl ShellHarness {
             root: self.root.clone(),
             app: crate::App::new(),
             held: None,
+            closes: false,
         }
     }
 
@@ -1824,6 +1829,56 @@ impl ShellHarness {
         self.frame();
     }
 
+    /// Lets time pass for the shell, as its timer does.
+    pub fn poll(&mut self) {
+        self.run(crate::Message::Poll);
+    }
+
+    /// Presses the close button of the window, giving whether the window closes.
+    pub fn closes_window(&mut self) -> bool {
+        let task = self.app.close_window(iced::window::Id::unique());
+        self.run_task(task);
+        std::mem::take(&mut self.closes)
+    }
+
+    /// Presses the key `name` with `held` down as in the window: the widgets get it first, then
+    /// everything in the shell that listens to keys. Gives whether the window closes.
+    pub fn window_key(&mut self, name: &str, held: Option<&'static str>) -> bool {
+        for event in crate::debug_driver::key_press(name, held.into_iter()) {
+            let mut messages = Vec::new();
+            let mut renderer = headless_renderer();
+            let mut ui = iced_runtime::UserInterface::build(
+                self.app.view(),
+                self.app.window,
+                iced_runtime::user_interface::Cache::default(),
+                &mut renderer,
+            );
+            let (_, statuses) = ui.update(
+                std::slice::from_ref(&event),
+                iced::mouse::Cursor::Unavailable,
+                &mut renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut messages,
+            );
+            drop(ui);
+            let listeners = [
+                crate::keys::app_event,
+                crate::home::event_message,
+                crate::tabs::event_message,
+            ];
+            messages.extend(
+                listeners
+                    .iter()
+                    .filter_map(|listen| listen(&event, statuses[0])),
+            );
+            for message in messages {
+                self.run(message);
+            }
+        }
+        self.frame();
+        std::mem::take(&mut self.closes)
+    }
+
     /// The name of the kind of the tab on screen, like `Part`, `None` on the Projects page.
     #[must_use]
     pub fn tab_kind(&self) -> Option<&'static str> {
@@ -2042,8 +2097,12 @@ impl ShellHarness {
             return;
         };
         while let Some(Some(action)) = stream.next().now_or_never() {
-            if let iced_runtime::Action::Output(message) = action {
-                self.run(message);
+            match action {
+                iced_runtime::Action::Output(message) => self.run(message),
+                iced_runtime::Action::Window(iced_runtime::window::Action::Close(_)) => {
+                    self.closes = true;
+                }
+                _ => {}
             }
         }
     }

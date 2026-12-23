@@ -1267,6 +1267,10 @@ impl workspace_kit::kinds::KindWorkspace for AssemblyWorkspace {
             ..Shared::default()
         }
     }
+
+    fn take_export(&mut self, now: bool) -> Option<workspace_kit::export::Job> {
+        crate::export::ExportDialog::take_export(&mut self.export, now)
+    }
 }
 
 impl Workspace for AssemblyWorkspace {

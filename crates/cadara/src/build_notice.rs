@@ -38,25 +38,24 @@ impl App {
         } else {
             "Stop shows the model from before this change."
         };
-        let building = step.map_or_else(
-            || "Building the model".to_owned(),
-            |name| format!("Building {name}"),
-        );
+        let name = step.unwrap_or_else(|| "the model".to_owned());
         let body = |text: String| {
             iced::widget::text(text)
                 .size(icara::theme::TEXT_BODY)
                 .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
         };
         let content: iced::Element<'_, Message> = if running < STOP_AFTER {
-            body(building).into()
+            body(format!("Building {name}")).into()
         } else {
             iced::widget::column![
-                iced::widget::row![
-                    body(format!("{building}, {} s", running.as_secs())),
-                    icara::pill_button("Stop", Some(Message::StopBuild)),
-                ]
-                .spacing(12)
-                .align_y(iced::Alignment::Center),
+                crate::export_notice::line_with_stop(
+                    [
+                        "Building ".into(),
+                        name,
+                        format!(", {} s", running.as_secs())
+                    ],
+                    Some(Message::StopBuild),
+                ),
                 iced::widget::text(stops)
                     .size(icara::theme::TEXT_SMALL)
                     .color(icara::theme::DIMMED_INK)

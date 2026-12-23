@@ -1012,7 +1012,7 @@ impl App {
     /// Maps a debug command name to a message of the shell.
     pub(crate) fn debug_message(&self, name: &str) -> Option<Message> {
         let (head, arg) = name.split_once(':').unwrap_or((name, ""));
-        let found = self.debug_layout_message(head, arg);
+        let found = running_message(head, arg).or_else(|| self.debug_layout_message(head, arg));
         if let Some(message) = found.or_else(|| self.debug_history_message(head, arg)) {
             return Some(message);
         }
@@ -1049,7 +1049,6 @@ impl App {
                 arg.parse::<usize>().ok()?.checked_sub(1)?,
             )),
             "save" => Message::File(FileMessage::FlushProject),
-            "build" if arg == "stop" => Message::StopBuild,
             "docname" => Message::Title(TitleMessage::DocRenameDraft(arg.replace('_', " "))),
             "doccommit" => Message::Title(TitleMessage::CommitDocRename),
             "home" => Message::Home(HomeMessage::Show),
@@ -1195,4 +1194,15 @@ fn debug_folder(name: &str) -> Option<project::FolderPath> {
             project::Path::try_from(format!("/{}", name.replace('_', " "))).ok()?,
         ))
     }
+}
+
+/// The messages for a build or an export that runs.
+fn running_message(head: &str, arg: &str) -> Option<Message> {
+    Some(match (head, arg) {
+        ("build", "stop") => Message::StopBuild,
+        ("export", "stop") => Message::StopExport,
+        ("closing", "keep") => Message::AnswerClosing(false),
+        ("closing", "close") => Message::AnswerClosing(true),
+        _ => return None,
+    })
 }

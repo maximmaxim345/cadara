@@ -320,11 +320,13 @@ pub fn write_each(
         .cloned()
         .collect();
     if existing.iter().any(|name| !agreed.contains(name)) {
+        progress.asks();
         return Ok(Written::Exists(Replace {
             folder: folder.to_owned(),
             existing,
         }));
     }
+    progress.asked();
     let contents = contents(&files, choices, progress)?;
     let places = files
         .iter()

@@ -18,7 +18,7 @@ pub fn ellipsized<'a, Message: 'a>(
         content: content.into(),
         size,
         max_width,
-        middle: false,
+        ..Ellipsized::default()
     })
 }
 
@@ -30,8 +30,27 @@ pub fn ellipsized_middle<'a, Message: 'a>(
     Element::new(Ellipsized {
         content: content.into(),
         size,
-        max_width: f32::INFINITY,
         middle: true,
+        ..Ellipsized::default()
+    })
+}
+
+/// A sentence of `before`, `name` and `after` on one line, only the middle of `name` cut to fit.
+///
+/// It leaves a width of `beside` free in a row for what comes after it.
+#[must_use]
+pub fn ellipsized_name<'a, Message: 'a>(
+    [before, name, after]: [String; 3],
+    size: f32,
+    beside: f32,
+) -> Element<'a, Message> {
+    Element::new(Ellipsized {
+        content: name,
+        around: [before, after],
+        size,
+        beside,
+        middle: true,
+        ..Ellipsized::default()
     })
 }
 
@@ -57,9 +76,26 @@ pub fn text_width(content: &str, size: f32) -> f32 {
 
 struct Ellipsized {
     content: String,
+    /// What stands before and after the content and is never cut.
+    around: [String; 2],
     size: f32,
     max_width: f32,
+    /// Width of the room it leaves free.
+    beside: f32,
     middle: bool,
+}
+
+impl Default for Ellipsized {
+    fn default() -> Self {
+        Self {
+            content: String::new(),
+            around: [String::new(), String::new()],
+            size: crate::theme::TEXT_BODY,
+            max_width: f32::INFINITY,
+            beside: 0.0,
+            middle: false,
+        }
+    }
 }
 
 /// The shown paragraph and what it was shaped for, so a layout shapes again only after a change.
@@ -70,6 +106,11 @@ struct State {
 }
 
 impl Ellipsized {
+    fn whole(&self) -> String {
+        let [before, after] = &self.around;
+        format!("{before}{}{after}", self.content)
+    }
+
     fn paragraph(&self, renderer: &iced::Renderer, content: &str) -> Paragraph {
         Paragraph::with_text(text::Text {
             content,
@@ -86,7 +127,8 @@ impl Ellipsized {
 
     /// The most of the content that fits `max_width` with an ellipsis after its start, or in its middle.
     fn fitted(&self, renderer: &iced::Renderer, max_width: f32) -> Paragraph {
-        let whole = self.paragraph(renderer, &self.content);
+        let [before, after] = &self.around;
+        let whole = self.paragraph(renderer, &self.whole());
         if whole.min_width() <= max_width {
             return whole;
         }
@@ -100,7 +142,7 @@ impl Ellipsized {
             };
             let start = self.content[..at(head)].trim_end();
             let end = self.content[at(ends.len() - tail)..].trim_start();
-            self.paragraph(renderer, &format!("{start}\u{2026}{end}"))
+            self.paragraph(renderer, &format!("{before}{start}\u{2026}{end}{after}"))
         };
         let (mut fits, mut wide) = (0, ends.len());
         while wide - fits > 1 {
@@ -134,9 +176,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Ellipsized {
         renderer: &iced::Renderer,
         limits: &layout::Limits,
     ) -> layout::Node {
-        let max_width = self.max_width.min(limits.max().width);
+        let max_width = self.max_width.min(limits.max().width - self.beside);
         let state = tree.state.downcast_mut::<State>();
-        let shaped_for = Some((self.content.clone(), self.size, max_width));
+        let shaped_for = Some((self.whole(), self.size, max_width));
         if state.shaped_for != shaped_for {
             state.paragraph = self.fitted(renderer, max_width);
             state.shaped_for = shaped_for;
@@ -155,7 +197,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Ellipsized {
         _renderer: &iced::Renderer,
         operation: &mut dyn Operation,
     ) {
-        operation.text(None, layout.bounds(), &self.content);
+        operation.text(None, layout.bounds(), &self.whole());
     }
 
     fn draw(

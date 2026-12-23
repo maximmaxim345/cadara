@@ -504,7 +504,11 @@ struct Pipe(PathBuf);
 #[cfg(unix)]
 impl Pipe {
     fn new(folder: &Folder) -> Self {
-        let pipe = folder.file("pipe.stl");
+        Self::named(folder, "pipe.stl")
+    }
+
+    fn named(folder: &Folder, name: &str) -> Self {
+        let pipe = folder.file(name);
         let made = std::process::Command::new("mkfifo").arg(&pipe).status();
         assert!(made.unwrap().success());
         Self(pipe)
@@ -536,13 +540,6 @@ fn written_until_the_end(pipe: &Path) -> Vec<u8> {
     }
     let _ = pipe.read_to_end(&mut written);
     written
-}
-
-#[cfg(unix)]
-fn wait_for_exports() {
-    while workspace_kit::export::running() {
-        std::thread::sleep(std::time::Duration::from_millis(1));
-    }
 }
 
 #[cfg(unix)]
@@ -649,20 +646,347 @@ fn assembly_tab() -> ShellHarness {
     shell
 }
 
+/// Starts to export the tab on screen into `pipe` and waits for the notice to take over.
+#[cfg(unix)]
+fn export_into(shell: &mut ShellHarness, pipe: &Pipe) {
+    shell.workspace_msg(&format!("export:stl:{}", pipe.0.display()));
+    let start = std::time::Instant::now();
+    while running_line(shell).is_none() || shell.shows_text("Cancel") {
+        assert!(start.elapsed().as_secs() < 60, "no notice shows");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        shell.poll();
+    }
+}
+
+/// What the page says of the export that runs.
+#[cfg(unix)]
+fn running_line(shell: &ShellHarness) -> Option<String> {
+    let mut texts = shell.texts().into_iter();
+    texts.find(|text| text.starts_with("Exporting "))
+}
+
+/// The STL file `pipe` takes, copied into `folder` to read it more than once.
+#[cfg(unix)]
+fn copied(pipe: &Pipe, folder: &Folder) -> PathBuf {
+    let copy = folder.file("copy.stl");
+    std::fs::write(&copy, std::fs::read(&pipe.0).unwrap()).unwrap();
+    copy
+}
+
+#[cfg(unix)]
+const STOPPED: &str = "The export of pipe.stl stopped. No file was written.";
+
 #[cfg(unix)]
 #[test]
-fn closing_the_tab_stops_its_export() {
+fn a_long_export_leaves_its_dialog_and_writes_the_model_of_its_start() {
+    let folder = Folder::new();
+    let mut shell = assembly_tab();
+    let before = folder.file("before.stl");
+    shell.workspace_msg(&format!("export:stl:{}", before.display()));
+    shell.finish_export();
+    let pipe = Pipe::new(&folder);
+    shell.workspace_msg("export");
+    assert!(shell.shows_text("Cancel"));
+    export_into(&mut shell, &pipe);
+
+    // The page takes edits again.
+    let assembly = shell.tab_data().unwrap();
+    let view = shell.project_view().unwrap();
+    let data = view.open_data_by_id::<assembly_module::AssemblyModule>(assembly);
+    let instances = data.unwrap().persistent.instances().to_vec();
+    shell.change_assembly(
+        assembly,
+        assembly_module::assembly::AssemblyTransaction::RemoveInstance(instances[1].id),
+    );
+    shell.settle();
+    assert!(running_line(&shell).is_some(), "it goes on beside the edit");
+
+    let copy = copied(&pipe, &folder);
+    shell.finish_export();
+    assert!(shell.shows_text("Exported pipe.stl"));
+    let bytes = |file: &Path| std::fs::read(file).unwrap();
+    assert!(
+        bytes(&copy) == bytes(&before),
+        "it holds the model of its start"
+    );
+    let after = folder.file("after.stl");
+    shell.workspace_msg(&format!("export:stl:{}", after.display()));
+    shell.finish_export();
+    assert!(
+        bytes(&after) != bytes(&before),
+        "the edit changed the model"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn stop_ends_the_export_without_a_file() {
+    let folder = Folder::new();
+    let mut shell = assembly_tab();
+    let pipe = Pipe::new(&folder);
+    export_into(&mut shell, &pipe);
+    shell.click_text("Stop");
+    assert!(running_line(&shell).is_none());
+    assert!(shell.shows_text(STOPPED));
+    assert!(written_until_the_end(&pipe.0).is_empty());
+    assert_eq!(folder.names(), ["pipe.stl"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_second_export_is_refused_until_the_first_ended() {
+    let folder = Folder::new();
+    let mut shell = assembly_tab();
+    let pipe = Pipe::new(&folder);
+    export_into(&mut shell, &pipe);
+    let second = folder.file("second.stl");
+    let busy = "pipe.stl is still being exported. Export again once it is done.";
+    shell.workspace_msg("export");
+    assert!(shell.shows_text(busy));
+    shell.workspace_msg(&format!("export:stl:{}", second.display()));
+    shell.settle();
+    assert!(shell.shows_text("Cancel") && !second.exists());
+    shell.workspace_msg("cancel");
+    // Another tab says the same.
+    shell.msg("home");
+    shell.msg("openproject:0");
+    shell.msg("opendoc:0");
+    shell.settle();
+    shell.workspace_msg("export");
+    assert!(shell.shows_text(busy));
+
+    copied(&pipe, &folder);
+    shell.finish_export();
+    assert!(!shell.shows_text(busy));
+    shell.workspace_msg(&format!("export:stl:{}", second.display()));
+    shell.finish_export();
+    assert!(!shells(&second).is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn an_export_goes_on_after_its_tab_closed_and_the_projects_page_shows_it() {
     let folder = Folder::new();
     let mut shell = assembly_tab();
     let pipe = Pipe::new(&folder);
     shell.workspace_msg(&format!("export:stl:{}", pipe.0.display()));
     shell.msg("closetab:1");
-    assert!(written_until_the_end(&pipe.0).is_empty());
+    assert_eq!(shell.tab_kind(), None);
+    let start = std::time::Instant::now();
+    while running_line(&shell).is_none() {
+        assert!(start.elapsed().as_secs() < 60, "no notice shows");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        shell.poll();
+    }
+    assert!(shell.shows_text("Stop"));
+    assert!(!shells(&copied(&pipe, &folder)).is_empty());
+    shell.finish_export();
+    assert!(shell.shows_text("Exported pipe.stl"));
 }
 
 #[cfg(unix)]
 #[test]
-fn an_export_that_ends_with_the_placement_edited_in_place_says_so() {
+fn a_long_export_that_fails_says_why_on_the_page_in_view() {
+    let folder = Folder::new();
+    // The Axle of the example, whose triangles don't fit into a pipe nobody reads.
+    let mut shell = ShellHarness::new();
+    shell.resize(1440.0, 900.0);
+    shell.msg("openproject:0");
+    shell.msg("opendoc:0");
+    shell.settle();
+    let pipe = Pipe::new(&folder);
+    export_into(&mut shell, &pipe);
+    shell.msg("home");
+    drop(std::fs::File::open(&pipe.0).unwrap());
+    shell.finish_export();
+    let banner = shell.file_banner().map(str::to_owned);
+    assert!(
+        banner.is_some_and(|text| text.starts_with("Export failed. Writing the file failed: ")),
+        "{:?}",
+        shell.texts()
+    );
+    assert!(running_line(&shell).is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn closing_the_window_asks_while_an_export_runs() {
+    let folder = Folder::new();
+    let mut shell = assembly_tab();
+    assert!(shell.closes_window(), "nothing runs");
+    let pipe = Pipe::new(&folder);
+    let question = "pipe.stl is still being exported. Closing CADara now stops the export. It writes no file, and a file it would replace stays as it is.";
+    // An export its dialog still shows counts too.
+    shell.workspace_msg(&format!("export:stl:{}", pipe.0.display()));
+    assert!(!shell.closes_window() && shell.shows_text(question));
+    shell.click_text("Keep open");
+    assert!(!shell.shows_text(question));
+    assert!(!shell.closes_window());
+    shell.key("Escape");
+    assert!(!shell.shows_text(question));
+    shell.msg("home");
+    assert!(!shell.closes_window() && shell.shows_text(question));
+    assert!(shell.closes_window(), "asking to close again closes");
+
+    assert!(!shell.closes_window());
+    copied(&pipe, &folder);
+    shell.finish_export();
+    assert!(!shell.shows_text(question), "nothing is left to ask");
+    assert!(shell.closes_window());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_long_file_name_leaves_stop_its_room() {
+    let folder = Folder::new();
+    let mut shell = assembly_tab();
+    let name = "Desk lamp left arm with both springs 2026-12-16 10-38.stl";
+    let pipe = Pipe::named(&folder, name);
+    export_into(&mut shell, &pipe);
+    let line = |shell: &ShellHarness| {
+        let line = running_line(shell).unwrap();
+        assert!(line.starts_with(&format!("Exporting {name}, ")), "{line}");
+        shell.text_bounds(&line).unwrap()
+    };
+    let (whole, stop) = (line(&shell), shell.text_bounds("Stop").unwrap());
+    for page in ["", "home"] {
+        shell.resize(390.0, 844.0);
+        if !page.is_empty() {
+            shell.msg(page);
+        }
+        let (cut, narrow) = (line(&shell), shell.text_bounds("Stop").unwrap());
+        assert_eq!(narrow.width, stop.width);
+        assert!(cut.width < whole.width && cut.x >= 16.0, "{cut:?}");
+        assert!(cut.x + cut.width + 12.0 <= narrow.x, "{cut:?} {narrow:?}");
+        assert!(narrow.x + narrow.width <= 390.0 - 16.0, "{narrow:?}");
+        assert_eq!(cut.height, whole.height, "one line");
+    }
+    shell.click_text("Stop");
+    assert!(running_line(&shell).is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn the_question_before_closing_keeps_every_key_from_the_page_behind_it() {
+    const HELD: Option<&str> = Some(if cfg!(target_os = "macos") {
+        "cmd"
+    } else {
+        "ctrl"
+    });
+    let folder = Folder::new();
+    let mut shell = assembly_tab();
+    let pipe = Pipe::new(&folder);
+    export_into(&mut shell, &pipe);
+    let asks = |shell: &ShellHarness| shell.shows_text("Export running");
+    for (key, held) in [
+        ("w", HELD),
+        ("Tab", Some("ctrl")),
+        ("s", None),
+        ("Delete", None),
+    ] {
+        assert!(asks(&shell) || !shell.closes_window());
+        assert!(!shell.window_key(key, held));
+        assert!(
+            asks(&shell) && shell.tab_kind() == Some("Assembly"),
+            "{key}"
+        );
+    }
+    assert!(!shell.window_key("Escape", None) && !asks(&shell));
+
+    // A document selected on the Projects page.
+    shell.msg("home");
+    shell.click_text("Untitled 1");
+    assert!(!shell.closes_window());
+    shell.window_key("Delete", None);
+    assert_eq!(shell.delete_question(), None);
+    assert!(shell.window_key("Enter", None), "Enter closes the window");
+    assert_eq!(shell.tab_kind(), None, "and opens nothing");
+    // Without the question it opens the document.
+    assert!(!asks(&shell) && !shell.window_key("Enter", None));
+    assert_eq!(shell.tab_kind(), Some("Part"));
+}
+
+#[cfg(unix)]
+#[test]
+fn an_export_goes_on_when_history_ends_and_when_its_project_is_deleted() {
+    let folder = Folder::new();
+    let mut shell = assembly_tab();
+    shell.msg("history");
+    shell.settle();
+    let pipe = Pipe::new(&folder);
+    shell.workspace_msg(&format!("export:stl:{}", pipe.0.display()));
+    shell.msg("present");
+    let copy = copied(&pipe, &folder);
+    assert!(!shells(&copy).is_empty());
+    shell.finish_export();
+    assert!(shell.shows_text("Exported pipe.stl"));
+
+    shell.workspace_msg(&format!("export:stl:{}", pipe.0.display()));
+    shell.msg("home");
+    shell.msg("nav:0");
+    shell.msg("delproject:0");
+    shell.msg("confirmdelproject");
+    assert!(shell.project_view().is_none() || shell.tab_kind().is_none());
+    assert!(!shells(&copied(&pipe, &folder)).is_empty());
+    shell.finish_export();
+    assert!(shell.shows_text("Exported pipe.stl"));
+}
+
+#[cfg(unix)]
+#[test]
+fn an_export_of_several_files_names_them_and_a_question_of_it_holds_up_no_other() {
+    let folder = Folder::new();
+    let to = folder.0.file_name().unwrap().to_string_lossy().into_owned();
+    let mut shell = assembly_tab();
+    let each = format!("export:stl:{}", folder.0.display());
+    shell.workspace_msg("export");
+    shell.workspace_msg("exportfiles:each");
+    shell.workspace_msg(&each);
+    let busy = format!("files are still being exported to {to}.");
+    if !shell.closes_window() {
+        let texts = shell.texts();
+        assert!(texts.iter().any(|text| text.contains(&busy)), "{texts:?}");
+        shell.window_key("Escape", None);
+    }
+    shell.finish_export();
+    let files = folder.names();
+    assert!(files.len() > 1, "{files:?}");
+
+    // The folder has them now, and the tab goes before its dialog can ask.
+    shell.workspace_msg("export");
+    shell.workspace_msg("exportfiles:each");
+    shell.workspace_msg(&each);
+    shell.msg("newdoc");
+    shell.finish_export();
+    let one = folder.file("one.stl");
+    shell.msg("tab:1");
+    assert!(shell.shows_text("Replace"));
+    shell.msg("tab:2");
+    shell.msg("home");
+    shell.msg("opendoc:0");
+    shell.settle();
+    shell.workspace_msg(&format!("export:stl:{}", one.display()));
+    shell.finish_export();
+    assert!(!shells(&one).is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn quitting_with_an_export_leaves_the_folder_as_it_was() {
+    let folder = Folder::new();
+    let mut shell = assembly_tab();
+    let pipe = Pipe::new(&folder);
+    export_into(&mut shell, &pipe);
+    assert!(!shell.closes_window() && shell.closes_window());
+    // The app goes with its window.
+    shell.restart();
+    assert!(written_until_the_end(&pipe.0).is_empty());
+    assert_eq!(folder.names(), ["pipe.stl"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_export_goes_on_when_the_placement_edited_in_place_is_removed() {
     let folder = Folder::new();
     let mut shell = assembly_tab();
     let view = shell.project_view().unwrap();
@@ -680,15 +1004,18 @@ fn an_export_that_ends_with_the_placement_edited_in_place_says_so() {
         assembly_module::assembly::AssemblyTransaction::RemoveInstance(second),
     );
     shell.settle();
-    let notice =
-        "Untitled 1 (2) was removed, so editing in place ended. The export of pipe.stl stopped.";
-    assert_eq!(shell.notice().as_deref(), Some(notice));
-    assert!(written_until_the_end(&pipe.0).is_empty());
+    assert_eq!(
+        shell.notice().as_deref(),
+        Some("Untitled 1 (2) was removed, so editing in place ended.")
+    );
+    assert!(!shells(&copied(&pipe, &folder)).is_empty());
+    shell.finish_export();
+    assert!(shell.shows_text("Exported pipe.stl"));
 }
 
 #[cfg(unix)]
 #[test]
-fn an_export_ends_while_another_tab_shows_and_its_own_says_so_later() {
+fn an_export_that_ends_while_another_tab_shows_says_so_there() {
     let folder = Folder::new();
     let mut shell = assembly_tab();
     let pipe = Pipe::new(&folder);
@@ -696,10 +1023,6 @@ fn an_export_ends_while_another_tab_shows_and_its_own_says_so_later() {
     shell.msg("newdoc");
     assert_eq!(shell.tab_kind(), Some("Part"));
     assert!(std::fs::read(&pipe.0).unwrap().len() > 84);
-    wait_for_exports();
-    shell.settle();
-    assert_eq!(shell.notice(), None);
-    shell.msg("tab:1");
-    shell.settle();
-    assert_eq!(shell.notice().as_deref(), Some("Exported pipe.stl"));
+    shell.finish_export();
+    assert!(shell.shows_text("Exported pipe.stl"));
 }

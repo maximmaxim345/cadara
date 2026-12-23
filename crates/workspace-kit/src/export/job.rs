@@ -4,14 +4,14 @@ use super::dialog::Saved;
 use super::ExportError;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
-use std::sync::{mpsc, Arc};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
+use std::sync::{mpsc, Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-/// How long an export runs before the dialog says so, so a quick one never flashes.
-const SHOWN_AFTER: Duration = Duration::from_millis(300);
+/// How long an export runs before it says so and leaves its dialog, so a quick one never flashes.
+const SHOWN_AFTER: Duration = Duration::from_millis(500);
 
-/// How long the end of the app or a workspace waits for an export to finish its files.
+/// How long the end of the app waits for an export to finish its files.
 const ENDS_WITHIN: Duration = Duration::from_secs(2);
 
 /// The exports whose work runs, a stopped one until it noticed.
@@ -36,6 +36,95 @@ pub fn finish_files() {
     }
 }
 
+/// The files an export makes, as its dialog and notices name them.
+#[derive(Debug, Clone)]
+pub struct Making {
+    /// How many files go into the folder `name`, else `name` is the one file.
+    several: Option<usize>,
+    name: String,
+}
+
+impl Making {
+    pub(super) const fn one(file: String) -> Self {
+        Self {
+            several: None,
+            name: file,
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) const fn several(files: usize, folder: String) -> Self {
+        Self {
+            several: Some(files),
+            name: folder,
+        }
+    }
+
+    /// That the export of them runs, like "Lamp.stl is still being exported."
+    #[must_use]
+    pub fn still_exported(&self) -> String {
+        let Self { several, name } = self;
+        several.map_or_else(
+            || format!("{name} is still being exported."),
+            |files| format!("{files} files are still being exported to {name}."),
+        )
+    }
+
+    /// That another export waits for them.
+    pub(super) fn busy(&self) -> String {
+        let they_are = self.several.map_or("it is", |_| "they are");
+        format!(
+            "{} Export again once {they_are} done.",
+            self.still_exported()
+        )
+    }
+
+    /// That they take their places, which nothing stops and the end of the app can cut off.
+    #[must_use]
+    pub fn being_written(&self) -> String {
+        let Self { several, name } = self;
+        several.map_or_else(
+            || {
+                format!(
+                    "{name} is being written right now. Closing CADara before it is done can \
+                     leave it incomplete."
+                )
+            },
+            |files| {
+                format!(
+                    "{files} files are being written to {name} right now. Closing CADara before \
+                     they are done can leave some of them missing or incomplete."
+                )
+            },
+        )
+    }
+}
+
+/// `Lamp.stl` or `3 files to Prints`.
+impl std::fmt::Display for Making {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let Some(files) = self.several {
+            write!(f, "{files} files to ")?;
+        }
+        f.write_str(&self.name)
+    }
+}
+
+/// The export that runs, until its [`Job`] goes. Only one runs at a time, since each can take as
+/// much memory as the model.
+static CURRENT: Mutex<Option<(Arc<Progress>, Making)>> = Mutex::new(None);
+
+/// The files the export that runs makes, which no other starts beside. One that ended with a
+/// question for its dialog holds up no other.
+pub(super) fn current() -> Option<Making> {
+    let current = lock_current().clone();
+    current.and_then(|(progress, files)| (!progress.asks.load(Ordering::SeqCst)).then_some(files))
+}
+
+fn lock_current() -> MutexGuard<'static, Option<(Arc<Progress>, Making)>> {
+    CURRENT.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 const RUNS: u8 = 0;
 const STOPPED: u8 = 1;
 const PLACES_FILES: u8 = 2;
@@ -46,6 +135,10 @@ pub struct Progress {
     /// Tells the unfinished files of two exports into one folder apart.
     number: usize,
     stage: AtomicU8,
+    /// Nothing is left that the dialog may have to ask, like whether to replace files.
+    asked: AtomicBool,
+    /// It ended with files the dialog has to ask about.
+    asks: AtomicBool,
     /// Bodies meshed or STEP files written so far.
     made: AtomicUsize,
 }
@@ -56,6 +149,8 @@ impl Default for Progress {
         Self {
             number: NEXT.fetch_add(1, Ordering::Relaxed),
             stage: AtomicU8::new(RUNS),
+            asked: AtomicBool::new(false),
+            asks: AtomicBool::new(false),
             made: AtomicUsize::new(0),
         }
     }
@@ -68,6 +163,17 @@ impl Progress {
             .stage
             .compare_exchange(RUNS, STOPPED, Ordering::SeqCst, Ordering::SeqCst);
         stage != Err(PLACES_FILES)
+    }
+
+    /// Lets the export go on without its dialog, which has nothing left to ask.
+    pub(super) fn asked(&self) {
+        self.asked.store(true, Ordering::SeqCst);
+    }
+
+    /// Ends the export with a question of its dialog, so another may run before that is answered.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn asks(&self) {
+        self.asks.store(true, Ordering::SeqCst);
     }
 
     pub(super) fn made_one(&self) {
@@ -202,18 +308,17 @@ impl Drop for Landing {
     }
 }
 
-/// An export the dialog shows. Dropping it stops the export.
+/// An export that runs, held by its dialog and then by the shell. Dropping it stops the export.
 #[derive(Debug)]
-pub(super) struct Job {
+pub struct Job {
     progress: Arc<Progress>,
     landing: mpsc::Receiver<Result<Saved, ExportError>>,
-    /// The files it makes, as the dialog names them.
-    files: String,
+    files: Making,
     /// How many of what it makes one after another.
     steps: (usize, &'static str),
     since: iced::time::Instant,
     /// Whether it started without an open dialog, which then shows no error.
-    pub alone: bool,
+    pub(super) alone: bool,
     /// What runs it away from the page, which ends with this.
     #[cfg(target_arch = "wasm32")]
     away: Option<Box<dyn std::any::Any>>,
@@ -234,12 +339,13 @@ pub static AWAY: std::sync::OnceLock<Away> = std::sync::OnceLock::new();
 impl Job {
     /// Runs `work`, which makes `files` in `steps`, on a thread.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn start(
-        files: String,
+    pub(super) fn start(
+        files: Making,
         steps: (usize, &'static str),
         work: impl FnOnce(&Progress) -> Result<Saved, ExportError> + Send + 'static,
     ) -> Self {
         let (job, landing) = Self::new(files, steps);
+        job.take_turn();
         let progress = Arc::clone(&job.progress);
         crate::background::spawn_kernel_work(move || {
             landing.send(work(&progress));
@@ -249,12 +355,14 @@ impl Job {
 
     /// Has `request` run away from the page and `offer` take the bytes of `file` it makes.
     #[cfg(target_arch = "wasm32")]
-    pub fn start(
+    pub(super) fn start(
         file: String,
         request: Result<Vec<u8>, ExportError>,
         offer: impl FnOnce(&js_sys::Uint8Array) -> Result<Saved, ExportError> + 'static,
     ) -> Self {
-        let (mut job, landing) = Self::new(file, (1, "body"));
+        let (mut job, landing) = Self::new(Making::one(file), (1, "body"));
+        job.take_turn();
+        job.asked();
         match request {
             Ok(request) => {
                 let landed: Box<dyn FnOnce(Result<js_sys::Uint8Array, ExportError>)> =
@@ -273,13 +381,13 @@ impl Job {
     }
 
     /// An export that ended as `result` says before a thread or worker took it.
-    pub fn ended(result: Result<Saved, ExportError>) -> Self {
-        let (job, landing) = Self::new(String::new(), (0, "body"));
+    pub(super) fn ended(result: Result<Saved, ExportError>) -> Self {
+        let (job, landing) = Self::new(Making::one(String::new()), (0, "body"));
         landing.send(result);
         job
     }
 
-    fn new(files: String, steps: (usize, &'static str)) -> (Self, Landing) {
+    fn new(files: Making, steps: (usize, &'static str)) -> (Self, Landing) {
         let (send, landing) = mpsc::channel();
         RUNNING.fetch_add(1, Ordering::SeqCst);
         let job = Self {
@@ -295,8 +403,13 @@ impl Job {
         (job, Landing(Some(send)))
     }
 
+    /// No other export starts before this one goes.
+    fn take_turn(&self) {
+        *lock_current() = Some((Arc::clone(&self.progress), self.files.clone()));
+    }
+
     /// How the export ended, once it did.
-    pub fn landed(&self) -> Option<Result<Saved, ExportError>> {
+    pub(super) fn landed(&self) -> Option<Result<Saved, ExportError>> {
         match self.landing.try_recv() {
             Ok(result) => Some(result),
             Err(mpsc::TryRecvError::Empty) => None,
@@ -304,34 +417,58 @@ impl Job {
         }
     }
 
+    /// Has it make no file, `false` once its files take their places, which it ends.
+    #[must_use]
     pub fn stop(&self) -> bool {
         self.progress.stop()
     }
 
-    /// Stops the export and says so, or how it ended when it is too late to stop it.
-    pub fn end(self) -> String {
-        let ended = self.landed().or_else(|| {
-            if self.stop() {
-                return Some(Err(ExportError::Stopped));
+    /// Lets it leave its dialog, which has nothing left to ask.
+    pub(super) fn asked(&self) {
+        self.progress.asked();
+    }
+
+    #[must_use]
+    pub const fn files(&self) -> &Making {
+        &self.files
+    }
+
+    /// Whether its files take their places, too late to stop it.
+    #[must_use]
+    pub fn places_files(&self) -> bool {
+        self.progress.stage.load(Ordering::SeqCst) == PLACES_FILES
+    }
+
+    /// Whether it runs long enough to leave its dialog, or `now` leaves, with nothing left to ask.
+    pub(super) fn leaves_dialog(&self, now: bool) -> bool {
+        self.progress.asked.load(Ordering::SeqCst) && (now || self.since.elapsed() >= SHOWN_AFTER)
+    }
+
+    /// What the shell says once an export without a dialog ended, an error when it made no file.
+    ///
+    /// # Errors
+    /// Returns why the export made no file.
+    #[must_use]
+    pub fn outcome(&self) -> Option<Result<String, String>> {
+        Some(match self.landed()? {
+            Ok(Saved::Made(made)) => Ok(made_line(&made)),
+            #[cfg(not(target_arch = "wasm32"))]
+            Ok(Saved::Exists(_)) => {
+                unreachable!("an export leaves its dialog once the folder was looked through")
             }
-            // The files take their places, which seldom takes longer than a moment.
-            match self.landing.recv_timeout(ENDS_WITHIN) {
-                Ok(result) => Some(result),
-                Err(mpsc::RecvTimeoutError::Timeout) => None,
-                Err(mpsc::RecvTimeoutError::Disconnected) => Some(Err(ExportError::Crashed)),
-            }
-        });
-        let files = &self.files;
-        match ended {
-            Some(Ok(Saved::Made(made))) => made_line(&made),
-            None => format!("The export of {files} is still being written."),
-            Some(Err(e)) if !matches!(e, ExportError::Stopped) => failed_line(&e),
-            Some(_) => format!("The export of {files} stopped."),
-        }
+            Err(e) => Err(failed_line(&e)),
+        })
     }
 
     /// What it does and for how long, once it runs long enough to say so.
-    pub fn line(&self) -> Option<String> {
+    pub(super) fn line(&self) -> Option<String> {
+        self.line_parts().map(|parts| parts.concat())
+    }
+
+    /// What it does and for how long, once it runs long enough to say so, as what stands before
+    /// the name of its file or folder, that name and what stands after it, like the ending.
+    #[must_use]
+    pub fn line_parts(&self) -> Option<[String; 3]> {
         let running = self.since.elapsed();
         if running < SHOWN_AFTER {
             return None;
@@ -343,16 +480,23 @@ impl Job {
         } else {
             String::new()
         };
-        Some(format!(
-            "Exporting {}{step}, {} s",
-            self.files,
-            running.as_secs()
-        ))
+        let Making { several, name } = &self.files;
+        let before = several.map_or_else(
+            || "Exporting ".to_owned(),
+            |files| format!("Exporting {files} files to "),
+        );
+        let (name, ending) = match name.rfind('.') {
+            Some(dot) if several.is_none() => name.split_at(dot),
+            _ => (name.as_str(), ""),
+        };
+        let after = format!("{ending}{step}, {} s", running.as_secs());
+        Some([before, name.to_owned(), after])
     }
 }
 
 impl Drop for Job {
     fn drop(&mut self) {
         self.progress.stop();
+        lock_current().take_if(|(progress, _)| Arc::ptr_eq(progress, &self.progress));
     }
 }

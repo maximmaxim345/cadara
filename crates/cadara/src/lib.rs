@@ -15,6 +15,7 @@ mod debug_driver;
 mod document_page;
 pub mod example;
 mod explorer;
+mod export_notice;
 mod gallery;
 #[cfg(debug_driver)]
 #[doc(hidden)]
@@ -68,6 +69,8 @@ struct App {
     scale_factor: Option<f32>,
     /// The shell's own notice at the bottom of the document page, shown on the tab of this data until the time it goes.
     shell_notice: Option<(String, iced::time::Instant, Option<project::DataId>)>,
+    /// The export that goes on without its dialog.
+    export: export_notice::ExportState,
     /// Measured height of the title box, to open its menu below it.
     title_height: f32,
     /// Measured height of the toolbar header without tabs, on Compact.
@@ -146,6 +149,10 @@ enum Message {
     ModelLanded,
     /// Stops the build of the tab on screen.
     StopBuild,
+    /// Stops the export that runs without its dialog.
+    StopExport,
+    /// Closes the window though an export runs, or keeps it open.
+    AnswerClosing(bool),
     /// The header of the document tab on screen got this size.
     HeaderResized(iced::Size),
     /// The left column of the document tab on screen got this size.
@@ -273,6 +280,7 @@ impl App {
             touchpad_seen: false,
             scale_factor: None,
             shell_notice: None,
+            export: export_notice::ExportState::default(),
             title_height: 40.0,
             toolbar_height: 0.0,
             active_tab: home::ActiveTab::Projects,
@@ -347,6 +355,8 @@ impl App {
         self.drop_stale_tool_search();
         #[cfg(target_arch = "wasm32")]
         web::forward_arrows(self.tool_search.is_some());
+        #[cfg(target_arch = "wasm32")]
+        web::ask_before_leaving(workspace_kit::export::running());
         iced::Task::batch([task, self.refresh()])
     }
 
@@ -357,6 +367,8 @@ impl App {
             Message::DebugTick => return self.run_debug_commands(),
             Message::Poll | Message::ViewportChanged | Message::ModelLanded => {}
             Message::StopBuild => self.stop_build(),
+            Message::StopExport => self.stop_export(),
+            Message::AnswerClosing(close) => return self.answer_closing(close),
             Message::Touched => icara::density::set_touched(true),
             Message::TogglePanels => self.show_panels(!self.panels_shown()),
             Message::BackToHost => self.back_to_host(),
@@ -435,12 +447,16 @@ impl App {
             }
             Message::Title(message) => return self.update_title(message),
             Message::History(message) => self.update_history(message),
+            Message::Home(home::HomeMessage::Escape) if self.asks_closing() => {
+                return self.answer_closing(false);
+            }
+            Message::Home(message) if self.asks_closing() && message.is_input() => {}
             Message::Home(message) => return self.update_home(message),
             Message::Tab(
                 tabs::TabMessage::CloseActive
                 | tabs::TabMessage::Cycle(_)
                 | tabs::TabMessage::Jump(_),
-            ) if self.tool_search.is_some() => {}
+            ) if self.tool_search.is_some() || self.asks_closing() => {}
             Message::Tab(message) => self.update_tabs(message),
             Message::ImportProject => return self.import_project(),
             Message::ExportProject(path) => return self.export_project(&path),
@@ -485,6 +501,13 @@ impl App {
             home::ActiveTab::Projects => self.home_page(),
             home::ActiveTab::Document => self.document_page(),
         });
+        // The page keeps its place in the tree, so the question never resets it.
+        let content = iced::widget::stack![icara::covered(
+            content,
+            self.asks_closing().then_some(Message::AnswerClosing(true))
+        )]
+        .push(self.closing_question())
+        .into();
         #[cfg(debug_driver)]
         if let Some(debug) = &self.debug {
             return debug_driver::inject(
@@ -516,7 +539,7 @@ impl App {
         subscriptions.push(builds::subscription());
         subscriptions
             .push(modeling_workspace::viewport::appearance::frames().map(|()| Message::Poll));
-        if self.waits_on_time() || self.shell_notice.is_some() {
+        if self.waits_on_time() || self.shell_notice.is_some() || self.export_ended_shows() {
             subscriptions.push(time::every(time::Duration::from_millis(20)).map(|_| Message::Poll));
         } else if !self.model_cache.idle() || workspace_kit::export::running() {
             // Counts the seconds of the build notice and of an export.

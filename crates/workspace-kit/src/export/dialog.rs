@@ -1,7 +1,7 @@
 //! The open Export dialog: which parts it writes, into which files, and what it says of them.
 
 use super::files::{self, Replace};
-use super::job::{failed_line, made_line, Job};
+use super::job::{current, failed_line, made_line, Job, Making};
 use super::{Choices, ExportError, Files, Format, Outline, OutlineError, Picked};
 use model_io::mesh_export::Refinement;
 use occara::step::Product;
@@ -231,7 +231,7 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
     ) {
         let replace = self.replace.take();
         self.failed = None;
-        self.job = match output {
+        self.job = match current().map_or(output, |files| Err(ExportError::Busy(files))) {
             Ok(output) => start(output, self.stamp.as_deref(), self.choices, to, replace),
             Err(e) => Some(Job::ended(Err(e))),
         };
@@ -258,6 +258,8 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
                 None
             }
             Err(ExportError::Stopped) => None,
+            // The dialog says so by itself.
+            Err(ExportError::Busy(_)) if !alone => None,
             Err(e) => {
                 let failed = failed_line(&e);
                 if alone {
@@ -270,9 +272,16 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
         }
     }
 
-    /// Closes `open` with its workspace, saying how the export it runs ended.
-    pub fn end(open: &mut Option<Self>) -> Option<String> {
-        Some(open.take()?.job?.end())
+    /// Closes `open` and gives its export away once that runs long enough to go on without a
+    /// dialog, or at once when the dialog goes `now`.
+    pub fn take_export(open: &mut Option<Self>, now: bool) -> Option<Job> {
+        let runs = |dialog: &mut Self| {
+            dialog
+                .job
+                .as_ref()
+                .is_some_and(|job| job.leaves_dialog(now))
+        };
+        open.take_if(runs)?.job
     }
 
     /// The modal dialog over what is `exportable`, laid out as `layout` says in a window of the
@@ -295,6 +304,8 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
         } = *exportable;
         let line = self.job.as_ref().and_then(Job::line);
         let runs = line.is_some();
+        let save = (!runs && self.busy().is_none()).then_some(save);
+        let line = line.or_else(|| self.failed.clone().or_else(|| self.busy()));
         let choose = |choices| (!runs).then(|| send(DialogMessage::Choose(choices)));
         let mut body = format_rows(self.choices, choose);
         let ink = self.failed.as_ref().map(|_| icara::theme::DANGER);
@@ -313,14 +324,12 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
             icara::share_column(vec![inputs, hint], 0, 0.0, 0.0, 0.0)
         };
         if let Some(outline) = outline {
-            let save = (!runs && outline.is_ok()).then_some(save);
-            let line = line
-                .or_else(|| self.failed.clone())
-                .unwrap_or_else(|| match outline {
-                    Ok(outline) => outline_line(outline, self.stamp.as_deref()),
-                    Err(ExportError::Building) => "The model is still building.".into(),
-                    Err(e) => e.to_string(),
-                });
+            let save = save.filter(|_| outline.is_ok());
+            let line = line.unwrap_or_else(|| match outline {
+                Ok(outline) => outline_line(outline, self.stamp.as_deref()),
+                Err(ExportError::Building) => "The model is still building.".into(),
+                Err(e) => e.to_string(),
+            });
             if let Ok(outline) = outline {
                 body = body.push(outline_rows(outline));
             }
@@ -334,12 +343,12 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
             return workspace::Dialog::unmeasured(content.footer(footer)).modal();
         }
         if parts.len() < 2 {
-            let line = line.or_else(|| self.failed.clone()).or_else(|| {
+            let line = line.or_else(|| {
                 let format = self.choices.format.label();
                 let missing = format!("Make a body first to export it as {format}.");
                 parts.is_empty().then_some(missing)
             });
-            let save = (!runs && !parts.is_empty()).then_some(save);
+            let save = save.filter(|_| !parts.is_empty());
             let footer = icara::dialog_footer(("Cancel", Some(close)), ("Export", save));
             return workspace::Dialog::unmeasured(
                 icara::Dialog::new("Export", body)
@@ -369,14 +378,14 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
             ))
             .push(self.part_list(parts, !runs, send, list_height));
         let hint = hint(line.unwrap_or_else(|| self.summary(document, parts)));
-        let writes = !runs && self.checks(parts).contains(&true);
+        let save = save.filter(|_| self.checks(parts).contains(&true));
         let footer = if self.replace.is_some() {
             icara::dialog_footer(
                 ("Back", Some(send(DialogMessage::KeepExisting))),
-                ("Replace", Some(save)),
+                ("Replace", save),
             )
         } else {
-            icara::dialog_footer(("Cancel", Some(close)), ("Export", writes.then_some(save)))
+            icara::dialog_footer(("Cancel", Some(close)), ("Export", save))
         };
         let content = if floating.is_some() {
             let inputs: iced::Element<'a, M> = if list_height.is_some() {
@@ -389,6 +398,14 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
             icara::Dialog::new("Export", body).hint(Some(hint))
         };
         workspace::Dialog::unmeasured(content.footer(footer)).modal()
+    }
+
+    /// Why no export starts while another one runs.
+    fn busy(&self) -> Option<String> {
+        if self.job.is_some() {
+            return None;
+        }
+        current().map(|files| ExportError::Busy(files).to_string())
     }
 
     /// The caption over the list with how many of `parts` are checked, and a row for each, which
@@ -455,7 +472,7 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
             0.0
         };
         let caption = icara::density::height(24.0) + 2.0;
-        let hint = if self.replace.is_some() || self.failed.is_some() {
+        let hint = if self.replace.is_some() || self.failed.is_some() || self.busy().is_some() {
             42.0
         } else {
             25.0
@@ -467,11 +484,8 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
         (rows >= needed).then(|| rows.min(MOST_ROWS) * row)
     }
 
-    /// What Export writes, what it needs first or why it just failed.
+    /// What Export writes or what it needs first.
     fn summary(&self, document: &str, parts: &[Listed<Id>]) -> String {
-        if let Some(failed) = &self.failed {
-            return failed.clone();
-        }
         if let Some(replace) = &self.replace {
             let them = if replace.existing.len() == 1 {
                 "it"
@@ -598,23 +612,27 @@ fn start(
         Output::One { name, product } => {
             let path =
                 to.or_else(|| super::ask_file(&files::stamped(&name, stamp), choices.format))?;
-            Some(Job::start(file_label(&path), steps, move |progress| {
+            let job = Job::start(Making::one(file_label(&path)), steps, move |progress| {
                 super::write(&product, choices, &path, progress).map(Saved::Made)
-            }))
+            });
+            job.asked();
+            Some(job)
         }
         Output::Outline(outline) => {
             let stem = files::stamped(&outline.file, stamp);
             let path = to.or_else(|| super::ask_file(&stem, Format::Dxf))?;
-            Some(Job::start(file_label(&path), steps, move |progress| {
+            let job = Job::start(Making::one(file_label(&path)), steps, move |progress| {
                 super::write_file(&path, &dxf(&outline), progress).map(Saved::Made)
-            }))
+            });
+            job.asked();
+            Some(job)
         }
         Output::PerPart { parts, .. } => {
             let (asked, agreed) = replace.map(|r| (r.folder, r.existing)).unzip();
             let folder = to
                 .or(asked)
                 .or_else(|| rfd::FileDialog::new().pick_folder())?;
-            let files = format!("{} files to {}", parts.len(), file_label(&folder));
+            let files = Making::several(parts.len(), file_label(&folder));
             let stamp = stamp.map(str::to_owned);
             Some(Job::start(files, steps, move |progress| {
                 let agreed = agreed.unwrap_or_default();

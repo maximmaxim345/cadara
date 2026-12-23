@@ -51,6 +51,9 @@ impl App {
 
     /// A key no widget captured: the open tool search's, else the workspace's shortcut first while no modal dialog like Export shows, then the shell's own.
     pub(crate) fn key(&mut self, key: &Key, modifiers: Modifiers) -> iced::Task<Message> {
+        if let Some(answer) = self.closing_key(key) {
+            return answer;
+        }
         if self.tool_search.is_some() {
             return self.tool_search_key(key, modifiers);
         }
