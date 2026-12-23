@@ -24,6 +24,46 @@ fn project_page(width: f32, height: f32, documents: usize) -> ShellHarness {
     shell
 }
 
+/// An entry only the menu of the page has.
+const PAGE_MENU: &str = "New folder here";
+
+#[test]
+fn the_empty_page_opens_its_menu_down_to_its_edges() {
+    let _serial = serial();
+    for (width, height, documents) in [
+        (1440.0, 900.0, 1),
+        (820.0, 1180.0, 1),
+        (390.0, 844.0, 1),
+        (844.0, 390.0, 1),
+        (1440.0, 900.0, 40),
+        (390.0, 844.0, 40),
+    ] {
+        let mut spots = vec![Point::new(4.0, height / 2.0)];
+        if documents == 1 {
+            spots.push(Point::new(width / 2.0, height - 80.0));
+            // Beside the scrollbar, which takes its own presses.
+            spots.push(Point::new(width - 14.0, height - 80.0));
+        }
+        for at in spots {
+            for (how, open) in [
+                (
+                    "a right click",
+                    ShellHarness::right_click_at as fn(&mut _, _),
+                ),
+                ("a held finger", ShellHarness::hold_at),
+            ] {
+                let mut shell = project_page(width, height, documents);
+                assert!(!shell.shows_text(PAGE_MENU));
+                open(&mut shell, at);
+                assert!(
+                    shell.shows_text(PAGE_MENU),
+                    "{how} at {at} of {width} x {height} with {documents} documents"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn a_tap_on_the_scope_chip_widens_the_search() {
     let _serial = serial();

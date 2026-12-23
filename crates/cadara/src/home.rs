@@ -1071,19 +1071,24 @@ impl App {
                     }),
                 )
                 .push(
-                    icara::scrollable(icara::scroll_lock(
-                        container(body)
-                            .padding(iced::Padding {
-                                top: if phone { 12.0 } else { 18.0 },
-                                left: sides,
-                                right: sides,
-                                bottom: if page.small() { 96.0 } else { 24.0 },
-                            })
-                            .width(iced::Length::Fill),
-                        self.home.drag.as_ref().is_some_and(|d| d.touch)
-                            || self.home.project_drag.as_ref().is_some_and(|d| d.touch),
-                    ))
-                    .height(iced::Length::Fill),
+                    // Around the list for the room under a short page.
+                    self.page_area(
+                        icara::scrollable(icara::scroll_lock(
+                            self.page_area(
+                                container(body)
+                                    .padding(iced::Padding {
+                                        top: if phone { 12.0 } else { 18.0 },
+                                        left: sides,
+                                        right: sides,
+                                        bottom: if page.small() { 96.0 } else { 24.0 },
+                                    })
+                                    .width(iced::Length::Fill),
+                            ),
+                            self.home.drag.as_ref().is_some_and(|d| d.touch)
+                                || self.home.project_drag.as_ref().is_some_and(|d| d.touch),
+                        ))
+                        .height(iced::Length::Fill),
+                    ),
                 ),
         )
         .style(|_theme| container::Style {
