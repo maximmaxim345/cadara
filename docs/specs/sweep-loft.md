@@ -159,6 +159,7 @@ for its section, like Fusion's Pipe. The dialog then reads:
   of half the diameter or more says "The wall leaves no room inside the
   tube. Enter a wall below half the diameter, or uncheck Hollow for a full
   rod." An expression that comes to 0 says which size needs to be larger.
+- At a corner of the path the rod gets a mitre (sweep-path.md).
 - A path that closes without lying in one plane builds with a round
   profile, unlike with a drawn one (sweep-path.md).
 
@@ -284,6 +285,7 @@ every side face.
   region per sketch and the stored sections are sketch ids, so it needs a
   point pick in that field and a section type in the saved data. CADara has
   no Point tool outside sketches yet, which Fusion also uses for it.
+- Twist, taper and a guide rail along a path with corners (sweep-path.md).
 - Twist and taper on a closed path. A twist there must turn the profile onto
   itself where the path closes (a whole turn, or half a turn for a
   rectangle) and a taper must end at the size it started, so both need their
