@@ -89,7 +89,7 @@ Builds on: the CRDT log of the `project` crate, attachments
   file instead of dropping what it does not know and saving the file
   without it, and the sync handshake catches it. Session and shared args
   are never stored, they only matter to the handshake.
-- Module versions so far, the same for both modules:
+- Module versions so far, the same for both modules up to 2:
   - 1: the user test build of 2026-11-30 (8a68e48ac).
   - 2: everything added after it up to 2026-12-20 (the Combine and Coil
     steps and their names, twin names, Datum planes at an angle and
@@ -101,6 +101,9 @@ Builds on: the CRDT log of the `project` crate, attachments
     limits and cylinder end snaps, the flags of section 11, the saved
     view's `window` and `face_view`, the assembly draft's
     `parameters_only`). Version 1 args and drafts read unchanged.
+  - 3, only the modeling module: the circle an arc was trimmed from
+    (`SetFromCircle`, `Sketch::from_circles`). Version 2 args and drafts
+    read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -592,6 +595,9 @@ message:
 - `crates/modeling-module/tests/old_names.rs` and
   `crates/modeling-workspace/tests/twin_selection.rs`: names saved before
   twins had their own still resolve as they did.
+- `crates/modeling-module/tests/trim_names.rs`: a trim of a circle saved
+  without `SetFromCircle` gives the pieces of the curves crossing it the
+  names it gave them before.
 - `crates/modeling-module/tests/fragment_order.rs`: rounding noise that
   turns the exact order of mirrored edges around keeps their names and
   picks, and a pick numbered by such noise resolves by its fingerprint and

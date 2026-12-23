@@ -11,6 +11,8 @@ trimmed line keeps its id and constraints is in `naming.md` section 11.
   becomes an arc), keeps the id on the piece at the start and holds each
   new end on the curve that cut it.
 - Construction curves cut and get trimmed too.
+- Trimming a circle changes no other piece of the sketch, so bodies built
+  on the regions beside the removed piece stay as they are.
 - A line or arc crossing nothing, or a circle crossed at most once, is
   deleted.
 - A removed end another curve still uses stays, held on the trimmed curve,

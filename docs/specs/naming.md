@@ -295,7 +295,45 @@ Decision, the start piece and not the longest: its fragments keep their
 `Own` and `Cut` keys, so the side faces built from them keep their names.
 Trimming arcs and circles uses `SetEntity` too.
 
-- Saved format: one new `SketchChange` variant.
+A trimmed circle becomes an arc. A curve numbers its cuts by an arc along
+that arc, and those by a full circle as section 12 says, so the pieces of
+the curves crossing the circle could swap names, and a body built on one of
+them could jump to a neighboring region. So the trim records which circle
+the arc was (`SetFromCircle`, `Sketch::from_circles`), and so does a later
+trim in the middle of that arc for the new arc it adds. Cuts by any arc of
+the circle carry the circle's id, and a cut by or on such an arc has the
+number it would have with the whole circle still there. So the numbers stay
+through every further trim, through Extend and when an arc is deleted.
+
+That holds for arcs that still lie on one circle, with center and radius
+within the point tolerance. When a changed radius takes one off it, the arc
+with the circle's id keeps the names, or the one recorded first once that
+arc is deleted. Each other arc names its cuts by its own id and counts them
+by itself, or with those on the same new circle by the id of the one
+recorded first. When the radii are equal again, the names are the old ones.
+Deleting an arc never passes its names on to one that had left its circle:
+that one is then recorded with the id it goes by.
+
+The piece at the start of the arc keeps the name of the curve cutting there
+instead of `Own`. A pattern copy of such an arc is an arc of the copy the
+pattern makes of the circle, whether or not that circle is in the pattern.
+
+What this does not keep:
+
+- The pieces on the new arc of a trim in the middle have that arc's id, as
+  those on a new line have.
+- A curve that is moved off the circle where its missing part was has one
+  cut less, so its other cuts by the circle can get lower numbers although
+  nothing changes to see. A sketch fillet of a corner of the arc moves the
+  other curve off the circle in the same way.
+- A curve drawn later from the start of the arc names the piece there when
+  its id is the smallest.
+
+An arc trimmed by an older build has no record and keeps the names it got,
+so saved projects build as before.
+
+- Saved format: two new `SketchChange` variants, and a field of the sketch
+  that is left out unless a circle was trimmed.
 - User sees: trimming an overhang keeps the line's horizontal, parallel and
   other constraints and the faces and picks built on it. No loose endpoints
   left behind.
@@ -337,10 +375,10 @@ other as its own reference.
 
 Three more rules keep regions stable: the probe is the scanline midpoint
 farthest from the boundary, circle pieces are keyed by the order along the
-cutter (two full circles by the side of the line through both centers)
-instead of where angle 0 lies, and tangent touches within the point
-tolerance close regions, curves splitting at endpoints of other curves lying
-on them.
+cutter (two full circles, or arcs trimmed from one, by the side of the line
+through both centers) instead of where angle 0 lies, and tangent touches
+within the point tolerance close regions, curves splitting at endpoints of
+other curves lying on them.
 
 ## 13. Twins: no two subshapes a step makes share a name
 
