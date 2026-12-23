@@ -192,6 +192,15 @@ fn len(a: Vec2) -> f64 {
     math::hypot(a.0, a.1)
 }
 
+/// `turn`, a product of `way` and `v`, over their lengths. A curve that stands still has no way at its contact, so it runs along nothing.
+fn sine(way: Vec2, v: Vec2, turn: f64) -> f64 {
+    if len(way) < 0.5 {
+        1.0
+    } else {
+        turn / (len(way) * len(v).max(1e-12))
+    }
+}
+
 /// Wraps an angle into `(-pi, pi]`.
 fn wrap(x: f64) -> f64 {
     let w = x.rem_euclid(std::f64::consts::TAU);
@@ -398,41 +407,37 @@ impl Constraint {
                 let line = axes.local(d(sys.point(a), sys.point(b)));
                 out.push(dot(line, outward) / (len(line).max(1e-12) * len(outward).max(1e-12)));
             }
-            Self::Touch { contact, other } => {
+            Self::Touch {
+                contact,
+                other: Touched::Contact(a, b),
+            } => {
+                let [(at, ahead), (b, beyond)] = sys.pairs(contact, (a, b));
+                let (way, gap, along) = (d(at, ahead), d(at, b), d(b, beyond));
+                out.push(cross(way, gap) / len(way).max(1e-12));
+                out.push(if len(along) < 0.5 {
+                    1.0
+                } else {
+                    sine(way, along, cross(way, along))
+                });
+                out.push(dot(way, gap) / len(way).max(1e-12));
+            }
+            Self::Touch {
+                contact,
+                other: Touched::Line(a, b),
+            } => {
+                let ((at, ahead), a, b) = (sys.pair(contact), sys.point(a), sys.point(b));
+                let (way, ab) = (d(at, ahead), d(a, b));
+                out.push(cross(ab, d(a, at)) / len(ab).max(1e-12));
+                out.push(sine(way, ab, cross(way, ab)));
+            }
+            Self::Touch {
+                contact,
+                other: Touched::Circle { center, radius },
+            } => {
                 let (at, ahead) = sys.pair(contact);
-                let way = d(at, ahead);
-                let sine = |v: Vec2, turn: f64| {
-                    // A curve that stands still at the contact has no direction there, so it runs along nothing.
-                    if len(way) < 0.5 {
-                        1.0
-                    } else {
-                        turn / (len(way) * len(v).max(1e-12))
-                    }
-                };
-                match other {
-                    Touched::Line(a, b) => {
-                        let (a, b) = (sys.point(a), sys.point(b));
-                        let ab = d(a, b);
-                        out.push(cross(ab, d(a, at)) / len(ab).max(1e-12));
-                        out.push(sine(ab, cross(way, ab)));
-                    }
-                    Touched::Circle { center, radius } => {
-                        let spoke = d(sys.point(center), at);
-                        out.push(len(spoke) - sys.scalar(radius));
-                        out.push(sine(spoke, dot(way, spoke)));
-                    }
-                    Touched::Contact(a, b) => {
-                        let (b, ahead) = sys.pair((a, b));
-                        let (gap, along) = (d(at, b), d(b, ahead));
-                        out.push(cross(way, gap) / len(way).max(1e-12));
-                        out.push(if len(along) < 0.5 {
-                            1.0
-                        } else {
-                            sine(along, cross(way, along))
-                        });
-                        out.push(dot(way, gap) / len(way).max(1e-12));
-                    }
-                }
+                let (way, spoke) = (d(at, ahead), d(sys.point(center), at));
+                out.push(len(spoke) - sys.scalar(radius));
+                out.push(sine(way, spoke, dot(way, spoke)));
             }
             Self::Symmetric { p, q, a, b } => {
                 let (p, q, a, b) = (sys.point(p), sys.point(q), sys.point(a), sys.point(b));

@@ -2,6 +2,7 @@
 
 use crate::constraint::Constraint;
 use crate::curve::{self, Against, Contact, Curve, CurveHandle, PlacedCurve, Touch};
+use crate::placements::Placements;
 use std::sync::Arc;
 
 /// Handle to a 2D point variable pair.
@@ -66,6 +67,7 @@ pub struct CurveDef {
     pub points: Vec<PointHandle>,
     pub scalars: Vec<ScalarHandle>,
     shape: Arc<dyn Curve>,
+    placements: Placements,
 }
 
 /// A curve of the system moved to the side, which a corner point intersects.
@@ -211,6 +213,7 @@ impl System {
             points,
             scalars,
             shape,
+            placements: Placements::default(),
         });
         CurveHandle(self.curves.len() - 1)
     }
@@ -265,24 +268,35 @@ impl System {
             .placed(a)
             .zip(self.placed(b))
             .map_or(none, |(a, b)| curve::beside_seeds(&*a, &*b));
-        let back = curve::Seeds {
-            at: (seeds.at.1, seeds.at.0),
-            ..seeds
-        };
         [
             Contact::Beside { other: b, seeds },
             Contact::Beside {
                 other: a,
-                seeds: back,
+                seeds: seeds.mirrored(),
             },
         ]
     }
 
-    fn placed(&self, curve: CurveHandle) -> Option<Box<dyn PlacedCurve>> {
+    fn placed(&self, curve: CurveHandle) -> Option<Arc<dyn PlacedCurve>> {
         let def = &self.curves[curve.0];
-        let points: Vec<(f64, f64)> = def.points.iter().map(|p| self.point(*p)).collect();
-        let scalars: Vec<f64> = def.scalars.iter().map(|s| self.scalar(*s)).collect();
-        def.shape.placed(&points, &scalars)
+        let mut values = Vec::with_capacity(2 * def.points.len() + def.scalars.len());
+        values.extend(
+            def.points
+                .iter()
+                .flat_map(|p| <[f64; 2]>::from(self.point(*p))),
+        );
+        values.extend(def.scalars.iter().map(|s| self.scalar(*s)));
+        def.placements.at(values, |values| {
+            let (points, scalars) = values.split_at(2 * def.points.len());
+            let points: Vec<(f64, f64)> = points
+                .as_chunks()
+                .0
+                .iter()
+                .copied()
+                .map(<(f64, f64)>::from)
+                .collect();
+            def.shape.placed(&points, scalars).map(Arc::from)
+        })
     }
 
     /// Both points of a pair, which costs one look at the curve where they are the two of one contact.
@@ -291,8 +305,35 @@ impl System {
         touch.map_or_else(|| (self.point(a), self.point(b)), |t| (t.at, t.ahead))
     }
 
+    /// [`Self::pair`] of two pairs, which costs one search where they are the contacts of two curves with each other.
+    pub(crate) fn pairs(
+        &self,
+        first: (PointHandle, PointHandle),
+        second: (PointHandle, PointHandle),
+    ) -> [((f64, f64), (f64, f64)); 2] {
+        let together = || {
+            let (a, Contact::Beside { other: b, seeds }) = self.contact_of(first)? else {
+                return None;
+            };
+            let mirrored = Contact::Beside {
+                other: a,
+                seeds: seeds.mirrored(),
+            };
+            let is_mirrored = self.contact_of(second)? == (b, mirrored);
+            let (a, b) = (is_mirrored.then(|| self.placed(a))??, self.placed(b)?);
+            Some(curve::contacts(&*a, &*b, seeds).map(|t| (t.at, t.ahead)))
+        };
+        together().unwrap_or_else(|| [self.pair(first), self.pair(second)])
+    }
+
     /// The place on a curve whose two points these are, `None` for any other pair.
-    pub(crate) fn touch(&self, (a, b): (PointHandle, PointHandle)) -> Option<Touch> {
+    pub(crate) fn touch(&self, pair: (PointHandle, PointHandle)) -> Option<Touch> {
+        let (curve, contact) = self.contact_of(pair)?;
+        Some(self.contact(curve, contact))
+    }
+
+    /// The curve and the contact whose two points these are.
+    fn contact_of(&self, (a, b): (PointHandle, PointHandle)) -> Option<(CurveHandle, Contact)> {
         match (self.points[a.0], self.points[b.0]) {
             (
                 PointDef::OnCurve {
@@ -305,7 +346,7 @@ impl System {
                     contact: again,
                     ahead: true,
                 },
-            ) if curve == same && contact == again => Some(self.contact(curve, contact)),
+            ) if curve == same && contact == again => Some((curve, contact)),
             _ => None,
         }
     }
@@ -313,6 +354,7 @@ impl System {
     /// The place of `curve` in `contact`. A curve without a shape is wherever it is asked for, so it holds nothing.
     fn contact(&self, curve: CurveHandle, contact: Contact) -> Touch {
         let along = |at: (f64, f64)| Touch {
+            param: 0.0,
             at,
             ahead: (at.0 + 1.0, at.1),
             is_end: false,
@@ -326,7 +368,13 @@ impl System {
             });
         };
         match contact {
-            Contact::Nearest(p) => curve::contact(placed, &Against::Point(self.point(p))),
+            Contact::Nearest(p) => {
+                let known = &self.curves[curve.0].placements;
+                let against = Against::Point(self.point(p), known.nearest(p.0));
+                let touch = curve::contact(placed, &against);
+                known.found(p.0, touch.param);
+                touch
+            }
             Contact::AlongLine { line: (a, b), seed } => {
                 curve::contact(placed, &Against::Line(self.point(a), self.point(b), seed))
             }

@@ -33,6 +33,7 @@ mod constraint;
 mod curve;
 mod jacobian;
 pub mod math;
+mod placements;
 #[doc(hidden)]
 pub mod rank;
 mod solve;
