@@ -542,3 +542,36 @@ fn a_selected_projected_circle_places_a_hole_at_its_center() {
         fields(&part)
     );
 }
+
+#[test]
+fn a_hole_follows_a_round_edge_a_wall_cuts_in_two() {
+    let mut part = plate();
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:rect");
+    part.click_sketch(21.0, -25.0);
+    part.click_sketch(22.5, 25.0);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("value:20");
+    part.msg("accept");
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:circle");
+    part.click_sketch(10.0, 5.0);
+    part.click_sketch(20.0, 5.0);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("value:20");
+    part.msg("accept");
+    part.click_world([2.928_932_2, -2.071_067_8, 20.0]);
+    part.msg("add:hole");
+    assert!(fields(&part).contains(FOLLOWS), "{}", fields(&part));
+    part.msg("accept");
+    part.msg("edit:4");
+    drag_center(&mut part, 10.0, 5.0);
+    let built = data(&part).build();
+    assert!(built.warnings.is_empty(), "{:?}", built.warnings);
+    let moved = axes(&built, 2.5)[0];
+    assert!(moved[0] > 12.0, "{moved:?}");
+}

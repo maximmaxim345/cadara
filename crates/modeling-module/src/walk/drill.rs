@@ -18,6 +18,9 @@ use occara::geom;
 use occara::shape::{OperationError, Shape};
 use uuid::Uuid;
 
+/// How close the centers of the arcs of one circle lie, in millimeters.
+const SAME_CENTER: f64 = 1e-6;
+
 impl WalkState<'_> {
     pub(super) fn drill_hole(&mut self, step: Uuid, hole: &Hole, drill: Drill) {
         if !hole.is_placed() {
@@ -686,7 +689,7 @@ pub fn followed_center(
         .transpose()
 }
 
-/// Where the axis of the round `edge` meets the plane of `frame`.
+/// Where the axis of the round `edge`, whole or cut into arcs, meets the plane of `frame`.
 ///
 /// # Errors
 ///
@@ -696,9 +699,24 @@ fn round_center(
     edge: &TopoRef,
     frame: &ResolvedFrame,
 ) -> Result<Point2D, HoleError> {
-    let axis = names
-        .resolve_single(edge)
-        .ok_or(HoleError::MissingRound)?
+    let mut pieces = names.resolve_all(edge);
+    if pieces.is_empty() {
+        let live = names.resolve_or_twins(&edge.name);
+        pieces.extend(live.iter().map(|live| &live.shape));
+    }
+    let mut centers = pieces.iter().map(|piece| axis_foot(piece, frame));
+    let first = centers.next().ok_or(HoleError::MissingRound)??;
+    let one_circle = |center| matches!(center, Ok(c) if first.distance(c) < SAME_CENTER);
+    if centers.all(one_circle) {
+        Ok(first)
+    } else {
+        Err(HoleError::MissingRound)
+    }
+}
+
+/// Where the axis of the round edge `piece` meets the plane of `frame`.
+fn axis_foot(piece: &Shape, frame: &ResolvedFrame) -> Result<Point2D, HoleError> {
+    let axis = piece
         .as_edge()
         .and_then(|edge| edge.circle_axis())
         .ok_or(HoleError::NotRound)?;
