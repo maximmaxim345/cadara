@@ -297,7 +297,7 @@ impl App {
         let log_len = self.project.log_len();
         let unchanged = matches!(
             self.thumbnails.last_refresh,
-            Some((last, _, seen)) if last == data && seen == log_len
+            Some((last, _, seen)) if last == data && !self.drawing_changed(seen)
         );
         self.thumbnails.last_refresh = Some((data, Instant::now(), log_len));
         if !unchanged {
@@ -540,6 +540,25 @@ impl App {
         }
     }
 
+    /// Whether the log from position `since` on holds more than comments, which no thumbnail shows.
+    fn drawing_changed(&self, since: usize) -> bool {
+        use project::{fixed::ANNOTATIONS_MODULE, Change, LogPayload};
+        let comments = |change: &Change| match change {
+            Change::EnsureData { module, .. } => *module == ANNOTATIONS_MODULE,
+            Change::Transaction { id, .. } => {
+                self.project_view.module_of(*id) == Some(ANNOTATIONS_MODULE)
+            }
+            _ => false,
+        };
+        self.project.log().get(since..).is_none_or(|entries| {
+            entries.iter().any(|entry| match entry.payload() {
+                LogPayload::NewSession { .. } => false,
+                LogPayload::Changes(changes) => !changes.iter().all(comments),
+                _ => true,
+            })
+        })
+    }
+
     /// The data on screen changed since its last render, which [`Self::poll_thumbnails`] catches up on natively.
     pub(crate) fn thumbnail_outdated(&self) -> bool {
         cfg!(not(target_arch = "wasm32"))
@@ -547,7 +566,7 @@ impl App {
             && self
                 .thumbnails
                 .last_refresh
-                .is_some_and(|(_, _, seen)| seen != self.project.log_len())
+                .is_some_and(|(_, _, seen)| self.drawing_changed(seen))
     }
 
     /// Notes the data on screen, and natively refreshes it once a minute while it changes.
@@ -560,7 +579,10 @@ impl App {
         let log_len = self.project.log_len();
         match self.thumbnails.last_refresh {
             Some((last, at, seen)) if last == data => {
-                if cfg!(not(target_arch = "wasm32")) && seen != log_len && at.elapsed() >= REFRESH {
+                if cfg!(not(target_arch = "wasm32"))
+                    && at.elapsed() >= REFRESH
+                    && self.drawing_changed(seen)
+                {
                     self.thumbnails.last_refresh = Some((data, Instant::now(), log_len));
                     self.refresh_with_users(&path, data);
                 }
