@@ -1313,7 +1313,9 @@ through the parts (`overlay_layer/ghosts.rs`).
   with the STL and 3MF writers in
   `crates/model-io/src/mesh_export.rs` and the documents a STEP file
   imports as in `crates/model-io/src/step_import.rs` (`add_document` for one
-  Part, `add_assembly` for an Assembly, which `step_dialog.rs` asks about).
+  Part, `add_assembly` for an Assembly, which `step_dialog.rs` asks about,
+  `add_step` and `add_instance` for a file imported into an open document,
+  which its workspace asks for with `Request::ImportFile`).
 - **Builds and notices.** `builds.rs` (the model cache of a project and the
   landing of builds) on `background.rs` of `workspace-kit` (threads, wake,
   exit with `_exit` while build threads still run in the kernel), `build_notice.rs` (the

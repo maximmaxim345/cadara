@@ -711,7 +711,8 @@ like `Import STEP…`, and opens it once it is read, which `shot` and `dump` wai
 for. A file with several parts opens its import dialog instead: `msg stepimport:assembly` and
 `msg stepimport:part` choose what it becomes, `msg stepimport:accept` presses Import and
 `msg stepimport:cancel` Cancel. `msg stepimport:open` opens the dialog of the oldest file that waits
-in a notice. `msg stopread` stops the oldest file being read. `msg attach:<path>` adds the bytes of a file as an
+in a notice. `msg importinto:<path>` imports a file into the document on screen instead, like
+`Import` of a Part and `From file…` in the Insert dialog of an Assembly. `msg stopread` stops the oldest file being read. `msg attach:<path>` adds the bytes of a file as an
 attachment of the shown project, logging its id, and `dump` lists the shown
 project's attachments as held or missing and logs the data of the tab on
 screen with its kind (`Part`, `Assembly`, or `none` for a document that lost
@@ -874,7 +875,8 @@ instance).
 
 `msg add:insert` (or `msg insert`, key `i`) opens the Insert picker,
 `msg insert:<n>` opens it with the n-th document selected (Enter inserts it),
-`msg insertsrc:<n>` opens the Insert draft of that document right away.
+`msg insertsrc:<n>` opens the Insert draft of that document right away and
+`msg insert:file` presses `From file…`, which opens the file picker.
 `msg value:x=<mm>` / `msg value:rotate_z=<deg>` type into the placement
 fields, the manipulator drags with `move`/`press`/`move`/`release`, and
 `msg accept` / `msg cancel` close the draft. `msg move` (key `m`) opens the

@@ -363,6 +363,33 @@ its project asks what it becomes, before the project changes:
 - Debug driver: `msg stepimport:assembly`, `part`, `accept`, `cancel` and
   `open` (`docs/debug-driver.md`).
 
+### Into an open document
+
+- `Import` in the Create group of a Part asks for a file, reads it under the
+  same notice as above and adds an Import step where the history marker
+  stands, which moves past it. A file with several parts comes in as bodies
+  without asking, since a Part places nothing.
+- `From file…` in the Insert dialog of an Assembly closes it and asks for a
+  file. A file with one part makes a Part, a larger one asks as above, on the
+  page of the Assembly, and its last line ends in "placed here once". The new
+  Part or top Assembly is placed once, beside the parts already there, and
+  grounded when it is the first. When the Assembly still builds, it is placed
+  once that is done. The new documents go into the folder of the Assembly.
+- `Import…` in the notice goes to the document. It leaves History and a part
+  edited in place, where no dialog can show.
+- Either is one entry of that document's undo history, so one Undo takes the
+  step, or the instance with the new documents, back.
+- `Stop`, a file that can't be read and `Cancel` leave the project as it was.
+  There is no draft to accept: nothing about the step could be set in one.
+- The user may go on while the file is read, also with a dialog open, whose
+  draft stays as it is. The dialog of a file with several parts waits in the
+  notice until that one closed. When the user went to another page, a banner
+  says "motor.step was imported into Winch."
+- Once built, the view pans the new bodies out from under the panels, and
+  zooms out when they don't fit.
+- Debug driver: `msg importinto:<path>` imports into the document on screen
+  without the picker, `msg insert:file` presses `From file…`.
+
 ## Part 4: a new file for an Import step
 
 A supplier sends revision B. The step takes it, and later steps keep what they
@@ -484,4 +511,3 @@ Debug driver: `msg replacefile:<path>`, `msg replacefile:drop` and
 - Finding by how much a file with another origin moved.
 - Direct edits (delete face, defeaturing), colors, IGES, STL and other
   formats.
-- Importing STEP into an existing document from its toolbar.

@@ -49,6 +49,9 @@ the saved view in `saved-format.md` section 6.
   same way for those parts, the suggestion bar counted, once they build
   (`AssemblyWorkspace::history_fit`), also when it brings back the only
   part (`Inbox::body_from_history`).
+- A file imported into the document on screen pans the scene into the free
+  area once it is built, zooming out only when it doesn't fit
+  (`view_frame::request_idle_fit`).
 - The Interference panel frames like a dialog once per opening, when the
   first result of that opening lands or its check is stopped, beside the
   panel at the size it then has, at once when that result lands in the
