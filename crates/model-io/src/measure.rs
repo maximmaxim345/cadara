@@ -52,15 +52,11 @@ impl BodyProperties {
     /// `None` when the kernel can't.
     #[must_use]
     pub fn of(shape: &Shape) -> Option<Self> {
-        let solid = shape
-            .is_closed_solid()
-            .then(|| shape.centroid_and_volume())
-            .flatten()
-            .filter(|(_, volume)| *volume > 0.0)
-            .map(|(centroid, volume)| (volume, centroid));
+        let measures = shape.measures()?;
         Some(Self {
-            area: shape.area()?,
-            solid,
+            area: measures.area,
+            solid: (shape.is_closed_solid() && measures.volume > 0.0)
+                .then_some((measures.volume, measures.center)),
         })
     }
 
@@ -113,8 +109,11 @@ impl Target {
     fn quantities(&self) -> Vec<Quantity> {
         match self {
             Self::Face(face) => {
-                let mut quantities: Vec<Quantity> =
-                    face.area().map(Quantity::Area).into_iter().collect();
+                let mut quantities: Vec<Quantity> = Shape::from_face(face)
+                    .measures()
+                    .map(|m| Quantity::Area(m.area))
+                    .into_iter()
+                    .collect();
                 if let Some(radius) = face.cylinder_radius() {
                     quantities.extend([Quantity::Radius(radius), Quantity::Diameter(2.0 * radius)]);
                 }

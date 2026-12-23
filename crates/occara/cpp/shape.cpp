@@ -674,16 +674,6 @@ bool Shape::has_two_sided_face(double step, const Shape *before) const {
   return false;
 }
 
-void Shape::centroid_and_volume(double *out) const {
-  GProp_GProps props;
-  BRepGProp::VolumeProperties(shape, props);
-  const gp_Pnt centroid = props.CentreOfMass();
-  out[0] = centroid.X();
-  out[1] = centroid.Y();
-  out[2] = centroid.Z();
-  out[3] = props.Mass();
-}
-
 double Shape::area() const {
   GProp_GProps props;
   BRepGProp::SurfaceProperties(shape, props);

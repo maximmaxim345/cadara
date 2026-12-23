@@ -411,13 +411,6 @@ inline void Shape_measures(const Shape& s, rust::Slice<double> out) {
     s.measures(out.data());
 }
 
-inline void Shape_centroid_and_volume(const Shape& s, rust::Slice<double> out) {
-    if (out.size() != 4) {
-        throw std::invalid_argument("Shape_centroid_and_volume takes four numbers");
-    }
-    s.centroid_and_volume(out.data());
-}
-
 inline double Shape_area(const Shape& s) {
     return s.area();
 }

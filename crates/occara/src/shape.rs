@@ -315,14 +315,6 @@ impl Shape {
         })
     }
 
-    /// The centroid of the shape's volume and the volume, `None` when the kernel can't compute them.
-    #[must_use]
-    pub fn centroid_and_volume(&self) -> Option<([f64; 3], f64)> {
-        let mut out = [0.0; 4];
-        logged(ffi::Shape_centroid_and_volume(&self.0, &mut out))?;
-        Some(([out[0], out[1], out[2]], out[3]))
-    }
-
     /// The summed area of the shape's faces, `None` when the kernel can't compute it.
     #[must_use]
     pub fn area(&self) -> Option<f64> {
