@@ -318,6 +318,28 @@ fn more_and_fewer_holes_bring_and_take_bolts_that_keep_their_ids() {
     assert!(ids(&built).is_superset(&eight));
 }
 
+/// The bolt, its copies and the washer on one of them hang on the joint the pattern follows.
+#[test]
+fn a_washer_on_a_bolt_stays_when_the_joint_the_pattern_follows_goes() {
+    let mut bolted = Bolted::new(&drilled(8), spot(0));
+    let copy = bolted.build().copies[2].id;
+    bolted.put_washer_on(copy);
+    let before = bolted.build();
+    assert_washer_on(&before, copy);
+    let removed = [AssemblyTransaction::RemoveJoint(JOINT)];
+    let kept = bolted.assembly.kept_without(&removed, &before);
+    assert_eq!(kept.len(), 2, "the bolt and the washer: {kept:?}");
+    for edit in removed.into_iter().chain(kept) {
+        bolted.assembly.apply(edit);
+    }
+    let after = bolted.build();
+    assert_eq!(after.copies.len(), 0);
+    for part in [id(BOLT), id(WASHER)] {
+        let gap = placement(&before, part).inverse() * placement(&after, part);
+        assert!(gap.translation.vector.norm() < 1e-9 && gap.rotation.angle() < 1e-9);
+    }
+}
+
 #[test]
 fn a_part_with_one_hole_left_gets_no_copies_and_no_error() {
     let mut bolted = Bolted::new(&drilled(8), spot(0));

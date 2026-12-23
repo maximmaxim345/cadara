@@ -218,7 +218,19 @@ fn a_deleted_joint_fails_the_pattern_until_another_one_is_picked() {
 
     harness.msg("view:top");
     harness.msg("fit");
-    // Without its joint the bolt is back where it was inserted.
+    let undid = harness
+        .undo_notice(false)
+        .expect("the undo says what it did");
+    assert!(undid.starts_with("Undid deleting "), "{undid}");
+    assert_eq!(dumped(&harness, "copy").len(), 3);
+    harness.msg("redo");
+
+    // Without its joint the bolt stays in its hole, so it goes back beside the plate first.
+    harness.msg("part:1");
+    harness.msg("move");
+    harness.msg("value:x=0");
+    harness.msg("value:y=60");
+    harness.msg("accept");
     join(&mut harness, 60.0, 2);
     harness.msg("editpattern:0");
     harness.msg("pjoint:0");

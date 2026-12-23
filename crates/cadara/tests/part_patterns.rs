@@ -937,3 +937,98 @@ fn a_hinge_an_expression_turns_is_named_when_its_copy_is_taken_out() {
     let notices = harness.take_notices();
     assert!(notices.iter().any(|n| n.ends_with(line)), "{notices:?}");
 }
+
+/// The six legs with the plate's hole on the one opposite the first, Leg #4.
+fn legs_with_a_plate() -> WorkspaceHarness {
+    let mut harness = six_legs();
+    harness.msg("add:joint");
+    harness.click_world([5.0, 0.0, 5.0]);
+    harness.click_world([-50.0, 0.0, 5.0]);
+    harness.msg("accept");
+    assert_eq!(assembly(&harness).joints().len(), 1);
+    assert_eq!(failed_joints(&harness), 0);
+    harness
+}
+
+fn failed_joints(harness: &WorkspaceHarness) -> usize {
+    let joints = dumped(harness, "joint");
+    let failed = joints.iter().filter(|line| !line.contains("error=None"));
+    failed.count()
+}
+
+/// The world bounds the dump gives the plate, the lower corner before the upper one.
+fn plate_bounds(harness: &WorkspaceHarness) -> Vec<f64> {
+    let lines = dumped(harness, "instance");
+    let line = lines.iter().find(|line| line.contains(": Plate "));
+    let (_, bounds) = line
+        .expect("the plate is placed")
+        .split_once(" bounds=")
+        .expect("the dump gives bounds");
+    let (bounds, _) = bounds.split_once(" overrides=").expect("the end of them");
+    let numbers = bounds.split(|c: char| !c.is_ascii_digit() && !"+-.e".contains(c));
+    let bounds: Vec<f64> = numbers.filter_map(|n| n.parse().ok()).collect();
+    assert_eq!(bounds.len(), 6, "{line:?}");
+    bounds
+}
+
+/// Asserts that the plate has the `bounds` it had.
+#[track_caller]
+fn assert_plate_at(harness: &WorkspaceHarness, bounds: &[f64]) {
+    let now = plate_bounds(harness);
+    let near = now.iter().zip(bounds).all(|(a, b)| (a - b).abs() < 1e-6);
+    assert!(near, "{now:?} != {bounds:?}");
+}
+
+#[test]
+fn a_part_stays_when_the_copy_it_is_on_is_left_out() {
+    let mut harness = legs_with_a_plate();
+    let on_copy = plate_bounds(&harness);
+    harness.msg("copyout:2");
+    assert_eq!(dumped(&harness, "copy").len(), 4);
+    assert_plate_at(&harness, &on_copy);
+    assert_eq!(failed_joints(&harness), 1, "it says that the part is gone");
+    let undo = harness.history_names().0;
+    assert_eq!(undo.as_deref(), Some("editing Pattern 1"));
+
+    let notice = harness.undo_notice(false);
+    assert_eq!(notice.as_deref(), Some("Undid the change to Pattern 1"));
+    assert_eq!(dumped(&harness, "copy").len(), 5);
+    assert_plate_at(&harness, &on_copy);
+    assert_eq!(failed_joints(&harness), 0);
+
+    harness.msg("delpattern:0");
+    harness.msg("confirmdelete");
+    assert!(assembly(&harness).patterns().is_empty());
+    assert_plate_at(&harness, &on_copy);
+}
+
+#[test]
+fn a_part_stays_in_the_dialog_and_after_accept_when_its_copy_goes() {
+    let mut harness = legs_with_a_plate();
+    let on_copy = plate_bounds(&harness);
+    let undo = |harness: &mut WorkspaceHarness| {
+        harness.msg("undo");
+        assert_eq!(dumped(harness, "copy").len(), 5);
+        assert_eq!(failed_joints(harness), 0);
+    };
+    harness.msg("editpattern:0");
+    harness.msg("value:count=3");
+    harness.msg("value:angle=120");
+    assert_eq!(dumped(&harness, "copy").len(), 2);
+    assert_plate_at(&harness, &on_copy);
+    harness.msg("accept");
+    assert_plate_at(&harness, &on_copy);
+    assert_eq!(failed_joints(&harness), 1);
+    undo(&mut harness);
+
+    harness.msg("editpattern:0");
+    harness.msg("copy:2");
+    assert_eq!(dumped(&harness, "copy").len(), 4);
+    assert_plate_at(&harness, &on_copy);
+    harness.msg("restoreplaces");
+    assert_eq!(failed_joints(&harness), 0);
+    harness.msg("copy:2");
+    harness.msg("accept");
+    assert_plate_at(&harness, &on_copy);
+    undo(&mut harness);
+}

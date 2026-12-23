@@ -10,7 +10,9 @@ use assembly_module::number::{Expressions, Number};
 use assembly_module::pattern::{
     copy_id, CopyKey, InstancePattern, InstancePatternChange, InstancePatternKind, PatternAxis,
 };
-use assembly_module::session::AssemblySession;
+use assembly_module::session::{
+    AssemblyDraft, AssemblySession, DraftItem, DraftOrigin, ItemDraft, SessionChange,
+};
 use assembly_module::tool::ItemTool;
 use common::{assembly_of, at, data_id, edge_at, source_cube, Fixed};
 use modeling_module::expression::{Expression, Parameter, Units};
@@ -89,6 +91,7 @@ fn place(built: &BuiltAssembly, id: Uuid) -> Vector3<f64> {
         .vector
 }
 
+#[track_caller]
 fn assert_at(built: &BuiltAssembly, id: Uuid, expected: [f64; 3]) {
     let actual = place(built, id);
     let gap = (actual - Vector3::from(expected)).norm();
@@ -198,6 +201,166 @@ fn a_joint_on_a_copy_that_is_gone_works_again_with_it() {
     assert_at(&built, CAP, [10.0, 0.0, 0.0]);
 }
 
+/// Applies `edits` with what keeps the parts they free where `built` shows them.
+fn apply_keeping(
+    assembly: &mut Assembly,
+    built: &BuiltAssembly,
+    edits: Vec<AssemblyTransaction>,
+) -> usize {
+    let kept = assembly.kept_without(&edits, built);
+    let count = kept.len();
+    for edit in edits.into_iter().chain(kept) {
+        assembly.apply(edit);
+    }
+    count
+}
+
+fn edited(change: InstancePatternChange) -> Vec<AssemblyTransaction> {
+    vec![AssemblyTransaction::EditPattern { id: ROW, change }]
+}
+
+/// A session with the dialog of the committed `pattern` open.
+fn editing(pattern: InstancePattern) -> AssemblySession {
+    let draft = AssemblyDraft {
+        draft: ItemDraft {
+            item: DraftItem::Pattern(pattern),
+            origin: DraftOrigin::Edit { edits: vec![] },
+            preview: true,
+            history: vec![],
+            redo: vec![],
+        },
+        parameters_only: false,
+    };
+    let mut session = AssemblySession::default();
+    session.apply(SessionChange::OpenDraft(draft));
+    session
+}
+
+/// A cap on the last copy with a knob on it, and another knob on a copy that stays.
+fn capped_row(circular: bool) -> (Assembly, Fixed) {
+    let (mut assembly, sources) = six_legs(circular);
+    assembly.apply(origins(ON_COPY, JointKind::Rigid, CAP, copy(5)));
+    assembly.apply(origins(Uuid::from_u128(31), JointKind::Rigid, KNOB, CAP));
+    (assembly, sources)
+}
+
+#[test]
+fn a_part_on_a_copy_that_goes_stays_where_it_was() {
+    for circular in [false, true] {
+        let (assembly, sources) = capped_row(circular);
+        let before = assembly.build(None, &sources);
+        assert_eq!(before.joint_errors, []);
+        let removal = assembly.removal(&[LEG], Some(&before));
+        for (what, edits) in [
+            ("count", edited(InstancePatternChange::SetCount(4))),
+            (
+                "place",
+                edited(InstancePatternChange::SetSkipped(CopyKey::Index(5), true)),
+            ),
+            ("pattern", vec![AssemblyTransaction::RemovePattern(ROW)]),
+            ("copied part", assembly.remove(&removal)),
+        ] {
+            let mut assembly = assembly.clone();
+            assert_eq!(apply_keeping(&mut assembly, &before, edits), 1, "{what}");
+            let after = assembly.build(None, &sources);
+            for part in [CAP, KNOB] {
+                assert_at(&after, part, place(&before, part).into());
+            }
+            let left = usize::from(assembly.joint(ON_COPY).is_some());
+            let failed = [(ON_COPY, JointError::MissingPart)];
+            assert_eq!(after.joint_errors, failed[..left], "{what}");
+        }
+    }
+}
+
+/// With fewer legs around the origin the ones left move, and what is on them goes along.
+#[test]
+fn a_part_on_a_copy_that_moves_with_the_count_goes_along() {
+    let (mut assembly, sources) = six_legs(true);
+    assembly.apply(origins(ON_COPY, JointKind::Rigid, CAP, copy(5)));
+    let staying = Uuid::from_u128(31);
+    assembly.apply(origins(staying, JointKind::Rigid, KNOB, copy(1)));
+    let before = assembly.build(None, &sources);
+    let edits = edited(InstancePatternChange::SetCount(4));
+    assert_eq!(apply_keeping(&mut assembly, &before, edits), 1);
+    let after = assembly.build(None, &sources);
+    assert_at(&after, CAP, place(&before, CAP).into());
+    assert_at(&after, KNOB, [0.0, 10.0, 0.0]);
+    assert_at(&after, copy(1), [0.0, 10.0, 0.0]);
+}
+
+/// The bar keeps its turn, which came from the copy that goes.
+#[test]
+fn a_bar_hinged_to_two_copies_stays_when_one_of_them_goes() {
+    for legs_first in [false, true] {
+        for left_out in [2, 3] {
+            let (mut assembly, sources) = bar_on_two_legs(legs_first);
+            let before = assembly.build(None, &sources);
+            let key = CopyKey::Index(left_out);
+            let edits = edited(InstancePatternChange::SetSkipped(key, true));
+            assert_eq!(apply_keeping(&mut assembly, &before, edits), 1);
+            let after = assembly.build(None, &sources);
+            assert_eq!(after.joint_errors.len(), 1, "{:?}", after.joint_errors);
+            let [was, is] = [&before, &after].map(|built| {
+                let placed = built.model.occurrences.iter().find(|o| o.id == CAP);
+                placed.expect("the bar is placed").placement
+            });
+            let gap = was.inverse() * is;
+            let (shift, turn) = (gap.translation.vector.norm(), gap.rotation.angle());
+            assert!(shift < 1e-6 && turn < 1e-6, "{shift} mm, {turn} rad");
+        }
+    }
+}
+
+/// The copies and what is joined to them hang on the part a deleted joint held.
+#[test]
+fn the_copied_part_and_its_copies_stay_without_its_joint() {
+    let (mut assembly, sources) = capped_row(false);
+    let base = common::instance(BASE.as_u128(), assembly.instances()[0].source, -5.0, true);
+    assembly.apply(AssemblyTransaction::AddInstance(base));
+    let held = Uuid::from_u128(32);
+    assembly.apply(origins(held, JointKind::Rigid, LEG, BASE));
+    let before = assembly.build(None, &sources);
+    assert_eq!(before.joint_errors, []);
+    assert_at(&before, CAP, [5.0, 0.0, 0.0]);
+    let edits = vec![AssemblyTransaction::RemoveJoint(held)];
+    assert_eq!(apply_keeping(&mut assembly, &before, edits), 1);
+    let after = assembly.build(None, &sources);
+    assert_eq!(after.joint_errors, []);
+    assert_same_places(&before, &after);
+}
+
+/// The dialog shows the part where Accept leaves it, and bringing the copy back joins it again.
+#[test]
+fn the_preview_of_a_lower_count_shows_what_accept_leaves() {
+    let (mut assembly, sources) = capped_row(true);
+    let before = assembly.build(None, &sources);
+    let mut fewer = assembly.pattern(ROW).unwrap().clone();
+    fewer.apply_change(InstancePatternChange::SetCount(4));
+    let session = editing(fewer.clone());
+    let preview = assembly.build(Some(&session), &sources);
+    for part in [CAP, KNOB] {
+        assert_at(&preview, part, place(&before, part).into());
+    }
+    assert_eq!(preview.joint_errors, [(ON_COPY, JointError::MissingPart)]);
+    assert_eq!(preview.copies.len(), 3);
+
+    let kept = assembly.kept_accepting(&DraftItem::Pattern(fewer), &preview);
+    let accepted = edited(InstancePatternChange::SetCount(4));
+    for edit in accepted.into_iter().chain(kept) {
+        assembly.apply(edit);
+    }
+    assert_same_places(&preview, &assembly.build(None, &sources));
+
+    let mut again = assembly.pattern(ROW).unwrap().clone();
+    again.apply_change(InstancePatternChange::SetCount(6));
+    let session = editing(again.clone());
+    let preview = assembly.build(Some(&session), &sources);
+    let kept = assembly.kept_accepting(&DraftItem::Pattern(again), &preview);
+    assert_eq!(kept, []);
+    assert_same_places(&before, &preview);
+}
+
 #[test]
 fn a_second_pattern_starts_from_a_part_joined_to_a_copy() {
     let (mut assembly, sources) = row();
@@ -240,6 +403,11 @@ fn six_legs(circular: bool) -> (Assembly, Fixed) {
                 count: 6,
                 angle_deg: 360.0,
             }),
+        });
+        // Another kind keeps the axis the pattern had.
+        assembly.apply(AssemblyTransaction::EditPattern {
+            id: ROW,
+            change: InstancePatternChange::SetAxis(PatternAxis::world(WorldAxis::Z)),
         });
     }
     (assembly, sources)
