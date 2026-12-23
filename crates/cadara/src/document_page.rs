@@ -231,7 +231,7 @@ impl App {
             .chain([container(blocker).into(), self.in_safe_area(modal_dialog)])
             .chain(history_above.map(|layer| self.in_safe_area(layer)))
             .chain(above.into_iter().map(|layer| self.in_safe_area(layer)))
-            .chain([self.row_drag_layer()])
+            .chain([container(self.tab_menu()).into(), self.row_drag_layer()])
             .fold(stack![viewport_shader], iced::widget::Stack::push)
             .into()
     }

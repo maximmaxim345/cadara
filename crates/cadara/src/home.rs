@@ -576,7 +576,10 @@ impl App {
 
     /// Esc closes the menu, recents, search results, dialog or name field, else clears the filter.
     fn home_escape(&mut self) {
-        if self.active_tab == ActiveTab::Projects && std::mem::take(&mut self.tab_strip.switcher) {
+        if self.active_tab == ActiveTab::Projects
+            && (std::mem::take(&mut self.tab_strip.switcher)
+                || self.tab_strip.menu.take().is_some())
+        {
             return;
         }
         if self.active_tab == ActiveTab::Projects && self.page().dims() {
@@ -940,6 +943,7 @@ impl App {
 
     /// Points the tabs, preview guards and pages showing the project at `from` to `to`.
     fn follow_tabs(&mut self, from: &Path, to: &Path) {
+        self.follow_closed(from, to);
         let to = to.to_path_buf();
         for tab in &mut self.tabs {
             if tab.path == from {
@@ -1049,6 +1053,9 @@ impl App {
             workspace_kit::view_frame::FLOAT_MARGIN + icara::floating::FLOATING_HEIGHT + 8.0,
         ) {
             layers = layers.push(self.in_safe_area(list));
+        }
+        if let Some(menu) = self.tab_menu() {
+            layers = layers.push(menu);
         }
         layers.into()
     }

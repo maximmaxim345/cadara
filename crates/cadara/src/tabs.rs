@@ -131,6 +131,12 @@ pub enum TabMessage {
     Release,
     Close(usize),
     CloseActive,
+    /// Opens the document closed last again.
+    Reopen,
+    /// Opens the menu of the tab at this index, or of the bar beside the document tabs, at this
+    /// window position.
+    OpenMenu(Option<usize>, iced::Point),
+    CloseMenu,
     Cycle(bool),
     Jump(usize),
     CancelDrag,
@@ -155,6 +161,9 @@ pub struct TabStrip {
     width: f32,
     /// The document switcher's list is open.
     pub switcher: bool,
+    /// Documents closed in this session, the last one at the end.
+    pub closed: Vec<crate::reopen::ClosedTab>,
+    pub menu: Option<crate::reopen::TabMenu>,
 }
 
 impl TabStrip {
@@ -209,6 +218,18 @@ impl App {
         document: project::DocumentId,
         data: project::DataId,
     ) {
+        self.open_data_at(path, document, data, self.tabs.len());
+    }
+
+    /// Opens `data` of a document in a tab at `index` of the tab bar, or at its end when it has
+    /// fewer tabs, or shows its tab when already open.
+    pub(crate) fn open_data_at(
+        &mut self,
+        path: &Path,
+        document: project::DocumentId,
+        data: project::DataId,
+        index: usize,
+    ) {
         if let Some(index) = self
             .tabs
             .iter()
@@ -237,8 +258,13 @@ impl App {
             self.report_file_error("This document holds no design to open.".into());
             return;
         };
-        self.tabs.push(tab);
-        self.switch_tab(self.tabs.len() - 1);
+        self.forget_closed(path, data);
+        let index = index.min(self.tabs.len());
+        self.tabs.insert(index, tab);
+        if let Some(active) = self.active_doc.as_mut().filter(|active| **active >= index) {
+            *active += 1;
+        }
+        self.switch_tab(index);
     }
 
     /// Shows the tab at `index`, sending the one on screen to the background.
@@ -384,10 +410,11 @@ impl App {
         if let (Some(host), Some(cache)) = (&closed.host, self.model_cache_of(&closing_path)) {
             cache.release_hosting(host.data, host.instance);
         }
-        let home = closed.home().1;
+        let home = closed.home();
         drop(closed);
+        self.note_closed(closing_path, home, index);
         self.drop_messages_of(closing_data);
-        self.drop_messages_of(home);
+        self.drop_messages_of(home.1);
         if let Some(active) = &mut self.active_doc {
             if *active > index {
                 *active -= 1;
@@ -413,6 +440,7 @@ impl App {
 
     /// Follows tabs whose data moved into another document, and closes those whose document or data is gone.
     pub(crate) fn close_vanished_tabs(&mut self) {
+        self.follow_closed_owners();
         let owners: Vec<_> = self
             .tabs
             .iter()
@@ -445,6 +473,17 @@ impl App {
     }
 
     pub(crate) fn update_tabs(&mut self, message: TabMessage) {
+        // Esc reaches the menu after the drag it cancels.
+        if !matches!(
+            message,
+            TabMessage::Enter(_)
+                | TabMessage::Exit(_)
+                | TabMessage::Release
+                | TabMessage::CancelDrag
+                | TabMessage::Resized(_)
+        ) {
+            self.tab_strip.menu = None;
+        }
         match message {
             TabMessage::Press(index) => {
                 self.switch_tab(index);
@@ -494,6 +533,12 @@ impl App {
                     }
                 }
             }
+            TabMessage::Reopen => {
+                self.tab_strip.switcher = false;
+                self.reopen_closed();
+            }
+            TabMessage::OpenMenu(index, at) => self.open_tab_menu(index, at),
+            TabMessage::CloseMenu => {}
             TabMessage::Cycle(forward) => {
                 let count = self.tabs.len() + 1;
                 let current = match self.active_tab {
@@ -717,7 +762,8 @@ impl App {
             .width(width)
             .drop_target(target == Some(index))
             .on_enter(Message::Tab(TabMessage::Enter(index)))
-            .on_exit(Message::Tab(TabMessage::Exit(index)));
+            .on_exit(Message::Tab(TabMessage::Exit(index)))
+            .on_menu(move |at| Message::Tab(TabMessage::OpenMenu(Some(index), at)));
             // Tips would cover the dragged row and the reason a tab refuses it.
             tabs = tabs.push(if row_dragged {
                 tab.into()
@@ -726,11 +772,12 @@ impl App {
             });
         }
         let strip = iced::widget::row![
-            icara::tab(
+            // Lets a long press through to the menu of the bar.
+            icara::finger_tap(icara::tab(
                 "Projects",
                 on_projects,
                 Some(Message::Home(home::HomeMessage::Show))
-            ),
+            )),
             iced::widget::mouse_area(tabs).on_scroll(|delta| {
                 let lines = match delta {
                     iced::mouse::ScrollDelta::Lines { x, y } => x + y,
@@ -741,6 +788,8 @@ impl App {
         ]
         .spacing(TAB_GAP)
         .width(iced::Length::Fill);
+        let strip =
+            icara::tap_area(strip).on_menu(|at| Message::Tab(TabMessage::OpenMenu(None, at)));
         iced::widget::sensor(strip)
             .on_show(|size| Message::Tab(TabMessage::Resized(size.width)))
             .on_resize(|size| Message::Tab(TabMessage::Resized(size.width)))
@@ -870,7 +919,9 @@ impl App {
             )
         }));
         let list = container(iced::widget::scrollable(
-            iced::widget::column(rows.collect::<Vec<_>>()).spacing(2),
+            iced::widget::column(rows.collect::<Vec<_>>())
+                .push(self.reopen_row())
+                .spacing(2),
         ))
         .style(icara::theme::panel_style)
         .padding(6)
@@ -915,6 +966,9 @@ pub fn event_message(event: &iced::Event, status: iced::event::Status) -> Option
                     TabMessage::Cycle(!modifiers.shift())
                 }
                 K::Character("w") if primary => TabMessage::CloseActive,
+                K::Character(c) if primary && modifiers.shift() && c.eq_ignore_ascii_case("t") => {
+                    TabMessage::Reopen
+                }
                 K::Character(digit) if primary => {
                     TabMessage::Jump(digit.parse::<usize>().ok().filter(|d| *d > 0)?)
                 }
