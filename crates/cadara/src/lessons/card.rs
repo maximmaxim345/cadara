@@ -92,7 +92,7 @@ fn words<'a>(
         "solid-phone"
     } else if solid {
         "solid"
-    } else if finished && facts.drafting {
+    } else if finished && facts.dialog.is_some() {
         "dialog"
     } else if finished {
         "finished"

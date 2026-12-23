@@ -67,3 +67,25 @@ pub const fn step_icon(kind: StepKind) -> Icon {
         StepKind::Import => Icon::Import,
     }
 }
+
+/// The title of the dialog that edits `operation`.
+pub const fn title(operation: &ModelingOperation) -> &'static str {
+    match operation {
+        ModelingOperation::Sketch(_) => "Sketch",
+        ModelingOperation::Extrude(_) => "Extrude",
+        ModelingOperation::Fillet(_) => "Fillet",
+        ModelingOperation::Chamfer(_) => "Chamfer",
+        ModelingOperation::Hole(_) => "Hole",
+        ModelingOperation::Datum(_) => "Datum",
+        ModelingOperation::Shell(_) => "Shell",
+        ModelingOperation::Revolve(_) => "Revolve",
+        ModelingOperation::Sweep(_) => "Sweep",
+        ModelingOperation::Loft(_) => "Loft",
+        ModelingOperation::Pattern(_) => "Pattern",
+        ModelingOperation::Move(_) => "Move",
+        ModelingOperation::ReferenceImage(_) => "Image",
+        ModelingOperation::Import(_) => "Import",
+        ModelingOperation::Combine(_) => "Combine",
+        ModelingOperation::Coil(_) => "Coil",
+    }
+}

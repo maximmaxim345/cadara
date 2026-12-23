@@ -202,10 +202,8 @@ impl PartWorkspace {
         let failed: Vec<Uuid> = state
             .as_ref()
             .map_or_default(|s| s.outbox.step_errors.iter().map(|e| e.step).collect());
-        let drawn = session
-            .draft
-            .as_ref()
-            .map(|draft| &draft.item)
+        let draft = session.draft.as_ref().map(|draft| &draft.item);
+        let drawn = draft
             .filter(|step| session.active_sketch == Some(step.id))
             .filter(|_| self.plane_pick != Some(PlanePick::First));
         let counted: Vec<&Step> = steps
@@ -213,9 +211,11 @@ impl PartWorkspace {
             .filter(|step| !step.suppressed && !failed.contains(&step.id))
             .collect();
         let mut facts = Facts {
-            started: !steps.is_empty() || session.draft.is_some(),
+            started: !steps.is_empty() || draft.is_some(),
             sketching: drawn.is_some(),
-            drafting: session.draft.is_some() && session.active_sketch.is_none(),
+            dialog: draft
+                .filter(|_| session.active_sketch.is_none())
+                .map(|step| crate::step_kind::title(&step.operation)),
             deselected: self.deselected_actions(cx),
             parameter: driver(cx, data.persistent, &counted, drawn),
             front: state
