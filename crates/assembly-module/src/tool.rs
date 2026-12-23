@@ -157,6 +157,15 @@ impl<'a> ItemTool<'a> {
         writes
     }
 
+    /// Whether the item the open draft edits is no longer in the assembly, so Accept adds it again.
+    #[must_use]
+    pub fn deleted(&self) -> bool {
+        self.draft().is_some_and(|draft| {
+            matches!(draft.draft.origin, DraftOrigin::Edit { .. })
+                && draft.draft.item.committed(self.assembly).is_none()
+        })
+    }
+
     /// Accepts the draft into the assembly as one undo step and closes its dialog.
     #[must_use]
     pub fn accept(&self) -> Writes {
@@ -164,7 +173,7 @@ impl<'a> ItemTool<'a> {
         let Some(draft) = self.draft() else {
             return writes;
         };
-        for tx in draft.accept(self.assembly) {
+        for tx in draft.accept(self.assembly, self.session.draft_deleted.as_ref()) {
             writes.persistent(tx);
         }
         writes.session(SessionChange::CloseDraft);

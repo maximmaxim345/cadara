@@ -12,7 +12,9 @@ use workspace_kit::history::Cancelled;
 use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
 use assembly_module::build::BuiltAssembly;
 use assembly_module::joint::{Joint, JointChange};
-use assembly_module::session::{AssemblyDraft, AssemblySession, DraftItem, SessionChange};
+use assembly_module::session::{
+    AssemblyDraft, AssemblySession, DraftItem, DraftOrigin, SessionChange,
+};
 use assembly_module::tool::joint::JointDialog;
 use assembly_module::tool::ItemTool;
 use assembly_module::user_data::UserChange;
@@ -293,8 +295,39 @@ impl AssemblyWorkspace {
             return Some(String::new());
         }
         match &Self::draft(cx)?.draft.item {
-            DraftItem::Instance(_) => None,
+            // Nothing shows a part deleted with its instances, as the status says.
+            DraftItem::Instance(instance) => (Self::tool(cx).deleted()
+                && cx.view.owner_of(instance.source).is_none())
+            .then(String::new),
             DraftItem::Joint(_) => self.joint_blocker(cx),
+        }
+    }
+
+    /// Follows a deletion outside the dialog of the item it edits, which leaves the dialog open
+    /// to add the item again as it was, with the dialog's edits.
+    pub(crate) fn follow_edited_item(&mut self, cx: &mut Cx<'_>) {
+        // An earlier state in History may not hold the item.
+        if cx.read_only {
+            return;
+        }
+        let read = cx.read();
+        let Some(draft) =
+            Self::draft(&read).filter(|d| matches!(d.draft.origin, DraftOrigin::Edit { .. }))
+        else {
+            self.edited = None;
+            return;
+        };
+        let item = &draft.draft.item;
+        let was_deleted = Self::session(&read).draft_deleted.as_ref();
+        let deleted = if let Some(committed) = item.committed(Self::assembly(&read)) {
+            self.edited = Some(committed);
+            None
+        } else {
+            let seen = self.edited.as_ref().filter(|seen| seen.id() == item.id());
+            was_deleted.or(seen).cloned()
+        };
+        if deleted.as_ref() != was_deleted {
+            Self::commit_session(cx, SessionChange::SetDraftDeleted(deleted));
         }
     }
 

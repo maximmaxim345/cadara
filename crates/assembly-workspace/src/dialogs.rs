@@ -780,6 +780,9 @@ impl AssemblyWorkspace {
             lines.extend(error.map(|e| icara::StatusLine::error(format!("{label}: {e}"))));
             lines.extend(held.map(|h| icara::StatusLine::warning(format!("{label}: {h}"))));
         }
+        if Self::tool(cx).deleted() {
+            lines.push(icara::StatusLine::warning(crate::boundary::ITEM_GONE));
+        }
         if let Some(notice) = Self::session(cx)
             .draft_notice
             .clone()

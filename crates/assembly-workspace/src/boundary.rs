@@ -29,7 +29,7 @@ use workspace_kit::ui::recovery::PREVIEW_HELD;
 /// Why the toolbar greys out while a dialog is open.
 pub const OPEN_DIALOG_TIP: &str = "Press Accept or Cancel in the open dialog first";
 /// Notice in the dialog of a kept draft whose edited item was deleted.
-const ITEM_GONE: &str =
+pub const ITEM_GONE: &str =
     "What this dialog edited was deleted since. Accept adds it again as a new one.";
 
 #[derive(Debug, Clone)]
@@ -165,12 +165,19 @@ pub enum RowMessage {
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct KeptDraft {
     pub draft: AssemblyDraft,
+    /// The item the draft edits, once it was deleted under the dialog. The recovery file leaves
+    /// it out.
+    #[serde(skip)]
+    deleted: Option<DraftItem>,
 }
 
 impl KeptDraft {
     /// The open draft of `data` with its whole undo history.
     pub fn of(data: &DataView<AssemblyModule>) -> Option<Self> {
-        data.session_data.draft.clone().map(|draft| Self { draft })
+        data.session_data.draft.clone().map(|draft| Self {
+            draft,
+            deleted: data.session_data.draft_deleted.clone(),
+        })
     }
 
     /// The draft with only the newest checkpoints the recovery file keeps.
@@ -183,9 +190,15 @@ impl KeptDraft {
 
     /// Opens the draft in `data` again, with its preview off while `held`.
     pub fn reopen(self, data: &DataView<AssemblyModule>, held: bool, cb: &mut ChangeBuilder) {
-        let (mut draft, fits) = self.draft.rebased(data.persistent);
+        let deleted = self
+            .deleted
+            .filter(|item| item.committed(data.persistent).is_none());
+        let (mut draft, fits) = self.draft.rebased(data.persistent, deleted.as_ref());
         draft.draft.preview = !held;
         data.apply_session(SessionChange::OpenDraft(draft), cb);
+        if deleted.is_some() {
+            data.apply_session(SessionChange::SetDraftDeleted(deleted), cb);
+        }
         let notice = match (fits, held) {
             (true, false) => None,
             (false, false) => Some(ITEM_GONE.to_string()),
@@ -1337,6 +1350,7 @@ impl Workspace for AssemblyWorkspace {
     }
 
     fn refresh(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
+        self.follow_edited_item(cx);
         if self.follow_parameters(cx) {
             self.apply_typed_numbers(cx);
         }
