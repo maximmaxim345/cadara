@@ -1,4 +1,6 @@
 //! Finds a control by its label, scrolls it into view and draws a ring around it.
+//!
+//! A control that shows an icon alone lies in a container with its name as the id.
 
 use crate::side_scroll::Scrolled;
 use crate::theme::{ACCENT, RADIUS_MD};
@@ -40,6 +42,10 @@ pub struct PointOut {
     /// The labels are tools, looked for only in the containers marked [`TOOLS`], as a dialog may
     /// call a field the same.
     pub tools: bool,
+    /// Containers the user presses one after the other to bring the control up. While the page
+    /// doesn't show it the ring lies around the last of them that is there, and a press on that
+    /// one takes the ring on.
+    pub way: Vec<Id>,
 }
 
 /// What a [`point_out`] tells the app.
@@ -47,9 +53,10 @@ pub struct PointOut {
 pub enum Pointed {
     /// Where the control lies in the window, sent when it changes.
     Found(Option<Rectangle>),
-    /// The page shows none of the controls the ring was asked for, sent once for a ring.
+    /// The page shows none of the controls the ring was asked for and nothing on the way to
+    /// them, sent once for a ring.
     Missing,
-    /// The user pressed somewhere while the ring was drawn.
+    /// The user pressed somewhere while the ring was drawn, except on the way to the control.
     Pressed,
 }
 
@@ -78,8 +85,10 @@ struct Scroll {
 /// A label found on the page.
 #[derive(Debug, Clone)]
 struct Hit {
-    /// Which of the wanted labels it is.
+    /// Which of the wanted labels it is, or of the containers on the way.
     label: usize,
+    /// It is not the control, but on the way to it.
+    on_the_way: bool,
     /// The control's bounds in the window.
     bounds: Rectangle,
     /// The part of it no scroll cuts off.
@@ -134,7 +143,8 @@ struct Find<'w> {
 impl<'w> Find<'w> {
     /// The control the page shows for `wanted`: one the app names before one the user does, one
     /// in view before one scrolled out of it, and the topmost of those, where a button comes
-    /// before a field named like it in the same dialog.
+    /// before a field named like it in the same dialog. Without one, the last container on the
+    /// way to it.
     fn on(content: &mut dyn FnMut(&mut dyn Operation), wanted: &'w PointOut) -> Option<Hit> {
         let mut find = Self {
             wanted,
@@ -151,8 +161,12 @@ impl<'w> Find<'w> {
             hits: Vec::new(),
         };
         content(&mut find);
+        let on_the_way = find.hits.extract_if(.., |hit| hit.on_the_way);
+        let stop = on_the_way.max_by_key(|hit| hit.label);
         let labels: BTreeSet<_> = find.hits.iter().map(|hit| hit.label).collect();
-        let turn = wanted.turn.checked_rem(labels.len())?;
+        let Some(turn) = wanted.turn.checked_rem(labels.len()) else {
+            return stop;
+        };
         let label = labels.into_iter().nth(turn)?;
         let hits = || find.hits.iter().filter(|hit| hit.label == label);
         let rank = |hit: &&Hit| (!hit.user_named, hit.shown);
@@ -186,6 +200,27 @@ impl<'w> Find<'w> {
             })
             .last()
             .unwrap_or(content)
+    }
+
+    /// Keeps the control or the container on the way whose content bounds are `control`.
+    fn hit(&mut self, label: usize, on_the_way: bool, control: Rectangle) {
+        let (mut at, mut seen) = (control, Some(control));
+        for scroll in self.scrolls.iter().rev() {
+            at = at - scroll.offset;
+            seen = seen
+                .map(|seen| seen - scroll.offset)
+                .and_then(|seen| seen.intersection(&scroll.bounds));
+        }
+        self.hits.push(Hit {
+            label,
+            on_the_way,
+            bounds: at,
+            seen,
+            shown: seen.is_some_and(|seen| seen.area() >= control.area() * 0.9),
+            user_named: self.user_names,
+            scrolls: self.scrolls.clone(),
+            panels: self.panels.clone(),
+        });
     }
 
     const fn scroll(&mut self, bounds: Rectangle, offset: Vector) {
@@ -238,6 +273,14 @@ impl Operation for Find<'_> {
             Some(id) if *id == TOOLS => Mark::Tools,
             _ => Mark::Controls,
         };
+        if let Some(id) = id {
+            let named = |label: &String| *id == Id::from(label.clone());
+            if let Some(label) = self.wanted.labels.iter().position(named) {
+                self.hit(label, false, bounds);
+            } else if let Some(stop) = self.wanted.way.iter().position(|stop| stop == id) {
+                self.hit(stop, true, bounds);
+            }
+        }
         self.last = Some((bounds, mark));
     }
 
@@ -266,22 +309,7 @@ impl Operation for Find<'_> {
             return;
         };
         let control = self.control(bounds);
-        let (mut at, mut seen) = (control, Some(control));
-        for scroll in self.scrolls.iter().rev() {
-            at = at - scroll.offset;
-            seen = seen
-                .map(|seen| seen - scroll.offset)
-                .and_then(|seen| seen.intersection(&scroll.bounds));
-        }
-        self.hits.push(Hit {
-            label,
-            bounds: at,
-            seen,
-            shown: seen.is_some_and(|seen| seen.area() >= control.area() * 0.9),
-            user_named: self.user_names,
-            scrolls: self.scrolls.clone(),
-            panels: self.panels.clone(),
-        });
+        self.hit(label, false, control);
     }
 }
 
@@ -369,8 +397,11 @@ struct State {
     found: Option<Rectangle>,
     /// The part of it no scroll cuts off.
     seen: Option<Rectangle>,
-    /// The turn the control was scrolled into view for, `None` without a ring.
-    revealed: Option<usize>,
+    /// The turn the control was scrolled into view for, with the container on the way to it, if
+    /// it was one. `None` without a ring.
+    revealed: Option<(usize, Option<usize>)>,
+    /// The ring lies on the way to the control.
+    on_the_way: bool,
     /// The app was told that there is nothing to draw the ring around.
     missing: bool,
 }
@@ -489,16 +520,19 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PointsOut<'_, Mes
             state.revealed = None;
             state.missing = false;
         }
-        match event {
-            Event::Window(window::Event::RedrawRequested(_)) => {}
-            Event::Mouse(mouse::Event::ButtonPressed(_))
-            | Event::Touch(touch::Event::FingerPressed { .. })
-                if self.wanted.ring =>
-            {
-                shell.publish((self.on_event)(Pointed::Pressed));
-                return;
-            }
+        let pressed = match event {
+            Event::Window(window::Event::RedrawRequested(_)) => None,
+            Event::Mouse(mouse::Event::ButtonPressed(_)) => Some(cursor.position()),
+            Event::Touch(touch::Event::FingerPressed { position, .. }) => Some(Some(*position)),
             _ => return,
+        };
+        if let Some(at) = pressed {
+            let stop = state.seen.filter(|_| state.on_the_way);
+            let goes_on = at.zip(stop).is_some_and(|(at, stop)| stop.contains(at));
+            if self.wanted.ring && !goes_on {
+                shell.publish((self.on_event)(Pointed::Pressed));
+            }
+            return;
         }
         let mut hit = None;
         if !self.wanted.labels.is_empty() {
@@ -507,9 +541,11 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PointsOut<'_, Mes
                 content.operate(&mut tree.children[0], layout, renderer, operation);
             };
             hit = Find::on(&mut run, &self.wanted);
-            let turn = Some(self.wanted.turn);
+            let turn = hit
+                .as_ref()
+                .map(|hit| (self.wanted.turn, hit.on_the_way.then_some(hit.label)));
             // Afterwards the user may scroll it away again.
-            if self.wanted.ring && hit.is_some() && state.revealed != turn {
+            if self.wanted.ring && turn.is_some() && state.revealed != turn {
                 state.revealed = turn;
                 // Each pass brings it into one more of the scrolls around it.
                 for _ in 0..2 {
@@ -527,6 +563,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for PointsOut<'_, Mes
             }
         }
         state.seen = hit.as_ref().and_then(|hit| hit.seen);
+        state.on_the_way = hit.as_ref().is_some_and(|hit| hit.on_the_way);
         let found = hit.map(|hit| hit.bounds);
         if self.wanted.ring && found.is_none() && !state.missing {
             shell.publish((self.on_event)(Pointed::Missing));

@@ -486,6 +486,7 @@ impl App {
                 turn: 0,
                 ring: looked_for.is_some_and(|(_, ring)| ring),
                 tools: looked_for.is_some_and(|(name, _)| crate::goals::is_tool(name)),
+                way: Vec::new(),
             };
             return icara::point_out(page, wanted, |pointed| match pointed {
                 icara::Pointed::Found(at) => Message::Goal(GoalMessage::Found(at)),
@@ -502,6 +503,7 @@ impl App {
             turn: self.lessons.asked.saturating_sub(1),
             ring: self.lessons.ringed,
             tools: false,
+            way: Vec::new(),
         };
         icara::point_out(page, wanted, |pointed| {
             Message::Lesson(LessonMessage::Pointed(pointed))

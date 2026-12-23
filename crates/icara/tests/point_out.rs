@@ -5,8 +5,9 @@ use iced::advanced::renderer::Headless;
 use iced::advanced::widget::Tree;
 use iced::advanced::{clipboard, layout, mouse, Layout, Shell};
 use iced::time::Instant;
+use iced::widget::Id;
 use iced::widget::{button, column, container, row, scrollable, space, stack, text};
-use iced::{window, Element, Event, Font, Pixels, Rectangle, Size};
+use iced::{window, Element, Event, Font, Pixels, Point, Rectangle, Size};
 
 const WINDOW: Size = Size::new(400.0, 300.0);
 
@@ -21,6 +22,15 @@ fn told(page: Element<'static, Pointed>, label: &str) -> Vec<Pointed> {
 }
 
 fn told_of(page: Element<'static, Pointed>, wanted: PointOut) -> Vec<Pointed> {
+    told_after(page, wanted, None)
+}
+
+/// What the app is told of `wanted`, and of a press at `press` once the ring is drawn.
+fn told_after(
+    page: Element<'static, Pointed>,
+    wanted: PointOut,
+    press: Option<Point>,
+) -> Vec<Pointed> {
     let renderer = iced::futures::executor::block_on(iced::Renderer::new(
         Font::DEFAULT,
         Pixels(16.0),
@@ -34,16 +44,24 @@ fn told_of(page: Element<'static, Pointed>, wanted: PointOut) -> Vec<Pointed> {
         .as_widget_mut()
         .layout(&mut tree, &renderer, &limits);
     let mut messages = Vec::new();
-    element.as_widget_mut().update(
-        &mut tree,
-        &Event::Window(window::Event::RedrawRequested(Instant::now())),
-        Layout::new(&node),
-        mouse::Cursor::Unavailable,
-        &renderer,
-        &mut clipboard::Null,
-        &mut Shell::new(&mut messages),
-        &Rectangle::with_size(WINDOW),
-    );
+    let redraw = Event::Window(window::Event::RedrawRequested(Instant::now()));
+    let button = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
+    let press = press.map(|at| (button, mouse::Cursor::Available(at)));
+    for (event, cursor) in [(redraw, mouse::Cursor::Unavailable)]
+        .into_iter()
+        .chain(press)
+    {
+        element.as_widget_mut().update(
+            &mut tree,
+            &event,
+            Layout::new(&node),
+            cursor,
+            &renderer,
+            &mut clipboard::Null,
+            &mut Shell::new(&mut messages),
+            &Rectangle::with_size(WINDOW),
+        );
+    }
     messages
 }
 
@@ -102,6 +120,40 @@ fn a_tool_is_looked_for_among_the_tools_alone() {
     let at = bounds(0.0, 40.0, 60.0, 40.0);
     assert_eq!(told_of(page.into(), tool()), [Pointed::Found(at)]);
     assert_eq!(told_of(button().into(), tool()), [Pointed::Missing]);
+}
+
+#[test]
+fn an_icon_is_found_by_the_name_of_its_container() {
+    let icon = || container(space().width(30).height(30));
+    let page = column![icon(), icon().id("Undo")];
+    let at = bounds(0.0, 30.0, 30.0, 30.0);
+    assert_eq!(found(page.into(), "Undo"), at);
+}
+
+#[test]
+fn the_ring_lies_on_the_way_to_a_control_the_page_does_not_show() {
+    let (drawer, name) = (Id::new("drawer"), Id::new("name"));
+    let wanted = || PointOut {
+        labels: vec!["History".to_owned()],
+        ring: true,
+        way: vec![drawer.clone(), name.clone()],
+        ..PointOut::default()
+    };
+    let stop = |id: &Id| container(space().width(50).height(40)).id(id.clone());
+    let at = |y| Pointed::Found(bounds(0.0, y, 50.0, 40.0));
+
+    // The last one there is the next to press, wherever it lies.
+    let page = column![stop(&name), stop(&drawer)];
+    assert_eq!(told_of(page.into(), wanted()), [at(0.0)]);
+    let history = button(text("History")).width(50).height(40);
+    let page = column![stop(&name), stop(&drawer), history];
+    assert_eq!(told_of(page.into(), wanted()), [at(80.0)]);
+    assert_eq!(told_of(space().into(), wanted()), [Pointed::Missing]);
+
+    // A press on it goes on to the next one, any other ends the ring.
+    let press = |y| told_after(stop(&drawer).into(), wanted(), Some(Point::new(10.0, y)));
+    assert_eq!(press(10.0), [at(0.0)]);
+    assert_eq!(press(200.0), [at(0.0), Pointed::Pressed]);
 }
 
 #[test]
