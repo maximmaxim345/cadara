@@ -482,13 +482,21 @@ impl Sketch {
         }
     }
 
+    /// Whether `id` is a curve of the sketch or the copy of a projected edge, which has no curve before the walk projects the edge.
+    fn has_curve(&self, id: Uuid) -> bool {
+        self.entity(id).is_some()
+            || self
+                .pattern_copy(id)
+                .is_some_and(|copy| self.awaits_projection(copy.source))
+    }
+
     /// Drops the texts whose curve is gone, copies left to their pattern, and says whether there were any.
     pub(super) fn drop_loose_texts(&mut self) -> bool {
         let loose: Vec<Uuid> = self
             .entities
             .iter()
             .filter(|(id, entity)| {
-                matches!(entity, SketchEntity::Text(text) if self.entity(text.on).is_none())
+                matches!(entity, SketchEntity::Text(text) if !self.has_curve(text.on))
                     && self.pattern_copy(*id).is_none()
             })
             .map(|(id, _)| *id)

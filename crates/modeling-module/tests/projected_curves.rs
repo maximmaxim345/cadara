@@ -18,6 +18,9 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::sketch_pattern::{copy_id, PatternKind, PatternRow, SketchPattern};
 use modeling_module::operation::sketch_spline::SplinePoint;
+use modeling_module::operation::sketch_text::{
+    SketchFont, SketchText, TextAlign, TextChange, TextPlace,
+};
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::oval::OvalPart;
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData};
@@ -616,6 +619,62 @@ fn an_offset_takes_a_projected_curve() {
         },
     };
     assert!(offset.can_copy(walked(&build(&pd)), id(50)));
+}
+
+#[test]
+fn a_text_stands_on_the_offset_copy_of_a_projected_curve() {
+    let text = id(60);
+    let mut pd = wavy_body(&WAVE);
+    project(&mut pd, 50, is_curved);
+    for change_to in [
+        SketchChange::SetPattern {
+            id: id(PATTERN),
+            pattern: SketchPattern {
+                sources: vec![id(50)],
+                kind: PatternKind::Offset {
+                    distance: 1.0,
+                    right: Vec::new(),
+                },
+            },
+        },
+        SketchChange::AddEntity {
+            id: text,
+            entity: SketchEntity::Text(Box::new(SketchText {
+                on: copy_id(id(PATTERN), id(50), 1),
+                content: "OK".to_owned(),
+                font: SketchFont::default(),
+                height: 3.0,
+                align: TextAlign::Center,
+                stands: TextPlace::OnLine,
+                mirrored: false,
+                turned: false,
+            })),
+        },
+        // A later change to the sketch leaves the text.
+        SketchChange::SetText {
+            entity: text,
+            change: TextChange::Height(4.0),
+        },
+    ] {
+        change(&mut pd, SKETCH, change_to);
+    }
+    let built = build(&pd);
+    let copy = chain(walked(&built), copy_id(id(PATTERN), id(50), 1));
+    let placed = walked(&built)
+        .placed_text(text, &NoProject)
+        .expect("the letters stand");
+    assert_eq!(placed.letters.len(), 2);
+    let near = |p: &Point2D| copy.nearest(*p).1 < 4.5;
+    assert!(placed.corners.iter().all(near), "{:?}", placed.corners);
+
+    for gone in [
+        SketchChange::DeletePattern { id: id(PATTERN) },
+        SketchChange::DeleteEntity { id: id(50) },
+    ] {
+        let mut pd = pd.clone();
+        change(&mut pd, SKETCH, gone);
+        assert!(walked(&build(&pd)).text(text).is_none());
+    }
 }
 
 #[test]
