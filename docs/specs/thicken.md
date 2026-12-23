@@ -21,7 +21,10 @@ dialogs (`steps.md`), handles (`ux-core.md`).
 3. Outside grows out of the body, Inside into it. On the wall of a hole,
    Outside makes the hole smaller. The Side stays when a thickness is typed.
 4. A new step starts Outside with Add and about a twentieth of the body's
-   smallest side, later ones with the thickness and side accepted last.
+   smallest side. When the first picked faces curve around a center on that
+   side, like the wall of a hole, it starts with at most half the radius of
+   their tightest bend. Later steps start with the thickness and side accepted
+   last, also when a face curves tighter.
 5. An arrow stands on the largest picked face and points to the Side. Dragging
    it sets the thickness. It stays when the step fails, so the user can drag
    back.

@@ -28,7 +28,7 @@ use modeling_module::session_data::{DraftOrigin, SessionChange};
 use modeling_module::step_error::WalkError;
 use modeling_module::tool::extrude;
 use modeling_module::topo::name::{
-    Fingerprint, GeometryKey, NameTag, RegionKey, SubshapeKind, TopoName, TopoRef,
+    Fingerprint, NameTag, RegionKey, SubshapeKind, TopoName, TopoRef,
 };
 use modeling_workspace::viewport::axis_pick::AxisCandidate;
 use modeling_workspace::viewport::outbox::ViewRequest;
@@ -1992,16 +1992,14 @@ fn curve_center(steps: &[Step], sketch: Uuid, curve: Uuid) -> Option<Uuid> {
     }
 }
 
-/// The smallest radius of the round ones of `faces`.
-fn smallest_radius(faces: &[TopoRef]) -> Option<f64> {
-    faces
-        .iter()
-        .filter_map(|face| match face.fingerprint.geometry {
-            GeometryKey::Cylinder { radius, .. } | GeometryKey::Sphere { radius } => Some(radius),
-            GeometryKey::Torus { minor, .. } => Some(minor),
-            _ => None,
+/// `distance` along the normals of `faces`, cut to half the radius of their tightest bend on that side,
+/// where a hole smaller than the distance would close.
+fn within_bends(built: &BuiltModel, faces: &[TopoRef], distance: f64) -> f64 {
+    built
+        .tightest_radius(faces, distance > 0.0)
+        .map_or(distance, |radius| {
+            distance.abs().min(radius / 2.0).copysign(distance)
         })
-        .reduce(f64::min)
 }
 
 /// The faces a Delete face or Offset face step holds, none for other steps.
@@ -3049,10 +3047,10 @@ impl PartWorkspace {
                 extrude::size_to_profiles(e, sketch.as_ref());
             }
             ModelingOperation::OffsetFace(o) => {
-                // A hole smaller than the offset would close.
-                if let Some(radius) = smallest_radius(&o.faces) {
-                    o.offset = o.offset.min(radius / 2.0);
-                }
+                o.offset = within_bends(&Self::model_in_view(cx), &o.faces, o.offset);
+            }
+            ModelingOperation::Thicken(t) if cx.shared.last_sizes.thicken.is_none() => {
+                t.thickness = within_bends(&Self::model_in_view(cx), &t.faces, t.thickness);
             }
             ModelingOperation::Fillet(f) if cx.shared.last_sizes.fillet.is_none() => {
                 if let FilletTarget::Edges(edges) = &f.target {

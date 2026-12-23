@@ -261,7 +261,7 @@ fn keeps_away(faces: &Shape, offset: &Shape, thickness: f64) -> bool {
 }
 
 /// Whether `face` is a cone reaching its tip, which the kernel offsets into a solid of endless size.
-fn ends_in_point(face: &Face) -> bool {
+pub fn ends_in_point(face: &Face) -> bool {
     matches!(face.surface_type(), Some(SurfaceType::Cone { .. }))
         && face
             .edges()

@@ -49,6 +49,7 @@ mod thicken;
 pub use cache::{WalkCache, Walking};
 pub use references::{axis_line, face_frame};
 pub use sketch::{project_edge, project_vertex};
+pub use thicken::ends_in_point;
 
 impl PersistentData {
     #[must_use]

@@ -128,3 +128,89 @@ fn a_thickness_past_the_radius_names_the_radius() {
         "{dump:?}"
     );
 }
+
+const IN_HOLE: [f64; 3] = [47.17, 52.83, 98.0];
+const ON_PIN: [f64; 3] = [52.83, 47.17, 105.0];
+const FRONT: [f64; 3] = [50.0, 0.0, 50.0];
+
+/// A cube of 100 mm with a round hole through it or a pin 10 mm above it, both of radius 4.
+fn cube_with_circle(depth: &str, mode: &str) -> WorkspaceHarness {
+    let mut part = WorkspaceHarness::part();
+    for (tool, from, to, depth, mode) in [
+        ("rect", 0.0, (100.0, 100.0), "100", "add"),
+        ("circle", 50.0, (54.0, 50.0), depth, mode),
+    ] {
+        part.msg("add:sketch");
+        part.msg("plane:xy");
+        part.msg(&format!("tool:{tool}"));
+        part.click_sketch(from, from);
+        part.click_sketch(to.0, to.1);
+        part.msg("finish");
+        part.msg("add:extrude");
+        part.msg(&format!("value:{depth}"));
+        part.msg(&format!("emode:{mode}"));
+        part.msg("accept");
+    }
+    part.msg("view:iso");
+    part.msg("fit");
+    part
+}
+
+fn assert_starts_at(part: &WorkspaceHarness, thickness: f64) {
+    let thicken = draft(part);
+    assert_eq!(thicken.faces.len(), 1);
+    assert!((thicken.thickness - thickness).abs() < 1e-3, "{thicken:?}");
+}
+
+#[test]
+fn a_new_thickness_stays_smaller_than_the_radius_of_the_first_picked_hole() {
+    let mut part = cube_with_circle("100", "subtract");
+    part.msg("add:thicken");
+    part.click_world(IN_HOLE);
+    assert_starts_at(&part, 2.0);
+    let dump = part.dump();
+    assert!(
+        dump.iter().all(|line| !line.contains("error: ")),
+        "{dump:?}"
+    );
+}
+
+#[test]
+fn a_new_thickness_stays_smaller_than_the_radius_of_a_selected_hole() {
+    let mut part = cube_with_circle("100", "subtract");
+    part.click_world(IN_HOLE);
+    part.msg("add:thicken");
+    assert_starts_at(&part, 2.0);
+}
+
+#[test]
+fn a_new_thickness_away_from_the_center_of_the_bend_is_not_cut() {
+    let mut part = cube_with_circle("110", "add");
+    part.msg("add:thicken");
+    part.click_world(ON_PIN);
+    assert_starts_at(&part, 5.0);
+
+    let mut part = cube_with_circle("100", "subtract");
+    part.msg("add:thicken");
+    part.msg("side:inside");
+    part.click_world(IN_HOLE);
+    assert_starts_at(&part, -5.0);
+
+    let mut part = cube_with_circle("110", "add");
+    part.msg("add:thicken");
+    part.msg("side:inside");
+    part.click_world(ON_PIN);
+    assert_starts_at(&part, -2.0);
+}
+
+#[test]
+fn the_thickness_accepted_last_is_kept_in_a_smaller_hole() {
+    let mut part = cube_with_circle("100", "subtract");
+    part.msg("add:thicken");
+    part.click_world(FRONT);
+    part.msg("value:3");
+    part.msg("accept");
+    part.msg("add:thicken");
+    part.click_world(IN_HOLE);
+    assert_starts_at(&part, 3.0);
+}
