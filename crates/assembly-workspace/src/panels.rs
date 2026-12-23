@@ -225,6 +225,19 @@ impl AssemblyWorkspace {
             .into()
     }
 
+    /// Which parts the imports of this assembly left out, since they lie in files of their own.
+    fn missing_note(cx: &ViewCx<'_>) -> Option<String> {
+        let files: Vec<String> = Self::assembly(cx)
+            .files()
+            .iter()
+            .flat_map(|file| file.missing_files.iter().cloned())
+            .collect();
+        (!files.is_empty()).then(|| {
+            let files = workspace_kit::documents::and_list(&files);
+            format!("Left out, since they lie in other files: {files}")
+        })
+    }
+
     pub(crate) fn parts_panel<'a>(&'a self, cx: &ViewCx<'a>) -> iced::Element<'a, Message> {
         use iced::widget::{column, container, scrollable, text};
         let hidden = &Self::session(cx).hidden;
@@ -290,6 +303,17 @@ impl AssemblyWorkspace {
                     text("Insert a second part to join them")
                         .size(icara::theme::TEXT_SMALL)
                         .color(icara::theme::DISABLED_INK),
+                )
+                .padding([2, 6]),
+            );
+        }
+        if let Some(note) = Self::missing_note(cx) {
+            rows = rows.push(
+                container(
+                    text(note)
+                        .size(icara::theme::TEXT_SMALL)
+                        .color(icara::theme::DIMMED_INK)
+                        .wrapping(text::Wrapping::WordOrGlyph),
                 )
                 .padding([2, 6]),
             );
