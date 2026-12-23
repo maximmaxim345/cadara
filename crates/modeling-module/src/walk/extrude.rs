@@ -123,17 +123,23 @@ impl WalkState<'_> {
     fn apply_face_extrude(&mut self, step: Uuid, e: &Extrude) {
         let mut profiles: Vec<FaceProfile> = Vec::new();
         for reference in &e.faces {
-            let Some(profile) = self.face_profile(reference, FaceNormal::new(e.faces_oriented))
-            else {
+            let normal = FaceNormal::new(e.faces_oriented);
+            let pieces = self.names.resolve_all(reference).into_iter();
+            let found: Option<Vec<FaceProfile>> = pieces
+                .map(|piece| self.face_profile(piece, reference, normal))
+                .collect();
+            let Some(found) = found.filter(|found| !found.is_empty()) else {
                 self.fail(step, ProfileError::MissingFace);
                 continue;
             };
-            let sub = Shape::from_face(&profile.face);
-            if profiles
-                .iter()
-                .all(|p| !Shape::from_face(&p.face).is_same(&sub))
-            {
-                profiles.push(profile);
+            for profile in found {
+                let sub = Shape::from_face(&profile.face);
+                if profiles
+                    .iter()
+                    .all(|p| !Shape::from_face(&p.face).is_same(&sub))
+                {
+                    profiles.push(profile);
+                }
             }
         }
         let mut parts: Vec<(Shape, NameRegistry)> = Vec::new();
@@ -177,15 +183,19 @@ impl WalkState<'_> {
         );
     }
 
-    /// Resolves a planar body face, framed along its `normal`, and names its edges and vertices
-    /// by their neighbor faces.
-    fn face_profile(&self, reference: &TopoRef, normal: FaceNormal) -> Option<FaceProfile> {
-        let single = self.names.resolve_single(reference)?;
+    /// The planar body face `piece` of `reference`, framed along its `normal`, with its edges and
+    /// vertices named by their neighbor faces.
+    fn face_profile(
+        &self,
+        piece: &Shape,
+        reference: &TopoRef,
+        normal: FaceNormal,
+    ) -> Option<FaceProfile> {
         // The body's own copy carries the orientation the outward normal needs.
         let faces: Vec<Face> = self.body.faces().collect();
         let face = faces
             .iter()
-            .find(|f| Shape::from_face(f).is_same(single))?
+            .find(|f| Shape::from_face(f).is_same(piece))?
             .clone();
         let normal = normal.of(&face)?;
         let centroid = face.centroid()?;
