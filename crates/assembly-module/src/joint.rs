@@ -9,9 +9,6 @@ use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
 use uuid::Uuid;
 
-/// How much wider than its hole, relative to the hole's radius, a boss may be and still seat.
-pub const FIT_TOLERANCE: f64 = 1e-6;
-
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum JointKind {
     #[default]
@@ -242,15 +239,9 @@ impl Joint {
             let source = &occurrences.iter().find(|o| o.id == snap.instance)?.source;
             open_cylinder_end(&source.names, &source.shape, &snap.at, snap.face_normal())
         };
-        let (Some(a), Some(b)) = (end(first), end(second)) else {
-            return false;
-        };
-        let (boss, hole) = match (a.boss, b.boss) {
-            (true, false) => (a, b),
-            (false, true) => (b, a),
-            _ => return false,
-        };
-        boss.radius <= hole.radius * (1.0 + FIT_TOLERANCE)
+        end(first)
+            .zip(end(second))
+            .is_some_and(|(first, second)| first.seats(second))
     }
 
     /// The changes a drag to `angle_deg` and to `offset` mm along the joint axis makes, none for values it keeps.

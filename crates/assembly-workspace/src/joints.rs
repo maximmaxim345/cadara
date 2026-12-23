@@ -8,7 +8,6 @@ use workspace::Read;
 use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, Snap};
 use assembly_module::session::{DraftItem, SessionChange};
 use assembly_module::tool::joint::SnapRefusal;
-use model_mesh::snap::SnapKind;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::snap::SnapGeometry;
 use modeling_module::topo::name::TopoRef;
@@ -18,31 +17,6 @@ use occara::shape::Shape;
 use uuid::Uuid;
 
 pub use assembly_module::tool::joint::SnapField;
-
-/// Where on its part a snap sits, as its chip names it.
-pub const fn at_label(at: &SnapGeometry) -> &'static str {
-    match at {
-        SnapGeometry::FaceCenter(_) => "face center",
-        SnapGeometry::CircleCenter(_) => "circle center",
-        SnapGeometry::EdgeMidpoint(_) => "edge midpoint",
-        SnapGeometry::CylinderAxis(_) => "cylinder axis",
-        SnapGeometry::CylinderEnd { .. } => "cylinder end",
-        SnapGeometry::Vertex { .. } => "corner",
-        SnapGeometry::Origin { .. } => "origin",
-    }
-}
-
-/// What a snap candidate is, as its label in the view names it.
-pub const fn kind_label(kind: SnapKind) -> &'static str {
-    match kind {
-        SnapKind::FaceCenter => "Face center",
-        SnapKind::CircleCenter => "Circle center",
-        SnapKind::CylinderAxis => "Cylinder axis",
-        SnapKind::CylinderEnd => "Cylinder end",
-        SnapKind::EdgeMidpoint => "Edge midpoint",
-        SnapKind::EdgeEnd(_) => "Corner",
-    }
-}
 
 /// The edge an edge or vertex snap runs along.
 const fn snap_edge(snap: &Snap) -> Option<&TopoRef> {
@@ -361,7 +335,7 @@ impl AssemblyWorkspace {
         field: SnapField,
     ) -> Option<String> {
         let snap = field.snap(joint)?;
-        let at = at_label(&snap.at);
+        let at = snap.at.label();
         let name = Self::instance_name(cx, snap.instance);
         let moves = self.moved_by(cx, joint.id) == Some(snap.instance)
             && field.other().snap(joint).is_some();
@@ -414,11 +388,7 @@ impl AssemblyWorkspace {
             .into_iter()
             .any(|snap| matches!(snap.at, SnapGeometry::CylinderEnd { .. }));
         let seated = self.built(cx)?.seated.contains(&joint.id);
-        ends.then_some(if seated {
-            "Seated in the hole"
-        } else {
-            "Not seated in a hole"
-        })
+        ends.then_some(modeling_module::snap::seat_note(seated))
     }
 
     /// Which pick or fix the joint draft still needs, `None` when it can be accepted.

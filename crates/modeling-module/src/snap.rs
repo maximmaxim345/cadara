@@ -29,6 +29,20 @@ pub enum SnapGeometry {
 }
 
 impl SnapGeometry {
+    /// Where on its part the snap sits, as pick fields name it.
+    #[must_use]
+    pub const fn label(&self) -> &'static str {
+        match self {
+            Self::FaceCenter(_) => "face center",
+            Self::CircleCenter(_) => "circle center",
+            Self::EdgeMidpoint(_) => "edge midpoint",
+            Self::CylinderAxis(_) => "cylinder axis",
+            Self::CylinderEnd { .. } => "cylinder end",
+            Self::Vertex { .. } => "corner",
+            Self::Origin { .. } => "origin",
+        }
+    }
+
     /// The subshapes the snap names on its part.
     #[must_use]
     pub fn references(&self) -> Vec<&TopoRef> {
@@ -194,12 +208,39 @@ fn rim_end(
     })
 }
 
+/// How much wider than its hole, relative to the hole's radius, a boss may be and still seat.
+pub const FIT_TOLERANCE: f64 = 1e-6;
+
 /// An open end of a cylinder a cylinder end snap sits on, see [`open_cylinder_end`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct OpenEnd {
     /// The material lies inside the cylinder, a pin rather than a hole.
     pub boss: bool,
     pub radius: f64,
+}
+
+impl OpenEnd {
+    /// Whether one of the two ends is a boss and the other a hole at least as wide, so the boss
+    /// seats in the hole. Saved joints and saved Aligns both land by this rule.
+    #[must_use]
+    pub fn seats(self, other: Self) -> bool {
+        let (boss, hole) = match (self.boss, other.boss) {
+            (true, false) => (self, other),
+            (false, true) => (other, self),
+            _ => return false,
+        };
+        boss.radius <= hole.radius * (1.0 + FIT_TOLERANCE)
+    }
+}
+
+/// What a dialog says beside Flip about two picks with a cylinder end among them.
+#[must_use]
+pub const fn seat_note(seated: bool) -> &'static str {
+    if seated {
+        "Seated in the hole"
+    } else {
+        "Not seated in a hole"
+    }
 }
 
 /// The open end a cylinder end snap `at` sits on, `None` for other snaps, a closed end or one
