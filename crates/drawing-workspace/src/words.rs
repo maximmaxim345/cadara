@@ -34,7 +34,12 @@ impl<Message> canvas::Program<Message> for Words {
         let zoom = self.0.looking().zoom;
         #[expect(clippy::cast_possible_truncation, reason = "pixels")]
         let [above, below] = font::reach().map(|reach| reach as f32);
-        for text in &self.0.sheet.texts {
+        let sheet = &self.0.sheet;
+        let labels = sheet.views.iter().filter_map(|view| {
+            let label = view.label.clone()?;
+            Some(label.moved(self.0.place_of(view)))
+        });
+        for text in sheet.texts.iter().cloned().chain(labels) {
             #[expect(clippy::cast_possible_truncation, reason = "pixels")]
             let size = (font::size(text.height) * zoom) as f32;
             let start = self.0.on_screen(text.at);

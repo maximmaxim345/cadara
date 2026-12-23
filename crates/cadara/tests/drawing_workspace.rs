@@ -1012,6 +1012,30 @@ fn a_view_can_have_its_own_scale_which_its_sides_take() {
 }
 
 #[test]
+fn a_view_with_its_own_scale_says_so_on_the_sheet_and_in_the_file() {
+    let _serial = serial();
+    let mut shell = with_side();
+    let labelled = |shell: &ShellHarness, name: &str| line(shell, name).contains("label=1:2 ");
+    let dxf = Written::new("dxf");
+    dxf.export(&mut shell);
+    assert!(!dxf.read().contains("\n1:2\n"));
+    shell.workspace_msg("editview:0");
+    shell.workspace_msg("scale:1:2");
+    shell.settle();
+    assert!(labelled(&shell, "Front"), "previewed");
+    shell.workspace_msg("accept");
+    assert!(labelled(&shell, "Front") && labelled(&shell, "Right"));
+    dxf.export(&mut shell);
+    assert_eq!(dxf.read().matches("\n1:2\n").count(), 2);
+
+    // The scale of the sheet needs no label.
+    shell.workspace_msg("editsheet");
+    shell.workspace_msg("scale:1:2");
+    shell.workspace_msg("accept");
+    assert!(!labelled(&shell, "Front") && !labelled(&shell, "Right"));
+}
+
+#[test]
 fn hidden_lines_add_the_holes_and_keep_the_view_in_place() {
     let _serial = serial();
     let mut shell = with_side();

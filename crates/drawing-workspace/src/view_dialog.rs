@@ -717,7 +717,7 @@ impl DrawingWorkspace {
             if view.rail.is_some_and(|rail| along.contains(&rail.of)) {
                 along.push(view.id);
             }
-            let over = over(sheet, &Area::around(view.at, view.size))?;
+            let over = over(sheet, &view.area())?;
             (of.is_none() || along.contains(&view.id)).then_some((view.id, over))
         })?;
         let name = if of == Some(id) {

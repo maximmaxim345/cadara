@@ -13,7 +13,7 @@ use drawing_module::{
     Drawing, DrawingModule, DrawingTransaction, Scale, Shows, TitleField, View, ViewChange,
 };
 use iced::keyboard::{key::Named, Key, Modifiers};
-use model_io::sheet::Frame;
+use model_io::sheet::{scale_below, Frame};
 use project::{ChangeBuilder, DataId, ProjectView};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -233,6 +233,7 @@ impl DrawingWorkspace {
                 at,
                 size,
                 rail,
+                label: (drawn.picture.as_ref()).and_then(|_| scale_below(scale, sheet.scale, size)),
                 picture: Shown(drawn.picture),
                 failed: drawn.trouble.is_some(),
             });

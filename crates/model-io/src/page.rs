@@ -86,6 +86,13 @@ impl Text {
         }
     }
 
+    /// As far from `at` as it was from the origin.
+    #[must_use]
+    pub fn moved(mut self, at: [f64; 2]) -> Self {
+        self.at = [0, 1].map(|axis| self.at[axis] + at[axis]);
+        self
+    }
+
     #[must_use]
     pub fn words(&self) -> &str {
         &self.words

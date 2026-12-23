@@ -9,7 +9,7 @@ use drawing_module::{Drawing, Scale, Sheet, Shows, View};
 use iced::widget::column;
 use model_io::dxf::NotFinite;
 use model_io::page::{self, TextAs};
-use model_io::sheet::Frame;
+use model_io::sheet::{scale_below, Frame};
 use model_io::view::ViewDrawing;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -386,12 +386,19 @@ fn page_of(
     size_of: impl Fn(&View) -> [f64; 2],
 ) -> page::Page {
     let mut page = Frame::of(drawing, sheet, document).page();
-    for (id, at) in drawing.places(sheet.id, size_of) {
+    for (id, at) in drawing.places(sheet.id, &size_of) {
         let Some((view, lines)) = views.iter().find(|(view, _)| view.id == id) else {
             continue;
         };
-        let factor = drawing.scale_of(id).unwrap_or(sheet.scale).factor();
-        (page.lines).extend(model_io::sheet::view(lines, factor, at, view.hidden));
+        let scale = drawing.scale_of(id).unwrap_or(sheet.scale);
+        (page.lines).extend(model_io::sheet::view(
+            lines,
+            scale.factor(),
+            at,
+            view.hidden,
+        ));
+        let below = scale_below(scale, sheet.scale, size_of(view));
+        page.texts.extend(below.map(|text| text.moved(at)));
     }
     page
 }

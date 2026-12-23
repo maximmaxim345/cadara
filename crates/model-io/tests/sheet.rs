@@ -464,3 +464,16 @@ fn a_text_of_a_million_letters_is_cut_like_any_other() {
     }
     assert_eq!(cut.iter().filter(|t| t.words().ends_with('…')).count(), 2);
 }
+
+#[test]
+fn only_a_view_with_another_scale_says_it_below() {
+    let scale = |paper, model| Scale::new(paper, model).unwrap();
+    let below = |own| sheet::scale_below(own, scale(1, 2), [60.0, 40.0]);
+    assert_eq!(below(scale(1, 2)), None);
+    assert_eq!(below(scale(2, 4)), None, "the same in other numbers");
+    let text = below(scale(1, 5)).unwrap();
+    assert_eq!(text.words(), "1:5");
+    let width = font::width("1:5", text.height);
+    assert!((text.at[0] + width / 2.0).abs() < 1e-9, "in the middle");
+    assert!(text.at[1] + text.height < -20.0, "clear of the view");
+}

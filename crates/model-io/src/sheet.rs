@@ -17,6 +17,8 @@ const INSET: f64 = 1.5;
 const CAPTION: f64 = 1.8;
 const VALUE: f64 = 2.5;
 const TITLES: [f64; 2] = [5.0, 3.5];
+/// Millimeters between a view and its scale below it.
+const SCALE_GAP: f64 = 2.5;
 /// Millimeters between the lines of a title in two.
 const LEADING: f64 = 5.5;
 /// The smallest text that prints well.
@@ -131,6 +133,23 @@ pub fn view(
         };
         Some(Line { pen, curve })
     })
+}
+
+/// The scale `own` of a view of `size` whose middle is the origin, written below it as ISO 5455 has
+/// it. `None` for the scale in the title block of its `sheet`.
+#[must_use]
+pub fn scale_below(own: Scale, sheet: Scale, size: [f64; 2]) -> Option<Text> {
+    let across =
+        |paper: Scale, model: Scale| u64::from(paper.paper.get()) * u64::from(model.model.get());
+    if across(own, sheet) == across(sheet, own) {
+        return None;
+    }
+    let name = scale_name(own);
+    let at = [
+        font::width(&name, VALUE) / -2.0,
+        -size[1] / 2.0 - SCALE_GAP - VALUE,
+    ];
+    Some(Text::new(at, VALUE, &name))
 }
 
 /// What the border and the title block of a sheet are drawn from.

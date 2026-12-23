@@ -144,8 +144,12 @@ impl SheetPrimitive {
                 None
             };
             if let Some((width, ink)) = frame {
-                let half = single(view.size).map(|side| side / 2.0 + FRAME_GAP / zoom);
-                let frame = Stroke::outline(half.map(|h| -h), half, width, color(ink));
+                let area = view.area();
+                let [low, high] =
+                    [(area.low, -FRAME_GAP), (area.high, FRAME_GAP)].map(|(at, gap)| {
+                        single([at[0] - view.at[0], at[1] - view.at[1]]).map(|at| at + gap / zoom)
+                    });
+                let frame = Stroke::outline(low, high, width, color(ink));
                 layers.push((origin, Strokes::Made(frame.to_vec())));
             }
         }

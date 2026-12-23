@@ -66,8 +66,22 @@ pub struct PlacedView {
     /// What holds a side view in line with the view it belongs to.
     pub rail: Option<Rail>,
     pub picture: Shown,
+    /// Its scale when the title block names another, placed from its middle.
+    pub label: Option<Text>,
     /// Something in what it shows failed, or keeps it from showing its lines.
     pub failed: bool,
+}
+
+impl PlacedView {
+    /// What it takes of the sheet, its label too.
+    #[must_use]
+    pub fn area(&self) -> Area {
+        let mut area = Area::around(self.at, self.size);
+        if let Some(label) = &self.label {
+            area.low[1] = self.at[1] + label.at[1];
+        }
+        area
+    }
 }
 
 /// The picture of a view, equal only to itself.
@@ -230,11 +244,9 @@ impl SheetState {
 
     /// The topmost view at `at` of the view.
     fn hit(&self, at: Point) -> Option<Uuid> {
-        let place = self.under(at);
+        let under = Area::around(self.under(at), [0.0; 2]);
         let reach = REACH / self.looking().zoom;
-        let covers = |view: &&PlacedView| {
-            (0..2).all(|axis| (place[axis] - view.at[axis]).abs() <= view.size[axis] / 2.0 + reach)
-        };
+        let covers = |view: &&PlacedView| view.area().grown(reach).holds(&under);
         self.sheet.views.iter().rev().find(covers).map(|v| v.id)
     }
 

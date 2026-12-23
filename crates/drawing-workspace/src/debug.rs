@@ -150,7 +150,7 @@ impl DrawingWorkspace {
             let middle = state.on_screen(view.at);
             let lines = view.picture.0.as_ref();
             out.push(format!(
-                "view {} scale={} at=({:.2}, {:.2}) size=({:.2}, {:.2}) strokes={} screen=({:.1}, {:.1}){}{}{}",
+                "view {} scale={} at=({:.2}, {:.2}) size=({:.2}, {:.2}) strokes={} screen=({:.1}, {:.1}){}{}{}{}",
                 (saved.view(view.id)).map_or("draft", |(_, view)| view_name(saved, view)),
                 drawing.scale_of(view.id).map_or_else(|| "sheet".into(), scale_name),
                 view.at[0],
@@ -160,6 +160,8 @@ impl DrawingWorkspace {
                 lines.map_or(0, |picture| picture.strokes.len()),
                 middle.x,
                 middle.y,
+                (view.label.as_ref())
+                    .map_or_else(String::new, |label| format!(" label={}", label.words())),
                 of.map_or_else(String::new, |of| format!(" side of {of}")),
                 if state.selected == Some(view.id) { " selected" } else { "" },
                 self.status(view.id)
