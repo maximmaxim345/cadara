@@ -968,7 +968,8 @@ candidate with its pick's kind, the kind of what lights up, its distance from
 the cursor in px and its frame, the manipulator, the part drag (how many parts
 drag, for a part on a loop the joint that places it with its angle and
 offset, the dragged instance, the angle and offset it sets, its shift and the
-joint handle it grabbed, and the label beside the cursor), the selected part's joint handles, the hovered one
+joint handle it grabbed, and the label beside the cursor, whose left, top, right and
+bottom in the window `debug dump drag label:` gives next to the lock mark's), the selected part's joint handles, the hovered one
 and the lock mark with what holds the part, the animation (what plays,
 whether it plays the dialog's joint, and each played joint with the angle
 and offset it shows), the open draft and pick field, the Insert picker's

@@ -402,6 +402,11 @@ turns, the group's other parts drag the group.
   on its circle about the axis, its line along the axis, its cylinder, or
   the view plane through it. When the grabbed point sits on the axis, the
   cursor's angle about the axis on screen turns it.
+- A finger that presses next to the axis of a turning part turns it only once
+  it is 16 px away (`ux-core.md` 1.4), so a small part starts the way the
+  finger goes. In a loop or with a motion link this holds for a part whose
+  joint only turns and whose axis stands still, and the part then follows the
+  finger as if it reached that far.
 - Chains: parts fixed to each other by Rigid joints drag as one, and only
   the joint next to them on the way to ground (in a group with no
   grounded part, to its root) changes. Parts jointed onto them follow,
@@ -464,6 +469,11 @@ turns, the group's other parts drag the group.
   free drag shows "Moved 24.5 mm". In a loop both are those of the joint
   that places the dragged part. Hovering a part that can be dragged
   outlines it as today.
+- The label sits below and right of the cursor, on its left side where the
+  view ends, and inside the view. It moves out of the way of the lock mark,
+  which shows while a part inside a grounded flexible instance is dragged
+  (`AssemblyWorkspace::part_drag_label_at`). The mark keeps its place on
+  the held part.
 - Esc during the drag, or a second finger, puts the part back and stores
   nothing. The second finger then pans and orbits as usual. Undo, or a
   dialog, field, menu or analysis opening during the drag, or a change

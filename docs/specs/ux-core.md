@@ -196,6 +196,14 @@ along both axes at once, which a shifted or tilted wheel never sends.
   (`ToolState::pending`).
 - A finger down grabs a handle within 22 px, and a tap on a handle clicks
   what lies under it.
+- A finger that presses within 16 px of the axis of what it turns (a jointed
+  or linked part, a turn knob, an angle or count handle, a ring of the
+  manipulator) turns nothing until it has left that circle, and the turn
+  counts from there (`viewport/turn_start.rs`). Its first pixels can lead
+  across the axis of something small and to its other side, which turned it
+  the wrong way round. A joint that also slides slides at once. A joint axis
+  seen from the side has no such circle, there the turn follows the front of
+  the part. A mouse turns from its first move.
 - Floating panels take finger presses like mouse presses (`icara::shield`).
 
 ### 1.5 Pen
