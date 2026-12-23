@@ -1,7 +1,8 @@
 //! Flexible instances: a placed assembly whose joints stand elsewhere than in its own document.
 
-use crate::assembly::{Assembly, Instance, InstanceChange};
-use crate::joint::Joint;
+use crate::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
+use crate::build::BuiltAssembly;
+use crate::joint::{Joint, JointChange, Snap};
 use crate::number::{Number, Numbered};
 use modeling_module::expression::ParameterOverrides;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -215,6 +216,36 @@ impl Joint {
 }
 
 impl Assembly {
+    /// The changes making the instance `id` `flexible`, or rigid without its positions, that leave
+    /// what joints hold on its parts as it lies against them. `built` is a build of this assembly.
+    #[must_use]
+    pub fn switched(
+        &self,
+        id: Uuid,
+        flexible: bool,
+        built: &BuiltAssembly,
+    ) -> Vec<AssemblyTransaction> {
+        let part = built.model.occurrences.iter().find(|o| o.id == id);
+        let snaps = part.into_iter().flat_map(|part| {
+            (self.joints().iter()).flat_map(move |joint| {
+                let switched = |snap: &Option<Box<Snap>>| {
+                    let snap = snap.as_deref().filter(|snap| snap.instance == id)?;
+                    Some(Some(Box::new(snap.switched(part, flexible)?)))
+                };
+                let first = switched(&joint.first).map(JointChange::SetFirst);
+                let second = switched(&joint.second).map(JointChange::SetSecond);
+                (first.into_iter().chain(second)).map(|change| AssemblyTransaction::EditJoint {
+                    id: joint.id,
+                    change,
+                })
+            })
+        });
+        let change = InstanceChange::SetFlexible(flexible);
+        std::iter::once(AssemblyTransaction::EditInstance { id, change })
+            .chain(snaps)
+            .collect()
+    }
+
     /// The assembly as an instance with `flexible` places it: its joints at those values, held
     /// within their limits, in place of their own and of their expressions. A value of a joint
     /// farther down goes to the instance leading there, unless that one is rigid.

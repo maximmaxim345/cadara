@@ -432,7 +432,7 @@ impl AssemblyWorkspace {
                         |reason| menu_item("Parameters", None).detail(reason),
                     ),
                 ];
-                items.extend(Self::position_items(cx, id));
+                items.extend(self.position_items(cx, id));
                 items.extend([
                     menu_item(
                         if grounded { "Unground" } else { "Ground" },
@@ -604,7 +604,7 @@ impl AssemblyWorkspace {
             RowMessage::EditInPlace(id) if editable => Self::edit_in_place(cx, id),
             RowMessage::Move(id) if editable => self.move_instance(cx, id),
             RowMessage::Parameters(id) if editable => self.edit_parameters(cx, id),
-            RowMessage::ToggleFlexible(id) if editable => Self::toggle_flexible(cx, id),
+            RowMessage::ToggleFlexible(id) if editable => self.toggle_flexible(cx, id),
             RowMessage::Positions(id) if editable => self.edit_positions(cx, id),
             RowMessage::ToggleGround(id) if editable => self.toggle_ground(cx, id),
             RowMessage::ToggleHidden(id) => Self::toggle_hidden(cx, id),

@@ -624,8 +624,8 @@ impl BuildState {
             Ok(source) => {
                 let mut document = None;
                 if instance.flexible.is_some() {
-                    document = (sources.built(instance.source, PlacedWith::NOTHING).ok())
-                        .filter(|document| !Arc::ptr_eq(document, &source));
+                    let as_document = sources.built(instance.source, PlacedWith::NOTHING);
+                    document = Some(as_document.unwrap_or_else(|_| Arc::clone(&source)));
                     if let Some(inner) = sources.assembly(instance.source, instance.placed_with()) {
                         self.position_failures
                             .extend(position_failures(instance, &inner, sources));
@@ -674,7 +674,7 @@ impl BuildState {
         let occurrence = self
             .occurrence(snap.instance)
             .ok_or(JointError::MissingPart)?;
-        Ok(occurrence.frame_at(&snap.at, snap.on.as_ref(), snap.face_normal())?)
+        Ok(snap.frame_on(occurrence)?)
     }
 
     /// Whether a reference of `snap` resolves by its fingerprint to another subshape than its

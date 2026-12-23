@@ -64,6 +64,20 @@ impl SnapGeometry {
             Self::Origin { .. } => vec![],
         }
     }
+
+    /// `own`, the snap's frame in the frame of the part it lies on, with what [`frame_at`] reads from
+    /// the axes of the assembly placing that part read from the part's own.
+    pub(crate) fn frame_on_part(&self, own: Isometry3<f64>) -> Isometry3<f64> {
+        let origin = Point3::from(own.translation.vector);
+        let z = own.rotation * Vector3::z();
+        match self {
+            Self::FaceCenter(_) | Self::CircleCenter(_) | Self::CylinderEnd { .. } => {
+                frame(origin, z)
+            }
+            Self::CylinderAxis(_) => frame(origin, upward(z)),
+            Self::EdgeMidpoint(_) | Self::Vertex { .. } | Self::Origin { .. } => own,
+        }
+    }
 }
 
 /// Why a snap has no frame.

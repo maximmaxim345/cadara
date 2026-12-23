@@ -24,6 +24,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use uuid::Uuid;
 
+pub mod documents;
+
 /// A fresh data id of a project nobody keeps.
 pub fn data_id() -> project::DataId {
     let mut reg = project::ModuleRegistry::new();

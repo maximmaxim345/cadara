@@ -7,7 +7,7 @@ use crate::placed::edit_positions;
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
 
-use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
+use assembly_module::assembly::{Assembly, Instance};
 use assembly_module::build::{BuiltAssembly, JointError};
 use assembly_module::flexible::Flexible;
 use assembly_module::joint::Joint;
@@ -206,7 +206,11 @@ impl AssemblyWorkspace {
     }
 
     /// The entries of the menu of instance `id` that make it flexible and set its positions, none for a part.
-    pub(crate) fn position_items(cx: &ViewCx<'_>, id: Uuid) -> Vec<icara::MenuItem<Message>> {
+    pub(crate) fn position_items(
+        &self,
+        cx: &ViewCx<'_>,
+        id: Uuid,
+    ) -> Vec<icara::MenuItem<Message>> {
         use icara::menu_item;
         let Some(instance) = Self::assembly(cx).instance(id) else {
             return Vec::new();
@@ -222,10 +226,18 @@ impl AssemblyWorkspace {
         };
         let moves = !Self::moving_joints(cx, instance).is_empty();
         let flexible = instance.flexible.is_some();
-        let toggle = match (flexible, moves) {
-            (true, _) => menu_item("Make rigid", when(RowMessage::ToggleFlexible(id))),
-            (false, true) => menu_item("Make flexible", when(RowMessage::ToggleFlexible(id))),
-            (false, false) => menu_item("Make flexible", None).detail(still()),
+        let label = if flexible {
+            "Make rigid"
+        } else {
+            "Make flexible"
+        };
+        let toggle = if !flexible && !moves {
+            menu_item(label, None).detail(still())
+        } else if !self.cache.shown_landed(cx.view, self.data) {
+            // It stores how the parts joined to it lie on it, so it waits until that is known.
+            menu_item(label, None).detail("The model is building")
+        } else {
+            menu_item(label, when(RowMessage::ToggleFlexible(id)))
         };
         let positions = match (flexible, moves) {
             (true, true) => menu_item("Positions", when(RowMessage::Positions(id))),
@@ -236,8 +248,8 @@ impl AssemblyWorkspace {
     }
 
     /// Makes instance `id` flexible, standing as its document has it, or rigid again without its
-    /// positions, as one undo step.
-    pub(crate) fn toggle_flexible(cx: &mut Cx<'_>, id: Uuid) {
+    /// positions, as one undo step with what keeps the parts joined to it as they lie on it.
+    pub(crate) fn toggle_flexible(&mut self, cx: &mut Cx<'_>, id: Uuid) {
         Self::cancel_part_drag(cx);
         let read = cx.read();
         let Some(instance) = Self::assembly(&read).instance(id) else {
@@ -247,8 +259,15 @@ impl AssemblyWorkspace {
         if flexible && Self::moving_joints(&read, instance).is_empty() {
             return;
         }
-        let change = InstanceChange::SetFlexible(flexible);
-        Self::commit_tx(cx, AssemblyTransaction::EditInstance { id, change });
+        let Some(built) = self.standing(cx) else {
+            return;
+        };
+        let changes = Self::assembly(&cx.read()).switched(id, flexible, &built);
+        Self::commit(cx, |data, cb| {
+            for change in changes {
+                data.apply_persistent(change, cb);
+            }
+        });
     }
 
     /// Opens the Positions dialog of the flexible instance `id`.

@@ -211,10 +211,11 @@ impl AssemblyWorkspace {
             }
         } else {
             // A click on the field's own marker picks its snap again, so a snap saved before
-            // `Snap::oriented` reads the face normal from then on. Other markers unpick nothing.
+            // `Snap::oriented` reads the face normal from then on, and a turned one the frame of
+            // its geometry. Other markers unpick nothing.
             let picked_again = field.snap(&joint).filter(|stored| {
                 clicked.is_none()
-                    && !stored.oriented
+                    && (!stored.oriented || stored.turned.is_some())
                     && model
                         .as_deref()
                         .and_then(|m| SnapPick::of(stored, m))
@@ -226,6 +227,7 @@ impl AssemblyWorkspace {
             };
             let change = field.change(Some(Snap {
                 oriented: true,
+                turned: None,
                 ..stored.clone()
             }));
             vec![edit_joint(&joint, change)]
@@ -270,6 +272,7 @@ impl AssemblyWorkspace {
         };
         let snap = Snap {
             on: Some(other),
+            turned: None,
             ..snap
         };
         self.edit_draft(cx, None, vec![edit_joint(&joint, field.change(Some(snap)))]);
@@ -385,8 +388,8 @@ impl AssemblyWorkspace {
             .iter()
             .position(|face| face.name == on.name)?;
         let part = (model.occurrences.iter()).find(|o| o.id == snap.instance)?;
-        let normal = part
-            .frame_at(&snap.at, snap.on.as_ref(), snap.face_normal())
+        let normal = snap
+            .frame_on(part)
             .ok()
             .map(|frame| part.placement.inverse() * frame * nalgebra::Vector3::z());
         Some(normal.map_or_else(

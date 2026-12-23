@@ -9,6 +9,7 @@ use assembly_module::number::Number;
 use assembly_module::AssemblyModule;
 use cadara_lib::harness::{Kinds, ShellHarness, WorkspaceHarness};
 use cadara_lib::workspaces::{ASSEMBLY, PART};
+use nalgebra::Isometry3;
 use uuid::Uuid;
 
 /// A bar of `length` between the centers of its two holes, 5 mm thick.
@@ -653,6 +654,80 @@ fn pulling_a_leaf_opens_the_door_of_a_flexible_instance_alone() {
     harness.msg("undo");
     rest = assembly(&harness);
     assert_eq!(rest, placed, "one undo step shuts the door");
+}
+
+/// Where the part inside instance `index` that lies on top of it stands.
+fn stands(harness: &WorkspaceHarness, index: usize) -> Isometry3<f64> {
+    let id = assembly(harness).instances()[index].id;
+    let state = harness.view_state();
+    let model = &state.view.model.as_ref().expect("the assembly shows").0;
+    let part = model.occurrences.iter().find(|o| o.id == id).unwrap();
+    let inside = part.source.occurrences.last();
+    part.placement * inside.map_or_else(Isometry3::identity, |inside| inside.placement)
+}
+
+/// Whether the snaps of the joint `index` are turned.
+fn snaps_turned(harness: &WorkspaceHarness, index: usize) -> [bool; 2] {
+    let assembly = assembly(harness);
+    let joint = &assembly.joints()[index];
+    [&joint.first, &joint.second].map(|snap| snap.as_ref().unwrap().turned.is_some())
+}
+
+fn assert_same(one: &Isometry3<f64>, other: &Isometry3<f64>) {
+    let off = one.inv_mul(other);
+    let near = off.translation.vector.norm() < 1e-6 && off.rotation.angle() < 1e-6;
+    assert!(near, "{one} is not {other}");
+}
+
+#[test]
+fn a_bar_on_a_leaf_stays_on_it_when_its_door_becomes_flexible_and_rigid_again() {
+    let mut harness = cabinet(door());
+    harness.msg(&format!("insertsrc:{SHORT}"));
+    harness.msg("value:x=0");
+    harness.msg(&format!("value:y={}", 2.0 * BELOW));
+    harness.msg("accept");
+    harness.msg("view:top");
+    harness.msg("fit");
+    let end = [20.0 * 3f64.sqrt() + 3.0, 20.0 + BELOW, 10.0];
+    let start = [3.0, 2.0 * BELOW, 5.0];
+    join(&mut harness, "rigid", start, end, [5.0, 45.0]);
+    let on_leaf = |harness: &WorkspaceHarness| stands(harness, 1).inv_mul(&stands(harness, 2));
+    let (rigid, bar) = (assembly(&harness), stands(&harness, 2));
+    let lies = on_leaf(&harness);
+
+    harness.msg("partflexible:1");
+    let flexible = assembly(&harness);
+    assert_eq!(snaps_turned(&harness, 0), [false, true]);
+    assert_eq!(flexible.joints()[0].angle_deg, 45.0);
+    assert_same(&stands(&harness, 2), &bar);
+    let name = harness.history_names().0;
+    assert_eq!(name.as_deref(), Some("making Assembly 2 flexible"));
+    harness.msg("undo");
+    assert_eq!(assembly(&harness), rigid, "one undo step");
+    harness.msg("redo");
+    assert_eq!(assembly(&harness), flexible);
+
+    harness.msg("partpositions:1");
+    harness.msg("position:Revolute_1=75");
+    harness.msg("accept");
+    assert_same(&on_leaf(&harness), &lies);
+    harness.msg("partflexible:1");
+    assert_eq!(snaps_turned(&harness, 0), [false, false]);
+    assert_same(&stands(&harness, 2), &bar);
+    let name = harness.history_names().0;
+    assert_eq!(name.as_deref(), Some("making Assembly 2 rigid"));
+
+    // A click on its own marker picks the snap again, without what the switch left on it.
+    harness.msg("partflexible:1");
+    // The bar covers it from above.
+    harness.msg("parthide:2");
+    harness.msg("editjoint:0");
+    harness.msg("field:second");
+    harness.click_world(end);
+    harness.msg("accept");
+    assert_eq!(snaps_turned(&harness, 0), [false, false]);
+    let turned = bar.rotation.angle_to(&stands(&harness, 2).rotation);
+    assert!((turned.to_degrees() - 30.0).abs() < 1e-6, "{turned}");
 }
 
 #[test]

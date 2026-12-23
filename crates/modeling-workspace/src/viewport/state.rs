@@ -1402,28 +1402,14 @@ impl SnapPick {
     #[must_use]
     pub fn frame(&self, built: &BuiltModel) -> Option<Isometry3<f64>> {
         let (instance, at, on) = self.geometry(built)?;
-        let part = part_model(instance, built)?;
-        let frame = frame_at(
-            &part.names,
-            &part.shape,
-            &at,
-            on.as_ref(),
-            FaceNormal::Outward,
-        )
-        .ok()?;
-        let placement = |instance| {
-            Some(
-                built
-                    .occurrences
-                    .iter()
-                    .find(|o| o.id == instance)?
-                    .placement,
-            )
+        let on = on.as_ref();
+        let Some(instance) = instance else {
+            return frame_at(&built.names, &built.shape, &at, on, FaceNormal::Outward).ok();
         };
-        Some(match instance {
-            None => frame,
-            Some(instance) => placement(instance)? * frame,
-        })
+        let part = built.occurrences.iter().find(|o| o.id == instance)?;
+        let at = at.map(|r| part.stored_reference(r));
+        let on = on.map(|face| part.stored_reference(face));
+        part.frame_at(&at, on.as_ref(), FaceNormal::Outward).ok()
     }
 
     /// The pick showing a stored snap, `None` when `built` lacks its instance or geometry.
