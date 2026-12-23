@@ -24,7 +24,7 @@ pub enum Shows {
         /// The primary data of its document.
         source: DataId,
         direction: Direction,
-        /// Where the middle of the view lies on the sheet.
+        /// Where the middle of the box around its visible lines lies on the sheet.
         at: [Finite; 2],
     },
     /// What another view of the sheet shows, seen from one of its sides and in line with it.
@@ -33,7 +33,7 @@ pub enum Shows {
     Side {
         of: Uuid,
         side: Side,
-        /// Millimeters of paper between the two views.
+        /// Millimeters of paper between the boxes around the visible lines of the two views.
         gap: Finite,
     },
 }
