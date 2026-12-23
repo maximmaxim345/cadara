@@ -14,12 +14,42 @@ const NAME_COLUMN_MAX: f32 = 90.0;
 const SCROLLBAR_ROOM: f32 = 14.0;
 
 /// A parameter row being typed.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ParamEdit {
     /// The parameter's name before the edit, `None` for a new row.
     pub original: Option<String>,
     pub name: String,
     pub expression: String,
+    /// Saving what the fields hold now was refused.
+    pub refused: bool,
+}
+
+impl ParamEdit {
+    pub fn set_name(&mut self, text: String) {
+        self.name = text;
+        self.refused = false;
+    }
+
+    pub fn set_expression(&mut self, text: String) {
+        self.expression = text;
+        self.refused = false;
+    }
+}
+
+/// The field of a parameter row an [`EditError`] is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EditField {
+    Name,
+    Value,
+}
+
+/// Why a [`ParamEdit`] can't be saved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EditError {
+    pub field: EditField,
+    pub message: String,
+    /// More typing can mend it, so it shows only once saving was refused.
+    pub unfinished: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -31,6 +61,8 @@ pub enum ParamMessage {
     Select(String),
     NameInput(String),
     ExpressionInput(String),
+    /// Enter in the name field, which moves on to a value still to be typed and else saves.
+    NameEntered,
     Commit,
     AskDelete(String),
     ConfirmDelete,
@@ -155,24 +187,32 @@ pub fn edit_error(
     outer: &[Parameter],
     edit: &ParamEdit,
     units: Units,
-) -> Option<String> {
+) -> Option<EditError> {
+    let error = |field, unfinished, message: String| {
+        Some(EditError {
+            field,
+            message,
+            unfinished,
+        })
+    };
     let name = edit.name.trim();
     if name.is_empty() {
-        return Some("Enter a name.".into());
+        return error(EditField::Name, false, "Enter a name.".into());
     }
     if expression::is_unit(name) {
-        return Some(format!("\u{201c}{name}\u{201d} is a unit."));
+        let message = format!("\u{201c}{name}\u{201d} is a unit.");
+        return error(EditField::Name, true, message);
     }
     if !expression::valid_name(name) {
-        return Some("Use letters, digits and _, not starting with a digit.".into());
+        let message = "Use letters, digits and _, not starting with a digit.";
+        return error(EditField::Name, false, message.into());
     }
     if edit.original.as_deref() != Some(name) && own.iter().any(|p| p.name == name) {
-        return Some(format!(
-            "There already is a parameter \u{201c}{name}\u{201d}."
-        ));
+        let message = format!("There already is a parameter \u{201c}{name}\u{201d}.");
+        return error(EditField::Name, true, message);
     }
     if edit.expression.trim().is_empty() {
-        return Some("Enter a value, like 10 mm.".into());
+        return error(EditField::Value, true, "Enter a value, like 10 mm.".into());
     }
     let mut candidate = edited(own, edit, units);
     let shown: Vec<Parameter> = outer
@@ -183,7 +223,7 @@ pub fn edit_error(
     candidate.extend(shown);
     expression::parameter_value(name, &candidate)
         .err()
-        .map(|e| e.to_string())
+        .and_then(|e| error(EditField::Value, false, e.to_string()))
 }
 
 /// What saving a valid edit of a row of `own` changes.
@@ -380,7 +420,7 @@ pub struct Panel<'a, M> {
     pub outer: Option<Outer>,
     pub edit: Option<&'a ParamEdit>,
     /// Why `edit` can't be saved, `None` when it can.
-    pub error: Option<String>,
+    pub error: Option<EditError>,
     pub selected: Option<&'a str>,
     pub wrap: fn(ParamMessage) -> M,
     pub on_menu: fn(String, iced::Point) -> M,
@@ -397,32 +437,41 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
         use iced::widget::{column, row, text};
 
         let wrap = self.wrap;
-        let field = |id, hint, value: &'a str, on_input: fn(String) -> ParamMessage, portion| {
-            let input = icara::inline_text_hint(
-                hint,
-                id,
-                value,
-                move |t| wrap(on_input(t)),
-                wrap(ParamMessage::Commit),
-            );
-            icara::system_keyboard(
-                icara::select_on_focus(
-                    input.width(iced::Length::FillPortion(portion)),
-                    None,
-                    None,
-                    None,
-                ),
-                value,
-            )
-        };
+        let field =
+            |id, hint, value: &'a str, on_input: fn(String) -> ParamMessage, on_enter, portion| {
+                let input = icara::inline_text_hint(
+                    hint,
+                    id,
+                    value,
+                    move |t| wrap(on_input(t)),
+                    wrap(on_enter),
+                );
+                icara::system_keyboard(
+                    icara::select_on_focus(
+                        input.width(iced::Length::FillPortion(portion)),
+                        None,
+                        None,
+                        None,
+                    ),
+                    value,
+                )
+            };
         let fields = icara::tab_to(
             row![
-                field(NAME_FIELD, "Name", &edit.name, ParamMessage::NameInput, 2),
+                field(
+                    NAME_FIELD,
+                    "Name",
+                    &edit.name,
+                    ParamMessage::NameInput,
+                    ParamMessage::NameEntered,
+                    2
+                ),
                 field(
                     EXPRESSION_FIELD,
                     "Value",
                     &edit.expression,
                     ParamMessage::ExpressionInput,
+                    ParamMessage::Commit,
                     3
                 ),
             ]
@@ -433,10 +482,11 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
         let error = self
             .error
             .clone()
-            .filter(|_| !edit.name.trim().is_empty() || !edit.expression.trim().is_empty());
+            .filter(|_| !edit.name.trim().is_empty() || !edit.expression.trim().is_empty())
+            .filter(|error| edit.refused || !error.unfinished);
         icara::commit_outside(
             column![fields]
-                .push(error.map(|e| text(e).size(TEXT_CAPTION).color(DANGER)))
+                .push(error.map(|e| text(e.message).size(TEXT_CAPTION).color(DANGER)))
                 .spacing(2),
             wrap(ParamMessage::Commit),
             self.escape.clone(),

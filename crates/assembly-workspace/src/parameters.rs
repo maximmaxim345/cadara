@@ -6,7 +6,7 @@ use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
 use workspace_kit::documents::{parameter_units, reading_parts};
 use workspace_kit::parameters::{
-    ParamEdit, ParamMessage, Suggestion, EXPRESSION_FIELD, NAME_FIELD,
+    EditError, EditField, ParamEdit, ParamMessage, Suggestion, EXPRESSION_FIELD, NAME_FIELD,
 };
 
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceChange};
@@ -40,11 +40,7 @@ impl AssemblyWorkspace {
         match message {
             ParamMessage::Add => {
                 self.params.menu = None;
-                self.params.edit = Some(ParamEdit {
-                    original: None,
-                    name: String::new(),
-                    expression: String::new(),
-                });
+                self.params.edit = Some(ParamEdit::default());
                 cx.shared.params_collapsed = false;
                 cx.shared.params_opened = true;
                 return icara::system_keyboard::focus(NAME_FIELD);
@@ -59,13 +55,21 @@ impl AssemblyWorkspace {
             }
             ParamMessage::NameInput(text) => {
                 if let Some(edit) = &mut self.params.edit {
-                    edit.name = text;
+                    edit.set_name(text);
                 }
             }
             ParamMessage::ExpressionInput(text) => {
                 if let Some(edit) = &mut self.params.edit {
-                    edit.expression = text;
+                    edit.set_expression(text);
                 }
+            }
+            ParamMessage::NameEntered => {
+                let edit = self.params.edit.as_ref();
+                let error = edit.and_then(|edit| Self::edit_error(&cx.read(), edit));
+                if error.is_some_and(|e| e.field == EditField::Value) {
+                    return self.tab_in_parameter().unwrap_or_else(iced::Task::none);
+                }
+                self.commit_parameter(cx);
             }
             ParamMessage::Commit => self.commit_parameter(cx),
             ParamMessage::AskDelete(name) => {
@@ -135,6 +139,7 @@ impl AssemblyWorkspace {
             original: Some(name),
             name: parameter.name,
             expression: parameter.expression.text,
+            refused: false,
         });
         cx.shared.params_opened = true;
         icara::system_keyboard::focus(field).chain(iced::widget::operation::select_all(field))
@@ -300,7 +305,7 @@ impl AssemblyWorkspace {
     }
 
     /// Why renaming the row of `edit` would leave an inline part reading a name of its own.
-    fn rename_refusal(cx: &ViewCx<'_>, edit: &ParamEdit) -> Option<String> {
+    fn rename_refusal(cx: &ViewCx<'_>, edit: &ParamEdit) -> Option<EditError> {
         let from = edit.original.as_deref()?;
         let to = edit.name.trim();
         if from == to {
@@ -320,14 +325,18 @@ impl AssemblyWorkspace {
                     .open_data_by_id::<ModelingModule>(*data)
                     .is_some_and(|part| part.persistent.parameters().iter().any(|p| p.name == to))
             })?;
-        Some(format!(
-            "{} has its own parameter \u{201c}{to}\u{201d}.",
-            Self::source_name(cx, part)
-        ))
+        Some(EditError {
+            field: EditField::Name,
+            message: format!(
+                "{} has its own parameter \u{201c}{to}\u{201d}.",
+                Self::source_name(cx, part)
+            ),
+            unfinished: true,
+        })
     }
 
     /// Why the typed row cannot be saved, `None` when it can.
-    fn edit_error(cx: &ViewCx<'_>, edit: &ParamEdit) -> Option<String> {
+    fn edit_error(cx: &ViewCx<'_>, edit: &ParamEdit) -> Option<EditError> {
         workspace_kit::parameters::edit_error(Self::assembly(cx).parameters(), &[], edit, UNITS)
             .or_else(|| Self::rename_refusal(cx, edit))
     }
@@ -353,6 +362,10 @@ impl AssemblyWorkspace {
             return;
         }
         if Self::edit_error(&cx.read(), &edit).is_some() {
+            self.params.edit = Some(ParamEdit {
+                refused: true,
+                ..edit
+            });
             return;
         }
         self.params.edit = None;

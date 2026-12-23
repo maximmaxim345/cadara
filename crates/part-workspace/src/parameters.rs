@@ -15,7 +15,7 @@ use modeling_module::session_data::SessionChange;
 use uuid::Uuid;
 
 pub use workspace_kit::parameters::ParamMessage;
-use workspace_kit::parameters::{ParamEdit, EXPRESSION_FIELD, NAME_FIELD};
+use workspace_kit::parameters::{EditError, EditField, ParamEdit, EXPRESSION_FIELD, NAME_FIELD};
 
 /// Per-document state of the Parameters panel and of typing into number fields.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -38,11 +38,7 @@ impl PartWorkspace {
         match message {
             ParamMessage::Add => {
                 self.menu = None;
-                self.params.edit = Some(ParamEdit {
-                    original: None,
-                    name: String::new(),
-                    expression: String::new(),
-                });
+                self.params.edit = Some(ParamEdit::default());
                 cx.shared.params_collapsed = false;
                 cx.shared.params_opened = true;
                 return icara::system_keyboard::focus(NAME_FIELD);
@@ -59,14 +55,22 @@ impl PartWorkspace {
             ParamMessage::NameInput(text) => {
                 self.params.typing = None;
                 if let Some(edit) = &mut self.params.edit {
-                    edit.name = text;
+                    edit.set_name(text);
                 }
             }
             ParamMessage::ExpressionInput(text) => {
                 self.params.typing = None;
                 if let Some(edit) = &mut self.params.edit {
-                    edit.expression = text;
+                    edit.set_expression(text);
                 }
+            }
+            ParamMessage::NameEntered => {
+                let edit = self.params.edit.as_ref();
+                let error = edit.and_then(|edit| Self::edit_error(&cx.read(), edit));
+                if error.is_some_and(|e| e.field == EditField::Value) {
+                    return self.tab_in_parameter().unwrap_or_else(iced::Task::none);
+                }
+                self.commit_parameter(cx);
             }
             ParamMessage::Commit => self.commit_parameter(cx),
             ParamMessage::AskDelete(name) => {
@@ -112,6 +116,7 @@ impl PartWorkspace {
             original: Some(name),
             name: parameter.name.clone(),
             expression: parameter.expression.text.clone(),
+            refused: false,
         });
         cx.shared.params_opened = true;
         icara::system_keyboard::focus(field).chain(iced::widget::operation::select_all(field))
@@ -180,7 +185,7 @@ impl PartWorkspace {
     }
 
     /// Why the typed row cannot be saved, `None` when it can.
-    fn edit_error(cx: &ViewCx<'_>, edit: &ParamEdit) -> Option<String> {
+    fn edit_error(cx: &ViewCx<'_>, edit: &ParamEdit) -> Option<EditError> {
         workspace_kit::parameters::edit_error(
             Self::persistent(cx).parameters(),
             &Self::outer_parameters(cx),
@@ -198,6 +203,10 @@ impl PartWorkspace {
             return;
         }
         if Self::edit_error(&cx.read(), &edit).is_some() {
+            self.params.edit = Some(ParamEdit {
+                refused: true,
+                ..edit
+            });
             return;
         }
         self.params.edit = None;
