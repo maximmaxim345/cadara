@@ -184,11 +184,21 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   release, so a body only the other joins hollow shows the shell's error
   while the handle is held.
 
-## Bodies that overlap each other
+## Bodies that overlap or touch each other
 
 - Extrude, Revolve, Sweep, Loft, Coil, Hole and Pattern take bodies that
   overlap each other like bodies that touch: an Add fuses every body it
   touches into one, and a cut cuts each body it reaches.
+- An Add over bodies that touch each other checks the solids it made: the
+  kernel has to find them valid if it found every body valid before, and
+  their volume has to be that of the bodies and the tool together. When
+  either fails, the Add is built again with every body fused as its own
+  shape. When that fails too, the first result stays with the warning "The
+  result isn't a sound solid, so later steps and exports may fail." While a
+  handle of the Add is dragged, the check waits for the release. A Coil has
+  its own check and fails instead (`coil.md`).
+- An Add that passes the check may keep the wall between two touching
+  bodies inside the solid, as two faces lying on each other.
 
 ## Revolve extent
 

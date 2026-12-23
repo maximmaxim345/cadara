@@ -42,6 +42,7 @@ mod revolve;
 mod shell;
 mod sketch;
 mod sweep;
+mod touching;
 
 pub use cache::{WalkCache, Walking};
 pub use references::{axis_line, face_frame};
@@ -392,6 +393,8 @@ struct WalkState<'a> {
     preview_step: Option<Uuid>,
     /// Whether a drag handle of the draft is being dragged, which skips the preview's body difference.
     handle_drag: bool,
+    /// Whether the last fuse left its check to the release of a handle, so its volume tells nothing.
+    unchecked_fuse: bool,
     preview: ToolPreview,
     preview_model: PreviewModel,
     /// The bodies of [`PreviewModel::Made`], which the Parts panel lists while the draft is open.
@@ -428,6 +431,7 @@ impl<'a> WalkState<'a> {
             heir: None,
             preview_step: None,
             handle_drag: false,
+            unchecked_fuse: false,
             preview: ToolPreview::default(),
             preview_model: PreviewModel::None,
             preview_bodies: None,
@@ -545,6 +549,7 @@ impl<'a> WalkState<'a> {
         names: NameRegistry,
         check: Option<Check>,
     ) -> Result<Shape, OperationError> {
+        self.unchecked_fuse = false;
         if body_is_empty(&self.body) {
             if self.preview_adds(step, &tool) {
                 self.keep_preview_model(&tool, names, &[]);
@@ -575,8 +580,9 @@ impl<'a> WalkState<'a> {
             compound_of(&reached)
         };
         let arguments = self.overlaps.arguments(&reached);
-        let fuse = |fuzzy: Option<f64>| {
-            let op = match (&arguments, fuzzy) {
+        let touching = touching::share_argument(&reached, arguments.as_ref());
+        let fuse_as = |arguments: Option<&overlaps::Arguments>, fuzzy: Option<f64>| {
+            let op = match (arguments, fuzzy) {
                 (None, None) => target.fuse_op(&tool),
                 (None, Some(fuzzy)) => target.fuse_all_fuzzy_op(std::slice::from_ref(&tool), fuzzy),
                 (Some(arguments), fuzzy) => {
@@ -595,6 +601,7 @@ impl<'a> WalkState<'a> {
             }
             Ok((op, with_untouched(fused, &untouched)))
         };
+        let fuse = |fuzzy| fuse_as(arguments.as_ref(), fuzzy);
         if let Some(check) = check {
             let (made, volume) =
                 self.checked_fuse(&check, &target, &tool, arguments.as_ref(), &untouched, fuse)?;
@@ -606,7 +613,29 @@ impl<'a> WalkState<'a> {
             self.measured_volume = Some((self.body.clone(), volume));
             return Ok(self.body.clone());
         }
-        let (op, result) = fuse(None)?;
+        let plain = fuse(None);
+        // Dragging a handle shows only the tool, so the release checks the fuse.
+        self.unchecked_fuse = touching && self.handle_drag && self.preview_step == Some(step);
+        if touching && !self.unchecked_fuse {
+            let judge = touching::Judge {
+                reached: &reached,
+                untouched: &untouched,
+                expected: touching::Expected::new(&reached, arguments.is_some(), &pieces),
+            };
+            let alone = || fuse_as(Some(&overlaps::Arguments::alone(&reached)), None);
+            let (made, sound) = touching::sound_fuse(plain, alone, &self.body, &judge)?;
+            if !sound {
+                self.warn_of_unsound(step);
+            }
+            if self.preview_adds(step, &tool) {
+                let history: [(&dyn ShapeHistory, &Shape); 1] = [(&made.op, &made.result)];
+                self.keep_preview_model(&made.result, names, &history);
+                return Ok(made.result);
+            }
+            self.take_made(names, made);
+            return Ok(self.body.clone());
+        }
+        let (op, result) = plain?;
         if self.preview_adds(step, &tool) {
             self.keep_preview_model(&result, names, &[(&op, &result)]);
             return Ok(result);
@@ -843,6 +872,23 @@ impl<'a> WalkState<'a> {
             }),
             pick_again,
         });
+    }
+
+    /// Warns once that `step` leaves a solid the kernel's checks refuse or with the wrong volume.
+    fn warn_of_unsound(&mut self, step: Uuid) {
+        let message = "The result isn't a sound solid, so later steps and exports may fail.";
+        if !self
+            .warnings
+            .iter()
+            .any(|w| w.step == step && w.message == message)
+        {
+            self.warnings.push(StepWarning {
+                step,
+                message: message.into(),
+                accept: None,
+                pick_again: None,
+            });
+        }
     }
 
     /// Fails `step`, which found no output of `input`, naming `input` when it failed and else with `missing`.

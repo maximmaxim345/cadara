@@ -644,8 +644,14 @@ unnamed. Operations that add material go through `fuse_into_body`, which
 fuses only with the solids it touches, follows kernel history, then merges
 coplanar faces with `unify_same_domain` and remaps names through it. That
 merge shapes the names, so it belongs to the compatibility promise as much
-as the solver does. Failures are data: `WalkState::fail` pushes a
-`StepError`.
+as the solver does. The touched solids go into the kernel's boolean as one
+argument, whose solids the kernel doesn't compare with each other. When two
+of them may touch, `src/walk/touching.rs` checks the merged result and its
+volume against what the solids and the tool fill together, measured with
+`Shape::accurate_volume`, since `Shape::volume` can be off by 1% on a twisted
+sweep. An unsound one is fused again with each solid as an argument of its
+own, and a sound one stays, since the other way names faces and edges
+differently. Failures are data: `WalkState::fail` pushes a `StepError`.
 
 **The walk cache.** `WalkCache` (`src/walk/cache.rs`) keeps one chain of
 `Link`s per part: for each step of the part's last walk, the resolved step,

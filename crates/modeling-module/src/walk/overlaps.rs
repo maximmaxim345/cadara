@@ -7,7 +7,7 @@ use std::collections::HashSet;
 /// The kernel's tolerance for coincident points, `Precision::Confusion`.
 const CONFUSION: f64 = 1e-7;
 
-type BoundingBox = Option<([f64; 3], [f64; 3])>;
+pub(super) type BoundingBox = Option<([f64; 3], [f64; 3])>;
 
 /// The pairs of solids known not to overlap each other, carried from walk to walk so a rebuild tests only the
 /// pairs holding a solid the earlier walk didn't test.
@@ -26,6 +26,14 @@ pub(super) struct Arguments {
 }
 
 impl Arguments {
+    /// Every one of `solids` as an argument of its own.
+    pub(super) fn alone(solids: &[Shape]) -> Self {
+        Self {
+            shapes: solids.to_vec(),
+            alone: solids.iter().map(Shape::bounding_box).collect(),
+        }
+    }
+
     /// `pieces` cut from the solids, fused into one shape, `None` when the fuse fails.
     pub(super) fn united(&self, pieces: &[Shape]) -> Option<Shape> {
         // A piece lies in the box of its solid, so only pieces near a solid that went alone may overlap.
@@ -148,7 +156,7 @@ impl Overlaps {
 }
 
 /// Whether two boxes meet at most on a face, as those of touching solids do, `false` when either is missing.
-fn boxes_apart(a: &BoundingBox, b: &BoundingBox) -> bool {
+pub(super) fn boxes_apart(a: &BoundingBox, b: &BoundingBox) -> bool {
     matches!((a, b), (Some(a), Some(b))
         if (0..3).any(|i| a.0[i] >= b.1[i] - CONFUSION || b.0[i] >= a.1[i] - CONFUSION))
 }

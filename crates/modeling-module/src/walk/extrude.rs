@@ -314,6 +314,9 @@ impl WalkState<'_> {
                 });
                 let fused = self.fuse_into_body(step, tool, new_names, check);
                 fused.map(|fused| {
+                    if self.unchecked_fuse {
+                        return;
+                    }
                     let Some((solids, volume, added)) = before else {
                         let parts = fused.solids().len();
                         if parts > 1 {
