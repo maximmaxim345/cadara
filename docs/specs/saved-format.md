@@ -165,8 +165,13 @@ Builds on: the CRDT log of the `project` crate, attachments
   it, like a window that can't join (section 12), and the original stays
   as it was. While such changes wait, the banner of the failed write adds
   "Closing CADara now keeps your changes as a copy of the project beside
-  it." User state alone is dropped at close, so a project in a read only
-  folder that was only looked at leaves no copy.
+  it." When the project's folder is gone, since another window or app
+  deleted or moved it, the banner says so in place of the error of the
+  disk: "“<name>” was deleted or moved in another window or app. Your
+  unsaved changes stay open here, and closing CADara keeps them as a new
+  project named “<name>” with the date and time." Without unsaved changes
+  it is the first sentence alone. User state alone is dropped at close, so
+  a project in a read only folder that was only looked at leaves no copy.
 - After the write that kept the copy, the banner the file errors use says
   so once, in the calm style of a notice (the panel's paper and outline,
   not the error red), until it is closed or replaced or another page

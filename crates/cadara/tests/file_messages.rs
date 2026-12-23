@@ -198,3 +198,51 @@ fn a_failed_save_ends_with_its_project() {
     delete_the_project(&mut shell);
     assert_eq!(shell.file_banner(), None, "nothing is left to save");
 }
+
+#[test]
+fn a_project_deleted_elsewhere_says_so_and_where_the_changes_go() {
+    let mut shell = shell_with_a_part();
+    let project = shell.projects_dir().join("New project");
+    let aside = shell.projects_dir().join("moved");
+    std::fs::rename(&project, &aside).expect("the project moves away");
+    shell.workspace_msg("section");
+    shell.workspace_msg("section:xy");
+    shell.workspace_msg("section:ok");
+    shell.msg("save");
+    assert_eq!(
+        shell.file_banner(),
+        Some("\u{201c}New project\u{201d} was deleted or moved in another window or app."),
+        "a section alone is no change to keep"
+    );
+
+    rename_document(&mut shell, "Bracket_kept");
+    shell.msg("save");
+    let banner = shell.file_banner().expect("it still shows").to_owned();
+    assert!(
+        banner.ends_with("closing CADara keeps them as a new project named \u{201c}New project\u{201d} with the date and time."),
+        "{banner}"
+    );
+    assert!(!banner.contains("os error"), "{banner}");
+    shell.msg("home");
+    assert_eq!(shell.file_banner(), Some(banner.as_str()));
+
+    std::fs::rename(&aside, &project).expect("the project comes back");
+    shell.msg("save");
+    assert_eq!(shell.file_banner(), None, "the changes are saved");
+
+    std::fs::remove_dir_all(&project).expect("the project goes");
+    shell.msg("tab:1");
+    rename_document(&mut shell, "Bracket_again");
+    assert!(shell.close_window());
+    let copies = std::fs::read_dir(shell.projects_dir())
+        .expect("the projects folder lists")
+        .filter(|entry| {
+            let name = entry.as_ref().expect("an entry").file_name();
+            name.to_string_lossy().starts_with("New project (")
+        })
+        .count();
+    assert_eq!(
+        copies, 1,
+        "the changes are kept under the name the banner gave"
+    );
+}

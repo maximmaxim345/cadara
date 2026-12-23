@@ -258,10 +258,8 @@ impl App {
                 Ok(()) => self.end_save_error(),
                 Err(e) => {
                     log::error!("autosave failed: {e}");
-                    self.report_error_on(
-                        format!("Autosave failed, retrying. {e}{}", self.closing_keeps()),
-                        ErrorOn::Saving,
-                    );
+                    let message = self.save_failure("Autosave failed, retrying.", &e);
+                    self.report_error_on(message, ErrorOn::Saving);
                 }
             }
         }
@@ -289,10 +287,8 @@ impl App {
         }
         if let Err(e) = result {
             log::error!("autosave failed: {e}");
-            self.report_error_on(
-                format!("Autosave failed. {e}{}", self.closing_keeps()),
-                ErrorOn::Saving,
-            );
+            let message = self.save_failure("Autosave failed.", &e);
+            self.report_error_on(message, ErrorOn::Saving);
             return Err(e);
         }
         self.end_save_error();
@@ -402,7 +398,7 @@ impl App {
 
     /// The open projects with changes autosave could not store, beyond per-user state like the
     /// camera, which closing drops.
-    fn unsaved_projects(&self) -> Vec<std::path::PathBuf> {
+    pub(crate) fn unsaved_projects(&self) -> Vec<std::path::PathBuf> {
         self.autosave
             .iter()
             .filter(|autosave| autosave.unsaved(&self.project))
@@ -417,7 +413,7 @@ impl App {
     }
 
     /// What a failed save adds to its message: that closing keeps a copy, when it would.
-    fn closing_keeps(&self) -> &'static str {
+    pub(crate) fn closing_keeps(&self) -> &'static str {
         if self.unsaved_projects().is_empty() {
             ""
         } else {
@@ -762,7 +758,8 @@ impl App {
             }
             let open = &mut self.open_projects[index];
             if let Err(e) = open.autosave.flush(&open.project, &open.view, &self.reg) {
-                self.report_error_on(format!("Autosave failed. {e}"), ErrorOn::Saving);
+                let message = self.save_failure("Autosave failed.", &e);
+                self.report_error_on(message, ErrorOn::Saving);
                 index += 1;
                 continue;
             }

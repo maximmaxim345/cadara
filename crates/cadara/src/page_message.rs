@@ -1,8 +1,10 @@
-//! What ends a message of the file banner besides its close button.
+//! What a message of the file banner says of a failed save and what ends it besides its close
+//! button.
 
 use crate::home::{ActiveTab, HomeView};
 use crate::project_io::ErrorOn;
 use crate::App;
+use workspace_kit::ui::library;
 
 /// A page a message of the file banner shows on.
 #[derive(Debug, PartialEq, Eq)]
@@ -134,5 +136,37 @@ impl App {
         self.file_error = None;
         self.message_page = None;
         self.dismiss_message();
+    }
+
+    /// What the banner says of the failed save `e`, in words of its own when the project's folder
+    /// is gone.
+    pub(crate) fn save_failure(&self, failed: &str, e: &storage::files::SaveError) -> String {
+        let not_found = matches!(e, storage::files::SaveError::Io(e) if e.kind() == std::io::ErrorKind::NotFound);
+        let Some(gone) = not_found.then(|| self.project_gone()).flatten() else {
+            return format!("{failed} {e}{}", self.closing_keeps());
+        };
+        let name = library::project_name(gone);
+        let message =
+            format!("\u{201c}{name}\u{201d} was deleted or moved in another window or app.");
+        if !self.unsaved_projects().iter().any(|path| path == gone) {
+            return message;
+        }
+        format!("{message} Your unsaved changes stay open here, and closing CADara keeps them as a new project named \u{201c}{name}\u{201d} with the date and time.")
+    }
+
+    /// An open project whose folder is gone while the projects folder is still there, one with
+    /// unsaved changes first.
+    fn project_gone(&self) -> Option<&std::path::Path> {
+        let store = storage::fs::store();
+        if !store.exists(&storage::layout::projects_root()) {
+            return None;
+        }
+        let unsaved = self.unsaved_projects();
+        self.autosave
+            .iter()
+            .chain(self.open_projects.iter().map(|open| &open.autosave))
+            .map(storage::files::Autosave::path)
+            .filter(|path| !store.exists(path))
+            .max_by_key(|path| unsaved.iter().any(|unsaved| unsaved == path))
     }
 }
