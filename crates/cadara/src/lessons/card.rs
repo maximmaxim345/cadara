@@ -108,6 +108,8 @@ fn words<'a>(
     let designs =
         designs || guide == Guide::Repeat && facts.cut.is_some() && facts.dialog.is_none();
     let parameters = matches!(guide, Guide::Parameter | Guide::Retune);
+    let joints = case == "stiff";
+    let gone = guide == Guide::Place && facts.gone.is_some() && facts.dialog.is_none();
     let controls = controls(text.now());
     let hidden = controls
         .iter()
@@ -115,17 +117,22 @@ fn words<'a>(
     let hints = [
         (again && !idle, "again"),
         (other.is_some(), "other-dialog"),
-        (hidden && !named, "deselect"),
+        (gone, "gone"),
+        (hidden && !named && !gone, "deselect"),
         (reopens, "reopen-sketch"),
         (guide == Guide::Outline && facts.loose_curves, "gap"),
         (sketched && facts.sketching, "leave-sketch"),
         (
-            (designs || parameters) && !page.panels && !idle,
-            match (page.small(), parameters) {
-                (true, false) => "panel-bottom",
-                (false, false) => "panel-top",
-                (true, true) => "parameters-bottom",
-                (false, true) => "parameters-top",
+            (designs || parameters || joints || gone) && !page.panels && !idle,
+            match page.small() {
+                true if parameters => "parameters-bottom",
+                true if joints => "joints-bottom",
+                true if gone => "parts-bottom",
+                true => "panel-bottom",
+                false if parameters => "parameters-top",
+                false if joints => "joints-top",
+                false if gone => "parts-top",
+                false => "panel-top",
             },
         ),
     ];
@@ -170,6 +177,11 @@ fn case(guide: Guide, facts: &Facts, own: bool) -> &'static str {
         Guide::OnFace if facts.sketching => "open",
         Guide::OnFace if facts.unused_on_face && dialog => "dialog",
         Guide::OnFace if facts.unused_on_face => "finished",
+        Guide::Join if dialog && facts.stiff_joint.is_some() => "stiff-dialog",
+        Guide::Place | Guide::Join if dialog => "dialog",
+        Guide::Join if facts.instances < 2 => "alone",
+        Guide::Join if facts.stiff_joint.is_some() => "stiff",
+        Guide::Swing if facts.turn.is_none() => "no-joint",
         _ => "",
     }
 }
@@ -186,8 +198,8 @@ fn controls(text: &str) -> Vec<String> {
 }
 
 /// `words` with the names and numbers of the part: `{sketch}`, its `{size}` and a larger one
-/// `{wider}`, the `{parameter}` with its `{value}`, twice that `{double}`, the
-/// `{hole}` and the open `{dialog}`.
+/// `{wider}`, the `{parameter}` with its `{value}`, twice that `{double}`, the `{hole}`,
+/// the open `{dialog}`, the `{joint}` that lets nothing turn and the row whose part is `{gone}`.
 fn filled<'a>(words: &'a Words, facts: &Facts) -> Cow<'a, str> {
     let text = words.now();
     if !text.contains('{') {
@@ -208,6 +220,8 @@ fn filled<'a>(words: &'a Words, facts: &Facts) -> Cow<'a, str> {
         .replace("{double}", &times(number, 2.0))
         .replace("{dialog}", facts.dialog.unwrap_or_default())
         .replace("{hole}", facts.cut.as_deref().unwrap_or("Hole"))
+        .replace("{gone}", facts.gone.as_deref().unwrap_or_default())
+        .replace("{joint}", facts.stiff_joint.as_deref().unwrap_or("Rigid"))
         .into()
 }
 

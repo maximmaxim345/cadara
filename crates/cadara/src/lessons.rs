@@ -4,10 +4,11 @@
 //! reaching a step's goal counts, and only what passes is saved in the library state.
 
 mod card;
+mod leaf;
 mod list;
 mod text;
 
-use crate::workspaces::PART;
+use crate::workspaces::{ASSEMBLY, PART};
 use crate::{home, App, Message};
 use project::DataId;
 use workspace::Facts;
@@ -74,6 +75,12 @@ enum Guide {
     Repeat,
     /// A sketch on a face of the solid, which a step then uses.
     OnFace,
+    /// A part put into an assembly.
+    Place,
+    /// A joint that lets one part turn on another.
+    Join,
+    /// A drag on a part that a joint lets turn.
+    Swing,
 }
 
 const START_SKETCH: Step = Step {
@@ -242,8 +249,41 @@ const KNOB: Lesson = Lesson {
     ],
 };
 
+/// Two leaves that turn on one axis, in an assembly.
+const HINGE: Lesson = Lesson {
+    id: "hinge",
+    icon: icara::Icon::Hinge,
+    kind: ASSEMBLY,
+    steps: &[
+        Step {
+            id: "insert",
+            goal: Goal::Part(|facts| facts.instances > 0),
+            guide: Guide::Place,
+            dialog: Some("Insert"),
+        },
+        Step {
+            id: "second",
+            goal: Goal::Part(|facts| facts.instances > 1),
+            guide: Guide::Place,
+            dialog: Some("Insert"),
+        },
+        Step {
+            id: "joint",
+            goal: Goal::Part(|facts| facts.turn.is_some()),
+            guide: Guide::Join,
+            dialog: Some("Joint"),
+        },
+        Step {
+            id: "swing",
+            goal: Goal::Change(|facts| facts.turn),
+            guide: Guide::Swing,
+            dialog: None,
+        },
+    ],
+};
+
 /// The lessons in the order the Learning Center lists them.
-const LESSONS: &[Lesson] = &[KEY_TAG, SHELF_BRACKET, WALL_PLATE, KNOB];
+const LESSONS: &[Lesson] = &[KEY_TAG, SHELF_BRACKET, WALL_PLATE, KNOB, HINGE];
 
 /// The lesson a first launch offers.
 const FIRST: Lesson = KEY_TAG;

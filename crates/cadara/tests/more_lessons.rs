@@ -4,11 +4,17 @@
 #[path = "common/player.rs"]
 mod player;
 
+use assembly_module::assembly::AssemblyTransaction;
+use assembly_module::joint::JointChange;
+use assembly_module::AssemblyModule;
 use cadara_lib::harness::ShellHarness;
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchEntity};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::ModelingModule;
 use player::{serial, Player, DESKTOP, PHONE};
+
+/// A spot of the view beside every part, on a phone and on a desktop.
+const EMPTY: iced::Point = iced::Point::new(200.0, 640.0);
 
 /// A step by its id and what the user does in it, one part for each text the card shows.
 type Played = (&'static str, &'static [fn(&mut Player)]);
@@ -49,6 +55,13 @@ const KNOB: &[Played] = &[
     ),
     ("chamfer", &[Player::chamfer]),
     ("shaft", &[Player::drill_the_shaft]),
+];
+
+const HINGE: &[Played] = &[
+    ("insert", &[Player::insert_a_leaf]),
+    ("second", &[Player::insert_beside_it]),
+    ("joint", &[Player::join_the_leaves]),
+    ("swing", &[Player::swing]),
 ];
 
 /// What the harness reads while the first `at` of `steps` are done.
@@ -252,8 +265,7 @@ impl Player {
 
     fn sketch_on_the_floor(&mut self) {
         if self.touch {
-            let empty = iced::Point::new(200.0, 640.0);
-            self.press_twice(empty);
+            self.press_twice(EMPTY);
         }
         let floor = self.shell.world_point([10.0, 8.0, 2.0]);
         self.press(floor);
@@ -335,6 +347,86 @@ impl Player {
 }
 
 impl Player {
+    fn insert_a_leaf(&mut self) {
+        self.press_named("Insert");
+        let row = self.ring_around("Hinge leaf", 3).center();
+        self.press_twice(row);
+        self.pressed.push("Hinge leaf".to_owned());
+        self.accept();
+    }
+
+    fn insert_beside_it(&mut self) {
+        if self.touch {
+            self.says("Tap an empty spot of the view first.");
+            self.press(EMPTY);
+        }
+        self.insert_a_leaf();
+    }
+
+    /// Presses the tops of both barrels, the right one first.
+    fn press_the_tops(&mut self) {
+        for x in [49.0, 0.0] {
+            let top = self.shell.world_point([x, 0.0, 20.0]);
+            self.press(top);
+        }
+    }
+
+    fn join_the_leaves(&mut self) {
+        self.press_named("Joint");
+        self.press_the_tops();
+        self.press_named("Revolute");
+        self.accept();
+    }
+
+    fn swing(&mut self) {
+        if self.touch {
+            self.press_twice(EMPTY);
+        }
+        let from = self.shell.world_point([25.0, -4.0, 32.0]);
+        let to = self.shell.world_point([-4.0, -25.0, 32.0]);
+        self.drag(from, to);
+    }
+
+    /// Goes to the page of the project the lessons are in.
+    fn shows_the_lessons(&mut self) {
+        for listed in 0..3 {
+            self.shell.msg("home");
+            self.shell.msg(&format!("openproject:{listed}"));
+            self.shell.settle_page();
+            if self.shell.text_bounds("Hinge leaf").is_some() {
+                return;
+            }
+        }
+        panic!("no project page lists the leaf");
+    }
+
+    /// Turns the hinge to `degrees` and gives what the Interference tool finds.
+    fn overlaps_at(&mut self, degrees: f64) -> String {
+        let data = self.shell.tab_data().expect("a document is open");
+        let view = self.shell.project_view().expect("a document is open");
+        let assembly = view.open_data_by_id::<AssemblyModule>(data);
+        let assembly = assembly.expect("an assembly is open");
+        let id = assembly.persistent.joints()[0].id;
+        let change = JointChange::SetAngle(degrees);
+        let turn = AssemblyTransaction::EditJoint { id, change };
+        self.shell.change_assembly(data, turn);
+        self.shell.workspace_msg("interference");
+        self.shell.settle_page();
+        let dump = self.shell.dump();
+        self.shell.workspace_msg("interference");
+        let mut lines = dump.into_iter();
+        let line = lines.find(|line| line.contains("dump interference"));
+        line.expect("the tool is open")
+    }
+
+    /// How many documents of the project on screen have this name.
+    fn documents_named(&self, name: &str) -> usize {
+        let view = self.shell.project_view().expect("a document is open");
+        view.documents().filter(|d| d.name() == name).count()
+    }
+}
+
+impl Player {
     fn undo(&mut self) {
         self.shell.driver_msg("undo");
         self.shell.settle_page();
@@ -377,6 +469,156 @@ fn the_card_leads_through_the_wall_plate() {
 #[test]
 fn the_card_leads_through_the_knob() {
     plays_to_the_end("knob", KNOB);
+}
+
+/// Starts the hinge from its card in the Learning Center.
+fn hinge(size: (f32, f32)) -> Player {
+    let mut player = Player::new(size);
+    player.shell.msg("lesson:open:hinge");
+    player.shell.settle_page();
+    // Picks the text for this pointer, too far from `EMPTY` for a double tap with the next one.
+    player.press(iced::Point::new(100.0, 560.0));
+    player
+}
+
+#[test]
+fn the_card_leads_through_the_hinge() {
+    let _serial = serial();
+    for size in [DESKTOP, PHONE] {
+        let mut player = hinge(size);
+        assert_eq!(player.shell.tab_kind(), Some("Assembly"));
+        player.follows_steps("hinge", HINGE, HINGE.len());
+        assert!(player.shell.saved_lessons().done.contains_key("hinge"));
+    }
+}
+
+#[test]
+fn a_joint_that_lets_nothing_turn_is_no_hinge() {
+    let _serial = serial();
+    for size in [DESKTOP, PHONE] {
+        let mut player = hinge(size);
+        player.follows_steps("hinge", HINGE, 2);
+        player.press_named("Joint");
+        player.press_the_tops();
+        player.accept();
+        assert_eq!(player.shell.lesson(), at("hinge", HINGE, 2));
+        player.says("[Rigid 1] lets nothing turn.");
+        if player.touch {
+            player.says("The button at the bottom left opens the Joints list.");
+            player.show_lists();
+        }
+        let row = player.text_at("Rigid 1");
+        player.press_twice(row);
+        assert!(!player.shell.lesson_text().unwrap().contains("round top"));
+        player.press_named("Revolute");
+        player.accept();
+        assert_eq!(player.shell.lesson(), at("hinge", HINGE, 3));
+    }
+}
+
+#[test]
+fn undo_takes_the_hinge_apart_but_keeps_that_it_swung() {
+    let _serial = serial();
+    let mut player = hinge(DESKTOP);
+    player.follows_steps("hinge", HINGE, 4);
+    player.undo();
+    assert_eq!(player.shell.lesson(), at("hinge", HINGE, 4));
+    player.undo();
+    let apart = "hinge at joint, done insert second swing";
+    assert_eq!(player.shell.lesson(), apart);
+}
+
+#[test]
+fn skipped_steps_leave_nothing_to_join_or_swing() {
+    let _serial = serial();
+    let mut player = hinge(DESKTOP);
+    player.skip();
+    player.skip();
+    player.says("A joint needs two parts.");
+    player.shows_nothing();
+    player.skip();
+    player.says("No joint lets a part turn yet.");
+    player.shows_nothing();
+}
+
+#[test]
+fn the_leaves_of_the_hinge_swing_clear_of_each_other() {
+    let _serial = serial();
+    let mut player = hinge(DESKTOP);
+    player.follows_steps("hinge", HINGE, 3);
+    for degrees in [0.0, -90.0, -180.0] {
+        let found = player.overlaps_at(degrees);
+        assert!(found.contains("overlaps=[] touching=1"), "{found}");
+    }
+}
+
+#[test]
+fn a_deleted_leaf_is_back_once_the_lesson_goes_on() {
+    let _serial = serial();
+    for size in [DESKTOP, PHONE] {
+        let mut player = hinge(size);
+        player.follows_steps("hinge", HINGE, 2);
+        player.shows_the_lessons();
+        player.shell.msg("deldoc:1");
+        player.shell.msg("confirmdel");
+        player.shell.msg("lesson:open:hinge");
+        player.shell.settle_page();
+        assert_eq!(player.documents_named("Hinge leaf"), 1);
+        assert_eq!(player.documents_named("Hinge"), 1);
+        assert_eq!(player.shell.lesson(), at("hinge", HINGE, 0));
+        for row in ["Missing part", "Missing part 2"] {
+            player.says(&format!("The part of [{row}] was deleted."));
+            assert!(!player.shell.lesson_text().unwrap().contains("empty spot"));
+            player.show_lists();
+            player.text_at(row);
+            player.close_lists();
+            player.shell.workspace_msg("partdelete:0");
+            player.shell.settle_page();
+        }
+        assert!(!player.shell.lesson_text().unwrap().contains("Missing"));
+        player.follows_steps("hinge", HINGE, HINGE.len());
+    }
+}
+
+#[test]
+fn one_undo_on_the_projects_page_takes_a_started_hinge_back() {
+    let _serial = serial();
+    let mut player = hinge(DESKTOP);
+    player.shows_the_lessons();
+    assert!(player.shell.text_bounds("Hinge leaf").is_some());
+    player.shell.command_key("z");
+    player.shell.settle_page();
+    let texts = player.shell.texts();
+    assert!(!texts.iter().any(|text| text == "Hinge leaf"), "{texts:?}");
+    player.shell.msg("lesson:open:hinge");
+    player.shell.settle_page();
+    assert_eq!(player.documents_named("Hinge leaf"), 1);
+}
+
+#[test]
+fn a_dialog_the_hinge_goes_without_is_to_be_cancelled() {
+    let _serial = serial();
+    let mut player = hinge(DESKTOP);
+    player.follows_steps("hinge", HINGE, 2);
+    player.shell.workspace_msg("move:1");
+    player.shell.settle_page();
+    player.says("Move is open, but the lesson goes on without it.");
+    player.press_named("Cancel");
+    player.join_the_leaves();
+    assert_eq!(player.shell.lesson(), at("hinge", HINGE, 3));
+}
+
+#[test]
+fn a_hinge_started_again_places_the_same_leaf() {
+    let _serial = serial();
+    let mut player = hinge(DESKTOP);
+    player.shell.msg("lesson:done");
+    player.shell.msg("lesson:open:hinge");
+    player.shell.settle_page();
+    assert_eq!(player.shell.lesson(), at("hinge", HINGE, 0));
+    for (name, count) in [("Hinge", 1), ("Hinge 2", 1), ("Hinge leaf", 1)] {
+        assert_eq!(player.documents_named(name), count, "{name}");
+    }
 }
 
 #[test]
@@ -517,6 +759,7 @@ fn the_learning_center_starts_the_lesson_that_is_clicked() {
         ("Shelf bracket", "shelf-bracket", BRACKET),
         ("Wall plate", "wall-plate", PLATE),
         ("Knob", "knob", KNOB),
+        ("Hinge", "hinge", HINGE),
     ] {
         let mut shell = ShellHarness::first_launch();
         shell.resize(1280.0, 1400.0);

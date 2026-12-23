@@ -53,6 +53,8 @@ pub struct LessonText {
     pub title: String,
     pub summary: String,
     pub minutes: u32,
+    /// The name of the part it places, made beside its document.
+    pub part: Option<String>,
     pub steps: BTreeMap<String, StepText>,
     pub end: StepText,
 }
