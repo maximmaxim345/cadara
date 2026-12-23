@@ -1016,6 +1016,11 @@ the texts of the title block and beside the border as the sheet shows them:
 
     texts=["Author", "Date", "Material", "Number", "Scale", "1:1", ...]
 
+why the open Export dialog makes no file, while it says so with the mark of an
+error:
+
+    export error="Front shows no lines. Untitled 1 has no shape yet. Open it and model it."
+
 and a line per view of that sheet with its scale, its middle and size in
 millimeters of paper, its number of strokes, where its middle shows in the
 window, and `label=` (its scale written below it), `side of`, `selected` or
