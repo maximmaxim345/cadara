@@ -843,7 +843,7 @@ ShapeOperation ShapeOperation::intersect(const Shape &a, const Shape &b) {
 
 template <typename Algo>
 static ShapeOperation with_tools(const Shape &a, const ShapeList &tools,
-                                 double fuzzy = 0.0) {
+                                 double fuzzy = 0.0, bool intact = false) {
   NCollection_List<TopoDS_Shape> arguments;
   arguments.Append(a.shape);
   NCollection_List<TopoDS_Shape> list;
@@ -856,6 +856,7 @@ static ShapeOperation with_tools(const Shape &a, const ShapeList &tools,
   if (fuzzy > 0.0) {
     algo->SetFuzzyValue(fuzzy);
   }
+  algo->SetNonDestructive(intact);
   algo->Build();
   ShapeOperation op;
   op.maker = std::move(algo);
@@ -865,6 +866,12 @@ static ShapeOperation with_tools(const Shape &a, const ShapeList &tools,
 ShapeOperation ShapeOperation::fuse_all(const Shape &a, const ShapeList &tools,
                                         double fuzzy) {
   return with_tools<BRepAlgoAPI_Fuse>(a, tools, fuzzy);
+}
+
+ShapeOperation ShapeOperation::fuse_all_intact(const Shape &a,
+                                               const ShapeList &tools,
+                                               double fuzzy) {
+  return with_tools<BRepAlgoAPI_Fuse>(a, tools, fuzzy, true);
 }
 
 ShapeOperation ShapeOperation::subtract_all(const Shape &a,
