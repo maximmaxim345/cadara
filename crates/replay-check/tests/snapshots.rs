@@ -4,6 +4,7 @@
 //! were taken by views below and above it, across the Undo and Redo entries of the baselines.
 
 use assembly_module::AssemblyModule;
+use drawing_module::DrawingModule;
 use modeling_module::ModelingModule;
 use module::Module;
 use project::{BranchId, Project, ProjectView, UserId};
@@ -32,17 +33,19 @@ fn same(a: &ProjectView, b: &ProjectView) -> bool {
             d.data().iter().all(|id| {
                 view.open_data_by_id::<ModelingModule>(*id).is_some()
                     || view.open_data_by_id::<AssemblyModule>(*id).is_some()
+                    || view.open_data_by_id::<DrawingModule>(*id).is_some()
             })
         })
     };
     assert!(
         only_known_modules(a) && only_known_modules(b),
-        "every data is a part or an assembly"
+        "every data is a part, an assembly or a drawing"
     );
     a.folders() == b.folders()
         && documents(a) == documents(b)
         && data_of::<ModelingModule>(a) == data_of::<ModelingModule>(b)
         && data_of::<AssemblyModule>(a) == data_of::<AssemblyModule>(b)
+        && data_of::<DrawingModule>(a) == data_of::<DrawingModule>(b)
 }
 
 fn check(name: &str, archive: &[u8]) {
@@ -144,6 +147,7 @@ baselines! {
     drybox: "Drybox",
     drybox_1: "Drybox-1",
     door_on_two_hinges: "door-on-two-hinges",
+    drawing: "drawing",
     example: "example",
     example_desk_lamp: "example-desk-lamp",
     four_bar: "four-bar",

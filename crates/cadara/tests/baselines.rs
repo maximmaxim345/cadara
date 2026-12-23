@@ -1,6 +1,7 @@
 //! Projects saved since the user test build of 2026-11-30 (8a68e48ac) open
-//! and build as recorded: every step of every part, and the placements and
-//! joints of every assembly. For the Jar of `tester-a` the names numbered by
+//! and build as recorded: every step of every part, the placements and
+//! joints of every assembly, and what every view of a drawing shows, where
+//! and how large. For the Jar of `tester-a` the names numbered by
 //! fingerprint order are recorded too (`tester-a-jar-names.json`), since
 //! rounding noise can swap them between mirrored edges without changing a shape.
 //!
@@ -11,11 +12,13 @@
 //! record says in its message why the recorded result was wrong, since a
 //! saved project that builds differently breaks the promise of
 //! `docs/specs/saved-format.md`. `data/baselines/build` holds the debug driver
-//! scripts that built the four projects with joint loops.
+//! scripts that built the four projects with joint loops and `drawing`.
 
 mod common;
 
 use assembly_module::AssemblyModule;
+use drawing_module::{DrawingModule, Shows};
+use drawing_workspace::lines::Lines;
 use model_cache::ModelCache;
 use modeling_module::session_data::Rollback;
 use modeling_module::topo::name::{Fingerprint, TopoName};
@@ -37,6 +40,29 @@ const LIMIT: Duration = Duration::from_secs(120);
 struct Record {
     parts: Vec<PartRecord>,
     assemblies: Vec<AssemblyRecord>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    drawings: Vec<DrawingRecord>,
+}
+
+#[derive(Debug, Serialize)]
+struct DrawingRecord {
+    name: String,
+    data: Uuid,
+    sheets: Vec<SheetRecord>,
+}
+
+#[derive(Debug, Serialize)]
+struct SheetRecord {
+    size: [f64; 2],
+    views: Vec<ViewRecord>,
+}
+
+/// A view as saved, and the width and height on paper of the lines it draws.
+#[derive(Debug, Serialize)]
+struct ViewRecord {
+    shows: drawing_module::Shows,
+    scale: Option<drawing_module::Scale>,
+    size: [f64; 2],
 }
 
 #[derive(Debug, Serialize)]
@@ -227,6 +253,53 @@ fn assembly_record(
     }
 }
 
+fn drawing_record(
+    view: &Arc<project::ProjectView>,
+    data: project::DataId,
+    name: String,
+) -> DrawingRecord {
+    let drawing = view
+        .open_data_by_id::<DrawingModule>(data)
+        .expect("the data is a drawing")
+        .persistent;
+    let cache = Arc::new(ModelCache::new(modules::kinds()));
+    let mut lines = Lines::default();
+    let mut views_of = |sheet: &drawing_module::Sheet| -> Vec<ViewRecord> {
+        (sheet.views().iter())
+            .map(|shown| {
+                let scale = drawing.scale_of(shown.id);
+                let Shows::Model {
+                    source, direction, ..
+                } = shown.shows
+                else {
+                    panic!("no baseline has a side view")
+                };
+                lines.catch_up(&cache, view, &[(shown.id, (source, direction))]);
+                let drawn = lines.drawn(
+                    shown.id,
+                    (source, direction),
+                    scale.expect("the view is on a sheet"),
+                );
+                ViewRecord {
+                    shows: shown.shows.clone(),
+                    scale,
+                    size: drawn.picture.expect("the view shows lines").size,
+                }
+            })
+            .collect()
+    };
+    DrawingRecord {
+        sheets: (drawing.sheets().iter())
+            .map(|sheet| SheetRecord {
+                size: sheet.size(),
+                views: views_of(sheet),
+            })
+            .collect(),
+        name,
+        data: data.uuid(),
+    }
+}
+
 /// Opens `file` as the app imports it.
 fn open(file: &str) -> Arc<project::ProjectView> {
     let bytes = std::fs::read(path(file)).expect("the baseline is readable");
@@ -244,6 +317,7 @@ fn record_of(file: &str) -> Record {
     let mut record = Record {
         parts: Vec::new(),
         assemblies: Vec::new(),
+        drawings: Vec::new(),
     };
     for document in documents {
         for (index, data) in document.data().iter().enumerate() {
@@ -252,8 +326,10 @@ fn record_of(file: &str) -> Record {
                 record.parts.push(part_record(&view, *data, name));
             } else if view.open_data_by_id::<AssemblyModule>(*data).is_some() {
                 record.assemblies.push(assembly_record(&view, *data, name));
+            } else if view.open_data_by_id::<DrawingModule>(*data).is_some() {
+                record.drawings.push(drawing_record(&view, *data, name));
             } else {
-                panic!("{name} is neither a part nor an assembly");
+                panic!("{name} is of no known module");
             }
         }
     }
@@ -446,6 +522,11 @@ fn door_held_by_two_hinges_builds_as_recorded() {
 #[test]
 fn joint_a_shorter_shelf_breaks_fails_as_recorded() {
     check("joint-conflict");
+}
+
+#[test]
+fn drawings_of_a_part_and_an_assembly_show_what_was_recorded() {
+    check("drawing");
 }
 
 #[test]

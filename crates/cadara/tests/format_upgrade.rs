@@ -21,6 +21,8 @@ fn baselines() -> Vec<(String, Vec<u8>)> {
                 .project_file;
             (name, log)
         })
+        // Projects of later kinds of document were never of version 1.
+        .filter(|(_, log)| log[..8] != *b"CADARA\x02\x00")
         .collect();
     files.sort();
     files

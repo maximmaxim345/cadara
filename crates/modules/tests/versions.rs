@@ -86,6 +86,29 @@ fn a_new_project_holds_both_modules_at_version_2() {
 }
 
 #[test]
+fn a_project_without_a_drawing_opens_in_a_build_without_drawings() {
+    let modules = modules_of(&saved_project());
+    assert_eq!(modules.as_object().expect("a map of modules").len(), 2);
+}
+
+#[test]
+fn a_build_without_drawings_refuses_a_project_with_one() {
+    let with_drawing = baseline("drawing");
+    let drawing = drawing_module::DrawingModule::uuid().to_string();
+    assert_eq!(modules_of(&with_drawing)[&drawing], 1);
+
+    let mut reg = ModuleRegistry::new();
+    reg.register::<ModelingModule>();
+    reg.register::<AssemblyModule>();
+    let versions = serde_json::from_value(modules_of(&with_drawing)).expect("module versions");
+    assert!(matches!(
+        reg.check_versions(&versions),
+        Err(project::VersionError::Unknown(_))
+    ));
+    assert!(Project::from_bytes(&with_drawing, &reg).is_err());
+}
+
+#[test]
 fn a_build_before_the_bump_refuses_a_new_project() {
     let error = Project::from_bytes(&saved_project(), &registry_at_version_1())
         .expect_err("version 1 builds refuse version 2 files");
