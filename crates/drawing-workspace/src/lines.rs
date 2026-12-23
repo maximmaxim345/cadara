@@ -5,6 +5,7 @@ use crate::failure::{Failure, Search};
 use crate::sizes::Sizes;
 use drawing_module::{Scale, Seen, View};
 use model_cache::{AskedLines, ModelCache, Soon, ViewParts};
+use model_io::dimension::Looking;
 use model_io::page::{Line, Pen, DASHES};
 use model_io::sheet::{centers, seen, view};
 use modeling_module::persistent_data::BuiltModel;
@@ -112,6 +113,8 @@ struct Held {
     /// Width and height of what it shows in millimeters of the model, those of its box until the
     /// lines land.
     size: Option<[f64; 2]>,
+    /// What lies in the middle of the lines, in millimeters of the model.
+    middle: [f64; 2],
     /// By scale, and with hidden lines and center marks or without.
     pictures: Vec<(Look, Arc<Picture>)>,
 }
@@ -192,6 +195,22 @@ impl Lines {
         }
         let lines = held.lines.clone().filter(|_| !held.waiting);
         Ok((lines, held.failure))
+    }
+
+    /// The model the settled lines of `subject` show, and how they show it at `scale`.
+    pub(crate) fn looking(
+        &self,
+        subject: Subject,
+        scale: Scale,
+    ) -> Option<(Arc<BuiltModel>, Looking)> {
+        let held = self.held.get(&subject)?;
+        let looking = Looking {
+            frame: frame_of(subject.seen),
+            seen: subject.seen,
+            factor: scale.factor(),
+            middle: held.middle,
+        };
+        Some((held.model.upgrade()?, looking))
     }
 
     /// Drops the pictures no view shows any more, such as those of the scales tried before.
@@ -284,7 +303,8 @@ impl Held {
             match lines {
                 Ok(lines) if lines.is_empty() => self.fail(Trouble::Empty),
                 Ok(lines) => {
-                    self.size = Some(seen(&lines).size());
+                    let area = seen(&lines);
+                    (self.size, self.middle) = (Some(area.size()), area.middle());
                     self.lines = Some(lines);
                     self.pictures.clear();
                 }

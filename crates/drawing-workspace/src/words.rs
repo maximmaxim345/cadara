@@ -1,9 +1,11 @@
-//! The texts of the sheet on screen, over its lines.
+//! The texts of the sheet on screen and the arrows of its dimensions, over its lines.
 
 use crate::sheet_view::SheetState;
 use iced::widget::canvas;
-use iced::{mouse, Color, Element, Length, Point, Rectangle, Renderer, Theme};
+use iced::{mouse, Color, Element, Length, Point, Radians, Rectangle, Renderer, Theme, Vector};
+use model_io::dimension::Trust;
 use model_io::font;
+use model_io::page::Text;
 use std::sync::Arc;
 
 /// Pixels of a letter above which it is drawn as a shape, since the glyphs the renderer keeps have
@@ -19,6 +21,43 @@ pub fn words<'a, Message: 'a>(state: &Arc<SheetState>) -> Element<'a, Message> {
 
 struct Words(Arc<SheetState>);
 
+impl Words {
+    fn write(&self, frame: &mut canvas::Frame, text: &Text, ink: Color) {
+        #[expect(clippy::cast_possible_truncation, reason = "pixels")]
+        let [above, below] = font::reach().map(|reach| reach as f32);
+        #[expect(clippy::cast_possible_truncation, reason = "pixels")]
+        let size = (font::size(text.height) * self.0.looking().zoom) as f32;
+        let start = self.0.on_screen(text.at);
+        let shown = canvas::Text {
+            content: text.words().to_owned(),
+            position: Point::new(start.x, above.mul_add(-size, start.y)),
+            color: ink,
+            size: size.into(),
+            line_height: iced::Pixels((above + below) * size).into(),
+            font: iced::Font {
+                family: icara::theme::SANS,
+                ..iced::Font::DEFAULT
+            },
+            // Letters stand as far apart as in the files, where nothing kerns them.
+            shaping: iced::widget::text::Shaping::Basic,
+            ..canvas::Text::default()
+        };
+        if text.turn != 0.0 {
+            frame.with_save(|frame| {
+                frame.translate(Vector::new(start.x, start.y));
+                #[expect(clippy::cast_possible_truncation, reason = "an angle")]
+                frame.rotate(Radians(-text.turn as f32));
+                frame.translate(Vector::new(-start.x, -start.y));
+                shown.draw_with(|letter, ink| frame.fill(&letter, ink));
+            });
+        } else if size > LARGEST_GLYPH {
+            shown.draw_with(|letter, ink| frame.fill(&letter, ink));
+        } else {
+            frame.fill_text(shown);
+        }
+    }
+}
+
 impl<Message> canvas::Program<Message> for Words {
     type State = ();
 
@@ -31,36 +70,32 @@ impl<Message> canvas::Program<Message> for Words {
         _cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
         let mut frame = canvas::Frame::new(renderer, bounds.size());
-        let zoom = self.0.looking().zoom;
-        #[expect(clippy::cast_possible_truncation, reason = "pixels")]
-        let [above, below] = font::reach().map(|reach| reach as f32);
         let sheet = &self.0.sheet;
         let labels = sheet.views.iter().filter_map(|view| {
             let label = view.label.clone()?;
             Some(label.moved(self.0.place_of(view)))
         });
         for text in sheet.texts.iter().cloned().chain(labels) {
-            #[expect(clippy::cast_possible_truncation, reason = "pixels")]
-            let size = (font::size(text.height) * zoom) as f32;
-            let start = self.0.on_screen(text.at);
-            let shown = canvas::Text {
-                content: text.words().to_owned(),
-                position: Point::new(start.x, above.mul_add(-size, start.y)),
-                color: Color::BLACK,
-                size: size.into(),
-                line_height: iced::Pixels((above + below) * size).into(),
-                font: iced::Font {
-                    family: icara::theme::SANS,
-                    ..iced::Font::DEFAULT
-                },
-                // Letters stand as far apart as in the files, where nothing kerns them.
-                shaping: iced::widget::text::Shaping::Basic,
-                ..canvas::Text::default()
-            };
-            if size > LARGEST_GLYPH {
-                shown.draw_with(|letter, ink| frame.fill(&letter, ink));
-            } else {
-                frame.fill_text(shown);
+            self.write(&mut frame, &text, Color::BLACK);
+        }
+        for (dimension, mark) in self.0.marks() {
+            let ink = self.0.ink(dimension.id, dimension.measured.trust);
+            for arrow in mark.arrows {
+                let [tip, a, b] = arrow.map(|corner| self.0.on_screen(corner));
+                let head = canvas::Path::new(|path| {
+                    path.move_to(tip);
+                    path.line_to(a);
+                    path.line_to(b);
+                    path.close();
+                });
+                frame.fill(&head, ink);
+            }
+            self.write(&mut frame, &mark.text, ink);
+        }
+        for (note, lines) in self.0.notes() {
+            let ink = self.0.ink(note.id, Trust::Sure);
+            for line in lines {
+                self.write(&mut frame, &line, ink);
             }
         }
         vec![frame.into_geometry()]

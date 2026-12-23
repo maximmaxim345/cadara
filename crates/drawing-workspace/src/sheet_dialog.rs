@@ -7,8 +7,8 @@ use crate::panels::{note, paper_name};
 use crate::place::fine;
 use crate::{Cx, DrawingWorkspace, Message, ViewCx};
 use drawing_module::{
-    Drawing, DrawingTransaction, Finite, Paper, ProjectionAngle, Scale, Sheet, SheetChange, Shows,
-    ViewChange,
+    Drawing, DrawingTransaction, Finite, LengthUnit, NoteChange, Paper, ProjectionAngle, Scale,
+    Sheet, SheetChange, Shows, ViewChange,
 };
 use iced::widget::column;
 use iced::Element;
@@ -38,6 +38,8 @@ pub struct Choice {
     pub scale: Scale,
     /// Of every sheet of the drawing.
     pub angle: ProjectionAngle,
+    /// Of every sheet of the drawing.
+    pub length: LengthUnit,
 }
 
 #[derive(Debug)]
@@ -59,6 +61,7 @@ pub enum SheetMessage {
     /// A key typed into the width or the height.
     TypeSide(usize, String),
     Angle(ProjectionAngle),
+    Length(LengthUnit),
 }
 
 /// The side of paper a person typed, in hundredths of a millimeter at the finest.
@@ -76,6 +79,7 @@ impl SheetDialog {
             SheetMessage::TypeSide(axis, typed) => return self.type_side(axis, typed),
             SheetMessage::Landscape(landscape) => choice.landscape = landscape,
             SheetMessage::Angle(angle) => choice.angle = angle,
+            SheetMessage::Length(length) => choice.length = length,
         }
         self.choices.set(choice);
     }
@@ -143,6 +147,9 @@ impl SheetDialog {
         if now.angle != opened.angle {
             changes.push(DrawingTransaction::SetAngle(now.angle));
         }
+        if now.length != opened.length {
+            changes.push(DrawingTransaction::SetLength(now.length));
+        }
         changes
     }
 }
@@ -154,7 +161,7 @@ fn paper_size(choice: &Choice) -> [Finite; 2] {
     sheet.size().map(fine)
 }
 
-/// The views of `sheet` in the same place of the room on the paper of `choice`.
+/// The views and notes of `sheet` in the same place of the room on the paper of `choice`.
 fn moved(sheet: &Sheet, choice: &Choice) -> Vec<DrawingTransaction> {
     let mut other = Sheet::new("", choice.paper, choice.scale);
     other.landscape = choice.landscape;
@@ -165,6 +172,13 @@ fn moved(sheet: &Sheet, choice: &Choice) -> Vec<DrawingTransaction> {
             fine(share.mul_add(to.size()[axis], to.low[axis]))
         })
     };
+    let notes = sheet
+        .notes()
+        .iter()
+        .map(|note| DrawingTransaction::EditNote {
+            id: note.id,
+            change: NoteChange::SetPlace(place(note.at)),
+        });
     (sheet.views().iter())
         .filter_map(|view| match view.shows {
             Shows::Model { at, .. } => Some(DrawingTransaction::EditView {
@@ -173,13 +187,14 @@ fn moved(sheet: &Sheet, choice: &Choice) -> Vec<DrawingTransaction> {
             }),
             Shows::Side { .. } => None,
         })
+        .chain(notes)
         .collect()
 }
 
 impl DrawingWorkspace {
     /// Opens the dialog of the sheet `id` and shows the sheet.
     pub(crate) fn edit_sheet(&mut self, cx: &mut Cx<'_>, id: Uuid) {
-        if self.dialog.is_some() {
+        if self.busy() {
             return;
         }
         let drawing = Self::drawing(cx.view, self.data);
@@ -191,6 +206,7 @@ impl DrawingWorkspace {
             landscape: sheet.landscape,
             scale: sheet.scale,
             angle: drawing.angle(),
+            length: drawing.length(),
         };
         self.show_sheet(cx, id);
         self.dialog = Some(Dialog::Sheet(SheetDialog {
@@ -207,10 +223,19 @@ impl DrawingWorkspace {
         cx: &ViewCx<'a>,
         dialog: &'a SheetDialog,
     ) -> Element<'a, Message> {
-        let Choice { scale, angle, .. } = dialog.choices.now;
+        let Choice {
+            scale,
+            angle,
+            length,
+            ..
+        } = dialog.choices.now;
         let angles = [
             ("First angle", ProjectionAngle::First),
             ("Third angle", ProjectionAngle::Third),
+        ];
+        let units = [
+            ("mm", LengthUnit::Millimeters),
+            ("inch", LengthUnit::Inches),
         ];
         let means = match angle {
             ProjectionAngle::First => "The view from the right lies on the left.",
@@ -229,8 +254,11 @@ impl DrawingWorkspace {
                 DialogMessage::Sheet(SheetMessage::Angle(angle))
             )),
             note(means),
+            segments("Lengths in", length, units, |length| Some(
+                DialogMessage::Sheet(SheetMessage::Length(length))
+            )),
         ]
-        .push(several.then(|| note("The angle is the same on every sheet.")))
+        .push(several.then(|| note("The side views and the unit are the same on every sheet.")))
         .spacing(8)
         .into()
     }

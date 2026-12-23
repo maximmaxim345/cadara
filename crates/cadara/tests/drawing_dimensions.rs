@@ -1,0 +1,598 @@
+//! Dimensions and notes on the sheet of a drawing (`docs/specs/drawings.md`).
+//!
+//! Touch density is process wide, so each test holds [`serial`] while it runs.
+#![cfg(debug_driver)]
+
+mod common;
+
+use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
+use cadara_lib::harness::ShellHarness;
+use common::drawing::{drawing, number, on_screen, serial, showing, source_of, Written};
+use drawing_module::{Along, Dimension, LengthUnit, Measures, Ray};
+use iced::{mouse, touch, Point};
+use modeling_module::operation::extrude::ExtrudeExtent;
+use modeling_module::operation::hole::Hole;
+use modeling_module::operation::sketch::{Plane, Point2D, SketchPlane};
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::{Create, Delete, ModelingTransaction};
+use modeling_module::ModelingModule;
+use project::DataId;
+use uuid::Uuid;
+
+/// The number of a circle of 6 mm as a DXF file writes it.
+const SIX: &str = "\\U+00D86";
+
+/// The place on screen `off` millimeters of paper from the middle of the view `name`.
+fn spot(shell: &ShellHarness, name: &str, off: [f64; 2]) -> Point {
+    let middle = on_screen(shell, name);
+    let zoom = number(&shell.dump()[0], "zoom=");
+    #[expect(clippy::cast_possible_truncation, reason = "pixels")]
+    let [x, y] = off.map(|off| (off * zoom) as f32);
+    Point::new(middle.x + x, middle.y - y)
+}
+
+/// Clicks the places `off` millimeters of paper from the middle of the view `name`.
+fn click(shell: &mut ShellHarness, name: &str, places: &[[f64; 2]]) {
+    for off in places {
+        let at = spot(shell, name, *off);
+        shell.click_view(at);
+    }
+}
+
+/// Adds the dimension the clicks at `places` make in the view `name`, and closes the dialog.
+fn measure(shell: &mut ShellHarness, name: &str, places: &[[f64; 2]]) {
+    shell.workspace_msg("dimension");
+    click(shell, name, places);
+    shell.key("Escape");
+    assert!(!shell.shows_text("Decimals"), "{:#?}", shell.texts());
+}
+
+/// The dump lines that start with `start`.
+fn dumped(shell: &ShellHarness, start: &str) -> Vec<String> {
+    let dump = shell.dump();
+    let lines = dump.into_iter().filter(|line| line.starts_with(start));
+    lines.collect()
+}
+
+/// The numbers of the dimensions on the sheet.
+fn numbers(shell: &ShellHarness) -> Vec<String> {
+    let lines = dumped(shell, "dimension ");
+    let words = lines.iter().map(|line| line.split('"').nth(1).unwrap());
+    words.map(str::to_owned).collect()
+}
+
+/// How far the numbers can be trusted, by dimension.
+fn trust(shell: &ShellHarness) -> Vec<String> {
+    let lines = dumped(shell, "dimension ");
+    let trust = lines.iter().map(|line| {
+        let rest = line.split("trust=").nth(1).unwrap();
+        rest.split(" at=").next().unwrap().to_owned()
+    });
+    trust.collect()
+}
+
+fn dimensions(shell: &ShellHarness) -> Vec<Dimension> {
+    drawing(shell).sheets()[0].dimensions().to_vec()
+}
+
+fn change_part(shell: &mut ShellHarness, part: DataId, change: ModelingTransaction) {
+    shell.change_project(|view, cb| {
+        let part = view.open_data_by_id::<ModelingModule>(part);
+        (part.expect("the project holds the part")).apply_persistent(change, cb);
+    });
+    shell.settle();
+}
+
+/// Drills a hole 6 mm wide through the middle of the plate as the step `step`.
+fn drill(shell: &mut ShellHarness, part: DataId, step: u128) {
+    let create = Create {
+        id: Uuid::from_u128(step),
+        before: None,
+        name: "Hole 1".into(),
+        operation: ModelingOperation::Hole(Hole {
+            plane: SketchPlane::World(Plane::XY),
+            centers: vec![Point2D::new(0.0, 0.0)],
+            extent: ExtrudeExtent::ThroughAll,
+            drill: None,
+            ..Hole::new(6.0)
+        }),
+        part_number: None,
+    };
+    change_part(shell, part, ModelingTransaction::Create(create));
+}
+
+fn undrill(shell: &mut ShellHarness, part: DataId, step: u128) {
+    let delete = Delete {
+        id: Uuid::from_u128(step),
+        name: "Hole 1".into(),
+    };
+    change_part(shell, part, ModelingTransaction::Delete(delete));
+}
+
+#[test]
+fn clicks_measure_an_edge_a_circle_and_the_way_between_them() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    let before = drawing(&shell);
+    shell.workspace_msg("dimension");
+    assert!(shell.shows_text("Click an edge, a circle or the outline of a round face."));
+    // The lower edge of the plate, then where its number goes.
+    click(&mut shell, "Top", &[[0.0, -25.0], [0.0, -35.0]]);
+    assert_eq!(numbers(&shell), ["80"]);
+    // The next one goes on in the same dialog: a circle, then the circle beside it and its place.
+    click(&mut shell, "Top", &[[-21.0, -10.0], [-10.0, 30.0]]);
+    click(&mut shell, "Top", &[[-21.0, 10.0], [21.0, 10.0]]);
+    assert_eq!(
+        numbers(&shell),
+        ["80", "Ø8", "50"],
+        "the third is previewed"
+    );
+    click(&mut shell, "Top", &[[0.0, 20.0]]);
+    // Two edges with a corner between them.
+    click(
+        &mut shell,
+        "Top",
+        &[[10.0, 25.0], [40.0, 0.0], [30.0, 15.0]],
+    );
+    assert_eq!(numbers(&shell), ["80", "Ø8", "50", "90°"]);
+    assert_eq!(trust(&shell), ["Sure"; 4]);
+    let kinds = dimensions(&shell);
+    assert!(matches!(
+        kinds.iter().map(|d| &d.measures).collect::<Vec<_>>()[..],
+        [
+            Measures::Distance { to: None, .. },
+            Measures::Diameter(_),
+            Measures::Distance { to: Some(_), .. },
+            Measures::Angle { .. },
+        ]
+    ));
+
+    // Undo takes back one dimension at a time while the dialog waits for a pick.
+    shell.msg("undo");
+    assert_eq!(numbers(&shell).len(), 3);
+    shell.key("Escape");
+    assert!(!shell.shows_text("Decimals"), "nothing to lose");
+    for _ in 0..3 {
+        shell.msg("undo");
+    }
+    assert_eq!(drawing(&shell), before);
+}
+
+#[test]
+fn the_place_of_the_number_picks_level_upright_or_straight() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    let circles = [[-21.0, -10.0], [21.0, 10.0]];
+    for (place, along, reads) in [
+        ([0.0, 32.0], Along::Horizontal, "50"),
+        ([50.0, 0.0], Along::Vertical, "20"),
+        ([0.0, 5.0], Along::Aligned, "53.85"),
+    ] {
+        measure(&mut shell, "Top", &[circles[0], circles[1], place]);
+        let made = dimensions(&shell).pop().unwrap().measures;
+        assert!(
+            matches!(made, Measures::Distance { along: way, .. } if way == along),
+            "{made:?}"
+        );
+        assert_eq!(numbers(&shell).pop().unwrap(), reads);
+    }
+    // The kind chosen in the dialog wins over the place.
+    shell.workspace_msg("dimension");
+    click(&mut shell, "Top", &circles);
+    shell.workspace_msg("dimkind:vertical");
+    click(&mut shell, "Top", &[[0.0, 40.0]]);
+    assert_eq!(numbers(&shell).pop().unwrap(), "20");
+}
+
+#[test]
+fn esc_drops_the_picks_before_it_closes_the_dialog() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    shell.workspace_msg("dimension");
+    click(&mut shell, "Top", &[[0.0, -25.0]]);
+    assert_eq!(numbers(&shell), ["80"], "previewed");
+    shell.key("Escape");
+    assert!(numbers(&shell).is_empty() && shell.shows_text("Decimals"));
+    shell.key("Escape");
+    assert!(!shell.shows_text("Decimals"));
+    assert!(dimensions(&shell).is_empty());
+
+    // A place without a line picks nothing, and another view is refused.
+    shell.workspace_msg("dimension");
+    click(&mut shell, "Top", &[[0.0, 0.0]]);
+    assert!(shell.shows_text("Click an edge, a circle or the outline of a round face."));
+    click(&mut shell, "Top", &[[0.0, -25.0]]);
+    click(&mut shell, "Front", &[[0.0, 4.0]]);
+    assert_eq!(
+        shell.notice().as_deref(),
+        Some("Pick in the view the dimension belongs to.")
+    );
+    assert!(dimensions(&shell).is_empty());
+}
+
+#[test]
+fn an_iso_view_measures_true_lengths_and_circles_only() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    let line = common::drawing::line(&shell, "Iso");
+    let [width, height] = common::drawing::pair(&line, "size=(");
+    // Up along the left side to the long lower edge, whose shortened length is 56.57 mm.
+    shell.workspace_msg("dimension");
+    for step in 0..120 {
+        let y = height.mul_add(-0.5, f64::from(step) * 0.5);
+        click(&mut shell, "Iso", &[[width.mul_add(-0.5, 10.0), y]]);
+        if !numbers(&shell).is_empty() {
+            break;
+        }
+    }
+    assert_eq!(numbers(&shell), ["80"]);
+    assert!(!shell.shows_text("Vertical"));
+    // A second edge is none it could measure to, and the first one stays picked.
+    click(&mut shell, "Iso", &[[width.mul_add(0.5, -10.0), 0.0]]);
+    let says =
+        "An Iso view shortens lengths, so only a radius, a diameter or one straight edge can \
+                be measured there.";
+    assert_eq!(shell.notice().as_deref(), Some(says));
+    assert!(dimensions(&shell).is_empty() && numbers(&shell) == ["80"]);
+    click(&mut shell, "Iso", &[[0.0, -45.0]]);
+    let made = dimensions(&shell);
+    assert!(matches!(
+        made[0].measures,
+        Measures::Distance {
+            to: None,
+            along: Along::Aligned,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn accept_and_enter_put_the_number_beside_the_view_and_a_double_click_picks_once() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    let beside = |shell: &ShellHarness| {
+        let at = common::drawing::pair(&dumped(shell, "dimension ").pop().unwrap(), "at=(");
+        at[1] < common::drawing::at(shell, "Top")[1] - 25.0
+    };
+    // Twice on the lower edge of the plate.
+    for (count, enter) in [(1, false), (2, true)] {
+        shell.workspace_msg("dimension");
+        click(&mut shell, "Top", &[[0.0, -25.0], [0.0, -25.0]]);
+        assert_eq!(dimensions(&shell).len(), count - 1, "nothing is placed yet");
+        // The mouse rests in the view, away from the picked edge.
+        let at = spot(&shell, "Top", [5.0, 10.0]);
+        let moved = mouse::Event::CursorMoved { position: at };
+        shell.view_event(&iced::Event::Mouse(moved), at);
+        assert!(!beside(&shell), "it follows the mouse");
+        if enter {
+            shell.key("Enter");
+        } else {
+            shell.workspace_msg("accept");
+        }
+        shell.key("Escape");
+        assert_eq!(dimensions(&shell).len(), count);
+        assert!(beside(&shell));
+    }
+}
+
+#[test]
+fn an_angle_stays_the_same_one_at_another_scale() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    // The angle outside the upper right corner of the plate, whose number lies past both edges.
+    measure(
+        &mut shell,
+        "Top",
+        &[[10.0, 25.0], [40.0, 0.0], [50.0, 15.0]],
+    );
+    let made = dimensions(&shell);
+    let Measures::Angle { rays, .. } = &made[0].measures else {
+        panic!("two edges have an angle: {made:?}");
+    };
+    assert!(matches!(rays, [Ray::Away(_), Ray::Toward(_)]), "{rays:?}");
+    let place = |shell: &ShellHarness| {
+        let at = common::drawing::pair(&dumped(shell, "dimension ")[0], "at=(");
+        let view = common::drawing::at(shell, "Top");
+        [0, 1].map(|axis| at[axis] - view[axis])
+    };
+    let before = place(&shell);
+    shell.workspace_msg("editsheet");
+    shell.workspace_msg("scale:1:2");
+    shell.workspace_msg("accept");
+    shell.settle();
+    assert_eq!(numbers(&shell), ["90°"]);
+    assert_eq!(dimensions(&shell), made);
+    // The corner came closer to the middle of the view by half, and the number went with it.
+    let after = place(&shell);
+    let moved = [0, 1].map(|axis| before[axis] - after[axis]);
+    assert!(
+        (moved[0] - 20.0).abs() < 0.1 && (moved[1] - 12.5).abs() < 0.1,
+        "{moved:?}"
+    );
+}
+
+#[test]
+fn the_number_follows_the_part_and_a_view_takes_it_along() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    measure(&mut shell, "Front", &[[40.0, 0.0], [50.0, 0.0]]);
+    assert_eq!(numbers(&shell), ["8"]);
+    let saved = dimensions(&shell);
+    shell.workspace_msg("opensource:0");
+    shell.settle();
+    shell.workspace_msg("edit:1");
+    shell.workspace_msg("value:12");
+    shell.workspace_msg("accept");
+    shell.settle();
+    shell.msg("tab:1");
+    shell.settle();
+    assert_eq!(numbers(&shell), ["12"]);
+    assert_eq!(trust(&shell), ["Sure"]);
+    assert_eq!(dimensions(&shell), saved, "it stores what it measures");
+
+    let place =
+        |shell: &ShellHarness| common::drawing::pair(&dumped(shell, "dimension ")[0], "at=(");
+    let before = place(&shell);
+    let from = on_screen(&shell, "Front");
+    shell.drag_view(&[
+        from,
+        Point::new(from.x - 20.0, from.y),
+        Point::new(from.x - 60.0, from.y),
+    ]);
+    shell.settle();
+    let zoom = number(&shell.dump()[0], "zoom=");
+    let moved = place(&shell)[0] - before[0];
+    assert!((moved + 60.0 / zoom).abs() < 0.05, "moved by {moved}");
+    assert_eq!(dimensions(&shell), saved);
+}
+
+#[test]
+fn a_hole_drilled_anew_is_doubted_until_it_looks_right() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    let part = source_of(&shell, "Plate");
+    drill(&mut shell, part, 7);
+    measure(&mut shell, "Top", &[[3.0, 0.0], [10.0, 12.0]]);
+    assert_eq!(
+        (numbers(&shell), trust(&shell)),
+        (vec!["Ø6".into()], vec!["Sure".into()])
+    );
+    undrill(&mut shell, part, 7);
+    drill(&mut shell, part, 8);
+    assert_eq!(trust(&shell), ["Repaired"]);
+    shell.workspace_msg("selectdimension:0");
+    let short = "May be of another edge now.";
+    assert!(shell.shows_text(short), "{:#?}", shell.texts());
+
+    shell.workspace_msg("export");
+    let warns = "1 dimension may measure something else now. Check before you export.";
+    assert!(shell.shows_text(warns), "{:#?}", shell.texts());
+    let dxf = Written::new("dxf");
+    dxf.export(&mut shell);
+    assert!(dxf.read().contains(SIX));
+
+    shell.workspace_msg("looksright:0");
+    assert_eq!(trust(&shell), ["Sure"]);
+    shell.msg("undo");
+    assert_eq!(trust(&shell), ["Repaired"]);
+    shell.workspace_msg("editdimension:0");
+    let says = "What it measured changed, so Ø6 may be of another edge now.";
+    assert!(shell.shows_text(says) && shell.shows_text("Pick again"));
+    shell.workspace_msg("looksright");
+    shell.workspace_msg("accept");
+    assert_eq!(trust(&shell), ["Sure"]);
+}
+
+#[test]
+fn a_lost_edge_keeps_its_old_number_struck_and_out_of_the_file() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    let part = source_of(&shell, "Plate");
+    drill(&mut shell, part, 7);
+    measure(&mut shell, "Top", &[[3.0, 0.0], [10.0, 12.0]]);
+    measure(&mut shell, "Top", &[[0.0, -25.0], [0.0, -35.0]]);
+    undrill(&mut shell, part, 7);
+    assert_eq!(numbers(&shell), ["Ø6", "80"]);
+    assert_eq!(trust(&shell), ["Lost(Gone)", "Sure"]);
+
+    shell.workspace_msg("export");
+    let says = "1 dimension lost what it measured, so the file has no number there.";
+    assert!(shell.shows_text(says), "{:#?}", shell.texts());
+    let dxf = Written::new("dxf");
+    dxf.export(&mut shell);
+    let file = dxf.read();
+    let has = |words: &str| file.lines().any(|line| line.trim() == words);
+    assert!(has("80") && !has(SIX));
+
+    // Pick again measures another circle, and the number stays where it was.
+    let at = dimensions(&shell)[0].at;
+    shell.workspace_msg("pickagain:0");
+    assert!(shell.shows_text("Click an edge, a circle or the outline of a round face."));
+    click(&mut shell, "Top", &[[-21.0, 10.0]]);
+    shell.workspace_msg("accept");
+    assert_eq!(
+        (numbers(&shell), trust(&shell)),
+        (vec!["Ø8".into(), "80".into()], vec!["Sure".into(); 2])
+    );
+    assert_eq!(dimensions(&shell)[0].at, at);
+}
+
+#[test]
+fn a_part_moved_in_its_assembly_keeps_its_dimensions() {
+    let _serial = serial();
+    let mut shell = showing("Two plates drawing");
+    let assembly = source_of(&shell, "Two plates");
+    // The top of each plate, 80 mm long at the scale of the sheet.
+    let line = common::drawing::line(&shell, "Front");
+    let [width, height] = common::drawing::pair(&line, "size=(");
+    let up = height / 2.0;
+    let plate = 40.0 * width / 180.0;
+    for side in [-1.0, 1.0] {
+        let x = side * (width / 2.0 - plate);
+        measure(&mut shell, "Front", &[[x, up], [x, up + 10.0]]);
+    }
+    assert_eq!(numbers(&shell), ["80", "80"]);
+    let paths: Vec<_> = (dimensions(&shell).iter())
+        .map(|d| d.measures.items().next().unwrap().path.clone())
+        .collect();
+    assert!(paths[0].len() == 1 && paths[0] != paths[1], "{paths:?}");
+
+    let view = shell.project_view().unwrap();
+    let instances = view.open_data_by_id::<assembly_module::AssemblyModule>(assembly);
+    let instance = instances.unwrap().persistent.instances()[1].clone();
+    let mut placement = instance.placement;
+    placement.translation[0] += 30.0;
+    placement.translation[2] += 15.0;
+    let change = InstanceChange::SetPlacement(placement);
+    let id = instance.id;
+    shell.change_assembly(assembly, AssemblyTransaction::EditInstance { id, change });
+    shell.settle();
+    assert_eq!(numbers(&shell), ["80", "80"]);
+    assert_eq!(trust(&shell), ["Sure", "Sure"]);
+
+    shell.change_assembly(assembly, AssemblyTransaction::RemoveInstance(id));
+    shell.settle();
+    assert_eq!(
+        trust(&shell).iter().filter(|t| *t == "Lost(Gone)").count(),
+        1
+    );
+}
+
+#[test]
+fn a_dimension_drags_by_its_number_and_keeps_its_digits() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    measure(&mut shell, "Top", &[[0.0, -25.0], [0.0, -35.0]]);
+    let views = drawing(&shell).sheets()[0].views().to_vec();
+    let before = dimensions(&shell)[0].at;
+    let from = spot(&shell, "Top", [0.0, -33.0]);
+    let to = Point::new(from.x + 30.0, from.y + 45.0);
+    shell.drag_view(&[from, Point::new(from.x + 10.0, from.y + 10.0), to]);
+    shell.settle();
+    let zoom = number(&shell.dump()[0], "zoom=");
+    let after = dimensions(&shell)[0].at;
+    let moved = [0, 1].map(|axis| after[axis].get() - before[axis].get());
+    assert!((moved[0] - 30.0 / zoom).abs() < 0.05 && (moved[1] + 45.0 / zoom).abs() < 0.05);
+    assert_eq!(drawing(&shell).sheets()[0].views(), views, "the view stays");
+
+    // A double click on the number opens it.
+    let at = spot(&shell, "Top", [30.0 / zoom, -33.0 - 45.0 / zoom]);
+    shell.click_view(at);
+    shell.click_view(at);
+    shell.workspace_msg("decimals:3");
+    assert_eq!(numbers(&shell), ["80"], "without zeros it says nothing by");
+    shell.workspace_msg("accept");
+    assert_eq!(dimensions(&shell)[0].decimals, Some(3));
+    shell.workspace_msg("editsheet");
+    shell.workspace_msg("lengths:inch");
+    assert_eq!(numbers(&shell), ["3.150"]);
+    shell.workspace_msg("accept");
+    assert_eq!(drawing(&shell).length(), LengthUnit::Inches);
+    let texts = dumped(&shell, "texts=");
+    assert!(texts[0].contains("\"inch\""), "{texts:?}");
+
+    shell.key("Delete");
+    assert!(dimensions(&shell).is_empty(), "the selected one goes");
+}
+
+#[test]
+fn a_finger_picks_and_places() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    shell.resize(390.0, 844.0);
+    shell.workspace_msg("dimension");
+    shell.settle();
+    let tap = |shell: &mut ShellHarness, off: [f64; 2]| {
+        let position = spot(shell, "Top", off);
+        let id = touch::Finger(1);
+        for event in [
+            touch::Event::FingerPressed { id, position },
+            touch::Event::FingerLifted { id, position },
+        ] {
+            shell.view_event(&iced::Event::Touch(event), position);
+        }
+        shell.settle();
+    };
+    tap(&mut shell, [0.0, -27.0]);
+    assert_eq!(numbers(&shell), ["80"]);
+    let beside = common::drawing::pair(&dumped(&shell, "dimension ")[0], "at=(");
+    let view = common::drawing::at(&shell, "Top");
+    assert!(
+        beside[1] < view[1] - 25.0,
+        "without a pointer it lies beside the view: {beside:?}"
+    );
+    tap(&mut shell, [0.0, -45.0]);
+    assert_eq!(dimensions(&shell).len(), 1);
+}
+
+#[test]
+fn a_note_is_typed_line_by_line_and_goes_where_a_click_says() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    let before = drawing(&shell);
+    shell.workspace_msg("note");
+    shell.workspace_msg("accept");
+    assert_eq!(drawing(&shell), before, "an empty note is none");
+    shell.workspace_msg("typenote:1=Break sharp");
+    shell.workspace_msg("typenote:1=Break sharp edges");
+    shell.workspace_msg("typenote:2=漢");
+    assert!(shell.shows_text("The font of drawings has no 漢, so an empty box stands there."));
+    shell.workspace_msg("typenote:2=Deburr");
+    let at = spot(&shell, "Top", [-60.0, -50.0]);
+    shell.click_view(at);
+    shell.workspace_msg("accept");
+    let note = drawing(&shell).sheets()[0].notes()[0].clone();
+    assert_eq!(note.text, "Break sharp edges\nDeburr");
+    let middle = common::drawing::at(&shell, "Top");
+    let near = [0, 1].map(|axis| note.at[axis].get() - middle[axis]);
+    assert!(
+        (near[0] + 60.0).abs() < 0.5 && (near[1] + 50.0).abs() < 0.5,
+        "{near:?}"
+    );
+    let dxf = Written::new("dxf");
+    dxf.export(&mut shell);
+    assert!(dxf.read().contains("Break sharp edges"));
+
+    shell.workspace_msg("editnote:0");
+    shell.workspace_msg("typenote:2=");
+    shell.workspace_msg("accept");
+    assert_eq!(
+        drawing(&shell).sheets()[0].notes()[0].text,
+        "Break sharp edges"
+    );
+    shell.workspace_msg("deletenote:0");
+    assert!(drawing(&shell).sheets()[0].notes().is_empty());
+    shell.msg("undo");
+    shell.msg("undo");
+    shell.msg("undo");
+    assert_eq!(drawing(&shell), before);
+}
+
+#[test]
+fn center_marks_come_with_new_views_and_leave_with_the_switch() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    let strokes = |shell: &ShellHarness| number(&common::drawing::line(shell, "Top"), "strokes=");
+    let saved = strokes(&shell);
+    shell.workspace_msg("editview:1");
+    shell.workspace_msg("centers:on");
+    // Three lines each way in each of four circles.
+    assert!(
+        (strokes(&shell) - saved - 24.0).abs() < 0.5,
+        "{}",
+        strokes(&shell)
+    );
+    shell.workspace_msg("accept");
+    shell.workspace_msg("sideview");
+    shell.settle();
+    shell.workspace_msg("accept");
+    shell.settle();
+    let made = drawing(&shell).sheets()[0].views().to_vec();
+    assert_eq!(
+        made.iter().map(|view| view.centers).collect::<Vec<_>>(),
+        [false, true, false, true]
+    );
+    let dxf = Written::new("dxf");
+    dxf.export(&mut shell);
+    assert!(dxf.read().contains("CENTER"));
+}

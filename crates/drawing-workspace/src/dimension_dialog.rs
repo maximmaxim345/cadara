@@ -1,0 +1,578 @@
+//! The Dimension dialog: clicks on the sheet pick what a dimension measures and where its number
+//! goes. A new one is written by the click that places it, and the next one starts.
+
+use crate::boundary::DialogMessage;
+use crate::dialog::{lines, segments, Dialog, Steps};
+use crate::place::fine;
+use crate::sheet_view::{Place, PlacedView, Tool};
+use crate::{Cx, DrawingWorkspace, Message, ViewCx};
+use drawing_module::{
+    Area, Dimension, DimensionChange, Drawing, DrawingTransaction, Finite, ItemRef, LengthUnit,
+    Measures, Ray,
+};
+use iced::widget::column;
+use iced::Element;
+use model_cache::ViewParts;
+use model_io::dimension::{self, Flat, Kind, Looking, Trust, Writing};
+use modeling_module::persistent_data::BuiltModel;
+use std::sync::Arc;
+use uuid::Uuid;
+use view_lines::Source;
+use workspace::Read;
+
+const UNMEASURABLE: &str = "Only straight edges, circles and round faces can be measured.";
+const OTHER_VIEW: &str = "Pick in the view the dimension belongs to.";
+
+pub const KINDS: [(&str, Kind); 6] = [
+    ("Aligned", Kind::Aligned),
+    ("Horizontal", Kind::Horizontal),
+    ("Vertical", Kind::Vertical),
+    ("Diameter", Kind::Diameter),
+    ("Radius", Kind::Radius),
+    ("Angle", Kind::Angle),
+];
+
+pub const DECIMALS: [(&str, Option<u8>); 6] = [
+    ("Auto", None),
+    ("0", Some(0)),
+    ("1", Some(1)),
+    ("2", Some(2)),
+    ("3", Some(3)),
+    ("4", Some(4)),
+];
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Choice {
+    /// The view the items were picked in.
+    view: Option<Uuid>,
+    /// One or two, none before the first pick.
+    items: Vec<ItemRef>,
+    /// `None` for the one that suits the items and the place of the number.
+    kind: Option<Kind>,
+    /// The sides of a saved angle. A new one takes them from the place of its number.
+    rays: Option<[Ray; 2]>,
+    /// Where the number lies, from the middle of the items. A new dimension takes it from the
+    /// pointer.
+    at: Option<[Finite; 2]>,
+    decimals: Option<u8>,
+    /// Clicks on the sheet pick items.
+    picking: bool,
+}
+
+/// Messages of the Dimension dialog.
+#[derive(Debug, Clone, Copy)]
+pub enum DimensionMessage {
+    Kind(Kind),
+    Decimals(Option<u8>),
+    /// Keeps measuring what was found in place of what was picked.
+    LooksRight,
+    /// Drops the items to pick others.
+    PickAgain,
+}
+
+#[derive(Debug)]
+pub struct DimensionDialog {
+    pub id: Uuid,
+    /// The same for the new dimensions placed one after the other.
+    pub key: Uuid,
+    /// The dimension is not on the sheet yet.
+    pub new: bool,
+    pub choices: Steps<Choice>,
+    /// Where the pointer was last over the sheet, which places the number of a new dimension.
+    pub pointer: Option<Place>,
+}
+
+impl DimensionDialog {
+    fn new(key: Uuid, decimals: Option<u8>) -> Self {
+        Self {
+            id: Uuid::new_v4(),
+            key,
+            new: true,
+            choices: Steps::new(Choice {
+                decimals,
+                picking: true,
+                ..Choice::default()
+            }),
+            pointer: None,
+        }
+    }
+
+    /// Nothing is picked for a new dimension, so nothing is lost with the dialog.
+    pub const fn idle(&self) -> bool {
+        self.new && self.choices.now.items.is_empty()
+    }
+
+    /// What a click on the sheet gives it.
+    pub const fn tool(&self) -> Option<Tool> {
+        let Choice { items, picking, .. } = &self.choices.now;
+        match (picking, items.len()) {
+            (false, _) => None,
+            (true, 0 | 1) => Some(Tool::Pick),
+            (true, _) => Some(Tool::Place),
+        }
+    }
+
+    pub fn applies_to(&self, drawing: &Drawing) -> bool {
+        let view = self.choices.now.view;
+        (self.new || drawing.dimension(self.id).is_some())
+            && view.is_none_or(|view| drawing.view(view).is_some())
+    }
+
+    /// Drops what was picked for a new dimension, `false` without any.
+    pub fn drop_picks(&mut self) -> bool {
+        let drops = self.new && !self.choices.now.items.is_empty();
+        if drops {
+            self.pick_again();
+        }
+        drops
+    }
+
+    fn pick_again(&mut self) {
+        let now = self.choices.now.clone();
+        self.choices.set(Choice {
+            view: now.view.filter(|_| !self.new),
+            items: Vec::new(),
+            kind: None,
+            rays: None,
+            picking: true,
+            ..now
+        });
+    }
+
+    pub fn place(&mut self, at: [Finite; 2]) {
+        let now = self.choices.now.clone();
+        self.choices.set(Choice {
+            at: Some(at),
+            ..now
+        });
+    }
+
+    /// Where the pointer puts the number of a new dimension, from the middle of its view.
+    fn pointed(&self, shown: &Shown<'_>) -> Option<Place> {
+        let at = self.pointer.filter(|_| self.new)?;
+        Some([0, 1].map(|axis| at[axis] - shown.view.at[axis]))
+    }
+
+    /// Whether it measures what it did when it opened.
+    fn keeps_measures(&self) -> bool {
+        let Steps { now, opened, .. } = &self.choices;
+        now.items == opened.items && now.kind == opened.kind
+    }
+}
+
+/// What a dimension measures as its view shows it.
+struct Shown<'a> {
+    view: &'a PlacedView,
+    model: Arc<BuiltModel>,
+    looking: Looking,
+    flats: Vec<Flat>,
+}
+
+impl DrawingWorkspace {
+    /// Opens the dialog for a new dimension, or closes it before the first pick.
+    pub(crate) fn add_dimension(&mut self, cx: &mut Cx<'_>) {
+        if matches!(&self.dialog, Some(Dialog::Dimension(dialog)) if dialog.idle()) {
+            self.dialog = None;
+        } else if !self.busy() && self.no_view_tip(&cx.read()).is_none() {
+            let dialog = DimensionDialog::new(Uuid::new_v4(), None);
+            self.dialog = Some(Dialog::Dimension(dialog));
+            cx.request(workspace::Request::ShowView);
+        }
+    }
+
+    /// Starts the next dimension after `last` was placed.
+    pub(crate) fn next_dimension(&mut self, last: &DimensionDialog) {
+        let dialog = DimensionDialog::new(last.key, last.choices.now.decimals);
+        self.dialog = Some(Dialog::Dimension(dialog));
+    }
+
+    /// Why there is nothing to measure or to write on.
+    pub(crate) fn no_view_tip(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
+        let views = self
+            .sheet(cx)
+            .is_some_and(|sheet| !sheet.views().is_empty());
+        (!views).then_some("Add a view first")
+    }
+
+    /// Opens the dialog of the dimension `id`, to pick what it measures when `again`.
+    pub(crate) fn edit_dimension(&mut self, cx: &mut Cx<'_>, id: Uuid, again: bool) {
+        if self.busy() {
+            return;
+        }
+        let Some(dimension) = Self::drawing(cx.view, self.data).dimension(id) else {
+            return;
+        };
+        let choice = Choice {
+            view: Some(dimension.view),
+            items: dimension.measures.items().cloned().collect(),
+            kind: Some(dimension::kind_of(&dimension.measures)),
+            rays: Some(dimension::rays_of(&dimension.measures)),
+            at: Some(dimension.at),
+            decimals: dimension.decimals,
+            picking: false,
+        };
+        let mut dialog = DimensionDialog {
+            id,
+            key: id,
+            new: false,
+            choices: Steps::new(choice),
+            pointer: None,
+        };
+        if again {
+            dialog.pick_again();
+        }
+        self.dialog = Some(Dialog::Dimension(dialog));
+        cx.request(workspace::Request::ShowView);
+    }
+
+    pub(crate) fn update_dimension(&mut self, message: DimensionMessage) {
+        let Some(Dialog::Dimension(dialog)) = &self.dialog else {
+            return;
+        };
+        let mut choice = dialog.choices.now.clone();
+        match message {
+            DimensionMessage::Kind(kind) => choice.kind = Some(kind),
+            DimensionMessage::Decimals(decimals) => choice.decimals = decimals,
+            DimensionMessage::LooksRight => {
+                let Some(items) = self.confirmed(dialog.id, &choice.items) else {
+                    return;
+                };
+                choice.items = items;
+            }
+            DimensionMessage::PickAgain => {}
+        }
+        if let Some(Dialog::Dimension(dialog)) = &mut self.dialog {
+            if matches!(message, DimensionMessage::PickAgain) {
+                dialog.pick_again();
+            } else {
+                dialog.choices.set(choice);
+            }
+        }
+    }
+
+    /// `items` of the dimension `id` on the sheet, named after what was found for them.
+    fn confirmed(&self, id: Uuid, items: &[ItemRef]) -> Option<Vec<ItemRef>> {
+        let model = self.dimensions.model(id)?;
+        let items = items.iter().map(|item| dimension::confirmed(&model, item));
+        items.collect()
+    }
+
+    /// Keeps the dimension `id` measuring what was found in place of what was picked.
+    pub(crate) fn looks_right(&self, cx: &mut Cx<'_>, id: Uuid) {
+        let Some(dimension) = Self::drawing(cx.view, self.data).dimension(id) else {
+            return;
+        };
+        let old: Vec<_> = dimension.measures.items().cloned().collect();
+        let kind = dimension::kind_of(&dimension.measures);
+        let rays = dimension::rays_of(&dimension.measures);
+        let items = self.confirmed(id, &old);
+        let measures = items.and_then(|items| dimension::measures(kind, &items, rays));
+        if let Some(measures) = measures.filter(|_| !self.busy()) {
+            let change = DimensionChange::SetMeasures(Box::new(measures));
+            self.commit(cx, DrawingTransaction::EditDimension { id, change });
+        }
+    }
+
+    /// The model the view `id` on the sheet shows and how it shows it, `None` while its lines are
+    /// worked out.
+    fn shown_in(&self, drawing: &Drawing, id: Uuid) -> Option<(Arc<BuiltModel>, Looking)> {
+        let (_, view) = drawing.view(id)?;
+        let subject = Self::subject(drawing, view)?;
+        self.lines.settled(subject).ok()?.0?;
+        self.lines.looking(subject, drawing.scale_of(id)?)
+    }
+
+    /// The items `source` stands for in the view `id`, `None` for nothing a dimension measures.
+    fn item_of(&self, drawing: &Drawing, id: Uuid, source: Source) -> Option<ItemRef> {
+        let (model, _) = self.shown_in(drawing, id)?;
+        let (instance, body) = ViewParts::All.body(&model, source.solid)?;
+        dimension::reference(&model, instance, &body, source.item)
+    }
+
+    /// Why no dimension of the view `id` measures `items`, `None` when one does.
+    fn refusal(&self, drawing: &Drawing, id: Uuid, choice: &Choice) -> Option<String> {
+        let shown = self.shown_in(drawing, id).and_then(|(model, looking)| {
+            let flats = looking.items(&model, &choice.items)?;
+            Some((looking, flats))
+        });
+        let Some((looking, flats)) = shown else {
+            return Some(UNMEASURABLE.into());
+        };
+        let none = looking.kinds(&flats, choice.decimals).is_empty();
+        none.then(|| looking.refused(&flats).to_string())
+    }
+
+    /// What `dialog` measures in the view on screen.
+    fn shown<'a>(
+        &self,
+        cx: &ViewCx<'_>,
+        views: &'a [PlacedView],
+        dialog: &DimensionDialog,
+    ) -> Option<Shown<'a>> {
+        let choice = &dialog.choices.now;
+        let id = choice.view.filter(|_| !choice.items.is_empty())?;
+        let (model, looking) = self.shown_in(Self::drawing(cx.view, self.data), id)?;
+        let flats = looking.items(&model, &choice.items)?;
+        Some(Shown {
+            view: views.iter().find(|view| view.id == id)?,
+            model,
+            looking,
+            flats,
+        })
+    }
+
+    /// A click on the sheet for the open dialog, on that line of that view or on none.
+    pub(crate) fn pick(&mut self, cx: &mut Cx<'_>, line: Option<(Uuid, Source)>, at: Place) {
+        let Some(Dialog::Dimension(dialog)) = &self.dialog else {
+            return;
+        };
+        let new = dialog.new;
+        let mut choice = dialog.choices.now.clone();
+        if !choice.picking {
+            return;
+        }
+        let drawing = Self::drawing(cx.view, self.data);
+        if let Some((view, source)) = line.filter(|_| choice.items.len() < 2) {
+            let own = choice.view.is_none_or(|own| own == view);
+            let item = self.item_of(drawing, view, source);
+            let mut says = match item {
+                _ if !own => Some(OTHER_VIEW.into()),
+                None => Some(UNMEASURABLE.into()),
+                // The second click of a double click.
+                Some(item) if choice.items.contains(&item) => return,
+                Some(item) => {
+                    choice.items.push(item);
+                    None
+                }
+            };
+            // One item alone is only lacking when another one could complete it.
+            if says.is_none() && choice.items.len() == 2 {
+                says = self.refusal(drawing, view, &choice);
+            }
+            if let Some(says) = says {
+                cx.request(workspace::Request::Notice(says));
+                return;
+            }
+            choice.view = Some(view);
+            // Two is all a dimension takes.
+            choice.picking = new || choice.items.len() < 2;
+            if let Some(Dialog::Dimension(dialog)) = &mut self.dialog {
+                dialog.choices.set(choice);
+            }
+            return;
+        }
+        let placeable =
+            (choice.view).is_some_and(|view| self.refusal(drawing, view, &choice).is_none());
+        if !placeable {
+            return;
+        }
+        if let Some(Dialog::Dimension(dialog)) = &mut self.dialog {
+            if new {
+                dialog.pointer = Some(at);
+            } else {
+                choice.picking = false;
+                dialog.choices.set(choice);
+            }
+        }
+        if new {
+            self.write(cx);
+        }
+    }
+
+    /// The kind `dialog` measures now, the one chosen or the one that suits the pointer.
+    fn kind(dialog: &DimensionDialog, shown: &Shown<'_>) -> Option<Kind> {
+        let decimals = dialog.choices.now.decimals;
+        let kinds = shown.looking.kinds(&shown.flats, decimals);
+        let chosen = dialog.choices.now.kind.filter(|kind| kinds.contains(kind));
+        chosen
+            .or_else(|| {
+                let at = dialog.pointed(shown)?;
+                shown.looking.kind_at(&shown.flats, decimals, at)
+            })
+            .or_else(|| kinds.first().copied())
+    }
+
+    fn measures(dialog: &DimensionDialog, shown: &Shown<'_>) -> Option<Measures> {
+        let kind = Self::kind(dialog, shown)?;
+        let choice = &dialog.choices.now;
+        let rays = choice.rays.unwrap_or_else(|| {
+            let saved = choice.at.filter(|_| !dialog.new).map(|at| {
+                let anchor = dimension::anchor(kind, &shown.flats);
+                [0, 1].map(|axis| anchor[axis] + at[axis].get())
+            });
+            shown
+                .looking
+                .rays(&shown.flats, saved.or_else(|| dialog.pointed(shown)))
+        });
+        dimension::measures(kind, &choice.items, rays)
+    }
+
+    /// What Accept of `dialog` writes.
+    pub(crate) fn dimension_changes(
+        &self,
+        cx: &ViewCx<'_>,
+        dialog: &DimensionDialog,
+    ) -> Vec<DrawingTransaction> {
+        let Some(state) = Self::state(cx) else {
+            return Vec::new();
+        };
+        let Steps { now, opened, .. } = &dialog.choices;
+        let shown = || self.shown(cx, &state.sheet.views, dialog);
+        if dialog.new {
+            let dimension = shown().and_then(|shown| {
+                let measures = Self::measures(dialog, &shown)?;
+                let writing = Writing {
+                    unit: Self::drawing(cx.view, self.data).length(),
+                    decimals: now.decimals,
+                };
+                let read = shown.looking.measure(&shown.model, &measures, writing);
+                let at = dialog.pointed(&shown).map_or_else(
+                    || read.beside(Area::around([0.0; 2], shown.view.size)),
+                    |at| [0, 1].map(|axis| at[axis] - read.anchor[axis]),
+                );
+                Some(Dimension {
+                    id: dialog.id,
+                    view: shown.view.id,
+                    measures,
+                    at: at.map(fine),
+                    decimals: now.decimals,
+                })
+            });
+            let add = dimension.map(|new| DrawingTransaction::AddDimension(Box::new(new)));
+            return add.into_iter().collect();
+        }
+        let mut changes = Vec::new();
+        if !dialog.keeps_measures() {
+            let measures = shown().and_then(|shown| Self::measures(dialog, &shown));
+            changes.extend(measures.map(|new| DimensionChange::SetMeasures(Box::new(new))));
+        }
+        if let Some(at) = now.at.filter(|_| now.at != opened.at) {
+            changes.push(DimensionChange::SetPlace(at));
+        }
+        if now.decimals != opened.decimals {
+            changes.push(DimensionChange::SetDecimals(now.decimals));
+        }
+        let id = dialog.id;
+        (changes.into_iter())
+            .map(|change| DrawingTransaction::EditDimension { id, change })
+            .collect()
+    }
+
+    /// Whether Accept of `dialog` has something to measure.
+    pub(crate) fn measures_something(&self, cx: &ViewCx<'_>, dialog: &DimensionDialog) -> bool {
+        if !dialog.new && dialog.keeps_measures() {
+            return true;
+        }
+        Self::state(cx).is_some_and(|state| {
+            let shown = self.shown(cx, &state.sheet.views, dialog);
+            shown.is_some_and(|shown| Self::kind(dialog, &shown).is_some())
+        })
+    }
+
+    /// The view `dialog` measures in with the lines of what it measures.
+    pub(crate) fn marked(
+        &self,
+        cx: &ViewCx<'_>,
+        dialog: &DimensionDialog,
+    ) -> Option<(Uuid, Vec<Vec<Place>>)> {
+        let state = Self::state(cx)?;
+        let shown = self.shown(cx, &state.sheet.views, dialog)?;
+        let lines = shown.flats.iter().flat_map(Flat::outline).collect();
+        Some((shown.view.id, lines))
+    }
+
+    /// The inputs of the dialog, and what it says below them.
+    pub(crate) fn dimension_body<'a>(
+        &self,
+        cx: &ViewCx<'a>,
+        dialog: &DimensionDialog,
+    ) -> (Element<'a, Message>, Option<Element<'a, Message>>) {
+        let send = |message| Message::Dialog(DialogMessage::Dimension(message));
+        let choice = &dialog.choices.now;
+        let state = Self::state(cx);
+        let views = (state.as_ref()).map_or(&[][..], |state| state.sheet.views.as_slice());
+        let shown = self.shown(cx, views, dialog);
+        let names = shown.as_ref().map(|shown| {
+            let names: Vec<_> = shown.flats.iter().map(Flat::name).collect();
+            match names.as_slice() {
+                [first, second] if first == second => format!("2 {}s", first.to_lowercase()),
+                [first, second] => format!("{first}, {}", second.to_lowercase()),
+                _ => names.concat(),
+            }
+        });
+        let names = names.or_else(|| (!choice.items.is_empty()).then(|| "Not found".into()));
+        let mut field = icara::selection_field("Measures", names, "Click an edge")
+            .active(choice.picking)
+            .on_activate(send(DimensionMessage::PickAgain));
+        if dialog.new {
+            field = field.on_clear(send(DimensionMessage::PickAgain));
+        }
+        let kinds = shown.as_ref().map_or_else(Vec::new, |shown| {
+            (shown.looking).kinds(&shown.flats, choice.decimals)
+        });
+        let kind = shown.as_ref().and_then(|shown| Self::kind(dialog, shown));
+        let offered = KINDS.into_iter().filter(|(_, kind)| kinds.contains(kind));
+        let kinds = (kinds.len() > 1).then(|| {
+            segments(
+                "Kind",
+                kind,
+                offered.map(|(name, k)| (name, Some(k))),
+                |k| Some(DialogMessage::Dimension(DimensionMessage::Kind(k?))),
+            )
+        });
+        let decimals = segments("Decimals", choice.decimals, DECIMALS, |decimals| {
+            Some(DialogMessage::Dimension(DimensionMessage::Decimals(
+                decimals,
+            )))
+        });
+        let body = column![field].push(kinds).push(decimals).spacing(8);
+        let hint = match choice.items.len() {
+            _ if !choice.picking => None,
+            0 => Some("Click an edge, a circle or the outline of a round face."),
+            1 if kind.is_none() => Some("Click a second edge."),
+            1 if dialog.new => Some("Click where the number goes, or a second edge."),
+            1 => Some("Click a second edge, or Accept."),
+            _ => Some("Click where the number goes."),
+        };
+        let status = self
+            .doubt(dialog.id)
+            .filter(|_| dialog.keeps_measures())
+            .map(|(trust, says)| {
+                let again = Some(send(DimensionMessage::PickAgain));
+                match trust {
+                    Trust::Lost(_) => icara::StatusLine::error(says),
+                    _ => icara::StatusLine::warning(says)
+                        .action("Looks right", Some(send(DimensionMessage::LooksRight))),
+                }
+                .action("Pick again", again)
+            });
+        let unit = Self::drawing(cx.view, self.data).length();
+        let long = shown.as_ref().and_then(|shown| {
+            let decimals = choice.decimals;
+            let long = (shown.looking).true_length(&shown.flats, Writing { unit, decimals })?;
+            let unit = match unit {
+                LengthUnit::Millimeters => "mm",
+                LengthUnit::Inches => "in",
+            };
+            Some(format!("Seen at an angle, the edge is {long} {unit} long."))
+        });
+        let hint = lines(long.into_iter().chain(hint.map(str::to_owned)));
+        let below = (status.is_some() || hint.is_some())
+            .then(|| column![icara::status_block(status)].push(hint).into());
+        (body.into(), below)
+    }
+
+    /// Why the number of the dimension `id` can't be trusted, `None` when it can.
+    pub(crate) fn doubt(&self, id: Uuid) -> Option<(Trust, String)> {
+        let measured = self.dimensions.last(id)?;
+        let says = match measured.trust {
+            Trust::Sure => return None,
+            Trust::Repaired => {
+                let words = self.dimensions.words(id)?;
+                format!("What it measured changed, so {words} may be of another edge now.")
+            }
+            Trust::Lost(why) => why.to_string(),
+        };
+        Some((measured.trust, says))
+    }
+}

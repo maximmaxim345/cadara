@@ -7,10 +7,15 @@ use iced::wgpu::{self, util::DeviceExt};
 use iced::widget::shader;
 use model_io::page::{Pen, DASHES};
 use std::sync::Arc;
+use uuid::Uuid;
 use viewport::ErasedPrimitive;
 
 /// Pixels between a view and its frame.
 const FRAME_GAP: f32 = 6.0;
+/// Pixels of the lines pointed out for a dimension.
+const MARKED: f32 = 3.0;
+/// How far, in millimeters of paper, a chord may lie from the curve it stands for.
+const CHORD: f64 = 0.02;
 
 const INK: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 const PAPER: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
@@ -88,7 +93,7 @@ struct Layer {
 /// The strokes of one layer.
 #[derive(Debug)]
 enum Strokes {
-    /// The empty paper and the frames around views, made for one frame.
+    /// The empty paper, the frames around views and the dimensions, made for one frame.
     Made(Vec<Stroke>),
     /// The lines of a view, or the border and the title block, kept on the graphics card while
     /// they show.
@@ -152,6 +157,14 @@ impl SheetPrimitive {
                 let frame = Stroke::outline(low, high, width, color(ink));
                 layers.push((origin, Strokes::Made(frame.to_vec())));
             }
+            let marked = marked(state, view.id);
+            if !marked.is_empty() {
+                layers.push((origin, Strokes::Made(marked)));
+            }
+        }
+        let dimensions = dimensions(state);
+        if !dimensions.is_empty() {
+            layers.push((state.on_screen([0.0; 2]), Strokes::Made(dimensions)));
         }
         Self {
             layers,
@@ -159,6 +172,44 @@ impl SheetPrimitive {
             paper: sheet.size,
         }
     }
+}
+
+/// The lines of the view `id` that are pointed out for a dimension.
+fn marked(state: &SheetState, id: Uuid) -> Vec<Stroke> {
+    let ink = color(icara::theme::ACCENT);
+    let line = |ends| Stroke::line(ends, -MARKED, ink);
+    let picked = state.marked.iter().filter(|(view, _)| *view == id);
+    let picked = picked.flat_map(|(_, lines)| lines);
+    let picked = picked.flat_map(|line| line.windows(2).map(|ends| [ends[0], ends[1]]));
+    let mut strokes: Vec<_> = picked.map(|ends| line(ends.map(single))).collect();
+    // A second line is picked in the view of the first.
+    let own = (state.marked.as_ref()).is_none_or(|(view, _)| *view == id);
+    if let Some((_, hovered)) = state.hovered_line.filter(|(view, _)| own && *view == id) {
+        let views = state.sheet.views.iter().filter(|view| view.id == id);
+        let shown = views.filter_map(|view| view.picture.0.as_ref());
+        let shown = shown.flat_map(|picture| &picture.strokes);
+        let hovered = shown.filter(|stroke| stroke.from == Some(hovered));
+        strokes.extend(hovered.map(|stroke| line(stroke.ends)));
+    }
+    strokes
+}
+
+/// The lines of the dimensions, whose numbers and arrows [`crate::words`] draws.
+fn dimensions(state: &SheetState) -> Vec<Stroke> {
+    let [width, _] = single([Pen::Dimension.width(state.sheet.size), 0.0]);
+    let strokes = state.marks().flat_map(|(dimension, mark)| {
+        let ink = color(state.ink(dimension.id, dimension.measured.trust));
+        let selected = state.selected == Some(dimension.id);
+        let width = if selected { -2.0 } else { width };
+        let points = mark.lines.into_iter().map(|line| line.points(CHORD));
+        let ends = points.flat_map(|points| {
+            let ends = points.windows(2).map(|ends| [ends[0], ends[1]]);
+            ends.collect::<Vec<_>>()
+        });
+        let strokes = ends.map(move |ends| Stroke::line(ends.map(single), width, ink));
+        strokes.collect::<Vec<_>>()
+    });
+    strokes.collect()
 }
 
 /// `color` as the overlays of the other views hand it to their shaders.

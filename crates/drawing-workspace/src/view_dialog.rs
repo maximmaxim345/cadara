@@ -252,7 +252,7 @@ impl DrawingWorkspace {
 
     /// Opens the dialog for a new view, of what the views on the sheet show.
     pub(crate) fn add_view(&mut self, cx: &mut Cx<'_>) {
-        if self.dialog.is_some() {
+        if self.busy() {
             return;
         }
         let read = cx.read();
@@ -301,7 +301,7 @@ impl DrawingWorkspace {
 
     /// Opens the dialog for a new side view.
     pub(crate) fn add_side(&mut self, cx: &mut Cx<'_>) {
-        if self.dialog.is_some() {
+        if self.busy() {
             return;
         }
         let read = cx.read();
@@ -396,7 +396,7 @@ impl DrawingWorkspace {
 
     /// Opens the dialog of the view `id`.
     pub(crate) fn edit_view(&mut self, cx: &mut Cx<'_>, id: Uuid) {
-        if self.dialog.is_some() {
+        if self.busy() {
             return;
         }
         let drawing = Self::drawing(cx.view, self.data);

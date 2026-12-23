@@ -97,7 +97,7 @@ pub fn missing_letters(words: &str) -> Option<String> {
 impl DrawingWorkspace {
     /// Opens the dialog of the title block of the sheet on screen.
     pub(crate) fn edit_title(&mut self, cx: &mut Cx<'_>) {
-        if self.dialog.is_some() {
+        if self.busy() {
             return;
         }
         let Some(sheet) = self.sheet(&cx.read()) else {

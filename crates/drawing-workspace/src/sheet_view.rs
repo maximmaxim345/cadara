@@ -7,10 +7,12 @@ use crate::lines::Picture;
 use computegraph::{node, ComputeGraph};
 use drawing_module::Area;
 use iced::{mouse, Point, Rectangle, Size, Vector};
-use model_io::page::Text;
+use model_io::dimension::{nearest, Mark, Measured, Trust};
+use model_io::page::{Pen, Text};
 use paint::SheetPrimitive;
 use std::sync::Arc;
 use uuid::Uuid;
+use view_lines::Source;
 use viewport::gesture::{Gesture, GestureKind, Pointer, PointerKind, Recognizer};
 use viewport::{
     ErasedPrimitive, ProjectState, RenderNodePorts, SceneGraphBuilder, UpdateNodePorts,
@@ -32,8 +34,12 @@ pub type Place = [f64; 2];
 
 /// Pixels between a sheet framed whole and the edge of the free part of the view.
 const FRAME_GAP: f32 = 16.0;
-/// Pixels past a view that still hit it.
+/// Pixels past a view, a dimension or a note that still hit it.
 const REACH: f64 = 6.0;
+/// The same for a finger on a dimension or a note.
+const TOUCH_REACH: f64 = 14.0;
+/// Pixels past a line that still pick it, for the mouse and for a finger.
+const LINE_REACH: [f64; 2] = [8.0, 20.0];
 /// Pixels of a millimeter of paper at the largest zoom.
 const LARGEST: f64 = 400.0;
 /// The smallest zoom, as a share of the one showing the whole sheet.
@@ -54,6 +60,25 @@ pub struct Sheet {
     pub texts: Vec<Text>,
     /// Bottom to top.
     pub views: Vec<PlacedView>,
+    pub notes: Vec<PlacedNote>,
+}
+
+/// A dimension with what it reads.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlacedDimension {
+    pub id: Uuid,
+    pub measured: Arc<Measured>,
+    /// Where its number lies, from the middle of what it measures.
+    pub at: Place,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlacedNote {
+    pub id: Uuid,
+    /// Where its first line starts.
+    pub at: Place,
+    /// Its lines, placed from there.
+    pub lines: Vec<Text>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -68,6 +93,7 @@ pub struct PlacedView {
     pub picture: Shown,
     /// Its scale when the title block names another, placed from its middle.
     pub label: Option<Text>,
+    pub dimensions: Vec<PlacedDimension>,
     /// Something in what it shows failed, or keeps it from showing its lines.
     pub failed: bool,
 }
@@ -122,10 +148,15 @@ pub struct Eye {
 /// What a gesture on the sheet asks of the workspace.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum SheetRequest {
-    /// The view was dropped with its middle there.
+    /// The view, dimension or note was dropped with its place there.
     Moved(Uuid, Place),
-    /// A double click on the view.
+    /// A double click on the view, dimension or note.
     Open(Uuid),
+    /// A click for the open dialog, on that line of that view or on none.
+    Clicked {
+        line: Option<(Uuid, Source)>,
+        at: Place,
+    },
     /// A double click on the title block.
     OpenTitle,
     /// A tap with two fingers.
@@ -134,12 +165,21 @@ pub enum SheetRequest {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Drag {
-    pub view: Uuid,
+    /// The view, dimension or note.
+    pub item: Uuid,
     /// Where the pointer took hold of it.
     from: Place,
-    /// Where the middle of the view was then.
+    /// Its place then.
     start: Place,
     pub at: Place,
+}
+
+/// What a click gives the open dialog in place of selecting something.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tool {
+    /// A line of a view, or a place beside them.
+    Pick,
+    Place,
 }
 
 /// The state of the sheet on screen.
@@ -149,9 +189,16 @@ pub struct SheetState {
     pub selected: Option<Uuid>,
     pub hovered: Option<Uuid>,
     pub drag: Option<Drag>,
+    pub tool: Option<Tool>,
+    /// The line a click of [`Tool::Pick`] would take, with its view.
+    pub hovered_line: Option<(Uuid, Source)>,
+    /// Lines to point out, from the middle of that view.
+    pub marked: Option<(Uuid, Vec<Vec<Place>>)>,
+    /// Where the mouse rests on the sheet.
+    pub cursor: Option<Place>,
     /// Nothing on the sheet moves, only the eye.
     pub fixed: bool,
-    /// The only view that moves, while its dialog is open.
+    /// The only view, dimension or note that moves, while its dialog is open.
     pub only: Option<Uuid>,
     /// `None` shows the whole sheet in [`Self::free`].
     pub eye: Option<Eye>,
@@ -230,7 +277,7 @@ impl SheetState {
         };
         let mut next = Some(view);
         while let Some(at) = next {
-            if at.id == drag.view {
+            if at.id == drag.item {
                 return [0, 1].map(|axis| view.at[axis] + drag.at[axis] - drag.start[axis]);
             }
             next = at.rail.and_then(|rail| self.placed(rail.of));
@@ -242,8 +289,120 @@ impl SheetState {
         self.sheet.views.iter().find(|view| view.id == id)
     }
 
+    /// `at`, or where a drag of `id` got to.
+    fn dragged(&self, id: Uuid, at: Place) -> Place {
+        self.drag
+            .filter(|drag| drag.item == id)
+            .map_or(at, |d| d.at)
+    }
+
+    /// The dimensions of the sheet as they stand on it now.
+    pub fn marks(&self) -> impl Iterator<Item = (&PlacedDimension, Mark)> {
+        self.sheet.views.iter().flat_map(move |view| {
+            let middle = self.place_of(view);
+            view.dimensions.iter().map(move |dimension| {
+                let at = self.dragged(dimension.id, dimension.at);
+                (dimension, dimension.measured.mark(at).moved(middle))
+            })
+        })
+    }
+
+    /// The notes of the sheet with their lines as they stand on it now.
+    pub fn notes(&self) -> impl Iterator<Item = (&PlacedNote, Vec<Text>)> {
+        self.sheet.notes.iter().map(|note| {
+            let from = self.dragged(note.id, note.at);
+            let lines = note.lines.iter().cloned();
+            (note, lines.map(|line| line.moved(from)).collect())
+        })
+    }
+
+    /// The color of the dimension or note `id`, whose number can be trusted that far.
+    #[must_use]
+    pub fn ink(&self, id: Uuid, trust: Trust) -> iced::Color {
+        match trust {
+            Trust::Lost(_) => icara::theme::DANGER,
+            Trust::Repaired => icara::theme::WARNING_INK,
+            Trust::Sure if [self.selected, self.hovered].contains(&Some(id)) => {
+                icara::theme::ACCENT
+            }
+            Trust::Sure => iced::Color::BLACK,
+        }
+    }
+
+    /// The place of the view, dimension or note `id` and where on the sheet that counts from,
+    /// `None` when it is not on the sheet.
+    fn anchored(&self, id: Uuid) -> Option<[Place; 2]> {
+        if let Some(view) = self.placed(id) {
+            return Some([view.at, [0.0; 2]]);
+        }
+        if let Some(note) = self.sheet.notes.iter().find(|note| note.id == id) {
+            return Some([note.at, [0.0; 2]]);
+        }
+        self.sheet.views.iter().find_map(|view| {
+            let dimension = view.dimensions.iter().find(|d| d.id == id)?;
+            let anchor = dimension.measured.anchor;
+            Some([
+                dimension.at,
+                [0, 1].map(|axis| view.at[axis] + anchor[axis]),
+            ])
+        })
+    }
+
+    /// Whether `id` is a view, dimension or note of the sheet.
+    #[must_use]
+    pub fn holds(&self, id: Uuid) -> bool {
+        self.anchored(id).is_some()
+    }
+
+    /// The nearest dimension or note at `at` of the view, else the topmost view.
+    fn hit(&self, at: Point, pointer: PointerKind) -> Option<Uuid> {
+        let place = self.under(at);
+        let reach = match pointer {
+            PointerKind::Touch => TOUCH_REACH,
+            PointerKind::Mouse => REACH,
+        };
+        let marks = (self.marks()).map(|(dimension, mark)| (dimension.id, mark.distance(place)));
+        let notes = self.notes().flat_map(|(note, lines)| {
+            let far = move |line: Text| (note.id, line.distance(place));
+            lines.into_iter().map(far)
+        });
+        marks
+            .chain(notes)
+            .filter(|(_, far)| *far <= reach / self.looking().zoom)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(id, _)| id)
+            .or_else(|| self.hit_view(at))
+    }
+
+    /// The nearest line at `at` of the view with its view, a visible one before a hidden one.
+    fn line_at(&self, at: Point, pointer: PointerKind) -> Option<(Uuid, Source)> {
+        let place = self.under(at);
+        let [mouse, finger] = LINE_REACH;
+        let reach = match pointer {
+            PointerKind::Touch => finger,
+            PointerKind::Mouse => mouse,
+        } / self.looking().zoom;
+        let near = |view: &PlacedView| {
+            let middle = self.place_of(view);
+            let from = [0, 1].map(|axis| place[axis] - middle[axis]);
+            let strokes = view.picture.0.iter().flat_map(|picture| &picture.strokes);
+            let lines = strokes.filter_map(move |stroke| {
+                let line = stroke.from?;
+                let on = nearest(&stroke.ends.map(|end| end.map(f64::from)), from);
+                let far = (on[0] - from[0]).hypot(on[1] - from[1]);
+                (far <= reach).then_some(((stroke.pen == Pen::Hidden, far), line))
+            });
+            lines
+                .min_by(|(a, _), (b, _)| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)))
+                .map(|(rank, line)| (rank, (view.id, line)))
+        };
+        (self.sheet.views.iter().filter_map(near))
+            .min_by(|(a, _), (b, _)| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)))
+            .map(|(_, line)| line)
+    }
+
     /// The topmost view at `at` of the view.
-    fn hit(&self, at: Point) -> Option<Uuid> {
+    fn hit_view(&self, at: Point) -> Option<Uuid> {
         let under = Area::around(self.under(at), [0.0; 2]);
         let reach = REACH / self.looking().zoom;
         let covers = |view: &&PlacedView| view.area().grown(reach).holds(&under);
@@ -277,20 +436,20 @@ impl SheetState {
         self.eye = Some(eye);
     }
 
-    /// The view a drag from `from` moves: any one for the mouse, only the selected one for a
-    /// finger, since views cover most of a sheet on a phone.
+    /// The view, dimension or note a drag from `from` moves: any one for the mouse, only the
+    /// selected one for a finger, since views cover most of a sheet on a phone.
     fn grabbed(&self, from: Point, pointer: PointerKind) -> Option<Drag> {
         if self.fixed {
             return None;
         }
-        let view = self.hit(from)?;
-        let refused = pointer == PointerKind::Touch && self.selected != Some(view);
-        if refused || self.only.is_some_and(|only| only != view) {
+        let item = self.hit(from, pointer)?;
+        let refused = pointer == PointerKind::Touch && self.selected != Some(item);
+        if refused || self.only.is_some_and(|only| only != item) {
             return None;
         }
-        let start = self.placed(view)?.at;
+        let [start, _] = self.anchored(item)?;
         Some(Drag {
-            view,
+            item,
             from: self.under(from),
             start,
             at: start,
@@ -303,9 +462,12 @@ impl SheetState {
         let Some(mut drag) = self.drag else {
             return;
         };
-        drag.at = [0, 1]
-            .map(|axis| (drag.start[axis] + place[axis] - drag.from[axis]).clamp(0.0, size[axis]));
-        if let Some(rail) = self.placed(drag.view).and_then(|view| view.rail) {
+        let base = self.anchored(drag.item).map_or([0.0; 2], |[_, base]| base);
+        drag.at = [0, 1].map(|axis| {
+            let at = drag.start[axis] + place[axis] - drag.from[axis];
+            (at + base[axis]).clamp(0.0, size[axis]) - base[axis]
+        });
+        if let Some(rail) = self.placed(drag.item).and_then(|view| view.rail) {
             let away = ((drag.at[rail.axis] - rail.least) * rail.way).max(0.0);
             drag.at = drag.start;
             drag.at[rail.axis] = rail.way.mul_add(away, rail.least);
@@ -315,23 +477,44 @@ impl SheetState {
 
     fn gesture(&mut self, gesture: Gesture, corner: Vector) {
         let at = gesture.position - corner;
-        match gesture.kind {
-            GestureKind::Hover if gesture.pointer == PointerKind::Mouse => {
-                self.hovered = self.hit(at);
+        let pointer = gesture.pointer;
+        match (gesture.kind, self.tool) {
+            (GestureKind::Hover, tool) if pointer == PointerKind::Mouse => {
+                self.cursor = Some(self.under(at));
+                self.hovered = tool.is_none().then(|| self.hit(at, pointer)).flatten();
+                self.hovered_line = (tool == Some(Tool::Pick))
+                    .then(|| self.line_at(at, pointer))
+                    .flatten();
+                return;
             }
-            GestureKind::Tap | GestureKind::LongPress => self.selected = self.hit(at),
-            GestureKind::DoubleTap => match self.hit(at) {
-                Some(view) => {
-                    self.selected = Some(view);
-                    self.requests.push(SheetRequest::Open(view));
+            (GestureKind::Tap | GestureKind::LongPress | GestureKind::DoubleTap, Some(tool)) => {
+                let line = (tool == Tool::Pick).then(|| self.line_at(at, pointer));
+                self.requests.push(SheetRequest::Clicked {
+                    line: line.flatten(),
+                    at: self.under(at),
+                });
+                if pointer == PointerKind::Touch {
+                    self.cursor = None;
+                    self.hovered_line = None;
+                }
+                return;
+            }
+            _ => {}
+        }
+        match gesture.kind {
+            GestureKind::Tap | GestureKind::LongPress => self.selected = self.hit(at, pointer),
+            GestureKind::DoubleTap => match self.hit(at, pointer) {
+                Some(item) => {
+                    self.selected = Some(item);
+                    self.requests.push(SheetRequest::Open(item));
                 }
                 None if self.on_title(at) => self.requests.push(SheetRequest::OpenTitle),
                 None => self.eye = None,
             },
             GestureKind::DragStart { from } => {
-                self.drag = self.grabbed(from - corner, gesture.pointer);
+                self.drag = self.grabbed(from - corner, pointer);
                 if let Some(drag) = self.drag {
-                    self.selected = Some(drag.view);
+                    self.selected = Some(drag.item);
                     self.drag_to(at);
                 } else {
                     self.pan(gesture.position - from);
@@ -350,17 +533,7 @@ impl SheetState {
             }
             GestureKind::DragEnd => {
                 self.panned = None;
-                let places: Vec<_> = (self.sheet.views.iter())
-                    .map(|v| self.place_of(v))
-                    .collect();
-                if let Some(drag) = self.drag.take() {
-                    if self.placed(drag.view).is_some() {
-                        for (view, at) in self.sheet.views.iter_mut().zip(places) {
-                            view.at = at;
-                        }
-                        self.requests.push(SheetRequest::Moved(drag.view, drag.at));
-                    }
-                }
+                self.drop_dragged();
             }
             GestureKind::Orbit { delta, .. } | GestureKind::Pan { delta } => self.pan(delta),
             GestureKind::Zoom { factor } => self.zoom(at, f64::from(factor)),
@@ -371,6 +544,27 @@ impl SheetState {
             GestureKind::TwoFingerTap => self.requests.push(SheetRequest::Undo),
             GestureKind::Hover | GestureKind::Roll { .. } => {}
         }
+    }
+
+    /// Leaves what was dragged where it is.
+    fn drop_dragged(&mut self) {
+        let views = self.sheet.views.iter();
+        let places: Vec<_> = views.map(|view| self.place_of(view)).collect();
+        let Some(drag) = self.drag.take().filter(|drag| self.holds(drag.item)) else {
+            return;
+        };
+        for (view, at) in self.sheet.views.iter_mut().zip(places) {
+            view.at = at;
+            let dimension = view.dimensions.iter_mut().find(|d| d.id == drag.item);
+            if let Some(dimension) = dimension {
+                dimension.at = drag.at;
+            }
+        }
+        let notes = &mut self.sheet.notes;
+        if let Some(note) = notes.iter_mut().find(|note| note.id == drag.item) {
+            note.at = drag.at;
+        }
+        self.requests.push(SheetRequest::Moved(drag.item, drag.at));
     }
 
     /// How the sheet reads the pointer.
@@ -393,6 +587,8 @@ impl SheetState {
         self.panned = None;
         self.drag = None;
         self.hovered = None;
+        self.hovered_line = None;
+        self.cursor = None;
     }
 }
 
