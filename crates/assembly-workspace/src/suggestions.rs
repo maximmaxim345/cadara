@@ -60,7 +60,7 @@ impl AssemblyWorkspace {
             && !self.analysis.interfering()
     }
 
-    fn empty_suggestions(cx: &ViewCx<'_>) -> Vec<Suggestion<Message>> {
+    pub(crate) fn empty_suggestions(cx: &ViewCx<'_>) -> Vec<Suggestion<Message>> {
         let mut suggestions = vec![
             tile(
                 "Insert",

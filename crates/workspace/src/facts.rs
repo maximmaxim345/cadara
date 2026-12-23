@@ -15,7 +15,7 @@ pub struct Facts {
     pub sketches: usize,
     /// A sketch is being drawn.
     pub sketching: bool,
-    /// The title of the open dialog of a step other than a sketch.
+    /// The tool whose dialog is open, other than a sketch.
     pub dialog: Option<&'static str>,
     /// Sketches hold curves, but no closed shape.
     pub loose_curves: bool,
@@ -43,6 +43,14 @@ pub struct Facts {
     pub on_faces: usize,
     /// A finished sketch on a face holds a closed shape no step takes yet.
     pub unused_on_face: bool,
+    /// Parts placed in an assembly.
+    pub instances: usize,
+    /// The name of a placed part whose document was deleted.
+    pub gone: Option<String>,
+    /// The name of a joint that lets nothing turn, `None` without one.
+    pub stiff_joint: Option<String>,
+    /// How far the first joint that turns is turned, in thousandths of a degree.
+    pub turn: Option<i64>,
     /// Name of the first step that drills or cuts.
     pub cut: Option<String>,
     /// Name of the sketch the first solid is made from, else of the first sketch.

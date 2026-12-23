@@ -1395,6 +1395,10 @@ impl Workspace for AssemblyWorkspace {
         }
     }
 
+    fn facts(&self, cx: &ViewCx<'_>) -> workspace::Facts {
+        self.lesson_facts(cx)
+    }
+
     fn undo(&mut self, cx: &mut Cx<'_>, redo: bool) -> Option<String> {
         self.stop_animation(cx);
         Self::cancel_part_drag(cx);
