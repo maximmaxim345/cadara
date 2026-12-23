@@ -59,8 +59,9 @@ that opens or shows the project joins it.
 - A project another tab renamed or moved goes on at its new place with the
   changes of both, and one another tab deleted is stored again when this tab
   has changes to it. The tab says so (`saved-format.md` section 12).
-- Two tabs that create a project of the same name at once both keep theirs,
-  and the later one gets the next number (`saved-format.md` section 12).
+- Two tabs that create a project or collection of the same name at once, or
+  rename to it, both keep theirs, and the later one gets the next number
+  (`saved-format.md` section 12).
 - Two tabs with drafts open in one project keep both
   (`saved-format.md` section 12).
 

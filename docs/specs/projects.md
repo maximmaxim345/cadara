@@ -153,7 +153,16 @@ New project flow:
 1. Click `+ New project`. The card shows a focused name field with "New
    project" selected.
 2. Enter creates the project and opens its project page (empty state below).
-   See "New names" below for Esc and a press outside.
+   See "New names" below for Esc and a press outside. A taken name gets the
+   next free number, `New project (2)`.
+
+Two windows or browser tabs can use one name at the same moment, and
+nothing of either is lost. On the desktop the second project created,
+imported or moved there, and the second collection, gets the next number
+at once, and a second rename is refused like any taken name. A browser tab
+learns of the other tab's project or collection a moment later, so its own
+gets the next number then, also after a rename, and the tab says so
+(`saved-format.md` section 12).
 
 ## Project page (the file explorer)
 
