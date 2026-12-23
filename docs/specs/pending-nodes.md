@@ -23,7 +23,10 @@ last model stands in.
   draws until the new one is ready.
 - A dialog or typed value that frames the scene waits until the drawn mesh
   belongs to the model of the session on screen, then frames against it.
-- A value with nothing to stand in for it computes where it is asked.
+- A value with nothing to stand in for it computes where it is asked. So
+  does the mesh of an Assembly whose tab was off screen for more than a
+  minute, which lets its mesh go meanwhile: the first frame places the
+  meshes of its parts again, and the camera and selection are as they were.
 
 Like Fusion 360, the old geometry stays on screen and stays navigable while
 the new one computes.

@@ -392,6 +392,24 @@ fn a_mesh_larger_than_the_cache_keeps_stays_while_a_view_shows_it() {
     assert!(Arc::ptr_eq(&second, &cache.mesh(&after)));
 }
 
+#[test]
+fn dropping_placed_meshes_spares_those_shown_and_those_of_parts() {
+    let sources = sources();
+    let cache = MeshCache::default();
+    let [shown, hidden] =
+        [0.0, 3.0].map(|moved| SharedModel(assembly(&sources, moved, HIDDEN), true));
+    let part = SharedModel(plate(1.0), true);
+    let drawn = cache.mesh(&shown);
+    let let_go = Arc::downgrade(&cache.mesh(&hidden));
+    let of_part = cache.mesh(&part).mesh.id;
+
+    assert!(cache.drop_placed());
+
+    assert!(let_go.upgrade().is_none());
+    assert!(Arc::ptr_eq(&drawn, &cache.mesh(&shown)));
+    assert_eq!(of_part, cache.mesh(&part).mesh.id);
+}
+
 /// `built` meshed in a worker and read back on the page.
 fn sent(built: &Arc<BuiltModel>) -> Arc<BuiltModel> {
     mesh_with(built);

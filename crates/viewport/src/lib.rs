@@ -141,6 +141,15 @@ pub struct ViewportState {
 }
 
 impl ViewportState {
+    /// Drops everything computed for a frame, for a view off screen. The next frame computes it
+    /// again, with the plugin state as it is.
+    ///
+    /// # Panics
+    /// Panics when the state mutex is poisoned.
+    pub fn drop_scene(&self) {
+        self.state.lock().unwrap().drop_scene();
+    }
+
     /// Returns the plugin state as it is now, `None` before the first update or
     /// on a type mismatch. Reads share one copy until the state changes.
     ///

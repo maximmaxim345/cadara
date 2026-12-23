@@ -563,6 +563,18 @@ impl ModelCache {
             .expect("attached values are keyed by their type")
     }
 
+    /// Whether the build of `data` used last places other models. Builds nothing.
+    #[must_use]
+    pub fn places_others(&self, data: DataId) -> bool {
+        self.lock()
+            .iter()
+            .filter(|(key, _)| key.0 == data)
+            .filter_map(|(_, kept)| kept.first())
+            .max_by_key(|entry| entry.used)
+            .and_then(|entry| entry.value.as_ref().ok())
+            .is_some_and(|shown| !shown.model().occurrences.is_empty())
+    }
+
     /// Drops the entries of data `view` no longer holds, those of the
     /// session views `view` shows as built, those of drafts it closed and
     /// overridden builds no entry places.

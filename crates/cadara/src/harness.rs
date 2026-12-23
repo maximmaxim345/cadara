@@ -1395,6 +1395,30 @@ impl ShellHarness {
         (low <= high).then_some(high - low)
     }
 
+    /// The mesh the view of the tab on screen draws. `None` without a tab.
+    ///
+    /// # Panics
+    /// Panics when the view fails to compute.
+    #[must_use]
+    pub fn drawn_mesh(&self) -> Option<Arc<model_mesh::rich_mesh::RichMesh>> {
+        let drawn = self
+            .app
+            .tab()?
+            .viewport
+            .compute_primitive()
+            .expect("the view of the tab on screen computes");
+        (drawn as Box<dyn Any>)
+            .downcast::<modeling_workspace::viewport::RenderPrimitive>()
+            .ok()
+            .map(|drawn| drawn.overlays.mesh)
+    }
+
+    /// Lets `time` pass for the tabs off screen, without waiting for it.
+    pub fn hidden_for(&mut self, time: std::time::Duration) {
+        self.app
+            .let_hidden_scenes_go(iced::time::Instant::now() + time);
+    }
+
     /// The instance the tab on screen edits in place, with its assembly.
     #[must_use]
     pub fn in_place(&self) -> Option<workspace::InPlace> {

@@ -1,4 +1,4 @@
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, TryLockError};
 
 use modeling_module::persistent_data::{BuiltModel, Derive};
 
@@ -44,6 +44,31 @@ impl MeshCache {
             kept: Mutex::default(),
             bytes,
         }
+    }
+
+    /// Drops the meshes of models placing others that nothing else holds. Such a model shown again
+    /// moves the meshes of its sources into place again, which the cache keeps. `false` without
+    /// waiting while the cache makes a mesh.
+    ///
+    /// # Panics
+    /// Panics when another thread panicked while holding the cache's lock.
+    #[must_use]
+    pub fn drop_placed(&self) -> bool {
+        let mut kept = match self.kept.try_lock() {
+            Ok(kept) => kept,
+            Err(TryLockError::WouldBlock) => return false,
+            Err(TryLockError::Poisoned(_)) => {
+                panic!("no code panics while holding the mesh cache lock")
+            }
+        };
+        kept.meshes.retain(|(mesh, _)| {
+            Arc::strong_count(mesh) > 1
+                || mesh
+                    .model
+                    .as_ref()
+                    .is_some_and(|shown| shown.0.occurrences.is_empty())
+        });
+        true
     }
 
     /// The mesh of `model`, meshed unless it is among the meshes used last or was sent with it.

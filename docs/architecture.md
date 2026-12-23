@@ -1175,16 +1175,26 @@ through the parts (`overlay_layer/ghosts.rs`).
   closing the tab call `ModelCache::release_hosting`.
 - **Tabs not shown.** Only the tab on screen gets `update` and `refresh`
   (`App::with_workspace`, `crates/cadara/src/workspaces.rs`) and draws its
-  viewport (`document_page.rs`). Every other tab keeps its workspace state
-  and its `Viewport`: the view state, the last `ProjectView` it was given
-  and its scene graph caches, which hold its last model and mesh. The GPU
-  buffers are not per tab (section 3.13). A tab catches up with the project
-  when it shows again. Closing a tab drops its `Tab` (`App::close_tab`),
-  but not its data's model cache entries or walk cache: those belong to the
-  project and stay while the data does, until the project is released once
-  no tab and no Projects page shows it (`release_unused_projects`,
-  `project_io.rs`), which drops its model cache and, on the web, ends its
-  worker. An open draft also survives the closed tab in session data.
+  viewport (`document_page.rs`). Every other tab keeps its workspace state and
+  its `Viewport`: the view state, the last `ProjectView` it was given and its
+  scene graph caches, which hold its last model and mesh. A tab of an Assembly
+  lets those caches go once it was off screen for a minute
+  (`App::let_hidden_scenes_go`, `ViewportState::drop_scene`), and the mesh
+  cache then drops the placed meshes no view holds (`MeshCache::drop_placed`).
+  The next frame of the tab places the kept source meshes again, or on the web
+  reads the mesh the worker sent, with the camera and selection of the view
+  state. The memory of a wasm instance never shrinks, so on the web the freed
+  part only serves what is made next. A hidden Part keeps its scene: it takes
+  5 MB on the largest baseline part, whose mesh takes 75 ms to make again. A
+  Part edited in place lets its scene go with that of its assembly, which its
+  view draws around it. The GPU buffers are not per tab (section 3.13). A tab
+  catches up with the project when it shows again. Closing a tab drops its
+  `Tab` (`App::close_tab`), but not its data's model cache entries or walk
+  cache: those belong to the project and stay while the data does, until the
+  project is released once no tab and no Projects page shows it
+  (`release_unused_projects`, `project_io.rs`), which drops its model cache
+  and, on the web, ends its worker. An open draft also survives the closed tab
+  in session data.
 - **Pages and layout.** `home.rs` and `explorer.rs` are the Projects page,
   `document_page.rs` stacks the viewport under the header, panels and
   dialogs (a modal one above a blocker, with only Undo and Redo above
