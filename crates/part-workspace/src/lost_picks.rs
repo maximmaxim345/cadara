@@ -12,7 +12,7 @@ use modeling_module::step_error::{
     ChamferError, CombineError, FilletError, HoleError, ListPick, LostPick, PatternError,
     ProfileError, ShellError, WalkError,
 };
-use modeling_module::topo::name::TopoRef;
+use modeling_module::topo::name::{TopoName, TopoRef};
 use modeling_workspace::viewport::state::{ModelingViewportState, SelectedPick};
 use uuid::Uuid;
 use workspace::Read;
@@ -316,6 +316,14 @@ impl PickField {
         unshow(state, |pick| {
             found(lost, pick).is_some() && !holds(&entries, pick)
         });
+    }
+
+    /// The names of the faces and edges a list field holds.
+    pub(crate) fn held_names(self, operation: &ModelingOperation) -> Vec<TopoName> {
+        subshapes(self.entries(operation))
+            .into_iter()
+            .map(|reference| reference.name)
+            .collect()
     }
 
     /// Drops the `lost` picks of the field.

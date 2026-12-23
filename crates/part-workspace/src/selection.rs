@@ -2332,7 +2332,9 @@ impl PartWorkspace {
         self.sync_field(cx);
     }
 
-    /// Drops the picks of faces, edges, sketch curves, regions and bodies the model they were picked on no longer holds.
+    /// Drops the picks of faces, edges, sketch curves, regions and bodies the model they were
+    /// picked on no longer holds. Of those the active list field took, the build says which are
+    /// lost, since it finds others again by their place.
     pub(crate) fn drop_vanished_picks(&mut self, cx: &ViewCx<'_>) {
         let Some(shown) = self.shown_ready(cx) else {
             return;
@@ -2358,13 +2360,18 @@ impl PartWorkspace {
                 .map(|(_, s)| s)
         };
         let steps: Vec<Uuid> = Self::steps(cx).iter().map(|s| s.id).collect();
+        let held = self
+            .active_field
+            .zip(Self::draft(cx))
+            .map_or_else(Vec::new, |(field, d)| field.held_names(&d.item.operation));
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 if let Some(picked_on) = &picked_on {
-                    s.view
-                        .selected
-                        .retain(|p| !picked_on.names.resolve_or_twins(&p.name).is_empty());
+                    s.view.selected.retain(|p| {
+                        held.contains(&p.name)
+                            || !picked_on.names.resolve_or_twins(&p.name).is_empty()
+                    });
                 }
                 s.view.picked_regions.retain(|(id, region)| {
                     sketch(*id).is_some_and(|sketch| {

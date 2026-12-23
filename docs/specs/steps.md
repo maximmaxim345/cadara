@@ -150,6 +150,12 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
     With no other region left its field takes new picks as usual.
   - Undo brings a replaced or removed pick back with its warning, inside
     the dialog and after Accept.
+  - A change of the model under the open dialog, such as a new parameter
+    value, drops no picked edge or face: one it takes away stays as lost,
+    one it brings back shows as picked again, and one repaired from its
+    position stays. Features and bodies of a Pattern, bodies of a Combine,
+    a chained path or guide rail and a Loft centerline can still lose picks
+    that way without a warning.
 - A sketch whose closed profile (curves joined end to end without a branch)
   crosses or touches itself warns "The profile crosses itself, check its
   dimensions." (`profile::chain_crosses_itself`).

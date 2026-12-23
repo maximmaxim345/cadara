@@ -278,6 +278,60 @@ fn an_edge_on_a_suppressed_step_keeps_its_place() {
     assert!((volume - (12000.0 - rounded)).abs() < 1e-3, "{volume}");
 }
 
+/// The open dialog of a fillet on the first two boxes, the second as tall as the parameter `tall`.
+fn tall_middle_box_with_a_fillet() -> WorkspaceHarness {
+    let mut part = WorkspaceHarness::part();
+    part.msg("addparam:tall=10");
+    for (x, height) in BOXES.into_iter().zip(["10", "tall", "10"]) {
+        add_box(&mut part, (x - 10.0, -10.0), (x + 10.0, 10.0), height);
+    }
+    part.msg("view:iso");
+    part.msg("fit");
+    part.msg("add:fillet");
+    part.msg("value:2");
+    part.click_world(front_edge(BOXES[0]));
+    part.click_world(front_edge(BOXES[1]));
+    part.msg("accept");
+    edit_last(&mut part);
+    part
+}
+
+#[test]
+fn a_click_before_the_mesh_of_the_changed_model_replaces_the_lost_edge_for_good() {
+    let mut part = tall_middle_box_with_a_fillet();
+    part.lag_meshes();
+    part.msg("editparam:tall");
+    part.msg("paramexpr:0");
+    part.msg_then_click("paramcommit", front_edge(BOXES[2]));
+    assert_eq!(held(&part), 2, "the click replaces the lost edge");
+    part.click_world([BOXES[0] + 10.0, 0.0, 10.0]);
+    assert_eq!(held(&part), 3, "the lost edge stays gone");
+    part.msg("accept");
+    assert_eq!(complaints(&part), [""; 0]);
+}
+
+#[test]
+fn an_edge_a_parameter_takes_and_gives_back_under_the_open_dialog_stays_picked() {
+    let mut part = tall_middle_box_with_a_fillet();
+    let set = |part: &mut WorkspaceHarness, tall: &str| {
+        part.msg("editparam:tall");
+        part.msg(&format!("paramexpr:{tall}"));
+        part.msg("paramcommit");
+    };
+    set(&mut part, "0");
+    assert_eq!(
+        status(&mut part),
+        ["warning: Edges: 1 of 2 picked edges was lost after an earlier step changed."]
+    );
+    assert_eq!(held(&part), 2);
+    set(&mut part, "10");
+    assert_eq!(status(&mut part), [""; 0]);
+    part.click_world(front_edge(BOXES[2]));
+    assert_eq!(held(&part), 3);
+    part.click_world(front_edge(BOXES[1]));
+    assert_eq!(held(&part), 2, "the view shows it as picked");
+}
+
 #[test]
 fn a_new_open_face_takes_the_place_of_a_lost_one() {
     let shell = || with_a_lost_pick(&["add:shell", "value:1"], top, &[]);
@@ -493,6 +547,48 @@ fn a_step_with_only_lost_picks_offers_no_remove() {
     part.click_world(front_edge(BOXES[0]));
     assert_eq!(held(&part), 1);
     assert_eq!(buttons(&mut part), [true, false]);
+}
+
+#[test]
+fn a_pick_found_again_by_its_place_stays_when_a_parameter_changes() {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    let corners = [
+        (0.0, 0.0),
+        (40.0, 0.0),
+        (40.0, 20.0),
+        (0.0, 20.0),
+        (0.0, 0.0),
+    ];
+    draw(&mut part, corners);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("value:10");
+    part.msg("accept");
+    part.msg("view:iso");
+    part.msg("fit");
+    part.msg("add:fillet");
+    part.msg("value:2");
+    part.click_world([20.0, 0.0, 10.0]);
+    part.click_world([40.0, 10.0, 10.0]);
+    part.msg("accept");
+    part.msg("edit:0");
+    part.click_sketch(20.0, 0.0);
+    part.ui_key("Delete");
+    draw(&mut part, [(0.0, 0.0), (40.0, 0.0)]);
+    part.msg("finish");
+    part.msg("view:iso");
+    part.msg("fit");
+    let repaired = "A pick was repaired from its position, check it.";
+    assert_eq!(complaints(&part), [repaired]);
+    edit_last(&mut part);
+    let before = last(&part);
+    part.msg("addparam:width=5");
+    assert_eq!(last(&part), before, "after a parameter was added");
+    part.click_world([0.0, 0.0, 5.0]);
+    part.msg("undo");
+    assert_eq!(last(&part), before, "after Undo");
 }
 
 /// The open dialog of an Extrude of two regions, the second gone from its sketch.
