@@ -1,109 +1,29 @@
 #include "closed_loft.hpp"
-#include <BRepBuilderAPI_FindPlane.hxx>
+#include "section_match.hpp"
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_Sewing.hxx>
-#include <BRepFill_CompatibleWires.hxx>
-#include <BRepGProp.hxx>
 #include <BRepLib.hxx>
-#include <BRepTools_WireExplorer.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <BSplCLib.hxx>
-#include <GProp_GProps.hxx>
 #include <GeomConvert.hxx>
 #include <GeomConvert_ApproxCurve.hxx>
 #include <GeomFill_Profiler.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <Geom_BSplineSurface.hxx>
 #include <Geom_Conic.hxx>
-#include <Geom_Plane.hxx>
 #include <Geom_TrimmedCurve.hxx>
 #include <NCollection_Array1.hxx>
 #include <NCollection_Array2.hxx>
 #include <StdFail_NotDone.hxx>
-#include <TopLoc_Location.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Solid.hxx>
-#include <cmath>
-#include <gp_Ax2.hxx>
-#include <gp_Quaternion.hxx>
 #include <math_Matrix.hxx>
 
 namespace occara::shape {
 
 namespace {
-
-struct Placement {
-  gp_Pnt center;
-  gp_Vec normal;
-};
-
-// The middle and plane of each section, the normals all pointing along the way around the ring.
-std::vector<Placement> placements(const std::vector<TopoDS_Wire> &sections) {
-  std::vector<Placement> placed;
-  for (const TopoDS_Wire &wire : sections) {
-    BRepBuilderAPI_FindPlane plane(wire);
-    if (!plane.Found()) {
-      throw StdFail_NotDone("a section of the closed loft is not flat");
-    }
-    GProp_GProps props;
-    BRepGProp::LinearProperties(wire, props);
-    placed.push_back({props.CentreOfMass(), plane.Plane()->Axis().Direction()});
-  }
-  const size_t count = placed.size();
-  for (size_t i = 0; i < count; ++i) {
-    const gp_Vec along(placed[(i + count - 1) % count].center, placed[(i + 1) % count].center);
-    if (placed[i].normal.Dot(along) < 0.0) {
-      placed[i].normal.Reverse();
-    }
-  }
-  return placed;
-}
-
-// The turn taking the plane of `section` to the one of `before` as a frame gets carried between them.
-// Made of two reflections, it is also sure of its axis for planes that face opposite ways.
-gp_Quaternion turn_back(const Placement &section, const Placement &before) {
-  gp_Vec way(section.center, before.center);
-  if (way.Magnitude() > Precision::Confusion()) {
-    way.Normalize();
-    gp_Vec rest = before.normal - section.normal.Mirrored(gp_Ax2(gp_Pnt(), gp_Dir(way)));
-    if (rest.Magnitude() > 0.01) {
-      rest.Normalize();
-      const gp_Vec axis = way.Crossed(rest);
-      return gp_Quaternion(axis.X(), axis.Y(), axis.Z(), way.Dot(rest));
-    }
-  }
-  return gp_Quaternion(section.normal, before.normal);
-}
-
-// Moves that unroll the ring into a stack of parallel sections.
-// The kernel matches sections by where they lie, so a ring turning by more than a right angle
-// from one to the next would join the inside of one to the outside of the other.
-std::vector<TopLoc_Location> unrolled(const std::vector<Placement> &placed) {
-  const size_t count = placed.size();
-  std::vector<gp_Quaternion> turns(1);
-  for (size_t i = 1; i <= count; ++i) {
-    turns.push_back(turns.back() * turn_back(placed[i % count], placed[i - 1]));
-  }
-  // A ring that leaves its plane comes back turned, which every leg takes its share of.
-  const gp_Vec axis = placed[0].normal;
-  const gp_Quaternion &around = turns.back();
-  double left = 2.0 * std::atan(gp_Vec(around.X(), around.Y(), around.Z()).Dot(axis) / around.W());
-  if (left < 1e-9 - M_PI) {
-    left = M_PI; // Half a turn goes the same way on every platform, whatever its rounding.
-  }
-  std::vector<TopLoc_Location> moves;
-  for (size_t i = 0; i < count; ++i) {
-    const double share = -left * static_cast<double>(i) / static_cast<double>(count);
-    const gp_Pnt target = placed[0].center.Translated(axis * static_cast<double>(i));
-    gp_Trsf move;
-    move.SetRotation(gp_Quaternion(axis, share) * turns[i]);
-    move.SetTranslationPart(gp_Vec(placed[i].center.Transformed(move), target));
-    moves.emplace_back(move);
-  }
-  return moves;
-}
 
 // The curve of `edge` over 0 to 1 in wire direction, without weights as `BRepOffsetAPI_ThruSections` makes it.
 occ::handle<Geom_BSplineCurve> section_curve(const TopoDS_Edge &edge) {
@@ -258,36 +178,13 @@ ClosedLoft ClosedLoft::through(const ShapeList &sections) {
   if (wires.size() < 3) {
     throw StdFail_NotDone("a closed loft needs at least three sections");
   }
-  const std::vector<TopLoc_Location> moves = unrolled(placements(wires));
-  NCollection_Sequence<TopoDS_Shape> stack;
-  for (size_t i = 0; i < wires.size(); ++i) {
-    stack.Append(wires[i].Moved(moves[i]));
-  }
-  BRepFill_CompatibleWires matching(stack);
-  matching.Perform();
-  if (!matching.IsDone()) {
-    throw StdFail_NotDone("BRepFill_CompatibleWires could not match the sections");
-  }
-
-  std::vector<std::vector<TopoDS_Edge>> matched;
-  for (size_t i = 0; i < wires.size(); ++i) {
-    std::vector<TopoDS_Edge> edges;
-    for (BRepTools_WireExplorer edge(TopoDS::Wire(matching.Shape()(static_cast<int>(i) + 1)));
-         edge.More(); edge.Next()) {
-      edges.push_back(edge.Current());
-    }
-    if (edges.empty() || (i > 0 && edges.size() != matched[0].size())) {
-      throw StdFail_NotDone("the sections of the closed loft came out with different edges");
-    }
-    matched.push_back(std::move(edges));
-  }
+  const SectionMatch match = SectionMatch::along_the_turn(wires, true);
 
   std::vector<Strip> strips;
-  for (size_t side = 0; side < matched[0].size(); ++side) {
+  for (size_t side = 0; side < match.edges[0].size(); ++side) {
     std::vector<occ::handle<Geom_BSplineCurve>> curves;
-    for (size_t i = 0; i < wires.size(); ++i) {
-      curves.push_back(section_curve(matched[i][side]));
-      curves.back()->Transform(moves[i].Transformation().Inverted());
+    for (const std::vector<TopoDS_Edge> &edges : match.edges) {
+      curves.push_back(section_curve(edges[side]));
     }
     strips.push_back(strip(curves));
   }
@@ -320,9 +217,9 @@ ClosedLoft ClosedLoft::through(const ShapeList &sections) {
   for (size_t i = 0; i < wires.size(); ++i) {
     for (TopExp_Explorer edge(wires[i], TopAbs_EDGE); edge.More(); edge.Next()) {
       NCollection_List<TopoDS_Shape> through;
-      for (const TopoDS_Shape &part : matching.GeneratedShapes(TopoDS::Edge(edge.Current().Moved(moves[i])))) {
+      for (const TopoDS_Shape &part : match.pieces.Find(edge.Current())) {
         for (size_t side = 0; side < sides.size(); ++side) {
-          if (matched[i][side].IsSame(part)) {
+          if (match.edges[i][side].IsSame(part)) {
             through.Append(sewing.ModifiedSubShape(sides[side]));
           }
         }
