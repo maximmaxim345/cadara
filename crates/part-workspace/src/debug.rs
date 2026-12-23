@@ -1252,6 +1252,7 @@ impl PartWorkspace {
             "snap" => Message::Sketch(SketchMessage::Snap(arg != "off")),
             "showfree" => Message::Sketch(SketchMessage::ToggleShowFree),
             "definerest" => Message::Sketch(SketchMessage::AddMissing),
+            "confirmdefine" => Message::Sketch(SketchMessage::ConfirmMissing),
             "deletelost" => {
                 let (sketch, _) = Self::active_sketch(cx)?;
                 let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;

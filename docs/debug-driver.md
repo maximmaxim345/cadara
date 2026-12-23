@@ -792,7 +792,8 @@ of points that only move together with where it slides (`still` when it
 only turns) and `turns`.
 
 `msg definerest` presses Add missing dimensions (`docs/specs/sketch.md`
-section 11).
+section 11), and `msg confirmdefine` answers the question it asks before
+adding more than 50.
 
 `msg deletelost` presses Delete on the open sketch's line for its lost
 projections, removing them with their constraints as one draft step.

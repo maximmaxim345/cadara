@@ -1042,6 +1042,15 @@ which a drag never breaks, and the automatic ones there before stay
 automatic. The values are placed like every new dimension (section 4) and
 can be dragged.
 
+More than 50 dimensions are more than a drawing shows and stays readable, an
+imported outline of many short lines for example. The click then adds
+nothing yet and asks: "This adds 595 dimensions. That many values cover the
+drawing and can hardly be read." with `Cancel` and `Add 595 dimensions`.
+Constraints it would add as well are named before the dimensions. The
+question lies in the middle over everything like the Delete confirms. Enter
+adds, Esc cancels, and keys, undo and tools wait for the answer. It goes
+away with its sketch.
+
 A notice says what happened:
 - "Added 4 constraints and 7 dimensions. Nothing moved."
 - "Nothing is missing, the sketch is fully defined."
@@ -1060,7 +1069,8 @@ nothing shows while it works. A sketch of 200 curves takes a fraction of a
 second, one of 1000 as well unless its slanted lines form one long chain,
 which takes a few seconds.
 
-Debug driver: `msg definerest` presses the button.
+Debug driver: `msg definerest` presses the button, `msg confirmdefine`
+answers the question before many.
 
 ## icara mapping
 

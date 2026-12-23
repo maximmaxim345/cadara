@@ -137,6 +137,7 @@ impl PartWorkspace {
         if self.export.is_some() && self.nothing_to_export(&cx.read()) {
             self.export = None;
         }
+        self.catch_up_missing(&cx.read());
         // Drain sketch transactions produced by viewport gestures and commit
         // them through the normal change pipeline. One batch = one
         // ChangeBuilder = one undo step.

@@ -8,12 +8,15 @@ use modeling_module::operation::extrude::ExtrudeExtent;
 use modeling_module::operation::fillet::FilletTarget;
 use modeling_module::operation::pattern::{AxisRef, Pattern};
 use modeling_module::operation::sketch::{Sketch, SketchConstraint, SketchEntity, SketchPlane};
+use modeling_module::operation::sketch_define::define_rest;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::section_view::SectionPlane;
 use modeling_module::session_data::Draft;
 use modeling_module::topo::name::{NameTag, SubshapeKind};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::state::SelectedPick;
+use std::collections::HashSet;
+use uuid::Uuid;
 
 /// Opens a sketch on the XY plane and draws a 40 x 25 mm rectangle from the origin.
 fn draw_rectangle(part: &mut WorkspaceHarness) {
@@ -1540,6 +1543,58 @@ fn a_shape_drawn_without_snapping_gets_its_constraints_before_its_dimensions() {
     assert!(added[first_size..]
         .iter()
         .all(|(_, c)| matches!(c, SketchConstraint::Distance { .. })));
+
+    part.msg("undo");
+    assert_eq!(drafted(&part), before);
+}
+
+#[test]
+fn more_missing_dimensions_than_can_be_read_are_added_after_a_question() {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("snap:off");
+    part.msg("tool:line");
+    for n in 0..32_u8 {
+        let x = f64::from(n);
+        part.wait(600);
+        part.click_sketch(5.0 * x - 75.0, (x * 1.7).sin() * 40.0 + 0.1 * x);
+    }
+    part.msg("tool:select");
+    let before = drafted(&part);
+    let rest = define_rest(&before, &HashSet::<Uuid>::new()).expect("the outline is free");
+    assert!(rest.dimensions > 50);
+    let add = format!("Add {} dimensions", rest.dimensions);
+
+    part.msg("definerest");
+    assert!(part.ui_text(&add).is_some());
+    part.msg("undo");
+    assert_eq!(
+        drafted(&part),
+        before,
+        "nothing changes behind the question"
+    );
+    let button = part.ui_text(&add).expect("the question still shows");
+    // Its Cancel, the left half of the footer, since the sketch dialog has one too.
+    part.ui_click(button.center() - iced::Vector::new(210.0, 0.0));
+    assert!(part.ui_text(&add).is_none());
+    assert_eq!(drafted(&part), before);
+
+    part.msg("definerest");
+    part.msg("escape");
+    assert!(part.ui_text(&add).is_none());
+    assert_eq!(drafted(&part), before);
+
+    part.msg("definerest");
+    let button = part.ui_text(&add).expect("it asks again");
+    part.ui_click(button.center());
+    let after = drafted(&part);
+    assert_eq!(points(&after), points(&before));
+    assert_eq!(
+        after.constraints.len() - before.constraints.len(),
+        rest.constraints + rest.dimensions
+    );
+    assert!(part.ui_text("Fully defined").is_some());
 
     part.msg("undo");
     assert_eq!(drafted(&part), before);

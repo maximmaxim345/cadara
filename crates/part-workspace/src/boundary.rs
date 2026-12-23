@@ -180,6 +180,7 @@ impl PartWorkspace {
             _ => matches!(
                 message,
                 Message::Poll
+                    | Message::Sketch(crate::sketch::SketchMessage::CancelMissing)
                     // What Enter confirms cannot be open in History, and Enter on a row refuses itself.
                     | Message::Confirm
                     | Message::Panel(_)
@@ -327,7 +328,7 @@ impl PartWorkspace {
                 .map(|menu| menu.map(Message::Analysis))
                 .or_else(|| self.view_menu(cx)),
             self.delete_parameter_dialog(cx),
-            self.delete_step_dialog(cx),
+            self.delete_step_dialog(cx).or_else(|| self.many_dialog()),
             Self::drag_label(cx),
             self.value_box(cx).or_else(|| self.pattern_boxes(cx)),
             self.draw_size_overlay(cx),
@@ -460,7 +461,7 @@ impl Workspace for PartWorkspace {
     }
 
     fn undo(&mut self, cx: &mut Cx<'_>, redo: bool) -> Option<String> {
-        // The pattern and fillet dialogs take Undo as their Cancel, and the delete confirm waits for an answer.
+        // The pattern and fillet dialogs take Undo as their Cancel, and an open question waits for an answer.
         if Self::pattern_draft(&cx.read()).is_some() {
             if redo {
                 return None;
@@ -479,7 +480,7 @@ impl Workspace for PartWorkspace {
             }
             self.update_sketch_fillet(cx, FilletMessage::Cancel);
             Some("Undid the sketch fillet".into())
-        } else if self.confirm_delete_step.is_none() {
+        } else if self.confirm_delete_step.is_none() && self.missing_question.is_none() {
             self.undo_redo(cx, !redo)
         } else {
             None

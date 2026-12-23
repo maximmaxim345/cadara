@@ -25,6 +25,9 @@ impl PartWorkspace {
         cx: &mut Cx<'_>,
         message: &Message,
     ) -> Option<iced::Task<Message>> {
+        if self.missing_question_takes(cx, message) {
+            return Some(iced::Task::none());
+        }
         let confirming_delete = self.confirm_delete_step.is_some();
         let pattern_open = Self::pattern_draft(&cx.read()).is_some();
         let polygon_open = Self::polygon_draft(&cx.read()).is_some();
@@ -202,8 +205,11 @@ impl PartWorkspace {
         iced::Task::none()
     }
 
-    /// Esc: the pick list, a box selection and the Export dialog take it, then typing, a point or curve drag, the pattern dialog and the delete confirm, then it ends a parameter edit, Section, a menu or a rename, else [`Self::back_out`]. `false` when nothing took it.
+    /// Esc: the question before adding many missing dimensions, the pick list, a box selection and the Export dialog take it, then typing, a point or curve drag, the pattern dialog and the delete confirm, then it ends a parameter edit, Section, a menu or a rename, else [`Self::back_out`]. `false` when nothing took it.
     pub(crate) fn escape_key(&mut self, cx: &mut Cx<'_>) -> bool {
+        if self.missing_question.take().is_some() {
+            return true;
+        }
         if Self::close_pick_list(cx.viewport) {
             return true;
         }

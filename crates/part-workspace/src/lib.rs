@@ -143,6 +143,8 @@ pub struct PartWorkspace {
     hovered_glyph: Option<Uuid>,
     /// Step waiting for the confirmation to delete it.
     confirm_delete_step: Option<Uuid>,
+    /// Add missing dimensions waits for the confirmation to add many.
+    missing_question: Option<crate::missing_dimensions::MissingQuestion>,
     params: crate::parameters::ParamsUi,
     /// The saved camera and open draft of a newly shown document still wait to be shown.
     restore_pending: bool,
@@ -252,6 +254,7 @@ impl PartWorkspace {
             fillet_target: None,
             hovered_glyph: None,
             confirm_delete_step: None,
+            missing_question: None,
             params: crate::parameters::ParamsUi::default(),
             restore_pending: true,
             cancelled: None,

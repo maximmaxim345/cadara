@@ -45,6 +45,9 @@ pub enum SketchMessage {
     ToggleShowFree,
     /// Adds the constraints and dimensions the sketch still lacks.
     AddMissing,
+    /// Adds them after the question that shows when they are many.
+    ConfirmMissing,
+    CancelMissing,
     CommitRuler,
     /// Deletes the sketch selection while sketching.
     DeleteSelection,
@@ -658,6 +661,8 @@ impl PartWorkspace {
             }
             SketchMessage::ToggleShowFree => Self::toggle_show_free(&cx.read()),
             SketchMessage::AddMissing => self.add_missing(cx),
+            SketchMessage::ConfirmMissing => self.confirm_missing(cx),
+            SketchMessage::CancelMissing => self.missing_question = None,
             SketchMessage::CommitRuler => self.commit_ruler(cx, true),
             SketchMessage::ChangeSketchPlane => {
                 cx.request(workspace::Request::HideDialogPopover);
