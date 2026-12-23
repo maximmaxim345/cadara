@@ -1,5 +1,6 @@
 //! The Sheets panel, the menu of a view and what the sheet says in place of missing lines.
 
+use crate::explosion::{explosion_of, gone_text};
 use crate::lines::Trouble;
 use crate::place::Misfit;
 use crate::sheet_view::{PlacedView, SheetState};
@@ -15,10 +16,10 @@ use workspace::{Panels, Read, Suggestion, SuggestionBar, Workspace};
 
 /// Side of the square around what the sheet says in place of missing lines.
 const NOTE_SIDE: f32 = 110.0;
-/// Width of what the sheet says about a view it has no room for, and the height kept for it.
-const MISFIT_SIZE: [f32; 2] = [270.0, 64.0];
+/// Width of what the sheet warns of about a view, and the height kept for it.
+const WARNING_SIZE: [f32; 2] = [270.0, 64.0];
 /// Pixels between such a view and what the sheet says about it.
-const MISFIT_GAP: f32 = 12.0;
+const WARNING_GAP: f32 = 12.0;
 
 /// A small grey line.
 pub fn note<'a, Message: 'a>(words: impl text::IntoFragment<'a>) -> Element<'a, Message> {
@@ -87,6 +88,15 @@ pub fn misfit_text(drawing: &Drawing, view: &PlacedView) -> Option<String> {
     })
 }
 
+/// What the sheet warns of about `view` of `drawing`, and what helps.
+fn warning_text(drawing: &Drawing, view: &PlacedView) -> Option<String> {
+    let gone = view.gone.then(|| gone_text(drawing, view.id));
+    let texts: Vec<_> = (gone.into_iter())
+        .chain(misfit_text(drawing, view))
+        .collect();
+    (!texts.is_empty()).then(|| texts.join(" "))
+}
+
 /// The views of `sheet` with each side view after the one it belongs to, and how deep it lies.
 fn tree(sheet: &Sheet) -> Vec<(&View, u8)> {
     fn below<'a>(sheet: &'a Sheet, of: Option<Uuid>, depth: u8, rows: &mut Vec<(&'a View, u8)>) {
@@ -108,7 +118,7 @@ impl DrawingWorkspace {
             annotations: state.map_or_default(|state| {
                 let mut layers = vec![words(&state)];
                 layers.extend(self.notes(&state));
-                layers.extend(self.misfit_note(cx, &state));
+                layers.extend(self.warning_note(cx, &state));
                 layers
             }),
             empty_state: blank.then(|| {
@@ -148,20 +158,24 @@ impl DrawingWorkspace {
             .collect()
     }
 
-    /// What the sheet says below a view it has no room for: the selected one, else the first. An
-    /// open dialog says it itself.
-    fn misfit_note<'a>(&self, cx: &ViewCx<'_>, state: &SheetState) -> Option<Element<'a, Message>> {
+    /// What the sheet says below a view it warns about: the selected one, else the first. An open
+    /// dialog says it itself.
+    fn warning_note<'a>(
+        &self,
+        cx: &ViewCx<'_>,
+        state: &SheetState,
+    ) -> Option<Element<'a, Message>> {
         if self.dialog.is_some() || state.drag.is_some() {
             return None;
         }
-        let misfits = || state.sheet.views.iter().filter(|v| v.misfit.is_some());
-        let view = (misfits().find(|view| state.selected == Some(view.id)))
-            .or_else(|| misfits().next())?;
-        let words = misfit_text(Self::drawing(cx.view, self.data), view)?;
+        let warned = || state.sheet.views.iter().filter(|view| view.warns());
+        let view =
+            (warned().find(|view| state.selected == Some(view.id))).or_else(|| warned().next())?;
+        let words = warning_text(Self::drawing(cx.view, self.data), view)?;
         let note = container(icara::status_block([icara::StatusLine::warning(words)]))
             .style(icara::theme::panel_style)
             .padding(iced::Padding::from([8, 10]).bottom(0))
-            .width(MISFIT_SIZE[0]);
+            .width(WARNING_SIZE[0]);
         let below = state.on_screen([view.at[0], view.at[1] - view.size[1] / 2.0]);
         let free = state.free;
         // Beside a view that leaves the window it stays in sight.
@@ -169,14 +183,14 @@ impl DrawingWorkspace {
         Some(
             pin(note)
                 .x(within(
-                    below.x - MISFIT_SIZE[0] / 2.0,
+                    below.x - WARNING_SIZE[0] / 2.0,
                     free.x,
-                    free.width - MISFIT_SIZE[0],
+                    free.width - WARNING_SIZE[0],
                 ))
                 .y(within(
-                    below.y + MISFIT_GAP,
+                    below.y + WARNING_GAP,
                     free.y,
-                    free.height - MISFIT_SIZE[1],
+                    free.height - WARNING_SIZE[1],
                 ))
                 .into(),
         )
@@ -238,14 +252,19 @@ impl DrawingWorkspace {
     ) -> Element<'a, Message> {
         let id = view.id;
         let drawing = Self::drawing(cx.view, self.data);
-        let shown = (drawing.seen(id)).map_or_else(String::new, |(source, _)| {
+        let source = drawing.seen(id).map(|(source, _)| source);
+        let mut shown = source.map_or_else(String::new, |source| {
             workspace_kit::documents::source_name(cx.view, source)
         });
         let trouble = self.status(id).map(|trouble| trouble.text(&shown, cx.view));
+        let explosion = source.zip(drawing.explosion(id));
+        if let Some(explosion) = explosion.and_then(|(of, id)| explosion_of(cx.view, of, id)) {
+            shown = format!("{shown}, {}", explosion.name);
+        }
         let state = Self::state(cx);
-        let misfit = (state.iter().flat_map(|state| &state.sheet.views))
+        let warning = (state.iter().flat_map(|state| &state.sheet.views))
             .find(|placed| placed.id == id)
-            .and_then(|placed| misfit_text(drawing, placed));
+            .and_then(|placed| warning_text(drawing, placed));
         let name = icara::NameCell::Noted(view_name(drawing, view).into(), shown);
         let icon = match view.shows {
             Shows::Model { .. } => icara::Icon::BaseView,
@@ -253,12 +272,12 @@ impl DrawingWorkspace {
         };
         let row = icara::tree_row(icara::RowIcon::Icon(icon), name)
             .error(trouble.is_some())
-            .warning(misfit.is_some())
+            .warning(warning.is_some())
             .selected(selected == Some(id))
             .on_press(Message::SelectView(id))
             .on_double_click(Message::EditView(id))
             .on_right_press(move |at| Message::OpenMenu(id, at));
-        let tip: Vec<_> = trouble.into_iter().chain(misfit).collect();
+        let tip: Vec<_> = trouble.into_iter().chain(warning).collect();
         if tip.is_empty() {
             row.into()
         } else {

@@ -3,6 +3,7 @@
 
 use crate::boundary::DialogMessage;
 use crate::dialog::{drop_list, lines, scale_field, segments, Dialog, Dropped, List, Steps};
+use crate::explosion::{explosion_of, explosions_of, GONE};
 use crate::lines::{Subject, Trouble};
 use crate::panels::{misfit_text, name_of, note, view_name};
 use crate::place::{clear_place, over, Over};
@@ -57,6 +58,8 @@ pub enum Showing {
         direction: Direction,
         /// Where the view lies, `None` for a place clear of the other views.
         at: Option<[Finite; 2]>,
+        /// The exploded view it shows its assembly as.
+        explosion: Option<Uuid>,
     },
     Side {
         of: Uuid,
@@ -102,6 +105,8 @@ impl Choice {
 #[derive(Debug, Clone, Copy)]
 pub enum ViewMessage {
     Show(DataId),
+    /// The exploded view to show, `None` for the parts together.
+    Explode(Option<Uuid>),
     From(Direction),
     Of(Uuid),
     Side(Side),
@@ -156,7 +161,16 @@ impl ViewDialog {
     pub fn update(&mut self, message: ViewMessage) {
         let mut choice = self.choices.now;
         match (message, &mut choice.showing) {
-            (ViewMessage::Show(new), Showing::Model { source, .. }) => *source = Some(new),
+            (
+                ViewMessage::Show(new),
+                Showing::Model {
+                    source, explosion, ..
+                },
+            ) => {
+                explosion.take_if(|_| *source != Some(new));
+                *source = Some(new);
+            }
+            (ViewMessage::Explode(new), Showing::Model { explosion, .. }) => *explosion = new,
             (ViewMessage::From(new), Showing::Model { direction, .. }) => *direction = new,
             (ViewMessage::Side(new), Showing::Side { side, .. }) => *side = new,
             (ViewMessage::Hidden(hidden), _) if hidden != choice.hidden => {
@@ -193,15 +207,20 @@ impl ViewDialog {
                     source,
                     direction,
                     at,
+                    explosion,
                 },
                 Showing::Model {
                     source: old_source,
                     direction: old_direction,
                     at: old_at,
+                    explosion: old_explosion,
                 },
             ) => {
                 let source = source.filter(|_| source != old_source);
                 changes.extend(source.map(ViewChange::SetSource));
+                changes.extend(
+                    (explosion != old_explosion).then_some(ViewChange::SetExplosion(explosion)),
+                );
                 changes.extend(
                     (direction != old_direction).then_some(ViewChange::SetDirection(direction)),
                 );
@@ -253,6 +272,7 @@ impl DrawingWorkspace {
             source,
             direction: Direction::Front,
             at: None,
+            explosion: None,
         });
         let mut dialog = ViewDialog::new(Uuid::new_v4(), true, "Base view".into(), choice);
         dialog.dropped.list = source.is_none().then_some(List::Sources);
@@ -394,11 +414,12 @@ impl DrawingWorkspace {
                 source,
                 direction,
                 at,
-                ..
+                explosion,
             } => Showing::Model {
                 source: Some(source),
                 direction,
                 at: Some(at),
+                explosion,
             },
             Shows::Side { of, side, gap } => Showing::Side { of, side, gap },
         };
@@ -464,6 +485,7 @@ impl DrawingWorkspace {
                 source: Some(source),
                 direction,
                 at,
+                explosion,
             } => {
                 let (sheet, free) = if let Some(sheet) = self.sheet(cx) {
                     let free = || self.default_place(cx, sheet, source, choice);
@@ -480,7 +502,7 @@ impl DrawingWorkspace {
                     source,
                     direction,
                     at: free,
-                    explosion: None,
+                    explosion,
                 };
                 (sheet, shows)
             }
@@ -532,6 +554,7 @@ impl DrawingWorkspace {
             source,
             seen,
             smooth: view.smooth,
+            explosion: drawing.explosion(view.id),
         })
     }
 
@@ -544,13 +567,19 @@ impl DrawingWorkspace {
         choice: Choice,
     ) -> [Finite; 2] {
         let drawing = Self::drawing(cx.view, self.data);
-        let Showing::Model { direction, .. } = choice.showing else {
+        let Showing::Model {
+            direction,
+            explosion,
+            ..
+        } = choice.showing
+        else {
             return start::middle(sheet);
         };
         let subject = Subject {
             source,
             seen: direction.into(),
             smooth: choice.smooth,
+            explosion,
         };
         let scale = choice.scale.unwrap_or(sheet.scale);
         let size = self.lines.size_of(subject, scale).unwrap_or(UNKNOWN);
@@ -589,15 +618,10 @@ impl DrawingWorkspace {
         let drawing = Self::drawing(cx.view, self.data);
         let choice = dialog.choices.now;
         let (what, scale) = match choice.showing {
-            Showing::Model {
-                source, direction, ..
-            } => {
+            Showing::Model { .. } => {
                 let sheet = self.sheet(cx).map(|sheet| scale_name(sheet.scale));
                 let follows = sheet.map_or_else(|| "Fits the sheet".into(), of_the("Sheet's"));
-                (
-                    self.model_rows(cx, dialog, source, direction),
-                    Some(follows),
-                )
+                (self.model_rows(cx, dialog), Some(follows))
             }
             Showing::Side { of, side, .. } => {
                 let parent = drawing.view(of).map(|(_, view)| view_name(drawing, view));
@@ -669,14 +693,51 @@ impl DrawingWorkspace {
         drop_list(field, List::Views, open, rows, None)
     }
 
-    /// The Shows and Direction rows of a view of a model.
-    fn model_rows<'a>(
-        &self,
+    /// The row picking the exploded view `shown` of the assembly `source`, `None` when it has none
+    /// and the view shows none.
+    fn explosion_field<'a>(
         cx: &ViewCx<'a>,
-        dialog: &ViewDialog,
-        source: Option<DataId>,
-        direction: Direction,
-    ) -> Element<'a, Message> {
+        open: Option<List>,
+        source: DataId,
+        shown: Option<Uuid>,
+    ) -> Option<Element<'a, Message>> {
+        const TOGETHER: &str = "Assembled";
+        let explosions = explosions_of(cx.view, source);
+        if explosions.is_empty() && shown.is_none() {
+            return None;
+        }
+        let row = |icon, name: String, id: Option<Uuid>| {
+            let pick = DialogMessage::View(ViewMessage::Explode(id));
+            icara::tree_row(icara::RowIcon::Icon(icon), name)
+                .selected(shown == id)
+                .on_press(Message::Dialog(pick))
+                .into()
+        };
+        let rows = || {
+            let apart =
+                (explosions.iter()).map(|e| row(icara::Icon::Explode, e.name.clone(), Some(e.id)));
+            std::iter::once(row(icara::Icon::Assembly, TOGETHER.into(), None))
+                .chain(apart)
+                .collect()
+        };
+        let name = shown.map_or(TOGETHER, |id| {
+            explosion_of(cx.view, source, id).map_or("Gone", |shown| &shown.name)
+        });
+        let field = icara::selection_field("Exploded view", Some(name.to_owned()), "");
+        Some(drop_list(field, List::Explosions, open, rows, None))
+    }
+
+    /// The Shows, Exploded view and Direction rows of a view of a model.
+    fn model_rows<'a>(&self, cx: &ViewCx<'a>, dialog: &ViewDialog) -> Element<'a, Message> {
+        let Showing::Model {
+            source,
+            direction,
+            explosion,
+            ..
+        } = dialog.choices.now.showing
+        else {
+            return column![].into();
+        };
         let name = source.map(|source| workspace_kit::documents::source_name(cx.view, source));
         let field = icara::selection_field("Shows", name, "Pick a part or an assembly");
         let rows = || {
@@ -701,7 +762,12 @@ impl DrawingWorkspace {
             (direction != Direction::Iso || !has_sides)
                 .then_some(DialogMessage::View(ViewMessage::From(direction)))
         });
-        column![shows, directions]
+        let explosions = source
+            .filter(|source| cx.view.module_of(*source).is_some())
+            .and_then(|of| Self::explosion_field(cx, dialog.dropped.list, of, explosion));
+        column![shows]
+            .push(explosions)
+            .push(directions)
             .push(has_sides.then(|| note("Iso is off, since this view has side views.")))
             .spacing(8)
             .into()
@@ -759,18 +825,21 @@ impl DrawingWorkspace {
     /// What is wrong with the view of `dialog`, and why Accept is off.
     fn view_notes<'a>(&self, cx: &ViewCx<'a>, dialog: &ViewDialog) -> Option<Element<'a, Message>> {
         let trouble = self.status(dialog.id);
+        let preview = self.preview(cx);
         let status = trouble.map(|trouble| {
-            let preview = self.preview(cx);
             let source = preview.seen(dialog.id).map(|(source, _)| source);
             let name = source.map(|source| workspace_kit::documents::source_name(cx.view, source));
             icara::StatusLine::error(trouble.text(&name.unwrap_or_default(), cx.view))
         });
+        let gone = matches!(dialog.choices.now.showing, Showing::Model { .. })
+            && Self::misses_explosion(cx.view, &preview, dialog.id);
+        let gone = gone.then(|| icara::StatusLine::warning(GONE));
         // The status already says that what it showed is gone.
         let hint = (self.blocker(cx)).filter(|_| trouble != Some(Trouble::Gone));
         let (misfit, passes) = self.misplaced(cx, Some(dialog.id));
         // Above the footer, so the inputs stay in place when a line comes or goes.
         let below = lines(hint.map(str::to_owned).into_iter().chain(passes));
-        let status: Vec<_> = status.into_iter().chain(misfit).collect();
+        let status: Vec<_> = (status.into_iter()).chain(gone).chain(misfit).collect();
         (!status.is_empty() || below.is_some())
             .then(|| column![icara::status_block(status)].push(below).into())
     }

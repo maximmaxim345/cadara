@@ -854,10 +854,11 @@ When parts change:
   again as the dialog has it.
 - A placed assembly moves as one piece, its own exploded views don't show.
 
+A drawing shows an exploded view with the way each part took (`drawings.md`).
+
 Not built: playing a view step by step, lines showing the way each part
-took (the switch for them, `trails`, is already saved), saving a view with
-a named view, Measure while apart, suggested steps, exploded views on
-drawings.
+took in the Assembly (the switch for them, `trails`, is already saved), saving
+a view with a named view, Measure while apart, suggested steps.
 
 ## icara mapping
 

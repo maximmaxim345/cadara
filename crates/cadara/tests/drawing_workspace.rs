@@ -8,6 +8,8 @@
 #![cfg(debug_driver)]
 
 use assembly_module::assembly::{AssemblyTransaction, InstanceChange, InstanceTarget};
+use assembly_module::explosion::{Along, ExplodeStep, Explosion, ExplosionChange};
+use assembly_module::AssemblyModule;
 use cadara_lib::harness::ShellHarness;
 use drawing_module::{
     Direction, Drawing, DrawingModule, DrawingTransaction, Paper, ProjectionAngle, Scale, Shows,
@@ -1963,4 +1965,188 @@ fn export_names_every_view_the_sheet_has_no_room_for() {
     // The sheet itself names one of the two.
     widen(&mut shell, 400.0);
     assert_eq!(warned(&shell), 2, "{:#?}", shell.texts());
+}
+
+const LID_OFF: uuid::Uuid = uuid::Uuid::from_u128(1);
+
+/// Lifts the second of the two plates by `height`, which leaves the first at z 0 to 8.
+fn lifted(shell: &ShellHarness, assembly: DataId, height: f64) -> Vec<ExplodeStep> {
+    let view = shell.project_view().expect("a tab is on screen");
+    let data = view.open_data_by_id::<AssemblyModule>(assembly);
+    let part = data.expect("it is the Assembly").persistent.instances()[1].id;
+    vec![ExplodeStep {
+        id: uuid::Uuid::from_u128(2),
+        instances: [part].into(),
+        along: Along::of_assembly([0.0, 0.0, 1.0]),
+        distance: height,
+    }]
+}
+
+/// The shell with a new drawing of the two plates at 1:2, which have the exploded view `Lid off`
+/// lifting the second by 40 mm, and the Assembly.
+fn with_exploded_view() -> (ShellHarness, DataId) {
+    let mut shell = showing("Two plates");
+    let assembly = shell.tab_data().unwrap();
+    let steps = lifted(&shell, assembly, 40.0);
+    shell.change_assembly(
+        assembly,
+        AssemblyTransaction::AddExplosion(Explosion {
+            id: LID_OFF,
+            name: "Lid off".into(),
+            steps,
+            trails: true,
+        }),
+    );
+    shell.settle();
+    shell.msg("newdrawing");
+    shell.settle();
+    (shell, assembly)
+}
+
+/// Picks the exploded view `which` for the first view in its dialog.
+fn explode(shell: &mut ShellHarness, which: &str) {
+    shell.workspace_msg("editview:0");
+    shell.workspace_msg(&format!("viewexploded:{which}"));
+    shell.settle();
+    shell.workspace_msg("accept");
+    shell.settle();
+}
+
+#[test]
+fn a_view_and_its_sides_show_an_exploded_view_and_follow_its_steps() {
+    let _serial = serial();
+    let (mut shell, assembly) = with_exploded_view();
+    add_side(&mut shell, 0, "left");
+    assert_eq!(size(&shell, "Front"), [90.0, 4.0]);
+    assert!(!line(&shell, "Front").contains("exploded"));
+
+    explode(&mut shell, "0");
+    // The lower plate and the one 40 mm above it at 1:2.
+    assert_eq!(size(&shell, "Front"), [90.0, 24.0]);
+    assert_eq!(size(&shell, "Left")[1], 24.0);
+    for name in ["Front", "Left"] {
+        let shown = line(&shell, name);
+        assert!(shown.contains(r#"exploded="Lid off" trails=1"#), "{shown}");
+    }
+    assert_eq!(at(&shell, "Front")[1], at(&shell, "Left")[1], "in line");
+    assert!(
+        shell.shows_text("Two plates, Lid off"),
+        "{:#?}",
+        shell.texts()
+    );
+
+    let saved = drawing(&shell);
+    let asked = asks(&shell);
+    let steps = lifted(&shell, assembly, 60.0);
+    let change = ExplosionChange::SetSteps(steps);
+    let change = AssemblyTransaction::EditExplosion {
+        id: LID_OFF,
+        change,
+    };
+    shell.change_assembly(assembly, change);
+    shell.settle();
+    assert_eq!(size(&shell, "Front"), [90.0, 34.0]);
+    assert_eq!(size(&shell, "Left")[1], 34.0);
+    assert_eq!(asks(&shell), asked + 2.0, "once for each view");
+    assert_eq!(drawing(&shell), saved, "none of it is written");
+
+    shell.workspace_msg("fit");
+    shell.settle();
+    assert_eq!(asks(&shell), asked + 2.0);
+    explode(&mut shell, "off");
+    assert_eq!(size(&shell, "Front"), [90.0, 4.0]);
+    shell.msg("undo");
+    shell.settle();
+    assert_eq!(size(&shell, "Front"), [90.0, 34.0]);
+}
+
+#[test]
+fn an_exploded_view_that_is_gone_shows_the_parts_together_and_says_so() {
+    let _serial = serial();
+    let (mut shell, assembly) = with_exploded_view();
+    explode(&mut shell, "0");
+    add_side(&mut shell, 0, "left");
+    let says = "Front showed an exploded view that is gone, so its parts stand together. Edit it and choose another one or Assembled.";
+    assert!(!shell.shows_text(says));
+
+    shell.change_assembly(assembly, AssemblyTransaction::RemoveExplosion(LID_OFF));
+    shell.settle();
+    assert_eq!(size(&shell, "Front"), [90.0, 4.0]);
+    for name in ["Front", "Left"] {
+        let shown = line(&shell, name);
+        assert!(shown.contains(r#"exploded="gone" trails=0"#), "{shown}");
+        assert!(
+            !shown.contains("trouble") && !shown.contains("misfit"),
+            "{shown}"
+        );
+    }
+    assert!(shell.shows_text(says), "{:#?}", shell.texts());
+    shell.workspace_msg("export");
+    assert!(shell.shows_text(says), "the Export dialog says it too");
+    shell.workspace_msg("exportformat:dxf");
+    shell.workspace_msg("exportcontents:1");
+    let alone = "Left showed an exploded view that is gone, so its parts stand together. Edit Front and choose another one or Assembled.";
+    assert!(shell.shows_text(alone), "{:#?}", shell.texts());
+    shell.workspace_msg("cancel");
+
+    shell.workspace_msg("editview:0");
+    let inside = "The exploded view it showed is gone, so its parts stand together. Choose another one or Assembled.";
+    assert!(shell.shows_text("Gone") && shell.shows_text(inside));
+    shell.workspace_msg("viewexploded:off");
+    shell.settle();
+    assert!(!shell.shows_text(inside), "{:#?}", shell.texts());
+    assert!(!shell.shows_text("Exploded view"), "it has none any more");
+    shell.workspace_msg("accept");
+    shell.settle();
+    assert!(!shell.shows_text(says));
+    assert!(!line(&shell, "Left").contains("exploded"));
+}
+
+#[test]
+fn only_an_assembly_with_exploded_views_offers_them() {
+    let _serial = serial();
+    let (mut shell, assembly) = with_exploded_view();
+    shell.workspace_msg("baseview");
+    assert!(shell.shows_text("Exploded view") && shell.shows_text("Assembled"));
+    shell.workspace_msg("viewlist:exploded");
+    assert!(shell.shows_text("Lid off"));
+    shell.workspace_msg("viewexploded:0");
+    // Plate and Two plates, by name.
+    shell.workspace_msg("viewsource:0");
+    shell.settle();
+    assert!(!shell.shows_text("Exploded view"), "a part has none");
+    shell.workspace_msg("viewsource:1");
+    shell.settle();
+    assert!(shell.shows_text("Assembled"), "another source ends it");
+    shell.workspace_msg("viewexploded:0");
+    shell.settle();
+    shell.workspace_msg("accept");
+    shell.settle();
+    let saved = drawing(&shell);
+    assert!(matches!(
+        saved.sheets()[0].views()[1].shows,
+        Shows::Model { source, explosion: Some(LID_OFF), .. } if source == assembly
+    ));
+}
+
+#[test]
+fn the_files_of_a_sheet_and_of_a_view_hold_the_trails() {
+    let _serial = serial();
+    let (mut shell, _) = with_exploded_view();
+    let dxf = Written::new("dxf");
+    dxf.export(&mut shell);
+    assert!(!dxf.read().contains("TRAIL") && !dxf.read().contains("CHAIN"));
+    explode(&mut shell, "0");
+    dxf.export(&mut shell);
+    let sheet = dxf.read();
+    assert!(sheet.contains("AcDbLayerTableRecord\n  2\nTRAIL\n"));
+    assert_size(drawn_size(&sheet), [90.0, 24.0]);
+
+    shell.workspace_msg("export");
+    shell.workspace_msg("exportformat:dxf");
+    shell.workspace_msg("exportcontents:0");
+    dxf.export(&mut shell);
+    let view = dxf.read();
+    assert!(view.contains("AcDbLayerTableRecord\n  2\nTRAIL\n"));
+    assert_size(drawn_size(&view), [180.0, 48.0]);
 }

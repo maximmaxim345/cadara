@@ -64,6 +64,24 @@ yet" lists the rest.
 - A view without lines says why on the sheet, and its row in the Sheets panel
   turns red with the full sentence as its tip: what it showed was deleted, has
   no shape yet, could not be built, or its lines could not be worked out.
+- A view showing an exploded view draws every part where all of its steps leave
+  it, whatever the Assembly shows on screen, and follows when its steps change.
+  Each part that moves has its trail, from the middle of the part where it stands
+  to its middle where it is shown: a thin chain line, 6 mm drawn, 1 mm left out,
+  1 mm drawn and 1 mm left out. Trails are never drawn behind or inside a part,
+  also with hidden lines on. One in front of a hidden edge leaves the edge in
+  place, so both are drawn and both are in the DXF, each on its own layer. A trail
+  straight toward the viewer is none, and an exploded view whose trails are off has
+  none here either. The row in the Sheets panel names it after the Assembly
+  ("Lamp, Exploded 1").
+- When the exploded view is gone, the view shows the parts together with an
+  amber frame and "Front showed an exploded view that is gone, so its parts
+  stand together. Edit it and choose another one or Assembled." on the sheet, as
+  the tip of its row and in the Export dialog. Its side views leave that to it,
+  and one written alone says "Edit Front and choose".
+  The View dialog says so too, with `Gone` under `Exploded view`, until another
+  one or `Assembled` is chosen, and an Undo in the Assembly brings it back. A
+  deleted Part or Assembly leaves no lines, since there is nothing left to draw.
 - When a step of what a view shows failed, the view keeps the lines of the
   rest in a red frame, and its row turns red with "Hole 1 of Bracket failed,
   so the view may miss something. Open Bracket to see why." as its tip. The
@@ -130,6 +148,10 @@ yet" lists the rest.
   `Direction` offers Front, Back, Top, Bottom, Left, Right and Iso.
 - A new view starts from the front of what the last view shows, or of the only
   Part or Assembly there is. Otherwise the list is open.
+- `Exploded view` is there for an Assembly that has exploded views
+  (`assembly.md` section 12). It offers `Assembled`, which a new view starts
+  with, and each of them by name. Side views show the same one. Picking
+  something else under `Shows` goes back to `Assembled`.
 - `Scale` offers the scale of the sheet and the ones above, or one typed as
   `3:4`, with whole numbers up to 1000. A decimal is taken as the same scale in
   whole numbers, `1:2.5` as 2:5.
@@ -233,11 +255,12 @@ yet" lists the rest.
   document, also in its title.
 - `DXF` has `Contents`: the sheet in millimeters of paper, or one of its views at
   full size, whatever its scale, for a laser cutter or another CAD tool.
-- A sheet has the layers `VISIBLE`, `HIDDEN`, `TANGENT`, `BORDER`, `TITLE` and
-  `TEXT` with their pen widths. `Text` is written `As text`, which the program
+- A sheet has the layers `VISIBLE`, `HIDDEN`, `TANGENT`, `TRAIL`, `BORDER`,
+  `TITLE` and `TEXT` with their pen widths, each only when something lies on it. `Text` is written `As text`, which the program
   opening the file draws in a font of its own, or `As lines`, the outlines of its
   letters.
-- A view has `VISIBLE`, and `HIDDEN` when it shows hidden lines. Tangent edges
+- A view has `VISIBLE`, `HIDDEN` when it shows hidden lines, and `TRAIL` for
+  the trails of an exploded view. Tangent edges
   are left out, since a cutter would follow them.
 - The dialog says what it writes ("Bracket drawing.pdf, A4, 297 x 210 mm.") and
   above that what to know first: a failed step in what a view shows, every view
@@ -251,7 +274,7 @@ yet" lists the rest.
 ## The data
 
 - A Drawing is a document whose primary data is of the Drawing module
-  (`65d8d4bf-c362-4518-a7c9-44698e272c99`), at version 1. It holds sheets,
+  (`65d8d4bf-c362-4518-a7c9-44698e272c99`), at version 2. It holds sheets,
   the projection angle and the unit its lengths are written in, all shared
   by everyone and undone like any change. It has no user, session or shared
   data.
@@ -272,9 +295,11 @@ yet" lists the rest.
 - A view shows a model, the primary data of a Part or Assembly document,
   from the front, back, top, bottom, left, right or the Iso corner
   between front, right and top. Z is up and the front faces -Y, as on the
-  view cube. It stores the place of its middle on the sheet.
+  view cube. It stores the place of its middle on the sheet, and the exploded
+  view it shows as `explosion`, which is left out for none. Setting another
+  source ends it.
 - The middle of a view is the middle of the box around its visible lines, as
-  they lie on the paper. Hidden lines don't count, so showing them moves
+  they lie on the paper, trails too. Hidden lines don't count, so showing them moves
   nothing, and neither do the edges between smooth faces, which never reach
   past the others. The gap to a side view lies between two such boxes.
 - Or it shows a side of another view of its sheet: left, right, above or
@@ -306,7 +331,7 @@ later one counts.
   does adding a side of a view its sheet does not hold. So a side added while
   someone else deleted its view goes with it.
 - A change to a missing sheet or view does nothing, nor does a place for a
-  side view, a gap for a view of a model or a paper without a size.
+  side view, an exploded view for one, a gap for a view of a model or a paper without a size.
 - No number is written unless it is finite, which `Finite` makes sure of.
 
 A drawing names the models of its views as its references
@@ -318,6 +343,7 @@ show it.
     {"AddView":{"sheet":"S1","view":{"id":"V1","shows":{"Model":{"source":"E1","direction":"Front","at":[70.5,180.0]}},"scale":null,"hidden":false,"smooth":false}}}
     {"AddView":{"sheet":"S1","view":{"id":"V2","shows":{"Side":{"of":"V1","side":"Right","gap":20.0}},"scale":null,"hidden":false,"smooth":false}}}
     {"EditView":{"id":"V1","change":{"SetPlace":[90.25,140.0]}}}
+    {"EditView":{"id":"V1","change":{"SetExplosion":"X1"}}}
     {"RemoveView":"V1"}
 
 The log of `crates/cadara/tests/every_change.rs` holds every kind of change as
@@ -333,9 +359,8 @@ project with a drawing, and opens every other one.
 Some of the approved form of the data waits for what uses it, each added
 later without a migration:
 
-- Dimensions and notes, as version 2 of the module.
+- Dimensions and notes, as version 3 of the module.
 - A view from any direction, `Direction::Free`.
-- The exploded view a view of an Assembly shows, `explosion`, and the parts
-  it leaves out, `left_out`.
+- The parts a view of an Assembly leaves out, `left_out`.
 - The user data, which sheet is open with its pan and zoom, and the session
   data, the draft of an open dialog.

@@ -999,9 +999,10 @@ the Assembly, `dump` logs each instance whose part keeps a draft
 
 `msg newdrawing` makes a drawing of the Part or Assembly on screen like `New
 drawing` in its title menu. In a Drawing: `msg baseview` and `msg sideview`
-(open the View dialog for a new view), `msg viewlist:<sources|views|scales|papers>`
+(open the View dialog for a new view), `msg viewlist:<sources|exploded|views|scales|papers>`
 (toggles a list of the dialog), `msg viewsource:<n>` (what the view shows, the
-n-th by name), `msg viewfrom:<direction>` (`front`, `back`, `top`, `bottom`,
+n-th by name), `msg viewexploded:<n|off>` (the n-th exploded view of that
+Assembly or its parts together), `msg viewfrom:<direction>` (`front`, `back`, `top`, `bottom`,
 `left`, `right`, `iso`), `msg viewof:<n>` and `msg viewside:<side>` (`right`,
 `above`, `left`, `below`) for a side view, `msg hidden:<on|off>`,
 `msg tangent:<on|off>`, `msg scale:<paper>:<model>` (`msg scale` takes that of
@@ -1036,7 +1037,8 @@ the texts of the title block and beside the border as the sheet shows them:
 
 and a line per view of that sheet with its scale, its middle and size in
 millimeters of paper, its number of strokes, where its middle shows in the
-window, and `label=` (its scale written below it), `side of`, `selected`,
+window, and `label=` (its scale written below it), `side of`, `exploded=` (the
+exploded view it shows or `"gone"`, with its number of `trails=`), `selected`,
 `misfit=` (what the sheet says of a view it has no room for) or `trouble=` where
 they apply:
 

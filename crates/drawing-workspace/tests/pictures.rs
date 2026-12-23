@@ -116,3 +116,29 @@ fn dashes_stay_in_step_along_uneven_lines_of_any_length() {
         }
     }
 }
+
+#[test]
+fn a_trail_is_a_chain_line_and_never_drawn_behind_material() {
+    let trail = |hidden, points: &[[f64; 2]]| ViewLine {
+        curve: Curve2::Polyline(points.to_vec()),
+        ..line(LineKind::Trail, hidden, [[0.0; 2]; 2])
+    };
+    let mut lines = lines();
+    lines.push(trail(false, &[[0.0, 0.0], [10.0, 0.0], [10.0, 8.0]]));
+    lines.push(trail(true, &[[4.0, 5.0], [9.0, 5.0]]));
+    let picture = Picture::of(&lines, 1.0, true);
+    let runs: Vec<f32> = (strokes(&picture, Pen::Trail).iter())
+        .map(|stroke| stroke.run)
+        .collect();
+    // Its dashes start over every 9 mm.
+    assert_eq!(runs, [0.0, 1.0]);
+    assert_eq!(count(&picture, Pen::Hidden), 1, "only the hidden edge");
+}
+
+#[test]
+fn a_view_reaches_as_far_as_its_visible_trails() {
+    let mut lines = lines();
+    lines.push(line(LineKind::Trail, false, [[5.0, 0.0], [5.0, 30.0]]));
+    lines.push(line(LineKind::Trail, true, [[5.0, -30.0], [5.0, 0.0]]));
+    assert_eq!(Picture::of(&lines, 1.0, false).size, [20.0, 30.0]);
+}

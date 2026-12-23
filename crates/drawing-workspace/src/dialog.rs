@@ -105,6 +105,8 @@ impl<C: Clone + PartialEq> Steps<C> {
 pub enum List {
     /// The parts and assemblies a view can show.
     Sources,
+    /// The exploded views of the assembly a view shows.
+    Explosions,
     /// The views a side view can belong to.
     Views,
     Scales,

@@ -14,6 +14,7 @@ mod boundary;
 #[cfg(debug_driver)]
 mod debug;
 mod dialog;
+mod explosion;
 mod export;
 mod failure;
 pub mod lines;

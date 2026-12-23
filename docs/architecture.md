@@ -870,7 +870,9 @@ An exploded view (`src/explosion.rs`, `docs/specs/assembly.md` section
 session state (`AssemblySession::exploded`). `build_shown` adds the shifts
 of its steps as the last thing, so the view, picking, sections and meshes
 show the parts apart without knowing about it, and keeps the real places in
-`BuiltAssembly::together`. An occurrence's placement is only where a part
+`BuiltAssembly::together`. A view of a drawing shows one without the session:
+`BuiltAssembly::apart` gives the parts where its steps leave them, with the way
+each took. An occurrence's placement is only where a part
 shows: what stores or exports a place reads `BuiltAssembly::placement`
 (Ground in `src/assembly.rs`, `workspace-kit/src/export.rs`) or a build
 that ignores the session (`ModelCache::built`). Tools that place parts or
@@ -1305,8 +1307,8 @@ shows too. No letter is kerned anywhere, so a text is as wide on screen
 without lines and hands the finished file to `workspace_kit::save`.
 
 `Lines` (`lines.rs`) asks `ModelCache::view_lines` (section 3.14) for the lines
-of what a view shows, kept by data and how it is turned, and again only once the
-cache holds another model of it. So moving a view asks for nothing, two views
+of what a view shows, kept by data, exploded view and how it is turned, and again
+only once the cache holds another model of it or the exploded view changed. So moving a view asks for nothing, two views
 alike share their lines, and a view shows its last lines until new ones land.
 Of the pictures it makes of them, one per scale and with hidden lines or
 without, it keeps those on the sheet.
@@ -1765,12 +1767,14 @@ each borrowed with a rigid placement (`Placed`), a `Frame` (which way the
 sheet's right and up point) and `Options`, and makes `ViewLine`s of them:
 lines, arcs, ellipses and polylines in millimeters, each visible or hidden,
 an edge, a smooth edge or an outline, and with the one edge or face it
-shows. The DXF export of a view and the views of a drawing use it.
+shows. `Work::with_trails` adds lines through points in space, the trails of an
+exploded view, which the solids hide and which hide nothing. The DXF export of a
+view and the views of a drawing use it.
 
 `ModelCache::view_lines` (`crates/model-cache/src/lines.rs`) works out the
-lines of bodies, of placed instances or of all of a built model
-(`ViewParts`) where the cache builds,
-reading a part that stands in several places once. It gives an `AskedLines`
+lines of bodies, of placed instances, of all of a built model or of an
+assembly apart as one of its exploded views shows it (`ViewParts`) where the
+cache builds, reading a part that stands in several places once. It gives an `AskedLines`
 that holds them once they are there. Dropping it stops the work. One async
 loop (`LinesTask::run`) serves all three places, asking its caller every few
 milliseconds whether to go on:

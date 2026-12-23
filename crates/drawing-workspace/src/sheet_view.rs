@@ -26,7 +26,7 @@ pub fn shaders() -> Vec<(&'static str, &'static str)> {
 }
 
 #[doc(hidden)]
-pub use paint::pieces;
+pub use paint::{pieces, LAYER_SIZE};
 
 /// Millimeters of paper, X to the right and Y up.
 pub type Place = [f64; 2];
@@ -75,9 +75,17 @@ pub struct PlacedView {
     pub failed: bool,
     /// Why the sheet does not show all of it, or shows it over the view it belongs to.
     pub misfit: Option<Misfit>,
+    /// The exploded view it is to show is gone, so it shows the parts together.
+    pub gone: bool,
 }
 
 impl PlacedView {
+    /// Whether the sheet warns about it.
+    #[must_use]
+    pub const fn warns(&self) -> bool {
+        self.misfit.is_some() || self.gone
+    }
+
     /// What it takes of the sheet, its label too.
     #[must_use]
     pub fn area(&self) -> Area {

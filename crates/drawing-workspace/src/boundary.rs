@@ -197,13 +197,13 @@ impl DrawingWorkspace {
     }
 
     /// The sheet of `drawing` on screen with its views `shown`.
-    fn placed(&mut self, view: &ProjectView, drawing: &Drawing, shown: &[View]) -> Sheet {
+    fn placed(&mut self, project: &ProjectView, drawing: &Drawing, shown: &[View]) -> Sheet {
         let Some(sheet) = self.sheet_of(drawing) else {
             self.troubles.clear();
             self.frame = None;
             return Sheet::default();
         };
-        let document = workspace_kit::documents::source_name(view, self.data);
+        let document = workspace_kit::documents::source_name(project, self.data);
         let made_of = Frame::of(drawing, sheet, &document);
         let places = drawing.places(sheet.id, |view| self.size_of(drawing, view));
         let (id, size, title) = (sheet.id, sheet.size(), sheet.title_block());
@@ -230,6 +230,7 @@ impl DrawingWorkspace {
                 picture: Shown(drawn.picture),
                 failed: drawn.trouble.is_some(),
                 misfit: None,
+                gone: view.side_of().is_none() && Self::misses_explosion(project, drawing, view.id),
             });
         }
         let misfits: Vec<_> = (views.iter()).map(|v| misfit(size, &views, v)).collect();

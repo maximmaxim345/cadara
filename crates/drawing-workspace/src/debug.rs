@@ -2,6 +2,7 @@
 
 use crate::boundary::DialogMessage;
 use crate::dialog::List;
+use crate::explosion::{explosion_of, explosions_of};
 use crate::export::{ExportMessage, Format};
 use crate::panels::{misfit_text, view_name};
 use crate::sheet_dialog::{SheetMessage, PAPERS};
@@ -9,7 +10,7 @@ use crate::title_dialog::FIELDS;
 use crate::view_dialog::{ViewMessage, DIRECTIONS, SIDES};
 use crate::{DrawingWorkspace, Message, ViewCx};
 use drawing_module::{ProjectionAngle, Scale, TitleField};
-use model_io::page::TextAs;
+use model_io::page::{Pen, TextAs};
 use model_io::sheet::scale_name;
 use uuid::Uuid;
 
@@ -51,6 +52,7 @@ impl DrawingWorkspace {
             "edittitle" => Message::EditTitle,
             "viewlist" => Message::Dialog(DialogMessage::List(match arg {
                 "sources" => List::Sources,
+                "exploded" => List::Explosions,
                 "views" => List::Views,
                 "scales" => List::Scales,
                 "papers" => List::Papers,
@@ -61,6 +63,7 @@ impl DrawingWorkspace {
                 let (_, data, _) = documents.get(arg.parse::<usize>().ok()?)?;
                 view(ViewMessage::Show(*data))
             }
+            "viewexploded" => view(ViewMessage::Explode(self.debug_explosion(cx, arg)?)),
             "viewfrom" => {
                 let (_, direction) = DIRECTIONS.iter().find(|(name, _)| named(name))?;
                 view(ViewMessage::From(*direction))
@@ -126,6 +129,17 @@ impl DrawingWorkspace {
         })
     }
 
+    /// The exploded view `arg` names for the view of the open dialog, `None` for a name of none.
+    #[expect(clippy::option_option, reason = "a view can show none")]
+    fn debug_explosion(&self, cx: &ViewCx<'_>, arg: &str) -> Option<Option<Uuid>> {
+        if arg == "off" {
+            return Some(None);
+        }
+        let (source, _) = self.preview(cx).seen(self.dialog.as_ref()?.view()?)?;
+        let shown = explosions_of(cx.view, source).get(arg.parse::<usize>().ok()?)?;
+        Some(Some(shown.id))
+    }
+
     pub(crate) fn debug_lines(&self, cx: &ViewCx<'_>) -> Vec<String> {
         let Some(state) = Self::state(cx) else {
             return Vec::new();
@@ -149,8 +163,16 @@ impl DrawingWorkspace {
                 (view.rail).and_then(|rail| Some(view_name(&drawing, drawing.view(rail.of)?.1)));
             let middle = state.on_screen(view.at);
             let lines = view.picture.0.as_ref();
+            let trails = lines.map_or(0, |picture| {
+                let trails = picture.strokes.iter().filter(|s| s.pen == Pen::Trail);
+                trails.count()
+            });
+            let apart = drawing.seen(view.id).zip(drawing.explosion(view.id));
+            let apart = apart.map(|((source, _), id)| {
+                explosion_of(cx.view, source, id).map_or("gone", |shown| &shown.name)
+            });
             out.push(format!(
-                "view {} scale={} at=({:.2}, {:.2}) size=({:.2}, {:.2}) strokes={} screen=({:.1}, {:.1}){}{}{}{}{}",
+                "view {} scale={} at=({:.2}, {:.2}) size=({:.2}, {:.2}) strokes={} screen=({:.1}, {:.1}){}{}{}{}{}{}",
                 (saved.view(view.id)).map_or("draft", |(_, view)| view_name(saved, view)),
                 drawing.scale_of(view.id).map_or_else(|| "sheet".into(), scale_name),
                 view.at[0],
@@ -163,6 +185,7 @@ impl DrawingWorkspace {
                 (view.label.as_ref())
                     .map_or_else(String::new, |label| format!(" label={}", label.words())),
                 of.map_or_else(String::new, |of| format!(" side of {of}")),
+                apart.map_or_else(String::new, |name| format!(" exploded={name:?} trails={trails}")),
                 if state.selected == Some(view.id) { " selected" } else { "" },
                 misfit_text(&drawing, view)
                     .map_or_else(String::new, |text| format!(" misfit={text:?}")),

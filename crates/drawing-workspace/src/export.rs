@@ -1,6 +1,7 @@
 //! The Export dialog: a sheet as PDF or DXF, and one of its views as DXF at full size.
 
 use crate::dialog::{drop_down, lines, segments};
+use crate::explosion::gone_text;
 use crate::lines::Trouble;
 use crate::panels::{paper_name, view_name};
 use crate::title_dialog::missing_letters;
@@ -219,6 +220,11 @@ impl DrawingWorkspace {
                     view: name,
                     why: why(trouble),
                 })?;
+            // A side view on the sheet leaves it to the view it belongs to.
+            let says = alone.is_some() || view.side_of().is_none();
+            if says && Self::misses_explosion(cx.view, drawing, view.id) {
+                warnings.push(gone_text(drawing, view.id));
+            }
             warnings.extend(failure.map(|failure| why(Trouble::Part(failure))));
             views.push((view, shown.ok_or(ExportError::Working)?));
         }

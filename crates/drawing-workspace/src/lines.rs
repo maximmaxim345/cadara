@@ -1,11 +1,13 @@
 //! The lines of the views on screen: asked for off the drawing thread whenever what a view shows
 //! was built anew, and kept until the new ones land.
 
+use crate::explosion::explosion_of;
 use crate::failure::{Failure, Search};
 use crate::sizes::Sizes;
+use assembly_module::explosion::Explosion;
 use drawing_module::{Scale, Seen};
 use model_cache::{AskedLines, ModelCache, Soon, ViewParts};
-use model_io::page::{Line, Pen, DASHES};
+use model_io::page::{Line, Pen};
 use model_io::sheet::{seen, view};
 use modeling_module::persistent_data::BuiltModel;
 use project::{DataId, ProjectView};
@@ -24,6 +26,8 @@ pub struct Subject {
     pub seen: Seen,
     /// With the edges between faces that run into each other smoothly.
     pub smooth: bool,
+    /// The exploded view it shows its assembly as.
+    pub explosion: Option<Uuid>,
 }
 
 /// The lines of a view in millimeters of paper around its middle, or those of the border and the
@@ -41,8 +45,8 @@ pub struct Picture {
 pub struct Stroke {
     pub pen: Pen,
     pub ends: [[f32; 2]; 2],
-    /// Millimeters of paper from the start of the last dash of the line to this piece, so its
-    /// dashes run on around corners.
+    /// Millimeters of paper from where the dashes of the line last started over to this piece, so
+    /// they run on around corners.
     pub run: f32,
 }
 
@@ -99,6 +103,8 @@ pub struct Drawn {
 #[derive(Debug, Default)]
 struct Held {
     model: Weak<BuiltModel>,
+    /// What the exploded view was that its lines are made with.
+    explosion: Option<Explosion>,
     asked: Option<AskedLines>,
     lines: Option<Arc<Vec<ViewLine>>>,
     /// Why there are no lines.
@@ -229,6 +235,7 @@ impl Held {
             source,
             seen: from,
             smooth,
+            explosion,
         } = subject;
         if view.module_of(source).is_none() {
             self.fail(Trouble::Gone);
@@ -246,10 +253,14 @@ impl Held {
             Soon::Built(Ok(model)) => model,
         };
         let mut asked = false;
-        if !std::ptr::eq(self.model.as_ptr(), Arc::as_ptr(&model)) {
+        let explosion = explosion.and_then(|id| explosion_of(view, source, id));
+        if !std::ptr::eq(self.model.as_ptr(), Arc::as_ptr(&model))
+            || self.explosion.as_ref() != explosion
+        {
             // The lines of the old model stop before the new ones start.
             self.asked = None;
-            match cache.view_lines(view, source, ViewParts::All, frame_of(from), smooth) {
+            let parts = explosion.map_or(ViewParts::All, |shown| ViewParts::Apart(shown.id));
+            match cache.view_lines(view, source, parts, frame_of(from), smooth) {
                 Some(Soon::Built(Ok(lines))) => {
                     if self.size.is_none() {
                         self.size = sizes.of(&model).map(|sides| {
@@ -258,6 +269,7 @@ impl Held {
                         });
                     }
                     self.model = Arc::downgrade(&model);
+                    self.explosion = explosion.cloned();
                     self.asked = Some(lines);
                     self.trouble = None;
                     self.searched = false;
@@ -346,6 +358,7 @@ impl Picture {
 fn strokes(lines: impl Iterator<Item = Line>) -> Vec<Stroke> {
     let mut strokes = Vec::new();
     for Line { pen, curve } in lines {
+        let period: f64 = pen.dashes().map_or(1.0, |dashes| dashes.iter().sum());
         let mut run = 0.0;
         for ends in curve.points(CHORD).windows(2) {
             let [from, to] = [ends[0], ends[1]];
@@ -355,7 +368,7 @@ fn strokes(lines: impl Iterator<Item = Line>) -> Vec<Stroke> {
                 run: single([run, 0.0])[0],
             });
             // Reduced here, where the length of a long line still fits the numbers.
-            run = (run + (to[0] - from[0]).hypot(to[1] - from[1])) % (DASHES[0] + DASHES[1]);
+            run = (run + (to[0] - from[0]).hypot(to[1] - from[1])) % period;
         }
     }
     strokes.sort_by_key(|stroke| stroke.pen);
