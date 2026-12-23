@@ -6,7 +6,7 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::ModelingOperation;
 use modeling_module::profile::{
-    circle_crossings, shown_profile, FragmentCurve, Profile, ProfileRegion,
+    circle_crossings, shown_profile_after, FragmentCurve, Profile, ProfileRegion,
 };
 use modeling_module::topo::name::CurveFragmentKey;
 use std::collections::HashMap;
@@ -184,17 +184,22 @@ impl SketchRegions {
         )
     }
 
-    /// The regions of `source`, with the fills of `last` for the regions that stayed as they were.
+    /// The regions of `source`, with the probes and fills of `last` for the regions that stayed as they were.
     fn find(source: RegionSource, last: Option<&Self>) -> Self {
         let started = web_time::Instant::now();
-        let found = shown_profile(source.step, &source.outline).map(|profile| {
-            let last = last
-                .filter(|last| last.source.frame == source.frame)
-                .and_then(|last| last.found.as_ref())
-                .map_or(&[][..], |(_, meshes)| meshes);
-            let meshes = fills(&source, &profile, last).unwrap_or_default();
-            (Arc::new(profile), meshes)
-        });
+        let (none, found_last) = (
+            Profile::default(),
+            last.and_then(|last| last.found.as_ref()),
+        );
+        let last_profile = found_last.map_or(&none, |(profile, _)| profile);
+        let found =
+            shown_profile_after(last_profile, source.step, &source.outline).map(|profile| {
+                let last = found_last
+                    .filter(|_| last.is_some_and(|last| last.source.frame == source.frame))
+                    .map_or(&[][..], |(_, meshes)| meshes);
+                let meshes = fills(&source, &profile, last).unwrap_or_default();
+                (Arc::new(profile), meshes)
+            });
         Self {
             source,
             found,

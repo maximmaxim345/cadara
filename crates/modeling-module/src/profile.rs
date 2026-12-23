@@ -7,6 +7,7 @@ use crate::operation::sketch::{Point2D, Sketch, SketchEntity};
 use crate::operation::sketch_pattern::PatternKind;
 use crate::topo::name::{CurveFragmentKey, FragmentStart, RegionKey};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::f64::consts::TAU;
 use uuid::Uuid;
 
@@ -810,9 +811,20 @@ pub fn shown_profile(sketch_id: Uuid, sketch: &Sketch) -> Option<Profile> {
     (!too_busy_for_regions(sketch)).then(|| build_profile(sketch_id, sketch))
 }
 
+/// [`shown_profile`] of a sketch that had the profile `last` before a change, the same but found
+/// faster the fewer regions the change touched.
+#[must_use]
+pub fn shown_profile_after(last: &Profile, sketch_id: Uuid, sketch: &Sketch) -> Option<Profile> {
+    (!too_busy_for_regions(sketch)).then(|| profile_after(last, sketch_id, sketch))
+}
+
 /// Builds deterministic curve fragments and regions, coincident curve spans collapsing into one fragment.
 #[must_use]
 pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
+    profile_after(&Profile::default(), sketch_id, sketch)
+}
+
+fn profile_after(last: &Profile, sketch_id: Uuid, sketch: &Sketch) -> Profile {
     let geoms: Vec<(Uuid, EntityGeom)> = sketch
         .entities
         .iter()
@@ -866,7 +878,7 @@ pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
     fragments.sort_by_key(|f| f.key);
     let fragments = dedupe_coincident(fragments);
 
-    let regions = assemble_regions(sketch_id, &fragments);
+    let regions = assemble_regions(sketch_id, &fragments, &KnownProbes::new(last));
     Profile { fragments, regions }
 }
 
@@ -1213,7 +1225,7 @@ impl Profile {
     fn keeping(&self, keep: impl Fn(&CurveFragment) -> bool) -> Self {
         let fragments: Vec<CurveFragment> =
             self.fragments.iter().filter(|f| keep(f)).cloned().collect();
-        let regions = assemble_regions(Uuid::nil(), &fragments);
+        let regions = assemble_regions(Uuid::nil(), &fragments, &KnownProbes::default());
         Self { fragments, regions }
     }
 
@@ -1262,7 +1274,7 @@ impl Profile {
             })
             .cloned()
             .collect();
-        let regions = assemble_regions(Uuid::nil(), &fragments);
+        let regions = assemble_regions(Uuid::nil(), &fragments, &KnownProbes::default());
         let drawn_profile = Self { fragments, regions };
         let drawn_filled = drawn_profile.offset_filled_regions(sketch);
         if drawn_filled.is_empty() {
@@ -1336,7 +1348,7 @@ pub(crate) fn merge_profile_regions(
         .filter(|f| counts.get(&f.key) == Some(&1))
         .cloned()
         .collect();
-    let merged = assemble_regions(sketch_id, &boundary);
+    let merged = assemble_regions(sketch_id, &boundary, &KnownProbes::default());
     merged
         .into_iter()
         .filter(|m| {
@@ -1699,7 +1711,11 @@ fn traverse_loops(fragments: &[CurveFragment], alive: &[bool]) -> Vec<LoopData> 
 }
 
 /// Assembles loops via half-edge traversal, then groups them into regions.
-fn assemble_regions(sketch_id: Uuid, fragments: &[CurveFragment]) -> Vec<ProfileRegion> {
+fn assemble_regions(
+    sketch_id: Uuid,
+    fragments: &[CurveFragment],
+    known: &KnownProbes,
+) -> Vec<ProfileRegion> {
     let mut alive = prune_dangles(fragments, vec![true; fragments.len()]);
     // A fragment one loop runs along both ways only bridges two loops, like a ring cut once.
     let loops = loop {
@@ -1748,7 +1764,7 @@ fn assemble_regions(sketch_id: Uuid, fragments: &[CurveFragment]) -> Vec<Profile
 
     let mut regions: Vec<ProfileRegion> = Vec::new();
     for (region_idx, outer) in ccw.iter().enumerate() {
-        let directed = |l: &&LoopData| -> Vec<(CurveFragmentKey, bool)> {
+        let directed = |l: &LoopData| -> Vec<(CurveFragmentKey, bool)> {
             l.keys
                 .iter()
                 .zip(&l.half_edges)
@@ -1758,11 +1774,12 @@ fn assemble_regions(sketch_id: Uuid, fragments: &[CurveFragment]) -> Vec<Profile
         let outer_loop = ProfileLoop {
             fragments: directed(outer),
         };
-        let holes: Vec<ProfileLoop> = cw
-            .iter()
-            .enumerate()
-            .filter(|(hole_idx, _)| hole_assignment[*hole_idx] == Some(region_idx))
-            .map(|(_, hole)| ProfileLoop {
+        let hole_loops = || {
+            let assigned = cw.iter().zip(&hole_assignment);
+            assigned.filter_map(|(hole, of)| (*of == Some(region_idx)).then_some(*hole))
+        };
+        let holes: Vec<ProfileLoop> = hole_loops()
+            .map(|hole| ProfileLoop {
                 fragments: directed(hole),
             })
             .collect();
@@ -1780,26 +1797,25 @@ fn assemble_regions(sketch_id: Uuid, fragments: &[CurveFragment]) -> Vec<Profile
         boundary.sort_unstable();
         boundary.dedup();
 
-        let hole_polygons: Vec<Vec<Point2D>> = cw
-            .iter()
-            .enumerate()
-            .filter(|(hole_idx, _)| hole_assignment[*hole_idx] == Some(region_idx))
-            .map(|(_, hole)| hole.polygon.clone())
-            .collect();
-        let Some(probe) = representative_point(&outer.polygon, &hole_polygons) else {
-            continue;
-        };
-
         let ordinal = regions
             .iter()
             .filter(|r: &&ProfileRegion| r.key.boundary == boundary)
             .count();
+        let key = RegionKey {
+            sketch: sketch_id,
+            boundary,
+            ordinal: u32::try_from(ordinal).expect("a sketch has fewer than u32::MAX regions"),
+        };
+        let search = || {
+            let hole_polygons: Vec<_> = hole_loops().map(|hole| hole.polygon.clone()).collect();
+            representative_point(&outer.polygon, &hole_polygons)
+        };
+        let known = known.of(&key, &outer_loop, &holes, fragments);
+        let Some(probe) = known.or_else(search) else {
+            continue;
+        };
         regions.push(ProfileRegion {
-            key: RegionKey {
-                sketch: sketch_id,
-                boundary,
-                ordinal: u32::try_from(ordinal).expect("a sketch has fewer than u32::MAX regions"),
-            },
+            key,
             outer: outer_loop,
             holes,
             probe,
@@ -1807,6 +1823,61 @@ fn assemble_regions(sketch_id: Uuid, fragments: &[CurveFragment]) -> Vec<Profile
     }
     regions.sort_by(|a, b| a.key.cmp(&b.key));
     regions
+}
+
+/// The probes of an earlier profile, for the regions whose loops run along the same curves to the bit.
+#[derive(Default)]
+struct KnownProbes<'a> {
+    regions: &'a [ProfileRegion],
+    curves: HashMap<CurveFragmentKey, [u64; 5]>,
+}
+
+impl<'a> KnownProbes<'a> {
+    fn new(last: &'a Profile) -> Self {
+        let curves: HashMap<_, _> = last
+            .fragments
+            .iter()
+            .map(|f| (f.key, curve_bits(&f.curve)))
+            .collect();
+        // A key two curves share doesn't tell which one a region had.
+        let unique = curves.len() == last.fragments.len();
+        Self {
+            regions: if unique { &last.regions } else { &[] },
+            curves,
+        }
+    }
+
+    /// The probe the region with `key` had, `None` unless it has the same loops of the same curves.
+    fn of(
+        &self,
+        key: &RegionKey,
+        outer: &ProfileLoop,
+        holes: &[ProfileLoop],
+        fragments: &[CurveFragment],
+    ) -> Option<Point2D> {
+        let index = self.regions.binary_search_by(|r| r.key.cmp(key)).ok()?;
+        let region = &self.regions[index];
+        let stays = |key: &CurveFragmentKey| {
+            let now = fragments.binary_search_by(|f| f.key.cmp(key));
+            now.is_ok_and(|i| self.curves.get(key) == Some(&curve_bits(&fragments[i].curve)))
+        };
+        let same = region.outer == *outer && region.holes == holes;
+        (same && key.boundary.iter().all(stays)).then_some(region.probe)
+    }
+}
+
+/// The numbers of a curve by their bits, those of a line and of an arc never alike.
+fn curve_bits(curve: &FragmentCurve) -> [u64; 5] {
+    match *curve {
+        FragmentCurve::Line { from, to } => [from.x, from.y, to.x, to.y, f64::INFINITY],
+        FragmentCurve::Arc {
+            center,
+            radius,
+            start,
+            end,
+        } => [center.x, center.y, radius, start, end],
+    }
+    .map(f64::to_bits)
 }
 
 /// A point just outside a clockwise loop's enclosed area, inside whatever
