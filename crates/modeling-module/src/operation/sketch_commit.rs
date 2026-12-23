@@ -17,11 +17,13 @@ use sketch_solver::SolveStatus;
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
-/// Why a sketch edit kept to its shape is refused.
+/// Why a sketch edit is refused.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum EditError {
     #[error("The edit would shrink a curve or a closed loop of the sketch to nothing.")]
     Collapses(Collapse),
+    #[error("The edit draws a curve on a point the sketch no longer holds.")]
+    MissingPoint,
 }
 
 /// Why a dimension does not take a typed value.
@@ -77,16 +79,20 @@ pub const fn constraint_value(constraint: &SketchConstraint) -> Option<f64> {
 
 /// What committing `changes` to the stored `sketch` writes, the solver's moves included.
 ///
+/// Stored curves missing a point are deleted along, as nothing can draw them.
+///
 /// `walked` is the stored sketch the walk last built from, with its result.
 ///
 /// # Errors
-/// [`EditError::Collapses`] when `keep_shape` is set and the solved sketch has a new collapse.
+/// [`EditError::Collapses`] when `keep_shape` is set and the solved sketch has a new collapse,
+/// [`EditError::MissingPoint`] when a curve of `changes` has no stored point at one of its ends.
 pub fn solve_edit(
     sketch: &Sketch,
     walked: Option<(&Sketch, &Sketch)>,
     changes: Vec<SketchChange>,
     keep_shape: bool,
 ) -> Result<Vec<SketchChange>, EditError> {
+    let lost = sketch.missing_a_point();
     let mut sketch = sketch.clone();
     let typed = changes.iter().any(|c| match c {
         SketchChange::SetConstraintValue { .. } => true,
@@ -110,7 +116,16 @@ pub fn solve_edit(
     for change in &changes {
         sketch.apply_change(change.clone());
     }
-    let changes: Vec<SketchChange> = followed.into_iter().chain(changes).collect();
+    let missing = sketch.missing_a_point();
+    if missing.iter().any(|id| !lost.contains(id)) {
+        return Err(EditError::MissingPoint);
+    }
+    let mut changes: Vec<SketchChange> = followed.into_iter().chain(changes).collect();
+    for id in missing {
+        let delete = SketchChange::DeleteEntity { id };
+        sketch.apply_change(delete.clone());
+        changes.push(delete);
+    }
     let solving = shown(&sketch);
     let moves = if typed {
         typed_moves(&solving)

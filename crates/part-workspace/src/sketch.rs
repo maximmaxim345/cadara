@@ -325,6 +325,7 @@ impl PartWorkspace {
         let changes = match sketch_commit::solve_edit(sketch, walked, changes, keep_shape) {
             Ok(changes) => changes,
             Err(EditError::Collapses(collapse)) => return Some(collapse),
+            Err(EditError::MissingPoint) => return None,
         };
         let halved = step.halved_by(&changes);
         let to_draft = Self::drafting(&cx.read(), step_id);
