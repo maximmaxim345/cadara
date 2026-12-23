@@ -1263,8 +1263,9 @@ through the parts (`overlay_layer/ghosts.rs`).
   `storage::fs::Store`, a trait over paths: read, the atomic write, the
   write of a file only while none is there (`create_file`), the
   guarded write of a log with its base `Revision` and backup (`take_changed`
-  reports refusals), lists, folders, moves, deletes and the Trash, blobs for
-  attachments (`write_blob`, `request_blob` and `take_blobs`, `read_blob`),
+  reports refusals, `found_missing` that the log was deleted meanwhile), lists, folders, moves, deletes and the Trash, blobs for
+  attachments (`write_blob`, `request_blob` and `take_blobs`, `read_blob`,
+  and `storage::unused`, which removes those no saved file names),
   and `poll_writes` and `busy` for writes that land later. Logs, the
   recovery file, thumbnails and `.library/state.json` are files to it.
   `DiskStore` (`fs/disk.rs`) writes the file system, `BrowserStore`

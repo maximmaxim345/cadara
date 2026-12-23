@@ -52,13 +52,15 @@ Builds on: the CRDT log of the `project` crate, attachments
   its `project.log` changes, and recents in `.library/state.json` key the
   project by its folder path. Loose `.cadara` files in the projects folder
   are not listed.
-- Attachments stay in the shared `.library/attachments/<blake3>` store,
+- Attachments stay in the shared `.library/attachments/<blake3>` store until
+  no log names them (`attachments-and-step-import.md`, Files nothing uses),
   since its blobs are content addressed and written once (deduplicated
   across projects), and in the browser they live outside the file mirror,
   so a folder rename (which moves only mirror records) would not move them.
-  Cost: deleting or hand-copying a project folder leaves its attachments
-  behind. A sweep of unused attachments can come later, sharing goes
-  through `.cadara`.
+  Cost: a project folder copied or moved elsewhere by hand comes without its
+  attachments, so sharing and putting away go through `.cadara`. Those of a
+  deleted project stay until a sweep removes them 30 days after it first
+  found them unused.
 - The store deflates each attachment with the same codec as `project.log`
   (a zlib stream, no prefix), since STEP files are text and shrink a lot.
   The name stays the BLAKE3 hash of the uncompressed bytes, so ids and

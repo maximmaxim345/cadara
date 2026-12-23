@@ -41,8 +41,9 @@ How projects were stored and read before, with the names of that time.
 - A `.cadara` file copied by hand loses its blobs: the shared store stays
   behind, and the steps using them show the missing file. Export is the
   self-contained way to move a project.
-- Nothing is ever deleted. Undo, history and other branches can still
-  reference a blob.
+- A blob stays as long as a log names it, since Undo, history and other
+  branches can still reference it. What no log names any more is removed
+  (below).
 - Export always writes a zip with the project file and its blobs, Import
   reads it.
 
@@ -103,6 +104,39 @@ How projects were stored and read before, with the names of that time.
   reads the blobs the project has not loaded yet from `IndexedDB` before
   writing the archive.
 - The Projects listing never reads blobs.
+
+### Files nothing uses
+
+A log is never shortened, so a blob is unused only when its project was
+deleted, or an import stored it and its log was never saved. Once per start,
+in the background (`storage::unused::sweep`):
+
+- The ids are collected from every project log, backup and recovery file in
+  the projects folder, wherever a 64 digit id stands in one. If a file or
+  folder there can't be read, as a project saved by a newer version or a
+  link to a drive that is not connected, nothing is removed. A link to an
+  empty folder counts as such a drive.
+- An unused blob stored more than a day ago moves to `.library/unused/`,
+  where it is deleted after 30 days. A project that asks for it before gets
+  it back, as one restored from the system's Trash. After the 30 days it
+  shows the file as missing. The same holds for a project folder moved out
+  of the projects folder: brought back later than that, its imported files
+  are gone. `Export project…` writes a `.cadara` file that holds them, so
+  that is how to put a project away.
+- The day protects a blob another window has stored just before its log. An
+  import that finds its blob in the store already renews the date. A date
+  that can't be read or lies ahead of the clock counts as new.
+- In the browser an unused blob stays where it is, and the time a sweep first
+  found it unused is noted in an empty file of its name in `.library/unused/`
+  of the `files` store. It is deleted 30 days after that. The date it was
+  stored is an empty file at its own path. `storage::fs::sweep_unused` reads
+  and deletes in one transaction, past the mirror of the tab, so what another
+  tab saved counts. A blob an older build stored without a date gets one
+  first. Without a blob older than a day it reads no log at all.
+- A project another window or tab deleted while it is open here is written
+  again by the next edit, and its blobs with it (`Autosave`).
+- Nothing tells the user of it. The desktop app logs each file that is moved
+  or deleted and where it went, the browser how many.
 
 ### Rejected
 
@@ -561,7 +595,6 @@ Debug driver: `msg replacefile:<path>`, `msg replacefile:drop` and
 
 ## Out of scope
 
-- Garbage collection of blobs.
 - Fetching missing blobs from a peer.
 - Finding by how much a file with another origin moved.
 - Direct edits (delete face, defeaturing), colors, IGES, STL and other
