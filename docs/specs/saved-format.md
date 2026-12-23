@@ -89,7 +89,7 @@ Builds on: the CRDT log of the `project` crate, attachments
   file instead of dropping what it does not know and saving the file
   without it, and the sync handshake catches it. Session and shared args
   are never stored, they only matter to the handshake.
-- Module versions so far, the same for both modules:
+- Module versions so far, 1 and 2 the same for both modules:
   - 1: the user test build of 2026-11-30 (8a68e48ac).
   - 2: everything added after it up to 2026-12-20 (the Combine and Coil
     steps and their names, twin names, Datum planes at an angle and
@@ -101,6 +101,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     limits and cylinder end snaps, the flags of section 11, the saved
     view's `window` and `face_view`, the assembly draft's
     `parameters_only`). Version 1 args and drafts read unchanged.
+  - Modeling 3: `Import::placed_as_written` (section 11). Version 2 args
+    and drafts read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -488,6 +490,11 @@ promise covers more than the bytes:
   plane without `PlaneFrame::oriented` takes the normal from the face's
   orientation (`hole.md`). `GeometryKey::Plane` and an axis of Revolve
   or Pattern on a flat face keep the axis formula on every face.
+- Placements of an imported file: an Import step saved without
+  `Import::placed_as_written` keeps the parts its STEP file mirrors or
+  scales as the kernel read them, unmirrored and scaled by the inverse, and
+  warns to import the file again. New steps set the flag
+  (`attachments-and-step-import.md`).
 - End planes: a To face extrude saved without `Extrude::ends_on_plane`
   ends flat at the depth its flat End face's plane has on the sketch
   normal through the sketch origin, also under a tilted face, until

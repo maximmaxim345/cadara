@@ -129,23 +129,50 @@ Known cost: an open project holds all its blobs in memory.
 pub struct Import {
     pub attachment: project::AttachmentId,
     pub file_name: String,
+    pub placed_as_written: bool,
 }
 ```
 
 `ModelingOperation::Import(Import)`. It has no editable inputs, so it has
-no change type. The step is named after the file (`bracket.step`). Opening
+no change type. `placed_as_written` is set on every new step and says that
+mirrored and scaled parts come in as the file means them (below). The step is named after the file (`bracket.step`). Opening
 it shows a read-only dialog with the file name and its size.
 
 ### Reading STEP in occara
 
-- `occara::step::read(bytes: &[u8]) -> Result<StepModel, StepReadError>`,
-  with `StepModel { solids: Vec<StepSolid>, skipped: usize }` and
-  `StepSolid { shape: Shape, name: Option<String> }`.
+- `occara::step::read_tree(bytes, &ReadWatch) -> Result<StepTree,
+  StepReadError>` gives the products of the file, each once, and where it
+  places them: a part with its solids and the count of its loose surfaces, or
+  an assembly with its occurrences (name, product, placement, scale).
+  `StepTree::flat` holds every solid where the file places it, depth first
+  through the assemblies, with the name of its part, which is what an Import
+  step shows. `occara::step::read` gives only that list.
 - C++ side: `STEPCAFControl_Reader::ReadStream` over the bytes (no file
-  system on wasm), transfer into an XCAF document, then walk the free shapes
-  depth first through assemblies, collecting every solid with its location
-  and the name of its part label. Everything sits in `try`/`catch
-  (Standard_Failure)` and reports failure as a value, like the STEP writer.
+  system on wasm), transfer into an XCAF document, then one walk over its
+  free shapes. A failure is reported as a value, like in the STEP writer.
+- A `ReadWatch` counts the percent of the file read and stops the read from
+  another thread, while the file is parsed (its first 13 %) and while the
+  shapes are made (from 40 % on). Only the step between the two, which makes
+  the entities, runs to its end.
+- One STEP file is read or written at a time natively, since the kernel's
+  translators share unguarded global state. A read waiting for its turn stops
+  too. A write during a read doesn't wait for it, since the read may take
+  long and the write runs on the drawing thread: the export says "A STEP file
+  is being read. Try again once it is read, or stop it."
+- Parts that lie in other files are left out and their files named, also when
+  such a file lies on this machine, since a project must build the same
+  everywhere. No path of a file is looked up on the disk either. A part with
+  a shape that refers to another file (a drawing) misses nothing.
+- The kernel reads a `cartesian_transformation_operator_3d` without the mirror
+  its second axis tells and divides by its scale. The reader rewrites those
+  operators in memory before the shapes are made, so mirrored and scaled parts
+  come in as the file means them. Their scale and mirror go into the geometry
+  of the solids. An Import step saved before `Import::placed_as_written`
+  keeps what the kernel read (`read_tree_as_kernel`) and warns: "The file
+  mirrors or scales parts and they came in wrong. Import the file again to
+  correct them."
+- A placement without a name reads as unnamed, where the kernel would name it
+  by its id.
 - Our native OCCT build already has XCAF (`TKXCAF`, `STEPCAFControl_Reader`
   in `TKDESTEP`), so bodies get product names. The wasm build gets
   `TKDESTEP` and its dependency closure (`TKXSBase`, `TKDE`, `TKXCAF`,
@@ -171,8 +198,10 @@ it shows a read-only dialog with the file name and its size.
 - `apply_import` reads the attachment, decodes it, and adds each solid as a
   new body next to the existing ones, never fused (like Extrude New body).
 - Errors are a typed `ImportError` in `WalkError`: the file is missing from
-  the project, it is not a readable STEP file, or it holds no solids. Free
+  the project, it is not a readable STEP file, it holds no solids, or its
+  parts all lie in other files, which the error names. Free
   shells and faces are left out with a `StepWarning`.
+- A warning also names the files with parts this one leaves out.
 - Decoding goes through `Attachment::memo`, since every rebuild of the
   document (each drag, each edit) would otherwise parse the file again. The
   walk copies the cached shapes before using them, since meshing writes into
@@ -207,13 +236,31 @@ NameTag::Imported { body: u32, index: u32 }
 - Project page: `Import STEP…` in the Project card under `Export project…`,
   and in the page and folder context menus. A file picker (`.step`, `.stp`), natively through
   `rfd`, in the browser through `ui::upload::pick`.
-- One change creates the attachment, a document named after the file stem
-  (numbered when taken) in the shown folder, its Design data and the
-  Import step (`model_io::step_import::add_document`, which the shell's
-  `crates/cadara/src/step_import.rs` calls after the picker). Like
-  `+ New document`, it opens in a tab and the camera fits the bodies.
+- The file is read before the project changes, natively on a thread and on
+  the web in the project's Web Worker (`Replica::read`), so the app stays
+  usable. After 0.3 s a notice at the bottom of every page counts it,
+  "Reading gearbox.step, 40 %", with `Stop`, which leaves the project as it
+  was. Several files can be read at once, each with its notice. A folder
+  moved or renamed meanwhile still gets the file.
+- A file that can't be read or holds no solids adds nothing. The file banner
+  says "Importing notes.step failed." and why.
+- Once read, one change creates the attachment, a document named after the
+  file stem (numbered when taken) in the folder shown when it was picked, its
+  Design data and the Import step (`model_io::step_import::add_document`,
+  which the shell's `crates/cadara/src/step_import.rs` calls). Like
+  `+ New document`, it opens in a tab and the camera fits the bodies, unless
+  the user went to another page meanwhile, where a banner says "gearbox.step
+  was imported into Winch."
+- The file is not read again for the first build:
+  `ChangeBuilder::add_shared_attachment` adds the attachment with what was
+  read from it, and the worker keeps the last three files it read, each
+  until the change that adds it arrives. A file stopped while it waits
+  behind a build is never read.
+- In the browser a worker that runs out of memory on a file fails its import
+  only, and the builds waiting behind it go to a new worker.
 - Debug driver: `msg importstep:<path>` imports a file into the shown
-  project and folder without the picker.
+  project and folder without the picker, `msg stopread` presses `Stop` of the
+  oldest read, and `dump` and `shot` wait for files being read.
 
 ### Verification
 

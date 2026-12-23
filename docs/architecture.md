@@ -431,7 +431,9 @@ The complete list found, since it is the part most likely to matter:
   and decoding the meshes the worker sends.
 
 What does not run there: walks (natively on build threads, on the web in
-the worker) and, natively, meshing of built models.
+the worker), reading a picked STEP file (the same,
+`crates/cadara/src/step_import.rs`, `Replica::read`) and, natively, meshing
+of built models.
 
 ## 3. The areas
 
@@ -1304,7 +1306,7 @@ through the parts (`overlay_layer/ghosts.rs`).
   app (`draft.opening`). Spec:
   `docs/specs/saved-format.md` section 7.
 - **Import and export.** `project_io.rs` (projects and `.cadara` archives),
-  `step_import.rs` (the file picker), and export (STEP, STL, 3MF) in the
+  `step_import.rs` (the file picker and the reads ahead of an import), and export (STEP, STL, 3MF) in the
   `export.rs` of `workspace-kit`, `part-workspace` and `assembly-workspace`,
   with the STL and 3MF writers in
   `crates/model-io/src/mesh_export.rs` and the document a STEP file
