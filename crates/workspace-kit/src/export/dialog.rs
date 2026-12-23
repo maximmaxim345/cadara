@@ -3,6 +3,7 @@
 use super::files::{self, Replace};
 use super::{Choices, ExportError, Files, Format, Outline, OutlineError, Picked};
 use model_io::mesh_export::Refinement;
+use modeling_module::expression::LengthUnit;
 use occara::step::Product;
 
 /// A part the Export dialog can write.
@@ -62,6 +63,8 @@ pub struct Exportable<'a, Id> {
     pub parts: &'a [Listed<Id>],
     /// What [`ExportDialog::picked`] looks like, read while DXF is chosen.
     pub outline: Option<Result<Outline, ExportError>>,
+    /// The unit the size of the outline reads in.
+    pub unit: LengthUnit,
 }
 
 /// Most rows of the part list a floating dialog shows before it scrolls.
@@ -245,6 +248,7 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
             document,
             parts,
             ref outline,
+            unit,
         } = *exportable;
         let choose = |choices| send(DialogMessage::Choose(choices));
         let mut body = format_rows(self.choices, choose);
@@ -271,7 +275,7 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
                 (None, Err(e)) => (e.to_string(), None),
             };
             if let Ok(outline) = outline {
-                body = body.push(outline_rows(outline));
+                body = body.push(outline_rows(outline, unit));
             }
             let content = if floating.is_some() {
                 let inputs = iced::widget::scrollable(body).spacing(4).into();
@@ -616,18 +620,18 @@ fn outline_line(outline: &Outline, stamp: Option<&str>) -> String {
 }
 
 /// The face or sketch a DXF file holds, with what its lines don't show.
-fn outline_rows<'a, M: Clone + 'a>(outline: &Outline) -> iced::Element<'a, M> {
+fn outline_rows<'a, M: Clone + 'a>(outline: &Outline, unit: LengthUnit) -> iced::Element<'a, M> {
     let label = if outline.sketch.is_some() {
         "Sketch"
     } else {
         "Face"
     };
-    let summary = iced::widget::text(outline.summary())
+    let summary = iced::widget::text(outline.summary(unit))
         .size(icara::theme::TEXT_BODY)
         .width(iced::Length::Fill);
     iced::widget::column![
         icara::caption(label, summary),
-        icara::status_block(outline.notes())
+        icara::status_block(outline.notes(unit))
     ]
     .spacing(6)
     .into()

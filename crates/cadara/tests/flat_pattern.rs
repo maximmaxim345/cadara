@@ -362,6 +362,16 @@ fn sizes_are_in_the_unit_of_the_document() {
         "{}",
         dump(&part)
     );
+
+    let mut sharp = WorkspaceHarness::part();
+    sharp_angle(&mut sharp);
+    sharp.msg("units:in");
+    sharp.msg("flatpattern");
+    let shown = dump(&sharp);
+    assert!(
+        shown.contains("Round it inside by 0.07874 in and outside by 0.15748 in with Fillet."),
+        "{shown}"
+    );
 }
 
 #[test]

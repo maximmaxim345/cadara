@@ -16,6 +16,7 @@ use super::{face_frame, Flat, FlatNote, BEND_DOWN, BEND_UP};
 use crate::dxf::{self, Layer, LayerColor};
 use crate::path2::{chained, straighten, to_segment, Curve2, Path2, JOIN};
 use bends::Bent;
+use modeling_module::expression::LengthUnit;
 use modeling_module::operation::sketch::ResolvedFrame;
 use occara::shape::{Face, Shape, SurfaceType};
 use rim::beside;
@@ -124,23 +125,19 @@ pub enum Refused {
     Unread,
     #[error("The outline of the flat sheet has a gap here.")]
     Open,
-    #[error("The sheet is {} at the base face, {}.", mm(*thickness), found(*here))]
+    #[error("{}", change(*thickness, *here, LengthUnit::Millimeter))]
     Thickness {
         thickness: f64,
         /// `None` when nothing flat lies behind it.
         here: Option<f64>,
     },
-    #[error("This edge has no bend. {}", rounding(Some(*inside), *outside))]
+    #[error("{}", sharp(*inside, *outside, LengthUnit::Millimeter))]
     Sharp {
         inside: f64,
         /// `None` when the outside has the radius already.
         outside: Option<f64>,
     },
-    #[error(
-        "The outside of this bend doesn't follow its inside, which has a radius of {}. {}",
-        mm(*inside),
-        rounding(None, Some(*outside))
-    )]
+    #[error("{}", uneven(*inside, *outside, LengthUnit::Millimeter))]
     Uneven { inside: f64, outside: f64 },
     #[error("This corner is stretched, not bent. Cut a relief there first.")]
     Stretched,
@@ -164,29 +161,65 @@ pub enum Refused {
     RoundedRim,
 }
 
-/// `value` with its unit, in steps of a hundredth.
-fn mm(value: f64) -> String {
-    let text = format!("{value:.2}");
-    let text = text.trim_end_matches('0').trim_end_matches('.');
-    format!("{text} mm")
+/// `value` in `unit`, with it: in steps of a hundredth in millimeters, else to five digits.
+fn length(value: f64, unit: LengthUnit) -> String {
+    let value = value / unit.millimeters();
+    let decimals = if unit == LengthUnit::Millimeter {
+        2
+    } else {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let decimals = (4.0 - value.abs().log10().floor()).clamp(0.0, 9.0) as usize;
+        decimals
+    };
+    let text = format!("{value:.decimals$}");
+    let text = if text.contains('.') {
+        text.trim_end_matches('0').trim_end_matches('.')
+    } else {
+        &text
+    };
+    format!("{text} {}", unit.suffix())
 }
 
-fn found(here: Option<f64>) -> String {
-    here.map_or_else(
+fn change(thickness: f64, here: Option<f64>, unit: LengthUnit) -> String {
+    let here = here.map_or_else(
         || "but not here".to_owned(),
-        |here| format!("but {} here", mm(here)),
-    )
+        |here| format!("but {} here", length(here, unit)),
+    );
+    let thickness = length(thickness, unit);
+    format!("The sheet is {thickness} at the base face, {here}.")
 }
 
-fn rounding(inside: Option<f64>, outside: Option<f64>) -> String {
+fn sharp(inside: f64, outside: Option<f64>, unit: LengthUnit) -> String {
+    let rounding = rounding(Some(inside), outside, unit);
+    format!("This edge has no bend. {rounding}")
+}
+
+fn uneven(inside: f64, outside: f64, unit: LengthUnit) -> String {
+    let rounding = rounding(None, Some(outside), unit);
+    let inside = length(inside, unit);
+    format!("The outside of this bend doesn't follow its inside, which has a radius of {inside}. {rounding}")
+}
+
+fn rounding(inside: Option<f64>, outside: Option<f64>, unit: LengthUnit) -> String {
     let sides = [(inside, "inside"), (outside, "outside")];
     let sides: Vec<String> = (sides.into_iter())
-        .filter_map(|(radius, side)| Some(format!("{side} by {}", mm(radius?))))
+        .filter_map(|(radius, side)| Some(format!("{side} by {}", length(radius?, unit))))
         .collect();
     format!("Round it {} with Fillet.", sides.join(" and "))
 }
 
 impl UnfoldError {
+    /// The message with its sizes in `unit`, where [`ToString`] writes millimeters.
+    #[must_use]
+    pub fn text(&self, unit: LengthUnit) -> String {
+        match self.why {
+            Refused::Thickness { thickness, here } => change(thickness, here, unit),
+            Refused::Sharp { inside, outside } => sharp(inside, outside, unit),
+            Refused::Uneven { inside, outside } => uneven(inside, outside, unit),
+            why => why.to_string(),
+        }
+    }
+
     fn at(why: Refused, at: impl IntoIterator<Item = Shape>) -> Self {
         Self {
             why,

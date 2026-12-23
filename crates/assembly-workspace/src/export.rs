@@ -243,6 +243,7 @@ impl AssemblyWorkspace {
                 let built = self.cache.shown_now(cx.view, self.data);
                 self.outline(cx, dialog, built)
             }),
+            unit: crate::dialogs::UNITS.length,
         };
         Some(dialog.view(
             &exportable,

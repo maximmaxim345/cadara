@@ -70,6 +70,15 @@ pub fn value_text(units: Units, unit: Unit, value: f64) -> String {
     shown_text(units, unit, value / units.factor(unit))
 }
 
+/// A size of `value` mm in `unit`: with 2 decimals in millimeters, else to 5 digits.
+#[must_use]
+pub fn size_text(unit: LengthUnit, value: f64) -> String {
+    match unit {
+        LengthUnit::Millimeter => format_value(value),
+        unit => format_significant(value / unit.millimeters(), 5),
+    }
+}
+
 /// Whether a key typing `text` starts typing a number: a digit, `.` or `-`.
 #[must_use]
 pub fn starts_number(text: &str) -> bool {

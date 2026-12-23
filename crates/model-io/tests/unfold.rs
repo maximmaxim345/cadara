@@ -4,6 +4,7 @@
 use model_io::flat::unfold::{DoubtKind, Refused, UnfoldError, Unfolded};
 use model_io::flat::FlatNote;
 use model_io::path2::{bounds, Curve2, Path2};
+use modeling_module::expression::LengthUnit;
 use modeling_module::snap::FaceNormal;
 use nalgebra::Vector3;
 use occara::geom::{Axis, Direction, Point, Vector};
@@ -703,6 +704,36 @@ fn a_change_of_thickness_is_refused_or_doubted() {
     let left_out = 1.0 - bracket().volume() / thin.volume();
     assert_eq!(told(&flat, left_out), [DoubtKind::Thinner]);
     near(size(&flat)[0], 96.5239, 1e-4);
+}
+
+#[test]
+fn a_refusal_names_its_sizes_in_the_unit_asked_for() {
+    let thick = bracket()
+        .fuse(&block([50.0, 0.0, 0.0], [60.0, 30.0, 4.0]))
+        .unwrap();
+    let sharp = profile(&L, 0.0, 30.0);
+    let uneven = round(&sharp, &[([0.0, 0.0], 3.0), ([2.0, 2.0], 2.0)]);
+    for (shape, inches) in [
+        (
+            thick,
+            "The sheet is 0.07874 in at the base face, but 0.15748 in here.",
+        ),
+        (
+            sharp,
+            "This edge has no bend. Round it inside by 0.07874 in and outside by 0.15748 in \
+             with Fillet.",
+        ),
+        (
+            uneven,
+            "The outside of this bend doesn't follow its inside, which has a radius of 0.07874 \
+             in. Round it outside by 0.15748 in with Fillet.",
+        ),
+    ] {
+        let error = refused(&shape);
+        assert_eq!(error.text(LengthUnit::Inch), inches);
+        assert_eq!(error.text(LengthUnit::Millimeter), error.to_string());
+        assert!(error.to_string().contains("2 mm"), "{error}");
+    }
 }
 
 #[test]

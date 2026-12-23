@@ -302,6 +302,7 @@ impl PartWorkspace {
                 let built = self.cache.built_now(cx.view, cx.data);
                 self.outline(cx, dialog, built)
             }),
+            unit: Self::units(cx).length,
         };
         Some(dialog.view(
             &exportable,
