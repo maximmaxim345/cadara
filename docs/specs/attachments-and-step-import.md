@@ -310,6 +310,8 @@ NameTag::Imported { body: u32, index: u32 }
   read from it, and the worker keeps the last three files it read, each
   until the change that adds it arrives. A file stopped while it waits
   behind a build is never read.
+- A new file is also deflated where it is read (`Attachment::keep_deflated`), so
+  saving the project doesn't stop the view for it.
 - In the browser a worker that runs out of memory on a file fails its import
   only, and the builds waiting behind it go to a new worker.
 - Debug driver: `msg importstep:<path>` imports a file into the shown

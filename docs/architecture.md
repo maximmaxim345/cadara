@@ -727,9 +727,11 @@ work budget (`conflicts.rs`). Profiles and regions come from
 `sketch-patterns.md`, `sketch-polygons.md`, `sketch-fillets.md`,
 `sketch-offset.md`.
 
-**Transfer.** `src/transfer.rs` writes built models as one kernel compound
+**Transfer.** `src/transfer.rs` writes built models as kernel compounds
 plus JSON, so the web worker can hand them to the page with shared
-subshapes kept shared.
+subshapes kept shared. It writes several messages in a row: a model names the
+sources of its occurrences in the messages before its own, and an assembly
+is put together from them on reading (`occurrence::placed_together`).
 
 ### 3.4 Assembly module (`crates/assembly-module`)
 
@@ -1449,14 +1451,15 @@ linear memory, so everything crosses as bytes. A request is the view changes
 data some section of which changed, whole, then the new attachments)
 followed by the build key and halts as JSON (`ModelCache::dispatch`,
 `crates/model-cache/src/remote.rs`). The worker applies them to its replica
-(`Replica::serve`), builds, and replies with every entry it built, its
+(`Replica::serve`), builds, and replies with a message per entry it built, its
 sources first: the kernel compound with the named subshapes
 (`crates/modeling-module/src/transfer.rs`), the mesh the worker's cache made
 (`model_mesh::rich_mesh::mesh_with`) and the record of what the build read. Both
 directions post a `Uint8Array` whose buffer is transferred, not copied, and
 each side copies it into or out of its own wasm memory. The page decodes the
-reply (`ModelCache::land`) and checks the reads against its own views like
-a build of its own. On the desktop none of this happens: build threads
+messages over several frames (`take_replies` in `worker.rs`,
+`ModelCache::land`), keeps the entries once the last one came and checks the
+reads against its own views like a build of its own. On the desktop none of this happens: build threads
 share the page's memory and take the `Arc<ProjectView>` and the built
 models directly. `crates/cadara/index.html` refuses browsers without
 wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
