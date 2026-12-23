@@ -38,6 +38,7 @@ pub enum Message {
     Poll,
     Analysis(AnalysisMessage),
     Animation(AnimationMessage),
+    Comment(workspace_kit::comments::CommentMessage),
     Export(ExportMessage),
     Picker(PickerMessage),
     Draft(DraftMessage),
@@ -276,6 +277,7 @@ impl AssemblyWorkspace {
                     Param::Select(_) | Param::ShowUses(_) | Param::CancelDelete
                 )
             }
+            Message::Comment(comment) => comment.reads(),
             Message::Animation(animation) => {
                 matches!(
                     animation,
@@ -339,6 +341,7 @@ impl AssemblyWorkspace {
                 }
             }
             Message::Animation(message) => self.update_animation(cx, message),
+            Message::Comment(message) => return self.update_comments(cx, message),
             Message::Export(message) => self.update_export(cx, message),
             Message::Picker(message) => self.update_picker(cx, message),
             Message::Draft(message) => return self.update_draft(cx, message),
@@ -359,13 +362,7 @@ impl AssemblyWorkspace {
             }
             Message::NewPart => self.new_part(cx),
             Message::AddJoint => self.add_joint(cx),
-            Message::Ground => {
-                if let Some(id) = Self::selected_instance(&cx.read()) {
-                    if Self::draft(&cx.read()).is_none() {
-                        self.toggle_ground(cx, id);
-                    }
-                }
-            }
+            Message::Ground => self.ground_selection(cx),
             Message::Move => {
                 if let Some(id) = Self::selected_instance(&cx.read()) {
                     self.move_instance(cx, id);
@@ -408,6 +405,14 @@ impl AssemblyWorkspace {
             }
         }
         iced::Task::none()
+    }
+
+    /// Grounds or ungrounds the selected part while no dialog is open.
+    fn ground_selection(&self, cx: &mut Cx<'_>) {
+        let selected = Self::selected_instance(&cx.read());
+        if let Some(id) = selected.filter(|_| Self::draft(&cx.read()).is_none()) {
+            self.toggle_ground(cx, id);
+        }
     }
 
     fn update_draft(&mut self, cx: &mut Cx<'_>, message: DraftMessage) -> iced::Task<Message> {
@@ -523,6 +528,7 @@ impl AssemblyWorkspace {
             || self.renaming.take().is_some()
             || self.confirm_delete.take().is_some()
             || self.picker.take().is_some()
+            || self.escape_comment(&cx.read())
             || self.analysis.escape_measure(cx.viewport)
             || (Self::draft(&cx.read()).is_none() && self.analysis.escape_interference(cx.viewport))
         {
@@ -581,7 +587,10 @@ impl AssemblyWorkspace {
             .filter(|d| !d.parameters_only)
             .and_then(|_| Self::draft_instance(cx))
             .filter(|i| !i.grounded)
-            .or_else(|| self.free_selection(cx).filter(|_| !cx.read_only))
+            .or_else(|| {
+                self.free_selection(cx)
+                    .filter(|_| !cx.read_only && !self.comments.open())
+            })
             .map(|instance| {
                 let pivot =
                     isometry(&instance.placement).rotation * self.part_middle(cx, instance.id);
@@ -774,6 +783,7 @@ impl AssemblyWorkspace {
         let insets = if Self::draft(cx).is_some()
             || self.analysis.section_shown()
             || self.analysis.interfering()
+            || self.comment_sheet_shown(cx)
         {
             workspace_kit::view_frame::dialog_insets(cx.viewport, &cx.layout, self.dialog_height)
         } else {
@@ -941,6 +951,7 @@ impl AssemblyWorkspace {
                 .into_iter()
                 .chain([self.analysis.interference_tool(instances.len(), busy_tip)])
                 .map(|tool| tool.map(Message::Analysis))
+                .chain([self.comments.tool(busy_tip).map(Message::Comment)])
                 .collect(),
         );
         vec![assemble, inspect]
@@ -954,7 +965,8 @@ impl AssemblyWorkspace {
             && Self::draft(cx).is_none()
             && self.picker.is_none()
             && self.export.is_none();
-        let overlays: [Option<iced::Element<'a, Message>>; 3] = [
+        let overlays: [Option<iced::Element<'a, Message>>; 4] = [
+            self.comment_card(cx),
             self.insert_picker(cx),
             self.menu_layer(cx)
                 .or_else(|| self.parameter_menu(cx))
@@ -1008,10 +1020,12 @@ impl AssemblyWorkspace {
                             )
                         })
                 })
+                .or_else(|| self.comment_sheet(cx))
         });
         let pill = |label, message| icara::pill_button(label, message);
         Panels {
             annotations: vec![
+                container(self.comment_pins(cx)).into(),
                 container(self.snap_overlay(cx)).into(),
                 container(self.snap_label(cx)).into(),
                 container(self.lock_mark(cx)).into(),
@@ -1043,6 +1057,7 @@ impl AssemblyWorkspace {
                     Message::ToggleSectionsPanel,
                     Message::Analysis,
                 ),
+                self.comments_panel(cx),
                 Some(self.parameters_panel(cx)),
             ]
             .into_iter()
@@ -1067,7 +1082,7 @@ impl AssemblyWorkspace {
         }
     }
 
-    fn catch_up(&mut self, cx: &mut Cx<'_>) {
+    fn catch_up(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
         self.cancelled.take_if(|c| !c.holds(cx.project));
         if self.export.is_some() && self.nothing_to_export(&cx.read()) {
             self.export = None;
@@ -1115,6 +1130,8 @@ impl AssemblyWorkspace {
             Self::draft(&cx.read()).map(|d| d.draft.item.id()),
             self.analysis.section_edited(),
             self.analysis.interference_framed(),
+            self.comment_sheet_shown(&cx.read())
+                .then(|| self.comments.card_key()),
         );
         self.dialog_frame.show(
             key,
@@ -1147,6 +1164,7 @@ impl AssemblyWorkspace {
             self.renaming = None;
         }
         self.selected_joint = self.selected_joint(&cx.read());
+        self.sync_comments(cx)
     }
 
     /// Once an undo or redo built, brings the parts it placed elsewhere into view when they lie under a panel, the suggestion bar or out of the view.
@@ -1337,8 +1355,7 @@ impl Workspace for AssemblyWorkspace {
     }
 
     fn refresh(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
-        self.catch_up(cx);
-        iced::Task::none()
+        self.catch_up(cx)
     }
 
     fn shortcut(
@@ -1384,7 +1401,12 @@ impl Workspace for AssemblyWorkspace {
     }
 
     fn subscription(&self, cx: &ViewCx<'_>) -> iced::Subscription<Message> {
-        if !cx.shown {
+        let pins = if cx.shown && self.comments.unsettled() {
+            iced::time::every(iced::time::Duration::from_millis(100)).map(|_| Message::Poll)
+        } else {
+            iced::Subscription::none()
+        };
+        let frames = if !cx.shown {
             iced::Subscription::none()
         } else if self.animation.is_some() {
             iced::window::frames().map(|now| Message::Animation(AnimationMessage::Frame(now)))
@@ -1392,7 +1414,8 @@ impl Workspace for AssemblyWorkspace {
             iced::window::frames().map(|_| Message::Poll)
         } else {
             iced::Subscription::none()
-        }
+        };
+        iced::Subscription::batch([frames, pins])
     }
 
     fn undo(&mut self, cx: &mut Cx<'_>, redo: bool) -> Option<String> {
@@ -1528,6 +1551,9 @@ impl Workspace for AssemblyWorkspace {
 /// Whether `message` is an action that stops a playing animation, which camera moves and
 /// hovers are not.
 const fn stops_animation(message: &Message) -> bool {
+    if let Message::Comment(comment) = message {
+        return !comment.reads();
+    }
     !matches!(
         message,
         Message::Poll

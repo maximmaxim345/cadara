@@ -7,6 +7,7 @@
 
 mod animation;
 mod boundary;
+mod comments;
 #[cfg(debug_driver)]
 mod debug;
 mod dialogs;
@@ -35,6 +36,10 @@ use uuid::Uuid;
 pub type Cx<'a> = workspace::Context<'a, Shared>;
 /// The Assembly workspace's context while it is drawn.
 pub type ViewCx<'a> = workspace::ViewContext<'a, Shared>;
+
+/// The dialog on screen: the draft, the edited section, whether the Interference panel frames
+/// the view, and the comment on a sheet.
+type DialogKey = (Option<Uuid>, Option<Uuid>, Option<bool>, Option<u64>);
 
 /// The Assembly workspace of one tab.
 pub struct AssemblyWorkspace {
@@ -89,9 +94,8 @@ pub struct AssemblyWorkspace {
     >,
     /// The draft as Undo last opened it again, which Cancel keeps again only once it changed.
     reopened: Option<assembly_module::session::AssemblyDraft>,
-    /// The draft's dialog, the Section panel or the Interference panel shown on the last update.
-    dialog_frame:
-        workspace_kit::view_frame::DialogFrame<(Option<Uuid>, Option<Uuid>, Option<bool>)>,
+    /// The dialog shown on the last update.
+    dialog_frame: workspace_kit::view_frame::DialogFrame<DialogKey>,
     /// Height of the open dialog, for the free part of the view.
     dialog_height: f32,
     /// The instance whose Move draft the drag of its handle opened, until the drag ends.
@@ -103,6 +107,8 @@ pub struct AssemblyWorkspace {
     /// The joints playing through their motion.
     animation: Option<animation::Animation>,
     params: parameters::ParamsUi,
+    comments: workspace_kit::comments::Comments,
+    placed_pins: comments::PlacedPins,
 }
 
 impl AssemblyWorkspace {
@@ -142,6 +148,8 @@ impl AssemblyWorkspace {
             handle_draft: None,
             animation: None,
             params: parameters::ParamsUi::default(),
+            comments: workspace_kit::comments::Comments::default(),
+            placed_pins: comments::PlacedPins::default(),
         }
     }
 }
@@ -168,4 +176,6 @@ pub struct Shared {
     pub preview_guards: workspace_kit::ui::recovery::PreviewGuards,
     /// Names of the parts and joints this session deleted, by id, for the Undo tip that brings them back.
     pub deleted_names: std::collections::HashMap<Uuid, String>,
+    /// The open or closed Comments panel and the comments not posted yet.
+    pub comments: workspace_kit::comments::CommentSession,
 }

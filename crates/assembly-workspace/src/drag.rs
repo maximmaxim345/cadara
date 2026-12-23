@@ -241,6 +241,7 @@ impl AssemblyWorkspace {
             && !self.analysis.measuring()
             && !self.analysis.section_shown()
             && self.animation.is_none()
+            && self.comments.waiting().is_none()
     }
 
     /// How each part that can move drags, none while a dialog, field, menu or analysis takes presses.

@@ -570,7 +570,12 @@ impl AssemblyWorkspace {
         }
         let editable = Self::draft(&cx.read()).is_none();
         match message {
-            RowMessage::Select(id) => self.select_row(&cx.read(), id),
+            RowMessage::Select(id) => {
+                if let Some(task) = self.comment_on_row(cx, id) {
+                    return task;
+                }
+                self.select_row(&cx.read(), id);
+            }
             RowMessage::Open(id) => {
                 if let Some(source) = Self::assembly(&cx.read()).instance(id).map(|i| i.source) {
                     if let Some(document) = cx.view.owner_of(source) {

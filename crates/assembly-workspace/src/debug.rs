@@ -71,6 +71,9 @@ impl AssemblyWorkspace {
         {
             return Some(Message::Analysis(message));
         }
+        if let Some(message) = self.comments.debug_message(cx, head, arg) {
+            return Some(Message::Comment(message));
+        }
         let nth = |n: &str| n.parse::<usize>().ok();
         let nth_instance = |n: &str| Some(Self::instances(cx).get(nth(n)?)?.id);
         let nth_joint = |n: &str| Some(Self::assembly(cx).joints().get(nth(n)?)?.id);
@@ -241,6 +244,7 @@ impl AssemblyWorkspace {
                 .and_then(|m| snap.frame(&m.0))
                 .map_or_else(|| "gone".into(), |f| frame_text(&f))
         };
+        lines.extend(self.comments_dump(cx));
         for instance in Self::instances(cx) {
             let freedom = built
                 .as_ref()

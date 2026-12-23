@@ -197,6 +197,7 @@ dependencies = [
 name = "assembly-workspace"
 version = "0.1.0"
 dependencies = [
+ "annotations",
  "assembly-module",
  "glam 0.33.1",
  "icara",
