@@ -50,6 +50,6 @@ impl module::Module for ModelingModule {
 
     // Version 2 only added fields with defaults and variants, so version 1 args and drafts read unchanged.
     fn version() -> u32 {
-        2
+        3
     }
 }
