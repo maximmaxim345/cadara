@@ -398,10 +398,16 @@ impl PartWorkspace {
             seen.push(*c);
             fresh
         });
+        let size = Self::rounding(&cx.read()).size(2.0, 0.1);
         let dialog = FilletDialog {
             shape,
             corners,
-            values: FilletValues::default(),
+            values: FilletValues {
+                radius: size,
+                distance: size,
+                second_distance: size,
+                ..FilletValues::default()
+            },
             flip: false,
         };
         self.start_fillet_dialog(cx, Uuid::new_v4(), dialog, false);
