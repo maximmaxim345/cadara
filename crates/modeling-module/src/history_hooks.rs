@@ -519,6 +519,39 @@ impl EditsObjects for ModelingModule {
         }
     }
 
+    fn removes(data: &PersistentData, args: &ModelingTransaction) -> bool {
+        match args {
+            ModelingTransaction::Delete(_)
+            | ModelingTransaction::Reorder(_)
+            | ModelingTransaction::SetParameter(_)
+            | ModelingTransaction::RenameParameter { .. }
+            | ModelingTransaction::DeleteParameter { .. } => true,
+            ModelingTransaction::Create(_)
+            | ModelingTransaction::Rename(_)
+            | ModelingTransaction::RenameBody(_)
+            | ModelingTransaction::Suppress { .. }
+            | ModelingTransaction::SetExpression { .. }
+            | ModelingTransaction::ReplaceReferences { .. }
+            | ModelingTransaction::SetUnits(_) => false,
+            ModelingTransaction::Edit { step_id, change } => match change {
+                // These take nothing but what follows the curve, like the copies of a pattern.
+                ModelingChange::Sketch(
+                    SketchChange::AddEntity { .. }
+                    | SketchChange::SetEntity { .. }
+                    | SketchChange::SetConstruction { .. },
+                ) => {
+                    let step = data.steps().iter().find(|s| s.id == *step_id);
+                    step.is_some_and(|step| match &step.operation {
+                        ModelingOperation::Sketch(sketch) => made_of_others(sketch).count() > 0,
+                        _ => false,
+                    })
+                }
+                ModelingChange::Sketch(change) => removes_in_sketch(change),
+                _ => false,
+            },
+        }
+    }
+
     fn takes(
         data: &PersistentData,
         args: &ModelingTransaction,
