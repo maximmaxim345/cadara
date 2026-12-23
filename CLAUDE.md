@@ -394,7 +394,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `history.md`: the History timeline of a document and opening an earlier state read only
 - `hole.md`: the Hole step
 - `history-semantics.md`: what a new entry records of what its writer had seen, sessions across branch switches, frozen merges, forks, pins and duplicates, conflicts and their review, Undo inside a merge, user state across branches, data with a fixed id created on first use, the branch list and what a peer can do between two packets
-- `interference.md`: the Interference tool, which lists the parts of an Assembly that overlap
+- `interference.md`: the Interference tool, which lists the parts of a Part or an Assembly that overlap, nearly touch or touch
 - `joint-alignment.md`: joint snap frames, aligning by edge or axis and moving jointed parts
 - `joint-snaps.md`: the snaps a joint offers on arcs, holes and cylinders
 - `materials.md`: materials and mass of bodies, a draft not built yet
