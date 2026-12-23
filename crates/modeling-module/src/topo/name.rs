@@ -180,6 +180,20 @@ impl TopoName {
         }
     }
 
+    /// The name a [`NameTag::SplitPiece`] had before the split, `None` for other names.
+    #[must_use]
+    pub fn before_split(&self) -> Option<&Self> {
+        matches!(self.tag, NameTag::SplitPiece { .. })
+            .then(|| self.parents.first())
+            .flatten()
+    }
+
+    /// Whether this is `whole` or names a piece splits made of it.
+    #[must_use]
+    pub fn is_piece_of(&self, whole: &Self) -> bool {
+        std::iter::successors(Some(self), |name| name.before_split()).any(|name| name == whole)
+    }
+
     /// Whether `shared` is this name with every [`NameTag::Twin`] replaced by
     /// its first parent, the name builds gave before twins had names of their own.
     #[must_use]
