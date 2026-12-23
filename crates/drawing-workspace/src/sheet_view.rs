@@ -5,6 +5,7 @@ mod paint;
 
 use crate::lines::Picture;
 use computegraph::{node, ComputeGraph};
+use drawing_module::Rail;
 use iced::{mouse, Point, Rectangle, Size, Vector};
 use paint::SheetPrimitive;
 use std::sync::Arc;
@@ -38,6 +39,8 @@ const FRAME_GAP: f32 = 16.0;
 const REACH: f64 = 6.0;
 /// Pixels of a millimeter of paper at the largest zoom.
 const LARGEST: f64 = 400.0;
+/// Millimeters of paper a drag has to move a view, half of what places are rounded to.
+const MOVED: f64 = 0.005;
 /// The smallest zoom, as a share of the one showing the whole sheet.
 const SMALLEST: f64 = 0.25;
 /// Size on paper of the frame of a view whose lines never landed.
@@ -79,18 +82,6 @@ impl PartialEq for Shown {
             _ => false,
         }
     }
-}
-
-/// The line a side view moves along.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Rail {
-    /// The view it belongs to.
-    pub of: Uuid,
-    /// The axis of the sheet, X or Y, and the way along it, 1 or -1.
-    pub axis: usize,
-    pub way: f64,
-    /// Where on the axis it touches the view it belongs to.
-    pub least: f64,
 }
 
 /// Which part of the sheet shows, and how large.
@@ -209,14 +200,14 @@ impl SheetState {
         let Some(drag) = self.drag else {
             return view.at;
         };
-        let mut next = Some(view);
-        while let Some(at) = next {
-            if at.id == drag.view {
-                return [0, 1].map(|axis| view.at[axis] + drag.at[axis] - drag.start[axis]);
-            }
-            next = at.rail.and_then(|rail| self.placed(rail.of));
+        if drag.view == view.id {
+            return drag.at;
         }
-        view.at
+        let parent = view.rail.and_then(|rail| self.placed(rail.of));
+        match view.rail.zip(parent) {
+            Some((rail, parent)) => rail.place(self.place_of(parent), self.sheet.size),
+            None => view.at,
+        }
     }
 
     fn placed(&self, id: Uuid) -> Option<&PlacedView> {
@@ -283,10 +274,10 @@ impl SheetState {
         };
         drag.at = [0, 1]
             .map(|axis| (drag.start[axis] + place[axis] - drag.from[axis]).clamp(0.0, size[axis]));
-        if let Some(rail) = self.placed(drag.view).and_then(|view| view.rail) {
-            let away = ((drag.at[rail.axis] - rail.least) * rail.way).max(0.0);
-            drag.at = drag.start;
-            drag.at[rail.axis] = rail.way.mul_add(away, rail.least);
+        let rail = self.placed(drag.view).and_then(|view| view.rail);
+        if let Some((rail, parent)) = rail.and_then(|rail| Some((rail, self.placed(rail.of)?))) {
+            let gap = rail.gap_at(parent.at, drag.at);
+            drag.at = Rail { gap, ..rail }.place(parent.at, size);
         }
         self.drag = Some(drag);
     }
@@ -331,7 +322,9 @@ impl SheetState {
                     .map(|v| self.place_of(v))
                     .collect();
                 if let Some(drag) = self.drag.take() {
-                    if self.placed(drag.view).is_some() {
+                    // A side view held at the edge of the paper keeps the gap it is to have.
+                    let moved = (0..2).any(|i| (drag.at[i] - drag.start[i]).abs() > MOVED);
+                    if moved && self.placed(drag.view).is_some() {
                         for (view, at) in self.sheet.views.iter_mut().zip(places) {
                             view.at = at;
                         }

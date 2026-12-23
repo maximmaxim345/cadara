@@ -3,12 +3,11 @@
 
 use crate::dialog::{Dialog, List};
 use crate::lines::Trouble;
-use crate::sheet_view::{PlacedView, Rail, Sheet, SheetPlugin, SheetRequest, SheetState, Shown};
+use crate::sheet_view::{PlacedView, Sheet, SheetPlugin, SheetRequest, SheetState, Shown};
 use crate::view_dialog::ViewMessage;
 use crate::{Cx, DrawingWorkspace, Shared, ViewCx};
 use drawing_module::{
-    Drawing, DrawingModule, DrawingTransaction, Finite, ProjectionAngle, Scale, Shows, View,
-    ViewChange,
+    Drawing, DrawingModule, DrawingTransaction, Finite, ProjectionAngle, Scale, View, ViewChange,
 };
 use iced::keyboard::{key::Named, Key, Modifiers};
 use project::{ChangeBuilder, DataId, ProjectView};
@@ -151,11 +150,15 @@ impl DrawingWorkspace {
     fn place(&mut self, cx: &mut Cx<'_>, id: Uuid, at: [f64; 2]) {
         // Hundredths of a millimeter are finer than any printer.
         let fine = |at: f64| Finite::try_from((at * 100.0).round() / 100.0).unwrap_or_default();
-        let rail = Self::state(&cx.read())
-            .and_then(|state| state.sheet.views.iter().find(|view| view.id == id)?.rail);
-        let change = rail.map_or_else(
+        let gap = Self::state(&cx.read()).and_then(|state| {
+            let views = &state.sheet.views;
+            let rail = views.iter().find(|view| view.id == id)?.rail?;
+            let parent = views.iter().find(|view| view.id == rail.of)?;
+            Some(rail.gap_at(parent.at, at))
+        });
+        let change = gap.map_or_else(
             || ViewChange::SetPlace(at.map(fine)),
-            |rail| ViewChange::SetGap(fine((at[rail.axis] - rail.least) * rail.way)),
+            |gap| ViewChange::SetGap(fine(gap)),
         );
         if let Some(dialog) = &mut self.dialog {
             if let Dialog::View(dialog) = dialog {
@@ -188,21 +191,10 @@ impl DrawingWorkspace {
                 continue;
             };
             let size = self.size_of(drawing, view);
-            let rail = match view.shows {
-                Shows::Model { .. } => None,
-                Shows::Side { of, side, .. } => {
-                    views.iter().find(|view| view.id == of).map(|parent| {
-                        let (axis, way) = side.toward(drawing.angle());
-                        let beside = f64::midpoint(parent.size[axis], size[axis]);
-                        Rail {
-                            of,
-                            axis,
-                            way,
-                            least: way.mul_add(beside, parent.at[axis]),
-                        }
-                    })
-                }
-            };
+            let rail = view.side_of().and_then(|of| {
+                let parent = views.iter().find(|view| view.id == of)?;
+                drawing.rail(view, size, parent.size)
+            });
             let drawn = self.lines.drawn(view.id, subject, scale, view.hidden);
             self.troubles.push((view.id, drawn.trouble));
             views.push(PlacedView {
