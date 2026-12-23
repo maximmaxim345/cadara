@@ -22,6 +22,7 @@ use modeling_module::topo::name::{
 use modeling_module::topo::registry::NameRegistry;
 use module::DataSection;
 use occara::shape::Shape;
+use std::time::{Duration, Instant};
 use uuid::Uuid;
 
 mod common;
@@ -553,67 +554,79 @@ fn shell_hollows_a_body_whose_side_is_one_arc_and_one_line() {
     }
 }
 
-#[test]
-fn shell_hollows_a_lofted_cone() {
-    let circle = |plane: SketchPlane, base: u128, radius: f64| Sketch {
-        plane,
-        points: vec![(
-            Uuid::from_u128(base),
-            SketchPoint {
-                pos: Point2D::new(0.0, 0.0),
-                fixed: false,
-            },
-        )],
-        entities: vec![(
-            Uuid::from_u128(base + 1),
-            SketchEntity::Circle {
-                center: Uuid::from_u128(base),
-                radius,
-            },
-        )],
+/// A circle about the origin.
+fn circle(radius: f64) -> Sketch {
+    let center = Uuid::from_u128(10);
+    let middle = SketchPoint {
+        pos: Point2D::new(0.0, 0.0),
+        fixed: false,
+    };
+    Sketch {
+        points: vec![(center, middle)],
+        entities: vec![(Uuid::from_u128(11), SketchEntity::Circle { center, radius })],
         ..rect_sketch(SketchPlane::World(Plane::XY), 0, (0.0, 0.0), (1.0, 1.0))
-    };
-    let xy = SketchPlane::World(Plane::XY);
+    }
+}
+
+/// `sketch` with its points `scale` times as far from the origin.
+fn scaled(sketch: Sketch, scale: f64) -> Sketch {
+    let points = sketch.points.into_iter().map(|(id, mut point)| {
+        point.pos = Point2D::new(point.pos.x * scale, point.pos.y * scale);
+        (id, point)
+    });
+    Sketch {
+        points: points.collect(),
+        ..sketch
+    }
+}
+
+/// A loft from `bottom` on XY to `top` `height` above, and its flat face at the height `opened`.
+fn lofted(bottom: Sketch, top: Sketch, height: f64, opened: f64) -> (PersistentData, TopoRef) {
     let mut pd = PersistentData::default();
-    add(
-        &mut pd,
-        1,
-        ModelingOperation::Sketch(circle(xy.clone(), 10, 20.0)),
-    );
-    let top = SketchPlane::Offset {
-        base: Box::new(xy),
-        distance: 10.0,
+    let top = Sketch {
+        plane: SketchPlane::World(Plane::XY).with_offset(height),
+        ..top
     };
-    add(&mut pd, 2, ModelingOperation::Sketch(circle(top, 20, 10.0)));
-    add(
-        &mut pd,
-        3,
-        ModelingOperation::Loft(Loft {
-            sections: vec![Uuid::from_u128(1), Uuid::from_u128(2)],
-            mode: ExtrudeMode::Add,
-            centerline: CurveChain::default(),
-        }),
-    );
-    let lofted = pd.build();
-    let solid = lofted.shape.volume();
-    let face = lofted
+    add(&mut pd, 1, ModelingOperation::Sketch(bottom));
+    add(&mut pd, 2, ModelingOperation::Sketch(top));
+    let loft = Loft {
+        sections: vec![Uuid::from_u128(1), Uuid::from_u128(2)],
+        mode: ExtrudeMode::Add,
+        centerline: CurveChain::default(),
+    };
+    add(&mut pd, 3, ModelingOperation::Loft(loft));
+    let built = pd.build();
+    let face = built
         .shape
         .faces()
-        .find(|f| f.centroid().is_some_and(|c| (c.z() - 10.0).abs() < 1e-6))
-        .expect("the cone has a top");
-    let face = lofted
+        .find(|f| f.centroid().is_some_and(|c| (c.z() - opened).abs() < 1e-6))
+        .expect("the loft has the end");
+    let face = built
         .names
-        .reference(&Shape::from_face(&face), &lofted.shape)
-        .expect("the top is named");
-    add(
-        &mut pd,
-        SHELL,
-        ModelingOperation::Shell(Shell {
-            thickness: -0.5,
-            faces: vec![face],
-        }),
-    );
-    let built = pd.build();
+        .reference(&Shape::from_face(&face), &built.shape)
+        .expect("the end is named");
+    (pd, face)
+}
+
+/// `body` with its face opened by a shell `thickness` thick inward.
+fn shelled_end((mut pd, face): (PersistentData, TopoRef), thickness: f64) -> BuiltModel {
+    let shell = Shell {
+        thickness: -thickness,
+        faces: vec![face],
+    };
+    add(&mut pd, SHELL, ModelingOperation::Shell(shell));
+    pd.build()
+}
+
+/// A cone from a radius of 20 to one of 10, and its top.
+fn cone() -> (PersistentData, TopoRef) {
+    lofted(circle(20.0), circle(10.0), 10.0, 10.0)
+}
+
+#[test]
+fn shell_hollows_a_lofted_cone() {
+    let solid = cone().0.build().shape.volume();
+    let built = shelled_end(cone(), 0.5);
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     let volume = built.shape.volume();
     assert!(volume > 0.0 && volume < solid / 4.0, "{volume} of {solid}");
@@ -621,8 +634,41 @@ fn shell_hollows_a_lofted_cone() {
 }
 
 #[test]
+fn shell_hollows_a_lofted_half_disc_all_the_way() {
+    // The volumes of the walls, summed up over the height. The kernel's sharp joins leave a part of the body filled.
+    for (wall, exact) in [(1.5, 4_227.9), (4.0, 9_216.0)] {
+        let body = lofted(half_disc(), scaled(half_disc(), 0.6), 30.0, 30.0);
+        let built = shelled_end(body, wall);
+        assert!(built.errors.is_empty(), "{:?}", built.errors);
+        let volume = built.shape.volume();
+        assert!((volume / exact - 1.0).abs() < 1e-3, "{wall}: {volume}");
+    }
+}
+
+#[test]
+fn shell_of_a_rectangle_lofted_to_a_circle_ends_and_builds_from_the_other_end() {
+    let body = |opened| {
+        let xy = SketchPlane::World(Plane::XY);
+        let rectangle = rect_sketch(xy, 100, (-30.0, -18.0), (30.0, 18.0));
+        lofted(rectangle, circle(11.0), 80.0, opened)
+    };
+    // The kernel can't open the round end, where the corners run out. The sharp joins worked on it for minutes.
+    let started = Instant::now();
+    let built = shelled_end(body(80.0), 1.5);
+    let errors: Vec<WalkError> = built.errors.into_iter().map(|e| e.error).collect();
+    assert_eq!(errors, [WalkError::Shell(ShellError::Kernel)]);
+    if std::env::var_os("CADARA_TEST_TIME_LIMITS").is_some() {
+        assert!(started.elapsed() < Duration::from_secs(40));
+    }
+    // As the message says.
+    let built = shelled_end(body(0.0), 1.5);
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert_eq!(built.shape.faces().count(), 13);
+}
+
+#[test]
 fn a_handle_drag_tries_the_sharp_joins_only_on_release() {
-    let errors = |handle_drag| drafted_shell(half_disc(), 0.5, handle_drag);
+    let errors = |handle_drag| drafted_shell(cone(), 0.5, handle_drag);
     assert_eq!(errors(true), [WalkError::Shell(ShellError::Kernel)]);
     assert_eq!(errors(false), []);
 }
@@ -630,15 +676,19 @@ fn a_handle_drag_tries_the_sharp_joins_only_on_release() {
 #[test]
 fn a_handle_drag_past_the_radius_of_the_edges_builds() {
     for handle_drag in [true, false] {
-        let errors = drafted_shell(rounded_rectangle(40.0, 30.0, 2.0), 3.0, handle_drag);
+        let pd = extruded(rounded_rectangle(40.0, 30.0, 2.0));
+        let face = top_cap_ref(&pd.build());
+        let errors = drafted_shell((pd, face), 3.0, handle_drag);
         assert_eq!(errors, []);
     }
 }
 
-/// The errors of a drafted shell `thickness` thick inward that opens the top of `sketch` extruded 10.
-fn drafted_shell(sketch: Sketch, thickness: f64, handle_drag: bool) -> Vec<WalkError> {
-    let pd = extruded(sketch);
-    let face = top_cap_ref(&pd.build());
+/// The errors of a drafted shell `thickness` thick inward that opens the face of `body`.
+fn drafted_shell(
+    (pd, face): (PersistentData, TopoRef),
+    thickness: f64,
+    handle_drag: bool,
+) -> Vec<WalkError> {
     let session = SessionData {
         handle_drag,
         draft: Some(Draft {

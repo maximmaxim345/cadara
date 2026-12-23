@@ -148,23 +148,20 @@ fn rejoined(
     if thickness >= 0.0 {
         return None;
     }
-    // Only intersecting all walls can leave out the wall of a rounded edge that the thickness swallows. The sharp joins
-    // fold that wall over, so they come second.
-    let mut every_wall = None;
+    // Only intersecting all walls can leave out the wall of a rounded edge that the thickness swallows.
     if let Some((builder, hollow)) = joined(solid, faces, thickness, false, true) {
         let left_out = left_out(&builder, solid, faces);
-        if left_out.is_empty() {
-            every_wall = Some((builder, hollow));
-        } else if swallowed(&left_out, &builder, solid, thickness) {
+        if left_out.is_empty() || swallowed(&left_out, &builder, solid, thickness) {
             return Some((builder, hollow));
         }
     }
-    if !retry {
+    // The sharp joins build cones the others refuse, in milliseconds. On splines they can run for minutes and end
+    // without a hollow, and they fold the wall of a rounded edge over or cut the hollow short.
+    if !retry || solid.faces().any(|face| face.is_spline()) {
         return None;
     }
     joined(solid, faces, thickness, true, false)
         .filter(|(builder, _)| left_out(builder, solid, faces).is_empty())
-        .or(every_wall)
 }
 
 /// The faces of `solid` kept beside the `opened` ones that `builder` made no inner wall of.
