@@ -188,7 +188,8 @@ impl PickField {
                 | HoleError::MissingPoint
                 | HoleError::MissingRound
                 | HoleError::NotRound
-                | HoleError::RoundAtPoints,
+                | HoleError::RoundAtPoints
+                | HoleError::MissingAlong,
             ) => Self::Centers,
             WalkError::Hole(
                 HoleError::MissingEdge

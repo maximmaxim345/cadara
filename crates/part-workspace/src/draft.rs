@@ -157,9 +157,12 @@ impl PartWorkspace {
         } else if stays {
             before.along.clone()
         } else {
-            self.model_picked_on(cx, PickField::Centers)
-                .pocket_along(&after, &Self::steps(cx))
-                .map(Box::new)
+            let mut placed = after.clone();
+            placed.line_up(
+                &self.model_picked_on(cx, PickField::Centers),
+                &Self::steps(cx),
+            );
+            placed.along
         };
         (along != after.along).then_some(ModelingTransaction::Edit {
             step_id: draft.id,
@@ -268,9 +271,7 @@ impl PartWorkspace {
         let filled = Self::preselect(cx, preselection, operation, id);
         if let ModelingOperation::Hole(hole) = operation {
             if hole.is_pocket() {
-                hole.along = Self::model_in_view(cx)
-                    .pocket_along(hole, &Self::steps(cx))
-                    .map(Box::new);
+                hole.line_up(&Self::model_in_view(cx), &Self::steps(cx));
             }
         }
         // A datum type chosen by name wins over the type its picks asked for.

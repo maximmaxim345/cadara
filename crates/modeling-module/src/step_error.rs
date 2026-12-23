@@ -568,6 +568,10 @@ pub enum HoleError {
     NotRound,
     #[error("The hole whose edge this one follows now drills at sketch points, so this hole stays where it was placed.")]
     RoundAtPoints,
+    #[error(
+        "The edge the pocket lines up with is gone, so the pocket keeps the direction it was placed in."
+    )]
+    MissingAlong,
 }
 
 /// Why a datum plane at an angle or midway does not build.

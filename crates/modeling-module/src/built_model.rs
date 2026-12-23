@@ -1,7 +1,7 @@
 use crate::occurrence::Occurrence;
 use crate::operation::coil::Coil;
 use crate::operation::extrude::RegionSelection;
-use crate::operation::hole::{held_center, Hole, SketchPoints};
+use crate::operation::hole::{held_center, Along, Hole, SketchPoints};
 use crate::operation::pattern::Axis;
 use crate::operation::sketch::{
     PlaneFrame, Point2D, ResolvedFrame, Sketch, SketchEntity, SketchPlane,
@@ -531,11 +531,10 @@ impl BuiltModel {
         held_center(at, &hole.references, &lines?).ok()
     }
 
-    /// The direction a pocket of `hole` lines its first flat up with, in the plane it lies in: the
-    /// longest straight edge of its face. `None` off a face and for a face without one. `steps`
-    /// are the steps of the model.
-    #[must_use]
-    pub fn pocket_along(&self, hole: &Hole, steps: &[Step]) -> Option<Point2D> {
+    /// What a pocket of `hole` lines its first flat up with, in the plane it lies in: the longest
+    /// straight edge of its face. `None` off a face and for a face without
+    /// one. `steps` are the steps of the model.
+    pub(crate) fn pocket_along(&self, hole: &Hole, steps: &[Step]) -> Option<Along> {
         let face = crate::walk::face_under(hole, steps)?;
         let frame = match (&hole.points, &hole.plane) {
             (Some(points), _) => {
@@ -548,7 +547,9 @@ impl BuiltModel {
             (None, SketchPlane::Face { frame_hint, .. }) => self.face_frame(face, frame_hint)?,
             (None, _) => return None,
         };
-        crate::walk::longest_edge(&self.names, face, &frame)
+        let (edge, direction) = crate::walk::longest_edge(&self.names, face, &frame)?;
+        let edge = self.names.reference(&Shape::from_edge(&edge), &self.shape);
+        Some(Along { direction, edge })
     }
 
     /// The flat face a circular edge bounds, with the circle's center.

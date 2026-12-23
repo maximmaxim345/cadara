@@ -4,6 +4,7 @@
 
 use cadara_lib::harness::WorkspaceHarness;
 use iced::Point;
+use modeling_module::ModelingModule;
 
 /// The `dump` line starting with `start`, without it.
 fn dumped(part: &WorkspaceHarness, start: &str) -> String {
@@ -123,7 +124,10 @@ fn a_round_type_of_a_saved_nut_pocket_takes_the_screw_of_the_nut() {
 fn a_pocket_lines_up_with_the_long_side_of_the_face_it_is_placed_on() {
     let mut part = plate_with_hole(25.0, 40.0);
     part.msg("htype:hexagon");
-    assert_eq!(dumped(&part, "debug dump pocket:"), "along=(0.000, 1.000)");
+    assert_eq!(
+        dumped(&part, "debug dump pocket:"),
+        "along=(0.000, 1.000) edge=stored"
+    );
     part.msg("accept");
     part.msg("add:hole");
     assert_eq!(
@@ -133,7 +137,10 @@ fn a_pocket_lines_up_with_the_long_side_of_the_face_it_is_placed_on() {
     );
     assert_eq!(dumped(&part, "debug dump pocket:"), "along=none");
     part.click_world([18.0, 30.0, 20.0]);
-    assert_eq!(dumped(&part, "debug dump pocket:"), "along=(0.000, 1.000)");
+    assert_eq!(
+        dumped(&part, "debug dump pocket:"),
+        "along=(0.000, 1.000) edge=stored"
+    );
 }
 
 #[test]
@@ -170,7 +177,10 @@ fn a_nut_pocket_opened_on_a_selected_screw_hole_lines_up() {
     part.msg("add:hole");
     assert_eq!(size(&part), "M5 nut");
     assert!(dumped(&part, "debug dump fields:").contains("Center of a round edge"));
-    assert_eq!(dumped(&part, "debug dump pocket:"), "along=(0.000, 1.000)");
+    assert_eq!(
+        dumped(&part, "debug dump pocket:"),
+        "along=(0.000, 1.000) edge=stored"
+    );
 }
 
 #[test]
@@ -218,4 +228,42 @@ fn a_flat_wider_than_the_shaft_says_what_to_enter() {
         "{status}"
     );
     assert_eq!(size(&part), "custom");
+}
+
+#[test]
+fn a_pocket_that_lost_its_edge_takes_another_one_picked_again() {
+    let mut part = plate_with_hole(40.0, 25.0);
+    part.msg("cancel");
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:rect");
+    part.click_sketch(-5.0, -5.0);
+    part.click_sketch(45.0, 4.0);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("value:20");
+    part.msg("emode:subtract");
+    part.msg("accept");
+    part.msg("add:hole");
+    part.click_world([20.0, 14.0, 20.0]);
+    part.msg("hsize:6x4.5mm");
+    part.msg("accept");
+    part.msg("suppress:3");
+    part.msg("edit:4");
+    assert_eq!(
+        dumped(&part, "debug dump status:"),
+        "warning: Centers: The edge the pocket lines up with is on Extrude 2, which is suppressed, so the pocket keeps the direction it was placed in."
+    );
+    assert!(part.ui_text("Looks right").is_none(), "the edge comes back");
+    assert!(part.ui_text("Pick again").is_some());
+    part.msg("field:centers");
+    part.click_world([30.0, 14.0, 20.0]);
+    part.msg("accept");
+    let built = part
+        .view()
+        .open_data_by_id::<ModelingModule>(part.data())
+        .expect("the part is open")
+        .persistent
+        .build();
+    assert!(built.warnings.is_empty(), "{:?}", built.warnings);
 }

@@ -41,6 +41,11 @@ impl WalkState<'_> {
             }
         };
         self.warn_of_lost_centers(step, hole, lost, strayed);
+        let (lined_up, astray) = self.lined_up(hole, &frame);
+        if astray {
+            self.warn_of_lost_edge(step, hole);
+        }
+        let hole = lined_up.as_ref();
         let direction = self.drill_direction(hole, drill, &frame);
         let lengths = match self.hole_lengths(hole, &frame, &centers, direction) {
             Ok(lengths) => lengths,
@@ -155,6 +160,35 @@ impl WalkState<'_> {
         });
     }
 
+    /// Warns that the edge the pocket `hole` lines up with is gone, naming a suppressed step it lies on.
+    fn warn_of_lost_edge(&mut self, step: Uuid, hole: &Hole) {
+        let suppressed = hole
+            .lined_up()
+            .and_then(|edge| self.suppressed_under(&edge.name));
+        let mut as_placed = hole.along.clone();
+        if let Some(along) = &mut as_placed {
+            along.edge = None;
+        }
+        let let_go = suppressed.is_none().then_some(ModelingTransaction::Edit {
+            step_id: step,
+            change: ModelingChange::Hole(HoleChange::SetAlong(as_placed)),
+        });
+        let message = suppressed.map_or_else(
+            || HoleError::MissingAlong.to_string(),
+            |name| {
+                format!(
+                    "The edge the pocket lines up with is on {name}, which is suppressed, so the pocket keeps the direction it was placed in."
+                )
+            },
+        );
+        self.warnings.push(StepWarning {
+            step,
+            message,
+            accept: let_go,
+            pick_again: Some(HoleError::MissingAlong.into()),
+        });
+    }
+
     /// The name of a suppressed step that `name` or one of its parents comes from.
     fn suppressed_under(&self, name: &TopoName) -> Option<&String> {
         self.suppressed.get(&name.step).or_else(|| {
@@ -207,14 +241,16 @@ impl WalkState<'_> {
 
     /// Whether the face `hole` sits on, directly or through its sketch, faces against `frame`.
     fn face_turned(&self, hole: &Hole, frame: &ResolvedFrame) -> bool {
-        let plane = match &hole.points {
-            Some(points) => match self.sketch_outputs.get(&points.sketch) {
-                Some(output) => &output.sketch.plane,
-                None => return false,
-            },
-            None => &hole.plane,
-        };
-        plane_turned(&self.names, plane, frame)
+        self.plane_under(hole)
+            .is_some_and(|plane| plane_turned(&self.names, plane, frame))
+    }
+
+    /// The plane `hole` sits on, directly or through its sketch.
+    pub(super) fn plane_under<'h>(&'h self, hole: &'h Hole) -> Option<&'h SketchPlane> {
+        hole.points.as_ref().map_or(Some(&hole.plane), |points| {
+            let output = self.sketch_outputs.get(&points.sketch)?;
+            Some(&output.sketch.plane)
+        })
     }
 
     /// The plane and the centers of `hole` in it that are left, with the foot on each reference edge of its first center.

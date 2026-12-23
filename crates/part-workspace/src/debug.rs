@@ -18,7 +18,7 @@ use modeling_module::operation::{
     extrude::ExtrudeMode,
     hole_size::{HoleFit, HoleStandard},
     pattern::WorldAxis,
-    sketch::{Plane, SketchConstraint, SketchPlane},
+    sketch::{Plane, Point2D, SketchConstraint, SketchPlane},
     sweep::SweepOrientation,
     ModelingOperation,
 };
@@ -388,7 +388,13 @@ impl PartWorkspace {
                     lines.push(hole.along.as_ref().map_or_else(
                         || "debug dump pocket: along=none".into(),
                         |along| {
-                            format!("debug dump pocket: along=({:.3}, {:.3})", along.x, along.y)
+                            let Point2D { x, y } = along.direction;
+                            let edge = if along.edge.is_some() {
+                                "stored"
+                            } else {
+                                "none"
+                            };
+                            format!("debug dump pocket: along=({x:.3}, {y:.3}) edge={edge}")
                         },
                     ));
                 }

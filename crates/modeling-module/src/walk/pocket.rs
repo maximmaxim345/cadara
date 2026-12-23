@@ -3,15 +3,17 @@
 use super::{point3, WalkState};
 use crate::built_model::HandleAnchor;
 use crate::number::Number;
-use crate::operation::hole::{Hole, HoleKind};
+use crate::operation::hole::{Along, Hole, HoleKind};
 use crate::operation::sketch::{Point2D, ResolvedFrame, SketchPlane};
 use crate::operation::ModelingOperation;
 use crate::persistent_data::Step;
+use crate::snap::FaceNormal;
 use crate::topo::name::{hole_section, NameTag, SubshapeKind, TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
-use nalgebra::{Point3, Vector2, Vector3};
+use nalgebra::{Point3, Unit, Vector2, Vector3};
 use occara::geom;
 use occara::shape::{AddableToWire, Edge, Face, OperationError, Shape, Wire};
+use std::borrow::Cow;
 use std::f64::consts::FRAC_PI_3;
 use uuid::Uuid;
 
@@ -33,13 +35,32 @@ pub(super) fn flat_normals(hole: &Hole) -> Vec<Vector2<f64>> {
 /// The outward normal of the first flat of `hole` turned by `turn` from the direction it is
 /// lined up with.
 fn normal_at(hole: &Hole, turn: f64) -> Vector2<f64> {
-    let along = hole
-        .along
-        .as_deref()
-        .and_then(|p| Vector2::new(p.x, p.y).try_normalize(1e-9))
-        .unwrap_or_else(Vector2::x);
+    let along = placed_along(hole);
     let (sin, cos) = turn.sin_cos();
     beside(along) * cos - along * sin
+}
+
+/// The unit direction stored with `hole`, the x axis without one.
+fn placed_along(hole: &Hole) -> Vector2<f64> {
+    hole.along
+        .as_deref()
+        .map(|along| along.direction)
+        .and_then(|p| Vector2::new(p.x, p.y).try_normalize(1e-9))
+        .unwrap_or_else(Vector2::x)
+}
+
+/// The unit direction in the plane of `frame` the straight `edge` of `face` runs in, with the face
+/// on the left seen from outside, and its length there. `None` when it is no edge of `face`.
+fn run_on(face: &Face, edge: &Edge, frame: &ResolvedFrame) -> Option<(Vector2<f64>, f64)> {
+    let (start, end) = face.edge_ends(edge)?;
+    Unit::try_new_and_get(flat(frame, &end.into()) - flat(frame, &start.into()), 1e-9)
+        .map(|(along, length)| (along.into_inner(), length))
+}
+
+/// `p` in the plane of `frame`.
+fn flat(frame: &ResolvedFrame, p: &Point3<f64>) -> Vector2<f64> {
+    let p = frame.project(*p);
+    Vector2::new(p.x, p.y)
 }
 
 /// `v` turned a quarter counterclockwise.
@@ -103,6 +124,80 @@ fn kernel_vector(v: Vector3<f64>) -> geom::Vector {
 }
 
 impl WalkState<'_> {
+    /// `hole` with the direction the edge it lines up with has now in the plane of `frame`, the
+    /// one it was placed in when that is gone, and whether it is.
+    pub(super) fn lined_up<'h>(
+        &self,
+        hole: &'h Hole,
+        frame: &ResolvedFrame,
+    ) -> (Cow<'h, Hole>, bool) {
+        let Some(edge) = hole.lined_up() else {
+            return (Cow::Borrowed(hole), false);
+        };
+        let Some(along) = self.direction_of(edge, hole, frame) else {
+            return (Cow::Borrowed(hole), true);
+        };
+        let mut hole = hole.clone();
+        hole.along = Some(Box::new(Along {
+            direction: Point2D::new(along.x, along.y),
+            edge: None,
+        }));
+        (Cow::Owned(hole), false)
+    }
+
+    /// The unit direction of the straight `edge` in the plane of `frame`, with the face `hole` sits
+    /// on or one level with it on the left.
+    fn direction_of(
+        &self,
+        edge: &TopoRef,
+        hole: &Hole,
+        frame: &ResolvedFrame,
+    ) -> Option<Vector2<f64>> {
+        let mut pieces = self.names.resolve_all(edge);
+        if pieces.is_empty() {
+            // The pieces of an edge cut in two run the same way.
+            let live = self.names.resolve_or_twins(&edge.name);
+            pieces.extend(live.iter().map(|live| &live.shape));
+        }
+        let pieces: Vec<Edge> = pieces
+            .iter()
+            .filter_map(|piece| piece.as_edge())
+            .filter(Edge::is_line)
+            .collect();
+        let under = self
+            .plane_under(hole)
+            .and_then(|plane| match plane.base() {
+                SketchPlane::Face { reference, .. } => self.names.resolve_single(reference),
+                _ => None,
+            })
+            .and_then(Shape::as_face);
+        let left_of = |face: &Face| {
+            let runs = pieces.iter().filter_map(|piece| run_on(face, piece, frame));
+            runs.map(|(along, _)| along).next()
+        };
+        if let Some(along) = under.as_ref().and_then(left_of) {
+            return Some(along);
+        }
+        let normal = under.as_ref().and_then(|face| FaceNormal::Outward.of(face));
+        let level = |face: &Face| {
+            let other = FaceNormal::Outward.of(face);
+            normal
+                .zip(other)
+                .is_some_and(|(a, b)| a.dot(&b) > 1.0 - 1e-9)
+        };
+        self.body
+            .faces()
+            .filter(level)
+            .find_map(|face| left_of(&face))
+            .or_else(|| {
+                let (start, end) = pieces.first()?.endpoints()?;
+                let run = flat(frame, &point3(&end.point())) - flat(frame, &point3(&start.point()));
+                let along = run.try_normalize(1e-9)?;
+                let nearer = along.dot(&placed_along(hole)) >= 0.0;
+                Some(if nearer { along } else { -along })
+            })
+    }
+
     /// The handles of the pocket `hole` at `center`: how far a D reaches to its flat and the turn.
     pub(super) fn pocket_handles(
         hole: &Hole,
@@ -206,39 +301,39 @@ pub(super) fn names(
     names
 }
 
-/// The direction of the longest straight edge of the flat `face` in the plane of `frame`, of
-/// equally long ones the one nearest the x axis. `None` for a face without a straight edge.
+/// The longest straight edge of the flat `face` and its direction in the plane of `frame`, with the
+/// face on the left seen from outside, of equally long ones the one nearest the x axis. `None` for
+/// a face without a straight edge.
 pub fn longest_edge(
     names: &NameRegistry,
     face: &TopoRef,
     frame: &ResolvedFrame,
-) -> Option<Point2D> {
-    let flat = |p: &Point3<f64>| {
-        let p = frame.project(*p);
-        Vector2::new(p.x, p.y)
-    };
-    let edges: Vec<(f64, Vector2<f64>)> = names
-        .resolve_single(face)?
-        .as_face()?
+) -> Option<(Edge, Point2D)> {
+    let face = names.resolve_single(face)?.as_face()?;
+    let edges: Vec<(f64, Vector2<f64>, Edge)> = face
         .edges()
         .filter(Edge::is_line)
         .filter_map(|edge| {
-            let (start, end) = edge.endpoints()?;
-            let run = flat(&point3(&end.point())) - flat(&point3(&start.point()));
-            let along = run.try_normalize(1e-9)?;
-            // Both ways along an edge are the same edge.
-            let forward = along.x > AS_LONG || (along.x > -AS_LONG && along.y > 0.0);
-            Some((run.norm(), if forward { along } else { -along }))
+            let (along, length) = run_on(&face, &edge, frame)?;
+            Some((length, along, edge))
         })
         .collect();
-    let longest = edges.iter().map(|(length, _)| *length).reduce(f64::max)?;
+    let longest = edges.iter().map(|(length, ..)| *length).reduce(f64::max)?;
     edges
-        .iter()
-        .filter(|(length, _)| *length >= longest * (1.0 - AS_LONG))
-        .map(|(_, along)| *along)
-        .reduce(|a, b| if b.x > a.x + AS_LONG { b } else { a })
+        .into_iter()
+        .filter(|(length, ..)| *length >= longest * (1.0 - AS_LONG))
+        .map(|(_, along, edge)| (edge, along))
+        .reduce(|a, b| {
+            let nearer = b.1.x > a.1.x + AS_LONG;
+            let as_near = b.1.x > a.1.x - AS_LONG;
+            if nearer || (as_near && b.1.y > a.1.y + AS_LONG) {
+                b
+            } else {
+                a
+            }
+        })
         // Adding 0 leaves no -0 to save.
-        .map(|along| Point2D::new(along.x + 0.0, along.y + 0.0))
+        .map(|(edge, along)| (edge, Point2D::new(along.x + 0.0, along.y + 0.0)))
 }
 
 /// The face `hole` sits on, directly or through its sketch among `steps`.

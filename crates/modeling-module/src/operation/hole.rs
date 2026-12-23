@@ -4,6 +4,7 @@ use super::extrude::ExtrudeExtent;
 use super::hole_size::HoleSize;
 use super::sketch::{Point2D, ResolvedFrame, SketchPlane};
 use super::thread::Thread;
+use crate::built_model::BuiltModel;
 use crate::persistent_data::Step;
 use crate::step_error::HoleError;
 use crate::topo::name::{GeometryKey, TopoRef};
@@ -46,10 +47,10 @@ pub struct Hole {
     /// that is gone or no longer round.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub concentric: Option<Box<TopoRef>>,
-    /// The direction in the plane the first flat of a pocket runs along at a turn of 0, the
-    /// longest straight edge of the face it was placed on. The plane's x axis without one.
+    /// What the first flat of a pocket runs along at a turn of 0, the longest straight edge of
+    /// the face it was placed on. The plane's x axis without one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub along: Option<Box<Point2D>>,
+    pub along: Option<Box<Along>>,
 }
 
 impl Default for Hole {
@@ -283,6 +284,16 @@ impl Hole {
         }
     }
 
+    /// Lines a pocket up with the longest straight edge of the face it sits on in `model`, built
+    /// from `steps`, and lets a round hole go of the edge it had.
+    pub fn line_up(&mut self, model: &BuiltModel, steps: &[Step]) {
+        self.along = self
+            .is_pocket()
+            .then(|| model.pocket_along(self, steps))
+            .flatten()
+            .map(Box::new);
+    }
+
     /// Whether the hole has a center to drill at.
     #[must_use]
     pub fn is_placed(&self) -> bool {
@@ -310,6 +321,16 @@ impl Hole {
             return Err(HoleError::RoundAtPoints);
         }
         Ok(round)
+    }
+
+    /// The edge the first flat of a pocket lines up with, `None` for a round hole.
+    #[must_use]
+    pub fn lined_up(&self) -> Option<&TopoRef> {
+        let along = self.along.as_deref()?;
+        along
+            .edge
+            .as_ref()
+            .filter(|_| self.is_pocket() && self.drill.is_some())
     }
 
     /// The plane a hole placed by clicks sits on.
@@ -371,6 +392,17 @@ fn face_plane(face: &TopoRef) -> Option<(Point3<f64>, Vector3<f64>)> {
         )),
         _ => None,
     }
+}
+
+/// The direction a pocket lines up with.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Along {
+    /// In the plane of the hole, as it was placed.
+    pub direction: Point2D,
+    /// The edge `direction` was read from. Each build reads it again, with the face on the left
+    /// seen from outside, and takes `direction` once the edge is gone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edge: Option<TopoRef>,
 }
 
 /// The points of a sketch a hole drills at.
@@ -527,7 +559,7 @@ pub enum HoleChange {
     SetSize(Option<HoleSize>),
     SetThread(Option<Thread>),
     SetConcentric(Option<Box<TopoRef>>),
-    SetAlong(Option<Box<Point2D>>),
+    SetAlong(Option<Box<Along>>),
 }
 
 impl crate::operation::Operation for Hole {
