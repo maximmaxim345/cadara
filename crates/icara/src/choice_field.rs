@@ -32,7 +32,7 @@ pub struct ChoiceField<'a, Message> {
     label: &'a str,
     choices: Vec<Choice<Message>>,
     tabs: Vec<ChoiceTab<Message>>,
-    chosen: usize,
+    chosen: Option<usize>,
     shown: Option<String>,
     marked: Option<usize>,
     open: bool,
@@ -41,13 +41,13 @@ pub struct ChoiceField<'a, Message> {
     list: iced::widget::Id,
 }
 
-/// A field showing the entry `chosen` of `choices`, listing them in the scrollable `list` while
+/// A field showing the entry `chosen` of `choices`, none for one they don't hold, listing them in the scrollable `list` while
 /// `open`. The chip and a press outside the open list send `on_toggle`.
 #[must_use]
 pub const fn choice_field<Message>(
     label: &str,
     choices: Vec<Choice<Message>>,
-    chosen: usize,
+    chosen: Option<usize>,
     open: bool,
     on_toggle: Message,
     list: iced::widget::Id,
@@ -120,7 +120,7 @@ impl<'a, Message: Clone + 'a> From<ChoiceField<'a, Message>> for Element<'a, Mes
             list,
         } = field;
         let shown = shown
-            .or_else(|| choices.get(chosen).map(|choice| choice.label.clone()))
+            .or_else(|| Some(choices.get(chosen?)?.label.clone()))
             .unwrap_or_default();
         let chip = button(
             row![
@@ -150,7 +150,7 @@ impl<'a, Message: Clone + 'a> From<ChoiceField<'a, Message>> for Element<'a, Mes
             .width(crate::selection_field::CHIP_WIDTH);
         let chip = crate::drop_below(
             chip,
-            open.then(|| rows(choices, tabs, marked.unwrap_or(chosen), list)),
+            open.then(|| rows(choices, tabs, marked.or(chosen), list)),
         );
         let line = row![text(label).size(TEXT_SMALL).width(Length::Fill), chip]
             .spacing(4)
@@ -168,7 +168,7 @@ impl<'a, Message: Clone + 'a> From<ChoiceField<'a, Message>> for Element<'a, Mes
 fn rows<'a, Message: Clone + 'a>(
     choices: Vec<Choice<Message>>,
     tabs: Vec<ChoiceTab<Message>>,
-    marked: usize,
+    marked: Option<usize>,
     list: iced::widget::Id,
 ) -> Element<'a, Message> {
     let height = crate::density::height(crate::menu::ROW_HEIGHT);
@@ -187,7 +187,7 @@ fn rows<'a, Message: Clone + 'a>(
             button::Style {
                 background: style
                     .background
-                    .or_else(|| (i == marked).then_some(Background::Color(HOVER_FILL))),
+                    .or_else(|| (Some(i) == marked).then_some(Background::Color(HOVER_FILL))),
                 ..style
             }
         })

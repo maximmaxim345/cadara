@@ -19,8 +19,9 @@ const LIST: iced::widget::Id = iced::widget::Id::new("hole-sizes");
 pub struct SizeList {
     /// The group whose sizes it lists.
     standard: HoleStandard,
-    /// The entry Enter picks, Custom first.
-    marked: usize,
+    /// The entry Enter picks, Custom first, `None` in a group without the size of the hole until
+    /// one is marked.
+    marked: Option<usize>,
     /// The digits typed to find a size.
     typed: String,
 }
@@ -50,7 +51,7 @@ impl SizeList {
                 .iter()
                 .position(|name| name.trim_start_matches('M').starts_with(&typed));
             if let Some(i) = found {
-                self.marked = i + 1;
+                self.marked = Some(i + 1);
                 self.typed = typed;
                 return;
             }
@@ -116,7 +117,7 @@ impl PartWorkspace {
                 })
                 .collect(),
         )
-        .marked(self.size_list.as_ref().map(|list| list.marked))
+        .marked(self.size_list.as_ref().and_then(|list| list.marked))
         .hint(size_hint(hole));
         let segment = |label, value| {
             icara::segment_button(
@@ -190,17 +191,21 @@ impl PartWorkspace {
         let list = self.size_list.as_mut()?;
         match message {
             Message::Confirm => {
-                let size = list.size(list.marked);
+                let Some(marked) = list.marked else {
+                    return Some(iced::Task::none());
+                };
+                let size = list.size(marked);
                 self.update_params(cx, &DraftMessage::SetHoleSize(size));
                 return Some(iced::Task::none());
             }
             Message::Number(NumberMessage::TypeKey(text)) => list.find(text),
             Message::Step(StepMessage::TreeKey(TreeKey::Up)) => {
-                list.marked = list.marked.saturating_sub(1);
+                list.marked = Some(list.marked.unwrap_or(0).saturating_sub(1));
                 list.typed.clear();
             }
             Message::Step(StepMessage::TreeKey(TreeKey::Down)) => {
-                list.marked = (list.marked + 1).min(list.standard.designations().len());
+                let sizes = list.standard.designations().len();
+                list.marked = Some(list.marked.map_or(0, |marked| (marked + 1).min(sizes)));
                 list.typed.clear();
             }
             Message::Number(NumberMessage::TabKey) => {
@@ -237,7 +242,10 @@ impl PartWorkspace {
         let Some(list) = &self.size_list else {
             return iced::Task::none();
         };
-        let y = icara::choice_offset(list.marked, list.standard.designations().len() + 1);
+        let y = icara::choice_offset(
+            list.marked.unwrap_or(0),
+            list.standard.designations().len() + 1,
+        );
         iced::widget::operation::scroll_to(
             LIST,
             iced::widget::scrollable::AbsoluteOffset { x: 0.0, y },
@@ -277,15 +285,14 @@ const fn size_groups(hole: &Hole) -> &'static [HoleStandard] {
     }
 }
 
-/// The entry `hole` has in the list of `standard`, Custom first.
-fn chosen_size(hole: &Hole, standard: HoleStandard) -> usize {
-    listed_size(hole)
-        .filter(|size| size.standard == standard)
-        .and_then(|size| {
-            let names = standard.designations();
-            names.iter().position(|name| *name == size.designation)
-        })
-        .map_or(0, |i| i + 1)
+/// The entry `hole` has in the list of `standard`, Custom first, `None` for a size of another one.
+fn chosen_size(hole: &Hole, standard: HoleStandard) -> Option<usize> {
+    let Some(size) = listed_size(hole) else {
+        return Some(0);
+    };
+    let names = standard.designations();
+    let entry = names.iter().position(|name| *name == size.designation)?;
+    (size.standard == standard).then_some(entry + 1)
 }
 
 /// The tab of `standard` over the list.

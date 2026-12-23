@@ -398,3 +398,19 @@ fn a_typed_depth_comes_back_after_inserts_and_nuts_were_looked_at() {
         r#"Diameter="5.5" Depth="18" Tip angle="118""#
     );
 }
+
+#[test]
+fn enter_in_a_group_without_the_size_of_the_hole_changes_nothing() {
+    let mut part = plate_with_hole_dialog();
+    part.click_world([10.0, 10.0, 20.0]);
+    part.msg("hsize:m4x8.1");
+    let filled = numbers(&part);
+    part.msg("hsize:list");
+    part.ui_key("Tab");
+    part.ui_key("Enter");
+    assert_eq!(size(&part), "M4 x 8.1 Normal");
+    assert_eq!(numbers(&part), filled);
+    part.ui_key("4");
+    part.ui_key("Enter");
+    assert_eq!(size(&part), "4 mm Normal", "the list stayed open");
+}
