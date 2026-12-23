@@ -918,7 +918,10 @@ dependents read the node's last output. Without a spawner (the web) it
 runs where the graph computes. `Spawn` stays apart from
 `model_cache::Background`: the graph wakes its host once per piece of work,
 a build may land several models and readies each one. The scene graph of
-the viewport is the main user. A node type may be generic.
+the viewport is the main user. A node type may be generic. A node marked
+with `?` returns a `Result`: its error fails every compute that needs the
+node (`ComputeError::NodeFailed`), and the cache keeps the failure like an
+output, until the node or an input changes.
 
 ### 3.7 Viewport (`crates/viewport`) and the modeling view (`crates/modeling-workspace`)
 
@@ -943,7 +946,8 @@ no state of its own, and counts in `pending`. The two chains share the
 front chain's camera, so the host's output must already be in the front
 chain's coordinates. The program
 `unwrap`s the pipeline result on every event and frame
-(`ViewportProgram::update`, `ShaderPrimitive::primitive`).
+(`ViewportProgram::update`, `ShaderPrimitive::primitive`), so a node of a
+scene graph that can fail needs a way to show that first. None can today.
 
 **`modeling-workspace`** is the one viewport plugin, used by both Part and
 Assembly tabs (`src/viewport.rs`, `ModelingViewportPlugin`). Its scene graph
