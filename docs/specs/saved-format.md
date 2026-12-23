@@ -1292,7 +1292,12 @@ migrates with the same steps, and a body `version` of their own, 1:
   its parent and the app restarts, the child is read back, waits on, and
   joins the log when the parent arrives. Reading it back goes through the
   checks of receiving, so an entry the log holds by now is dropped and
-  one whose history it holds joins it.
+  one whose history it holds joins it once it is replayed
+  (`history-semantics.md` section 3).
+- An entry that crashes its replay stays in the file and is tried once
+  more each time the project opens. On the web such a crash ends the page,
+  so there the file leaves out the entries that only wait for their
+  replay, and a peer sends them again.
 - `viewer.state` holds what this copy may write (`Edit` or `View`) and
   the user state kept beside the log, by branch, `null` for that of
   project wide data. It exists while the copy is a viewer's or keeps such
@@ -1329,7 +1334,8 @@ bounded, in memory and in the file:
   fits. An exchange sends entries in key order, so what is dropped is what
   is needed last, and a dropped entry is not held: a peer sends it again.
   Nothing is refused for its size, and an entry whose history is in the
-  log never waits, so the bound can delay an entry and never lose it.
+  log waits at most for its replay (`history-semantics.md` section 3), so
+  the bound can delay an entry and never lose it.
 - The newest 10000 refused keys are kept. An older one is judged again
   should it arrive again.
 

@@ -116,8 +116,9 @@ of the last connection has to be remembered.
 An entry that names a refused one in what its writer had seen still
 travels, and waits aside (`history-semantics.md` section 3). Once two peers
 have nothing left to send, each can list what waits aside and why: it
-builds on a refused entry, on one no peer sent, or it holds data of a
-module this build does not have.
+builds on a refused entry, on one no peer sent, the replay crashed on it or
+on one it builds on, or it holds data of a module this build does not have.
+Entries that only wait for their replay are not listed.
 
 ## 4. Files
 

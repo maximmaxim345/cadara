@@ -205,6 +205,15 @@ Read at ff8cdea23.
   is exposed, and so on until nothing more can be. The whole entry is
   kept while it waits, over a restart too (`saved-format.md` section
   14.16), and only as long as it is there does the peer count it as held.
+- The app may leave an entry waiting aside although its history is there,
+  until a copy of the project replayed the log with it off the drawing
+  thread. Such an entry is not exposed yet, so what the user writes
+  meanwhile does not name it and is concurrent with it.
+- An entry that crashes that replay stays aside with everything that
+  builds on it until the project opens again, which tries it once more.
+  The app says `A change by another person in Bike could not be read. It
+  and what builds on it are left out.` and shows the rest. On the web the
+  crash ends the page.
 - An entry holding data of a module this build does not know waits too,
   since no view could show it. A live session never sends one, as both
   sides check their versions first.

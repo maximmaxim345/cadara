@@ -407,6 +407,13 @@ The complete list found, since it is the part most likely to matter:
   solves inside `apply` included. Its cost grows with the project's
   history, not its size, and with how far below the tip the undone entry
   lies.
+- Taking in what others wrote once a thread replayed it
+  (`Project::take_caught_up`): the entries move into the log and the view
+  is swapped. The first arrival also copies the project (`Follower::new`).
+  The replay itself runs here too on the web, which has no threads, and
+  natively once the user's edits threw every replay away for a second
+  (`PATIENCE`), where none can come in between. Then it rests for nine times
+  its length (`REST`, `crates/cadara/src/arrivals.rs`).
 - Autosave serializing and rewriting the whole log (`write_changes`).
 - Natively, waiting for a build just started before the model built last
   stands in: up to 16 ms (`WAIT`), or up to 100 ms for the first build of a
@@ -433,7 +440,8 @@ The complete list found, since it is the part most likely to matter:
   and decoding the meshes the worker sends.
 
 What does not run there: walks (natively on build threads, on the web in
-the worker) and, natively, meshing of built models.
+the worker) and, natively, meshing of built models and replaying what
+others wrote.
 
 ## 3. The areas
 
@@ -493,6 +501,21 @@ the file format.
   key, holds an entry aside until the entries it names are in the log,
   and reports what a loaded file breaks (`load_reports`). An entry's clock
   has to be one above what it names, so none can use up the clocks.
+- `follower.rs` replays what arrived away from the project the user works
+  in. A project that defers its arrivals (`Project::defer_arrivals`, off by
+  default) leaves them all aside, except those a log it joins holds
+  (`merge_remote`). A `Follower` is a copy of the project that
+  another thread may hold: `news` hands it what the project has and it lacks,
+  `catch_up` replays that, and `Project::take_caught_up` moves the entries
+  into the log together with the replay, the snapshots and the parts of the
+  view made there. It takes nothing (`NotCaughtUp::Changed`) when the log,
+  the branch or the user changed meanwhile, and the next `catch_up` holds
+  both. An entry is in the log and in the view or in neither, so what the
+  user writes names only what they saw. Losing a follower loses nothing,
+  since the entries still wait aside, where they are also saved. A replay
+  that panics is taken back, the entry it panicked on is found by halving
+  and the rest is replayed without it. The project then keeps that entry
+  aside as `unreadable` and tries it again only once it opens anew.
 - `private.rs` says what a project may write now (`Access`,
   `write_refusal`) and keeps the user state of a viewer beside the log,
   applied to the latest view and written as one entry once the
@@ -1269,6 +1292,22 @@ through the parts (`overlay_layer/ghosts.rs`).
   again. `ensure_open` opens a project on the branch its user last had
   open (`Project::open_branch_of_user`).
   A tab that edits a part in place goes back to its Assembly (`Tab::home`).
+- **What others write.** `src/arrivals.rs` keeps an `Arrivals` with a
+  `project::Follower` for each open project that defers its arrivals.
+  `ensure_open` turns that on for every project before it reads what waited
+  beside the log, so no entry of a peer is replayed on the UI thread while a
+  project opens, where a crash would come back at each start. Every
+  refresh takes in the replay that landed (`App::take_arrivals`), after the
+  workspace on screen caught up, so input made on the state shown is
+  written on that state, and starts the next one on a thread of its own when
+  something waits. One replay of a project runs at a time and two start at
+  least 100 ms apart (`PACE`), so all that arrives in between shows as one
+  update, and the view keeps what it shows until then. An edit of the user
+  during a replay makes it start again with both, after a second of that on
+  the UI thread. What no replay gets past is left out with a notice, and a
+  replay that fails as a whole is tried again only when something new
+  arrived. Only tests and the `session` bench hand the app entries today,
+  and the entries saved beside a log.
 - **Tabs not shown.** Only the tab on screen gets `update` and `refresh`
   (`App::with_workspace`, `crates/cadara/src/workspaces.rs`) and draws its
   viewport (`document_page.rs`). Every other tab keeps its workspace state
@@ -1386,7 +1425,8 @@ through the parts (`overlay_layer/ghosts.rs`).
 - **Beside the log.** `crates/storage/src/beside.rs` keeps
   `waiting.entries` and `viewer.state` in the project folder. Autosave
   writes them after the log and only once the log holds every entry of the
-  project, `ensure_open` reads them before the drafts. A file that no
+  project, `ensure_open` reads them before the drafts, and what waited joins
+  the log once it is replayed. A file that no
   longer reads is dropped with a line in the log. Spec:
   `docs/specs/saved-format.md` section 14.16.
 - **Import and export.** `project_io.rs` (projects and `.cadara` archives),
@@ -1622,6 +1662,9 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
 - **Replay cache** (`Project::replay`, `crates/project/src/replay.rs`): one
   replay of the whole log per project, extended in place, rebuilt by
   `Replay::full` (section 2).
+- **Followers** (`Follower`, `crates/project/src/follower.rs`), at most one
+  per open project others write into: a second copy of its log and a replay
+  of its own, kept until nothing arrived for 10 seconds (`KEEP`).
 - **Replay snapshots** (`Project::snapshots`,
   `crates/project/src/snapshots.rs`), in memory only: the state replays
   reached at points of the log, per branch and viewer, for at most `LINES`
