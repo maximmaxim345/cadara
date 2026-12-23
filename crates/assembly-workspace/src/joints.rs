@@ -213,24 +213,23 @@ impl AssemblyWorkspace {
                 }
             }
         } else {
-            // A click on the field's own marker picks its snap again, so a snap saved before
-            // `Snap::oriented` reads the face normal from then on. Other markers unpick nothing.
-            let picked_again = field.snap(&joint).filter(|stored| {
-                clicked.is_none()
-                    && !stored.oriented
-                    && model
-                        .as_deref()
-                        .and_then(|m| SnapPick::of(stored, m))
-                        .is_some_and(|own| !state.view.picked_snaps.contains(&own))
+            // A click on the field's own marker picks its snap again, which settles a repaired
+            // snap and gives one saved by an older build what it lacks. Others unpick nothing.
+            let picked_again = field.snap(&joint).and_then(|stored| {
+                let model = model.as_deref().filter(|_| clicked.is_none())?;
+                let own = SnapPick::of(stored, model)?;
+                let fresh = Snap {
+                    oriented: true,
+                    ..stored.picked_in(model)
+                };
+                let unpicked = !state.view.picked_snaps.contains(&own);
+                (unpicked && fresh != *stored).then_some(fresh)
             });
-            let Some(stored) = picked_again else {
+            let Some(fresh) = picked_again else {
                 self.activate_field(&cx.read(), field);
                 return;
             };
-            let change = field.change(Some(Snap {
-                oriented: true,
-                ..stored.clone()
-            }));
+            let change = field.change(Some(fresh));
             vec![edit_joint(&joint, change)]
         };
         self.edit_draft(cx, None, edits);
@@ -261,20 +260,24 @@ impl AssemblyWorkspace {
         let Some(snap) = field.snap(&joint).cloned() else {
             return;
         };
-        let (Some(edge), Some(model)) = (snap_edge(&snap), Self::shown_model(&cx.read())) else {
+        let Some(model) = Self::shown_model(&cx.read()) else {
             return;
         };
-        let current = snap.on.as_ref().map(|on| on.name.clone());
+        let snap = snap.settled(&model);
+        let (Some(edge), current) = (snap_edge(&snap), snap.on.as_ref().map(|on| &on.name)) else {
+            return;
+        };
         let Some(other) = faces_along(&model, snap.instance, edge)
             .into_iter()
-            .find(|face| Some(&face.name) != current.as_ref())
+            .find(|face| Some(&face.name) != current)
         else {
             return;
         };
         let snap = Snap {
             on: Some(other),
             ..snap
-        };
+        }
+        .picked_in(&model);
         self.edit_draft(cx, None, vec![edit_joint(&joint, field.change(Some(snap)))]);
         if let Some(active) = self.field {
             self.activate_field(&cx.read(), active);
@@ -378,11 +381,10 @@ impl AssemblyWorkspace {
         joint: &Joint,
         field: SnapField,
     ) -> Option<String> {
-        let snap = field.snap(joint)?;
-        snap_edge(snap)?;
-        let on = snap.on.as_ref()?;
         let model = Self::shown_model(cx)?;
-        let index = faces_along(&model, snap.instance, snap_edge(snap)?)
+        let snap = field.snap(joint)?.settled(&model);
+        let on = snap.on.as_ref()?;
+        let index = faces_along(&model, snap.instance, snap_edge(&snap)?)
             .iter()
             .position(|face| face.name == on.name)?;
         let source = &model

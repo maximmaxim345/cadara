@@ -1450,7 +1450,7 @@ impl SnapPick {
         let (Some(instance), at, on) = self.geometry(built)? else {
             return None;
         };
-        Some(Snap::new(instance, at, on))
+        Some(Snap::new(instance, at, on).picked_in(built))
     }
 
     /// The picked snap's frame in `built`, `None` when its part or geometry is gone.
@@ -1478,6 +1478,7 @@ impl SnapPick {
     /// The pick showing a stored snap, `None` when `built` lacks its instance or geometry.
     #[must_use]
     pub fn of(snap: &Snap, built: &BuiltModel) -> Option<Self> {
+        let snap = &snap.settled(built);
         let (kind, reference) = match &snap.at {
             SnapGeometry::FaceCenter(r) => (SnapKind::FaceCenter, r),
             SnapGeometry::CircleCenter(r) => (SnapKind::CircleCenter, r),
