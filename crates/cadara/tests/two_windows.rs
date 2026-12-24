@@ -334,3 +334,38 @@ fn a_viewers_copy_of_a_log_it_can_not_join_is_still_a_viewers_and_still_waits() 
     let waiting: Vec<_> = again.waiting().map(project::LogEntry::key).collect();
     assert_eq!(waiting, [fourth.key()], "it waits for {:?}", third.key());
 }
+
+#[test]
+fn a_tab_closed_since_another_window_deleted_its_document_says_which_one() {
+    let mut first = ShellHarness::new();
+    first.resize(1280.0, 800.0);
+    first.msg("newproject:Personal");
+    first.msg("newdoc");
+    rename_document(&mut first, "Bracket");
+    first.msg("tab:0");
+    first.msg("newdoc");
+    rename_document(&mut first, "Plate");
+    first.msg("save");
+
+    let mut second = first.another_window();
+    second.resize(1280.0, 800.0);
+    second.msg("openproject:0");
+    second.msg("opendoc:0");
+    let bracket = second.tab_data();
+    second.msg("tab:0");
+    second.msg("opendoc:1");
+
+    first.msg("tab:0");
+    first.msg("deldoc:0");
+    first.msg("confirmdel");
+    first.msg("save");
+    rename_document(&mut second, "Plate_2");
+    second.msg("save");
+
+    second.msg("tab:1");
+    assert_ne!(second.tab_data(), bracket, "the tab closed");
+    assert_eq!(
+        second.file_banner(),
+        Some("Bracket was deleted in another window.")
+    );
+}

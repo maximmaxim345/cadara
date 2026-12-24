@@ -864,7 +864,8 @@ write checks that it replaces what its window read.
   says, in the calm style of section 3: "This project was also saved from
   another window. Its changes and yours are both kept." Every join shows
   it, also after the banner of an earlier one was closed. Tabs of documents
-  the other window deleted close, as for any document that goes away. Undo
+  the other window deleted close, as for any document that goes away, and
+  the banner says so instead: "Bracket was deleted in another window." Undo
   starts over in the window that joined: a join ends its session
   (`history-semantics.md`), so edits from before it are no longer undone
   there. When the joined log was saved at an older version, the write
