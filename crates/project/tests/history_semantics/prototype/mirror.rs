@@ -156,7 +156,7 @@ macro_rules! fields_module {
                 })
             }
 
-            fn field_value(data: &Fields, target: &Json) -> Option<Json> {
+            fn field_value(data: &Fields, target: &Json, _written: &Json) -> Option<Json> {
                 let value = data.fields.get(target.as_str()?)?;
                 Some(serde_json::to_value(value).expect("serializes"))
             }
@@ -753,6 +753,8 @@ fn report_kind(text: &str) -> Option<&'static str> {
         Some("missing source")
     } else if text.contains("is incomplete") {
         Some("incomplete copy")
+    } else if text.contains("its name was taken") {
+        Some("name taken")
     } else {
         None
     }
@@ -856,6 +858,11 @@ pub fn shown_by_real(view: &ProjectView) -> Shown {
             ViewReport::MissingSource { entry, .. } => (unkey(entry), "missing source"),
             ViewReport::IncompleteCopy { entry, .. } => (unkey(entry), "incomplete copy"),
             ViewReport::UnknownKind { entry, .. } => (unkey(entry), "unknown kind"),
+            ViewReport::FolderDeleted { entry, .. } => (unkey(entry), "folder deleted"),
+            ViewReport::FolderGone { entry, .. } => (unkey(entry), "folder gone"),
+            ViewReport::NameTaken { entry, .. } => (unkey(entry), "name taken"),
+            ViewReport::FolderIntoItself { entry, .. } => (unkey(entry), "folder into itself"),
+            ViewReport::NameNumbered { entry, .. } => (unkey(entry), "name numbered"),
         })
         .collect();
     Shown {

@@ -237,11 +237,14 @@ on a step with 300 holes take 2 to 10 ms after a rebuild.
 - With nothing picked the tool waits: the bar says `Click a face or an edge`
   and offers `Whole document`. `Done`, Esc or a second press on the tool
   ends the wait, and so does starting a step, a sketch, Section or Measure,
-  and in an Assembly Insert, Joint, Move and Interference. With several
+  and in an Assembly Insert, Joint, Move, Pattern and Interference. With several
   faces or edges picked it takes the one picked last.
 - While it waits in an Assembly, a click takes the face or edge at once, not
   the part first, and drags no part. A press on a row of the Parts panel
   takes that part as a whole.
+- A copy that a Pattern of placed parts makes takes no comment, by its row,
+  its face or its edge. A notice says to comment on the part it copies, and
+  the wait goes on.
 - `Post` or Ctrl+Enter (Cmd+Enter on a Mac) posts, Enter starts a new line.
   The card of a new comment closes, the one of an answer stays open and
   scrolls to it.

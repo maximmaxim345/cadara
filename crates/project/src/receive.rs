@@ -76,6 +76,8 @@ pub enum LoadReport {
     UnknownKind(LogKey, String),
     /// A second start of a session, which declares nothing.
     SecondStart(LogKey),
+    /// The file held more than one entry of this key, of which the load keeps the last.
+    Repeated(LogKey),
 }
 
 /// What makes an entry invalid in the stored form (`saved-format.md` section 14.11).
@@ -92,6 +94,7 @@ pub enum Invalid {
     NotTheFixedId,
     ChoiceWithoutField,
     CopyNamesDataTwice,
+    DocumentWithoutName,
 }
 
 fn sorted_once(keys: &[LogKey]) -> bool {
@@ -191,6 +194,9 @@ fn invalid_change(change: &Change, versioned: bool) -> Option<Invalid> {
         return Some(Invalid::NewFieldWithoutSeen);
     }
     match change {
+        Change::RenameDocument { new_name, .. } if new_name.is_empty() => {
+            Some(Invalid::DocumentWithoutName)
+        }
         Change::CreateData { id, .. } if *id == FORKS_SCOPE => Some(Invalid::ForksScopeAsData),
         Change::EnsureData {
             id,

@@ -18,6 +18,9 @@ use workspace_kit::documents::instance_name;
 /// Why no pick can go to a comment while the Interference panel shows parts.
 const INTERFERENCE_TIP: &str = "Close Interference first";
 
+/// Why a comment takes no copy a pattern placed.
+const COPY_NOTICE: &str = "A copy takes no comment. Comment on the part it copies.";
+
 /// The pins on the placed parts and what they were last looked up in.
 #[derive(Debug, Default)]
 pub struct PlacedPins {
@@ -129,9 +132,19 @@ impl AssemblyWorkspace {
         if let Some(pin) = pin {
             return self.comments.start(cx, pin).map(Message::Comment);
         }
+        if self.selected_copy(&read).is_some() || self.picked_copy(&read) {
+            cx.request(workspace::Request::Notice(COPY_NOTICE.into()));
+        }
         self.comments.wait_for_pick(Waiting::New);
         self.clear_for_comment(cx);
         iced::Task::none()
+    }
+
+    /// Whether the face or edge picked last lies on a copy a pattern placed.
+    fn picked_copy(&self, cx: &ViewCx<'_>) -> bool {
+        workspace_kit::comments::picked_item(cx.viewport)
+            .zip(self.built(cx))
+            .is_some_and(|((on, _), built)| annotations::on_pattern_copy(&built.model, &on))
     }
 
     /// The pin for the face or edge picked last, in the frame of its part.
@@ -155,6 +168,11 @@ impl AssemblyWorkspace {
         cx: &mut Cx<'_>,
         part: Uuid,
     ) -> Option<iced::Task<Message>> {
+        if Self::assembly(&cx.read()).instance(part).is_none() {
+            self.comments.waiting()?;
+            cx.request(workspace::Request::Notice(COPY_NOTICE.into()));
+            return Some(iced::Task::none());
+        }
         let pin = Pin {
             data: cx.data,
             on: Target::Placement(part),
@@ -200,6 +218,9 @@ impl AssemblyWorkspace {
                     .comments
                     .picked(cx, pin)
                     .map_or_else(iced::Task::none, |task| task.map(Message::Comment));
+            } else if self.picked_copy(&cx.read()) {
+                cx.request(workspace::Request::Notice(COPY_NOTICE.into()));
+                self.clear_for_comment(cx);
             }
         }
         self.comments.sync(cx);

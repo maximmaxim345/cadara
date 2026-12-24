@@ -14,6 +14,8 @@ pub const BRANCH_LIST: &str = "branch list";
 pub const RENDER_SETUP: &str = "render setup";
 /// The purpose of a document's comments.
 pub const ANNOTATIONS: &str = "annotations";
+/// The purpose of what the project says about itself.
+pub const PROJECT_INFO: &str = "project info";
 
 /// The Materials module, which holds the material library.
 pub const MATERIALS_MODULE: ModuleId =
@@ -27,6 +29,9 @@ pub const RENDER_SETUP_MODULE: ModuleId =
 /// The Annotations module, which holds a document's comments.
 pub const ANNOTATIONS_MODULE: ModuleId =
     ModuleId::from_uuid(Uuid::from_u128(0x4784_30b9_8af3_46ec_ae47_3ad0_dda8_56da));
+/// The Project info module, which holds what the project says about itself.
+pub const PROJECT_INFO_MODULE: ModuleId =
+    ModuleId::from_uuid(Uuid::from_u128(0xf532_d60a_0fd6_4fca_99ea_b336_a51b_1586));
 
 /// The id of the data serving `purpose` for `owner`, `None` for the project, under `root`.
 #[must_use]
@@ -46,6 +51,7 @@ pub fn known_purpose(purpose: &str) -> Option<(ModuleId, bool)> {
         BRANCH_LIST => Some((BRANCHES_MODULE, false)),
         RENDER_SETUP => Some((RENDER_SETUP_MODULE, true)),
         ANNOTATIONS => Some((ANNOTATIONS_MODULE, true)),
+        PROJECT_INFO => Some((PROJECT_INFO_MODULE, false)),
         _ => None,
     }
 }

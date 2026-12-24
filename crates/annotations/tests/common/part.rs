@@ -62,10 +62,12 @@ pub fn extrude(sketch: u128, depth: f64, mode: ExtrudeMode) -> ModelingOperation
         sketch_id: Uuid::from_u128(sketch),
         extent: ExtrudeExtent::Blind { depth },
         picked_mode: Some(mode),
+        owns_faces: false,
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     })
 }
 
@@ -76,6 +78,7 @@ pub fn add(part: &mut PersistentData, id: u128, operation: ModelingOperation) {
         name: format!("Step {id}"),
         operation,
         part_number: None,
+        folder: None,
     }));
 }
 
@@ -252,6 +255,8 @@ pub fn round(part: &mut PersistentData, step: u128, at: &[[f64; 3]]) {
     let fillet = Fillet {
         radius: 1.0,
         target,
+        more_sets: vec![],
+        end: None,
     };
     add(part, step, ModelingOperation::Fillet(fillet));
 }

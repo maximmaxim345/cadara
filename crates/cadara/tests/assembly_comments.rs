@@ -276,6 +276,45 @@ fn a_comment_in_a_turned_assembly_keeps_its_place_also_after_looks_right() {
     assert_eq!(found(&tab, 2), [120, -25, 40]);
 }
 
+#[test]
+fn a_copy_of_a_pattern_takes_no_comment_and_the_wait_goes_on() {
+    const NOTICE: &str = "A copy takes no comment. Comment on the part it copies.";
+    let (mut tab, _) = leg();
+    tab.create_tab(ASSEMBLY, "/Table");
+    insert(&mut tab, 0, 0);
+    tab.msg("part:0");
+    tab.msg("pattern");
+    tab.msg("value:count=2");
+    tab.msg("value:spacing=100");
+    tab.msg("accept");
+    tab.msg("fit");
+    assert_eq!(
+        tab.dump()
+            .iter()
+            .filter(|l| l.contains("dump copy:"))
+            .count(),
+        1
+    );
+    let refused = |tab: &mut WorkspaceHarness| {
+        assert_eq!(tab.take_notices(), [NOTICE]);
+        assert_has(&line(tab, "comments"), "waiting=Some(New)");
+        assert!(tab.view_state().view.selected.is_empty());
+    };
+    tab.msg("comment");
+    tab.msg("copy:0");
+    refused(&mut tab);
+    tab.click_world([105.0, 5.0, 40.0]);
+    refused(&mut tab);
+    tab.click_world([5.0, 5.0, 40.0]);
+    assert!(tab.take_notices().is_empty());
+    assert_has(&line(&tab, "comments"), "waiting=None");
+    tab.msg("escape");
+    tab.msg("escape");
+    tab.msg("copy:0");
+    tab.msg("comment");
+    refused(&mut tab);
+}
+
 /// The point the comment at `index` saves, to the millimeter.
 fn saved_point(tab: &WorkspaceHarness, index: usize) -> [i64; 3] {
     let view = tab.view();

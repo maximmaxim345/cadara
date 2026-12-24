@@ -21,7 +21,8 @@ pub use data::{
     KindState, KindView, NamedView, NoState, RenderSetup, RenderSetupChange, ViewContent, ViewField,
 };
 pub use kind::{
-    kind_view, recall_changes, section_copy_id, NotFinite, RecallError, UserArgs, ViewKind,
+    kind_view, recall_changes, section_copy_id, NotFinite, RecallError, Recalled, SessionArgs,
+    UserArgs, ViewKind,
 };
 pub use saved_view::SavedView;
 pub use writing::{

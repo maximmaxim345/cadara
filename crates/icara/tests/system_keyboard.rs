@@ -13,6 +13,7 @@ type Synced = Option<(String, Range<usize>)>;
 #[derive(Clone, Default)]
 struct FakeKeyboard {
     synced: Rc<RefCell<Synced>>,
+    edit: Rc<RefCell<Option<Edit>>>,
 }
 
 impl Keyboard for FakeKeyboard {
@@ -25,7 +26,7 @@ impl Keyboard for FakeKeyboard {
     fn hide(&self) {}
 
     fn take(&self) -> Option<Edit> {
-        None
+        self.edit.borrow_mut().take()
     }
 }
 
@@ -114,4 +115,64 @@ fn a_browser_keyboard_passes_on_what_the_app_does_with_a_key() {
     for key in ["a", "z", "ArrowLeft", "Backspace"] {
         assert!(!one_line(key) && !lines(key, true), "{key} reaches the app");
     }
+}
+
+#[test]
+fn the_system_keyboard_types_a_paragraph_separator_as_a_space_and_keeps_the_caret_behind_it() {
+    let keyboard = FakeKeyboard::default();
+    icara::system_keyboard::install(keyboard.clone());
+    icara::pointer::note_kind(icara::pointer::Kind::Touch);
+    let renderer = iced::futures::executor::block_on(iced::Renderer::new(
+        Font::DEFAULT,
+        Pixels(16.0),
+        Some("tiny-skia"),
+    ))
+    .expect("tiny-skia renders headless");
+    let id = iced::widget::Id::new("value");
+    let mut element: Element<'_, String> = icara::system_keyboard(
+        icara::inline_text(id.clone(), "", |text| text, String::new()),
+        "",
+    );
+    let mut tree = Tree::new(&element);
+    let node = element.as_widget_mut().layout(
+        &mut tree,
+        &renderer,
+        &layout::Limits::new(Size::ZERO, Size::new(200.0, 40.0)),
+    );
+    element.as_widget_mut().operate(
+        &mut tree,
+        Layout::new(&node),
+        &renderer,
+        &mut operation::focusable::focus(id),
+    );
+    let mut messages = Vec::new();
+    let mut redraw = || {
+        element.as_widget_mut().update(
+            &mut tree,
+            &Event::Window(window::Event::RedrawRequested(iced::time::Instant::now())),
+            Layout::new(&node),
+            mouse::Cursor::Unavailable,
+            &renderer,
+            &mut clipboard::Null,
+            &mut Shell::new(&mut messages),
+            &Rectangle::with_size(Size::new(200.0, 40.0)),
+        );
+    };
+    redraw();
+    let typed = "Bolt\u{2029}בורג";
+    let caret = "Bolt\u{2029}ב".len();
+    *keyboard.edit.borrow_mut() = Some(Edit::Text {
+        value: typed.to_owned(),
+        selection: caret..caret,
+        typed: true,
+    });
+    redraw();
+    redraw();
+    let caret = "Bolt ב".len();
+    assert_eq!(
+        *keyboard.synced.borrow(),
+        Some(("Bolt בורג".to_owned(), caret..caret)),
+        "the keyboard keeps the separator"
+    );
+    assert_eq!(messages, ["Bolt בורג"]);
 }
