@@ -1175,16 +1175,22 @@ fn tangent_at(
     let (at, out) = (sketch.point_position(own.0)?, met.1);
     let (forward, _) = sketch.arm_ends(spline, index)?;
     let reach = forward.distance(at);
+    let fixed = sketch.is_fixed_spline(spline);
     // An arm points toward the next point, so at the last one it leaves the curve.
     let sign = if index == 0 { 1.0 } else { -1.0 };
     let (handle, arm) = arm_changes(
         sketch,
         spline,
         index,
-        Point2D::new(
-            math::mul_add(out.0 * reach, sign, at.x),
-            math::mul_add(out.1 * reach, sign, at.y),
-        ),
+        // A fixed spline stays, so the other curve turns to it.
+        if fixed {
+            forward
+        } else {
+            Point2D::new(
+                math::mul_add(out.0 * reach, sign, at.x),
+                math::mul_add(out.1 * reach, sign, at.y),
+            )
+        },
         &mut next_id,
     )?;
     changes.extend(arm);

@@ -646,3 +646,42 @@ fn a_dimension_on_an_arm_of_a_fixed_spline_takes_no_other_length() {
     );
     assert!(set_dimension_value(&sketch, LENGTH, 4.0).is_ok());
 }
+
+#[test]
+fn a_line_turns_to_a_fixed_spline_it_is_made_tangent_to() {
+    let sketch = applied(
+        &fixed_wave(),
+        [
+            SketchChange::AddPoint {
+                id: id(6),
+                point: at(60.0, 5.0),
+            },
+            SketchChange::AddEntity {
+                id: id(0x11),
+                entity: SketchEntity::Line {
+                    start: id(5),
+                    end: id(6),
+                },
+            },
+        ],
+    );
+    let tangent = SketchConstraint::Tangent {
+        a: SPLINE,
+        b: id(0x11),
+        internal: false,
+    };
+    let added = add_constraints(&sketch, ConstraintKind::Tangent, vec![tangent], None, false);
+    let Ok(Adding::Constrains { changes, .. }) = added else {
+        panic!("the two take a Tangent, not {added:?}");
+    };
+    let changes = solve_edit(&sketch, None, changes, true).expect("nothing collapses");
+    let after = applied(&sketch, changes);
+    assert_grown(&sketch, &after, SPLINE, 1.0);
+    let place = |n| after.point_position(id(n)).expect("the point is there");
+    let (_, behind) = after
+        .arm_ends(SPLINE, 4)
+        .expect("the last point has an arm");
+    let (from, to) = (place(5), place(6));
+    let across = (to.x - from.x) * (from.y - behind.y) - (to.y - from.y) * (from.x - behind.x);
+    assert!(across.abs() < 1e-6, "the line runs on from the curve");
+}

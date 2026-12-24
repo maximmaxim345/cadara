@@ -84,7 +84,7 @@ Constraints:
   marked.
 - `Tangent` on a spline and a line, arc or other spline that share an end
   turns the spline's arm there into the direction of the other curve and
-  holds it. Two curves that share both ends take one Tangent per corner, the
+  holds it. A fixed spline stays and the other curve turns to it. Two curves that share both ends take one Tangent per corner, the
   second press holds the other. The glyph and the notices name it as Tangent
   with both curves.
 - `Tangent` with any curve that shares no end holds the two where they come
