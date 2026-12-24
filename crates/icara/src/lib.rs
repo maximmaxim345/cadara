@@ -9,9 +9,12 @@
 //! floating panels with rounded corners and thin dark outlines, serif
 //! panel headings, and grouped pill-shaped tool buttons.
 
+mod action_row;
 pub mod button;
 pub mod card;
 pub mod card_row;
+pub mod choice_field;
+pub mod color_picker;
 pub mod density;
 pub mod dialog;
 pub mod dimension_line;
@@ -23,19 +26,27 @@ pub mod field;
 pub mod finger_tap;
 mod first_input;
 pub mod floating;
+pub mod focus;
+pub mod fonts;
 pub mod gallery;
 pub mod grab;
+pub mod guide;
 mod held_height;
+mod help_tip;
 pub mod hit_area;
 pub mod icon;
 pub mod inline_text;
 pub mod keep_focus;
 pub mod menu;
 mod note_line;
+pub mod one_line;
 pub mod overflow;
 pub mod panel;
+pub mod paragraph_field;
+mod point_out;
 pub mod pointer;
 mod press_tip;
+mod resting;
 pub mod scroll_lock;
 pub mod search;
 mod select_on_focus;
@@ -43,17 +54,22 @@ pub mod selection_field;
 pub mod share_column;
 pub mod share_row;
 pub mod shield;
+mod show_field;
 pub mod side_scroll;
+pub mod slider;
 pub mod status;
 pub mod suggestion_bar;
 pub mod swipe;
 pub mod system_keyboard;
 pub mod tab;
 pub mod tab_to;
+mod tag_pill;
 pub mod tap_area;
+pub mod tap_outside;
 pub mod theme;
 pub mod tile_grid;
 pub mod timeline;
+mod tip_overlay;
 pub mod toolbar;
 pub mod tooltip;
 pub mod touch_hover;
@@ -62,18 +78,27 @@ pub mod tree_row;
 pub mod value_box;
 
 pub use button::{
-    alert_pill_button, button, colored_segment_button, glyph_button, icon_button, icon_pill_button,
-    joined_pill, joined_value, labeled_button, link_button, menu_button, pill_button,
-    quiet_pill_button, segment_button, Button, GlyphButton, ICON_PILL_WIDTH,
+    alert_pill_button, button, colored_segment_button, glyph_button, glyph_reach, icon_button,
+    icon_link_button, icon_pill_button, joined_pill, joined_value, labeled_button, link_button,
+    menu_button, passive_pill, pill_button, quiet_pill_button, segment_button, Button, GlyphButton,
+    ICON_PILL_WIDTH,
 };
-pub use card::{card, card_title, display_heading};
+pub use card::{card, card_title, cut_heading, display_heading};
 pub use card_row::card_row;
-pub use dialog::{Dialog, DialogChip, SheetHeight};
+pub use choice_field::{choice_field, choice_offset, Choice};
+pub use color_picker::{color_picker, Hsv};
+pub use dialog::{Dialog, DialogChip, SheetHeight, DIALOG_INPUTS, SHEET_INPUTS};
 pub use dimension_line::dimension_line;
 pub use drop_below::drop_below;
-pub use ellipsized::{ellipsized, ellipsized_middle, text_width};
-pub use explorer::{empty_state, empty_state_with, file_row, thumbnail, FileRow, Landing, RowLead};
-pub use field::{checkbox, checkbox_maybe, prompt_line, value_field};
+pub use ellipsized::{
+    cut_line, ellipsized, ellipsized_before, ellipsized_lines, ellipsized_middle, text_width,
+    TEXT_FONT,
+};
+pub use explorer::{
+    empty_state, empty_state_with, file_row, gutter_chevron, thumbnail, FileRow, Landing, RowKeys,
+    RowLead,
+};
+pub use field::{bare_checkbox, checkbox, checkbox_maybe, prompt_line, value_field};
 pub use finger_tap::finger_tap;
 pub use first_input::short_end;
 pub use floating::{
@@ -81,39 +106,51 @@ pub use floating::{
 };
 pub use gallery::{all_tools_button, find_tools, search_tools_button, tool_gallery, FoundTool};
 pub use grab::{grab, under_grabs};
+pub use guide::{guide_marks, guide_pieces, guide_text, GuideMark, GuidePiece};
 pub use held_height::held_height_top;
 pub use hit_area::{hit_area, touch_target};
-pub use icon::{eye_toggle, icon, icon_mark, icon_toggle, inline_icon, Icon};
+pub use icon::{
+    drawing, drawings, eye_toggle, filled_icon, icon, icon_mark, icon_toggle, inline_icon, Drawing,
+    Icon,
+};
 pub use inline_text::{commit_outside, inline_text, inline_text_hint, on_escape, press_outside};
 pub use keep_focus::keep_focus;
 pub use menu::{bounded_context_menu, context_menu, menu_item, menu_separator, MenuItem};
+pub use one_line::one_line;
 pub use overflow::{anchored, overflow};
 pub use panel::{
-    alert_caption, caption, collapsible_panel, dialog_footer, error_banner, folded_panel,
-    footed_panel, hairline, heading, lone_footer, notice_banner, panel,
+    action_footer, alert_caption, caption, collapsible_panel, controls_panel, dialog_footer,
+    error_banner, folded_panel, footed_panel, hairline, heading, lone_footer, notice_banner, panel,
 };
+pub use paragraph_field::{paragraph_field, Paragraph, ParagraphEdit};
+pub use point_out::{point_out, PointOut, Pointed, NO_CONTROL, USER_NAMES};
 pub use scroll_lock::scroll_lock;
 pub use search::{
-    breadcrumb, results_dropdown, results_list, search_field, SearchField, SearchResult,
+    breadcrumb, breadcrumb_room, results_dropdown, results_list, search_field, SearchField,
+    SearchResult,
 };
 pub use select_on_focus::select_on_focus;
 pub use selection_field::{selection_field, SelectionField};
 pub use share_column::share_column;
 pub use shield::{backdrop, inert, shield};
+pub use show_field::{show_field, show_field_operation};
+pub use slider::slider;
 pub use status::{status_block, StatusLevel, StatusLine};
 pub use suggestion_bar::{suggestion_bar, SuggestionBar, Tile};
 pub use swipe::{swipe, swipe_left};
-pub use system_keyboard::system_keyboard;
+pub use system_keyboard::{name_field, system_keyboard};
 pub use tab::{document_tab, tab, tab_strip, DocumentTab};
 pub use tab_to::tab_to;
+pub use tag_pill::{removable_tag, tag_labels, tag_pill, tag_row};
 pub use tap_area::{tap_area, TapArea};
+pub use tap_outside::tap_outside;
 pub use theme::theme;
-pub use timeline::{timeline, RailMark};
+pub use timeline::{show_row, timeline, DropLine, Gap, RailMark};
 pub use toolbar::{
-    captioned_group, scrolling_toolbar, tool_strip, toolbar_group, Dropdown, Fit, Tool, ToolGroup,
-    TOOL_STRIP_HEIGHT,
+    captioned_group, scrolling_toolbar, tool_strip, toolbar_group, Dropdown, Fit, SearchEntry,
+    Tool, ToolGroup, ToolHelp, TOOL_STRIP_HEIGHT,
 };
-pub use tooltip::{accent_icon_tip, icon_tip, side_tooltip, tip, tooltip};
+pub use tooltip::{accent_icon_tip, icon_tip, side_tooltip, tip, tooltip, TipOf};
 pub use touch_hover::touch_hover;
 pub(crate) use tree_row::{error_badge, info_badge, warning_badge};
 pub use tree_row::{tree_row, NameCell, RowIcon, RowState, TreeRow};

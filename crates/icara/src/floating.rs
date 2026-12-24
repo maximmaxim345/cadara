@@ -60,7 +60,7 @@ pub fn panel_button<'a, Message: Clone + 'a>(
     on_press: Message,
 ) -> Element<'a, Message> {
     let glyph = icon(Icon::Panels, 20.0, INK);
-    let button = match place {
+    let button: Button<'a, Message> = match place {
         PanelButton::Round => floating_button(glyph, shown, Some(on_press)),
         PanelButton::Inline | PanelButton::Floating => {
             let floating = place == PanelButton::Floating;
@@ -81,7 +81,7 @@ pub fn panel_button<'a, Message: Clone + 'a>(
         }
     };
     crate::tooltip(
-        crate::hit_area(button),
+        crate::hit_area(button.name("Panels")),
         if shown {
             "Hide the panels"
         } else {
@@ -91,8 +91,9 @@ pub fn panel_button<'a, Message: Clone + 'a>(
 }
 
 /// A floating pill naming `label`, cut short with an ellipsis past `max_label`
-/// wide, after `glyph`, with a chevron hinting at the list it opens.
+/// wide, after `glyph`, with a chevron hinting at the list it opens, `name` for the keyboard.
 pub fn floating_menu_button<'a, Message: Clone + 'a>(
+    name: &'a str,
     glyph: Icon,
     label: impl Into<String>,
     max_label: f32,
@@ -105,7 +106,9 @@ pub fn floating_menu_button<'a, Message: Clone + 'a>(
     ]
     .spacing(6)
     .align_y(iced::Alignment::Center);
-    floating_button(content, false, Some(on_press)).into()
+    floating_button(content, false, Some(on_press))
+        .name(name)
+        .into()
 }
 
 /// The dimmed view behind an open drawer or sheet.

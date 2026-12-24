@@ -17,8 +17,8 @@ views, `modeling-module` inserts and joints as they are today, drafts
 manipulator UX that stays.
 
 Editing a part in place with the rest of the assembly dimmed is in
-`edit-in-place.md`. Not in 0.1: flexible sub-assemblies,
-drawings, parameters in assemblies (see question 2), importing STEP
+`edit-in-place.md`, the data of a Drawing in `drawings.md`. Not in 0.1:
+flexible sub-assemblies, drawings, parameters in assemblies (see question 2), importing STEP
 assemblies as Assembly documents.
 
 ## Before this spec
@@ -101,8 +101,6 @@ pub struct PlannedDocument<'a, 'b> { pub id: DocumentId, pub primary: DataId, /*
 - New document asks Part or Assembly, Part first and the default (section 5).
 - Part documents have no Insert, no joints and no Ground. Several bodies in a
   part stay, as today.
-- `CLAUDE.md`: the principle "no separate part and assembly document types"
-  is replaced by the kinds in `refactor/document-kinds`, not before.
 
 ## 2. The assembly module
 
@@ -154,12 +152,11 @@ pub struct Snap { pub instance: Uuid, pub at: SnapGeometry, pub on: Option<TopoR
 ```
 
 - Joints reference (instance, stable name): `SnapGeometry` and `on` hold
-  `TopoRef`s in the source's names, as `PartRef::Insert` snaps do today.
-  `PartRef::Own` is gone, an assembly has no own body.
+  `TopoRef`s in the source's names. An assembly has no own body to snap on.
 - `Placement`, `SnapGeometry`, `Occurrence` and the frame of a snap on one
   part stay in `modeling-module`, since they describe part geometry
-  (`snap.rs` gets `frame_at(names, shape, at, on)` that `snap_frame` and the
-  assembly both call). `JointKind`, `Joint`, `Snap`, `JointConstraint` and
+  (`frame_at` in `snap.rs`, which the assembly and the viewport both call).
+  `JointKind`, `Joint`, `Snap`, `JointConstraint` and
   the solver live in `assembly-module`.
 - Instance and joint values are plain numbers in mm and degrees in 0.1
   (question 2). The number fields still accept units ("2 in").
@@ -263,7 +260,7 @@ pub struct BuiltAssembly {
   and thumbnails keep working on `model`. `Occurrence.id` holds the
   instance id.
 - Joints in list order (creation order, there is no timeline): the same
-  propagation and Levenberg-Marquardt solve as `walk/assembly.rs`, with
+  propagation and Levenberg-Marquardt solve as before this spec, with
   groups of instances and a group grounded when one of its instances is.
   A joint that can't hold fails with `JointError::Conflict` naming the
   joint holding its parts, the newer joint fails, as today. A joint with a
@@ -501,6 +498,8 @@ pub trait Workspace {
     fn escape(&mut self, cx: &mut Context<'_, Self::Shared>) -> bool;
     /// Closes an open row menu of the side panels, `false` when none was open.
     fn close_menu(&mut self) -> bool;
+    /// Whether a question that waits for an answer shows over the page, like the one before a delete.
+    fn asks(&self) -> bool { false }
     /// The side panels went off screen, so no row of them stays under the pointer.
     fn side_panels_hidden(&mut self) {}
     /// The tab comes to the front, newly opened or from the background.
@@ -509,6 +508,9 @@ pub trait Workspace {
     fn point_changed(&mut self, cx: &mut Context<'_, Self::Shared>) {}
     /// The tab goes to the background or closes: save the view.
     fn leave(&mut self, cx: &mut Context<'_, Self::Shared>);
+    /// Default: nothing. The tab closes for good, on screen or not: write what an open
+    /// dialog would lose and the recovery file does not keep.
+    fn close(&mut self, cx: &mut Context<'_, Self::Shared>);
     /// The data has an open draft the recovery file keeps, for the pencil mark.
     fn has_draft(view: &ProjectView, data: DataId) -> bool;
     /// The data's open draft for the recovery file, read without an open tab.
@@ -610,7 +612,7 @@ pub struct History<M> {
 }
 ```
 
-- As built in `refactor/workspace-boundary`: `ViewContext` and `Read` exist
+- As built: `ViewContext` and `Read` exist
   because iced draws through `view(&self)`, `Shared` holds what all tabs of
   a workspace share (panel collapse, last sizes, the preview guards for the
   Part workspace) so the shell keeps no workspace fields of its own, and the
@@ -632,6 +634,13 @@ pub struct History<M> {
 - Section and Measure are shared analysis tools that both workspaces offer,
   since both show a `BuiltModel` (`crates/workspace-kit/src/analysis.rs`,
   `section-measure.md`).
+- Named views are shared the same way (`crates/workspace-kit/src/views.rs`,
+  `named-views.md`): the views live in the document's render setup, and a
+  kind's core module says what of its user data a view keeps and how a
+  recall writes it back by implementing `render_setup::ViewKind`
+  (`crates/modeling-module/src/view_state.rs`,
+  `crates/assembly-module/src/view_state.rs`). A new kind gets views by
+  implementing it, with no change in `render-setup`.
 
 What stays in `cadara` (the shell): the window, the Projects page and its
 explorer, search and recents, tabs and the tab strip, the header frame and
@@ -824,6 +833,8 @@ Decided as recommended below.
    them into their own crates also needs the shared UI helpers (number
    fields, pick fields, dialog layout) out of `cadara` first, which fits
    better with the tool layer after 0.1, or phase 8 for build times.
+   Since then they are crates of their own, `crates/part-workspace` and
+   `crates/assembly-workspace`.
 2. Parameters in assemblies: today an insert placement or a joint offset can
    use the document's parameters. Recommendation: plain values with units in
    0.1, assembly parameters later (they need the parameter table outside the

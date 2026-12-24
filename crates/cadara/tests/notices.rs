@@ -67,3 +67,83 @@ fn a_tap_on_the_notice_above_the_drawer_reaches_the_row_under_it() {
         "the tap acts on the row as if no notice showed"
     );
 }
+
+/// The shell with a part in a window of `width` by `height` whose last export failed, and the
+/// banner's text.
+fn after_a_failed_export(width: f32, height: f32) -> (ShellHarness, String) {
+    let mut shell = ShellHarness::new();
+    shell.resize(width, height);
+    shell.msg("newproject:Personal");
+    shell.msg("newdoc");
+    // Export needs a body to open.
+    shell.workspace_msg("add:coil");
+    shell.workspace_msg("axis:z");
+    shell.workspace_msg("accept");
+    shell.settle();
+    let missing = shell.projects_dir().join("missing").join("part.stl");
+    shell.workspace_msg(&format!("export:stl:{}", missing.display()));
+    let banner = shell
+        .file_banner()
+        .expect("the failed export shows")
+        .to_owned();
+    (shell, banner)
+}
+
+/// Presses the close button right of the message `banner`.
+fn close_banner(shell: &mut ShellHarness, banner: &str) {
+    let message = shell.text_bounds(banner).expect("the banner shows");
+    let beside = iced::Point::new(message.x + message.width + 40.0, message.center_y());
+    shell.click_at(beside);
+}
+
+#[test]
+fn a_failure_shows_above_an_open_bottom_sheet_until_closed() {
+    let (mut shell, banner) = after_a_failed_export(390.0, 844.0);
+    for (open, title, close) in [
+        ("add:datum", "Datum", "cancel"),
+        ("export", "Export", "cancel"),
+    ] {
+        shell.workspace_msg(open);
+        let message = shell
+            .text_bounds(&banner)
+            .unwrap_or_else(|| panic!("the banner shows with {title} open"));
+        let sheet = shell.text_bounds(title).expect("the sheet is open");
+        assert!(
+            message.y > 0.0 && message.y + message.height < sheet.y,
+            "{message:?} above {title} at {sheet:?}"
+        );
+        shell.workspace_msg(close);
+    }
+
+    shell.workspace_msg("export");
+    close_banner(&mut shell, &banner);
+    assert_eq!(shell.file_banner(), None, "its close button takes a tap");
+}
+
+#[test]
+fn a_failure_shows_beside_an_open_side_sheet() {
+    let (mut shell, banner) = after_a_failed_export(844.0, 390.0);
+    shell.workspace_msg("add:datum");
+    let message = shell.text_bounds(&banner).expect("the banner shows");
+    assert!(
+        message.x > 320.0 && message.x + message.width < 800.0,
+        "{message:?} right of the sheet, with room for its close button"
+    );
+    close_banner(&mut shell, &banner);
+    assert_eq!(shell.file_banner(), None);
+}
+
+#[test]
+fn a_failure_and_a_notice_show_together_above_the_open_drawer() {
+    let (mut shell, banner) = after_a_failed_export(390.0, 844.0);
+    shell.msg("drawer");
+    let notice = "Extrude 1 uses Sketch 1, so it must stay after it.";
+    shell.show_notice(notice);
+    let texts = shell.texts();
+    let at = |text: &str| texts.iter().position(|t| t == text);
+    let drawer = at("Design");
+    assert!(
+        drawer.is_some() && at(notice) > drawer && at(&banner) > drawer,
+        "{texts:#?}"
+    );
+}
