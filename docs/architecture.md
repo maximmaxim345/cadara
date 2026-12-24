@@ -662,10 +662,11 @@ snapshot of the body after every step. `WalkState::apply` checks a step's inputs
 halts, dispatches to `walk/<kind>.rs`, then names what the operation left
 unnamed. Operations that add material go through `fuse_into_body`, which
 fuses only with the solids it touches, follows kernel history, then merges
-coplanar faces with `unify_same_domain` and remaps names through it. That
-merge shapes the names, so it belongs to the compatibility promise as much
-as the solver does. Failures are data: `WalkState::fail` pushes a
-`StepError`.
+coplanar faces with `unify_same_domain` and remaps names through it.
+`checked_boolean` judges every boolean of the walk, by the `Check` of a Coil
+or by `Sound`, and retries it with a fuzzy value. The merge shapes the
+names, so it belongs to the compatibility promise as much as the solver
+does. Failures are data: `WalkState::fail` pushes a `StepError`.
 
 **The walk cache.** `WalkCache` (`src/walk/cache.rs`) keeps one chain of
 `Link`s per part: for each step of the part's last walk, the resolved step,
@@ -1762,6 +1763,10 @@ publishing, copy before writing", not a lock:
 - The walk meshes a deep copy of the faces a Fillet or Chamfer made when
   the kernel's checks find its result invalid, and fails the step when one
   of them gets no triangles (`walk/edge_feature.rs`).
+- The walk also meshes deep copies of the new faces of every boolean but a
+  Coil's, to refuse a body the view can't draw whole (`Sound`,
+  `walk.rs`, with `Shape::draw_whole`). A large face is meshed coarsely, and
+  at 0.01 only when its coarse triangles don't cover it.
 - A face center (`snap::face_center`, which the snap anchors of
   `model-mesh`, joint snap frames and face axes read) copies the face's
   topology without its geometry, so the copy shares the surface and the

@@ -24,6 +24,7 @@
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
+#include <BRepCheck_Analyzer.hxx>
 #include <BRepClass_FaceClassifier.hxx>
 #include <ChFi3d.hxx>
 #include <GCPnts_TangentialDeflection.hxx>
@@ -36,6 +37,11 @@
 #include <Geom_Surface.hxx>
 #include <Geom_TrimmedCurve.hxx>
 #include <BRep_Builder.hxx>
+#include <BRep_CurveRepresentation.hxx>
+#include <BRep_PointRepresentation.hxx>
+#include <BRep_TEdge.hxx>
+#include <BRep_TFace.hxx>
+#include <BRep_TVertex.hxx>
 #include <BRep_Tool.hxx>
 #include <gp_Lin.hxx>
 #include <Poly_PolygonOnTriangulation.hxx>
@@ -48,6 +54,7 @@
 #include <StdFail_NotDone.hxx>
 #include <NCollection_Array1.hxx>
 #include <TopoDS_Iterator.hxx>
+#include <NCollection_DataMap.hxx>
 #include <NCollection_IndexedDataMap.hxx>
 #include <NCollection_List.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
@@ -57,6 +64,8 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace occara::shape {
 
@@ -1538,32 +1547,234 @@ Shape Loft::last_shape() const {
 
 // SameDomainUnion
 
+// Fills the copy of `sub`'s own data with what `EmptyCopied` leaves out: flags and triangulations.
+static void complete_copy(const TopoDS_Shape &sub, TopoDS_Shape &copy) {
+  copy.Checked(sub.Checked());
+  copy.Orientable(sub.Orientable());
+  copy.Closed(sub.Closed());
+  copy.Infinite(sub.Infinite());
+  copy.Convex(sub.Convex());
+  if (sub.ShapeType() == TopAbs_FACE) {
+    const auto from = occ::down_cast<BRep_TFace>(sub.TShape());
+    const auto to = occ::down_cast<BRep_TFace>(copy.TShape());
+    to->NaturalRestriction(from->NaturalRestriction());
+    to->Triangulations(from->Triangulations(), from->ActiveTriangulation());
+  } else if (sub.ShapeType() == TopAbs_EDGE) {
+    auto &curves = occ::down_cast<BRep_TEdge>(copy.TShape())->ChangeCurves();
+    curves.Clear();
+    for (const auto &curve : occ::down_cast<BRep_TEdge>(sub.TShape())->Curves()) {
+      curves.Append(curve->Copy());
+    }
+  } else if (sub.ShapeType() == TopAbs_VERTEX) {
+    occ::down_cast<BRep_TVertex>(copy.TShape())->ChangePoints() = occ::down_cast<BRep_TVertex>(sub.TShape())->Points();
+  }
+}
+
+TopoDS_Shape TopologyCopy::add(const TopoDS_Shape &shape) {
+  const TopoDS_Shape own = shape.Located(TopLoc_Location()).Oriented(TopAbs_FORWARD);
+  if (!copies.IsBound(own)) {
+    TopoDS_Shape copy = own.EmptyCopied();
+    for (TopoDS_Iterator it(own); it.More(); it.Next()) {
+      BRep_Builder().Add(copy, add(it.Value()));
+    }
+    complete_copy(own, copy);
+    copies.Bind(own, copy);
+  }
+  return copied(shape);
+}
+
+void TopologyCopy::undo(const TopologyCopy &other) {
+  for (const auto &[original, copy] : other.copies.Items()) {
+    copies.Bind(copy, original);
+  }
+}
+
+TopoDS_Shape TopologyCopy::copied(const TopoDS_Shape &sub) const {
+  const TopoDS_Shape *copy = copies.Seek(sub.Located(TopLoc_Location()).Oriented(TopAbs_FORWARD));
+  return copy ? copy->Located(sub.Location()).Oriented(sub.Orientation()) : TopoDS_Shape();
+}
+
+// Whether every solid has volume and passes the kernel's checks, which can crash on one without.
+static bool solids_are_valid(const TopoDS_Shape &shape) {
+  for (TopExp_Explorer ex(shape, TopAbs_SOLID); ex.More(); ex.Next()) {
+    GProp_GProps props;
+    BRepGProp::VolumeProperties(ex.Current(), props);
+    if (!(props.Mass() > 0.0) || !BRepCheck_Analyzer(ex.Current()).IsValid()) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Puts `made`, the copy `copies` holds of a face, on a surface of its own with the curves of `face`.
+// The edges only gain curves, so whatever else they bound stays as it was.
+static void give_own_surface(const TopoDS_Face &face, const TopologyCopy &copies) {
+  const TopoDS_Face forward = TopoDS::Face(face.Oriented(TopAbs_FORWARD));
+  const TopoDS_Face made = TopoDS::Face(copies.copied(forward));
+  const auto data = occ::down_cast<BRep_TFace>(made.TShape());
+  data->Surface(occ::down_cast<Geom_Surface>(data->Surface()->Copy()));
+  const BRep_Builder builder;
+  for (TopExp_Explorer ex(forward, TopAbs_EDGE); ex.More(); ex.Next()) {
+    const TopoDS_Edge from = TopoDS::Edge(ex.Current().Oriented(TopAbs_FORWARD));
+    const TopoDS_Edge to = TopoDS::Edge(copies.copied(from));
+    const double tolerance = BRep_Tool::Tolerance(from);
+    builder.UpdateEdge(to, tolerance);
+    for (TopoDS_Iterator it(from); it.More(); it.Next()) {
+      const TopoDS_Vertex &vertex = TopoDS::Vertex(it.Value());
+      builder.UpdateVertex(TopoDS::Vertex(copies.copied(vertex)), BRep_Tool::Tolerance(vertex));
+    }
+    double first = 0.0, last = 0.0;
+    bool stored = false;
+    const occ::handle<Geom2d_Curve> curve = BRep_Tool::CurveOnSurface(from, forward, first, last, &stored);
+    if (!stored || curve.IsNull()) {
+      continue;
+    }
+    if (BRep_Tool::IsClosed(from, forward)) {
+      const occ::handle<Geom2d_Curve> other =
+          BRep_Tool::CurveOnSurface(TopoDS::Edge(from.Reversed()), forward, first, last);
+      builder.UpdateEdge(to, curve, other, made, tolerance);
+    } else {
+      builder.UpdateEdge(to, curve, made, tolerance);
+    }
+    builder.Range(to, made, first, last);
+  }
+}
+
+// Keeps how smoothly the `made` faces of `shape` meet others at its edges in what `copies` made of them.
+static void keep_continuity(const TopoDS_Shape &shape, const TopologyCopy &copies,
+                            const NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher> &made) {
+  NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> owners;
+  TopExp::MapShapesAndAncestors(shape, TopAbs_EDGE, TopAbs_FACE, owners);
+  for (const auto &[edge, faces] : owners.Items()) {
+    if (faces.Extent() != 2) {
+      continue;
+    }
+    const TopoDS_Face &one = TopoDS::Face(faces.First());
+    const TopoDS_Face &other = TopoDS::Face(faces.Last());
+    if (!made.Contains(one) && !made.Contains(other)) {
+      continue;
+    }
+    const GeomAbs_Shape continuity = BRep_Tool::Continuity(TopoDS::Edge(edge), one, other);
+    if (continuity != GeomAbs_C0) {
+      BRep_Builder().Continuity(TopoDS::Edge(copies.copied(edge)), TopoDS::Face(copies.copied(one)),
+                                TopoDS::Face(copies.copied(other)), continuity);
+    }
+  }
+}
+
+SameDomainUnion::Shared::State SameDomainUnion::Shared::state_of(const TopoDS_Shape &sub) {
+  State state{0.0, {}, sub.Modified(), sub.Checked()};
+  if (sub.ShapeType() == TopAbs_EDGE) {
+    state.tolerance = BRep_Tool::Tolerance(TopoDS::Edge(sub));
+    state.curves = occ::down_cast<BRep_TEdge>(sub.TShape())->Curves();
+  } else {
+    state.tolerance = BRep_Tool::Tolerance(TopoDS::Vertex(sub));
+  }
+  return state;
+}
+
+void SameDomainUnion::Shared::put(const State &state) const {
+  if (sub.ShapeType() == TopAbs_EDGE) {
+    const auto edge = occ::down_cast<BRep_TEdge>(sub.TShape());
+    edge->Tolerance(state.tolerance);
+    edge->ChangeCurves() = state.curves;
+  } else {
+    occ::down_cast<BRep_TVertex>(sub.TShape())->Tolerance(state.tolerance);
+  }
+  sub.TShape()->Modified(state.modified);
+  sub.TShape()->Checked(state.checked);
+}
+
+void SameDomainUnion::put(bool merged) const {
+  for (const Shared &own : shared) {
+    own.put(merged ? own.merged : own.before);
+  }
+}
+
 SameDomainUnion SameDomainUnion::create(const Shape &shape) {
-  ShapeUpgrade_UnifySameDomain unify(shape.shape, true, true,
-                                     false);
+  // The merge writes curves on the surface of a group's first face into the group's edges, and leaves
+  // them there when it can't build the merged face. The shape shares its edges with others, so the merge
+  // gets a copy, and only the faces and edges it made leave it. `put` takes back what those need of the
+  // edges it kept.
+  auto copy = std::make_shared<TopologyCopy>();
+  const TopoDS_Shape input = copy->add(shape.shape);
+  ShapeUpgrade_UnifySameDomain unify(input, true, true, false);
   unify.Build();
   if (unify.Shape().IsNull()) {
     throw StdFail_NotDone("ShapeUpgrade_UnifySameDomain gave no shape");
   }
-  return SameDomainUnion{unify.Shape(), unify.History()};
+  if (unify.Shape().IsSame(input)) {
+    return SameDomainUnion{shape.shape, shape.shape, nullptr, nullptr, nullptr, {}};
+  }
+  auto back = std::make_shared<TopologyCopy>();
+  back->undo(*copy);
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> faces;
+  TopExp::MapShapes(unify.Shape(), TopAbs_FACE, faces);
+  NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher> made;
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> bounds;
+  for (const TopoDS_Shape &face : faces) {
+    if (back->copied(face).IsNull()) {
+      made.Add(face);
+      TopExp::MapShapes(face, TopAbs_EDGE, bounds);
+      TopExp::MapShapes(face, TopAbs_VERTEX, bounds);
+    }
+  }
+  std::vector<Shared> shared;
+  for (const TopoDS_Shape &sub : bounds) {
+    if (const TopoDS_Shape own = back->copied(sub); !own.IsNull()) {
+      shared.push_back(Shared{own, Shared::state_of(own), {}});
+    }
+  }
+  // Writing a curve or how smoothly faces meet can change the entry an edge holds.
+  for (const Shared &own : shared) {
+    if (own.sub.ShapeType() == TopAbs_EDGE) {
+      auto &curves = occ::down_cast<BRep_TEdge>(own.sub.TShape())->ChangeCurves();
+      curves.Clear();
+      for (const auto &curve : own.before.curves) {
+        curves.Append(curve->Copy());
+      }
+    }
+  }
+  const TopoDS_Shape result = back->add(unify.Shape());
+  for (const TopoDS_Shape &face : faces) {
+    if (made.Contains(face)) {
+      give_own_surface(TopoDS::Face(face), *back);
+    }
+  }
+  keep_continuity(unify.Shape(), *back, made);
+  for (Shared &own : shared) {
+    own.merged = Shared::state_of(own.sub);
+  }
+  return SameDomainUnion{shape.shape, result, std::move(copy), unify.History(), std::move(back), std::move(shared)};
+}
+
+bool SameDomainUnion::is_refused() const {
+  return copy && !solids_are_valid(result) && solids_are_valid(input);
+}
+
+ShapeList SameDomainUnion::made(const NCollection_List<TopoDS_Shape> &merged) const {
+  ShapeList list;
+  for (const TopoDS_Shape &sub : merged) {
+    if (const TopoDS_Shape own = back->copied(sub); !own.IsNull()) {
+      list.shapes.push_back(Shape{own});
+    }
+  }
+  return list;
 }
 
 ShapeList SameDomainUnion::modified(const Shape &sub) const {
-  if (history.IsNull()) {
-    return {};
-  }
-  return list_of(history->Modified(sub.shape));
+  const TopoDS_Shape own = copy ? copy->copied(sub.shape) : TopoDS_Shape();
+  return own.IsNull() ? ShapeList{} : made(history->Modified(own));
 }
 
 ShapeList SameDomainUnion::generated(const Shape &sub) const {
-  if (history.IsNull()) {
-    return {};
-  }
-  return list_of(history->Generated(sub.shape));
+  const TopoDS_Shape own = copy ? copy->copied(sub.shape) : TopoDS_Shape();
+  return own.IsNull() ? ShapeList{} : made(history->Generated(own));
 }
 
 bool SameDomainUnion::is_deleted(const Shape &sub) const {
-  return !history.IsNull() && history->IsRemoved(sub.shape);
+  const TopoDS_Shape own = copy ? copy->copied(sub.shape) : TopoDS_Shape();
+  return !own.IsNull() && history->IsRemoved(own);
 }
 
 // History

@@ -4,8 +4,8 @@ use super::naming::{
 };
 use super::references::{choose_regions, ChosenRegions};
 use super::{
-    body_is_empty, kernel_point, overlaps, point3, scaled_vector, solid_volume, united, Check,
-    CutError, WalkState,
+    body_is_empty, kernel_point, overlaps, point3, scaled_vector, solid_volume, sound_boolean,
+    united, Check, CutError, WalkState,
 };
 use crate::operation::coil::{CoilChange, CoilProfile};
 use crate::operation::extrude::{
@@ -305,26 +305,36 @@ impl WalkState<'_> {
             combined = Some(match combined {
                 None => (solid, names),
                 Some((acc, mut acc_names)) => {
-                    let op = acc.fuse_op(&solid);
-                    let Ok(result) = op.shape() else {
+                    let fuse = |fuzzy: Option<f64>| {
+                        let op = fuzzy.map_or_else(
+                            || acc.fuse_op(&solid),
+                            |fuzzy| acc.fuse_all_fuzzy_op(std::slice::from_ref(&solid), fuzzy),
+                        );
+                        let fused = op.shape()?;
+                        Ok((op, fused))
+                    };
+                    let Ok(fused) = sound_boolean(fuse, vec![acc.clone(), solid.clone()]) else {
                         self.fail(step, ProfileError::Boolean(feature));
                         return;
                     };
                     acc_names.merge(names);
-                    acc_names.apply_history(&op, &result);
-                    (result, acc_names)
+                    for (history, made) in fused.history() {
+                        acc_names.apply_history(history, made);
+                    }
+                    (fused.body, acc_names)
                 }
             });
         }
         let Some((tool, new_names)) = combined else {
             return;
         };
-        if tool.solids().iter().any(|solid| solid.volume() <= 1e-9) {
+        let solids = tool.solids();
+        if solids.iter().any(|solid| self.volume_of(solid) <= 1e-9) {
             self.fail(step, ProfileError::NoVolume(feature));
             return;
         }
         let check = samples.map(|samples| Check {
-            volume: tool.volume(),
+            volume: self.volume_of(&tool),
             samples,
         });
         let checked_volume = check.as_ref().map(|check| check.volume);
@@ -340,7 +350,7 @@ impl WalkState<'_> {
             ExtrudeMode::Add => {
                 let before = (!body_is_empty(&self.body)).then(|| {
                     let body = self.body.clone();
-                    let added = checked_volume.unwrap_or_else(|| tool.volume());
+                    let added = checked_volume.unwrap_or_else(|| self.volume_of(&tool));
                     let volume = self.volume_of(&body);
                     (body.solids(), volume, added)
                 });
