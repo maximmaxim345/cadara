@@ -159,7 +159,7 @@ impl FrontEnd {
         self.act(|tool, dialog| {
             *dialog = StepDialog::default();
             let mut extrude = Extrude::default();
-            extrude::start(&mut extrude, tool.steps());
+            extrude::start(&mut extrude, tool.built_steps());
             extrude::take_faces(&mut extrude, faces);
             extrude::size_to_profiles(&mut extrude, None);
             let operation = ModelingOperation::Extrude(extrude);

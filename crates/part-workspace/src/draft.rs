@@ -223,30 +223,28 @@ impl PartWorkspace {
         filled
     }
 
-    /// Binds a new step to the latest unsuppressed sketch and sizes it from the last accepted step or the scene.
+    /// Binds a new step to the latest unsuppressed sketch before the rollback bar and sizes it from the last accepted step or the scene.
     fn start_values(cx: &ViewCx<'_>, operation: &mut ModelingOperation) {
-        let last_sketch = Self::steps(cx)
-            .into_iter()
+        let built = Self::tool(cx).built_steps();
+        let last_sketch = built
+            .iter()
             .rev()
-            .filter(|s| !s.suppressed)
-            .find_map(|s| match s.operation {
-                ModelingOperation::Sketch(sketch) => Some((s.id, sketch)),
-                _ => None,
-            });
+            .find(|s| !s.suppressed && matches!(s.operation, ModelingOperation::Sketch(_)))
+            .map(|s| s.id);
         let size = |fraction| Self::body_fraction(cx, fraction);
         match operation {
             ModelingOperation::Extrude(extrude) => {
-                modeling_module::tool::extrude::start(extrude, Self::tool(cx).steps());
+                modeling_module::tool::extrude::start(extrude, built);
             }
             ModelingOperation::Revolve(revolve) => {
-                if let Some((sketch_id, _)) = &last_sketch {
-                    revolve.sketch_id = *sketch_id;
+                if let Some(sketch) = last_sketch {
+                    revolve.sketch_id = sketch;
                 }
                 revolve.regions = RegionSelection::Regions(vec![]);
             }
             ModelingOperation::Sweep(sweep) => {
-                if let Some((sketch_id, _)) = &last_sketch {
-                    sweep.profile_sketch = *sketch_id;
+                if let Some(sketch) = last_sketch {
+                    sweep.profile_sketch = sketch;
                 }
                 sweep.regions = RegionSelection::Regions(vec![]);
             }

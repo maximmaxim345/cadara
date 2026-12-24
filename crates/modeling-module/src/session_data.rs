@@ -484,7 +484,7 @@ impl SessionData {
     }
 
     /// How many of `steps` the rollback bar leaves built.
-    fn built_count(&self, steps: &[Step]) -> usize {
+    pub(crate) fn built_count(&self, steps: &[Step]) -> usize {
         match self.rollback {
             Rollback::End => steps.len(),
             Rollback::Start => 0,

@@ -788,11 +788,12 @@ impl PartWorkspace {
     /// A linear pattern of `source` before its features size it.
     fn default_linear(cx: &ViewCx<'_>, source: PatternSource) -> Pattern {
         // Twice the latest sketch's size leaves a gap between copies.
-        let spacing = Self::steps(cx)
-            .into_iter()
+        let spacing = Self::tool(cx)
+            .built_steps()
+            .iter()
             .rev()
-            .find_map(|s| match s.operation {
-                ModelingOperation::Sketch(sketch) => Some(crate::draft::default_depth(&sketch)),
+            .find_map(|s| match &s.operation {
+                ModelingOperation::Sketch(sketch) => Some(crate::draft::default_depth(sketch)),
                 _ => None,
             })
             .map_or(1.0, |half| half * 4.0);

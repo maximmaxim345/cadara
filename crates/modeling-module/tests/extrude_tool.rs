@@ -114,7 +114,7 @@ impl Part {
         self.act(|tool, dialog| {
             *dialog = StepDialog::default();
             let mut extrude = Extrude::default();
-            extrude::start(&mut extrude, tool.steps());
+            extrude::start(&mut extrude, tool.built_steps());
             let mut operation = ModelingOperation::Extrude(extrude);
             let unsettled = tool.seed_only_region(&mut operation, |_, stored| stored.clone());
             assert_eq!(unsettled, None, "no projection cuts the region later");

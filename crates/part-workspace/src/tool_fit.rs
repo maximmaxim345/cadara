@@ -188,9 +188,9 @@ impl PartWorkspace {
         }
     }
 
-    /// What the document lacks for a new step of `kind`.
+    /// What the part lacks before the rollback bar for a new step of `kind`.
     fn missing(cx: &ViewCx<'_>, kind: StepKind) -> Option<&'static str> {
-        let steps = Self::steps(cx);
+        let steps = Self::tool(cx).built_steps();
         let has_sketch = || {
             steps
                 .iter()

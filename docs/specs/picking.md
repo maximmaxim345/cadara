@@ -225,6 +225,11 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   Bodies) and Move, a selected Design tree row for its feature in
   Pattern's Features (a press on the toolbar keeps the row selected, a
   press elsewhere or Esc ends it).
+- With nothing selected Extrude, Revolve and Sweep start on the newest
+  sketch and take its region when it has only one and no step uses the
+  sketch yet. While the tree is rolled back only the steps above the
+  rollback marker count, also for the tools greyed for want of a sketch or
+  a body.
 - Extrude takes selected regions over faces, and a sketch Mirror takes a
   selected construction line as its mirror line.
 - Datum picks its Type from the selection before filling its fields

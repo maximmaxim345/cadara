@@ -126,6 +126,13 @@ impl<'a> StepTool<'a> {
         self.persistent.steps()
     }
 
+    /// The steps before the rollback bar, the ones a new step can build on.
+    #[must_use]
+    pub fn built_steps(&self) -> &'a [Step] {
+        let steps = self.steps();
+        &steps[..self.session.built_count(steps)]
+    }
+
     /// The step as the dialog sees it: the draft version while drafting.
     #[must_use]
     pub fn step(&self, id: Uuid) -> Option<&'a Step> {
