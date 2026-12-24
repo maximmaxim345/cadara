@@ -2672,6 +2672,12 @@ impl ShellHarness {
 
     /// Hands the widgets the event of a frame the window draws and runs the messages they send.
     pub fn draw(&mut self) {
+        self.draw_during(|_| ());
+    }
+
+    /// Like [`Self::draw`] with a frame that takes as long as `meanwhile` runs, after which the
+    /// window does what the messages of the frame ask of it.
+    pub fn draw_during(&mut self, meanwhile: impl FnOnce(&mut Self)) {
         let frame = iced::Event::Window(iced::window::Event::RedrawRequested(
             iced::time::Instant::now(),
         ));
@@ -2690,8 +2696,13 @@ impl ShellHarness {
             &mut iced::advanced::clipboard::Null,
             &mut messages,
         );
-        for message in messages {
-            self.run(message);
+        let tasks: Vec<_> = messages
+            .into_iter()
+            .map(|message| self.app.update(message))
+            .collect();
+        meanwhile(self);
+        for task in tasks {
+            self.run_task(task);
         }
     }
 

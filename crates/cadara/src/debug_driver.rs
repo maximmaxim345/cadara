@@ -33,8 +33,8 @@ pub struct DebugDriver {
     pub landing: bool,
     /// Ticks the pending lines still wait after a `tick` line.
     pub skip_ticks: u32,
-    /// The path of the shot being taken and since when, which later lines wait for.
-    pub shot: Option<(String, iced::time::Instant)>,
+    /// The path of the shot being taken, which later lines wait for.
+    pub shot: Option<String>,
 }
 
 impl DebugDriver {
@@ -242,8 +242,8 @@ pub fn ring() -> String {
 pub struct UiInjector {
     pub queue: Arc<Mutex<Vec<Queued>>>,
     pub cursor: Arc<Mutex<Option<iced::Point>>>,
-    /// The window to capture once its next frame is drawn.
-    pub capture: Arc<Mutex<Option<iced::window::Id>>>,
+    /// The window to capture with its next frame and since when, `None` once it draws that frame.
+    pub capture: Arc<Mutex<Option<(iced::window::Id, iced::time::Instant)>>>,
 }
 
 impl UiInjector {
@@ -407,7 +407,7 @@ impl<Message> iced::advanced::Widget<Message, iced::Theme, iced::Renderer> for I
         // The renderer drops texts the page changed since the frame, so a later capture lacks them.
         if let iced::Event::Window(iced::window::Event::RedrawRequested(_)) = event {
             let window = self.injector.capture.lock().unwrap().take();
-            if let Some(window) = window {
+            if let Some((window, _)) = window {
                 shell.publish((self.capture)(window));
             }
         }
