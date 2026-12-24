@@ -27,10 +27,12 @@ Parameters panel of an Assembly tab:
   keep its current value."). Every use then holds the parameter's value.
 - Show uses selects the rows of the instances and joints that read it in
   the Parts and Joints panels.
-- Assemblies have no unit setting yet: plain numbers read as millimeters
-  and degrees, as their fields always did. A row holding a plain number
-  shows it in the unit of the numbers reading it, millimeters while
-  nothing reads it, like a Part's row.
+- Plain numbers read in the units of the Assembly (`design-panel.md`,
+  Units of a document). A row holding a plain number shows it in the unit
+  the numbers reading it take it in, those of the inline parts and of the
+  overrides of their instances too, like a Part's row. After a switch of
+  units the row notes how a typed number is stored, so that every reader
+  takes it in the new unit.
 
 Numbers of the assembly: the X, Y, Z and Rotate fields of Insert and Move,
 and the Offset and Angle of a joint.
@@ -105,7 +107,6 @@ Undo:
 
 ## 4. Left out
 
-- Units per assembly (millimeters and degrees only).
 - Sub-assemblies reading the parameters of the assembly that places them.
 - Expressions on joint limits: Min and Max stay plain numbers.
 - Editing an assembly parameter from the Parameters panel of an inline

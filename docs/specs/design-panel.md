@@ -356,7 +356,9 @@ Rules:
   on 5 in it says "Type 127 for 5 in.", and it suggests nothing where no text
   is right for every reader.
 - "Without a unit older steps read this as 5 mm." stands under a formula
-  without a unit, like `width / 2`, and where no text fits all readers.
+  without a unit, like `width / 2`, and where no text fits all readers, like
+  a parameter an offset and an angle both read: 1 stays 1° for the angle and
+  is 1 mm for the offset.
 - A typed unit always counts as typed. Where a formula can't take it, the
   line says "Older steps read this number in mm. Type 50.8 for this size.",
   or "Some formulas take only a number without a unit here."
@@ -380,9 +382,9 @@ Replaces the always-visible text input.
   - `Duplicate` (`duplicate.md`)
   - `Description...` opens an inline multi-line field under the name
   - `Length: Millimeters ▸` and `Angle: Degrees ▸`, submenus with every
-    unit and a check on the one in use (Units of a Part, below)
-  - In a Part `New documents use ▸` with the length unit a new document
-    starts in below it, `Millimeters` (Starting unit below)
+    unit and a check on the one in use (Units of a document, below)
+  - `New documents use ▸` with the length unit a new document starts in
+    below it, `Millimeters` (Starting unit below)
   - `History` after `Export` (`history.md`), greyed with "Finish the sketch
     first" while a sketch is open, and `Back to present` in its place while
     the tab is in History, where the title box's small line reads "Read
@@ -393,29 +395,41 @@ Replaces the always-visible text input.
 - Starting unit: `New documents use` is a setting of the app, for every
   project, kept with the other settings (`saved-format.md` section 9). It
   starts at millimeters.
-  - A new Part and a Part made from a STEP file start in it. Undo takes the
-    new document back in one step.
+  - A new Part, a new Assembly and a Part made from a STEP file start in it.
+    Undo takes the new document back in one step.
   - It never changes a document that exists, and switching a document's own
     unit never changes it. A duplicate keeps the unit of its original.
   - Angles always start in degrees.
-  - An Assembly has no unit of its own yet and stays in millimeters, so its
-    menu leaves the entry out. A part modeled in it starts in millimeters.
+  - A part modeled in an Assembly has the units of the Assembly instead.
 - `Rename`: the text becomes an editable field in place, text selected. Enter
   or click away commits (undoable), Esc reverts. The tab label updates live.
 - Double-click on the title is a shortcut for `Rename` (Finder and Fusion
   browser convention).
 
-### Units of a Part
+### Units of a document
 
-- The unit of numbers shown and typed. A switch keeps the model as it is and
-  is one undo step, `Set units`, that saves the units and nothing else.
+- The unit of numbers shown and typed, in a Part and in an Assembly alike. A
+  switch keeps the model as it is and is one undo step that saves the units
+  and nothing else. Undo and History name it "Length unit: Inches".
+- An Assembly shows every size in its units: joints, limits, positions,
+  parameters, labels and value boxes in the view, Measure, Interference,
+  Section and errors. Files are always written in millimeters.
+- Parts modeled in an Assembly follow its units, also in their own tab and
+  while edited in place. The menu of such a part switches the Assembly's
+  units, and Undo in the tab that made the switch takes it back. Moved to
+  its own document, the part keeps the units it showed.
+- A part from another document keeps the units of that document. Placed in
+  an Assembly, its overrides show and are typed in the Assembly's units, and
+  editing it in place shows the part's own.
 - A plain value of a step shows in the new unit: 25.4 mm reads "1 in".
 - A formula keeps the unit it was typed in. While that is not the
   document's, the app shows it with that unit written after its plain
   numbers: `width + 5` typed in millimeters reads "(width + 5) mm" in an
   inch document, and `width + 5` again once the document is back.
 - Accepting such a text unchanged saves nothing.
-- A text still being typed in an open dialog keeps its value the same way.
+- A text still being typed in an open dialog keeps its value the same way,
+  also when another tab, another person or Undo switches the units. A field
+  still showing the stored value rounded keeps that value itself.
 - A plain parameter has no unit of its own, so a new formula reads it in the
   document's unit: with `width` a plain 30 that older steps read in
   millimeters, `width` typed in an inch document is 30 in. The note under

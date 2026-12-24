@@ -1204,7 +1204,13 @@ the formulas take a parameter without a unit as is
 `PersistentData::parameter_reads` in the modeling module, and the panel
 keeps it with its rows until something they show changes.
 `PersistentData::fitting` builds every formula reading a typed row to
-choose the text to store and the line under the field. It owns dialogs, the Design tree, Parts and Parameters panels,
+choose the text to store and the line under the field. Both work on
+`Formulas`, a table with all that reads it. For an Assembly
+`workspace_kit::documents::formulas` adds the inline parts, and `HostReads`
+keeps the result for one view of the project. An inline part has the units
+of the Assembly around it (`PartWorkspace::units`), and both workspaces
+rewrite the texts being typed when they find other units than on their last
+update (`follow_units`). It owns dialogs, the Design tree, Parts and Parameters panels,
 sketch tools, typing into numbers, pick fields, tool fit
 (`tool_fit.rs`) and suggestions (`suggestions.rs`).
 `selection.rs` (the largest file of the app) fills dialog inputs from viewport picks per operation kind and imports

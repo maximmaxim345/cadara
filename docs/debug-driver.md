@@ -1108,7 +1108,7 @@ the panel like a press on its folded title row, and `dump` logs the
 selected row (`debug dump parameters: selected=Some("width")`). Number fields take
 expressions: `msg value:depth*2`, `msg dimval:width`, then `key Tab` takes
 the first completion shown under the field. `msg units:<mm|cm|m|in|deg|rad>`
-sets the document units, `msg newdocunits:<mm|cm|m|in>` picks what `New
+sets the units of the document, in an inline part those of its Assembly, `msg newdocunits:<mm|cm|m|in>` picks what `New
 documents use` in the title menu.
 
 The same messages work in an Assembly tab on its own table, `msg showuses`

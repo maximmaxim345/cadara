@@ -192,6 +192,8 @@ the placements' badges stay, as for any committed step.
 
 ### 3.3 The Parameters panel
 
+- Values show in the units of the source part. For an inline part those are
+  the Assembly's (`design-panel.md`, Units of a document).
 - Each row shows the source's expression and its value with the unit, in
   the field that edits it, like any number field ("= 68 mm" for an
   expression).

@@ -122,6 +122,12 @@ Builds on: the CRDT log of the `project` crate, attachments
     file while there are none, the changes `AddMotionLink`,
     `EditMotionLink` and `RemoveMotionLink`, and the draft of a motion
     link. Older args and drafts read unchanged.
+  - 8, only the Assembly module: `Assembly::units`, left out of the file for
+    millimeters and degrees, and the changes `SetLengthUnit` and
+    `SetAngleUnit`. Every size stays stored in millimeters and every angle
+    in degrees. The inline parts show in these units, and their own `units`
+    is no longer read. Moving one to its own document writes them to it.
+    Older args and drafts read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails

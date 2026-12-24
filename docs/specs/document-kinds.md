@@ -157,8 +157,9 @@ pub struct Snap { pub instance: Uuid, pub at: SnapGeometry, pub on: Option<TopoR
   (`frame_at` in `snap.rs`, which the assembly and the viewport both call).
   `JointKind`, `Joint`, `Snap`, `JointConstraint` and
   the solver live in `assembly-module`.
-- Instance and joint values are plain numbers in mm and degrees in 0.1
-  (question 2). The number fields still accept units ("2 in").
+- Instance and joint values are stored in mm and degrees. `Assembly::units`
+  holds the units their fields show and take plain numbers in, and those of
+  the inline parts (`design-panel.md`, Units of a document).
 
 ### Transactions
 

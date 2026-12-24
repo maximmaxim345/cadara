@@ -136,7 +136,7 @@ Moving a part later:
 Handles on a selected part:
 - A selected part shows its handles without a dialog, while no dialog, field, menu, Measure or Section is open.
 - A free part shows the manipulator of the Move draft, at the same place, the middle of the part's box. Its rings and typed Rotate values turn the part about that point, also in the Move and Insert drafts. The first travel of a handle opens the Move draft with the drag's value as its opening state, and the dialog stays open after the release.
-- Manipulator drags snap their travel (1 mm, 15 degrees), so a drag released back at the stored placement drops the draft and keeps the selection, like the Part's selection handles. Esc during the drag closes the draft it opened and selects the part again, else puts the part back where the drag found it.
+- Manipulator drags snap their travel (1 mm, 0.05 in where the Assembly shows inches, and 15 degrees), so a drag released back at the stored placement drops the draft and keeps the selection, like the Part's selection handles. Esc during the drag closes the draft it opened and selects the part again, else puts the part back where the drag found it.
 - A part placed by a joint, or fixed by Rigid joints to such a part, shows only what the joint leaves free (`viewport/joint_handle.rs`): an `ACCENT` turn arc with a knob about the joint axis for a Revolute and a Planar, the same about the part's own axis for a Ball, an arrow along it for a Slider, both for a Cylindrical. A drag on one stores only its Angle or Offset as in section 7, as one undo step, and nothing under a hovered or dragged handle hovers.
 - A grounded part and a part held by its joints show no handles and a lock mark, whose tip names what holds the part (`AssemblyWorkspace::move_blocker`), and a part whose group a drag moves shows none.
 - At touch density these handles, the lock mark and the manipulator (`Manipulator::touch_sized`) draw one and a half times as large and take fingers within 22 px of their lines.
@@ -322,6 +322,10 @@ Rules:
   its field or the Offset box, moves the part back to the value the number
   held before the typing, and Esc in the field puts that value back. The
   Parameters fields of a placed part keep the last value they took.
+- Fields show their value rounded, so the shown text stands for the value
+  itself: 10 mm shows as 0.394 in, and a field or the Offset box opened and
+  left, Esc, refused text and the shown text typed again all keep 10 mm.
+  Motion links and the joint positions of a flexible part do the same.
 - Once both snaps are picked and no field picks, an arrow on the joint axis
   at the moving part points the way a positive `Offset` moves that part, for
   every kind. It starts past the snap triads and the turn arc, a plus sits
@@ -836,16 +840,16 @@ Where the user sets them:
   parameters" for a placed assembly, whose joints section 12 sets. A held instance (jointed,
   grounded) can be configured too, which Move can't do.
 - One value field per parameter of the part, in the part's order,
-  labeled with its name and the unit of the part's value, showing the
-  expression in effect and its value when it is no number in the part's unit
-  ("= 120 mm"). An overridden field notes the part's own value ("In Leg:
+  labeled with its name and the Assembly's unit for the part's value,
+  showing the expression in effect and its value when it is no number in
+  that unit ("= 120 mm"). An overridden field notes the part's own value ("In Leg:
   60 mm") with `Reset` beside it. What is typed is read and noted like in a
   row of the Parameters panel (`design-panel.md`). Typing the part's own text back or clearing the field resets it.
   Enter in a field keeps what was typed with the dialog open, Enter with
   nothing typed since the field took the focus accepts the dialog, as in
   the placement numbers.
 - An override takes an expression like any number field, read in the
-  part's units and with the part's other parameters, so `width * 2`
+  Assembly's units and with the part's other parameters, so `width * 2`
   works and a `width` that reads `length` follows an overridden
   `length`. It must be the same kind of value as the part's own (a
   length stays a length), else the field says "This is not a length.".
@@ -1102,8 +1106,9 @@ Making one:
   could follow another joint. Picking it, or a part it moves, says "Ball 1 turns
   every way, so it can't be linked. Pick another joint.".
 - Each field has a number under them, "Joint 1 turns" in degrees or "Joint 2
-  slides" in mm: how far that joint moves while the other one moves its own.
-  They start at 360° and 10 mm, and must be above 0. They take no
+  slides" in the Assembly's length unit: how far that joint moves while the
+  other one moves its own. They start at 360° and 10 mm, 0.5 in in an
+  Assembly in inches, and must be above 0. They take no
   expressions.
 - A Cylindrical joint asks which of its motions is meant, `Angle` or `Offset`.
   Both can be linked to each other, which makes a screw and its nut one
