@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 mod taken;
 
-pub(crate) use taken::{add_places, with_suffix, Places, Taken};
+pub(crate) use taken::{add_places, add_taken, with_suffix, Places, Taken};
 
 /// The length unit a document shows and reads plain numbers in.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]

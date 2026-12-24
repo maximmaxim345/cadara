@@ -7,8 +7,11 @@ use modeling_module::expression::{
 use modeling_module::number::{Input, Number, Unit};
 use modeling_module::operation::pattern::{Axis, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::{Fitted, ModelingTransaction, PersistentData, TypedNote};
+use modeling_module::persistent_data::{
+    Fitted, Formulas, InnerFormulas, ModelingTransaction, PersistentData, TypedNote,
+};
 use module::DataSection;
+use std::borrow::Cow;
 use uuid::Uuid;
 
 mod common;
@@ -773,6 +776,83 @@ fn a_new_parameter_hiding_an_outer_one_is_judged_itself() {
     };
     let fitted = part.fitting(&typed, &outer, None);
     assert_eq!(fitted.expression.text, "2 in");
+}
+
+#[test]
+fn a_number_read_as_a_length_and_an_angle_is_kept_and_says_how_it_is_read() {
+    let (length, angle) = (LengthUnit::Inch, AngleUnit::Radian);
+    let mut table = PersistentData::default();
+    table.apply(ModelingTransaction::SetParameter(Parameter::new("n", "30")));
+    let both = Expression::new("n", METRIC);
+    let angle_through = Expression::new("n * 2", METRIC);
+    for (units, read_in) in [
+        (Units { length, ..METRIC }, vec!["mm"]),
+        (Units { angle, ..METRIC }, vec!["deg"]),
+        (Units { length, angle }, vec!["deg", "mm"]),
+    ] {
+        for turn in [&both, &angle_through] {
+            let formulas = Formulas {
+                table: table.parameters(),
+                outer: &[],
+                inputs: vec![(Unit::Millimeter, &both), (Unit::Degree, turn)],
+                parts: vec![],
+            };
+            let typed = Parameter {
+                expression: Expression::new("1", units),
+                ..Parameter::new("n", "")
+            };
+            let fitted = formulas.fitting(&typed);
+            assert_eq!(fitted.expression.text, "1");
+            let note = TypedNote::ReadAs {
+                value: 1.0,
+                units: read_in.clone(),
+                perhaps: false,
+                instead: None,
+            };
+            assert_eq!(fitted.note, Some(note));
+        }
+    }
+}
+
+/// What `w` typed as `typed` in inches is stored as where only the depth of a part around it reads it.
+fn stored_for_a_part(own: &[(&str, &str)], depth: &str, typed: &str) -> [String; 2] {
+    let part = part(own, depth, METRIC);
+    let mut table = PersistentData::default();
+    for (name, text) in [("w", "30"), ("twice", "w * 2")] {
+        table.apply(ModelingTransaction::SetParameter(Parameter::new(
+            name, text,
+        )));
+    }
+    let formulas = || Formulas {
+        table: table.parameters(),
+        outer: &[],
+        inputs: vec![],
+        parts: vec![InnerFormulas {
+            table: Cow::Borrowed(part.parameters()),
+            inputs: part.inputs(None).collect(),
+        }],
+    };
+    let w = &table.parameters()[0];
+    let typed = Parameter {
+        expression: Expression::new(typed, INCHES),
+        ..w.clone()
+    };
+    let shown = formulas().reads(INCHES).text(w);
+    [shown, formulas().fitting(&typed).expression.text]
+}
+
+#[test]
+fn a_part_reading_the_parameters_around_it_says_what_they_are_taken_as() {
+    assert_eq!(stored_for_a_part(&[], "w", "2"), ["30 mm", "2 in"]);
+    assert_eq!(stored_for_a_part(&[], "twice", "2"), ["30 mm", "2 in"]);
+    assert_eq!(stored_for_a_part(&[], "w mm", "2"), ["30 mm", "50.8"]);
+    assert_eq!(
+        stored_for_a_part(&[("d", "w")], "d", "2"),
+        ["30 mm", "2 in"]
+    );
+    // Its own parameter hides the one around it, also from the others there.
+    assert_eq!(stored_for_a_part(&[("w", "5")], "w", "2"), ["30", "2"]);
+    assert_eq!(stored_for_a_part(&[("w", "5")], "twice", "2")[0], "30 mm");
 }
 
 #[test]

@@ -112,11 +112,15 @@ pub fn add_places(
             .collect::<Vec<_>>()
     });
     for (name, taken) in read.unwrap_or_default() {
-        let parameter = parameters.iter().find(|p| p.name == name);
-        if places.entry(name).or_default().insert(taken) {
-            if let Some(parameter) = parameter {
-                add_places(&parameter.expression, Some(taken), parameters, places);
-            }
+        add_taken(&name, taken, parameters, places);
+    }
+}
+
+/// Adds that parameter `name` is taken as `taken`, and what its expression then takes others as.
+pub fn add_taken(name: &str, taken: Taken, parameters: &[Parameter], places: &mut Places) {
+    if places.entry(name.to_owned()).or_default().insert(taken) {
+        if let Some(parameter) = parameters.iter().find(|p| p.name == name) {
+            add_places(&parameter.expression, Some(taken), parameters, places);
         }
     }
 }

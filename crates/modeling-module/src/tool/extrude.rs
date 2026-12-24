@@ -162,7 +162,7 @@ impl StepTool<'_> {
     #[must_use]
     pub fn extent(&self, kind: ExtentKind) -> Option<ExtentChoice> {
         let extrude = self.drafted_extrude()?;
-        let rounding = Rounding::of(self.persistent.units());
+        let rounding = Rounding::of(self.units);
         let depth = Number::Depth
             .get(&ModelingOperation::Extrude(extrude.clone()))
             .or_else(|| {

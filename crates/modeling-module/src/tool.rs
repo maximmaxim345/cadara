@@ -37,7 +37,7 @@ pub mod extrude;
 pub mod hole;
 pub mod sizes;
 
-use crate::expression::{Expression, ExpressionError, Parameter};
+use crate::expression::{Expression, ExpressionError, Parameter, Units};
 use crate::number::{Input, Number};
 use crate::operation::extrude::{ExtrudeMode, RegionSelection};
 use crate::operation::{ModelingOperation, Operation};
@@ -97,6 +97,7 @@ pub struct StepStatus<'a> {
 pub struct StepTool<'a> {
     persistent: &'a PersistentData,
     session: &'a SessionData,
+    units: Units,
 }
 
 impl<'a> StepTool<'a> {
@@ -105,7 +106,14 @@ impl<'a> StepTool<'a> {
         Self {
             persistent,
             session,
+            units: persistent.units(),
         }
+    }
+
+    /// The dialog typing and rounding in `units`, those of the assembly around an inline part.
+    #[must_use]
+    pub const fn with_units(self, units: Units) -> Self {
+        Self { units, ..self }
     }
 
     #[must_use]
@@ -386,7 +394,7 @@ impl<'a> StepTool<'a> {
     /// unknown parameter, or gives a value `number` does not take.
     pub fn evaluate(&self, number: Number, text: &str, outer: &[Parameter]) -> Result<f64, String> {
         let scope = self.persistent.parameters().scoped(outer);
-        let value = Expression::new(text, self.persistent.units())
+        let value = Expression::new(text, self.units)
             .evaluate(number.unit(), &scope)
             .map_err(|e| match e {
                 ExpressionError::Invalid => number.hint().to_string(),

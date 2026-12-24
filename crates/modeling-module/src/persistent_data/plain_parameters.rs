@@ -1,10 +1,41 @@
 use super::{PersistentData, Step};
 use crate::expression::{
-    self, add_places, parameter_value, with_suffix, Expression, Parameter, Places, Taken, Units,
+    self, add_places, add_taken, parameter_value, with_suffix, Expression, Parameter, Places,
+    Taken, Units,
 };
 use crate::number::Unit;
 use crate::parameters::Parameters;
+use std::borrow::Cow;
 use std::collections::BTreeSet;
+
+/// A table of parameters with the formulas reading it.
+#[derive(Debug, Clone)]
+pub struct Formulas<'a> {
+    pub table: &'a Parameters,
+    /// The parameters the table is read beside.
+    pub outer: &'a [Parameter],
+    /// The inputs reading the table, with their units.
+    pub inputs: Vec<(Unit, &'a Expression)>,
+    /// The parts reading the table beside their own.
+    pub parts: Vec<InnerFormulas<'a>>,
+}
+
+/// The parameters and inputs of a part that reads the table of the assembly around it.
+#[derive(Debug, Clone)]
+pub struct InnerFormulas<'a> {
+    pub table: Cow<'a, Parameters>,
+    pub inputs: Vec<(Unit, &'a Expression)>,
+}
+
+/// A formula that may read a parameter.
+#[derive(Clone, Copy)]
+struct Reader<'a> {
+    /// The unit of the input it gives, `None` for a parameter.
+    unit: Option<Unit>,
+    expression: &'a Expression,
+    /// The table of the part it is in.
+    part: Option<&'a Parameters>,
+}
 
 /// What the formulas of a document take its parameters without a unit as.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -81,6 +112,17 @@ fn single(places: &BTreeSet<Taken>) -> Option<&'static str> {
 }
 
 impl ParameterReads {
+    /// The reads as a document in `units` shows them, for a part following the units of the assembly around it.
+    #[must_use]
+    pub fn shown_in(self, units: Units) -> Self {
+        Self { units, ..self }
+    }
+
+    #[must_use]
+    pub const fn units(&self) -> Units {
+        self.units
+    }
+
     /// The suffix of the unit a plain value of `parameter` is in.
     ///
     /// There is none where readers disagree or may take a count, and where nothing reads it since the units changed.
@@ -164,41 +206,24 @@ impl PersistentData {
             })
     }
 
+    /// The parameters with the formulas reading them, beside `outer` and with `draft` in place of its step.
+    #[must_use]
+    pub fn formulas<'a>(&'a self, outer: &'a [Parameter], draft: Option<&'a Step>) -> Formulas<'a> {
+        Formulas {
+            table: &self.parameters,
+            outer,
+            inputs: self.inputs(draft).collect(),
+            parts: vec![],
+        }
+    }
+
     /// What the formulas take each parameter as, read beside `outer` and with `draft` in place of its step.
     #[must_use]
     pub fn parameter_reads(&self, outer: &[Parameter], draft: Option<&Step>) -> ParameterReads {
-        self.reads_in(&self.parameters, outer, draft)
+        self.formulas(outer, draft).reads(self.units)
     }
 
-    fn reads_in(
-        &self,
-        table: &Parameters,
-        outer: &[Parameter],
-        draft: Option<&Step>,
-    ) -> ParameterReads {
-        let scope = table.scoped(outer).into_owned();
-        let mut places = Places::new();
-        for (unit, expression) in self.inputs(draft) {
-            add_places(
-                expression,
-                Some(whole(unit, expression)),
-                &scope,
-                &mut places,
-            );
-        }
-        for parameter in table.iter() {
-            add_places(&parameter.expression, None, &scope, &mut places);
-        }
-        ParameterReads {
-            units: self.units,
-            scope,
-            places,
-        }
-    }
-
-    /// The expression to store for `parameter` typed now, with a note where that is not the text in the document's unit.
-    ///
-    /// Either every reader builds what a number means in the document's unit, or the note says how it is read.
+    /// [`Formulas::fitting`] of the document's own formulas.
     #[must_use]
     pub fn fitting(
         &self,
@@ -206,14 +231,63 @@ impl PersistentData {
         outer: &[Parameter],
         draft: Option<&Step>,
     ) -> Fitted {
+        self.formulas(outer, draft).fitting(parameter)
+    }
+}
+
+impl Formulas<'_> {
+    /// What the formulas take each parameter as, in a document in `units`.
+    #[must_use]
+    pub fn reads(&self, units: Units) -> ParameterReads {
+        let (places, scope) = self.places(self.table);
+        ParameterReads {
+            units,
+            scope,
+            places,
+        }
+    }
+
+    /// What the formulas take each parameter as with the parameters `table`, and what they read.
+    fn places(&self, table: &Parameters) -> (Places, Vec<Parameter>) {
+        let scope = table.scoped(self.outer).into_owned();
+        let mut places = Places::new();
+        add_all(&self.inputs, table, &scope, &mut places);
+        if self.parts.is_empty() {
+            return (places, scope);
+        }
+        let values = table.as_outer();
+        for part in &self.parts {
+            let mut read = Places::new();
+            add_all(
+                &part.inputs,
+                &part.table,
+                &part.table.scoped(&values),
+                &mut read,
+            );
+            read.retain(|name, _| part.table.iter().all(|own| own.name != *name));
+            for (name, all) in read {
+                for taken in all {
+                    add_taken(&name, taken, &scope, &mut places);
+                }
+            }
+        }
+        (places, scope)
+    }
+
+    /// The expression to store for `parameter` typed now, with a note where that is not the text in the document's unit.
+    ///
+    /// Either every reader builds what a number means in the document's unit, or the note says how it is read.
+    #[must_use]
+    pub fn fitting(mut self, parameter: &Parameter) -> Fitted {
+        // A part with a parameter of that name reads its own.
+        let hides = |part: &InnerFormulas<'_>| part.table.iter().any(|p| p.name == parameter.name);
+        self.parts.retain(|part| !hides(part));
         let typing = Typing {
-            data: self,
+            formulas: &self,
             parameter,
-            outer,
-            draft,
         };
         let scope = typing.table(&parameter.expression.text);
-        let scope = scope.scoped(outer).into_owned();
+        let scope = scope.scoped(self.outer).into_owned();
         match parameter_value(&parameter.name, &scope) {
             Ok(value) if value.kind().is_some() => typing.with_a_unit(),
             Ok(value) => typing.plain(value.value),
@@ -221,49 +295,138 @@ impl PersistentData {
         }
     }
 
-    /// The step inputs with their units, then the parameters of `table` beside `name`, which have none.
-    fn readers<'a>(
-        &'a self,
-        table: &'a Parameters,
-        draft: Option<&'a Step>,
-        name: &'a str,
-    ) -> Vec<(Option<Unit>, &'a Expression)> {
-        let inputs = self.inputs(draft).map(|(unit, e)| (Some(unit), e));
-        let others = table.iter().filter(|p| p.name != name);
-        inputs
-            .chain(others.map(|p| (None, &p.expression)))
-            .collect()
+    /// The formulas beside parameter `name`: the inputs and the other parameters, then those of each part.
+    fn readers(&self, name: &str) -> Vec<Reader<'_>> {
+        let mut readers = Vec::new();
+        add_readers(&self.inputs, self.table, None, name, &mut readers);
+        for part in &self.parts {
+            let table = &*part.table;
+            add_readers(&part.inputs, table, Some(table), name, &mut readers);
+        }
+        readers
     }
 
     /// What each of the [`readers`](Self::readers) gives with the parameters `table`.
-    fn built(
-        &self,
-        table: &Parameters,
-        outer: &[Parameter],
-        draft: Option<&Step>,
-        name: &str,
-    ) -> Vec<Built> {
-        let scope = table.scoped(outer);
-        let inputs = self.inputs(draft).map(|(unit, expression)| {
-            let value = expression.evaluate(unit, &scope);
-            value.map_or(Built::Fails, |value| Built::Size(value, None))
-        });
-        let others = table.iter().filter(|p| p.name != name).map(|p| {
-            parameter_value(&p.name, &scope).map_or(Built::Fails, |value| match value.kind() {
-                None => Built::Plain,
-                kind => Built::Size(value.value, kind),
-            })
-        });
-        inputs.chain(others).collect()
+    fn built(&self, table: &Parameters, name: &str) -> Vec<Built> {
+        let scope = table.scoped(self.outer);
+        let mut built = Vec::new();
+        add_built(&self.inputs, table, &scope, name, &mut built);
+        if !self.parts.is_empty() {
+            let values = table.as_outer();
+            for part in &self.parts {
+                let scope = part.table.scoped(&values);
+                add_built(&part.inputs, &part.table, &scope, name, &mut built);
+            }
+        }
+        built
     }
+
+    /// Whether `reader` takes parameter `name`, with the parameters `scope`, as nothing but what `allowed` says.
+    fn takes_only(
+        &self,
+        reader: Reader<'_>,
+        name: &str,
+        scope: &[Parameter],
+        allowed: &impl Fn(&Taken) -> bool,
+    ) -> bool {
+        let Some(part) = reader.part else {
+            let mut places = Places::new();
+            let read = places_in(
+                reader.expression,
+                reader.unit,
+                Some(name),
+                scope,
+                &mut places,
+            );
+            return !read.iter().any(|n| n == name) || taken_only(&places, name, allowed);
+        };
+        let values = self.table.as_outer();
+        let mut places = Places::new();
+        let read = places_in(
+            reader.expression,
+            reader.unit,
+            None,
+            &part.scoped(&values),
+            &mut places,
+        );
+        let mut outer = read
+            .iter()
+            .filter(|read| part.iter().all(|own| own.name != **read));
+        outer.all(|read| {
+            if read == name {
+                return taken_only(&places, name, allowed);
+            }
+            let Some(parameter) = scope.iter().find(|p| p.name == *read) else {
+                return true;
+            };
+            let mut through = Places::new();
+            for taken in places.get(read).into_iter().flatten() {
+                add_taken(read, *taken, scope, &mut through);
+            }
+            let inner = places_in(&parameter.expression, None, Some(name), scope, &mut through);
+            !inner.iter().any(|n| n == name) || taken_only(&through, name, allowed)
+        })
+    }
+}
+
+/// Adds what `inputs` and the parameters of `table` take each parameter of `scope` as.
+fn add_all(
+    inputs: &[(Unit, &Expression)],
+    table: &Parameters,
+    scope: &[Parameter],
+    places: &mut Places,
+) {
+    for (unit, expression) in inputs {
+        add_places(expression, Some(whole(*unit, expression)), scope, places);
+    }
+    for parameter in table.iter() {
+        add_places(&parameter.expression, None, scope, places);
+    }
+}
+
+/// Adds `inputs` and the parameters of `table` but `name`, all in the part with the table `part`.
+fn add_readers<'a>(
+    inputs: &[(Unit, &'a Expression)],
+    table: &'a Parameters,
+    part: Option<&'a Parameters>,
+    name: &str,
+    readers: &mut Vec<Reader<'a>>,
+) {
+    let reader = |unit, expression| Reader {
+        unit,
+        expression,
+        part,
+    };
+    readers.extend(inputs.iter().map(|(unit, e)| reader(Some(*unit), e)));
+    let others = table.iter().filter(|p| p.name != name);
+    readers.extend(others.map(|p| reader(None, &p.expression)));
+}
+
+/// Adds what `inputs` and the parameters of `table` but `name` give in `scope`.
+fn add_built(
+    inputs: &[(Unit, &Expression)],
+    table: &Parameters,
+    scope: &[Parameter],
+    name: &str,
+    built: &mut Vec<Built>,
+) {
+    built.extend(inputs.iter().map(|(unit, expression)| {
+        let value = expression.evaluate(*unit, scope);
+        value.map_or(Built::Fails, |value| Built::Size(value, None))
+    }));
+    let others = table.iter().filter(|p| p.name != name);
+    built.extend(others.map(|p| {
+        parameter_value(&p.name, scope).map_or(Built::Fails, |value| match value.kind() {
+            None => Built::Plain,
+            kind => Built::Size(value.value, kind),
+        })
+    }));
 }
 
 /// A parameter typed now, with all it is read beside.
 struct Typing<'a> {
-    data: &'a PersistentData,
+    formulas: &'a Formulas<'a>,
     parameter: &'a Parameter,
-    outer: &'a [Parameter],
-    draft: Option<&'a Step>,
 }
 
 impl Typing<'_> {
@@ -283,7 +446,7 @@ impl Typing<'_> {
 
     /// The parameters with `text` typed.
     fn table(&self, text: &str) -> Parameters {
-        let mut table = self.data.parameters.clone();
+        let mut table = self.formulas.table.clone();
         table.set(Parameter {
             expression: Expression::new(text, self.parameter.expression.units),
             ..self.parameter.clone()
@@ -292,17 +455,14 @@ impl Typing<'_> {
     }
 
     fn built(&self, text: &str) -> Vec<Built> {
-        let name = &self.parameter.name;
-        self.data
-            .built(&self.table(text), self.outer, self.draft, name)
+        self.formulas.built(&self.table(text), &self.parameter.name)
     }
 
     /// What the readers take a plain number as, and what they read beside it.
     fn places(&self) -> (BTreeSet<Taken>, Vec<Parameter>) {
-        let table = self.table(Self::PLAIN);
-        let reads = self.data.reads_in(&table, self.outer, self.draft);
-        let places = reads.places.get(&self.parameter.name).cloned();
-        (places.unwrap_or_default(), reads.scope)
+        let (mut places, scope) = self.formulas.places(&self.table(Self::PLAIN));
+        let own = places.remove(&self.parameter.name);
+        (own.unwrap_or_default(), scope)
     }
 
     /// The text to store for one with a unit, which older formulas may not take.
@@ -364,7 +524,7 @@ impl Typing<'_> {
         let as_size = self.built(&with_unit);
         let as_number = number.as_deref().map(|text| self.built(text));
 
-        let meant = self.meant(&scope, &as_typed, &as_size, as_number.as_deref());
+        let meant = self.meant(kind, &scope, &as_typed, &as_size, as_number.as_deref());
         let right = |built: &[Built]| {
             let mut both = built.iter().zip(&meant);
             both.all(|(built, meant)| meant.is_some_and(|meant| built.same(meant)))
@@ -418,34 +578,38 @@ impl Typing<'_> {
         }))
     }
 
-    /// What each reader gives where the number is a size in the document's unit, or the count it only takes.
+    /// What each reader gives where the number is a size in the document's unit for `kind`, or the count or the size of another kind it takes.
     fn meant(
         &self,
+        kind: Unit,
         scope: &[Parameter],
         as_typed: &[Built],
         as_size: &[Built],
         as_number: Option<&[Built]>,
     ) -> Vec<Option<Built>> {
         let name = &self.parameter.name;
-        let readers = self.data.readers(&self.data.parameters, self.draft, name);
-        let meant = |(i, (unit, expression)): (usize, (Option<Unit>, &Expression))| {
+        let units = self.parameter.expression.units;
+        let other_kind = |unit| units.has_suffix(unit) && expression::unit_of(unit) != kind;
+        let as_it_is =
+            |taken: &Taken| *taken == Taken::Count || taken.suffix().is_some_and(other_kind);
+        let meant = |(i, reader): (usize, Reader<'_>)| {
             if !as_size[i].fails() {
                 Some(as_size[i])
-            } else if counts_in(expression, unit, name, scope) {
+            } else if self.formulas.takes_only(reader, name, scope, &as_it_is) {
                 Some(as_typed[i])
             } else {
                 as_number.map(|built| built[i])
             }
         };
+        let readers = self.formulas.readers(name);
         readers.into_iter().enumerate().map(meant).collect()
     }
 
     /// The suffixes of the units for `kind` the readers were typed in beside the document's, or else its own.
     fn typed_in(&self, kind: Unit) -> Vec<&'static str> {
         let own = self.parameter.expression.units.suffix(kind);
-        let name = &self.parameter.name;
-        let readers = self.data.readers(&self.data.parameters, self.draft, name);
-        let units = readers.iter().map(|(_, e)| e.units.suffix(kind));
+        let readers = self.formulas.readers(&self.parameter.name);
+        let units = readers.iter().map(|r| r.expression.units.suffix(kind));
         let units: BTreeSet<&'static str> = units.filter(|unit| *unit != own).collect();
         if units.is_empty() {
             vec![own]
@@ -455,32 +619,39 @@ impl Typing<'_> {
     }
 }
 
-/// Whether `expression`, of an input of `unit`, reads parameter `name` nowhere but as a count.
-fn counts_in(expression: &Expression, unit: Option<Unit>, name: &str, scope: &[Parameter]) -> bool {
-    let mut places = Places::new();
+fn taken_only(places: &Places, name: &str, allowed: &impl Fn(&Taken) -> bool) -> bool {
+    places.get(name).is_some_and(|p| p.iter().all(allowed))
+}
+
+/// Adds what `expression`, of an input of `unit`, takes each parameter as, and gives the names it reads, directly and through others but `past`.
+fn places_in(
+    expression: &Expression,
+    unit: Option<Unit>,
+    past: Option<&str>,
+    scope: &[Parameter],
+    places: &mut Places,
+) -> Vec<String> {
     add_places(
         expression,
         unit.map(|u| whole(u, expression)),
         scope,
-        &mut places,
+        places,
     );
     let mut read = expression::names(&expression.text);
     let mut next = 0;
     while let Some(through) = read.get(next).cloned() {
         next += 1;
-        if let Some(parameter) = scope.iter().find(|p| p.name == through && p.name != name) {
-            add_places(&parameter.expression, None, scope, &mut places);
-            let more = expression::names(&parameter.expression.text);
-            for name in more {
+        let parameter = scope.iter().find(|p| p.name == through);
+        if let Some(parameter) = parameter.filter(|_| Some(&*through) != past) {
+            add_places(&parameter.expression, None, scope, places);
+            for name in expression::names(&parameter.expression.text) {
                 if !read.contains(&name) {
                     read.push(name);
                 }
             }
         }
     }
-    let places = places.get(name);
-    !read.iter().any(|n| n == name)
-        || places.is_some_and(|p| p.iter().all(|taken| *taken == Taken::Count))
+    read
 }
 
 /// What an input of `unit` takes the plain value of `expression` as.
