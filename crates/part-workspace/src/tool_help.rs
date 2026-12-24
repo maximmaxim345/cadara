@@ -1,0 +1,119 @@
+//! What each Create tool does, for its tip.
+
+use crate::step_kind::StepKind;
+use icara::{drawings as d, ToolHelp};
+
+/// What Select does.
+pub const SELECT: ToolHelp = ToolHelp {
+    frames: &[d::SELECT_1, d::SELECT_2],
+    text: "Picks what the next tool works on. Pick a face, an edge or a sketch.",
+};
+
+/// What the tool of `kind` does, `None` for a kind no tool makes.
+#[allow(clippy::too_many_lines)]
+pub const fn step_help(kind: StepKind) -> Option<ToolHelp> {
+    let help = match kind {
+        StepKind::Sketch => ToolHelp {
+            frames: &[d::SKETCH_1, d::SKETCH_2],
+            text: "Draws flat shapes for the other tools. Pick a plane or a flat face to draw on.",
+        },
+        StepKind::Extrude => ToolHelp {
+            frames: &[d::EXTRUDE_1, d::EXTRUDE_2],
+            text: "Pulls a flat shape into a solid, or cuts with it. Pick inside a sketched shape \
+                   or a flat face.",
+        },
+        StepKind::Revolve => ToolHelp {
+            frames: &[d::REVOLVE_1, d::REVOLVE_2],
+            text: "Turns a flat shape around an axis, like a lathe. Pick the shape, then a line \
+                   or an edge as the axis.",
+        },
+        StepKind::Sweep => ToolHelp {
+            frames: &[d::SWEEP_1, d::SWEEP_2],
+            text: "Moves a flat shape along a path, for pipes and rails. Pick the shape, then \
+                   the sketch curve to follow.",
+        },
+        StepKind::Loft => ToolHelp {
+            frames: &[d::LOFT_1, d::LOFT_2],
+            text: "Joins shapes on different planes into one solid. Pick one shape in each \
+                   sketch, in order.",
+        },
+        StepKind::Coil => ToolHelp {
+            frames: &[d::COIL_1, d::COIL_2],
+            text: "Winds a spring, or cuts a groove, around an axis. Pick a line, an edge or a \
+                   face as the axis.",
+        },
+        StepKind::Hole => ToolHelp {
+            frames: &[d::HOLE_1, d::HOLE_2],
+            text: "Drills a hole of an exact size. Pick the spot on a face, or points of a \
+                   sketch.",
+        },
+        StepKind::Fillet => ToolHelp {
+            frames: &[d::FILLET_1, d::FILLET_2],
+            text: "Rounds edges. Pick the edges, or a face for all of its edges.",
+        },
+        StepKind::Chamfer => ToolHelp {
+            frames: &[d::CHAMFER_1, d::CHAMFER_2],
+            text: "Cuts edges off at a slant. Pick the edges, or a face for all of its edges.",
+        },
+        StepKind::Shell => ToolHelp {
+            frames: &[d::SHELL_1, d::SHELL_2],
+            text: "Hollows a body out and leaves thin walls. Pick the faces to leave open.",
+        },
+        StepKind::Combine => ToolHelp {
+            frames: &[d::COMBINE_1, d::COMBINE_2],
+            text: "Joins bodies into one, or cuts one with another. Pick the body to keep, then \
+                   the others.",
+        },
+        StepKind::Pattern => ToolHelp {
+            frames: &[d::PATTERN_1, d::PATTERN_2],
+            text: "Repeats a hole or a whole body in a row or a circle. Pick one of its faces, \
+                   then the direction.",
+        },
+        StepKind::Move => ToolHelp {
+            frames: &[d::MOVE_1, d::MOVE_2],
+            text: "Moves or turns a body. Pick a face of the body, then drag its arrows.",
+        },
+        StepKind::Datum => ToolHelp {
+            frames: &[d::DATUM_1, d::DATUM_2],
+            text:
+                "Makes a plane, an axis or a point where the body has none. Pick a face, an edge \
+                   or a point to start from.",
+        },
+        StepKind::Image => ToolHelp {
+            frames: &[d::IMAGE_1, d::IMAGE_2],
+            text: "Puts a picture on a plane to trace over. Pick the plane, then the picture.",
+        },
+        StepKind::Rib => ToolHelp {
+            frames: &[d::RIB_1, d::RIB_2],
+            text: "Grows a thin wall from a sketched line until it meets the body. Pick a line or \
+                   an arc drawn across a corner.",
+        },
+        StepKind::Draft => ToolHelp {
+            frames: &[d::DRAFT_1, d::DRAFT_2],
+            text: "Tilts walls, so a part comes out of its mold. Pick the faces, then the flat \
+                   face or plane where the size stays.",
+        },
+        StepKind::DeleteFace => ToolHelp {
+            frames: &[d::DELETE_FACE_1, d::DELETE_FACE_2],
+            text: "Takes a hole, a boss or a rounding off a body and closes the gap. Pick one of \
+                   its faces.",
+        },
+        StepKind::OffsetFace => ToolHelp {
+            frames: &[d::OFFSET_FACE_1, d::OFFSET_FACE_2],
+            text: "Moves faces in or out, and the body follows. Pick a face, then drag its \
+                   arrow or type how far.",
+        },
+        StepKind::Thicken => ToolHelp {
+            frames: &[d::THICKEN_1, d::THICKEN_2],
+            text: "Grows a cover or a liner of one thickness on faces. Pick the faces, then drag \
+                   the arrow or type the thickness.",
+        },
+        StepKind::Split => ToolHelp {
+            frames: &[d::SPLIT_1, d::SPLIT_2],
+            text: "Cuts a body into separate parts. Pick the body, then the plane or face to cut \
+                   along.",
+        },
+        StepKind::Import => return None,
+    };
+    Some(help)
+}

@@ -170,28 +170,38 @@
 #![warn(clippy::pedantic)]
 
 mod attachment;
+mod beside;
 mod branch;
 mod branches;
 mod checkpoint;
 mod data;
 mod document;
+mod duplicate;
 pub mod fixed;
 mod folder;
 pub mod format;
 mod graph;
+mod growing;
 mod history;
 mod hooks;
 mod merge;
 mod migration;
 mod module_data;
+mod names;
 mod oplog;
+mod places;
 mod private;
 mod project;
+mod reach;
 mod read_only;
+mod receive;
 mod references;
+mod renumber;
+mod repairs;
 mod replay;
 mod replica;
 mod resolve;
+mod review;
 mod rules;
 mod saved;
 mod snapshots;
@@ -209,10 +219,11 @@ use std::sync::Arc;
 
 // Public reexports
 pub use attachment::{Attachment, AttachmentId, ParseAttachmentIdError};
+pub use beside::ReadBesideError;
 pub use branch::BranchId;
 pub use branches::{
-    BranchLine, BranchList, BranchListArgs, BranchesModule, NoBranchState, OpenBranch,
-    OpenBranchArgs,
+    Branch, BranchLine, BranchList, BranchListArgs, BranchesModule, CreateBranchError,
+    NoBranchState, OpenBranch, OpenBranchArgs,
 };
 pub use checkpoint::CheckpointId;
 pub use data::DataId;
@@ -225,19 +236,30 @@ pub use document::DocumentView;
 pub use document::Path;
 pub use document::PathCreationError;
 pub use document::PlannedDocument;
+pub use duplicate::DuplicateDocumentError;
 pub use folder::{CreateFolderError, MoveDocumentError, MoveFolderError};
+pub use growing::GrowingLog;
 pub use history::{
     ChangeDescription, EntryDescription, EntryKind, History, HistoryError, LogKey, Mark, Relation,
 };
-pub use hooks::RemapReferences;
+pub use hooks::{
+    Around, BuiltOn, EditsObjects, FieldWrite, FieldWrites, Followed, Naming, Put, RemapReferences,
+    StandIn, StandIns, TakenHistory, TakenObject, TakesHistories, TextAt, Went,
+};
 pub use merge::MergeError;
 pub use module_data::{ModuleId, ModuleRegistry, ModuleVersions, VersionError};
 pub use oplog::{Change, LogEntry, LogPayload};
+pub use private::{Access, WriteRefusal};
 pub use project::ProjectView;
 pub use read_only::UserStateAt;
+pub use receive::{
+    Delivery, Invalid, LoadReport, MAX_CLOCK, MAX_OLD_CLOCK, MAX_REFUSED, MAX_WAITING_BYTES,
+};
 pub use references::DataReferences;
+pub use repairs::LostEdit;
 pub use replay::ViewReport;
 pub use replica::{ReadChangesError, ViewChanges};
+pub use review::{ReviewItem, StaleChoice};
 pub use saved::{FromBytesError, Loaded, ToBytesError};
 pub use tracked::AccessRecorder;
 pub use tracked::CacheValidator;
@@ -375,6 +397,12 @@ impl ChangeBuilder {
         self.changes.push(PendingChange::Change(change));
     }
 
+    /// Whether no change is planned.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.changes.is_empty()
+    }
+
     /// Appends all changes of `other` to be included in this [`ChangeBuilder`].
     ///
     /// Compared to applying multiple [`ChangeBuilder`]s separately, this will make
@@ -448,6 +476,12 @@ pub struct Project {
     log: Vec<LogEntry>,
     /// The entries of the log no other entry names.
     heads: BTreeSet<LogKey>,
+    /// Entries received whose history has not arrived and the refused keys, kept beside the file
+    /// and outside the format.
+    received: receive::Received,
+    /// What breaks a rule of the stored form in the file this project was loaded from.
+    load_reports: Vec<receive::LoadReport>,
+    /// What this project may write and the user state it keeps beside the log.
     private: private::Private,
     /// The root of fixed ids a host gave this guest, used until the log records one.
     given_root: Option<uuid::Uuid>,
@@ -457,18 +491,80 @@ pub struct Project {
     shared_data: HashMap<DataId, module_data::ErasedSharedData>,
     /// [`HashMap`] with all [`module::Module::SessionData`] in this project.
     session_data: HashMap<DataId, ErasedSessionData>,
+    /// The session data of each branch other than the open one, parked with its session.
+    parked_data: HashMap<BranchId, HashMap<DataId, ErasedSessionData>>,
     /// Bytes of the attachments this replica holds, read back from storage by the caller.
     attachments: AttachmentStore,
     /// Unique identifier to associate a project with its views and [`ChangeBuilder`]s
     uuid: uuid::Uuid,
-    /// Made by [`Project::read_only_at`].
-    read_only_copy: bool,
-    /// What this session can undo and redo, with the log length and session it was read at.
-    history: std::sync::Mutex<Option<(usize, SessionId, Arc<resolve::ScopeHistory>)>>,
+    /// The id of the project a copy was made of by [`Project::read_only_at`], else `None`.
+    copy_of: Option<uuid::Uuid>,
+    /// What this session can undo and redo.
+    history: std::sync::Mutex<Option<SessionHistory>>,
     /// The replay of the last view of the whole log, without session and shared data.
     replay: std::sync::Mutex<Option<replay::Replay>>,
     /// Replay snapshots, which views at any position start from (`snapshots.rs`).
     snapshots: std::sync::Mutex<snapshots::Snapshots>,
+    /// Views that went over the whole log.
+    whole_replays: std::sync::atomic::AtomicUsize,
+}
+
+/// The walk of a session through the entries it has in the log.
+#[derive(Debug)]
+struct SessionHistory {
+    session: SessionId,
+    /// Entries of the log it went over.
+    len: usize,
+    /// The positions of the session's entries in the log, in clock order.
+    order: Vec<usize>,
+    walk: resolve::Walk,
+}
+
+impl SessionHistory {
+    fn new(session: SessionId) -> Self {
+        Self {
+            session,
+            len: 0,
+            order: Vec::new(),
+            walk: resolve::Walk::default(),
+        }
+    }
+
+    /// Goes over the entries `log` gained, `false` when one of the session sorts before another
+    /// it took already.
+    fn follow(&mut self, log: &[LogEntry]) -> bool {
+        for (at, entry) in log.iter().enumerate().skip(self.len) {
+            if entry.session != self.session {
+                continue;
+            }
+            let last = self.order.last().map(|&i| log[i].lamport);
+            if last.is_some_and(|last| entry.lamport <= last) {
+                return false;
+            }
+            self.walk.push(self.order.len(), entry);
+            self.order.push(at);
+        }
+        self.len = log.len();
+        true
+    }
+
+    /// The walk of `session` through all of `log`.
+    fn whole(session: SessionId, log: &[LogEntry]) -> Self {
+        let mut order: Vec<usize> = (0..log.len())
+            .filter(|&i| log[i].session == session)
+            .collect();
+        order.sort_by_key(|&i| log[i].lamport);
+        let mut walk = resolve::Walk::default();
+        for (number, &i) in order.iter().enumerate() {
+            walk.push(number, &log[i]);
+        }
+        Self {
+            session,
+            len: log.len(),
+            order,
+            walk,
+        }
+    }
 }
 
 impl Default for Project {
@@ -482,17 +578,21 @@ impl Default for Project {
             lamport_clock: 0,
             log: Vec::default(),
             heads: BTreeSet::new(),
+            received: receive::Received::default(),
+            load_reports: Vec::new(),
             private: private::Private::default(),
             given_root: None,
             version_1_writer: false,
             shared_data: HashMap::default(),
             session_data: HashMap::default(),
+            parked_data: HashMap::default(),
             attachments: AttachmentStore::default(),
             uuid: uuid::Uuid::new_v4(),
-            read_only_copy: false,
+            copy_of: None,
             history: std::sync::Mutex::default(),
             replay: std::sync::Mutex::default(),
             snapshots: std::sync::Mutex::default(),
+            whole_replays: std::sync::atomic::AtomicUsize::new(0),
         }
     }
 }
@@ -509,6 +609,28 @@ pub enum ProjectViewError {
     /// Attempted to load data for a module that isn't registered
     #[error("The module {0} is used, but not registered in the registry")]
     UnknownModule(ModuleId),
+}
+
+/// Error checking the history a fork or a merge takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum TakenError {
+    #[error("The history taken names a change this project does not hold.")]
+    Outside,
+    #[error("The branch taken does not exist at the history taken.")]
+    NoSuchBranch,
+}
+
+/// Error of [`Project::merge_branch_at`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum MergeBranchError {
+    #[error("A branch merges only into the branch open on this device.")]
+    NotOpen,
+    #[error("A branch can not be merged into itself.")]
+    IntoItself,
+    #[error(transparent)]
+    Taken(#[from] TakenError),
+    #[error(transparent)]
+    Refused(#[from] WriteRefusal),
 }
 
 /// Error of [`Project::insert_attachment`].
@@ -531,6 +653,8 @@ pub enum ApplyError {
     ModuleMismatch,
     #[error("ChangeBuilder used on the wrong project")]
     InvalidChangeBuilder,
+    #[error(transparent)]
+    Refused(#[from] WriteRefusal),
 }
 
 impl Project {
@@ -549,8 +673,9 @@ impl Project {
     /// Only log entries with `lamport <= as_of` are included. Each op is
     /// further gated by the per-op branch visibility check.
     ///
-    /// With `as_of` `u64::MAX` it keeps its replay of the log and replays only appended entries
-    /// when they can't change what it replayed. Otherwise it replays from the newest snapshot,
+    /// With `as_of` `u64::MAX` it keeps its replay of the log and replays only appended entries,
+    /// and for an Undo or a Redo in a session of the branch those from the change it reaches on.
+    /// Otherwise it replays from the newest snapshot,
     /// kept in memory from earlier views of the branch, that holds exactly what a replay from the
     /// start would have applied up to it, so the view always equals a replay from the start.
     ///
@@ -568,6 +693,7 @@ impl Project {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .take()
+                .and_then(|mut replay| replay.follow(&self.log, branch, reg).then_some(replay))
         } else {
             None
         };
@@ -576,26 +702,25 @@ impl Project {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take(branch, self.user, reg);
-        let replay = match cached {
-            Some(mut replay) if replay.continues(&self.log, branch, reg) => {
-                replay.extend(&self.log, reg, self.user, &mut line)?;
-                replay
-            }
-            _ => {
-                let upto = if latest {
-                    replay::Upto::Tip
-                } else {
-                    replay::Upto::Clock(as_of)
-                };
-                replay::Replay::full(&self.log, reg, self.user, branch, upto, &mut line)?
-            }
+        let replay = if let Some(mut replay) = cached {
+            replay.extend(&self.log, reg, self.user, &mut line)?;
+            replay
+        } else {
+            self.whole_replays
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let upto = if latest {
+                replay::Upto::Tip
+            } else {
+                replay::Upto::Clock(as_of)
+            };
+            replay::Replay::full(&self.log, reg, self.user, branch, upto, &mut line)?
         };
         self.snapshots
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .put(branch, self.user, line);
         let parts = if latest {
-            let mut state = replay.state.to_view(reg);
+            let mut state = replay.state.clone().into_view(reg);
             self.apply_private(reg, branch, &mut state.0)?;
             *self
                 .replay
@@ -606,6 +731,13 @@ impl Project {
             replay.state.into_view(reg)
         };
         self.finish_view(reg, parts, self.user)
+    }
+
+    /// How many views of this project went over its whole log, for tests of what does not.
+    #[doc(hidden)]
+    pub fn whole_replays(&self) -> usize {
+        self.whole_replays
+            .load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// The view of `branch` at the history `heads` reach, as `viewer` sees it, by the rules of
@@ -621,7 +753,7 @@ impl Project {
         heads: &[LogKey],
         viewer: UserId,
     ) -> Result<ProjectView, ProjectViewError> {
-        let rules = rules::Rules::new(&self.log, reg);
+        let rules = std::rc::Rc::new(rules::Rules::new(&self.log, reg));
         let history = rules.reached(heads);
         let state = replay::state_at(&rules, reg, viewer, branch, &history)?;
         self.finish_view(reg, state.into_view(reg), viewer)
@@ -641,7 +773,7 @@ impl Project {
                         .0
                         .get(&session_data.module)
                         .ok_or(ProjectViewError::UnknownModule(session_data.module))?;
-                    if let Err(err) = (entry.replace_session_data)(d, session_data) {
+                    if let Err(err) = (entry.replace_session_data)(Arc::make_mut(d), session_data) {
                         error!("Failed to replace Data::session with SessionData: {err}");
                     }
                 }
@@ -659,7 +791,7 @@ impl Project {
                         .0
                         .get(&shared_data.module)
                         .ok_or(ProjectViewError::UnknownModule(shared_data.module))?;
-                    if let Err(err) = (entry.replace_shared_data)(d, shared_data) {
+                    if let Err(err) = (entry.replace_shared_data)(Arc::make_mut(d), shared_data) {
                         error!("Failed to replace Data::shared with SharedData: {err}");
                     }
                 }
@@ -678,7 +810,7 @@ impl Project {
             attachments: Arc::clone(&self.attachments),
             references: reg.reference_fns(),
             uuid: self.uuid,
-            read_only_copy: self.read_only_copy,
+            copy_of: self.copy_of,
             reports,
             fixed,
         })
@@ -696,8 +828,9 @@ impl Project {
     /// The fork shares this project's `uuid` and full log snapshot, but starts
     /// with no active session. The next `apply_changes` on the fork opens a
     /// fresh session for `user`. Shared and session data (which are per-replica
-    /// in-memory state) are NOT carried over, nor is the display name for another user. The fork
-    /// holds its user state back while this project does ([`Project::hold_user_state`]).
+    /// in-memory state) are NOT carried over, nor is the user state kept beside the log or the
+    /// display name for another user, and the fork may write. It holds its user state back while
+    /// this project does ([`Project::hold_user_state`]).
     ///
     /// The shared `uuid` is load-bearing: [`Project::merge_remote`] requires
     /// the two replicas to agree on it, so only replicas produced via
@@ -713,6 +846,8 @@ impl Project {
             lamport_clock: self.lamport_clock,
             log: self.log.clone(),
             heads: self.heads.clone(),
+            received: self.received.clone(),
+            load_reports: Vec::new(),
             private: private::Private {
                 held: self.private.held,
                 ..private::Private::default()
@@ -721,12 +856,14 @@ impl Project {
             version_1_writer: self.version_1_writer,
             shared_data: HashMap::new(),
             session_data: HashMap::new(),
+            parked_data: HashMap::new(),
             attachments: Arc::clone(&self.attachments),
             uuid: self.uuid,
-            read_only_copy: false,
+            copy_of: None,
             history: std::sync::Mutex::default(),
             replay: std::sync::Mutex::default(),
             snapshots: std::sync::Mutex::default(),
+            whole_replays: std::sync::atomic::AtomicUsize::new(0),
         }
     }
 
@@ -744,6 +881,11 @@ impl Project {
         Self {
             uuid,
             given_root: self.given_root.filter(|_| uuid == self.uuid),
+            received: receive::Received::default(),
+            private: private::Private {
+                access: Access::Edit,
+                ..self.private.clone()
+            },
             ..self.fork_replica(self.user)
         }
     }
@@ -864,7 +1006,8 @@ impl Project {
                 let document = match change {
                     Change::CreateDocument { id, .. }
                     | Change::RenameDocument { id, .. }
-                    | Change::MoveDocument { id, .. } => Some(*id),
+                    | Change::MoveDocument { id, .. }
+                    | Change::DuplicateDocument { document: id, .. } => Some(*id),
                     Change::CreateData { id, .. }
                     | Change::MoveData { id, .. }
                     | Change::Transaction { id, .. }
@@ -880,28 +1023,39 @@ impl Project {
         times
     }
 
-    /// Locally switch to `branch`. Does not touch the log; future
-    /// `NewSession` entries tag with the new branch.
+    /// Opens `branch` for the next edits without writing anything (`docs/specs/branches.md`
+    /// section 8). The session of the branch it leaves and its session data, which holds the
+    /// open drafts, are parked: the next entry resumes the session this project wrote on
+    /// `branch` since it opened, with that branch's session data, or starts one. A writer of
+    /// format version 1 ends the session instead, since a session of version 1 can not resume.
     pub fn switch_branch(&mut self, branch: BranchId) {
         if branch == self.branch {
             return;
         }
-        self.branch = branch;
-        self.session = None;
-    }
-
-    /// Opens `branch` and parks the session of the branch it leaves: the next entry resumes the
-    /// session this project wrote on `branch` since it opened, or starts one
-    /// (`docs/specs/branches.md` section 4).
-    pub fn resume_branch(&mut self, branch: BranchId) {
-        if branch == self.branch {
-            return;
+        let left = std::mem::take(&mut self.session_data);
+        if !left.is_empty() {
+            self.parked_data.insert(self.branch, left);
         }
-        if let Some(session) = self.session.take() {
-            self.parked.insert(self.branch, session);
+        self.session_data = self.parked_data.remove(&branch).unwrap_or_default();
+        match self.session.take() {
+            Some(session) if !self.version_1_writer => {
+                self.parked.insert(self.branch, session);
+            }
+            _ => {}
         }
         self.branch = branch;
         self.session = self.parked.remove(&branch);
+    }
+
+    /// The same as [`Project::switch_branch`].
+    pub fn resume_branch(&mut self, branch: BranchId) {
+        self.switch_branch(branch);
+    }
+
+    /// The branches with session data parked by [`Project::switch_branch`], the open drafts of
+    /// branches other than the open one.
+    pub fn parked_branches(&self) -> impl Iterator<Item = BranchId> + '_ {
+        self.parked_data.keys().copied()
     }
 
     /// Apply the changes recorded using the [`ChangeBuilder`] to this project.
@@ -915,6 +1069,8 @@ impl Project {
     /// - Transaction assumes an incorrect Module
     ///   (should normally never happen)
     /// - The [`ChangeBuilder`] was created for a different [`Project`]
+    /// - The project takes no change now ([`Project::write_refusal`]) and `cb` holds one for the
+    ///   log
     pub fn apply_changes(
         &mut self,
         cb: ChangeBuilder,
@@ -937,7 +1093,8 @@ impl Project {
     }
 
     /// Like [`Project::apply_changes`], for changes holding only user transactions,
-    /// which neither take undo nor clear redo.
+    /// which neither take undo nor clear redo. A project that takes no change now keeps them
+    /// beside its log, where only its own views show them.
     ///
     /// # Errors
     /// Returns the same errors as [`Project::apply_changes`], and
@@ -994,7 +1151,12 @@ impl Project {
             }
         }
 
-        let session = (!(user_state && self.private.held)).then(|| self.ensure_session());
+        let refusal = self.write_refusal();
+        if let Some(refusal) = refusal.filter(|_| cb.writes_log() && !user_state) {
+            return Err(refusal.into());
+        }
+        let private = refusal.is_some() || (user_state && self.keeps_private());
+        let session = (!private).then(|| self.ensure_session());
 
         let mut grouped: Vec<Change> = Vec::new();
         for pc in cb.changes {
@@ -1032,17 +1194,16 @@ impl Project {
         if grouped.is_empty() {
             return Ok(());
         }
-        let Some(session) = session else {
+        if session.is_none() {
             self.keep_private(grouped, reg);
             return Ok(());
-        };
+        }
         let payload = if user_state {
             LogPayload::UserState(grouped)
         } else {
             LogPayload::Changes(grouped)
         };
-        let head = self.new_entry(session, scope, payload);
-        self.expose(head);
+        self.write_entry(scope, payload);
 
         Ok(())
     }
@@ -1051,7 +1212,8 @@ impl Project {
     ///
     /// Cancels the most recent live project-level `Changes` or `MergeBranch` entry emitted by
     /// this session, per the spec's per-session undo/redo algorithm. Has no
-    /// effect on other sessions' entries.
+    /// effect on other sessions' entries, and none while [`Project::write_refusal`] names a
+    /// reason.
     pub fn undo(&mut self) {
         self.push_scoped(None, LogPayload::Undo);
     }
@@ -1077,15 +1239,13 @@ impl Project {
     /// Whether [`Project::undo_in`] on `scope` would cancel an entry of this session.
     #[must_use]
     pub fn can_undo_in(&self, scope: DataId) -> bool {
-        self.session_history()
-            .is_some_and(|history| history.undo.contains_key(&Some(scope)))
+        self.next_in_history(Some(scope), false).is_some()
     }
 
     /// Whether [`Project::redo_in`] on `scope` would restore an entry of this session.
     #[must_use]
     pub fn can_redo_in(&self, scope: DataId) -> bool {
-        self.session_history()
-            .is_some_and(|history| history.redo.contains_key(&Some(scope)))
+        self.next_in_history(Some(scope), true).is_some()
     }
 
     /// Where the history stands, which every later change, undo, redo or merge moves, but no user state.
@@ -1111,77 +1271,165 @@ impl Project {
     /// The changes [`Project::undo_in`] on `scope` would cancel, or [`Project::redo_in`] restore for `redo`.
     #[must_use]
     pub fn history_changes_in(&self, scope: DataId, redo: bool) -> &[Change] {
-        let Some(history) = self.session_history() else {
-            return &[];
-        };
-        let next = if redo { &history.redo } else { &history.undo };
-        match next.get(&Some(scope)).map(|&i| &self.log[i].payload) {
+        self.next_changes(Some(scope), redo)
+    }
+
+    /// The changes [`Project::undo`] would cancel, or [`Project::redo`] restore for `redo`.
+    #[must_use]
+    pub fn history_changes(&self, redo: bool) -> &[Change] {
+        self.next_changes(None, redo)
+    }
+
+    fn next_changes(&self, scope: Option<DataId>, redo: bool) -> &[Change] {
+        match self
+            .next_in_history(scope, redo)
+            .map(|i| &self.log[i].payload)
+        {
             Some(LogPayload::Changes(changes)) => changes,
             _ => &[],
         }
     }
 
-    /// The undo and redo state of this session, walked again only after the log grew.
-    fn session_history(&self) -> Option<Arc<resolve::ScopeHistory>> {
+    /// Whether a change of any session that is still in effect was made in the undo history of
+    /// one of `data`. User state counts not.
+    #[must_use]
+    pub fn edited_in(&self, data: &BTreeSet<DataId>) -> bool {
+        let mut sessions: HashMap<SessionId, Vec<&LogEntry>> = HashMap::new();
+        for entry in &self.log {
+            sessions.entry(entry.session).or_default().push(entry);
+        }
+        sessions.into_values().any(|mut entries| {
+            entries.sort_by_key(|entry| entry.lamport);
+            resolve::per_session_active_set(&entries)
+                .into_iter()
+                .map(|i| entries[i])
+                .any(|entry| {
+                    matches!(entry.payload, LogPayload::Changes(_))
+                        && entry.scope.is_some_and(|scope| data.contains(&scope))
+                })
+        })
+    }
+
+    /// The position in the log of the entry of this session an Undo in `scope` would reach next,
+    /// or a Redo for `redo`. It goes only over the entries the log gained since the last call.
+    fn next_in_history(&self, scope: Option<DataId>, redo: bool) -> Option<usize> {
         let session = self.session?;
-        let len = self.log.len();
-        let cached = self
+        let mut kept = self
             .history
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .as_ref()
-            .filter(|(at, of, _)| *at == len && *of == session)
-            .map(|(.., history)| Arc::clone(history));
-        if cached.is_some() {
-            return cached;
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut history = kept
+            .take()
+            .filter(|history| history.session == session && history.len <= self.log.len())
+            .unwrap_or_else(|| SessionHistory::new(session));
+        if !history.follow(&self.log) {
+            history = SessionHistory::whole(session, &self.log);
         }
-        let mut order: Vec<usize> = (0..len)
-            .filter(|&i| self.log[i].session == session)
-            .collect();
-        order.sort_by_key(|&i| self.log[i].lamport);
-        let entries: Vec<&LogEntry> = order.iter().map(|&i| &self.log[i]).collect();
-        let mut history = resolve::per_session_history(&entries);
-        for i in history.undo.values_mut().chain(history.redo.values_mut()) {
-            *i = order[*i];
-        }
-        let history = Arc::new(history);
-        *self
-            .history
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) =
-            Some((len, session, Arc::clone(&history)));
-        Some(history)
+        let next = history.walk.next(scope, redo);
+        let position = next.map(|number| history.order[number]);
+        *kept = Some(history);
+        drop(kept);
+        position
     }
 
     fn push_scoped(&mut self, scope: Option<DataId>, payload: LogPayload) {
-        let session = self.ensure_session();
-        let entry = self.new_entry(session, scope, payload);
-        self.expose(entry);
+        if self.write_refusal().is_none() {
+            self.write_entry(scope, payload);
+        }
     }
 
-    /// Imports `from` into `into`, taking this project's whole history.
+    /// Writes `payload` in the session of the open branch, starting it when needed, after the
+    /// user state kept beside the log until this project could write. The caller checked
+    /// [`Project::write_refusal`].
+    pub(crate) fn write_entry(&mut self, scope: Option<DataId>, payload: LogPayload) -> LogKey {
+        let session = self.ensure_session();
+        // The fork stays the first entry of its branch after the session start.
+        if scope != Some(FORKS_SCOPE) {
+            self.write_private(session);
+        }
+        let entry = self.new_entry(session, scope, payload);
+        let key = entry.key();
+        self.expose(entry);
+        key
+    }
+
+    /// Imports `from` into `into`, taking this project's whole history, without the checks of
+    /// [`Project::merge_branch_at`]: for logs of format version 1 and tests.
     ///
-    /// Undoable like any other session-scoped op.
+    /// Undoable like any other session-scoped op, and without effect while
+    /// [`Project::write_refusal`] names a reason.
     pub fn merge_branch(&mut self, from: BranchId, into: BranchId) {
         let taken = self.heads();
-        self.merge_branch_at(from, into, taken);
+        self.merge_branch_in(from, into, taken, None);
     }
 
-    /// Imports `from` into `into` at the history `taken`, the heads a review showed when it
-    /// opened.
-    pub fn merge_branch_at(&mut self, from: BranchId, into: BranchId, taken: Vec<LogKey>) {
+    /// Imports `from` into the open branch `into` at the history `taken`, the heads a review
+    /// showed when it opened (`docs/specs/branches.md` section 5). One step of the project's
+    /// Undo.
+    ///
+    /// # Errors
+    /// Returns [`MergeBranchError`] when `into` is not the open branch or is `from`, `taken`
+    /// names an entry this project does not hold, `from` does not exist at `taken`, or the
+    /// project takes no change now.
+    pub fn merge_branch_at(
+        &mut self,
+        from: BranchId,
+        into: BranchId,
+        taken: Vec<LogKey>,
+    ) -> Result<(), MergeBranchError> {
+        if let Some(refusal) = self.write_refusal() {
+            return Err(refusal.into());
+        }
+        if into != self.branch {
+            return Err(MergeBranchError::NotOpen);
+        }
+        if from == into {
+            return Err(MergeBranchError::IntoItself);
+        }
+        let taken = self.check_taken(from, taken)?;
+        self.merge_branch_in(from, into, taken, None);
+        Ok(())
+    }
+
+    /// `taken` in key order once, when it lies in this project's log and `branch` exists at it.
+    pub(crate) fn check_taken(
+        &self,
+        branch: BranchId,
+        mut taken: Vec<LogKey>,
+    ) -> Result<Vec<LogKey>, TakenError> {
+        taken.sort();
+        taken.dedup();
+        let index = graph::Index::new(&self.log);
+        if taken.iter().any(|key| !index.entries.contains_key(key)) {
+            return Err(TakenError::Outside);
+        }
+        if !index.created_among(branch, &index.reached(&taken)) {
+            return Err(TakenError::NoSuchBranch);
+        }
+        Ok(taken)
+    }
+
+    pub(crate) fn merge_branch_in(
+        &mut self,
+        from: BranchId,
+        into: BranchId,
+        taken: Vec<LogKey>,
+        scope: Option<DataId>,
+    ) {
         let taken = (!self.version_1_writer).then_some(taken);
-        self.push_scoped(None, LogPayload::MergeBranch { from, into, taken });
+        self.push_scoped(scope, LogPayload::MergeBranch { from, into, taken });
     }
 
-    /// Starts the session of the open branch now, unless one is there to resume.
-    pub fn start_session(&mut self) -> SessionId {
-        self.ensure_session()
+    /// Starts the session of the open branch now, unless one is there to resume. `None` while
+    /// the project takes no change.
+    pub fn start_session(&mut self) -> Option<SessionId> {
+        self.write_refusal()
+            .is_none()
+            .then(|| self.ensure_session())
     }
 
     fn ensure_session(&mut self) -> SessionId {
         if let Some(s) = self.session {
-            self.write_private(s);
             return s;
         }
         let new_session = SessionId::new();
@@ -1203,7 +1451,6 @@ impl Project {
         );
         self.expose(entry);
         self.session = Some(new_session);
-        self.write_private(new_session);
         new_session
     }
 
@@ -1335,9 +1582,7 @@ impl Project {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
             self.reset_session();
-            if !self.private.held {
-                self.private.changes.clear();
-            }
+            self.take_private_of(user);
         }
         self.user = user;
         self.name = name;
@@ -1346,6 +1591,13 @@ impl Project {
     #[must_use]
     pub const fn user(&self) -> UserId {
         self.user
+    }
+
+    /// What breaks a rule of the stored form in the file this project was loaded from, each
+    /// reported once: the project loads and replays such entries as written.
+    #[must_use]
+    pub fn load_reports(&self) -> &[LoadReport] {
+        &self.load_reports
     }
 
     /// Writes entries without `seen`, as builds of format version 1 did. For tests of old logs.

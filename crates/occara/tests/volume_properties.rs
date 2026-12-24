@@ -67,7 +67,7 @@ fn lowest(shape: &Shape) -> f64 {
 fn imported(shape: &Shape) -> Shape {
     let file = occara::step::write(&Product {
         name: "Part".into(),
-        content: Content::Part(shape.clone()),
+        content: Content::Part(shape.clone(), None),
     })
     .unwrap();
     occara::step::read(&file).unwrap().solids[0].shape.clone()

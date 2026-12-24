@@ -181,3 +181,41 @@ fn the_exact_box_ignores_the_triangles_a_shape_holds() {
         assert!((exact - whole).abs() < 1e-6, "{exact} vs {whole}");
     }
 }
+#[wasm_bindgen_test(unsupported = test)]
+fn points_between_those_of_an_edge_lie_on_its_curve() {
+    wasm_libc::init();
+    let axis = Point::origin().plane_axis_with(&Direction::z());
+    let rod = Shape::cylinder(&axis, 10.0, 5.0).unwrap();
+    let rims = |rod: &Shape| -> Vec<Vec<[f64; 3]>> {
+        rod.faces()
+            .flat_map(|face| {
+                face.edges()
+                    .filter(|edge| edge.circle_radius().is_some())
+                    .map(|edge| face.edge_curve_points(&edge, 4))
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    };
+    assert!(rims(&rod).iter().all(Vec::is_empty), "nothing is meshed");
+    rod.triangulate(0.1).unwrap();
+    let rims = rims(&rod);
+    assert_eq!(rims.len(), 4, "each rim bounds two faces");
+    for rim in rims {
+        assert!(rim.len() > 4 * 10 && rim.len() % 4 == 1);
+        for [x, y, _] in rim {
+            assert!((x.hypot(y) - 10.0).abs() < 1e-9);
+        }
+    }
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_face_counts_the_triangles_of_its_kept_triangulation() {
+    wasm_libc::init();
+    let plane = Point::new(0.0, 0.0, 0.0).plane_axis_with(&Direction::z());
+    let shape = Shape::cylinder(&plane, 1.0, 1.0).unwrap();
+    let triangles = || shape.faces().map(|f| f.triangle_count()).sum::<usize>();
+    assert_eq!(triangles(), 0);
+    shape.triangulate(0.01).unwrap();
+    let mesh = shape.mesh_mapped(0.01).unwrap();
+    assert_eq!(triangles(), mesh.indices().len() / 3);
+}
