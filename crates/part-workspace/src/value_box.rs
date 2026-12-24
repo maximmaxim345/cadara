@@ -5,8 +5,10 @@
 use crate::numbers::{Field, Number, NumberMessage, Unit};
 use crate::selection::PickField;
 use crate::{Cx, Message, PartWorkspace, ViewCx};
-#[cfg(debug_driver)]
+use icara::focus::Direction;
 use modeling_module::operation::sketch_pattern::PatternValue;
+#[cfg(debug_driver)]
+use modeling_module::operation::sketch_transform::TransformValue;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use modeling_workspace::viewport::value_handle::ValueHandle;
 use workspace::Read;
@@ -37,7 +39,13 @@ pub struct NumberEdit {
 
 /// The id of the dialog field of a step's `number`.
 pub fn step_field_id(number: Number) -> iced::widget::Id {
-    iced::widget::Id::from(format!("step-number-{}", number.label()))
+    let label = number.label();
+    iced::widget::Id::from(match number {
+        Number::RadiusOf(set) | Number::EndRadiusOf(set) => {
+            format!("step-number-{label}-{set}")
+        }
+        _ => format!("step-number-{label}"),
+    })
 }
 
 /// What the box shows: the handle, the value and whether a finger drags.
@@ -87,13 +95,20 @@ impl PartWorkspace {
             Unit::Degree => units.angle.suffix(),
             other => units.suffix(other),
         };
+        let label = Self::draft(cx).map_or_else(
+            || number.box_label(),
+            |draft| match number.fillet_set() {
+                Some(_) => number.field_label(&draft.item.operation),
+                None => number.box_label(),
+            },
+        );
         let editing = self
             .number_edit
             .as_ref()
             .is_some_and(|e| e.in_box && e.number == number);
         let value_box = if editing {
             icara::ValueBox::typing(
-                number.box_label(),
+                label,
                 VALUE_BOX_FIELD,
                 self.numbers.get(&number).cloned().unwrap_or_default(),
                 unit,
@@ -103,7 +118,7 @@ impl PartWorkspace {
             )
         } else {
             icara::ValueBox::reading(
-                number.box_label(),
+                label,
                 Self::value_text(cx, number.unit(), value),
                 unit,
                 Message::ValueBox(ValueBoxMessage::Edit),
@@ -215,6 +230,7 @@ impl PartWorkspace {
             || Self::pattern_draft(cx).is_some()
             || Self::polygon_draft(cx).is_some()
             || Self::fillet_draft(cx).is_some()
+            || Self::transform_draft(cx).is_some()
             || self.calibration.is_some()
             || (self.dialog.end_face_pending && PickField::EndFace.summary(operation).is_none())
         {
@@ -224,6 +240,14 @@ impl PartWorkspace {
         self.number_target
             .filter(|n| numbers.contains(n))
             .or_else(|| numbers.first().copied())
+    }
+
+    /// The number typed into or whose field has the focus.
+    pub(crate) fn typed_number(&self) -> Option<Number> {
+        self.number_edit
+            .as_ref()
+            .map(|edit| edit.number)
+            .or(self.focused_number)
     }
 
     /// The number shown ready for typing, `None` while one is typed into or its field has the focus.
@@ -286,7 +310,7 @@ impl PartWorkspace {
             .state
             .plugin_state::<ModelingViewportState>()
             .is_some_and(|s| s.tools.value_drag.is_some());
-        if dragging || self.overlay_open(&cx.read()) {
+        if dragging {
             return iced::Task::none();
         }
         let (number, in_box, typed) = if let Some(edit) = &self.number_edit {
@@ -301,6 +325,9 @@ impl PartWorkspace {
                     return task;
                 }
                 if let Some(task) = self.type_fillet(cx, text) {
+                    return task;
+                }
+                if let Some(task) = self.type_transform(cx, text) {
                     return task;
                 }
                 if let Some(task) = self.type_draw_size(&cx.read(), text) {
@@ -328,6 +355,9 @@ impl PartWorkspace {
     pub(crate) fn submit_number(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
         if Self::fillet_draft(&cx.read()).is_some() {
             return self.submit_fillet(cx);
+        }
+        if Self::transform_draft(&cx.read()).is_some() {
+            return self.submit_transform(cx);
         }
         if Self::polygon_draft(&cx.read()).is_some() {
             if self.polygon_typing.take().is_some() {
@@ -380,7 +410,7 @@ impl PartWorkspace {
             self.sync_offset_input(&cx.read());
             return;
         }
-        if self.cancel_fillet_typing(cx) {
+        if self.cancel_fillet_typing(cx) || self.cancel_transform_typing(cx) {
             self.params.typing = None;
             return;
         }
@@ -438,37 +468,134 @@ impl PartWorkspace {
         }
     }
 
-    /// Tab: keeps what was typed and moves typing to the step's next number, after its last to its first.
-    pub(crate) fn next_number(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
-        if let Some(task) = self.tab_fillet(&cx.read()) {
-            return task;
+    /// Tab: keeps what was typed and moves the ring to the dialog's next control.
+    ///
+    /// Typing moves to the next number at once, for a digit that comes before the ring moved.
+    pub(crate) fn step_ring(
+        &mut self,
+        cx: &mut Cx<'_>,
+        direction: Direction,
+    ) -> iced::Task<Message> {
+        let current = self.current_number(&cx.read());
+        if direction == Direction::Forward && workspace_kit::ui::numbers::tab_leaves_number() {
+            self.next_number(cx, current);
         }
-        if let Some(task) = self.next_pattern_number(&cx.read()) {
-            self.params.typing = None;
-            return task;
+        let from = current.and_then(number_field_id);
+        let leave = current.is_some() && self.leave_number(cx);
+        icara::focus::step(direction, from, leave)
+            .map(|reached| Message::Number(NumberMessage::RingAt(reached.number)))
+    }
+
+    /// The number of the open dialog that is typed into, else the one typing goes to.
+    fn current_number(&self, cx: &ViewCx<'_>) -> Option<Field> {
+        if let Some(value) = self.current_fillet_value(cx) {
+            return Some(Field::SketchFillet(value));
         }
-        let Some(numbers) = Self::draft(&cx.read()).map(|d| Number::of(&d.item.operation)) else {
-            return iced::Task::none();
-        };
-        let Some(current) = self
-            .number_edit
+        if let Some(value) = self.current_pattern_value(cx) {
+            return Some(Field::SketchPattern(value));
+        }
+        if let Some(value) = self.current_transform_value(cx) {
+            return Some(Field::SketchTransform(value));
+        }
+        if Self::polygon_draft(cx).is_some() {
+            return Some(Field::PolygonSides);
+        }
+        self.number_edit
             .as_ref()
             .map(|e| e.number)
             .or(self.focused_number)
-            .or_else(|| self.typing_target(&cx.read()))
-        else {
-            return iced::Task::none();
-        };
-        let Some(index) = numbers.iter().position(|n| *n == current) else {
-            return iced::Task::none();
-        };
-        self.number_target = Some(numbers[(index + 1) % numbers.len()]);
-        self.params.typing = None;
-        let typing = self.end_number_edit(cx) || self.focused_number.take().is_some();
-        if typing {
-            return unfocus();
+            .or_else(|| self.typing_target(cx))
+            .map(Field::Step)
+    }
+
+    /// Moves typing from `current` to the dialog's next number, after its last to its first.
+    fn next_number(&mut self, cx: &mut Cx<'_>, current: Option<Field>) {
+        let next = |at: usize, count: usize| (at + 1) % count;
+        match current {
+            Some(Field::SketchFillet(value)) => {
+                let values = Self::fillet_values(&cx.read());
+                let at = values.iter().position(|v| *v == value);
+                self.fillet_target = at.map(|at| values[next(at, values.len())]);
+            }
+            Some(Field::SketchPattern(value)) => {
+                let values = Self::pattern_values(&cx.read());
+                let at = values.iter().position(|v| *v == value);
+                self.pattern_target = at.map(|at| values[next(at, values.len())]);
+            }
+            Some(Field::SketchTransform(value)) => {
+                let values = TransformValue::ALL;
+                let at = values.iter().position(|v| *v == value);
+                self.transform_target = at.map(|at| values[next(at, values.len())]);
+            }
+            Some(Field::Step(number)) => {
+                let numbers =
+                    Self::draft(&cx.read()).map_or_default(|d| Number::of(&d.item.operation));
+                if let Some(at) = numbers.iter().position(|n| *n == number) {
+                    self.target_number(cx, numbers[next(at, numbers.len())]);
+                }
+            }
+            _ => {}
         }
-        iced::Task::none()
+    }
+
+    /// Digits go to `number` of the open step's dialog, whose fillet set opens with it.
+    fn target_number(&mut self, cx: &mut Cx<'_>, number: Number) {
+        self.number_target = Some(number);
+        self.follow_set(cx, number);
+    }
+
+    /// Ends typing into a number of the open dialog, keeping what was typed. Returns whether one had the focus.
+    fn leave_number(&mut self, cx: &mut Cx<'_>) -> bool {
+        self.params.typing = None;
+        let fillet = self.fillet_typing.take().is_some();
+        self.pattern_edit = None;
+        let pattern = self.focused_pattern.take().is_some();
+        self.polygon_typing = None;
+        let polygon = std::mem::take(&mut self.polygon_focused);
+        let step = self.end_number_edit(cx) || self.focused_number.take().is_some();
+        let transform = self.transform_typing.take().is_some();
+        fillet || pattern || polygon || step || transform
+    }
+
+    /// Digits go to the number `field` once the ring is on it or on a control before it.
+    pub(crate) fn ring_at(&mut self, cx: &mut Cx<'_>, field: Option<&iced::widget::Id>) {
+        let Some(field) = field.filter(|_| !self.types_number()) else {
+            return;
+        };
+        let is = |number: Field| number_field_id(number).as_ref() == Some(field);
+        if let Some(value) = Self::fillet_values(&cx.read())
+            .into_iter()
+            .find(|value| is(Field::SketchFillet(*value)))
+        {
+            self.fillet_target = Some(value);
+        } else if let Some(value) = Self::pattern_values(&cx.read())
+            .into_iter()
+            .find(|value| is(Field::SketchPattern(*value)))
+        {
+            self.pattern_target = Some(value);
+        } else if let Some(value) = TransformValue::ALL
+            .into_iter()
+            .find(|value| is(Field::SketchTransform(*value)))
+        {
+            self.transform_target = Some(value);
+        } else if let Some(number) = Self::draft(&cx.read()).and_then(|draft| {
+            Number::of(&draft.item.operation)
+                .iter()
+                .copied()
+                .find(|number| is(Field::Step(*number)))
+        }) {
+            self.target_number(cx, number);
+        }
+    }
+
+    /// A number of the open dialog is typed into.
+    const fn types_number(&self) -> bool {
+        self.number_edit.is_some()
+            || self.focused_number.is_some()
+            || self.pattern_edit.is_some()
+            || self.focused_pattern.is_some()
+            || self.fillet_typing.is_some()
+            || self.transform_typing.is_some()
     }
 
     /// The box beside the tip of the draft's handle, while the handle shows.
@@ -493,12 +620,7 @@ impl PartWorkspace {
         {
             self.number_edit = None;
         }
-        let number = self
-            .number_edit
-            .as_ref()
-            .map(|edit| edit.number)
-            .or(self.focused_number)
-            .or_else(|| self.typing_target(cx));
+        let number = self.typed_number().or_else(|| self.typing_target(cx));
         if let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() {
             if state.inbox.handle_number != number {
                 cx.viewport
@@ -561,6 +683,18 @@ pub fn placed<'a>(
 /// Takes the focus from the focused text field.
 pub fn unfocus() -> iced::Task<Message> {
     iced::advanced::widget::operate(iced::advanced::widget::operation::focusable::unfocus())
+}
+
+/// The dialog field of `number`, for a number digits go to without a click.
+fn number_field_id(number: Field) -> Option<iced::widget::Id> {
+    match number {
+        Field::Step(number) => Some(step_field_id(number)),
+        Field::SketchFillet(value) => Some(crate::sketch_fillets::fillet_field_id(value)),
+        Field::SketchPattern(value) => Some(crate::sketch_patterns::pattern_field_id(value)),
+        Field::SketchTransform(value) => Some(crate::sketch_transforms::field_id(value)),
+        Field::PolygonSides => Some(iced::widget::Id::new(crate::sketch_polygons::SIDES_FIELD)),
+        _ => None,
+    }
 }
 
 /// `bounds` moved to the origin, as the view's camera projects onto it.

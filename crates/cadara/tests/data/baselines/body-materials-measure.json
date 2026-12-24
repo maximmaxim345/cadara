@@ -1,0 +1,479 @@
+[
+  {
+    "bodies": [
+      {
+        "body": [
+          {
+            "volume": 799.9999999999998
+          },
+          {
+            "surface_area": 520.0
+          },
+          {
+            "center_of_mass": [
+              56.00000000000001,
+              5.0,
+              5.0
+            ]
+          }
+        ],
+        "edge": {
+          "line": null,
+          "quantities": [
+            {
+              "length": 10.0
+            }
+          ]
+        },
+        "edges": {
+          "line": [
+            [
+              52.0,
+              0.0,
+              0.0
+            ],
+            [
+              52.0,
+              0.0,
+              0.0
+            ]
+          ],
+          "quantities": [
+            {
+              "distance": 0.0
+            },
+            {
+              "components": [
+                0.0,
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "angle": 90.0
+            }
+          ]
+        },
+        "face": {
+          "line": null,
+          "quantities": [
+            {
+              "area": 99.99999999999999
+            }
+          ]
+        },
+        "faces": {
+          "line": [
+            [
+              52.0,
+              0.0,
+              0.0
+            ],
+            [
+              52.0,
+              0.0,
+              0.0
+            ]
+          ],
+          "quantities": [
+            {
+              "distance": 0.0
+            },
+            {
+              "components": [
+                0.0,
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "angle": 90.0
+            }
+          ]
+        },
+        "name": "Part 1",
+        "part": {
+          "line": [
+            [
+              52.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ]
+          ],
+          "quantities": [
+            {
+              "distance": 52.0
+            },
+            {
+              "components": [
+                52.0,
+                0.0,
+                0.0
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "body": [
+          {
+            "volume": 1999.9999999999995
+          },
+          {
+            "surface_area": 999.9999999999999
+          },
+          {
+            "center_of_mass": [
+              9.999999999999998,
+              5.0,
+              5.0
+            ]
+          }
+        ],
+        "edge": {
+          "line": null,
+          "quantities": [
+            {
+              "length": 10.0
+            }
+          ]
+        },
+        "edges": {
+          "line": [
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ]
+          ],
+          "quantities": [
+            {
+              "distance": 0.0
+            },
+            {
+              "components": [
+                0.0,
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "angle": 90.0
+            }
+          ]
+        },
+        "face": {
+          "line": null,
+          "quantities": [
+            {
+              "area": 99.99999999999999
+            }
+          ]
+        },
+        "faces": {
+          "line": [
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ]
+          ],
+          "quantities": [
+            {
+              "distance": 0.0
+            },
+            {
+              "components": [
+                0.0,
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "angle": 90.0
+            }
+          ]
+        },
+        "name": "Part 2",
+        "part": {
+          "line": [
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ]
+          ],
+          "quantities": [
+            {
+              "distance": 0.0
+            },
+            {
+              "components": [
+                0.0,
+                0.0,
+                0.0
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "body": [
+          {
+            "volume": 1800.0
+          },
+          {
+            "surface_area": 920.0
+          },
+          {
+            "center_of_mass": [
+              31.0,
+              5.0,
+              5.0
+            ]
+          }
+        ],
+        "edge": {
+          "line": null,
+          "quantities": [
+            {
+              "length": 10.0
+            }
+          ]
+        },
+        "edges": {
+          "line": [
+            [
+              22.0,
+              0.0,
+              0.0
+            ],
+            [
+              22.0,
+              0.0,
+              0.0
+            ]
+          ],
+          "quantities": [
+            {
+              "distance": 0.0
+            },
+            {
+              "components": [
+                0.0,
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "angle": 90.0
+            }
+          ]
+        },
+        "face": {
+          "line": null,
+          "quantities": [
+            {
+              "area": 99.99999999999999
+            }
+          ]
+        },
+        "faces": {
+          "line": [
+            [
+              22.0,
+              0.0,
+              0.0
+            ],
+            [
+              22.0,
+              0.0,
+              0.0
+            ]
+          ],
+          "quantities": [
+            {
+              "distance": 0.0
+            },
+            {
+              "components": [
+                0.0,
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "angle": 90.0
+            }
+          ]
+        },
+        "name": "Part 3",
+        "part": {
+          "line": [
+            [
+              22.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ]
+          ],
+          "quantities": [
+            {
+              "distance": 22.0
+            },
+            {
+              "components": [
+                22.0,
+                0.0,
+                0.0
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "body": [
+          {
+            "volume": 799.9999999999998
+          },
+          {
+            "surface_area": 520.0
+          },
+          {
+            "center_of_mass": [
+              46.00000000000001,
+              5.0,
+              5.0
+            ]
+          }
+        ],
+        "edge": {
+          "line": null,
+          "quantities": [
+            {
+              "length": 10.0
+            }
+          ]
+        },
+        "edges": {
+          "line": [
+            [
+              42.0,
+              0.0,
+              0.0
+            ],
+            [
+              42.0,
+              0.0,
+              0.0
+            ]
+          ],
+          "quantities": [
+            {
+              "distance": 0.0
+            },
+            {
+              "components": [
+                0.0,
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "angle": 90.0
+            }
+          ]
+        },
+        "face": {
+          "line": null,
+          "quantities": [
+            {
+              "area": 99.99999999999999
+            }
+          ]
+        },
+        "faces": {
+          "line": [
+            [
+              42.0,
+              0.0,
+              0.0
+            ],
+            [
+              42.0,
+              0.0,
+              0.0
+            ]
+          ],
+          "quantities": [
+            {
+              "distance": 0.0
+            },
+            {
+              "components": [
+                0.0,
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "angle": 90.0
+            }
+          ]
+        },
+        "name": "Part 4",
+        "part": {
+          "line": [
+            [
+              42.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ]
+          ],
+          "quantities": [
+            {
+              "distance": 42.0
+            },
+            {
+              "components": [
+                42.0,
+                0.0,
+                0.0
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "name": "Bar 0"
+  }
+]
