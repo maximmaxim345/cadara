@@ -44,6 +44,7 @@ use crate::AssemblyModule;
 use joint::SnapField;
 use modeling_module::step_error::InputError;
 use module::tool::{Batches, Write};
+use module::DataSection;
 
 /// What an assembly tool writes: instances, joints, patterns and exploded views to the log, drafts to the session.
 pub type Writes = module::tool::Writes<AssemblyTransaction, SessionChange>;
@@ -166,14 +167,28 @@ impl<'a> ItemTool<'a> {
         writes
     }
 
-    /// Accepts the draft into the assembly as one undo step and closes its dialog.
+    /// Accepts the draft into the assembly as one undo step and closes its dialog, with where
+    /// `built`, the build with the draft, shows the parts (see [`BuiltAssembly::kept`]).
     #[must_use]
-    pub fn accept(&self) -> Writes {
+    pub fn accept(&self, built: Option<&BuiltAssembly>) -> Writes {
         let mut writes = Writes::new();
         let Some(draft) = self.draft() else {
             return writes;
         };
-        for tx in draft.accept(self.assembly) {
+        let mut accepted = self.assembly.clone();
+        let mut changes = draft.accept(self.assembly);
+        for tx in &changes {
+            accepted.apply(tx.clone());
+        }
+        let shown = built.filter(|_| draft.draft.preview && !changes.is_empty());
+        if let Some(built) = shown {
+            changes.extend(match &draft.draft.item {
+                DraftItem::Joint(joint) => built.kept(&accepted, joint.id),
+                DraftItem::Instance(_) => built.taken_along(self.assembly, &changes),
+                DraftItem::Pattern(_) | DraftItem::Explosion(_) => Vec::new(),
+            });
+        }
+        for tx in changes {
             writes.persistent(tx);
         }
         writes.session(SessionChange::CloseDraft);

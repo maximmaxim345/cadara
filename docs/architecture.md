@@ -1032,14 +1032,29 @@ beside its caller's `PatternDialog` (`tests/pattern_tool.rs`).
 splices the draft, the drag and the animated joints in, places every
 instance, then applies joints in list order (`BuildState::join`): a joint between two
 groups moves the ungrounded group onto the other, and only a joint inside
-one group (a loop) runs the Levenberg-Marquardt pose solver
-(`src/joint_solver.rs`). A joint that fails is recorded as an error and
-moves nothing, so its part stays at its stored placement. `src/freedom.rs`
-says what a part may still do, found once per build. A part on a loop drags
-by `LinkageDrag` (`src/linkage.rs`): it turns the loop into bodies, joint
-values and closing joints for `src/mechanism.rs`, which moves the values
-toward the cursor and closes the loop after each small step, knows no
-shapes and gives the same bits on every platform. The drag stores the
+one group (a loop) is solved. `src/linkage.rs` turns a loop into bodies,
+joint values and closing joints for `src/mechanism.rs`. A Planar joint
+becomes three bodies on each other, two slides and a turn, and a Ball the
+three parts of a turn vector, whose limits count as equations while it
+stands at them. The mechanism knows no shapes and gives the same bits on every platform. `src/together.rs` closes
+the loop with it within the limits of all joints and finds which joints
+keep one open. It goes there in small steps from where the parts stood, so
+the loop never folds over to its other side, and `src/build.rs` remembers
+the last loops that stayed open (`OPEN`), so a drag elsewhere doesn't search
+them again. That needs every joint to have `Joint::together`. One joint
+saved without it leaves the assembly to the Levenberg-Marquardt pose solver
+of before (`src/joint_solver.rs`), so saved parts stay where they were. A
+joint that fails is recorded as an error and
+moves nothing, so its part stays at its stored placement. Accept of a joint
+stores the placements and joint values its build shows, and Accept of a move
+and the drop of a drag the placements of the parts they took along
+(`src/kept.rs`).
+`src/freedom.rs`
+says what a part may still do and `src/held.rs` which expressions the other
+joints of a loop hold off their value, each found once per build when a view
+asks. A part on a loop drags
+by `LinkageDrag` (`src/linkage.rs`): the mechanism moves the values
+toward the cursor and closes the loop after each small step. The drag stores the
 values, so the build has no loop left to solve. After the joints
 `BuildState::fill` places the copies of each pattern (`src/pattern.rs`) in
 list order from where the copied parts lie. A copy is an occurrence no
@@ -2539,9 +2554,12 @@ Ranked by how likely they bite a user and what they cost a maintainer.
     set it reads (`project_io.rs` `rescan` handles both).
 12. **Joints apply in order.** (product limit) `BuildState::join`
     (`crates/assembly-module/src/build.rs`) moves one group onto another per
-    joint and solves only loops, so the result depends on joint order, and a
-    failed joint leaves its part at its stored placement (the Insert
-    placement for a jointed part) with an error.
+    joint and solves only loops. Where every joint has `together`, a loop
+    is solved with all its joints (`together.rs`, `mechanism.rs`), so the
+    order matters only for which joint fails when they conflict. One joint
+    without it keeps `joint_solver.rs`, whose result depends on the order,
+    for saved assemblies. A failed joint leaves its part at its stored
+    placement, which Accept and a drag store (`kept.rs`), with an error.
 13. **Replay snapshots have no byte bound.** (user-visible on projects with
     large data) Only their count is bounded (section 3.13), so a project
     pays for about 10 to 25 versions of the data it edits, and up to 257

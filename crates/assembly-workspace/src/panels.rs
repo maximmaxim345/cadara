@@ -3,6 +3,7 @@
 
 use crate::animation::{self, AnimationMessage};
 use crate::boundary::{Message, RowMessage};
+use crate::dialogs::value_with_unit;
 use crate::joints::SnapField;
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
@@ -10,10 +11,11 @@ use workspace_kit::documents::{and_list, delete_part_question};
 use workspace_kit::kinds::Kind;
 
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceChange};
-use assembly_module::build::SourceError;
+use assembly_module::build::{BuiltAssembly, SourceError};
 use assembly_module::explosion::ExplosionChange;
 use assembly_module::freedom::Freedom;
-use assembly_module::joint::{JointChange, JointKind};
+use assembly_module::joint::{Joint, JointChange, JointKind};
+use assembly_module::number::{Number, Numbered};
 use assembly_module::pattern::InstancePatternChange;
 use assembly_module::session::DraftItem;
 use assembly_module::tool::pattern::PatternField;
@@ -160,16 +162,51 @@ impl AssemblyWorkspace {
             })
     }
 
-    /// Which snaps of the joint were found by their position, one line each.
-    fn joint_warning(&self, cx: &ViewCx<'_>, id: Uuid) -> Option<String> {
-        let lines: Vec<String> = self
-            .built(cx)?
-            .joint_warnings
-            .iter()
-            .filter(|(j, _)| *j == id)
-            .map(|(_, snap)| SnapField::at(*snap).found_by_position())
-            .collect();
+    /// Which snaps of the joint were found by their position and which of its expressions it
+    /// can't follow, one line each.
+    pub(crate) fn joint_warning(&self, cx: &ViewCx<'_>, joint: &Joint) -> Option<String> {
+        let built = self.built(cx)?;
+        let snaps = (built.joint_warnings.iter())
+            .filter(|(id, _)| *id == joint.id)
+            .map(|(_, snap)| SnapField::at(*snap).found_by_position());
+        let held = (Number::JOINT.into_iter())
+            .filter_map(|number| Self::held_expression(cx, &built, joint, number));
+        let lines: Vec<String> = snaps.chain(held).collect();
         (!lines.is_empty()).then(|| lines.join("\n"))
+    }
+
+    /// What keeps `number` of `joint` from the value of its expression, `None` where nothing does
+    /// or the joint closes a loop and so follows the others anyway.
+    fn held_expression(
+        cx: &ViewCx<'_>,
+        built: &BuiltAssembly,
+        joint: &Joint,
+        number: Number,
+    ) -> Option<String> {
+        let parameters = Self::assembly(cx).parameters();
+        let expression = joint.expressions.get(number)?;
+        let value = expression.evaluate(number.unit(), parameters).ok()?;
+        if built.joint_moves.contains(&(joint.id, None)) {
+            return None;
+        }
+        let text = |value| value_with_unit(number.unit(), value);
+        let held = (built.held_numbers().iter())
+            .find(|held| held.joint == joint.id && held.number == number);
+        let held = if let Some(held) = held {
+            format!("at {} by the other joints", text(held.at))
+        } else {
+            let own = joint.resolved(parameters).0.value(number)?;
+            if (value - own).abs() < 1e-9 {
+                return None;
+            }
+            let side = if value > own { "maximum" } else { "minimum" };
+            format!("at the {side}, {}", text(own))
+        };
+        Some(format!(
+            "{} is {}, held {held}.",
+            joint.label(number),
+            text(value)
+        ))
     }
 
     pub(crate) fn name_cell(
@@ -404,7 +441,7 @@ impl AssemblyWorkspace {
             let id = joint.id;
             let target = RowTarget::Joint(id);
             let error = self.joint_error(cx, id);
-            let warning = self.joint_warning(cx, id);
+            let warning = self.joint_warning(cx, &joint);
             let name = self.name_cell(target, joint.name.clone(), None);
             let row = icara::tree_row(icara::RowIcon::Icon(joint_icon(joint.kind)), name)
                 .error(error.is_some())
@@ -513,6 +550,19 @@ impl AssemblyWorkspace {
                     } else {
                         menu_item("Animate model", None).detail("No joint can move")
                     });
+                }
+                if !Self::assembly(cx).solves_together() {
+                    // It stores where the parts stand, so it waits until that is known.
+                    let waits = if self.animation.is_some() {
+                        Some("Stop the animation first")
+                    } else {
+                        (!self.cache.shown_landed(cx.view, self.data))
+                            .then_some("The model is building")
+                    };
+                    items.push(waits.map_or_else(
+                        || menu_item("Solve joints together", when(RowMessage::SolveTogether)),
+                        |reason| menu_item("Solve joints together", None).detail(reason),
+                    ));
                 }
                 items.push(menu_item("Rename", when(RowMessage::StartRename(target))));
                 items.push(menu_item("Delete", when(RowMessage::DeleteJoint(id))).shortcut("Del"));
@@ -727,6 +777,17 @@ impl AssemblyWorkspace {
                 }
                 self.delete_joint(cx, id);
             }
+            RowMessage::SolveTogether if editable => {
+                let Some(built) = self.standing(cx) else {
+                    return iced::Task::none();
+                };
+                let changes = built.solve_together(Self::assembly(&cx.read()));
+                Self::commit(cx, |data, cb| {
+                    for change in changes {
+                        data.apply_persistent(change, cb);
+                    }
+                });
+            }
             RowMessage::HoverJoint(id) => self.hovered_joint = id,
             RowMessage::StartRename(target) if editable => {
                 let text = match target {
@@ -768,6 +829,7 @@ impl AssemblyWorkspace {
             | RowMessage::PartOwnDocument(_)
             | RowMessage::DeletePart(_)
             | RowMessage::DeleteJoint(_)
+            | RowMessage::SolveTogether
             | RowMessage::StartRename(_) => {}
         }
         iced::Task::none()

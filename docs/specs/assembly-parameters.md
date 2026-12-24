@@ -49,7 +49,8 @@ and the Offset and Angle of a joint.
   place of the expression of each number they change, like a Part's
   handles do. Esc during a manipulator drag brings the expressions back.
 - A joint number whose expression gives a value beyond the joint's limits
-  holds the limit, like a typed value.
+  holds the limit, like a typed value, and its row says so (assembly.md,
+  section 3).
 - Switching a joint's axis keeps the Offset's expression on the new axis.
 
 Inline parts:

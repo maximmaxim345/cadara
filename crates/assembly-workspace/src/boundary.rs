@@ -179,6 +179,8 @@ pub enum RowMessage {
     SelectJoint(Uuid),
     PressOutsideJoints(iced::Point),
     DeleteJoint(Uuid),
+    /// Moves an assembly saved before all joints were solved together over to that.
+    SolveTogether,
     HoverJoint(Option<Uuid>),
     /// Selects every copy of a pattern.
     SelectPattern(Uuid),

@@ -217,6 +217,28 @@ impl Assembly {
         &self.patterns
     }
 
+    /// Whether all joints are solved together, see [`Joint::together`]. One joint saved without it
+    /// keeps the assembly as it was.
+    #[must_use]
+    pub fn solves_together(&self) -> bool {
+        self.joints.iter().all(|joint| joint.together)
+    }
+
+    /// The changes solving all joints together. With a build at hand
+    /// [`BuiltAssembly::solve_together`](crate::build::BuiltAssembly::solve_together) also keeps
+    /// the parts where they are.
+    #[must_use]
+    pub fn solve_together(&self) -> Vec<AssemblyTransaction> {
+        self.joints
+            .iter()
+            .filter(|joint| !joint.together)
+            .map(|joint| AssemblyTransaction::EditJoint {
+                id: joint.id,
+                change: JointChange::SetTogether(true),
+            })
+            .collect()
+    }
+
     #[must_use]
     pub fn parts(&self) -> &[InlinePart] {
         &self.parts
@@ -505,6 +527,10 @@ impl DataSection for Assembly {
                 change: JointChange::Rename(_),
                 ..
             } => "Rename joint",
+            AssemblyTransaction::EditJoint {
+                change: JointChange::SetTogether(_),
+                ..
+            } => "Solve joints together",
             AssemblyTransaction::EditJoint { .. } => "Edit joint",
             AssemblyTransaction::RemoveJoint(_) => "Delete joint",
             AssemblyTransaction::AddInlinePart(_) => "New part",

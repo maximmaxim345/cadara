@@ -15,7 +15,6 @@ use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceTarget};
 use assembly_module::freedom::Freedom;
 use assembly_module::joint::{Joint, JointAxis, JointKind, JointLimits, Snap};
 use assembly_module::session::{DraftItem, SessionChange as AssemblySessionChange};
-use assembly_module::swing::Swing;
 use assembly_module::AssemblyModule;
 use iced::widget::shader::Program;
 use iced::{keyboard, mouse, Point, Rectangle};
@@ -1693,8 +1692,7 @@ fn four_dry_boxes(drybox: Loaded) -> Loaded {
             angle_deg: 0.0,
             flip: false,
             limits: JointLimits::default(),
-            swing: Swing::default(),
-            expressions: Default::default(),
+            ..Joint::default()
         }));
     }
     project
@@ -1868,8 +1866,7 @@ fn with_assembly(
             angle_deg: 0.0,
             flip: false,
             limits: JointLimits::default(),
-            swing: Swing::default(),
-            expressions: Default::default(),
+            ..Joint::default()
         }));
     }
     project

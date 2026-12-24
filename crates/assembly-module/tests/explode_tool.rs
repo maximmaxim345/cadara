@@ -146,7 +146,7 @@ fn pulling_another_arrow_of_a_step_with_a_distance_starts_a_step() {
     assert_eq!(shown(&dialog.built())[1].1, [7.0, 20.0, 0.0]);
     assert_eq!(dialog.tool().explode_blocker(), None);
 
-    let accept = dialog.tool().accept();
+    let accept = dialog.tool().accept(None);
     dialog.write(accept);
     assert_eq!(dialog.assembly.explosions().len(), 2);
     assert_eq!(dialog.assembly.explosions()[1].name, "Exploded 2");
@@ -232,7 +232,7 @@ fn an_edited_view_accepts_as_the_edits_it_made() {
     assert!(fits);
     assert_eq!(draft.draft.item.explosion().unwrap().name, "Lid off");
     dialog.session.apply(SessionChange::OpenDraft(draft));
-    let accept = dialog.tool().accept();
+    let accept = dialog.tool().accept(None);
     dialog.write(accept);
     let view = dialog.assembly.explosion(VIEW).unwrap();
     assert_eq!(
@@ -444,7 +444,7 @@ fn a_view_deleted_while_its_dialog_is_open_is_added_again_on_accept() {
             .assembly
             .apply(AssemblyTransaction::RemoveExplosion(VIEW));
 
-        let accept = dialog.tool().accept();
+        let accept = dialog.tool().accept(None);
         dialog.write(accept);
 
         assert_eq!(dialog.assembly.explosions(), [expected]);

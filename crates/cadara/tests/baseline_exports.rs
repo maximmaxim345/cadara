@@ -315,6 +315,7 @@ baselines! {
     example_desk_lamp: "example-desk-lamp",
     exploded_views: "exploded-views",
     four_bar: "four-bar",
+    four_bar_together: "four-bar-together",
     holes: "holes",
     joint_conflict: "joint-conflict",
     materials: "materials",

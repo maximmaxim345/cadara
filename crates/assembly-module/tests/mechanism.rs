@@ -334,6 +334,34 @@ fn five_bars_follow_the_cursor_two_ways() {
 }
 
 #[test]
+fn five_bars_follow_the_cursor_again_after_a_limit() {
+    let p = [
+        [0.0, 0.0],
+        [-20.0, 50.0],
+        [50.0, 90.0],
+        [120.0, 50.0],
+        [100.0, 0.0],
+    ];
+    let links = vec![
+        hinge(0, p[0]),
+        hinge(1, p[1]),
+        hinge(0, p[4]),
+        hinge(3, p[3]),
+    ];
+    let mut bars = hinged(links, [2, 4], p[2], 100.0);
+    for limited in [0, 2] {
+        // The second time both of them stop it.
+        bars.set_range(limited, [-0.1, 0.1]);
+        for out in [[90.0, 60.0], [0.0, 60.0], [50.0, 20.0]] {
+            let path = [line(p[2], out, 40), line(out, p[2], 40)].concat();
+            let frames = dragged(&bars, 2, p[2], &path);
+            let end = now(&bars, frames.last().unwrap(), 2, p[2]);
+            assert!(distance(end, p[2]) < 1e-6, "{out:?} ends at {end:?}");
+        }
+    }
+}
+
+#[test]
 fn only_what_the_loops_leave_free_counts_as_moving() {
     let bars = four_bar(BARS, 60.0);
     assert_eq!(bars.mechanism.moving(&[0.0; 4]), [false, true, true, true]);
@@ -378,4 +406,176 @@ fn one_joint_set_to_a_value_takes_the_others_along() {
 
     // The rocker can't turn that far.
     assert_eq!(bars.mechanism.set(&[0.0; 4], 2, 3.0, &[]), None);
+}
+
+/// Bars of `lengths` lying in one line from the origin, the last to be hinged on the ground at
+/// `end`.
+fn open_chain(lengths: &[f64], end: P) -> Mechanism {
+    let mut reach = 0.0;
+    let mut links = Vec::new();
+    for length in lengths {
+        links.push(hinge(links.len(), [reach, 0.0]));
+        reach += length;
+    }
+    let unknowns = (0..links.len())
+        .map(On::Link)
+        .chain([On::Closing(0)])
+        .map(turns)
+        .collect();
+    let closing = Closing {
+        bodies: [links.len(), 0],
+        frames: [at([reach, 0.0]), at(end)],
+    };
+    Mechanism::new(links, unknowns, vec![closing], reach)
+}
+
+/// The loop closed from `start`, whose held values stay.
+fn close(mechanism: &Mechanism, start: &[f64]) -> Option<Vec<f64>> {
+    mechanism.closed(start, &[], &[], 8)
+}
+
+/// [`close`] from `start`, checked to close the loop within the limits.
+fn settled(mechanism: &Mechanism, start: &[f64]) -> Option<Vec<f64>> {
+    let values = close(mechanism, start)?;
+    assert!(mechanism.apart(&values) < 1e-6, "{values:?}");
+    for (value, unknown) in values.iter().zip(mechanism.unknowns()) {
+        let [low, high] = unknown.range;
+        let within = (low - 1e-9..=high + 1e-9).contains(value);
+        assert!(within, "{value} not in {low}..{high}");
+    }
+    assert_eq!(close(mechanism, start).unwrap(), values);
+    Some(values)
+}
+
+#[test]
+fn bars_in_one_line_fold_to_reach_the_end_of_their_loop() {
+    let bars = [
+        &[60.0, 60.0][..],
+        &[40.0, 90.0, 70.0],
+        &[30.0; 5],
+        &[20.0; 9],
+    ];
+    for lengths in bars {
+        let ends = [[80.0, 0.0], [-70.0, 0.0], [0.0, 90.0], [35.0, -60.0]];
+        for end in ends {
+            let chain = open_chain(lengths, end);
+            let start = vec![0.0; lengths.len() + 1];
+            assert!(settled(&chain, &start).is_some(), "{lengths:?} {end:?}");
+        }
+        let far = open_chain(lengths, [200.0, 90.0]);
+        assert_eq!(close(&far, &vec![0.0; lengths.len() + 1]), None);
+    }
+}
+
+#[test]
+fn a_loop_that_stands_open_closes_on_the_side_it_is_on() {
+    let bars = four_bar(BARS, 60.0);
+    for off in [-0.3, -0.05, 0.05, 0.3] {
+        let start = [off, -off, off / 2.0, 0.0];
+        let values = settled(&bars.mechanism, &start).unwrap();
+        assert_eq!(bars.side(&values), bars.side(&[0.0; 4]));
+        assert!(values.iter().all(|value| value.abs() < 1.0), "{values:?}");
+    }
+    let closed = [0.0; 4];
+    assert_eq!(settled(&bars.mechanism, &closed).unwrap(), closed);
+}
+
+#[test]
+fn limits_a_loop_does_not_reach_change_nothing() {
+    let bars = four_bar(BARS, 60.0);
+    let start = [0.3, -0.3, 0.15, 0.0];
+    let free = settled(&bars.mechanism, &start).unwrap();
+    for unknown in 0..4 {
+        for (low, high) in [(0.0, 1.0), (-1.0, 0.0), (0.0, 0.0)] {
+            let mut limited = bars.mechanism.clone();
+            limited.set_range(unknown, [free[unknown] + low, free[unknown] + high]);
+            assert_eq!(settled(&limited, &start).unwrap(), free);
+        }
+    }
+}
+
+#[test]
+fn a_loop_closes_within_limits_or_not_at_all() {
+    let bars = four_bar(BARS, 60.0);
+    let mut limited = bars.mechanism.clone();
+    limited.set_range(2, [0.2, 0.4]);
+    let values = settled(&limited, &[0.0; 4]).unwrap();
+    assert!(values[2] >= 0.2);
+    // Between the farthest the rocker turns and the nearest it gets with the bars mirrored.
+    limited.set_range(2, [1.3, 1.95]);
+    assert_eq!(close(&limited, &[0.0; 4]), None);
+}
+
+#[test]
+fn a_held_joint_keeps_its_value_while_a_loop_closes() {
+    let bars = four_bar(BARS, 60.0);
+    let mut unknowns = bars.mechanism.unknowns().to_vec();
+    unknowns[0].held = true;
+    let held = bars.mechanism.clone().with_unknowns(unknowns);
+    let values = settled(&held, &[0.5, 0.0, 0.0, 0.0]).unwrap();
+    assert_eq!(values[0], 0.5);
+}
+
+/// Where the crank and the rocker of closed bars of `BARS` stand with the crank at `degrees`, the
+/// coupler above the line between their pins.
+fn stands([frame, crank, coupler, rocker]: [f64; 4], degrees: f64) -> f64 {
+    let a = on_circle(crank, degrees);
+    let reach = distance(a, [frame, 0.0]);
+    let toward = a[1].atan2(a[0] - frame);
+    let inner = (reach * reach + rocker * rocker - coupler * coupler) / (2.0 * reach * rocker);
+    (toward - inner.acos()).to_degrees()
+}
+
+/// `degrees` between -180 and 180.
+fn wrapped(degrees: f64) -> f64 {
+    (degrees + 180.0).rem_euclid(360.0) - 180.0
+}
+
+#[test]
+fn a_loop_never_closes_mirrored() {
+    let lengths = [100.0, 40.0, 90.0, 70.0];
+    let closed = [0.0; 4];
+    for from in 0..8 {
+        let from = f64::from(from) * 45.0;
+        let bars = four_bar(lengths, from);
+        let side = bars.side(&closed);
+        let rocker = stands(lengths, from);
+        for by in [-170.0, -90.0, -40.0, 20.0, 60.0, 120.0_f64] {
+            let mut unknowns = bars.mechanism.unknowns().to_vec();
+            unknowns[0].held = true;
+            let held = bars.mechanism.clone().with_unknowns(unknowns);
+            let to = [by.to_radians(), 0.0, 0.0, 0.0];
+            let free = held.settle(&closed, &to).unwrap();
+            assert_eq!(free[0], to[0]);
+            assert_eq!(bars.side(&free), side, "{from} by {by}");
+            let expected = wrapped(stands(lengths, from + by) - rocker);
+            let turned = free[2].to_degrees();
+            assert!(
+                (turned - expected).abs() < 1e-4,
+                "{from} by {by}: {turned} {expected}"
+            );
+
+            // A limit half way to where the rocker has to go stops the crank before.
+            let half = free[2] / 2.0;
+            let range = [half.min(0.0), half.max(0.0)];
+            let mut limited = held.clone();
+            limited.set_range(2, range);
+            assert_eq!(limited.settle(&closed, &to), None, "{from} by {by}");
+            let either = limited.closed(&closed, &[limited.clone()], &[to.to_vec()], 8);
+            assert_eq!(bars.side(&either.unwrap()), side, "{from} by {by}");
+            let stopped = limited.reach(&closed, &to);
+            assert!(bars.mechanism.apart(&stopped) < 1e-6);
+            assert_eq!(bars.side(&stopped), side, "{from} by {by}");
+            assert!(range.contains(&stopped[2]), "{from} by {by}");
+
+            // The same with the bars left open by the crank, which may give way.
+            let mut open = bars.mechanism.clone();
+            open.set_range(2, range);
+            if bars.side(&to) == side {
+                if let Some(values) = close(&open, &to) {
+                    assert_eq!(bars.side(&values), side, "{from} open by {by}");
+                }
+            }
+        }
+    }
 }

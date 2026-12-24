@@ -230,7 +230,8 @@ impl AssemblyDraft {
     }
 
     /// The transactions that accept this draft into `assembly` as one entry. An exploded view
-    /// deleted while its dialog was open is added again as the dialog has it.
+    /// deleted while its dialog was open is added again as the dialog has it. Whether a new joint
+    /// is solved with all others is up to those in `assembly` now.
     #[must_use]
     pub fn accept(&self, assembly: &Assembly) -> Vec<AssemblyTransaction> {
         match (&self.draft.origin, &self.draft.item) {
@@ -238,7 +239,10 @@ impl AssemblyDraft {
                 vec![assembly.add_instance(instance.clone())]
             }
             (DraftOrigin::New(()), DraftItem::Joint(joint)) => {
-                vec![AssemblyTransaction::AddJoint(joint.clone())]
+                vec![AssemblyTransaction::AddJoint(Joint {
+                    together: assembly.solves_together(),
+                    ..joint.clone()
+                })]
             }
             (DraftOrigin::New(()), DraftItem::Pattern(pattern)) => {
                 vec![AssemblyTransaction::AddPattern(pattern.clone())]

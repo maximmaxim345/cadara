@@ -208,6 +208,10 @@ Builds on: the CRDT log of the `project` crate, attachments
   - 8, assembly only: `evenly` of an exploded view's step
     (`ExplodeStep`, `assembly.md` section 12), left out while false. Older
     args and drafts read unchanged.
+  - 9 of the Assembly module: `Joint::together`, left out of the file while
+    it is off, and the change `SetTogether`. A joint saved without it keeps
+    the loop solve of version 2 for its whole assembly. Older args and
+    drafts read unchanged.
 - Versions of the project info module (section 17):
   - 1: descriptions.
   - 2: tags. Version 1 changes read unchanged.
@@ -624,6 +628,11 @@ promise covers more than the bytes:
   replays that (section 13), so only changes written before solve again.
   They solve with the `libm` crate, pinned to one version in `Cargo.toml`,
   so a `libm` update changes how old changes replay and is a format change.
+  An assembly solved together (`Joint::together`) closes its loops on every
+  build from the stored placements, angles and offsets, so where a loop
+  closes is covered as well, also after a part of it changed. The baseline
+  `four-bar-together` holds one that has to be solved and that a limit
+  stops.
 - Topological names: `TopoName`, `NameTag` and the rule numbering names
   among equal parents. A change to how a name is built is a format change
   even when the JSON still parses, since old names then resolve to another
@@ -815,11 +824,11 @@ message:
   lines between copied corners whose copies share an id
   (`shared-copy-ids`), copies of copies that follow and have ids of their
   own, with a fillet on one, a row placed from itself and a drag of the first
-  curves after the fillet (`settled-copies`),
-  four assemblies
-  whose joints close a loop, two that have to be solved (`four-bar`,
-  `slider-crank`), one that already holds (`door-on-two-hinges`) and one
-  that can't hold (`joint-conflict`), ribs along a line, along two joined
+  curves after the fillet (`settled-copies`), five assemblies
+  whose joints close a loop, three that have to be solved (`four-bar`,
+  `slider-crank` and, solved together, `four-bar-together`), one that
+  already holds (`door-on-two-hinges`) and one that can't hold
+  (`joint-conflict`), ribs along a line, along two joined
   lines and on one side of the sketch's plane with a thickness from a
   parameter (`rib`), an imported plate with faces deleted
   (`delete-face`), moved (`offset-face`) or thickened (`thicken`), a Part and an Assembly with two
