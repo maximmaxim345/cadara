@@ -7,6 +7,12 @@ use std::sync::Arc;
 
 use super::Vertex;
 use crate::viewport::reference_images::{ImageDrawData, ImageQuad};
+use decode::{Decode, Levels};
+
+mod decode;
+
+#[cfg(debug_driver)]
+pub use decode::decoding;
 
 #[derive(Copy, Clone, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 #[repr(C)]
@@ -35,7 +41,7 @@ impl ImageVertex {
 /// Texture coordinates of the corners in texture order, the image's top row first in memory.
 const CORNER_UVS: [[f32; 2]; 4] = [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]];
 
-/// Draws reference images, decoding each image file once while an open document shows it.
+/// Draws reference images, decoding each image file once while an open document shows it and its outline meanwhile.
 #[derive(Debug)]
 pub(super) struct ImageRenderer {
     pipeline: wgpu::RenderPipeline,
@@ -45,6 +51,8 @@ pub(super) struct ImageRenderer {
     texture_format: wgpu::TextureFormat,
     /// Texture of each image file seen, `None` for one that does not decode.
     textures: HashMap<AttachmentId, Option<wgpu::BindGroup>>,
+    /// The file that decodes, one at a time since a large photo takes much memory meanwhile.
+    decoding: Option<(AttachmentId, Decode)>,
     quads: Option<wgpu::Buffer>,
     draws: Vec<(AttachmentId, Range<u32>)>,
     /// Outlines of images without a texture, a line list.
@@ -144,13 +152,15 @@ impl ImageRenderer {
             sampler,
             texture_format,
             textures: HashMap::new(),
+            decoding: None,
             quads: None,
             draws: Vec::new(),
             outlines: None,
         }
     }
 
-    /// Uploads new textures, `picked` among them, drops those neither drawn nor `retained`.
+    /// Uploads the texture that decoded and starts on the next image without one, `picked` among
+    /// them, drops those neither drawn nor `retained`.
     pub(super) fn update(
         &mut self,
         device: &wgpu::Device,
@@ -159,23 +169,40 @@ impl ImageRenderer {
         picked: Option<&Arc<Attachment>>,
         retained: &BTreeSet<AttachmentId>,
     ) {
-        self.textures.retain(|id, _| {
+        let used = |id: &AttachmentId| {
             retained.contains(id) || data.images.iter().any(|quad| quad.image == *id)
-        });
-        for quad in &data.images {
-            if self.textures.contains_key(&quad.image) {
-                continue;
+        };
+        self.textures.retain(|id, _| used(id));
+        self.decoding.take_if(|(id, _)| !used(id));
+        if let Some((id, decode)) = &mut self.decoding {
+            if let Some(decoded) = decode.landed() {
+                let id = *id;
+                self.decoding = None;
+                let texture = match decoded {
+                    Ok(levels) => Some(self.upload(device, queue, &levels)),
+                    Err(e) => {
+                        log::error!("a reference image does not decode: {e}");
+                        None
+                    }
+                };
+                self.textures.insert(id, texture);
             }
-            let bytes = quad.file.as_ref().map(|file| &**file.0).or_else(|| {
-                picked
-                    .filter(|picked| picked.id() == quad.image)
-                    .map(|picked| &***picked)
+        }
+        if self.decoding.is_none() {
+            let next = data
+                .images
+                .iter()
+                .filter(|quad| !self.textures.contains_key(&quad.image))
+                .find_map(|quad| {
+                    let stored = quad.file.as_ref().map(|file| &file.0);
+                    let picked = || picked.filter(|picked| picked.id() == quad.image);
+                    let file = stored.or_else(picked)?;
+                    Some((quad.image, Arc::clone(file)))
+                });
+            self.decoding = next.map(|(id, file)| {
+                let max_size = device.limits().max_texture_dimension_2d;
+                (id, Decode::start(file, max_size))
             });
-            let Some(bytes) = bytes else {
-                continue;
-            };
-            let texture = self.upload(device, queue, bytes);
-            self.textures.insert(quad.image, texture);
         }
         let mut vertices: Vec<ImageVertex> = Vec::new();
         let mut outline: Vec<Vertex> = Vec::new();
@@ -219,20 +246,13 @@ impl ImageRenderer {
         });
     }
 
-    /// The bind group of the decoded `bytes`, `None` when they are no readable image.
+    /// The bind group of a texture holding `levels`.
     fn upload(
         &self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        bytes: &[u8],
-    ) -> Option<wgpu::BindGroup> {
-        let levels = match mip_levels(bytes, device.limits().max_texture_dimension_2d) {
-            Ok(levels) => levels,
-            Err(e) => {
-                log::error!("a reference image does not decode: {e}");
-                return None;
-            }
-        };
+        levels: &Levels,
+    ) -> wgpu::BindGroup {
         let (width, height) = levels[0].dimensions();
         #[allow(clippy::cast_possible_truncation, reason = "at most 32 levels")]
         let texture = device.create_texture(&wgpu::TextureDescriptor {
@@ -249,7 +269,7 @@ impl ImageRenderer {
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
-        for (level, pixels) in (0u32..).zip(&levels) {
+        for (level, pixels) in (0u32..).zip(levels) {
             let (w, h) = pixels.dimensions();
             queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
@@ -272,7 +292,7 @@ impl ImageRenderer {
             );
         }
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("reference image"),
             layout: &self.layout,
             entries: &[
@@ -285,7 +305,7 @@ impl ImageRenderer {
                     resource: wgpu::BindingResource::Sampler(&self.sampler),
                 },
             ],
-        }))
+        })
     }
 
     /// Draws the images with a texture, binding `camera` as group 0.
@@ -311,38 +331,4 @@ fn quad_vertices(quad: &ImageQuad) -> impl Iterator<Item = ImageVertex> + '_ {
         uv: CORNER_UVS[i],
         opacity: quad.opacity,
     })
-}
-
-/// The decoded image no larger than `max_size` across, then each half as large down to one pixel.
-fn mip_levels(bytes: &[u8], max_size: u32) -> Result<Vec<image::RgbaImage>, image::ImageError> {
-    use image::imageops::{resize, FilterType};
-    let mut base = image::load_from_memory(bytes)?.into_rgba8();
-    let (w, h) = base.dimensions();
-    if w.max(h) > max_size {
-        let scale = f64::from(max_size) / f64::from(w.max(h));
-        #[allow(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "scaled down within the limit"
-        )]
-        let size = |side: u32| ((f64::from(side) * scale).round() as u32).max(1);
-        base = resize(&base, size(w), size(h), FilterType::Triangle);
-    }
-    let mut levels = vec![base];
-    loop {
-        let (w, h) = levels
-            .last()
-            .expect("starts with the base level")
-            .dimensions();
-        if w == 1 && h == 1 {
-            return Ok(levels);
-        }
-        let next = resize(
-            levels.last().expect("starts with the base level"),
-            (w / 2).max(1),
-            (h / 2).max(1),
-            FilterType::Triangle,
-        );
-        levels.push(next);
-    }
 }

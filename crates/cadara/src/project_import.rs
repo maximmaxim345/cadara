@@ -84,7 +84,7 @@ impl App {
 
     /// Writes `archive` as a new project named after the file `name`.
     fn store_archive(
-        &self,
+        &mut self,
         name: &Path,
         archive: &Unpacked,
     ) -> Result<std::path::PathBuf, ImportError> {
@@ -99,6 +99,7 @@ impl App {
                 .map_err(storage::files::SaveError::from)?;
         }
         storage::files::create_project_folder(&target, &project, &self.reg)?;
+        self.forget_thumbnails(&target);
         Ok(target)
     }
 }

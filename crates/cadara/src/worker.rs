@@ -447,6 +447,8 @@ fn with_replica<T>(serve: impl FnOnce(&mut Replica, &project::ModuleRegistry) ->
     REPLICA.with(|replica| {
         let mut replica = replica.borrow_mut();
         let (replica, reg) = replica.get_or_insert_with(|| {
+            // The page replaces a worker that ends, but only the user can stop a build that hangs.
+            wasm_libc::end_without_memory();
             (
                 Replica::new(modules::kinds()).reporting(report),
                 modules::registry(),
