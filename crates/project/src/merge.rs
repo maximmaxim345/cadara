@@ -1,8 +1,5 @@
-use crate::history::LogKey;
 use crate::module_data::ModuleId;
-use crate::oplog::LogEntry;
 use crate::{ModuleRegistry, Project, ProjectSource};
-use std::collections::HashSet;
 
 #[derive(thiserror::Error, Debug)]
 pub enum MergeError {
@@ -16,7 +13,8 @@ impl Project {
     /// Merge another replica's log into this one. The two `Project`s must
     /// have the same `uuid`. Idempotent: merging an already-merged log is a
     /// no-op. The next change starts a new session, since the merge may raise
-    /// the clock past the current session's last entry.
+    /// the clock past the current session's last entry. Entries [`Project::receive`] refuses or
+    /// holds aside stay out of the log.
     ///
     /// # Errors
     /// Returns `MergeError::DifferentProject` if the replicas have different uuids.
@@ -34,17 +32,8 @@ impl Project {
             return Err(MergeError::UnknownModule(unknown));
         }
 
-        // In key order an entry comes after every entry it names.
-        let held: HashSet<LogKey> = self.log.iter().map(LogEntry::key).collect();
-        let mut missing: Vec<&LogEntry> = other
-            .log
-            .iter()
-            .filter(|entry| !held.contains(&entry.key()))
-            .collect();
-        missing.sort_by_key(|entry| entry.key());
-        for entry in missing {
-            self.expose(entry.clone());
-        }
+        let missing = other.missing_in(self);
+        self.receive(&missing, reg);
 
         for (id, attachment) in other.attachments() {
             if !self.attachments.contains_key(&id) {

@@ -1,5 +1,6 @@
-use crate::body::BodyId;
+use crate::body::{BodyId, PieceMark};
 use crate::expression::{Expression, Parameter, Units};
+use crate::flat_pattern::FlatPattern;
 use crate::number::Input;
 use crate::operation::{ModelingChange, ModelingOperation};
 use crate::persistent_data::{Settled, SettledStep};
@@ -7,6 +8,7 @@ use crate::topo::name::TopoRef;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ModelingTransaction {
     Create(Create),
@@ -56,6 +58,51 @@ pub enum ModelingTransaction {
         step_id: Uuid,
         replacements: Vec<(TopoRef, TopoRef)>,
     },
+    /// Lays a body flat this way from now on, `None` for the default way.
+    SetFlatPattern {
+        body: BodyId,
+        pattern: Option<Box<FlatPattern>>,
+    },
+    /// Sets what tells the picked pieces of cut bodies from the pieces beside them.
+    MarkPieces {
+        step_id: Uuid,
+        marks: Vec<PieceMark>,
+    },
+    SetBodyMaterial(SetBodyMaterial),
+    /// Puts adjacent steps into a new folder.
+    Group {
+        id: Uuid,
+        name: String,
+        /// All steps from the first to the last selected one.
+        steps: Vec<Uuid>,
+    },
+    RenameFolder {
+        id: Uuid,
+        new_name: String,
+    },
+    /// Removes a folder and keeps its steps.
+    Ungroup {
+        id: Uuid,
+        /// The folder's name when removed, for naming the change in undo history.
+        name: String,
+    },
+    /// Moves the steps of a folder before a step, `None` moves them to the end.
+    MoveFolder {
+        id: Uuid,
+        before: Option<Uuid>,
+        /// The steps in the folder when moved. One in another folder by now moves too, and all of
+        /// them do when the folder is gone.
+        steps: Vec<Uuid>,
+    },
+}
+
+/// Gives the body `id` its own material, replacing the entry it has.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct SetBodyMaterial {
+    pub id: BodyId,
+    /// A material of the project's library, `None` for no material on purpose, which the body
+    /// it came from never overrides.
+    pub material: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -65,6 +112,9 @@ pub struct Create {
     pub name: String,
     pub operation: ModelingOperation,
     pub part_number: Option<u32>,
+    /// The folder the step goes into.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -90,6 +140,9 @@ pub struct RenameBody {
 pub struct Reorder {
     pub id: Uuid,
     pub before: Option<Uuid>,
+    /// The folder the step goes into.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<Uuid>,
 }
 
 impl ModelingTransaction {
@@ -99,17 +152,24 @@ impl ModelingTransaction {
         match self {
             Self::Edit { step_id, .. }
             | Self::SetExpression { step_id, .. }
-            | Self::ReplaceReferences { step_id, .. } => Some(*step_id),
+            | Self::ReplaceReferences { step_id, .. }
+            | Self::MarkPieces { step_id, .. } => Some(*step_id),
             Self::Create(_)
             | Self::Delete(_)
             | Self::Rename(_)
             | Self::Reorder(_)
             | Self::Suppress { .. }
             | Self::RenameBody(_)
+            | Self::SetBodyMaterial(_)
             | Self::SetParameter(_)
             | Self::RenameParameter { .. }
             | Self::DeleteParameter { .. }
-            | Self::SetUnits(_) => None,
+            | Self::SetUnits(_)
+            | Self::SetFlatPattern { .. }
+            | Self::Group { .. }
+            | Self::RenameFolder { .. }
+            | Self::Ungroup { .. }
+            | Self::MoveFolder { .. } => None,
         }
     }
 
@@ -148,6 +208,13 @@ impl ModelingTransaction {
                     ..
                 },
             ) => step_id == earlier_step && input == earlier_input,
+            (
+                Self::MarkPieces { step_id, .. },
+                Self::MarkPieces {
+                    step_id: earlier_step,
+                    ..
+                },
+            ) => step_id == earlier_step,
             _ => false,
         }
     }
@@ -158,6 +225,7 @@ impl ModelingTransaction {
             Self::Delete(_) => "Delete",
             Self::Rename(_) => "Rename",
             Self::RenameBody(_) => "Rename part",
+            Self::SetBodyMaterial(_) => "Set material",
             Self::Reorder(_) => "Reorder",
             Self::Suppress {
                 suppressed: true, ..
@@ -171,7 +239,12 @@ impl ModelingTransaction {
             Self::RenameParameter { .. } => "Rename parameter",
             Self::DeleteParameter { .. } => "Delete parameter",
             Self::SetUnits(_) => "Set units",
-            Self::ReplaceReferences { .. } => "Accept repair",
+            Self::ReplaceReferences { .. } | Self::MarkPieces { .. } => "Accept repair",
+            Self::Group { .. } => "Group",
+            Self::RenameFolder { .. } => "Rename folder",
+            Self::Ungroup { .. } => "Ungroup",
+            Self::MoveFolder { .. } => "Move folder",
+            Self::SetFlatPattern { .. } => "Set flat pattern",
         }
         .into()
     }
