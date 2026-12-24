@@ -264,6 +264,53 @@ fn an_entry_that_waits_is_written_beside_the_log_until_it_joins() {
 
 /// The user of the install is not known yet, so the file may be theirs.
 #[test]
+fn a_log_that_lost_refused_work_and_grew_again_is_written_whole() {
+    let mut f = Fixture::new();
+    f.add_sketch();
+    let refused = f.project.log().last().unwrap().key();
+    let mut autosave = Autosave::new(f.path.clone(), &f.project, no_drafts);
+    autosave.flush(&f.project, &f.view(), &f.reg).unwrap();
+    assert!(!autosave.unsaved(&f.project));
+
+    let reasons = [(refused, project::Denial::ViewOnly)].into();
+    let work = f.project.refused_work(&reasons).unwrap();
+    let before = f.project.log_len();
+    f.project.drop_refused(&work).unwrap();
+    assert!(autosave.unsaved(&f.project));
+    f.project.set_access(project::Access::Edit);
+    while f.project.log_len() < before {
+        f.add_sketch();
+    }
+    let kept = f.project.log().iter().map(project::LogEntry::key);
+    let kept: Vec<_> = kept.collect();
+    autosave.flush(&f.project, &f.view(), &f.reg).unwrap();
+    assert!(!autosave.unsaved(&f.project));
+    let bytes = std::fs::read(log_path(&f.path)).unwrap();
+    let stored = deserialize_project(&bytes, &f.reg).unwrap();
+    let stored = stored.log().iter().map(project::LogEntry::key);
+    assert_eq!(stored.collect::<Vec<_>>(), kept);
+}
+
+#[test]
+fn the_app_writes_a_log_that_lost_refused_work_by_itself() {
+    let mut f = Fixture::new();
+    f.add_sketch();
+    let refused = f.project.log().last().unwrap().key();
+    let mut autosave = Autosave::new(f.path.clone(), &f.project, no_drafts);
+    autosave.flush(&f.project, &f.view(), &f.reg).unwrap();
+    let reasons = [(refused, project::Denial::ViewOnly)].into();
+    let work = f.project.refused_work(&reasons).unwrap();
+    f.project.drop_refused(&work).unwrap();
+    let view = f.view();
+    let now = Instant::now();
+    assert!(autosave.poll(&f.project, &view, &f.reg, now).is_none());
+    let later = now + Autosave::QUIET;
+    let wrote = autosave.poll(&f.project, &view, &f.reg, later);
+    assert!(wrote.is_some_and(|wrote| wrote.is_ok()));
+    assert_eq!(f.steps_on_disk(&f.path), 0);
+}
+
+#[test]
 fn the_file_of_a_viewer_stays_while_user_state_is_held() {
     let mut f = Fixture::new();
     f.project.set_user(project::UserId::new(), None);
