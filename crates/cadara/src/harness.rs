@@ -3013,6 +3013,19 @@ impl ShellHarness {
                     &mut Shell::new(&mut Vec::new()),
                     &viewport,
                 );
+                // A tool's tip opens with the frame after the pointer came.
+                root.as_widget_mut().update(
+                    &mut tree,
+                    &iced::Event::Window(iced::window::Event::RedrawRequested(
+                        iced::time::Instant::now(),
+                    )),
+                    Layout::new(&node),
+                    iced::mouse::Cursor::Available(*at),
+                    &renderer,
+                    &mut iced::advanced::clipboard::Null,
+                    &mut Shell::new(&mut Vec::new()),
+                    &viewport,
+                );
             }
         }
         let mut tips = Vec::new();
@@ -3710,10 +3723,13 @@ impl ShellHarness {
         self.around_card().card
     }
 
-    /// The texts the window shows beside the lesson card with their bounds.
+    /// The texts of the window beside the lesson card with their bounds where they show, also in
+    /// a scrolled sheet.
     #[must_use]
-    pub fn texts_beside_card(&self) -> Vec<(String, iced::Rectangle)> {
-        self.around_card().beside
+    pub fn texts_beside_card(&mut self) -> Vec<(String, iced::Rectangle)> {
+        let mut around = AroundCard::default();
+        self.with_page(|ui, renderer, _| ui.operate(renderer, &mut around));
+        around.beside
     }
 
     fn around_card(&self) -> AroundCard {
@@ -3966,14 +3982,32 @@ struct AroundCard {
     card: Option<iced::Rectangle>,
     /// The next widgets are the content of the card.
     inside: bool,
+    /// How far the next widgets, the content of a scrolling one, are scrolled.
+    scrolled: iced::Vector,
+    /// How far everything around the visited widgets is scrolled.
+    offset: iced::Vector,
     beside: Vec<(String, iced::Rectangle)>,
 }
 
 impl iced::advanced::widget::Operation for AroundCard {
     fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation)) {
+        let around = self.offset;
+        self.offset = around + std::mem::take(&mut self.scrolled);
         if !std::mem::take(&mut self.inside) {
             operate(self);
         }
+        self.offset = around;
+    }
+
+    fn scrollable(
+        &mut self,
+        _id: Option<&iced::widget::Id>,
+        _bounds: iced::Rectangle,
+        _content: iced::Rectangle,
+        translation: iced::Vector,
+        _state: &mut dyn iced::advanced::widget::operation::Scrollable,
+    ) {
+        self.scrolled = translation;
     }
 
     fn container(&mut self, id: Option<&iced::widget::Id>, bounds: iced::Rectangle) {
@@ -3984,7 +4018,7 @@ impl iced::advanced::widget::Operation for AroundCard {
     }
 
     fn text(&mut self, _id: Option<&iced::widget::Id>, bounds: iced::Rectangle, text: &str) {
-        self.beside.push((text.to_owned(), bounds));
+        self.beside.push((text.to_owned(), bounds - self.offset));
     }
 }
 

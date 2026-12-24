@@ -1174,7 +1174,7 @@ fn a_part_is_framed_beside_the_card() {
 
 impl Player {
     /// Asserts that the card covers nothing the user may need, `when`.
-    fn clear(&self, size: (f32, f32), when: &str) {
+    fn clear(&mut self, size: (f32, f32), when: &str) {
         let card = self.shell.lesson_card().expect("the card shows");
         for (name, bounds) in self.shell.texts_beside_card() {
             assert!(

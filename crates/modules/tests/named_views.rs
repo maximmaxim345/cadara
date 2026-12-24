@@ -211,7 +211,7 @@ fn a_build_without_the_render_setup_refuses_the_project_cleanly() {
     );
     assert_eq!(
         refused.to_string(),
-        "The project uses a module this version does not know."
+        "This project was saved by a newer CADara. Update CADara to open it."
     );
 }
 

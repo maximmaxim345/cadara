@@ -210,6 +210,7 @@ fn the_tip_of_a_mark_is_as_wide_as_its_box_is_measured_for() {
     let _serial = serial();
     let mut shell = part_with_a_draft();
     shell.msg("history");
+    shell.settle();
     let back = shell
         .text_bounds("Back to present")
         .expect("the timeline shows");

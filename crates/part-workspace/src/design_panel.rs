@@ -860,7 +860,6 @@ impl PartWorkspace {
             }
         };
         let steps = Self::steps(cx);
-        steps.iter().find(|s| s.id == id)?;
         let last = *Self::row_steps(cx, id).last()?;
         let folder = self.selected_folder(cx).filter(|f| *f == id);
         let rollback = Self::session(cx).rollback;
