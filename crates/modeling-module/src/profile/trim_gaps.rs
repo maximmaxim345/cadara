@@ -3,18 +3,19 @@
 
 use super::region_lookup::PickedRegions;
 use super::{
-    curve_samples, cut_curves, entity_geom, CurveFragment, EntityGeom, Profile, ProfileRegion,
-    ProfileVertex, RegionRef, Spans, POINT_TOLERANCE,
+    curve_samples, cut_curves, entity_geom, same_oval, CurveFragment, EntityGeom, Profile,
+    ProfileRegion, ProfileVertex, RegionRef, Spans, POINT_TOLERANCE,
 };
 use crate::operation::sketch::{Point2D, Sketch, SketchEntity};
+use crate::oval::OvalPart;
 use crate::topo::name::{CurveFragmentKey, FragmentStart};
 use std::collections::{HashMap, HashSet};
 use std::f64::consts::TAU;
 use uuid::Uuid;
 
 impl EntityGeom {
-    /// How far `next` starts after the end of this curve, when it runs on along the same line or
-    /// circle in the same direction, as the rest of a curve does behind a trimmed piece. About 0
+    /// How far `next` starts after the end of this curve, when it runs on along the same line,
+    /// circle or ellipse in the same direction, as the rest of a curve does behind a trimmed piece. About 0
     /// when they touch, as after the first was extended back.
     fn gap_to(&self, next: &Self) -> Option<f64> {
         let gap = match (self, next) {
@@ -50,6 +51,13 @@ impl EntityGeom {
                 (same && (turn + rest) * r < TAU.mul_add(*r, -POINT_TOLERANCE))
                     .then(|| (turn - sweep) * r)?
             }
+            (Self::Ellipse(own), Self::Ellipse(next)) => {
+                let around = own.oval.radii()[0].max(own.oval.radii()[1]);
+                let turn = (next.start - own.start).rem_euclid(TAU);
+                let apart = (turn + next.sweep) * around < TAU.mul_add(around, -POINT_TOLERANCE);
+                (same_oval(&own.oval, &next.oval) && apart)
+                    .then_some((turn - own.sweep) * around)?
+            }
             _ => return None,
         };
         (gap > -POINT_TOLERANCE).then_some(gap)
@@ -70,6 +78,10 @@ impl EntityGeom {
                 start: *start,
                 sweep: (from - start).rem_euclid(TAU) + sweep,
             },
+            (Self::Ellipse(own), Self::Ellipse(rest)) => Self::Ellipse(OvalPart {
+                sweep: (rest.start - own.start).rem_euclid(TAU) + rest.sweep,
+                ..*own
+            }),
             (own, _) => own.clone(),
         }
     }
@@ -134,8 +146,12 @@ impl<'a, 's> TrimGaps<'a, 's> {
                 Some(Curve {
                     id: *id,
                     geom: entity_geom(sketch, entity)?,
-                    trimmed: matches!(entity, SketchEntity::Line { .. } | SketchEntity::Arc { .. })
-                        && sketch.pattern_copy(*id).is_none()
+                    trimmed: matches!(
+                        entity,
+                        SketchEntity::Line { .. }
+                            | SketchEntity::Arc { .. }
+                            | SketchEntity::EllipticalArc { .. }
+                    ) && sketch.pattern_copy(*id).is_none()
                         && sketch.polygon_of(*id).is_none(),
                 })
             })

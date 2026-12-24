@@ -483,8 +483,8 @@ Before all that, a new pick is looked for beside trims
 (`profile/trim_gaps.rs`). A trim in the middle of a curve moves its rest onto a
 new curve (section 11), so a wall there gets another id and the cuts are
 counted anew. Nothing saved says which curve it was cut from, but the sketch
-shows it: the new curve comes later in it, runs on along the same line or
-circle in the same direction, and starts behind a gap, or touches when the old
+shows it: the new curve comes later in it, runs on along the same line,
+circle or ellipse in the same direction, and starts behind a gap, or touches when the old
 one was extended back. While no region has the outline of the pick, the walls
 of the sketch as it is are named as if the gaps in the curves of the pick were
 closed. The regions with all its walls under those names are the pick, without
@@ -494,7 +494,8 @@ most (`CLOSED_PER_PICK`). Of older curves that end at the same place the one
 the pick names was trimmed, else the oldest. So a trim neither loses nor moves
 a pick whose region it leaves as it was, and one it changed goes by the rule
 above. Not found this way is a pick whose old curve is deleted after the trim,
-or no longer in line with the new one. `tests/trim_picks.rs` of
+or no longer in line with the new one, and one beside a trim in the middle of a
+spline, as nothing left shows how the spline ran there. `tests/trim_picks.rs` of
 `modeling-module` trims every curve of a few layouts in the middle.
 
 The stored pick does not say on which side of a wall it lay. So a washer whose

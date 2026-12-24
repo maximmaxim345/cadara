@@ -42,6 +42,8 @@ enum Curve {
     Circle(Point2D, f64),
     /// Around the origin with radius 10, from one angle to another.
     Arc(f64, f64),
+    /// Like it on an ellipse 8 high.
+    Flat(f64, f64),
     /// From one point to another.
     Segment((f64, f64), (f64, f64)),
 }
@@ -73,6 +75,19 @@ fn drawn(curves: &[Curve], ids: impl Fn(u128) -> u128) -> Sketch {
                 start: point(&mut sketch, at(10.0, from)),
                 end: point(&mut sketch, at(10.0, to)),
             },
+            Curve::Flat(from, to) => {
+                let [start, end] = [from, to].map(|angle| {
+                    let p = at(10.0, angle);
+                    Point2D::new(p.x, p.y * 0.8)
+                });
+                SketchEntity::EllipticalArc {
+                    center: point(&mut sketch, Point2D::new(0.0, 0.0)),
+                    major: point(&mut sketch, Point2D::new(10.0, 0.0)),
+                    minor: 8.0,
+                    start: point(&mut sketch, start),
+                    end: point(&mut sketch, end),
+                }
+            }
             Curve::Segment(from, to) => SketchEntity::Line {
                 start: point(&mut sketch, Point2D::new(from.0, from.1)),
                 end: point(&mut sketch, Point2D::new(to.0, to.1)),
@@ -100,7 +115,8 @@ fn spots(fragment: &CurveFragment) -> [Point2D; 3] {
             start,
             end,
         } => [start, f64::midpoint(start, end), end].map(|angle| moved(center, at(radius, angle))),
-        FragmentCurve::Spline { .. } => panic!("these sketches have no splines"),
+        FragmentCurve::Ellipse(part) => [0.0, part.sweep / 2.0, part.sweep].map(|to| part.at(to)),
+        FragmentCurve::Spline { .. } => unreachable!("no sketch here holds a spline"),
     }
 }
 
@@ -148,6 +164,9 @@ fn trims(sketch: &Sketch, fresh: u128) -> Vec<(Sketch, Vec<Sketch>)> {
                 .filter_map(|(id, e, end)| {
                     let (SketchEntity::Line { start, end: last }
                     | SketchEntity::Arc {
+                        start, end: last, ..
+                    }
+                    | SketchEntity::EllipticalArc {
                         start, end: last, ..
                     }) = e
                     else {
@@ -220,9 +239,9 @@ fn stay_picked(before: &Sketch, after: &Sketch) -> usize {
 
 #[test]
 fn a_region_beside_a_trim_in_the_middle_of_a_curve_stays_picked() {
-    use Curve::{Arc, Circle, Line, Segment};
+    use Curve::{Arc, Circle, Flat, Line, Segment};
     let origin = Point2D::new(0.0, 0.0);
-    let layouts: [&[Curve]; 7] = [
+    let layouts: [&[Curve]; 8] = [
         &[Circle(origin, 10.0), Line(0.6, 0.0), Line(1.4, 1.0)],
         &[
             Line(0.1, 6.0),
@@ -236,6 +255,7 @@ fn a_region_beside_a_trim_in_the_middle_of_a_curve_stays_picked() {
             Line(0.3, 1.0),
         ],
         &[Arc(0.4, 5.4), Line(1.4, 2.0), Line(2.9, 0.0)],
+        &[Flat(0.4, 5.4), Line(1.4, 2.0), Line(2.9, 0.0)],
         &[
             Circle(origin, 5.0),
             Line(0.2, 0.0),
