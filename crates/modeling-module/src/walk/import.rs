@@ -29,7 +29,7 @@ impl WalkState<'_> {
                     "Shells or faces outside of solids were left out: {}.",
                     model.skipped
                 ),
-                accept: None,
+                accept: vec![],
                 pick_again: None,
             });
         }
