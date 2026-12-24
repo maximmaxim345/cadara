@@ -120,28 +120,43 @@ fn an_offset_through_the_body_says_that_it_is_too_far() {
     );
 }
 
-#[test]
-fn a_new_offset_stays_smaller_than_the_radius_of_the_first_picked_hole() {
+/// A cube of 100 mm with a round hole through it or a pin 10 mm above it, both of radius 4.
+fn cube_with_circle(depth: &str, mode: &str) -> WorkspaceHarness {
     let mut part = WorkspaceHarness::part();
-    for (tool, to, depth) in [
-        ("rect", 100.0, "value:100"),
-        ("circle", 54.0, "emode:subtract"),
+    for (tool, from, to, depth, mode) in [
+        ("rect", 0.0, (100.0, 100.0), "100", "add"),
+        ("circle", 50.0, (54.0, 50.0), depth, mode),
     ] {
         part.msg("add:sketch");
         part.msg("plane:xy");
         part.msg(&format!("tool:{tool}"));
-        let from = if tool == "rect" { 0.0 } else { 50.0 };
         part.click_sketch(from, from);
-        part.click_sketch(to, if tool == "rect" { to } else { from });
+        part.click_sketch(to.0, to.1);
         part.msg("finish");
         part.msg("add:extrude");
-        part.msg("value:100");
-        part.msg(depth);
+        part.msg(&format!("value:{depth}"));
+        part.msg(&format!("emode:{mode}"));
         part.msg("accept");
     }
     part.msg("view:iso");
     part.msg("fit");
+    part
+}
+
+#[test]
+fn a_new_offset_stays_smaller_than_the_radius_of_the_first_picked_hole() {
+    let mut part = cube_with_circle("100", "subtract");
     part.msg("add:offsetface");
     part.click_world([47.17, 52.83, 98.0]);
     assert!((draft(&part).offset - 2.0).abs() < 1e-3);
+}
+
+#[test]
+fn a_new_offset_of_a_thin_pin_starts_like_any_other() {
+    let mut part = cube_with_circle("110", "add");
+    part.msg("add:offsetface");
+    part.click_world([52.83, 47.17, 105.0]);
+    let offset = draft(&part);
+    assert_eq!(offset.faces.len(), 1);
+    assert!((offset.offset - 5.0).abs() < 1e-3);
 }

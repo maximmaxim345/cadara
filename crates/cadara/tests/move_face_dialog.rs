@@ -239,7 +239,7 @@ fn halved_hole() -> WorkspaceHarness {
         .unwrap();
     let file = occara::step::write(&occara::step::Product {
         name: "Box".into(),
-        content: occara::step::Content::Part(solid),
+        content: occara::step::Content::Part(solid, None),
     });
     let reg = modules::registry();
     let mut project = project::Project::new();

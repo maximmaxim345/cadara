@@ -20,7 +20,10 @@ use std::collections::HashMap;
 use uuid::Uuid;
 use web_time::Instant;
 
+pub mod datums;
+pub mod fillets;
 pub mod plates;
+pub mod split;
 pub mod twin_cases;
 
 /// A clock that stands still, so the trial builds explaining a failure never run out of time.
@@ -71,6 +74,7 @@ pub fn add(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
         name: format!("Step {id}"),
         operation,
         part_number: None,
+        folder: None,
     }));
 }
 
@@ -121,6 +125,7 @@ pub fn rect_sketch(plane: SketchPlane, id_base: u128, min: (f64, f64), max: (f64
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     }
 }
 
@@ -138,10 +143,12 @@ pub fn cube(pd: &mut PersistentData, x0: f64, base: u128) {
             sketch_id: Uuid::from_u128(base),
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
 }
@@ -193,15 +200,13 @@ pub fn bottle(sketch_id: u128, revolve_id: u128) -> PersistentData {
         revolve_id,
         ModelingOperation::Revolve(Revolve {
             sketch_id: Uuid::from_u128(sketch_id),
-            axis: Some(Axis {
-                reference: AxisRef::SketchLine {
-                    sketch: Uuid::from_u128(sketch_id),
-                    entity: Uuid::from_u128(200 + count - 1),
-                },
-                flip: false,
-            }),
+            axis: Some(Axis::picked(AxisRef::SketchLine {
+                sketch: Uuid::from_u128(sketch_id),
+                entity: Uuid::from_u128(200 + count - 1),
+            })),
             angle: std::f64::consts::TAU,
             mode: ExtrudeMode::Add,
+            owns_faces: false,
             regions: RegionSelection::All,
             extent: RevolveExtent::OneSide,
         }),
@@ -257,6 +262,7 @@ pub fn drafting(operation: ModelingOperation) -> SessionData {
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                piece_marks: vec![],
             },
             origin: DraftOrigin::New(None),
             preview: true,

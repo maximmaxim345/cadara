@@ -9,7 +9,7 @@ use common::{baseline_path, open_baseline};
 
 use model_cache::ModelCache;
 use model_io::measure::{measure, BodyProperties, Measurement, Quantity, Target};
-use model_io::mesh_export::{stl, three_mf, Refinement, Triangles};
+use model_io::mesh_export::{stl, three_mf, Object, Refinement, Triangles};
 use modeling_module::body::Body;
 use modeling_module::ModelingModule;
 use serde_json::{json, Value};
@@ -107,7 +107,11 @@ fn body_record(body: &Body) -> Value {
     assert_eq!(count, triangles.triangles.len(), "{name}");
     assert_eq!(stl.len(), 84 + 50 * count, "{name}");
     assert_eq!(
-        three_mf_objects(three_mf(&[(name.clone(), triangles)])),
+        three_mf_objects(three_mf(&[Object {
+            name: name.clone(),
+            base: None,
+            triangles
+        }])),
         [(name.clone(), count)]
     );
 
@@ -295,22 +299,37 @@ macro_rules! baselines {
 }
 
 baselines! {
+    ball_arms: "ball-arms",
+    body_materials: "body-materials",
     coil: "coil",
+    datum_axes: "datum-axes",
+    draft: "draft",
+    taper: "taper",
+    datum_planes: "datum-planes",
     delete_face: "delete-face",
+    copies_of_copies: "copies-of-copies",
     drybox: "Drybox",
     drybox_1: "Drybox-1",
     door_on_two_hinges: "door-on-two-hinges",
     example: "example",
     example_desk_lamp: "example-desk-lamp",
+    exploded_views: "exploded-views",
     four_bar: "four-bar",
+    four_bar_together: "four-bar-together",
     holes: "holes",
     joint_conflict: "joint-conflict",
     move_face: "move-face",
+    materials: "materials",
+    named_views: "named-views",
     offset_face: "offset-face",
+    thicken: "thicken",
+    merged_peers: "merged-peers",
     pin_in_hole: "pin-in-hole",
     polygons: "polygons",
     settled_angle: "settled-angle",
+    settled_copies: "settled-copies",
     settled_sketch: "settled-sketch",
+    shared_copy_ids: "shared-copy-ids",
     sketch_fillets: "sketch-fillets",
     sketch_offset: "sketch-offset",
     slider_crank: "slider-crank",
@@ -318,4 +337,5 @@ baselines! {
     tester_a: "tester-a",
     tester_b: "tester-b",
     tester_b_limits: "tester-b-limits",
+    rib: "rib",
 }

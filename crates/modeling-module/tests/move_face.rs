@@ -30,6 +30,7 @@ fn along(reference: AxisRef, distance: f64) -> MoveFace {
         axis: Some(Axis {
             reference,
             flip: false,
+            oriented: false,
         }),
         distance,
         ..MoveFace::default()
@@ -323,6 +324,7 @@ fn faces_keep_their_names_so_a_later_step_keeps_its_edge() {
         ModelingOperation::Chamfer(Chamfer {
             distance: 1.0,
             target: ChamferTarget::Edges(vec![edge_at(&before, [0.0, 30.0, 10.0])]),
+            uneven: None,
         }),
     );
     let more = 3000.0 * 10.0f64.to_radians().tan();
