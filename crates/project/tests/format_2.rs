@@ -226,6 +226,11 @@ fn two_copies_upgraded_on_their_own_keep_equal_old_entries_and_merge() {
     assert_eq!(sorted(&a), sorted(&b));
     let (an, bn) = (num(&a, &reg, data).0, num(&b, &reg, data).0);
     assert_eq!(an, bn, "both show the same value");
+    let items = a.review_items(&reg, BranchId::main()).unwrap();
+    assert!(
+        items.is_empty(),
+        "a module without field writes opens no item"
+    );
 }
 
 #[wasm_bindgen_test(unsupported = test)]

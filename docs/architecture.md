@@ -475,11 +475,13 @@ the file format.
   (section 2). A log with any entry carrying `seen` replays by the rules
   of `docs/specs/history-semantics.md` instead (`Replay::full_by_rules`):
   `rules.rs` reads each branch's history from what the entries name, the
-  imports it routes and the entries in effect.
+  imports it routes and the entries in effect, and `review.rs` lists the
+  writes that compete (`Project::review_items`, `choose`).
 - `graph.rs` reads what the entries name: the heads of a log, what a list
   of keys reaches and the root it records. `branches.rs` is the module of
-  the project wide branch list, and `hooks.rs` holds the optional module
-  hooks replay reads, such as the remap of references in a copy.
+  the project wide branch list and writes forks (`create_branch`),
+  `duplicate.rs` writes the copy of a document, and `hooks.rs` holds the
+  optional module hooks a review and a copy use.
 - `Project::history` (`history.rs`) describes every entry in log order:
   key, its own wall clock, user, branch, undo scope, kind, a label from the
   module's `undo_history_name` or the structural change, the data and

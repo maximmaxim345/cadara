@@ -157,6 +157,11 @@ impl<'a> Rules<'a> {
         history
     }
 
+    /// The history the writer of `key` had: what its names reach.
+    pub fn history_of(&self, key: &LogKey) -> Rc<History> {
+        self.reached(&self.index.names(self.entry(key)))
+    }
+
     /// The clocks of the `Changes` and merges of `session` active after its entries `clocks`.
     pub fn walk(&self, session: SessionId, clocks: &[u64]) -> Rc<BTreeSet<u64>> {
         let mut hasher = blake3::Hasher::new();

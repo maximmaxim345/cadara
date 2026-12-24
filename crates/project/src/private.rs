@@ -54,15 +54,24 @@ impl Project {
         self.private.held && !self.private.changes.is_empty()
     }
 
+    /// Whether user state made now stays beside the log.
+    pub(crate) const fn keeps_private(&self) -> bool {
+        self.private.held
+    }
+
     /// Keeps the user transactions `changes`, made on the open branch, beside the log.
     pub(crate) fn keep_private(&mut self, changes: Vec<Change>, reg: &ModuleRegistry) {
         let open = self.branch;
         for change in changes {
             let project_wide = matches!(&change, Change::UserTransaction { args, .. }
                 if reg.hooks(args.module).project_wide);
-            let branch = (!project_wide).then_some(open);
-            self.private.changes.push(PrivateChange { branch, change });
+            self.keep_private_on((!project_wide).then_some(open), change);
         }
+    }
+
+    /// Keeps the user transaction `change` beside the log, for `branch` or every branch.
+    pub(crate) fn keep_private_on(&mut self, branch: Option<BranchId>, change: Change) {
+        self.private.changes.push(PrivateChange { branch, change });
     }
 
     /// Writes the user state kept beside the log that shows on the open branch as one entry of
