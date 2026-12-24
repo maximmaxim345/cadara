@@ -18,9 +18,18 @@ target glyph used as visibility toggle, and the disconnected dot, bar and `↳`.
 
 Placement follows `modeling.png`: a single left column, 16 px from the window
 edge and 12 px below the header band, width 300 px (min 240, max 360 later
-with a drag handle). Title box, then Design, then Parts, 10 px apart. The
+with a drag handle). Title box, then Design, then Parts, 10 px apart.
+Sections and then Views sit between Design and Parts, each once it has a
+row (`section-measure.md`, `named-views.md` section 1). The
 Parts panel takes the remaining height and scrolls. Design grows with its
 content up to 55% of the column height, then scrolls.
+
+Design scrolls to a step on its own, only as far as it takes to show the whole
+row: when the step's dialog opens, new or edited, when a face, edge or other
+thing it made is picked in the view, and when the arrow keys select it. It does
+so once per pick, not for a hover, and not while a finger or the mouse button
+is down in the tree, so the tree stays where the user scrolls it. The opened
+drawer starts at that step.
 
 ```
  ┌──────────────────────────────┐
@@ -106,14 +115,14 @@ No outline, no rounded box, no pill around rows.
 | rolled back | icon and text `DISABLED_INK`, no rail tick. Still selectable, editable, renamable, reorderable |
 | error | `DANGER` (NEW color, muted red) `!` badge overlapping the icon's bottom right, name stays `INK`. Tooltip shows the error text (`StepError`). Steps after it build on the last good model |
 | hidden | struck eye shown permanently, name stays `INK` (hiding is not suppressing) |
-| disabled (another draft open) | whole panel 60% opacity, hover shows only the tooltip "Finish or cancel Sketch 2 first" |
+| disabled (another draft open) | whole panel 60% opacity, hover shows only the tooltip "Finish or cancel Sketch 2 first" ("Press Accept or Cancel in Fillet 1 first" for a step dialog) under the hovered row, like an error's |
 
 ## Eye toggle
 
 - Glyph: outline eye (open) and eye with a diagonal slash (hidden), drawn as in
   `modeling.png`, 20 px, `INK`. No circle, no target.
 - Shown on rows whose output is reference geometry: sketches, datum planes,
-  later axes and points. Body-producing features (extrude, fillet, ...) have no
+  axes and points. Body-producing features (extrude, fillet, ...) have no
   eye, because body visibility lives in the Parts panel (as in the mockup).
 - Visible state: eye shown always (mockup), not only on hover.
 - Click toggles visibility only. It never selects the row, never starts a drag,
@@ -121,7 +130,7 @@ No outline, no rounded box, no pill around rows.
 - Rolled-back rows keep the eye but it is `DISABLED_INK` and inert.
 - A sketch hides once a built step builds from its regions or curves
   (Extrude, Revolve, Sweep profile and path, Loft sections, Coil
-  profile), like in
+  profile, Rib curve), like in
   Fusion. Its eye shows it again and that choice sticks, also when another
   step uses it later. Hiding it again returns it to that default.
 - A step dialog shows the sketches it reads while it is open without
@@ -136,13 +145,23 @@ No outline, no rounded box, no pill around rows.
 ## Interaction rules
 
 Mouse:
-- Click row: select it (replaces the selection). Ctrl/Cmd+click toggles it in a
-  multi-selection, Shift+click selects a contiguous range. Click empty panel
-  space: clear the step selection.
+- Click row: select it (replaces the selection). Ctrl/Cmd+click adds the row
+  to the selection or takes it out, Shift+click selects every row from the
+  last one clicked to this one, across the rollback marker too. Click empty
+  panel space: clear the step selection.
+- Selecting rows releases what is picked in the view, as a pick in the view
+  ends the row selection. While Measure is open its picks stay.
+- With several rows selected Suppress, Show, Hide, Delete and Group into
+  folder act on all of them. What takes one step (Edit, Rename, Roll back to
+  here, the plane or feature a new tool starts from, the actions of the
+  suggestion bar) needs exactly one row selected. The suggestion bar then
+  reads "3 steps selected" and offers nothing. A drag moves the row under
+  the pointer alone, whatever is selected. The view highlights what every
+  selected step made.
 - Double-click row: edit the step (opens its draft dialog, rolls back to it). A
   sketch opens in sketch mode. Double-click a rolled-back row edits it too.
-- Right-click row: select it (if not already in the selection) and open the
-  context menu.
+- Right-click row: select it alone (if not already in the selection) and open
+  the context menu.
 - Press on a row and move more than 4 px vertically: start a reorder drag (see
   below). Less than 4 px is a click.
 - Press on the grip `⠿` or the arrow and drag: move the cursor. It snaps to the
@@ -158,6 +177,19 @@ Mouse:
   highlight only draws: it builds and meshes nothing and leaves the ray
   traced picture as it is.
 
+Touch:
+- A tap selects the row alone. `Select more` in the row menu (a long press)
+  makes each following tap add a row or take it out, and a tap on a folder
+  row its steps.
+- While that is on, the head of the Design panel reads "3 selected" in place
+  of its title, with `Actions`, which opens the menu of the selection, and
+  `Done`, which ends it and keeps the rows selected. A long press on a row
+  opens the same menu, adding the row first when it is not selected.
+- Choosing an action in that menu ends it too. A tap outside the panel or
+  Esc ends it and clears the selection, and so does opening a dialog. A
+  press anywhere inside the panel keeps it on, and so does a scroll, a pinch
+  or a long press outside it.
+
 Context menu (NEW `context_menu`), items in this order, disabled items shown
 greyed with no tooltip needed:
 1. `Edit` (Enter)
@@ -165,26 +197,38 @@ greyed with no tooltip needed:
 3. `Show` / `Hide` (only for eye rows) (H)
 4. `Roll back to here` (moves the cursor to just after this row) and `Roll to
    end` when the cursor is not at the end
-5. separator
-6. `Suppress`, or `Unsuppress` on a suppressed step (see Suppress)
-7. `Delete` (Delete / Backspace)
+5. `Select more` (only at touch density, and not while it is on)
+6. separator
+7. `Group into folder` (Ctrl/Cmd+G, see Folders)
+8. `Suppress`, or `Unsuppress` on a suppressed step (see Suppress)
+9. `Delete` (Delete / Backspace)
+
+With several rows selected the menu shows items 3, 5, 7, 8 and 9. It reads
+`Hide` while one of the steps with an eye shows, and `Suppress` while one
+is not suppressed, so mixed ones end alike.
 
 Keyboard (only while the Design panel has focus, which a click in it gives,
 and never while a text field is focused):
-- Up / Down: move selection. Enter: edit. F2: rename. Delete: delete. Esc:
-  clear selection. H: toggle visibility.
+- Up / Down: move selection. Shift+Up / Shift+Down: grow or shrink it.
+  Enter: edit. F2: rename. Delete: delete. Esc: clear selection. H: toggle
+  visibility. Folder rows take these keys too (see Folders).
 - Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z keep their global meaning.
+- What Tab and F6 add is under Keyboard below.
 
 Inline rename:
 - F2 or `Rename` swaps the name label for a text field of the same size and
-  position, text fully selected. No separate rename box anywhere.
+  position, text fully selected. No separate rename box anywhere. The tree
+  scrolls to the field when its row is out of view.
 - Enter or clicking elsewhere commits (one undo entry named "Rename Sketch 1").
   Esc reverts. Empty or whitespace-only names revert.
 - Duplicate names are allowed (Fusion allows them).
 
 Reorder drag:
-- The dragged row follows the cursor at 70% opacity. A 2 px `ACCENT` insertion
-  line shows between rows at the drop target.
+- The dragged row follows the cursor, held at the height it was picked up at
+  (a finger holds its middle), and draws over the panels, faded to 70% over
+  the panel color so what it covers does not show through. Its own row keeps
+  its place until the drop. A 2 px `ACCENT` insertion line shows between
+  rows at the drop target, over the dragged row.
 - A drop target that would put the step before a step it depends on, or put a
   dependant before it, shows the line in `DANGER` and the drop is a no-op. A
   notice above the suggestion bar says why ("Extrude 1 uses Sketch 1, so it
@@ -198,7 +242,12 @@ Delete:
   Sketch 1? Extrude 1 and Fillet 2 use it and will show errors." with
   `Cancel` and `Delete`. Independent steps delete without a prompt (undo is
   the safety net). One undo entry for the whole deletion, multi-selection
-  included.
+  included. Several steps ask once, and only when a step outside the
+  selection depends on one of them: "Delete 3 steps? Extrude 4 uses them
+  and will show errors."
+- A step that acts on the body without naming it (a Subtract, a Hole, a
+  Shell, a Fillet of the whole body) depends on the deletion when every step
+  before it that makes a body goes or depends on it.
 
 Drafts and the panel:
 - While any draft is open, the panel is in the disabled state above: no select,
@@ -207,13 +256,51 @@ Drafts and the panel:
 - Esc in the draft dialog cancels the draft unless it has changes, and
   restores the cursor position from before the edit.
 
+## Keyboard
+
+Tab and F6 reach the panels between the title box and the suggestion bar, each
+as one part of the page (`ux-core.md` section 6.5). This holds for the Design,
+Sections, Parts and Parameters panels of a Part and for the Parts, Joints,
+Sections and Parameters panels of an Assembly.
+
+- The ring starts on the selected row, without one on the row it was on last,
+  else on the first. Up and Down go from row to row and to the panel's own
+  buttons, like its title with the chevron, `+ Parameter` or `+ Insert`.
+  Home and End go to the first and last. The list scrolls along.
+- Tab and F6 only pass a row: it shows the ring, and what is selected in the
+  panels and picked in the view stays. Up, Down, Home and End select the row
+  they lead to, as by a click, also where the ring can't go further. In the
+  list of a dialog, like the Insert picker, Tab selects the row too.
+- Space, Enter, the menu keys, F2, Delete and H act on the row with the ring
+  and select it first, whatever was selected before.
+- Enter does what a double-click does: it edits a step, joint, section or
+  parameter, renames a part of a Part and opens a part placed in an Assembly.
+- Space, Shift+F10 and the Menu key open the row's menu under it with the ring
+  on its first entry. The menu has everything the row can do, so its eye and
+  its other buttons are no stops of their own. After the entry ran the ring
+  is back on the row.
+- F2 renames, Delete or Backspace deletes and H hides or shows, where the menu
+  of the row does that too, else they do nothing and never act on another row.
+  A step or parameter others use asks first.
+- When its row is gone, or renamed, the ring goes away. The next Tab goes on
+  with the row after it.
+- While a dialog's field takes rows, like Combine or a Pattern, the ring only
+  passes the rows, and Space and Enter pick them. While Measure is open the
+  same holds for the Parts rows, and the arrow keys still select in the Design
+  tree.
+- Esc takes the ring and leaves what is selected.
+- After a click in the Design tree its keys work as above without a ring, and
+  Space opens the tool search. After a click in Parts F2 and H do.
+- Moving a step stays a drag.
+
 ## Suppress
 
 Suppress takes a step out of the model without deleting it (Fusion and
 Onshape convention).
 
 - The row menu offers `Suppress`, and `Unsuppress` on a suppressed step
-  (`StepMessage::Suppress`). It acts on the selected row.
+  (`StepMessage::Suppress`). It acts on the selected rows, several of them
+  in one undo step.
 - Suppression is part of the design: a flag on the step
   (`Step::suppressed`, `ModelingTransaction::Suppress`) in the document's
   `PersistentData`, saved with the project, one undo step per toggle
@@ -244,6 +331,105 @@ Onshape convention).
   bar offers no Finish and extrude for a suppressed sketch. Suppress is not
   offered while a draft or sketch is open.
 
+## Folders
+
+A folder holds adjacent steps under one name, so a part with many steps
+stays readable. It changes nothing about the model: grouping, ungrouping,
+renaming and collapsing never move a step and never change what builds.
+How folders are stored, and what two people get who change them apart, is in
+`saved-format.md` section 18.
+
+Making one:
+- `Group into folder` in the row menu, or Ctrl/Cmd+G, puts the selected
+  steps and every step between the first and the last of them into a new
+  folder. One selected step makes a folder of one. The folder is named
+  "Folder N" with the lowest free number, opens, and its name opens for
+  renaming. Making it is one undo entry, naming it another.
+- When the selection holds all steps of exactly one folder and steps beside
+  it, those steps join that folder and it keeps its name.
+- Steps the selection takes out of another folder leave that one. A folder
+  left without steps is gone.
+- There are no folders inside folders: `Group into folder` is greyed while
+  steps of one folder lie on both sides of the selection, and while the
+  selection is exactly one folder.
+- The rows a press reaches with Shift or Ctrl/Cmd include folder rows, each
+  standing for all its steps. Shift+Up and Shift+Down take a collapsed folder
+  as one row and an open one step by step.
+
+The row:
+- It stands above its first step and shows a triangle, the folder icon, the
+  name and the number of steps. The rail passes it with a tick, and the rows
+  of its steps are indented 14 px while it is open.
+- A click on the triangle collapses or opens it. A collapsed folder with a
+  failed step shows the error sign, else with a warning the warning sign,
+  and its tip gives the step and its text. An open one leaves the signs to
+  its steps.
+- A click elsewhere on the row selects all its steps, like Ctrl/Cmd+click on
+  each. Double click, `Rename` and F2 rename it.
+- It draws rolled back when all its steps are, and struck through in
+  `DISABLED_INK` when all are suppressed.
+- Hovering it highlights nothing in the view.
+- Its menu: `Rename`, `Collapse` or `Open`, `Show` or `Hide` (only with a
+  step that has an eye), `Roll back to here` (after its last step) and `Roll
+  to end`, a separator, `Suppress` or `Unsuppress`, `Ungroup`
+  (Ctrl/Cmd+Shift+G), `Delete`.
+- Keys: Up and Down stop on it like on a step, Left collapses it and Right
+  opens it, Left on a step inside goes to its folder. H, Delete and F2 act
+  on it.
+
+What acts on all its steps:
+- `Suppress` and `Unsuppress` are one undo entry, named in the tips ("Undo
+  suppressing Bolt holes").
+- `Show` and `Hide` set the eye of each step that has one, in one saved
+  change of this user and outside undo like every eye (see Eye toggle).
+  Bodies stay with the Parts panel.
+- `Ungroup` removes the folder and keeps the steps where they are.
+- `Delete` deletes the steps, and the folder with them, as deleting several
+  selected steps does, in one undo entry.
+
+Collapsed or open:
+- Which folders are collapsed is this user's own state, saved in
+  `PersistentUserData::collapsed_folders` outside undo. A folder is open
+  until its user collapses it.
+- A folder stays open without changing that choice while the rollback marker
+  or an open draft stands inside it, while its name is being edited, and
+  while a step inside made a face, edge, region or datum selected in the
+  view, so the marked row shows. Selecting a row in it releases that pick,
+  and the folder stays open while one of its rows is selected. Its triangle
+  is greyed meanwhile. After that it is as the user left it.
+- A step that fails marks a collapsed folder and does not open it.
+- A folder that collapses with only some of its steps selected takes them out
+  of the selection, so no action reaches a row that does not show. One with
+  all of them selected stays selected.
+- A folder the marker is dragged out of stays open until the drag lets go.
+
+The rollback marker:
+- It stands inside a folder only between two of its steps. Above the first
+  and below the last step it stands outside. Dragged along the tree it jumps
+  over a collapsed folder.
+- A new step goes where the marker stands, so it joins a folder only when
+  the marker stands inside it.
+
+Dragging:
+- A step dropped between two steps of an open folder joins it. At the ends
+  the row under the pointer decides: over the lower half of the folder row
+  or the upper half of the first step it lands first in the folder, over
+  the lower half of the last step last in it, and past them outside. The
+  insertion line starts at the indent when the step lands inside. So a drop
+  that leaves the order alone still puts a step into a folder or takes it
+  out.
+- A step dropped on a collapsed folder lands above or below it.
+- Dragging the folder row moves all its steps as one, in one undo entry
+  ("Undo moving Bolt holes"). It follows the rules of a single step: no step
+  goes before one it uses or after one using it, with the same red line and
+  notice. A folder can't land inside another: the line is red and the notice
+  reads "A folder can't go inside another folder." Over the lower half of
+  that folder's last step it lands below it.
+- By finger all of it starts with a long press, as for a step.
+
+While a draft is open the folder rows are fixed like the other rows, only
+the triangle works.
+
 ## Panel translucency
 
 - Panel background: `PANEL` at 85% alpha (NEW `panel_translucent_style`), the
@@ -265,9 +451,15 @@ every part that exists at the cursor position.
   disconnected lump.
 - A later Add feature that joins two parts merges them into one. The merged
   part keeps the name of the part created first. The other name disappears.
-- `New body` always creates a new part even when touching others.
+- `New body` always creates a new part even when touching others. It stays
+  that part, with its name, whatever later steps do to it, also
+  when it was made from or up to a face of another part or from the same
+  sketch region (projects saved before module version 3:
+  `saved-format.md` section 11).
 - Subtract that splits a part into disjoint pieces yields the original name
-  for the largest piece and new default names for the rest.
+  for the piece with the oldest faces and new default names for the rest.
+  The oldest faces stay with one piece when a dimension changes, where the
+  largest piece could flip (`materials.md`, open question 3).
 - Names persist across rebuilds as long as the part traces back to the same
   originating feature. Default names are `Part N`, N counting up per document
   and never reused.
@@ -277,8 +469,8 @@ Same separators and hover/selected fills as the Design rows. No rail.
 
 Rules:
 - Click row: select the part (whole body highlights in the viewport, faces of
-  it get the selection tint, its edges keep their line). Ctrl/Cmd+click and
-  Shift+click as in Design. Esc, a click on empty space in the view or a
+  it get the selection tint, its edges keep their line). One row at a time,
+  Ctrl/Cmd and Shift change nothing. Esc, a click on empty space in the view or a
   click on a face or edge there ends the selection, the face or edge taking
   its place. A click with Shift or Ctrl/Cmd held adds the face or edge to
   the selected part. A part matches by its body, so of two bodies whose
@@ -299,13 +491,21 @@ Rules:
   Design. Renaming a part is undoable.
 - A part keeps its name and its eye when its body gets another id, the way
   a Move finds the body it picked: a copy made by a body Pattern keeps them
-  when a step on its source moves above the Pattern. Export names the part
-  the same way.
-- Context menu: `Rename`, `Show`/`Hide`, `Isolate` and `Export…`.
+  when a step on its source moves above the Pattern, and a part keeps them
+  when a line of its profile is drawn again (`naming.md` section 16).
+  Export names the part the same way.
+- The cube glyph is filled with the color of the part's material, a near
+  black one a little lighter so its lines stay readable, and stays an
+  outline on a part without a material. The tip of the row names the
+  material and its density ("PLA, 1.24 g/cm³", "No material").
+- Context menu: `Rename` (F2), `Material…`, `Show`/`Hide` (H), `Isolate` and
+  `Export…`. A right click or a long press also selects the row, so F2 and H
+  act on it. `Material…` opens the Material dialog (`materials.md` section
+  1) for the parts picked with this one, or for this one alone when it is
+  not among the picked ones. It is greyed while a step or sketch is open.
   `Isolate` hides every other part and shows this one, kept like the eye.
   While this part is the only one shown it reads `Show all` and shows every
-  part again. It is greyed while the panel lists one part. Later:
-  `Appearance`, `Properties`.
+  part again. It is greyed while the panel lists one part.
 - Empty state: "No parts yet" in `DISABLED_INK`.
 - Parts of rolled-back geometry are not listed (they do not exist at the
   cursor).
@@ -315,6 +515,9 @@ Rules:
 - A click on a Parameters row's value opens the row with the value
   selected, a double click on the row with the name selected, and Tab from
   the name selects the value, so typing replaces it.
+- F2 opens the selected row with the name selected. Selecting a step or body
+  of a Part, or a part or joint of an Assembly, takes the selection from the
+  parameter, and the other way around.
 - A new row's fields read Name and Value.
 - A plain number shows the unit the inputs reading it take, directly or
   through other parameters (mm when nothing reads it, none when they
@@ -367,8 +570,9 @@ NEW:
 - `inline_text`: label that swaps to a same-size `text_input` on demand, with
   commit and revert callbacks.
 - `context_menu`: right-click popup of items with shortcuts, separators and
-  disabled items, closes on Esc or click outside. A disabled item says why
-  under its name, on as many lines as the reason takes.
+  disabled items, closes on Esc or click outside. Its keys are in
+  `steps.md`, Menus. A disabled item says why under its name, on as many
+  lines as the reason takes.
 - `dropdown_menu`: the same menu opened by a click on an anchor (not built
   yet, the title menu uses `context_menu`).
 - `hairline` and `menu_separator`: hairline rule in `SEPARATOR` color.
@@ -387,12 +591,11 @@ Phase 1 (smallest version that feels right):
 - Parts panel with disjoint-solid parts, eyes, rename. Name tracking may be
   positional in phase 1 if per-body identity is not ready (see decision 3).
 
-Phase 2: drag to reorder with dependency check, multi-select operations,
+Phase 2: drag to reorder with dependency check,
 Units submenu, Description, Duplicate, `Hide others`, panel resize handle,
 horizontal timeline option (Notes.md).
 
-Out of scope: feature groups/folders in the timeline, part
-appearance and materials.
+Out of scope: folders inside folders.
 
 ## Acceptance criteria
 
@@ -431,6 +634,14 @@ New debug messages needed: `msg rename:<n>` (start inline rename of step n),
 11. `msg suppress:1` with Sketch 1 and Extrude 1: the Extrude row draws grey
     and struck through, the body and its Parts row disappear and Sketch 1
     shows. `msg undo` brings the body back.
+12. `msg row:0` and `msg rowsto:2` of three steps: three rows draw selected
+    and `dump` lists them. `msg delete` deletes them without a question,
+    one `msg undo` brings all three back.
+13. Steps 2 to 4 of six grouped, `shot`: one folder row above them with "3",
+    its steps indented. Collapsed, `dump` lists the folder and hides the
+    three rows, and a failing step 3 shows the error sign on the folder.
+    Reopening the project keeps it collapsed, `msg undo` ungroups the steps
+    and leaves their order.
 
 ## Decisions
 
