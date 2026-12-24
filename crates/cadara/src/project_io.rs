@@ -408,8 +408,25 @@ impl App {
     fn end_save_error(&mut self) {
         let held = self.autosave.iter().any(storage::files::Autosave::held)
             || self.open_projects.iter().any(|open| open.autosave.held());
-        if !held && matches!(self.file_error, Some((_, _, ErrorOn::Saving))) {
+        if held {
+            return;
+        }
+        self.note_saving(false);
+        if matches!(self.file_error, Some((_, _, ErrorOn::Saving))) {
             self.file_error = None;
+        }
+    }
+
+    /// Notes whether saving `fails`, on the web also for the page, which says what is lost when the app stops.
+    #[cfg_attr(
+        not(target_arch = "wasm32"),
+        allow(clippy::missing_const_for_fn, reason = "the web build tells the page")
+    )]
+    fn note_saving(&mut self, fails: bool) {
+        if self.saving_fails != fails {
+            self.saving_fails = fails;
+            #[cfg(target_arch = "wasm32")]
+            crate::web::tell_saving(fails);
         }
     }
 
@@ -709,6 +726,9 @@ impl App {
 
     /// Shows `message` where `on` says.
     pub(crate) fn report_error_on(&mut self, message: String, on: ErrorOn) {
+        if on == ErrorOn::Saving {
+            self.note_saving(true);
+        }
         if self
             .file_error
             .as_ref()

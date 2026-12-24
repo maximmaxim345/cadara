@@ -1660,6 +1660,12 @@ impl ShellHarness {
             .map(|(text, _, _)| text.as_str())
     }
 
+    /// Whether the last save failed, which the page reads when the web app stops.
+    #[must_use]
+    pub const fn saving_fails(&self) -> bool {
+        self.app.saving_fails
+    }
+
     /// The projects folder the shell started on.
     #[must_use]
     pub fn projects_dir(&self) -> &std::path::Path {

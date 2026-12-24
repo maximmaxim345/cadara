@@ -22,6 +22,8 @@ thread_local! {
 }
 
 const SAFE_AREA_PROBE: &str = "cadara-safe-area";
+/// The attribute of the page's root that `index.html` reads when the app stopped.
+const SAVING_FAILS: &str = "data-saving-fails";
 /// How much shorter the visual viewport is than the window while the on-screen keyboard shows.
 const KEYBOARD: f64 = 120.0;
 
@@ -82,6 +84,16 @@ pub fn questions() -> iced::Subscription<Message> {
 pub fn answer() {
     if let (Some(window), Ok(answer)) = (web_sys::window(), web_sys::Event::new("cadara-answer")) {
         let _ = window.dispatch_event(&answer);
+    }
+}
+
+/// Marks the page while saving `fails`, so its notice that the app stopped doesn't call the work saved.
+pub fn tell_saving(fails: bool) {
+    let page = web_sys::window()
+        .and_then(|window| window.document())
+        .and_then(|document| document.document_element());
+    if let Some(page) = page {
+        let _ = page.toggle_attribute_with_force(SAVING_FAILS, fails);
     }
 }
 

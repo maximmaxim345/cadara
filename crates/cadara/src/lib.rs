@@ -98,6 +98,8 @@ struct App {
     thumbnails: thumbnails::Thumbnails,
     /// Last failed file operation, whether its banner was dismissed and where it shows.
     file_error: Option<(String, bool, project_io::ErrorOn)>,
+    /// The last save failed, also while another error took its banner.
+    saving_fails: bool,
     /// The window's logical size inside its safe area, zero until the window reports it.
     window: iced::Size,
     /// The edges of the window the notch and the home indicator cover, which the pages keep clear.
@@ -290,6 +292,7 @@ impl App {
             tab_strip: tabs::TabStrip::default(),
             thumbnails: thumbnails::Thumbnails::default(),
             file_error: None,
+            saving_fails: false,
             window: iced::Size::ZERO,
             safe_area: iced::Padding::ZERO,
             panels_shown: true,
