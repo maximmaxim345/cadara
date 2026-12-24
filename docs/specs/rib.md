@@ -67,6 +67,7 @@ and drag handles (`ux-core.md` section 2.4), the step dialogs
 - "The sketch or a curve of the rib was deleted. Pick the curve again."
 - "The curves don't join end to end. Pick curves that form one chain
   without branches."
+- "A rib can't follow a spline yet. Draw its edge with lines and arcs."
 - "The curve is closed. Pick an open curve, or extrude the closed shape."
 - "The curve crosses itself. Pick curves that don't cross."
 - "An end of the curve runs on across the curve itself, in front of the

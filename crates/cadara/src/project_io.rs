@@ -6,31 +6,52 @@ use workspace_kit::kinds::WorkspaceState;
 use workspace_kit::ui;
 
 /// Where a file error shows and what ends it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ErrorOn {
     /// Every page, until a write succeeds.
     Saving,
+    /// Every page, while a save runs for long.
+    SlowSave,
     /// Every page, until the user of the install is stored.
     User,
     /// Every page, until dismissed or replaced.
     Shell,
-    /// The tab of this data, until its next notice or its closing.
-    Tab(project::DataId),
+    /// The tab showing this, until its next notice or its closing.
+    Tab(crate::tabs::Shown),
     /// Every page, until dismissed or replaced, telling of something that went well.
     Notice,
 }
+
+/// What closing the window would lose, the worse one last.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Unsaved {
+    /// Only user state or drafts.
+    UserState,
+    /// Changes that could not be kept as a copy either.
+    Changes,
+}
+
+/// How long closing the window tries again while another window saves the same project.
+const CLOSE_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Shown while a save runs for long.
+const SLOW_SAVE: &str = "Saving takes unusually long, so your latest changes are not saved yet. Check that the projects folder can be reached.";
 
 /// What a failed save adds to its message, outside the browser where closing ends the app.
 const CLOSING_KEEPS_A_COPY: &str = if cfg!(target_arch = "wasm32") {
     ""
 } else {
-    " Closing CADara now keeps your changes as a copy of the project beside it."
+    " Closing CADara now tries to keep your changes as a copy of the project beside it."
 };
 
-/// A free project folder beside the project folder `path`, named for it and the time.
+/// What a failed save adds to its message after closing the window could keep no copy.
+const COPY_FAILED: &str = " Keeping your changes as a copy failed too. If neither works by then, closing CADara again loses them.";
+
+/// A free project folder beside the project folder `path`, named for it and the local time.
 fn copy_beside(path: &std::path::Path) -> std::path::PathBuf {
-    let (date, time) = storage::layout::utc_date_time(storage::layout::now_secs());
-    let name = format!("{} ({date} {time})", ui::library::project_name(path));
+    let now = std::time::Duration::from_secs(storage::layout::now_secs());
+    let time = crate::history_mode::Local::of(std::time::UNIX_EPOCH + now).stamp();
+    let name = format!("{} ({time})", ui::library::project_name(path));
     let dir = path.parent().map_or_default(std::path::Path::to_path_buf);
     storage::layout::free_project_path(&dir, &name)
 }
@@ -43,6 +64,8 @@ const MAX_JOINS: usize = 3;
 pub enum EditProjectError<E> {
     #[error("The project is not open.")]
     NotOpen,
+    #[error(transparent)]
+    Refused(#[from] project::WriteRefusal),
     #[error(transparent)]
     Edit(E),
 }
@@ -94,13 +117,16 @@ impl App {
             &self.home_listing,
             &open,
         );
-        let latest: Vec<project::DocumentId> = self
+        self.drop_stale_tag_filter();
+        let latest: Vec<_> = self
             .home_listing
             .projects
             .iter()
-            .filter_map(|p| p.last_edited().map(|d| d.id))
+            .filter_map(|p| Some((p.path.clone(), p.last_edited()?.id)))
             .collect();
-        self.load_thumbnails(latest);
+        for (path, document) in latest {
+            self.load_thumbnail(&path, document);
+        }
         self.reload_lessons();
     }
 
@@ -138,31 +164,44 @@ impl App {
     /// closes. When that fails too, the window stays open with the error showing, and closing
     /// again closes anyway.
     pub(crate) fn close_window(&mut self, window: iced::window::Id) -> iced::Task<Message> {
-        // Every tab saves its camera from before History.
+        self.submit_typed_text();
         for index in 0..self.tabs.len() {
+            // Every tab saves its camera from before History.
             self.close_history(index);
+            self.close_workspace(index);
         }
         self.with_workspace(WorkspaceState::leave);
-        let failed = self.flush_autosave().is_err();
+        let Err(error) = self.flush_autosave_within(CLOSE_WAIT) else {
+            self.builds.close();
+            return iced::window::close(window);
+        };
         // Changes autosave could not store go to a copy, so closing loses none.
-        if failed && self.keep_unsaved_as_copies() == Some(true) {
+        let lost = match self.keep_unsaved_as_copies() {
+            Some(true) => {
+                self.builds.close();
+                return iced::window::close(window);
+            }
+            Some(false) => Unsaved::Changes,
+            None => Unsaved::UserState,
+        };
+        if self.close_refused >= Some(lost) {
+            self.builds.close();
             return iced::window::close(window);
         }
-        if failed && !self.close_refused {
-            self.close_refused = true;
-            if let Some((_, dismissed, _)) = &mut self.file_error {
-                *dismissed = false;
-            }
-            self.with_workspace(WorkspaceState::enter);
-            return iced::Task::none();
+        self.close_refused = Some(lost);
+        self.report_failed_save(&error);
+        if let Some((_, dismissed, _)) = &mut self.file_error {
+            *dismissed = false;
         }
-        iced::window::close(window)
+        self.with_workspace(WorkspaceState::enter);
+        iced::Task::none()
     }
 
     /// Writes pending changes and the camera of the shown document right away, in History the
     /// camera from before it.
     #[cfg(any(target_arch = "wasm32", debug_driver))]
     pub(crate) fn save_now(&mut self) {
+        self.store_typed_text();
         self.in_present(|app| {
             app.with_workspace(WorkspaceState::leave);
             let _ = app.flush_autosave();
@@ -191,7 +230,11 @@ impl App {
     const fn shows_no_error(&self) -> bool {
         matches!(
             self.file_error,
-            None | Some((_, true, ErrorOn::Shell | ErrorOn::Tab(_) | ErrorOn::Notice))
+            None | Some((
+                _,
+                true,
+                ErrorOn::SlowSave | ErrorOn::Shell | ErrorOn::Tab(_) | ErrorOn::Notice
+            ))
         )
     }
 
@@ -264,41 +307,94 @@ impl App {
             Some(Err(message)) => self.report_error_on(message, ErrorOn::Saving),
             None => {}
         }
+        let slow = self.autosaves().any(|autosave| autosave.slow(now));
+        match self.file_error {
+            Some((_, _, ErrorOn::SlowSave)) if !slow => {
+                self.file_error = None;
+                self.tell_user_reset();
+            }
+            // The reason of a failed save says more, and a missing user is told of once.
+            Some((_, false, ErrorOn::Saving | ErrorOn::User)) => {}
+            _ if slow => self.report_error_on(SLOW_SAVE.into(), ErrorOn::SlowSave),
+            _ => {}
+        }
+    }
+
+    /// Tells of the save that failed with `error` when the shell had to write right away.
+    fn report_failed_save(&mut self, error: &storage::files::SaveError) {
+        // A log that can't be joined was told of with the reason when keeping a copy failed.
+        let held = matches!(error, storage::files::SaveError::Held);
+        if held
+            && self.close_refused != Some(Unsaved::Changes)
+            && matches!(self.file_error, Some((_, _, ErrorOn::Saving)))
+        {
+            return;
+        }
+        let message = format!("Autosave failed. {error}{}", self.closing_keeps());
+        self.report_error_on(message, ErrorOn::Saving);
+    }
+
+    /// Whether changes of an open project wait, since the log another window saved could be
+    /// neither joined nor left for a copy.
+    fn holds_changes_back(&self) -> bool {
+        let held = |autosave: &storage::files::Autosave, project| {
+            autosave.held() && autosave.unsaved(project)
+        };
+        self.autosave
+            .as_ref()
+            .is_some_and(|autosave| held(autosave, &self.project))
+            || self
+                .open_projects
+                .iter()
+                .any(|open| held(&open.autosave, &open.project))
     }
 
     /// Writes pending changes of every open project right away, also after joining a log
     /// another window saved in between.
     pub(crate) fn flush_autosave(&mut self) -> Result<(), storage::files::SaveError> {
+        self.flush_autosave_within(std::time::Duration::ZERO)
+    }
+
+    /// Like [`Self::flush_autosave`], trying again for `patience` while another window saves.
+    fn flush_autosave_within(
+        &mut self,
+        patience: std::time::Duration,
+    ) -> Result<(), storage::files::SaveError> {
         if !self.user.stored() {
             let root = storage::layout::projects_root();
             let stored = self.user.store(&root, iced::time::Instant::now());
             self.take_user(stored);
         }
-        let mut result = self.flush_open_projects();
+        let mut result = self.flush_open_projects(patience);
         for _ in 0..MAX_JOINS {
             if !self.receive_saves() {
                 break;
             }
-            result = self.flush_open_projects();
+            result = self.flush_open_projects(patience);
+        }
+        if result.is_ok() && self.holds_changes_back() {
+            result = Err(storage::files::SaveError::Held);
         }
         if let Err(e) = result {
             log::error!("autosave failed: {e}");
-            self.report_error_on(
-                format!("Autosave failed. {e}{}", self.closing_keeps()),
-                ErrorOn::Saving,
-            );
+            self.report_failed_save(&e);
             return Err(e);
         }
         self.end_save_error();
         Ok(())
     }
 
-    fn flush_open_projects(&mut self) -> Result<(), storage::files::SaveError> {
+    fn flush_open_projects(
+        &mut self,
+        patience: std::time::Duration,
+    ) -> Result<(), storage::files::SaveError> {
         let mut result = self.autosave.as_mut().map_or(Ok(()), |a| {
-            a.flush(&self.project, &self.project_view, &self.reg)
+            a.flush_within(patience, &self.project, &self.project_view, &self.reg)
         });
         for open in &mut self.open_projects {
-            let flushed = open.autosave.flush(&open.project, &open.view, &self.reg);
+            let flushed =
+                open.autosave
+                    .flush_within(patience, &open.project, &open.view, &self.reg);
             if result.is_ok() {
                 result = flushed;
             }
@@ -321,16 +417,16 @@ impl App {
     /// another window saved in place of those the open projects expected, `true` when it took
     /// in any.
     fn receive_saves(&mut self) -> bool {
-        let backups: Vec<std::path::PathBuf> = self
-            .autosave
-            .iter_mut()
-            .chain(self.open_projects.iter_mut().map(|open| &mut open.autosave))
-            .filter_map(storage::files::Autosave::take_backup)
-            .collect();
+        let mut backups = Vec::new();
+        let mut changed = Vec::new();
+        for autosave in self.autosaves_mut() {
+            backups.extend(autosave.take_backup());
+            changed.extend(autosave.take_replaced());
+        }
         for backup in backups {
             self.report_error_on(upgrade_notice(&backup), ErrorOn::Notice);
         }
-        let changed = storage::fs::store().take_changed();
+        changed.extend(storage::fs::store().take_changed());
         for changed in &changed {
             if let Some(folder) = changed.path.parent() {
                 self.take_in_stored(folder, &changed.stored);
@@ -364,12 +460,28 @@ impl App {
     /// beside it as a copy.
     fn take_in_stored(&mut self, path: &std::path::Path, stored: &[u8]) {
         let reg = self.reg.clone();
+        let shown: Vec<_> = self
+            .tabs
+            .iter()
+            .filter(|tab| tab.path == path)
+            .map(|tab| (tab.home().1, self.tab_name(tab)))
+            .collect();
         let Some((project, view, autosave)) = self.open_project_mut(path) else {
             return;
         };
         let joined = project::Project::load(stored, &reg)
             .map_err(|e| e.to_string())
             .and_then(|loaded| {
+                // An entry the merge leaves out would be lost with the next write, so try it first.
+                let mut trial = project.fork_replica(project::UserId::local());
+                trial
+                    .merge_remote(&loaded.project, &reg)
+                    .map_err(|e| e.to_string())?;
+                let held: std::collections::HashSet<_> =
+                    trial.log().iter().map(project::LogEntry::key).collect();
+                if !loaded.project.log().iter().all(|e| held.contains(&e.key())) {
+                    return Err("Some of its changes do not fit the rest of the project.".into());
+                }
                 project
                     .merge_remote(&loaded.project, &reg)
                     .map(|()| loaded.upgraded)
@@ -400,11 +512,49 @@ impl App {
         self.close_vanished_tabs();
         self.rescan();
         self.refresh_outdated(path, &before);
-        self.report_error_on(
+        let mut closed: Vec<String> = shown
+            .into_iter()
+            .filter(|(data, _)| {
+                let stays = |tab: &crate::tabs::Tab| tab.path == path && tab.home().1 == *data;
+                !self.tabs.iter().any(stays)
+            })
+            .map(|(_, name)| name)
+            .collect();
+        closed.dedup();
+        let were = if closed.len() == 1 { "was" } else { "were" };
+        let notice = if closed.is_empty() {
             "This project was also saved from another window. Its changes and yours are both kept."
-                .into(),
-            ErrorOn::Notice,
-        );
+                .into()
+        } else {
+            let names = workspace_kit::documents::and_list(&closed);
+            format!("{names} {were} deleted in another window.")
+        };
+        self.report_error_on(notice, ErrorOn::Notice);
+    }
+
+    /// The autosave of every open project.
+    fn autosaves(&self) -> impl Iterator<Item = &storage::files::Autosave> {
+        self.autosave
+            .iter()
+            .chain(self.open_projects.iter().map(|open| &open.autosave))
+    }
+
+    fn autosaves_mut(&mut self) -> impl Iterator<Item = &mut storage::files::Autosave> {
+        self.autosave
+            .iter_mut()
+            .chain(self.open_projects.iter_mut().map(|open| &mut open.autosave))
+    }
+
+    /// Waits for the saves that run, before their folders go. What comes of them no longer
+    /// matters there, and any other project tries a failed one again.
+    pub(crate) fn wait_for_saves(&mut self) {
+        let mut wrote = false;
+        for autosave in self.autosaves_mut() {
+            wrote |= matches!(autosave.wait(), Some(Ok(true)));
+        }
+        if wrote {
+            self.end_save_error();
+        }
     }
 
     /// The open projects with changes autosave could not store, beyond per-user state like the
@@ -423,10 +573,13 @@ impl App {
             .collect()
     }
 
-    /// What a failed save adds to its message: that closing keeps a copy, when it would.
+    /// What a failed save adds to its message: that closing tries to keep a copy, when it would,
+    /// or that it could not.
     fn closing_keeps(&self) -> &'static str {
         if self.unsaved_projects().is_empty() {
             ""
+        } else if self.close_refused == Some(Unsaved::Changes) {
+            COPY_FAILED
         } else {
             CLOSING_KEEPS_A_COPY
         }
@@ -442,16 +595,27 @@ impl App {
         }
         let mut kept = true;
         for path in unsaved {
-            let Some((project, _)) = self.project_of(&path) else {
+            let Some((project, view)) = self.project_of(&path) else {
                 continue;
             };
             let target = copy_beside(&path);
             match storage::files::create_project_folder(&target, project, &self.reg) {
-                Ok(()) => log::warn!(
-                    "kept the changes autosave could not store in {} as {}",
-                    path.display(),
-                    target.display()
-                ),
+                Ok(()) => {
+                    log::warn!(
+                        "kept the changes autosave could not store in {} as {}",
+                        path.display(),
+                        target.display()
+                    );
+                    let drafts = self
+                        .autosaves()
+                        .find(|autosave| autosave.path() == path)
+                        .map(|autosave| autosave.copy_at(target, project))
+                        .map_or(Ok(()), |mut copy| copy.flush(project, view, &self.reg));
+                    if let Err(e) = drafts {
+                        log::error!("keeping the drafts of the copy failed: {e}");
+                        kept = false;
+                    }
+                }
                 Err(e) => {
                     log::error!(
                         "keeping the unsaved changes of {} failed: {e}",
@@ -488,13 +652,11 @@ impl App {
 
     /// Ends the banner of a failed save, unless a project's writes are still held back since
     /// another window replaced its log and joining it failed.
-    fn end_save_error(&mut self) {
-        let held = self.autosave.iter().any(storage::files::Autosave::held)
-            || self.open_projects.iter().any(|open| open.autosave.held());
-        if held {
+    pub(crate) fn end_save_error(&mut self) {
+        if self.autosaves().any(storage::files::Autosave::held) {
             return;
         }
-        self.close_refused = false;
+        self.close_refused = None;
         if matches!(self.file_error, Some((_, _, ErrorOn::Saving))) {
             self.file_error = None;
             self.tell_user_reset();
@@ -568,10 +730,20 @@ impl App {
             return true;
         }
         match self.read_project(path) {
-            Ok((mut project, mut view, stored, upgraded)) => {
+            Ok((mut project, _, stored, upgraded)) => {
                 // Undo must not unwind the load itself.
                 project.reset_session();
+                let stored_len = project.log_len();
+                storage::beside::read(path, &mut project, &self.reg);
+                // Reopening a draft starts a session too, which is no reason to write the log.
+                let joined = project.log_len() != stored_len;
+                let open = project
+                    .open_branch_of_user(&self.reg)
+                    .expect("modules of a loaded project are registered");
+                project.switch_branch(open);
+                self.preview_guards.open_branch(path, open);
                 let mut kept = Vec::new();
+                let mut dropped = Vec::new();
                 match storage::recovery::read(path, &self.reg) {
                     Ok(read) => {
                         kept.clone_from(&read);
@@ -585,18 +757,19 @@ impl App {
                         );
                         if let Err(e) = reopened {
                             self.report_file_error(e.to_string());
+                            dropped = e.dropped;
                         }
-                        view = Arc::new(
-                            project
-                                .create_view(&self.reg)
-                                .expect("modules of a loaded project are registered"),
-                        );
                     }
                     Err(e) => {
                         log::error!("reading the kept drafts failed: {e}");
                         self.report_file_error(format!("Reopening a step dialog failed. {e}"));
                     }
                 }
+                let view = Arc::new(
+                    project
+                        .create_view(&self.reg)
+                        .expect("modules of a loaded project are registered"),
+                );
                 // Only later edits write back: opening alone leaves the file as is.
                 let mut autosave = storage::files::Autosave::opened(
                     path.to_path_buf(),
@@ -604,8 +777,12 @@ impl App {
                     crate::workspaces::shell_drafts,
                     &stored,
                     upgraded,
-                );
-                autosave.note_kept(kept);
+                )
+                .on_threads();
+                autosave.note_kept(&kept, &dropped, &self.reg);
+                if joined {
+                    autosave.note_joined(stored_len);
+                }
                 let root = storage::layout::projects_root();
                 for id in project.missing_attachments() {
                     if self.loading_attachments.insert(id) {
@@ -613,13 +790,20 @@ impl App {
                             .request_blob(&storage::layout::attachment_path(&root, id));
                     }
                 }
+                // A viewer opens a project to look at it, so only an edit says why it can't.
+                let full = project
+                    .write_refusal()
+                    .filter(|refusal| *refusal == project::WriteRefusal::ClocksUsedUp);
                 self.open_projects.push(OpenProject {
                     project,
                     view,
-                    cache: crate::builds::model_cache(),
+                    cache: self.builds.model_cache(),
                     autosave,
                 });
                 self.receive_attachments();
+                if let Some(full) = full {
+                    self.report_file_error(full.to_string());
+                }
                 true
             }
             Err(e) => {
@@ -693,12 +877,35 @@ impl App {
     /// and lists it anew on the Projects page.
     ///
     /// # Errors
-    /// Returns [`EditProjectError`] when the project is not open or `record` fails.
+    /// Returns [`EditProjectError`] when the project is not open, `record` fails or the project
+    /// takes no change now, which the file banner then says.
     pub(crate) fn edit_project<E: std::error::Error>(
         &mut self,
         path: &std::path::Path,
         scope: Option<project::DataId>,
         record: impl FnOnce(&project::ProjectView, &mut project::ChangeBuilder) -> Result<(), E>,
+    ) -> Result<(), EditProjectError<E>> {
+        self.write_project(path, |project, view, reg| {
+            let mut cb = project::ChangeBuilder::from(view);
+            record(view, &mut cb)?;
+            match scope {
+                Some(scope) => project.apply_changes_in(cb, scope, reg),
+                None => project.apply_changes(cb, reg),
+            }
+            .expect("changes planned against the current view apply");
+            Ok(())
+        })
+    }
+
+    /// Runs `write` on the open project at `path` with its current view, then shows what it wrote.
+    pub(crate) fn write_project<E: std::error::Error>(
+        &mut self,
+        path: &std::path::Path,
+        write: impl FnOnce(
+            &mut project::Project,
+            &project::ProjectView,
+            &project::ModuleRegistry,
+        ) -> Result<(), E>,
     ) -> Result<(), EditProjectError<E>> {
         let (project, view) = if self.project_path() == Some(path) {
             (&mut self.project, &mut self.project_view)
@@ -711,13 +918,11 @@ impl App {
         } else {
             return Err(EditProjectError::NotOpen);
         };
-        let mut cb = project::ChangeBuilder::from(view.as_ref());
-        record(view, &mut cb).map_err(EditProjectError::Edit)?;
-        match scope {
-            Some(scope) => project.apply_changes_in(cb, scope, &self.reg),
-            None => project.apply_changes(cb, &self.reg),
+        if let Some(refusal) = project.write_refusal() {
+            self.report_file_error(refusal.to_string());
+            return Err(refusal.into());
         }
-        .expect("changes planned against the current view apply");
+        write(project, view, &self.reg).map_err(EditProjectError::Edit)?;
         *view = Arc::new(
             project
                 .create_view(&self.reg)
@@ -748,6 +953,10 @@ impl App {
             return;
         };
         let before = Arc::clone(view);
+        if let Some(refusal) = project.write_refusal() {
+            self.report_file_error(refusal.to_string());
+            return;
+        }
         if undo {
             project.undo();
         } else {
@@ -778,6 +987,7 @@ impl App {
             .home_view
             .project_path()
             .map(std::path::Path::to_path_buf);
+        let mut released = Vec::new();
         let mut index = 0;
         let mut joins = 0;
         while index < self.open_projects.len() {
@@ -791,7 +1001,7 @@ impl App {
             }
             let open = &mut self.open_projects[index];
             if let Err(e) = open.autosave.flush(&open.project, &open.view, &self.reg) {
-                self.report_error_on(format!("Autosave failed. {e}"), ErrorOn::Saving);
+                self.report_failed_save(&e);
                 index += 1;
                 continue;
             }
@@ -806,7 +1016,21 @@ impl App {
                 index += 1;
                 continue;
             }
+            let open = &self.open_projects[index];
+            if open.autosave.held() && open.autosave.unsaved(&open.project) {
+                self.report_failed_save(&storage::files::SaveError::Held);
+                index += 1;
+                continue;
+            }
             self.open_projects.remove(index);
+            released.push(path);
+        }
+        if !released.is_empty() {
+            // The write above may fall into the second of the last listing, which would keep the card.
+            self.home_listing
+                .projects
+                .retain(|project| !released.contains(&project.path));
+            self.rescan();
         }
     }
 
@@ -941,6 +1165,38 @@ impl App {
         }
     }
 
+    /// Writes the project at `path` with its history to a new project beside it, which takes
+    /// changes also where this one doesn't, and opens it.
+    pub(crate) fn save_a_copy(&mut self, path: &std::path::Path) {
+        self.home.menu = None;
+        if !self.ensure_open(path) {
+            return;
+        }
+        let Some((project, _)) = self.project_of(path) else {
+            return;
+        };
+        let target = copy_beside(path);
+        let copy = project.editable_copy();
+        // Autosave may not have stored an attachment added just before.
+        if let Err(e) =
+            storage::files::store_attachments(&copy, &mut std::collections::BTreeSet::new())
+                .and_then(|()| storage::files::create_project_folder(&target, &copy, &self.reg))
+        {
+            self.report_file_error(format!("Saving a copy failed. {e}"));
+            return;
+        }
+        // What the banner said of the project copied is not true of the copy, but a failed save
+        // still is of the project, and an unstored user of the install.
+        if !matches!(
+            self.file_error,
+            Some((_, _, ErrorOn::Saving | ErrorOn::User))
+        ) {
+            self.file_error = None;
+        }
+        self.rescan();
+        self.open_project_file(&target);
+    }
+
     /// What the project at `path` exports, with every pending change written, reporting failures.
     fn export_contents(&mut self, path: &std::path::Path) -> Option<ExportContents> {
         self.flush_autosave().ok()?;
@@ -1025,6 +1281,7 @@ impl App {
             self.report_file_error(format!("Import failed. {e}"));
             return;
         }
+        self.forget_thumbnails(&target);
         self.rescan();
         self.open_project_file(&target);
     }
@@ -1084,8 +1341,8 @@ impl App {
         let shown = self
             .tab()
             .filter(|_| self.active_tab == crate::home::ActiveTab::Document)
-            .map(|shown| shown.data);
-        if matches!(tab, ErrorOn::Tab(on) if Some(*on) != shown) {
+            .map(crate::tabs::Tab::shown);
+        if matches!(tab, ErrorOn::Tab(on) if Some(on) != shown.as_ref()) {
             return notice;
         }
         // The message wraps before the close button, which a narrow window would squeeze out.
@@ -1100,7 +1357,8 @@ impl App {
             icara::icon_pill_button(
                 icara::Icon::Close,
                 Some(Message::File(FileMessage::DismissFileError))
-            ),
+            )
+            .name("Dismiss the message"),
         ]
         .spacing(6)
         .align_y(iced::Alignment::Center);
@@ -1138,7 +1396,7 @@ fn keep_card(
     view: &project::ProjectView,
     reg: &project::ModuleRegistry,
 ) {
-    if let Some(log) = autosave.take_written() {
+    if let Some(log) = autosave.take_written(project) {
         let root = storage::layout::projects_root();
         ui::library::keep_card(&root, autosave.path(), log, project, view, reg);
     }

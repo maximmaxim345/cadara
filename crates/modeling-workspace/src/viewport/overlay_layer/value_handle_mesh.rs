@@ -1,8 +1,8 @@
-use super::colors::{HALO_COLOR, MANIPULATOR_ACTIVE_COLOR, VALUE_HANDLE_COLOR};
+use super::colors::{AXIS_COLORS, HALO_COLOR, MANIPULATOR_ACTIVE_COLOR, VALUE_HANDLE_COLOR};
 use super::soft_shapes::SoftShapes;
 use super::ColorVertex;
 use crate::viewport::pattern_handles;
-use crate::viewport::value_handle::{HandleShape, ValueHandle, KNOB_PX};
+use crate::viewport::value_handle::{HandleShape, HandleTarget, ValueHandle, KNOB_PX};
 use crate::viewport::{camera::Camera, state::ModelingViewportState};
 use glam::Vec3;
 
@@ -29,7 +29,8 @@ pub(super) fn value_handle_triangles(
     handle_triangles(camera, bounds, state, &handle, value, highlighted)
 }
 
-/// Triangles of the open sketch pattern dialog's handles at the dialog's values, which a drag sets.
+/// Triangles of the handles of the open sketch pattern or Explode dialog at the dialog's values,
+/// which a drag sets.
 pub(super) fn pattern_handle_triangles(
     camera: &Camera,
     bounds: iced::Rectangle,
@@ -61,7 +62,13 @@ fn handle_triangles(
     let color = if highlighted {
         MANIPULATOR_ACTIVE_COLOR
     } else {
-        VALUE_HANDLE_COLOR
+        match handle.target {
+            HandleTarget::Explode(line) => AXIS_COLORS
+                .get(usize::from(line))
+                .copied()
+                .unwrap_or(VALUE_HANDLE_COLOR),
+            _ => VALUE_HANDLE_COLOR,
+        }
     };
     let at = handle.at(value);
     let scale = if state.inbox.touch_density { 1.5 } else { 1.0 };

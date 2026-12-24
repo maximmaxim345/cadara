@@ -314,6 +314,7 @@ macro_rules! define_type_erased {
 
 pub trait DataCompare {
     fn persistent_eq(&self, other: &dyn DataTrait) -> bool;
+    fn persistent_part_eq(&self, other: &dyn DataTrait, part: &str) -> bool;
     fn persistent_user_eq(&self, other: &dyn DataTrait) -> bool;
     fn session_eq(&self, other: &dyn DataTrait) -> bool;
     fn shared_eq(&self, other: &dyn DataTrait) -> bool;
@@ -335,6 +336,12 @@ impl<M: Module> DataCompare for Data<M> {
             .as_any()
             .downcast_ref::<Self>()
             .is_some_and(|other| self.persistent == other.persistent)
+    }
+    fn persistent_part_eq(&self, other: &dyn DataTrait, part: &str) -> bool {
+        other
+            .as_any()
+            .downcast_ref::<Self>()
+            .is_some_and(|other| self.persistent.part_eq(&other.persistent, part))
     }
     fn persistent_user_eq(&self, other: &dyn DataTrait) -> bool {
         other
@@ -528,9 +535,9 @@ pub type ModuleVersions = BTreeMap<ModuleId, u32>;
 /// Error of [`ModuleRegistry::check_versions`].
 #[derive(Debug, Error)]
 pub enum VersionError {
-    #[error("This project was saved by a newer CADara. Update CADara to open it.")]
+    #[error("{}", crate::format::NEWER_CADARA)]
     Newer(ModuleId),
-    #[error("The project uses a module this version does not know.")]
+    #[error("{}", crate::format::NEWER_CADARA)]
     Unknown(ModuleId),
 }
 

@@ -37,7 +37,7 @@ fn lost(built: &BuiltModel, point: &PointRef) -> PointRef {
             sketch: *sketch,
             point: Uuid::from_u128(0xdead),
         },
-        PointRef::CircleCenter(_) => unreachable!("no test loses a circle"),
+        PointRef::CircleCenter(_) | PointRef::Datum(_) => unreachable!("no test loses one"),
     }
 }
 

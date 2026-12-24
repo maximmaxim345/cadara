@@ -38,7 +38,8 @@ pub mod extrude;
 pub mod hole;
 pub mod sizes;
 
-use crate::built_model::NextSide;
+use crate::body::{BodyId, PieceMark};
+use crate::built_model::{BuiltModel, NextSide};
 use crate::expression::{Expression, ExpressionError, Parameter};
 use crate::number::{Input, Number};
 use crate::operation::extrude::{
@@ -92,6 +93,9 @@ pub struct StepDialog {
     pub end_face_pending: bool,
     /// The Extrude the last Flip made, whose status says when Flip changes nothing.
     pub flipped: Option<Extrude>,
+    /// A click into the Faces field of a Delete face takes the clicked face alone, not the ones
+    /// making up a feature with it.
+    pub single_faces: bool,
 }
 
 /// The errors, warnings and info lines a build gave one step, in its dialog's order.
@@ -180,6 +184,7 @@ impl<'a> StepTool<'a> {
                 part_number,
                 expressions: vec![],
                 suppressed: false,
+                piece_marks: vec![],
             },
             origin: DraftOrigin::New(before),
             preview: true,
@@ -225,6 +230,7 @@ impl<'a> StepTool<'a> {
                 | ModelingOperation::Sweep(_)
                 | ModelingOperation::Loft(_)
                 | ModelingOperation::Coil(_)
+                | ModelingOperation::Thicken(_)
                 | ModelingOperation::Pattern(_)
         ) {
             return None;
@@ -320,6 +326,48 @@ impl<'a> StepTool<'a> {
             .into_iter()
             .map(|change| ModelingTransaction::Edit { step_id, change })
             .collect()
+    }
+
+    /// [`Self::edits`], with the marks of the bodies `operation` holds in `model`. A body the draft
+    /// newly holds or that is in `picked` is marked as it is now, the others keep their mark.
+    #[must_use]
+    pub fn marked_edits(
+        &self,
+        operation: &ModelingOperation,
+        model: &BuiltModel,
+        picked: &[BodyId],
+    ) -> Vec<ModelingTransaction> {
+        let mut edits = self.edits(operation);
+        let Some(draft) = self.draft() else {
+            return edits;
+        };
+        let held = draft.item.operation.bodies();
+        if picked.is_empty() && operation.bodies() == held {
+            return edits;
+        }
+        let marks: Vec<PieceMark> = operation
+            .bodies()
+            .into_iter()
+            .filter_map(|id| {
+                if picked.contains(id) || !held.contains(&id) {
+                    model.piece_mark(id)
+                } else {
+                    draft
+                        .item
+                        .piece_marks
+                        .iter()
+                        .find(|m| m.body == *id)
+                        .cloned()
+                }
+            })
+            .collect();
+        if marks != draft.item.piece_marks {
+            edits.push(ModelingTransaction::MarkPieces {
+                step_id: draft.item.id,
+                marks,
+            });
+        }
+        edits
     }
 
     /// Makes `edits` to the draft, as a new undo step unless `batch` continues the batch of the
@@ -482,6 +530,7 @@ impl<'a> StepTool<'a> {
                 l.owns_faces = self.owns_faces_as(mode);
             }
             ModelingOperation::Coil(c) => c.mode = mode,
+            ModelingOperation::Thicken(t) => t.mode = mode,
             _ => {}
         }
         Some(operation)
@@ -611,11 +660,11 @@ impl<'a> StepTool<'a> {
     #[must_use]
     pub fn chooses_side(&self, warning: &StepWarning, dialog: &StepDialog) -> bool {
         let turned = matches!(
-            &warning.accept,
-            Some(ModelingTransaction::Edit {
+            warning.accept.as_slice(),
+            [ModelingTransaction::Edit {
                 change: ModelingChange::Extrude(ExtrudeChange::SetExtent(extent)),
                 ..
-            }) if extent.ends_on_next()
+            }] if extent.ends_on_next()
         );
         let Some(draft) = self.draft().filter(|d| turned && d.item.id == warning.step) else {
             return false;
@@ -672,7 +721,15 @@ impl<'a> StepTool<'a> {
             draft.edit(edit);
         }
         let committed = self.steps().iter().find(|s| s.id == draft.item.id);
-        let (transactions, session) = draft.accept(committed, self.session.rollback);
+        let (mut transactions, session) = draft.accept(committed, self.session.rollback);
+        // A new step goes into the folder whose steps lie on both sides of the bar.
+        if let Some(ModelingTransaction::Create(create)) = transactions.first_mut() {
+            create.folder = create
+                .before
+                .and_then(|id| self.steps().iter().position(|s| s.id == id))
+                .and_then(|at| self.persistent.folder_around(at, at))
+                .map(|folder| folder.id);
+        }
         for tx in self.persistent.settled(transactions) {
             writes.persistent(tx);
         }

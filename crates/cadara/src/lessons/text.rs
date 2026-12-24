@@ -19,6 +19,8 @@ pub struct Texts {
     pub offer: Offer,
     pub list: List,
     pub skip: String,
+    /// The link that points at the control the step names.
+    pub show_me: String,
     pub done: String,
     /// Lines above a step's text while the user is somewhere the text doesn't fit.
     pub hints: BTreeMap<String, Words>,

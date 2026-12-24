@@ -1,4 +1,5 @@
 use super::{kernel_direction, kernel_point, point3, WalkState};
+use crate::operation::datum_axis::WorldLine;
 use crate::operation::extrude::RegionSelection;
 use crate::operation::pattern::{Axis, AxisRef};
 use crate::operation::point::PointRef;
@@ -60,7 +61,8 @@ impl WalkState<'_> {
 
     /// Resolves a [`PointRef`] against the model walked so far.
     pub(super) fn resolve_point(&self, point: &PointRef) -> Result<Point3<f64>, PointError> {
-        point_at(point, &self.names, |sketch, point| {
+        let datum = |id: &Uuid| self.datum_points.get(id).copied();
+        point_at(point, &self.names, datum, |sketch, point| {
             let output = self
                 .sketch_outputs
                 .get(sketch)
@@ -91,6 +93,7 @@ impl WalkState<'_> {
             axis,
             &self.names,
             |id| self.datum_frames.get(id).cloned(),
+            |id| self.datum_axes.get(id).copied(),
             sketch_line,
         )?;
         Ok(geom::Axis::new(
@@ -108,10 +111,18 @@ pub fn axis_line(
     axis: &Axis,
     names: &NameRegistry,
     datum: impl Fn(&Uuid) -> Option<ResolvedFrame>,
+    datum_axis: impl Fn(&Uuid) -> Option<WorldLine>,
     sketch_line: impl Fn(&Uuid, &Uuid) -> Result<(Point3<f64>, Point3<f64>), AxisError>,
 ) -> Result<(Point3<f64>, Vector3<f64>), AxisError> {
     let normal = FaceNormal::new(axis.oriented);
-    let (origin, direction) = reference_line(&axis.reference, names, normal, datum, sketch_line)?;
+    let (origin, direction) = reference_line(
+        &axis.reference,
+        names,
+        normal,
+        datum,
+        datum_axis,
+        sketch_line,
+    )?;
     Ok((origin, if axis.flip { -direction } else { direction }))
 }
 
@@ -121,6 +132,7 @@ fn reference_line(
     names: &NameRegistry,
     face_normal: FaceNormal,
     datum: impl Fn(&Uuid) -> Option<ResolvedFrame>,
+    datum_axis: impl Fn(&Uuid) -> Option<WorldLine>,
     sketch_line: impl Fn(&Uuid, &Uuid) -> Result<(Point3<f64>, Point3<f64>), AxisError>,
 ) -> Result<(Point3<f64>, Vector3<f64>), AxisError> {
     match reference {
@@ -128,6 +140,10 @@ fn reference_line(
         AxisRef::Datum(id) => {
             let frame = datum(id).ok_or(AxisError::MissingDatum)?;
             Ok((frame.origin, frame.normal))
+        }
+        AxisRef::DatumAxis(id) => {
+            let line = datum_axis(id).ok_or(AxisError::MissingDatumAxis)?;
+            Ok((line.origin, line.direction))
         }
         AxisRef::SketchLine { sketch, entity } => {
             let (a, b) = sketch_line(sketch, entity)?;
@@ -169,6 +185,14 @@ fn reference_line(
     }
 }
 
+/// The line through the center of the flat face `reference` names, pointing out of the part, `None`
+/// for any other face.
+pub fn face_normal_line(names: &NameRegistry, reference: &TopoRef) -> Option<WorldLine> {
+    let face = names.resolve_single(reference)?.as_face()?;
+    let normal = FaceNormal::Outward.of(&face)?;
+    WorldLine::new(crate::snap::face_center(&face)?, normal)
+}
+
 /// Where the point `reference` names lies.
 ///
 /// # Errors
@@ -176,6 +200,7 @@ fn reference_line(
 pub fn point_at(
     reference: &PointRef,
     names: &NameRegistry,
+    datum: impl Fn(&Uuid) -> Option<Point3<f64>>,
     sketch_point: impl Fn(&Uuid, &Uuid) -> Result<Point3<f64>, PointError>,
 ) -> Result<Point3<f64>, PointError> {
     match reference {
@@ -185,6 +210,7 @@ pub fn point_at(
             .map(|vertex| point3(&vertex.point()))
             .ok_or(PointError::MissingVertex),
         PointRef::SketchPoint { sketch, point } => sketch_point(sketch, point),
+        PointRef::Datum(id) => datum(id).ok_or(PointError::MissingDatum),
         PointRef::CircleCenter(reference) => {
             let edge = names
                 .resolve_single(reference)

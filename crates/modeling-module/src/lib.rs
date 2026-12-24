@@ -5,9 +5,15 @@
 
 pub mod body;
 mod built_model;
+mod connected_faces;
+mod curve_crossings;
 mod dependencies;
 pub mod expression;
+pub mod fields;
+pub mod free_curve;
+mod history_hooks;
 pub mod inputs;
+pub mod model_names;
 pub mod number;
 pub mod occurrence;
 pub mod operation;
@@ -25,6 +31,7 @@ pub mod step_error;
 pub mod tool;
 pub mod topo;
 pub mod transfer;
+pub mod view_state;
 mod walk;
 
 #[doc(hidden)]
@@ -53,6 +60,6 @@ impl module::Module for ModelingModule {
 
     // Every version after 1 only added fields with defaults and variants, so older args and drafts read unchanged.
     fn version() -> u32 {
-        14
+        30
     }
 }

@@ -48,6 +48,11 @@ Worker and stopping a build.
   shows a notice at the bottom: "Building this change failed, so the view
   shows the model from before it." The same state never builds again, and
   the next change builds as usual.
+- On the web a worker that dies while it builds, or that the kernel leaves
+  without memory (`web.md`, "Out of memory"), is replaced, and the new one
+  runs the build again (`pending-nodes.md`, "Stopping a build"). When it
+  died before it named a step or after the last one, such as while it
+  meshed, the build counts as failed unexpectedly.
 - The first build of a document runs in the background too: natively after
   0.1 s, on the web at once, an empty model standing in until it lands.
 - A build running longer than 0.3 s names itself in a notice at the bottom,
@@ -120,7 +125,8 @@ Nothing new is saved. Both caches live in memory for the session:
 ## Left out
 
 - Cancelling a running build when the state it builds is already stale. It
-  finishes and is shown. Only Cancel of a draft and Stop end one.
+  finishes and is shown. Only Cancel of a draft, Stop and, natively,
+  leaving History (`history.md` section 4) end one.
 - Reusing steps of other walks than the last and the running one of each
   part, for example when two tabs show the same part at different rollback
   positions.

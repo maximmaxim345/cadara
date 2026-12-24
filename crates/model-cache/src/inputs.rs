@@ -3,7 +3,7 @@
 use crate::reads::Read;
 use crate::PartStep;
 use crate::{Build, Built, ModelCache};
-use assembly_module::build::{SourceError, Sources};
+use assembly_module::build::{BuiltAssembly, Failure, SourceError, Sources};
 use assembly_module::references::insertable;
 use modeling_module::expression::{Parameter, ParameterOverrides};
 use modeling_module::inputs::{Halt, ProjectInputs, WalkedStep};
@@ -200,6 +200,15 @@ impl Sources for Inputs<'_> {
         self.source(data, overrides)
             .map(|shown| Arc::clone(shown.model()))
     }
+
+    fn failures(&self, data: DataId) -> Vec<Failure> {
+        let sources = self.sources.borrow();
+        sources
+            .iter()
+            .filter(|((source, _), _)| *source == data)
+            .find_map(|(_, built)| built.as_ref().ok()?.output::<BuiltAssembly>())
+            .map_or_default(|assembly| assembly.failures.clone())
+    }
 }
 
 impl ProjectInputs for Inputs<'_> {
@@ -213,11 +222,14 @@ impl ProjectInputs for Inputs<'_> {
             part: self.host,
             step,
         };
-        if self.named && self.current() {
-            let mut walking = self.cache.walking_now();
-            // A walk waiting for this step notes it too, which must not make it look newer.
-            if walking.get(&self.host).is_none_or(|(now, _)| *now != step) {
-                walking.insert(self.host, (step, web_time::Instant::now()));
+        if self.current() {
+            self.cache.note(self.claim, Some(step));
+            if self.named {
+                let mut walking = self.cache.walking_now();
+                // A walk waiting for this step notes it too, which must not make it look newer.
+                if walking.get(&self.host).is_none_or(|(now, _)| *now != step) {
+                    walking.insert(self.host, (step, web_time::Instant::now()));
+                }
             }
         }
         self.chain.report(Some(step));

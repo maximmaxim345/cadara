@@ -63,6 +63,14 @@ const fn is_dimension(constraint: &SketchConstraint) -> bool {
     )
 }
 
+/// Whether `constraint` holds the arm of a spline and everything it holds is still in `after`, as when the
+/// point after an arm goes and its other side shapes the curve from then on.
+fn on_kept_arm(after: &Sketch, constraint: &SketchConstraint) -> bool {
+    let stays = |id: Uuid| after.point_position(id).is_some() || after.entity(id).is_some();
+    let refs = constraint.refs();
+    refs.iter().all(|id| stays(*id)) && refs.iter().any(|id| after.arm_of(*id).is_some())
+}
+
 impl PartWorkspace {
     /// The names of what `after` lacks of `before` and `picked` leaves out: patterns, polygons,
     /// fillets, drawn curves, then the user dimensions and the other user constraints `names` takes.
@@ -231,7 +239,11 @@ impl PartWorkspace {
             step,
             [sketch, &after],
             &asked,
-            |id, constraint| is_dimension(constraint) || by_fillets.contains(&id),
+            |id, constraint| {
+                is_dimension(constraint)
+                    || by_fillets.contains(&id)
+                    || on_kept_arm(&after, constraint)
+            },
         );
         let lost = (!lost.is_empty()).then(|| format!("Deleting {what} removed {}", listed(&lost)));
         let whole = whole.map(|name| {

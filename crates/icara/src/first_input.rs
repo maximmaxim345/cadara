@@ -9,6 +9,7 @@ use iced::{window, Element, Event, Length, Rectangle, Size, Vector};
 
 const NUMBER: Id = Id::new("icara-number-input");
 const INPUT: Id = Id::new("icara-input");
+const BODY: Id = Id::new("icara-dialog-body");
 const SHORT_END: Id = Id::new("icara-short-end");
 
 /// `inputs` a short bottom sheet shows down to their end, before its first number.
@@ -26,8 +27,14 @@ pub fn input<'a, Message: 'a>(field: impl Into<Element<'a, Message>>) -> Element
     container(field).id(INPUT).into()
 }
 
-/// Wraps the body of the dialog `key`, sending `on_measure` of its height and of its height down to the
-/// end of what [`short_end`] marks, else of its first number, else of its first input, plus `bottom`.
+/// `inputs` that scroll inside what [`measure`] wraps, counted at their whole height.
+pub fn body<'a, Message: 'a>(inputs: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    container(inputs).id(BODY).into()
+}
+
+/// Wraps the inputs of the dialog `key`, sending `on_measure` of their height down to the end of
+/// their [`body`] and of their height down to the end of what [`short_end`] marks, else of the
+/// first number, else of the first input, plus `bottom`.
 pub fn measure<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
     key: u64,
@@ -53,9 +60,10 @@ struct SheetBody<'a, Message> {
 #[derive(Default)]
 struct Sent(Option<(u64, f32, f32)>);
 
-/// Bounds of the first marked number, input and short end.
+/// Bounds of the body and of its first marked number, input and short end.
 #[derive(Default)]
 struct FirstMarks {
+    body: Option<Rectangle>,
     number: Option<Rectangle>,
     input: Option<Rectangle>,
     short_end: Option<Rectangle>,
@@ -67,7 +75,9 @@ impl Operation for FirstMarks {
     }
 
     fn container(&mut self, id: Option<&Id>, bounds: Rectangle) {
-        if id == Some(&NUMBER) {
+        if id == Some(&BODY) {
+            self.body.get_or_insert(bounds);
+        } else if id == Some(&NUMBER) {
             self.number.get_or_insert(bounds);
         } else if id == Some(&INPUT) {
             self.input.get_or_insert(bounds);
@@ -166,16 +176,19 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SheetBody<'_, Mes
                 &mut marks,
             );
             let bounds = layout.bounds();
+            let height = marks
+                .body
+                .map_or(bounds.height, |body| body.y + body.height - bounds.y);
             let short = marks
                 .short_end
                 .or(marks.number)
                 .or(marks.input)
-                .map_or(bounds.height, |mark| {
-                    (mark.y + mark.height - bounds.y + self.bottom).min(bounds.height)
+                .map_or(height, |mark| {
+                    (mark.y + mark.height - bounds.y + self.bottom).min(height)
                 });
             // Whole pixels rounded up, so a body never scrolls by a fraction and marks a rounding error off stay put.
             let short = short.ceil();
-            let height = bounds.height.ceil();
+            let height = height.ceil();
             let sent = tree.state.downcast_mut::<Sent>();
             let measured = Some((self.key, height, short));
             if sent.0 != measured {

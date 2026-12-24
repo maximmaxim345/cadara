@@ -121,7 +121,7 @@ impl WalkState<'_> {
             several => compound_of(several),
         };
         names.retain_in(&tool);
-        let check = solid_volume(&tool)
+        let check = solid_volume(&self.volumes, &tool)
             .zip(samples(&tool))
             .map(|(volume, samples)| Check { volume, samples });
         if check.is_none() || self.fuse_into_body(step, tool, names, check).is_err() {

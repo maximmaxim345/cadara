@@ -65,6 +65,7 @@ impl Part {
             name: name.into(),
             operation,
             part_number: None,
+            folder: None,
         }));
         self.apply(writes);
     }

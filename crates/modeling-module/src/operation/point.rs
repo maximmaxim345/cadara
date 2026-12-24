@@ -15,15 +15,17 @@ pub enum PointRef {
     },
     /// The center of a circular edge.
     CircleCenter(Box<TopoRef>),
+    /// The point of a datum point step.
+    Datum(Uuid),
 }
 
 impl PointRef {
-    /// The part of the model the point lies on, `None` for a sketch point.
+    /// The part of the model the point lies on, `None` for a sketch or datum point.
     #[must_use]
     pub fn topology(&self) -> Option<&TopoRef> {
         match self {
             Self::Vertex(reference) | Self::CircleCenter(reference) => Some(reference),
-            Self::SketchPoint { .. } => None,
+            Self::SketchPoint { .. } | Self::Datum(_) => None,
         }
     }
 
@@ -32,7 +34,7 @@ impl PointRef {
     pub fn step(&self) -> Uuid {
         match self {
             Self::Vertex(reference) | Self::CircleCenter(reference) => reference.name.step,
-            Self::SketchPoint { sketch, .. } => *sketch,
+            Self::SketchPoint { sketch: step, .. } | Self::Datum(step) => *step,
         }
     }
 

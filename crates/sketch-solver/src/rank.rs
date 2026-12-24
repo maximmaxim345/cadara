@@ -1,7 +1,7 @@
 //! Numerical rank and null space of sparse matrices.
 
 use crate::math;
-use crate::sparse::Symbolic;
+use crate::sparse;
 
 /// A sparse row as `(column, value)` by ascending column.
 pub type Row = Vec<(usize, f64)>;
@@ -28,12 +28,55 @@ impl Triangular {
     /// The columns that add no rank are left without a row, so the columns kept have no singular value within `tolerance` of zero.
     #[must_use]
     pub fn new(columns: usize, rows: &[Row], tolerance: f64) -> Self {
+        Self::ordered(columns, rows, tolerance, false)
+    }
+
+    /// How far each column moves along each direction that leaves `rows` unchanged, as `(direction, value)` over an orthonormal basis.
+    ///
+    /// Directions have numbers with gaps, one direction for each column that adds no rank at `tolerance`.
+    #[must_use]
+    pub fn motions(columns: usize, rows: &[Row], tolerance: f64) -> Vec<Row> {
+        let factor = Self::ordered(columns, rows, tolerance, true);
+        let directions = columns - factor.rank();
+        // The whole basis of a few directions costs less than what follows.
+        if directions * directions <= 4 * columns {
+            let basis = factor.null_space();
+            let motion = |c: usize| basis.iter().map(move |b| b[c]).enumerate();
+            return (0..columns)
+                .map(|c| motion(c).filter(|(_, v)| *v != 0.0).collect())
+                .collect();
+        }
+        let units: Vec<Row> = (0..columns).map(|c| vec![(c, 1.0)]).collect();
+        factor.kernel().along(&units)
+    }
+
+    /// What the rows leave free, factored.
+    fn kernel(self) -> Kernel {
+        let positions = self.pivots.len();
+        let mut kernel = Kernel {
+            position: self.position,
+            pivots: (0..positions).map(|at| vec![(at, 1.0)]).collect(),
+            free: vec![true; positions],
+        };
+        let mut front = Front::new(positions);
+        for row in self.pivots.into_iter().flatten() {
+            kernel.hold(row, &mut front);
+        }
+        kernel
+    }
+
+    /// Reduces `rows` as [`Self::new`] does, with `shallow` in the order of [`sparse::eliminated`] that keeps the paths through the factor short.
+    fn ordered(columns: usize, rows: &[Row], tolerance: f64, shallow: bool) -> Self {
         let cliques: Vec<Vec<usize>> = rows
             .iter()
             .map(|row| row.iter().map(|&(c, _)| c).collect())
             .collect();
-        let symbolic = Symbolic::new(columns, cliques.iter().map(Vec::as_slice));
-        let mut reduced = Self::reduce(symbolic.position().to_vec(), rows, tolerance);
+        let (order, _) = sparse::eliminated(columns, cliques.iter().map(Vec::as_slice), shallow);
+        let mut position = vec![0; columns];
+        for (at, &column) in order.iter().enumerate() {
+            position[column] = at;
+        }
+        let mut reduced = Self::reduce(position, rows, tolerance);
         while let Some(column) = reduced.weakest(tolerance) {
             reduced.retire(column, tolerance);
         }
@@ -214,6 +257,112 @@ impl Triangular {
             })
             .collect();
         orthonormal(&spanning)
+    }
+}
+
+/// How the columns of a matrix can move together without changing its rows, sparse where a basis of the directions is dense.
+///
+/// The limit of the triangular factor of the rows and an ever fainter pull on every column, whose rows here are those of the pulls left.
+#[derive(Debug, Clone)]
+struct Kernel {
+    /// Position of each column.
+    position: Vec<usize>,
+    /// The row pivoting on each position, its entries by ascending position starting at the pivot.
+    pivots: Vec<Row>,
+    /// Whether the row at each position is a pull, which stands for one direction.
+    free: Vec<bool>,
+}
+
+impl Kernel {
+    /// Takes the direction `row` holds away, its entries by ascending position. It leads at the pivot of a pull.
+    fn hold(&mut self, row: Row, front: &mut Front) {
+        let (at, lead) = row[0];
+        let pull = std::mem::replace(&mut self.pivots[at], row);
+        self.free[at] = false;
+        // However strong the pull, the row wins, so it leaves what remains of the pull to the columns after it.
+        front.add(1.0, &pull[1..]);
+        front.add(-pull[0].1 / lead, &self.pivots[at][1..]);
+        while let Some((at, lead)) = front.next() {
+            let pivot = &self.pivots[at];
+            if self.free[at] {
+                let row: Row = std::iter::once((at, lead)).chain(&mut *front).collect();
+                let (rotated, rest) = rotate(pivot, &row, lead);
+                self.pivots[at] = rotated;
+                front.add(1.0, &rest);
+            } else {
+                front.add(-lead / pivot[0].1, &pivot[1..]);
+            }
+        }
+    }
+
+    /// The directions each of `rows`, lists of `(column, value)`, moves along, as `(direction, value)` over an orthonormal basis.
+    fn along(&self, rows: &[Row]) -> Vec<Row> {
+        let mut front = Front::new(self.pivots.len());
+        rows.iter()
+            .map(|row| {
+                for &(column, v) in row {
+                    front.add(1.0, &[(self.position[column], v)]);
+                }
+                let mut along = Vec::new();
+                while let Some((at, sum)) = front.next() {
+                    let share = sum / self.pivots[at][0].1;
+                    front.add(-share, &self.pivots[at][1..]);
+                    if self.free[at] {
+                        along.push((at, share));
+                    }
+                }
+                along
+            })
+            .collect()
+    }
+}
+
+/// A row on its way through a factor, taken apart by ascending position while pivots further on are added to it.
+struct Front {
+    sums: Vec<f64>,
+    /// The positions with a sum, a bit each, since a row meets few of them.
+    waiting: Vec<u64>,
+    /// The first word of `waiting` that may have any.
+    first: usize,
+}
+
+impl Front {
+    fn new(positions: usize) -> Self {
+        Self {
+            sums: vec![0.0; positions],
+            waiting: vec![0; positions.div_ceil(64)],
+            first: 0,
+        }
+    }
+
+    fn add(&mut self, share: f64, row: &[(usize, f64)]) {
+        for &(at, v) in row {
+            self.sums[at] = crate::mul_add(share, v, self.sums[at]);
+            self.waiting[at / 64] |= 1 << (at % 64);
+        }
+        if let Some((at, _)) = row.first() {
+            self.first = self.first.min(at / 64);
+        }
+    }
+}
+
+impl Iterator for Front {
+    type Item = (usize, f64);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            let word = self.waiting.get_mut(self.first)?;
+            if *word == 0 {
+                self.first += 1;
+                continue;
+            }
+            let at = self.first * 64 + word.trailing_zeros() as usize;
+            *word &= *word - 1;
+            let sum = std::mem::take(&mut self.sums[at]);
+            if sum != 0.0 {
+                return Some((at, sum));
+            }
+        }
     }
 }
 

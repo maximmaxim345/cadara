@@ -14,7 +14,7 @@ use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 
-const SIDES_FIELD: &str = "polygon-sides";
+pub const SIDES_FIELD: &str = "polygon-sides";
 
 #[derive(Debug, Clone, Copy)]
 pub enum PolygonMessage {
@@ -146,6 +146,7 @@ impl PartWorkspace {
         if Self::polygon_draft(&cx.read()).is_some()
             || Self::pattern_draft(&cx.read()).is_some()
             || Self::fillet_draft(&cx.read()).is_some()
+            || Self::transform_draft(&cx.read()).is_some()
         {
             return;
         }

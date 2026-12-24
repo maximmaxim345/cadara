@@ -177,7 +177,7 @@ fn a_damaged_or_other_layout_card_is_read_again() {
     let (damaged, replayed) = list(&root, &reg);
     assert_eq!((replayed, damaged), (1, kept.clone()));
 
-    let other_layout = card.replacen("\"layout\":1", "\"layout\":2", 1);
+    let other_layout = card.replacen("\"layout\":3", "\"layout\":2", 1);
     assert_ne!(other_layout, card);
     std::fs::write(card_cache_path(&path), other_layout).unwrap();
     let (other, replayed) = list(&root, &reg);

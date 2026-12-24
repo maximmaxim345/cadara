@@ -71,7 +71,7 @@ pub fn fillet_picks(sketch: &Sketch, id: Uuid) -> Vec<SketchPick> {
     })
 }
 
-fn fillet_field_id(value: FilletValue) -> iced::widget::Id {
+pub fn fillet_field_id(value: FilletValue) -> iced::widget::Id {
     iced::widget::Id::from(format!("fillet-number-{}", value.label()))
 }
 
@@ -107,6 +107,19 @@ fn fillet_error(sketch: &Sketch, shape: CornerShape, error: FilletError) -> Stri
             element_name(sketch, SketchPick::Entity(curve))
         ),
         FilletError::NoFit => format!("No {what} of this size fits a corner."),
+    }
+}
+
+/// Whether `pick` is a spline or a corner one ends at.
+fn on_spline(sketch: &Sketch, pick: SketchPick) -> bool {
+    match pick {
+        SketchPick::Entity(id) => sketch.spline_points(id).is_some(),
+        SketchPick::Point(point) => sketch.entities.iter().any(|(id, entity)| {
+            matches!(entity, SketchEntity::Spline { .. })
+                && sketch
+                    .end_points(*id)
+                    .is_some_and(|ends| ends.iter().any(|end| sketch.joined_points(*end, point)))
+        }),
     }
 }
 
@@ -233,7 +246,9 @@ impl PartWorkspace {
     /// The Fillet and Chamfer tools of the Modify group.
     pub(crate) fn fillet_tools(cx: &ViewCx<'_>) -> Vec<icara::Tool<Message>> {
         let open = Self::fillet_draft(cx).map(|e| (is_fillet(e.dialog.shape), e.existing));
-        let other_dialog = Self::pattern_draft(cx).is_some() || Self::polygon_draft(cx).is_some();
+        let other_dialog = Self::pattern_draft(cx).is_some()
+            || Self::polygon_draft(cx).is_some()
+            || Self::transform_draft(cx).is_some();
         [
             (icara::Icon::Fillet, "Fillet", CornerShape::Fillet),
             (
@@ -342,7 +357,10 @@ impl PartWorkspace {
             }
             return;
         }
-        if Self::pattern_draft(&cx.read()).is_some() || Self::polygon_draft(&cx.read()).is_some() {
+        if Self::pattern_draft(&cx.read()).is_some()
+            || Self::polygon_draft(&cx.read()).is_some()
+            || Self::transform_draft(&cx.read()).is_some()
+        {
             return;
         }
         let Some((_, sketch)) =
@@ -407,6 +425,7 @@ impl PartWorkspace {
         if Self::fillet_draft(&cx.read()).is_some()
             || Self::pattern_draft(&cx.read()).is_some()
             || Self::polygon_draft(&cx.read()).is_some()
+            || Self::transform_draft(&cx.read()).is_some()
         {
             return;
         }
@@ -606,22 +625,19 @@ impl PartWorkspace {
         true
     }
 
-    /// Tab: keeps what was typed and moves typing to the dialog's next number.
-    pub(crate) fn tab_fillet(&mut self, cx: &ViewCx<'_>) -> Option<iced::Task<Message>> {
+    /// The numbers of the open dialog, none without one.
+    pub(crate) fn fillet_values(cx: &ViewCx<'_>) -> Vec<FilletValue> {
+        Self::fillet_draft(cx).map_or_default(|edit| FilletValue::of(edit.dialog.shape).to_vec())
+    }
+
+    /// The number of the open dialog that is typed into, else the one typing goes to.
+    pub(crate) fn current_fillet_value(&self, cx: &ViewCx<'_>) -> Option<FilletValue> {
         let edit = Self::fillet_draft(cx)?;
-        let values = FilletValue::of(edit.dialog.shape);
-        let current = self
-            .fillet_typing
-            .as_ref()
-            .map_or_else(|| self.fillet_typing_target(edit), |(v, _)| *v);
-        let index = values.iter().position(|v| *v == current).unwrap_or(0);
-        self.fillet_target = Some(values[(index + 1) % values.len()]);
-        self.params.typing = None;
-        Some(if self.fillet_typing.take().is_some() {
-            crate::value_box::unfocus()
-        } else {
-            iced::Task::none()
-        })
+        Some(
+            self.fillet_typing
+                .as_ref()
+                .map_or_else(|| self.fillet_typing_target(edit), |(value, _)| *value),
+        )
     }
 
     /// Whether the open fillet dialog differs from what it opened with.
@@ -711,7 +727,12 @@ impl PartWorkspace {
                 }
             }),
             Err(error) => {
-                self.notify(corner_error(&base, error));
+                self.notify(if on_spline(&base, pick) {
+                    "A corner with a spline can't be rounded here. Round the edge of the solid with Fillet."
+                        .into()
+                } else {
+                    corner_error(&base, error)
+                });
                 self.blink_prompt();
             }
         }
@@ -793,9 +814,7 @@ impl PartWorkspace {
                 .preview_from
                 .and_then(|at| Self::draft(cx)?.history.get(at))
                 .and_then(|checkpoint| match &checkpoint.snapshot.operation {
-                    ModelingOperation::Sketch(before) => {
-                        Some(Self::shown_sketch(cx, step, before.clone()))
-                    }
+                    ModelingOperation::Sketch(before) => Some(Self::shown_sketch(cx, step, before)),
                     _ => None,
                 });
             (!solves(&sketch) && before.is_some_and(|before| solves(&before)))

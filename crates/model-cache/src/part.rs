@@ -5,7 +5,7 @@ use crate::kind::{Kind, KindBuild};
 use crate::{Build, Shown};
 use assembly_module::build::SourceError;
 use assembly_module::AssemblyModule;
-use modeling_module::persistent_data::PersistentData;
+use modeling_module::persistent_data::{PersistentData, WALKED};
 use modeling_module::session_data::{Rollback, ShownSession};
 use modeling_module::ModelingModule;
 use project::{DataId, ModuleId, ProjectView, TrackedProjectView};
@@ -49,8 +49,10 @@ impl Kind for PartKind {
             cx.build,
             Build::Overridden(_) | Build::DraftedOverridden(_) | Build::InPlace { .. }
         )
-        .then(|| part.persistent().overridden(overrides));
-        let persistent = overridden.as_ref().unwrap_or_else(|| part.persistent());
+        .then(|| part.persistent_part(WALKED).overridden(overrides));
+        let persistent = overridden
+            .as_ref()
+            .unwrap_or_else(|| part.persistent_part(WALKED));
         let walk = cache.walk_of(data);
         // A walk already running on the cache keeps its steps there, and this one goes beside it.
         // An overridden build walks aside, so the part's own walk keeps its own values.
@@ -104,7 +106,7 @@ impl Kind for PartKind {
             if session {
                 let _ = part.session_data();
             } else {
-                let _ = part.persistent();
+                let _ = part.persistent_part(WALKED);
             }
         }
     }

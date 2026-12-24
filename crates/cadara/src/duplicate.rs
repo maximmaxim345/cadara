@@ -125,8 +125,8 @@ impl App {
                 .expect("modules of an applied change are registered"),
         );
         for (from, to) in pairs {
-            if let Some(handle) = self.thumbnails.handle(from) {
-                self.thumbnails.show_until_rendered(to, handle);
+            if let Some(handle) = self.thumbnails.handle(path, from) {
+                self.thumbnails.show_until_rendered(path, to, handle);
             }
             self.refresh_thumbnail(path, to);
         }

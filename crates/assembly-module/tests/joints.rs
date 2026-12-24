@@ -3,12 +3,15 @@ use assembly_module::build::{BuiltAssembly, JointError, SourceError};
 use assembly_module::freedom::Freedom;
 use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, JointLimits, Limits, Snap};
 use assembly_module::number::Number;
+use assembly_module::swing::Swing;
 use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::occurrence::{placement, Occurrence};
 use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
+use modeling_module::operation::delete_face::DeleteFace;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::hole::{Hole, HoleKind};
+use modeling_module::operation::offset_face::OffsetFace;
 use modeling_module::operation::sketch::{Plane, Point2D, SketchPlane};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
@@ -600,6 +603,45 @@ fn a_slider_on_edge_snaps_shifts_along_the_edges() {
     assert_near(placed(&built, B, [1.0, 1.0, 1.0]), [0.7, 1.0, 2.0]);
 }
 
+/// Two cubes joined by `joint`, picked before the top of the cube was raised by 0.5.
+fn raised(joint: impl Fn(&BuiltModel) -> Joint) -> BuiltAssembly {
+    let mut source = PersistentData::default();
+    cube(&mut source, 0.0, 1);
+    let before = source.build();
+    add(
+        &mut source,
+        3,
+        ModelingOperation::OffsetFace(OffsetFace {
+            faces: vec![face_at(&before, TOP)],
+            offset: 0.5,
+        }),
+    );
+    let after = Arc::new(source.build());
+    assert!((after.shape.volume() - 1.5).abs() < 1e-9);
+    let mut f = Fixture::new(after, &[(A, 0.0, true), (B, 5.0, false)]);
+    f.join(JOINT, joint(&before));
+    let built = f.build();
+    assert!(built.joint_errors.is_empty(), "{:?}", built.joint_errors);
+    built
+}
+
+#[test]
+fn a_joint_on_a_moved_face_moves_with_it() {
+    let built = raised(|source| stack(source, B, A));
+    assert_near(placed(&built, B, [0.0, 0.0, 0.0]), [0.0, 0.0, 1.5]);
+}
+
+#[test]
+fn a_joint_on_faces_across_from_a_moved_one_stays_where_it_was() {
+    let built = raised(|source| Joint {
+        first: snap(B, face_at(source, BOTTOM)),
+        second: snap(A, face_at(source, BOTTOM)),
+        ..Joint::default()
+    });
+    assert_near(placed(&built, B, [0.5, 0.5, 0.0]), [0.5, 0.5, 0.0]);
+    assert_near(placed(&built, B, [0.5, 0.5, 1.0]), [0.5, 0.5, -1.0]);
+}
+
 #[test]
 fn a_cylindrical_joint_on_edge_snaps_turns_about_the_edges() {
     let joint = Joint {
@@ -624,6 +666,33 @@ fn plate_with(kind: HoleKind, extent: ExtrudeExtent) -> Arc<BuiltModel> {
 /// The unit cube with a hole of diameter 0.4 at (0.5, 0.5) drilled up from its bottom.
 fn plate_with_hole(extent: ExtrudeExtent) -> Arc<BuiltModel> {
     plate_with(HoleKind::Simple { diameter: 0.4 }, extent)
+}
+
+#[test]
+fn a_joint_on_faces_beside_a_deleted_hole_stays_where_it_was() {
+    let mut plate = PersistentData::default();
+    cube(&mut plate, 0.0, 1);
+    drill(
+        &mut plate,
+        3,
+        HoleKind::Simple { diameter: 0.4 },
+        ExtrudeExtent::ThroughAll,
+    );
+    let drilled = plate.build();
+    let hole = reference(&drilled, &Shape::from_face(&cylinder(&drilled, 0.2)));
+    let joint = stack(&drilled, B, A);
+    add(
+        &mut plate,
+        4,
+        ModelingOperation::DeleteFace(DeleteFace { faces: vec![hole] }),
+    );
+    let filled = plate.build();
+    assert!((filled.shape.volume() - 1.0).abs() < 1e-9);
+    let mut f = Fixture::new(Arc::new(filled), &[(A, 0.0, true), (B, 5.0, false)]);
+    f.join(JOINT, joint);
+    let built = f.build();
+    assert!(built.joint_errors.is_empty(), "{:?}", built.joint_errors);
+    assert_near(placed(&built, B, [0.0, 0.0, 0.0]), [0.0, 0.0, 1.0]);
 }
 
 /// The source's cylindrical face of `radius`.
@@ -990,10 +1059,7 @@ fn a_chamfered_pin_seats_where_its_cylinder_ends() {
     add(
         &mut pin,
         3,
-        ModelingOperation::Chamfer(Chamfer {
-            distance: 0.1,
-            target: ChamferTarget::Edges(vec![bottom]),
-        }),
+        ModelingOperation::Chamfer(Chamfer::new(0.1, ChamferTarget::Edges(vec![bottom]))),
     );
     let pin = Arc::new(pin.build());
     let built = joined(
@@ -1043,10 +1109,7 @@ fn seated_after(radius: f64, change: impl FnOnce(&TopoRef) -> ModelingOperation)
 #[test]
 fn a_fillet_over_a_cylinder_end_repairs_it_to_where_the_fillet_starts_and_warns() {
     let built = seated_after(0.2, |rim| {
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.1,
-            target: FilletTarget::Edges(vec![rim.clone()]),
-        })
+        ModelingOperation::Fillet(Fillet::new(0.1, FilletTarget::Edges(vec![rim.clone()])))
     });
     assert!(built.joint_errors.is_empty(), "{:?}", built.joint_errors);
     assert_eq!(built.joint_warnings, vec![(Uuid::from_u128(JOINT), 0)]);
@@ -1056,10 +1119,7 @@ fn a_fillet_over_a_cylinder_end_repairs_it_to_where_the_fillet_starts_and_warns(
 #[test]
 fn a_small_fillet_over_a_large_cylinder_end_loses_it() {
     let built = seated_after(2.0, |rim| {
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.05,
-            target: FilletTarget::Edges(vec![rim.clone()]),
-        })
+        ModelingOperation::Fillet(Fillet::new(0.05, FilletTarget::Edges(vec![rim.clone()])))
     });
     assert_eq!(
         built.joint_errors,
@@ -1114,6 +1174,8 @@ fn freedom_follows_the_joints_holding_a_part() {
         axis,
         turns: true,
         slides: false,
+        across: None,
+        ball: None,
     } = freedom(JointKind::Revolute, &[JOINT])
     else {
         panic!("a revolute joint leaves B the turn");
@@ -1147,6 +1209,7 @@ fn assert_moves_on(f: &Fixture, id: u128, joint: u128, stay: &[u128]) {
         axis,
         turns,
         slides,
+        ..
     } = before.freedom(Uuid::from_u128(id))
     else {
         panic!("{id} moves on {joint}");
@@ -1502,6 +1565,7 @@ fn a_joint_holds_its_angle_and_offset_within_the_limits_of_its_motion() {
             min: Some(-2.0),
             max: None,
         },
+        ..JointLimits::default()
     };
     joint.apply_change(JointChange::SetLimits(limits));
     assert_eq!((joint.angle_deg, joint.offset[2]), (180.0, -5.0));
@@ -1992,6 +2056,17 @@ fn latched_chain(links: &[Link], outside_in: bool) -> Fixture {
                 let offset = [0.0, 0.0, offset * step];
                 edit_joint(f, link(i), JointChange::SetOffset(offset));
             }
+            if l.kind.slides_across() {
+                let offset = [offset * step, offset / step, 0.0];
+                edit_joint(f, link(i), JointChange::SetOffset(offset));
+            }
+            if l.kind.swings() {
+                let swing = Swing {
+                    tilt_deg: angle * step,
+                    direction_deg: 40.0 + angle,
+                };
+                edit_joint(f, link(i), JointChange::SetSwing(swing));
+            }
         }
     };
 
@@ -2059,6 +2134,49 @@ fn deleting_a_joint_of_a_latched_chain_of_hinges_and_slides_keeps_every_part() {
         of(JointKind::Slider, false),
         HINGE,
     ]);
+}
+
+#[test]
+fn deleting_a_joint_of_a_latched_chain_with_planar_and_ball_joints_keeps_every_part() {
+    let of = |kind, reversed| Link { kind, reversed };
+    for reversed in [false, true] {
+        let planar = of(JointKind::Planar, reversed);
+        let ball = of(JointKind::Ball, reversed);
+        assert_chain_kept(&[planar, HINGE]);
+        assert_chain_kept(&[ball, HINGE]);
+        assert_chain_kept(&[HINGE, planar, ball]);
+    }
+}
+
+#[test]
+fn deleting_a_joint_leaves_a_tilt_and_a_shift_across_past_their_limits_at_the_limit() {
+    for kind in [JointKind::Planar, JointKind::Ball] {
+        let link_of = Link {
+            kind,
+            reversed: false,
+        };
+        let mut f = latched_chain(&[link_of], false);
+        let limits = JointLimits {
+            across: [Limits {
+                min: None,
+                max: Some(0.2),
+            }; 2],
+            tilt: Some(15.0),
+            ..JointLimits::default()
+        };
+        let built = f.build();
+        edit_joint(&mut f, link(0), JointChange::SetLimits(limits));
+
+        delete_keeping(&mut f, LATCH, &built);
+
+        let stored = joint(&f, link(0));
+        if kind == JointKind::Ball {
+            assert_eq!(stored.swing.tilt_deg.to_string(), "15");
+            assert!((stored.swing.direction_deg - 65.0).abs() < 1e-6);
+        } else {
+            assert_eq!(stored.across().map(|a| a.to_string()), ["0.2", "0.2"]);
+        }
+    }
 }
 
 /// A four bar linkage on the grounded A, its bars 2 and 3 mm long, one bar held by a latch at
@@ -2182,6 +2300,8 @@ fn a_joint_on_a_new_body_holds_once_a_later_step_rounds_it_except_in_a_saved_par
         let rounded = Fillet {
             radius: 0.1,
             target: FilletTarget::Edges(vec![edge_at(&source, [1.0, 0.5, 2.0])]),
+            end: None,
+            more_sets: Vec::new(),
         };
         add(&mut part, 6, ModelingOperation::Fillet(rounded));
         f.sources = Fixed::of(&[(f.data, Arc::new(part.build()))]);

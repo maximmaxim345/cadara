@@ -185,10 +185,13 @@ impl App {
             });
         }
         if workspace_kit::analysis::measure_computing() {
-            running.push("a measured body".into());
+            running.push("a measurement".into());
         }
         if workspace_kit::analysis::interference_checking() {
             running.push("an interference check".into());
+        }
+        if modeling_workspace::viewport::reference_images::image_decoding() {
+            running.push("a reference image decoding".into());
         }
         let on_projects = self.active_tab != crate::home::ActiveTab::Document;
         if on_projects && self.page_thumbnails_rendering() {
@@ -514,10 +517,13 @@ impl App {
             Some("dump") => {
                 log::error!("debug dump build: {}", crate::BUILD_ID);
                 self.debug_dump_attachments();
+                self.debug_dump_branches();
                 self.debug_dump_data();
+                self.debug_dump_materials();
                 self.debug_dump_pivot();
                 self.debug_dump_camera();
                 self.debug_dump_tool_search();
+                log::error!("debug dump ring: {}", crate::debug_driver::ring());
                 self.debug_dump_layout();
                 self.debug_dump_row_drag();
                 for line in self.debug_history_dump() {
@@ -547,6 +553,8 @@ impl App {
                     if density == "off" {
                         icara::density::set_touched(false);
                     }
+                } else if let Some(command) = crate::debug_materials::library_command(name) {
+                    self.debug_material(command);
                 } else if let Some(n) = name.strip_prefix("opendata:") {
                     self.debug_open_data(n);
                 } else if let Some(region) = name.strip_prefix("cube:") {
@@ -1008,6 +1016,31 @@ impl App {
         }
     }
 
+    /// Logs the branches of the project of the tab on screen, else of the one the Projects page
+    /// shows, the open one marked.
+    fn debug_dump_branches(&self) {
+        let path = match self.active_tab {
+            crate::home::ActiveTab::Document => self.tab().map(|tab| tab.path.as_path()),
+            crate::home::ActiveTab::Projects => self.home_view.project_path(),
+        };
+        let Some((project, _)) = path.and_then(|p| self.project_of(p)) else {
+            return;
+        };
+        let Ok(branches) = project.branches(&self.reg) else {
+            return;
+        };
+        let open = project.current_branch();
+        let lines: Vec<_> = branches
+            .iter()
+            .map(|b| {
+                let mark = if b.id == open { "*" } else { "" };
+                let by = b.author_name.as_deref().unwrap_or("-");
+                format!("{mark}{} by {by}", b.name)
+            })
+            .collect();
+        log::error!("debug dump branches: {}", lines.join(", "));
+    }
+
     fn debug_dump_attachments(&self) {
         let Some((project, _)) = self
             .home_view
@@ -1032,6 +1065,7 @@ impl App {
         use crate::layout::{Gallery, SheetMessage};
         Some(match (head, arg) {
             ("drawer", "") => Message::TogglePanels,
+            ("recent", "") => Message::Home(HomeMessage::ToggleRecent),
             ("gallery", "") => Message::Gallery(self.gallery.is_none().then_some(Gallery::Toolbar)),
             ("gallery", "more") => Message::Gallery(Some(Gallery::Suggestions)),
             ("gallery", "close") => Message::Gallery(None),
@@ -1089,6 +1123,12 @@ impl App {
         ))
     }
 
+    /// The folder of the project the Projects page lists at `index`.
+    fn debug_project(&self, index: &str) -> Option<std::path::PathBuf> {
+        let index = index.parse::<usize>().ok()?;
+        Some(self.home_listing.projects.get(index)?.path.clone())
+    }
+
     /// Maps the debug commands of Duplicate, the document row menu and the filter to their
     /// message.
     fn debug_row_message(&self, head: &str, arg: &str) -> Option<Message> {
@@ -1141,32 +1181,16 @@ impl App {
             )),
             "save" => Message::File(FileMessage::FlushProject),
             "build" if arg == "stop" => Message::StopBuild,
+            "build" if arg == "again" => Message::BuildAgain,
             "docname" => Message::Title(TitleMessage::DocRenameDraft(arg.replace('_', " "))),
             "doccommit" => Message::Title(TitleMessage::CommitDocRename),
             "home" => Message::Home(HomeMessage::Show),
             "newproject" => Message::Home(HomeMessage::CreateProject(arg.replace('_', " "))),
             "exportproject" => {
                 let (index, target) = arg.split_once(':')?;
-                let path = self
-                    .home_listing
-                    .projects
-                    .get(index.parse::<usize>().ok()?)?;
-                Message::ExportProjectTo(path.path.clone(), target.into())
+                Message::ExportProjectTo(self.debug_project(index)?, target.into())
             }
-            "renameproject" => Message::Home(HomeMessage::StartRenameProject(
-                self.home_listing
-                    .projects
-                    .get(arg.parse::<usize>().ok()?)?
-                    .path
-                    .clone(),
-            )),
-            "openproject" => Message::Home(HomeMessage::OpenProject(
-                self.home_listing
-                    .projects
-                    .get(arg.parse::<usize>().ok()?)?
-                    .path
-                    .clone(),
-            )),
+            "copyproject" => Message::SaveACopy(self.debug_project(arg)?),
             "newdocmenu" => Message::Home(HomeMessage::OpenMenu(
                 crate::home::MenuTarget::NewDocument(debug_folder(arg)?),
             )),
@@ -1200,9 +1224,23 @@ impl App {
             "escape" => Message::Escape,
             "undo" => Message::Undo,
             "redo" => Message::Redo,
+            "branch" => debug_branch_message(arg)?,
             _ => return self.debug_project_message(head, arg),
         })
     }
+}
+
+/// Maps `branch:<new|switch|merge>:<name>`, `_` typing a space, to its message.
+fn debug_branch_message(arg: &str) -> Option<Message> {
+    use crate::branch_switch::BranchMessage;
+    let (action, name) = arg.split_once(':')?;
+    let name = name.replace('_', " ");
+    Some(Message::Branch(match action {
+        "new" => BranchMessage::New(name),
+        "switch" => BranchMessage::Switch(name),
+        "merge" => BranchMessage::Merge(name),
+        _ => return None,
+    }))
 }
 
 /// Maps a debug command on the collection or folder named `arg`, `_` typing a space, to its message.
@@ -1224,24 +1262,49 @@ impl App {
     /// Maps a debug command on a collection, on a document row, or on the `n`-th listed project
     /// as `<command>:<n>[:<arg>]`, to its message.
     fn debug_project_message(&self, head: &str, arg: &str) -> Option<Message> {
-        if let Some(message) =
-            debug_collection_message(head, arg).or_else(|| self.debug_row_message(head, arg))
-        {
+        let shown = || {
+            self.debug_row_message(head, arg)
+                .or_else(|| self.debug_page_message(head, arg))
+        };
+        if let Some(message) = debug_collection_message(head, arg).or_else(shown) {
             return Some(message);
         }
         let (n, rest) = arg.split_once(':').unwrap_or((arg, ""));
-        let path = self
-            .home_listing
-            .projects
-            .get(n.parse::<usize>().ok()?)?
-            .path
-            .clone();
+        let path = self.debug_project(n)?;
         Some(Message::Home(match head {
             "projectmenu" => HomeMessage::OpenMenu(crate::home::MenuTarget::Project(path)),
             "movetocollection" => HomeMessage::MoveToCollection(path, rest.replace('_', " ")),
             "delproject" => HomeMessage::AskDeleteProject(path),
+            "renameproject" => HomeMessage::StartRenameProject(path),
+            "openproject" => HomeMessage::OpenProject(path),
             _ => return None,
         }))
+    }
+
+    /// Maps a debug command on the shown page, of a project or collection for all but `hidepage`, to its message.
+    fn debug_page_message(&self, head: &str, arg: &str) -> Option<Message> {
+        if head == "hidepage" {
+            return Some(Message::PageHidden);
+        }
+        let project = || self.home_view.project_path().map(ToOwned::to_owned);
+        Some(Message::Home(match head {
+            "newtag" => HomeMessage::StartTag(project()?),
+            "removetag" => HomeMessage::RemoveTag(project()?, arg.replace('_', " ")),
+            "tagfilter" => HomeMessage::FilterByTag(arg.replace('_', " ")),
+            "editdescription" => HomeMessage::StartDescription(self.described()?),
+            "pagefilter" => HomeMessage::Filter(arg.replace('_', " ")),
+            _ => return None,
+        }))
+    }
+
+    /// The project or collection of the shown page.
+    fn described(&self) -> Option<crate::home::Described> {
+        use crate::home::{Described, HomeView};
+        match &self.home_view {
+            HomeView::Overview => None,
+            HomeView::Collection(name) => Some(Described::Collection(name.clone())),
+            HomeView::Project { path, .. } => Some(Described::Project(path.clone())),
+        }
     }
 
     /// The `n`-th document of the shown project by name.

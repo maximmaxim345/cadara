@@ -21,6 +21,8 @@ pub const ACTIVE_FILL: Color = Color::from_rgb(0.80, 0.80, 0.78);
 pub const HOVER_FILL: Color = Color::from_rgb(0.88, 0.88, 0.86);
 /// Accent for previews and selection highlights.
 pub const ACCENT: Color = Color::from_rgb(0.30, 0.55, 0.90);
+/// The ring around the control the keyboard acts on, a darker blue than [`ACCENT`] that reads at 6.7:1 on [`PANEL`], 4.8:1 on [`ACTIVE_FILL`] and 3.7:1 on [`STRIP`].
+pub const FOCUS: Color = Color::from_rgb(0.05, 0.30, 0.70);
 /// Text of disabled controls.
 pub const DISABLED_INK: Color = Color::from_rgb(0.58, 0.58, 0.56);
 /// Outline of disabled controls.

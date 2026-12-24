@@ -180,6 +180,8 @@ fn a_step_after_the_extrude_keeps_its_picks_when_the_taper_changes() {
         ModelingOperation::Fillet(Fillet {
             radius: 1.0,
             target: FilletTarget::Edges(vec![edge]),
+            end: None,
+            more_sets: Vec::new(),
         }),
     );
     pd.apply(ModelingTransaction::Edit {
@@ -457,6 +459,8 @@ fn a_taper_through_zero_to_the_other_sign_keeps_a_later_pick() {
         ModelingOperation::Fillet(Fillet {
             radius: 1.0,
             target: FilletTarget::Edges(vec![edge]),
+            end: None,
+            more_sets: Vec::new(),
         }),
     );
     let id = built.bodies[0].id.clone();
