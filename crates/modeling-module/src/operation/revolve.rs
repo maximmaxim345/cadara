@@ -14,6 +14,10 @@ pub struct Revolve {
     /// Sweep angle in radians.
     pub angle: f64,
     pub mode: ExtrudeMode,
+    /// Gives a New body its own copy of what it shares with another body, see
+    /// [`Extrude::owns_faces`](super::extrude::Extrude::owns_faces).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub owns_faces: bool,
     pub regions: RegionSelection,
     #[serde(default, skip_serializing_if = "RevolveExtent::is_one_side")]
     pub extent: RevolveExtent,
@@ -105,6 +109,7 @@ impl Hash for Revolve {
         self.axis.hash(state);
         self.angle.to_bits().hash(state);
         self.mode.hash(state);
+        self.owns_faces.hash(state);
         self.regions.hash(state);
         self.extent.hash(state);
     }
@@ -117,6 +122,7 @@ impl Default for Revolve {
             axis: None,
             angle: std::f64::consts::TAU,
             mode: ExtrudeMode::Add,
+            owns_faces: false,
             regions: RegionSelection::All,
             extent: RevolveExtent::OneSide,
         }
@@ -131,6 +137,7 @@ pub enum RevolveChange {
     SetMode(ExtrudeMode),
     SetRegions(RegionSelection),
     SetExtent(RevolveExtent),
+    SetOwnsFaces(bool),
 }
 
 impl Eq for RevolveChange {}
@@ -162,6 +169,10 @@ impl Hash for RevolveChange {
                 5u8.hash(state);
                 e.hash(state);
             }
+            Self::SetOwnsFaces(owns) => {
+                6u8.hash(state);
+                owns.hash(state);
+            }
         }
     }
 }
@@ -177,6 +188,7 @@ impl crate::operation::Operation for Revolve {
             RevolveChange::SetMode(m) => self.mode = m,
             RevolveChange::SetRegions(r) => self.regions = r,
             RevolveChange::SetExtent(e) => self.extent = e,
+            RevolveChange::SetOwnsFaces(owns) => self.owns_faces = owns,
         }
     }
 
@@ -200,6 +212,9 @@ impl crate::operation::Operation for Revolve {
         if self.extent != target.extent {
             changes.push(RevolveChange::SetExtent(target.extent));
         }
+        if self.owns_faces != target.owns_faces {
+            changes.push(RevolveChange::SetOwnsFaces(target.owns_faces));
+        }
         changes
     }
 }
@@ -211,7 +226,7 @@ impl RevolveChange {
             Self::SetSketchId(_) => "Set sketch",
             Self::SetAxis(_) => "Set axis",
             Self::SetAngle(_) => "Set angle",
-            Self::SetMode(_) => "Set mode",
+            Self::SetMode(_) | Self::SetOwnsFaces(_) => "Set mode",
             Self::SetRegions(_) => "Set regions",
             Self::SetExtent(_) => "Set extent",
         }

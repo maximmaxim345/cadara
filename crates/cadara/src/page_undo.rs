@@ -129,7 +129,7 @@ impl App {
 
     /// Shows `text` at the bottom of the page of `path` for a while, with a button that undoes,
     /// or redoes for `Some(false)`.
-    fn show_page_notice(&mut self, path: &Path, text: String, undo: Option<bool>) {
+    pub(crate) fn show_page_notice(&mut self, path: &Path, text: String, undo: Option<bool>) {
         let button = undo
             .zip(self.mark_of(path))
             .map(|(undo, mark)| StepButton { undo, mark });
@@ -187,11 +187,11 @@ impl App {
             icara::text_width(label, icara::theme::TEXT_BODY).ceil() + PILL_PADDING
         });
         let room = (self.window.width - BESIDE_TEXT - beside).clamp(120.0, NOTICE_TEXT_WIDTH);
-        let text = iced::widget::container(
+        let text = iced::widget::container(icara::focus::alert(
             iced::widget::text(notice.text.as_str())
                 .size(icara::theme::TEXT_BODY)
                 .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
-        )
+        ))
         .max_width(room);
         let row = iced::widget::row![text]
             .push(button.map(|label| {
@@ -204,6 +204,12 @@ impl App {
                 .style(icara::theme::panel_style)
                 .padding([6, 12]),
         ))
+    }
+
+    /// What the notice of the page on screen reads.
+    #[cfg(debug_driver)]
+    pub(crate) fn page_notice_text(&self) -> Option<&str> {
+        self.shown_page_notice().map(|notice| notice.text.as_str())
     }
 
     /// The text and the button of the notice on the page, for the debug driver.
@@ -320,6 +326,7 @@ fn changes_name(changes: &[Change], view: &ProjectView, deleted: &DeletedNames) 
             }
             Change::MoveDocument { id, .. } => Some(history::moving(&document(*id))),
             Change::RenameDocument { new_name, .. } => Some(history::renaming(new_name)),
+            Change::DuplicateDocument { path, .. } => Some(format!("creating {}", path.get_name())),
             Change::CreateDocument { path, .. } | Change::CreateFolder(path) => {
                 Some(format!("creating {}", path.get_name()))
             }
