@@ -1,0 +1,35 @@
+Coupler (Part)
+    10  +  0:00:13  other  ● Create Untitled 1
+    11  +  0:00:13  other  ● Rename to Coupler
+    12  +  0:00:17  other  ● Create
+    13  +  0:00:18  other  ● Create
+Crank (Part)
+     5  +  0:00:07  other  ● Create Untitled 1
+     6  +  0:00:08  other  ● Rename to Crank
+     7  +  0:00:08  other  ● Set parameter
+     8  +  0:00:11  other  ● Create
+     9  +  0:00:12  other  ● Create
+    30  +  0:00:39  other  ● Set parameter
+Frame (Part)
+     1  +  0:00:00  other  ● Create Untitled 1
+     2  +  0:00:02  other  ● Rename to Frame
+     3  +  0:00:06  other  ● Create
+     4  +  0:00:07  other  ● Create
+Linkage (Assembly)
+    18  +  0:00:23  other  ● Create Untitled 1
+    19  +  0:00:24  other  ● Rename to Linkage
+    20  +  0:00:25  other  ● Insert
+    21  +  0:00:26  other  ● Insert
+    22  +  0:00:27  other  ● Insert
+    23  +  0:00:28  other  ● Insert
+    24  +  0:00:31  other  ● Add joint
+    25  +  0:00:33  other  ● Add joint
+    26  +  0:00:35  other  ● Add joint
+    27  +  0:00:37  other  ● Add joint
+    28  +  0:00:38  other  ● Edit joint
+    30  +  0:00:39  other  ○ Set parameter  [Crank]
+Rocker (Part)
+    14  +  0:00:19  other  ● Create Untitled 1
+    15  +  0:00:19  other  ● Rename to Rocker
+    16  +  0:00:22  other  ● Create
+    17  +  0:00:23  other  ● Create

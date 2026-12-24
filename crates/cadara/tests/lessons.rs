@@ -71,13 +71,15 @@ fn show_me_scrolls_to_a_tool_outside_the_window() {
     player.shell.resize(600.0, 900.0);
     player.shell.settle_page();
     let tool = player.shell.text_bounds("Fillet").expect("a tool");
+    // The row of tools ends before this button, wherever the font puts the tool.
+    let end = player.shell.text_bounds("All tools").expect("a button").x;
     assert!(
-        tool.x + tool.width + 10.0 > 600.0,
-        "the tool shows: {tool:?}"
+        tool.x + tool.width > end,
+        "the tool shows: {tool:?} before {end}"
     );
     player.shows("View");
     let ring = player.ring();
-    let holds = |ring: iced::Rectangle| ring.x >= 0.0 && ring.x + ring.width <= 600.0;
+    let holds = |ring: iced::Rectangle| ring.x >= 0.0 && ring.x + ring.width <= end;
     let beside = |ring: iced::Rectangle| ring.y <= tool.y && ring.y + ring.height >= tool.y;
     assert!(holds(ring) && beside(ring), "{ring:?} with {tool:?}");
     player.wheel_back(ring.center());
@@ -356,7 +358,18 @@ fn a_solid_without_its_hole_is_drilled() {
             player.press_named("Hole");
             let spot = player.shell.world_point([22.0, 0.0, 4.0]);
             player.press(spot);
-            player.value("Diameter", "6");
+            if player.touch {
+                // The field lies below the sheet's edge, where a finger scrolls to it.
+                let below = player.shell.text_bounds("Diameter").expect("a field");
+                let up = iced::Vector::new(0.0, 150.0);
+                let sheet = player.text_at("Accept") - iced::Vector::new(0.0, 60.0);
+                player.drag(sheet, sheet - up);
+                player.press(below.center() - up);
+                player.shell.page_type("6");
+                player.enter();
+            } else {
+                player.value("Diameter", "6");
+            }
             player.accept();
         });
         let done = "done start-sketch outline hole solid";
@@ -1031,4 +1044,21 @@ fn the_card_stays_in_sight_over_the_open_drawer_of_a_phone() {
         let folded = player.shell.lesson_card().expect("the line shows");
         assert!(folded.height < 60.0, "it is as it was before: {folded:?}");
     }
+}
+
+#[test]
+fn the_card_is_reached_with_f6_and_hidden_with_esc() {
+    let _serial = serial();
+    let mut player = Player::started(DESKTOP);
+    let shell = &mut player.shell;
+    let mut seen = Vec::new();
+    while shell.ui_ring().as_deref() != Some("Close") {
+        assert!(seen.len() < 12, "F6 never reaches the card: {seen:?}");
+        shell.ui_key("F6");
+        seen.push(shell.ui_ring());
+    }
+    shell.ui_key("End");
+    assert_eq!(shell.ui_ring().as_deref(), Some("Skip"));
+    shell.ui_key("Escape");
+    assert_eq!(shell.lesson(), "hidden");
 }

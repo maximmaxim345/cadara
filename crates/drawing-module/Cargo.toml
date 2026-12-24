@@ -1,0 +1,22 @@
+[package]
+name = "drawing-module"
+description = "CADara module for drawings: sheets of paper with views of parts and assemblies."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+categories.workspace = true
+keywords.workspace = true
+publish = false
+
+[dependencies]
+module.workspace = true
+project.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

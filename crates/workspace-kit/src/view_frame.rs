@@ -334,6 +334,24 @@ pub fn covers(
     covers
 }
 
+/// How far down the header covers the view while a dialog of `dialog_height` is open, with the
+/// chip a phone shows a dialog as, in fractions of the view's height.
+#[must_use]
+pub fn header_cover(
+    viewport: &viewport::Viewport,
+    layout: &workspace::Layout,
+    dialog_height: f32,
+) -> f32 {
+    let header = panel_covers(viewport, layout)
+        .first()
+        .map_or(0.0, |header| header.y + header.height);
+    match layout.dialog {
+        DialogPlace::Chip { at } => header
+            .max((layout.safe_area.top + at.y + dialog_height) / viewport.bounds().height.max(1.0)),
+        _ => header,
+    }
+}
+
 /// The floating panels over the view while no dialog is open, in fractions of the view's size.
 ///
 /// They are the header, the side panels, the view cube with the
