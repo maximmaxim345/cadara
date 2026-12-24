@@ -57,6 +57,7 @@ fn a_late_lower_key_stays_out_of_an_accepted_merge_a_fork_and_a_pin() {
         .effective(DETAIL, &b.log().full_cut())
         .iter()
         .filter(|k| !b.log().effective(MAIN, &b.log().full_cut()).contains(k))
+        .filter(|k| !matches!(b.entry(k).payload, Payload::UserState(_)))
         .cloned()
         .collect();
     assert_eq!(unmerged, vec![late], "C's edit shows as not yet merged");
@@ -451,7 +452,7 @@ fn taken_before_the_fork(start: &Key, from: &str) -> Vec<Entry> {
         },
     );
     let pin = at(
-        c + 1,
+        c,
         "X",
         vec![start.clone()],
         Payload::Changes(vec![Op::Pin {
@@ -462,7 +463,7 @@ fn taken_before_the_fork(start: &Key, from: &str) -> Vec<Entry> {
         }]),
     );
     let copy = at(
-        c + 1,
+        c,
         "Y",
         vec![start.clone()],
         Payload::Changes(vec![Op::Duplicate {
@@ -510,7 +511,7 @@ fn a_branch_shows_once_its_fork_arrives() {
     // position per session covers but the history the faulty writer took does not reach.
     let bad = taken_before_the_fork(&start, DETAIL);
     let below = Entry {
-        key: Key::new(start.clock - 1, &start.session),
+        key: Key::new(0, &start.session),
         scope: None,
         seen: Some(Vec::new()),
         payload: Payload::Merge {

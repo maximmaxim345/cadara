@@ -1,8 +1,12 @@
+#[path = "common/random.rs"]
+mod random;
+
 use module::{DataSection, Module};
 use project::{
     BranchId, ChangeBuilder, DataId, DataReferences, EntryKind, History, Mark, ModuleRegistry,
     Project, Relation, UserId,
 };
+use random::Random;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
@@ -114,6 +118,13 @@ fn registry() -> ModuleRegistry {
     reg.register_references::<HistoryTestModule>();
     reg.register::<PlainTestModule>();
     reg
+}
+
+/// Switches `project` to `branch` with a new session there, as switching did before sessions
+/// were parked, so the entries of these tests keep their positions.
+fn switch_ending_the_session(project: &mut Project, branch: BranchId) {
+    project.reset_session();
+    project.switch_branch(branch);
 }
 
 /// A project with one document per name, and the primary data of each.
@@ -575,7 +586,7 @@ fn an_entry_of_another_branch_names_its_document() {
         .owner_of(data[0])
         .unwrap();
     edit(&mut project, &reg, &[(data[0], Edit::Set(1))]);
-    project.switch_branch(BranchId::new());
+    switch_ending_the_session(&mut project, BranchId::new());
     let history = project.history(&reg).unwrap();
     assert_eq!(history.entry(2).unwrap().label, "Set to 1");
     assert_eq!(
@@ -649,6 +660,25 @@ fn a_grouped_edit_and_its_undo_mark_each_data_it_changed() {
             ]
         );
     }
+}
+
+#[test]
+fn a_data_is_held_from_its_creation_on_but_not_while_it_is_deleted() {
+    let reg = registry();
+    let (mut project, data) = documents(&reg, &["Part"]);
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    let document = view.owner_of(data[0]).unwrap();
+    view.open_document(document).unwrap().delete(&mut cb);
+    project.apply_changes(cb, &reg).unwrap();
+    project.undo();
+    let history = project.history(&reg).unwrap();
+    let held: Vec<bool> = (0..5).map(|p| history.holds(p, data[0])).collect();
+    assert_eq!(
+        held,
+        [false, true, false, true, false],
+        "the session, created, deleted, the delete undone, past the end"
+    );
 }
 
 #[test]
@@ -891,10 +921,10 @@ fn an_edit_of_another_branch_shows_with_the_merge_that_brought_it() {
     let (mut project, data) = documents(&reg, &["Part"]);
     let main = project.current_branch();
     let side = BranchId::new();
-    project.switch_branch(side);
+    switch_ending_the_session(&mut project, side);
     project.merge_branch(main, side);
     edit(&mut project, &reg, &[(data[0], Edit::Set(1))]);
-    project.switch_branch(main);
+    switch_ending_the_session(&mut project, main);
     project.merge_branch(side, main);
     let history = project.history(&reg).unwrap();
     assert_eq!(
@@ -935,12 +965,12 @@ fn a_branch_shows_the_entries_before_its_fork_through_its_first_merge() {
     edit(&mut project, &reg, &[(leg, Edit::Set(1))]);
     let main = project.current_branch();
     let side = BranchId::new();
-    project.switch_branch(side);
+    switch_ending_the_session(&mut project, side);
     project.merge_branch(main, side);
     edit(&mut project, &reg, &[(leg, Edit::Set(2))]);
-    project.switch_branch(main);
+    switch_ending_the_session(&mut project, main);
     edit(&mut project, &reg, &[(leg, Edit::Set(3))]);
-    project.switch_branch(side);
+    switch_ending_the_session(&mut project, side);
     let history = project.history(&reg).unwrap();
     assert_eq!(
         marks_via(&history, table),
@@ -964,10 +994,10 @@ fn a_merge_that_brought_nothing_used_is_another_mark() {
     let (mut project, data) = documents(&reg, &["Part", "Other"]);
     let main = project.current_branch();
     let side = BranchId::new();
-    project.switch_branch(side);
+    switch_ending_the_session(&mut project, side);
     project.merge_branch(main, side);
     edit(&mut project, &reg, &[(data[1], Edit::Set(1))]);
-    project.switch_branch(main);
+    switch_ending_the_session(&mut project, main);
     project.merge_branch(side, main);
     let history = project.history(&reg).unwrap();
     assert_eq!(
@@ -990,10 +1020,10 @@ fn an_undo_and_redo_of_a_merge_count_like_the_merge() {
     let (mut project, data) = documents(&reg, &["Part", "Other"]);
     let main = project.current_branch();
     let side = BranchId::new();
-    project.switch_branch(side);
+    switch_ending_the_session(&mut project, side);
     project.merge_branch(main, side);
     edit(&mut project, &reg, &[(data[0], Edit::Set(1))]);
-    project.switch_branch(main);
+    switch_ending_the_session(&mut project, main);
     project.merge_branch(side, main);
     project.undo();
     project.redo();
@@ -1034,7 +1064,7 @@ fn an_undo_on_another_branch_of_a_brought_edit_counts_where_it_lands() {
     let main = a.current_branch();
     let side = BranchId::new();
     let mut b = a.fork_replica(UserId::new());
-    b.switch_branch(side);
+    switch_ending_the_session(&mut b, side);
     b.merge_branch(main, side);
     edit(&mut b, &reg, &[(data[0], Edit::Set(1))]);
     a.merge_remote(&b, &reg).unwrap();
@@ -1073,10 +1103,10 @@ fn undoing_a_merge_takes_out_the_reads_it_brought() {
     let (table, leg) = (data[0], data[1]);
     let main = project.current_branch();
     let side = BranchId::new();
-    project.switch_branch(side);
+    switch_ending_the_session(&mut project, side);
     project.merge_branch(main, side);
     edit(&mut project, &reg, &[(table, Edit::Read(leg))]);
-    project.switch_branch(main);
+    switch_ending_the_session(&mut project, main);
     project.merge_branch(side, main);
     project.undo();
     edit(&mut project, &reg, &[(leg, Edit::Set(1))]);
@@ -1139,12 +1169,12 @@ fn a_merge_brings_only_the_edits_in_effect_then() {
     let (mut project, data) = documents(&reg, &["Part"]);
     let main = project.current_branch();
     let side = BranchId::new();
-    project.switch_branch(side);
+    switch_ending_the_session(&mut project, side);
     project.merge_branch(main, side);
     edit(&mut project, &reg, &[(data[0], Edit::Set(1))]);
     edit(&mut project, &reg, &[(data[0], Edit::Set(2))]);
     project.undo_in(data[0]);
-    project.switch_branch(main);
+    switch_ending_the_session(&mut project, main);
     project.merge_branch(side, main);
     let history = project.history(&reg).unwrap();
     assert_eq!(labels(&history)[4..6], ["Set to 1", "Set to 2"]);
@@ -1162,10 +1192,10 @@ fn an_edit_shows_through_the_merge_still_in_effect() {
     let (mut project, data) = documents(&reg, &["Part"]);
     let main = project.current_branch();
     let side = BranchId::new();
-    project.switch_branch(side);
+    switch_ending_the_session(&mut project, side);
     project.merge_branch(main, side);
     edit(&mut project, &reg, &[(data[0], Edit::Set(1))]);
-    project.switch_branch(main);
+    switch_ending_the_session(&mut project, main);
     project.merge_branch(side, main);
     project.undo();
     project.merge_branch(side, main);
@@ -1189,15 +1219,15 @@ fn marks_on_another_branch_are_those_of_that_branch() {
     let (mut project, data) = documents(&reg, &["Part"]);
     let main = project.current_branch();
     let side = BranchId::new();
-    project.switch_branch(side);
+    switch_ending_the_session(&mut project, side);
     project.merge_branch(main, side);
     edit(&mut project, &reg, &[(data[0], Edit::Set(1))]);
-    project.switch_branch(main);
+    switch_ending_the_session(&mut project, main);
     project.merge_branch(side, main);
     edit(&mut project, &reg, &[(data[0], Edit::Set(2))]);
-    project.switch_branch(side);
+    switch_ending_the_session(&mut project, side);
     let on_side = project.history(&reg).unwrap();
-    project.switch_branch(main);
+    switch_ending_the_session(&mut project, main);
     let on_main = project.history(&reg).unwrap();
     assert_eq!(on_side.marks_on(data[0], main), on_main.marks(data[0]));
     assert_eq!(on_main.marks_on(data[0], side), on_side.marks(data[0]));
@@ -1210,7 +1240,7 @@ fn a_merge_written_on_another_branch_is_not_counted_yet() {
     let (mut project, data) = documents(&reg, &["Part"]);
     let main = project.current_branch();
     let side = BranchId::new();
-    project.switch_branch(side);
+    switch_ending_the_session(&mut project, side);
     project.merge_branch(main, side);
     edit(&mut project, &reg, &[(data[0], Edit::Set(1))]);
     project.merge_branch(side, main);
@@ -1262,7 +1292,7 @@ fn an_undo_on_another_branch_after_main_undid_the_merge_is_not_a_mark() {
     let main = a.current_branch();
     let side = BranchId::new();
     let mut b = a.fork_replica(UserId::new());
-    b.switch_branch(side);
+    switch_ending_the_session(&mut b, side);
     b.merge_branch(main, side);
     edit(&mut b, &reg, &[(data[0], Edit::Set(1))]);
     a.merge_remote(&b, &reg).unwrap();
@@ -1295,7 +1325,7 @@ fn a_redo_on_another_branch_of_an_edit_main_shows_is_a_mark() {
     let main = a.current_branch();
     let side = BranchId::new();
     let mut b = a.fork_replica(UserId::new());
-    b.switch_branch(side);
+    switch_ending_the_session(&mut b, side);
     b.merge_branch(main, side);
     edit(&mut b, &reg, &[(data[0], Edit::Set(1))]);
     b.undo_in(data[0]);
@@ -1322,4 +1352,82 @@ fn a_redo_on_another_branch_of_an_edit_main_shows_is_a_mark() {
         [(1, Relation::Direct), (merge, Relation::Other)],
         "the edit stays undone on the side and out of main"
     );
+}
+
+/// Runs a random sequence on documents that read each other, then compares every entry and mark of
+/// the history with those of a replay of the whole log at each position.
+fn check_random_history(seed: u64, version_1: bool) {
+    let reg = registry();
+    let mut random = Random(seed);
+    let (mut project, mut data) = documents(&reg, &["A", "B", "C"]);
+    project.write_as_version_1(version_1);
+    project.reset_session();
+    let mut branches = vec![project.current_branch()];
+    for step in 0..70 {
+        let pick = data[random.below(data.len())];
+        let other = data[random.below(data.len())];
+        let view = project.create_view(&reg).unwrap();
+        let shown = view.open_data_by_id::<HistoryTestModule>(pick).is_some();
+        let document = view.documents().find(|d| d.primary() == pick);
+        match random.below(20) {
+            0..5 if shown => {
+                let change = match random.below(3) {
+                    0 => Edit::Set(step),
+                    1 => Edit::Read(other),
+                    _ => Edit::Drop(other),
+                };
+                edit(&mut project, &reg, &[(pick, change)]);
+            }
+            5..8 => project.undo_in(pick),
+            8 => project.redo_in(pick),
+            9..12 => project.undo(),
+            12 => project.redo(),
+            13..16 => {
+                let mut cb = ChangeBuilder::from(&view);
+                match (document, random.below(3)) {
+                    (Some(document), 0) => document.delete(&mut cb),
+                    (Some(document), 1) => document.rename(&mut cb, &format!("Named{step}")),
+                    _ => {
+                        let path = format!("/New{step}").try_into().unwrap();
+                        let new = view.create_document::<HistoryTestModule>(&mut cb, path);
+                        data.push(new.primary);
+                    }
+                }
+                project.apply_changes(cb, &reg).unwrap();
+            }
+            16 if branches.len() < 3 => {
+                let branch = BranchId::new();
+                project.merge_branch(project.current_branch(), branch);
+                branches.push(branch);
+                project.switch_branch(branch);
+            }
+            16 | 17 => project.switch_branch(branches[random.below(branches.len())]),
+            18 => {
+                let from = branches[random.below(branches.len())];
+                project.merge_branch(from, project.current_branch());
+            }
+            _ => project.reset_session(),
+        }
+    }
+    let (history, whole) = (
+        project.history(&reg).unwrap(),
+        project.history_by_whole_replays(&reg).unwrap(),
+    );
+    for (entry, expected) in history.entries().iter().zip(whole.entries()) {
+        assert_eq!(entry, expected, "seed {seed}, version 1: {version_1}");
+    }
+    for &root in &data {
+        assert_eq!(
+            marks_via(&history, root),
+            marks_via(&whole, root),
+            "seed {seed}, version 1: {version_1}"
+        );
+    }
+}
+
+#[test]
+fn a_random_history_equals_one_replayed_whole_at_each_position() {
+    for seed in 0..60 {
+        check_random_history(seed, seed % 2 == 0);
+    }
 }
