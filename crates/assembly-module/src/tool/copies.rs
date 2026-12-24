@@ -317,7 +317,7 @@ impl ItemTool<'_> {
                         _ => String::new(),
                     },
                     number: *next,
-                    placement: placement(&occurrence.placement),
+                    placement: placement(&built.placement(*copy).unwrap_or(occurrence.placement)),
                     grounded: false,
                     expressions: Expressions::default(),
                     ..instance.clone()
@@ -371,7 +371,7 @@ impl ItemTool<'_> {
     }
 
     fn standing(&self, joint: &Joint, built: &BuiltAssembly) -> (Vec<JointChange>, bool) {
-        joint.standing(self.assembly.parameters(), &built.model.occurrences)
+        joint.standing(self.assembly.parameters(), built)
     }
 
     /// The joints that take their parts away once `edits` of [`Self::take_out`] or

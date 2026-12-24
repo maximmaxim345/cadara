@@ -66,6 +66,7 @@ fn box_model() -> PersistentData {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     };
     let mut pd = PersistentData::default();
     add(&mut pd, SKETCH, ModelingOperation::Sketch(sketch));
@@ -76,10 +77,12 @@ fn box_model() -> PersistentData {
             sketch_id: Uuid::from_u128(SKETCH),
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd
@@ -251,15 +254,15 @@ fn shell_errors_of_filleted_top(mut pd: PersistentData) -> Vec<WalkError> {
     add(
         &mut pd,
         FILLET,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.2,
-            target: FilletTarget::Edges(vec![TopoRef {
+        ModelingOperation::Fillet(Fillet::new(
+            0.2,
+            FilletTarget::Edges(vec![TopoRef {
                 name,
                 selector: RefSelector::Single,
                 fingerprint,
                 adjacency: vec![],
             }]),
-        }),
+        )),
     );
     let filleted = pd.build();
     let cap = top_cap_ref(&filleted);
@@ -306,10 +309,12 @@ fn shell_opening_a_face_with_a_through_hole_and_a_fillet_names_the_fillet() {
             sketch_id: Uuid::from_u128(600),
             extent: ExtrudeExtent::Blind { depth: -1.5 },
             picked_mode: Some(ExtrudeMode::Subtract),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     assert_eq!(
@@ -357,10 +362,12 @@ fn shell_opening_a_face_with_a_hole_says_so() {
                 sketch_id: Uuid::from_u128(600),
                 extent: ExtrudeExtent::Blind { depth: -0.5 },
                 picked_mode: Some(ExtrudeMode::Subtract),
+                owns_faces: false,
                 regions: RegionSelection::All,
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         ),
     ] {
@@ -370,6 +377,7 @@ fn shell_opening_a_face_with_a_hole_says_so() {
             name: format!("Step {id}"),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     let built = pd.build();
@@ -493,10 +501,12 @@ fn extruded(sketch: Sketch) -> PersistentData {
             sketch_id: Uuid::from_u128(SKETCH),
             extent: ExtrudeExtent::Blind { depth: 10.0 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd
@@ -599,6 +609,7 @@ fn shell_hollows_a_lofted_cone() {
         ModelingOperation::Loft(Loft {
             sections: vec![Uuid::from_u128(1), Uuid::from_u128(2)],
             mode: ExtrudeMode::Add,
+            owns_faces: false,
             centerline: CurveChain::default(),
         }),
     );
@@ -645,6 +656,7 @@ fn a_handle_drag_tries_the_other_joins_only_on_release() {
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                piece_marks: vec![],
             },
             origin: DraftOrigin::New(None),
             preview: true,
@@ -684,10 +696,12 @@ fn shelled_cylinder(thickness: f64) -> (f64, BuiltModel) {
             sketch_id: Uuid::from_u128(SKETCH),
             extent: ExtrudeExtent::Blind { depth: 30.0 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let solid = pd.build().shape.volume();
@@ -811,10 +825,12 @@ fn shelled_plate_with_holes() -> (f64, BuiltModel) {
             sketch_id: Uuid::from_u128(sketch),
             extent: ExtrudeExtent::Blind { depth },
             picked_mode: Some(mode),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         })
     };
     add(&mut pd, EXTRUDE, extrude(SKETCH, 10.0, ExtrudeMode::Add));

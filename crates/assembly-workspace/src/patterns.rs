@@ -64,7 +64,7 @@ impl AssemblyWorkspace {
     pub(crate) fn draft_pattern<'v>(cx: &ViewCx<'v>) -> Option<&'v InstancePattern> {
         match &Self::draft(cx)?.draft.item {
             DraftItem::Pattern(pattern) => Some(pattern),
-            DraftItem::Instance(_) | DraftItem::Joint(_) => None,
+            DraftItem::Instance(_) | DraftItem::Joint(_) | DraftItem::Explosion(_) => None,
         }
     }
 
@@ -719,7 +719,7 @@ impl AssemblyWorkspace {
     pub(crate) fn sync_pattern_view(&self, cx: &ViewCx<'_>) {
         #[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
         let vector = |v: [f64; 3]| glam::Vec3::new(v[0] as f32, v[1] as f32, v[2] as f32);
-        let shown = Self::draft_pattern(cx)
+        let shown: Vec<ShownAxis> = Self::draft_pattern(cx)
             .zip(self.built(cx))
             .and_then(|(pattern, built)| {
                 let axis = pattern.kind.axis()?;
@@ -728,12 +728,14 @@ impl AssemblyWorkspace {
             .map(|(origin, direction)| ShownAxis {
                 origin: vector(origin.coords.into()),
                 direction: vector(direction.into_inner().into()),
-            });
+            })
+            .into_iter()
+            .collect();
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                if s.inbox.shown_axis != shown {
-                    s.inbox.shown_axis = shown;
+                if s.inbox.shown_axes != shown {
+                    s.inbox.shown_axes = shown;
                 }
             });
     }
@@ -770,7 +772,7 @@ impl AssemblyWorkspace {
             AxisRef::World(axis) => return format!("{} axis", axis_name(*axis)),
             AxisRef::Edge(_) => "edge",
             AxisRef::Face(_) => "face",
-            AxisRef::Datum(_) => "datum",
+            AxisRef::Datum(_) | AxisRef::DatumAxis(_) => "datum",
             AxisRef::SketchLine { .. } => "line",
         };
         axis.on.map_or_else(
