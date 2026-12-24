@@ -85,6 +85,16 @@ impl<'a> Jointed<'a> {
         (self.occurrences.iter()).any(|o| o.grounded && self.group_of(o.id) == group)
     }
 
+    /// The group of one of `parts` that can go to the other as a whole, `None` when both are in one
+    /// group or each group has a grounded part.
+    pub fn group_free_to_go(&self, parts: [Uuid; 2]) -> Option<Uuid> {
+        let groups = parts.map(|part| self.group_of(part));
+        let mut free = groups
+            .into_iter()
+            .filter(|group| !self.group_grounded(*group));
+        free.next().filter(|_| groups[0] != groups[1])
+    }
+
     /// The joints with the instance each places in the finished groups, which a later joint may
     /// have hung on the other side of an earlier one.
     pub fn hung(&self) -> Vec<(Uuid, Option<Uuid>)> {
