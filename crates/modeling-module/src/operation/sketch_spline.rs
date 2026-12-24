@@ -190,6 +190,30 @@ impl Sketch {
             .collect()
     }
 
+    /// The used arms of spline `id` with a length of their own on the other side, each with that length.
+    pub(super) fn sides_of(&self, id: Uuid) -> Vec<(Uuid, f64)> {
+        let through = self.spline_points(id).unwrap_or_default().iter();
+        through
+            .enumerate()
+            .filter_map(|(index, p)| {
+                let length = self.other_length(ArmOf { spline: id, index })?;
+                Some((p.handle?, length))
+            })
+            .collect()
+    }
+
+    /// Whether a Fix holds spline `id`.
+    fn is_fixed_spline(&self, id: Uuid) -> bool {
+        self.has_equivalent(&SketchConstraint::Fix { geometry: id })
+    }
+
+    /// How long a Fix of its spline holds the other side of the used arm ending at `handle`.
+    pub(super) fn fixed_side(&self, handle: Uuid) -> Option<f64> {
+        let arm = self.arm_of(handle)?;
+        self.is_fixed_spline(arm.spline)
+            .then(|| self.other_length(arm))?
+    }
+
     /// Gives the arms the lengths their dimensions hold, and drops the dimensions of arms without another side of their own.
     pub(super) fn hold_arms(&mut self) {
         let lengths: Vec<(Uuid, Uuid, f64)> = self

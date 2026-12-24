@@ -266,7 +266,7 @@ fn tie_ends(
     }
 }
 
-/// Holds the points of `geometry` and the radius it is saved with as `stored` has them, noting them in `held`.
+/// Holds the points of `geometry`, the radius it is saved with and the arms of a spline as `stored` has them, noting them in `held`.
 fn hold(
     stored: &Sketch,
     geometry: Uuid,
@@ -284,9 +284,10 @@ fn hold(
     let radii: Vec<(Uuid, f64)> = stored
         .entity(geometry)
         .and_then(|entity| entity.saved_radius())
-        .filter(|_| scalars.contains_key(&geometry))
         .map(|radius| (geometry, radius))
         .into_iter()
+        .chain(stored.sides_of(geometry))
+        .filter(|(id, _)| scalars.contains_key(id))
         .collect();
     if !at.is_empty() {
         sys.constrain(Constraint::Held {

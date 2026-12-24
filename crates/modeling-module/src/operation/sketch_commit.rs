@@ -244,6 +244,14 @@ pub fn set_dimension_value(
     let change = SketchChange::SetConstraintValue { id, value };
     let mut valued = sketch.clone();
     valued.apply_change(change.clone());
+    // The change itself sets the side of an arm, so the solve would not find it moved.
+    let moves_fixed = sketch.constraints.iter().any(|(i, c)| {
+        matches!(c, SketchConstraint::ArmLength { arm, .. } if *i == id
+            && sketch.fixed_side(*arm).is_some_and(|side| (side - value).abs() > 1e-9))
+    });
+    if moves_fixed {
+        return Err(ValueError::Unreachable);
+    }
     if solve_typed(&valued).status == SolveStatus::Converged {
         Ok(vec![change])
     } else {
@@ -435,6 +443,7 @@ fn held(sketch: &Sketch, geometry: Uuid) -> bool {
     sketch
         .entity(geometry)
         .is_none_or(|entity| entity.saved_radius().is_none())
+        && sketch.sides_of(geometry).is_empty()
         && sketch
             .fixed_points(geometry)
             .iter()

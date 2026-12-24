@@ -456,10 +456,9 @@ fn a_point_picked_with_a_spline_is_held_on_it_from_the_bar() {
     let point = held.points.last().expect("the point is stored").1.pos;
     assert!(point.distance(Point2D::new(off.0, off.1)) > 1.0);
     assert_eq!(held.constraints.len(), 1);
-/// A spline with a used arm at its second point and the Dimension tool on.
 }
 
-
+/// A spline with a used arm at its second point and the Dimension tool on.
 fn dimensioning(part: &mut WorkspaceHarness) {
     spline(part, &WAVE);
     enter(part);

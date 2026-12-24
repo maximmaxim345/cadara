@@ -5,7 +5,9 @@ use modeling_module::operation::sketch::{
     DimensionPlacement, DistanceAxis, Point2D, Sketch, SketchChange, SketchConstraint,
     SketchEntity, SketchPoint,
 };
-use modeling_module::operation::sketch_commit::{add_constraints, solve_edit, AddError, Adding};
+use modeling_module::operation::sketch_commit::{
+    add_constraints, set_dimension_value, solve_edit, AddError, Adding, ValueError,
+};
 use modeling_module::operation::sketch_freedom::Slide;
 use modeling_module::operation::sketch_pattern::{copy_id, PatternKind, SketchPattern};
 use modeling_module::operation::sketch_solve::{sketch_definition, sketch_freedom, solve_sketch};
@@ -605,4 +607,42 @@ fn a_scale_takes_the_dimension_on_the_other_side_along() {
     let after = applied(&sketch, copied.changes);
     assert_grown(&sketch, &after, SPLINE, 1.0);
     assert_grown(&sketch, &after, copy_id(dialog, SPLINE, 1), 2.0);
+}
+
+/// The wave with a Fix on the whole spline.
+fn fixed_wave() -> Sketch {
+    let fix = SketchConstraint::Fix { geometry: SPLINE };
+    let sketch = wave(false);
+    let added = add_constraints(&sketch, ConstraintKind::Fix, vec![fix], None, false);
+    let Ok(Adding::Constrains { changes, .. }) = added else {
+        panic!("the spline takes a Fix");
+    };
+    applied(&sketch, changes)
+}
+
+#[test]
+fn a_fixed_spline_has_no_free_side() {
+    let sketch = fixed_wave();
+    assert_eq!(
+        solve_sketch(&sketch, None).state,
+        Some(ConstraintState::FullyConstrained)
+    );
+    let definition = sketch_definition(&sketch);
+    assert_eq!(definition.free_points, [] as [Uuid; 0]);
+    assert!(definition.defined.contains(&SPLINE));
+    assert!(sketch_freedom(&sketch).slides.is_empty());
+}
+
+#[test]
+fn a_dimension_on_an_arm_of_a_fixed_spline_takes_no_other_length() {
+    let sketch = applied(&fixed_wave(), [holds(4.0)]);
+    assert_eq!(
+        solve_sketch(&sketch, None).status,
+        sketch_solver::SolveStatus::Converged
+    );
+    assert_eq!(
+        set_dimension_value(&sketch, LENGTH, 7.0),
+        Err(ValueError::Unreachable)
+    );
+    assert!(set_dimension_value(&sketch, LENGTH, 4.0).is_ok());
 }

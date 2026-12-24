@@ -313,6 +313,8 @@ grow along itself either, unlike in SolidWorks. Only an edit of what makes
 the curve still changes it: a sketch fillet's radius, a pattern's spacing, a
 polygon's number of sides.
 
+- A fixed spline holds its points and both sides of its arms, so nothing of it
+  counts as free, and a dimension on an arm takes no other length.
 - One Fix per pick, named by it: a fixed line has one glyph, not one per
   end. Points of a picked curve get none of their own. The origin, the
   axes and projected geometry already hold still and are no valid pick.
