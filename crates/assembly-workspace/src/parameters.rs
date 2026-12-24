@@ -10,6 +10,7 @@ use workspace_kit::parameters::{
 };
 
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceChange};
+use assembly_module::number::Expressions;
 use assembly_module::session::{DraftItem, SessionChange};
 use modeling_module::expression::{self, Expression, Parameter, ParameterOverrides};
 use modeling_module::persistent_data::ModelingTransaction;
@@ -336,13 +337,30 @@ impl AssemblyWorkspace {
             .or_else(|| Self::rename_refusal(cx, edit))
     }
 
-    /// Whether the assembly and the inline parts reading parameter `from` may take `to` in its place.
+    /// Whether the assembly, its overrides and the inline parts reading parameter `from` may take
+    /// `to` in its place, open dialogs included.
     fn may_replace(cx: &ViewCx<'_>, from: &str, to: &str) -> bool {
-        Self::assembly(cx).may_replace_parameter(from, to)
+        let assembly = Self::assembly(cx);
+        let (drafted, numbers) = match Self::draft(cx).map(|d| &d.draft.item) {
+            Some(DraftItem::Instance(instance)) => (Some(instance), Some(&instance.expressions)),
+            Some(DraftItem::Joint(joint)) => (None, Some(&joint.expressions)),
+            None => (None, None),
+        };
+        let overrides = (assembly.instances().iter().chain(drafted))
+            .filter(|instance| Self::override_reads(cx, instance, from))
+            .flat_map(|instance| instance.overrides.values());
+        let numbers = numbers.into_iter().flat_map(Expressions::iter);
+        let written = overrides.chain(numbers.map(|(_, expression)| expression));
+        assembly.may_replace_parameter(from, to)
+            && expression::may_replace(written.map(|e| e.text.as_str()), from, to)
             && Self::reading_parts(cx, from)
                 .into_iter()
                 .filter_map(|part| cx.view.open_data_by_id::<ModelingModule>(part))
-                .all(|part| part.persistent.may_replace_parameter(from, to))
+                .all(|part| {
+                    let draft = part.session_data.draft.as_ref();
+                    part.persistent.may_replace_parameter(from, to)
+                        && draft.is_none_or(|draft| draft.item.may_replace_parameter(from, to))
+                })
     }
 
     /// Removes parameter `name`, putting its value where it was used.

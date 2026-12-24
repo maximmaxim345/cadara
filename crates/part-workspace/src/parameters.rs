@@ -130,7 +130,7 @@ impl PartWorkspace {
     fn delete_parameter(&mut self, cx: &mut Cx<'_>, name: String) {
         let value = expression::parameter_literal(&name, &Self::scope_parameters(&cx.read()));
         if let Some(value) = &value {
-            if !Self::persistent(&cx.read()).may_replace_parameter(&name, value) {
+            if !Self::may_replace(&cx.read(), &name, value) {
                 cx.request(workspace::Request::Notice(
                     workspace_kit::parameters::kept_notice(&name),
                 ));
@@ -187,18 +187,21 @@ impl PartWorkspace {
 
     /// Why the typed row cannot be saved, `None` when it can.
     fn edit_error(cx: &ViewCx<'_>, edit: &ParamEdit) -> Option<String> {
-        let persistent = Self::persistent(cx);
-        workspace_kit::parameters::rename_too_long(edit, |from, to| {
-            persistent.may_replace_parameter(from, to)
-        })
-        .or_else(|| {
-            workspace_kit::parameters::edit_error(
-                persistent.parameters(),
-                &Self::outer_parameters(cx),
-                edit,
-                Self::units(cx),
-            )
-        })
+        workspace_kit::parameters::rename_too_long(edit, |from, to| Self::may_replace(cx, from, to))
+            .or_else(|| {
+                workspace_kit::parameters::edit_error(
+                    Self::persistent(cx).parameters(),
+                    &Self::outer_parameters(cx),
+                    edit,
+                    Self::units(cx),
+                )
+            })
+    }
+
+    /// Whether the part and the open dialog may take `to` in place of parameter `from`.
+    fn may_replace(cx: &ViewCx<'_>, from: &str, to: &str) -> bool {
+        Self::persistent(cx).may_replace_parameter(from, to)
+            && Self::draft(cx).is_none_or(|draft| draft.item.may_replace_parameter(from, to))
     }
 
     fn commit_parameter(&mut self, cx: &mut Cx<'_>) {
