@@ -5,7 +5,9 @@ use crate::design_panel::{
     held_press, name_editor, picked_steps, MenuTarget, RenameTarget, RowTip, StepMessage,
 };
 use crate::row_selection::RowSelection;
-use crate::tree_rows::{RowMove, ShownFolder, TreeRow, TreeRows};
+#[cfg(debug_driver)]
+use crate::tree_rows::TreeRow;
+use crate::tree_rows::{RowMove, ShownFolder, TreeRows};
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use icara::{menu_item, DropLine, RailMark, RowState};
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData, Reorder, Step};
