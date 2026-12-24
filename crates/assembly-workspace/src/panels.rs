@@ -277,6 +277,7 @@ impl AssemblyWorkspace {
                 |exported| exported.contains(&id),
             ))
             .on_press(Message::Row(RowMessage::Select(id)))
+            .toggles(exported.is_some())
             .on_double_click(Message::Row(RowMessage::Open(id)))
             .on_right_press(move |at| Message::OpenMenu(target, at));
             rows = rows.push(with_tip(row, error));

@@ -263,6 +263,7 @@ impl PartWorkspace {
                 .trailing(iced::Element::from(eye))
                 .selected(selected)
                 .on_press(Message::Panel(PanelMessage::SelectPart(part.clone())))
+                .toggles(exported.is_some())
                 .on_double_click(Message::Step(StepMessage::StartRename(RenameTarget::Part(
                     part.clone(),
                 ))))
