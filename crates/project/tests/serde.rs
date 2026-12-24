@@ -46,10 +46,12 @@ fn loading_refuses_unknown_modules() {
 
     let bytes = p.project.to_bytes(&p.reg).unwrap();
 
+    let error = Project::from_bytes(&bytes, &ModuleRegistry::new()).unwrap_err();
     assert!(matches!(
-        Project::from_bytes(&bytes, &ModuleRegistry::new()),
-        Err(FromBytesError::Version(VersionError::Unknown(_)))
+        error,
+        FromBytesError::Version(VersionError::Unknown(_))
     ));
+    assert_eq!(error.to_string(), format::NEWER_CADARA);
 }
 
 #[test]
