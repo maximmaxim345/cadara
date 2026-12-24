@@ -27,8 +27,11 @@ Worker and stopping a build.
   screen: clicks and the pick list pick what is drawn, the green and red
   preview, Section caps and Measure show and measure what is drawn, and
   handles sit on what is drawn. The dialog and the Design tree follow the
-  session at once (a typed value shows in its field right away), and the
-  step errors shown are those of the model on screen.
+  session at once (a typed value shows in its field right away).
+- The errors, warnings and info lines of the steps are those of the last
+  model that landed. They change as soon as a build lands, also while the
+  view still draws the model before it because the new one's mesh is made
+  (`docs/specs/pending-nodes.md`).
 - Changes made while a build runs never queue up: when the build lands and
   the session moved on, one more build starts for the newest state, and the
   intermediate states are never built.
@@ -36,17 +39,26 @@ Worker and stopping a build.
   After Finish or Cancel, and on opening a draft, the model last built to
   the end stands in, so a closed draft's preview never shows again. Cancel
   drops the draft's running build, so the next change builds at once.
+- Accept of an Extrude with To next needs the side its build finds, so one
+  pressed while that build runs closes the dialog when it lands. A change of
+  the draft before that keeps the dialog open.
 - A dialog or typed value that frames the scene frames it once the new model
   lands, against that model.
 - A background build that fails unexpectedly keeps the model on screen and
   shows a notice at the bottom: "Building this change failed, so the view
   shows the model from before it." The same state never builds again, and
   the next change builds as usual.
+- On the web a worker that dies while it builds, or that the kernel leaves
+  without memory (`web.md`, "Out of memory"), is replaced, and the new one
+  runs the build again (`pending-nodes.md`, "Stopping a build"). When it
+  died before it named a step or after the last one, such as while it
+  meshed, the build counts as failed unexpectedly.
 - The first build of a document runs in the background too: natively after
   0.1 s, on the web at once, an empty model standing in until it lands.
 - A build running longer than 0.3 s names itself in a notice at the bottom,
   and from 2 s on offers Stop (`docs/specs/pending-nodes.md`, "Stopping a
-  build").
+  build"). While the mesh of the model it made takes longer than 0.3 s, the
+  notice says "Drawing the new model".
 
 Like Fusion 360, an edit recomputes only from the edited feature on.
 
@@ -96,16 +108,27 @@ Nothing new is saved. Both caches live in memory for the session:
   mesh of that shape at that deflection or a coarser one tries it again.
 - Builds never write into shapes another thread may read. A walk that
   applies steps after the ones it takes from the last walk starts from a
-  copy of their shapes, so its Booleans only change shapes of its own, and
-  only one walk of a part and the triangulation of its result run at a
-  time. Thumbnails read the triangles a build prepared, and mesh a copy of
+  copy of their shapes, so its Booleans only change shapes of its own.
+  Thumbnails read the triangles a build prepared, and mesh a copy of
   a model without them, like export.
+- Several builds of one part can run at once, for example the committed part
+  and an open draft of a late step. One of them keeps its steps for the next
+  walk. The others take copies of the steps they share with the last walk, or
+  with the running one, and wait for it while it walks steps they need too.
+  When it is past those steps, they wait at most as long as the steps took and
+  then walk them themselves. Meanwhile the notice names the step the running
+  build is on, and Stop leaves that one out. So a draft opened while the part
+  still builds shows soon after the build reached its step, and typing into a
+  draft never replays the steps before it because another build of the part
+  runs.
 
 ## Left out
 
 - Cancelling a running build when the state it builds is already stale. It
-  finishes and is shown. Only Cancel of a draft and Stop end one.
-- Reusing steps of other walks than the last one of each part, for example
-  when two tabs show the same part at different rollback positions.
+  finishes and is shown. Only Cancel of a draft, Stop and, natively,
+  leaving History (`history.md` section 4) end one.
+- Reusing steps of other walks than the last and the running one of each
+  part, for example when two tabs show the same part at different rollback
+  positions.
 - Assemblies rebuild on every session change, as before, but build in the
   background like parts.
