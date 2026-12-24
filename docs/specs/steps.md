@@ -117,7 +117,8 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   keeps the pick and its names and stores the regions it covers now, so
   the warning returns only when they change. One region with the stored
   outline, only cut at more points or keyed by another curve crossing
-  where a piece starts (a line touching it), or bounded by every piece of
+  where a piece starts (a line touching it) or by one lying on it (a line
+  drawn on a projected edge), or bounded by every piece of
   a circle it held whole (a touching line deleted, a chord drawn inside a
   hole), builds without the warning (`docs/specs/naming.md` section 12).
 - The sketch dialog folds its lost projections into one error whose Delete

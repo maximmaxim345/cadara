@@ -313,8 +313,12 @@ is until the user re-picks. The step warns that the pick changed and the shape m
 unless it found one region with the stored outline: the same curves, cut at
 more points, with pieces whose key names another curve crossing where they
 start, or a full circle cut at one point standing for itself uncut, as where a
-line touches the region or is drawn from a crossing on it. A stored circle
-whose pieces in the key are each uncut or start at a cut by a curve with an id
+line touches the region or is drawn from a crossing on it. A piece also stands
+for the pieces of other curves lying on it, as a projected edge does for the
+line drawn on it. Two lines lying on each other differ in their last bits, so
+rounding decides whether they also cross somewhere on the way. Such a cut may
+come, go and renumber the other cuts by that line without a warning.
+A stored circle whose pieces in the key are each uncut or start at a cut by a curve with an id
 above those of all other curves of the region bounded the region whole, since
 a key names the curve with the smallest id cutting where it starts. Its stored
 pieces then also match when the circle still has pieces and every one of them

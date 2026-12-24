@@ -29,6 +29,8 @@ pub struct CurveFragment {
     pub key: CurveFragmentKey,
     /// Every start its key could have, one per curve cutting where it starts, `Own` for its own end or for a full circle cut only there, the key's start first.
     pub starts: Vec<FragmentStart>,
+    /// Every key the fragments of other entities lying on this one could have, which it stands for.
+    pub collapsed: Vec<CurveFragmentKey>,
     pub start: ProfileVertex,
     pub end: ProfileVertex,
     pub curve: FragmentCurve,
@@ -58,6 +60,19 @@ pub enum FragmentCurve {
         start: f64,
         end: f64,
     },
+}
+
+impl CurveFragment {
+    /// Whether `key` names this fragment, or one lying on it.
+    pub(crate) fn is_named(&self, key: &CurveFragmentKey) -> bool {
+        (self.key.entity == key.entity && self.starts.contains(&key.start))
+            || self.collapsed.contains(key)
+    }
+
+    /// Whether the curve of `entity` runs along this fragment.
+    pub(crate) fn runs_along(&self, entity: Uuid) -> bool {
+        self.key.entity == entity || self.collapsed.iter().any(|key| key.entity == entity)
+    }
 }
 
 impl FragmentCurve {
@@ -857,6 +872,7 @@ pub fn build_profile(sketch_id: Uuid, sketch: &Sketch) -> Profile {
                     start: starts[0],
                 },
                 starts,
+                collapsed: Vec::new(),
                 start: interner.vertex(start_point),
                 end: interner.vertex(end_point),
                 curve,
@@ -961,8 +977,13 @@ fn dedupe_coincident(fragments: Vec<CurveFragment>) -> Vec<CurveFragment> {
             .flat_map(|x| (y - 1..=y + 1).map(move |y| (x, y)))
             .filter_map(|c| grid.get(&c))
             .flatten()
-            .any(|&i| coincident_samples(kept[i].1, samples));
-        if !coincident {
+            .find(|&&i| coincident_samples(kept[i].1, samples));
+        if let Some(&i) = coincident {
+            let entity = fragment.key.entity;
+            let keys = fragment.starts.into_iter();
+            let keys = keys.map(|start| CurveFragmentKey { entity, start });
+            kept[i].0.collapsed.extend(keys);
+        } else {
             grid.entry((x, y)).or_default().push(kept.len());
             kept.push((fragment, samples));
         }
