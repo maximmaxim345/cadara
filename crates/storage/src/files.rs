@@ -364,7 +364,9 @@ impl Autosave {
 
     /// Has the next write find out whether another window saved the log since this one did, also
     /// when nothing changed here.
-    pub const fn check_stored(&mut self) {
+    pub fn check_stored(&mut self) {
+        // A save that began before counts as none.
+        self.wait();
         self.saved_len = usize::MAX;
         self.seen_len = usize::MAX;
     }
