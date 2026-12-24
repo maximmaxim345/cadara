@@ -51,7 +51,7 @@ pub fn bracket() -> (Project, DataId) {
 
     let step = occara::step::write(&occara::step::Product {
         name: "Box".into(),
-        content: occara::step::Content::Part(cuboid([0.0, 0.0], [40.0, 25.0], 10.0)),
+        content: occara::step::Content::Part(cuboid([0.0, 0.0], [40.0, 25.0], 10.0), None),
     })
     .unwrap();
     commit(&mut project, part, |cb| {
@@ -77,10 +77,7 @@ pub fn bracket() -> (Project, DataId) {
         create(
             CHAMFER,
             "Chamfer 1",
-            ModelingOperation::Chamfer(Chamfer {
-                distance: 2.0,
-                target: ChamferTarget::Edges(vec![edge]),
-            }),
+            ModelingOperation::Chamfer(Chamfer::new(2.0, ChamferTarget::Edges(vec![edge]))),
             None,
         )
     });
@@ -234,6 +231,7 @@ fn create(
         name: name.into(),
         operation,
         part_number,
+        folder: None,
     })
 }
 
@@ -317,5 +315,6 @@ fn extruded(sketch_id: Uuid, depth: f64) -> ModelingOperation {
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     })
 }

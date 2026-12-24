@@ -53,6 +53,7 @@ fn block(
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
 }
@@ -208,6 +209,7 @@ fn a_hole_through_two_overlapping_bodies_drills_each() {
             points: None,
             references: Vec::new(),
             drill: None,
+            ..Hole::default()
         }),
     );
     let built = pd.build();

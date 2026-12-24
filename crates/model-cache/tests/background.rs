@@ -1,10 +1,10 @@
-use model_cache::{Background, ModelCache};
+use model_cache::{Background, Copies, Held, ModelCache};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, Step};
 use modeling_module::session_data::{Draft, DraftOrigin, Rollback, SessionChange, SketchTool};
 use modeling_module::ModelingModule;
-use project::{DataId, ProjectSource};
+use project::DataId;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
@@ -21,6 +21,8 @@ struct Queue {
     panics: AtomicBool,
     /// Builds the first model of a data here too while set, an empty model standing in.
     first_away: AtomicBool,
+    /// Runs while the next build is under way.
+    during: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl std::fmt::Debug for Queue {
@@ -40,6 +42,10 @@ impl Background for Queue {
             "the test asked for a panic"
         );
         self.prepared.fetch_add(1, Ordering::SeqCst);
+        let during = self.during.lock().unwrap().take();
+        if let Some(during) = during {
+            during();
+        }
     }
 
     fn landed(&self) {
@@ -275,7 +281,7 @@ fn a_stand_in_for_a_stopped_or_failed_build_never_counts_as_landed() {
 }
 
 #[test]
-fn a_model_names_the_copy_it_was_built_from() {
+fn a_model_is_shown_by_the_copies_that_hold_what_it_was_built_from() {
     let mut f = Fixture::new();
     let part = f.part(0.0).1;
     let first_cube = f.project().log_len() - 1;
@@ -283,26 +289,108 @@ fn a_model_names_the_copy_it_was_built_from() {
     let (queue, cache) = queued();
     let view = f.view();
     let own = cache.shown_ready(&view, part).unwrap();
-    let (one, other) = (copy_at(&f, first_cube), copy_at(&f, first_cube));
+    let (one, other) = (f.copy_at(first_cube), f.copy_at(first_cube));
     let stand_in = cache.shown_ready(&one, part).unwrap();
-    assert!(!cache.built_from(stand_in.model(), one.uuid(), part));
-    assert!(cache.built_from(stand_in.model(), view.uuid(), part));
+    assert!(!cache.is_shown(stand_in.model(), &one, part));
+    assert!(cache.is_shown(stand_in.model(), &view, part));
     queue.run();
     let landed = cache.shown_ready(&one, part).unwrap();
-    assert!(cache.built_from(landed.model(), one.uuid(), part));
-    assert!(!cache.built_from(landed.model(), other.uuid(), part));
-    assert!(!cache.built_from(own.model(), one.uuid(), part));
+    assert!(cache.is_shown(landed.model(), &one, part));
+    assert!(cache.is_shown(landed.model(), &other, part));
+    assert!(!cache.is_shown(landed.model(), &view, part));
+    assert!(!cache.is_shown(own.model(), &one, part));
 }
 
-/// The project of `f` as it was right after the entry at `position` of its log.
-fn copy_at(f: &Fixture, position: usize) -> Arc<project::ProjectView> {
-    let entries = f.project().history(f.registry()).unwrap();
-    let key = entries.entry(position).unwrap().key;
-    let copy = f
-        .project()
-        .read_only_at(f.registry(), Some(key), project::UserStateAt::Present)
-        .unwrap();
-    Arc::new(copy.create_view(f.registry()).unwrap())
+#[test]
+fn a_copy_at_a_point_seen_before_builds_nothing() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let mut points = vec![f.project().log_len() - 1];
+    for cube in 1..20_u32 {
+        f.cube(part, f64::from(cube) * 3.0, u128::from(cube) * 2 + 1);
+        points.push(f.project().log_len() - 1);
+    }
+    let (queue, cache) = queued();
+    let own = cache.shown_ready(&f.view(), part).unwrap();
+    let mut seen = Vec::new();
+    for point in &points {
+        let copy = f.copy_at(*point);
+        let _ = cache.shown_ready(&copy, part);
+        queue.run();
+        seen.push(cache.shown_ready(&copy, part).unwrap());
+    }
+    assert!(
+        Arc::ptr_eq(own.model(), seen[19].model()),
+        "the present is one"
+    );
+    let built = queue.prepared.load(Ordering::SeqCst);
+    for (point, seen) in points.iter().zip(&seen) {
+        let copy = f.copy_at(*point);
+        assert!(cache.shown_landed(&copy, part), "entry {point}");
+        let again = cache.shown_ready(&copy, part).unwrap();
+        assert!(Arc::ptr_eq(seen.model(), again.model()));
+    }
+    assert_eq!(queue.prepared.load(Ordering::SeqCst), built);
+
+    cache.release_copies();
+    assert!(!cache.shown_landed(&f.copy_at(points[3]), part));
+    let after = cache.shown_ready(&f.view(), part).unwrap();
+    assert!(Arc::ptr_eq(own.model(), after.model()));
+}
+
+#[test]
+fn a_copy_lacking_a_part_drops_no_build_of_the_project() {
+    let mut f = Fixture::new();
+    let first = f.part(0.0).1;
+    let before = f.project().log_len() - 1;
+    let second = f.part(0.0).1;
+    let (_queue, cache) = queued();
+    let view = f.view();
+    for part in [first, second] {
+        let _ = cache.shown_ready(&view, part);
+    }
+    cache.retain(&f.copy_at(before));
+    assert!(cache.shown_landed(&f.view(), second));
+}
+
+#[test]
+fn a_build_stopped_in_a_copy_still_runs_in_the_project_and_another_copy() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (queue, cache) = queued();
+    let _ = cache.shown_ready(&f.view(), part);
+    f.cube(part, 3.0, 3);
+    let tip = f.project().log_len() - 1;
+    let copy = f.copy_at(tip);
+    let _ = cache.shown_ready(&copy, part);
+    cache.stop(part);
+    let _ = cache.shown_ready(&copy, part);
+    assert!(!cache.building(part), "the copy keeps it stopped");
+    for view in [f.copy_at(tip), f.view()] {
+        let _ = cache.shown_ready(&view, part);
+        assert!(cache.building(part));
+        cache.stop(part);
+    }
+    queue.run();
+}
+
+#[test]
+fn a_build_a_copy_made_stands_in_once_the_project_used_it() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (queue, cache) = queued();
+    let _ = cache.shown_ready(&f.view(), part);
+    f.cube(part, 3.0, 3);
+    let copy = f.copy_at(f.project().log_len() - 1);
+    let _ = cache.shown_ready(&copy, part);
+    queue.run();
+    let landed = cache.shown_ready(&copy, part).unwrap();
+    let used = cache.shown_ready(&f.view(), part).unwrap();
+    assert!(Arc::ptr_eq(landed.model(), used.model()));
+    f.cube(part, 6.0, 5);
+    let stand_in = cache.shown_ready(&f.view(), part).unwrap();
+    assert!(cache.building(part));
+    assert!(Arc::ptr_eq(used.model(), stand_in.model()));
 }
 
 #[test]
@@ -316,7 +404,7 @@ fn a_changed_project_stands_in_with_its_own_model_not_that_of_an_earlier_state()
     assert_eq!(own.model().bodies.len(), 2);
     // More earlier states than the cache keeps older builds of.
     for _ in 0..12 {
-        let earlier = copy_at(&f, first_cube);
+        let earlier = f.copy_at(first_cube);
         let _ = cache.shown_ready(&earlier, part);
         queue.run();
         let shown = cache.shown_ready(&earlier, part).unwrap();
@@ -326,6 +414,285 @@ fn a_changed_project_stands_in_with_its_own_model_not_that_of_an_earlier_state()
     let stand_in = cache.shown_ready(&f.view(), part).unwrap();
     assert!(cache.building(part));
     assert!(Arc::ptr_eq(own.model(), stand_in.model()));
+}
+
+/// A part with a cube added per state, and where the log stood after each of its `states`.
+fn states(f: &mut Fixture, states: u32) -> (DataId, Vec<usize>) {
+    let part = f.part(0.0).1;
+    let mut points = vec![f.project().log_len() - 1];
+    for cube in 1..states {
+        f.cube(part, f64::from(cube) * 3.0, u128::from(cube) * 2 + 1);
+        points.push(f.project().log_len() - 1);
+    }
+    (part, points)
+}
+
+/// Shows `part` as it was at `point` once its build landed.
+fn visit(f: &Fixture, queue: &Queue, cache: &Arc<ModelCache>, part: DataId, point: usize) {
+    let copy = f.copy_at(point);
+    let _ = cache.shown_ready(&copy, part);
+    queue.run();
+    let _ = cache.shown_ready(&copy, part);
+}
+
+/// Whether `cache` keeps the build of `part` at `point`.
+fn kept(f: &Fixture, cache: &Arc<ModelCache>, part: DataId, point: usize) -> bool {
+    cache.shown_landed(&f.copy_at(point), part)
+}
+
+#[test]
+fn browsing_states_the_project_built_leaves_the_present_its_own_model() {
+    let mut f = Fixture::new();
+    let (part, mut points) = states(&mut f, 10);
+    let (queue, cache) = queued();
+    // The project itself builds its last three states.
+    for step in [19, 21, 23] {
+        f.cube(part, f64::from(step) * 2.0, u128::try_from(step).unwrap());
+        points.push(f.project().log_len() - 1);
+        let _ = cache.shown_ready(&f.view(), part);
+        queue.run();
+    }
+    let before = f.view();
+    let present = cache.shown_ready(&before, part).unwrap();
+    for point in [11, 10, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9] {
+        visit(&f, &queue, &cache, part, points[point]);
+    }
+
+    // Asked first, as finding a build moves it to the front.
+    f.cube(part, 80.0, 41);
+    let stand_in = cache.shown_ready(&f.view(), part).unwrap();
+    assert!(cache.building(part));
+    assert!(Arc::ptr_eq(present.model(), stand_in.model()));
+    assert!(cache.shown_landed(&before, part));
+    for point in &points {
+        assert!(kept(&f, &cache, part, *point), "entry {point}");
+    }
+    queue.run();
+    cache.release_copies();
+    assert!(cache.shown_landed(&f.view(), part));
+}
+
+#[test]
+fn a_state_the_project_built_stays_kept_once_visited() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (queue, cache) = queued();
+    let mut points = vec![f.project().log_len() - 1];
+    let _ = cache.shown_ready(&f.view(), part);
+    for cube in 1_u32..13 {
+        if cube == 2 {
+            visit(&f, &queue, &cache, part, points[1]);
+        }
+        f.cube(part, f64::from(cube) * 3.0, u128::from(cube) * 2 + 1);
+        points.push(f.project().log_len() - 1);
+        let _ = cache.shown_ready(&f.view(), part);
+        queue.run();
+    }
+    assert!(!kept(&f, &cache, part, points[0]), "never visited");
+    assert!(kept(&f, &cache, part, points[1]));
+}
+
+#[test]
+fn builds_of_copies_beyond_the_count_go_the_one_used_longest_ago_first() {
+    let mut f = Fixture::new();
+    let (part, points) = states(&mut f, 8);
+    let (queue, cache) = queued();
+    let bound = Arc::new(Copies::new(3, usize::MAX));
+    let cache = Arc::new(Arc::into_inner(cache).unwrap().sharing(Arc::clone(&bound)));
+    for point in &points[..6] {
+        visit(&f, &queue, &cache, part, *point);
+    }
+    assert_eq!(bound.held().count, 3);
+    // The one used last stays besides them.
+    let kept: Vec<bool> = points[..6]
+        .iter()
+        .map(|p| kept(&f, &cache, part, *p))
+        .collect();
+    assert_eq!(kept, [false, false, true, true, true, true]);
+}
+
+#[test]
+fn builds_of_copies_in_every_project_share_one_bound_of_their_size() {
+    let mut first = Fixture::new();
+    let (part, points) = states(&mut first, 8);
+    let mut second = Fixture::new();
+    let (other_part, other_points) = states(&mut second, 8);
+    let shown = |bound: &Arc<Copies>| {
+        let cache = || {
+            let queue = Arc::new(Queue::default());
+            let cache = ModelCache::in_background(modules::kinds(), queue.clone());
+            (queue, Arc::new(cache.sharing(Arc::clone(bound))))
+        };
+        let (one, other) = (cache(), cache());
+        for point in &points[..7] {
+            visit(&first, &one.0, &one.1, part, *point);
+        }
+        for point in &other_points[..7] {
+            visit(&second, &other.0, &other.1, other_part, *point);
+        }
+        (one.1, other.1)
+    };
+    let unbounded = Arc::new(Copies::new(usize::MAX, usize::MAX));
+    let _caches = shown(&unbounded);
+    let Held { count, bytes } = unbounded.held();
+    assert_eq!(count, 12);
+
+    let bound = Arc::new(Copies::new(usize::MAX, bytes / 3));
+    let (one, other) = shown(&bound);
+    let held = bound.held();
+    assert!(held.bytes <= bytes / 3 && held.count > 1, "{held:?}");
+    assert!(!kept(&first, &one, part, points[4]), "used longest ago");
+    assert!(kept(&second, &other, other_part, other_points[5]));
+}
+
+/// What a state of a part that `shape` fills counts for, and one of an assembly placing it, each
+/// once another state is the one used last.
+fn counted(shape: impl FnOnce(&mut Fixture, DataId)) -> [usize; 2] {
+    let mut f = Fixture::new();
+    let part = f.document::<ModelingModule>().1;
+    shape(&mut f, part);
+    let assembly = f.assembly();
+    f.place(assembly, 1, part, 0.0);
+    let one = f.project().log_len() - 1;
+    f.place(assembly, 2, part, 5.0);
+    let two = f.project().log_len() - 1;
+    f.cube(part, 100.0, 7);
+    let changed = f.project().log_len() - 1;
+    [(part, changed), (assembly, two)].map(|(data, other)| {
+        let queue = Arc::new(Queue::default());
+        let bound = Arc::new(Copies::new(usize::MAX, usize::MAX));
+        let cache = ModelCache::in_background(modules::kinds(), queue.clone());
+        let cache = Arc::new(cache.sharing(Arc::clone(&bound)));
+        visit(&f, &queue, &cache, data, one);
+        visit(&f, &queue, &cache, data, other);
+        let held = bound.held();
+        assert_eq!(held.count, 1);
+        held.bytes
+    })
+}
+
+/// A part placed in an assembly placed in an assembly, the builds `bound` keeps of their state
+/// before the last change of the part, each with whether it holds, the innermost first.
+fn nested(bound: &Arc<Copies>) -> [bool; 3] {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (inner, outer) = (f.assembly(), f.assembly());
+    f.place(inner, 1, part, 0.0);
+    f.place(outer, 1, inner, 0.0);
+    let one = f.project().log_len() - 1;
+    f.cube(part, 100.0, 7);
+    let two = f.project().log_len() - 1;
+    let queue = Arc::new(Queue::default());
+    let cache = ModelCache::in_background(modules::kinds(), queue.clone());
+    let cache = Arc::new(cache.sharing(Arc::clone(bound)));
+    visit(&f, &queue, &cache, outer, one);
+    visit(&f, &queue, &cache, outer, two);
+    [part, inner, outer].map(|data| kept(&f, &cache, data, one))
+}
+
+#[test]
+fn an_assembly_never_stays_for_a_copy_without_what_it_places() {
+    // The order of builds used together must not be left to chance, so more than once.
+    for _ in 0..6 {
+        for count in 0..=3 {
+            let bound = Arc::new(Copies::new(count, usize::MAX));
+            assert_eq!(nested(&bound), [count > 0, count > 1, count > 2]);
+        }
+    }
+    // An assembly shows fewer names than its part has, so it is the smaller one.
+    let part = counted(|f, part| f.cube(part, 0.0, 1))[0];
+    let bound = Arc::new(Copies::new(usize::MAX, part - 1));
+    assert_eq!(nested(&bound), [false; 3]);
+    assert_eq!(bound.held().count, 0);
+}
+
+#[test]
+fn an_assembly_kept_for_a_copy_counts_without_the_faces_of_the_part_it_places() {
+    // Fewer faces and names than a cube, and far more triangles.
+    let ring =
+        counted(|f, part| f.half_turn(part, 1, [30.0, 0.0], 10.0, [[0.0, -5.0], [0.0, 5.0]]));
+    let cube = counted(|f, part| f.cube(part, 0.0, 1));
+    assert!(ring[0] > cube[0], "the part counts them: {ring:?} {cube:?}");
+    assert!(
+        ring[1] <= cube[1],
+        "the assembly does not: {ring:?} {cube:?}"
+    );
+}
+
+#[test]
+fn a_build_of_a_copy_released_while_it_runs_keeps_nothing_and_starts_no_other() {
+    let mut f = Fixture::new();
+    let (part, points) = states(&mut f, 4);
+    let (queue, cache) = queued();
+    let _ = cache.shown_ready(&f.view(), part);
+    let (one, other) = (f.copy_at(points[1]), f.copy_at(points[2]));
+    let _ = cache.shown_ready(&one, part);
+    let _ = cache.shown_ready(&other, part);
+    let releasing = Arc::clone(&cache);
+    *queue.during.lock().unwrap() = Some(Box::new(move || releasing.release_copies()));
+    queue.run();
+    assert!(!cache.building(part));
+    assert_eq!(queue.prepared.load(Ordering::SeqCst), 2, "none after it");
+    assert!(!cache.shown_landed(&one, part));
+    assert!(!cache.shown_landed(&other, part));
+    assert!(cache.shown_landed(&f.view(), part));
+}
+
+#[test]
+fn a_build_released_while_it_waits_for_another_thread_keeps_nothing() {
+    let mut f = Fixture::new();
+    let (part, points) = states(&mut f, 3);
+    let (queue, cache) = queued();
+    let _ = cache.shown_ready(&f.view(), part);
+    let copy = f.copy_at(points[1]);
+    let _ = cache.shown_ready(&copy, part);
+    let (send, waiting) = std::sync::mpsc::channel();
+    let releasing = (Arc::clone(&cache), Arc::clone(&queue));
+    *queue.during.lock().unwrap() = Some(Box::new(move || {
+        let (cache, queue) = releasing;
+        send.send(std::thread::spawn(move || queue.run())).unwrap();
+        // Long enough for the held build to wait for the one of this thread.
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        cache.release_copies();
+    }));
+    let _ = cache.shown(&copy, part);
+    waiting.recv().unwrap().join().unwrap();
+    assert!(!cache.shown_landed(&copy, part));
+}
+
+#[test]
+fn a_change_waiting_behind_a_released_build_starts_at_once() {
+    let mut f = Fixture::new();
+    let (part, points) = states(&mut f, 4);
+    let (queue, cache) = queued();
+    let _ = cache.shown_ready(&f.view(), part);
+    let _ = cache.shown_ready(&f.copy_at(points[1]), part);
+    f.cube(part, 30.0, 31);
+    let changed = f.view();
+    let _ = cache.shown_ready(&changed, part);
+    cache.release_copies();
+    assert!(cache.building(part));
+    queue.run();
+    assert!(cache.shown_landed(&changed, part));
+    assert_eq!(
+        queue.prepared.load(Ordering::SeqCst),
+        2,
+        "the released one never ran"
+    );
+}
+
+#[test]
+fn a_visited_point_holding_a_part_deleted_since_stays_until_the_copies_go() {
+    let mut f = Fixture::new();
+    let (document, part) = f.part(0.0);
+    let point = f.project().log_len() - 1;
+    let (queue, cache) = queued();
+    visit(&f, &queue, &cache, part, point);
+    f.delete(document);
+    cache.retain(&f.view());
+    assert!(kept(&f, &cache, part, point));
+    cache.release_copies();
+    assert!(!kept(&f, &cache, part, point));
 }
 
 fn extrude_of_sketch_3() -> ModelingOperation {
@@ -338,6 +705,7 @@ fn extrude_of_sketch_3() -> ModelingOperation {
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     })
 }
 
@@ -358,6 +726,7 @@ fn a_closed_draft_stands_in_without_its_preview() {
             part_number: None,
             expressions: Vec::new(),
             suppressed: false,
+            piece_marks: vec![],
         },
         origin: DraftOrigin::New(None),
         preview: true,
@@ -408,6 +777,8 @@ struct Stuck {
     prepared: AtomicUsize,
     /// The threads builds started for the sources of an assembly.
     started: AtomicUsize,
+    /// Builds the first model of a data on a thread too while set.
+    first_away: AtomicBool,
 }
 
 impl Background for Stuck {
@@ -429,6 +800,10 @@ impl Background for Stuck {
 
     fn started(&self) {
         self.started.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn first_away(&self) -> bool {
+        self.first_away.load(Ordering::SeqCst)
     }
 }
 
@@ -637,6 +1012,39 @@ fn a_stop_drops_the_build_before_a_draft_and_builds_it_again() {
         })
         .expect("the build before the draft builds again");
     assert_eq!(before.bodies.len(), 1);
+}
+
+#[test]
+fn a_stop_builds_a_part_again_that_waits_for_the_walk_of_a_closed_draft() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    for i in 1..20_u32 {
+        f.cube(part, 3.0 * f64::from(i), u128::from(1 + 2 * i));
+    }
+    let plain = f.view();
+    f.open_depth_draft(part, uuid::Uuid::from_u128(40), 2.0);
+    let drafted = f.view();
+    let stuck = Arc::new(Stuck::default());
+    stuck.first_away.store(true, Ordering::SeqCst);
+    let cache = Arc::new(ModelCache::in_background(modules::kinds(), stuck.clone()));
+    let named = |view| {
+        let progress = cache.progress(view, part);
+        progress.is_some_and(|progress| progress.step.is_some())
+    };
+    let _ = cache.shown_ready(&drafted, part);
+    while !named(&drafted) {
+        std::thread::yield_now();
+    }
+    let _ = cache.built_ready(&plain, part);
+    std::thread::sleep(std::time::Duration::from_millis(30));
+
+    cache.drop_shown(part);
+    assert!(cache.building(part));
+    assert!(named(&plain));
+    cache.stop(part);
+    assert!(cache.building(part));
+    assert!(!cache.take_failure(&plain, part));
+    stuck.join();
 }
 
 #[test]
