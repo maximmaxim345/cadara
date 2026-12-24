@@ -546,7 +546,7 @@ fn a_choice_settles_a_number_a_drag_put_back() {
     let main = x.alternatives[0].1.clone();
     merge.proposal.choose(reg, &x, Some(main)).unwrap();
     let project = &mut merge.shop.peer.project;
-    merge.proposal.accept(project).unwrap();
+    merge.proposal.accept(project, reg).unwrap();
     assert_eq!(project.review_items(reg, BranchId::main()).unwrap(), []);
     let view = project.create_view(reg).unwrap();
     let table = view.open_data_by_id::<AssemblyModule>(merge.shop.table);
@@ -559,7 +559,7 @@ fn an_item_a_drag_put_back_stays_after_the_merge_and_a_further_drag() {
     let merge = Workshop::new().tables(&[placed(10.0, 0.0)], &[placed(0.0, 20.0)]);
     let Merge { mut shop, proposal } = merge;
     let project = &mut shop.peer.project;
-    proposal.accept(project).unwrap();
+    proposal.accept(project, &shop.reg).unwrap();
     let left = project.review_items(&shop.reg, BranchId::main()).unwrap();
     assert_eq!(left, proposal.items());
     assemble(&mut shop.peer, &shop.reg, shop.table, [placed(0.0, 25.0)]);

@@ -109,8 +109,8 @@ impl Session {
 
     /// Whether `project` still shows the open branch as this review has it.
     #[must_use]
-    pub fn is_current(&self, project: &Project) -> bool {
-        self.proposal.is_current(project)
+    pub fn is_current(&self, project: &Project, reg: &ModuleRegistry) -> bool {
+        self.proposal.is_current(project, reg)
     }
 
     /// Works the merge out again on the open branch as `project` shows it now, with the source as
@@ -136,8 +136,12 @@ impl Session {
     /// # Errors
     /// Returns [`AcceptMergeError::Moved`] when the open branch changed since, before
     /// [`Session::refresh`], and writes nothing then.
-    pub fn accept(&self, project: &mut Project) -> Result<Merged, AcceptMergeError> {
-        self.proposal.accept(project)
+    pub fn accept(
+        &self,
+        project: &mut Project,
+        reg: &ModuleRegistry,
+    ) -> Result<Merged, AcceptMergeError> {
+        self.proposal.accept(project, reg)
     }
 
     /// Goes on checking the models for what fails or was repaired in the result alone, one model

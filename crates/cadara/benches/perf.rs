@@ -1374,7 +1374,12 @@ fn merge_review(table: &mut Table, name: &str, changes: u32) {
     }
     table.add(format!("{name}: choice"), chosen);
     table.add(format!("{name}: check after a choice"), again);
-    let accepted = time(|| session.accept(&mut project).expect("nothing changed since")).1;
+    let accepted = time(|| {
+        session
+            .accept(&mut project, &reg)
+            .expect("nothing changed since")
+    })
+    .1;
     table.add(format!("{name}: merge"), vec![accepted]);
 }
 

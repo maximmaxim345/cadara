@@ -163,18 +163,20 @@ fn sides(
     keys.iter().map(side).collect()
 }
 
-/// The changes `after` a merge into `into` adds to what `before` applies, and those it takes back.
-fn brought(before: &Project, after: &Project, reg: &ModuleRegistry, into: BranchId) -> Vec<LogKey> {
+/// Whether every branch shows what `entry` changes alike, as the name of a branch.
+fn is_project_wide(entry: &LogEntry, reg: &ModuleRegistry) -> bool {
     let wide = |change: &Change| {
         let module = change.module();
         module.is_some_and(|module| reg.hooks(module).project_wide)
     };
-    let everywhere: BTreeSet<LogKey> = after
-        .log
-        .iter()
-        .filter(|entry| {
-            matches!(&entry.payload, LogPayload::Changes(changes) if changes.iter().all(wide))
-        })
+    matches!(&entry.payload, LogPayload::Changes(changes) if changes.iter().all(wide))
+}
+
+/// The changes `after` a merge into `into` adds to what `before` applies, and those it takes back.
+fn brought(before: &Project, after: &Project, reg: &ModuleRegistry, into: BranchId) -> Vec<LogKey> {
+    let entries = after.log.iter();
+    let everywhere: BTreeSet<LogKey> = entries
+        .filter(|entry| is_project_wide(entry, reg))
         .map(LogEntry::key)
         .collect();
     let (before, after) = (
@@ -433,8 +435,9 @@ impl MergeProposal {
 
     /// Whether `project` still shows the open branch as this proposal has it. Changes on other
     /// branches, the source among them, change nothing here: the source stays as it was taken.
+    /// Neither does project wide data, such as the name of a branch.
     #[must_use]
-    pub fn is_current(&self, project: &Project) -> bool {
+    pub fn is_current(&self, project: &Project, reg: &ModuleRegistry) -> bool {
         let Some(later) = project.log.get(self.read..) else {
             return false;
         };
@@ -456,7 +459,7 @@ impl MergeProposal {
         let moves = |entry: &LogEntry| match &entry.payload {
             LogPayload::NewSession { .. } | LogPayload::UserState(_) => false,
             LogPayload::MergeBranch { into, .. } if *into == self.into => true,
-            _ => into.contains(&entry.session),
+            _ => into.contains(&entry.session) && !is_project_wide(entry, reg),
         };
         !later.iter().any(moves)
     }
@@ -491,11 +494,15 @@ impl MergeProposal {
     /// # Errors
     /// Returns [`AcceptMergeError::Moved`] when the open branch changed since, before
     /// [`MergeProposal::refresh`], and writes nothing then.
-    pub fn accept(&self, project: &mut Project) -> Result<Merged, AcceptMergeError> {
+    pub fn accept(
+        &self,
+        project: &mut Project,
+        reg: &ModuleRegistry,
+    ) -> Result<Merged, AcceptMergeError> {
         if let Some(refusal) = project.write_refusal() {
             return Err(MergeBranchError::Refused(refusal).into());
         }
-        if !self.is_current(project) {
+        if !self.is_current(project, reg) {
             return Err(AcceptMergeError::Moved);
         }
         project.merge_branch_at(self.from, self.into, self.taken.clone())?;

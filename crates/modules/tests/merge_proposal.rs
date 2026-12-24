@@ -160,7 +160,7 @@ fn a_merge_without_a_choice_leaves_one_item_and_one_with_a_choice_none() {
             proposal.choose(&reg, &item, Some(json!(value))).unwrap();
         }
         let before = peer.project.log().len();
-        let merged = proposal.accept(&mut peer.project).unwrap();
+        let merged = proposal.accept(&mut peer.project, &reg).unwrap();
         assert_eq!(merged.settled, usize::from(choice.is_some()));
         assert_eq!(
             peer.project.log().len() - before,
@@ -190,8 +190,8 @@ fn the_source_stays_as_the_review_showed_it() {
     on(&mut peer, tall, |peer| {
         peer.commit(&reg, set("late", "1"));
     });
-    assert!(proposal.is_current(&peer.project));
-    proposal.accept(&mut peer.project).unwrap();
+    assert!(proposal.is_current(&peer.project, &reg));
+    proposal.accept(&mut peer.project, &reg).unwrap();
     assert_eq!(
         shown(&peer.project, &peer, &reg).1,
         named(&["shelf", "top"])
@@ -203,8 +203,23 @@ fn the_source_stays_as_the_review_showed_it() {
         shown(next.result(), &peer, &reg).1,
         named(&["late", "shelf", "top"])
     );
-    next.accept(&mut peer.project).unwrap();
+    next.accept(&mut peer.project, &reg).unwrap();
     assert!(propose(&peer, tall, &reg).brings_nothing(&reg));
+}
+
+#[test]
+fn a_renamed_branch_leaves_the_proposal_as_it_is() {
+    let reg = modules::registry();
+    let (mut peer, tall) = edited(&reg);
+    let proposal = propose(&peer, tall, &reg);
+    peer.project.rename_branch(tall, "High", &reg).unwrap();
+    assert!(proposal.is_current(&peer.project, &reg));
+    proposal.accept(&mut peer.project, &reg).unwrap();
+
+    let proposal = propose(&peer, tall, &reg);
+    peer.project.rename_branch(tall, "Tall", &reg).unwrap();
+    peer.commit(&reg, set("rail", "1"));
+    assert!(!proposal.is_current(&peer.project, &reg));
 }
 
 #[test]
@@ -220,7 +235,7 @@ fn an_edit_of_the_open_branch_waits_for_another_look_at_the_result() {
     });
     let written = peer.project.log().len();
     assert_eq!(
-        proposal.accept(&mut peer.project),
+        proposal.accept(&mut peer.project, &reg),
         Err(AcceptMergeError::Moved)
     );
     assert_eq!(peer.project.log().len(), written);
@@ -237,7 +252,7 @@ fn an_edit_of_the_open_branch_waits_for_another_look_at_the_result() {
     let item = only_item(&proposal);
     assert!(item.alternatives.iter().any(|(_, v)| *v == json!(9.0)));
     assert_eq!(proposal.left().count(), 1);
-    proposal.accept(&mut peer.project).unwrap();
+    proposal.accept(&mut peer.project, &reg).unwrap();
 }
 
 #[test]
@@ -247,7 +262,7 @@ fn an_undo_of_the_merge_keeps_the_choice() {
     let mut proposal = propose(&peer, tall, &reg);
     let item = only_item(&proposal);
     proposal.choose(&reg, &item, Some(json!(12.0))).unwrap();
-    proposal.accept(&mut peer.project).unwrap();
+    proposal.accept(&mut peer.project, &reg).unwrap();
 
     peer.project.undo();
     assert_eq!(shown(&peer.project, &peer, &reg), (12.0, named(&["shelf"])));
@@ -270,7 +285,7 @@ fn a_left_item_stays_until_a_choice_settles_it() {
     let reg = modules::registry();
     let (mut peer, tall) = edited(&reg);
     propose(&peer, tall, &reg)
-        .accept(&mut peer.project)
+        .accept(&mut peer.project, &reg)
         .unwrap();
 
     peer.commit(&reg, depth(76.0));
@@ -416,7 +431,7 @@ fn input(item: &ReviewItem, is: impl Fn(&Value) -> bool) -> Value {
 fn merged(peer: &mut Peer, proposal: &MergeProposal, reg: &ModuleRegistry) -> ExtrudeExtent {
     let left: Vec<ReviewItem> = proposal.left().cloned().collect();
     let chosen = proposal.items().len() - left.len();
-    let merged = proposal.accept(&mut peer.project).unwrap();
+    let merged = proposal.accept(&mut peer.project, reg).unwrap();
     assert_eq!(merged.settled, chosen);
     assert_eq!(peer.items(reg), left);
     peers::extent_of(peer, reg)
@@ -536,7 +551,7 @@ fn a_choice_that_can_not_be_written_tells_why() {
     assert_eq!(proposal.chosen(&item), Some(&json!(8.0)));
 
     propose(&peer, tall, &reg)
-        .accept(&mut peer.project)
+        .accept(&mut peer.project, &reg)
         .unwrap();
     let item = peer.items(&reg).remove(0);
     peer.project.set_access(Access::View);

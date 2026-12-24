@@ -153,7 +153,7 @@ fn an_item_left_open_names_both_branches_and_the_value_now_until_a_choice_settle
     shop.part(depth(720.0));
     shop.on_tall(|shop| shop.part(depth(900.0)));
     let proposal = shop.propose();
-    proposal.accept(&mut shop.peer.project).unwrap();
+    proposal.accept(&mut shop.peer.project, &shop.reg).unwrap();
     shop.part(depth(760.0));
 
     let left = |shop: &Workshop| review_left(&shop.peer.project, &shop.reg).unwrap();
@@ -721,7 +721,7 @@ fn a_drag_that_put_back_another_one_says_whose_it_was() {
     assert_eq!(inputs(&item), [("10 mm", into), ("0 mm", from)]);
 
     let proposal = shop.propose();
-    proposal.accept(&mut shop.peer.project).unwrap();
+    proposal.accept(&mut shop.peer.project, &shop.reg).unwrap();
     let left = review_left(&shop.peer.project, &shop.reg).unwrap();
     assert_eq!(
         only(&left).text,
