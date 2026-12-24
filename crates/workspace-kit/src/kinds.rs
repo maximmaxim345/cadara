@@ -62,6 +62,7 @@ pub struct Kind {
         bool,
         &mut ChangeBuilder,
     ) -> Result<(), RestoreError>,
+    shares_draft: fn(&ProjectView, DataId) -> bool,
     shared_draft: fn(&ProjectView, DataId) -> Option<serde_json::Value>,
     read_draft: fn(&serde_json::Value) -> Option<ReadDraft>,
     show_drafts: ShowDrafts,
@@ -83,6 +84,7 @@ impl Kind {
             copy_user: copy_user::<W>,
             kept_draft: W::kept_draft,
             restore_draft: W::restore_draft,
+            shares_draft: W::shares_draft,
             shared_draft: W::shared_draft,
             read_draft: W::read_draft,
             show_drafts: W::show_drafts,
@@ -288,6 +290,13 @@ impl Kinds {
         self.of(module).map_or(Err(RestoreError::Gone), |kind| {
             (kind.restore_draft)(view, data, draft, held, cb)
         })
+    }
+
+    /// Whether others in a live session may have a draft of `data` to draw.
+    #[must_use]
+    pub fn shares_draft(&self, view: &ProjectView, data: DataId) -> bool {
+        let kind = view.module_of(data).and_then(|module| self.of(module));
+        kind.is_some_and(|kind| (kind.shares_draft)(view, data))
     }
 
     /// The open draft of `data` as others in a live session draw it.

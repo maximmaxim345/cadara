@@ -122,6 +122,11 @@ pub trait Workspace {
         held: bool,
         cb: &mut ChangeBuilder,
     ) -> Result<(), RestoreError>;
+    /// Whether [`Workspace::shared_draft`] may have something, asked often.
+    #[must_use]
+    fn shares_draft(view: &ProjectView, data: DataId) -> bool {
+        Self::has_draft(view, data)
+    }
     /// The data's open draft as others in a live session draw it, `None` without one or while it
     /// shows no preview here either.
     #[must_use]

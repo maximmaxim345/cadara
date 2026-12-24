@@ -11,6 +11,7 @@ use crate::{AssemblyWorkspace, Cx, Shared, ViewCx};
 use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
 use assembly_module::joint::{JointAxis, JointKind};
 use assembly_module::session::{AssemblyDraft, DraftItem, DraftOrigin, SessionChange};
+use assembly_module::shared_data::{OthersDraft, SharedChange};
 use assembly_module::tool::pattern::{PatternField, PatternType};
 use assembly_module::user_data::UserChange;
 use assembly_module::AssemblyModule;
@@ -29,6 +30,37 @@ use workspace::{Embedding, History, Panels, Read, RestoreError, Workspace};
 use workspace_kit::analysis::{AnalysisMessage, Hold, InterferenceMessage, SectionEscape};
 use workspace_kit::history::KEEPS_CHANGES;
 use workspace_kit::ui::recovery::PREVIEW_HELD;
+
+/// What the draft of `item` does to `assembly`, like "Moving Bracket".
+fn what_it_does(
+    view: &ProjectView,
+    assembly: &DataView<AssemblyModule>,
+    (item, is_new): (&DraftItem, bool),
+) -> String {
+    let does = match item {
+        _ if is_new => "Adding",
+        DraftItem::Instance(instance)
+            if assembly
+                .persistent
+                .instance(instance.id)
+                .is_some_and(|before| before.overrides == instance.overrides) =>
+        {
+            "Moving"
+        }
+        _ => "Editing",
+    };
+    let name = match item {
+        DraftItem::Instance(instance) => workspace_kit::documents::instance_name(
+            view,
+            std::slice::from_ref(instance),
+            instance.id,
+        ),
+        DraftItem::Joint(joint) => joint.name.clone(),
+        DraftItem::Pattern(pattern) => pattern.name.clone(),
+        DraftItem::Explosion(explosion) => explosion.name.clone(),
+    };
+    format!("{does} {name}")
+}
 
 /// Why the toolbar greys out while a dialog is open.
 pub const OPEN_DIALOG_TIP: &str = "Press Accept or Cancel in the open dialog first";
@@ -1731,6 +1763,52 @@ impl Workspace for AssemblyWorkspace {
             .ok_or(RestoreError::Gone)?;
         kept.reopen(&data, held, cb);
         Ok(())
+    }
+
+    fn shares_draft(view: &ProjectView, data: DataId) -> bool {
+        view.open_data_by_id::<AssemblyModule>(data)
+            .is_some_and(|data| {
+                data.session_data.draft.is_some() || !data.session_data.drag.is_empty()
+            })
+    }
+
+    fn shared_draft(view: &ProjectView, data: DataId) -> Option<serde_json::Value> {
+        let assembly = view.open_data_by_id::<AssemblyModule>(data)?;
+        serde_json::to_value(OthersDraft::of(assembly.session_data)?).ok()
+    }
+
+    fn read_draft(draft: &serde_json::Value) -> Option<workspace::ReadDraft> {
+        let draft = <OthersDraft as serde::Deserialize>::deserialize(draft).ok()?;
+        Some(Arc::new(draft))
+    }
+
+    fn show_drafts(
+        view: &ProjectView,
+        data: DataId,
+        drafts: &[workspace::OthersDraft],
+        cb: &mut ChangeBuilder,
+    ) -> Vec<(Uuid, String)> {
+        let Some(assembly) = view.open_data_by_id::<AssemblyModule>(data) else {
+            return Vec::new();
+        };
+        let mut shown = std::collections::BTreeMap::new();
+        let mut names = Vec::new();
+        for one in drafts {
+            let Some(draft) = one.draft.downcast_ref::<OthersDraft>() else {
+                continue;
+            };
+            let Some(item) = draft.item().filter(|_| draft.fits(assembly.persistent)) else {
+                continue;
+            };
+            names.push((one.id, what_it_does(view, &assembly, item)));
+            if !one.hidden {
+                shown.insert(one.id, draft.clone());
+            }
+        }
+        if assembly.shared_data.drafts != shown {
+            assembly.apply_shared(SharedChange::ShowDrafts(shown), cb);
+        }
+        names
     }
 
     #[cfg(debug_driver)]
