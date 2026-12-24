@@ -7,8 +7,8 @@ use assembly_module::session::DraftItem;
 use assembly_module::AssemblyModule;
 use cadara_lib::harness::WorkspaceHarness;
 
-/// A length its fields round.
-const SIZE: f64 = 10.123_45;
+/// Units with a length their fields round.
+const ROUNDED: [(&str, f64); 2] = [("mm", 10.123_45), ("in", 10.0)];
 
 fn saved(assembly: &WorkspaceHarness) -> Assembly {
     let view = assembly.view();
@@ -86,67 +86,92 @@ fn field_keeps(assembly: &mut WorkspaceHarness, id: &str, held: impl Fn(&DraftIt
 
 #[test]
 fn the_offset_box_opened_and_left_keeps_the_offset() {
-    for key in ["Escape", "Enter"] {
-        for typed in ["", "7"] {
-            if (key, typed) == ("Enter", "7") {
-                continue;
+    for (unit, size) in ROUNDED {
+        for key in ["Escape", "Enter"] {
+            for typed in ["", "7"] {
+                if (key, typed) == ("Enter", "7") {
+                    continue;
+                }
+                let mut assembly = sliders(size);
+                assembly.msg(&format!("units:{unit}"));
+                assembly.msg("editjoint:0");
+                assembly.ui_msg("offsetbox");
+                assert!(assembly.ui_field("joint-offset-box").is_some());
+                assembly.ui_type(typed);
+                assembly.ui_key(key);
+                assert!(assembly.ui_field("joint-offset-box").is_none());
+                assembly.msg("accept");
+                let offset = saved(&assembly).joints()[0].offset[2];
+                assert!((offset - size).abs() < 1e-9, "{offset} {unit} {key}");
             }
-            let mut assembly = sliders(SIZE);
-            assembly.msg("editjoint:0");
-            assembly.ui_msg("offsetbox");
-            assert!(assembly.ui_field("joint-offset-box").is_some());
-            assembly.ui_type(typed);
-            assembly.ui_key(key);
-            assert!(assembly.ui_field("joint-offset-box").is_none());
-            assembly.msg("accept");
-            let offset = saved(&assembly).joints()[0].offset[2];
-            assert!((offset - SIZE).abs() < 1e-9, "{offset} {key}");
         }
     }
 }
 
 #[test]
 fn a_joint_field_left_keeps_the_offset() {
-    let mut assembly = sliders(SIZE);
-    assembly.msg("editjoint:0");
-    field_keeps(&mut assembly, "assembly-number-Offset", |item| match item {
-        DraftItem::Joint(joint) => joint.offset[2],
-        item => panic!("no joint is open but {item:?}"),
-    });
+    for (unit, size) in ROUNDED {
+        let mut assembly = sliders(size);
+        assembly.msg(&format!("units:{unit}"));
+        assembly.msg("editjoint:0");
+        field_keeps(&mut assembly, "assembly-number-Offset", |item| match item {
+            DraftItem::Joint(joint) => joint.offset[2],
+            item => panic!("no joint is open but {item:?}"),
+        });
+    }
 }
 
 #[test]
 fn a_placement_field_left_keeps_the_position() {
-    let mut assembly = sliders(SIZE);
-    assembly.msg("move:3");
-    assembly.msg(&format!("value:x={SIZE}"));
-    assembly.msg("accept");
-    assembly.msg("move:3");
-    field_keeps(
-        &mut assembly,
-        "assembly-number-Position(0)",
-        |item| match item {
-            DraftItem::Instance(instance) => instance.placement.translation[0],
-            item => panic!("no instance is open but {item:?}"),
-        },
-    );
+    for (unit, size) in ROUNDED {
+        let mut assembly = sliders(size);
+        assembly.msg("move:3");
+        assembly.msg(&format!("value:x={size}"));
+        assembly.msg("accept");
+        assembly.msg(&format!("units:{unit}"));
+        assembly.msg("move:3");
+        field_keeps(
+            &mut assembly,
+            "assembly-number-Position(0)",
+            |item| match item {
+                DraftItem::Instance(instance) => instance.placement.translation[0],
+                item => panic!("no instance is open but {item:?}"),
+            },
+        );
+    }
 }
 
 #[test]
 fn a_motion_link_field_left_keeps_how_far_a_joint_slides() {
-    let mut assembly = sliders(0.0);
-    assembly.msg("motionlink");
-    assembly.msg("selectjoint:0");
-    assembly.msg("selectjoint:1");
-    assembly.msg(&format!("value:Joint_1_slides={SIZE}"));
+    for (unit, size) in ROUNDED {
+        let mut assembly = sliders(0.0);
+        assembly.msg("motionlink");
+        assembly.msg("selectjoint:0");
+        assembly.msg("selectjoint:1");
+        assembly.msg(&format!("value:Joint_1_slides={size}"));
+        assembly.msg("accept");
+        assembly.msg(&format!("units:{unit}"));
+        assembly.msg("editlink:0");
+        field_keeps(
+            &mut assembly,
+            "assembly-number-PerOffset(First)",
+            |item| match item {
+                DraftItem::MotionLink(link) => link.motion.sides[0].as_ref().unwrap().per,
+                item => panic!("no motion link is open but {item:?}"),
+            },
+        );
+    }
+}
+
+#[test]
+fn a_field_left_open_during_a_switch_keeps_its_size() {
+    let mut assembly = sliders(10.0);
+    assembly.msg("units:in");
+    assembly.msg("editjoint:0");
+    assembly.ui_msg("offsetbox");
+    assembly.msg("units:mm");
+    assembly.ui_key("Enter");
     assembly.msg("accept");
-    assembly.msg("editlink:0");
-    field_keeps(
-        &mut assembly,
-        "assembly-number-PerOffset(First)",
-        |item| match item {
-            DraftItem::MotionLink(link) => link.motion.sides[0].as_ref().unwrap().per,
-            item => panic!("no motion link is open but {item:?}"),
-        },
-    );
+    let offset = saved(&assembly).joints()[0].offset[2];
+    assert!((offset - 10.0).abs() < 1e-9, "{offset}");
 }

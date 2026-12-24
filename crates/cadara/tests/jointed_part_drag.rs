@@ -1073,6 +1073,22 @@ fn a_loop_inside_a_flexible_instance_drags_together() {
 }
 
 #[test]
+fn a_position_typed_before_a_switch_of_units_keeps_its_angle() {
+    let mut harness = cabinet(door());
+    harness.msg("partflexible:0");
+    harness.msg("partpositions:0");
+    harness.msg("position:Revolute_1=75");
+    harness.msg("units:rad");
+    harness.msg("accept");
+    assert_eq!(positions(&harness, 0), Some(vec![[Some(75.0), None]]));
+    harness.msg("partpositions:0");
+    harness.msg("position:Revolute_1=1");
+    harness.msg("accept");
+    let turned = Some(1f64.to_degrees());
+    assert_eq!(positions(&harness, 0), Some(vec![[turned, None]]));
+}
+
+#[test]
 fn the_positions_dialog_sets_what_a_drag_does_within_the_limits() {
     let mut harness = door();
     harness.msg("editjoint:0");

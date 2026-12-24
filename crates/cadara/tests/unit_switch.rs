@@ -463,3 +463,21 @@ fn a_placed_part_reads_an_override_in_the_units_of_the_assembly() {
     let height = shell.drawn_height().expect("the assembly draws a part");
     assert!((height - 55.8).abs() < 1e-3, "{height}");
 }
+
+#[test]
+fn a_value_box_open_during_a_switch_keeps_its_size() {
+    let mut part = block(&[], "10");
+    part.msg("units:in");
+    part.msg("edit:1");
+    part.ui_msg("valuebox");
+    assert!(part.ui_field("value-box").is_some(), "the box is open");
+    part.msg("units:mm");
+    part.ui_key("Enter");
+    part.msg("accept");
+    let depth = saved(&part).steps()[1].expressions.clone();
+    assert!(depth.is_empty(), "{depth:?}");
+    let [height] = heights(&part)[..] else {
+        panic!("one block");
+    };
+    assert!((height - 10.0).abs() < 1e-6, "{height}");
+}
