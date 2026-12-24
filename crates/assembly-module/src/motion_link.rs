@@ -139,6 +139,10 @@ pub enum LinkError {
     NoAngle(String),
     #[error("{0} does not slide. Pick another joint.")]
     NoOffset(String),
+    #[error("{0} turns every way, so it can't be linked. Pick another joint.")]
+    Ball(String),
+    #[error("{0} slides only across its axis, which can't be linked. Pick another joint.")]
+    Across(String),
     #[error("Both sides are the same motion. Pick another joint for one of them.")]
     SameMotion,
     #[error("Both values must be above 0.")]
@@ -152,11 +156,13 @@ pub enum LinkError {
 }
 
 impl Joint {
-    /// The numbers the joint leaves free, the angle first.
+    /// The numbers a motion link can move, the angle first: those of a turn about the joint axis
+    /// and a slide along it that the joint leaves free.
     #[must_use]
     pub fn motions(&self) -> Vec<Number> {
         let numbers = [Number::Angle, Number::Offset].into_iter();
-        numbers.filter(|number| self.frees(*number)).collect()
+        let links = |number: &Number| !self.kind.swings() && self.frees(*number);
+        numbers.filter(links).collect()
     }
 }
 
