@@ -227,9 +227,9 @@ impl PartWorkspace {
         self.settle_landed(cx);
         self.sync_field(cx);
         self.sync_preview(&cx.read());
-        Self::sync_shown_axis(&cx.read());
+        Self::sync_shown_axes(&cx.read());
         Self::sync_held_points(&cx.read());
-        Self::sync_hole_guides(&cx.read());
+        self.sync_hole_guides(&cx.read());
         self.sync_held_picks(&cx.read());
         Self::sync_dimension_widths(&cx.read());
         self.sync_ruler_pill(&cx.read());
@@ -251,7 +251,7 @@ impl PartWorkspace {
         self.sync_pattern_highlight(&cx.read());
         self.sync_fillet_highlight(&cx.read());
         Self::sync_picked_image(&cx.read());
-        placement
+        iced::Task::batch([placement, self.show_new_row(&cx.read())])
     }
 
     /// Tells the view whether the active field takes one pick, so a drag in it draws no box.

@@ -1231,13 +1231,13 @@ impl Project {
     /// Whether [`Project::undo_in`] on `scope` would cancel an entry of this session.
     #[must_use]
     pub fn can_undo_in(&self, scope: DataId) -> bool {
-        self.next_in_history(scope, false).is_some()
+        self.next_in_history(Some(scope), false).is_some()
     }
 
     /// Whether [`Project::redo_in`] on `scope` would restore an entry of this session.
     #[must_use]
     pub fn can_redo_in(&self, scope: DataId) -> bool {
-        self.next_in_history(scope, true).is_some()
+        self.next_in_history(Some(scope), true).is_some()
     }
 
     /// Where the history stands, which every later change, undo, redo or merge moves, but no user state.

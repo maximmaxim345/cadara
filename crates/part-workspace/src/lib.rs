@@ -18,6 +18,7 @@ mod draw_size;
 mod draw_tools;
 mod export;
 mod facts;
+mod fillet_sets;
 mod glyph_rows;
 mod glyphs;
 mod history;
@@ -201,6 +202,8 @@ pub struct PartWorkspace {
     number_target: Option<crate::numbers::Number>,
     /// The pointer rests on the Design timeline.
     timeline_hovered: bool,
+    /// What the Design tree last scrolled to.
+    shown_rows: crate::design_panel::ShownRows,
     /// The step whose Design tree row the pointer rests on, with the place of that row in the
     /// timeline when the pointer entered it.
     hovered_row: Option<(Uuid, usize)>,
@@ -301,6 +304,7 @@ impl PartWorkspace {
             size_list: None,
             number_target: None,
             timeline_hovered: false,
+            shown_rows: crate::design_panel::ShownRows::default(),
             hovered_row: None,
             hovered_part: None,
             finish_tip_held: false,

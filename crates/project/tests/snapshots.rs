@@ -90,7 +90,7 @@ impl FieldWrites for RecordModule {
         }]
     }
 
-    fn write_field(_target: &Value, value: &Value) -> Option<u32> {
+    fn write_field(_: &Record, _target: &Value, value: &Value) -> Option<u32> {
         u32::try_from(value.as_u64()?).ok()
     }
 

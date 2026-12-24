@@ -256,10 +256,7 @@ fn a_fillet_on_an_edge_the_combine_made_survives_a_size_change() {
     add(
         &mut pd,
         30,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.2,
-            target: FilletTarget::Edges(vec![reference]),
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.2, FilletTarget::Edges(vec![reference]))),
     );
     set_depth(&mut pd, 4, 3.5);
     let built = pd.build();

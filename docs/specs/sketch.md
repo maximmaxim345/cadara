@@ -173,8 +173,8 @@ In sketch mode the header replaces the Document and Create groups with:
     modify tool arms, when the sketch is fully or over defined (the box
     unticks), and when the sketch closes. It is view state and never saved.
   - Only while it shows does the sketch work out how its free points move
-    (the solver's null space at the solved sketch, and one more solve that
-    tells real groups from points that only stay apart to first order), so
+    (the solver's null space at the solved sketch, and two more solves that
+    tell real groups from points that only stay apart to first order), so
     with it off a change costs what it did before.
 - A closed profile (curves joined end to end without a branch) that
   crosses or touches itself warns in the dialog's status block and on its
@@ -523,7 +523,10 @@ once placed, like the other geometry first constraints.
 
 Existing dimensions: always visible while in sketch mode. Dragging the
 value moves it and stores where it was dropped, as one undo step, and from
-then on it stays there. A press and release in place opens its value.
+then on it stays there. A press and release in place opens its value. While
+a drawing tool is armed, a value (an offset's too) lets presses and hover
+through (`icara::passive_pill`), so a click on it places the shape's next
+point, and it opens again with Select.
 Delete removes a selected one. Over-defining dimensions follow
 rule 16. A typed value, also one typed while the dimension is created or read
 from a parameter, moves the geometry to the nearest shape, unless that fails
@@ -775,7 +778,8 @@ Pickable outside sketch mode with no tool armed: faces (ray pick), edges
   has too many crossing curves to show its regions."
 
 Extrude flow A, selection first:
-1. Select one or more regions and/or planar faces, click `Extrude` (E).
+1. Select one or more regions and/or planar faces, click `Extrude` or press
+   E outside a sketch (`ux-core.md` 5.3.2).
 2. Draft opens with `Profiles: 2 selected` filled, preview visible
    immediately at the default depth, depth arrow handle shown.
 

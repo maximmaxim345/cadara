@@ -53,6 +53,9 @@ pub enum WalkError {
     Profile(#[from] ProfileError),
     #[error(transparent)]
     Fillet(#[from] FilletError),
+    /// A fillet of several sets failing at one of them, by its place among them.
+    #[error("In set {}, {}", .set + 1, lowercased(&.error.to_string()))]
+    FilletSet { set: usize, error: FilletError },
     #[error(transparent)]
     Chamfer(#[from] ChamferError),
     #[error(transparent)]
@@ -95,21 +98,34 @@ impl WalkError {
     #[must_use]
     pub const fn named_edge(&self) -> Option<usize> {
         match self {
-            Self::Fillet(
-                FilletError::TooLarge { edge, .. }
-                | FilletError::Meets { edge, .. }
-                | FilletError::NarrowFace { edge, .. }
-                | FilletError::Corner(Corner { edge, .. }),
-            )
-            | Self::Chamfer(
+            Self::Fillet(error) | Self::FilletSet { error, .. } => error.named_edge(),
+            Self::Chamfer(
                 ChamferError::TooLarge { edge, .. }
                 | ChamferError::Meets { edge, .. }
                 | ChamferError::NarrowFace { edge, .. }
-                | ChamferError::Corner(Corner { edge, .. }),
+                | ChamferError::Corner(Corner { edge, .. })
+                | ChamferError::Touched(Corner { edge, .. }),
             ) => edge.0,
             _ => None,
         }
     }
+
+    /// The place among a fillet's sets of the one the error names.
+    #[must_use]
+    pub const fn fillet_set(&self) -> Option<usize> {
+        match self {
+            Self::FilletSet { set, .. } => Some(*set),
+            _ => None,
+        }
+    }
+}
+
+/// `sentence` to go on after a comma.
+pub(crate) fn lowercased(sentence: &str) -> String {
+    let mut letters = sentence.chars();
+    letters.next().map_or_else(String::new, |first| {
+        first.to_lowercase().chain(letters).collect()
+    })
 }
 
 /// Why a typed input does not evaluate.
@@ -144,6 +160,8 @@ pub enum PlaneError {
 pub enum AxisError {
     #[error("The datum plane of the axis is no longer in the model. Pick another axis.")]
     MissingDatum,
+    #[error("The datum axis is no longer in the model. Pick another axis.")]
+    MissingDatumAxis,
     #[error("The sketch holding the axis line is gone, pick another axis.")]
     MissingSketch,
     #[error("The axis line is no longer in its sketch. Pick another axis.")]
@@ -173,6 +191,8 @@ pub enum PointError {
     MissingCircle,
     #[error("A picked edge is not circular, so it has no center. Pick another point.")]
     NotCircular,
+    #[error("A picked datum point is no longer in the model. Pick another point.")]
+    MissingDatum,
 }
 
 /// Why an extent does not resolve to distances.
@@ -276,6 +296,29 @@ pub enum PathError {
     Gap,
     #[error("The path turns at a corner. Round the corner with an arc, or pick curves that join without one.")]
     Corner,
+    /// The corner lies at an edge of the body.
+    #[error("The path turns at a corner. Round the corner with a Fillet first, or pick edges that join without one.")]
+    EdgeCorner,
+    /// The ends of the edges lie farther from their shared corner than the kernel sweeps across.
+    #[error("The path edges meet too loosely to sweep along, as in some imported files. Pick a single edge, or draw the path in a sketch.")]
+    Loose,
+    /// The pieces of a split edge don't all lie on the path without a gap between them.
+    #[error("An edge of the path was split by an earlier step. Pick the path again.")]
+    EdgeSplit,
+}
+
+fn missing_path_edges(lost: usize, of: usize) -> String {
+    match (lost, of) {
+        (1, 1) => "The path edge is no longer in the model. Pick the path again.".into(),
+        (1, of) => {
+            format!(
+                "1 of the {of} path curves is an edge no longer in the model. Pick the path again."
+            )
+        }
+        (lost, of) => format!(
+            "{lost} of the {of} path curves are edges no longer in the model. Pick the path again."
+        ),
+    }
 }
 
 fn missing_sketch(feature: ProfileFeature) -> String {
@@ -316,6 +359,12 @@ pub enum ProfileError {
     MissingPathSketch,
     #[error("The path curve is no longer in its sketch. Pick the path again.")]
     MissingPath,
+    #[error("{}", missing_path_edges(*.lost, *.of))]
+    MissingPathEdges {
+        lost: usize,
+        /// How many curves the path has.
+        of: usize,
+    },
     #[error(transparent)]
     Path(#[from] PathError),
     #[error("The path curves don't join end to end. Pick curves that form one chain.")]
@@ -332,6 +381,8 @@ pub enum ProfileError {
     TaperVanishes,
     #[error("Twist and taper need a path with two ends. Pick an open path, or set both to 0.")]
     ClosedPath,
+    #[error("The path closes without lying in one plane, so the profile comes back turned and its ends don't meet. Leave out a curve so the path has two ends.")]
+    TurningPath,
     #[error("The sweep has no volume. The profile must sit on the start of the path, across it.")]
     SweepFlat,
     #[error(
@@ -432,18 +483,35 @@ pub struct Corner {
     pub edge: PickedEdge,
     /// The corner lies on the edges running smoothly on from the picked edge, which the feature follows.
     pub on_chain: bool,
+    /// The radius the edges meeting it there build with in a set of their own, since a radius that changes covers one chain only.
+    pub radius: Option<Length>,
 }
 
 impl Corner {
-    fn describe(&self, feature: &str) -> String {
-        let place = if self.on_chain {
+    fn place(&self) -> String {
+        if self.on_chain {
             format!("the chain of edges running smoothly on from {}", self.edge)
         } else {
             self.edge.to_string()
-        };
+        }
+    }
+
+    fn describe_touched(&self, feature: &str, size: &str) -> String {
         format!(
-            "The {feature} can't end at the corner where {place} meets other edges. Pick the edges that meet it there too."
+            "Another edge of the same face only just touches {}, so the {feature} can't be built there. Change an earlier step to leave a gap or an overlap larger than the {size}.",
+            self.place()
         )
+    }
+
+    fn describe(&self, feature: &str) -> String {
+        let place = self.place();
+        let advice = self.radius.map_or_else(
+            || "Pick the edges that meet it there too.".into(),
+            |radius| {
+                format!("Use Add another radius to round the edges that meet it there too. A radius of {radius} builds.")
+            },
+        );
+        format!("The {feature} can't end at the corner where {place} meets other edges. {advice}")
     }
 }
 
@@ -465,6 +533,9 @@ pub enum FilletError {
     NarrowFace { edge: PickedEdge, width: Length },
     #[error("{}", .0.describe("fillet"))]
     Corner(Corner),
+    /// Another edge of a face beside the edge touches it in a point.
+    #[error("{}", .0.describe_touched("fillet", "radius"))]
+    Touched(Corner),
     #[error(
         "The fillets on {edge} and {other} meet across the face between them. Try a radius of {builds} or less."
     )]
@@ -473,12 +544,51 @@ pub enum FilletError {
         other: PickedEdge,
         builds: Length,
     },
+    /// The fillet of one set meeting the one of another.
+    #[error(
+        "The fillets on {edge} and {other} of set {} meet across the face between them. Try a radius of {builds} or less in this set, or a smaller one in set {}.",
+        .set + 1,
+        .set + 1
+    )]
+    MeetsSet {
+        edge: PickedEdge,
+        other: PickedEdge,
+        /// The place among the sets of the one holding `other`.
+        set: usize,
+        builds: Length,
+    },
     #[error("The fillet could not be built with this radius. Try a radius of {builds} or less.")]
     Smaller { builds: Length },
+    /// A changing radius on edges that form no single chain.
+    #[error("A radius changes along one edge and the edges that continue it smoothly. Give the other edges a radius of their own.")]
+    SeveralChains,
+    /// A changing radius on a chain without ends.
+    #[error("This edge runs all the way around, so it has no start and end for the radius to change between. Use one radius.")]
+    ClosedChain,
+    /// Nothing tells anymore which end of a chain has the start radius.
+    #[error(
+        "It is no longer clear which end of the edge has the start radius. Pick the edge again."
+    )]
+    UnclearStart,
     #[error("The fillet could not be built on these edges. Try a smaller radius, or fewer edges at once.")]
     Kernel,
     #[error("The fillet could not be built on this edge. Try a smaller radius.")]
     KernelOnEdge,
+}
+
+impl FilletError {
+    /// The place among the picked edges of its set of the edge the error names.
+    const fn named_edge(&self) -> Option<usize> {
+        match self {
+            Self::TooLarge { edge, .. }
+            | Self::Meets { edge, .. }
+            | Self::MeetsSet { edge, .. }
+            | Self::NarrowFace { edge, .. }
+            | Self::Corner(Corner { edge, .. })
+            | Self::Touched(Corner { edge, .. }) => edge.0,
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
@@ -499,6 +609,9 @@ pub enum ChamferError {
     NarrowFace { edge: PickedEdge, width: Length },
     #[error("{}", .0.describe("chamfer"))]
     Corner(Corner),
+    /// Another edge of a face beside the edge touches it in a point.
+    #[error("{}", .0.describe_touched("chamfer", "distance"))]
+    Touched(Corner),
     #[error(
         "The chamfers on {edge} and {other} meet across the face between them. Try a distance of {builds} or less."
     )]
@@ -595,9 +708,17 @@ pub enum HoleError {
     RemovesBody,
     #[error("The countersink must be shallower than the hole. Make the hole deeper or enter a smaller countersink diameter.")]
     SinkTooDeep,
+    #[error("The round edge the hole follows is gone, so the hole stays where it was placed.")]
+    MissingRound,
+    #[error(
+        "The edge the hole follows is no longer round, so the hole stays where it was placed."
+    )]
+    NotRound,
+    #[error("The hole whose edge this one follows now drills at sketch points, so this hole stays where it was placed.")]
+    RoundAtPoints,
 }
 
-/// Why a datum plane other than an offset one does not build.
+/// Why a datum other than an offset plane does not build.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum DatumError {
     #[error(transparent)]
@@ -624,6 +745,18 @@ pub enum DatumError {
     NotCylinder,
     #[error("The cylinder runs straight through the plane it is measured from. Pick a plane along the cylinder.")]
     BaseAcrossCylinder,
+    #[error("The two planes are parallel, so they share no line. Pick a plane that crosses the first one.")]
+    PlanesParallel,
+    #[error(transparent)]
+    SecondLine(AxisError),
+    #[error("The two lines are parallel, so they never cross. Pick another line.")]
+    LinesParallel,
+    #[error(
+        "The two lines pass each other without crossing. Pick a line that crosses the first one."
+    )]
+    LinesApart,
+    #[error("The line runs along the plane, so it crosses it at no point. Pick a line that runs through the plane.")]
+    LineAlongPlane,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]

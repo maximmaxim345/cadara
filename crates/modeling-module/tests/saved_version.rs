@@ -138,8 +138,5 @@ fn a_build_before_projected_pattern_sources_refuses_the_file() {
     let mut reg = ModuleRegistry::new();
     reg.register::<Version2>();
     let error = Project::from_bytes(&bytes, &reg).expect_err("the file is newer than the build");
-    assert_eq!(
-        error.to_string(),
-        "This project was saved by a newer CADara. Update CADara to open it."
-    );
+    assert_eq!(error.to_string(), project::format::NEWER_CADARA);
 }

@@ -410,13 +410,13 @@ pub struct Inbox {
     pub body_from_history: bool,
     /// The plane a plane field holds, drawn while it picks another, set by the application.
     pub held_plane: Option<PlaneCandidate>,
-    /// The axis of the open step dialog, set by the application.
-    pub shown_axis: Option<ShownAxis>,
+    /// The axes of the open step dialog, set by the application.
+    pub shown_axes: Vec<ShownAxis>,
     /// The reference edges of the open Hole, drawn picked, set by the application.
     pub held_edges: Vec<TopoName>,
     /// The picked points of the open Datum, marked in the view, set by the application.
     pub held_points: Vec<glam::Vec3>,
-    /// The picked edges of the open Fillet or Chamfer while its field is idle, drawn picked, set by the application.
+    /// The picked edges of the open Fillet, Chamfer or Sweep while its field is idle, drawn picked, set by the application.
     pub held_picks: Vec<SelectedPick>,
     /// The bodies the idle Target or Tools field of an open Combine holds while the other one
     /// picks, drawn picked, set by the application.
@@ -951,6 +951,7 @@ impl ModelingViewportState {
             self.inbox.pick_mode,
             PickMode::Regions
                 | PickMode::Curves
+                | PickMode::CurvesAndEdges
                 | PickMode::Points
                 | PickMode::ExactPoints
                 | PickMode::Axis
@@ -1436,6 +1437,8 @@ pub enum PickMode {
     Profiles,
     /// Curves of visible sketches.
     Curves,
+    /// Curves of visible sketches and edges.
+    CurvesAndEdges,
     /// Points of visible sketches, or points on planar faces.
     Points,
     /// Points of visible sketches, corners and the centers of circular edges.
@@ -1641,6 +1644,8 @@ pub enum PointPick {
     Face {
         face: Box<SelectedPick>,
         at: [f64; 3],
+        /// The round edge whose center `at` is.
+        round: Option<Box<SelectedPick>>,
     },
     /// A corner or the center of a circular edge.
     Model {

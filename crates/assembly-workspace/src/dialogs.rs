@@ -7,6 +7,7 @@ use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
 
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceChange};
+use assembly_module::build::SourceError;
 use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, JointLimits};
 use assembly_module::session::{DraftItem, DraftOrigin};
 use assembly_module::swing::{Swing, MOST_TILT};
@@ -528,7 +529,29 @@ impl AssemblyWorkspace {
                 }
             }
         }
+        let held = self.held_numbers(&cx.read());
         self.edit_draft(cx, Some(batch), edits);
+        let still = self.held_numbers(&cx.read());
+        // Turning a part about its middle moves its position, whose typed text a blur would type again.
+        self.numbers
+            .retain(|n, _| *n == number || !held.contains(n) || still.contains(n));
+    }
+
+    /// The numbers whose typed text the draft holds.
+    fn held_numbers(&self, cx: &ViewCx<'_>) -> Vec<Number> {
+        let Some(item) = Self::draft(cx).map(|d| &d.draft.item) else {
+            return Vec::new();
+        };
+        let parameters = Self::assembly(cx).parameters();
+        self.numbers
+            .iter()
+            .filter(|(number, text)| {
+                value(item, **number, text, parameters).is_ok_and(|typed| {
+                    holds(item, **number, typed, typed_expression(text).as_ref())
+                })
+            })
+            .map(|(number, _)| *number)
+            .collect()
     }
 
     /// Notes typing into `number`, keeping the text of what the draft holds when typing into it starts.
@@ -922,15 +945,20 @@ impl AssemblyWorkspace {
                 DraftItem::Instance(instance) => self.override_failure(cx, instance),
                 DraftItem::Joint(_) => None,
             };
-            let overridden_empty = failure.is_some();
             lines.extend(failure.map(icara::StatusLine::error));
-            for error in status.instance_errors.into_iter().filter(|e| {
-                !(overridden_empty && **e == assembly_module::build::SourceError::Empty)
-            }) {
-                lines.push(icara::StatusLine::error(error.to_string()));
-            }
-            for error in self.drafted_joint_errors(cx) {
-                lines.push(icara::StatusLine::error(error.to_string()));
+            let empty = status.instance_errors.into_iter();
+            lines.extend(
+                empty
+                    .filter(|e| **e == SourceError::Empty)
+                    .map(|e| icara::StatusLine::error(e.to_string())),
+            );
+            lines.extend(self.failure_statuses(cx, draft.draft.item.id()));
+            for error in &self.drafted_joint_errors(cx) {
+                let text = Self::draft_joint(cx).map_or_else(
+                    || error.to_string(),
+                    |j| self.joint_error_text(cx, j, error),
+                );
+                lines.push(icara::StatusLine::error(text));
             }
             for error in status.input_errors {
                 lines.push(icara::StatusLine::error(error.to_string()));

@@ -542,6 +542,11 @@ fn coil_project_builds_as_recorded() {
 }
 
 #[test]
+fn datum_axis_project_builds_as_recorded() {
+    check("datum-axes");
+}
+
+#[test]
 fn datum_plane_project_builds_as_recorded() {
     check("datum-planes");
 }

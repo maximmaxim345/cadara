@@ -473,6 +473,64 @@ Sweep and Coil build their own caps and share nothing.
   edges where the two bodies meet can be rounded on either.
 - Tests: `tests/new_body_identity.rs`.
 
+## 16. A body whose name is gone
+
+A step, a part name, the eye of a part and an instance of one body store a
+`BodyId`: the step that made the body, its seed (the smallest name among its
+faces then) and an index among bodies with one seed. An extrude, a partial
+revolve, an open sweep and a loft have caps, which sort first and carry the
+stored region key (section 6), so drawing a curve of the profile again keeps
+the id. A full revolve and a sweep around a closed path have no caps: a side
+face names them, and drawing its curve again loses the id. Picking the
+region again renames the caps and loses the id of the others.
+
+When no body the step made has the seed face any more, `Origins::redrawn`
+looks for the body made from the same region:
+
+- A cap seed holds the outline its region had. The body with the cap of a
+  region the step picks now fits when the two outlines share more than half
+  the curves of each and no region left unpicked is that alike or shares as
+  many curves with the old outline.
+- A side seed holds one curve. The region the step stores with that curve in
+  its picked outline fits when the curve is gone from it and the outline
+  picked and the one drawn now share more than half the curves of each.
+- A copy (`PatternInstance`) of such a body is found by its source's face
+  the same way.
+
+Outlines count the pieces crossing curves cut their curves into, like region
+keys do.
+
+It resolves only when exactly one body fits and no step since split it.
+After a split the piece whose faces were named first keeps the body's id,
+and a curve drawn again comes last in its sketch, so the id may be on
+another piece than the one picked. A step above the split still finds the
+whole body. So these stay an error with Pick again: a body a cut split, half
+of the outline or more drawn again, a body whose region is gone while an
+equal one stays, the region beside the one that was picked, and a full
+revolve or closed sweep whose region was picked again after the curve that
+named it was drawn again, since the project no longer holds which curves lay
+around it. A body made from adjoining regions picked together mostly stays
+an error too: only the outline of the first of them is compared with the
+outline around all of them, and the two rarely share more than half of their
+curves.
+
+A Pattern, Mirror, Move or Combine that finds its body this way warns "A
+picked body was repaired from its profile, check it.", once per field, with
+Pick again. Looks right stores the id the body has now. A part keeps its
+name, number and eye, and an instance of one body keeps placing it, without
+a warning, as after a reorder. A click in a field of bodies stores the
+current ids of the ones that field holds, and leaves the other field of a
+Combine to its own warning. A Pattern holding a body under its old and its
+new id copies it once. A project saved with both had two copies in the same
+place and now has one, so a later step that picked the second copy fails and
+asks for its body again.
+
+- Saved format: none, so picks saved before this are found too.
+- User sees: a step that copies, moves or combines a body, and the body's
+  name and eye, survive drawing a line of its profile again.
+- Tests: `tests/redrawn_bodies.rs`, `tests/instances.rs` in
+  `assembly-module` and `tests/redrawn_body_picks.rs` in `cadara`.
+
 ## Tests
 
 Sections 1 to 5, in `tests/pickable_names.rs` with one shared

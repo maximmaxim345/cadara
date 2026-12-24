@@ -5,9 +5,12 @@ use super::{
 use crate::built_model::HandleAnchor;
 use crate::number::Number;
 use crate::operation::extrude::ExtrudeExtent;
-use crate::operation::hole::{held_center, Drill, EdgeLine, Hole, HoleKind, HoleTip};
+use crate::operation::hole::{
+    held_center, Drill, EdgeLine, Hole, HoleChange, HoleKind, HoleTip, SketchPoints,
+};
 use crate::operation::sketch::{Point2D, ResolvedFrame, SketchPlane};
-use crate::persistent_data::StepWarning;
+use crate::operation::{ModelingChange, ModelingOperation};
+use crate::persistent_data::{ModelingTransaction, Step, StepWarning};
 use crate::step_error::HoleError;
 use crate::topo::name::{hole_section, NameTag, SubshapeKind, TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
@@ -30,6 +33,7 @@ impl WalkState<'_> {
             centers,
             feet,
             lost,
+            strayed,
         } = match self.hole_centers(hole) {
             Ok(placed) => placed,
             Err(e) => {
@@ -37,19 +41,7 @@ impl WalkState<'_> {
                 return;
             }
         };
-        if lost > 0 {
-            let message = if lost == 1 {
-                "1 hole lost its sketch point.".to_string()
-            } else {
-                format!("{lost} holes lost their sketch points.")
-            };
-            self.warnings.push(StepWarning {
-                step,
-                message,
-                accept: None,
-                pick_again: Some(HoleError::MissingPoint.into()),
-            });
-        }
+        self.warn_of_lost_centers(step, hole, lost, strayed);
         let direction = self.drill_direction(hole, drill, &frame);
         let bores = match self.bores(step, hole, &frame, &centers, direction) {
             Ok(bores) => bores,
@@ -120,6 +112,67 @@ impl WalkState<'_> {
         });
     }
 
+    /// Warns that `step` lost `lost` of its sketch points or, with `strayed`, the round edge `hole` follows,
+    /// naming a suppressed step that edge lies on.
+    fn warn_of_lost_centers(
+        &mut self,
+        step: Uuid,
+        hole: &Hole,
+        lost: usize,
+        strayed: Option<HoleError>,
+    ) {
+        if lost > 0 {
+            let message = if lost == 1 {
+                "1 hole lost its sketch point.".to_string()
+            } else {
+                format!("{lost} holes lost their sketch points.")
+            };
+            self.warnings.push(StepWarning {
+                step,
+                message,
+                accept: None,
+                pick_again: Some(HoleError::MissingPoint.into()),
+            });
+        }
+        let Some(error) = strayed else {
+            return;
+        };
+        let suppressed = hole
+            .followed()
+            .and_then(|round| self.suppressed_under(&round.name))
+            .filter(|_| error != HoleError::NotRound);
+        let (message, accept) = suppressed.map_or_else(
+            || {
+                let let_go = ModelingTransaction::Edit {
+                    step_id: step,
+                    change: ModelingChange::Hole(HoleChange::SetConcentric(None)),
+                };
+                (error.to_string(), Some(let_go))
+            },
+            |name| {
+                let message = format!(
+                    "The round edge the hole follows is on {name}, which is suppressed, so the hole stays where it was placed."
+                );
+                (message, None)
+            },
+        );
+        self.warnings.push(StepWarning {
+            step,
+            message,
+            accept,
+            pick_again: Some(error.into()),
+        });
+    }
+
+    /// The name of a suppressed step that `name` or one of its parents comes from.
+    fn suppressed_under(&self, name: &TopoName) -> Option<&String> {
+        self.suppressed.get(&name.step).or_else(|| {
+            name.parents
+                .iter()
+                .find_map(|parent| self.suppressed_under(parent))
+        })
+    }
+
     /// Whether `hole` drilled with `drill` at `centers` would reach a body.
     fn drills_material(
         &self,
@@ -170,17 +223,7 @@ impl WalkState<'_> {
             },
             None => &hole.plane,
         };
-        let SketchPlane::Face { reference, .. } = plane.base() else {
-            return false;
-        };
-        self.names
-            .resolve_single(reference)
-            .and_then(Shape::as_face)
-            .and_then(|face| face.normal_at(&kernel_point(&frame.origin)))
-            .is_some_and(|normal| {
-                let (x, y, z) = normal.get_components();
-                Vector3::new(x, y, z).dot(&frame.normal) < 0.0
-            })
+        plane_turned(&self.names, plane, frame)
     }
 
     /// The plane and the centers of `hole` in it that are left, with the foot on each reference edge of its first center.
@@ -210,10 +253,15 @@ impl WalkState<'_> {
                 lost: points.points.len() - centers.len(),
                 centers,
                 feet: Vec::new(),
+                strayed: None,
             });
         }
         let frame = self.resolve_sketch_plane(&hole.plane)?;
         let mut centers = hole.centers.clone();
+        let followed = followed_center(&self.names, hole, &frame, self.steps);
+        if let (Ok(Some(center)), Some(first)) = (&followed, centers.first_mut()) {
+            *first = *center;
+        }
         let feet = if let Some(first) = centers.first_mut() {
             let lines = hole
                 .references
@@ -230,6 +278,7 @@ impl WalkState<'_> {
             centers,
             feet,
             lost: 0,
+            strayed: followed.err(),
         })
     }
 
@@ -471,12 +520,14 @@ fn shares_area(face: &Shape, solid: &Shape) -> bool {
         .is_some_and(|area| area > 1e-9)
 }
 
-/// Where a hole drills: its plane, its centers, the feet of its reference edges and how many sketch points are gone.
+/// Where a hole drills: its plane, its centers, the feet of its reference edges, how many sketch
+/// points are gone and why it lost the round edge it follows.
 struct Placed {
     frame: ResolvedFrame,
     centers: Vec<Point2D>,
     feet: Vec<Point2D>,
     lost: usize,
+    strayed: Option<HoleError>,
 }
 
 /// The bore of one hole, without its tip.
@@ -705,4 +756,78 @@ pub fn edge_line(
         .try_normalize(1e-9)
         .ok_or(HoleError::EdgeIntoFace)?;
     Ok(EdgeLine { on, along })
+}
+
+/// Whether the face `plane` lies on faces against `frame`.
+pub fn plane_turned(names: &NameRegistry, plane: &SketchPlane, frame: &ResolvedFrame) -> bool {
+    let SketchPlane::Face { reference, .. } = plane.base() else {
+        return false;
+    };
+    outward(names, reference, &frame.origin).is_some_and(|normal| normal.dot(&frame.normal) < 0.0)
+}
+
+/// The direction out of the material at `at` on `face`.
+pub fn outward(names: &NameRegistry, face: &TopoRef, at: &Point3<f64>) -> Option<Vector3<f64>> {
+    let face = names.resolve_single(face)?.as_face()?;
+    let (x, y, z) = face.normal_at(&kernel_point(at))?.get_components();
+    Some(Vector3::new(x, y, z))
+}
+
+/// The sketch points of the hole among `steps` that `name` or one of its parents is a wall or floor of.
+pub fn drilled_points<'s>(name: &TopoName, steps: &'s [Step]) -> Option<&'s SketchPoints> {
+    if matches!(
+        name.tag,
+        NameTag::HoleWall { .. } | NameTag::HoleFloor { .. }
+    ) {
+        let step = steps.iter().find(|step| step.id == name.step)?;
+        return match &step.operation {
+            ModelingOperation::Hole(hole) => hole.points.as_ref(),
+            _ => None,
+        };
+    }
+    name.parents
+        .iter()
+        .find_map(|parent| drilled_points(parent, steps))
+}
+
+/// Where the round edge `hole` follows puts its center in the plane of `frame`, `None` when it follows none.
+///
+/// # Errors
+///
+/// The edge is gone, not round, or on a hole of `steps` at sketch points.
+pub fn followed_center(
+    names: &NameRegistry,
+    hole: &Hole,
+    frame: &ResolvedFrame,
+    steps: &[Step],
+) -> Result<Option<Point2D>, HoleError> {
+    hole.followed_among(steps)?
+        .map(|round| round_center(names, round, frame))
+        .transpose()
+}
+
+/// Where the axis of the round `edge` meets the plane of `frame`.
+///
+/// # Errors
+///
+/// It is gone, not round or its axis runs along the plane.
+fn round_center(
+    names: &NameRegistry,
+    edge: &TopoRef,
+    frame: &ResolvedFrame,
+) -> Result<Point2D, HoleError> {
+    let axis = names
+        .resolve_single(edge)
+        .ok_or(HoleError::MissingRound)?
+        .as_edge()
+        .and_then(|edge| edge.circle_axis())
+        .ok_or(HoleError::NotRound)?;
+    let (x, y, z) = axis.direction().get_components();
+    let (on, along) = (point3(&axis.location()), Vector3::new(x, y, z));
+    let toward = along.dot(&frame.normal);
+    if toward.abs() < 1e-9 {
+        return Err(HoleError::NotRound);
+    }
+    let reach = (frame.origin - on).dot(&frame.normal) / toward;
+    Ok(frame.project(on + along * reach))
 }

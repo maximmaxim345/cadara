@@ -70,6 +70,13 @@ impl AssemblyWorkspace {
         part.filter(|id| instances.iter().any(|i| i.id == *id))
     }
 
+    /// The one instance selected as a whole, which the Delete key deletes, not that of a selected face.
+    pub(crate) fn deletable_instance(cx: &ViewCx<'_>) -> Option<Uuid> {
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
+        Self::selected_instance(cx)
+            .filter(|_| Self::draft(cx).is_none() && state.view.selected_parts.len() == 1)
+    }
+
     /// The joint whose row a press selected, until a press outside the rows other than
     /// one that closes the drawer, a view selection or its deletion.
     pub(crate) fn selected_joint(&self, cx: &ViewCx<'_>) -> Option<Uuid> {
@@ -93,21 +100,17 @@ impl AssemblyWorkspace {
     }
 
     /// Why the instance, its overrides or a joint on it failed to build, one line each. A part with nothing modeled yet has not failed.
-    fn instance_error(&self, cx: &ViewCx<'_>, instance: &Instance) -> Option<String> {
+    pub(crate) fn instance_error(&self, cx: &ViewCx<'_>, instance: &Instance) -> Option<String> {
         let id = instance.id;
         let built = self.built(cx)?;
         let overridden = self.override_failure(cx, instance);
         let joints = Self::assembly(cx).joints();
-        let own = built
-            .instance_errors
-            .iter()
-            .filter(|(i, e)| *i == id && !matches!(e, SourceError::Empty))
-            .map(|(_, e)| e.to_string());
         let of_joints = built.joint_errors.iter().filter_map(|(j, e)| {
             let joint = joints
                 .iter()
                 .find(|joint| joint.id == *j && joint.uses(id))?;
-            Some(format!("{} failed: {e}", joint.name))
+            let why = self.joint_error_text(cx, joint, e);
+            Some(format!("{} failed: {why}", joint.name))
         });
         let typed = built
             .input_errors
@@ -116,7 +119,7 @@ impl AssemblyWorkspace {
             .map(|(_, e)| e.to_string());
         let lines: Vec<String> = overridden
             .into_iter()
-            .chain(own)
+            .chain(self.failure_lines(cx, id))
             .chain(typed)
             .chain(of_joints)
             .collect();
@@ -129,7 +132,11 @@ impl AssemblyWorkspace {
             .joint_errors
             .iter()
             .find(|(j, _)| *j == id)
-            .map(|(_, e)| e.to_string())
+            .and_then(|(_, e)| {
+                let joints = Self::joints(cx);
+                let joint = joints.iter().find(|joint| joint.id == id)?;
+                Some(self.joint_error_text(cx, joint, e))
+            })
             .or_else(|| {
                 built
                     .input_errors
@@ -448,7 +455,7 @@ impl AssemblyWorkspace {
                         when(RowMessage::OwnDocument(id)),
                     ));
                 }
-                items.push(menu_item("Delete", when(RowMessage::Delete(id))));
+                items.push(menu_item("Delete", when(RowMessage::Delete(id))).shortcut("Del"));
                 items
             }
             RowTarget::Joint(id) => {
@@ -473,7 +480,7 @@ impl AssemblyWorkspace {
                     });
                 }
                 items.push(menu_item("Rename", when(RowMessage::StartRename(target))));
-                items.push(menu_item("Delete", when(RowMessage::DeleteJoint(id))));
+                items.push(menu_item("Delete", when(RowMessage::DeleteJoint(id))).shortcut("Del"));
                 items
             }
             RowTarget::Part(data) => vec![
@@ -736,6 +743,10 @@ impl AssemblyWorkspace {
         if let Some((_, error)) = built.instance_errors.iter().find(|(i, _)| *i == id) {
             return Some(match error {
                 SourceError::Empty => "The part has no design yet".into(),
+                SourceError::Fails => "The part doesn't build, open it to fix it".into(),
+                SourceError::NothingWithValues => {
+                    "The part builds nothing with its parameter values".into()
+                }
                 error => error.to_string(),
             });
         }

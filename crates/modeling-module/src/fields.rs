@@ -61,7 +61,11 @@ impl FieldWrites for ModelingModule {
         }
     }
 
-    fn write_field(target: &Value, value: &Value) -> Option<ModelingTransaction> {
+    fn write_field(
+        _: &PersistentData,
+        target: &Value,
+        value: &Value,
+    ) -> Option<ModelingTransaction> {
         Some(ModelingTransaction::SetBodyMaterial(SetBodyMaterial {
             id: parse_target(target)?,
             material: serde_json::from_value(value.clone()).ok()?,

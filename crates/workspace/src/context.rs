@@ -22,6 +22,8 @@ pub enum Request {
     Notice(String),
     /// Opens the dialog's sheet to its short height when it shows only its title row.
     ShowDialogInputs,
+    /// Brings the dialog's bottom sheet back to its short height, so the view shows what to pick.
+    ShortenDialog,
     /// Closes the popover of a dialog shown as a chip, so the view takes a pick.
     HideDialogPopover,
     /// Closes the drawer on Compact and Phone, so the view shows.

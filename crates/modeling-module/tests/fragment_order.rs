@@ -216,10 +216,7 @@ fn grooved_box(x: f64) -> (PersistentData, TopoRef) {
     add(
         &mut pd,
         FILLET,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.5,
-            target: FilletTarget::Edges(vec![pick.clone()]),
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.5, FilletTarget::Edges(vec![pick.clone()]))),
     );
     (pd, pick)
 }

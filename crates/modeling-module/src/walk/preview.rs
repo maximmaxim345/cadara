@@ -1,3 +1,4 @@
+use super::edge_sets::{EdgeSet, RadiusEnd};
 use super::{body_is_empty, PreviewModel, WalkState};
 use crate::built_model::HandleAnchor;
 use crate::number::Number;
@@ -170,10 +171,21 @@ impl WalkState<'_> {
         }
     }
 
-    /// Records the previewed fillet or chamfer's handle, which moves from the
-    /// middle of the edge under its largest face onto that face in proportion to `size`.
-    pub(super) fn preview_edge_feature(&mut self, step: Uuid, faces: &[(Face, Edge)], size: f64) {
+    /// Records the handle of the size of `set` of the previewed fillet or chamfer, which moves from the
+    /// middle of the edge under the largest of `faces` onto that face in proportion to the size,
+    /// or the handles at both ends of a radius that changes.
+    pub(super) fn preview_edge_feature(
+        &mut self,
+        step: Uuid,
+        set: &EdgeSet,
+        faces: &[(Face, Edge)],
+    ) {
+        let (number, size) = (set.number, set.feature.size());
         if self.preview_step != Some(step) || size <= 0.0 {
+            return;
+        }
+        if let Some(ends) = &set.ends {
+            self.preview_radius_ends(faces, ends);
             return;
         }
         let Some((face, edge)) = largest(faces) else {
@@ -186,8 +198,35 @@ impl WalkState<'_> {
         else {
             return;
         };
-        if let Some(at) = nearest_on(face, corner) {
-            self.preview.handle = Some(arrow_to(corner, at, size));
+        let Some(at) = nearest_on(face, corner) else {
+            return;
+        };
+        self.place_handle(number, arrow_to(corner, at, size));
+    }
+
+    fn place_handle(&mut self, number: Number, anchor: HandleAnchor) {
+        if number == Number::Radius || number == Number::Distance {
+            self.preview.handle = Some(anchor);
+        } else {
+            self.preview.number_handles.push((number, anchor));
+        }
+    }
+
+    /// Records the handles of a changing radius, each at its end of the chain, moving from the
+    /// corner there onto the nearest of `faces` in proportion to its radius.
+    fn preview_radius_ends(&mut self, faces: &[(Face, Edge)], ends: &[RadiusEnd; 2]) {
+        for end in ends.iter().filter(|end| end.radius > 0.0) {
+            let Some(corner) = end.vertex.as_vertex().map(|v| coordinates(&v.point())) else {
+                continue;
+            };
+            let far = |at: &[f64; 3]| (0..3).map(|i| (at[i] - corner[i]).powi(2)).sum::<f64>();
+            let nearest = faces
+                .iter()
+                .filter_map(|(face, _)| nearest_on(face, corner))
+                .min_by(|a, b| far(a).total_cmp(&far(b)));
+            if let Some(at) = nearest {
+                self.place_handle(end.number, arrow_to(corner, at, end.radius));
+            }
         }
     }
 

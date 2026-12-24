@@ -40,6 +40,7 @@ mod note_line;
 pub mod one_line;
 pub mod overflow;
 pub mod panel;
+pub mod paragraph_field;
 pub mod pointer;
 mod press_tip;
 pub mod scroll_lock;
@@ -57,6 +58,7 @@ pub mod swipe;
 pub mod system_keyboard;
 pub mod tab;
 pub mod tab_to;
+mod tag_pill;
 pub mod tap_area;
 pub mod theme;
 pub mod tile_grid;
@@ -71,18 +73,20 @@ pub mod value_box;
 
 pub use button::{
     alert_pill_button, button, colored_segment_button, glyph_button, glyph_reach, icon_button,
-    icon_pill_button, joined_pill, joined_value, labeled_button, link_button, menu_button,
-    pill_button, quiet_pill_button, segment_button, Button, GlyphButton, ICON_PILL_WIDTH,
+    icon_link_button, icon_pill_button, joined_pill, joined_value, labeled_button, link_button,
+    menu_button, passive_pill, pill_button, quiet_pill_button, segment_button, Button, GlyphButton,
+    ICON_PILL_WIDTH,
 };
 pub use card::{card, card_title, cut_heading, display_heading};
 pub use card_row::card_row;
 pub use choice_field::{choice_field, choice_offset, Choice};
 pub use color_picker::{color_picker, Hsv};
-pub use dialog::{Dialog, DialogChip, SheetHeight, SHEET_INPUTS};
+pub use dialog::{Dialog, DialogChip, SheetHeight, DIALOG_INPUTS, SHEET_INPUTS};
 pub use dimension_line::dimension_line;
 pub use drop_below::drop_below;
 pub use ellipsized::{
-    cut_line, ellipsized, ellipsized_before, ellipsized_middle, text_width, TEXT_FONT,
+    cut_line, ellipsized, ellipsized_before, ellipsized_lines, ellipsized_middle, text_width,
+    TEXT_FONT,
 };
 pub use explorer::{empty_state, empty_state_with, file_row, thumbnail, FileRow, Landing, RowLead};
 pub use field::{checkbox, checkbox_maybe, prompt_line, value_field};
@@ -109,6 +113,7 @@ pub use panel::{
     alert_caption, caption, collapsible_panel, dialog_footer, error_banner, folded_panel,
     footed_panel, hairline, heading, lone_footer, notice_banner, panel,
 };
+pub use paragraph_field::{paragraph_field, Paragraph, ParagraphEdit};
 pub use scroll_lock::scroll_lock;
 pub use search::{
     breadcrumb, breadcrumb_room, results_dropdown, results_list, search_field, SearchField,
@@ -125,9 +130,10 @@ pub use swipe::{swipe, swipe_left};
 pub use system_keyboard::system_keyboard;
 pub use tab::{document_tab, tab, tab_strip, DocumentTab};
 pub use tab_to::tab_to;
+pub use tag_pill::{removable_tag, tag_labels, tag_pill, tag_row};
 pub use tap_area::{tap_area, TapArea};
 pub use theme::theme;
-pub use timeline::{timeline, RailMark};
+pub use timeline::{show_row, timeline, RailMark};
 pub use toolbar::{
     captioned_group, scrolling_toolbar, tool_strip, toolbar_group, Dropdown, Fit, SearchEntry,
     Tool, ToolGroup, ToolHelp, TOOL_STRIP_HEIGHT,

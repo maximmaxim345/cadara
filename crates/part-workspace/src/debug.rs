@@ -10,12 +10,12 @@ use crate::params::{
 };
 use crate::parts_panel::PanelMessage;
 use crate::pick_list::PickListMessage;
+use crate::selection::PickField;
 use crate::sketch::SketchMessage;
 use crate::step_kind::StepKind;
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use modeling_module::operation::{
     coil::CoilSection,
-    datum::DatumKind,
     extrude::ExtrudeMode,
     hole_size::{HoleFit, ISO_METRIC},
     pattern::WorldAxis,
@@ -154,7 +154,10 @@ impl PartWorkspace {
         lines.push(format!(
             "debug dump value handle: {:?} {}={value} anchor={:?} step={step} grab={grab:?} hover={} drag={:?}",
             handle.target,
-            number.label(),
+            Self::draft(cx).map_or_else(
+                || number.label(),
+                |draft| number.field_label(&draft.item.operation)
+            ),
             handle.at(0.0).to_array(),
             s.tools.value_handle_hover,
             s.tools.value_drag.as_ref().map(|d| (handle.shown(d.value).1, d.step)),
@@ -361,18 +364,28 @@ impl PartWorkspace {
             ))
         ));
         if let Some(draft) = Self::draft(cx) {
-            let fields: Vec<String> = crate::selection::PickField::fields(&draft.item.operation)
+            let fields: Vec<String> = PickField::fields(&draft.item.operation)
                 .into_iter()
-                .map(|field| format!("{field:?}={:?}", field.summary(&draft.item.operation)))
+                .map(|field| {
+                    let name = match (&draft.item.operation, field) {
+                        (ModelingOperation::Fillet(f), PickField::SetEdges(_)) => {
+                            crate::fillet_sets::place_of(f, field)
+                                .map(|place| format!("Set{}", place + 1))
+                        }
+                        _ => None,
+                    }
+                    .unwrap_or_else(|| format!("{field:?}"));
+                    format!("{name}={:?}", field.summary(&draft.item.operation))
+                })
                 .collect();
             lines.push(format!("debug dump fields: {}", fields.join(" ")));
             let numbers: Vec<String> = crate::numbers::Number::of(&draft.item.operation)
-                .iter()
-                .map(|&number| {
+                .into_iter()
+                .map(|number| {
                     let text = self
                         .field_text(cx, crate::numbers::Field::Step(number))
                         .unwrap_or_default();
-                    format!("{}={text:?}", number.label())
+                    format!("{}={text:?}", number.label_in(&draft.item.operation))
                 })
                 .collect();
             lines.push(format!("debug dump numbers: {}", numbers.join(" ")));
@@ -601,7 +614,7 @@ impl PartWorkspace {
             lines.push(workspace_kit::box_select::dump(&s));
             lines.push(format!(
                 "debug dump axis: shown={:?} hover={:?} draft={:?}",
-                s.inbox.shown_axis,
+                s.inbox.shown_axes,
                 s.view
                     .axis_hover
                     .as_ref()
@@ -920,6 +933,12 @@ impl PartWorkspace {
                 "z" => WorldAxis::Z,
                 _ => return None,
             })),
+            "axis2" => Message::Draft(DraftMessage::SetSecondAxis(match arg {
+                "x" => WorldAxis::X,
+                "y" => WorldAxis::Y,
+                "z" => WorldAxis::Z,
+                _ => return None,
+            })),
             "edgekind" => Message::Draft(DraftMessage::SetEdgeKind(match arg {
                 "fillet" => StepKind::Fillet,
                 "chamfer" => StepKind::Chamfer,
@@ -938,6 +957,18 @@ impl PartWorkspace {
                 "points" => crate::params::DatumType::Points,
                 "edgepoint" => crate::params::DatumType::EdgeAndPoint,
                 "tangent" => crate::params::DatumType::Tangent,
+                "axis" => crate::params::DatumType::AxisAlong,
+                "axispoints" => crate::params::DatumType::AxisPoints,
+                "axisplanes" => crate::params::DatumType::AxisPlanes,
+                "point" => crate::params::DatumType::PointAt,
+                "pointlines" => crate::params::DatumType::PointLines,
+                "pointplane" => crate::params::DatumType::PointLineAndPlane,
+                _ => return None,
+            })),
+            "dgroup" => Message::Draft(DraftMessage::SetDatumGroup(match arg {
+                "plane" => crate::params::DatumGroup::Plane,
+                "axis" => crate::params::DatumGroup::Axis,
+                "point" => crate::params::DatumGroup::Point,
                 _ => return None,
             })),
             "psource" => Message::Draft(DraftMessage::SetPatternObjects(match arg {
@@ -967,7 +998,7 @@ impl PartWorkspace {
             "flip"
                 if Self::draft(cx).is_some_and(|d| {
                     matches!(&d.item.operation, ModelingOperation::Datum(datum)
-                        if matches!(datum.kind, DatumKind::Points { .. } | DatumKind::Tangent { .. }))
+                        if crate::params::has_flip(&datum.kind))
                 }) =>
             {
                 Message::Draft(DraftMessage::FlipDatum)
@@ -1218,12 +1249,16 @@ impl PartWorkspace {
                 Self::draft(cx)
                     .and_then(|d| {
                         crate::numbers::Number::of(&d.item.operation)
-                            .iter()
+                            .into_iter()
                             .find(|n| {
                                 name.is_empty()
-                                    || n.label().eq_ignore_ascii_case(&name.replace('_', " "))
+                                    || [
+                                        n.field_label(&d.item.operation),
+                                        n.label_in(&d.item.operation),
+                                    ]
+                                    .iter()
+                                    .any(|l| l.eq_ignore_ascii_case(&name.replace('_', " ")))
                             })
-                            .copied()
                     })
                     .map_or_else(
                         || Message::Draft(DraftMessage::ValueInput(text.into())),
@@ -1236,13 +1271,13 @@ impl PartWorkspace {
                     )
             }
             "field" | "clear" => {
-                use crate::selection::PickField;
                 let field = match arg {
                     "profiles" => PickField::Profiles,
                     "endface" => PickField::EndFace,
                     "edges" => PickField::Edges,
                     "faces" => PickField::OpenFaces,
                     "axis" => PickField::Axis,
+                    "secondaxis" => PickField::SecondAxis,
                     "centers" => PickField::Centers,
                     "references" => PickField::References,
                     "features" => PickField::Features,
@@ -1260,13 +1295,32 @@ impl PartWorkspace {
                     "target" => PickField::Target,
                     "tools" => PickField::Tools,
                     "curve" => PickField::Curve,
-                    _ => return None,
+                    _ => match &Self::draft(cx)?.item.operation {
+                        ModelingOperation::Fillet(f) => {
+                            let place: usize = arg.strip_prefix("set")?.parse().ok()?;
+                            crate::fillet_sets::field_at(f, place.checked_sub(1)?)?
+                        }
+                        _ => return None,
+                    },
                 };
                 if head == "field" {
                     Message::Draft(DraftMessage::ActivateField(field))
                 } else {
                     Message::Draft(DraftMessage::ClearField(field))
                 }
+            }
+            "addradius" => Message::Draft(DraftMessage::AddRadius),
+            "removeradius" => {
+                let place: usize = arg.parse().ok()?;
+                Message::Draft(DraftMessage::RemoveRadius(place.checked_sub(1)?))
+            }
+            "changeradius" | "oneradius" | "swapends" => {
+                let place = arg.parse::<usize>().ok()?.checked_sub(1)?;
+                Message::Draft(match head {
+                    "changeradius" => DraftMessage::ChangeRadius(place),
+                    "oneradius" => DraftMessage::UseOneRadius(place),
+                    _ => DraftMessage::SwapRadiusEnds(place),
+                })
             }
             "extent" => Message::Draft(DraftMessage::SetExtrudeExtent(match arg {
                 "blind" => ExtentKind::Blind,

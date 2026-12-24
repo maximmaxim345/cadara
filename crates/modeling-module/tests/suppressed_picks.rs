@@ -20,10 +20,7 @@ const SLAB: u128 = 4;
 const FEATURE: u128 = 5;
 
 fn fillet(edge: TopoRef) -> ModelingOperation {
-    ModelingOperation::Fillet(Fillet {
-        radius: 2.0,
-        target: FilletTarget::Edges(vec![edge]),
-    })
+    ModelingOperation::Fillet(Fillet::new(2.0, FilletTarget::Edges(vec![edge])))
 }
 
 fn chamfer(edge: TopoRef) -> ModelingOperation {
@@ -254,10 +251,7 @@ fn a_fillet_with_one_edge_on_a_suppressed_step_names_it_and_rounds_the_rest() {
     add(
         &mut pd,
         FEATURE,
-        ModelingOperation::Fillet(Fillet {
-            radius: 2.0,
-            target: FilletTarget::Edges(edges),
-        }),
+        ModelingOperation::Fillet(Fillet::new(2.0, FilletTarget::Edges(edges))),
     );
     pd.apply(ModelingTransaction::Suppress {
         step_id: Uuid::from_u128(SLAB),

@@ -140,7 +140,7 @@ Handles on a selected part:
 - A part placed by a joint, or fixed by Rigid joints to such a part, shows only what the joint leaves free (`viewport/joint_handle.rs`): an `ACCENT` turn arc with a knob about the joint axis for a Revolute and a Planar, the same about the part's own axis for a Ball, an arrow along it for a Slider, both for a Cylindrical. A drag on one stores only its Angle or Offset as in section 7, as one undo step, and nothing under a hovered or dragged handle hovers.
 - A grounded part and a part held by its joints show no handles and a lock mark, whose tip names what holds the part (`AssemblyWorkspace::move_blocker`), and a part whose group a drag moves shows none.
 - At touch density these handles, the lock mark and the manipulator (`Manipulator::touch_sized`) draw one and a half times as large and take fingers within 22 px of their lines.
-- `Move` is a tool in the Assemble group and the tool gallery, after `Joint`, offered only while the part is free (`BuiltAssembly::freedom`). Otherwise it is greyed and its tip names what holds the part (the joint, the grounding, or a part with no design yet), which M on such a part shows as a notice.
+- `Move` is a tool in the Assemble group and the tool gallery, after `Joint`, offered only while the part is free (`BuiltAssembly::freedom`). Otherwise it is greyed and its tip names what holds the part (the joint, the grounding, or a part with no design yet or that doesn't build), which M on such a part shows as a notice.
 - A Parts row reads `free` for a part no joint or grounding holds.
 
 ## 3. Joints
@@ -280,6 +280,9 @@ Rules:
   handle moves typing. The fields of a part's parameters in the Insert and
   Parameters dialogs take typing the same way, and Tab in one moves to the
   next, after the last to the dialog's first number.
+- A typed Rotate value also moves the part's position, since the part turns
+  about its middle. X, Y and Z show the new position in place of what was
+  typed into them, and one Undo takes back the turn and the move together.
 - Text a number of the Insert, Move or Joint dialog refuses, typed into
   its field or the Offset box, moves the part back to the value the number
   held before the typing, and Esc in the field puts that value back. The
@@ -308,7 +311,8 @@ Rules:
   still sees the part held by the other joint and stores no place for it.
 - A failed joint holds nothing: its parts stay at their Insert placement, and
   their Parts rows show the error badge with "Revolute 1 failed: " and the
-  reason as their tooltip.
+  reason as their tooltip. A joint on a part that is not placed names it
+  ("Base doesn't build, so this joint can't hold it. Open it to fix it.").
 
 ```
 ┌ Joint ────────────────────────────┐
@@ -357,13 +361,25 @@ secondary text "from Bolt" with its overrides ("from Arm, length 40 mm"),
 pin when grounded, eye. Secondary text without room is cut between its
 values, never inside one ("from Arm, …"), and the row's tip then shows it
 whole, in one tip with the row's error where it has one. Right side shows `●` in
-`DANGER` when the part is involved in a failing joint, its tooltip naming
-each failed joint on it and why ("Revolute 1 failed: ...").
+`DANGER` when the part fails or is involved in a failing joint, its tooltip
+naming why and each failed joint on it ("Revolute 1 failed: ..."):
+- A part that builds nothing is not placed. Its row names the first step
+  that fails, that step's own error and where to fix it ("Base doesn't
+  build, Extrude 1 fails. ... Open Base to fix it.").
+- A part that builds without a failing step is placed without what the step
+  makes ("Fillet 1 of Base fails. ... Open Base to fix it.").
+- A placed assembly says the same of the parts inside it, at any depth
+  ("Base in Main doesn't build, ...").
+- A part with nothing modeled yet has not failed and shows no badge.
+- The Insert and Move dialogs show the same line in their status block.
 
 Parts panel actions for inserted parts: `Rename` (this instance), `Move` (M),
 `Ground`/`Unground`, `Open source document` (opens its tab), `Replace with...`
 (phase 2), `Delete` (deletes the insert row and its joints after a confirm
-listing them).
+listing them). The Delete and Backspace keys do the same to the one part
+selected as a whole, in the view or by its row, and to a selected joint row.
+With a face, several parts or nothing selected, or while a dialog is open,
+they delete no part.
 
 Selection in the viewport while no tool is armed: the first click on an
 inserted part selects the whole part (highlight outline, Parts row selected).
@@ -475,12 +491,13 @@ turns, the group's other parts drag the group.
 - Snapping: the angle and a Ball's tilt snap to 15, 5 or 1 degree and each offset to the
   round step a draft's value handle takes (at most a fifth of the distance
   dragged and a tenth of the value, never finer than 4 px on screen, 8 px
-  for a finger). An offset of a Planar joint and every number in a loop
-  keep their stored value, and with it their expression, until the drag
-  moved them by half a step. Shift held during the drag drags
-  freely. A free drag never snaps (Move gives exact numbers). In a loop the
-  joint that places the dragged part snaps, the others follow, and where the
-  loop can't reach the step the part stays unsnapped.
+  for a finger). Each number keeps its stored value, and with it its
+  expression, until the drag moved it by half a step, so a drag along the
+  axis of a Cylindrical joint leaves a typed angle as it is. Shift held
+  during the drag drags freely. A free drag never snaps (Move gives exact
+  numbers). In a loop the joint that places the dragged part snaps, the
+  others follow, and where the loop can't reach the step the part stays
+  unsnapped.
 - Without limits a Slider slides without end and a Revolute turns past
   full turns (the angle keeps its value, 400 degrees stays 400). A joint
   with limits stops the drag at them, see section 9, also when it is
@@ -859,8 +876,8 @@ When the part changes:
   the dialog names the step in its status lines above the footer
   ("Fillet 1 fails with these values." and why, `steps.md`), so the line
   moves none of the fields. One that leaves the part with nothing to
-  build says "Leg builds nothing with these values." instead of the
-  instance vanishing silently.
+  build, where the part's own values build something, says "Leg builds
+  nothing with these values.".
 
 Undo: typing into a field is one draft undo step per field, like the
 placement numbers, and Accept commits the whole draft (placement and

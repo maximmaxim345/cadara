@@ -142,6 +142,19 @@ fn points_at_fixed_distances_move_as_one_group() {
 }
 
 #[test]
+fn a_straight_chain_of_lengths_folds_and_is_no_group() {
+    for turn in 0..24 {
+        let angle = f64::from(turn) * 0.26;
+        let along = |reach: f64| (reach * angle.cos(), reach * angle.sin());
+        let mut sketch = outline(&[along(0.0), along(3.0), along(7.0)], &[]);
+        sketch.constraints = vec![(id(21), length(1, 2, 3.0)), (id(22), length(2, 3, 4.0))];
+        let groups = sketch_freedom(&sketch).groups;
+        let together: Vec<&[Uuid]> = groups.iter().map(|g| &g.points[..]).collect();
+        assert_eq!(together, [[id(1), id(2)]], "turned by {angle}");
+    }
+}
+
+#[test]
 fn a_floating_dimensioned_line_slides_and_turns() {
     let mut sketch = outline(&[(1.0, 1.0), (4.0, 5.0)], &[]);
     sketch.constraints = vec![(id(21), length(1, 2, 5.0))];

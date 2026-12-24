@@ -521,6 +521,7 @@ dependencies = [
  "occara",
  "part-workspace",
  "project",
+ "project-info",
  "render-setup",
  "rfd",
  "scene",
@@ -2580,6 +2581,7 @@ dependencies = [
  "module",
  "occara",
  "project",
+ "project-info",
  "render-setup",
  "scene",
  "serde_json",
@@ -3531,6 +3533,17 @@ dependencies = [
  "thiserror 2.0.21",
  "uuid",
  "wasm-bindgen-test",
+]
+
+[[package]]
+name = "project-info"
+version = "0.1.0"
+dependencies = [
+ "module",
+ "project",
+ "serde",
+ "thiserror 2.0.21",
+ "uuid",
 ]
 
 [[package]]
@@ -4668,6 +4681,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
+name = "view-lines"
+version = "0.1.0"
+dependencies = [
+ "libm",
+ "model-cache",
+ "modeling-module",
+ "modules",
+ "occara",
+ "serde_json",
+ "storage",
+ "wasm-bindgen-test",
+ "wasm-libc",
+ "web-time",
+]
+
+[[package]]
 name = "viewport"
 version = "0.1.0"
 dependencies = [
@@ -5561,6 +5590,7 @@ dependencies = [
  "nalgebra",
  "occara",
  "project",
+ "project-info",
  "render-setup",
  "rfd",
  "scene",

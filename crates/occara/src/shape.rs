@@ -213,6 +213,12 @@ impl Shape {
         ))
     }
 
+    /// What a kernel call that fails may still write into the shape, to put back with [`ShapeState::restore`].
+    #[must_use]
+    pub fn state(&self) -> ShapeState {
+        ShapeState(ffi::Shape_state(&self.0))
+    }
+
     /// The shape in OCCT's binary format with its triangulation, which
     /// [`Self::read_binary`] reads back with every shared subshape shared.
     ///
@@ -711,6 +717,29 @@ unsafe impl Send for Shape {}
 // operations write into them (`docs/architecture.md`, "Thread safety"), so a shape other threads
 // hold must be triangulated before they get it, and copied with `deep_copy` before such an operation.
 unsafe impl Sync for Shape {}
+
+/// The tolerances, flags, points and curves the vertices, edges and faces of a shape had when
+/// [`Shape::state`] took them, without the surfaces.
+pub struct ShapeState(cxx::UniquePtr<ffi::ShapeState>);
+
+impl ShapeState {
+    /// Puts the state back into the shape and every clone of it, for as often as needed.
+    ///
+    /// What a successful operation made shares faces and edges with the shape, so it must be gone.
+    pub fn restore(&self) {
+        ffi::ShapeState_restore(&self.0);
+    }
+}
+
+impl fmt::Debug for ShapeState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ShapeState").finish_non_exhaustive()
+    }
+}
+
+// SAFETY: Safe because the underlying C++ type contains no thread-local state
+// and all internal data is properly encapsulated.
+unsafe impl Send for ShapeState {}
 
 /// Where a point lies against a solid, `Unknown` when the kernel cannot tell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1356,6 +1385,16 @@ impl FilletBuilder {
         Ok(())
     }
 
+    /// Adds `edge` with the edges tangent to it as one contour whose radius goes smoothly from `first` at its first vertex to `last` at its last one.
+    ///
+    /// # Errors
+    /// Returns [`FilletError`] when the edge does not bound the shape or its contour is closed, so it has no ends.
+    pub fn add_changing(&mut self, first: f64, last: f64, edge: &Edge) -> Result<(), FilletError> {
+        ffi::FilletBuilder_add_changing(self.0.pin_mut(), first, last, &edge.0)
+            .map_err(KernelError::from)?;
+        Ok(())
+    }
+
     /// # Errors
     /// Returns [`FilletError`] when OCCT cannot build the fillet, usually because the radius is too large for the geometry.
     pub fn build(&mut self) -> Result<Shape, FilletError> {
@@ -1375,6 +1414,18 @@ impl FilletBuilder {
     pub fn contours(&self) -> Vec<Vec<Shape>> {
         (1..=logged(ffi::FilletBuilder_contour_count(&self.0)).unwrap_or(0))
             .map(|ic| listed(ffi::FilletBuilder_contour(&self.0, ic)))
+            .collect()
+    }
+
+    /// The first and last vertex of each contour in the order of [`Self::contours`], `None` for a closed one.
+    #[must_use]
+    pub fn contour_ends(&self) -> Vec<Option<[Shape; 2]>> {
+        (1..=logged(ffi::FilletBuilder_contour_count(&self.0)).unwrap_or(0))
+            .map(|ic| {
+                listed(ffi::FilletBuilder_contour_ends(&self.0, ic))
+                    .try_into()
+                    .ok()
+            })
             .collect()
     }
 }
@@ -1687,6 +1738,30 @@ impl Edge {
             Vertex(logged(ffi::Edge_last_vertex(&self.0))?),
         ))
     }
+
+    /// The first and the last end of the edge's curve, `None` when it has no vertex or no
+    /// direction there.
+    #[must_use]
+    pub fn ends(&self) -> Option<[EdgeEnd; 2]> {
+        let mut out = [0.0; 14];
+        logged(ffi::Edge_ends(&self.0, &mut out))?.then(|| {
+            [0, 7].map(|i| EdgeEnd {
+                point: [out[i], out[i + 1], out[i + 2]],
+                direction: [out[i + 3], out[i + 4], out[i + 5]],
+                tolerance: out[i + 6],
+            })
+        })
+    }
+}
+
+/// Where an edge's curve starts or ends.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EdgeEnd {
+    pub point: [f64; 3],
+    /// Unit direction the curve runs in there, from its first end to its last.
+    pub direction: [f64; 3],
+    /// How far the kernel lets the curve's end lie from `point`.
+    pub tolerance: f64,
 }
 
 impl Clone for Edge {
@@ -1904,6 +1979,15 @@ impl Face {
             &self.0, &edge.0, &vertex.0, &mut out,
         ))?
         .then_some(out)
+    }
+
+    /// Points on the curve of `edge` along its polyline on the face: `per` for each segment,
+    /// starting with the segment's first point, then the last point. Empty when the face isn't
+    /// triangulated or `edge` doesn't bound it.
+    #[must_use]
+    pub fn edge_curve_points(&self, edge: &Edge, per: usize) -> Vec<[f64; 3]> {
+        logged(ffi::Face_edge_curve_points(&self.0, &edge.0, per))
+            .map_or_default(|points| points.as_slice().as_chunks().0.to_vec())
     }
 
     /// Whether the face lies on both sides of `edge`, like a cylinder along its seam.

@@ -8,7 +8,8 @@ use crate::design_panel::StepMessage;
 use crate::numbers::{Field, Number};
 use crate::params::DraftMessage;
 use crate::params::{
-    CoilSizeKind, DatumType, ExtentKind, HoleExtentKind, HoleType, PatternKind, RevolveExtentKind,
+    CoilSizeKind, DatumGroup, DatumType, ExtentKind, HoleExtentKind, HoleType, PatternKind,
+    RevolveExtentKind,
 };
 use crate::selection::PickField;
 use crate::sketch::SketchMessage;
@@ -17,8 +18,9 @@ use modeling_module::operation::{
     chamfer::ChamferTarget,
     coil::{Coil, CoilSection, CoilSize},
     datum::DatumKind,
+    datum_axis::DatumAxis,
+    datum_point::DatumPoint,
     extrude::{ExtrudeExtent, ExtrudeMode, RegionSelection},
-    fillet::FilletTarget,
     hole::{Hole, HoleKind, HoleTip},
     pattern::PatternSource,
     revolve::RevolveExtent,
@@ -229,12 +231,12 @@ impl PartWorkspace {
         for number in Number::of(&step.operation) {
             if let Some(Err(hint)) = self
                 .numbers
-                .get(number)
-                .map(|text| self.evaluate_field(cx, Field::Step(*number), text))
+                .get(&number)
+                .map(|text| self.evaluate_field(cx, Field::Step(number), text))
             {
                 lines.push(icara::StatusLine::error(format!(
                     "{}: {hint}",
-                    number.label()
+                    number.label_in(&step.operation)
                 )));
             }
         }
@@ -354,8 +356,9 @@ impl PartWorkspace {
         // A Hole keeps its hint line, so the End face prompt of To face moves no row.
         let hint = drafting
             .then(|| {
-                self.pick_hint(&step.operation)
-                    .or_else(|| matches!(step.operation, ModelingOperation::Hole(_)).then_some(" "))
+                self.pick_hint(&step.operation).or_else(|| {
+                    matches!(step.operation, ModelingOperation::Hole(_)).then_some(" ".into())
+                })
             })
             .flatten();
         let below = (!lines.is_empty() || hint.is_some()).then(|| {
@@ -438,8 +441,7 @@ impl PartWorkspace {
                         );
                     }
                 }
-                panel = panel.push(self.pick_field(cx, PickField::Edges, &step.operation));
-                panel = panel.push(self.number_fields(cx, &step.operation));
+                panel = panel.push(self.edge_sets(cx, &step.operation));
             }
             ModelingOperation::Hole(hole) => {
                 let mut centers =
@@ -646,19 +648,46 @@ impl PartWorkspace {
                         Some(Message::Draft(DraftMessage::SetDatumType(kind))),
                     )
                 };
+                let group = |label, group| {
+                    icara::segment_button(
+                        label,
+                        current.group() == group,
+                        Some(Message::Draft(DraftMessage::SetDatumGroup(group))),
+                    )
+                };
                 panel = panel.push(caption(
                     "Type",
                     row![
+                        group("Plane", DatumGroup::Plane),
+                        group("Axis", DatumGroup::Axis),
+                        group("Point", DatumGroup::Point),
+                    ],
+                ));
+                let ways = match current.group() {
+                    DatumGroup::Plane => row![
                         kind("Offset", DatumType::Offset),
                         kind("Angle", DatumType::Angle),
                         kind("Midway", DatumType::Midway),
                     ],
-                ));
-                panel = panel.push(row![
-                    kind("3 points", DatumType::Points),
-                    kind("Edge + point", DatumType::EdgeAndPoint),
-                    kind("Tangent", DatumType::Tangent),
-                ]);
+                    DatumGroup::Axis => row![
+                        kind("Edge or face", DatumType::AxisAlong),
+                        kind("2 points", DatumType::AxisPoints),
+                        kind("2 planes", DatumType::AxisPlanes),
+                    ],
+                    DatumGroup::Point => row![
+                        kind("At a point", DatumType::PointAt),
+                        kind("2 edges", DatumType::PointLines),
+                        kind("Axis + plane", DatumType::PointLineAndPlane),
+                    ],
+                };
+                panel = panel.push(caption("Method", ways));
+                if current.group() == DatumGroup::Plane {
+                    panel = panel.push(row![
+                        kind("3 points", DatumType::Points),
+                        kind("Edge + point", DatumType::EdgeAndPoint),
+                        kind("Tangent", DatumType::Tangent),
+                    ]);
+                }
                 let field = |field| self.pick_field(cx, field, &step.operation);
                 let flip = |flipped| {
                     icara::segment_button(
@@ -680,8 +709,8 @@ impl PartWorkspace {
                         .push(icara::short_end(
                             self.second_plane_field(cx, &step.operation),
                         )),
-                    // The third pick may set the flip, so it never reads as pressed.
-                    DatumKind::Points { .. } => panel
+                    // A pick may set the flip, so it never reads as pressed.
+                    DatumKind::Points { .. } | DatumKind::Axis(DatumAxis::Points { .. }) => panel
                         .push(icara::short_end(field(PickField::Points)))
                         .push(flip(false)),
                     DatumKind::LineAndPoint { .. } => panel
@@ -695,6 +724,24 @@ impl PartWorkspace {
                                 .spacing(8)
                                 .align_y(iced::alignment::Vertical::Center),
                         ),
+                    DatumKind::Axis(DatumAxis::Line { .. }) => {
+                        panel.push(self.axis_field(cx, &step.operation))
+                    }
+                    DatumKind::Axis(DatumAxis::Planes { .. }) => panel
+                        .push(self.plane_field(cx, &step.operation))
+                        .push(icara::short_end(
+                            self.second_plane_field(cx, &step.operation),
+                        ))
+                        .push(flip(false)),
+                    DatumKind::Point(DatumPoint::At { .. }) => {
+                        panel.push(icara::short_end(field(PickField::Point)))
+                    }
+                    DatumKind::Point(DatumPoint::Lines { .. }) => panel
+                        .push(self.line_field(cx, PickField::Axis, &step.operation))
+                        .push(self.line_field(cx, PickField::SecondAxis, &step.operation)),
+                    DatumKind::Point(DatumPoint::LineAndPlane { .. }) => panel
+                        .push(self.line_field(cx, PickField::Axis, &step.operation))
+                        .push(self.plane_field(cx, &step.operation)),
                 };
             }
             ModelingOperation::Extrude(extrude) => {
@@ -767,7 +814,7 @@ impl PartWorkspace {
     }
 
     /// The selection field of one pick input of the drafted operation.
-    fn pick_field<'a>(
+    pub(crate) fn pick_field<'a>(
         &self,
         cx: &ViewCx<'_>,
         field: PickField,
@@ -778,17 +825,18 @@ impl PartWorkspace {
                 crate::selection::plane_in(field, operation)
                     .map(|plane| Self::sketch_plane_label(cx, plane))
             }
-            PickField::Axis => crate::selection::axis_of(operation)
+            PickField::Axis | PickField::SecondAxis => crate::selection::axis_in(field, operation)
                 .map(|axis| Self::axis_label(cx, &axis.reference)),
             PickField::Centers => field.summary(&Self::without_lost_points(cx, operation)),
             _ => field.summary(operation),
         };
-        let deleted = field == PickField::Axis
-            && crate::selection::axis_of(operation)
+        let deleted = field.mode_is_axis()
+            && crate::selection::axis_in(field, operation)
                 .is_some_and(|axis| Self::axis_deleted(cx, &axis.reference));
         let active = self.active_field == Some(field);
-        // Shown also while empty, so the first pick moves no row.
-        let more = (field == PickField::Edges).then(|| {
+        // Shown also while empty, so the first pick moves no row. Several sets have no room for it.
+        let one_set = !matches!(operation, ModelingOperation::Fillet(f) if !f.more_sets.is_empty());
+        let more = (field == PickField::Edges && one_set).then(|| {
             icara::pointer::tap_word(if active {
                 "Click edges or faces to add them"
             } else {
@@ -825,7 +873,7 @@ impl PartWorkspace {
         .into()
     }
 
-    /// The Second plane field of a Midway datum, with its origin planes.
+    /// The Second plane field of a datum, with its origin planes.
     fn second_plane_field<'a>(
         &self,
         cx: &ViewCx<'_>,
@@ -848,27 +896,15 @@ impl PartWorkspace {
         cx: &ViewCx<'_>,
         operation: &ModelingOperation,
     ) -> iced::Element<'a, Message> {
-        use modeling_module::operation::pattern::{AxisRef, WorldAxis};
         let axis = crate::selection::axis_of(operation);
         let through_line_and_point = matches!(operation, ModelingOperation::Datum(datum)
             if matches!(datum.kind, DatumKind::LineAndPoint { .. }));
-        let origin = |label, world| {
-            icara::segment_button(
-                label,
-                axis.is_some_and(|axis| axis.reference == AxisRef::World(world)),
-                Some(Message::Draft(DraftMessage::SetAxis(world))),
-            )
-        };
         iced::widget::column![
             self.pick_field(cx, PickField::Axis, operation),
             caption(
                 "Origin axis",
                 iced::widget::row![
-                    iced::widget::row![
-                        origin("X", WorldAxis::X),
-                        origin("Y", WorldAxis::Y),
-                        origin("Z", WorldAxis::Z),
-                    ],
+                    Self::origin_axis_buttons(PickField::Axis, operation),
                     icara::segment_button(
                         "Flip",
                         // The point beside a line may set the flip, so it never reads as pressed.
@@ -884,15 +920,56 @@ impl PartWorkspace {
         .into()
     }
 
+    /// The Axis or Second line `field` of a datum point, with its origin axes and no Flip.
+    fn line_field<'a>(
+        &self,
+        cx: &ViewCx<'_>,
+        field: PickField,
+        operation: &ModelingOperation,
+    ) -> iced::Element<'a, Message> {
+        iced::widget::column![
+            self.pick_field(cx, field, operation),
+            caption("Origin axis", Self::origin_axis_buttons(field, operation)),
+        ]
+        .spacing(3)
+        .into()
+    }
+
+    /// The X, Y and Z buttons of the Axis or Second line `field`.
+    fn origin_axis_buttons<'a>(
+        field: PickField,
+        operation: &ModelingOperation,
+    ) -> iced::widget::Row<'a, Message> {
+        use modeling_module::operation::pattern::{AxisRef, WorldAxis};
+        let set = if field == PickField::SecondAxis {
+            DraftMessage::SetSecondAxis
+        } else {
+            DraftMessage::SetAxis
+        };
+        let origin = |label, world| {
+            icara::segment_button(
+                label,
+                crate::selection::axis_in(field, operation)
+                    .is_some_and(|axis| axis.reference == AxisRef::World(world)),
+                Some(Message::Draft(set(world))),
+            )
+        };
+        iced::widget::row![
+            origin("X", WorldAxis::X),
+            origin("Y", WorldAxis::Y),
+            origin("Z", WorldAxis::Z),
+        ]
+    }
+
     /// Labelled number fields of the drafted operation, with units and hints.
-    fn number_fields<'a>(
+    pub(crate) fn number_fields<'a>(
         &'a self,
         cx: &ViewCx<'a>,
         operation: &ModelingOperation,
     ) -> iced::Element<'a, Message> {
         let mut fields = iced::widget::column![].spacing(4);
         for number in Number::of(operation) {
-            fields = fields.push(self.step_number_field(cx, operation, *number));
+            fields = fields.push(self.step_number_field(cx, operation, number));
         }
         fields.into()
     }
@@ -1017,9 +1094,9 @@ impl PartWorkspace {
         });
         let mut fields = iced::widget::column![].spacing(4);
         for number in Number::of(&blind) {
-            fields = fields.push(if shown.contains(number) {
-                self.step_number_field(cx, operation, *number)
-            } else if *number == Number::TipAngle {
+            fields = fields.push(if shown.contains(&number) {
+                self.step_number_field(cx, operation, number)
+            } else if number == Number::TipAngle {
                 icara::value_field::<Message>(number.label(), "No tip", "").into()
             } else if to_face {
                 // A short sheet shows the End face field the hole needs.
@@ -1032,7 +1109,7 @@ impl PartWorkspace {
     }
 
     /// The field of one number of the drafted operation.
-    fn step_number_field<'a>(
+    pub(crate) fn step_number_field<'a>(
         &'a self,
         cx: &ViewCx<'a>,
         operation: &ModelingOperation,
@@ -1051,7 +1128,7 @@ impl PartWorkspace {
         self.number_field(
             cx,
             Field::Step(number),
-            number.label(),
+            number.field_label(operation),
             text,
             Some(Message::Number(crate::numbers::NumberMessage::Submit)),
             Some(crate::value_box::step_field_id(number)),
@@ -1087,9 +1164,7 @@ impl PartWorkspace {
                     ExtrudeInput::EndFace => PickField::EndFace,
                 })
             }
-            ModelingOperation::Fillet(f) if matches!(&f.target, FilletTarget::Edges(e) if e.is_empty()) => {
-                Some(PickField::Edges)
-            }
+            ModelingOperation::Fillet(f) => crate::fillet_sets::first_empty(f),
             ModelingOperation::Chamfer(c) => {
                 let ChamferTarget::Edges(edges) = &c.target;
                 edges.is_empty().then_some(PickField::Edges)
@@ -1103,7 +1178,7 @@ impl PartWorkspace {
             ModelingOperation::Sweep(sw) => {
                 if no_regions(&sw.regions) {
                     Some(PickField::Profiles)
-                } else if sw.path.is_empty() {
+                } else if sw.path_len() == 0 {
                     Some(PickField::Path)
                 } else if sw.guide.as_ref().is_some_and(|g| g.rail.curves.is_empty()) {
                     Some(PickField::GuideRail)
@@ -1143,6 +1218,7 @@ impl PartWorkspace {
             ModelingOperation::Rib(r) if r.curve.is_empty() => Some(PickField::Curve),
             ModelingOperation::Datum(d) => datum::missing(d).map(|input| match input {
                 DatumInput::Axis => PickField::Axis,
+                DatumInput::SecondAxis => PickField::SecondAxis,
                 DatumInput::SecondPlane => PickField::SecondPlane,
                 DatumInput::Points => PickField::Points,
                 DatumInput::Point => PickField::Point,
@@ -1158,7 +1234,7 @@ impl PartWorkspace {
     }
 
     /// What a click picks now while the draft can't be accepted: the active field's picks, else the missing ones.
-    fn pick_hint(&self, operation: &ModelingOperation) -> Option<&'static str> {
+    fn pick_hint(&self, operation: &ModelingOperation) -> Option<std::borrow::Cow<'static, str>> {
         let missing = self.missing_field(operation)?;
         Some(self.active_field.unwrap_or(missing).hint(operation))
     }

@@ -24,6 +24,13 @@ row (`section-measure.md`, `named-views.md` section 1). The
 Parts panel takes the remaining height and scrolls. Design grows with its
 content up to 55% of the column height, then scrolls.
 
+Design scrolls to a step on its own, only as far as it takes to show the whole
+row: when the step's dialog opens, new or edited, when a face, edge or other
+thing it made is picked in the view, and when the arrow keys select it. It does
+so once per pick, not for a hover, and not while a finger or the mouse button
+is down in the tree, so the tree stays where the user scrolls it. The opened
+drawer starts at that step.
+
 ```
  ┌──────────────────────────────┐
  │ 6 cylinder inline engine     │  title box: plain text, wraps to 2 lines
@@ -115,7 +122,7 @@ No outline, no rounded box, no pill around rows.
 - Glyph: outline eye (open) and eye with a diagonal slash (hidden), drawn as in
   `modeling.png`, 20 px, `INK`. No circle, no target.
 - Shown on rows whose output is reference geometry: sketches, datum planes,
-  later axes and points. Body-producing features (extrude, fillet, ...) have no
+  axes and points. Body-producing features (extrude, fillet, ...) have no
   eye, because body visibility lives in the Parts panel (as in the mockup).
 - Visible state: eye shown always (mockup), not only on hover.
 - Click toggles visibility only. It never selects the row, never starts a drag,
@@ -310,8 +317,9 @@ Rules:
   Design. Renaming a part is undoable.
 - A part keeps its name and its eye when its body gets another id, the way
   a Move finds the body it picked: a copy made by a body Pattern keeps them
-  when a step on its source moves above the Pattern. Export names the part
-  the same way.
+  when a step on its source moves above the Pattern, and a part keeps them
+  when a line of its profile is drawn again (`naming.md` section 16).
+  Export names the part the same way.
 - The cube glyph is filled with the color of the part's material, a near
   black one a little lighter so its lines stay readable, and stays an
   outline on a part without a material. The tip of the row names the

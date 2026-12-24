@@ -60,8 +60,10 @@ fn run(
     }
     let changed = start..points.len();
     points.extend(sketch.idle_curves.iter().flatten());
-    // Datum quads take their size from the model, so only their centers count.
+    // Datum planes and axes take their size from the model, so only their middles count.
     points.extend(sketch.datum_planes.iter().map(|q| (q[0] + q[2]) / 2.0));
+    points.extend(sketch.datum_axes.iter().map(|(_, [a, b])| (*a + *b) / 2.0));
+    points.extend(sketch.datum_points.iter().map(|(_, at)| *at));
     if let Some(active) = &sketch.sketch {
         let curves = active.sketch.entities.iter().flat_map(|(entity_id, _)| {
             tessellate_entity(&active.sketch, *entity_id, &[], &[]).unwrap_or_default()
@@ -161,13 +163,16 @@ pub struct BeforeDraftNode {
 }
 
 #[node(BeforeDraftNode)]
-/// The model before a previewed Fillet, Chamfer or Hole draft, whose edges its field picks, once it is built.
+/// The model before a previewed Fillet, Chamfer, Hole or Sweep draft, whose edges its field picks, once it is built.
 fn run(&self, project: &ProjectState) -> Option<SharedModel> {
     let part = project.open_data_by_id::<ModelingModule>(self.data_uuid)?;
     let draft = part.session_data().draft.as_ref()?;
     let picks_edges = matches!(
         draft.item.operation,
-        ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_) | ModelingOperation::Hole(_)
+        ModelingOperation::Fillet(_)
+            | ModelingOperation::Chamfer(_)
+            | ModelingOperation::Hole(_)
+            | ModelingOperation::Sweep(_)
     );
     if !draft.preview || !picks_edges {
         return None;
@@ -506,6 +511,8 @@ pub fn run(
         .datum_frames
         .iter()
         .map(|(id, _)| *id)
+        .chain(mesh.datum_axes.iter().map(|(id, _)| *id))
+        .chain(mesh.datum_points.iter().map(|(id, _)| *id))
         .filter(|id| hidden.contains(id) || Some(*id) == draft)
         .collect();
     // A datum hidden, deleted or rolled back since it was picked drops out of the selection.
@@ -1272,6 +1279,7 @@ fn sync_value_handle(
                             step.id,
                             &step.operation,
                             mesh,
+                            state.inbox.handle_number,
                         )
                     })
             })
@@ -1364,8 +1372,13 @@ fn failed_build_handle(
     step: uuid::Uuid,
     operation: &modeling_module::operation::ModelingOperation,
     mesh: &RichMesh,
+    wanted: Option<modeling_module::number::Number>,
 ) -> Option<ValueHandle> {
     let previous = previous.filter(|h| h.target == HandleTarget::Step(step))?;
+    // The radii of a fillet each have their own handle.
+    if wanted.is_some_and(|w| w != previous.number && w.fillet_set().is_some()) {
+        return None;
+    }
     if !mesh.errors.iter().any(|e| e.step == step) {
         return None;
     }

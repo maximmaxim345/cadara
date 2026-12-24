@@ -254,10 +254,7 @@ fn fillet_whole_body_shrinks_bounding_box_or_equal() {
     add(
         &mut pd,
         Uuid::new_v4(),
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.1,
-            target: FilletTarget::WholeBody,
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.1, FilletTarget::WholeBody)),
     );
     let (minx1, maxx1, _, _, _, _) = bbox(&pd);
     assert!(
@@ -294,9 +291,9 @@ fn fillet_with_dead_reference_is_noop() {
     add(
         &mut pd,
         Uuid::new_v4(),
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.1,
-            target: FilletTarget::Edges(vec![TopoRef {
+        ModelingOperation::Fillet(Fillet::new(
+            0.1,
+            FilletTarget::Edges(vec![TopoRef {
                 name: TopoName {
                     step: Uuid::from_u128(777),
                     kind: SubshapeKind::Edge,
@@ -311,7 +308,7 @@ fn fillet_with_dead_reference_is_noop() {
                 },
                 adjacency: vec![],
             }]),
-        }),
+        )),
     );
     let after = bbox(&pd);
     assert_eq!(before, after, "out-of-range fillet must not change body");

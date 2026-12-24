@@ -1,5 +1,6 @@
 use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::number::{Input, Number};
+use modeling_module::operation::coil::{Coil, CoilChange, CoilSection, CoilSize};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode};
 use modeling_module::operation::fillet::{Fillet, FilletChange};
 use modeling_module::operation::pattern::WorldAxis;
@@ -339,7 +340,9 @@ fn changes_to_reproduce_every_changed_field() {
     use modeling_module::operation::loft::Loft;
     use modeling_module::operation::move_body::MoveBody;
     use modeling_module::operation::revolve::{Revolve, RevolveExtent};
-    use modeling_module::operation::sweep::{CurveChain, Sweep, SweepGuide, SweepOrientation};
+    use modeling_module::operation::sweep::{
+        CurveChain, PathCurve, Sweep, SweepGuide, SweepOrientation,
+    };
     use modeling_module::placement::Placement;
     let pairs = [
         (
@@ -417,6 +420,10 @@ fn changes_to_reproduce_every_changed_field() {
                     },
                     scale: true,
                 }),
+                along: vec![PathCurve::Sketch {
+                    sketch: Uuid::from_u128(8),
+                    curve: Uuid::from_u128(11),
+                }],
             }),
         ),
         (
@@ -898,10 +905,8 @@ fn an_edited_fillet_converted_to_a_chamfer_commits_its_edges_size_and_expression
         );
     });
     let mut draft = new_fillet_draft(id);
-    draft.item.operation = ModelingOperation::Fillet(Fillet {
-        radius: 2.0,
-        target: FilletTarget::Edges(vec![edge.clone()]),
-    });
+    draft.item.operation =
+        ModelingOperation::Fillet(Fillet::new(2.0, FilletTarget::Edges(vec![edge.clone()])));
     f.session(SessionChange::OpenDraft(draft));
     f.session(SessionChange::EditDraft(
         ModelingTransaction::SetExpression {
@@ -991,4 +996,73 @@ fn cancel_keeps_a_draft_only_with_an_undo_step_changed_since_it_was_reopened() {
     session.apply(SessionChange::UndoDraft);
     session.apply(SessionChange::UndoDraft);
     assert!(!draft(&session).kept_on_cancel(None));
+}
+
+/// Accepts `changes` drafted on a committed `operation` with an expression typed into `number`.
+/// The step is as the draft showed it, `number` holding a plain value.
+fn assert_accepts_as_shown(
+    operation: ModelingOperation,
+    number: Number,
+    changes: Vec<ModelingChange>,
+) {
+    let mut f = Fixture::new();
+    let step_id = Uuid::from_u128(2);
+    f.commit(|data, cb| {
+        for tx in [
+            ModelingTransaction::SetParameter(Parameter::new("r", "7 mm")),
+            ModelingTransaction::Create(Create {
+                id: step_id,
+                before: None,
+                name: "Step 2".into(),
+                operation,
+                part_number: None,
+            }),
+            ModelingTransaction::SetExpression {
+                step_id,
+                input: Input::Number(number),
+                expression: Some(Expression::new("r", Units::default())),
+                settled: None,
+            },
+        ] {
+            data.apply_persistent(tx, cb);
+        }
+    });
+    let committed = f.steps()[1].clone();
+    assert_eq!(committed.expressions.len(), 1);
+    f.session(SessionChange::OpenDraft(Draft {
+        item: committed,
+        origin: DraftOrigin::Edit { edits: vec![] },
+        preview: true,
+        history: vec![],
+        redo: vec![],
+    }));
+    for change in changes {
+        f.session(SessionChange::EditDraft(ModelingTransaction::Edit {
+            step_id,
+            change,
+        }));
+    }
+    let shown = f.draft().expect("the draft is open").item;
+    assert_eq!(shown.expressions, []);
+    f.accept();
+    assert_eq!(f.steps()[1], shown);
+}
+
+#[test]
+fn a_coil_switched_there_and_back_accepts_as_the_draft_showed_it() {
+    let size = |size| ModelingChange::Coil(CoilChange::SetSize(size));
+    assert_accepts_as_shown(
+        ModelingOperation::Coil(Coil::default()),
+        Number::Pitch,
+        vec![
+            size(CoilSize::Height { height: 30.0 }),
+            size(CoilSize::Pitch { pitch: 6.0 }),
+        ],
+    );
+    let section = |section| ModelingChange::Coil(CoilChange::SetSection(section));
+    assert_accepts_as_shown(
+        ModelingOperation::Coil(Coil::default()),
+        Number::SectionSize,
+        vec![section(CoilSection::Sketch), section(CoilSection::Circle)],
+    );
 }

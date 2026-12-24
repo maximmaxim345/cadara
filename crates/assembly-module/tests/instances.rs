@@ -2,7 +2,10 @@ use assembly_module::assembly::{Assembly, AssemblyTransaction, InstanceTarget};
 use assembly_module::build::{placement_beside, BuiltAssembly, SourceError};
 use assembly_module::session::AssemblySession;
 use modeling_module::body::Body;
-use modeling_module::persistent_data::PersistentData;
+use modeling_module::operation::extrude::{ExtrudeChange, ExtrudeExtent, ExtrudeMode};
+use modeling_module::operation::sketch::{Plane, SketchChange, SketchPlane};
+use modeling_module::operation::{ModelingChange, ModelingOperation};
+use modeling_module::persistent_data::{Create, Delete, ModelingTransaction, PersistentData};
 use modeling_module::placement::Placement;
 use modeling_module::topo::name::{GeometryKey, NameTag, TopoName};
 use modeling_module::topo::registry::NameRegistry;
@@ -229,6 +232,100 @@ fn a_body_instance_names_only_that_body() {
     let names = &built.model.occurrences[0].source.names;
     assert!(left.iter().all(|n| !names.resolve(n).is_empty()));
     assert!(right.iter().all(|n| names.resolve(n).is_empty()));
+}
+
+/// Deletes the `lines` of the cube at step `base` of `source` and draws them again where they were, so they come last.
+fn redraw(source: &mut PersistentData, base: u128, lines: std::ops::Range<u128>) {
+    let id = Uuid::from_u128(base);
+    let steps = source.steps().iter();
+    let sketched = steps
+        .clone()
+        .find(|s| s.id == id)
+        .expect("the cube is there");
+    let ModelingOperation::Sketch(mut sketch) = sketched.operation.clone() else {
+        panic!("a cube starts with its sketch");
+    };
+    let (redrawn, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut sketch.entities)
+        .into_iter()
+        .partition(|(entity, _)| lines.contains(&(entity.as_u128() - base * 100 - 10)));
+    let again = redrawn
+        .into_iter()
+        .map(|(entity, line)| (Uuid::from_u128(entity.as_u128() + 1000), line));
+    sketch.entities = kept.into_iter().chain(again).collect();
+    let after = steps.skip_while(|s| s.id != id).nth(1).map(|s| s.id);
+    let name = sketched.name.clone();
+    source.apply(ModelingTransaction::Delete(Delete {
+        id,
+        name: name.clone(),
+    }));
+    source.apply(ModelingTransaction::Create(Create {
+        id,
+        before: after,
+        name,
+        operation: ModelingOperation::Sketch(sketch),
+        part_number: None,
+    }));
+}
+
+#[test]
+fn a_body_instance_follows_its_body_when_a_line_of_its_profile_is_redrawn() {
+    let mut source = two_bodies();
+    let bodies = source.build().bodies;
+    let (left, right) = (bodies[0].id.clone(), bodies[1].id.clone());
+    redraw(&mut source, 1, 0..1);
+    redraw(&mut source, 3, 0..4);
+    assert!(source.build().bodies.iter().all(|b| b.id != left));
+    let built = body_instance(InstanceTarget::Body(left), &source);
+    assert_eq!(built.instance_errors, []);
+    let (lo, hi) = bounds(&built.model.shape);
+    assert_near(lo, [0.0, 0.0, 0.0]);
+    assert_near(hi, [1.0, 1.0, 1.0]);
+    // Nothing of the right one's outline is left to know it by.
+    let built = body_instance(InstanceTarget::Body(right), &source);
+    assert_eq!(
+        built.instance_errors,
+        [(Uuid::from_u128(LEG), SourceError::MissingBody)]
+    );
+}
+
+#[test]
+fn a_body_instance_of_a_split_body_fails_when_a_line_of_its_profile_is_redrawn() {
+    let mut source = PersistentData::default();
+    cube(&mut source, 0.0, 1);
+    // A slab over Z 0.4 to 0.6 out of the unit cube.
+    cube(&mut source, 0.0, 3);
+    let slab = Uuid::from_u128(3);
+    source.apply(ModelingTransaction::Edit {
+        step_id: slab,
+        change: ModelingChange::Sketch(SketchChange::SetPlane(SketchPlane::Offset {
+            base: Box::new(SketchPlane::World(Plane::XY)),
+            distance: 0.4,
+        })),
+    });
+    let cut = Uuid::from_u128(4);
+    for change in [
+        ExtrudeChange::SetExtent(ExtrudeExtent::Blind { depth: 0.2 }),
+        ExtrudeChange::SetMode(Some(ExtrudeMode::Subtract)),
+    ] {
+        source.apply(ModelingTransaction::Edit {
+            step_id: cut,
+            change: ModelingChange::Extrude(change),
+        });
+    }
+    let bodies = source.build().bodies;
+    assert_eq!(bodies.len(), 2);
+    let half = bodies[0].id.clone();
+    assert_eq!(
+        body_instance(InstanceTarget::Body(half.clone()), &source).instance_errors,
+        []
+    );
+    redraw(&mut source, 1, 0..1);
+    assert_eq!(source.build().bodies.len(), 2);
+    let built = body_instance(InstanceTarget::Body(half), &source);
+    assert_eq!(
+        built.instance_errors,
+        [(Uuid::from_u128(LEG), SourceError::MissingBody)]
+    );
 }
 
 #[test]

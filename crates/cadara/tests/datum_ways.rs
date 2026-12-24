@@ -513,12 +513,11 @@ fn the_arrow_of_a_picked_line_shows_the_way_the_plane_runs_after_an_edit_tilts_i
         x_axis.x > 0.5 && x_axis.z < -0.05,
         "the drag tilted the edge past level: {x_axis:?}"
     );
-    let arrow = part
-        .view_state()
-        .inbox
-        .shown_axis
-        .expect("the dialog shows its line")
-        .direction;
+    let state = part.view_state();
+    let [shown] = state.inbox.shown_axes.as_slice() else {
+        panic!("the dialog shows its line");
+    };
+    let arrow = shown.direction;
     #[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
     let along = arrow.dot(glam::Vec3::new(
         x_axis.x as f32,

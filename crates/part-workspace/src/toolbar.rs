@@ -42,6 +42,18 @@ pub const CREATE_TOOLS: [(&str, StepKind); 17] = [
     ("Image", StepKind::Image),
 ];
 
+/// The key that opens the tool of `kind` outside a sketch, a letter with or without `Shift+`.
+pub const fn step_key(kind: StepKind) -> Option<&'static str> {
+    match kind {
+        StepKind::Sketch => Some("Shift+S"),
+        StepKind::Extrude => Some("E"),
+        StepKind::Revolve => Some("R"),
+        StepKind::Fillet => Some("Shift+F"),
+        StepKind::Move => Some("M"),
+        _ => None,
+    }
+}
+
 /// Other names the tool search finds the tool of `kind` by.
 const fn search_names(kind: StepKind) -> &'static [&'static str] {
     match kind {
@@ -70,6 +82,12 @@ const fn search_names(kind: StepKind) -> &'static [&'static str] {
             "work plane",
             "construction plane",
             "reference plane",
+            "work axis",
+            "construction axis",
+            "reference axis",
+            "work point",
+            "construction point",
+            "reference point",
         ],
         StepKind::Image => &["canvas", "picture", "photo", "reference image"],
         StepKind::Rib => &["web", "gusset", "stiffener"],
@@ -100,6 +118,25 @@ fn search_entries(kind: StepKind) -> Vec<icara::SearchEntry<Message>> {
             .search_names(&["plane through an edge and a point", "line and point plane"]),
             entry("Tangent datum", Preset::Datum(DatumType::Tangent))
                 .search_names(&["tangent plane"]),
+            entry("Datum axis", Preset::Datum(DatumType::AxisAlong)).search_names(&[
+                "axis through edge",
+                "axis through cylinder",
+                "axis of a cylinder",
+                "center line",
+            ]),
+            entry("Two point axis", Preset::Datum(DatumType::AxisPoints))
+                .search_names(&["axis through two points", "2 point axis"]),
+            entry("Two plane axis", Preset::Datum(DatumType::AxisPlanes))
+                .search_names(&["axis through two planes", "plane intersection"]),
+            entry("Datum point", Preset::Datum(DatumType::PointAt))
+                .search_names(&["point at vertex", "point at center of circle"]),
+            entry("Two edge point", Preset::Datum(DatumType::PointLines))
+                .search_names(&["point through two edges", "line intersection"]),
+            entry(
+                "Axis and plane point",
+                Preset::Datum(DatumType::PointLineAndPlane),
+            )
+            .search_names(&["point at edge and plane", "line and plane intersection"]),
         ],
         StepKind::Pattern => vec![entry("Circular pattern", Preset::Circular)],
         _ => Vec::new(),
@@ -204,7 +241,7 @@ impl PartWorkspace {
                     .tip(open_tip)
                     .fit(icara::Fit::Partial);
             };
-            Tool::new(
+            let tool = Tool::new(
                 step_icon(kind),
                 label,
                 false,
@@ -219,7 +256,11 @@ impl PartWorkspace {
                 ToolFit::Invalid(_) => icara::Fit::Invalid,
                 ToolFit::Partial { .. } => icara::Fit::Partial,
                 ToolFit::Complete { .. } => icara::Fit::Complete,
-            })
+            });
+            match step_key(kind) {
+                Some(key) => tool.key(key),
+                None => tool,
+            }
         };
         let select = workspace_kit::box_select::select_tool(
             no_draft && !self.analysis.armed(),

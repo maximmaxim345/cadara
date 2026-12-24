@@ -41,6 +41,8 @@ pub enum SearchMessage {
 struct Hit {
     /// The project holding it.
     path: std::path::PathBuf,
+    /// Only the description or a tag matches, so it lists after the names that do.
+    described: bool,
     name: String,
     location: String,
     document: Option<project::DocumentId>,
@@ -78,6 +80,9 @@ impl App {
                 let mut card = p.clone();
                 if let Some((project, view)) = self.project_of(&p.path) {
                     (card.documents, card.folders) = library::summarize(project, view);
+                    let info = project_info::info(view, project_info::info_id(project));
+                    card.tags = info.shown_tags();
+                    card.description = info.description;
                 }
                 card
             })
@@ -96,9 +101,14 @@ impl App {
                     .collect::<Vec<_>>()
                     .join(" / ")
             };
-            if card.name.to_lowercase().contains(&needle) {
+            let named = card.name.to_lowercase().contains(&needle);
+            if named
+                || (card.tags.iter().chain([&card.description]))
+                    .any(|text| text.to_lowercase().contains(&needle))
+            {
                 projects.push(Hit {
                     path: card.path.clone(),
+                    described: !named,
                     name: card.name.clone(),
                     location: card.collection.clone(),
                     document: card.last_edited().map(|d| d.id),
@@ -110,6 +120,7 @@ impl App {
                 if folder.get_name().to_lowercase().contains(&needle) {
                     folders.push(Hit {
                         path: card.path.clone(),
+                        described: false,
                         name: folder.get_name().into_owned(),
                         location: within(&folder.parent()),
                         document: None,
@@ -125,6 +136,7 @@ impl App {
                 if document.name.to_lowercase().contains(&needle) {
                     documents.push(Hit {
                         path: card.path.clone(),
+                        described: false,
                         name: document.name.clone(),
                         location: within(&document.folder),
                         document: Some(document.id),
@@ -137,6 +149,7 @@ impl App {
                     if name.to_lowercase().contains(&needle) {
                         documents.push(Hit {
                             path: card.path.clone(),
+                            described: false,
                             name,
                             location: within(&document.folder),
                             document: Some(document.id),
@@ -148,7 +161,10 @@ impl App {
             }
         }
         for hits in [&mut projects, &mut folders, &mut documents] {
-            hits.sort_by(|a, b| workspace_kit::ui::library::name_order(&a.name, &b.name));
+            hits.sort_by(|a, b| {
+                (a.described.cmp(&b.described))
+                    .then_with(|| workspace_kit::ui::library::name_order(&a.name, &b.name))
+            });
             hits.truncate(PER_GROUP);
         }
         [
@@ -203,7 +219,10 @@ impl App {
                     return self.update_search(SearchMessage::Open(Box::new(hit.open)));
                 }
             }
-            SearchMessage::Focus => return icara::system_keyboard::focus(SEARCH_ID),
+            SearchMessage::Focus => {
+                self.submit_typed_text();
+                return icara::system_keyboard::focus(SEARCH_ID);
+            }
             SearchMessage::Open(open) => {
                 self.home.search = HeaderSearch::default();
                 return self.update_home(*open);
@@ -278,6 +297,7 @@ impl App {
                             },
                             name: hit.name,
                             location: hit.location,
+                            key: None,
                             highlighted,
                             on_press: Some(Message::Home(HomeMessage::Search(
                                 SearchMessage::Open(Box::new(hit.open)),

@@ -2,7 +2,7 @@ use super::{body_is_empty, WalkState};
 use crate::operation::shell::Shell;
 use crate::step_error::ShellError;
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
-use occara::shape::{Compound, Face, Shape, ShapeHistory, ShellBuilder, SurfaceType};
+use occara::shape::{Compound, Face, Shape, ShapeHistory, ShapeState, ShellBuilder, SurfaceType};
 use uuid::Uuid;
 
 impl WalkState<'_> {
@@ -44,10 +44,13 @@ impl WalkState<'_> {
         }
         // A handle drag rebuilds every frame, so the other joins wait for its release.
         let retry = !self.handle_drag;
+        // The kernel writes tolerances and curves into the body also when it fails.
+        let untouched = self.body.state();
         let mut hollowed = Vec::new();
         for (solid, faces) in &groups {
             let Some((builder, result)) = hollow(solid, faces, shell.thickness, retry) else {
-                self.fail(step, shell_error(solid, faces, shell.thickness, retry));
+                let error = shell_error(solid, faces, shell.thickness, retry, &untouched);
+                self.fail(step, error);
                 return;
             };
             hollowed.push((solid, builder, result));
@@ -201,11 +204,23 @@ fn walls_at_thickness(builder: &ShellBuilder, solid: &Shape, thickness: f64) -> 
         })
 }
 
-/// Why `solid` does not hollow with `faces` opened, trying the other joins when `retry`.
-fn shell_error(solid: &Shape, faces: &[&Face], thickness: f64, retry: bool) -> ShellError {
+/// Why `solid` does not hollow with `faces` opened, trying the other joins when `retry`, with its body left `untouched`.
+fn shell_error(
+    solid: &Shape,
+    faces: &[&Face],
+    thickness: f64,
+    retry: bool,
+    untouched: &ShapeState,
+) -> ShellError {
+    let builds = |attempt: &dyn Fn() -> bool| {
+        untouched.restore();
+        let builds = attempt();
+        untouched.restore();
+        builds
+    };
     // Thin walls that do build mean the thickness is the input to change.
     let thin = thickness / 10.0;
-    if hollow(solid, faces, thin, false).is_some() {
+    if builds(&|| hollow(solid, faces, thin, false).is_some()) {
         ShellError::TooThick
     } else if faces.iter().any(|face| {
         Shape::from_face(face)
@@ -217,7 +232,7 @@ fn shell_error(solid: &Shape, faces: &[&Face], thickness: f64, retry: bool) -> S
     } else if faces.iter().any(|face| face.has_holes()) {
         // The kernel builds no wall around a blind hole or boss in an opened face.
         ShellError::FaceWithHoles
-    } else if retry && rejoined(solid, faces, thin).is_some() {
+    } else if retry && builds(&|| rejoined(solid, faces, thin).is_some()) {
         ShellError::TooThick
     } else {
         ShellError::Kernel

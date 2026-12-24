@@ -4,10 +4,15 @@
 use crate::body::PartId;
 use crate::built_model::{BuiltModel, ToolPreview, WallThread};
 use crate::inputs::{NoProject, ProjectInputs, WalkedStep};
+use crate::operation::combine::CombineChange;
+use crate::operation::datum_axis::WorldLine;
 use crate::operation::sketch::{Point2D, ResolvedFrame, Sketch, SketchRegion};
-use crate::operation::ModelingOperation;
+use crate::operation::{ModelingChange, ModelingOperation, Operation};
 use crate::persistent_data::{ModelingTransaction, PersistentData, Step};
-use crate::step_error::{InputError, ProfileError, StepError, StepNote, StepWarning, WalkError};
+use crate::step_error::{
+    CombineError, InputError, MoveError, PatternError, ProfileError, StepError, StepNote,
+    StepWarning, WalkError,
+};
 use crate::topo::name::TopoRef;
 use crate::topo::registry::{NameRegistry, ShapeMap};
 use nalgebra::{Point3, Vector3};
@@ -23,6 +28,7 @@ use std::rc::Rc;
 use uuid::Uuid;
 
 mod cache;
+mod chain_ends;
 mod coil;
 mod combine;
 mod crossing;
@@ -30,10 +36,11 @@ mod datum;
 mod draft;
 mod drill;
 mod edge_feature;
+mod edge_sets;
 mod extrude;
 mod hole;
 mod overlaps;
-pub use drill::edge_line;
+pub use drill::{drilled_points, edge_line, followed_center, outward, plane_turned};
 mod import;
 mod loft;
 mod move_body;
@@ -47,10 +54,12 @@ mod rib;
 mod shell;
 mod sketch;
 mod sweep;
+mod sweep_path;
 
 pub use cache::{WalkCache, Walking};
-pub use references::{axis_line, face_frame, point_at};
+pub use references::{axis_line, face_frame, face_normal_line, point_at};
 pub use sketch::{project_edge, project_vertex};
+pub use sweep_path::ChainEdges;
 
 impl PersistentData {
     #[must_use]
@@ -388,6 +397,8 @@ struct SketchOutput {
 #[derive(Clone)]
 struct WalkState<'a> {
     sources: &'a dyn ProjectInputs,
+    /// All steps of the model, also those the walk leaves out.
+    steps: &'a [Step],
     body: Shape,
     names: NameRegistry,
     errors: Vec<StepError>,
@@ -399,6 +410,8 @@ struct WalkState<'a> {
     datum_frames: HashMap<Uuid, ResolvedFrame>,
     /// What [`BuiltModel::datum_reach`] holds, for the steps walked so far.
     datum_reach: HashMap<Uuid, Vec<Point3<f64>>>,
+    datum_axes: HashMap<Uuid, WorldLine>,
+    datum_points: HashMap<Uuid, Point3<f64>>,
     images: Vec<(Uuid, crate::built_model::PlacedImage)>,
     /// Body after each step walked so far, in step order, for patterns.
     snapshots: Vec<(Uuid, Shape)>,
@@ -426,9 +439,10 @@ struct WalkState<'a> {
 }
 
 impl<'a> WalkState<'a> {
-    fn new(sources: &'a dyn ProjectInputs, steps: &[Step]) -> Self {
+    fn new(sources: &'a dyn ProjectInputs, steps: &'a [Step]) -> Self {
         Self {
             sources,
+            steps,
             body: Compound::builder().build(),
             names: NameRegistry::default(),
             errors: Vec::new(),
@@ -438,6 +452,8 @@ impl<'a> WalkState<'a> {
             sketch_outputs: HashMap::new(),
             datum_frames: HashMap::new(),
             datum_reach: HashMap::new(),
+            datum_axes: HashMap::new(),
+            datum_points: HashMap::new(),
             images: Vec::new(),
             snapshots: Vec::new(),
             suppressed: steps
@@ -532,6 +548,7 @@ impl<'a> WalkState<'a> {
         };
         BuiltModel {
             derived: crate::built_model::Derived::default(),
+            lookups: crate::built_model::Lookups::default(),
             shape: self.body,
             occurrences: Vec::new(),
             names: self.names,
@@ -555,6 +572,8 @@ impl<'a> WalkState<'a> {
                     .map(|(id, frame)| (*id, frame.clone())),
             ),
             datum_reach: by_step(self.datum_reach),
+            datum_axes: by_step(self.datum_axes),
+            datum_points: by_step(self.datum_points),
             images: self.images,
             threads: Vec::new(),
             bodies,
@@ -851,7 +870,41 @@ impl<'a> WalkState<'a> {
             let pick_again = step.operation.pick_again(first);
             self.warn_of_repair(step, &found, "position", pick_again);
         }
+        self.warn_of_redrawn_bodies(step);
         true
+    }
+
+    /// Warns about each field of `step` holding a body found again from its profile, with Looks right storing the body it is now.
+    fn warn_of_redrawn_bodies(&mut self, step: &Step) {
+        if !matches!(
+            step.operation,
+            ModelingOperation::Pattern(_)
+                | ModelingOperation::Move(_)
+                | ModelingOperation::Combine(_)
+        ) {
+            return;
+        }
+        let mut now = step.operation.clone();
+        now.replace_bodies(|id| self.bodies.redrawn(id).map(|body| body.id.clone()));
+        for change in step.operation.changes_to(&now) {
+            let pick_again = match &change {
+                ModelingChange::Pattern(_) => PatternError::MissingBody.into(),
+                ModelingChange::Move(_) => MoveError::MissingBody.into(),
+                ModelingChange::Combine(CombineChange::SetTarget(_)) => {
+                    CombineError::MissingTarget.into()
+                }
+                _ => CombineError::MissingTool.into(),
+            };
+            self.warnings.push(StepWarning {
+                step: step.id,
+                message: "A picked body was repaired from its profile, check it.".into(),
+                accept: Some(ModelingTransaction::Edit {
+                    step_id: step.id,
+                    change,
+                }),
+                pick_again: Some(pick_again),
+            });
+        }
     }
 
     /// Warns that `step` resolved `repaired` from their `by`, with Looks right storing what they resolve to now.
@@ -1777,7 +1830,7 @@ fn body_is_empty(shape: &Shape) -> bool {
     shape.faces().next().is_none()
 }
 
-fn point3(p: &Point) -> Point3<f64> {
+pub fn point3(p: &Point) -> Point3<f64> {
     Point3::new(p.x(), p.y(), p.z())
 }
 

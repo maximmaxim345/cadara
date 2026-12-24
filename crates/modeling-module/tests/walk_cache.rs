@@ -106,10 +106,7 @@ fn a_resumed_walk_resolves_the_edges_its_shared_steps_named() {
     add(
         &mut pd,
         3,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.1,
-            target: FilletTarget::Edges(vec![target]),
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.1, FilletTarget::Edges(vec![target]))),
     );
     let cache = WalkCache::default();
     let _ = pd.build_cached(&NoProject, &cache.walk());

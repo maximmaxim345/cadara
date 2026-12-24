@@ -1,0 +1,213 @@
+//! Picking the edges and sketch curves of a Sweep's path in the view.
+#![cfg(debug_driver)]
+
+use cadara_lib::harness::WorkspaceHarness;
+use modeling_module::operation::sketch::Point2D;
+use modeling_module::operation::sweep::{PathCurve, Sweep};
+use modeling_module::operation::ModelingOperation;
+use modeling_module::session_data::Draft;
+use modeling_module::ModelingModule;
+use uuid::Uuid;
+
+/// Middles of the straight top edges of [`rounded_box`].
+const RIGHT: [f64; 3] = [20.0, 5.0, 10.0];
+const BACK: [f64; 3] = [0.0, 15.0, 10.0];
+
+fn draft(part: &WorkspaceHarness) -> Draft {
+    let view = part.view();
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    data.session_data.draft.clone().expect("a dialog is open")
+}
+
+fn sweep(part: &WorkspaceHarness) -> Sweep {
+    match draft(part).item.operation {
+        ModelingOperation::Sweep(sweep) => sweep,
+        other => panic!("expected a sweep, got {other:?}"),
+    }
+}
+
+/// The ids of the edges along the path, in order.
+fn edges(part: &WorkspaceHarness) -> Vec<Uuid> {
+    (sweep(part).path_curves().iter())
+        .filter_map(|curve| match curve {
+            PathCurve::Edge { id, .. } => Some(*id),
+            PathCurve::Sketch { .. } => None,
+        })
+        .collect()
+}
+
+/// The volume of the bodies in the view with the preview, and the errors.
+fn shown(part: &mut WorkspaceHarness) -> (f64, Vec<String>) {
+    // The view takes up a landed build with its next event.
+    part.move_to(iced::Point::new(5.0, 100.0));
+    let state = part.view_state();
+    let model = &state.view.model.as_ref().expect("the view drew").0;
+    let errors = model.errors.iter().map(|e| format!("{:?}", e.error));
+    (
+        model.bodies.iter().map(|body| body.shape.volume()).sum(),
+        errors.collect(),
+    )
+}
+
+/// Volume of the three quarters outside the box of a rod of 4 mm radius around its rim.
+fn rod_outside() -> f64 {
+    use std::f64::consts::{PI, TAU};
+    let area = 0.75 * PI * 16.0;
+    let centroid = 4.0 * 4.0 / (3.0 * PI) / 3.0;
+    area * (100.0 + TAU * (5.0 + centroid))
+}
+
+/// A box 40 x 30 x 10 mm around the Z axis whose upright edges are rounded by 5 mm.
+fn rounded_box() -> WorkspaceHarness {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:rect");
+    part.click_sketch(-20.0, -15.0);
+    part.click_sketch(20.0, 15.0);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("value:10");
+    part.msg("accept");
+    part.msg("fit");
+    part.msg("add:fillet");
+    for (x, y) in [(20.0, -15.0), (20.0, 15.0), (-20.0, 15.0), (-20.0, -15.0)] {
+        part.msg(if x > 0.0 { "view:right" } else { "view:left" });
+        part.msg("fit");
+        part.click_world([x, y, 5.0]);
+    }
+    part.msg("value:5");
+    part.msg("accept");
+    part.msg("escape");
+    part
+}
+
+/// [`rounded_box`] with a circle of 4 mm radius around the middle of its right top edge.
+fn box_with_profile() -> WorkspaceHarness {
+    let mut part = rounded_box();
+    part.msg("add:sketch");
+    part.msg("plane:xz");
+    part.msg("tool:circle");
+    part.click_sketch(20.0, 10.0);
+    part.click_sketch(24.0, 10.0);
+    part.msg("finish");
+    part
+}
+
+/// Opens a Sweep on the circle of [`box_with_profile`], picking its path.
+fn pick_path(part: &mut WorkspaceHarness) {
+    part.msg("view:iso");
+    part.msg("fit");
+    part.click_region([23.0, 0.0, 10.0], Point2D::new(23.0, 10.0));
+    part.msg("add:sweep");
+    part.msg("field:path");
+}
+
+#[test]
+fn a_click_on_a_rim_edge_picks_the_rim_and_another_drops_it() {
+    let mut part = box_with_profile();
+    let (solid, _) = shown(&mut part);
+    pick_path(&mut part);
+    part.click_world(RIGHT);
+    assert_eq!(edges(&part).len(), 8, "{:?}", sweep(&part));
+    let (swept, errors) = shown(&mut part);
+    assert!(errors.is_empty(), "{errors:?}");
+    assert!(
+        (swept - solid - rod_outside()).abs() < 1e-2,
+        "{swept} on {solid}"
+    );
+    assert!(draft(&part).preview, "the preview stays on while picking");
+
+    part.msg("emode:subtract");
+    let (cut, errors) = shown(&mut part);
+    assert!(errors.is_empty(), "{errors:?}");
+    assert!(cut < solid - 1000.0, "the groove takes the rim: {cut}");
+    part.click_world(BACK);
+    assert!(edges(&part).is_empty(), "a click on the path drops it");
+}
+
+#[test]
+fn without_chain_selection_picks_add_up_across_sketches_and_edges() {
+    let mut part = box_with_profile();
+    pick_path(&mut part);
+    part.msg("chain");
+    part.click_world(RIGHT);
+    part.click_world(BACK);
+    let picked = edges(&part);
+    assert_eq!(picked.len(), 2);
+
+    part.click_world([24.0, 0.0, 10.0]);
+    let curves = sweep(&part).path_curves();
+    assert_eq!(edges(&part), picked, "the edges stay picked");
+    assert!(
+        matches!(curves[..], [_, _, PathCurve::Sketch { .. }]),
+        "{curves:?}"
+    );
+
+    part.click_world(BACK);
+    assert_eq!(edges(&part).len(), 1, "a click drops one edge");
+    assert_eq!(sweep(&part).path_len(), 2);
+    part.click_world(RIGHT);
+    let last = sweep(&part);
+    assert!(last.along.is_empty(), "one sketch is saved as before");
+    assert_eq!(last.path.len(), 1);
+}
+
+#[test]
+fn a_rim_edge_selected_before_the_tool_becomes_the_path() {
+    let mut part = box_with_profile();
+    part.msg("view:iso");
+    part.msg("fit");
+    part.click_region([23.0, 0.0, 10.0], Point2D::new(23.0, 10.0));
+    part.click_world(RIGHT);
+    part.msg("add:sweep");
+    assert_eq!(edges(&part).len(), 8);
+    part.msg("field:profiles");
+    let held = &part.view_state().inbox.held_picks;
+    assert_eq!(held.len(), 8, "the path stays drawn while Profiles picks");
+    assert_eq!(part.take_notices(), Vec::<String>::new());
+    part.msg("accept");
+    let (_, errors) = shown(&mut part);
+    assert!(errors.is_empty(), "{errors:?}");
+}
+
+#[test]
+fn a_click_on_what_is_left_of_a_lost_path_picks_it_again() {
+    let mut part = box_with_profile();
+    pick_path(&mut part);
+    part.click_world(RIGHT);
+    let picked = edges(&part);
+    part.msg("accept");
+    part.msg("suppress:2");
+    let (_, errors) = shown(&mut part);
+    assert!(
+        (errors.iter()).any(|e| e.contains("MissingPathEdges { lost: 4, of: 8 }")),
+        "{errors:?}"
+    );
+
+    part.msg("edit:4");
+    part.msg("field:path");
+    assert_eq!(edges(&part), picked, "opening the dialog drops nothing");
+    part.click_world(RIGHT);
+    let left = edges(&part);
+    assert_eq!(left.len(), 1, "a sharp rim's chain is one edge");
+    assert!(picked.contains(&left[0]), "it keeps its id");
+}
+
+#[test]
+fn a_box_takes_the_edges_and_curves_in_it() {
+    let mut part = box_with_profile();
+    pick_path(&mut part);
+    part.msg("chain");
+    part.move_to(iced::Point::new(5.0, 100.0));
+    part.press();
+    part.wait(600);
+    part.move_to(iced::Point::new(1200.0, 795.0));
+    part.release();
+    let curves = sweep(&part).path_curves();
+    assert!(edges(&part).len() >= 8, "{curves:?}");
+    assert!(
+        (curves.iter()).any(|curve| matches!(curve, PathCurve::Sketch { .. })),
+        "{curves:?}"
+    );
+}

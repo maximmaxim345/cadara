@@ -41,9 +41,60 @@ picking on the original edges.
   second Esc closes the unchanged dialog, as the Esc ladder does for every
   picking field. Today one Esc closes it, since the field is idle.
 
+## Several radii in one Fillet
+
+A Fillet opens with one radius and shows no sets. `Add another radius` under
+its Radius adds a second set, like the edge sets of Fusion's Fillet.
+
+- Every set has a heading ("Set 1", "Set 2"), its Edges, its Radius and
+  `Remove`. A new set starts at the radius of the last one and picks right
+  away. It scrolls into view, and a bottom sheet goes back to its short
+  height so the part shows.
+- While a set has no edges, Accept is greyed ("Pick the edges of set 2, or
+  remove the set."), and so is `Add another radius`. `Remove` on set 1 turns
+  set 2 into set 1 with its radius as typed. One set left shows no sets.
+  Adding or removing a set is one undo step.
+- One set picks at a time. Clicking or tabbing into the Radius of a set
+  picks into its Edges, and the view shows the knob of that set alone.
+- An edge has one radius. A pick moves it out of the set that held it, with
+  the tangent edges that round along with it, and a second click drops it.
+- Corners where sets meet blend into each other, since all sets build in
+  one go.
+- Each Radius takes parameters and expressions. The Parameters panel and
+  errors call them "Set 2 radius".
+- Chamfer has one distance, so its button is greyed while a Fillet has sets.
+
+## A radius that changes along its edge
+
+`Change along the edge` shows under the Radius of a set once it has edges, a
+variable radius in Fusion and Onshape.
+
+- It turns the Radius into Start radius and adds End radius, first with the
+  same value. Typing goes to the End radius right away.
+- The view shows the knob of the radius that takes typing, at the end of the
+  edge where it holds. Clicking or tabbing into the other radius moves the
+  knob to the other end.
+- Between the ends the radius changes smoothly, slow at both ends and
+  fastest halfway. It covers the whole chain of tangent edges the picked
+  edge lies on, whichever of them is picked.
+- The start stays at its end when an earlier step changes, and warns when
+  that is not sure (`steps.md`).
+- `Swap ends` moves the start to the other end and leaves the two values.
+  `Use one radius` goes back to the Start radius. Each is one undo step.
+- Picking another edge instead starts at one of its ends. Edges that form no
+  single chain, and an edge that runs all the way around, keep one radius,
+  and `Change along the edge` says why. An edge added later that breaks the
+  chain fails the step with the same words.
+- Both radii take parameters and expressions. With several sets they are
+  called "Set 2 start radius" and "Set 2 end radius".
+- Chamfer is greyed while a radius changes.
+- There are no radii at points between the ends.
+
 ## What is stored
 
-Nothing new. The draft's `preview` flag (session data, also kept in
+A Fillet's further sets are in `Fillet::more_sets`, each with an id, a radius
+and edges, and the radius at the far end of a changing one in `end`
+(`saved-format.md` section 11). The preview stores nothing new. The draft's `preview` flag (session data, also kept in
 `draft.recovery`) now stays on while the Edges field picks. The edges are
 stored as before, as references to the body before the step.
 
@@ -51,7 +102,8 @@ stored as before, as references to the body before the step.
 
 - `PickField::hides_preview` (was `picks_model`) leaves out `Edges`, so
   activating the field, typing, undo and redo keep the preview on. It
-  leaves out a Hole's Centers and References fields the same way.
+  leaves out a Hole's Centers and References fields and a Sweep's Path the
+  same way.
 - The model cache keeps the body before an open draft
   (`ModelCache::before_draft_tracked`, `PersistentData::build_before_draft`),
   kept while the draft's place, the steps and the hidden parts stay, so a
@@ -72,8 +124,8 @@ stored as before, as references to the body before the step.
 - Picks checked against the model (adding or editing a parameter, undo,
   a rollback) are checked against this body while the Edges field picks
   with the preview on, kept until it lands and then checked against it.
-- The viewport meshes that body in the background while a Fillet or
-  Chamfer draft previews (`BeforeDraftNode`, `BeforeDraftMeshingNode`),
+- The viewport meshes that body in the background while a Fillet,
+  Chamfer, Hole or Sweep draft previews (`BeforeDraftNode`, `BeforeDraftMeshingNode`),
   and hover, clicks, box selection and the pick list of the edge field use
   its mesh once it was made from the current body. The edge highlights
   draw from it too.

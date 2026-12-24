@@ -2,7 +2,7 @@ use crate::body::BodyId;
 use crate::expression::{Expression, Units};
 use crate::number::{Input, Number};
 use crate::operation::{
-    chamfer::ChamferTarget, coil::CoilChange, fillet::FilletTarget, hole::HoleChange,
+    chamfer::ChamferTarget, coil::CoilChange, fillet::FilletChange, hole::HoleChange,
     ModelingOperation, Operation,
 };
 use crate::parameters::Parameters;
@@ -16,8 +16,8 @@ mod settled;
 mod transaction;
 
 pub use crate::built_model::{
-    BuiltModel, Derive, Derived, HandleAnchor, ModelProjection, NextSide, PlacedImage, ToolPreview,
-    Turned, WallThread,
+    BuiltModel, Derive, Derived, HandleAnchor, Lookups, ModelProjection, NextSide, PlacedImage,
+    RoundSeat, ToolPreview, Turned, WallThread,
 };
 pub use crate::step_error::{StepError, StepNote, StepWarning};
 pub use crate::walk::{WalkCache, Walking};
@@ -86,13 +86,10 @@ impl Step {
     #[must_use]
     pub fn named_edge(&self, error: &crate::step_error::WalkError) -> Option<&TopoName> {
         let edges = match &self.operation {
-            ModelingOperation::Fillet(f) => match &f.target {
-                FilletTarget::Edges(edges) => edges,
-                FilletTarget::WholeBody | FilletTarget::Face(_) => return None,
-            },
+            ModelingOperation::Fillet(f) => f.edges_of_set(error.fillet_set().unwrap_or(0))?,
             ModelingOperation::Chamfer(c) => {
                 let ChamferTarget::Edges(edges) = &c.target;
-                edges
+                edges.as_slice()
             }
             _ => return None,
         };
@@ -124,17 +121,19 @@ impl Step {
                         ModelingOperation::Hole(hole),
                     ) if hole.drill.is_none() && !drill.flipped
                 );
-                let resized = matches!(
+                let drops_numbers = matches!(
                     change,
                     crate::operation::ModelingChange::Coil(
                         CoilChange::SetSize(_) | CoilChange::SetSection(_)
+                    ) | crate::operation::ModelingChange::Fillet(
+                        FilletChange::RemoveSet(_) | FilletChange::SetEnd { end: None, .. }
                     )
                 );
                 let edges = self.hole_edges();
                 self.operation.apply_change(change);
                 self.follow_hole_edges(&edges);
-                // Switching what sizes a coil or its section drops the expressions of the numbers that stop being typed.
-                if resized {
+                // Switching what sizes a coil or its section or taking a radius from a fillet drops the expressions of the numbers that stop being typed.
+                if drops_numbers {
                     let operation = &self.operation;
                     self.expressions.retain(|(input, _)| input.is_in(operation));
                 }

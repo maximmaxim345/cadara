@@ -29,8 +29,9 @@ Contents:
 CADara is a Cargo workspace of Rust crates over OpenCASCADE, which `occara`
 reaches through hand written C++ wrappers. The app crate `cadara` and the
 workspaces it opens (`part-workspace`, `assembly-workspace`, on
-`workspace-kit`) are the largest. The tests of `crates/occara/tests/`, `crates/replay-check/tests/` and
-`crates/model-io/tests/step_import.rs` also run as `#[wasm_bindgen_test]` in
+`workspace-kit`) are the largest. The tests of `crates/occara/tests/`, `crates/replay-check/tests/`,
+`crates/model-io/tests/step_import.rs` and
+`crates/view-lines/tests/platforms.rs` also run as `#[wasm_bindgen_test]` in
 the browser.
 
 | Crate | Owns |
@@ -53,12 +54,14 @@ the browser.
 | `storage` | The projects root and its project folders on disk and in the browser's IndexedDB: folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI |
 | `model-mesh` | The mesh of a built model with its faces and edges named for picking, and the mesh cache, without a UI |
 | `scene` | What a renderer draws of a shown model (source meshes, occurrences, a material slot per body, clip planes, the view) and the depth convention of the overlays, without a UI |
+| `view-lines` | The visible and hidden lines of solids seen from a direction, without a UI. Nothing uses it yet |
 | `sketch-solver` | Levenberg-Marquardt 2D constraint solver |
 | `wasm-libc` | The libc symbols C++ needs on `wasm32-unknown-unknown` |
 | `viewport` | The plugin pipeline that turns compute graphs into an iced shader widget |
 | `workspace` | The `Workspace` trait between shell and workspaces |
 | `opencascade-sys` | Builds OpenCASCADE with CMake |
 | `module` | The `Module` and `DataSection` traits, the draft engine both modules share |
+| `project-info` | What a project says about itself, its description and tags: one data of a module of its own that belongs to no document |
 | `modules` | `registry()` and `kinds()`: every module a project may hold data of and the kind the model cache builds it as, registered once |
 | `replay-check` | Tests only: the baseline projects replay on every target as recorded natively |
 
@@ -85,6 +88,7 @@ flowchart TD
     cadara --> viewport
     cadara --> computegraph
     cadara --> project
+    cadara --> project-info
     cadara --> module
     cadara --> occara
     cadara -. wasm only .-> wasm-libc
@@ -132,6 +136,7 @@ flowchart TD
     workspace-kit --> viewport
     workspace-kit --> computegraph
     workspace-kit --> project
+    workspace-kit --> project-info
     workspace-kit --> storage
     workspace-kit --> module
     workspace-kit --> occara
@@ -156,6 +161,7 @@ flowchart TD
     modules --> materials
     modules --> render-setup
     modules --> project
+    modules --> project-info
     model-cache --> assembly-module
     model-cache --> modeling-module
     model-cache --> project
@@ -169,6 +175,7 @@ flowchart TD
     scene --> modeling-module
     model-mesh --> modeling-module
     model-mesh --> occara
+    view-lines --> occara
     assembly-module --> modeling-module
     assembly-module --> render-setup
     assembly-module --> project
@@ -189,6 +196,8 @@ flowchart TD
     render-setup --> project
     render-setup --> module
     project --> module
+    project-info --> project
+    project-info --> module
     occara -. build .-> opencascade-sys
 ```
 
@@ -395,7 +404,9 @@ Step by step, with the code that does it:
    cache triangulates a part the same way, meshes it and sends the mesh with the model as
    bytes (`Derived`, `rich_mesh::mesh_with`), and the page decodes it
    (`rich_mesh::mesh_of`). Only for an older assembly whose sent mesh was
-   dropped (section 3.13) does the page place the meshes of the parts itself. `RenderNode` wraps
+   dropped (section 3.13) does the page place the meshes of the parts itself. A model also keeps
+   the tables picks look its faces and edges up in (`Lookups` in
+   `modeling-module`), made on first use. `RenderNode` wraps
    state and mesh into an erased primitive, which `viewport/rendering.rs`
    prepares and draws with wgpu.
 
@@ -625,13 +636,20 @@ saved and undone, `PersistentUserData` saved per user and never undone,
 `SessionData` in memory per session, `SharedData` in memory and meant for
 other users), a UUID and a `version()`. A `DataSection` has an `Args` type
 and `apply(&mut self, args)`, documented as deterministic and infallible.
-The app has four modules: `ModelingModule`
+The app has five modules: `ModelingModule`
 (`crates/modeling-module/src/lib.rs`) and `AssemblyModule`
 (`crates/assembly-module/src/lib.rs`) make documents. `MaterialsModule`
-(`crates/materials/src/lib.rs`) and the render setup of a document
-(`RenderSetupModule`, `crates/render-setup/src/lib.rs`) hold data beside
-them at ids fixed by their purpose (`crates/project/src/fixed.rs`), like
-the Branches module `project` registers itself. `modules::registry`
+(`crates/materials/src/lib.rs`), the render setup of a document
+(`RenderSetupModule`, `crates/render-setup/src/lib.rs`) and what a project
+says about itself (`ProjectInfoModule`, `crates/project-info/src/lib.rs`)
+hold data beside them at ids fixed by their purpose
+(`crates/project/src/fixed.rs`), like the Branches module `project`
+registers itself. The project info is one project wide data without a
+document, read with `project_info::info` and written with
+`project_info::set_description`, `add_tags` and `remove_tag`. The first
+write creates the data with `EnsureData` in an entry of its own, so two
+windows that each write first fill the same data and Undo never takes the
+other's text along (`docs/specs/saved-format.md` section 17). `modules::registry`
 (`crates/modules/src/lib.rs`) registers them, the Materials and Render
 setup modules with their field writes, and the app, its web worker and the
 tests that need them call it. The
@@ -805,9 +823,9 @@ generic part. The inputs of the other kinds still live in
 `src/walk/*.rs`) replays the steps into a `BuiltModel`
 (`src/built_model.rs`): the shape, named subshapes (`NameRegistry`),
 errors, warnings and notes per step, sketch frames and solved sketches, datum
-frames with the points their planes are drawn out to, images, the side
-each To next extrude landed on, bodies and a draft preview. A `Plan` lists
-the steps to
+frames with the points their planes are drawn out to, datum axes
+(`datum_axes`) and points (`datum_points`), images, the side each To next
+extrude landed on, bodies and a draft preview. A `Plan` lists the steps to
 apply (`Plan::until` stops at the rollback bar, `Plan::drafted` splices the
 draft in and stops after it, `Role::Trial` builds a hidden draft aside only
 for its errors). One `WalkState` holds the whole model as one compound
@@ -1098,6 +1116,13 @@ started, or was given up, builds and triangulates on the page this way.
 `src/background.rs` runs builds through a `Background` (native
 threads), `src/remote.rs` through a `Remote` (the web worker). Both let the
 last model stand in and support Stop (`Halt::Stopped`, `Halt::Crashed`).
+`src/notes.rs` tells the app the step each build is on (`Notes`), which a
+crash of the process leaves noted, and leaves out the steps an earlier run
+of the app closed on (`Halt::Closed`) until `ModelCache::build_again`. That
+changes a model without a change of the project, so the views of every open
+project ask again each frame while a step is left out this way
+(`track_left_out`). A model without one of its steps makes no thumbnail
+(`ModelCache::is_partial`).
 A stopped build of a read only copy fails instead of leaving a step out,
 which would leave it out of the project's builds too.
 Natively a panicking build is caught (`catch_unwind` in `background.rs`)
@@ -1679,6 +1704,11 @@ through the parts (`overlay_layer/ghosts.rs`).
   project, `ensure_open` reads them before the drafts. A file that no
   longer reads is dropped with a line in the log. Spec:
   `docs/specs/saved-format.md` section 14.16.
+- **Notes of builds.** `crates/storage/src/building.rs` keeps the steps a
+  window builds in a locked file of `.library/building` and finds those of
+  windows that are gone. `builds.rs` joins what the model caches of the open
+  projects build into it and hands what is left over to each new cache. Spec:
+  `docs/specs/pending-nodes.md`, After the app closed during a build.
 - **Import and export.** `project_io.rs` (projects and `.cadara` archives),
   `step_import.rs` (the file picker), and export (STEP, STL, 3MF) in the
   `export.rs` of `workspace-kit`, `part-workspace` and `assembly-workspace`,
@@ -1689,7 +1719,8 @@ through the parts (`overlay_layer/ghosts.rs`).
   landing of builds) on `background.rs` of `workspace-kit` (threads, wake,
   exit without the kernel's teardown while build threads still run in it), `build_notice.rs` (the
   "Building" notice and Stop, then "Drawing the new model" while the view
-  waits for a mesh, `ViewportState::pending_since`).
+  waits for a mesh, `ViewportState::pending_since`, and the notice of the
+  steps left out since the app closed on them, with Build again).
 - **Debug driver.** `debug_driver.rs` and `debug_commands.rs`, compiled only
   when `build.rs` sets `cfg(debug_driver)`: native builds with debug
   assertions or the `debug-driver` feature, never the web. Commands:
@@ -1768,8 +1799,8 @@ on as `KernelError` (`src/error.rs`). The rest are called through shims cxx
 generates without exception handling, so a throw there ends in
 `std::terminate`: natively the process aborts, on wasm the instance traps
 (the worker is restarted and the build counted toward `Halt::Crashed`, the
-page stops). They are meant to be calls that cannot throw on input the
-Rust side can pass: clones, accessors, iterators guarded by `more()`, null
+page stops and says so, `docs/specs/web.md`). They are meant to be calls
+that cannot throw on input the Rust side can pass: clones, accessors, iterators guarded by `more()`, null
 checked queries (`Shape::shape_type`, `Shape::is_closed`, `cpp/shape.cpp`)
 and `std::vector` pushes, and `Face_edge_ends` returns early on a null
 vertex before `BRep_Tool::Pnt` could throw (`Face::edge_ends`). Those
@@ -1793,6 +1824,13 @@ three are verified in the source, the others one by one are not.
 3. `wasm-libc` stubs `longjmp`, `sscanf`, `vsscanf`, `vasprintf` and
    `strtold` with `panic!` (`crates/wasm-libc/src/lib.rs`). An OCCT path
    that calls one aborts the wasm instance.
+4. OCCT uses some allocations unchecked (`Standard::AllocateOptimal` in
+   `NCollection_IncAllocator`), and address 0 is ordinary memory in wasm,
+   so a kernel out of memory overwrites its own data and can loop forever.
+   In the build worker `wasm_libc::end_without_memory` ends the instance at
+   the first allocation that finds no memory instead. The page keeps null,
+   which `operator new` throws as `std::bad_alloc` and `Standard::Allocate`
+   as `Standard_OutOfMemory`, since ending there would end the app.
 
 `Shape`, `Mesh` and the geometry types are `unsafe impl Send + Sync`
 (`src/shape.rs`, `src/geom.rs`). `crates/occara/tests/thread_safety.rs`
@@ -1989,13 +2027,61 @@ Only the meshes of the mesh cache and those kept with a model have a bound in
 bytes. Every other bound is a count of entries or the lifetime of what holds
 them. Nothing in the code knows how much memory the device has.
 
+### 3.14 Lines of a view (`crates/view-lines`)
+
+`Solid::read` copies the triangles, normals, faces and edges of one body out
+of the kernel, once for all directions and places. `Work` takes such solids,
+each borrowed with a rigid placement (`Placed`), a `Frame` (which way the
+sheet's right and up point) and `Options`, and makes `ViewLine`s of them:
+lines, arcs, ellipses and polylines in millimeters, each visible or hidden,
+an edge, a smooth edge or an outline, and with the one edge or face it
+shows. Nothing uses the crate yet. A DXF export of a view and drawings are to.
+
+- **Steps** (`src/work.rs`). Project the vertices, collect the triangles
+  that can hide something, put them in a flat grid (`grid.rs`), collect the
+  candidates (`edges.rs`, `outlines.rs`), cut each where a nearer triangle
+  hides it (`cut.rs`), drop what lies on a line that counts more
+  (`doubles.rs`) and write the rest as curves (`join.rs`), joined where they
+  go on within one edge or face. `Work::advance` asks its caller after every
+  fraction of a millisecond whether to stop, and goes on where it stopped.
+- **Placement.** Each solid gets a `Sheet`, the sheet's directions turned back
+  into its own coordinates. So a moved part, an exploded view or the same part
+  twice needs nothing read again.
+- **Options.** Smooth edges and hidden lines that are off are left out before
+  doubles are dropped, so a caller asks for what it shows and doesn't filter:
+  a smooth edge that is on takes the place of a hidden edge below it.
+- **Exact curves.** Straight edges, circles and the outlines of cylinders,
+  cones and balls are drawn from their formula. Other edges follow the
+  kernel's curve (`Face::edge_curve_points`), other outlines the triangles
+  and their normals.
+- **Tolerance.** An edge lies on the triangles of its own faces, so a
+  triangle hides only what lies behind its plane by more than a slack: 0.0001 mm
+  within a solid, whose triangles share their corners, and between two
+  solids how far both sets of triangles were measured to lie off. A line on
+  the brink of its face is tested a small step outside it.
+- **Same everywhere.** The same `Solid` gives the same lines on every
+  platform: trigonometry comes from `libm` (`src/math.rs`) and `clippy.toml`
+  refuses the platform's. What `Solid::read` gets from the kernel, the
+  triangles, axes and points on curves, differs between platforms.
+- **Known limits.** All lengths are absolute: a gap or dash below 0.05 mm is
+  dropped, and so is one of two lines closer than 0.005 mm plus how far their
+  chords lie off, up to about 0.03 mm for round ones. On a part of a tenth of
+  a millimeter that shows.
+- **The kernel's routine** (`occara::hidden_lines`, `HLRBRep_Algo`) is only
+  there for `tests/kernel.rs` to compare with, which lists the kernel's
+  known mistakes. It can't be stopped, takes many seconds on a coil and
+  shows lines through parts that touch. `tests/opposite.rs` needs neither the
+  kernel nor a record: a view from the other side draws the same lines.
+
 ## 4. Rules that hold everywhere
 
 **Saved versus session.** Saved: the log (persistent and user transactions
 of every module, documents, folders, attachment ids) in `project.log`,
 attachments in `.library/attachments/`, open drafts in `draft.recovery`
 (outside the compatibility promise), per user app settings in
-`.library/state.json` and the user id of the install in `.library/user.json` (outside it too). Per user document state (camera,
+`.library/state.json`, the user id of the install in `.library/user.json`
+and the steps a running window builds in `.library/building/` (outside it
+too). Per user document state (camera,
 sections, shown steps, hidden parts) is `PersistentUserData`
 (`crates/modeling-module/src/persistent_user_data.rs`,
 `crates/assembly-module/src/user_data.rs`), saved through
@@ -2055,8 +2141,8 @@ baselines replay to the bits recorded natively, on every platform and on
 the web, also with every solve stored.
 
 **Thread safety.** Public types of `computegraph`, `project`, `model-cache`,
-`model-mesh`, `modeling-module`, `assembly-module`, `sketch-solver` and
-`occara` are `Send + Sync` and each crate has a `tests/thread_safety.rs`. Threads exist
+`model-mesh`, `modeling-module`, `assembly-module`, `sketch-solver`,
+`view-lines` and `occara` are `Send + Sync` and each crate has a `tests/thread_safety.rs`. Threads exist
 only natively: the page
 is single threaded and the worker has its own memory. OCCT shapes share
 their topology, and meshing writes triangulations into it (onto edges by
@@ -2125,6 +2211,16 @@ each on five bodies: `triangulate` (and the meshing that calls it),
 outside the walk hands the writing ones shapes no other thread holds yet,
 except that `Compound::add` sets the same flag on shared ones. The code states the rule
 at `unsafe impl Sync for Shape` (`crates/occara/src/shape.rs`).
+
+A `fillet`, `chamfer` or `shell` that fails has written into the shape too,
+which can decide whether the next one builds. So the walk takes the body's
+`Shape::state` before it tries one, and `ShapeState::restore` puts back the
+tolerances, flags, points and curves once it failed and after each build
+that only looks for the reason (`walk/edge_feature.rs`, `walk/shell.rs`).
+The retry of a step runs on the body as the first try left it, since saved
+steps built that way. The state leaves the surfaces out: a Fillet or
+Chamfer beside a loft's side can raise that surface's degree, which keeps
+its form.
 
 **Ending the process.** No thread may run in the kernel while the process
 ends through `exit`, which a return from `main` calls too: it destroys the
@@ -2413,7 +2509,9 @@ sketch commit rules (`sketch_commit.rs`, section 3.3).
 - Building, naming and solving a part: `crates/modeling-module/tests/`,
   through `PersistentData::build` (`src/walk.rs`).
 - Builds, stand-ins and Stop: `crates/model-cache/tests/` (`remote.rs` for
-  the web worker's path).
+  the web worker's path). The start after a crash: `notes.rs` there and
+  `crates/cadara/tests/after_a_crash.rs`, which kills one building process and
+  has the kernel crash another.
 - The view, picking and gestures: `crates/modeling-workspace/tests/`.
 - The mesh, its names, the bytes the worker sends and the mesh cache:
   `crates/model-mesh/tests/`, with every baseline mesh in
@@ -2421,6 +2519,7 @@ sketch commit rules (`sketch_commit.rs`, section 3.3).
 - STL and 3MF files, Measure's quantities and STEP import:
   `crates/model-io/tests/`,
   with every baseline body in `crates/cadara/tests/baseline_exports.rs`.
+- The lines of a view: `crates/view-lines/tests/`.
 - Kernel calls: `crates/occara/tests/`.
 
 **Tests.** A regression test in the `tests/` of the crate that owns the
@@ -2792,7 +2891,7 @@ edge preview and overlays on a depth image are in `overlay_depth.rs`.
 the assembly dialogs, whose inputs are there for Extrude and the Joint.
 Below the UI, `project`, `module`,
 `modeling-module`, `assembly-module`, `model-cache`, `model-io`,
-`model-mesh`, `scene`, `storage`, `sketch-solver` and `occara` depend on neither iced nor wgpu. Above them, the workspaces with
+`model-mesh`, `scene`, `storage`, `view-lines`, `sketch-solver` and `occara` depend on neither iced nor wgpu. Above them, the workspaces with
 their dialogs, selection rules, tool fit, suggestions and Esc ladder live
 in `crates/part-workspace` and `crates/assembly-workspace`, and the
 `Workspace` trait takes iced types (`iced::Task`, `Key`).

@@ -74,8 +74,9 @@ pub const fn step_help(kind: StepKind) -> Option<ToolHelp> {
         },
         StepKind::Datum => ToolHelp {
             frames: &[d::DATUM_1, d::DATUM_2],
-            text: "Makes a plane to draw on where there is no face. Pick a face or a plane to \
-                   start from.",
+            text:
+                "Makes a plane, an axis or a point where the body has none. Pick a face, an edge \
+                   or a point to start from.",
         },
         StepKind::Image => ToolHelp {
             frames: &[d::IMAGE_1, d::IMAGE_2],

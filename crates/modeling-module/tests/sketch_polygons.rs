@@ -437,13 +437,13 @@ fn a_fillet_keeps_its_corner_or_names_the_one_it_lost() {
             id: Uuid::from_u128(step),
             before: None,
             name: "f".into(),
-            operation: ModelingOperation::Fillet(Fillet {
-                radius: 1.0,
-                target: FilletTarget::Edges(vec![built
+            operation: ModelingOperation::Fillet(Fillet::new(
+                1.0,
+                FilletTarget::Edges(vec![built
                     .names
                     .reference(&live[0].shape, &built.shape)
                     .unwrap()]),
-            }),
+            )),
             part_number: None,
         }));
     }

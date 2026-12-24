@@ -1043,10 +1043,7 @@ fn seated_after(radius: f64, change: impl FnOnce(&TopoRef) -> ModelingOperation)
 #[test]
 fn a_fillet_over_a_cylinder_end_repairs_it_to_where_the_fillet_starts_and_warns() {
     let built = seated_after(0.2, |rim| {
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.1,
-            target: FilletTarget::Edges(vec![rim.clone()]),
-        })
+        ModelingOperation::Fillet(Fillet::new(0.1, FilletTarget::Edges(vec![rim.clone()])))
     });
     assert!(built.joint_errors.is_empty(), "{:?}", built.joint_errors);
     assert_eq!(built.joint_warnings, vec![(Uuid::from_u128(JOINT), 0)]);
@@ -1056,10 +1053,7 @@ fn a_fillet_over_a_cylinder_end_repairs_it_to_where_the_fillet_starts_and_warns(
 #[test]
 fn a_small_fillet_over_a_large_cylinder_end_loses_it() {
     let built = seated_after(2.0, |rim| {
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.05,
-            target: FilletTarget::Edges(vec![rim.clone()]),
-        })
+        ModelingOperation::Fillet(Fillet::new(0.05, FilletTarget::Edges(vec![rim.clone()])))
     });
     assert_eq!(
         built.joint_errors,

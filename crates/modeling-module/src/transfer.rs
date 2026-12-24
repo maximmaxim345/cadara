@@ -7,7 +7,7 @@
 
 use crate::body::{Body, BodyId};
 use crate::built_model::{
-    BuiltModel, Derived, HandleAnchor, NextSide, PlacedImage, ToolPreview, WallThread,
+    BuiltModel, Derived, HandleAnchor, Lookups, NextSide, PlacedImage, ToolPreview, WallThread,
 };
 use crate::number::Number;
 use crate::occurrence::Occurrence;
@@ -93,6 +93,8 @@ impl Writer {
             sketches: model.sketches.clone(),
             datum_frames: model.datum_frames.clone(),
             datum_reach: model.datum_reach.clone(),
+            datum_axes: model.datum_axes.clone(),
+            datum_points: model.datum_points.clone(),
             images: model.images.clone(),
             threads: model.threads.clone(),
             bodies: self.bodies(&model.bodies),
@@ -323,6 +325,8 @@ impl Reader {
             sketches: model.sketches,
             datum_frames: model.datum_frames,
             datum_reach: model.datum_reach,
+            datum_axes: model.datum_axes,
+            datum_points: model.datum_points,
             images: model.images,
             threads: model.threads,
             bodies,
@@ -330,6 +334,7 @@ impl Reader {
             origins: model.origins,
             preview,
             derived: Derived::default(),
+            lookups: Lookups::default(),
         })
     }
 }
@@ -356,6 +361,8 @@ struct Model {
     sketches: Vec<(Uuid, Sketch)>,
     datum_frames: Vec<(Uuid, ResolvedFrame)>,
     datum_reach: Vec<(Uuid, Vec<nalgebra::Point3<f64>>)>,
+    datum_axes: Vec<(Uuid, crate::operation::datum_axis::WorldLine)>,
+    datum_points: Vec<(Uuid, nalgebra::Point3<f64>)>,
     images: Vec<(Uuid, PlacedImage)>,
     threads: Vec<(Uuid, WallThread)>,
     bodies: Vec<WrittenBody>,
@@ -419,6 +426,8 @@ impl Model {
             && self.sketches == built.sketches
             && self.datum_frames == built.datum_frames
             && self.datum_reach == built.datum_reach
+            && self.datum_axes == built.datum_axes
+            && self.datum_points == built.datum_points
             && self.threads == built.threads
             && self.images == built.images
             && self.occurrences.len() == built.occurrences.len()
@@ -479,10 +488,14 @@ struct Preview {
 /// Text the code names as a literal, an alias working around serde's derive, which borrows every field spelled `&str`.
 pub type Label = &'static str;
 
-/// Reads a [`Label`], keeping one copy of each for the rest of the run.
+/// Reads a [`Label`].
 pub(crate) fn label<'de, D: Deserializer<'de>>(deserializer: D) -> Result<&'static str, D::Error> {
+    String::deserialize(deserializer).map(keep)
+}
+
+/// `label` as a [`Label`], keeping one copy of each for the rest of the run.
+pub(crate) fn keep(label: String) -> Label {
     static LABELS: Mutex<BTreeSet<&'static str>> = Mutex::new(BTreeSet::new());
-    let label = String::deserialize(deserializer)?;
     let mut labels = LABELS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -493,5 +506,5 @@ pub(crate) fn label<'de, D: Deserializer<'de>>(deserializer: D) -> Result<&'stat
         leaked
     });
     drop(labels);
-    Ok(known)
+    known
 }

@@ -37,7 +37,13 @@ pub struct NumberEdit {
 
 /// The id of the dialog field of a step's `number`.
 pub fn step_field_id(number: Number) -> iced::widget::Id {
-    iced::widget::Id::from(format!("step-number-{}", number.label()))
+    let label = number.label();
+    iced::widget::Id::from(match number {
+        Number::RadiusOf(set) | Number::EndRadiusOf(set) => {
+            format!("step-number-{label}-{set}")
+        }
+        _ => format!("step-number-{label}"),
+    })
 }
 
 /// What the box shows: the handle, the value and whether a finger drags.
@@ -87,13 +93,20 @@ impl PartWorkspace {
             Unit::Degree => units.angle.suffix(),
             other => units.suffix(other),
         };
+        let label = Self::draft(cx).map_or_else(
+            || number.box_label(),
+            |draft| match number.fillet_set() {
+                Some(_) => number.field_label(&draft.item.operation),
+                None => number.box_label(),
+            },
+        );
         let editing = self
             .number_edit
             .as_ref()
             .is_some_and(|e| e.in_box && e.number == number);
         let value_box = if editing {
             icara::ValueBox::typing(
-                number.box_label(),
+                label,
                 VALUE_BOX_FIELD,
                 self.numbers.get(&number).cloned().unwrap_or_default(),
                 unit,
@@ -103,7 +116,7 @@ impl PartWorkspace {
             )
         } else {
             icara::ValueBox::reading(
-                number.box_label(),
+                label,
                 Self::value_text(cx, number.unit(), value),
                 unit,
                 Message::ValueBox(ValueBoxMessage::Edit),
@@ -224,6 +237,14 @@ impl PartWorkspace {
         self.number_target
             .filter(|n| numbers.contains(n))
             .or_else(|| numbers.first().copied())
+    }
+
+    /// The number typed into or whose field has the focus.
+    pub(crate) fn typed_number(&self) -> Option<Number> {
+        self.number_edit
+            .as_ref()
+            .map(|edit| edit.number)
+            .or(self.focused_number)
     }
 
     /// The number shown ready for typing, `None` while one is typed into or its field has the focus.
@@ -462,7 +483,9 @@ impl PartWorkspace {
         let Some(index) = numbers.iter().position(|n| *n == current) else {
             return iced::Task::none();
         };
-        self.number_target = Some(numbers[(index + 1) % numbers.len()]);
+        let next = numbers[(index + 1) % numbers.len()];
+        self.number_target = Some(next);
+        self.follow_set(cx, next);
         self.params.typing = None;
         let typing = self.end_number_edit(cx) || self.focused_number.take().is_some();
         if typing {
@@ -493,12 +516,7 @@ impl PartWorkspace {
         {
             self.number_edit = None;
         }
-        let number = self
-            .number_edit
-            .as_ref()
-            .map(|edit| edit.number)
-            .or(self.focused_number)
-            .or_else(|| self.typing_target(cx));
+        let number = self.typed_number().or_else(|| self.typing_target(cx));
         if let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() {
             if state.inbox.handle_number != number {
                 cx.viewport

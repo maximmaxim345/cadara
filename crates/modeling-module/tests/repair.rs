@@ -106,10 +106,7 @@ fn filleted_box() -> PersistentData {
     add(
         &mut pd,
         FILLET,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.1,
-            target: FilletTarget::Edges(vec![target]),
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.1, FilletTarget::Edges(vec![target]))),
     );
     pd
 }

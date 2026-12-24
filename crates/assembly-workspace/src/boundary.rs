@@ -997,7 +997,7 @@ impl AssemblyWorkspace {
             workspace_kit::view_frame::drag_label(cx.viewport, UNITS)
                 .or_else(|| self.part_drag_label(cx)),
         ];
-        let dialog = self.export_dialog().or_else(|| {
+        let dialog = self.export_dialog(cx).or_else(|| {
             self.draft_dialog(cx)
                 .map(|dialog| (dialog, Self::draft(cx).map(|d| d.draft.item.id())))
                 .or_else(|| {
@@ -1102,6 +1102,7 @@ impl AssemblyWorkspace {
         if self.export.is_some() && self.nothing_to_export(&cx.read()) {
             self.export = None;
         }
+        Self::sync_draft_numbers(cx);
         self.sync_animation(cx);
         self.apply_manipulator_moves(cx);
         self.end_handle_drag(cx);
@@ -1414,7 +1415,9 @@ impl Workspace for AssemblyWorkspace {
             }
             Key::Named(Named::Delete | Named::Backspace) if plain => self
                 .selected_joint(cx)
-                .map(|id| Message::Row(RowMessage::DeleteJoint(id))),
+                .map(RowMessage::DeleteJoint)
+                .or_else(|| Self::deletable_instance(cx).map(RowMessage::Delete))
+                .map(Message::Row),
             Key::Character("i") if plain => Some(Message::Picker(PickerMessage::Open(None))),
             Key::Character("j") if plain => Some(Message::AddJoint),
             Key::Character("g") if plain => Some(Message::Ground),

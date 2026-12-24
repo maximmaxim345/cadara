@@ -248,6 +248,21 @@ void FilletBuilder::add_edge(double radius, const Edge &edge) {
   make_fillet.Add(radius, edge.edge);
 }
 
+void FilletBuilder::add_changing(double first, double last, const Edge &edge) {
+  make_fillet.Add(edge.edge);
+  const int contour = make_fillet.Contour(edge.edge);
+  // An edge joining its faces smoothly gets no contour, as in add_edge.
+  if (contour == 0) {
+    return;
+  }
+  // A closed chain gives one vertex for both ends, so the second radius would replace the first.
+  if (make_fillet.Closed(contour)) {
+    throw Standard_ConstructionError("a closed chain has no ends");
+  }
+  make_fillet.SetRadius(first, contour, make_fillet.FirstVertex(contour));
+  make_fillet.SetRadius(last, contour, make_fillet.LastVertex(contour));
+}
+
 Shape FilletBuilder::build() { return built_shape(make_fillet); }
 
 // ChamferBuilder
@@ -304,6 +319,61 @@ Shape Shape::clone() const { return *this; }
 Shape Shape::deep_copy() const {
   BRepBuilderAPI_Copy copy(shape, true, false);
   return built_shape(copy);
+}
+
+ShapeState ShapeState::create(const Shape &shape) {
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> subshapes;
+  TopExp::MapShapes(shape.shape, subshapes, false, false);
+  ShapeState state;
+  for (const TopoDS_Shape &sub : subshapes) {
+    if (Handle(BRep_TVertex) vertex = Handle(BRep_TVertex)::DownCast(sub.TShape());
+        !vertex.IsNull()) {
+      std::vector<double> parameters;
+      for (const auto &point : vertex->Points()) {
+        parameters.push_back(point->Parameter());
+      }
+      state.vertices.push_back({vertex, vertex->Pnt(), vertex->Tolerance(),
+                                vertex->Points(), std::move(parameters)});
+    } else if (Handle(BRep_TEdge) edge = Handle(BRep_TEdge)::DownCast(sub.TShape());
+               !edge.IsNull()) {
+      // The kernel changes a curve's range and continuity in place, so the list holds copies.
+      NCollection_List<Handle(BRep_CurveRepresentation)> curves;
+      for (const auto &curve : edge->Curves()) {
+        curves.Append(curve->Copy());
+      }
+      state.edges.push_back({edge, edge->Tolerance(), edge->SameParameter(),
+                             edge->SameRange(), curves});
+    } else if (Handle(BRep_TFace) face = Handle(BRep_TFace)::DownCast(sub.TShape());
+               !face.IsNull()) {
+      state.faces.push_back({face, face->Tolerance()});
+    }
+  }
+  return state;
+}
+
+void ShapeState::restore() const {
+  for (const VertexState &saved : vertices) {
+    saved.vertex->Pnt(saved.point);
+    saved.vertex->Tolerance(saved.tolerance);
+    saved.vertex->ChangePoints() = saved.points;
+    std::size_t index = 0;
+    for (const auto &point : saved.points) {
+      point->Parameter(saved.parameters[index++]);
+    }
+  }
+  for (const EdgeState &saved : edges) {
+    saved.edge->Tolerance(saved.tolerance);
+    saved.edge->SameParameter(saved.same_parameter);
+    saved.edge->SameRange(saved.same_range);
+    auto &curves = saved.edge->ChangeCurves();
+    curves.Clear();
+    for (const auto &curve : saved.curves) {
+      curves.Append(curve->Copy());
+    }
+  }
+  for (const FaceState &saved : faces) {
+    saved.face->Tolerance(saved.tolerance);
+  }
 }
 
 FilletBuilder Shape::fillet() const {
@@ -1100,6 +1170,33 @@ void Edge::endpoints(Vertex &first, Vertex &last) const {
   last.vertex = v2;
 }
 
+bool Edge::ends(double *out) const {
+  if (edge.IsNull() || BRep_Tool::Degenerated(edge)) {
+    return false;
+  }
+  TopoDS_Vertex vertices[2];
+  TopExp::Vertices(edge, vertices[0], vertices[1]);
+  if (vertices[0].IsNull() || vertices[1].IsNull()) {
+    return false;
+  }
+  const BRepAdaptor_Curve curve(edge);
+  const double parameters[2] = {curve.FirstParameter(), curve.LastParameter()};
+  for (size_t i = 0; i < 2; ++i, out += 7) {
+    gp_Pnt on_curve;
+    gp_Vec tangent;
+    curve.D1(parameters[i], on_curve, tangent);
+    if (tangent.Magnitude() < Precision::Confusion()) {
+      return false;
+    }
+    tangent.Normalize();
+    const gp_Pnt point = BRep_Tool::Pnt(vertices[i]);
+    const double values[7] = {point.X(),   point.Y(),   point.Z(),  tangent.X(),
+                              tangent.Y(), tangent.Z(), BRep_Tool::Tolerance(vertices[i])};
+    std::copy(values, values + 7, out);
+  }
+  return true;
+}
+
 // EdgeIterator
 
 EdgeIterator EdgeIterator::create(const Shape &shape) {
@@ -1378,6 +1475,31 @@ bool Face::edge_ends(const Edge &edge, double *out) const {
     return true;
   }
   return false;
+}
+
+std::vector<double> Face::edge_curve_points(const Edge &edge, std::size_t per) const {
+  std::vector<double> out;
+  TopLoc_Location loc;
+  const Handle(Poly_Triangulation) triangulation = BRep_Tool::Triangulation(face, loc);
+  const Handle(Poly_PolygonOnTriangulation) polygon = BRep_Tool::PolygonOnTriangulation(edge.edge, triangulation, loc);
+  if (polygon.IsNull() || !polygon->HasParameters() || per == 0) {
+    return out;
+  }
+  const BRepAdaptor_Curve curve(edge.edge);
+  const auto put = [&](double at) {
+    const gp_Pnt p = curve.Value(at);
+    out.insert(out.end(), {p.X(), p.Y(), p.Z()});
+  };
+  const int count = polygon->NbNodes();
+  for (int i = 1; i < count; ++i) {
+    const double from = polygon->Parameter(i);
+    const double step = (polygon->Parameter(i + 1) - from) / static_cast<double>(per);
+    for (std::size_t k = 0; k < per; ++k) {
+      put(from + step * static_cast<double>(k));
+    }
+  }
+  put(polygon->Parameter(count));
+  return out;
 }
 
 bool Face::edge_tangent(const Edge &edge, const Vertex &vertex,

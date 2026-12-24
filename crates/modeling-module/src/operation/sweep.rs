@@ -1,6 +1,7 @@
 //! Sweep steps: sweep profile regions along a chain of path entities.
 
 use super::extrude::{ExtrudeMode, RegionSelection};
+use crate::topo::name::TopoRef;
 use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
 use uuid::Uuid;
@@ -31,6 +32,25 @@ pub struct Sweep {
     /// `None` sweeps along the path alone.
     #[serde(default, skip_serializing_if = "is_default")]
     pub guide: Option<SweepGuide>,
+    /// The curves swept along when they are not all in one sketch, read instead of
+    /// `path_sketch` and `path` unless empty.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub along: Vec<PathCurve>,
+}
+
+/// One curve of a sweep path that is not all in one sketch.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum PathCurve {
+    Sketch {
+        sketch: Uuid,
+        curve: Uuid,
+    },
+    /// An edge of the body the sweep builds on. `id` names the faces swept along it and stays
+    /// when the edge is picked again.
+    Edge {
+        id: Uuid,
+        reference: Box<TopoRef>,
+    },
 }
 
 /// How a sweep's profile keeps its orientation along the path.
@@ -66,6 +86,53 @@ pub struct SweepGuide {
 }
 
 impl Sweep {
+    /// The curves swept along, however they are saved.
+    #[must_use]
+    pub fn path_curves(&self) -> Vec<PathCurve> {
+        if !self.along.is_empty() {
+            return self.along.clone();
+        }
+        self.path
+            .iter()
+            .map(|curve| PathCurve::Sketch {
+                sketch: self.path_sketch,
+                curve: *curve,
+            })
+            .collect()
+    }
+
+    /// Sweeps along `curves`, saved in `path` when they are all in one sketch and in `along` otherwise.
+    pub fn set_path_curves(&mut self, curves: Vec<PathCurve>) {
+        let mut only: Option<Uuid> = None;
+        let own: Option<Vec<Uuid>> = curves
+            .iter()
+            .map(|curve| match curve {
+                PathCurve::Sketch { sketch, curve } if *only.get_or_insert(*sketch) == *sketch => {
+                    Some(*curve)
+                }
+                _ => None,
+            })
+            .collect();
+        if let Some(path) = own {
+            self.path_sketch = only.unwrap_or(self.path_sketch);
+            self.path = path;
+            self.along = Vec::new();
+        } else {
+            self.path = Vec::new();
+            self.along = curves;
+        }
+    }
+
+    /// How many curves the sweep runs along.
+    #[must_use]
+    pub const fn path_len(&self) -> usize {
+        if self.along.is_empty() {
+            self.path.len()
+        } else {
+            self.along.len()
+        }
+    }
+
     /// Whether the sweep needs more than a plain pipe along its path.
     #[must_use]
     pub fn has_options(&self) -> bool {
@@ -91,6 +158,7 @@ impl Hash for Sweep {
         self.twist.to_bits().hash(state);
         self.taper.to_bits().hash(state);
         self.guide.hash(state);
+        self.along.hash(state);
     }
 }
 
@@ -108,6 +176,7 @@ impl Default for Sweep {
             twist: 0.0,
             taper: 0.0,
             guide: None,
+            along: Vec::new(),
         }
     }
 }
@@ -133,6 +202,7 @@ pub enum SweepChange {
     SetTwist(f64),
     SetTaper(f64),
     SetGuide(Option<SweepGuide>),
+    SetAlong(Vec<PathCurve>),
 }
 
 impl Eq for SweepChange {}
@@ -149,6 +219,7 @@ impl Hash for SweepChange {
             Self::SetOrientation(o) => o.hash(state),
             Self::SetTwist(a) | Self::SetTaper(a) => a.to_bits().hash(state),
             Self::SetGuide(g) => g.hash(state),
+            Self::SetAlong(along) => along.hash(state),
         }
     }
 }
@@ -168,6 +239,7 @@ impl crate::operation::Operation for Sweep {
             SweepChange::SetTwist(a) => self.twist = a,
             SweepChange::SetTaper(a) => self.taper = a,
             SweepChange::SetGuide(g) => self.guide = g,
+            SweepChange::SetAlong(along) => self.along = along,
         }
     }
 
@@ -203,6 +275,9 @@ impl crate::operation::Operation for Sweep {
         if self.guide != target.guide {
             changes.push(SweepChange::SetGuide(target.guide.clone()));
         }
+        if self.along != target.along {
+            changes.push(SweepChange::SetAlong(target.along.clone()));
+        }
         changes
     }
 }
@@ -214,7 +289,7 @@ impl SweepChange {
             Self::SetProfileSketch(_) => "Set profile sketch",
             Self::SetRegions(_) => "Set regions",
             Self::SetPathSketch(_) => "Set path sketch",
-            Self::SetPath(_) => "Set path",
+            Self::SetPath(_) | Self::SetAlong(_) => "Set path",
             Self::SetChain(_) => "Set chain selection",
             Self::SetMode(_) => "Set mode",
             Self::SetOrientation(_) => "Set orientation",

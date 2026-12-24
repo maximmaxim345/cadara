@@ -83,6 +83,10 @@ Builds on: the CRDT log of the `project` crate, attachments
   stored log, and recents in `.library/state.json` key the
   project by its folder path. Loose `.cadara` files in the projects folder
   are not listed.
+- `.library/building/` holds what each running desktop window builds, one
+  file per window, for the start after a crash (`pending-nodes.md`, After
+  the app closed during a build). Never in a project, an export or the
+  browser.
 - Attachments stay in the shared `.library/attachments/<blake3>` store,
   since its blobs are content addressed and written once (deduplicated
   across projects), and in the browser they live outside the file mirror,
@@ -155,14 +159,28 @@ Builds on: the CRDT log of the `project` crate, attachments
   - 13 of the Part module: the screw size of a Hole (`hole.md`).
   - 14 of the Part module: the thread of a Hole (`hole.md`).
   - 15 of the Part module: the material of a body (section 16).
+  - 16 of the Part module: the further sets of a Fillet, each with its own
+    radius.
+  - 17 of the Part module: a Fillet radius that changes along its edge.
+  - 18 of the Part module: the round edge a Hole follows (`hole.md`).
+  - 19 of the Part module: datum axes and points and the axis and point
+    fields holding them.
+  - 20 of the Part module: sweep paths along edges and through several
+    sketches (`along`).
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.
     Older args and drafts read unchanged.
+- Versions of the project info module (section 17):
+  - 1: descriptions.
+  - 2: tags. Version 1 changes read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
-- Opening a file whose format or module version is newer than the app's fails
-  with "This project was saved by a newer CADara. Update CADara to open it."
+- Opening a file whose format or module version is newer than the app's, or
+  that holds data of a module the app doesn't know, fails with "This project
+  was saved by a newer CADara. Update CADara to open it.", on the web with
+  "Reload the page to open it." instead. The project's files stay as they
+  are. Tests: `crates/cadara/tests/newer_project.rs`.
 - Format cleanups in this branch: `user` and `session` leave the file (the app
   sets the user on open, the session is reset on open already), `wall_clock`
   becomes a required `u64` of milliseconds since the epoch, the
@@ -494,6 +512,9 @@ deterministic across native and wasm, which one math library gives
   and settings (Show constraints, Draw variants, Scroll input, Touch-sized
   controls, the Joint intro), and the guided lessons (`lessons.md`
   section 6). It is JSON written whole on each change.
+- A description of Personal is stored like any collection's. Without one,
+  or with an empty one, Personal shows its first text ("Your private project
+  space.").
 - Every field has a default, a missing field takes it, and a top-level
   field this build does not know is kept as it is and written back, so an
   older build never drops what a newer one stored there.
@@ -516,7 +537,9 @@ deterministic across native and wasm, which one math library gives
 - When the page hides (`visibilitychange` to hidden: another tab, another
   app, a locked phone) or goes away (`pagehide`: a closed tab, a reload, a
   link), the app writes at once what autosave would write after its quiet
-  time, and the camera of the shown document like closing the window does.
+  time, a description or tag being typed (`projects.md`, "Descriptions"
+  and "Tags") and the camera of the shown document like closing the window
+  does.
 - Browser storage is `IndexedDB`, which has no synchronous write. The
   writes are issued inside the event, from the app's update that the event
   triggers before the browser goes on, and committed at once
@@ -626,6 +649,20 @@ promise covers more than the bytes:
 - Tapers: an Extrude keeps its `taper` while an extent other than Distance
   is chosen, and builds straight. An extent that learns to taper later
   leaves steps saved before it straight, by a flag or a migration.
+- Fillet sets: `Fillet::radius` and `Fillet::target` are the first set and
+  `Fillet::more_sets` holds the others, left out while there are none, so a
+  fillet with one radius saves the bytes it always did. An edge in two sets
+  takes the radius of the first.
+- A changing fillet radius: `end` of the `Fillet` or of a further set, left
+  out while the radius is constant. It holds the radius at the far end of
+  the chain and `start` (`ChainEnd`), the end where the set's own radius
+  holds: an edge of the chain, a face beside it, whether the chain runs
+  from that end along the edge the way the boundary of the face does
+  (inside of the face to the left, seen from outside), and the corner
+  there. `named` says whether the name of that corner differs from the one
+  at the other end in more than a number given by position, which an edit
+  can swap, since only then the name tells the ends apart. Which end the
+  kernel calls first is never stored.
 - The camera of `SavedView`: yaw, pitch and roll turn as `Camera::front`
   does, and `distance` is the perspective distance at a 60 degree
   vertical lens (`camera::SAVED_FOV`), whatever lens the view draws with,
@@ -688,8 +725,9 @@ message:
   (`taper`), sketch offsets of a rectangle by
   a parameter, a circle and a slot (`sketch-offset`), bodies on datum
   planes through three points, an edge and a point and along a cylinder
-  after the plate under them grew (`datum-planes`), four assemblies whose
-  joints close a loop, two that have to be solved (`four-bar`,
+  after the plate under them grew (`datum-planes`), datum axes and points
+  that a pattern and a datum plane pick (`datum-axes`), four assemblies
+  whose joints close a loop, two that have to be solved (`four-bar`,
   `slider-crank`), one that already holds (`door-on-two-hinges`) and one
   that can't hold (`joint-conflict`), ribs along a line, along two joined
   lines and on one side of the sketch's plane with a thickness from a
@@ -792,6 +830,14 @@ message:
 - `crates/cadara/tests/recovery.rs`: two drafts of one document on two
   branches both come back after a quit, and a recovery file and marker of
   version 1 open on Main.
+- `crates/project-info/tests/description.rs`: the first description is
+  stored in the two entries of section 17, first descriptions written apart
+  lie in one data and show alike whoever merges the other's, every branch
+  shows the one written on another, and a build without the module refuses
+  the file and a merge and keeps its own project as it was.
+  `crates/project-info/tests/tags.rs`: a first description and first tags
+  written apart are all kept in every order they are merged in, also after
+  the first write is undone.
 - `crates/project/tests/history_semantics/`: the tests of
   `history-semantics.md` run each scenario against the real stored form
   and replay as well as against the prototype that states the rules
@@ -1109,11 +1155,13 @@ other data (`history-semantics.md` section 14).
 | `material library` | Materials `6d8a1de6-4086-42b7-9e56-c53a4175b4f4` | none |
 | `branch list` | Branches `ceff8557-a244-47a1-9f61-7e6e0cbfe813` | none |
 | `render setup` | Render setup `36946b0c-3443-4d5d-8558-afb3613a8cfa` | the document |
+| `project info` | Project info `f532d60a-0fd6-4fca-99ea-b336a51b1586` (section 17) | none |
 
 - Test vectors, for the root `7e57da7a-0000-4000-8000-000000000001`: the
   branch list is `295306ef-86ca-5e83-803b-fab738ba21d6`, the material
-  library `7caba12a-a66e-5875-abf5-edce5b0526df`, and the render setup of
-  the document `da7a0000-0000-4000-8000-000000000003` is
+  library `7caba12a-a66e-5875-abf5-edce5b0526df`, the project info
+  `b11fe901-0742-50d3-87e1-9c18378dfeef`, and the render setup of the
+  document `da7a0000-0000-4000-8000-000000000003` is
   `c909eb62-a941-5d72-8c8b-5cf7662571ba`.
 - A purpose this build does not know is kept, applies like any
   `EnsureData` and is reported once: a later build may know it.
@@ -1411,8 +1459,8 @@ module that does not have it:
   map of `DuplicateDocument`. Assembly has it: a copy's placements and
   its list of inline parts name the copied inline parts. Part has none,
   since a Part names no other data.
-- whether its data is project wide. Branches has it, a module can never
-  change it once files exist.
+- whether its data is project wide. Branches and Project info (section 17)
+  have it, a module can never change it once files exist.
 - `Module::migrate_target`, the step of a `Resolve` target, beside
   `migrate_args`.
 
@@ -1653,6 +1701,44 @@ with the stored material, `"P"` or `null`, and no value for a body
 without an entry. Two peers setting one body without having seen each other end with
 the higher key's material and one review item. A `Resolve` of it writes a
 `SetBodyMaterial` as its `args`.
+
+## 17. What a project says about itself
+
+- The description and tags of a project (`projects.md` "Descriptions" and
+  "Tags") are saved data like a document's: one data of the module Project
+  info (`crates/project-info`, `f532d60a-0fd6-4fca-99ea-b336a51b1586`) that
+  belongs to no document, at the fixed id of `project info` (14.6). Its
+  changes are `SetDescription(String)`, `AddTag(String)` and
+  `RemoveTag(String)`, its state `ProjectInfo { description, tags }`. So it
+  travels with the log through export, import, copies and sync. An export
+  holds the whole history, a description or tag that was changed or removed
+  included.
+- It is project wide (`history-semantics.md` section 14): every branch shows
+  the same description and tags.
+- The first description or tag writes two entries, never opening a project
+  does, so a project without either stays as it was saved. The first creates
+  the data in its own scope, which nothing undoes, the second makes the
+  change in the project's scope, which Undo on the project page takes back:
+
+      {...,"scope":"I","payload":{"Changes":[{"EnsureData":{"id":"I","module":"f532d60a-0fd6-4fca-99ea-b336a51b1586","owner":null,"purpose":"project info"}}]}}
+      {...,"payload":{"Changes":[{"Transaction":{"id":"I","args":{"module":"f532d60a-0fd6-4fca-99ea-b336a51b1586","data":{"AddTag":"3D printing"}}}}]}}
+
+- Tags are a set of texts compared exactly, so two users adding tags at the
+  same time keep all of them. That `PLA` and `pla` are one tag is decided
+  where they are written and shown, never while the log is replayed.
+- Two users who each write first, apart, write into the same data, whatever
+  the order their entries arrive in, so a description of one and the tags of
+  both all show. Of two descriptions the one with the higher key shows, and
+  no review item opens (project wide data gets none). Undoing the first
+  write of one of them keeps what the other wrote.
+- A build of format version 1 refuses such a project by its prefix. A build
+  of version 2 without the module refuses it on open and on Import with "The
+  project uses a module this version does not know.", since the `modules`
+  header names the module, and leaves the file untouched. It never gets as
+  far as the unknown purpose, which it would keep (14.6). A project without a
+  description or tags opens there as before.
+- Later facts about a project are fields of `ProjectInfo` with a default and
+  changes of their own, and each addition raises the version of the module.
 
 ## Branches and history: what the format needs now
 

@@ -1773,6 +1773,8 @@ pub struct SketchRegion {
     /// Boundary edges of `face` attributed to their profile fragments, the
     /// source of extrude side-face naming, in the sketch's entity creation order.
     pub boundary_edges: Vec<BoundaryEdge>,
+    /// Every fragment around the region, where `boundary_edges` joins those of one line.
+    pub outline: Vec<CurveFragmentKey>,
 }
 
 impl SketchRegion {
@@ -1804,6 +1806,7 @@ impl SketchRegion {
                 .transform(transformation)
                 .map_err(|_| OperationError::Invalid)?,
             boundary_edges,
+            outline: self.outline.clone(),
         })
     }
 }
@@ -2245,5 +2248,6 @@ fn build_sketch_region(
         face,
         outer,
         boundary_edges,
+        outline: region.key.boundary.clone(),
     })
 }

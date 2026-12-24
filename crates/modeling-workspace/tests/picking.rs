@@ -972,15 +972,15 @@ fn face_click_in_an_edge_field_leaves_out_its_smooth_edges() {
         id: Uuid::from_u128(500),
         before: None,
         name: "fillet".into(),
-        operation: ModelingOperation::Fillet(Fillet {
-            radius: 0.1,
-            target: FilletTarget::Edges(vec![TopoRef {
+        operation: ModelingOperation::Fillet(Fillet::new(
+            0.1,
+            FilletTarget::Edges(vec![TopoRef {
                 name: built.names.name_of(&back_top).expect("named").clone(),
                 selector: RefSelector::Single,
                 fingerprint: NameRegistry::fingerprint(&back_top),
                 adjacency: vec![],
             }]),
-        }),
+        )),
         part_number: None,
     }));
     let built = pd.build();
@@ -3156,6 +3156,43 @@ fn the_pick_list_of_an_edge_field_offers_the_face_for_its_edges() {
             .any(|c| matches!(c, PickCandidate::FaceEdges(face, edges)
             if face.kind == SubshapeKind::Face && edges.len() == 4)),
         "the top cap stands for its four edges: {under:?}"
+    );
+}
+
+#[test]
+fn the_pick_list_of_a_path_field_offers_edges_without_their_face() {
+    use modeling_module::topo::name::SubshapeKind;
+    use modeling_workspace::viewport::pick_list::{candidates, PickCandidate};
+    use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
+
+    let mesh = rich_mesh(&demo_box());
+    let camera = test_camera();
+    let ndc = camera
+        .view_projection_matrix()
+        .project_point3(Vec3::new(0.98, 0.5, 0.3));
+    let at = iced::Point::new(
+        (ndc.x + 1.0) / 2.0 * test_bounds().width,
+        (1.0 - ndc.y) / 2.0 * test_bounds().height,
+    );
+    let state = ModelingViewportState {
+        view: modeling_workspace::viewport::state::ViewState {
+            camera,
+            ..Default::default()
+        }
+        .into(),
+        inbox: modeling_workspace::viewport::state::Inbox {
+            pick_mode: PickMode::CurvesAndEdges,
+            ..Default::default()
+        }
+        .into(),
+        ..ModelingViewportState::default()
+    };
+    let under = candidates(&state, &[], &mesh, at, test_bounds());
+    assert!(!under.is_empty());
+    assert!(
+        (under.iter())
+            .all(|c| matches!(c, PickCandidate::Pick(hit) if hit.kind == SubshapeKind::Edge)),
+        "{under:?}"
     );
 }
 

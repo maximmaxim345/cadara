@@ -14,7 +14,9 @@ use crate::suggestions::Preset;
 use modeling_module::operation::pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::{
     coil::{Coil, CoilSection, CoilSize},
-    datum::{DatumKind, DatumPlane, NEW_ANGLE},
+    datum::{DatumKind, NEW_ANGLE},
+    datum_axis::DatumAxis,
+    datum_point::DatumPoint,
     extrude::{Extrude, ExtrudeExtent, ExtrudeMode},
     fillet::Fillet,
     hole::{Drill, Hole, HoleKind, HoleTip},
@@ -29,6 +31,7 @@ use modeling_module::operation::{
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::placement::Placement;
 use modeling_module::session_data::{Rollback, SessionChange};
+use modeling_module::tool::datum;
 use modeling_module::tool::extrude::ExtentChoice;
 use modeling_module::topo::name::{NameTag, TopoRef};
 use modeling_workspace::viewport::outbox::ViewRequest;
@@ -62,6 +65,37 @@ pub enum PatternKind {
     Circular,
 }
 
+/// What the datum dialog can make.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DatumGroup {
+    Plane,
+    Axis,
+    Point,
+}
+
+impl DatumGroup {
+    /// The type of the group that takes the most of what `kind` holds, else its first one.
+    fn type_for(self, kind: &DatumKind) -> DatumType {
+        let points = !kind.points().is_empty();
+        let planes = kind.second_plane().is_some();
+        let line =
+            kind.line().is_some() || matches!(kind, DatumKind::Tangent { face: Some(_), .. });
+        match self {
+            Self::Plane if line => DatumType::EdgeAndPoint,
+            Self::Plane if points => DatumType::Points,
+            Self::Plane if planes => DatumType::Midway,
+            Self::Plane => DatumType::Offset,
+            Self::Axis if line => DatumType::AxisAlong,
+            Self::Axis if points => DatumType::AxisPoints,
+            Self::Axis if planes => DatumType::AxisPlanes,
+            Self::Axis => DatumType::AxisAlong,
+            Self::Point if points => DatumType::PointAt,
+            Self::Point if line => DatumType::PointLines,
+            Self::Point => DatumType::PointAt,
+        }
+    }
+}
+
 /// Datum types the datum dialog can switch to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DatumType {
@@ -72,6 +106,13 @@ pub enum DatumType {
     Points,
     EdgeAndPoint,
     Tangent,
+    /// Along an edge, a sketch line or the axis of a face.
+    AxisAlong,
+    AxisPoints,
+    AxisPlanes,
+    PointAt,
+    PointLines,
+    PointLineAndPlane,
 }
 
 impl DatumType {
@@ -83,6 +124,25 @@ impl DatumType {
             DatumKind::Points { .. } => Self::Points,
             DatumKind::LineAndPoint { .. } => Self::EdgeAndPoint,
             DatumKind::Tangent { .. } => Self::Tangent,
+            DatumKind::Axis(DatumAxis::Line { .. }) => Self::AxisAlong,
+            DatumKind::Axis(DatumAxis::Points { .. }) => Self::AxisPoints,
+            DatumKind::Axis(DatumAxis::Planes { .. }) => Self::AxisPlanes,
+            DatumKind::Point(DatumPoint::At { .. }) => Self::PointAt,
+            DatumKind::Point(DatumPoint::Lines { .. }) => Self::PointLines,
+            DatumKind::Point(DatumPoint::LineAndPlane { .. }) => Self::PointLineAndPlane,
+        }
+    }
+
+    pub const fn group(self) -> DatumGroup {
+        match self {
+            Self::Offset
+            | Self::Angle
+            | Self::Midway
+            | Self::Points
+            | Self::EdgeAndPoint
+            | Self::Tangent => DatumGroup::Plane,
+            Self::AxisAlong | Self::AxisPoints | Self::AxisPlanes => DatumGroup::Axis,
+            Self::PointAt | Self::PointLines | Self::PointLineAndPlane => DatumGroup::Point,
         }
     }
 
@@ -110,7 +170,44 @@ impl DatumType {
                 flip: false,
                 along: None,
             },
+            Self::AxisAlong => DatumKind::Axis(DatumAxis::Line {
+                line: None,
+                along: None,
+            }),
+            Self::AxisPoints => DatumKind::Axis(DatumAxis::Points {
+                points: Vec::new(),
+                flip: false,
+            }),
+            Self::AxisPlanes => DatumKind::Axis(DatumAxis::Planes {
+                second: None,
+                along: None,
+                flip: false,
+            }),
+            Self::PointAt => DatumKind::Point(DatumPoint::At { point: None }),
+            Self::PointLines => DatumKind::Point(DatumPoint::Lines {
+                first: None,
+                second: None,
+            }),
+            Self::PointLineAndPlane => DatumKind::Point(DatumPoint::LineAndPlane { line: None }),
         }
+    }
+}
+
+/// Whether a datum of `kind` has a Flip of its own, beside the one of its Axis field.
+#[cfg(debug_driver)]
+pub fn has_flip(kind: &DatumKind) -> bool {
+    flip_mut(&mut kind.clone()).is_some()
+}
+
+/// Where a datum of `kind` keeps its own Flip, `None` for one without.
+const fn flip_mut(kind: &mut DatumKind) -> Option<&mut bool> {
+    match kind {
+        DatumKind::Points { flip, .. }
+        | DatumKind::Tangent { flip, .. }
+        | DatumKind::Axis(DatumAxis::Points { flip, .. } | DatumAxis::Planes { flip, .. }) => {
+            Some(flip)
+        }
+        _ => None,
     }
 }
 
@@ -151,14 +248,18 @@ pub enum DraftMessage {
     SetRevolveExtent(RevolveExtentKind),
     /// Puts the origin axis into the draft's Axis field.
     SetAxis(WorldAxis),
+    /// Puts the origin axis into the Second line field of a datum point.
+    SetSecondAxis(WorldAxis),
     /// Runs the draft's axis the other way.
     FlipAxis,
-    /// Faces the drafted datum the other way, a Tangent one from the cylinder's other side.
+    /// Faces or runs the drafted datum the other way, a Tangent one from the cylinder's other side.
     FlipDatum,
     /// Runs the drafted Distance or To next extrude the other way.
     FlipExtrude,
     SetPatternKind(PatternKind),
     SetDatumType(DatumType),
+    /// Makes a plane, an axis or a point of the drafted datum.
+    SetDatumGroup(DatumGroup),
     SetPatternObjects(PatternObjects),
     TogglePatternNewBody,
     SetCombineMode(modeling_module::operation::combine::CombineMode),
@@ -167,10 +268,20 @@ pub enum DraftMessage {
     ToggleSweepChain,
     /// Puts the sketch being placed, the draft's Plane field or the selected sketch on the plane.
     SetPlane(SketchPlane),
-    /// Puts the plane into the Second plane field of a Midway datum.
+    /// Puts the plane into the Second plane field of a datum.
     SetSecondPlane(SketchPlane),
     /// The Fillet or Chamfer switch of an edge step.
     SetEdgeKind(StepKind),
+    /// Gives the fillet another set of edges with its own radius.
+    AddRadius,
+    /// Removes the fillet's set at this place, counting from 0.
+    RemoveRadius(usize),
+    /// Lets the radius of the fillet's set at this place change along its edge.
+    ChangeRadius(usize),
+    /// Gives the fillet's set at this place one radius again.
+    UseOneRadius(usize),
+    /// Starts the changing radius of the fillet's set at this place at the other end.
+    SwapRadiusEnds(usize),
     SetHoleType(HoleType),
     /// Drills the hole to its depth, to a face or through everything.
     SetHoleExtent(HoleExtentKind),
@@ -224,6 +335,7 @@ impl PartWorkspace {
             }
             DraftMessage::ActivateField(field) => {
                 if self.active_field != Some(*field) {
+                    self.leave_radius(cx, *field);
                     self.activate_field(cx, *field);
                 } else if Self::draft(&cx.read())
                     .is_some_and(|draft| field.summary(&draft.item.operation).is_some())
@@ -277,7 +389,10 @@ impl PartWorkspace {
                 }
             }
             DraftMessage::SetAxis(world) => {
-                self.set_axis_field(cx, AxisRef::World(*world));
+                self.set_axis_field(cx, PickField::Axis, AxisRef::World(*world));
+            }
+            DraftMessage::SetSecondAxis(world) => {
+                self.set_axis_field(cx, PickField::SecondAxis, AxisRef::World(*world));
             }
             DraftMessage::FlipAxis => self.edit_draft(cx, |op| {
                 if let Some(axis) = crate::selection::axis_of_mut(op) {
@@ -285,12 +400,10 @@ impl PartWorkspace {
                 }
             }),
             DraftMessage::FlipDatum => self.edit_draft(cx, |op| {
-                if let ModelingOperation::Datum(DatumPlane {
-                    kind: DatumKind::Points { flip, .. } | DatumKind::Tangent { flip, .. },
-                    ..
-                }) = op
-                {
-                    *flip = !*flip;
+                if let ModelingOperation::Datum(datum) = op {
+                    if let Some(flip) = flip_mut(&mut datum.kind) {
+                        *flip = !*flip;
+                    }
                 }
             }),
             DraftMessage::FlipExtrude => self.flip_extrude(cx),
@@ -301,10 +414,24 @@ impl PartWorkspace {
             }),
             DraftMessage::SetPatternKind(kind) => self.set_pattern_kind(cx, *kind),
             DraftMessage::SetDatumType(kind) => self.set_datum_type(cx, *kind),
+            DraftMessage::SetDatumGroup(group) => {
+                let current = Self::draft(&cx.read()).and_then(|d| match &d.item.operation {
+                    ModelingOperation::Datum(datum) => Some(datum.kind.clone()),
+                    _ => None,
+                });
+                if let Some(kind) = current.filter(|kind| DatumType::of(kind).group() != *group) {
+                    self.set_datum_type(cx, group.type_for(&kind));
+                }
+            }
             DraftMessage::SetSecondPlane(plane) => {
                 self.set_plane_field(cx, PickField::SecondPlane, plane.clone());
             }
             DraftMessage::SetEdgeKind(kind) => self.pick_edge_kind(cx, *kind),
+            DraftMessage::AddRadius => self.add_radius(cx),
+            DraftMessage::RemoveRadius(place) => self.remove_radius(cx, *place),
+            DraftMessage::ChangeRadius(place) => self.change_radius(cx, *place),
+            DraftMessage::UseOneRadius(place) => self.use_one_radius(cx, *place),
+            DraftMessage::SwapRadiusEnds(place) => self.swap_radius_ends(cx, *place),
             DraftMessage::SetHoleType(kind) => {
                 let size = Self::drafted_hole(&cx.read()).and_then(|hole| hole.size);
                 // Numbers held for another screw don't fit the head of this one.
@@ -601,6 +728,7 @@ impl PartWorkspace {
             .filter(|_| face_plane.is_none() && kind == StepKind::Sketch)
             .and_then(|state| state.view.selected_datums.first().copied())
             .map(SketchPlane::Datum);
+        let axis_row = self.selected_datum_axis(&cx.read());
         let preselection = self.preselection(&cx.read());
         self.body_selected = None;
         self.tree_selected = None;
@@ -628,6 +756,11 @@ impl PartWorkspace {
         ) = (held.or(view_datum), kind)
         {
             self.update_params(cx, &DraftMessage::SetPlane(plane));
+        }
+        let takes_axis = Self::draft(&cx.read())
+            .is_some_and(|d| PickField::fields(&d.item.operation).contains(&PickField::Axis));
+        if let Some(axis) = axis_row.filter(|_| takes_axis) {
+            self.set_axis_field(cx, PickField::Axis, AxisRef::DatumAxis(axis));
         }
     }
 
@@ -956,13 +1089,20 @@ impl PartWorkspace {
         self.load_numbers();
     }
 
-    /// Switches the drafted datum's type, keeping its base plane, and picks into the new type's first empty field.
+    /// Switches the drafted datum's type, keeping the picks the new one takes, and picks into its first empty field.
     fn set_datum_type(&mut self, cx: &mut Cx<'_>, kind: DatumType) {
         let mut switched = None;
+        let model = Self::model_in_view(&cx.read());
+        let saved = match Self::saved_step(&cx.read()).map(|step| step.operation) {
+            Some(ModelingOperation::Datum(saved)) => Some(saved),
+            _ => None,
+        };
         self.edit_draft(cx, |op| {
             if let ModelingOperation::Datum(datum) = op {
                 if DatumType::of(&datum.kind) != kind {
-                    datum.kind = kind.start();
+                    let before = datum.clone();
+                    datum.kind = datum::switched(&before.kind, kind.start(), &model);
+                    datum::settle(datum, &before, saved.as_ref(), &model);
                     switched = Some(op.clone());
                 }
             }

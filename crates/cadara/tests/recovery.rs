@@ -632,11 +632,9 @@ fn a_kept_edit_draft_whose_item_was_deleted_reopens_as_new_with_its_undo_steps()
     std::fs::remove_dir_all(&untouched_dir).unwrap();
 }
 
-#[test]
-fn an_open_extrude_up_to_a_datum_is_kept_and_reopened() {
-    use modeling_module::operation::extrude::{
-        Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection,
-    };
+/// Quits with a new step of `operation` open and checks that its draft comes back as it was.
+#[track_caller]
+fn assert_kept_and_reopened(operation: ModelingOperation) {
     let mut reg = project::ModuleRegistry::new();
     reg.register::<ModelingModule>();
     let mut project = project::Project::new();
@@ -653,18 +651,8 @@ fn an_open_extrude_up_to_a_datum_is_kept_and_reopened() {
     let draft = Draft {
         item: Step {
             id: Uuid::new_v4(),
-            name: "Extrude 1".into(),
-            operation: ModelingOperation::Extrude(Extrude {
-                sketch_id: Uuid::new_v4(),
-                extent: ExtrudeExtent::UpToDatum(Uuid::new_v4()),
-                picked_mode: Some(ExtrudeMode::Add),
-                owns_faces: false,
-                regions: RegionSelection::All,
-                faces: Vec::new(),
-                faces_oriented: true,
-                ends_on_plane: true,
-                taper: 0.0,
-            }),
+            name: "Step 1".into(),
+            operation,
             part_number: None,
             expressions: vec![],
             suppressed: false,
@@ -836,4 +824,65 @@ fn a_draft_of_a_branch_that_is_gone_is_reported_and_the_others_open() {
         "Main sketch"
     );
     std::fs::remove_dir_all(&p.dir).unwrap();
+}
+
+#[test]
+fn an_open_extrude_up_to_a_datum_is_kept_and_reopened() {
+    use modeling_module::operation::extrude::{
+        Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection,
+    };
+    assert_kept_and_reopened(ModelingOperation::Extrude(Extrude {
+        sketch_id: Uuid::new_v4(),
+        extent: ExtrudeExtent::UpToDatum(Uuid::new_v4()),
+        picked_mode: Some(ExtrudeMode::Add),
+        owns_faces: false,
+        regions: RegionSelection::All,
+        faces: Vec::new(),
+        faces_oriented: true,
+        ends_on_plane: true,
+        taper: 0.0,
+    }));
+}
+
+#[test]
+fn an_open_hole_is_kept_and_reopened_on_the_round_edge_it_follows() {
+    use modeling_module::operation::hole::Hole;
+    use modeling_module::operation::sketch::{PlaneFrame, Point2D, SketchPlane};
+    use modeling_module::topo::name::{
+        Fingerprint, GeometryKey, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
+    };
+    let reference = |kind, tag| {
+        let fingerprint = Fingerprint {
+            centroid: [10.0, 5.0, 20.0],
+            size: 20.0 * std::f64::consts::PI,
+            geometry: GeometryKey::Circle {
+                axis: [0.0, 0.0, 1.0],
+                radius: 10.0,
+            },
+        };
+        let name = TopoName {
+            step: Uuid::new_v4(),
+            kind,
+            tag,
+            parents: vec![],
+        };
+        Box::new(TopoRef {
+            name,
+            selector: RefSelector::Single,
+            fingerprint,
+            adjacency: vec![],
+        })
+    };
+    assert_kept_and_reopened(ModelingOperation::Hole(Hole {
+        plane: SketchPlane::Face {
+            reference: reference(SubshapeKind::Face, NameTag::CombineTool),
+            frame_hint: PlaneFrame::new([10.0, 5.0, 20.0], [1.0, 0.0, 0.0]),
+        },
+        centers: vec![Point2D::new(0.0, 0.0)],
+        concentric: Some(reference(
+            SubshapeKind::Edge,
+            NameTag::EdgeBetween { index: 0 },
+        )),
+        ..Hole::new(5.0)
+    }));
 }

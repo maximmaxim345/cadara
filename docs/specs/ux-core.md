@@ -482,7 +482,8 @@ suggestion bar can never disagree with the toolbar.
   workspace's notices sit, below a notice that shows at the same time, and
   its message wraps before its close button in a narrow window. While a
   sheet is open (5.2) both sit above a bottom sheet and its floating
-  buttons or beside a side sheet, and over an open drawer (5.1).
+  buttons or beside a side sheet, and over an open drawer (5.1). On the
+  Projects page the banner sits above the bottom buttons as well.
 - `More` opens the tool gallery (5.3), which starts with a group `For this
   selection` holding every candidate.
 - Framing counts the bar as covered in every mode.
@@ -702,7 +703,9 @@ A window moving between Wide or Medium and Compact or Phone shows the
 panels by its default. The shell places the workspace's dialog
 (`Panels::dialog`): floating on Wide and Medium, else a bottom sheet in
 portrait and a side sheet on the left in landscape, with the floating
-buttons and the suggestion bar on its edge.
+buttons and the suggestion bar on its edge. A floating dialog taller than the
+window scrolls its inputs between its title and its status block and
+footer, which stay.
 
 Navigation follows two patterns. Wide and Medium keep the tab strip and
 the header. Compact and Phone have no tab strip and float the document
@@ -911,7 +914,8 @@ switcher next to the panel button, on the Projects page too (5.6).
     by taper, tilt, slope.
     Combine by boolean, union, subtract, intersect. Pattern by array, linear pattern, rectangular
     pattern. Move by transform, translate, rotate. Datum by plane, work
-    plane, construction plane, reference plane. Image by canvas, picture, photo, reference
+    plane, construction plane, reference plane, and by axis and point with
+    the same three words. Image by canvas, picture, photo, reference
     image.
   - Sketch: Rect by square. Polygon by hexagon. Slot by obround, oblong.
     Offset by inset. Construction by centerline. Project by include,
@@ -932,17 +936,25 @@ switcher next to the panel button, on the Projects page too (5.6).
   `Angle datum` (plane at angle, angle plane), `Midway datum` (midplane,
   mid plane), `Three point datum` (plane through three points, 3 point
   plane), `Edge and point datum` (plane through an edge and a point, line
-  and point plane) and `Tangent datum` (tangent plane) open
-  Datum with that Type, which the selection doesn't change (`steps.md`,
-  Datum planes), and `Circular pattern` opens Pattern as a circular one. Such a row
-  is greyed with the tool's reason while the tool can't run. `Material`,
-  after Measure in a Part, opens the Material dialog (`materials.md`), which
-  no toolbar button does. It has search names of its own, color, appearance,
-  density, mass and weight, and is greyed while the part has no body.
+  and point plane), `Tangent datum` (tangent plane), `Datum axis` (axis
+  through edge, axis through cylinder, axis of a cylinder, center line),
+  `Two point axis` (axis through two points, 2 point axis), `Two plane axis`
+  (axis through two planes, plane intersection), `Datum point` (point at
+  vertex, point at center of circle), `Two edge point` (point through two
+  edges, line intersection) and `Axis and plane point` (point at edge and
+  plane, line and plane intersection) open Datum with that Method, which the
+  selection doesn't change (`steps.md`, Datum planes, axes and points), and
+  `Circular pattern` opens Pattern as a circular one. Such a row is greyed
+  with the tool's reason while the tool can't run. `Material`, after Measure
+  in a Part, opens the Material dialog (`materials.md`), which no toolbar
+  button does. It has search names of its own, color, appearance, density,
+  mass and weight, and is greyed while the part has no body.
 - Field and list are one panel. An empty field lists nothing. The list
   under it shows at most eight tools, each a row with the tool's glyph,
   its name and its group, or, for a tool that can't run, greyed with its
-  reason in place of the group.
+  reason in place of the group. A tool that can run and has a key shows it
+  at the right edge of its row (`FoundTool::key`), of a tool with variants
+  the variant the key runs.
   Nothing found says `No tool named like this`.
 - The first tool that can run is highlighted, so Space, a few letters
   and Enter run it. Up and Down move the highlight over every row, greyed ones
@@ -964,6 +976,26 @@ switcher next to the panel button, on the Projects page too (5.6).
   work in the field, and the rest (Undo, Redo, Cmd+S, closing and
   switching tabs) do nothing. Quitting the app still works.
 - Left out: recent tools on an empty field.
+
+### 5.3.2 Keys that open a step
+
+- Outside a sketch E opens Extrude, R Revolve, M Move, Shift+F Fillet and
+  Shift+S Sketch (`toolbar::step_key`), also while a part is edited in place
+  in its Assembly. A key does what a press on the button does, so the
+  selection made before fills `Profiles`, `Edges` or the sketch's plane.
+- F alone stays Fit (section 4) and S alone the tool search (5.3.1), so
+  Fillet and Sketch take Shift. Hole has no key, since H hides the selected
+  step (`design-panel.md`).
+- In a sketch E is the Extend and R the Rectangle tool (`sketch.md`, section
+  2), and the other three do nothing.
+- The button's tip names the key (`Fillet (Shift+F)`), and so does its row in
+  the tool search (5.3.1).
+- While the document lacks what the step needs, the key says so in the
+  notice above the suggestion bar (`Draw a sketch first`), the reason the
+  greyed button gives.
+- The key does nothing while a dialog, a confirm question, a menu or the
+  pick list is open. In History it says that the tab only shows an earlier
+  state (`history.md`). In a text or number field it types.
 
 ### 5.4 Document menu and switcher
 

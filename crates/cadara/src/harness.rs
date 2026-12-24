@@ -557,10 +557,17 @@ impl WorkspaceHarness {
 
     /// Presses the character `key` no widget takes, which runs the workspace's shortcut for it.
     pub fn key(&mut self, key: &str) {
+        self.letter_key(key, iced::keyboard::Modifiers::empty());
+    }
+
+    /// Presses the letter `key` with Shift held where no widget takes it.
+    pub fn shift_key(&mut self, key: &str) {
+        self.letter_key(key, iced::keyboard::Modifiers::SHIFT);
+    }
+
+    fn letter_key(&mut self, key: &str, modifiers: iced::keyboard::Modifiers) {
         let key = iced::keyboard::Key::Character(key.into());
-        let message =
-            self.workspace
-                .shortcut(self.show(), &key, iced::keyboard::Modifiers::empty());
+        let message = self.workspace.shortcut(self.show(), &key, modifiers);
         if let Some(message) = message {
             self.send(message);
         }
@@ -769,6 +776,14 @@ impl WorkspaceHarness {
         self.settle();
     }
 
+    /// Turns the wheel by `dy` pixels where the pointer is, down when negative, like `uiscroll DY`.
+    pub fn ui_scroll(&mut self, dy: f32) {
+        self.ui_event(&iced::Event::Mouse(iced::mouse::Event::WheelScrolled {
+            delta: iced::mouse::ScrollDelta::Pixels { x: 0.0, y: dy },
+        }));
+        self.settle();
+    }
+
     /// Lets go of the left button where the pointer is, like `uirelease`.
     pub fn ui_release(&mut self) {
         self.ui_event(&iced::Event::Mouse(iced::mouse::Event::ButtonReleased(
@@ -911,6 +926,51 @@ impl WorkspaceHarness {
         let mut read = Read(Vec::new());
         self.operate(&mut read);
         read.0
+    }
+
+    /// Whether a list on the page shows all of a row reading `text`, scrolled to where it is.
+    pub fn ui_shows(&mut self, text: &str) -> bool {
+        struct Find<'a> {
+            text: &'a str,
+            list: Option<iced::Rectangle>,
+            shown: bool,
+        }
+        impl iced::advanced::widget::Operation for Find<'_> {
+            fn traverse(
+                &mut self,
+                operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
+            ) {
+                operate(self);
+            }
+
+            fn scrollable(
+                &mut self,
+                _id: Option<&iced::widget::Id>,
+                bounds: iced::Rectangle,
+                _content_bounds: iced::Rectangle,
+                translation: iced::Vector,
+                _state: &mut dyn iced::advanced::widget::operation::Scrollable,
+            ) {
+                self.list = Some(bounds + translation);
+            }
+
+            fn text(
+                &mut self,
+                _id: Option<&iced::widget::Id>,
+                bounds: iced::Rectangle,
+                text: &str,
+            ) {
+                self.shown |=
+                    text == self.text && self.list.is_some_and(|list| bounds.is_within(&list));
+            }
+        }
+        let mut find = Find {
+            text,
+            list: None,
+            shown: false,
+        };
+        self.operate(&mut find);
+        find.shown
     }
 
     /// The bounds of every text field on the page, in the order the page holds them.
@@ -1610,6 +1670,36 @@ impl ShellHarness {
         }
     }
 
+    /// Starts the shell on the projects folder `root` itself, which dropping it removes.
+    #[must_use]
+    pub fn on_projects(root: &std::path::Path) -> Self {
+        std::env::set_var("CADARA_PROJECTS_DIR", root);
+        Self {
+            root: root.to_path_buf(),
+            app: crate::App::new(),
+            held: None,
+        }
+    }
+
+    /// Crashes this process as soon as it starts to build `step`, as the kernel does on some steps.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn crash_on(step: uuid::Uuid) {
+        crate::builds::crash::on(step);
+    }
+
+    /// Makes and stores the thumbnails the shell asked for, as its worker does.
+    pub fn make_thumbnails(&mut self) {
+        while let Some(made) = self.app.thumbnails.run_waiting() {
+            self.app.update_thumbnails(made);
+        }
+    }
+
+    /// Whether the shell asked for a new thumbnail of `data` that is not made yet.
+    #[must_use]
+    pub fn renders_thumbnail(&self, data: DataId) -> bool {
+        self.app.thumbnails.renders(data)
+    }
+
     /// Lets the shell run until no build runs and the tab on screen draws what landed, like the
     /// debug driver's `wait`.
     ///
@@ -2298,6 +2388,13 @@ impl ShellHarness {
         }
     }
 
+    /// Presses the key `name` with Shift held where no widget takes it.
+    pub fn shift_key(&mut self, name: &str) {
+        for event in crate::debug_driver::key_press(name, std::iter::once("shift")) {
+            self.event(&event);
+        }
+    }
+
     /// Presses the key `name` with Cmd on macOS and Ctrl elsewhere, as for `Ctrl/Cmd+Z`.
     pub fn command_key(&mut self, name: &str) {
         let command = if cfg!(target_os = "macos") {
@@ -2315,6 +2412,13 @@ impl ShellHarness {
         self.event(&iced::Event::Window(iced::window::Event::Resized(
             iced::Size::new(width, height),
         )));
+    }
+
+    /// Presses Ctrl+F, which focuses the header search on the Projects tab.
+    pub fn find(&mut self) {
+        for event in crate::debug_driver::key_press("f", std::iter::once("ctrl")) {
+            self.event(&event);
+        }
     }
 
     /// Runs `msg density:on` or `msg density:off`.
@@ -2586,6 +2690,16 @@ impl ShellHarness {
             .collect()
     }
 
+    /// The tools the tool search lists for `text`, each with the key it shows.
+    #[must_use]
+    pub fn found_tool_keys(&self, text: &str) -> Vec<(String, Option<&'static str>)> {
+        self.app
+            .found_tools(text)
+            .into_iter()
+            .map(|tool| (tool.label, tool.key))
+            .collect()
+    }
+
     /// Saves as the browser does when the page hides.
     pub fn page_hidden(&mut self) {
         self.app.save_now();
@@ -2801,6 +2915,57 @@ impl ShellHarness {
             }
         }
         regions.into_iter().collect()
+    }
+
+    /// Presses `button` at the window point `at` and releases it a frame later, as a hand does:
+    /// the press's messages run and lay the window out anew before the release reaches it.
+    pub fn press_then_release_at(&mut self, at: iced::Point, button: iced::mouse::Button) {
+        self.press_then_release_around(at, button, |_| ());
+    }
+
+    /// Like [`Self::press_then_release_at`], running `between` while the button is down.
+    pub fn press_then_release_around(
+        &mut self,
+        at: iced::Point,
+        button: iced::mouse::Button,
+        between: impl FnOnce(&mut Self),
+    ) {
+        use iced::mouse::Event;
+        let mut renderer = headless_renderer();
+        let mut cache = iced_runtime::user_interface::Cache::default();
+        let mut between = Some(between);
+        for event in [
+            Event::CursorMoved { position: at },
+            Event::ButtonPressed(button),
+            Event::ButtonReleased(button),
+        ]
+        .map(iced::Event::Mouse)
+        {
+            if matches!(event, iced::Event::Mouse(Event::ButtonReleased(_))) {
+                if let Some(between) = between.take() {
+                    between(self);
+                }
+            }
+            let mut messages = Vec::new();
+            let mut ui = iced_runtime::UserInterface::build(
+                self.app.view(),
+                self.app.window,
+                cache,
+                &mut renderer,
+            );
+            let _ = ui.update(
+                std::slice::from_ref(&event),
+                iced::mouse::Cursor::Available(at),
+                &mut renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut messages,
+            );
+            cache = ui.into_cache();
+            for message in messages {
+                self.run(message);
+            }
+            self.event(&event);
+        }
     }
 
     /// Whether the window shows the text `label`.

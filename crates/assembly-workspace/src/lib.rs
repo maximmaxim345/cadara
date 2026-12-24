@@ -14,6 +14,7 @@ mod dialogs;
 mod document;
 mod drag;
 mod export;
+mod failures;
 mod in_place;
 mod inline;
 mod joints;

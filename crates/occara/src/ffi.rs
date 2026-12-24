@@ -268,7 +268,11 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         type FaceVolumes;
         #[namespace = "occara::shape"]
+        type ShapeState;
+        #[namespace = "occara::shape"]
         type MappedMesh;
+        #[namespace = "occara::shape"]
+        type HiddenLines;
 
         // Vertex functions
         #[namespace = "occara::shape"]
@@ -285,6 +289,13 @@ pub mod ffi {
         fn FilletBuilder_add_edge(
             fillet_builder: Pin<&mut FilletBuilder>,
             radius: f64,
+            edge: &Edge,
+        ) -> Result<()>;
+        #[namespace = "occara::shape"]
+        fn FilletBuilder_add_changing(
+            fillet_builder: Pin<&mut FilletBuilder>,
+            first: f64,
+            last: f64,
             edge: &Edge,
         ) -> Result<()>;
         #[namespace = "occara::shape"]
@@ -310,6 +321,11 @@ pub mod ffi {
         fn FilletBuilder_contour_count(fillet_builder: &FilletBuilder) -> Result<i32>;
         #[namespace = "occara::shape"]
         fn FilletBuilder_contour(
+            fillet_builder: &FilletBuilder,
+            contour: i32,
+        ) -> Result<UniquePtr<ShapeList>>;
+        #[namespace = "occara::shape"]
+        fn FilletBuilder_contour_ends(
             fillet_builder: &FilletBuilder,
             contour: i32,
         ) -> Result<UniquePtr<ShapeList>>;
@@ -571,6 +587,10 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Shape_deep_copy(shape: &Shape) -> Result<UniquePtr<Shape>>;
         #[namespace = "occara::shape"]
+        fn Shape_state(shape: &Shape) -> UniquePtr<ShapeState>;
+        #[namespace = "occara::shape"]
+        fn ShapeState_restore(state: &ShapeState);
+        #[namespace = "occara::shape"]
         fn Shape_write_binary(shape: &Shape) -> Result<Vec<u8>>;
         #[namespace = "occara::shape"]
         fn Shape_read_binary(bytes: &[u8]) -> Result<UniquePtr<Shape>>;
@@ -700,6 +720,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Edge_sample(edge: &Edge, out: &mut [f64]) -> Result<bool>;
         #[namespace = "occara::shape"]
+        fn Edge_ends(edge: &Edge, out: &mut [f64]) -> Result<bool>;
+        #[namespace = "occara::shape"]
         fn Edge_first_vertex(edge: &Edge) -> Result<UniquePtr<Vertex>>;
         #[namespace = "occara::shape"]
         fn Edge_last_vertex(edge: &Edge) -> Result<UniquePtr<Vertex>>;
@@ -756,6 +778,12 @@ pub mod ffi {
             vertex: &Vertex,
             out: &mut [f64],
         ) -> Result<bool>;
+        #[namespace = "occara::shape"]
+        fn Face_edge_curve_points(
+            face: &Face,
+            edge: &Edge,
+            per: usize,
+        ) -> Result<UniquePtr<CxxVector<f64>>>;
         #[namespace = "occara::shape"]
         fn Face_surface_type(face: &Face, out: &mut [f64]) -> Result<i32>;
         #[namespace = "occara::shape"]
@@ -872,6 +900,24 @@ pub mod ffi {
         fn MappedMesh_edge_starts(mesh: &MappedMesh) -> &CxxVector<usize>;
         #[namespace = "occara::shape"]
         fn MappedMesh_edge_counts(mesh: &MappedMesh) -> &CxxVector<usize>;
+
+        #[namespace = "occara::shape"]
+        fn HiddenLines_of(
+            shape: &Shape,
+            right: &[f64],
+            up: &[f64],
+            deflection: f64,
+        ) -> Result<UniquePtr<HiddenLines>>;
+        #[namespace = "occara::shape"]
+        fn HiddenLines_points(lines: &HiddenLines) -> &CxxVector<f64>;
+        #[namespace = "occara::shape"]
+        fn HiddenLines_starts(lines: &HiddenLines) -> &CxxVector<usize>;
+        #[namespace = "occara::shape"]
+        fn HiddenLines_counts(lines: &HiddenLines) -> &CxxVector<usize>;
+        #[namespace = "occara::shape"]
+        fn HiddenLines_kinds(lines: &HiddenLines) -> &CxxVector<u8>;
+        #[namespace = "occara::shape"]
+        fn HiddenLines_hidden(lines: &HiddenLines) -> &CxxVector<u8>;
 
         #[namespace = "occara::step"]
         type StepModel;

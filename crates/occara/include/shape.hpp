@@ -15,6 +15,10 @@
 #include "BRepPrimAPI_MakeRevol.hxx"
 #include "BRepTools_History.hxx"
 #include "BRep_CurveRepresentation.hxx"
+#include "BRep_PointRepresentation.hxx"
+#include "BRep_TEdge.hxx"
+#include "BRep_TFace.hxx"
+#include "BRep_TVertex.hxx"
 #include "BRep_Tool.hxx"
 #include "IMeshData_Status.hxx"
 #include "IMeshTools_Parameters.hxx"
@@ -68,6 +72,7 @@ struct FilletBuilder {
   FilletBuilder clone() const;
 
   void add_edge(double radius, const Edge &edge);
+  void add_changing(double first, double last, const Edge &edge);
   Shape build();
 };
 
@@ -179,6 +184,8 @@ struct Edge {
   // Centroid then length in `out`, from one integration.
   void centroid_and_length(double *out) const;
   void endpoints(Vertex &first, Vertex &last) const;
+  // Per end the point, the unit direction the curve runs in there and the vertex tolerance.
+  bool ends(double *out) const;
   bool is_line() const;
   bool circle_axis(geom::Axis &axis) const;
   bool circle_radius(double &radius) const;
@@ -230,6 +237,9 @@ struct Face {
   bool edge_ends(const Edge &edge, double *out) const;
   // The direction the face's boundary runs along `edge` at its vertex `vertex`, in `out`.
   bool edge_tangent(const Edge &edge, const Vertex &vertex, double *out) const;
+  // `per` points of the edge's curve for each segment of its polyline on this face, then the
+  // last point. Empty when the face holds no such polyline.
+  std::vector<double> edge_curve_points(const Edge &edge, std::size_t per) const;
   // Whether the face lies on both sides of `edge`, like a cylinder along its seam.
   bool is_seam(const Edge &edge) const;
   // Surface kind (0 other, 1 plane, 2 cylinder, 3 cone, 4 sphere, 5 torus) with
@@ -444,6 +454,34 @@ struct SameDomainUnion {
   ShapeList modified(const Shape &sub) const;
   ShapeList generated(const Shape &sub) const;
   bool is_deleted(const Shape &sub) const;
+};
+
+// The tolerances, flags, points and curves of the vertices, edges and faces of a shape.
+struct ShapeState {
+  struct VertexState {
+    Handle(BRep_TVertex) vertex;
+    gp_Pnt point;
+    double tolerance;
+    NCollection_List<Handle(BRep_PointRepresentation)> points;
+    std::vector<double> parameters;
+  };
+  struct EdgeState {
+    Handle(BRep_TEdge) edge;
+    double tolerance;
+    bool same_parameter;
+    bool same_range;
+    NCollection_List<Handle(BRep_CurveRepresentation)> curves;
+  };
+  struct FaceState {
+    Handle(BRep_TFace) face;
+    double tolerance;
+  };
+  std::vector<VertexState> vertices;
+  std::vector<EdgeState> edges;
+  std::vector<FaceState> faces;
+
+  static ShapeState create(const Shape &shape);
+  void restore() const;
 };
 
 // Throws StdFail_NotDone naming the algorithm and the errors it reported.

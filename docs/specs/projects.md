@@ -66,11 +66,15 @@ responsive grid (3 columns on Wide, 2 on Medium and Compact, 1 on Phone,
   above a `New project` button, which starts the New project flow below
   for Personal in its place. Up to 6 most recently opened projects. Card: small
   thumbnail (the most recently edited document, 72x48 px, top right), name,
-  description (2 lines, ellipsis), `in <Collection>` bottom right. The card
+  description (2 lines, ellipsis, no line without one), how many documents
+  it holds, its tags bottom left (three, then how many more, such as `+2`, those
+  the page is filtered by first),
+  `in <Collection>` bottom right. The card
   follows each change of the project at once: a document created, deleted,
   restored by Undo, renamed or moved on the project page changes its count
-  and thumbnail on the way back home. So does closing its last tab: a
-  document whose dialog was open then has its pencil at once. Click opens the project page. Right-click: `Open`, `Rename`, `Move to collection ▸`,
+  and thumbnail on the way back home, a description or tag written there its
+  text. So does closing its last tab: a document whose dialog was open then
+  has its pencil at once. Click opens the project page. Right-click: `Open`, `Rename`, `Move to collection ▸`,
   `Export project…`, `Save a copy`, `Remove from recents`, `Delete`. `Save a
   copy`, also on the project page under `Export project…`, makes an
   independent project `<name> (<YYYY-MM-DD HH-MM>)` beside it with the whole
@@ -154,12 +158,15 @@ as an example in the UI.
 Layout as `collection.png`: left column of panels, right content area.
 
 - Left `Collection` panel: collection card (name, description, icon) and
-  `✎ Edit description` (inline multi-line edit, Enter or click away saves,
-  Esc reverts). `Collection Members` is hidden for local collections in
-  phase 1 (no accounts yet), not shown greyed.
-- Left `Filter` panel: tag pills of all tags used in this collection. Click
-  toggles a tag filter (active pill uses `ACTIVE_FILL`). Multiple tags are
-  AND. Hidden when no project has tags.
+  `✎ Edit description` ("Descriptions" below). `Collection Members` is
+  hidden for local collections in phase 1 (no accounts yet), not shown
+  greyed.
+- Left `Filter` panel, "Filter projects by tags": tag pills of all tags used
+  in this collection, sorted by name. Click toggles a tag filter (active
+  pill uses `ACTIVE_FILL`). Multiple tags are AND, and also with the text of
+  `Filter projects`. Esc and leaving the page clear them, and a pressed tag
+  goes with the last project that has it, so nothing is filtered by a tag
+  the panel does not show. Hidden when no project has tags.
 - Right: `Personal · 2 Projects` serif heading (a click on the name renames
   the collection, a right-click or long press on it or on its breadcrumb
   segment opens its menu, as on its card), `Filter projects` field right
@@ -275,6 +282,78 @@ it."
   match (`saved-format.md` section 1), and opening the project shows the
   log.
 
+## Descriptions
+
+A project and a collection each have a description: a few words on what it
+is for, written on its page and shown on its card.
+
+- The side panel of the page shows all of it under the name, and below it
+  `✎ Edit description`, or `✎ Add description` while there is none. A click
+  or tap on the button or on a project's description turns the text into a
+  field over several lines, the cursor at its end, with "Enter saves it, Esc
+  cancels." under it.
+- Enter or a press or tap outside the field saves, Esc keeps the text from
+  before. On a window narrow enough for the drawer, Esc leaves the field
+  first and closes the drawer next. After a touch `Cancel` stands beside
+  "Enter saves it." in place of Esc.
+- A press outside saves on its release, so what it hit, such as `Export
+  project…`, keeps its place under the pointer and acts too, with the text
+  saved before.
+- What is typed is also saved when the window closes, when Ctrl/Cmd+F moves
+  to the header search and when the page changes without a press. A name
+  being typed for an item that does not exist yet is dropped then. In the
+  browser a page that hides saves the text and leaves the field open, and
+  Esc then goes back to the text saved last.
+- A field left with the text it opened with saves nothing, so a description
+  another window or user wrote meanwhile stays.
+- A description is one paragraph, so Enter can save it: line breaks, control
+  characters and runs of spaces in a pasted text become one space, and
+  spaces around it go. Saving an empty field removes the description.
+- On a touch screen in the browser the field opens the system keyboard,
+  whose Enter saves too.
+- A project's description belongs to the project (`saved-format.md` section
+  17): it goes along when the project moves to another collection, is
+  exported or opened on another device, and every branch shows the same one.
+  Writing it is undone and redone with Ctrl/Cmd+Z on the project page. While
+  a description is being written, Undo leaves the project alone.
+- A `.cadara` export holds the whole history, so a description that was
+  changed or removed leaves with it too.
+- A collection is a folder on this device, so its description stays on
+  this device (`saved-format.md` section 9) and has no Undo. It goes along
+  when the collection is renamed. Personal starts with "Your private
+  project space." and shows it again once its own is removed.
+- A project that can't be opened has no description to show or edit.
+- Members wait for accounts.
+
+## Tags
+
+A project has tags, words it is found by across collections, such as
+`3D printing`. Collections have none.
+
+- The `Project` panel shows all of them under the description, each with a
+  cross that takes it off, and below them `+ Add tag`. It opens a field.
+  Enter adds the tag and leaves the field open for the next one, Enter or a
+  press outside while it is empty closes it, and so does Esc, dropping what
+  is typed. After a touch `Cancel` stands beside "Enter adds the tag." in
+  place of Esc. A press outside adds what is typed on its release, so a
+  press on the cross of a tag takes off that tag. Closing the window,
+  Ctrl/Cmd+F and a page that hides keep what is typed as they do for a
+  description. After a page that hid, the tag is added and the field is
+  open and empty for the next one.
+- A comma separates several tags typed or pasted at once. A `#` before a
+  tag is dropped, and control characters and runs of spaces become one
+  space.
+- Case makes no other tag: a tag the project has already is not added again,
+  and one another project has is spelled like there, so a filter lists it
+  once.
+- Tags show sorted by name, not in the order they were added.
+- Like the description they belong to the project and go along with every
+  copy and export, a removed one as part of the history. Adding and removing
+  is undone with Ctrl/Cmd+Z on the project page. While a tag is being typed,
+  Undo leaves the project alone.
+- Left out: tags suggested while typing, renaming a tag in every project at
+  once, tags on collections and documents, colors.
+
 ## Thumbnails
 
 - Rendered from the document's viewport: isometric standard view, fit to all
@@ -293,6 +372,11 @@ it."
   thumbnail.
 - Each project has its own, also next to a copy or an import of it. They move
   along when the project is renamed or moved and go when it is deleted.
+- After the app closed while it built a step, that document and those placing
+  it keep their last thumbnail or the outline until Build again, or until a
+  tab showing one of them is closed after a change that builds
+  (`pending-nodes.md`, After the app closed during a build). A model without
+  one of its steps never makes a thumbnail.
 
 ## Search
 
@@ -301,7 +385,8 @@ Two search surfaces, as the mockups draw both:
 - `Filter ...` field on a page: narrows the visible list or cards in place,
   case-insensitive substring on name, description and tags. Esc clears.
 - Header `Search`: finds projects, folders and documents across everything,
-  scoped. When on a collection or project page, the field shows a scope chip
+  scoped. A project is found by its description and tags too, listed after those
+  found by name. When on a collection or project page, the field shows a scope chip
   (`in 6 cylinder inline engine ✕`, macOS Finder convention). Removing the chip
   searches all collections. On Home there is no chip.
 - Typing shows a results dropdown under the field, grouped `Projects`,
@@ -364,8 +449,13 @@ NEW:
 - `thumbnail`: image widget with placeholder cube and fixed aspect ratio.
 - `document_tab`: close button, middle-click, drag reorder, min and max width,
   middle ellipsis. Plus a `tab_overflow_menu` (not built yet).
-- `tag_pill`: toggleable pill for tag filters (not built yet).
+- `tag_pill`: toggleable pill for tag filters. `removable_tag` is one with a
+  cross, `tag_labels` the small ones of a card and `tag_row` wraps them.
 - `empty_state`: centered message over a row of pill actions.
+- `paragraph_field`: a field of several lines for one paragraph, Enter
+  submits.
+- `ellipsized_lines`: text over a few lines, the last one ending in an
+  ellipsis.
 - Reuse `inline_text`, `context_menu`, `tooltip` from design-panel.md.
 
 ## Phasing
@@ -377,8 +467,7 @@ folder, delete with confirm, header search with scope chip, real multi-tab
 documents with close, reorder, overflow shrink, unified `New document`, Parts
 panel link badges.
 
-Phase 2: drag to move in the explorer, tags and tag filter, descriptions
-editing everywhere, `Move to collection`, reopen closed tab, overflow menu,
+Phase 2: drag to move in the explorer, tags and tag filter, descriptions, `Move to collection`, reopen closed tab, overflow menu,
 per-user expanded folder state, recent dropdown `⟲`.
 
 Out of scope: collection members and roles (needs accounts), sharing, trash

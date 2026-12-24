@@ -152,6 +152,7 @@ pub struct ValueDragged {
 }
 
 /// The handle of the drafted `step` on `wanted` where the walk placed one, else on its first number.
+/// The radii of a fillet beyond the first have no other to stand in for them.
 #[must_use]
 pub fn value_handle(
     step: Uuid,
@@ -160,15 +161,17 @@ pub fn value_handle(
     wanted: Option<Number>,
 ) -> Option<ValueHandle> {
     let preview = mesh.preview.as_ref()?;
-    let placed = wanted
-        .filter(|number| Number::of(operation).contains(number))
-        .and_then(|number| {
-            let (_, anchor) = preview.number_handles.iter().find(|(n, _)| *n == number)?;
-            Some((number, *anchor))
-        });
+    let wanted = wanted.filter(|number| Number::of(operation).contains(number));
+    let placed = wanted.and_then(|number| {
+        let (_, anchor) = preview.number_handles.iter().find(|(n, _)| *n == number)?;
+        Some((number, *anchor))
+    });
     let (number, anchor) = match placed {
         Some(placed) => placed,
-        None => (*Number::of(operation).first()?, preview.handle?),
+        None if wanted.is_some_and(|n| n != Number::Radius && n.fillet_set().is_some()) => {
+            return None;
+        }
+        None => (Number::of(operation).first().copied()?, preview.handle?),
     };
     let value = number.get(operation)?;
     let shape = match anchor {

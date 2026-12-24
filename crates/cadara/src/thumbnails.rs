@@ -105,6 +105,11 @@ impl Thumbnails {
         (!self.waiting.is_empty()).then(|| self.waiting.remove(0).run())
     }
 
+    #[cfg(debug_driver)]
+    pub fn renders(&self, data: project::DataId) -> bool {
+        self.running.contains(&data)
+    }
+
     fn submit(&mut self, job: Job) {
         match &self.queue {
             Some(Queue(queue)) => {
@@ -156,6 +161,9 @@ impl Job {
             None => loop {
                 let landed = workspace_kit::background::landed();
                 match self.cache.built_soon(&self.view, self.data) {
+                    model_cache::Soon::Built(_) if self.cache.is_partial(&self.view, self.data) => {
+                        break Rendered::Failed
+                    }
                     model_cache::Soon::Built(built) => {
                         break rendered(&self.view, self.data, built)
                     }
@@ -227,14 +235,21 @@ impl std::fmt::Debug for Thumbnails {
     }
 }
 
-/// The thumbnail of `data` of `view`, built in `cache` where asked.
+/// The thumbnail of `data` of `view`, built in `cache` where asked. A model that leaves out a
+/// step, also of a part it places, fails, so the last thumbnail stays.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn render(
     cache: &model_cache::ModelCache,
     view: &Arc<project::ProjectView>,
     data: project::DataId,
 ) -> Rendered {
-    unbuilt(cache, view, data).unwrap_or_else(|| rendered(view, data, cache.built(view, data)))
+    unbuilt(cache, view, data).unwrap_or_else(|| {
+        let built = cache.built(view, data);
+        if cache.is_partial(view, data) {
+            return Rendered::Failed;
+        }
+        rendered(view, data, built)
+    })
 }
 
 /// What `data` of `view` renders to without building, `None` when `cache` builds a model of it.
@@ -598,7 +613,8 @@ impl App {
         }
     }
 
-    /// Renders every document and inline part of the project at `path` that has no thumbnail yet.
+    /// Renders every document and inline part of the project at `path` that has no thumbnail
+    /// yet, but those with a step the app closed on while it built them.
     pub(crate) fn refresh_missing_thumbnails_in(&mut self, path: &Path) {
         let Some(view) = self.project_view_of(path).map(Arc::clone) else {
             return;
@@ -613,13 +629,19 @@ impl App {
                 )
             })
             .collect();
+        let left_out: HashSet<project::DataId> = self
+            .model_cache_of(path)
+            .map_or_default(|cache| cache.parts_left_out(&view))
+            .into_iter()
+            .flat_map(|part| std::iter::once(part).chain(view.users(part)))
+            .collect();
         for data in data {
             self.load_data_thumbnail(path, data);
             let of = self.thumbnails.of(path);
             let known = (of.handles.contains_key(&data) && !of.shared.contains(&data))
                 || of.blank.contains(&data)
                 || of.running.contains(&data);
-            if !known {
+            if !known && !left_out.contains(&data) {
                 self.refresh_thumbnail(path, data);
             }
         }

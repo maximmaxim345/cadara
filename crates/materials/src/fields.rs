@@ -57,7 +57,7 @@ impl FieldWrites for MaterialsModule {
         }
     }
 
-    fn write_field(target: &Value, value: &Value) -> Option<LibraryChange> {
+    fn write_field(_: &Library, target: &Value, value: &Value) -> Option<LibraryChange> {
         let (id, field) = parse_target(target)?;
         Some(LibraryChange::Edit {
             id,

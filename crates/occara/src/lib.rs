@@ -12,6 +12,7 @@ mod ffi;
 
 pub use error::KernelError;
 pub mod geom;
+pub mod hidden_lines;
 mod make_bottle;
 pub mod pipe_shell;
 pub mod shape;

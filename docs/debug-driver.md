@@ -152,7 +152,8 @@ its folder in the projects root (`<name>/project.log`). Point
 `CADARA_PROJECTS_DIR` at a scratch folder so debug sessions never write into
 the user's `~/CADara`. An empty projects folder starts with the example
 project `Examples` (`ui::example`, `docs/specs/projects.md`), so a fresh
-scratch folder lists one project. `msg save` forces pending changes to disk. Set
+scratch folder lists one project. `msg save` forces pending changes to disk,
+`msg hidepage` does what the web app does when the browser hides its page. Set
 `CADARA_BACKGROUND=1` alongside the driver to keep the window hidden, so the
 app never takes focus from the user. It still renders, `shot` still
 captures real pixels, and all driver input still works.
@@ -207,6 +208,8 @@ thumbnails of the shown project are drawn.
 
 `msg build:stop` stops the build of the tab on screen like the Stop of its
 notice, which shows once a build runs 0.3 s and offers Stop from 2 s on.
+`msg build:again` presses Build again in the notice of the steps left out
+since the app closed while it built them.
 
 `msg add:sketch`, `msg plane:yz`, `msg tool:circle`, `msg value:0.8`,
 `msg extent:blind`, `msg field:edges`, `msg clear:profiles`, `msg finish` (or
@@ -219,11 +222,12 @@ notice, which shows once a build runs 0.3 s and offers Stop from 2 s on.
 
 `msg field:NAME` and `msg clear:NAME` take the selection field names
 `profiles`, `endface`, `edges`, `faces`, `axis` (the Axis or Direction field
-of a Revolve, Pattern, Coil or Angle datum, the Line of an Edge + point
-one), `points`, `point` and `cylinder` (of the Datum types of those names), `centers`, `references`, `plane` (the Plane field of a Datum,
-Mirror or Image), `secondplane` (the Second plane of a Midway datum), `features`, `bodies`, `path`, `guide` (a sweep's Guide
+of a Revolve, Pattern, Coil or Angle datum, the Line or First line of the
+other datums), `secondaxis` (the Second line of a datum point), `points`, `point` and `cylinder` (of the Datum types of those names), `centers`, `references`, `plane` (the Plane field of a Datum,
+Mirror or Image), `secondplane` (the Second plane of a Midway datum or a datum axis), `features`, `bodies`, `path`, `guide` (a sweep's Guide
 rail), `sections`, `centerline` (a loft's Centerline), `body`, `target`,
-`tools` and `curve` (a rib's Curve).
+`tools`, `curve` (a rib's Curve) and `set<n>` (the Edges of the n-th set of
+a Fillet with several radii, counted from 1).
 
 `dump` logs what each pick field of the open dialog holds as the dialog
 shows it (`debug dump fields: Profiles=Some("2 profiles")`, `None` while
@@ -290,8 +294,9 @@ text (`_` types a space), in the gallery's field while the gallery is open, `msg
 `msg toolsearch:close` closes it. `key Space` (or `key s`), letters, `key ArrowDown`,
 `key Enter` and `key Escape` drive it like a keyboard. `dump` logs its
 text (`debug dump tool search: "fil"`, followed by `in the gallery` when it is the gallery's field) and each row, `>` before the
-highlighted one and `greyed:` with the reason of a tool that can't run
-(`debug dump tool search row: > Fillet greyed: Make a body first`).
+highlighted one, `greyed:` with the reason of a tool that can't run
+(`debug dump tool search row: > Fillet greyed: Make a body first`) and
+`key:` with the key of one that can (`Extrude key: E`).
 `msg searchbutton` presses
 the search button of the Projects page on Phone. The document switcher at
 the bottom left takes `uitouch` taps and swipes like any widget.
@@ -609,13 +614,15 @@ with `msg field:plane` or `msg plane:<xy|yz|xz>`, `msg flip` presses its Flip an
 `msg value:angle=<deg>` types its Angle.
 `msg rextent:<oneside|symmetric|twosides>` sets the Revolve Extent, and
 `msg value:second_angle=<deg>` types its Second angle. `dump` logs the drafted
-axis, the axis drawn in the view (`shown`) and the one under the cursor
+axis, the axes drawn in the view (`shown`) and the one under the cursor
 (`debug dump axis:`).
-`msg dtype:<offset|angle|midway|points|edgepoint|tangent>` sets the Datum type (and picks into its
+`msg dgroup:<plane|axis|point>` sets the Type of a Datum and
+`msg dtype:<offset|angle|midway|points|edgepoint|tangent|axis|axispoints|axisplanes|point|pointlines|pointplane>`
+its Method, the first six of a plane, then three of an axis and of a point (and picks into its
 first empty field), `msg axis:<x|y|z>` and `msg flip` set an Angle datum's
 Axis, `msg value:angle=<deg>` its Angle, `msg field:secondplane` picks a
 Midway datum's Second plane and `msg plane2:<xy|yz|xz>` puts it on that
-origin plane. `msg field:points`, `msg field:point` and
+origin plane, `msg axis2:<x|y|z>` puts the Second line of a datum point on that origin axis. `msg field:points`, `msg field:point` and
 `msg field:cylinder` pick into the fields of the other types, `msg flip`
 presses their Flip, and `dump` logs the points the dialog holds
 (`debug dump held points:`) and the one a click takes
@@ -671,6 +678,16 @@ While a sketch is open `dump` logs the text of its dialog's Offset field
 (`debug dump sketch offset: "40"`).
 `msg edgekind:<fillet|chamfer>` presses the Fillet or Chamfer switch of the
 open edge dialog.
+`msg addradius` presses `Add another radius` in the Fillet dialog and `msg
+removeradius:<n>` the `Remove` of its n-th set. With several sets their radii
+are labelled `Set 1 radius`, `Set 2 radius` and so on (`msg
+value:set_2_radius=5`), and `dump` lists the Edges of the further sets as
+`Set2`, `Set3` among the fields.
+`msg changeradius:<n>` presses `Change along the edge` of the n-th set (1
+without sets), `msg oneradius:<n>` its `Use one radius` and `msg
+swapends:<n>` its `Swap ends`. The radii of a changing set are labelled
+`Start radius` and `End radius` (`msg value:end_radius=5`), with several sets
+`Set 2 start radius` and so on.
 
 `dump` logs the suggestion bar (`debug dump suggestions:`): the selection's
 name or the armed tool's, the line under it, the tiles in order and the
@@ -736,7 +753,13 @@ row), `msg opendoc:<n>` (n-th document of the shown project by name), `msg seldo
 `msg nav:<breadcrumb index>`, `msg home`, `msg recent` (opens or closes the recent documents), `msg tab:<n>` (0 is Projects),
 `msg closetab:<n>`, `msg draft:<text>` and `msg submitdraft` for in-place
 name fields (`_` types a space), `msg leavedraft` (a press outside the field
-of a new collection, project or folder, or of a collection being renamed), `msg search:<text>`, `msg searchdown` and
+of a new collection, project or folder, of a collection being renamed or of
+a description), `msg editdescription` (starts writing the description of the
+shown project or collection, then `msg draft:<text>` and `msg submitdraft`),
+`msg newtag` (opens the field that adds tags to the shown project, also
+filled with `msg draft:<text>` and `msg submitdraft`), `msg removetag:<tag>`,
+`msg tagfilter:<tag>` (presses a tag of the Filter panel of a collection),
+`msg pagefilter:<text>` (the filter field of the shown page), `msg search:<text>`, `msg searchdown` and
 `msg searchenter` for the header search. `msg exportproject:<n>:<path>`
 writes the `.cadara` archive of the n-th listed project to `path` without
 the save dialog, `msg copyproject:<n>` chooses its `Save a copy`, and
@@ -1001,7 +1024,8 @@ whether it plays the dialog's joint, and each played joint with the angle
 and offset it shows), the open draft and pick field, the Insert picker's
 selected document and filter, the lines of the open dialog's status block
 (`debug dump status: error: ...`) and what blocks its Accept (`debug dump
-accept: blocked=...`, as for a step).
+accept: blocked=...`, as for a step) and, while the Export dialog is open,
+what the file will lack of failing parts (`debug dump export gap: ...`).
 It also logs each inline part with its data id and how many instances place
 it.
 

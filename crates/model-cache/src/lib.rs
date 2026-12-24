@@ -16,6 +16,7 @@ mod background;
 mod building;
 mod inputs;
 mod kind;
+mod notes;
 mod part;
 mod reads;
 mod remote;
@@ -25,6 +26,7 @@ pub use assembly_module::build::SourceError;
 pub use background::{Background, Progress};
 pub use kind::{Kind, KindBuild, Kinds};
 pub use modeling_module::inputs::{Halt, WalkedStep};
+pub use notes::Notes;
 pub use part::PartKind;
 pub use remote::{Remote, Replica, ServeError, Soon};
 
@@ -38,7 +40,7 @@ use modeling_module::ModelingModule;
 use project::{CacheValidator, DataId, ProjectView, TrackedProjectView};
 use reads::Read;
 use std::any::{Any, TypeId};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -226,8 +228,9 @@ struct Entry {
     sources: Vec<inputs::Source>,
     /// What the build and the builds of its sources read.
     reads: Arc<[Read]>,
-    /// Built while placing one of the data being built, which never holds again.
-    looped: bool,
+    /// Never holds again: built while placing one of the data being built, or without a step
+    /// that builds again since.
+    spent: bool,
     /// The parameters of the assembly around it the build read, which must still read the same.
     outer: Option<OuterRead>,
     value: Built,
@@ -292,6 +295,10 @@ pub struct ModelCache {
     walking_now: Mutex<HashMap<DataId, (PartStep, web_time::Instant)>>,
     /// The steps that crashed a replica once, halted when they crash it again.
     crashed: Mutex<HashSet<PartStep>>,
+    /// Hears the steps in `noted`, `None` where a crash ends no app.
+    notes: Option<Arc<dyn Notes>>,
+    /// The step each build is on, by its outermost claim, and since when.
+    noted: Mutex<BTreeMap<u64, (PartStep, web_time::Instant)>>,
     /// Counts the background builds started, which tells a stopped one from the one replacing it.
     runs: AtomicU64,
     /// Counts the changes to the kept builds and the running ones, which can change a shown model.
@@ -327,6 +334,8 @@ impl ModelCache {
             halts: Mutex::default(),
             walking_now: Mutex::default(),
             crashed: Mutex::default(),
+            notes: None,
+            noted: Mutex::default(),
             runs: AtomicU64::default(),
             generation: AtomicU64::default(),
             answers: Mutex::default(),
@@ -548,6 +557,7 @@ impl ModelCache {
         Read::Data(data).repeat(view, &self.kinds);
         Read::Session(data).repeat(view, &self.kinds);
         let (shown, reads) = self.ready_shown(view.untracked(), data, build)?;
+        self.track_left_out(view);
         match &reads {
             Some(reads) => {
                 for read in reads.iter() {
@@ -684,9 +694,11 @@ impl ModelCache {
         };
         let inputs =
             Inputs::new(self, data, claim.number(), named, view, &tracked, chain).showing(edited);
-        let value = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let value = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             self.build_data(&tracked, data, build, overrides, &inputs)
-        })) {
+        }));
+        self.note(claim.number(), None);
+        let value = match value {
             Ok(value) => value,
             Err(panic) => {
                 if named && claim.number().is_none_or(|n| self.building.holds(n)) {
@@ -717,7 +729,7 @@ impl ModelCache {
                 validator: recorder.freeze(),
                 sources,
                 reads: Arc::clone(&reads),
-                looped: looped.is_some(),
+                spent: looped.is_some() || self.builds_again(&value),
                 outer,
                 value: value.clone(),
                 used: self.clock.fetch_add(1, Ordering::Relaxed),
@@ -999,7 +1011,7 @@ fn holds(
     view: &ProjectView,
     checked: &mut HashMap<(DataId, Build), Option<Built>>,
 ) -> bool {
-    if entry.looped || !holds_alone(kinds, &entry.view, &entry.validator, key, view) {
+    if entry.spent || !holds_alone(kinds, &entry.view, &entry.validator, key, view) {
         return false;
     }
     if entry

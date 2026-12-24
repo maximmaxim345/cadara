@@ -145,7 +145,7 @@ fn sparse_cholesky_solves_like_a_dense_one_and_refuses_indefinite_matrices() {
 }
 
 #[test]
-fn rank_and_null_space_match_a_dense_svd_away_from_the_tolerance() {
+fn rank_null_space_and_motions_match_a_dense_svd_away_from_the_tolerance() {
     let mut random = Random::new(0x5eed_9a4c);
     let mut compared = 0;
     for case in 0..400 {
@@ -185,12 +185,56 @@ fn rank_and_null_space_match_a_dense_svd_away_from_the_tolerance() {
             "case {case}: basis off by {orthogonality}"
         );
         let projector = &basis * basis.transpose();
-        let difference = (projector - reference).amax();
+        let difference = (projector - &reference).amax();
         assert!(
             difference < 1e-6,
             "case {case}: projector off by {difference}"
         );
+        let motions = dense(&Triangular::motions(n, &rows, tolerance), 2 * n);
+        let difference = (&motions * motions.transpose() - reference).amax();
+        assert!(
+            difference < 1e-6,
+            "case {case}: motions off by {difference}"
+        );
         compared += 1;
     }
     assert!(compared > 200, "only {compared} cases compared");
+}
+
+#[test]
+fn a_long_chain_moves_each_column_along_few_directions() {
+    let mut random = Random::new(0x5eed_c4a1);
+    let n = 4000;
+    // Each row ties two neighbors in the chain, as a length does two corners.
+    let rows: Vec<Row> = (0..n - 3)
+        .step_by(2)
+        .map(|c| {
+            (c..c + 4)
+                .map(|column| (column, random.range(0.2, 1.0)))
+                .collect()
+        })
+        .collect();
+    let motions = Triangular::motions(n, &rows, 1e-8);
+    let entries: usize = motions.iter().map(Vec::len).sum();
+    assert!(entries < 40 * n, "{entries} entries for {n} columns");
+    // The squares of a projection sum to how many directions it keeps, here one per column no row holds.
+    let squares: f64 = motions
+        .iter()
+        .flatten()
+        .map(|(_, share)| share * share)
+        .sum();
+    let left: f64 = (rows.len()..n).map(|_| 1.0).sum();
+    assert!(
+        (squares - left).abs() < 1e-6,
+        "{squares} for {left} directions"
+    );
+    for row in &rows {
+        let mut moved = vec![0.0; n + rows.len()];
+        for &(column, v) in row {
+            for &(k, share) in &motions[column] {
+                moved[k] += v * share;
+            }
+        }
+        assert!(moved.iter().all(|m: &f64| m.abs() < 1e-9));
+    }
 }

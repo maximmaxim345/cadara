@@ -100,6 +100,8 @@ pub enum Message {
     Confirm,
     /// D: converts the ruler, else arms the Dimension constraint.
     DimensionKey,
+    /// The key of a step's tool, pressed outside a sketch.
+    StepKey(StepKind),
     Constraint(constraint_tool::ConstraintMessage),
     SketchPattern(sketch_patterns::PatternMessage),
     SketchPolygon(crate::sketch_polygons::PolygonMessage),
@@ -172,6 +174,7 @@ impl PartWorkspace {
                     | Step::HoverTimeline(_)
                     | Step::HoverRow(..)
                     | Step::EdgeScroll(_)
+                    | Step::TreeShown
                     | Step::CancelDeleteStep
                     | Step::CancelStep
                     | Step::TreeKey(TreeKey::Up | TreeKey::Down | TreeKey::ToggleVisibility)
@@ -218,6 +221,7 @@ impl PartWorkspace {
             Message::Number(message) => return self.update_numbers(cx, message),
             Message::Confirm => return self.confirm(cx),
             Message::DimensionKey => return self.dimension_key(cx),
+            Message::StepKey(kind) => return self.step_key(cx, kind),
             Message::Escape => {
                 self.escape_key(cx);
             }
@@ -273,7 +277,12 @@ impl PartWorkspace {
             }
             Message::ToggleSizeList => return self.toggle_size_list(cx),
             Message::ReferenceImage(message) => self.update_reference_image(cx, &message),
-            Message::Draft(message) => self.update_params(cx, &message),
+            Message::Draft(message) => {
+                self.update_params(cx, &message);
+                if matches!(message, DraftMessage::AddRadius) {
+                    return crate::fillet_sets::show_last_set();
+                }
+            }
             Message::AcceptRepair(n) => self.accept_repair(cx, n),
             Message::HoverNamed(name) => Self::hover_named(&cx.read(), name),
             Message::Export(message) => self.update_export(cx, message),
@@ -459,11 +468,12 @@ impl Workspace for PartWorkspace {
 
     fn shortcut(
         &self,
-        _cx: &ViewCx<'_>,
+        cx: &ViewCx<'_>,
         key: &iced::keyboard::Key,
         modifiers: iced::keyboard::Modifiers,
     ) -> Option<Message> {
-        crate::keys::shortcut(key, modifiers)
+        let sketching = Self::session(cx).active_sketch.is_some();
+        crate::keys::shortcut(key, modifiers, sketching)
     }
 
     fn subscription(&self, cx: &ViewCx<'_>) -> iced::Subscription<Message> {
