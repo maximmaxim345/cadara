@@ -2,8 +2,8 @@
 
 Scope: what is particular to CADara running in a browser: the page and its
 canvas, the safe area, the on-screen keyboard, tools the web lacks, leaving
-the page, browsers that can't run it, the loading line and the one file
-build. Builds in the browser run in a Web Worker (`background-rebuild.md`),
+the page, browsers that can't run it, the loading line, the notice when
+the app stopped and the one file build. Builds in the browser run in a Web Worker (`background-rebuild.md`),
 the keyboard bridge is in `ux-core.md` section 6.3 and what leaving the
 page writes in `saved-format.md` section 10.
 
@@ -29,6 +29,12 @@ page writes in `saved-format.md` section 10.
   focus a field (`icara::system_keyboard::focus`, used for every
   programmatic focus of such a field, such as Rename or a dimension value).
 - Text typed while no field has the keyboard is dropped.
+
+## Tab and F6
+
+- The canvas keeps every key while it has the focus, so Tab goes around in the
+  app and never reaches the browser's own buttons (`ux-core.md` 6.5).
+- While a text field has the hidden `<input>`, F6 goes to the browser.
 
 ## Tools the web lacks
 
@@ -65,6 +71,18 @@ On WebGPU a separate worker builds the acceleration structures. The
 page transfers each new source's triangles once while that source
 remains in the scene. Modeling stays available while a build runs.
 
+## Out of memory
+
+- When the modeling kernel gets no memory in the build worker, the worker
+  ends at once and a new one with empty memory runs the build again. A step
+  that ends the worker twice gets the mark of a crashed step
+  (`pending-nodes.md`, "Stopping a build"), and the next edit builds as
+  usual.
+- On the page the kernel still writes exports, meshes sketch regions,
+  measures and draws thumbnails. There a request it gets no memory for
+  stays an error, so an export too large for the browser says "Export
+  failed." with the reason and the app goes on.
+
 ## One file build
 
 `cargo make bundle-web` writes the release web app as one HTML file,
@@ -83,8 +101,9 @@ the served app.
   not know lists it as "Can't be opened. The file is not a valid CADara
   project: unknown variant `Coil`, expected one of ..." and leaves it
   unchanged, so the newer bundle still opens it. A newer format or module
-  version reads as "saved by a newer CADara" instead
-  (`saved-format.md` section 2).
+  version or an unknown module reads as "This project was saved by a newer
+  CADara. Reload the page to open it." instead (`saved-format.md` section
+  2). Reloading updates the served app, a bundle is replaced by hand.
 - A tester who switches between builds serves each one from its own
   address or port, or exports the project as `.cadara` first and imports
   it in the other build.
@@ -98,3 +117,20 @@ the served app.
 - Until the app draws, the page shows a loading line, which says the app
   could not start when a download or the start fails, and that it takes
   long after 2 minutes, both with reload or another browser to try.
+
+## When the app stopped
+
+- When the app on the page stops for good, after a crash or an error it
+  can't go on from, a notice opens over the last picture: "CADara stopped",
+  "Your project is saved, except for what you did in the last second." and
+  a Reload button. The page never reloads on its own. The reason is in the
+  browser's console.
+- It also opens when the browser takes the WebGL context away, because the
+  app can't draw again without a reload, even when the context comes back.
+- The page finds out by asking. After an uncaught error or rejected promise
+  it asks the app twice, one second apart, and opens the notice when both
+  questions stay without an answer. An error the app survives, a failed
+  build worker or a page that was busy for long opens nothing.
+- The notice is a modal dialog of `index.html`, so the one file build has it
+  too. Reload has the keyboard focus and is at least 44 px high, Esc does
+  not close the notice, and it fits a phone.

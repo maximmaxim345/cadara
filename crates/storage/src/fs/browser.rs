@@ -155,6 +155,18 @@ impl Default for OtherTab {
     }
 }
 
+/// Closes the connection to `IndexedDB` of the current tab, so every later write fails, as a
+/// full or revoked storage makes it.
+#[cfg(debug_assertions)]
+#[doc(hidden)]
+pub fn close_storage() {
+    STATE.with_borrow(|state| {
+        if let Some(db) = &state.db {
+            db.close();
+        }
+    });
+}
+
 /// Makes `other` the tab storage calls act for, keeping the current one in its place.
 ///
 /// Swap only while no write is in flight: a write lands in the tab current when it finishes.
@@ -373,11 +385,20 @@ fn failed(state: &mut State, paths: Vec<PathBuf>, error: &str, retry: bool) {
     if retry {
         state.retries_in_flight -= 1;
     }
-    // Thumbnails render again from their documents, so a lost write needs no retry.
-    let thumbnails = crate::layout::thumbnails_dir(&crate::layout::projects_root());
+    // Thumbnails render again from their documents and cards from their logs, so a lost write
+    // needs no retry.
+    let root = crate::layout::projects_root();
+    let (thumbnails, card_key) = (
+        crate::layout::thumbnails_dir(&root),
+        crate::layout::card_key_path(&root),
+    );
     let paths: Vec<PathBuf> = paths
         .into_iter()
-        .filter(|path| !path.starts_with(&thumbnails))
+        .filter(|path| {
+            !path.starts_with(&thumbnails)
+                && *path != card_key
+                && path.file_name() != Some(crate::layout::CARD_CACHE.as_ref())
+        })
         .collect();
     if paths.is_empty() {
         return;
