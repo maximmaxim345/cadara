@@ -24,6 +24,8 @@ const COUPLER: u128 = 902;
 const ROCKER: u128 = 903;
 /// Fixed to the end of the rocker, where the coupler hangs on it.
 const PIN: u128 = 904;
+/// Turns on the ground by the angle at which the far post stands.
+const ANCHOR: u128 = 905;
 
 const CRANK_JOINT: u128 = 1;
 const COUPLER_JOINT: u128 = 2;
@@ -159,6 +161,49 @@ fn triangle(first: f64, second: f64) -> Fixture {
             (HINGE, [PIN, CRANK], [60.0, 0.0], 0.0),
         ],
     )
+}
+
+/// A bar of 60 mm hinged to a post, and to a second one 60 mm away that stands `degrees` round from
+/// where the bar points.
+fn bar_to_a_post(degrees: f64, bar_first: bool) -> Fixture {
+    let ends = if bar_first {
+        [PIN, COUPLER]
+    } else {
+        [COUPLER, PIN]
+    };
+    Fixture::new(
+        &[GROUND, CRANK, PIN, ANCHOR, COUPLER],
+        &[
+            (HINGE, [CRANK, GROUND], [0.0, 0.0], 0.0),
+            (RIGID, [PIN, CRANK], [60.0, 0.0], 0.0),
+            (RIGID, [ANCHOR, GROUND], [0.0, 0.0], degrees),
+            (RIGID, [COUPLER, ANCHOR], [60.0, 0.0], 0.0),
+            (HINGE, ends, [0.0, -1.0], 0.0),
+        ],
+    )
+}
+
+/// Three bars of 40 mm in a row at these angles, from a post to one `far` away that stands `degrees`
+/// round.
+fn three_bars_to_a_post([first, second, third]: [f64; 3], far: f64, degrees: f64) -> Fixture {
+    Fixture::new(
+        &[GROUND, CRANK, ROCKER, PIN, ANCHOR, COUPLER],
+        &[
+            (HINGE, [CRANK, GROUND], [0.0, 0.0], first),
+            (HINGE, [ROCKER, CRANK], [40.0, 0.0], second),
+            (HINGE, [PIN, ROCKER], [40.0, 0.0], third),
+            (RIGID, [ANCHOR, GROUND], [0.0, 0.0], degrees),
+            (RIGID, [COUPLER, ANCHOR], [far, 0.0], 0.0),
+            (HINGE, [COUPLER, PIN], [40.0, -2.0], 0.0),
+        ],
+    )
+}
+
+fn as_before(mut fixture: Fixture) -> Fixture {
+    for joint in &mut fixture.joints {
+        joint.together = false;
+    }
+    fixture
 }
 
 fn centers(built: &BuiltAssembly) -> BTreeMap<u128, Point3<f64>> {
@@ -411,6 +456,100 @@ fn an_edited_angle_stays_and_the_others_follow() {
         let built = bars.build_editing(ROCKER_JOINT, |joint| joint.angle_deg = rocker);
         assert_built(&built);
         assert!((turned(&built, ROCKER) - rocker).abs() < 1e-6);
+    }
+}
+
+/// The ends of the bar can't go straight to each other, only round.
+#[test]
+fn a_bar_turns_to_its_post_wherever_that_stands() {
+    let all_round = [
+        10.0, 30.0, 45.0, 60.0, 90.0, 120.0, 150.0, 179.9, 180.0, -90.0,
+    ];
+    for degrees in all_round {
+        for bar_first in [true, false] {
+            let bar = bar_to_a_post(degrees, bar_first);
+            let mut builds = vec![bar.build()];
+            // The older solver doesn't find the way when it nearly points away.
+            if degrees != 179.9 {
+                builds.push(as_before(bar).build());
+            }
+            for built in builds {
+                assert_built(&built);
+                let off = (turned(&built, CRANK) - degrees).to_radians();
+                assert!(off.sin().abs() < 1e-6 && off.cos() > 0.0, "{degrees}");
+            }
+        }
+    }
+}
+
+#[test]
+fn three_bars_turn_to_their_post_wherever_that_stands() {
+    let starts = [
+        [0.0, 0.0, 0.0],
+        [10.0, -20.0, -20.0],
+        [30.0, 0.0, -60.0],
+        [0.0, 170.0, -170.0],
+    ];
+    for degrees in [0.0, 10.0, 45.0, 90.0, 120.0, 150.0, 180.0, -90.0] {
+        for start in starts {
+            assert_built(&three_bars_to_a_post(start, 100.0, degrees).build());
+        }
+        // Just in reach, so the bars end in one line.
+        let start = starts[if degrees == 120.0 { 3 } else { 1 }];
+        let built = three_bars_to_a_post(start, 120.0, degrees).build();
+        assert_built(&built);
+        for part in [CRANK, ROCKER, PIN] {
+            let off = (turned(&built, part) - degrees).to_radians();
+            assert!(off.cos() > 1.0 - 1e-6, "{degrees}: {off}");
+        }
+    }
+}
+
+#[test]
+fn a_loop_closes_first_on_the_side_its_bars_lie_on() {
+    let top = (50.0_f64 / 60.0).acos().to_degrees();
+    for [first, second] in [[80.0, 100.0], [10.0, 100.0], [0.0, 90.0], [100.0, 170.0]] {
+        for side in [1.0, -1.0] {
+            let built = triangle(first * side, second * side).build();
+            assert_built(&built);
+            let stands = turned(&built, CRANK);
+            assert!(
+                (stands - top * side).abs() < 1e-6,
+                "{first}, {second}: {stands}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_bar_turns_to_its_post_only_within_its_limits() {
+    for (degrees, min, max) in [(150.0, -270.0, 0.0), (-90.0, -10.0, 300.0)] {
+        let built = bar_to_a_post(degrees, true).limit(1, min, max).build();
+        assert_built(&built);
+        assert!((turned(&built, CRANK) - degrees).abs() < 1e-6);
+    }
+    let built = bar_to_a_post(120.0, true).limit(1, 0.0, 100.0).build();
+    let said =
+        "This joint can't hold within the limits of Joint 1. Change them or delete this joint.";
+    assert_eq!(failed(&built), (5, said.into()));
+}
+
+#[test]
+fn a_typed_angle_stays_as_a_loop_closes_first() {
+    for degrees in [10.0, 45.0, 90.0] {
+        let mut bars = three_bars_to_a_post([0.0, 0.0, 0.0], 80.0, degrees);
+        let edited = bars.build_editing(CRANK_JOINT, |joint| joint.angle_deg = 30.0);
+        let typed = Some(Expression::new("lean", Units::default()));
+        let change = JointChange::SetExpression(Number::Angle, typed);
+        bars.joint(CRANK_JOINT).apply_change(change);
+        let mut assembly = bars.assembly();
+        assembly.apply(AssemblyTransaction::SetParameter(Parameter::new(
+            "lean", "30 deg",
+        )));
+        for built in [edited, assembly.build(None, &bars.sources())] {
+            assert_built(&built);
+            assert!((turned(&built, CRANK) - 30.0).abs() < 1e-6, "{degrees}");
+        }
     }
 }
 
