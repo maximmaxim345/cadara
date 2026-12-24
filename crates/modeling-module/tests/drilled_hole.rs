@@ -49,10 +49,12 @@ fn plate() -> PersistentData {
             sketch_id: Uuid::from_u128(SKETCH),
             extent: ExtrudeExtent::Blind { depth: 5.0 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd
@@ -565,10 +567,12 @@ fn stepped_plate() -> PersistentData {
             sketch_id: Uuid::from_u128(10),
             extent: ExtrudeExtent::Blind { depth: 8.0 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd
@@ -785,6 +789,7 @@ fn a_previewed_hole_failing_its_sizes_keeps_its_drag_handles() {
                 expressions: vec![],
                 suppressed: false,
                 merged: false,
+                piece_marks: vec![],
             },
             origin: DraftOrigin::New(None),
             preview: true,

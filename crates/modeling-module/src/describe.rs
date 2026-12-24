@@ -1,7 +1,7 @@
 //! How the objects, fields and values of a part read in a review, in the words of its dialogs.
 
 use crate::expression::{self, Expression, Parameter};
-use crate::fields::{held_as, shown_dimension};
+use crate::fields::{body_of_target, held_as, shown_dimension};
 use crate::history_hooks::{read, uuid_at};
 use crate::number::{Input, Unit};
 use crate::number_text::{shown_unit, value_in, with_unit};
@@ -63,6 +63,9 @@ pub fn field_name(data: &PersistentData, target: &Value) -> Option<String> {
             _ => input.label(),
         };
         return Some(label.into());
+    }
+    if body_of_target(target).is_some() {
+        return Some("Material".into());
     }
     let label = match target.get("field")?.as_str()? {
         "name" => "Name",
@@ -128,6 +131,19 @@ fn counted(count: usize, one: &str) -> String {
     }
 }
 
+const fn datum(kind: &DatumKind) -> &'static str {
+    match kind {
+        DatumKind::Offset => "Offset",
+        DatumKind::Angle { .. } => "Angle",
+        DatumKind::Midway { .. } => "Midway",
+        DatumKind::Points { .. } => "3 points",
+        DatumKind::LineAndPoint { .. } => "Edge + point",
+        DatumKind::Tangent { .. } => "Tangent",
+        DatumKind::Axis(_) => "Axis",
+        DatumKind::Point(_) => "Point",
+    }
+}
+
 const fn extent(extent: &ExtrudeExtent) -> &'static str {
     match extent {
         ExtrudeExtent::Blind { .. } => "Distance",
@@ -136,6 +152,7 @@ const fn extent(extent: &ExtrudeExtent) -> &'static str {
         ExtrudeExtent::ThroughAll => "All",
         ExtrudeExtent::UpToFace(_) | ExtrudeExtent::UpToDatum(_) => "To face",
         ExtrudeExtent::UpToNext => "To next",
+        ExtrudeExtent::UpToNextBackward => "To next, flipped",
     }
 }
 
@@ -185,7 +202,10 @@ fn change_text(data: &PersistentData, change: &ModelingChange) -> Option<String>
             ExtrudeChange::SetMode(mode) => mode.map_or("Automatic", operation),
             ExtrudeChange::SetRegions(r) => return Some(regions(r)),
             ExtrudeChange::SetFaces(faces) => return Some(counted(faces.len(), "face")),
-            ExtrudeChange::SetFacesOriented(_) | ExtrudeChange::SetEndsOnPlane(_) => return None,
+            ExtrudeChange::SetFacesOriented(_)
+            | ExtrudeChange::SetEndsOnPlane(_)
+            | ExtrudeChange::SetOwnsFaces(_)
+            | ExtrudeChange::SetTaper(_) => return None,
         },
         ModelingChange::Fillet(FilletChange::SetTarget(target)) => match target {
             FilletTarget::WholeBody => "Whole body",
@@ -196,11 +216,7 @@ fn change_text(data: &PersistentData, change: &ModelingChange) -> Option<String>
             return Some(counted(edges.len(), "edge"));
         }
         ModelingChange::Datum(DatumChange::SetBase(base)) => return Some(plane(data, base)),
-        ModelingChange::Datum(DatumChange::SetKind(kind)) => match **kind {
-            DatumKind::Offset => "Offset",
-            DatumKind::Angle { .. } => "Angle",
-            DatumKind::Midway { .. } => "Midway",
-        },
+        ModelingChange::Datum(DatumChange::SetKind(kind)) => datum(kind),
         ModelingChange::Hole(change) => return hole_text(data, change),
         ModelingChange::Shell(ShellChange::SetThickness(thickness)) => {
             if *thickness < 0.0 {
@@ -219,7 +235,9 @@ fn change_text(data: &PersistentData, change: &ModelingChange) -> Option<String>
             RevolveChange::SetExtent(RevolveExtent::OneSide) => "One side",
             RevolveChange::SetExtent(RevolveExtent::Symmetric) => "Symmetric",
             RevolveChange::SetExtent(RevolveExtent::TwoSides { .. }) => "Two sides",
-            RevolveChange::SetAxis(_) | RevolveChange::SetAngle(_) => return None,
+            RevolveChange::SetAxis(_)
+            | RevolveChange::SetAngle(_)
+            | RevolveChange::SetOwnsFaces(_) => return None,
         },
         ModelingChange::Sweep(change) => match change {
             SweepChange::SetProfileSketch(id) | SweepChange::SetPathSketch(id) => {
@@ -292,6 +310,10 @@ fn hole_text(data: &PersistentData, change: &HoleChange) -> Option<String> {
             Some((HoleTip::Angle { .. }, true)) => "Angle, flipped",
             None => return None,
         },
+        HoleChange::SetSize(Some(size)) => return Some(size.designation.clone()),
+        HoleChange::SetThread(Some(thread)) => return Some(thread.to_string()),
+        HoleChange::SetSize(None) | HoleChange::SetThread(None) => "None",
+        HoleChange::SetConcentric(_) => return None,
     };
     Some(text.into())
 }
