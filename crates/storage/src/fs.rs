@@ -114,6 +114,15 @@ pub trait Store: Send + Sync {
     /// The files guarded writes found replaced since the last call.
     fn take_changed(&self) -> Vec<Changed>;
 
+    /// Keeps every other window from holding `path` until the [`Hold`] is dropped or the app
+    /// ends in any way. `None` while another one holds it.
+    ///
+    /// A browser and a file system without locks keep nobody out, so what must not happen twice
+    /// is written with [`Store::write_guarded`] too.
+    fn hold(&self, _path: &Path) -> Option<Hold> {
+        Some(Hold::default())
+    }
+
     fn exists(&self, path: &Path) -> bool;
 
     /// Entries directly inside `dir`.
@@ -181,6 +190,13 @@ pub trait Store: Send + Sync {
     fn busy(&self) -> bool {
         false
     }
+}
+
+/// What [`Store::hold`] gives the only window that has it.
+#[derive(Debug, Default)]
+pub struct Hold {
+    /// Locked, which the system ends with the file.
+    _lock: Option<std::fs::File>,
 }
 
 /// One entry of a folder.

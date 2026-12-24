@@ -144,6 +144,20 @@ fn files_folders_and_blobs_behave_alike() {
 }
 
 #[test]
+fn only_one_holds_a_path_until_it_lets_go() {
+    let root = std::env::temp_dir().join(format!("cadara-stores-{}", Uuid::new_v4()));
+    let path = storage::layout::hosting_path(&root, Uuid::from_u128(1));
+    let other = storage::layout::hosting_path(&root, Uuid::from_u128(2));
+    let first = DiskStore.hold(&path);
+    assert!(first.is_some());
+    assert!(DiskStore.hold(&path).is_none());
+    assert!(DiskStore.hold(&other).is_some());
+    drop(first);
+    assert!(DiskStore.hold(&path).is_some());
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
 #[cfg(unix)]
 fn only_this_account_reads_a_file_with_secrets() {
     use std::os::unix::fs::PermissionsExt;

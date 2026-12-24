@@ -1,6 +1,6 @@
 //! Storage on the file system.
 
-use super::{Changed, Entry, GuardedWriteError, Revision};
+use super::{Changed, Entry, GuardedWriteError, Hold, Revision};
 use std::io;
 use std::path::Path;
 
@@ -139,6 +139,29 @@ fn lock_beside(path: &Path) -> io::Result<Option<std::fs::File>> {
                 log::warn!("locking {} failed, writing unlocked: {e}", lock.display());
                 return Ok(None);
             }
+        }
+    }
+}
+
+/// Locks the file at `path` for this window alone. A file system without locks keeps nobody out.
+fn hold(path: &Path) -> Option<Hold> {
+    let open = || {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let mut options = std::fs::OpenOptions::new();
+        options.create(true).truncate(false).write(true).open(path)
+    };
+    let locked = open().and_then(|file| match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+        Err(std::fs::TryLockError::Error(e)) => Err(e),
+    });
+    match locked {
+        Ok(file) => file.map(|file| Hold { _lock: Some(file) }),
+        Err(e) => {
+            log::warn!("locking {} failed, going on unlocked: {e}", path.display());
+            Some(Hold::default())
         }
     }
 }
@@ -339,6 +362,10 @@ impl super::Store for DiskStore {
 
     fn take_changed(&self) -> Vec<Changed> {
         take_changed()
+    }
+
+    fn hold(&self, path: &Path) -> Option<Hold> {
+        hold(path)
     }
 
     fn exists(&self, path: &Path) -> bool {

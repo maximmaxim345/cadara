@@ -66,6 +66,16 @@ pub fn thumbnails_dir(root: &Path) -> PathBuf {
     library_dir(root).join("thumbnails")
 }
 
+/// What the window hosting the session of the project `project` holds ([`fs::Store::hold`]).
+///
+/// It lies outside of the project folder, since Windows moves no folder with an open file.
+#[must_use]
+pub fn hosting_path(root: &Path, project: uuid::Uuid) -> PathBuf {
+    library_dir(root)
+        .join("hosting")
+        .join(format!("{project}.lock"))
+}
+
 /// Store of the attachments of every project in the root, named by the hash of their bytes.
 #[must_use]
 pub fn attachments_dir(root: &Path) -> PathBuf {

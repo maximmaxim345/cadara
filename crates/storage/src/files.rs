@@ -312,6 +312,13 @@ impl Autosave {
         self.seen_len = usize::MAX;
     }
 
+    /// Has the next write find out whether another window saved the log since this one did, also
+    /// when nothing changed here.
+    pub const fn check_stored(&mut self) {
+        self.saved_len = usize::MAX;
+        self.seen_len = usize::MAX;
+    }
+
     /// The last log write was held back, since another writer replaced the log first, and the
     /// window has not taken that log in yet.
     #[must_use]
