@@ -2,7 +2,9 @@
 
 mod session_shells;
 
+use assembly_module::AssemblyModule;
 use cadara_lib::harness::ShellHarness;
+use iced::mouse::{Button, Event};
 use modeling_module::persistent_data::{Create, ModelingTransaction, Step};
 use modeling_module::session_data::{Draft, DraftOrigin};
 use modeling_module::shared_data::OthersDraft;
@@ -420,4 +422,142 @@ fn many_edits_of_a_draft_go_out_at_a_pace() {
     both.until("the last number", |_, _, guest| {
         values(guest)[0]["draft"] == typed
     });
+}
+
+/// The shell hosts and shows an assembly of two blocks, whose data this gives.
+fn with_an_assembly(test: &str) -> (Hosted, DataId) {
+    let mut both = Hosted::joined(test, "shared");
+    open_coil(&mut both.shell);
+    both.shell.workspace_msg("accept");
+    both.shell.msg("newassembly");
+    for _ in 0..2 {
+        both.shell.workspace_msg("insertsrc:0");
+        both.shell.workspace_msg("accept");
+    }
+    let view = both.shell.project_view().unwrap();
+    let mut data = view.documents().map(|document| document.primary());
+    let assembly = data.find(|data| view.open_data_by_id::<AssemblyModule>(*data).is_some());
+    let assembly = assembly.unwrap();
+    assert_eq!(placed(&both.shell, assembly), (2, 0));
+    both.until("nothing", |_, _, guest| values(guest).is_empty());
+    (both, assembly)
+}
+
+/// How many parts the assembly on screen places, and how many drafts of others it draws.
+fn placed(shell: &ShellHarness, assembly: DataId) -> (usize, usize) {
+    let view = shell.project_view().unwrap();
+    let assembly = view.open_data_by_id::<AssemblyModule>(assembly).unwrap();
+    (
+        assembly.persistent.instances().len(),
+        assembly.shared_data.drafts.len(),
+    )
+}
+
+#[test]
+fn an_insert_and_a_move_in_an_assembly_reach_the_others() {
+    let (mut both, assembly) = with_an_assembly("drafts-assembly");
+    both.shell.workspace_msg("move:1");
+    both.shell.workspace_msg("value:x=40");
+    let x = |value: &Value| {
+        let item = &value["draft"]["open"]["item"]["Instance"];
+        item["placement"]["translation"][0].as_f64()
+    };
+    both.until("the move", |_, _, guest| {
+        values(guest).first().and_then(x) == Some(40.0)
+    });
+    let moving = values(&both.guest).remove(0);
+    both.shell.workspace_msg("cancel");
+    both.until("nothing", |_, _, guest| values(guest).is_empty());
+    both.shell.workspace_msg("insertsrc:0");
+    both.until("the insert", |_, _, guest| values(guest).len() == 1);
+    let adding = values(&both.guest).remove(0);
+    both.shell.workspace_msg("cancel");
+    both.until("nothing", |_, _, guest| values(guest).is_empty());
+
+    // The same from Alex, which shows in the tab of the assembly alone.
+    let before = kept(&both.shell);
+    for (mut value, label) in [(moving, "Moving"), (adding, "Adding")] {
+        value["by"] = json!("Alex");
+        let peer = both.guest.peer_mut();
+        peer.set_unsaved(assembly.uuid(), &value).unwrap();
+        let label = format!("draft 0 Alex: {label} ");
+        both.until("the draft", |shell, _, _| dumped(shell, &label) == 1);
+        assert_eq!(placed(&both.shell, assembly), (2, 1));
+        assert!(!both.shell.has_draft());
+        assert!(kept(&both.shell) == before);
+    }
+    both.shell.msg("opendoc:0");
+    both.until("the part", |shell, _, _| dumped(shell, "draft 0") == 0);
+}
+
+#[test]
+fn a_hostile_draft_in_an_assembly_shows_nothing() {
+    let (mut both, assembly) = with_an_assembly("drafts-assembly-hostile");
+    both.shell.workspace_msg("move:1");
+    both.until("the move", |_, _, guest| values(guest).len() == 1);
+    let good = values(&both.guest).remove(0);
+    both.shell.workspace_msg("cancel");
+    both.until("nothing", |_, _, guest| values(guest).is_empty());
+    let gone = json!(uuid::Uuid::from_u128(9));
+    let changes: [fn(&mut Value, &Value); 3] = [
+        |value, gone| value["draft"]["open"]["item"]["Instance"]["id"] = gone.clone(),
+        |value, _| value["draft"]["open"]["is_new"] = json!(true),
+        |value, _| value["draft"] = json!({ "open": null, "drag": [] }),
+    ];
+    for (n, change) in changes.into_iter().enumerate() {
+        let mut bad = good.clone();
+        change(&mut bad, &gone);
+        for (value, drawn) in [(&good, 1), (&bad, 0)] {
+            let peer = both.guest.peer_mut();
+            peer.set_unsaved(assembly.uuid(), value).unwrap();
+            both.until(&format!("value {n}"), |shell, _, _| {
+                placed(shell, assembly).1 == drawn && dumped(shell, "draft 0") == drawn
+            });
+        }
+    }
+}
+
+#[test]
+fn a_part_dragged_in_the_view_reaches_the_others_while_it_is_held() {
+    let (mut both, assembly) = with_an_assembly("drafts-assembly-drag");
+    // Clear of the first part, which is grounded.
+    for msg in ["move:1", "value:x=40", "accept"] {
+        both.shell.workspace_msg(msg);
+    }
+    both.shell.settle();
+    let view = both.shell.project_view().unwrap();
+    let data = view.open_data_by_id::<AssemblyModule>(assembly).unwrap();
+    let [x, y, z] = data.persistent.instances()[1].placement.translation;
+    // The middle of the wire after its first turn.
+    let from = both.shell.world_point([x + 10.0, y, z + 5.0]);
+    let entries = both.shell.log_len();
+    let moved = |position| Event::CursorMoved { position };
+    both.shell.view_pointer(moved(from), from);
+    both.shell.settle_builds();
+    both.shell
+        .view_pointer(Event::ButtonPressed(Button::Left), from);
+    // One held for less than 120 ms would be a click.
+    std::thread::sleep(Duration::from_millis(150));
+    let mut at = from;
+    for _ in 0..8 {
+        at.x += 10.0;
+        both.shell.view_pointer(moved(at), at);
+        both.shell.settle_builds();
+    }
+    both.until("the drag", |_, _, guest| {
+        let values = values(guest);
+        values
+            .first()
+            .is_some_and(|value| value["draft"]["drag"][0].is_object())
+    });
+    assert_eq!(both.shell.log_len(), entries);
+    both.shell
+        .view_pointer(Event::ButtonReleased(Button::Left), at);
+    both.until("the change", |_, _, guest| {
+        values(guest)
+            .first()
+            .is_none_or(|value| value["accepted"].is_object())
+    });
+    assert!(both.shell.log_len() > entries);
+    both.until("nothing", |_, _, guest| values(guest).is_empty());
 }

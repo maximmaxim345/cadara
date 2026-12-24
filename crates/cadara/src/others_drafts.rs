@@ -211,7 +211,7 @@ impl App {
         let by = self.known_person().name;
         let kinds = crate::workspaces::kinds();
         let (project, view) = self.project_of(path)?;
-        if open && kinds.has_draft(view, *data) {
+        if open && kinds.shares_draft(view, *data) {
             let going = before.filter(|sent| sent.accepted.is_none());
             if let Some(mut sent) = going {
                 sent.waits = !std::ptr::eq(sent.read.as_ptr(), std::sync::Arc::as_ptr(view));
