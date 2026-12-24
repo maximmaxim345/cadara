@@ -571,6 +571,34 @@ fn a_guest_opens_the_project_on_the_branch_they_may_edit() {
 }
 
 #[test]
+fn a_project_this_device_hosts_is_not_joined_as_well() {
+    let mut both = Joining::joined("shell-hosts-and-joins", "Workshop", Access::Edit);
+    let host = &mut both.host;
+    both.robin.lend(|_, local| host.end(local.unwrap()));
+    both.until("the end", |shell, _, _| dumped(shell, "Over(Ended)") == 1);
+    both.shell.msg("invite:Alex");
+    assert_eq!(dumped(&both.shell, "hosting runs=true"), 1);
+
+    both.host.replace_code();
+    let code = both.host.code().unwrap().text().replace(' ', "_");
+    let host = &mut both.host;
+    both.robin.until_found(host);
+    both.shell.msg(&format!("join:{code}:Alex"));
+    both.until("the request", |_, _, host| !host.requests().is_empty());
+    let host = &mut both.host;
+    let caller = host.requests()[0].caller;
+    let again = both
+        .robin
+        .lend(|_, local| host.admit(caller, Access::Edit, true, "Workshop", local.unwrap()));
+    again.unwrap();
+    both.until("the refusal", |shell, _, _| shell.file_banner().is_some());
+    let banner = both.shell.file_banner().unwrap();
+    assert!(banner.contains("End that one first"), "{banner}");
+    assert_eq!(dumped(&both.shell, "hosting runs=true"), 1);
+    assert_eq!(dumped(&both.shell, "stage=In"), 0);
+}
+
+#[test]
 fn a_joined_project_can_not_host_a_session() {
     let mut both = Joining::joined("shell-guest-hosts", "Workshop", Access::Edit);
     both.shell.msg("invite:Alex");

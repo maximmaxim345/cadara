@@ -661,6 +661,13 @@ impl App {
         let mut listed = self.home_listing.projects.iter();
         let same = listed.find(|listed| GuestSession::project_in(&listed.path) == Some(project));
         if let Some(path) = same.map(|same| same.path.clone()) {
+            let host = self.sessions.hosts.get(&path);
+            if host.is_some_and(HostSession::runs) {
+                return Err(
+                    "This device hosts a session for its copy of the project. End that one first."
+                        .into(),
+                );
+            }
             if !self.ensure_open(&path) {
                 return Err("The copy this device has of it does not open.".into());
             }
