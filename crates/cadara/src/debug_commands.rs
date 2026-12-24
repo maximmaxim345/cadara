@@ -799,8 +799,8 @@ impl App {
             format!(
                 " in place in {} {} at instance {} ({})",
                 host.workspace.kind().label(),
-                host.data.uuid(),
-                host.instance,
+                host.at.host.uuid(),
+                host.at.instance,
                 host.names.0
             )
         });
