@@ -5,18 +5,27 @@ pub mod chamfer;
 pub mod coil;
 pub mod combine;
 pub mod datum;
+pub mod datum_axis;
+pub mod datum_point;
+pub mod delete_face;
+pub mod draft;
 pub mod extrude;
 pub mod fillet;
 pub mod hole;
+pub mod hole_size;
 pub mod import;
 pub mod loft;
 pub mod move_body;
+pub mod offset_face;
+pub mod open_chain;
 pub mod pattern;
+pub mod point;
 pub mod reference_image;
 pub mod revolve;
+pub mod rib;
 pub mod shell;
 pub mod sketch;
-mod sketch_chain;
+pub(crate) mod sketch_chain;
 pub mod sketch_collapse;
 pub mod sketch_commit;
 pub mod sketch_edit;
@@ -24,11 +33,16 @@ pub mod sketch_fillet;
 pub mod sketch_freedom;
 mod sketch_offset;
 pub mod sketch_pattern;
+mod sketch_placement;
 pub mod sketch_polygon;
 mod sketch_projection;
 pub mod sketch_scale;
 pub mod sketch_solve;
+pub mod sketch_spline;
+pub mod sketch_transform;
 pub mod sweep;
+pub mod thicken;
+pub mod thread;
 
 pub trait Operation:
     Clone + Debug + Eq + Hash + Serialize + for<'de> Deserialize<'de> + Send + Sync
@@ -57,6 +71,11 @@ pub enum ModelingOperation {
     Import(import::Import),
     Combine(combine::Combine),
     Coil(coil::Coil),
+    Rib(rib::Rib),
+    Draft(draft::DraftFaces),
+    DeleteFace(delete_face::DeleteFace),
+    OffsetFace(offset_face::OffsetFace),
+    Thicken(thicken::Thicken),
 }
 
 /// A change to the operation of one step.
@@ -77,15 +96,20 @@ pub enum ModelingChange {
     ReferenceImage(reference_image::ReferenceImageChange),
     /// Turns a fillet into a chamfer of the same edges and size.
     ToChamfer,
-    /// Turns a chamfer into a fillet of the same edges and size.
+    /// Turns a chamfer into a fillet of the same edges with its distance as the radius, dropping a second size.
     ToFillet,
     Combine(combine::CombineChange),
     Coil(coil::CoilChange),
+    Rib(rib::RibChange),
+    Draft(draft::DraftFacesChange),
+    DeleteFace(delete_face::DeleteFaceChange),
+    OffsetFace(offset_face::OffsetFaceChange),
+    Thicken(thicken::ThickenChange),
 }
 
 impl ModelingChange {
     #[must_use]
-    pub const fn undo_name(&self) -> &'static str {
+    pub fn undo_name(&self) -> &'static str {
         match self {
             Self::Sketch(c) => c.undo_name(),
             Self::Extrude(c) => c.undo_name(),
@@ -104,6 +128,11 @@ impl ModelingChange {
             Self::ToFillet => "Make fillet",
             Self::Combine(c) => c.undo_name(),
             Self::Coil(c) => c.undo_name(),
+            Self::Rib(c) => c.undo_name(),
+            Self::Draft(c) => c.undo_name(),
+            Self::DeleteFace(c) => c.undo_name(),
+            Self::OffsetFace(c) => c.undo_name(),
+            Self::Thicken(c) => c.undo_name(),
         }
     }
 
@@ -116,8 +145,8 @@ impl ModelingChange {
         use std::mem::discriminant as kind;
         match (self, earlier) {
             (Self::Extrude(a), Self::Extrude(b)) => kind(a) == kind(b),
-            (Self::Fillet(a), Self::Fillet(b)) => kind(a) == kind(b),
-            (Self::Chamfer(a), Self::Chamfer(b)) => kind(a) == kind(b),
+            (Self::Fillet(a), Self::Fillet(b)) => a.sets_same_field(b),
+            (Self::Chamfer(a), Self::Chamfer(b)) => a.sets_same_field(b),
             (Self::Datum(a), Self::Datum(b)) => kind(a) == kind(b),
             (Self::Hole(a), Self::Hole(b)) => kind(a) == kind(b),
             (Self::Shell(a), Self::Shell(b)) => kind(a) == kind(b),
@@ -128,9 +157,28 @@ impl ModelingChange {
             (Self::Move(a), Self::Move(b)) => kind(a) == kind(b),
             (Self::ReferenceImage(a), Self::ReferenceImage(b)) => kind(a) == kind(b),
             (Self::Combine(a), Self::Combine(b)) => kind(a) == kind(b),
-            (Self::Coil(a), Self::Coil(b)) => kind(a) == kind(b),
+            (Self::Coil(a), Self::Coil(b)) => a.sets_same_field(b),
+            (Self::Rib(a), Self::Rib(b)) => kind(a) == kind(b),
+            (Self::Draft(a), Self::Draft(b)) => kind(a) == kind(b),
+            (Self::DeleteFace(a), Self::DeleteFace(b)) => kind(a) == kind(b),
+            (Self::OffsetFace(a), Self::OffsetFace(b)) => kind(a) == kind(b),
+            (Self::Thicken(a), Self::Thicken(b)) => kind(a) == kind(b),
             _ => false,
         }
+    }
+}
+
+impl ModelingOperation {
+    /// Whether the New body it makes holds no face, edge or corner of another one, `None` when it
+    /// makes no New body that could.
+    pub(crate) fn new_body_owns_faces(&self) -> Option<bool> {
+        let (mode, owns_faces) = match self {
+            Self::Extrude(e) => (e.mode(), e.owns_faces),
+            Self::Revolve(r) => (r.mode, r.owns_faces),
+            Self::Loft(l) => (l.mode, l.owns_faces),
+            _ => return None,
+        };
+        (mode == extrude::ExtrudeMode::NewBody).then_some(owns_faces)
     }
 }
 
@@ -154,6 +202,11 @@ impl Operation for ModelingOperation {
             (Self::ReferenceImage(op), ModelingChange::ReferenceImage(c)) => op.apply_change(c),
             (Self::Combine(op), ModelingChange::Combine(c)) => op.apply_change(c),
             (Self::Coil(op), ModelingChange::Coil(c)) => op.apply_change(c),
+            (Self::Rib(op), ModelingChange::Rib(c)) => op.apply_change(c),
+            (Self::Draft(op), ModelingChange::Draft(c)) => op.apply_change(c),
+            (Self::DeleteFace(op), ModelingChange::DeleteFace(c)) => op.apply_change(c),
+            (Self::OffsetFace(op), ModelingChange::OffsetFace(c)) => op.apply_change(c),
+            (Self::Thicken(op), ModelingChange::Thicken(c)) => op.apply_change(c),
             (operation @ Self::Fillet(_), ModelingChange::ToChamfer) => {
                 if let Self::Fillet(fillet) = &*operation {
                     if let Some(chamfer) = fillet.to_chamfer() {
@@ -193,6 +246,15 @@ impl Operation for ModelingOperation {
             }
             (Self::Combine(a), Self::Combine(b)) => wrap(a.changes_to(b), ModelingChange::Combine),
             (Self::Coil(a), Self::Coil(b)) => wrap(a.changes_to(b), ModelingChange::Coil),
+            (Self::Rib(a), Self::Rib(b)) => wrap(a.changes_to(b), ModelingChange::Rib),
+            (Self::Draft(a), Self::Draft(b)) => wrap(a.changes_to(b), ModelingChange::Draft),
+            (Self::DeleteFace(a), Self::DeleteFace(b)) => {
+                wrap(a.changes_to(b), ModelingChange::DeleteFace)
+            }
+            (Self::OffsetFace(a), Self::OffsetFace(b)) => {
+                wrap(a.changes_to(b), ModelingChange::OffsetFace)
+            }
+            (Self::Thicken(a), Self::Thicken(b)) => wrap(a.changes_to(b), ModelingChange::Thicken),
             (Self::Fillet(a), Self::Chamfer(b)) => a.to_chamfer().map_or_else(Vec::new, |a| {
                 std::iter::once(ModelingChange::ToChamfer)
                     .chain(wrap(a.changes_to(b), ModelingChange::Chamfer))
@@ -216,6 +278,17 @@ impl ModelingOperation {
             Self::Sweep(s) => Some(s.mode),
             Self::Loft(l) => Some(l.mode),
             Self::Coil(c) => Some(c.mode),
+            Self::Thicken(t) => Some(t.mode),
+            _ => None,
+        }
+    }
+
+    /// The profiles picked in the sketch of an Extrude, Revolve or Sweep.
+    pub const fn regions_mut(&mut self) -> Option<&mut extrude::RegionSelection> {
+        match self {
+            Self::Extrude(e) => Some(&mut e.regions),
+            Self::Revolve(r) => Some(&mut r.regions),
+            Self::Sweep(s) => Some(&mut s.regions),
             _ => None,
         }
     }

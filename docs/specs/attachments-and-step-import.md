@@ -4,7 +4,9 @@ Goal: projects can hold binary files (attachments), and a STEP file imports
 as a new document whose bodies work with every later step. Reference images
 build on attachments too.
 
-## Today
+## Before this spec
+
+How projects were stored and read before, with the names of that time.
 
 - A project is one `Vec<LogEntry>`, serialized as JSON into its `.cadara`
   file. Every commit replays the log into a new `ProjectView`, every
@@ -13,7 +15,7 @@ build on attachments too.
 - Storage is a small file API (`storage::fs`): the file system natively, a
   `MemoryFs` mirrored record by record into `IndexedDB` in the browser.
   Thumbnails already live outside the project files, in
-  `<projects root>/.library/thumbnails/<document>.png`.
+  `<projects root>/.library/thumbnails/<project folder>/<data>.png`.
 - Export offers a copy of the `.cadara` file, Import copies a picked file
   into the projects root.
 - The walk reads other documents through `InsertSource`, implemented over a
@@ -175,10 +177,9 @@ it shows a read-only dialog with the file name and its size.
   document (each drag, each edit) would otherwise parse the file again. The
   walk copies the cached shapes before using them, since meshing writes into
   a shape.
-- The walk gets attachments through the same trait it gets inserted
-  documents from. A refactor commit renames `InsertSource` to
-  `ProjectInputs` (`built(document)`, plus `attachment(id)`), `NoInserts` to
-  `NoProject`, and `ProjectInserts` to `ViewInputs`.
+- The walk gets attachments through the trait `ProjectInputs`
+  (`attachment(id)`, `modeling-module/src/inputs.rs`), which the model cache
+  implements. `NoProject` builds a model without a project.
 
 ### Naming
 
@@ -239,8 +240,8 @@ joint on an imported body.
   a Mac). Like STL and 3MF it refuses a model still building.
 - Nothing new is stored.
 - The file ends in `.step`, as on the desktop.
-- Left out: writing in a web worker and a progress indicator. Colors and
-  other STEP options are left out on the desktop too.
+- Left out: writing in a web worker and a progress indicator. STEP
+  options are left out on the desktop too.
 
 ## Out of scope
 

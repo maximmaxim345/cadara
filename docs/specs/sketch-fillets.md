@@ -190,12 +190,24 @@ between. In order:
    more are deleted. When the stored first corner is left out or no longer
    first, the new first corner's size dimensions take the ids of the old
    first corner's, so expressions bound to them stay bound.
+   A fillet becoming a chamfer, as when a new corner is dragged before the
+   dialog switches its kind, turns its arc into the chamfer line and
+   deletes the arc's center with its constraints, unless another curve, a
+   circular pattern or a polygon uses it. A chamfer becoming a fillet adds a
+   center.
 2. Each new corner is built with ids derived from the fillet and its
    corner point, moved on to another id while the sketch still holds one,
    so a corner left out and added again by a later Edit never joins a
    circle left on its old center.
 3. `SetFillet` with the new record.
 4. Each stored corner the dialog leaves out is put back.
+
+Pressing the other one of Fillet and Chamfer changes a new fillet the same
+way when the sketch was edited under its dialog (a side dragged, a dimension
+moved), since its preview no longer undoes alone. A chamfer then gets its
+arc's center (`AddPoint`), and a fillet loses it with its constraints, unless
+another curve uses it. An arc saved without its center, as versions before
+could write it, gets one with its next new radius.
 
 So through a size change, a chamfer type change, Flip, and a corner added
 or left out, every point, curve and constraint of a kept corner keeps its
@@ -223,9 +235,11 @@ curve:
    ids, and the ones already on the corner point go with the end. A center
    nothing uses goes with its constraints.
 
-The user constraints and dimensions this removes are named in a notice at
-the bottom, "Deleting Fillet 1 removed Distance 12 mm" for Delete and
-"Fillet 1 removed ..." on Accept of an Edit, like Trim's.
+A circular pattern turned about a center that goes is removed with its
+copies. It and the user constraints and dimensions this removes are named in
+a notice at the bottom, "Deleting Fillet 1 removed Circular pattern 1 and
+Distance 12 mm" for Delete and "Fillet 1 removed ..." on Accept of an Edit
+(`sketch.md`, What an edit takes along).
 
 ## Patterns and offsets
 
@@ -281,7 +295,9 @@ then measure between tangent points and change with the radius.
   on its new ends or center, or on its corner point deletes the whole fillet
   and puts its corners back. Delete on its dimension is refused: "The radius
   belongs to Fillet 1. Delete it or take control of it." Deleting a trimmed
-  curve releases its corner.
+  curve releases its corner. When that was the fillet's last corner the
+  notice says "Deleting Line 2 removed Fillet 1", and its arc stays as a
+  plain curve.
 - Edit reopens the dialog on the fillet's corners and value. Its preview
   changes the fillet in place (see "Changing a stored fillet"), so
   expressions on its dimensions stay bound. A selection of one fillet's arcs, lines or
@@ -291,7 +307,8 @@ then measure between tangent points and change with the radius.
 - Take control turns the fillet into the plain arcs or lines with their
   plain constraints: their glyphs show, each can be deleted alone. A
   corner point nothing else uses goes, and so do both points of a corner
-  held together by Coincident.
+  held together by Coincident. A circular pattern turned about that point
+  goes with it, which a notice says.
 
 ## Debug driver
 

@@ -1,0 +1,270 @@
+{
+  "assemblies": [],
+  "parts": [
+    {
+      "data": "f58b42c7-0eef-47d5-abb7-10dbc16c9c1a",
+      "name": "Untitled 1 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 1",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            45.999999999899536,
+            30.000003814613546,
+            10.0
+          ],
+          "edges": 12,
+          "error": null,
+          "faces": 6,
+          "name": "Extrude 1",
+          "solids": 1,
+          "vertices": 8,
+          "volume": 13800.001754692048,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            45.999999999899536,
+            30.000003814613546,
+            10.0
+          ],
+          "edges": 12,
+          "error": null,
+          "faces": 6,
+          "name": "Sketch 2",
+          "solids": 1,
+          "vertices": 8,
+          "volume": 13800.001754692048,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            45.999999999899536,
+            30.000003814613546,
+            22.0
+          ],
+          "edges": 15,
+          "error": null,
+          "faces": 8,
+          "name": "Extrude 2",
+          "solids": 1,
+          "vertices": 10,
+          "volume": 14742.479550768985,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            45.999999999899536,
+            30.000003814613546,
+            22.0
+          ],
+          "edges": 15,
+          "error": null,
+          "faces": 8,
+          "name": "Datum 1",
+          "solids": 1,
+          "vertices": 10,
+          "volume": 14742.479550768985,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            45.999999999899536,
+            30.000003814613546,
+            22.0
+          ],
+          "edges": 15,
+          "error": null,
+          "faces": 8,
+          "name": "Datum 2",
+          "solids": 1,
+          "vertices": 10,
+          "volume": 14742.479550768985,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            45.999999999899536,
+            30.000003814613546,
+            22.0
+          ],
+          "edges": 15,
+          "error": null,
+          "faces": 8,
+          "name": "Datum 3",
+          "solids": 1,
+          "vertices": 10,
+          "volume": 14742.479550768985,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            45.999999999899536,
+            30.000003814613546,
+            22.0
+          ],
+          "edges": 15,
+          "error": null,
+          "faces": 8,
+          "name": "Datum 4",
+          "solids": 1,
+          "vertices": 10,
+          "volume": 14742.479550768985,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            45.999999999899536,
+            30.000003814613546,
+            22.0
+          ],
+          "edges": 15,
+          "error": null,
+          "faces": 8,
+          "name": "Datum 5",
+          "solids": 1,
+          "vertices": 10,
+          "volume": 14742.479550768985,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            45.999999999899536,
+            30.000003814613546,
+            22.0
+          ],
+          "edges": 15,
+          "error": null,
+          "faces": 8,
+          "name": "Datum 6",
+          "solids": 1,
+          "vertices": 10,
+          "volume": 14742.479550768985,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            45.999999999899536,
+            30.000003814613546,
+            22.0
+          ],
+          "edges": 15,
+          "error": null,
+          "faces": 8,
+          "name": "Datum 7",
+          "solids": 1,
+          "vertices": 10,
+          "volume": 14742.479550768985,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            45.999999999899536,
+            30.000003814613546,
+            22.0
+          ],
+          "edges": 15,
+          "error": null,
+          "faces": 8,
+          "name": "Sketch 3",
+          "solids": 1,
+          "vertices": 10,
+          "volume": 14742.479550768985,
+          "warnings": []
+        },
+        {
+          "bodies": 2,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            45.999999999899536,
+            30.000003814613546,
+            22.0
+          ],
+          "edges": 18,
+          "error": null,
+          "faces": 11,
+          "name": "Extrude 3",
+          "solids": 2,
+          "vertices": 12,
+          "volume": 15081.771557356684,
+          "warnings": []
+        },
+        {
+          "bodies": 2,
+          "bounds": [
+            0.0,
+            -45.999999999899416,
+            0.0,
+            91.99999999979883,
+            45.99999999989941,
+            22.0
+          ],
+          "edges": 51,
+          "error": null,
+          "faces": 25,
+          "name": "Pattern 1",
+          "solids": 2,
+          "vertices": 34,
+          "volume": 59309.21020966365,
+          "warnings": []
+        }
+      ]
+    }
+  ]
+}
