@@ -575,7 +575,8 @@ keeps the source frozen while the review is open (section 5).
   item` and a count in the title box's small line lead back to them.
 - An item tells the current value too: "Both branches changed this: 720 mm
   on Main, 900 mm on Tall. Main has 760 mm now." Where that is none of the
-  inputs, a further button `Keep 760 mm` keeps it.
+  inputs, a further button `Keep 760 mm` keeps it, for a value no words fit,
+  such as a saved view, `Keep what Main has now`.
 - Reviewing the merge itself later, with its three states, is `Show merge`
   (section 2).
 - Choosing an input, or explicitly keeping the current value, is a

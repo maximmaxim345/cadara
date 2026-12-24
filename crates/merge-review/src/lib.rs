@@ -106,7 +106,8 @@ pub struct Field {
     /// The label of the field, such as `Depth`.
     pub label: String,
     pub inputs: Vec<Input>,
-    /// The value the result uses, with its unit, `None` when it no longer has the field.
+    /// The value the result uses, with its unit, `None` when no words fit it or the result no
+    /// longer has the field.
     pub used: Option<String>,
     /// The place among `inputs` of the one the result uses, `None` for another value.
     pub used_input: Option<usize>,
@@ -321,9 +322,10 @@ fn field_item(
     let used_input = current
         .as_ref()
         .and_then(|now| inputs.iter().position(|i| same(&i.value, now)));
-    let used = current
+    let used = current.as_ref().and_then(shown);
+    let result = current
         .as_ref()
-        .map(|now| shown(now).unwrap_or_else(|| "Another input".into()));
+        .map(|_| used.as_deref().unwrap_or("another input"));
     let set: Vec<String> = inputs
         .iter()
         .map(|input| {
@@ -336,7 +338,7 @@ fn field_item(
     let what = what_happened(fields, item);
     let other = chosen.filter(|chosen| !current.as_ref().is_some_and(|now| same(chosen, now)));
     let other = other.map(|chosen| shown(chosen).unwrap_or_else(|| "another input".into()));
-    let text = match (&used, left) {
+    let text = match (result, left) {
         (Some(used), false) => other.map_or_else(
             || format!("{what}. The result uses {used}."),
             |chosen| format!("{what}. You chose {chosen}, but the result uses {used}."),

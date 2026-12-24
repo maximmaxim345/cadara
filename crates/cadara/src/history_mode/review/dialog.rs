@@ -208,8 +208,12 @@ impl MergeReview {
         });
         let other = self.of_left() && field.used_input.is_none();
         let now = field.item.current.as_ref().filter(|_| other);
-        let keep = now.zip(field.used.as_ref()).map(|(value, used)| Offer {
-            text: format!("Keep {used}").into(),
+        let text = field.used.as_ref().map_or_else(
+            || format!("Keep what {} has now", self.names[0]),
+            |used| format!("Keep {used}"),
+        );
+        let keep = now.map(|value| Offer {
+            text: text.into(),
             side: None,
             value,
         });
