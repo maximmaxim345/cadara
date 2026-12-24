@@ -156,8 +156,12 @@ impl App {
             if let (Some(link), Some((project, _))) = (link, self.project_of(&path)) {
                 let refused = peer.refused_by(link).map_or(0, sync::Keys::count);
                 lines.push(format!(
-                    "sync waiting={} refused={refused}",
-                    peer.waiting(link, project).len()
+                    "sync waiting={} refused={refused} looks={}",
+                    peer.waiting(link, project).len(),
+                    self.sessions
+                        .keeping
+                        .get(&path)
+                        .map_or(0, |keeping| keeping.looks)
                 ));
             }
         }

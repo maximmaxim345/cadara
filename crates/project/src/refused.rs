@@ -77,6 +77,10 @@ impl Project {
     /// then this project keeps the entries.
     #[must_use]
     pub fn refused_work(&self, refused: &BTreeMap<LogKey, Denial>) -> Option<RefusedWork> {
+        // Most calls ask of nothing, which needs no look at the log.
+        if refused.is_empty() {
+            return None;
+        }
         let refused = self.with_what_builds_on(refused);
         if refused.is_empty() {
             return None;

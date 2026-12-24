@@ -12,9 +12,30 @@ use session::{GuestSession, Name, Over, Stage};
 use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use sync::Said;
 
 /// How long to wait after a copy could not be written.
 const KEEP_AGAIN: Duration = Duration::from_secs(5);
+
+/// What the work a shared project can't keep follows from: the log, what the host said and
+/// whether that is its answer to everything, and whether the session is over.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Mark {
+    log: (u64, usize),
+    said: Said,
+    has_judged: bool,
+    is_over: bool,
+}
+
+/// How far the work of a shared project is on its way into a copy.
+#[derive(Default)]
+pub struct Keeping {
+    /// The project a look found nothing to keep in. A look reads the whole log.
+    nothing_at: Option<Mark>,
+    /// How often it looked.
+    #[cfg(debug_driver)]
+    pub looks: usize,
+}
 
 impl App {
     /// Moves the changes the host of the project at `path` refused into a copy beside it, once the
@@ -24,11 +45,26 @@ impl App {
         if again.is_some_and(|again| Instant::now() < *again) {
             return;
         }
+        let Some(mark) = self.mark(path) else {
+            return;
+        };
+        let keeping = self.sessions.keeping.entry(path.to_path_buf()).or_default();
+        if keeping.nothing_at == Some(mark) {
+            return;
+        }
+        #[cfg(debug_driver)]
+        {
+            keeping.looks += 1;
+        }
         if self.stays_out(path).is_none() {
             self.sessions.keep_again.remove(path);
             let guest = self.sessions.guests.get_mut(path);
             if let Some(guest) = guest.filter(|guest| matches!(guest.stage(), Stage::Over(_))) {
                 guest.settle();
+            }
+            let nothing_at = self.mark(path);
+            if let Some(keeping) = self.sessions.keeping.get_mut(path) {
+                keeping.nothing_at = nothing_at;
             }
             return;
         }
@@ -71,6 +107,18 @@ impl App {
     fn keep_later(&mut self, path: &Path) {
         let again = Instant::now() + KEEP_AGAIN;
         self.sessions.keep_again.insert(path.to_path_buf(), again);
+    }
+
+    fn mark(&self, path: &Path) -> Option<Mark> {
+        let guest = self.sessions.guest(path)?;
+        let (project, _) = self.project_of(path)?;
+        let (peer, link) = guest.peer();
+        Some(Mark {
+            log: (project.times_dropped(), project.log_len()),
+            said: peer.said(),
+            has_judged: link.is_some_and(|link| peer.has_judged(link)),
+            is_over: matches!(guest.stage(), Stage::Over(_)),
+        })
     }
 
     /// The work the shared project at `path` can't keep.

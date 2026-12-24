@@ -1228,17 +1228,31 @@ impl Peer {
         Some(&self.links.get(&link)?.theirs.refused)
     }
 
+    /// Whether the peer on `link` is the host and answered to every entry of this guest's log, so
+    /// [`Peer::refused_work`] knows of all it refused.
+    #[must_use]
+    pub fn has_judged(&self, link: LinkId) -> bool {
+        let link = self.links.get(&link);
+        link.is_some_and(|link| link.other == Other::Host && link.is_answered(0))
+    }
+
     /// The changes of this guest the host on `link` refused, with all that builds on them, and a
     /// copy of `project` to keep them in. `None` while there are none, or while the host has not
     /// answered to every other one.
     ///
     /// The caller stores the copy, then calls [`Peer::let_go`]. The next pump goes on without
     /// them. Nothing is lost when it does so later or not at all.
+    ///
+    /// It reads the whole log, so the caller looks again only once [`Peer::said`],
+    /// [`Peer::has_judged`] or the log changed.
     #[must_use]
     pub fn refused_work(&self, link: LinkId, project: &Project) -> Option<RefusedWork> {
+        if !self.has_judged(link) {
+            return None;
+        }
         let link = self.links.get(&link)?;
         let theirs = &link.theirs;
-        if link.other != Other::Host || theirs.refused.is_empty() || !link.is_answered(0) {
+        if theirs.refused.is_empty() {
             return None;
         }
         let keys = project.log().iter().map(LogEntry::key);

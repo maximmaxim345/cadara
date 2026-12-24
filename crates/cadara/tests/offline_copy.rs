@@ -75,6 +75,17 @@ fn refused_work_moves_into_a_copy() {
     joining.until("the box", |shell, _, _| documents(shell) == 2);
     assert_eq!(joining.robin.parts().len(), 2);
     assert!(is_connected(&joining));
+    // Nothing looks through the log again while nothing changes.
+    let looks = |shell: &mut ShellHarness| {
+        for _ in 0..20 {
+            shell.poll();
+        }
+        let lines = shell.session_dump();
+        let line = lines.into_iter().find(|line| line.contains("sync waiting"));
+        line.unwrap()
+    };
+    let before = looks(&mut joining.shell);
+    assert_eq!(looks(&mut joining.shell), before);
     let next = joining
         .shell
         .personal_project_folder("Shop (offline copy 2)");

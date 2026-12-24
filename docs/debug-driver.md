@@ -1209,7 +1209,8 @@ and requests count from 0 as `dump` lists them.
 `dump` logs the open box, the request on screen with the role chosen for it,
 whether its buttons take presses (`ready`) and whether it is folded,
 and a line for each service, request and person, how far a guest is
-and what this copy may write. `returns` says whether a person comes back by
+and what this copy may write. `looks` counts how often it looked for refused
+changes to move into a copy. `returns` says whether a person comes back by
 themselves, which nobody does after the session ended. `status` is what the
 card and the title box of the shown project say, with its tip after it:
 
@@ -1220,7 +1221,7 @@ debug dump session: hosting runs=true code=true elsewhere=false stored=true
 debug dump session: request 0 Robin code=HNC PG5
 debug dump session: person 0 Kim code=K4W 7TR access=own connected=true removed=false returns=true
 debug dump session: guest host=Alex arrived=true stage=In
-debug dump session: sync waiting=0 refused=0
+debug dump session: sync waiting=0 refused=0 looks=1
 debug dump session: status "Up to date": Connected to Alex
 ```
 

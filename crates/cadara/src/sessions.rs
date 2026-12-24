@@ -5,6 +5,7 @@
 //! starts. A project from the session of somebody else connects when it opens and goes with it.
 
 use crate::branch_switch::parts;
+use crate::offline_copy::Keeping;
 use crate::sync_status::SyncStatus;
 use crate::{App, Message};
 use project::{Access, AdmitError, BranchId, ParticipantId, Project, ProjectSource, WriteRefusal};
@@ -117,6 +118,8 @@ pub struct Sessions {
     unfit: HashSet<ParticipantId>,
     /// When to write the copy of work a shared project can't keep, after that failed.
     pub keep_again: BTreeMap<PathBuf, iced::time::Instant>,
+    /// The work shared projects can't keep, on its way into copies.
+    pub keeping: BTreeMap<PathBuf, Keeping>,
     pub statuses: BTreeMap<PathBuf, SyncStatus>,
 }
 
@@ -241,6 +244,7 @@ impl Sessions {
         }
         self.returning.remove(path);
         self.keep_again.remove(path);
+        self.keeping.remove(path);
         self.statuses.remove(path);
         self.own_branches.retain(|own| own.path != path);
         self.arriving.take_if(|arriving| arriving == path);
@@ -263,6 +267,9 @@ impl Sessions {
         }
         if let Some(returning) = self.returning.remove(from) {
             self.returning.insert(to.to_path_buf(), returning);
+        }
+        if let Some(keeping) = self.keeping.remove(from) {
+            self.keeping.insert(to.to_path_buf(), keeping);
         }
         if self.arriving.as_deref() == Some(from) {
             self.arriving = Some(to.to_path_buf());
