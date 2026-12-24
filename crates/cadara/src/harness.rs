@@ -2676,6 +2676,94 @@ impl ShellHarness {
         }
     }
 
+    /// Where the window draws its text fields.
+    #[must_use]
+    pub fn text_fields(&self) -> Vec<iced::Rectangle> {
+        struct Find(Vec<iced::Rectangle>);
+        impl iced::advanced::widget::Operation for Find {
+            fn traverse(
+                &mut self,
+                operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
+            ) {
+                operate(self);
+            }
+            fn text_input(
+                &mut self,
+                _id: Option<&iced::widget::Id>,
+                bounds: iced::Rectangle,
+                _state: &mut dyn iced::advanced::widget::operation::TextInput,
+            ) {
+                self.0.push(bounds);
+            }
+        }
+        let mut renderer = headless_renderer();
+        let mut ui = iced_runtime::UserInterface::build(
+            self.app.view(),
+            self.app.window,
+            iced_runtime::user_interface::Cache::default(),
+            &mut renderer,
+        );
+        let mut find = Find(Vec::new());
+        ui.operate(&renderer, &mut find);
+        find.0
+    }
+
+    /// Taps a finger every `step` px across `area` without changing anything and gives, for each
+    /// message a tap sends, the box around the taps that send it.
+    #[must_use]
+    pub fn tap_regions(&self, area: iced::Rectangle, step: f32) -> Vec<(String, iced::Rectangle)> {
+        use iced::touch::{Event, Finger};
+        let mut renderer = headless_renderer();
+        let mut regions: std::collections::BTreeMap<String, iced::Rectangle> =
+            std::collections::BTreeMap::new();
+        let mut ui = iced_runtime::UserInterface::build(
+            self.app.view(),
+            self.app.window,
+            iced_runtime::user_interface::Cache::default(),
+            &mut renderer,
+        );
+        let taps = |from: f32, length: f32| {
+            std::iter::successors(Some(from + step / 2.0), move |at| Some(at + step))
+                .take_while(move |at| *at < from + length)
+        };
+        for y in taps(area.y, area.height) {
+            for x in taps(area.x, area.width) {
+                let at = iced::Point::new(x, y);
+                let finger = Finger(7);
+                let events = [
+                    Event::FingerPressed {
+                        id: finger,
+                        position: at,
+                    },
+                    Event::FingerLifted {
+                        id: finger,
+                        position: at,
+                    },
+                ]
+                .map(iced::Event::Touch);
+                let mut messages = Vec::new();
+                let _ = ui.update(
+                    &events,
+                    iced::mouse::Cursor::Available(at),
+                    &mut renderer,
+                    &mut iced::advanced::clipboard::Null,
+                    &mut messages,
+                );
+                let tap = iced::Rectangle::new(
+                    iced::Point::new(x - step / 2.0, y - step / 2.0),
+                    iced::Size::new(step, step),
+                );
+                for message in messages {
+                    regions
+                        .entry(format!("{message:?}"))
+                        .and_modify(|region| *region = region.union(&tap))
+                        .or_insert(tap);
+                }
+            }
+        }
+        regions.into_iter().collect()
+    }
+
     /// Whether the window shows the text `label`.
     #[must_use]
     pub fn shows_text(&self, label: &str) -> bool {

@@ -464,10 +464,11 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
             .size(icara::theme::TEXT_ROW)
             .width(iced::Length::Fill);
         let expression: iced::Element<'a, M> = match on_value {
-            Some(message) => icara::tap_area(expression)
-                .on_press(message)
-                .interaction(iced::mouse::Interaction::Text)
-                .into(),
+            Some(message) => icara::touch_target(
+                icara::tap_area(expression)
+                    .on_press(message)
+                    .interaction(iced::mouse::Interaction::Text),
+            ),
             None => expression.into(),
         };
         iced::widget::row![name_cell, expression]

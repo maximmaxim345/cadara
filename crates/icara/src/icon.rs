@@ -492,7 +492,10 @@ pub fn icon_toggle<'a, Message: Clone + 'a>(
 ) -> crate::Button<'a, Message> {
     crate::button(icon(glyph, 20.0, crate::theme::INK))
         .style(move |_theme, status| crate::theme::button_style(status, active, 0.0, RADIUS_SM))
-        .padding([4, 6])
+        .padding([
+            crate::density::padding(4.0, 20.0),
+            crate::density::padding(6.0, 20.0),
+        ])
         .on_press_maybe(on_press)
 }
 

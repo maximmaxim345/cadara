@@ -7,7 +7,7 @@ use crate::theme::{
     RADIUS_XL, TEXT_BODY, TEXT_CAPTION, TEXT_GLYPH, TEXT_LARGE, TEXT_ROW, TEXT_SMALL,
 };
 use iced::widget::{column, container, row, text, text_input};
-use iced::{Background, Border, Element, Length, Shadow};
+use iced::{Background, Border, Color, Element, Length, Shadow};
 
 /// Clickable path segments after a `root` crumb, the last one is plain text.
 /// The segment `menu` counts after the root sends its message on a right press.
@@ -30,9 +30,12 @@ pub fn breadcrumb<'a, Message: Clone + 'a>(
         let crumb: Element<'a, Message> = if index + 1 == count {
             container(label).padding([2, 4]).into()
         } else {
-            button(label)
+            button(crate::hit_area::touch_wide(label, 4.0))
                 .style(ghost_button_style)
-                .padding([2, 4])
+                .padding([
+                    crate::density::padding(2.0, crate::density::line(TEXT_GLYPH)),
+                    4.0,
+                ])
                 .on_press(message)
                 .into()
         };
@@ -99,10 +102,13 @@ impl<'a, Message: Clone + 'a> From<SearchField<'a, Message>> for Element<'a, Mes
     fn from(field: SearchField<'a, Message>) -> Self {
         let mut input = crate::one_line::line_input(field.placeholder, field.value)
             .size(TEXT_LARGE)
-            .padding([4, 2])
+            .padding([
+                crate::density::padding(4.0, crate::density::line(TEXT_LARGE)),
+                2.0,
+            ])
             .style(|theme, status| {
                 let mut style = text_input::default(theme, status);
-                style.background = Background::Color(PANEL);
+                style.background = Background::Color(Color::TRANSPARENT);
                 style.border = Border::default();
                 style.placeholder = DISABLED_INK;
                 style
@@ -120,7 +126,7 @@ impl<'a, Message: Clone + 'a> From<SearchField<'a, Message>> for Element<'a, Mes
             .spacing(8)
             .align_y(iced::Alignment::Center);
         if let Some((label, on_remove)) = field.scope {
-            content = content.push(
+            content = content.push(crate::touch_target(
                 button(
                     row![text(label).size(TEXT_SMALL), icon(Icon::Close, 12.0, INK)]
                         .spacing(6)
@@ -138,10 +144,11 @@ impl<'a, Message: Clone + 'a> From<SearchField<'a, Message>> for Element<'a, Mes
                 })
                 .padding([2, 8])
                 .on_press(on_remove),
-            );
+            ));
         }
+        let rim = if crate::density::touch() { 0.0 } else { 4.0 };
         container(content.push(crate::system_keyboard(input, field.value)))
-            .padding([4, 12])
+            .padding([rim, 12.0])
             .width(Length::Fill)
             .style(|_theme| container::Style {
                 background: Some(Background::Color(PANEL)),

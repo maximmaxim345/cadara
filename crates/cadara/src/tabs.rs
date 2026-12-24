@@ -174,7 +174,7 @@ impl TabStrip {
     fn layout(&self, count: usize) -> (f32, usize) {
         let available = self.width - PROJECTS_TAB_SPACE;
         let width = (available / count.max(1) as f32 - TAB_GAP)
-            .clamp(icara::tab::TAB_MIN_WIDTH, icara::tab::TAB_MAX_WIDTH);
+            .clamp(icara::tab::min_width(), icara::tab::TAB_MAX_WIDTH);
         (width, ((available / (width + TAB_GAP)) as usize).max(1))
     }
 
