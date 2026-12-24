@@ -943,8 +943,9 @@ switcher next to the panel button, on the Projects page too (5.6).
   vertex, point at center of circle), `Two edge point` (point through two
   edges, line intersection) and `Axis and plane point` (point at edge and
   plane, line and plane intersection) open Datum with that Method, which the
-  selection doesn't change (`steps.md`, Datum planes, axes and points), and
-  `Circular pattern` opens Pattern as a circular one. Such a row is greyed
+  selection doesn't change (`steps.md`, Datum planes, axes and points),
+  `Circular pattern` opens Pattern as a circular one, and `Pipe or tube`
+  opens Sweep with a round profile (`sweep-loft.md`). Such a row is greyed
   with the tool's reason while the tool can't run. `Material`, after Measure
   in a Part, opens the Material dialog (`materials.md`), which no toolbar
   button does. It has search names of its own, color, appearance, density,

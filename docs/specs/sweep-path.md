@@ -68,7 +68,8 @@ It refuses:
   loosely to sweep along, as in some imported files. Pick a single edge, or
   draw the path in a sketch."
 - a closed path that lies in no plane, since the profile comes back turned
-  and its ends don't meet: "The path closes without lying in one plane, so
+  and its ends don't meet, except for a round profile (sweep-loft.md), which
+  builds there: "The path closes without lying in one plane, so
   the profile comes back turned and its ends don't meet. Leave out a curve
   so the path has two ends." A rim whose halves mirror each other, like the
   edge where a cylinder meets another, comes back unturned and builds.
@@ -164,7 +165,7 @@ A sweep saved without `along` builds as before.
   corner transition and new face naming for the sweep sides.
 - Edges in the Guide rail field and in the Loft's Centerline, which still
   take curves of one sketch.
-- A closed path in no plane, which would need the profile turned back along
+- A closed path in no plane for a drawn profile, which would need the profile turned back along
   the way.
 - Adding a second chain to the path while chain selection is on (Fusion
   adds connected chains). A click on another curve still replaces the path.

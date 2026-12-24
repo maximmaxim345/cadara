@@ -575,7 +575,8 @@ edited, so a set shot on another day can differ there.
 ## Steps
 
 `msg add:NAME` takes `sketch`, `extrude`, `fillet`, `chamfer`, `hole`,
-`datum`, `shell`, `draft`, `combine`, `revolve`, `sweep`, `loft`, `coil`, `rib`, `pattern` and `move`. The Move dialog starts on the picked or only body,
+`datum`, `shell`, `draft`, `combine`, `revolve`, `sweep`, `loft`, `coil`, `rib`, `pattern` and `move`,
+and `pipe` for a Sweep with a round profile, like the tool search's `Pipe or tube`. The Move dialog starts on the picked or only body,
 `msg field:body` then takes the body of the next face clicked, and the
 manipulator or `msg value:x=<mm>` / `msg value:rotate_z=<deg>` place it.
 `msg plane:<xy|yz|xz|face>` puts the sketch being placed, or else the open
@@ -595,6 +596,9 @@ Fit, `msg hthread:<on|off>` its Threaded. `dump` logs the first two
 (`debug dump size: M5 Normal`, `custom`) and the thread
 (`debug dump thread: M5 x 0.8`, `none`). Its numbers type by label, such as
 `msg value:counterbore_depth=3` or `msg value:from_edge_1=4`.
+`msg sweepprofile:<sketch|round>` sets the Sweep's Profile, and `msg hollow`
+toggles Hollow of a round one, whose sizes type as `msg value:diameter=<mm>`
+and `msg value:thickness=<mm>`.
 `msg sweeptype:<path|guide>` sets the Sweep's Type (`guide` also starts
 picking its Guide rail), `msg orientation:<perpendicular|parallel>` its
 Orientation and `msg scaling:<none|scale>` the Profile scaling of a guide rail

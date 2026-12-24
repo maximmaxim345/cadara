@@ -51,6 +51,7 @@ mod reference_image;
 mod references;
 mod revolve;
 mod rib;
+mod round_profile;
 mod shell;
 mod sketch;
 mod sweep;

@@ -25,7 +25,7 @@ use modeling_module::operation::{
     revolve::RevolveExtent,
     rib::RibSide,
     sketch::{Sketch, SketchChange, SketchPlane},
-    sweep::{SweepGuide, SweepOrientation},
+    sweep::{Sweep, SweepGuide, SweepOrientation},
     ModelingOperation,
 };
 use modeling_module::persistent_data::ModelingTransaction;
@@ -294,6 +294,9 @@ pub enum DraftMessage {
     /// Gives the hole the thread of its screw, or takes it away.
     SetHoleThreaded(bool),
     SetSweepOrientation(SweepOrientation),
+    /// The sweep's Profile: regions of a sketch, or a round one.
+    SetSweepRound(bool),
+    ToggleSweepHollow,
     /// The sweep's Type: along the path alone, or with a guide rail.
     SetSweepGuided(bool),
     /// The Profile scaling of a guide rail sweep.
@@ -532,6 +535,25 @@ impl PartWorkspace {
                     s.orientation = *orientation;
                 }
             }),
+            DraftMessage::SetSweepRound(round) => self.set_sweep_round(cx, *round),
+            DraftMessage::ToggleSweepHollow => {
+                let wall = Self::drafted_operation_before(&cx.read(), |op| match op {
+                    ModelingOperation::Sweep(s) => s.round?.wall,
+                    _ => None,
+                });
+                self.edit_draft(cx, |op| {
+                    if let ModelingOperation::Sweep(Sweep {
+                        round: Some(round), ..
+                    }) = op
+                    {
+                        round.wall = match round.wall {
+                            Some(_) => None,
+                            None => Some(wall.unwrap_or_else(|| round.default_wall())),
+                        };
+                    }
+                });
+                self.load_numbers();
+            }
             DraftMessage::SetSweepGuided(guided) => {
                 self.edit_draft(cx, |op| {
                     if let ModelingOperation::Sweep(s) = op {
@@ -659,15 +681,49 @@ impl PartWorkspace {
     }
 
     /// The newest value `read` takes from the open draft's earlier states, so a choice switched away and back keeps what was typed.
-    fn drafted_before<T>(cx: &ViewCx<'_>, read: impl Fn(&Hole) -> Option<T>) -> Option<T> {
+    fn drafted_operation_before<T>(
+        cx: &ViewCx<'_>,
+        read: impl Fn(&ModelingOperation) -> Option<T>,
+    ) -> Option<T> {
         Self::draft(cx)?
             .history
             .iter()
             .rev()
-            .find_map(|state| match &state.snapshot.operation {
-                ModelingOperation::Hole(hole) => read(hole),
-                _ => None,
-            })
+            .find_map(|state| read(&state.snapshot.operation))
+    }
+
+    /// [`Self::drafted_operation_before`] of a hole.
+    fn drafted_before<T>(cx: &ViewCx<'_>, read: impl Fn(&Hole) -> Option<T>) -> Option<T> {
+        Self::drafted_operation_before(cx, |op| match op {
+            ModelingOperation::Hole(hole) => read(hole),
+            _ => None,
+        })
+    }
+
+    /// Gives the drafted sweep a round profile or the regions of a sketch, and picks what it then misses.
+    fn set_sweep_round(&mut self, cx: &mut Cx<'_>, round: bool) {
+        let before = Self::drafted_operation_before(&cx.read(), |op| match op {
+            ModelingOperation::Sweep(s) => s.round,
+            _ => None,
+        })
+        .unwrap_or_else(|| Self::new_round_profile(&cx.read()));
+        self.edit_draft(cx, |op| {
+            if let ModelingOperation::Sweep(s) = op {
+                s.round = round.then(|| s.round.unwrap_or(before));
+            }
+        });
+        self.load_numbers();
+        let Some(operation) = Self::draft(&cx.read()).map(|d| d.item.operation.clone()) else {
+            return;
+        };
+        if let Some(missing) = self.missing_field(&operation) {
+            self.activate_field(cx, missing);
+        } else if self
+            .active_field
+            .is_some_and(|active| !PickField::fields(&operation).contains(&active))
+        {
+            self.deactivate_field(cx);
+        }
     }
 
     pub(crate) fn drafted_hole(cx: &ViewCx<'_>) -> Option<Hole> {

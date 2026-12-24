@@ -36,6 +36,44 @@ pub struct Sweep {
     /// `path_sketch` and `path` unless empty.
     #[serde(default, skip_serializing_if = "is_default")]
     pub along: Vec<PathCurve>,
+    /// A round profile across the start of the path, swept instead of `regions` and without the
+    /// options from `orientation` to `guide`.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub round: Option<RoundProfile>,
+}
+
+/// The section of a rod, or of a tube with a `wall`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct RoundProfile {
+    pub diameter: f64,
+    /// How thick the wall of a tube is, inward from `diameter`. `None` for a full rod.
+    pub wall: Option<f64>,
+}
+
+impl RoundProfile {
+    /// The wall a rod gets when it turns into a tube.
+    #[must_use]
+    pub const fn default_wall(&self) -> f64 {
+        (self.diameter / 4.0).min(1.0)
+    }
+}
+
+impl Default for RoundProfile {
+    fn default() -> Self {
+        Self {
+            diameter: 10.0,
+            wall: None,
+        }
+    }
+}
+
+impl Eq for RoundProfile {}
+
+impl Hash for RoundProfile {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.diameter.to_bits().hash(state);
+        self.wall.map(f64::to_bits).hash(state);
+    }
 }
 
 /// One curve of a sweep path that is not all in one sketch.
@@ -159,6 +197,7 @@ impl Hash for Sweep {
         self.taper.to_bits().hash(state);
         self.guide.hash(state);
         self.along.hash(state);
+        self.round.hash(state);
     }
 }
 
@@ -177,6 +216,7 @@ impl Default for Sweep {
             taper: 0.0,
             guide: None,
             along: Vec::new(),
+            round: None,
         }
     }
 }
@@ -203,6 +243,7 @@ pub enum SweepChange {
     SetTaper(f64),
     SetGuide(Option<SweepGuide>),
     SetAlong(Vec<PathCurve>),
+    SetRound(Option<RoundProfile>),
 }
 
 impl Eq for SweepChange {}
@@ -220,6 +261,7 @@ impl Hash for SweepChange {
             Self::SetTwist(a) | Self::SetTaper(a) => a.to_bits().hash(state),
             Self::SetGuide(g) => g.hash(state),
             Self::SetAlong(along) => along.hash(state),
+            Self::SetRound(round) => round.hash(state),
         }
     }
 }
@@ -240,6 +282,7 @@ impl crate::operation::Operation for Sweep {
             SweepChange::SetTaper(a) => self.taper = a,
             SweepChange::SetGuide(g) => self.guide = g,
             SweepChange::SetAlong(along) => self.along = along,
+            SweepChange::SetRound(round) => self.round = round,
         }
     }
 
@@ -278,6 +321,9 @@ impl crate::operation::Operation for Sweep {
         if self.along != target.along {
             changes.push(SweepChange::SetAlong(target.along.clone()));
         }
+        if self.round != target.round {
+            changes.push(SweepChange::SetRound(target.round));
+        }
         changes
     }
 }
@@ -296,6 +342,7 @@ impl SweepChange {
             Self::SetTwist(_) => "Set twist",
             Self::SetTaper(_) => "Set taper",
             Self::SetGuide(_) => "Set guide rail",
+            Self::SetRound(_) => "Set round profile",
         }
     }
 }

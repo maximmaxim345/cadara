@@ -1208,6 +1208,10 @@
                         }
                       ]
                     },
+                    "round": {
+                      "diameter": 3.75,
+                      "wall": null
+                    },
                     "start_on_profile": true,
                     "taper": 4.0,
                     "twist": 6.0

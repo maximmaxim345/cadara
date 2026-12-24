@@ -139,6 +139,7 @@ fn search_entries(kind: StepKind) -> Vec<icara::SearchEntry<Message>> {
             .search_names(&["point at edge and plane", "line and plane intersection"]),
         ],
         StepKind::Pattern => vec![entry("Circular pattern", Preset::Circular)],
+        StepKind::Sweep => vec![entry("Pipe or tube", Preset::Round)],
         _ => Vec::new(),
     }
 }

@@ -167,6 +167,7 @@ Builds on: the CRDT log of the `project` crate, attachments
     fields holding them.
   - 20 of the Part module: sweep paths along edges and through several
     sketches (`along`).
+  - 21 of the Part module: round sweep profiles (`round`).
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.

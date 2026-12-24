@@ -27,6 +27,7 @@ use modeling_module::operation::sketch_fillet::CornerShape;
 use modeling_module::operation::sketch_pattern::PatternKind;
 use modeling_module::operation::sketch_polygon::PolygonPart;
 use modeling_module::operation::sketch_solve;
+use modeling_module::operation::sweep::RoundProfile;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::profile::RegionRef;
@@ -56,6 +57,8 @@ pub enum Preset {
     Circular,
     /// A mirror pattern, so a plane becomes its mirror plane.
     Mirror,
+    /// A sweep of a round profile, which needs only a path.
+    Round,
     /// A revolve of `sketch` about its `line`.
     RevolveAbout { sketch: Uuid, line: Uuid },
     /// An extrude of `regions` of `sketch`.
@@ -78,6 +81,9 @@ impl Preset {
                     source: pattern.source().clone(),
                     plane: SketchPlane::World(Plane::YZ),
                 };
+            }
+            (Self::Round, ModelingOperation::Sweep(sweep)) => {
+                sweep.round = Some(RoundProfile::default());
             }
             (Self::RevolveAbout { sketch, line }, ModelingOperation::Revolve(revolve)) => {
                 revolve.sketch_id = *sketch;

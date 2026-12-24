@@ -18,8 +18,9 @@ impl WalkState<'_> {
     pub(super) fn apply_sweep(&mut self, step: Uuid, s: &Sweep) {
         // A sweep still missing its profiles, path or guide rail builds nothing.
         if s.path_len() == 0
-            || matches!(&s.regions, RegionSelection::Regions(r) if r.is_empty())
-            || s.guide.as_ref().is_some_and(|g| g.rail.curves.is_empty())
+            || s.round.is_none()
+                && (matches!(&s.regions, RegionSelection::Regions(r) if r.is_empty())
+                    || s.guide.as_ref().is_some_and(|g| g.rail.curves.is_empty()))
         {
             return;
         }
@@ -34,6 +35,10 @@ impl WalkState<'_> {
                 return;
             }
         };
+        if let Some(round) = &s.round {
+            self.apply_round_sweep(step, s, round, &path);
+            return;
+        }
         let guide = match self.sweep_guide(s) {
             Ok(guide) => guide,
             Err(error) => {
@@ -59,7 +64,11 @@ impl WalkState<'_> {
                         });
                         let edges = turned.map_or_else(|| path.edges.clone(), |edge| vec![edge]);
                         beside |= misses_plane(&edges, profile_frame, region);
-                        let profile_plane = s.start_on_profile.then_some(profile_frame);
+                        let start = if s.start_on_profile {
+                            StartCap::On(profile_frame)
+                        } else {
+                            StartCap::First
+                        };
                         let corner = || {
                             this.sketch_outputs
                                 .get(&s.path_sketch)
@@ -71,7 +80,7 @@ impl WalkState<'_> {
                                 region,
                                 step,
                                 (edges, &path.keys, path.closed_in_space),
-                                (profile_plane, options),
+                                (start, options),
                                 corner,
                             )
                         };
@@ -153,14 +162,36 @@ impl WalkState<'_> {
 }
 
 /// The sweep's options and guide rail, for a sweep that needs more than a plain pipe.
-type Options<'a> = Option<(&'a Sweep, Option<&'a (Wire, bool)>)>;
+pub(super) type Options<'a> = Option<(&'a Sweep, Option<&'a (Wire, bool)>)>;
+
+/// Which end of a swept solid is its start.
+#[derive(Clone, Copy)]
+pub(super) enum StartCap<'a> {
+    /// The one where the spine starts.
+    First,
+    /// The one nearest the profile's plane.
+    On(&'a ResolvedFrame),
+    /// The one nearest a point.
+    At(Point3<f64>),
+}
+
+impl StartCap<'_> {
+    /// How far an end around `center` lies from the start, `None` when that decides nothing.
+    fn distance(&self, center: Point3<f64>) -> Option<f64> {
+        match self {
+            Self::First => None,
+            Self::On(plane) => Some((center - plane.origin).dot(&plane.normal).abs()),
+            Self::At(point) => Some((center - point).norm()),
+        }
+    }
+}
 
 /// The region swept along `edges`, refused when it has no volume or intersects itself.
-fn checked_sweep(
+pub(super) fn checked_sweep(
     region: &SketchRegion,
     step: Uuid,
     (edges, keys, closed_in_space): (&[Edge], &[CurveFragmentKey], bool),
-    (profile_plane, options): (Option<&ResolvedFrame>, Options<'_>),
+    (start, options): (StartCap<'_>, Options<'_>),
     corner: impl Fn() -> bool,
 ) -> Result<(Shape, NameRegistry), ProfileError> {
     let spine = Wire::new(
@@ -173,7 +204,7 @@ fn checked_sweep(
     let swept = match options {
         Some((sweep, guide)) => {
             let pipe = sweep_pipe(region, &spine, sweep, guide);
-            pipe_shell_region(region, step, &pipe, keys, profile_plane).map_err(|e| match e {
+            pipe_shell_region(region, step, &pipe, keys, start).map_err(|e| match e {
                 PipeShellError::TaperVanishes => ProfileError::TaperVanishes,
                 PipeShellError::ClosedSpine => ProfileError::ClosedPath,
                 PipeShellError::Failed | PipeShellError::Kernel(_) if guide.is_some() => {
@@ -184,7 +215,7 @@ fn checked_sweep(
                 }
             })?
         }
-        None => sweep_region(region, step, (&spine, edges, keys), profile_plane)
+        None => sweep_region(region, step, (&spine, edges, keys), start)
             .map_err(|_| ProfileError::Kernel(ProfileFeature::Sweep))?,
     };
     if swept.0.solids().iter().any(|solid| solid.volume() <= 1e-9) {
@@ -346,13 +377,12 @@ fn onto_profile_plane(
 
 /// Sweeps one region along the spine, naming caps like extrudes and side
 /// faces from (profile fragment, path fragment) pairs. `edges` are the path
-/// edges the spine was built from, each keyed by `keys`. The start cap is the
-/// one on `profile_plane` when given, else the one where the spine starts.
+/// edges the spine was built from, each keyed by `keys`.
 fn sweep_region(
     region: &SketchRegion,
     step: Uuid,
     (spine, edges, keys): (&Wire, &[Edge], &[CurveFragmentKey]),
-    profile_plane: Option<&ResolvedFrame>,
+    start: StartCap<'_>,
 ) -> Result<(Shape, NameRegistry), OperationError> {
     let op = region.face.pipe_op(spine);
     let solid = op.shape()?;
@@ -362,7 +392,7 @@ fn sweep_region(
         step,
         region,
         [op.first_shape(), op.last_shape()],
-        profile_plane,
+        start,
     );
     // The wire holds its own copies of the edges, matched back by their centroids.
     let centroid = |edge: &Edge| edge.centroid().map(|c| Point3::new(c.x(), c.y(), c.z()));
@@ -399,27 +429,21 @@ fn sweep_region(
     Ok((solid, names))
 }
 
-/// Names the caps start and end, the start being the one on `profile_plane`, else the first.
+/// Names the caps start and end.
 fn name_caps(
     names: &mut NameRegistry,
     step: Uuid,
     region: &SketchRegion,
     mut caps: [Option<Shape>; 2],
-    profile_plane: Option<&ResolvedFrame>,
+    start: StartCap<'_>,
 ) {
-    if let Some(plane) = profile_plane {
-        let off_plane = |cap: &Option<Shape>| {
-            cap.as_ref().map(|cap| {
-                let [x, y, z] = NameRegistry::fingerprint(cap).centroid;
-                (Point3::new(x, y, z) - plane.origin)
-                    .dot(&plane.normal)
-                    .abs()
-            })
-        };
-        if let (Some(first), Some(last)) = (off_plane(&caps[0]), off_plane(&caps[1])) {
-            if last < first {
-                caps.swap(0, 1);
-            }
+    let away = |cap: &Option<Shape>| {
+        let [x, y, z] = NameRegistry::fingerprint(cap.as_ref()?).centroid;
+        start.distance(Point3::new(x, y, z))
+    };
+    if let (Some(first), Some(last)) = (away(&caps[0]), away(&caps[1])) {
+        if last < first {
+            caps.swap(0, 1);
         }
     }
     let [start, end] = caps;
@@ -454,7 +478,7 @@ fn pipe_shell_region(
     step: Uuid,
     pipe: &PipeShell,
     keys: &[CurveFragmentKey],
-    profile_plane: Option<&ResolvedFrame>,
+    start: StartCap<'_>,
 ) -> Result<(Shape, NameRegistry), PipeShellError> {
     let solid = pipe.shape()?;
     let mut names = NameRegistry::default();
@@ -463,7 +487,7 @@ fn pipe_shell_region(
         step,
         region,
         [pipe.first_shape(), pipe.last_shape()],
-        profile_plane,
+        start,
     );
     for boundary in &region.boundary_edges {
         let faces: Vec<Shape> = pipe
