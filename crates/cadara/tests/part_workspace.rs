@@ -921,6 +921,38 @@ fn a_selected_datum_names_itself_in_the_suggestion_bar_and_offers_sketch_on_it_f
 }
 
 #[test]
+fn a_flat_face_offers_to_fillet_its_edges_until_they_are_round() {
+    const TOP: [f64; 3] = [20.0, 12.5, 10.0];
+    let mut part = WorkspaceHarness::part();
+    extruded_rectangle(&mut part);
+    part.msg("fit");
+    part.click_world(TOP);
+    let bar = dump_line(&part, "debug dump suggestions:");
+    assert!(
+        bar.contains(
+            r#"["Extrude", "Sketch on face", "Shell, face open", "Measure", "Fillet edges"]"#
+        ),
+        "{bar}"
+    );
+    part.msg("suggest:5");
+    let ModelingOperation::Fillet(fillet) = drafted_operation(&part) else {
+        panic!("a Fillet dialog");
+    };
+    let FilletTarget::Edges(edges) = &fillet.target else {
+        panic!("the fillet takes edges");
+    };
+    assert_eq!(edges.len(), 4);
+    part.msg("accept");
+
+    part.click_world(TOP);
+    let bar = dump_line(&part, "debug dump suggestions:");
+    assert!(
+        bar.contains(r#""Extrude""#) && !bar.contains("Fillet"),
+        "a fillet of edges that are round already fails: {bar}"
+    );
+}
+
+#[test]
 fn sketch_from_the_toolbar_sits_on_the_selected_datum() {
     let mut part = WorkspaceHarness::part();
     box_under_a_datum(&mut part);
