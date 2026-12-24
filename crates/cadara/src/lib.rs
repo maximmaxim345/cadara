@@ -267,6 +267,7 @@ enum Message {
     Reader(reader::ReaderMessage),
     Undo,
     Redo,
+    #[cfg_attr(not(debug_driver), allow(dead_code))]
     Branch(branch_switch::BranchMessage),
     /// The window a shot is taken of at its next frame.
     #[cfg(debug_driver)]
