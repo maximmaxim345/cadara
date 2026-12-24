@@ -1102,6 +1102,7 @@ impl AssemblyWorkspace {
         if self.export.is_some() && self.nothing_to_export(&cx.read()) {
             self.export = None;
         }
+        Self::sync_draft_numbers(cx);
         self.sync_animation(cx);
         self.apply_manipulator_moves(cx);
         self.end_handle_drag(cx);

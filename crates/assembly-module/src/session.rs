@@ -3,7 +3,7 @@
 use crate::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
 use crate::joint::{Joint, JointChange};
 use crate::number::Numbered;
-use modeling_module::expression::ParameterOverrides;
+use modeling_module::expression::{Parameter, ParameterOverrides};
 use module::draft::Drafted;
 use module::DataSection;
 use serde::{Deserialize, Serialize};
@@ -139,6 +139,14 @@ impl DraftItem {
                 joint.apply_change(change);
             }
             _ => {}
+        }
+    }
+
+    /// Stores the values the item's expressions have in `parameters`.
+    pub fn sync(&mut self, parameters: &[Parameter]) {
+        match self {
+            Self::Instance(instance) => instance.sync(parameters),
+            Self::Joint(joint) => joint.sync(parameters),
         }
     }
 
@@ -282,6 +290,8 @@ pub enum SessionChange {
         to: String,
         overrides: bool,
     },
+    /// Gives the open draft's numbers the values their expressions have in these parameters.
+    SyncDraft(Vec<Parameter>),
 }
 
 impl DataSection for AssemblySession {
@@ -339,6 +349,11 @@ impl DataSection for AssemblySession {
                     draft.replace_parameter(&from, &to, overrides);
                 }
             }
+            SessionChange::SyncDraft(parameters) => {
+                if let Some(draft) = &mut self.draft {
+                    draft.draft.item.sync(&parameters);
+                }
+            }
         }
     }
 
@@ -356,6 +371,7 @@ impl DataSection for AssemblySession {
             SessionChange::Drag(_) => "Drag part",
             SessionChange::Animate(_) => "Animate joints",
             SessionChange::ReplaceParameter { .. } => "Replace parameter",
+            SessionChange::SyncDraft(_) => "Update dialog",
         }
         .into()
     }

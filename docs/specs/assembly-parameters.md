@@ -42,7 +42,8 @@ and the Offset and Angle of a joint.
   current value. The list floats over the rows below the field, so none
   of them moves, also in a Part dialog.
 - A number that reads a parameter follows it: changing `gap` from 10 to 20
-  moves the joint at once, without opening its dialog.
+  moves the joint at once, without opening its dialog. The Insert, Move
+  or Joint dialog open on such a number shows its new value too.
 - Dragging a part or a joint in the view, the manipulator of Insert and
   Move, rotating about the middle and grounding store the moved value in
   place of the expression of each number they change, like a Part's
