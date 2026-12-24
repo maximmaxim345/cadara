@@ -10,7 +10,7 @@ fn written_products_read_back_named_and_in_place() {
     let origin = Point::new(0.0, 0.0, 0.0).plane_axis_with(&Direction::z());
     let part = |name: &str, radius: f64| Product {
         name: name.into(),
-        content: Content::Part(Shape::cylinder(&origin, radius, 2.0).unwrap()),
+        content: Content::Part(Shape::cylinder(&origin, radius, 2.0).unwrap(), None),
     };
     let turned_and_moved = [
         [0.0, -1.0, 0.0, 10.0],
@@ -35,7 +35,7 @@ fn written_products_read_back_named_and_in_place() {
                 IDENTITY,
                 Product {
                     name: "Moved".into(),
-                    content: Content::Part(moved),
+                    content: Content::Part(moved, None),
                 },
             ),
         ]),
@@ -81,7 +81,10 @@ fn a_placed_assembly_keeps_its_name_and_its_parts_apart() {
     let origin = Point::new(0.0, 0.0, 0.0).plane_axis_with(&Direction::z());
     let part = |name: &str| Product {
         name: name.into(),
-        content: Content::Part(occara::shape::Shape::cylinder(&origin, 1.0, 2.0).unwrap()),
+        content: Content::Part(
+            occara::shape::Shape::cylinder(&origin, 1.0, 2.0).unwrap(),
+            None,
+        ),
     };
     let along_x = |x| {
         [
@@ -109,7 +112,7 @@ fn a_placed_assembly_keeps_its_name_and_its_parts_apart() {
     let places: Vec<_> = placed
         .parts()
         .into_iter()
-        .map(|(location, name, _)| (name.to_owned(), location.map(|row| row[3])))
+        .map(|(location, name, ..)| (name.to_owned(), location.map(|row| row[3])))
         .collect();
     assert_eq!(
         places,
@@ -118,6 +121,89 @@ fn a_placed_assembly_keeps_its_name_and_its_parts_apart() {
             ("Right".to_owned(), [10.0, 20.0, 5.0]),
         ]
     );
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_part_reads_back_in_its_color() {
+    use occara::geom::{Direction, Point, Transformation, Vector};
+    use occara::shape::Shape;
+    use occara::step::{Content, Location, Material, Product, IDENTITY};
+
+    /// The sRGB transfer curve, as a color picker counts.
+    fn encoded(linear: f64) -> f64 {
+        if linear <= 0.003_130_8 {
+            linear * 12.92
+        } else {
+            1.055f64.mul_add(linear.powf(1.0 / 2.4), -0.055)
+        }
+    }
+
+    wasm_libc::init();
+    let origin = Point::new(0.0, 0.0, 0.0).plane_axis_with(&Direction::z());
+    let pin = Shape::cylinder(&origin, 1.0, 2.0).unwrap();
+    let moved = pin
+        .moved_op(&Transformation::translation(&Vector::new(30.0, 0.0, 0.0)))
+        .shape()
+        .unwrap();
+    let at = |x: f64| -> Location {
+        let mut location = IDENTITY;
+        location[0][3] = x;
+        location
+    };
+    let part = |shape: &Shape, color: Option<[f64; 3]>| Product {
+        name: "Pin".into(),
+        content: Content::Part(
+            shape.clone(),
+            color.map(|color| Material {
+                name: "Paint".into(),
+                color,
+            }),
+        ),
+    };
+    let expected = [
+        (0.0, Some([0.8, 0.02, 0.3])),
+        (10.0, Some([0.01, 0.5, 0.2])),
+        (20.0, None),
+        (30.0, Some([1.0, 0.0, 0.0])),
+        (45.0, Some([0.001, 0.002, 0.9])),
+    ];
+    let nested = Product {
+        name: "Nested".into(),
+        content: Content::Assembly(vec![(at(5.0), part(&pin, expected[4].1))]),
+    };
+    let row = Product {
+        name: "Row".into(),
+        content: Content::Assembly(vec![
+            (IDENTITY, part(&pin, expected[0].1)),
+            (at(10.0), part(&pin, expected[1].1)),
+            (at(20.0), part(&pin, None)),
+            (IDENTITY, part(&moved, expected[3].1)),
+            (at(40.0), nested),
+        ]),
+    };
+    let bytes = occara::step::write(&row).unwrap();
+
+    let mut solids: Vec<_> = occara::step::read_colored(&bytes)
+        .unwrap()
+        .solids
+        .iter()
+        .map(|solid| (solid.shape.bounding_box().unwrap().0[0] + 1.0, solid.color))
+        .collect();
+    solids.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert_eq!(solids.len(), expected.len(), "{solids:?}");
+    for ((x, color), (expected_x, expected)) in solids.iter().zip(expected) {
+        assert!((x - expected_x).abs() < 1e-6, "{solids:?}");
+        assert_eq!(color.is_some(), expected.is_some(), "{solids:?}");
+        for (read, written) in color.iter().flatten().zip(expected.iter().flatten()) {
+            assert!(
+                (encoded(*read) - encoded(*written)).abs() < 1.0 / 255.0,
+                "{solids:?}"
+            );
+        }
+    }
+
+    let plain = occara::step::read(&bytes).unwrap();
+    assert!(plain.solids.iter().all(|solid| solid.color.is_none()));
 }
 
 #[wasm_bindgen_test(unsupported = test)]
@@ -137,7 +223,7 @@ fn the_bodies_of_a_part_are_placed_together_and_written_like_an_assembly() {
     let origin = Point::new(0.0, 0.0, 0.0).plane_axis_with(&Direction::z());
     let bodies = ["Pin", "Ring"].map(|name| Product {
         name: name.into(),
-        content: Content::Part(Shape::cylinder(&origin, 1.0, 2.0).unwrap()),
+        content: Content::Part(Shape::cylinder(&origin, 1.0, 2.0).unwrap(), None),
     });
     let along_x = |x: f64| {
         let mut location = IDENTITY;

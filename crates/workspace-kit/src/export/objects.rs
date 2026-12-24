@@ -1,7 +1,7 @@
 //! The objects of a 3MF file, each of which a slicer moves on its own.
 
 use super::{ExportError, Progress};
-use model_io::mesh_export::{Object, Refinement, Triangles};
+use model_io::mesh_export::{Base, Body, Object, Refinement, Triangles};
 use model_io::together::{bounds, overlapping};
 use occara::step::{compose, Content, Location, Product};
 
@@ -30,17 +30,22 @@ fn add(
 ) -> Result<(), ExportError> {
     let within = |inner: &Location| at.map_or(*inner, |outer| compose(outer, inner));
     match &product.content {
-        Content::Part(shape) => {
+        Content::Part(shape, material) => {
             progress.go_on()?;
             let mut mesh = Triangles::of(shape, refinement)?;
             if let Some(at) = at {
                 mesh = mesh.placed(at);
             }
             progress.made_one();
-            objects.push(Object {
+            let body = Body {
                 name: product.name.clone(),
-                bodies: vec![(product.name.clone(), mesh)],
-            });
+                base: material.as_ref().map(|material| Base {
+                    name: material.name.clone(),
+                    color: materials::srgb8(material.color),
+                }),
+                triangles: mesh,
+            };
+            objects.push(body.into());
         }
         Content::Bodies { placed, bodies } => {
             let mut alone = Vec::new();
@@ -50,8 +55,8 @@ fn add(
             let boxes: Vec<_> = alone
                 .iter()
                 .map(|object| {
-                    let meshes = object.bodies.iter();
-                    let corners = meshes.flat_map(|(_, mesh)| &mesh.vertices);
+                    let bodies = object.bodies.iter();
+                    let corners = bodies.flat_map(|body| &body.triangles.vertices);
                     bounds(corners.map(|corner| corner.map(f64::from)))
                 })
                 .collect();
@@ -64,15 +69,15 @@ fn add(
                     .filter_map(|body| alone[body].take())
                     .flat_map(|object| object.bodies)
                     .collect();
-                let names: Vec<_> = bodies.iter().map(|(name, _)| name.as_str()).collect();
+                let names: Vec<_> = bodies.iter().map(|body| body.name.as_str()).collect();
                 let name = match place {
                     _ if whole => product.name.clone(),
                     None => named_after(&names),
                     Some(_) => format!("{}, {}", product.name, named_after(&names)),
                 };
                 if let Some(place) = &place {
-                    for (_, mesh) in &mut bodies {
-                        *mesh = std::mem::take(mesh).placed(place);
+                    for body in &mut bodies {
+                        body.triangles = std::mem::take(&mut body.triangles).placed(place);
                     }
                 }
                 objects.push(Object { name, bodies });

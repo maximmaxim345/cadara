@@ -1,20 +1,25 @@
-//! The Export dialog of an assembly: its instances in place, DXF of a face of one.
+//! The Export dialog of an assembly: its instances in place, DXF of a face of one or of a view.
 //! The Print dialog, which lays their parts on the plate of a printer.
 
-use crate::boundary::Message;
+use crate::boundary::{Message, RowMessage};
 use crate::{AssemblyWorkspace, Cx, ViewCx};
-use model_cache::{Shown, Soon};
+use model_cache::{Shown, Soon, ViewParts};
+use modeling_module::occurrence::Occurrence;
 use modeling_module::topo::name::SubshapeKind;
+use modeling_workspace::viewport::part_picks::PartPicks;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 use workspace::Read;
 use workspace_kit::export::{
-    DialogMessage, ExportError, Exportable, Format, Listed, Outline, OutlineError, Output, Picked,
-    Solids,
+    DialogMessage, Dxf, ExportError, Exportable, Format, Listed, Outline, OutlineError, Output,
+    Picked, Solids,
 };
 
 /// The open Export dialog over the assembly's instances.
 pub type ExportDialog = workspace_kit::export::ExportDialog<Uuid>;
+
+/// Why Export waits while no model with a body is built yet.
+const BUILDING: &str = "The model is building";
 
 #[derive(Debug, Clone)]
 pub enum ExportMessage {
@@ -30,20 +35,32 @@ pub enum ExportMessage {
     Close,
 }
 
+/// The most lines about failing parts the dialog shows, so it stays on a phone's screen.
+const SHOWN_GAPS: usize = 3;
+
 impl AssemblyWorkspace {
+    #[cfg_attr(not(debug_driver), allow(clippy::needless_pass_by_value))]
     pub(crate) fn update_export(&mut self, cx: &mut Cx<'_>, message: ExportMessage) {
         match message {
             ExportMessage::Open | ExportMessage::Print if self.exporting() => {}
             ExportMessage::Print => {
+                if self.export_blocker(&cx.read()).is_some() {
+                    return;
+                }
                 self.menu = None;
                 self.picker = None;
+                self.analysis.close_view_menu();
                 let selected = self.selected_to_export(&cx.read());
                 self.export = Some(ExportDialog::print(selected, cx.export_stamp, cx.path));
                 cx.request(workspace::Request::ShowView);
             }
             ExportMessage::Open => {
+                if self.export_blocker(&cx.read()).is_some() {
+                    return;
+                }
                 self.menu = None;
                 self.picker = None;
+                self.analysis.close_view_menu();
                 self.export = Some(ExportDialog::new(
                     self.selected_to_export(&cx.read()),
                     self.picked_face(&cx.read()),
@@ -71,6 +88,75 @@ impl AssemblyWorkspace {
             }
             ExportMessage::Close => ExportDialog::cancel(&mut self.export),
         }
+    }
+
+    /// Whether the open dialog takes `message`: presses in the Parts panel pick, and nothing opens
+    /// a menu, a tab or an editor behind it.
+    pub(crate) fn export_takes(&mut self, cx: &ViewCx<'_>, message: &Message) -> bool {
+        if self.export.is_none() {
+            return false;
+        }
+        match message {
+            Message::Row(RowMessage::Select(id)) => {
+                self.toggle_exported(cx, *id);
+                true
+            }
+            Message::Row(RowMessage::SelectPattern(id)) => {
+                self.toggle_exported_copies(cx, *id);
+                true
+            }
+            Message::Row(
+                RowMessage::ToggleHidden(_)
+                | RowMessage::ToggleCopies(_)
+                | RowMessage::TogglePattern(_)
+                | RowMessage::HoverJoint(_)
+                | RowMessage::RenameInput(_)
+                | RowMessage::CommitRename,
+            ) => false,
+            Message::Row(_) | Message::OpenMenu(..) => true,
+            _ => false,
+        }
+    }
+
+    fn toggle_exported(&mut self, cx: &ViewCx<'_>, instance: Uuid) {
+        let listed = self.listed(cx);
+        if let Some(dialog) = &mut self.export {
+            dialog.toggle(instance, &listed);
+        }
+    }
+
+    /// Picks every copy of the pattern `id`, or takes them out when all are picked.
+    fn toggle_exported_copies(&mut self, cx: &ViewCx<'_>, id: Uuid) {
+        let listed = self.listed(cx);
+        let mut copies = self.copies_of(cx, id);
+        copies.retain(|copy| listed.iter().any(|part| part.id == *copy));
+        if let Some(dialog) = &mut self.export {
+            let picked = dialog.picked_parts(&listed);
+            let whole = copies.iter().all(|copy| picked.contains(copy));
+            dialog.update(DialogMessage::Pick(copies, !whole));
+        }
+    }
+
+    /// Takes the instances clicked in the view into the open dialog and tells the view which it
+    /// holds.
+    pub(crate) fn sync_export(&mut self, cx: &ViewCx<'_>) {
+        let clicked = cx
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.outbox.take_clicked_parts())
+            .unwrap_or_default();
+        for name in clicked {
+            self.toggle_exported(cx, name.step);
+        }
+        let picks = self.export.as_ref().map(|dialog| {
+            let listed = self.listed(cx);
+            PartPicks {
+                bodies: Vec::new(),
+                instances: dialog.picked_parts(&listed),
+                open: dialog.picks_parts(&listed) && !dialog.running(),
+            }
+        });
+        PartPicks::show(cx.viewport, picks);
     }
 
     /// The instances selected as whole parts or by a face or edge, none while Measure takes the
@@ -130,10 +216,17 @@ impl AssemblyWorkspace {
     ) -> Result<Outline, ExportError> {
         let picked = dialog.picked()?;
         let built = workspace_kit::export::landed(built)?;
-        let file = match picked {
-            Picked::Face(face) => Self::instance_name(cx, face.name.step),
-            Picked::Sketch(_) => Self::exported_document(cx),
+        let placed = match picked {
+            Picked::Face(face) => {
+                let placed = |o: &&Occurrence| o.id == face.name.step;
+                built.model().occurrences.iter().find(placed)
+            }
+            Picked::Sketch(_) => None,
         };
+        let file = placed.map_or_else(
+            || Self::exported_document(cx),
+            |o| workspace_kit::documents::occurrence_name(cx.view, &Self::instances(cx), o),
+        );
         Ok(Outline {
             file,
             sketch: None,
@@ -146,7 +239,11 @@ impl AssemblyWorkspace {
     /// download them in the browser.
     fn save_export(&mut self, cx: &Cx<'_>, to: Option<std::path::PathBuf>, alone: bool) {
         if let Some(mut dialog) = self.export.take_if(|dialog| !dialog.running()) {
-            dialog.save(self.export_output(&cx.read(), &dialog), to, alone);
+            dialog.save(
+                self.export_output(&cx.read(), &dialog, to.is_some()),
+                to,
+                alone,
+            );
             self.export = Some(dialog);
         }
     }
@@ -179,14 +276,39 @@ impl AssemblyWorkspace {
         self.export.as_ref().is_some_and(ExportDialog::running)
     }
 
+    /// The checked instances of `listed` a view shows.
+    fn view_parts(dialog: &ExportDialog, listed: &[Listed<Uuid>]) -> ViewParts {
+        let checked = listed.iter().zip(dialog.checks(listed));
+        ViewParts::Instances(
+            checked
+                .filter_map(|(part, checked)| checked.then_some(part.id))
+                .collect(),
+        )
+    }
+
     /// The checked instances where the assembly places them, named as the Parts panel names them.
-    fn export_output(&self, cx: &ViewCx<'_>, dialog: &ExportDialog) -> Result<Output, ExportError> {
+    /// To `wait` is for a view whose lines are still worked out.
+    fn export_output(
+        &self,
+        cx: &ViewCx<'_>,
+        dialog: &ExportDialog,
+        wait: bool,
+    ) -> Result<Output, ExportError> {
         if dialog.prints() {
             return dialog.plate(&Self::exported_document(cx), cx.view, &self.listed(cx));
         }
         if dialog.choices.format == Format::Dxf {
+            let listed = self.listed(cx);
+            if dialog.writes_view(&listed) {
+                return dialog.view_output(
+                    (&self.cache, cx.view, self.data),
+                    Self::view_parts(dialog, &listed),
+                    (&Self::exported_document(cx), &listed),
+                    wait,
+                );
+            }
             let built = self.cache.shown_soon(cx.view, self.data);
-            return self.outline(cx, dialog, built).map(Output::Outline);
+            return self.outline(cx, dialog, built)?.try_into();
         }
         let (listed, placed): (Vec<_>, Vec<_>) =
             workspace_kit::export::assembly_instances(&self.cache, cx.view, self.data)?
@@ -232,10 +354,13 @@ impl AssemblyWorkspace {
                 .model
                 .occurrences
                 .iter()
-                .filter(|o| has_body(&o.source) && instances.iter().any(|i| i.id == o.id))
+                .filter(|o| {
+                    let placed = o.copy.map_or(o.id, |copy| copy.instance);
+                    has_body(&o.source) && instances.iter().any(|i| i.id == placed)
+                })
                 .map(|o| Listed {
                     id: o.id,
-                    name: workspace_kit::documents::instance_name(cx.view, &instances, o.id),
+                    name: workspace_kit::documents::occurrence_name(cx.view, &instances, o),
                     hidden: hidden.contains(&o.id),
                 })
                 .collect()
@@ -244,10 +369,7 @@ impl AssemblyWorkspace {
 
     /// Whether no placed part has a body to export, hidden ones counted.
     pub(crate) fn nothing_to_export(&self, cx: &ViewCx<'_>) -> bool {
-        Self::assembly(cx).instances().is_empty()
-            || self
-                .built(cx)
-                .is_some_and(|built| !built.model.occurrences.iter().any(|o| has_body(&o.source)))
+        !matches!(self.export_blocker(cx), None | Some(BUILDING))
     }
 
     /// Why the assembly has nothing to export.
@@ -255,8 +377,49 @@ impl AssemblyWorkspace {
         if Self::assembly(cx).instances().is_empty() {
             return Some("Insert a part first");
         }
-        self.nothing_to_export(cx)
-            .then_some("Model a placed part first")
+        let built = self.built(cx)?;
+        if built.model.occurrences.iter().any(|o| has_body(&o.source)) {
+            return None;
+        }
+        // The model without a body may stand in for the one that builds.
+        Some(if self.cache.building(cx.data) {
+            BUILDING
+        } else if built.failures.iter().any(|f| f.missing) {
+            "The placed parts don't build, open one to fix it"
+        } else {
+            "Model a placed part first"
+        })
+    }
+
+    /// What the exported file will lack of the picked parts and the shown ones it can't list
+    /// because they fail, one line each.
+    pub(crate) fn export_gaps(&self, cx: &ViewCx<'_>) -> Vec<String> {
+        let Some(dialog) = &self.export else {
+            return Vec::new();
+        };
+        let hidden = &Self::session(cx).hidden;
+        let listed = self.listed(cx);
+        let checks = dialog.checks(&listed);
+        let checked = |id: Uuid| {
+            let place = listed.iter().position(|part| part.id == id);
+            place.map_or_else(|| !hidden.contains(&id), |place| checks[place])
+        };
+        let mut lines: Vec<String> = Vec::new();
+        for instance in Self::assembly(cx).instances() {
+            if !checked(instance.id) {
+                continue;
+            }
+            let failing = self.failure_gaps(cx, instance);
+            for line in failing {
+                if !lines.contains(&line) {
+                    lines.push(line);
+                }
+            }
+        }
+        let more = lines.len().saturating_sub(SHOWN_GAPS);
+        lines.truncate(SHOWN_GAPS);
+        lines.extend((more > 0).then(|| format!("And {more} more, see their rows in Parts.")));
+        lines
     }
 
     pub(crate) fn export_dialog<'a>(
@@ -264,26 +427,36 @@ impl AssemblyWorkspace {
         cx: &ViewCx<'a>,
     ) -> Option<workspace::Dialog<'a, Message>> {
         let dialog = self.export.as_ref()?;
+        let listed = self.listed(cx);
         let dxf = dialog.choices.format == Format::Dxf;
         let exportable = Exportable {
             document: &Self::exported_document(cx),
-            parts: &self.listed(cx),
+            parts: &listed,
+            rolled_back: false,
             // Drawing never waits for a build, it draws again once that lands.
-            outline: dxf.then(|| {
-                let built = self.cache.shown_now(cx.view, self.data);
-                self.outline(cx, dialog, built)
+            lacking: &self.export_gaps(cx),
+            note: None,
+            dxf: dxf.then(|| {
+                if dialog.writes_view(&listed) {
+                    let parts = Self::view_parts(dialog, &listed);
+                    let drawing = dialog.view_drawing((&self.cache, cx.view, self.data), parts);
+                    Dxf::View(drawing)
+                } else {
+                    let built = self.cache.shown_now(cx.view, self.data);
+                    Dxf::Outline(self.outline(cx, dialog, built))
+                }
             }),
         };
-        Some(dialog.view(
-            &exportable,
-            &cx.layout,
-            cx.viewport.bounds().size(),
-            |message| Message::Export(ExportMessage::Dialog(message)),
-            (
-                Message::Export(ExportMessage::Save),
-                Message::Export(ExportMessage::Close),
-            ),
-        ))
+        let send = |message| Message::Export(ExportMessage::Dialog(message));
+        let ends = (
+            Message::Export(ExportMessage::Save),
+            Message::Export(ExportMessage::Close),
+        );
+        let content = dialog
+            .print_view(&exportable, cx.layout.dialog, send, ends.clone())
+            .unwrap_or_else(|| dialog.view(&exportable, send, ends));
+        let resized = |size| Message::DialogResized(size, None);
+        Some(workspace::Dialog::measured(content, &"export", resized).picking())
     }
 }
 

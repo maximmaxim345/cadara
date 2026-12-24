@@ -1,0 +1,399 @@
+//! The lines of a view of a built model, worked out where the cache builds: on a thread of its own,
+//! in the replica that built the model, or where asked.
+
+use crate::remote::{Remote, ServeError};
+use crate::{shown_build, Build, Halt, ModelCache, PartStep, Replica, Shown, Soon};
+use assembly_module::build::BuiltAssembly;
+use modeling_module::body::BodyId;
+use modeling_module::occurrence::location;
+use modeling_module::persistent_data::BuiltModel;
+use occara::shape::Shape;
+use occara::step::{Location, IDENTITY};
+use project::{DataId, ModuleRegistry, ProjectView};
+use serde::{Deserialize, Serialize};
+use std::future::Future;
+use std::panic::AssertUnwindSafe;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+use uuid::Uuid;
+use view_lines::{Direction, Options, Placed, Solid, ViewLine, Work};
+use web_time::Instant;
+
+/// How long the lines are worked out between two looks at whether anyone still wants them.
+const SLICE: Duration = Duration::from_millis(8);
+
+/// Edges between tangent faces are left out, as drawings do. Hidden lines are cheap to have, so
+/// that showing them asks for nothing again.
+const SHOWN: Options = Options {
+    smooth: false,
+    hidden: true,
+};
+
+// Else reading the triangles would write into a shape other threads read.
+const _: () = assert!(view_lines::DEFLECTION >= modeling_module::VIEW_DEFLECTION);
+
+/// Tells the lines worked out on threads apart.
+static NEXT: AtomicU64 = AtomicU64::new(0);
+
+/// The parts of a model a view shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ViewParts {
+    /// Everything in a part or an assembly built to its end, whatever its session hides or drags.
+    All,
+    /// Bodies of a part built up to its rollback marker, without an open step.
+    Bodies(Vec<BodyId>),
+    /// Instances of an assembly where its session places them, also while an exploded view shows
+    /// them apart.
+    Instances(Vec<Uuid>),
+}
+
+impl ViewParts {
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        match self {
+            Self::All => false,
+            Self::Bodies(ids) => ids.is_empty(),
+            Self::Instances(ids) => ids.is_empty(),
+        }
+    }
+
+    fn build(&self, cache: &ModelCache, view: &Arc<ProjectView>, data: DataId) -> Option<Build> {
+        match self {
+            Self::All => Some(Build::Built),
+            Self::Bodies(_) => Some(crate::rolled_back_build(view, data)),
+            Self::Instances(_) => shown_build(&cache.kinds, view, data),
+        }
+    }
+
+    /// Their shapes in the model of `shown` and where each of them stands.
+    fn placed(&self, shown: &Shown) -> Vec<(Shape, Vec<Location>)> {
+        let model = shown.model();
+        match self {
+            Self::All if model.occurrences.is_empty() => bodies(model, |_| true),
+            Self::All => instances(shown, |_| true),
+            Self::Bodies(ids) => bodies(model, |id| ids.contains(id)),
+            Self::Instances(ids) => instances(shown, |id| ids.contains(id)),
+        }
+    }
+}
+
+fn bodies(model: &BuiltModel, wanted: impl Fn(&BodyId) -> bool) -> Vec<(Shape, Vec<Location>)> {
+    (model.bodies.iter())
+        .filter(|body| wanted(&body.id))
+        .map(|body| (body.shape.clone(), vec![IDENTITY]))
+        .collect()
+}
+
+fn instances(shown: &Shown, wanted: impl Fn(&Uuid) -> bool) -> Vec<(Shape, Vec<Location>)> {
+    let assembly = shown.output::<BuiltAssembly>();
+    let mut sources: Vec<(&Arc<BuiltModel>, Vec<Location>)> = Vec::new();
+    for occurrence in shown.model().occurrences.iter().filter(|o| wanted(&o.id)) {
+        let standing = assembly
+            .as_ref()
+            .and_then(|built| built.placement(occurrence.id));
+        let location = location(&standing.unwrap_or(occurrence.placement));
+        let source = &occurrence.source;
+        match sources.iter_mut().find(|(s, _)| Arc::ptr_eq(s, source)) {
+            Some((_, places)) => places.push(location),
+            None => sources.push((source, vec![location])),
+        }
+    }
+    (sources.into_iter())
+        .map(|(source, places)| (source.shape.clone(), places))
+        .collect()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, Serialize, Deserialize)]
+pub enum LinesError {
+    #[error("The model failed to build.")]
+    Model,
+    #[error("The kernel could not read the triangles of the model.")]
+    Kernel,
+    #[error("The lines of the view came out damaged.")]
+    Damaged,
+    #[error("Working out the lines of the view was cut off. Choose the view again.")]
+    CutOff,
+}
+
+pub type Lines = Result<Arc<Vec<ViewLine>>, LinesError>;
+
+/// The lines asked for, which stop being worked out once this is dropped.
+#[derive(Debug)]
+pub struct AskedLines {
+    answer: Arc<Answer>,
+    /// The replica working them out, with the request it has.
+    remote: Option<(Arc<dyn Remote>, u64)>,
+}
+
+#[derive(Debug, Default)]
+pub struct Answer {
+    lines: Mutex<Option<Lines>>,
+    landed: Condvar,
+    unwanted: AtomicBool,
+}
+
+impl Answer {
+    fn lines(&self) -> MutexGuard<'_, Option<Lines>> {
+        self.lines.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn land(&self, lines: Lines) {
+        *self.lines() = Some(lines);
+        self.landed.notify_all();
+    }
+}
+
+impl AskedLines {
+    fn new() -> Self {
+        Self {
+            answer: Arc::default(),
+            remote: None,
+        }
+    }
+
+    /// The lines, `None` while they are worked out.
+    #[must_use]
+    pub fn get(&self) -> Option<Lines> {
+        self.answer.lines().clone()
+    }
+
+    /// The lines once a thread worked them out, `None` when that takes longer than `most`.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[must_use]
+    pub fn wait(&self, most: Duration) -> Option<Lines> {
+        let lines = self.answer.lines();
+        self.answer
+            .landed
+            .wait_timeout_while(lines, most, |lines| lines.is_none())
+            .unwrap_or_else(PoisonError::into_inner)
+            .0
+            .clone()
+    }
+}
+
+impl Drop for AskedLines {
+    fn drop(&mut self) {
+        self.answer.unwanted.store(true, Ordering::Relaxed);
+        if let Some((remote, request)) = self.remote.take() {
+            if self.answer.lines().is_none() {
+                remote.forget(request);
+            }
+        }
+    }
+}
+
+/// What a replica is asked for besides the changes of the view.
+#[derive(Debug, Serialize, Deserialize)]
+struct Question {
+    data: DataId,
+    build: Build,
+    parts: ViewParts,
+    from: Direction,
+    /// The steps the build leaves out, which a new replica has not heard of.
+    halts: Vec<(PartStep, Halt)>,
+}
+
+impl ModelCache {
+    /// Works out the visible and hidden lines of `parts` of `data` seen from `from` as `view`
+    /// builds it, without the edges between tangent faces.
+    /// `None` when `data` is of no kind of the cache.
+    ///
+    /// # Panics
+    /// Panics when a thread panicked while it held a lock of the cache.
+    pub fn view_lines(
+        self: &Arc<Self>,
+        view: &Arc<ProjectView>,
+        data: DataId,
+        parts: ViewParts,
+        from: Direction,
+    ) -> Option<Soon<AskedLines>> {
+        let build = parts.build(self, view, data)?;
+        let shown = match self.soon(view, (data, build), Duration::ZERO) {
+            Soon::Built(Ok(shown)) => shown,
+            Soon::Built(Err(error)) => return Some(Soon::Built(Err(error))),
+            Soon::Building => return Some(Soon::Building),
+            Soon::Failed => return Some(Soon::Failed),
+        };
+        let mut asked = AskedLines::new();
+        if let Some(link) = self.remote.as_ref().filter(|link| !link.abandoned()) {
+            let question = Question {
+                data,
+                build,
+                parts,
+                from,
+                halts: self.listed_halts(),
+            };
+            let question = serde_json::to_vec(&question).expect("ids serialize to JSON");
+            let request = link.next_request();
+            // Noted before it is sent, so no answer comes too early.
+            self.note_lines(request, &asked);
+            let message = link.message(view, &question);
+            link.remote().draw(request, message);
+            asked.remote = Some((Arc::clone(link.remote()), request));
+            return Some(Soon::Built(Ok(asked)));
+        }
+        let answer = Arc::clone(&asked.answer);
+        let task = LinesTask {
+            parts: Some(parts.placed(&shown)),
+            from,
+        };
+        match self.background.clone() {
+            Some(background) => {
+                self.note_lines(NEXT.fetch_add(1, Ordering::Relaxed), &asked);
+                let landing = Arc::clone(&background);
+                background.spawn(Box::new(move || {
+                    let work = AssertUnwindSafe(|| {
+                        now(task.run(async || !answer.unwanted.load(Ordering::Relaxed)))
+                    });
+                    let lines =
+                        std::panic::catch_unwind(work).unwrap_or(Some(Err(LinesError::CutOff)));
+                    if let Some(lines) = lines {
+                        answer.land(lines);
+                        landing.landed();
+                    }
+                }));
+            }
+            None => {
+                if let Some(lines) = now(task.run(async || true)) {
+                    answer.land(lines);
+                }
+            }
+        }
+        Some(Soon::Built(Ok(asked)))
+    }
+
+    /// Takes the replica's answer to the lines asked for as `request`, an empty one once it
+    /// stopped working on forgotten ones.
+    pub fn land_lines(&self, request: u64, reply: &[u8]) {
+        let Some(answer) = self
+            .asked_lines()
+            .remove(&request)
+            .and_then(|answer| answer.upgrade())
+        else {
+            return;
+        };
+        let read = serde_json::from_slice::<Result<Vec<ViewLine>, LinesError>>(reply);
+        answer.land(read.unwrap_or(Err(LinesError::Damaged)).map(Arc::new));
+    }
+
+    /// Whether lines someone still wants are being worked out.
+    #[must_use]
+    pub fn drawing_lines(&self) -> bool {
+        (self.asked_lines().values())
+            .any(|answer| answer.upgrade().is_some_and(|a| a.lines().is_none()))
+    }
+
+    /// Notes that `asked` waits for the answer to `request`.
+    fn note_lines(&self, request: u64, asked: &AskedLines) {
+        let mut noted = self.asked_lines();
+        // A replica may still die on lines no one wants, until it answers for them.
+        if self.remote.is_none() {
+            noted.retain(|_, answer| answer.strong_count() > 0);
+        }
+        noted.insert(request, Arc::downgrade(&asked.answer));
+    }
+
+    /// Cuts off the lines asked of a replica that is gone, `false` when it worked on none.
+    pub(crate) fn cut_off_lines(&self) -> bool {
+        let asked: Vec<_> = self.asked_lines().drain().collect();
+        for answer in asked.iter().filter_map(|(_, answer)| answer.upgrade()) {
+            answer.land(Err(LinesError::CutOff));
+        }
+        !asked.is_empty()
+    }
+}
+
+/// The lines of a view to be worked out.
+#[derive(Debug)]
+pub struct LinesTask {
+    /// The shapes with where each of them stands, `None` when the model did not build.
+    parts: Option<Vec<(Shape, Vec<Location>)>>,
+    from: Direction,
+}
+
+impl LinesTask {
+    /// Works the lines out, asking `go_on` after every few milliseconds whether to. `None` when it
+    /// said no. Only reading the triangles of one solid can't stop halfway.
+    ///
+    /// # Panics
+    /// Panics when an instance is stretched or mirrored, which no placement does.
+    pub async fn run(self, mut go_on: impl AsyncFnMut() -> bool) -> Option<Lines> {
+        let Some(parts) = self.parts else {
+            return Some(Err(LinesError::Model));
+        };
+        let mut solids = Vec::new();
+        for (shape, places) in &parts {
+            let within = shape.solids();
+            let bodies = if within.is_empty() {
+                std::slice::from_ref(shape)
+            } else {
+                &within
+            };
+            for body in bodies {
+                if !go_on().await {
+                    return None;
+                }
+                match Solid::read(body) {
+                    Ok(solid) => solids.push((solid, places)),
+                    Err(_) => return Some(Err(LinesError::Kernel)),
+                }
+            }
+        }
+        let placed = solids.iter().flat_map(|(solid, places)| {
+            places.iter().map(move |&at| {
+                Placed::new(solid, at).expect("an instance is only turned and moved")
+            })
+        });
+        let mut work = Work::new(placed, self.from.frame(), SHOWN);
+        loop {
+            if !go_on().await {
+                return None;
+            }
+            let start = Instant::now();
+            if let Some(lines) = work.advance(|| start.elapsed() > SLICE) {
+                return Some(Ok(Arc::new(lines)));
+            }
+        }
+    }
+
+    /// The answer of a replica for [`ModelCache::land_lines`], `None` for lines it stopped
+    /// working on.
+    ///
+    /// # Panics
+    /// Panics when a line does not serialize to JSON, which every line does.
+    #[must_use]
+    pub fn reply(lines: Option<&Lines>) -> Vec<u8> {
+        let Some(lines) = lines else {
+            return Vec::new();
+        };
+        let lines = lines.as_ref().map(|lines| lines.as_slice());
+        serde_json::to_vec(&lines).expect("lines serialize to JSON")
+    }
+}
+
+/// The result of `work`, which never waits.
+fn now<T>(work: impl Future<Output = T>) -> T {
+    let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+    match std::pin::pin!(work).poll(&mut context) {
+        std::task::Poll::Ready(done) => done,
+        std::task::Poll::Pending => unreachable!("nothing in it waits"),
+    }
+}
+
+impl Replica {
+    /// Applies the changes of `request` and gets ready for the lines it asks for.
+    ///
+    /// # Errors
+    /// Returns [`ServeError`] when the request is not one [`ModelCache::view_lines`] sends.
+    pub fn lines(&mut self, request: &[u8], reg: &ModuleRegistry) -> Result<LinesTask, ServeError> {
+        let (view, question) = self.read(request, reg)?;
+        let question: Question = serde_json::from_slice(question)?;
+        self.leave_out(question.halts);
+        let shown = self.build(&view, (question.data, question.build));
+        Ok(LinesTask {
+            parts: shown.map(|shown| question.parts.placed(&shown)),
+            from: question.from,
+        })
+    }
+}
