@@ -109,8 +109,10 @@ pub enum DraftMessage {
     CancelOffsetBox,
     /// Esc in the dialog field of a number.
     CancelTyping(Number),
-    /// Tab outside widgets that take it.
-    TabKey,
+    /// Tab outside widgets that take it, moving the ring that way.
+    TabKey(icara::focus::Direction),
+    /// Tab moved the ring to this number field, or to a control before it.
+    RingAt(Option<iced::widget::Id>),
     /// A digit, `.` or `-` typed outside text fields.
     TypeKey(String),
     ToggleGrounded,
@@ -407,13 +409,7 @@ impl AssemblyWorkspace {
                 cx.shared.sections_collapsed = !cx.shared.sections_collapsed;
             }
             Message::DismissJointIntro => Self::dismiss_joint_intro(cx),
-            Message::Confirm => {
-                if let Some(source) = self.picker.as_ref().and_then(|p| p.selected) {
-                    self.insert(cx, source);
-                } else if Self::draft(&cx.read()).is_some() {
-                    self.accept_draft(cx);
-                }
-            }
+            Message::Confirm => self.confirm(cx),
             Message::Escape => _ = self.escape_key(cx),
             Message::Select => {
                 self.picker = None;
@@ -437,6 +433,15 @@ impl AssemblyWorkspace {
             cx.request(workspace::Request::FileError(format!(
                 "Saving the dismissed hint failed. {e}"
             )));
+        }
+    }
+
+    /// Enter: inserts the document selected in the picker, else accepts the open dialog.
+    fn confirm(&mut self, cx: &mut Cx<'_>) {
+        if let Some(source) = self.picker.as_ref().and_then(|p| p.selected) {
+            self.insert(cx, source);
+        } else if Self::draft(&cx.read()).is_some() {
+            self.accept_draft(cx);
         }
     }
 
@@ -488,15 +493,17 @@ impl AssemblyWorkspace {
             }
             DraftMessage::CancelOffsetBox => self.cancel_offset_box(cx),
             DraftMessage::CancelTyping(number) => self.cancel_typing(cx, number),
-            DraftMessage::TabKey => {
-                if let Some(task) = self.tab_in_parameter() {
+            DraftMessage::TabKey(direction) => {
+                let forward = direction == icara::focus::Direction::Forward;
+                if let Some(task) = self.tab_in_parameter().filter(|_| forward) {
                     return task;
                 }
-                if !self.complete_typing(cx) {
+                if !(forward && self.complete_typing(cx)) {
                     self.apply_typed_numbers(cx);
-                    return self.next_number(&cx.read());
+                    return self.step_ring(&cx.read(), direction);
                 }
             }
+            DraftMessage::RingAt(field) => self.ring_at(&cx.read(), field.as_ref()),
             DraftMessage::TypeKey(text) => return self.type_key(cx, text),
             DraftMessage::ToggleGrounded => {
                 if let Some(instance) = Self::draft_instance(&cx.read()).cloned() {
@@ -1456,18 +1463,16 @@ impl Workspace for AssemblyWorkspace {
                 workspace_kit::views::ViewsMessage::RenameSelected,
             )),
             Key::Named(Named::Tab)
-                if !modifiers.shift()
-                    && !modifiers.control()
+                if self.params.confirm_delete.is_none()
                     && (Self::draft(cx).is_some() || self.params.edit.is_some()) =>
             {
-                Some(Message::Draft(DraftMessage::TabKey))
+                workspace_kit::modifiers::tab_direction(modifiers)
+                    .map(|direction| Message::Draft(DraftMessage::TabKey(direction)))
             }
             Key::Character(c)
                 if !primary
                     && !modifiers.alt()
                     && workspace_kit::ui::numbers::starts_number(c)
-                    && self.menu.is_none()
-                    && self.export.is_none()
                     && (self.typing_target(cx).is_some() || self.override_target(cx).is_some()) =>
             {
                 Some(Message::Draft(DraftMessage::TypeKey(c.to_string())))

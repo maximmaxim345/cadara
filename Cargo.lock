@@ -1757,6 +1757,7 @@ version = "0.1.0"
 dependencies = [
  "i_overlay",
  "iced",
+ "iced_runtime",
  "kurbo 0.13.2",
 ]
 

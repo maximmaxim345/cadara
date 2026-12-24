@@ -9,6 +9,7 @@
 //! floating panels with rounded corners and thin dark outlines, serif
 //! panel headings, and grouped pill-shaped tool buttons.
 
+mod action_row;
 pub mod button;
 pub mod card;
 pub mod card_row;
@@ -25,6 +26,7 @@ pub mod field;
 pub mod finger_tap;
 mod first_input;
 pub mod floating;
+pub mod focus;
 pub mod fonts;
 pub mod gallery;
 pub mod grab;
@@ -91,7 +93,7 @@ pub use ellipsized::{
 pub use explorer::{
     empty_state, empty_state_with, file_row, gutter_chevron, thumbnail, FileRow, Landing, RowLead,
 };
-pub use field::{checkbox, checkbox_maybe, prompt_line, value_field};
+pub use field::{bare_checkbox, checkbox, checkbox_maybe, prompt_line, value_field};
 pub use finger_tap::finger_tap;
 pub use first_input::short_end;
 pub use floating::{
@@ -112,8 +114,8 @@ pub use menu::{bounded_context_menu, context_menu, menu_item, menu_separator, Me
 pub use one_line::one_line;
 pub use overflow::{anchored, overflow};
 pub use panel::{
-    alert_caption, caption, collapsible_panel, dialog_footer, error_banner, folded_panel,
-    footed_panel, hairline, heading, lone_footer, notice_banner, panel,
+    action_footer, alert_caption, caption, collapsible_panel, dialog_footer, error_banner,
+    folded_panel, footed_panel, hairline, heading, lone_footer, notice_banner, panel,
 };
 pub use paragraph_field::{paragraph_field, Paragraph, ParagraphEdit};
 pub use scroll_lock::scroll_lock;

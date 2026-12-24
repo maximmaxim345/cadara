@@ -91,6 +91,16 @@ pub fn status_block<'a, Message: Clone + 'a>(
                 StatusLevel::Warning => (crate::warning_badge(), WARNING_INK),
                 StatusLevel::Info => (crate::info_badge(), DIMMED_INK),
             };
+            let name = |label: &str| format!("{label}: {}", line.message);
+            let actions: Vec<Element<'a, Message>> = line
+                .actions
+                .into_iter()
+                .map(|(label, message)| {
+                    crate::pill_button(label, Some(message))
+                        .name(name(label))
+                        .into()
+                })
+                .collect();
             let head = row![
                 badge,
                 text(line.message)
@@ -98,11 +108,7 @@ pub fn status_block<'a, Message: Clone + 'a>(
                     .color(ink)
                     .width(Length::Fill),
             ]
-            .extend(
-                line.actions
-                    .into_iter()
-                    .map(|(label, message)| crate::pill_button(label, Some(message)).into()),
-            )
+            .extend(actions)
             .spacing(6)
             .align_y(iced::Alignment::Center);
             let line_view: Element<'a, Message> = column![head].push(line.below).spacing(4).into();

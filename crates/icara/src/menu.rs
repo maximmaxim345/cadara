@@ -387,6 +387,11 @@ pub fn bounded_context_menu<'a, Message: Clone + 'a>(
     if open_submenu.is_none() {
         menu = menu.on_exit(on_hover(None));
     }
+    let menu = crate::focus::area(
+        menu,
+        crate::focus::Area::Menu,
+        crate::dialog::key_of(&"menu"),
+    );
     layers = layers.push(iced::widget::pin(menu).x(position.x).y(position.y));
     if let Some(index) = open_submenu {
         let above: f32 = items[..index.min(items.len())]

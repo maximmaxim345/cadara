@@ -1,0 +1,404 @@
+//! A control that can have the ring.
+
+use super::{shown, types_number, Role};
+use crate::theme::{FOCUS, INVERSE_INK, RADIUS_SM};
+use iced::advanced::layout::{self, Layout};
+use iced::advanced::widget::operation::{Focusable, TextInput};
+use iced::advanced::widget::{tree, Id, Operation, Tree};
+use iced::advanced::{mouse, overlay, renderer, Clipboard, Renderer as _, Shell, Widget};
+use iced::border::Radius;
+use iced::keyboard::{self, key::Named, Key};
+use iced::{Border, Color, Element, Event, Length, Rectangle, Size, Theme, Vector};
+use std::borrow::Cow;
+
+/// Width of the ring.
+const RING: f32 = 2.0;
+/// Width of the light line inside the ring, which sets it off from a dark or blue button.
+const HALO: f32 = 1.0;
+
+/// Wraps `content` as the control `name`, greyed until it gets a message.
+///
+/// The ring stays with `name`, so it must tell the control from the others around it and stay
+/// the same while the control does the same thing. Without a name the keyboard can't reach it.
+pub fn stop<'a, Message>(
+    content: impl Into<Element<'a, Message>>,
+    name: impl Into<Cow<'a, str>>,
+    role: Role,
+) -> Stop<'a, Message> {
+    Stop {
+        content: content.into(),
+        name: name.into(),
+        role,
+        active: false,
+        enabled: false,
+        greyed_too: false,
+        takes_enter: false,
+        press: None,
+        radius: Box::new(|_| RADIUS_SM.into()),
+        outset: 0.0,
+    }
+}
+
+/// A control the keyboard reaches, built with [`stop`].
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about one control"
+)]
+pub struct Stop<'a, Message> {
+    content: Element<'a, Message>,
+    name: Cow<'a, str>,
+    role: Role,
+    active: bool,
+    enabled: bool,
+    greyed_too: bool,
+    takes_enter: bool,
+    press: Option<Box<dyn Fn() -> Message + 'a>>,
+    radius: Box<dyn Fn(&Theme) -> Radius + 'a>,
+    outset: f32,
+}
+
+impl<'a, Message> Stop<'a, Message> {
+    /// Sends what `press` makes when pressed, greyed when `None`.
+    #[must_use]
+    pub fn on_press_maybe(mut self, press: Option<impl Fn() -> Message + 'a>) -> Self {
+        self.enabled = press.is_some();
+        self.press = press.map(|press| Box::new(press) as Box<_>);
+        self
+    }
+
+    /// Whether the keyboard reaches a control that sends nothing itself, like a text field.
+    #[must_use]
+    pub const fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    /// Keeps the control in reach while greyed, for one whose place in the order matters more.
+    #[must_use]
+    pub const fn greyed_too(mut self, greyed_too: bool) -> Self {
+        self.greyed_too = greyed_too;
+        self
+    }
+
+    /// Lets Enter press the control also in a dialog Enter accepts.
+    #[must_use]
+    pub const fn takes_enter(mut self, takes_enter: bool) -> Self {
+        self.takes_enter = takes_enter;
+        self
+    }
+
+    /// The chosen one of a row of choices, where Tab enters the row.
+    #[must_use]
+    pub const fn active(mut self, active: bool) -> Self {
+        self.active = active;
+        self
+    }
+
+    /// Rounds the ring like the corners of the control.
+    #[must_use]
+    pub fn radius(mut self, radius: impl Fn(&Theme) -> Radius + 'a) -> Self {
+        self.radius = Box::new(radius);
+        self
+    }
+
+    /// Draws the ring `outset` px outside the content, for a control without an edge of its own.
+    #[must_use]
+    pub const fn outset(mut self, outset: f32) -> Self {
+        self.outset = outset;
+        self
+    }
+}
+
+impl<'a, Message: 'a> From<Stop<'a, Message>> for Element<'a, Message> {
+    fn from(stop: Stop<'a, Message>) -> Self {
+        Self::new(stop)
+    }
+}
+
+/// The control a stop is, and whether it has the ring.
+#[derive(Debug, Clone)]
+pub struct Mark {
+    pub name: String,
+    pub role: Role,
+    pub active: bool,
+    pub enabled: bool,
+    pub ring: bool,
+}
+
+/// What an operation gets after the content of a stop.
+pub struct EndOfStop;
+
+impl Focusable for Mark {
+    fn is_focused(&self) -> bool {
+        self.ring
+    }
+
+    fn focus(&mut self) {
+        self.ring = self.enabled;
+    }
+
+    fn unfocus(&mut self) {
+        self.ring = false;
+    }
+}
+
+/// Puts the caret into a field, then with `select` selects its text, which taking the focus undoes.
+struct OpenField {
+    select: bool,
+}
+
+impl Operation for OpenField {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+
+    fn text_input(&mut self, _id: Option<&Id>, _bounds: Rectangle, state: &mut dyn TextInput) {
+        if self.select {
+            state.select_all();
+        }
+    }
+
+    fn focusable(&mut self, _id: Option<&Id>, _bounds: Rectangle, state: &mut dyn Focusable) {
+        if !self.select {
+            state.focus();
+        }
+    }
+}
+
+impl<Message> Stop<'_, Message> {
+    /// Whether the ring can be on the control.
+    const fn reached(&self) -> bool {
+        self.enabled || self.greyed_too
+    }
+
+    /// Whether Enter is left to the page, which accepts the dialog with it.
+    fn leaves_enter(&self) -> bool {
+        (!self.takes_enter || self.press.is_none())
+            && shown().is_some_and(|ring| ring.enter_accepts)
+    }
+
+    /// Gives the number field in the stop the caret, its text selected.
+    fn open_field(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &iced::Renderer) {
+        for select in [false, true] {
+            self.content
+                .as_widget_mut()
+                .operate(tree, layout, renderer, &mut OpenField { select });
+        }
+    }
+}
+
+impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Stop<'_, Message> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<Mark>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(Mark {
+            name: self.name.to_string(),
+            role: self.role,
+            active: self.active,
+            enabled: self.reached(),
+            ring: false,
+        })
+    }
+
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.content)]
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        let mark = tree.state.downcast_mut::<Mark>();
+        if mark.name != self.name || mark.role != self.role {
+            mark.name = self.name.to_string();
+            mark.role = self.role;
+            mark.ring = false;
+        }
+        mark.active = self.active;
+        mark.enabled = self.reached();
+        mark.ring &= mark.enabled;
+        tree.diff_children(std::slice::from_ref(&self.content));
+    }
+
+    fn size(&self) -> Size<Length> {
+        self.content.as_widget().size()
+    }
+
+    fn size_hint(&self) -> Size<Length> {
+        self.content.as_widget().size_hint()
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &iced::Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        self.content
+            .as_widget_mut()
+            .layout(&mut tree.children[0], renderer, limits)
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        self.content.as_widget().draw(
+            &tree.children[0],
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            viewport,
+        );
+        if tree.state.downcast_ref::<Mark>().ring {
+            let radius = (self.radius)(theme);
+            let mut line = |inset: f32, width: f32, color: Color| {
+                let within = |corner: f32| {
+                    if corner > 0.0 {
+                        (corner - inset).max(0.0)
+                    } else {
+                        0.0
+                    }
+                };
+                renderer.fill_quad(
+                    renderer::Quad {
+                        bounds: layout.bounds().expand(self.outset).shrink(inset),
+                        border: Border {
+                            color,
+                            width,
+                            radius: Radius {
+                                top_left: within(radius.top_left),
+                                top_right: within(radius.top_right),
+                                bottom_right: within(radius.bottom_right),
+                                bottom_left: within(radius.bottom_left),
+                            },
+                        },
+                        ..renderer::Quad::default()
+                    },
+                    Color::TRANSPARENT,
+                );
+            };
+            line(RING, HALO, INVERSE_INK);
+            line(0.0, RING, FOCUS);
+        }
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &iced::Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        let bounds = layout.bounds();
+        let mark = tree.state.downcast_mut::<Mark>();
+        operation.focusable(None, bounds, mark);
+        operation.custom(None, bounds, mark);
+        self.content
+            .as_widget_mut()
+            .operate(&mut tree.children[0], layout, renderer, operation);
+        operation.custom(None, bounds, &mut EndOfStop);
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &iced::Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        let mark = tree.state.downcast_mut::<Mark>();
+        if let Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) = event {
+            let ring = mark.ring && !shell.is_event_captured();
+            let plain = ring && modifiers.is_empty();
+            match key.as_ref() {
+                Key::Named(Named::Space) if plain && self.role == Role::Number => {
+                    mark.ring = false;
+                    self.open_field(&mut tree.children[0], layout, renderer);
+                    shell.capture_event();
+                    shell.request_redraw();
+                    return;
+                }
+                Key::Named(named @ (Named::Space | Named::Enter))
+                    if plain
+                        && self.role != Role::Number
+                        && !(named == Named::Enter && self.leaves_enter()) =>
+                {
+                    if let Some(press) = &self.press {
+                        shell.publish(press());
+                    }
+                    shell.capture_event();
+                    return;
+                }
+                // Deleting the digits of a number isn't meant for what the page has selected.
+                Key::Named(Named::Backspace | Named::Delete)
+                    if plain && self.role == Role::Number =>
+                {
+                    shell.capture_event();
+                    return;
+                }
+                // The field itself takes the digit, in place of its text.
+                _ if ring && self.role == Role::Number && types_number(key, *modifiers) => {
+                    mark.ring = false;
+                    self.open_field(&mut tree.children[0], layout, renderer);
+                }
+                _ => {}
+            }
+        }
+        self.content.as_widget_mut().update(
+            &mut tree.children[0],
+            event,
+            layout,
+            cursor,
+            renderer,
+            clipboard,
+            shell,
+            viewport,
+        );
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &iced::Renderer,
+    ) -> mouse::Interaction {
+        self.content.as_widget().mouse_interaction(
+            &tree.children[0],
+            layout,
+            cursor,
+            viewport,
+            renderer,
+        )
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &iced::Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, Message, iced::Theme, iced::Renderer>> {
+        self.content.as_widget_mut().overlay(
+            &mut tree.children[0],
+            layout,
+            renderer,
+            viewport,
+            translation,
+        )
+    }
+}

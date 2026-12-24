@@ -1166,7 +1166,7 @@ impl PartWorkspace {
             "confirmdelparam" => Message::Params(ParamMessage::ConfirmDelete),
             "showuses" => Message::Params(ParamMessage::ShowUses(arg.into())),
             "openparams" => Message::Panel(PanelMessage::OpenParamsPanel),
-            "tabkey" => Message::Number(NumberMessage::TabKey),
+            "tabkey" => Message::Number(NumberMessage::TabKey(icara::focus::Direction::Forward)),
             "units" => {
                 let units = Self::units(cx);
                 let length = modeling_module::expression::LengthUnit::ALL

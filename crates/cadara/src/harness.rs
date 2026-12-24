@@ -175,7 +175,8 @@ impl HeldWork {
     }
 }
 
-/// The widget tree of the workspace's layers and dialog between events.
+/// The widget tree of a page between events, empty while one runs on it.
+#[derive(Default)]
 struct Ui {
     cache: Option<iced_runtime::user_interface::Cache>,
     renderer: Option<iced::Renderer>,
@@ -184,13 +185,69 @@ struct Ui {
     covers: bool,
 }
 
-impl Default for Ui {
-    fn default() -> Self {
+impl Ui {
+    fn new() -> Self {
         Self {
             cache: Some(iced_runtime::user_interface::Cache::default()),
             renderer: Some(headless_renderer()),
             cursor: iced::Point::ORIGIN,
             covers: false,
+        }
+    }
+
+    /// Runs `with` on the widgets of `page` in a window of `size`, their state as the last call
+    /// left it.
+    fn on<'a, M: 'a, R>(
+        &mut self,
+        page: iced::Element<'a, M>,
+        size: iced::Size,
+        with: impl FnOnce(
+            &mut iced_runtime::UserInterface<'a, M, iced::Theme, iced::Renderer>,
+            &mut iced::Renderer,
+        ) -> R,
+    ) -> R {
+        let mut renderer = self.renderer.take().expect("the renderer is back");
+        let cache = self.cache.take().expect("the cache is back");
+        let mut ui = iced_runtime::UserInterface::build(page, size, cache, &mut renderer);
+        let result = with(&mut ui, &mut renderer);
+        self.cache = Some(ui.into_cache());
+        self.renderer = Some(renderer);
+        result
+    }
+
+    /// Hands `events` to the widgets of `page` in one go. Returns the messages they sent and
+    /// whether each event was left for the shortcuts.
+    fn send<'a, M: 'a>(
+        &mut self,
+        page: iced::Element<'a, M>,
+        size: iced::Size,
+        events: &[iced::Event],
+    ) -> (Vec<M>, Vec<iced::event::Status>) {
+        let cursor = iced::mouse::Cursor::Available(self.cursor);
+        self.on(page, size, |ui, renderer| {
+            let mut messages = Vec::new();
+            let (_, status) = ui.update(
+                events,
+                cursor,
+                renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut messages,
+            );
+            (messages, status)
+        })
+    }
+}
+
+/// Runs `operation` and those it chains with `run`.
+fn run_operation(
+    mut operation: Box<dyn iced::advanced::widget::Operation>,
+    mut run: impl FnMut(&mut dyn iced::advanced::widget::Operation),
+) {
+    loop {
+        run(operation.as_mut());
+        match operation.finish() {
+            iced::advanced::widget::operation::Outcome::Chain(next) => operation = next,
+            _ => return,
         }
     }
 }
@@ -389,7 +446,7 @@ impl WorkspaceHarness {
             held: None,
             held_builds: None,
             side_panels: false,
-            ui: Ui::default(),
+            ui: Ui::new(),
             now: iced::time::Instant::now(),
             notices: Vec::new(),
         };
@@ -816,10 +873,72 @@ impl WorkspaceHarness {
     /// Presses the key `name` like the debug driver's `key NAME`: into the focused widget, else
     /// to the workspace's shortcuts and the shell's Esc and Undo.
     pub fn ui_key(&mut self, name: &str) {
-        for event in crate::debug_driver::key_press(name, std::iter::empty()) {
+        self.ui_key_with(name, &[]);
+    }
+
+    /// Presses the key `name` with `modifiers` held, like `key NAME shift`.
+    pub fn ui_key_with(&mut self, name: &str, modifiers: &[&str]) {
+        for event in crate::debug_driver::key_press(name, modifiers.iter().copied()) {
             self.ui_event(&event);
         }
         self.settle();
+    }
+
+    /// Presses the key `name` and keeps it down for `repeats` more key presses.
+    pub fn ui_hold_key(&mut self, name: &str, repeats: usize) {
+        self.ui_key(name);
+        for _ in 0..repeats {
+            self.ui_event(&key_repeat(name));
+            self.settle();
+        }
+    }
+
+    /// Presses the keys `names` within one frame: the widgets get them all before the workspace
+    /// hears of any, and its tasks run once it handled them all, like the window under a fast typist.
+    pub fn ui_keys_at_once(&mut self, names: &[&str]) {
+        let events: Vec<iced::Event> = names
+            .iter()
+            .flat_map(|name| crate::debug_driver::key_press(name, std::iter::empty()))
+            .collect();
+        let mut ui = std::mem::take(&mut self.ui);
+        let (mut messages, status) = ui.send(self.page(), self.window, &events);
+        self.ui = ui;
+        for (event, status) in events.iter().zip(status) {
+            if let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                key, modifiers, ..
+            }) = event
+            {
+                if status == iced::event::Status::Ignored {
+                    messages.extend(self.workspace.shortcut(self.show(), key, *modifiers));
+                }
+            }
+        }
+        let mut tasks = Vec::new();
+        for message in messages {
+            tasks.push(self.with_workspace(|workspace, lend| workspace.update(lend, message)));
+            self.refresh();
+        }
+        for task in tasks {
+            self.run(task);
+        }
+        self.settle();
+    }
+
+    /// The name of the control with the keyboard's ring.
+    pub fn ui_ring(&mut self) -> Option<String> {
+        self.operate(&mut icara::focus::Walk::default());
+        icara::focus::shown().map(|ring| ring.name)
+    }
+
+    /// The controls of the open dialog that take a press or a value, by name and in order, each
+    /// with its bounds. One the keyboard can't reach has an empty name.
+    pub fn ui_controls(&mut self) -> Vec<(String, icara::focus::Role, iced::Rectangle)> {
+        let mut walk = icara::focus::Walk::default();
+        self.operate(&mut walk);
+        walk.controls()
+            .into_iter()
+            .map(|(name, role, bounds)| (name.to_owned(), role, bounds))
+            .collect()
     }
 
     /// Types `text` key by key.
@@ -1057,16 +1176,21 @@ impl WorkspaceHarness {
                 _ => (iced::Point::ORIGIN, DIALOG.width),
             };
             layers.push(
-                iced::widget::container(dialog.content.floating(width))
-                    .padding(iced::Padding::ZERO.top(at.y).left(at.x))
-                    .into(),
+                iced::widget::container(crate::document_page::dialog_area(
+                    dialog.content.floating(width),
+                    dialog.key,
+                    dialog.modal,
+                ))
+                .padding(iced::Padding::ZERO.top(at.y).left(at.x))
+                .into(),
             );
         }
         layers.extend(panels.overlays);
-        iced::widget::stack(layers)
-            .width(iced::Length::Fill)
-            .height(iced::Length::Fill)
-            .into()
+        icara::focus::root(
+            iced::widget::stack(layers)
+                .width(iced::Length::Fill)
+                .height(iced::Length::Fill),
+        )
     }
 
     /// Replays `event` into the page, passes it on where no widget took it like the shell, and
@@ -1078,23 +1202,9 @@ impl WorkspaceHarness {
             self.ui.cursor = *position;
         }
         let cursor = self.ui.cursor;
-        let mut renderer = self.ui.renderer.take().expect("the renderer is back");
-        let cache = self.ui.cache.take().expect("the cache is back");
-        let mut messages = Vec::new();
-        let (cache, status) = {
-            let mut ui =
-                iced_runtime::UserInterface::build(self.page(), self.window, cache, &mut renderer);
-            let (_, status) = ui.update(
-                std::slice::from_ref(event),
-                iced::mouse::Cursor::Available(cursor),
-                &mut renderer,
-                &mut iced::advanced::clipboard::Null,
-                &mut messages,
-            );
-            (ui.into_cache(), status)
-        };
-        self.ui.cache = Some(cache);
-        self.ui.renderer = Some(renderer);
+        let mut ui = std::mem::take(&mut self.ui);
+        let (mut messages, status) = ui.send(self.page(), self.window, std::slice::from_ref(event));
+        self.ui = ui;
         let ignored = status.first() == Some(&iced::event::Status::Ignored);
         match event {
             iced::Event::Mouse(_) if ignored => {
@@ -1112,6 +1222,10 @@ impl WorkspaceHarness {
                 } else if primary && *key == Key::Character("z".into()) {
                     self.with_workspace(|workspace, lend| workspace.undo(lend, modifiers.shift()));
                     self.refresh();
+                } else if *key == Key::Named(Named::Tab) {
+                    if let Some(direction) = workspace_kit::modifiers::tab_direction(*modifiers) {
+                        self.run(icara::focus::step(direction, None, false).discard());
+                    }
                 }
             }
             _ => {}
@@ -1137,15 +1251,9 @@ impl WorkspaceHarness {
         while let Some(Some(action)) = stream.next().now_or_never() {
             match action {
                 iced_runtime::Action::Output(message) => self.update(message),
-                iced_runtime::Action::Widget(mut operation) => loop {
-                    self.operate(operation.as_mut());
-                    match operation.finish() {
-                        iced::advanced::widget::operation::Outcome::Chain(next) => {
-                            operation = next;
-                        }
-                        _ => break,
-                    }
-                },
+                iced_runtime::Action::Widget(operation) => {
+                    run_operation(operation, |operation| self.operate(operation));
+                }
                 _ => {}
             }
         }
@@ -1153,13 +1261,9 @@ impl WorkspaceHarness {
 
     /// Lays the page out like the window after a frame, so widgets that went away lose their state.
     fn lay_out(&mut self) {
-        let mut renderer = self.ui.renderer.take().expect("the renderer is back");
-        let cache = self.ui.cache.take().expect("the cache is back");
-        let cache =
-            iced_runtime::UserInterface::build(self.page(), self.window, cache, &mut renderer)
-                .into_cache();
-        self.ui.cache = Some(cache);
-        self.ui.renderer = Some(renderer);
+        let mut ui = std::mem::take(&mut self.ui);
+        ui.on(self.page(), self.window, |_, _| ());
+        self.ui = ui;
     }
 
     /// Whether a widget of the page takes a cursor at `at`, which the window then hides from the view.
@@ -1168,7 +1272,7 @@ impl WorkspaceHarness {
         let cache = self.ui.cache.take().expect("the cache is back");
         let (cache, state) = {
             let mut ui =
-                iced_runtime::UserInterface::build(self.page(), WINDOW, cache, &mut renderer);
+                iced_runtime::UserInterface::build(self.page(), self.window, cache, &mut renderer);
             let (state, _) = ui.update(
                 &[],
                 iced::mouse::Cursor::Available(at),
@@ -1189,16 +1293,11 @@ impl WorkspaceHarness {
 
     /// Applies `operation` to the widgets of the page.
     fn operate(&mut self, operation: &mut dyn iced::advanced::widget::Operation) {
-        let mut renderer = self.ui.renderer.take().expect("the renderer is back");
-        let cache = self.ui.cache.take().expect("the cache is back");
-        let cache = {
-            let mut ui =
-                iced_runtime::UserInterface::build(self.page(), self.window, cache, &mut renderer);
-            ui.operate(&renderer, operation);
-            ui.into_cache()
-        };
-        self.ui.cache = Some(cache);
-        self.ui.renderer = Some(renderer);
+        let mut ui = std::mem::take(&mut self.ui);
+        ui.on(self.page(), self.window, |ui, renderer| {
+            ui.operate(renderer, operation);
+        });
+        self.ui = ui;
     }
 
     /// The window the page lies in.
@@ -1603,8 +1702,8 @@ pub struct ShellHarness {
     held: Option<Arc<HeldWork>>,
     /// The meshes held back, once [`Self::hold_meshes`] made them wait.
     held_meshes: Option<Arc<HeldWork>>,
-    /// The window's widget tree between the events of [`Self::page_event`].
-    page: Ui,
+    /// The window's widget tree between the events of the `ui_*` input and [`Self::page_event`].
+    ui: Ui,
 }
 
 /// What a frame of [`ShellHarness`] draws while it settles.
@@ -1619,6 +1718,81 @@ enum Draws {
 }
 
 impl ShellHarness {
+    /// Clicks the window point `at` like [`Self::click_at`], in widgets that keep their state.
+    pub fn ui_click(&mut self, at: iced::Point) {
+        use iced::mouse::{Button, Event};
+        self.ui.cursor = at;
+        for event in [
+            Event::CursorMoved { position: at },
+            Event::ButtonPressed(Button::Left),
+            Event::ButtonReleased(Button::Left),
+        ] {
+            self.ui_event(&iced::Event::Mouse(event));
+        }
+    }
+
+    /// Presses the key `name` with `modifiers` held, like the debug driver's `key NAME shift`:
+    /// into the widgets, else to the shortcuts.
+    pub fn ui_key_with(&mut self, name: &str, modifiers: &[&str]) {
+        for event in crate::debug_driver::key_press(name, modifiers.iter().copied()) {
+            self.ui_event(&event);
+        }
+    }
+
+    /// Presses the key `name` into the widgets, else to the shortcuts.
+    pub fn ui_key(&mut self, name: &str) {
+        self.ui_key_with(name, &[]);
+    }
+
+    /// Presses the key `name` and keeps it down for `repeats` more key presses.
+    pub fn ui_hold_key(&mut self, name: &str, repeats: usize) {
+        self.ui_key(name);
+        for _ in 0..repeats {
+            self.ui_event(&key_repeat(name));
+        }
+    }
+
+    /// The name of the control with the keyboard's ring.
+    pub fn ui_ring(&mut self) -> Option<String> {
+        self.ui_operate(&mut icara::focus::Walk::default());
+        icara::focus::shown().map(|ring| ring.name)
+    }
+
+    /// Hands `event` to the widgets, then to the shell's listeners like the window.
+    fn ui_event(&mut self, event: &iced::Event) {
+        let mut ui = std::mem::take(&mut self.ui);
+        let (messages, status) = ui.send(
+            self.app.view(),
+            self.app.window,
+            std::slice::from_ref(event),
+        );
+        self.ui = ui;
+        let status = status
+            .first()
+            .copied()
+            .unwrap_or(iced::event::Status::Ignored);
+        let heard = [
+            crate::keys::app_event,
+            crate::home::event_message,
+            crate::tabs::event_message,
+            crate::workspaces::event,
+        ]
+        .into_iter()
+        .filter_map(|listener| listener(event, status));
+        for message in messages.into_iter().chain(heard).collect::<Vec<_>>() {
+            self.run(message);
+        }
+        self.frame();
+    }
+
+    fn ui_operate(&mut self, operation: &mut dyn iced::advanced::widget::Operation) {
+        let mut ui = std::mem::take(&mut self.ui);
+        ui.on(self.app.view(), self.app.window, |ui, renderer| {
+            ui.operate(renderer, operation);
+        });
+        self.ui = ui;
+    }
+
     /// Starts the shell on a fresh projects folder, like the app on its first launch.
     ///
     /// # Panics
@@ -1633,7 +1807,7 @@ impl ShellHarness {
             app: crate::App::new(false),
             held: None,
             held_meshes: None,
-            page: Ui::default(),
+            ui: Ui::new(),
         }
     }
 
@@ -1666,7 +1840,7 @@ impl ShellHarness {
             app: crate::App::new(false),
             held: None,
             held_meshes: None,
-            page: Ui::default(),
+            page: Ui::new(),
         }
     }
 
@@ -1678,6 +1852,7 @@ impl ShellHarness {
             root: root.to_path_buf(),
             app: crate::App::new(),
             held: None,
+            ui: None,
         }
     }
 
@@ -2061,14 +2236,14 @@ impl ShellHarness {
     /// Quits the shell and starts it again on the same projects folder.
     pub fn restart(&mut self) {
         self.app = crate::App::new(false);
-        self.page = Ui::default();
+        self.ui = Ui::new();
     }
 
     /// Starts the shell again on the same projects folder outside a debug session, as the user
     /// starts the app.
     pub fn launch(&mut self) {
         self.app = crate::App::new(true);
-        self.page = Ui::default();
+        self.ui = Ui::new();
     }
 
     /// A second window of the app, started on the same projects folder.
@@ -2079,7 +2254,7 @@ impl ShellHarness {
             app: crate::App::new(false),
             held: None,
             held_meshes: None,
-            page: Ui::default(),
+            ui: Ui::new(),
         }
     }
 
@@ -3075,7 +3250,6 @@ impl ShellHarness {
     /// Runs the messages `task` sends without waiting, and what it asks of the widgets such as
     /// the focus of a field, and captures a blank window.
     fn run_task(&mut self, task: iced::Task<crate::Message>) {
-        use iced::advanced::widget::operation::Outcome;
         use iced::futures::{FutureExt, StreamExt};
         use iced_runtime::{window, Action};
         let Some(mut stream) = iced_runtime::task::into_stream(task) else {
@@ -3096,14 +3270,8 @@ impl ShellHarness {
                     let blank = iced::window::Screenshot::new(vec![0; 4], one_pixel, 1.0);
                     answer.send(blank).is_ok()
                 }
-                Action::Widget(mut operation) => {
-                    loop {
-                        self.with_page(|ui, renderer, _| ui.operate(renderer, operation.as_mut()));
-                        match operation.finish() {
-                            Outcome::Chain(next) => operation = next,
-                            _ => break,
-                        }
-                    }
+                Action::Widget(operation) => {
+                    run_operation(operation, |operation| self.ui_operate(operation));
                     false
                 }
                 _ => false,
@@ -3127,21 +3295,12 @@ impl ShellHarness {
             &mut Vec<crate::Message>,
         ) -> R,
     ) -> R {
-        let mut renderer = self.page.renderer.take().expect("the renderer is back");
-        let cache = self.page.cache.take().expect("the cache is back");
+        let mut ui = std::mem::take(&mut self.ui);
         let mut messages = Vec::new();
-        let (cache, result) = {
-            let mut ui = iced_runtime::UserInterface::build(
-                self.app.view(),
-                self.app.window,
-                cache,
-                &mut renderer,
-            );
-            let result = call(&mut ui, &mut renderer, &mut messages);
-            (ui.into_cache(), result)
-        };
-        self.page.cache = Some(cache);
-        self.page.renderer = Some(renderer);
+        let result = ui.on(self.app.view(), self.app.window, |ui, renderer| {
+            call(ui, renderer, &mut messages)
+        });
+        self.ui = ui;
         for message in messages {
             self.run(message);
         }
@@ -3161,9 +3320,9 @@ impl ShellHarness {
             | FingerLost { position, .. },
         ) = event
         {
-            self.page.cursor = *position;
+            self.ui.cursor = *position;
         }
-        let cursor = iced::mouse::Cursor::Available(self.page.cursor);
+        let cursor = iced::mouse::Cursor::Available(self.ui.cursor);
         let status = self.with_page(|ui, renderer, messages| {
             let (_, status) = ui.update(
                 std::slice::from_ref(event),
@@ -3606,4 +3765,13 @@ impl Drop for ShellHarness {
         workspace_kit::background::finish();
         let _ = std::fs::remove_dir_all(&self.root);
     }
+}
+
+/// The press the held key `name` sends again.
+fn key_repeat(name: &str) -> iced::Event {
+    let [_, mut event, _] = crate::debug_driver::key_press(name, std::iter::empty());
+    if let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { repeat, .. }) = &mut event {
+        *repeat = true;
+    }
+    event
 }

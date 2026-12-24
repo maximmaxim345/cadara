@@ -1,0 +1,193 @@
+//! Marks the parts of the window the ring stays in, and those it can't reach.
+
+use super::Area;
+use iced::advanced::layout::{self, Layout};
+use iced::advanced::widget::{tree, Operation, Tree};
+use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
+use iced::{Element, Event, Length, Rectangle, Size, Vector};
+
+/// Marks `content` as an area, whose stops Tab walks while nothing above it is one.
+///
+/// A ring in it goes away once `key` changes, for telling one dialog from the next.
+pub fn area<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    area: Area,
+    key: u64,
+) -> Element<'a, Message> {
+    Element::new(Marked {
+        content: content.into(),
+        bounds: Bounds::Area(AreaMark {
+            area,
+            key,
+            enter_accepts: false,
+        }),
+    })
+}
+
+/// Marks `content` as the area of a dialog the page accepts on Enter.
+///
+/// With the ring in it Enter is left to the page, and only presses a control that
+/// [takes it](super::Stop::takes_enter), like Cancel.
+pub fn accepting<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    key: u64,
+) -> Element<'a, Message> {
+    Element::new(Marked {
+        content: content.into(),
+        bounds: Bounds::Area(AreaMark {
+            area: Area::Dialog,
+            key,
+            enter_accepts: true,
+        }),
+    })
+}
+
+/// `content` with none of its stops in reach of the keyboard.
+pub fn unreachable<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    Element::new(Marked {
+        content: content.into(),
+        bounds: Bounds::Unreachable,
+    })
+}
+
+/// What an operation gets before the content of an area.
+#[derive(Clone, Copy)]
+pub struct AreaMark {
+    pub area: Area,
+    pub key: u64,
+    pub enter_accepts: bool,
+}
+
+/// What an operation gets after the content of an area.
+pub struct EndOfArea;
+
+/// What an operation gets before content the ring can't reach.
+pub struct Unreachable;
+
+/// What an operation gets after content the ring can't reach.
+pub struct EndOfUnreachable;
+
+enum Bounds {
+    Area(AreaMark),
+    Unreachable,
+}
+
+struct Marked<'a, Message> {
+    content: Element<'a, Message>,
+    bounds: Bounds,
+}
+
+impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Marked<'_, Message> {
+    fn tag(&self) -> tree::Tag {
+        self.content.as_widget().tag()
+    }
+
+    fn state(&self) -> tree::State {
+        self.content.as_widget().state()
+    }
+
+    fn children(&self) -> Vec<Tree> {
+        self.content.as_widget().children()
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        self.content.as_widget().diff(tree);
+    }
+
+    fn size(&self) -> Size<Length> {
+        self.content.as_widget().size()
+    }
+
+    fn size_hint(&self) -> Size<Length> {
+        self.content.as_widget().size_hint()
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &iced::Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        self.content.as_widget_mut().layout(tree, renderer, limits)
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        self.content
+            .as_widget()
+            .draw(tree, renderer, theme, style, layout, cursor, viewport);
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &iced::Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        let bounds = layout.bounds();
+        match &mut self.bounds {
+            Bounds::Area(mark) => operation.custom(None, bounds, mark),
+            Bounds::Unreachable => operation.custom(None, bounds, &mut Unreachable),
+        }
+        self.content
+            .as_widget_mut()
+            .operate(tree, layout, renderer, operation);
+        match &self.bounds {
+            Bounds::Area(_) => operation.custom(None, bounds, &mut EndOfArea),
+            Bounds::Unreachable => operation.custom(None, bounds, &mut EndOfUnreachable),
+        }
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &iced::Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        self.content.as_widget_mut().update(
+            tree, event, layout, cursor, renderer, clipboard, shell, viewport,
+        );
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &iced::Renderer,
+    ) -> mouse::Interaction {
+        self.content
+            .as_widget()
+            .mouse_interaction(tree, layout, cursor, viewport, renderer)
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &iced::Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, Message, iced::Theme, iced::Renderer>> {
+        self.content
+            .as_widget_mut()
+            .overlay(tree, layout, renderer, viewport, translation)
+    }
+}

@@ -1,0 +1,233 @@
+//! The ring: the control the keyboard acts on, moved with Tab and pressed with Space or Enter.
+//!
+//! A control that can have the ring is a [`stop()`], which every named [`crate::Button`],
+//! check box and number field is. Stops are reached inside an [`area()`], like a dialog, and
+//! [`step`] walks the topmost one on screen in the order it draws them. A row of choices whose
+//! segments touch is one stop with arrow keys inside.
+//!
+//! Space presses the control with the ring. Enter does too, except in an [`accepting()`] dialog,
+//! where the page accepts the dialog with it.
+//!
+//! The ring only comes from the keyboard. [`root()`] wraps a whole page, takes a shown ring away
+//! on any press of a mouse or finger, and moves it with the arrow keys. The ring belongs to the
+//! name of its control, so it never slides onto another one a rebuilt view puts in its place.
+
+mod area;
+mod root;
+mod stop;
+mod walk;
+
+pub use area::{accepting, area, unreachable};
+pub use root::root;
+pub use stop::{stop, Stop};
+pub use walk::Walk;
+
+use iced::advanced::widget::operation::{
+    then, Focusable, Operation, Outcome, Scrollable, TextInput,
+};
+use iced::advanced::widget::{operate, Id};
+use iced::keyboard::{Key, Modifiers};
+use iced::{Rectangle, Task, Vector};
+use std::any::Any;
+use std::cell::RefCell;
+
+/// What a control with the ring does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    /// A press does what its label says.
+    Button,
+    /// One choice of a row, which a press chooses and the arrow keys pass.
+    Choice,
+    /// A press checks or unchecks it.
+    Check,
+    /// Space opens it with its text selected, a digit replaces its text.
+    Number,
+    /// A text field without a ring, which Tab gives the caret.
+    Text,
+}
+
+/// A part of the window the ring stays in, the topmost one last.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Area {
+    /// The dialog of a step or tool, beside which the rest of the page stays usable.
+    Dialog,
+    /// A dialog that covers the page.
+    Modal,
+    /// An open menu, whose entries have no stops, so no key reaches the dialog under it.
+    Menu,
+}
+
+/// Where [`step`] moves the ring.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Direction {
+    /// To the next stop, as Tab does.
+    Forward,
+    /// To the stop before, as Shift+Tab does.
+    Back,
+}
+
+/// The control that has the ring.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shown {
+    pub name: String,
+    pub role: Role,
+    pub area: Area,
+    /// Enter accepts the dialog it is in, see [`accepting()`].
+    pub enter_accepts: bool,
+}
+
+/// What [`step`] arrived at.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reached {
+    /// The number field with the ring, else the next one after it, which digits go to.
+    pub number: Option<Id>,
+}
+
+thread_local! {
+    static SHOWN: RefCell<Option<Shown>> = const { RefCell::new(None) };
+}
+
+/// The control that has the ring, as [`root()`] last saw it.
+#[must_use]
+pub fn shown() -> Option<Shown> {
+    SHOWN.with_borrow(Clone::clone)
+}
+
+/// Whether a key typing `text` starts a number: a digit, `.` or `-`.
+fn starts_number(text: &str) -> bool {
+    let mut chars = text.chars();
+    matches!((chars.next(), chars.next()), (Some(c), None) if c.is_ascii_digit() || c == '.' || c == '-')
+}
+
+/// Whether `key` pressed with `modifiers` types the start of a number, which Shift does on some keyboards.
+fn types_number(key: &Key, modifiers: Modifiers) -> bool {
+    matches!(key, Key::Character(c) if starts_number(c))
+        && (modifiers - Modifiers::SHIFT).is_empty()
+}
+
+fn note_shown(shown: Option<Shown>) {
+    SHOWN.set(shown);
+}
+
+/// Moves the ring one stop on in the topmost area, around its end, and scrolls it into view.
+///
+/// Without a ring it starts from the text field with the caret, else from where the ring last
+/// was, else from the number field `from`, else from the area's edge. A text field beside the area
+/// keeps its caret, and nothing moves, unless `leave` is set for a number's box in the view.
+pub fn step(direction: Direction, from: Option<Id>, leave: bool) -> Task<Reached> {
+    let step = Step {
+        walk: Walk::default(),
+        direction,
+        from,
+        leave,
+    };
+    // One operation, so the caret a digit typed right after gives its field stays there.
+    operate(then(step, |step| {
+        step.walk
+            .step(step.direction, step.from.as_ref(), step.leave)
+    }))
+}
+
+/// Takes the ring away and finds whether a text field has the caret, which stays.
+pub fn drop_ring() -> Task<bool> {
+    operate(DropRing::default())
+}
+
+/// Finds every stop, then where a step from the one with the ring leads.
+#[derive(Clone)]
+struct Step {
+    walk: Walk,
+    direction: Direction,
+    from: Option<Id>,
+    leave: bool,
+}
+
+impl Operation<Self> for Step {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<Self>)) {
+        self.walk.traverse(operate);
+    }
+
+    fn container(&mut self, id: Option<&Id>, bounds: Rectangle) {
+        Operation::<Self>::container(&mut self.walk, id, bounds);
+    }
+
+    fn scrollable(
+        &mut self,
+        id: Option<&Id>,
+        bounds: Rectangle,
+        content_bounds: Rectangle,
+        translation: Vector,
+        state: &mut dyn Scrollable,
+    ) {
+        Operation::<Self>::scrollable(
+            &mut self.walk,
+            id,
+            bounds,
+            content_bounds,
+            translation,
+            state,
+        );
+    }
+
+    fn focusable(&mut self, id: Option<&Id>, bounds: Rectangle, state: &mut dyn Focusable) {
+        Operation::<Self>::focusable(&mut self.walk, id, bounds, state);
+    }
+
+    fn text_input(&mut self, id: Option<&Id>, bounds: Rectangle, state: &mut dyn TextInput) {
+        Operation::<Self>::text_input(&mut self.walk, id, bounds, state);
+    }
+
+    fn custom(&mut self, id: Option<&Id>, bounds: Rectangle, state: &mut dyn Any) {
+        Operation::<Self>::custom(&mut self.walk, id, bounds, state);
+    }
+
+    fn finish(&self) -> Outcome<Self> {
+        Outcome::Some(self.clone())
+    }
+}
+
+/// Takes the ring from every stop and leaves the caret of a text field.
+#[derive(Default)]
+struct DropRing {
+    /// The text field visited now has yet to say whether it has the caret.
+    text: bool,
+    typing: bool,
+}
+
+impl Operation<bool> for DropRing {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<bool>)) {
+        operate(self);
+    }
+
+    fn text_input(&mut self, _id: Option<&Id>, _bounds: Rectangle, _state: &mut dyn TextInput) {
+        self.text = true;
+    }
+
+    fn focusable(&mut self, _id: Option<&Id>, _bounds: Rectangle, state: &mut dyn Focusable) {
+        self.typing |= std::mem::take(&mut self.text) && state.is_focused();
+    }
+
+    fn custom(&mut self, _id: Option<&Id>, _bounds: Rectangle, state: &mut dyn Any) {
+        if let Some(mark) = state.downcast_mut::<stop::Mark>() {
+            mark.ring = false;
+        }
+    }
+
+    fn finish(&self) -> Outcome<bool> {
+        Outcome::Some(self.typing)
+    }
+}
+
+/// Where the ring last was, to go on from there once its control is gone.
+#[derive(Debug, Clone, Default)]
+struct Memory(Option<Last>);
+
+#[derive(Debug, Clone)]
+struct Last {
+    /// The area it was in.
+    area: u64,
+    /// The names of the stops up to it.
+    names: Vec<String>,
+    /// How many stops of the area had its name.
+    alike: usize,
+}

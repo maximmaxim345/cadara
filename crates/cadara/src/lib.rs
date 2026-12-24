@@ -186,6 +186,8 @@ enum Message {
     /// The pointer entered a row of the open menu.
     HoverMenu(Option<usize>),
     Escape,
+    /// Tab no workspace takes: moves the keyboard's ring one stop on.
+    StepRing(icara::focus::Direction),
     Title(title::TitleMessage),
     History(history_mode::HistoryMessage),
     Home(home::HomeMessage),
@@ -514,6 +516,9 @@ impl App {
             Message::Workspace(message) => return self.update_workspace(message),
             Message::Key(key, modifiers) => return self.key(&key, modifiers),
             Message::Escape => return self.escape_key(),
+            Message::StepRing(direction) => {
+                return icara::focus::step(direction, None, false).discard();
+            }
             Message::OpenMenu(target, position) => {
                 if let Some(tab) = self.tab_mut() {
                     tab.menu = Some((target, position));
@@ -589,10 +594,10 @@ impl App {
 
     fn view(&self) -> iced::Element<'_, Message> {
         let _builds = model_cache::NoBuildsHere::enter();
-        let content = icara::touch_hover(match self.active_tab {
+        let content = icara::focus::root(icara::touch_hover(match self.active_tab {
             home::ActiveTab::Projects => self.home_page(),
             home::ActiveTab::Document => self.document_page(),
-        });
+        }));
         #[cfg(debug_driver)]
         if let Some(debug) = &self.debug {
             return debug_driver::inject(

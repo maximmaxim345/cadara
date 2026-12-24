@@ -13,6 +13,7 @@ use assembly_module::number::Numbered;
 use assembly_module::session::{DraftItem, DraftOrigin};
 use assembly_module::swing::{Swing, MOST_TILT};
 use assembly_module::tool::pattern::{PatternField, PatternType};
+use icara::focus::Direction;
 use modeling_module::expression::{Expression, ExpressionError, Parameter, Units};
 use modeling_module::number::Unit;
 use modeling_module::placement::Placement;
@@ -849,42 +850,66 @@ impl AssemblyWorkspace {
             .map_or_default(|part| part.parameters().iter().map(|p| p.id).collect())
     }
 
-    /// Tab: keeps what was typed and moves typing to the dialog's next number, after its last to
-    /// its first, from a part parameter field to the next one, after the last to the first number.
-    pub(crate) fn next_number(&mut self, cx: &ViewCx<'_>) -> iced::Task<Message> {
-        if let Some(current) = self.override_target(cx) {
-            let ids = Self::override_ids(cx);
-            let next = ids
-                .iter()
-                .position(|id| *id == current)
-                .and_then(|i| ids.get(i + 1));
-            self.override_target = next.copied();
-            if next.is_none() {
-                self.number_target = None;
-            }
-            if self.focused_override.take().is_some() {
-                return iced::advanced::widget::operate(
-                    iced::advanced::widget::operation::focusable::unfocus(),
-                );
-            }
-            return iced::Task::none();
+    /// Tab: keeps what was typed and moves the ring to the dialog's next control.
+    ///
+    /// Typing moves to the next number at once, for a digit that comes before the ring moved.
+    pub(crate) fn step_ring(
+        &mut self,
+        cx: &ViewCx<'_>,
+        direction: Direction,
+    ) -> iced::Task<Message> {
+        let in_box = self.offset_box.take().map(|_| Number::Offset);
+        if in_box.is_some() {
+            self.typed_number = None;
         }
+        let over = self.override_target(cx);
+        let typed = self.focused_number.take().or(in_box);
+        let from = typed.or_else(|| self.typing_target(cx));
+        let leave = self.focused_override.take().is_some() || typed.is_some();
+        if direction == Direction::Forward && workspace_kit::ui::numbers::tab_leaves_number() {
+            match over {
+                Some(current) => self.next_override(cx, current),
+                None => self.next_number(cx, from),
+            }
+        }
+        let from = over
+            .map(crate::overrides::override_field_id)
+            .or_else(|| from.map(field_id));
+        icara::focus::step(direction, from, leave)
+            .map(|reached| Message::Draft(DraftMessage::RingAt(reached.number)))
+    }
+
+    /// Moves typing from the part parameter `current` to the next one, after the last to the first number.
+    fn next_override(&mut self, cx: &ViewCx<'_>, current: Uuid) {
+        let ids = Self::override_ids(cx);
+        let next = ids
+            .iter()
+            .position(|id| *id == current)
+            .and_then(|i| ids.get(i + 1));
+        self.override_target = next.copied();
+        if next.is_none() {
+            self.number_target = None;
+        }
+    }
+
+    /// Moves typing from `current` to the dialog's next number, after its last to its first.
+    fn next_number(&mut self, cx: &ViewCx<'_>, current: Option<Number>) {
         let numbers = self.live_numbers(cx);
-        if numbers.is_empty() {
-            return iced::Task::none();
-        }
-        let next = self
-            .focused_number
-            .or_else(|| self.typing_target(cx))
+        let next = current
             .and_then(|current| numbers.iter().position(|n| *n == current))
             .map_or(0, |i| (i + 1) % numbers.len());
         self.number_target = numbers.get(next).copied();
-        if self.focused_number.take().is_some() {
-            return iced::advanced::widget::operate(
-                iced::advanced::widget::operation::focusable::unfocus(),
-            );
+    }
+
+    /// Digits go to the number `field` once the ring is on it or on a control before it.
+    pub(crate) fn ring_at(&mut self, cx: &ViewCx<'_>, field: Option<&iced::widget::Id>) {
+        let reached = self
+            .live_numbers(cx)
+            .into_iter()
+            .find(|number| Some(&field_id(*number)) == field);
+        if let Some(number) = reached.filter(|_| self.focused_number.is_none()) {
+            self.number_target = Some(number);
         }
-        iced::Task::none()
     }
 
     /// A digit, `.` or `-` typed outside text fields: replaces the number typing goes to and opens it for more, keys that follow before its field has the focus append.
@@ -1102,7 +1127,8 @@ impl AssemblyWorkspace {
                     text("A joint snaps two parts together and sets how they can move.")
                         .size(icara::theme::TEXT_SMALL)
                         .width(iced::Length::Fill),
-                    icara::icon_pill_button(icara::Icon::Close, Some(Message::DismissJointIntro)),
+                    icara::icon_pill_button(icara::Icon::Close, Some(Message::DismissJointIntro))
+                        .name("Close the introduction"),
                 ]
                 .spacing(6)
                 .align_y(iced::Alignment::Center),
@@ -1227,7 +1253,7 @@ impl AssemblyWorkspace {
             let toggle = move |_| Message::Draft(DraftMessage::ToggleLimit(number));
             rows = rows.push(if number.get(&item).is_some() {
                 row![
-                    icara::checkbox("", true, toggle),
+                    icara::bare_checkbox(number.label(), true, toggle),
                     self.number_field(cx, number)
                 ]
                 .align_y(iced::Alignment::Center)
