@@ -11,7 +11,9 @@ use crate::{
     reference_images, sketch, sketch_fillets, sketch_patterns, Cx, PartSession, PartWorkspace,
     ViewCx,
 };
+use modeling_module::expression::LengthUnit;
 use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::session_data::StepDraft;
 use modeling_module::session_data::{
     Draft, FilletDraft, PatternDraft, SessionChange, SketchTool, TransformDraft,
@@ -450,6 +452,10 @@ impl workspace_kit::kinds::KindWorkspace for PartWorkspace {
         guards: &workspace_kit::ui::recovery::PreviewGuards,
     ) -> PartSession {
         PartSession::new(library, guards.clone())
+    }
+
+    fn start_in(length: LengthUnit) -> Vec<ModelingTransaction> {
+        ModelingTransaction::start_in(length).into_iter().collect()
     }
 
     fn user_changes(

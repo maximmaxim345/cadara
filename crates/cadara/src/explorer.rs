@@ -7,6 +7,7 @@ use crate::workspaces::PART;
 use crate::{App, Message};
 use assembly_module::assembly::InlinePart;
 use assembly_module::AssemblyModule;
+use modeling_module::expression::LengthUnit;
 use project::{FolderPath, Path as DocPath};
 use std::path::Path;
 use workspace_kit::kinds::Kind;
@@ -352,7 +353,8 @@ impl App {
         folder: &FolderPath,
         kind: Kind,
     ) -> iced::Task<Message> {
-        let created = self.create_document(path, folder, kind, |n| format!("Untitled {n}"));
+        let length = self.new_document_length;
+        let created = self.create_document(path, folder, kind, length, |n| format!("Untitled {n}"));
         if let FolderPath::Path(folder) = folder {
             self.home
                 .expanded
@@ -364,13 +366,14 @@ impl App {
         iced::Task::none()
     }
 
-    /// Adds a document of `kind` to `folder` of the open project at `path`, with the first free
-    /// name of those `name` gives for 1, 2 and so on.
+    /// Adds a document of `kind` that shows lengths in `length` to `folder` of the open project at
+    /// `path`, with the first free name of those `name` gives for 1, 2 and so on.
     pub(crate) fn create_document(
         &mut self,
         path: &Path,
         folder: &FolderPath,
         kind: Kind,
+        length: LengthUnit,
         name: impl Fn(usize) -> String,
     ) -> Option<project::DocumentId> {
         let mut created = None;
@@ -381,7 +384,7 @@ impl App {
                 .find(|n| !taken.contains(n))
                 .expect("one more name than documents leaves one free");
             let at = DocPath::in_folder(folder, &name)?;
-            created = Some(kind.create(view, cb, at).0);
+            created = Some(kind.create(view, cb, at, length).0);
             Ok::<(), project::PathCreationError>(())
         });
         if let Err(e) = result {

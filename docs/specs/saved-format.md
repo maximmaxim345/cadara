@@ -567,7 +567,7 @@ deterministic across native and wasm, which one math library gives
 - `.library/state.json` in the projects folder holds what belongs to the
   user and not to a project: recents, collection icons and descriptions,
   and settings (Show constraints, Draw variants, Scroll input, Touch-sized
-  controls, the Joint intro), and the guided lessons (`lessons.md`
+  controls, the Joint intro, New documents use), and the guided lessons (`lessons.md`
   section 6). It is JSON written whole on each change.
 - A description of Personal is stored like any collection's. Without one,
   or with an empty one, Personal shows its first text ("Your private project

@@ -13,6 +13,10 @@ export in `attachments-and-step-import.md`.
   5): floating beside the panels on Wide and Medium, else a bottom sheet in
   portrait and a side sheet in landscape. Opening it closes the drawer, and
   Esc closes it first.
+- An STL file can't say its unit, so the dialog does while STL is chosen:
+  "STL has no unit. The numbers are millimeters." Every format is written in
+  millimeters, whatever unit the document shows, and STEP and 3MF files say
+  so themselves.
 - It takes the place of an open step (in a Part), Section or Measure
   dialog, which shows again as it was when Export closes.
 - While the dialog is open only Undo and Redo take presses outside it, in
