@@ -63,6 +63,7 @@ fn closing_with_a_blocked_save_keeps_the_changes_as_a_copy() {
     newer.msg("docrename");
     newer.msg("docname:Bracket_kept");
     newer.msg("doccommit");
+    newer.driver_msg("add:extrude");
     newer.msg("save");
     assert_eq!(log(&project), saved, "the save is blocked");
 
@@ -74,6 +75,55 @@ fn closing_with_a_blocked_save_keeps_the_changes_as_a_copy() {
     assert!(String::from_utf8(body)
         .expect("JSON")
         .contains("Bracket kept"));
+    assert!(
+        storage::layout::recovery_path(&copies[0]).exists(),
+        "with the open step dialog"
+    );
+}
+
+#[test]
+fn closing_while_another_window_saves_slowly_keeps_no_copy() {
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("newproject:Personal");
+    shell.msg("newdoc");
+    shell.msg("save");
+    let project = shell.projects_dir().join("New project");
+    shell.msg("docrename");
+    shell.msg("docname:Bracket");
+    shell.msg("doccommit");
+    let lock = std::fs::File::create(project.join("project.lock")).expect("the folder is ours");
+    lock.lock().expect("no other window saves");
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(700));
+        drop(lock);
+    });
+    shell.close_window();
+    release.join().expect("the other window is done");
+    let body = project::format::decode(&log(&project)).expect("a project log");
+    assert!(String::from_utf8_lossy(&body).contains("Bracket"));
+    assert_eq!(folders(&shell, "New project"), [project]);
+}
+
+#[test]
+#[cfg(unix)]
+fn a_kept_copy_is_named_for_the_local_time() {
+    std::env::set_var("TZ", "<+14>-14");
+    let (older, mut newer, project) = older_project_in_a_newer_window();
+    std::fs::write(project.join("backups"), b"not a folder").expect("the folder is writable");
+    newer.msg("docrename");
+    newer.msg("docname:Bracket_kept");
+    newer.msg("doccommit");
+    newer.msg("save");
+    let stamp = || {
+        let (date, time) = storage::layout::utc_date_time(storage::layout::now_secs() + 14 * 3600);
+        project.with_file_name(format!("New project ({date} {time})"))
+    };
+    let before = stamp();
+    newer.close_window();
+    let copies = folders(&older, "New project (");
+    assert_eq!(copies.len(), 1, "{copies:?}");
+    assert!([before, stamp()].contains(&copies[0]), "{copies:?}");
 }
 
 /// Makes the folder at `path` read only until dropped, so every write into it fails.
@@ -129,7 +179,7 @@ fn closing_a_read_only_project_after_only_looking_keeps_no_copy() {
         .expect("the failed save shows")
         .to_owned();
     assert!(
-        banner.contains("Closing CADara now keeps your changes as a copy"),
+        banner.contains("Closing CADara now tries to keep your changes as a copy"),
         "{banner}"
     );
     shell.close_window();
@@ -139,4 +189,116 @@ fn closing_a_read_only_project_after_only_looking_keeps_no_copy() {
     assert!(String::from_utf8(body)
         .expect("JSON")
         .contains("Bracket kept"));
+}
+
+/// The shell with a renamed Part in a new project whose folder and the folder above it take no
+/// file until `run` returns.
+#[cfg(unix)]
+fn with_nowhere_to_save(run: impl FnOnce(&mut ShellHarness)) -> (ShellHarness, std::path::PathBuf) {
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("newproject:Personal");
+    shell.msg("newdoc");
+    shell.msg("save");
+    let project = shell.projects_dir().join("New project");
+    let root = shell.projects_dir().to_path_buf();
+    shell.msg("docrename");
+    shell.msg("docname:Bracket");
+    shell.msg("doccommit");
+    let read_only = [ReadOnly::new(&project), ReadOnly::new(&root)];
+    run(&mut shell);
+    drop(read_only);
+    (shell, project)
+}
+
+#[test]
+#[cfg(unix)]
+fn the_first_close_with_nowhere_to_save_keeps_the_window_open() {
+    let _ = with_nowhere_to_save(|shell| {
+        shell.msg("save");
+        assert!(shell.file_banner().is_some(), "the failed save shows");
+        assert!(!shell.close_window(), "the changes are nowhere on disk");
+        let banner = shell.file_banner().expect("the failure shows").to_owned();
+        assert!(banner.contains("copy failed too"), "{banner}");
+        assert!(shell.close_window(), "closing again closes anyway");
+    });
+}
+
+#[test]
+#[cfg(unix)]
+fn a_failed_close_is_forgotten_once_a_save_lands() {
+    let (mut shell, project) = with_nowhere_to_save(|shell| assert!(!shell.close_window()));
+    shell.msg("save");
+    assert_eq!(shell.file_banner(), None);
+    let body = project::format::decode(&log(&project)).expect("a project log");
+    assert!(String::from_utf8_lossy(&body).contains("Bracket"));
+
+    shell.msg("docrename");
+    shell.msg("docname:Later");
+    shell.msg("doccommit");
+    let root = shell.projects_dir().to_path_buf();
+    let _read_only = [ReadOnly::new(&project), ReadOnly::new(&root)];
+    assert!(!shell.close_window(), "this failure was not told of yet");
+}
+
+/// The older window with a change of its own and a log in the project folder that a newer window
+/// saved, which the older one can not join.
+#[cfg(unix)]
+fn change_beside_a_newer_log() -> (ShellHarness, std::path::PathBuf) {
+    let (mut older, mut newer, project) = older_project_in_a_newer_window();
+    for (window, name) in [(&mut newer, "Newer"), (&mut older, "Older")] {
+        window.msg("docrename");
+        window.msg(&format!("docname:Bracket_{name}"));
+        window.msg("doccommit");
+        if name == "Newer" {
+            window.msg("save");
+        }
+    }
+    // The folder belongs to both windows and goes with the first one dropped.
+    std::mem::forget(newer);
+    (older, project)
+}
+
+#[cfg(unix)]
+fn assert_kept_as_copy(shell: &ShellHarness, name: &str) {
+    let copies = folders(shell, "New project (");
+    assert_eq!(copies.len(), 1, "one copy beside it: {copies:?}");
+    let body = project::format::decode(&log(&copies[0])).expect("a project log");
+    assert!(String::from_utf8_lossy(&body).contains(name));
+}
+
+#[test]
+#[cfg(unix)]
+fn closing_tries_again_to_keep_a_copy_of_changes_that_can_not_be_joined() {
+    let (mut older, project) = change_beside_a_newer_log();
+    let saved = log(&project);
+    let root = older.projects_dir().to_path_buf();
+    let read_only = ReadOnly::new(&root);
+    older.msg("save");
+    let banner = older.file_banner().expect("the failed copy shows");
+    assert!(banner.contains("as a copy failed"), "{banner}");
+    assert!(!older.close_window(), "the changes are nowhere on disk");
+    drop(read_only);
+    assert!(older.close_window());
+    assert_eq!(log(&project), saved);
+    assert_kept_as_copy(&older, "Bracket Older");
+}
+
+#[test]
+#[cfg(unix)]
+fn changes_that_can_not_be_joined_are_kept_as_a_copy_once_there_is_room() {
+    let (mut older, _) = change_beside_a_newer_log();
+    let root = older.projects_dir().to_path_buf();
+    let read_only = ReadOnly::new(&root);
+    older.msg("closetab:1");
+    older.msg("nav:0");
+    assert_eq!(folders(&older, "New project (").len(), 0);
+    drop(read_only);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while folders(&older, "New project (").is_empty() {
+        assert!(std::time::Instant::now() < until, "autosave tries again");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        older.resize(1280.0, 800.0);
+    }
+    assert_kept_as_copy(&older, "Bracket Older");
 }
