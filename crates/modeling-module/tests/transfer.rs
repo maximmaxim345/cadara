@@ -1,6 +1,6 @@
 use modeling_module::inputs::Halt;
 use modeling_module::occurrence::Occurrence;
-use modeling_module::persistent_data::{BuiltModel, Derive, PersistentData};
+use modeling_module::persistent_data::{BuiltModel, Derive, PersistentData, WallThread};
 use modeling_module::step_error::{StepError, WalkError};
 use modeling_module::transfer::{ModelIndex, Reader, Writer};
 use nalgebra::Isometry3;
@@ -77,6 +77,39 @@ fn an_assembly_read_with_its_part_kept_places_the_kept_one() {
             Arc::ptr_eq(reader.model(placed.0).unwrap(), &offered),
             taken
         );
+    }
+}
+
+#[test]
+fn a_kept_part_whose_thread_or_datum_shows_otherwise_is_not_taken() {
+    let sent = two_cubes();
+    let step = Uuid::from_u128(1);
+    let thread = WallThread {
+        bore: 4.2,
+        diameter: 5.0,
+        pitch: 0.8,
+    };
+    let threaded = BuiltModel {
+        threads: vec![(step, thread)],
+        ..(*sent).clone()
+    };
+    let drawn_out = BuiltModel {
+        datum_reach: vec![(step, vec![nalgebra::Point3::new(9.0, 0.0, 0.0)])],
+        ..(*sent).clone()
+    };
+    let mut writer = Writer::new();
+    let part = writer.model(&sent);
+    let message = writer.finish(&part).unwrap();
+    for (offered, taken) in [
+        (Arc::clone(&sent), true),
+        (Arc::new(threaded), false),
+        (Arc::new(drawn_out), false),
+    ] {
+        let (reader, _) = Reader::read_sharing(&message, |part: &ModelIndex| {
+            [(*part, Arc::clone(&offered))].into()
+        })
+        .unwrap();
+        assert_eq!(Arc::ptr_eq(reader.model(part).unwrap(), &offered), taken);
     }
 }
 

@@ -404,6 +404,7 @@ impl Model {
             && self.errors == built.errors
             && self.warnings == built.warnings
             && self.notes == built.notes
+            && self.next_sides == built.next_sides
             && bodies(&self.bodies, &built.bodies)
             && match (&self.unpreviewed_bodies, &built.unpreviewed_bodies) {
                 (None, None) => true,
