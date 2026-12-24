@@ -83,6 +83,7 @@ pub(super) fn offered(state: &ModelingViewportState) -> bool {
                 | PickMode::FacesOrDatums
                 | PickMode::Regions
                 | PickMode::Curves
+                | PickMode::CurvesAndEdges
                 | PickMode::Profiles
                 | PickMode::Plane
                 | PickMode::Measure
@@ -146,7 +147,10 @@ pub fn candidates(
     let ray = screen_ray(camera, at, bounds);
     let mode = state.inbox.pick_mode;
     let mut out = Vec::new();
-    if matches!(mode, PickMode::Normal | PickMode::Edges | PickMode::Measure) {
+    if matches!(
+        mode,
+        PickMode::Normal | PickMode::Edges | PickMode::CurvesAndEdges | PickMode::Measure
+    ) {
         out.extend(
             near_edges(mesh, camera, at, bounds, clip, state.edge_pick_radius())
                 .into_iter()
@@ -155,10 +159,7 @@ pub fn candidates(
     }
     // Only the face in front, which the cursor shows.
     let face = face_hit(mesh, &ray, clip);
-    let placed = placed_around(face.as_ref().or_else(|| match out.first() {
-        Some(PickCandidate::Pick(edge)) => Some(edge),
-        _ => None,
-    }));
+    let placed = placed_around(face.as_ref(), out.first());
     out.extend(match mode {
         PickMode::Normal | PickMode::Measure => face
             .into_iter()
@@ -203,7 +204,10 @@ pub fn candidates(
                 .map(|(_, sketch, region)| PickCandidate::Region(sketch, region)),
         );
     }
-    if matches!(mode, PickMode::Normal | PickMode::Curves) {
+    if matches!(
+        mode,
+        PickMode::Normal | PickMode::Curves | PickMode::CurvesAndEdges
+    ) {
         out.extend(
             curves_near(sketches, camera, at, bounds, CURVE_PICK_PX, |_| true)
                 .into_iter()
@@ -242,8 +246,13 @@ pub fn candidates(
     out
 }
 
-/// The part placing `hit` and each assembly around it, the innermost first.
-fn placed_around(hit: Option<&PickHit>) -> Vec<PickCandidate> {
+/// The part placing `face`, else the edge `first` picks, and each assembly around it, the
+/// innermost first.
+fn placed_around(face: Option<&PickHit>, first: Option<&PickCandidate>) -> Vec<PickCandidate> {
+    let hit = face.or(match first {
+        Some(PickCandidate::Pick(edge)) => Some(edge),
+        _ => None,
+    });
     let path: Vec<Uuid> = hit.map_or_default(|hit| hit.name.instances().collect());
     (1..=path.len())
         .rev()

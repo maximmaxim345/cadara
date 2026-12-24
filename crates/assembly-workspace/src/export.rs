@@ -16,6 +16,9 @@ pub enum ExportMessage {
     Close,
 }
 
+/// The most lines about failing parts the dialog shows, so it stays on a phone's screen.
+const SHOWN_GAPS: usize = 3;
+
 impl AssemblyWorkspace {
     pub(crate) fn update_export(&mut self, cx: &mut Cx<'_>, message: ExportMessage) {
         let done = match message {
@@ -95,8 +98,18 @@ impl AssemblyWorkspace {
                 .iter()
                 .any(|o| !hidden.contains(&o.id) && has_body(&o.source))
         });
+        let fails = || {
+            self.built(cx).is_some_and(|built| {
+                let mut failures = built.failures.iter();
+                failures.any(|f| f.missing && !hidden.contains(&f.instance))
+            })
+        };
         if !modeled {
-            return Some("Model a placed part first");
+            return Some(if fails() {
+                "The placed parts don't build, open one to fix it"
+            } else {
+                "Model a placed part first"
+            });
         }
         let shown = built.is_none_or(|built| {
             (built.model.occurrences.iter()).any(|o| hidden.contains(&o.id) || shows_body(o))
@@ -104,11 +117,35 @@ impl AssemblyWorkspace {
         (!shown).then_some("Show a part first")
     }
 
-    pub(crate) fn export_dialog(&self) -> Option<workspace::Dialog<'_, Message>> {
+    /// What the exported file will lack of the shown parts because they fail, one line each.
+    pub(crate) fn export_gaps(&self, cx: &ViewCx<'_>) -> Vec<String> {
+        let hidden = &Self::session(cx).hidden;
+        let mut lines: Vec<String> = Vec::new();
+        for instance in Self::assembly(cx).instances() {
+            if hidden.contains(&instance.id) {
+                continue;
+            }
+            let failing = self.failure_gaps(cx, instance);
+            for line in failing {
+                if !lines.contains(&line) {
+                    lines.push(line);
+                }
+            }
+        }
+        let more = lines.len().saturating_sub(SHOWN_GAPS);
+        lines.truncate(SHOWN_GAPS);
+        lines.extend((more > 0).then(|| format!("And {more} more, see their rows in Parts.")));
+        lines
+    }
+
+    pub(crate) fn export_dialog(&self, cx: &ViewCx<'_>) -> Option<workspace::Dialog<'_, Message>> {
+        let choices = self.export?;
+        let gaps = self.export_gaps(cx).into_iter();
+        let gaps: Vec<_> = gaps.map(icara::StatusLine::warning).collect();
         Some(workspace_kit::export::dialog(
-            self.export?,
+            choices,
             |choices| Message::Export(ExportMessage::Choose(choices)),
-            None,
+            (!gaps.is_empty()).then(|| icara::status_block(gaps)),
             Message::Export(ExportMessage::Save),
             Message::Export(ExportMessage::Close),
         ))

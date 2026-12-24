@@ -185,8 +185,8 @@ Edge and axis alignment are then joints on these frames, no separate mate:
 Rigid, Revolute, Slider and Cylindrical. Cylindrical is new: it leaves the
 turn about and the shift along the joint axis free, the residuals Revolute
 and Slider already have combined, and coaxial pins and collinear edges need
-it. Planar and Ball stay after 0.1 (`assembly.md` phase 2), with joint
-limits.
+it. Planar, Ball and joint limits came later (`assembly.md` sections 3 and
+9).
 
 ## 5. Which part moves
 
@@ -230,7 +230,10 @@ impl Joint {
 
 - `Joint { axis }` is the joint axis in world coordinates (Z along it,
   origin at the second snap), so the manipulator can sit there. `turns` is
-  set for Revolute and Cylindrical, `slides` for Slider and Cylindrical.
+  set for Revolute, Cylindrical, Planar and Ball, `slides` for Slider and
+  Cylindrical, and `across` holds the two directions a Planar part slides in.
+  `ball` holds the center and the untilted axis a Ball part turns about,
+  while `axis` tilts with the part.
 - `Joint` freedom is that of the joint next to the pressed part and the
   parts Rigid joints fix to it, on the way to ground, whatever other joints
   hang parts on them. Parts of a loop that leaves motion are `Linkage` and
@@ -253,7 +256,9 @@ impl Joint {
   `residuals` keeps working on Z for every kind and the rest position
   turns about the chosen axis.
 - `JointKind::Cylindrical` residuals: shift across the axis and tilt of
-  the axis, `[t.x, t.y, 0, tilt.x, tilt.y, tilt.z]`.
+  the axis, `[t.x, t.y, 0, tilt.x, tilt.y, tilt.z]`. `JointKind::Planar`:
+  shift along the axis and tilt of it, `[0, 0, t.z, tilt.x, tilt.y, tilt.z]`. `JointKind::Ball`: the
+  shift alone, `[t.x, t.y, t.z, 0, 0, 0]`.
 - `join` takes frames from the new `frame_at`, records `joint_moves`, and
   keeps its grounding swap. Nothing else in propagation or the
   Levenberg-Marquardt solve changes.
@@ -299,7 +304,8 @@ Dialog (replaces the fields of `assembly.md` section 3):
 ┌ Joint ─────────────────────────────────────┐
 │ Snap 1   [ Shaft: circle center, moves  ✕ ] │
 │ Snap 2   [ Housing: cylinder axis       ✕ ] │
-│ Motion   [ Rigid | Revolute | Slider | Cylindrical ]
+│ Motion   [ Rigid | Revolute | Slider ]      │
+│          [ Cylindrical | Planar | Ball ]    │
 │ Axis     [ X | Y | Z ]                      │
 │ Offset   [ 0 mm ]   Angle [ 0 ° ]           │
 │ [ Flip ]                                    │
@@ -319,7 +325,7 @@ placement origin, `Joint` shows it at the joint axis with only the ring
 
 ## 9. Debug driver
 
-In the Assembly workspace: `msg jtype:<rigid|revolute|slider|cylindrical>`,
+In the Assembly workspace: `msg jtype:<rigid|revolute|slider|cylindrical|planar|ball>`,
 `msg jaxis:<x|y|z>`, `msg value:offset=<mm>`, `msg value:angle=<deg>`,
 `msg flip` (existing), snaps picked with `move`/`press`/`release`. `dump`
 logs per joint its kind, axis, both snaps (kind, instance, world origin, X

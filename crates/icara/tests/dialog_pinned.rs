@@ -23,6 +23,7 @@ fn sheet(inputs: f32, pinned: bool) -> Element<'static, (f32, f32)> {
         on_toggle: (0.0, 0.0),
     };
     dialog.bottom_sheet(
+        1,
         height,
         |full, short| (full, short),
         |_| (0.0, 0.0),

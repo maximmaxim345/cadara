@@ -18,7 +18,7 @@ const STALL_WINDOW: usize = 10;
 const STALL_REDUCTION: f64 = 1e-3;
 
 /// One joint as the solver sees it: two snap frames that must meet.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct JointConstraint {
     pub kind: JointKind,
     /// The first snap's instance, then the second's.
@@ -36,7 +36,7 @@ pub struct JointConstraint {
 impl JointConstraint {
     /// How far the first snap sits from where the second snap wants it, in
     /// the rest frame turned so its Z is the joint axis, when the parts are at `poses`.
-    fn error(&self, poses: &BTreeMap<Uuid, Isometry3<f64>>) -> Isometry3<f64> {
+    pub fn error(&self, poses: &BTreeMap<Uuid, Isometry3<f64>>) -> Isometry3<f64> {
         let [first, second] = self.parts.map(|p| poses[&p]);
         let first = first * self.frames[0];
         let second = second * self.frames[1];
@@ -46,7 +46,8 @@ impl JointConstraint {
 
     /// Six residuals that vanish when the joint holds. Revolute joints leave
     /// the turn about the axis free, Slider joints the shift along it,
-    /// Cylindrical joints both.
+    /// Cylindrical joints both, Planar joints the turn about it and the shifts across it, Ball
+    /// joints every turn.
     fn residuals(&self, poses: &BTreeMap<Uuid, Isometry3<f64>>, out: &mut Vec<f64>) {
         let error = self.error(poses);
         let t = error.translation.vector;
@@ -57,6 +58,8 @@ impl JointConstraint {
             JointKind::Revolute => out.extend([t.x, t.y, t.z, tilt.x, tilt.y, tilt.z]),
             JointKind::Slider => out.extend([t.x, t.y, 0.0, turn.x, turn.y, turn.z]),
             JointKind::Cylindrical => out.extend([t.x, t.y, 0.0, tilt.x, tilt.y, tilt.z]),
+            JointKind::Planar => out.extend([0.0, 0.0, t.z, tilt.x, tilt.y, tilt.z]),
+            JointKind::Ball => out.extend([t.x, t.y, t.z, 0.0, 0.0, 0.0]),
         }
     }
 

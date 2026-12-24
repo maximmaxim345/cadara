@@ -71,7 +71,8 @@ impl PartWorkspace {
         let sketch = Self::draft(cx)
             .is_some_and(|d| matches!(d.item.operation, ModelingOperation::Sketch(_)))
             && Self::pattern_draft(cx).is_none()
-            && Self::fillet_draft(cx).is_none();
+            && Self::fillet_draft(cx).is_none()
+            && Self::transform_draft(cx).is_none();
         if sketch {
             cx.layout.chipped().with_strip()
         } else {
@@ -129,14 +130,28 @@ impl PartWorkspace {
             &cx.layout,
             self.viewport_insets(cx),
         );
-        let covers = if Self::session(cx).active_sketch.is_some() {
+        let sketching = Self::session(cx).active_sketch.is_some();
+        let covers = if sketching {
             Self::sketch_covers(cx)
         } else {
             vec![]
         };
+        let (layout, dialog_height) = (Self::dialog_layout(cx), cx.shared.dialog_height);
+        let floor = (sketching && self.bar_shown(cx)).then(|| {
+            workspace_kit::view_frame::suggestion_bar_cover(
+                cx.viewport,
+                &layout,
+                Some(dialog_height),
+            )
+        });
+        let ceiling = workspace_kit::view_frame::header_cover(cx.viewport, &layout, dialog_height);
         cx.viewport
             .state
-            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.inbox.panel_covers = covers);
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.inbox.panel_covers = covers;
+                s.inbox.value_floor = floor;
+                s.inbox.value_ceiling = ceiling;
+            });
     }
 
     /// Saves the camera of the document on screen for this user when it moved since it opened.
@@ -201,7 +216,9 @@ impl PartWorkspace {
         DialogKey {
             step: self.selected_step,
             sketching: Self::session(cx).active_sketch.is_some(),
-            pattern: Self::pattern_draft(cx).is_some() || Self::fillet_draft(cx).is_some(),
+            pattern: Self::pattern_draft(cx).is_some()
+                || Self::fillet_draft(cx).is_some()
+                || Self::transform_draft(cx).is_some(),
             polygon: Self::polygon_draft(cx).is_some(),
             section: self.analysis.section_edited(),
             material: self.material.is_some(),
@@ -327,14 +344,26 @@ impl PartWorkspace {
         workspace_kit::analysis::Analysis::view_controls(&cx.layout).map(Message::Analysis)
     }
 
+    /// The open menu of a section row, a view row or the `View` button.
+    pub(crate) fn open_view_menu<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+    ) -> Option<iced::Element<'a, Message>> {
+        self.analysis
+            .section_menu(&Self::user(cx).sections, cx.viewport.bounds())
+            .map(|menu| menu.map(Message::Analysis))
+            .or_else(|| self.views_menu(cx))
+            .or_else(|| self.view_menu(cx))
+    }
+
     /// The open `View` menu.
     pub(crate) fn view_menu<'a>(&self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
-        self.analysis
-            .view_menu(
-                cx.viewport,
-                &cx.layout,
-                Self::session(cx).active_sketch.is_some(),
-            )
-            .map(|menu| menu.map(Message::Analysis))
+        self.analysis.view_menu(
+            cx.viewport,
+            &cx.layout,
+            Self::session(cx).active_sketch.is_some(),
+            Self::views_menu_items(cx),
+            Message::Analysis,
+        )
     }
 }

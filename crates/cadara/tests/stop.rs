@@ -1,9 +1,6 @@
 //! Stopping a build that never ends while it walks a step. `knob-hang.cadara`
 //! holds a Knob whose Pattern 1 never finishes in the kernel.
 
-// Only unix ends the process without running the kernel's static destructors under Pattern 1.
-#![cfg(unix)]
-
 use model_cache::{Background, Halt, ModelCache};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::step_error::WalkError;
@@ -20,7 +17,7 @@ struct Threads;
 
 impl Background for Threads {
     fn spawn(&self, build: Box<dyn FnOnce() + Send>) {
-        std::thread::spawn(build);
+        workspace_kit::background::spawn_kernel_work(build);
     }
 
     fn prepare(&self, _model: &BuiltModel) {}
@@ -80,9 +77,8 @@ fn reaches(cache: &ModelCache, view: &ProjectView, data: DataId, step: Uuid) {
 
 /// Ends the test while the kernel still runs a step, whose statics the process must not tear
 /// down under it.
-fn end() -> ! {
-    // SAFETY: the test wrote nothing that needs a teardown.
-    unsafe { libc::_exit(0) }
+fn end() {
+    workspace_kit::background::exit();
 }
 
 #[test]

@@ -86,13 +86,21 @@ fn materials() -> String {
     <materials::MaterialsModule as module::Module>::uuid().to_string()
 }
 
+fn render_setup() -> String {
+    <render_setup::RenderSetupModule as module::Module>::uuid().to_string()
+}
+
+fn info() -> String {
+    <project_info::ProjectInfoModule as module::Module>::uuid().to_string()
+}
+
 /// The session of the lines a recording adds, which the log declares.
 const SESSION: &str = "5e55107e-0000-4000-8000-000000000002";
 
 /// The log as a saved project, every module at the version 1 it had when the log was written.
 fn saved(log: &[String]) -> Vec<u8> {
     let head = json!({
-        "modules": { modeling(): 1, assembly(): 1, branches(): 1, materials(): 1 },
+        "modules": { modeling(): 1, assembly(): 1, branches(): 1, info(): 1, materials(): 1, render_setup(): 1 },
         "uuid": "7e57da7a-0000-4000-8000-000000000001",
     })
     .to_string();
@@ -137,6 +145,10 @@ fn state(view: &project::ProjectView) -> Value {
             json!({ "id": id, "branches": list.persistent, "user": list.persistent_user })
         } else if let Some(library) = view.open_data_by_id::<materials::MaterialsModule>(id) {
             json!({ "id": id, "materials": library.persistent, "user": library.persistent_user })
+        } else if let Some(setup) = view.open_data_by_id::<render_setup::RenderSetupModule>(id) {
+            json!({ "id": id, "render_setup": setup.persistent })
+        } else if let Some(info) = view.open_data_by_id::<project_info::ProjectInfoModule>(id) {
+            json!({ "id": id, "info": info.persistent })
         } else {
             panic!("data {id:?} is neither a part nor an assembly")
         }
@@ -460,6 +472,12 @@ fn trace_entry(seen: &Seen, entry: &Value) -> Result<(), String> {
             }
             ("Transaction", m) if m == materials() => {
                 seen.trace::<materials::LibraryChange>(data).map(drop)
+            }
+            ("Transaction", m) if m == render_setup() => seen
+                .trace::<render_setup::RenderSetupChange>(data)
+                .map(drop),
+            ("Transaction", m) if m == info() => {
+                seen.trace::<project_info::InfoChange>(data).map(drop)
             }
             _ => return Err(format!("{kind} of unknown module {module}")),
         };
@@ -876,6 +894,9 @@ fn aim(log: &[Value], found: &mut [(Target, Value)]) {
     let joint = named(Target::Assembly, "AddJoint", Some("id"))
         .first()
         .cloned();
+    let explosion = named(Target::Assembly, "AddExplosion", Some("id"))
+        .first()
+        .cloned();
     let inline = named(Target::Assembly, "AddInlinePart", Some("data"))
         .first()
         .cloned();
@@ -897,7 +918,7 @@ fn aim(log: &[Value], found: &mut [(Target, Value)]) {
                 };
                 inner["step_id"] = step_of(operation);
             }
-            (Target::Part, "SetExpression" | "ReplaceReferences" | "Suppress") => {
+            (Target::Part, "SetExpression" | "ReplaceReferences" | "Suppress" | "MarkPieces") => {
                 inner["step_id"] = first.clone();
             }
             (Target::Part, "Rename") => inner["id"] = first.clone(),
@@ -916,6 +937,8 @@ fn aim(log: &[Value], found: &mut [(Target, Value)]) {
             (Target::Assembly, "RemoveInstance") => set(inner, instance.as_ref()),
             (Target::Assembly, "EditJoint") => set(&mut inner["id"], joint.as_ref()),
             (Target::Assembly, "RemoveJoint") => set(inner, joint.as_ref()),
+            (Target::Assembly, "EditExplosion") => set(&mut inner["id"], explosion.as_ref()),
+            (Target::Assembly, "RemoveExplosion") => set(inner, explosion.as_ref()),
             (Target::Assembly, "RenameInlinePart") => set(&mut inner["data"], inline.as_ref()),
             (Target::Assembly, "RemoveInlinePart") => set(inner, inline.as_ref()),
             _ => {}
@@ -1040,7 +1063,12 @@ fn lines(log: &[Value], mut found: Vec<(Target, Value)>) -> Vec<String> {
     found.sort_by_key(|(_, v)| {
         matches!(
             kind(v),
-            "Delete" | "DeleteParameter" | "RemoveInstance" | "RemoveJoint" | "RemoveInlinePart"
+            "Delete"
+                | "DeleteParameter"
+                | "RemoveInstance"
+                | "RemoveJoint"
+                | "RemoveInlinePart"
+                | "RemoveExplosion"
         )
     });
     let mut log = log.to_vec();

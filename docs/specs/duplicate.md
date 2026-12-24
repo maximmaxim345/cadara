@@ -1,8 +1,9 @@
 # Duplicating a document
 
-Status: draft for the owner's review. Nothing here is built yet.
-Duplicate is built with or after the format step for frozen history
-(section 6).
+Status: built on format version 2 (section 6), except what needs parts
+of the app not built yet: several selected rows, greying on an old state
+or a branch, materials, named views and the session notices of section
+6.2. Each is named where it applies.
 
 Scope: `Duplicate` on a Part or Assembly document, from the Projects page
 and from the open document's title menu: where the copy appears, its
@@ -28,18 +29,17 @@ Decided by the owner on 2026-12-18: 10.1A, 10.2C, 10.3A and 10.4A, and
 frozen history. Decided by the owner in the review of this spec:
 Duplicate stays in the project's Undo, which takes a copy back only
 while nothing the copy owns was changed or has a draft open (section 6).
-
-A sentence ending in "(open point N)" states the proposal of that open
-point, which is not decided yet.
+Decided on 2026-12-20 as their proposals said: several rows, the notice
+about a draft, the thumbnail, inline parts, Undo of a copy made from the
+title menu, no shortcut and the name.
 
 ## Today
 
-- `projects.md` lists `Duplicate` in the document row menu and
-  `design-panel.md` lists `Duplicate document` in the title menu, and
-  neither is built: the row menu reads `Open`, `Rename`, `Move to`,
-  `Delete`, the title menu `Rename`, an inline part's entries, the
+- The row menu reads `Open`, `Rename`, `Duplicate`, `Move to`, `Delete`,
+  and the title menu of a Part or Assembly `Rename`, `Duplicate`, the
   workspace's own entries, `Export` and `Show in project`.
-- A copy of a document can only be made by hand today, step by step.
+- Rows are selected one at a time, so Duplicate always copies one
+  document.
 
 ## 1. Where Duplicate is
 
@@ -49,11 +49,16 @@ point, which is not decided yet.
 - The title menu of an open Part or Assembly document gets `Duplicate`
   after `Rename`.
 - No dialog opens: the copy is made at once.
+- No shortcut copies a document.
+- With several rows selected, once rows can be selected together,
+  `Duplicate` copies each selected document and selects every copy.
 - Not offered: on folders, project cards, the rows of inline parts, in an
   inline part's title menu, in search results and in the Recent dropdown.
-  A document whose content is lost keeps only `Delete` (`projects.md`).
+  `Move to own document` and then Duplicate copies an inline part. A
+  document whose content is lost keeps only `Delete` (`projects.md`).
 - Greyed with its reason where this person can't write to what is on
   screen: an old state in the history, or a branch they may not edit.
+  Neither can be shown yet, so it is never greyed today.
 
 ## 2. Where the copy appears
 
@@ -64,11 +69,15 @@ point, which is not decided yet.
   opens it and F2 renames it, like any selected row.
 - From the title menu (10.1A) the copy opens in a new tab, which comes to
   the front. The original's tab stays open as it was.
+- The copy's row and tab show the original's thumbnail at once, until the
+  copy's own renders.
 - When the copy can't be made (the original vanished or lost its
   content meanwhile, a data of it can't be copied, the name can't be
   used as a path), nothing is created, the selection and the tabs stay
   as they were, and the page says "Duplicating failed." with the reason,
-  like a failed move.
+  like a failed move: "The document no longer exists.", "The document
+  lost its content." or that the copy's name is not a valid document
+  path.
 - Full storage is no such failure: the copy is made in the open project
   at once and saved by autosave like any change. When that save fails,
   the copy stays, its tab stays open and takes edits, and every page
@@ -102,7 +111,7 @@ separately.
   sketch, suppressed steps and steps that fail included, their names and
   numbers, the parameters with their expressions, the body names, the
   material of each body from the same project library (`materials.md`
-  section 3), reference images with their calibration and imported STEP
+  section 3, once materials exist), reference images with their calibration and imported STEP
   steps. An Assembly as in section 5.
 - Its own render setup with copies of the original's named views
   (`named-views.md` section 3), once named views exist, under the id
@@ -115,7 +124,8 @@ separately.
   recovery file without an open tab (`saved-format.md` section 7), stays
   with the original and is neither accepted nor cancelled. The copy
   holds what was accepted before it, and a notice says "Only accepted
-  changes were copied." (open point 2). The rollback position of the
+  changes were copied." whenever a draft was left out. The rollback
+  position of the
   Design tree, the selection and an open tool stay with the original
   too.
 - A fresh history: the copy's tab starts with nothing to undo or redo.
@@ -182,8 +192,9 @@ page and opening as "Leg (in Table (2))".
 - Making the copy is a change of the project, not of either document,
   from either menu (decided in the review). On the project page Ctrl/Cmd+Z
   takes it back, like a move (`projects.md`), closing the copy's tabs,
-  and Ctrl/Cmd+Y brings back the same document under the same ids (open
-  point 5).
+  and Ctrl/Cmd+Y brings back the same document under the same ids. Undo
+  in a tab never takes the copy back, since the copy starts with a fresh
+  history and the original's history doesn't hold it.
 - Undo takes the copy back only while nothing the copy owns has changed:
   its primary data, each of its inline parts and its render setup. A
   change still in effect, by anyone, that this device holds counts, and
@@ -203,26 +214,27 @@ The check of 6.1 sees only what this device holds. Robin received
 `Table (2)` and edits its inline Leg offline, while Maxim, who sees no
 change, takes the copy back with Undo.
 
-- When Robin reconnects, his change is checked like any write
-  (`sessions.md` section 3). His role allows it, so it is accepted and
+- When Robin reconnects, their change is checked like any write
+  (`sessions.md` section 3). Their role allows it, so it is accepted and
   kept in the project's history, but the data it changes is gone, so it
   has no effect (`history-semantics.md` sections 6 and 10). It is not
   refused work: nothing about it broke a rule.
-- Finding it: once his change is accepted, Robin's device says "Maxim
-  took back Table (2), so your change to Leg in Table (2) has no
-  effect.", with `Keep in a separate project`, and the status's tip
-  lists the change as having no effect (`sessions.md` section 5).
+- Finding it (once sessions show notices, `sessions.md`): once their
+  change is accepted, Robin's device says "Maxim took back
+  Table (2), so your change to Leg in Table (2) has no effect.", with
+  `Keep in a separate project`, and the status's tip lists the change
+  as having no effect (`sessions.md` section 5).
   Maxim's device says "Robin changed Leg in Table (2) after you took it
-  back.", with `Redo` while his Redo can still bring the copy back.
+  back.", with `Redo` while Maxim's Redo can still bring the copy back.
 - Recovering in the project: Redo of the copy by the one who took it
   back, while their Redo still holds it, brings back `Table (2)` under the
   same ids, and Robin's change applies to it, since it names those
   ids (`history-semantics.md` section 10). Robin can't redo another
   person's Undo, since Undo stays per session.
-- Recovering on his own: `Keep in a separate project` writes a new,
+- Recovering on their own: `Keep in a separate project` writes a new,
   independent project on Robin's device, "Workshop (offline copy)", as
-  refused work is kept (`sessions.md` section 6): the project as his
-  device held it when he made the change, `Table (2)` with his change
+  refused work is kept (`sessions.md` section 6): the project as their
+  device held it when they made the change, `Table (2)` with their change
   included. It changes nothing in the shared project.
 - Once Maxim's Redo is gone and nobody kept a separate project, the
   change stays in the history with no effect.
@@ -296,7 +308,7 @@ shows.
    offline, Maxim takes the copy back, Robin reconnects. On both peers
    the history holds Robin's change with no effect and no `Table (2)`.
    Robin's notice offers `Keep in a separate project`, which makes a
-   project holding `Table (2)` with his change, and Maxim's Redo brings
+   project holding `Table (2)` with their change, and Maxim's Redo brings
    back `Table (2)` with the change on both peers under the same ids.
 9. Writes made to fail after Duplicate from the title menu: the copy's
    tab stays open and takes an edit, every page shows "Autosave failed,
@@ -315,15 +327,25 @@ shows.
 
 `msg duplicate` duplicates the active tab's document from its title menu.
 `msg duplicaterow:<n>` duplicates the n-th document of the shown project
-by name, counted as `msg opendoc:<n>` counts. `dump` on the project page
-names the selected row and its folder, and in a document tab the
-document, its folder and whether the tab was opened by Duplicate.
+by name, counted as `msg opendoc:<n>` counts. `msg docmenu:<n>` opens
+that row's menu at the pointer and `msg filter:<text>` types into the
+page's filter. `dump` on the project page names the selected row, its
+folder and the filter, and in a document tab the document, its folder
+and whether the tab was opened by Duplicate (`docs/debug-driver.md`).
 
-## Left to the implementation
+The checks of section 8 are `crates/cadara/tests/duplicate.rs` (1, 7 and
+10), `crates/cadara/tests/duplicate_part.rs` (2, 3, 5 and 9) and
+`crates/assembly-module/tests/duplicate.rs` (4, 6 and 8 between two
+peers in the project). Not checked yet: the material of 3, all of 11,
+and the notices and `Keep in a separate project` of 8, since none of
+them is built.
 
-How the copy's row scrolls into view, the order in which a copy and its
-inline parts appear while the page updates, and the wording of a
-failure's reason.
+## Chosen in the implementation
+
+- The page scrolls the least that shows the copy's row with 24 px above
+  and below it, and doesn't scroll when the row already shows.
+- A copy and its inline parts are one change, so they appear together.
+- The failure reasons are the sentences of section 2.
 
 ## Left out
 
@@ -338,32 +360,11 @@ Changed with this spec:
 - `design-panel.md`: the title menu's `Duplicate document` becomes
   `Duplicate`, after `Rename`, pointing here.
 
-Once built:
+Changed when Duplicate was built:
 - `docs/debug-driver.md`: the messages of section 9.
+- `history.md`: the title menu's entry is `Duplicate`.
+- `saved-format.md` section 12: the Assembly module has the remap hook.
+
+Once sessions show notices:
 - `sessions.md` sections 5 and 6: a change that has no effect after a
   copy was taken back, with `Keep in a separate project` (section 6.2).
-
-## Open points
-
-Ordered by how much an implementer is blocked without the answer. "Blocks
-the first build" marks those the first build of Duplicate needs.
-
-1. Several selected rows. Blocks the first build. Proposal: `Duplicate`
-   copies each selected document and selects every copy. Alternative:
-   greyed while more than one row is selected.
-2. The notice about an open draft. Proposal: "Only accepted changes were
-   copied." whenever a draft was left out. Alternative: no notice.
-3. The copy's thumbnail before it renders. Proposal: the original's
-   thumbnail at once. Alternative: the placeholder cube until it renders.
-4. Duplicating an inline part. Proposal: not offered, `Move to own
-   document` and then Duplicate does it. Alternative: a copy inside the
-   same assembly, "Leg (2)", placed nowhere.
-5. Undoing a copy made from the title menu. Proposal: only on the project
-   page, as in section 6.1, since the copy starts with a fresh history.
-   Alternative: Undo in the original's tab takes the copy back while
-   nothing else changed there since.
-6. A shortcut. Proposal: none, so no key copies a document by accident.
-   Alternative: Ctrl/Cmd+D on a selected row and in a document tab.
-7. The name of a copy. Proposal: a number in brackets, as names already
-   count in the project. Alternative: "Bracket copy", as `materials.md`
-   names a duplicated material ("PLA copy"), for both.

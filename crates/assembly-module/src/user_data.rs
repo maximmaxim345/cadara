@@ -27,6 +27,33 @@ pub enum UserChange {
     SetHiddenInside(Vec<Uuid>, bool),
 }
 
+impl AssemblyUserData {
+    /// The changes that make this user state from none, as a copy of the assembly starts with it.
+    #[must_use]
+    pub fn changes(&self) -> Vec<UserChange> {
+        // Named field by field, so a new field can't be left out of the copy.
+        let Self {
+            view,
+            sections,
+            hidden,
+            hidden_inside,
+        } = self;
+        let sections = sections
+            .iter()
+            .map(|section| UserChange::Section(SectionChange::Set(section.clone())));
+        let hidden = hidden.iter().map(|id| UserChange::SetHidden(*id, true));
+        let inside = hidden_inside
+            .iter()
+            .map(|path| UserChange::SetHiddenInside(path.clone(), true));
+        view.map(UserChange::SetView)
+            .into_iter()
+            .chain(sections)
+            .chain(hidden)
+            .chain(inside)
+            .collect()
+    }
+}
+
 impl DataSection for AssemblyUserData {
     type Args = UserChange;
 

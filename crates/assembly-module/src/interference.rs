@@ -110,9 +110,6 @@ pub fn near_pairs(boxes: &[Option<Bounds>]) -> Vec<(usize, usize)> {
 /// How many compared pairs [`Kept`] holds at most, the latest first.
 const KEPT_PAIRS: usize = 1000;
 
-/// How many models' boxes [`Kept`] holds at most.
-const KEPT_BOXES: usize = 1000;
-
 /// Whether `kept` points at the model `source` points at. A `Weak` keeps the address from being reused.
 fn same_model(kept: &Weak<BuiltModel>, source: &Arc<BuiltModel>) -> bool {
     std::ptr::eq(kept.as_ptr(), Arc::as_ptr(source))
@@ -195,26 +192,11 @@ impl Comparing {
 /// The pairs threads compare now, shared by every check of a tab.
 type Comparisons = Arc<Mutex<Vec<Arc<Comparing>>>>;
 
-/// The overlaps and boxes earlier checks found, which a later check reuses while the parts stay the same.
+/// The overlaps earlier checks found, which a later check reuses while the parts stay the same.
 #[derive(Debug, Clone, Default)]
 pub struct Kept {
     compared: Vec<Compared>,
-    boxes: Vec<(Weak<BuiltModel>, Option<Bounds>)>,
     comparing: Comparisons,
-}
-
-impl Kept {
-    /// The box of `source` in its own frame, found once per model.
-    fn local_box(&mut self, source: &Arc<BuiltModel>) -> Option<Bounds> {
-        if let Some((_, local)) = self.boxes.iter().find(|(s, _)| same_model(s, source)) {
-            return *local;
-        }
-        let local = source.shape.enclosing_box();
-        self.boxes.retain(|(s, _)| s.strong_count() > 0);
-        self.boxes.truncate(KEPT_BOXES - 1);
-        self.boxes.insert(0, (Arc::downgrade(source), local));
-        local
-    }
 }
 
 /// One pair of a check.
@@ -251,7 +233,7 @@ impl Check {
             .iter()
             .map(|part| {
                 Some(placed_bounds(
-                    kept.local_box(part.shown_source())?,
+                    part.shown_source().enclosing_box()?,
                     &part.placement,
                 ))
             })

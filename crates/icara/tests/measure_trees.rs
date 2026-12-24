@@ -36,6 +36,7 @@ fn a_share_row_measures_a_cell_that_changed_its_widget_like_a_new_one() {
     let cell = |content: Element<'static, ()>| icara::share_row::Cell {
         content,
         minimum: Some(text("S").into()),
+        last: false,
     };
     let mut first = icara::share_row::share_row(vec![cell(text("Sketch").into())], 4.0);
     let mut tree = Tree::new(&first);

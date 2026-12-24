@@ -1,9 +1,11 @@
 //! Labelled input rows of dialogs.
 
+use crate::focus::{stop, Role};
 use crate::theme::{
     DANGER, DISABLED_INK, DISABLED_OUTLINE, INK, OUTLINE, PANEL, RADIUS_SM, RADIUS_XS,
     TEXT_CAPTION, TEXT_SMALL,
 };
+use iced::widget::text::IntoFragment as _;
 use iced::widget::{column, container, row, text, text_input};
 use iced::{Background, Border, Element, Length};
 use std::borrow::Cow;
@@ -169,7 +171,7 @@ impl<'a, Message> ValueField<'a, Message> {
 impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Message> {
     fn from(field: ValueField<'a, Message>) -> Self {
         let enabled = field.on_input.is_some();
-        let mut input = text_input("", &field.value)
+        let mut input = crate::one_line::line_input("", &field.value)
             .size(TEXT_SMALL)
             .padding([
                 crate::density::padding(2.0, crate::density::line(TEXT_SMALL) + 2.0),
@@ -248,7 +250,9 @@ impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Mess
                 .size(TEXT_CAPTION)
                 .color(DISABLED_INK)
                 .into(),
-            boxed.into(),
+            stop(boxed, field.label, Role::Number)
+                .enabled(enabled)
+                .into(),
             label_width,
             crate::text_width(NOTE_ROOM, TEXT_CAPTION),
             reserve,
@@ -274,6 +278,8 @@ pub fn prompt_line<'a>(prompt: impl text::IntoFragment<'a>, blink: bool) -> text
 
 /// Side of a [`checkbox`] box.
 const CHECKBOX_SIZE: f32 = 14.0;
+/// Space between a [`checkbox`] and the ring around it.
+const CHECKBOX_OUTSET: f32 = 4.0;
 
 /// A paper-theme checkbox with its label on the right.
 pub fn checkbox<'a, Message: 'a>(
@@ -290,9 +296,37 @@ pub fn checkbox_maybe<'a, Message: 'a>(
     checked: bool,
     on_toggle: Option<impl Fn(bool) -> Message + 'a>,
 ) -> Element<'a, Message> {
+    named_checkbox(label.into_fragment(), None, checked, on_toggle)
+}
+
+/// A [`checkbox`] without a label, beside the field of `name`.
+pub fn bare_checkbox<'a, Message: 'a>(
+    name: impl Into<Cow<'a, str>>,
+    checked: bool,
+    on_toggle: impl Fn(bool) -> Message + 'a,
+) -> Element<'a, Message> {
+    named_checkbox(
+        "".into_fragment(),
+        Some(name.into()),
+        checked,
+        Some(on_toggle),
+    )
+}
+
+fn named_checkbox<'a, Message: 'a>(
+    label: text::Fragment<'a>,
+    name: Option<Cow<'a, str>>,
+    checked: bool,
+    on_toggle: Option<impl Fn(bool) -> Message + 'a>,
+) -> Element<'a, Message> {
+    let name = name.unwrap_or_else(|| label.clone());
+    let on_toggle = on_toggle.map(std::rc::Rc::new);
+    let press = on_toggle
+        .clone()
+        .map(|on_toggle| move || on_toggle(!checked));
     let checkbox = iced::widget::checkbox(checked)
         .label(label)
-        .on_toggle_maybe(on_toggle)
+        .on_toggle_maybe(on_toggle.map(|on_toggle| move |checked| on_toggle(checked)))
         .size(CHECKBOX_SIZE)
         .text_size(TEXT_SMALL)
         .style(|_theme, status| {
@@ -320,5 +354,10 @@ pub fn checkbox_maybe<'a, Message: 'a>(
                 text_color: Some(ink),
             }
         });
-    crate::first_input::input(checkbox)
+    crate::touch_target(crate::first_input::input(
+        stop(checkbox, name, Role::Check)
+            .active(checked)
+            .on_press_maybe(press)
+            .outset(CHECKBOX_OUTSET),
+    ))
 }
