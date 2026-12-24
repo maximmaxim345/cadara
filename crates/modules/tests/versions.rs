@@ -1,5 +1,5 @@
-//! A project this build saves holds both modules at their versions, a build that registers them
-//! at version 1, as every build did before the additions of `docs/specs/saved-format.md` section 2
+//! A project this build saves holds each module at its version, a build that registers them at
+//! version 1, as every build did before the additions of `docs/specs/saved-format.md` section 2
 //! raised them, refuses it as saved by a newer `CADara`, and a project saved at version 1 opens.
 
 use assembly_module::AssemblyModule;
@@ -79,7 +79,7 @@ fn baseline(name: &str) -> Vec<u8> {
 }
 
 #[test]
-fn a_new_project_holds_both_modules_at_their_versions() {
+fn a_new_project_holds_each_module_at_its_version() {
     let modules = modules_of(&saved_project());
     let modeling = &modules[ModelingModule::uuid().to_string()];
     let assembly = &modules[AssemblyModule::uuid().to_string()];
@@ -90,7 +90,7 @@ fn a_new_project_holds_both_modules_at_their_versions() {
 #[test]
 fn a_build_before_the_bump_refuses_a_new_project() {
     let error = Project::from_bytes(&saved_project(), &registry_at_version_1())
-        .expect_err("version 1 builds refuse the files of later versions");
+        .expect_err("version 1 builds refuse the files of later ones");
     assert_eq!(
         error.to_string(),
         "This project was saved by a newer CADara. Update CADara to open it."
@@ -98,7 +98,7 @@ fn a_build_before_the_bump_refuses_a_new_project() {
 }
 
 #[test]
-fn a_project_saved_at_version_1_opens_and_saves_at_the_versions_of_now() {
+fn a_project_saved_at_version_1_opens_and_saves_at_the_versions_of_this_build() {
     let old = baseline("example-desk-lamp");
     let modeling = ModelingModule::uuid().to_string();
     let assembly = AssemblyModule::uuid().to_string();

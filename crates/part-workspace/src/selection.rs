@@ -9,11 +9,14 @@ use modeling_module::operation::move_body::default_pivot;
 use modeling_module::operation::{
     chamfer::ChamferTarget,
     coil::{CoilProfile, CoilSection},
-    datum::{DatumKind, DatumPlane},
+    datum::{DatumKind, DatumPlane, POINTS},
+    datum_axis::{DatumAxis, AXIS_POINTS},
+    datum_point::DatumPoint,
     extrude::{Extrude, ExtrudeExtent, RegionSelection},
     fillet::FilletTarget,
     hole::{held_center, EdgeDistance, EdgeLine, Hole, SketchPoints},
     pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis},
+    point::PointRef,
     sketch::{Plane, PlaneFrame, ResolvedFrame, SketchEntity, SketchPlane},
     sweep::{CurveChain, PathCurve, Sweep},
     ModelingOperation,
@@ -22,7 +25,7 @@ use modeling_module::persistent_data::{BuiltModel, Step};
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::{DraftOrigin, SessionChange};
 use modeling_module::step_error::WalkError;
-use modeling_module::tool::extrude;
+use modeling_module::tool::{datum, extrude};
 use modeling_module::topo::name::{
     Fingerprint, NameTag, RegionKey, SubshapeKind, TopoName, TopoRef,
 };
@@ -31,7 +34,7 @@ use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
 use modeling_workspace::viewport::shared::Shared;
 use modeling_workspace::viewport::state::{
-    ModelingViewportState, PickMode, PointPick, SelectedPick, ShownAxis, SnapPick,
+    ModelingViewportState, PickMode, PointPick, SelectedPick, ShownAxis, SnapPick, ViewState,
 };
 use uuid::Uuid;
 
@@ -47,10 +50,18 @@ pub enum PickField {
     Centers,
     /// The edges a face hole's center keeps its distances to.
     References,
+    /// The second line of a datum point where two cross.
+    SecondAxis,
     /// The plane of a Datum, Mirror or Image.
     Plane,
-    /// The Second plane of a Midway datum.
+    /// The Second plane of a Midway datum or a datum axis.
     SecondPlane,
+    /// The points of a datum through two or three.
+    Points,
+    /// The one point of a datum made of one.
+    Point,
+    /// The cylinder a Tangent datum touches.
+    Cylinder,
     Features,
     Bodies,
     Path,
@@ -77,13 +88,15 @@ impl PickField {
             | Self::Bodies
             | Self::MoveBody
             | Self::Target
-            | Self::Tools => PickMode::Faces,
+            | Self::Tools
+            | Self::Cylinder => PickMode::Faces,
             Self::Plane | Self::SecondPlane => PickMode::Plane,
             Self::Edges | Self::References => PickMode::Edges,
-            Self::Axis => PickMode::Axis,
+            Self::Axis | Self::SecondAxis => PickMode::Axis,
             Self::Path => PickMode::CurvesAndEdges,
             Self::GuideRail | Self::Centerline => PickMode::Curves,
             Self::Centers => PickMode::Points,
+            Self::Points | Self::Point => PickMode::ExactPoints,
         }
     }
 
@@ -172,7 +185,12 @@ impl PickField {
                 ProfileError::Axis(_) | ProfileError::AxisAcrossPlane | ProfileError::CrossesAxis,
             )
             | WalkError::Pattern(PatternError::Axis(_))
-            | WalkError::Datum(DatumError::Axis(_) | DatumError::AxisAcrossBase)
+            | WalkError::Datum(
+                DatumError::Axis(_)
+                | DatumError::AxisAcrossBase
+                | DatumError::Line(_)
+                | DatumError::LineAlongPlane,
+            )
             | WalkError::Coil(
                 CoilError::Axis(_) | CoilError::AxisOutOfPlane | CoilError::ProfileReachesAxis,
             )
@@ -180,6 +198,25 @@ impl PickField {
                 missing: ProfileError::Axis(_),
                 ..
             } => Self::Axis,
+            WalkError::Datum(
+                DatumError::Point(_)
+                | DatumError::SamePoint
+                | DatumError::PointsOnLine
+                | DatumError::PointOnLine,
+            )
+            | WalkError::InputFailed {
+                missing: ProfileError::Point(_),
+                ..
+            } => match operation {
+                ModelingOperation::Datum(datum) if datum.kind.points_needed() == 1 => Self::Point,
+                _ => Self::Points,
+            },
+            WalkError::Datum(
+                DatumError::SecondLine(_) | DatumError::LinesParallel | DatumError::LinesApart,
+            ) => Self::SecondAxis,
+            WalkError::Datum(DatumError::MissingCylinder | DatumError::NotCylinder) => {
+                Self::Cylinder
+            }
             WalkError::Profile(
                 ProfileError::MissingSketch(_)
                 | ProfileError::MissingRegion(_)
@@ -203,12 +240,15 @@ impl PickField {
             {
                 Self::Plane
             }
-            WalkError::Datum(DatumError::SecondPlane(_)) => Self::SecondPlane,
+            WalkError::Datum(DatumError::SecondPlane(_) | DatumError::PlanesParallel) => {
+                Self::SecondPlane
+            }
             WalkError::Pattern(PatternError::MissingSource | PatternError::DeletedSource) => {
                 Self::Features
             }
             WalkError::Pattern(PatternError::MissingBody) => Self::Bodies,
-            WalkError::Pattern(PatternError::Plane(_)) => Self::Plane,
+            WalkError::Pattern(PatternError::Plane(_))
+            | WalkError::Datum(DatumError::BaseAcrossCylinder) => Self::Plane,
             WalkError::Move(MoveError::MissingBody) => Self::MoveBody,
             WalkError::Combine(CombineError::MissingTarget) => Self::Target,
             WalkError::Combine(
@@ -249,9 +289,22 @@ impl PickField {
         matches!(self, Self::Plane | Self::SecondPlane)
     }
 
+    /// Whether the field picks axes, like the Axis and Second line fields.
+    pub(crate) const fn mode_is_axis(self) -> bool {
+        matches!(self, Self::Axis | Self::SecondAxis)
+    }
+
+    /// Whether the field picks points of the model, like the Points and Point fields.
+    pub(crate) const fn mode_is_points(self) -> bool {
+        matches!(self, Self::Points | Self::Point)
+    }
+
     /// Whether one pick fills the field and ends picking into it.
     pub(crate) const fn takes_one(self) -> bool {
-        matches!(self, Self::EndFace | Self::MoveBody | Self::Target)
+        matches!(
+            self,
+            Self::EndFace | Self::MoveBody | Self::Target | Self::Point | Self::Cylinder
+        )
     }
 
     /// Whether the field picks whole bodies, by a face or their Parts row.
@@ -266,9 +319,13 @@ impl PickField {
         match self {
             Self::Plane => match operation {
                 ModelingOperation::Datum(DatumPlane {
-                    kind: DatumKind::Midway { .. },
+                    kind: DatumKind::Midway { .. } | DatumKind::Axis(_),
                     ..
                 }) => "First plane",
+                ModelingOperation::Datum(DatumPlane {
+                    kind: DatumKind::Point(_),
+                    ..
+                }) => "Plane",
                 ModelingOperation::Datum(_) => "Base plane",
                 ModelingOperation::Pattern(_) => "Mirror plane",
                 _ => "Plane",
@@ -286,7 +343,13 @@ impl PickField {
             {
                 "Direction"
             }
+            Self::Axis if takes_two_lines(operation) => "First line",
+            Self::Axis if through_line(operation) => "Line",
             Self::Axis => "Axis",
+            Self::SecondAxis => "Second line",
+            Self::Points => "Points",
+            Self::Point => "Point",
+            Self::Cylinder => "Cylinder",
             Self::Centers => "Centers",
             Self::References => "References",
             Self::Features => "Features",
@@ -320,7 +383,11 @@ impl PickField {
             Self::Centerline => "Optional, pick a sketch curve",
             Self::Edges => "Pick edges",
             Self::OpenFaces => "Pick faces",
-            Self::Axis => "Pick a line, edge or face",
+            Self::Axis | Self::SecondAxis => "Pick a line, edge or face",
+            Self::Points if makes_axis(operation) => "Pick two points",
+            Self::Points => "Pick three points",
+            Self::Point => "Pick a point",
+            Self::Cylinder => "Pick a round face",
             Self::Centers => "Pick a face or sketch points",
             Self::References => "Pick straight edges",
             Self::MoveBody => "Pick a face of the body to move",
@@ -360,10 +427,26 @@ impl PickField {
                     "Pick the direction to pattern along."
                 }
                 ModelingOperation::Pattern(_) => "Pick the axis to pattern around.",
+                operation if makes_axis(operation) => {
+                    "Pick what the axis runs along: an edge, sketch line or face."
+                }
+                operation if takes_two_lines(operation) => {
+                    "Pick the first of two lines that cross."
+                }
+                operation if makes_point(operation) => "Pick the line that runs through the plane.",
+                operation if through_line(operation) => "Pick the line the plane goes through.",
                 ModelingOperation::Datum(_) => "Pick the axis the plane turns about.",
                 ModelingOperation::Coil(_) => "Pick the axis for the coil.",
                 _ => "Pick the axis to revolve around.",
             },
+            Self::SecondAxis => "Pick the line that crosses the first one.",
+            Self::Points if makes_axis(operation) => {
+                "Pick two points: corners, sketch points or round edges."
+            }
+            Self::Points => "Pick three points: corners, sketch points or round edges.",
+            Self::Point if makes_point(operation) => "Pick a corner, sketch point or round edge.",
+            Self::Point => "Pick a point off the line: a corner, sketch point or round edge.",
+            Self::Cylinder => "Pick the round face the plane touches.",
             Self::Plane => "Pick the plane.",
             Self::SecondPlane => "Pick the second plane.",
             Self::OpenFaces => "Pick the faces to remove.",
@@ -434,10 +517,21 @@ impl PickField {
             }
             ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_) => vec![Self::Edges],
             ModelingOperation::Shell(_) => vec![Self::OpenFaces],
-            ModelingOperation::Datum(d) => match d.kind {
+            ModelingOperation::Datum(d) => match &d.kind {
                 DatumKind::Offset => vec![Self::Plane],
                 DatumKind::Angle { .. } => vec![Self::Plane, Self::Axis],
-                DatumKind::Midway { .. } => vec![Self::Plane, Self::SecondPlane],
+                DatumKind::Midway { .. } | DatumKind::Axis(DatumAxis::Planes { .. }) => {
+                    vec![Self::Plane, Self::SecondPlane]
+                }
+                DatumKind::Points { .. } | DatumKind::Axis(DatumAxis::Points { .. }) => {
+                    vec![Self::Points]
+                }
+                DatumKind::LineAndPoint { .. } => vec![Self::Axis, Self::Point],
+                DatumKind::Tangent { .. } => vec![Self::Cylinder, Self::Plane],
+                DatumKind::Axis(DatumAxis::Line { .. }) => vec![Self::Axis],
+                DatumKind::Point(DatumPoint::At { .. }) => vec![Self::Point],
+                DatumKind::Point(DatumPoint::Lines { .. }) => vec![Self::Axis, Self::SecondAxis],
+                DatumKind::Point(DatumPoint::LineAndPlane { .. }) => vec![Self::Axis, Self::Plane],
             },
             ModelingOperation::ReferenceImage(_) => vec![Self::Plane],
             ModelingOperation::Move(_) => vec![Self::MoveBody],
@@ -451,7 +545,7 @@ impl PickField {
     pub fn opening(operation: &ModelingOperation) -> Option<Self> {
         Self::fields(operation)
             .into_iter()
-            .find(|f| !f.optional() && f.summary(operation).is_none())
+            .find(|f| f.waits(operation))
             .or_else(|| Self::first(operation).filter(|f| !f.picks_model() || *f == Self::Edges))
     }
 
@@ -460,11 +554,15 @@ impl PickField {
         matches!(self, Self::References | Self::Centerline)
     }
 
+    /// Whether the step can't build before the field takes a pick.
+    pub fn waits(self, operation: &ModelingOperation) -> bool {
+        let short = matches!((self, operation), (Self::Points, ModelingOperation::Datum(d))
+            if d.kind.points().len() < d.kind.points_needed());
+        !self.optional() && (short || self.summary(operation).is_none())
+    }
+
     /// What the field holds, `None` when nothing is picked.
     pub fn summary(self, operation: &ModelingOperation) -> Option<String> {
-        let count = |n: usize, one: &str, many: &str| {
-            (n > 0).then(|| format!("{n} {}", if n == 1 { one } else { many }))
-        };
         match (self, operation) {
             (Self::Profiles, ModelingOperation::Extrude(e)) if !e.faces.is_empty() => {
                 count(e.faces.len(), "face", "faces")
@@ -476,18 +574,7 @@ impl PickField {
                 .profile
                 .as_ref()
                 .and_then(|profile| profile_summary(&profile.regions)),
-            (Self::Path, ModelingOperation::Sweep(s)) => {
-                let of = |kind: fn(&PathCurve) -> bool| s.along.iter().filter(|c| kind(c)).count();
-                let edges = of(|c| matches!(c, PathCurve::Edge { .. }));
-                let paths = of(|c| matches!(c, PathCurve::Path { .. }));
-                let counts = [
-                    count(s.path_len() - edges - paths, "curve", "curves"),
-                    count(edges, "edge", "edges"),
-                    count(paths, "path", "paths"),
-                ];
-                let counts: Vec<String> = counts.into_iter().flatten().collect();
-                (!counts.is_empty()).then(|| counts.join(" and "))
-            }
+            (Self::Path, ModelingOperation::Sweep(s)) => path_summary(s),
             (Self::GuideRail, ModelingOperation::Sweep(s)) => s
                 .guide
                 .as_ref()
@@ -505,7 +592,9 @@ impl PickField {
                 PatternSource::Bodies { bodies, .. } => count(bodies.len(), "body", "bodies"),
                 PatternSource::Features(_) => None,
             },
-            (Self::Axis, operation) => axis_of(operation).map(|axis| axis_summary(&axis.reference)),
+            (Self::Axis | Self::SecondAxis, operation) => {
+                axis_in(self, operation).map(|axis| axis_summary(&axis.reference))
+            }
             (Self::Centers, ModelingOperation::Hole(h)) => match &h.points {
                 Some(points) => count(points.points.len(), "point", "points"),
                 None if h.drill.is_some() => {
@@ -518,6 +607,23 @@ impl PickField {
             }
             (Self::Plane, operation) => plane_of(operation).map(plane_summary),
             (Self::SecondPlane, operation) => second_plane_of(operation).map(plane_summary),
+            (Self::Points, ModelingOperation::Datum(d)) => {
+                match (d.kind.points().len(), d.kind.points_needed()) {
+                    (0, _) => None,
+                    (n, needed) if n >= needed => Some(format!("{n} points")),
+                    (n, needed) => Some(format!("{n} of {needed} points")),
+                }
+            }
+            (Self::Point, ModelingOperation::Datum(d)) => {
+                count(d.kind.points().len(), "point", "points")
+            }
+            (
+                Self::Cylinder,
+                ModelingOperation::Datum(DatumPlane {
+                    kind: DatumKind::Tangent { face, .. },
+                    ..
+                }),
+            ) => face.as_ref().map(|_| "1 face".into()),
             (
                 Self::EndFace,
                 ModelingOperation::Extrude(Extrude { extent, .. })
@@ -576,29 +682,13 @@ impl PickField {
             (Self::Axis, ModelingOperation::Revolve(r)) => r.axis = None,
             (Self::Axis, ModelingOperation::Coil(c)) => c.axis = None,
             (Self::Profiles, ModelingOperation::Coil(c)) => c.profile = None,
-            (
-                Self::Axis,
-                ModelingOperation::Datum(DatumPlane {
-                    kind: DatumKind::Angle { axis, .. },
-                    ..
-                }),
-            ) => *axis = None,
-            (
-                Self::SecondPlane,
-                ModelingOperation::Datum(DatumPlane {
-                    kind: DatumKind::Midway { second },
-                    ..
-                }),
-            ) => *second = None,
+            (field, ModelingOperation::Datum(datum)) => field.clear_datum(datum),
             (Self::Centers, ModelingOperation::Hole(h)) => {
                 h.centers.clear();
                 h.points = None;
                 h.references.clear();
             }
             (Self::References, ModelingOperation::Hole(h)) => h.references.clear(),
-            (Self::Plane, ModelingOperation::Datum(d)) => {
-                d.base = SketchPlane::World(Plane::XY);
-            }
             (Self::Profiles, ModelingOperation::Sweep(s)) => {
                 s.regions = RegionSelection::Regions(vec![]);
             }
@@ -633,6 +723,35 @@ impl PickField {
             (Self::Plane, ModelingOperation::ReferenceImage(i)) => {
                 i.plane = SketchPlane::default();
             }
+            _ => {}
+        }
+    }
+
+    fn clear_datum(self, datum: &mut DatumPlane) {
+        match (self, &mut datum.kind) {
+            (Self::Plane, _) => datum.base = SketchPlane::World(Plane::XY),
+            (Self::Axis, kind) => {
+                if let Some(line) = kind.line_mut() {
+                    *line = None;
+                }
+            }
+            (Self::SecondAxis, DatumKind::Point(DatumPoint::Lines { second, .. })) => {
+                *second = None;
+            }
+            (
+                Self::SecondPlane,
+                DatumKind::Midway { second } | DatumKind::Axis(DatumAxis::Planes { second, .. }),
+            ) => *second = None,
+            (
+                Self::Points,
+                DatumKind::Points { points, .. }
+                | DatumKind::Axis(DatumAxis::Points { points, .. }),
+            ) => points.clear(),
+            (
+                Self::Point,
+                DatumKind::LineAndPoint { point, .. } | DatumKind::Point(DatumPoint::At { point }),
+            ) => *point = None,
+            (Self::Cylinder, DatumKind::Tangent { face, .. }) => *face = None,
             _ => {}
         }
     }
@@ -699,24 +818,44 @@ impl PickField {
                     state.view.picked_regions = seed_regions(state, r.sketch_id, list, steps);
                 }
             }
-            (Self::Axis, operation) => match axis_of(operation).map(|axis| &axis.reference) {
-                Some(AxisRef::SketchLine { sketch, entity }) => {
-                    state.view.picked_curves = vec![(*sketch, *entity)];
+            (Self::Axis | Self::SecondAxis, operation) => {
+                match axis_in(self, operation).map(|axis| &axis.reference) {
+                    Some(AxisRef::SketchLine { sketch, entity }) => {
+                        state.view.picked_curves = vec![(*sketch, *entity)];
+                    }
+                    Some(AxisRef::Edge(edge)) => {
+                        state
+                            .view
+                            .selected
+                            .insert(to_pick(edge, SubshapeKind::Edge));
+                    }
+                    Some(AxisRef::Face(face)) => {
+                        state
+                            .view
+                            .selected
+                            .insert(to_pick(face, SubshapeKind::Face));
+                    }
+                    Some(AxisRef::World(_) | AxisRef::Datum(_) | AxisRef::DatumAxis(_)) | None => {}
                 }
-                Some(AxisRef::Edge(edge)) => {
-                    state
-                        .view
-                        .selected
-                        .insert(to_pick(edge, SubshapeKind::Edge));
-                }
-                Some(AxisRef::Face(face)) => {
-                    state
-                        .view
-                        .selected
-                        .insert(to_pick(face, SubshapeKind::Face));
-                }
-                Some(AxisRef::World(_) | AxisRef::Datum(_)) | None => {}
-            },
+            }
+            (Self::Points | Self::Point, ModelingOperation::Datum(d)) => {
+                state.view.picked_points = d.kind.points().iter().map(PointPick::of).collect();
+            }
+            (
+                Self::Cylinder,
+                ModelingOperation::Datum(DatumPlane {
+                    kind:
+                        DatumKind::Tangent {
+                            face: Some(face), ..
+                        },
+                    ..
+                }),
+            ) => {
+                state
+                    .view
+                    .selected
+                    .insert(to_pick(face, SubshapeKind::Face));
+            }
             (Self::Plane | Self::SecondPlane, operation) => match plane_in(self, operation) {
                 Some(SketchPlane::Face { reference, .. }) => {
                     state
@@ -852,26 +991,24 @@ impl PickField {
                 picks.view.selected.extend(edges);
             }
         }
-        // A circular edge stands for its center on the flat face it bounds.
         if self == Self::Centers {
-            let centers: Vec<PointPick> = picks
+            admit_centers(&mut picks.view, context);
+        }
+        if mode == PickMode::ExactPoints {
+            let centers = centers_of(&picks.view, context);
+            picks.view.picked_points.retain(|p| p.reference().is_some());
+            picks
                 .view
-                .selected
-                .iter()
-                .filter(|p| p.kind == SubshapeKind::Edge)
-                .filter_map(|p| (context.circle_center)(&p.reference()))
-                .collect();
-            picks.view.picked_points.extend(centers);
-            let sketch_centers: Vec<PointPick> = picks
-                .view
-                .picked_curves
-                .iter()
-                .filter_map(|&(sketch, curve)| {
-                    let point = curve_center(context.steps, sketch, curve)?;
-                    Some(PointPick::Sketch { sketch, point })
-                })
-                .collect();
-            picks.view.picked_points.extend(sketch_centers);
+                .picked_points
+                .extend(centers.iter().map(PointPick::of));
+        }
+        // A line beside a circle is the line, the circle's center the point.
+        if self == Self::Axis && through_line(operation) {
+            let selected = &picks.view.selected;
+            let straight = selected.iter().any(|p| is_straight(p, context));
+            if straight || !picks.view.picked_curves.is_empty() {
+                picks.view.selected.retain(|p| is_straight(p, context));
+            }
         }
         if let (true, Some(body)) = (self.picks_bodies(), body) {
             picks.view.selected.extend(
@@ -916,7 +1053,7 @@ impl PickField {
         if mode == PickMode::Curves {
             (picks.view.picked_curves).retain(|(sketch, curve)| sketch != curve);
         }
-        if mode != PickMode::Points {
+        if !matches!(mode, PickMode::Points | PickMode::ExactPoints) {
             picks.view.picked_points.clear();
         }
         if mode != PickMode::Snaps {
@@ -980,7 +1117,9 @@ impl PickField {
             (Self::Profiles, ModelingOperation::Revolve(r)) => {
                 (r.sketch_id, r.regions) = read_profiles(state, r.sketch_id, &r.regions, steps);
             }
-            (Self::Axis, operation) => read_axis(operation, state, context),
+            (Self::Axis | Self::SecondAxis, operation) => {
+                read_axis(self, operation, state, context);
+            }
             (Self::Profiles, ModelingOperation::Sweep(s)) => {
                 (s.profile_sketch, s.regions) =
                     read_profiles(state, s.profile_sketch, &s.regions, steps);
@@ -1059,6 +1198,63 @@ impl PickField {
                 if let Some(picked) = read_datum(state).or_else(|| read_face_plane(state, &current))
                 {
                     put_plane(Self::SecondPlane, operation, picked);
+                }
+            }
+            (
+                Self::Points,
+                ModelingOperation::Datum(DatumPlane {
+                    kind:
+                        kind @ (DatumKind::Points { .. } | DatumKind::Axis(DatumAxis::Points { .. })),
+                    ..
+                }),
+            ) => {
+                let full = kind.points_needed();
+                let (DatumKind::Points { points, .. }
+                | DatumKind::Axis(DatumAxis::Points { points, .. })) = kind
+                else {
+                    return;
+                };
+                let picked = picked_points(state);
+                points.retain(|held| picked.iter().any(|p| p.is_same(held)));
+                for point in &picked {
+                    if points.iter().all(|held| !held.is_same(point)) {
+                        let lost = |held: &PointRef| context.model.point_at(held).is_none();
+                        datum::take_point(points, full, context.model.with_neighbors(point), lost);
+                    }
+                }
+                state.view.picked_points = points.iter().map(PointPick::of).collect();
+            }
+            (
+                Self::Point,
+                ModelingOperation::Datum(DatumPlane {
+                    kind:
+                        DatumKind::LineAndPoint { point: held, .. }
+                        | DatumKind::Point(DatumPoint::At { point: held }),
+                    ..
+                }),
+            ) => {
+                let new = picked_points(state)
+                    .into_iter()
+                    .rfind(|p| held.as_ref().is_none_or(|held| !held.is_same(p)));
+                if let Some(new) = new {
+                    *held = Some(context.model.with_neighbors(&new));
+                }
+                state.view.picked_points = held.iter().map(PointPick::of).collect();
+            }
+            (
+                Self::Cylinder,
+                ModelingOperation::Datum(DatumPlane {
+                    kind: DatumKind::Tangent { face, .. },
+                    ..
+                }),
+            ) => {
+                state
+                    .view
+                    .selected
+                    .retain(|p| datum::is_cylinder(context.model, &p.reference()));
+                let current = face.as_ref().map(|face| face.name.clone());
+                if let Some(pick) = read_newest_pick(state, current.as_ref()) {
+                    *face = Some(Box::new(pick.reference()));
                 }
             }
             (Self::EndFace, ModelingOperation::Extrude(e)) => {
@@ -1168,6 +1364,7 @@ impl PickField {
 struct ReadContext<'a> {
     steps: &'a [Step],
     draft_id: Uuid,
+    model: &'a BuiltModel,
     gives_axis: &'a dyn Fn(&AxisRef) -> bool,
     face_frame: &'a dyn Fn(&TopoRef, &PlaneFrame) -> Option<ResolvedFrame>,
     /// A straight edge flattened onto a face hole's plane.
@@ -1244,8 +1441,34 @@ impl Preselection {
         self.body.as_ref()
     }
 
-    /// The Datum kind the picks ask for: Angle when the Axis field takes a picked edge or sketch line, Midway with two planes, flat faces or datums.
+    /// The Datum kind the picks ask for: a plane through three circles' centers or a line and a
+    /// circle's center, Angle when the Axis field takes a picked edge or sketch line, Midway with
+    /// two planes, flat faces or datums, Tangent with one cylinder.
     fn datum_kind(&self, context: &ReadContext) -> Option<DatumKind> {
+        let view = &self.picks.view;
+        let centers = centers_of(view, context).len();
+        let lines = view
+            .selected
+            .iter()
+            .filter(|p| is_straight(p, context))
+            .count()
+            + view
+                .picked_curves
+                .iter()
+                .filter(|(sketch, curve)| curve_center(context.steps, *sketch, *curve).is_none())
+                .count();
+        let cylinders = view
+            .selected
+            .iter()
+            .filter(|p| datum::is_cylinder(context.model, &p.reference()))
+            .count();
+        match (lines, centers, cylinders) {
+            (0, POINTS, _) => return Some(crate::params::DatumType::Points.start()),
+            (0, AXIS_POINTS, _) => return Some(crate::params::DatumType::AxisPoints.start()),
+            (1, 1, _) => return Some(crate::params::DatumType::EdgeAndPoint.start()),
+            (0, 0, 1) => return Some(crate::params::DatumType::Tangent.start()),
+            _ => {}
+        }
         let mut picks = self.picks.clone();
         picks.view.selected.retain(|p| p.kind == SubshapeKind::Edge);
         picks.view.selected_datums.clear();
@@ -1253,7 +1476,7 @@ impl Preselection {
             kind: crate::params::DatumType::Angle.start(),
             ..DatumPlane::default()
         });
-        read_axis(&mut angle, &mut picks, context);
+        read_axis(PickField::Axis, &mut angle, &mut picks, context);
         if axis_of(&angle).is_some() {
             Some(crate::params::DatumType::Angle.start())
         } else if self
@@ -1281,17 +1504,18 @@ impl Preselection {
 
     /// Fills the pick fields of `operation` in dialog order, each with the picks
     /// it holds that no earlier field took. `row_face` is a face of the selected
-    /// Design tree row's step. `true` when a field took one. A Datum first
-    /// takes the type its picks ask for, an Extrude with profiles ends on a picked datum.
+    /// Design tree row's step. `true` when a field took one. A Datum without a `typed` type first
+    /// takes the one its picks ask for, an Extrude with profiles ends on a picked datum.
     fn fill(
         &self,
         operation: &mut ModelingOperation,
+        typed: bool,
         context: &ReadContext,
         boundary_edges: &dyn Fn(&[Fingerprint]) -> Vec<TopoRef>,
         mut row_face: Option<&TopoRef>,
     ) -> Filled {
         if let ModelingOperation::Datum(datum) = operation {
-            if let Some(kind) = self.datum_kind(context) {
+            if let Some(kind) = self.datum_kind(context).filter(|_| !typed) {
                 datum.kind = kind;
             }
         }
@@ -1368,6 +1592,9 @@ impl Preselection {
                 left.view.picked_curves.retain(|&(sketch, curve)| {
                     curve_center(context.steps, sketch, curve).is_none()
                 });
+            }
+            if let (true, ModelingOperation::Datum(datum)) = (field.mode_is_points(), &*operation) {
+                drop_centers(&mut left.view, datum.kind.points(), context);
             }
             if field.picks_bodies() {
                 body = None;
@@ -1478,6 +1705,131 @@ fn read_bodies(bodies: &mut Vec<BodyId>, state: &mut ModelingViewportState, cont
     *bodies = kept;
 }
 
+/// `n` with its unit, `None` for none.
+fn count(n: usize, one: &str, many: &str) -> Option<String> {
+    (n > 0).then(|| format!("{n} {}", if n == 1 { one } else { many }))
+}
+
+/// What the Path field of `sweep` holds.
+fn path_summary(sweep: &Sweep) -> Option<String> {
+    let of = |kind: fn(&PathCurve) -> bool| sweep.along.iter().filter(|c| kind(c)).count();
+    let edges = of(|c| matches!(c, PathCurve::Edge { .. }));
+    let paths = of(|c| matches!(c, PathCurve::Path { .. }));
+    let counts = [
+        count(sweep.path_len() - edges - paths, "curve", "curves"),
+        count(edges, "edge", "edges"),
+        count(paths, "path", "paths"),
+    ];
+    let counts: Vec<String> = counts.into_iter().flatten().collect();
+    (!counts.is_empty()).then(|| counts.join(" and "))
+}
+
+/// Picks the centers the circular edges and curves picked before a Hole stand for, an edge its
+/// center on the flat face it bounds.
+fn admit_centers(view: &mut ViewState, context: &ReadContext) {
+    let centers: Vec<PointPick> = view
+        .selected
+        .iter()
+        .filter(|p| p.kind == SubshapeKind::Edge)
+        .filter_map(|p| (context.circle_center)(&p.reference()))
+        .collect();
+    view.picked_points.extend(centers);
+    let sketch_centers: Vec<PointPick> = view
+        .picked_curves
+        .iter()
+        .filter_map(|&(sketch, curve)| {
+            let point = curve_center(context.steps, sketch, curve)?;
+            Some(PointPick::Sketch { sketch, point })
+        })
+        .collect();
+    view.picked_points.extend(sketch_centers);
+}
+
+/// The picked points a step can store.
+fn picked_points(state: &ModelingViewportState) -> Vec<PointRef> {
+    let picked = state.view.picked_points.iter();
+    picked.filter_map(PointPick::reference).collect()
+}
+
+/// The centers of the circular edges and sketch circles picked in `view`.
+fn centers_of(view: &ViewState, context: &ReadContext) -> Vec<PointRef> {
+    let edges = view
+        .selected
+        .iter()
+        .filter(|p| p.kind == SubshapeKind::Edge)
+        .map(|p| PointRef::CircleCenter(Box::new(p.reference())))
+        .filter(|center| context.model.point_at(center).is_some());
+    let circles = view.picked_curves.iter().filter_map(|&(sketch, curve)| {
+        let point = curve_center(context.steps, sketch, curve)?;
+        Some(PointRef::SketchPoint { sketch, point })
+    });
+    edges.chain(circles).collect()
+}
+
+/// Drops the round edges and sketch circles from `view` whose centers are among `points`.
+fn drop_centers(view: &mut ViewState, points: &[PointRef], context: &ReadContext) {
+    let taken = |point: &PointRef| points.iter().any(|p| p.is_same(point));
+    view.selected.retain(|p| {
+        p.kind != SubshapeKind::Edge || !taken(&PointRef::CircleCenter(Box::new(p.reference())))
+    });
+    view.picked_curves.retain(|&(sketch, curve)| {
+        curve_center(context.steps, sketch, curve)
+            .is_none_or(|point| !taken(&PointRef::SketchPoint { sketch, point }))
+    });
+}
+
+/// Whether `pick` is an edge that gives an axis without being circular.
+fn is_straight(pick: &SelectedPick, context: &ReadContext) -> bool {
+    let edge = || Box::new(pick.reference());
+    pick.kind == SubshapeKind::Edge
+        && (context.gives_axis)(&AxisRef::Edge(edge()))
+        && context
+            .model
+            .point_at(&PointRef::CircleCenter(edge()))
+            .is_none()
+}
+
+/// Whether `operation` is a datum made of a line, which its Axis field takes, and not turned about one.
+const fn through_line(operation: &ModelingOperation) -> bool {
+    matches!(
+        operation,
+        ModelingOperation::Datum(DatumPlane {
+            kind: DatumKind::LineAndPoint { .. } | DatumKind::Axis(_) | DatumKind::Point(_),
+            ..
+        })
+    )
+}
+
+const fn makes_axis(operation: &ModelingOperation) -> bool {
+    matches!(
+        operation,
+        ModelingOperation::Datum(DatumPlane {
+            kind: DatumKind::Axis(_),
+            ..
+        })
+    )
+}
+
+const fn makes_point(operation: &ModelingOperation) -> bool {
+    matches!(
+        operation,
+        ModelingOperation::Datum(DatumPlane {
+            kind: DatumKind::Point(_),
+            ..
+        })
+    )
+}
+
+const fn takes_two_lines(operation: &ModelingOperation) -> bool {
+    matches!(
+        operation,
+        ModelingOperation::Datum(DatumPlane {
+            kind: DatumKind::Point(DatumPoint::Lines { .. }),
+            ..
+        })
+    )
+}
+
 /// What the plane field of the dialogs shows while empty, the sketch's included.
 pub const PLANE_PLACEHOLDER: &str = "Pick a plane or flat face";
 
@@ -1499,13 +1851,10 @@ const fn plane_of_mut(operation: &mut ModelingOperation) -> Option<&mut SketchPl
     }
 }
 
-/// The plane of a Midway datum's Second plane field.
+/// The plane of a datum's Second plane field.
 pub const fn second_plane_of(operation: &ModelingOperation) -> Option<&SketchPlane> {
     match operation {
-        ModelingOperation::Datum(DatumPlane {
-            kind: DatumKind::Midway { second },
-            ..
-        }) => second.as_ref(),
+        ModelingOperation::Datum(datum) => datum.kind.second_plane(),
         _ => None,
     }
 }
@@ -1530,7 +1879,8 @@ fn put_plane(field: PickField, operation: &mut ModelingOperation, plane: SketchP
         (
             PickField::SecondPlane,
             ModelingOperation::Datum(DatumPlane {
-                kind: DatumKind::Midway { second },
+                kind:
+                    DatumKind::Midway { second } | DatumKind::Axis(DatumAxis::Planes { second, .. }),
                 ..
             }),
             plane,
@@ -1541,6 +1891,23 @@ fn put_plane(field: PickField, operation: &mut ModelingOperation, plane: SketchP
                 *current = plane;
             }
         }
+    }
+}
+
+/// Keeps a Datum `operation` facing or running its way after its picks changed from those of
+/// `before`, a draft of the step `saved`.
+fn settle_datum(
+    operation: &mut ModelingOperation,
+    before: &ModelingOperation,
+    saved: Option<&Step>,
+    model: &BuiltModel,
+) {
+    let saved = saved.and_then(|step| match &step.operation {
+        ModelingOperation::Datum(saved) => Some(saved),
+        _ => None,
+    });
+    if let (ModelingOperation::Datum(now), ModelingOperation::Datum(before)) = (operation, before) {
+        datum::settle(now, before, saved, model);
     }
 }
 
@@ -1559,6 +1926,7 @@ fn axis_summary(axis: &AxisRef) -> String {
         AxisRef::SketchLine { .. } => "1 line".into(),
         AxisRef::Edge(_) => "1 edge".into(),
         AxisRef::Datum(_) => "Datum normal".into(),
+        AxisRef::DatumAxis(_) => "Datum axis".into(),
         AxisRef::Face(_) => "1 face".into(),
     }
 }
@@ -1567,10 +1935,7 @@ pub const fn axis_of(operation: &ModelingOperation) -> Option<&Axis> {
     match operation {
         ModelingOperation::Revolve(r) => r.axis.as_ref(),
         ModelingOperation::Coil(c) => c.axis.as_ref(),
-        ModelingOperation::Datum(DatumPlane {
-            kind: DatumKind::Angle { axis, .. },
-            ..
-        }) => axis.as_ref(),
+        ModelingOperation::Datum(datum) => datum.kind.line(),
         ModelingOperation::Pattern(
             Pattern::Linear {
                 direction: axis, ..
@@ -1578,6 +1943,15 @@ pub const fn axis_of(operation: &ModelingOperation) -> Option<&Axis> {
             | Pattern::Circular { axis, .. },
         ) => Some(axis),
         _ => None,
+    }
+}
+
+/// The axis `field` holds, for the Axis and Second line fields.
+pub const fn axis_in(field: PickField, operation: &ModelingOperation) -> Option<&Axis> {
+    match (field, operation) {
+        (PickField::SecondAxis, ModelingOperation::Datum(datum)) => datum.kind.second_line(),
+        (PickField::SecondAxis, _) => None,
+        _ => axis_of(operation),
     }
 }
 
@@ -1585,10 +1959,10 @@ pub const fn axis_of_mut(operation: &mut ModelingOperation) -> Option<&mut Axis>
     match operation {
         ModelingOperation::Revolve(r) => r.axis.as_mut(),
         ModelingOperation::Coil(c) => c.axis.as_mut(),
-        ModelingOperation::Datum(DatumPlane {
-            kind: DatumKind::Angle { axis, .. },
-            ..
-        }) => axis.as_mut(),
+        ModelingOperation::Datum(datum) => match datum.kind.line_mut() {
+            Some(line) => line.as_mut(),
+            None => None,
+        },
         ModelingOperation::Pattern(
             Pattern::Linear {
                 direction: axis, ..
@@ -1599,22 +1973,33 @@ pub const fn axis_of_mut(operation: &mut ModelingOperation) -> Option<&mut Axis>
     }
 }
 
-/// Puts `reference` into the Axis field of `operation`, with Flip off when the axis changes.
-fn put_axis(operation: &mut ModelingOperation, reference: AxisRef) {
-    if axis_of(operation).is_some_and(|axis| axis.reference == reference) {
+/// Puts `reference` into the Axis or Second line `field` of `operation`, with Flip off when the axis changes.
+fn put_axis(field: PickField, operation: &mut ModelingOperation, reference: AxisRef) {
+    if axis_in(field, operation).is_some_and(|axis| axis.reference == reference) {
         return;
     }
     let axis = Axis {
         reference,
         flip: false,
     };
+    if field == PickField::SecondAxis {
+        if let ModelingOperation::Datum(DatumPlane {
+            kind: DatumKind::Point(DatumPoint::Lines { second, .. }),
+            ..
+        }) = operation
+        {
+            *second = Some(axis);
+        }
+        return;
+    }
     match operation {
         ModelingOperation::Revolve(r) => r.axis = Some(axis),
         ModelingOperation::Coil(c) => c.axis = Some(axis),
-        ModelingOperation::Datum(DatumPlane {
-            kind: DatumKind::Angle { axis: current, .. },
-            ..
-        }) => *current = Some(axis),
+        ModelingOperation::Datum(datum) => {
+            if let Some(current) = datum.kind.line_mut() {
+                *current = Some(axis);
+            }
+        }
         ModelingOperation::Pattern(
             Pattern::Linear {
                 direction: current, ..
@@ -1628,6 +2013,7 @@ fn put_axis(operation: &mut ModelingOperation, reference: AxisRef) {
 /// The axis of the newest picked sketch line, else of the first picked edge or
 /// face that gives one, else the normal of the first picked datum, dropping every other pick.
 fn read_axis(
+    field: PickField,
     operation: &mut ModelingOperation,
     state: &mut ModelingViewportState,
     context: &ReadContext,
@@ -1665,7 +2051,7 @@ fn read_axis(
             .or_else(|| datum.map(AxisRef::Datum))
     };
     if let Some(reference) = reference {
-        put_axis(operation, reference);
+        put_axis(field, operation, reference);
     }
 }
 
@@ -2086,11 +2472,13 @@ fn read_centers(hole: &mut Hole, state: &mut ModelingViewportState, context: &Re
                     .iter()
                     .filter_map(|p| match p {
                         PointPick::Sketch { point, .. } => Some(*point),
-                        PointPick::Face { .. } => None,
+                        PointPick::Face { .. } | PointPick::Model { .. } => None,
                     })
                     .collect(),
             });
         }
+        // Only the point fields of a Datum pick corners.
+        PointPick::Model { .. } => state.view.picked_points.clear(),
         PointPick::Face { face, at } => {
             state.view.picked_points = vec![PointPick::Face {
                 face: face.clone(),
@@ -2370,12 +2758,26 @@ impl PartWorkspace {
     }
 
     /// Fills the pick fields of the new step `id` from `preselection`, reading
-    /// against the model in view.
+    /// against the model in view. A `typed` Datum keeps its type.
     pub(crate) fn preselect(
         cx: &ViewCx<'_>,
         preselection: &Preselection,
         operation: &mut ModelingOperation,
         id: Uuid,
+        typed: bool,
+    ) -> Filled {
+        let before = operation.clone();
+        let filled = Self::fill_fields(cx, preselection, operation, id, typed);
+        settle_datum(operation, &before, None, &Self::model_in_view(cx));
+        filled
+    }
+
+    fn fill_fields(
+        cx: &ViewCx<'_>,
+        preselection: &Preselection,
+        operation: &mut ModelingOperation,
+        id: Uuid,
+        typed: bool,
     ) -> Filled {
         if preselection.no_picks() && preselection.body().is_none() && preselection.row.is_none() {
             return Filled::default();
@@ -2408,9 +2810,11 @@ impl PartWorkspace {
         };
         preselection.fill(
             operation,
+            typed,
             &ReadContext {
                 steps: &steps,
                 draft_id: id,
+                model: &model,
                 gives_axis: &gives_axis,
                 face_frame: &face_frame,
                 hole_edge: &hole_edge,
@@ -2686,19 +3090,44 @@ impl PartWorkspace {
         field: PickField,
         plane: SketchPlane,
     ) {
-        self.edit_draft(cx, |op| put_plane(field, op, plane));
+        let model = Self::model_in_view(&cx.read());
+        let saved = Self::saved_step(&cx.read());
+        self.edit_draft(cx, |op| {
+            let before = op.clone();
+            put_plane(field, op, plane);
+            settle_datum(op, &before, saved.as_ref(), &model);
+        });
         if self.active_field == Some(field) {
             self.deactivate_field(cx);
         }
     }
 
-    /// Puts `reference` into the draft's Axis field, ending picking into it like the Plane field.
-    pub(crate) fn set_axis_field(&mut self, cx: &mut Cx<'_>, reference: AxisRef) {
+    /// The step the open draft edits as last accepted, `None` for a new one.
+    pub(crate) fn saved_step(cx: &ViewCx<'_>) -> Option<Step> {
+        let id = Self::draft(cx)?.item.id;
+        Self::steps(cx).into_iter().find(|step| step.id == id)
+    }
+
+    /// Settles `operation`, the draft's with other picks, by the draft and the step it edits.
+    fn settle_draft(cx: &ViewCx<'_>, operation: &mut ModelingOperation, model: &BuiltModel) {
+        let Some(draft) = Self::draft(cx) else {
+            return;
+        };
+        let saved = Self::saved_step(cx);
+        settle_datum(operation, &draft.item.operation, saved.as_ref(), model);
+    }
+
+    /// Puts `reference` into the draft's Axis or Second line `field`, ending picking into it like the Plane field.
+    pub(crate) fn set_axis_field(&mut self, cx: &mut Cx<'_>, field: PickField, reference: AxisRef) {
         let Some(mut operation) = Self::draft(&cx.read()).map(|d| d.item.operation.clone()) else {
             return;
         };
-        put_axis(&mut operation, reference);
+        put_axis(field, &mut operation, reference);
         let wraps = self.wraps_coil(&cx.read());
+        Self::settle_draft(&cx.read(), &mut operation, &Self::model_in_view(&cx.read()));
+        let next = PickField::fields(&operation)
+            .into_iter()
+            .find(|f| matches!(f, PickField::Point | PickField::SecondAxis) && f.waits(&operation));
         if wraps {
             Self::size_to_first_pick(&cx.read(), &mut operation);
         }
@@ -2706,8 +3135,11 @@ impl PartWorkspace {
         if wraps {
             self.load_numbers();
         }
-        if self.active_field == Some(PickField::Axis) {
+        if self.active_field == Some(field) {
             self.deactivate_field(cx);
+            if let Some(next) = next {
+                self.activate_field(cx, next);
+            }
         }
     }
 
@@ -2755,16 +3187,16 @@ impl PartWorkspace {
         let Some(draft) = Self::draft(&cx.read()).map(|d| d.item.id) else {
             return;
         };
-        if self.active_field != Some(PickField::Axis) {
+        let Some(field) = self.active_field.filter(|field| field.mode_is_axis()) else {
             return;
-        }
+        };
         // A previewed draft shows its own faces and edges, which cannot be its inputs.
         if let AxisCandidate::Edge(pick) | AxisCandidate::Face(pick) = &candidate {
             if pick.name.step == draft {
                 return;
             }
         }
-        self.set_axis_field(cx, candidate.reference());
+        self.set_axis_field(cx, field, candidate.reference());
     }
 
     /// What an axis is called in tips and the dialog.
@@ -2774,7 +3206,7 @@ impl PartWorkspace {
         };
         match axis {
             AxisRef::World(axis) => format!("{axis:?} axis"),
-            AxisRef::Datum(id) => {
+            AxisRef::Datum(id) | AxisRef::DatumAxis(id) => {
                 Self::step(cx, *id).map_or_else(|| "Deleted datum".into(), |s| s.name)
             }
             AxisRef::SketchLine { sketch, .. } => {
@@ -2789,7 +3221,9 @@ impl PartWorkspace {
     pub(crate) fn axis_deleted(cx: &ViewCx<'_>, axis: &AxisRef) -> bool {
         let step = match axis {
             AxisRef::World(_) => return false,
-            AxisRef::Datum(id) | AxisRef::SketchLine { sketch: id, .. } => *id,
+            AxisRef::Datum(id)
+            | AxisRef::DatumAxis(id)
+            | AxisRef::SketchLine { sketch: id, .. } => *id,
             AxisRef::Edge(pick) | AxisRef::Face(pick) => pick.name.step,
         };
         Self::step(cx, step).is_none()
@@ -2817,25 +3251,46 @@ impl PartWorkspace {
         operation
     }
 
-    /// Shows the axis of the open draft in the view, where the model resolves it.
-    pub(crate) fn sync_shown_axis(cx: &ViewCx<'_>) {
+    /// Shows the axes of the open draft in the view, where the model resolves them.
+    pub(crate) fn sync_shown_axes(cx: &ViewCx<'_>) {
         let vector = |v: [f64; 3]| {
             #[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
             glam::Vec3::new(v[0] as f32, v[1] as f32, v[2] as f32)
         };
-        let shown = Self::draft(cx)
+        let model = Self::shown_model(cx);
+        let shown: Vec<ShownAxis> = Self::draft(cx)
             .filter(|_| Self::session(cx).active_sketch.is_none())
-            .and_then(|d| axis_of(&d.item.operation).cloned())
-            .and_then(|axis| Self::shown_model(cx)?.axis_line(&axis))
-            .map(|(origin, direction)| ShownAxis {
-                origin: vector(origin),
-                direction: vector(direction),
+            .zip(model.as_ref())
+            .map_or_else(Vec::new, |(draft, model)| {
+                let operation = &draft.item.operation;
+                let line = |axis: &Axis| match operation {
+                    ModelingOperation::Datum(datum) => {
+                        let line = datum::line_in(&datum.kind, axis, model)?;
+                        Some((line.origin.into(), line.direction.into()))
+                    }
+                    _ => model.axis_line(axis),
+                };
+                let made = match operation {
+                    ModelingOperation::Datum(datum) => datum::made_axis(datum, model),
+                    _ => None,
+                }
+                .map(|line| (line.origin.into(), line.direction.into()));
+                [PickField::Axis, PickField::SecondAxis]
+                    .into_iter()
+                    .filter_map(|field| axis_in(field, operation))
+                    .filter_map(line)
+                    .chain(made)
+                    .map(|(origin, direction)| ShownAxis {
+                        origin: vector(origin),
+                        direction: vector(direction),
+                    })
+                    .collect()
             });
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                if s.inbox.shown_axis != shown {
-                    s.inbox.shown_axis = shown;
+                if s.inbox.shown_axes != shown {
+                    s.inbox.shown_axes = shown;
                 }
             });
     }
@@ -2865,6 +3320,42 @@ impl PartWorkspace {
                     s.inbox.guide_lines = guides;
                 }
             });
+    }
+
+    /// Marks the points of the open Datum in the view.
+    pub(crate) fn sync_held_points(cx: &ViewCx<'_>) {
+        let model = Self::shown_model(cx);
+        let held: Vec<glam::Vec3> = Self::draft(cx)
+            .filter(|_| Self::session(cx).active_sketch.is_none())
+            .and_then(|draft| match &draft.item.operation {
+                ModelingOperation::Datum(datum) => Some(datum.kind.points()),
+                _ => None,
+            })
+            .zip(model.as_ref())
+            .map_or_else(Vec::new, |(points, model)| {
+                let at = points.iter().filter_map(|point| model.point_at(point));
+                #[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
+                at.map(|p| glam::Vec3::new(p.x as f32, p.y as f32, p.z as f32))
+                    .collect()
+            });
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                if s.inbox.held_points != held {
+                    s.inbox.held_points = held;
+                }
+            });
+    }
+
+    /// What a point is called in tips.
+    pub(crate) fn point_label(cx: &ViewCx<'_>, point: &PointRef) -> String {
+        let step = Self::step(cx, point.step()).map_or_else(|| "a deleted step".into(), |s| s.name);
+        match point {
+            PointRef::Vertex(_) => format!("Corner of {step}"),
+            PointRef::SketchPoint { .. } => format!("Point of {step}"),
+            PointRef::CircleCenter(_) => format!("Circle center of {step}"),
+            PointRef::Datum(_) => step,
+        }
     }
 
     /// Draws the edges of the open Fillet, Chamfer or Sweep as picked while their field does not pick.
@@ -2941,6 +3432,13 @@ impl PartWorkspace {
                 draft.item.name
             )));
         }
+        if field.mode_is_points() {
+            read.view.picked_points.retain(|p| {
+                p.reference().is_none_or(|point| {
+                    point.step() != draft.item.id && !later.contains(&point.step())
+                })
+            });
+        }
         let mut operation = draft.item.operation.clone();
         let built = Self::model_in_view(&cx.read());
         let face_frame = |reference: &TopoRef, hint: &PlaneFrame| built.face_frame(reference, hint);
@@ -2982,12 +3480,19 @@ impl PartWorkspace {
                 .selected
                 .iter()
                 .any(|p| p.kind == SubshapeKind::Face && !p.planar);
+        let not_round = field == PickField::Cylinder
+            && read
+                .view
+                .selected
+                .iter()
+                .any(|p| !datum::is_cylinder(&built, &p.reference()));
         field.read(
             &mut operation,
             &mut read,
             &ReadContext {
                 steps: &steps,
                 draft_id: draft.item.id,
+                model: &built,
                 gives_axis: &gives_axis,
                 face_frame: &face_frame,
                 hole_edge: &hole_edge,
@@ -3003,6 +3508,13 @@ impl PartWorkspace {
                 "To face ends only on a flat face. Pick a flat face, or use Distance.".into(),
             ));
         }
+        if not_round {
+            cx.request(workspace::Request::Notice(
+                "A Tangent datum touches a cylinder. Pick a round face, like the wall of a hole."
+                    .into(),
+            ));
+        }
+        Self::settle_draft(&cx.read(), &mut operation, &built);
         self.read_picks = Some(pick_snapshot(&read));
         if read != *state {
             cx.viewport
@@ -3013,7 +3525,8 @@ impl PartWorkspace {
         let face_hole = field == PickField::Centers
             && matches!(&operation, ModelingOperation::Hole(h) if h.points.is_none());
         // A pick of what the field holds ends picking too, like Plane and Axis.
-        let ends = (field.takes_one() || face_hole) && field.summary(&operation).is_some();
+        let ends = (field.takes_one() || face_hole || field == PickField::Points)
+            && !field.waits(&operation);
         // The Target's pick moves picking on to Tools while they are empty.
         let next =
             (ends && field == PickField::Target && PickField::Tools.summary(&operation).is_none())

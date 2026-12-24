@@ -55,6 +55,26 @@ fn a_search_name_comes_after_a_word_of_a_tool_name_and_before_the_inside_of_a_wo
 }
 
 #[test]
+fn a_search_entry_is_found_by_its_own_names_which_find_no_other_entry() {
+    let entries = vec![
+        icara::menu_item("Offset datum", Some("offset")),
+        icara::menu_item("Tangent datum", Some("tangent")).search_names(&["tangent plane"]),
+    ];
+    let datum = Tool::new(Icon::Check, "Datum", false, Some("datum"))
+        .search_names(&["plane"])
+        .search_entries(entries);
+    let groups = [ToolGroup::new("Create", vec![datum])];
+    let found = |query| -> Vec<_> {
+        icara::find_tools(&groups, query)
+            .into_iter()
+            .map(|tool| tool.label)
+            .collect()
+    };
+    assert_eq!(found("tangent pl"), ["Tangent datum"]);
+    assert_eq!(found("plane"), ["Datum", "Offset datum", "Tangent datum"]);
+}
+
+#[test]
 fn a_search_entry_runs_its_own_message_only_while_its_tool_can_run() {
     let entries = || vec![icara::menu_item("Angle datum", Some("angle"))];
     let datum = |on_press| {

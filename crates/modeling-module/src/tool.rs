@@ -7,8 +7,8 @@
 //! with its reason and [`StepTool::refusal`] says what blocks Accept. Builds include the open
 //! draft while its preview is on, and [`StepTool::status`] reads the errors, warnings and info
 //! lines a build gave the draft's step. What the dialog keeps beside the draft between actions
-//! lives in a [`StepDialog`] its caller holds. [`extrude`] has the inputs of Extrude, [`hole`]
-//! what Accept of a Hole waits for, [`path`] the points of a 3D path.
+//! lives in a [`StepDialog`] its caller holds. [`extrude`] and [`datum`] have the inputs of Extrude
+//! and Datum, [`hole`] what Accept of a Hole waits for, [`path`] the points of a 3D path.
 //!
 //! ```
 //! use modeling_module::tool::{self, StepDialog, StepTool};
@@ -33,6 +33,7 @@
 //! assert!(!writes.is_empty());
 //! ```
 
+pub mod datum;
 pub mod extrude;
 pub mod hole;
 pub mod path;

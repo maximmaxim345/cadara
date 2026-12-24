@@ -16,6 +16,7 @@ use modeling_module::operation::sketch_pattern::{AngleSpread, PatternKind, Sketc
 use modeling_module::operation::{ModelingOperation, Operation};
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
 use modeling_module::ModelingModule;
+use module::Module;
 use project::{ChangeBuilder, DataId, ModuleRegistry, Project};
 use serde_json::Value;
 use std::io::Read;
@@ -250,12 +251,9 @@ fn an_upgraded_copy_writes_the_entries_of_the_recorded_copy() {
     let baseline: Value =
         serde_json::from_slice(&project::format::decode(&baseline_log()).expect("a CADara file"))
             .expect("the body is JSON");
-    assert_eq!(copy["modules"], other["modules"]);
-    assert!(copy["modules"]
-        .as_object()
-        .expect("module versions")
-        .values()
-        .all(|version| version.as_u64() >= Some(2)));
+    // The recorded copy keeps the version it was written at.
+    let modeling = ModelingModule::uuid().to_string();
+    assert_eq!(copy["modules"][&modeling], ModelingModule::version());
 
     let (copy, other, old) = (entries(&copy), entries(&other), entries(&baseline));
     assert_eq!(copy.len(), other.len());

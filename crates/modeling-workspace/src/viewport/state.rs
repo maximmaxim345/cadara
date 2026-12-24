@@ -10,6 +10,7 @@ use super::sketch_mode::{closest_on_entity, Cursor, SketchPick, ToolState};
 use assembly_module::joint::Snap;
 use model_mesh::mesh_cache::SharedModel;
 use model_mesh::snap::{SnapKind, SnapPoint};
+use modeling_module::operation::point::PointRef;
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchConstraint, SketchEntity};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::persistent_user_data::SavedView;
@@ -211,6 +212,8 @@ pub struct ViewState {
     pub hovered_snap_pick: Option<SnapPick>,
     /// Every snap the face under the cursor offers, shown as hollow markers.
     pub snap_candidates: Vec<glam::Vec3>,
+    /// Point under the cursor while a field picks exact points.
+    pub point_hover: Option<super::point_pick::PointCandidate>,
     /// Profiles of the sketches shown in the 3D view, kept until their sketch changes.
     pub sketch_profiles: Shared<Vec<(Uuid, Sketch, modeling_module::profile::Profile)>>,
     /// The last build, for queries on its exact geometry.
@@ -385,10 +388,12 @@ pub struct Inbox {
     pub body_from_history: bool,
     /// The plane a plane field holds, drawn while it picks another, set by the application.
     pub held_plane: Option<PlaneCandidate>,
-    /// The axis of the open step dialog, set by the application.
-    pub shown_axis: Option<ShownAxis>,
+    /// The axes of the open step dialog, set by the application.
+    pub shown_axes: Vec<ShownAxis>,
     /// The reference edges of the open Hole, drawn picked, set by the application.
     pub held_edges: Vec<TopoName>,
+    /// The picked points of the open Datum, marked in the view, set by the application.
+    pub held_points: Vec<glam::Vec3>,
     /// The picked edges of the open Fillet, Chamfer or Sweep while its field is idle, drawn picked, set by the application.
     pub held_picks: Vec<SelectedPick>,
     /// Lines from those edges to the hole center, set by the application.
@@ -737,6 +742,7 @@ impl ModelingViewportState {
         self.view.hovered_snap = None;
         self.view.hovered_snap_pick = None;
         self.view.snap_candidates.clear();
+        self.view.point_hover = None;
         self.view.plane_hover = None;
         self.view.axis_hover = None;
         self.tools.sketch_hover = None;
@@ -915,6 +921,7 @@ impl ModelingViewportState {
                 | PickMode::Curves
                 | PickMode::CurvesAndEdges
                 | PickMode::Points
+                | PickMode::ExactPoints
                 | PickMode::Axis
         ) || self.view.selected_sketch == Some(sketch)
     }
@@ -1265,6 +1272,8 @@ pub enum PickMode {
     CurvesAndEdges,
     /// Points of visible sketches, or points on planar faces.
     Points,
+    /// Points of visible sketches, corners and the centers of circular edges.
+    ExactPoints,
     /// Origin planes, datum planes, and planar faces are pickable as a sketch plane.
     Plane,
     /// Sketch lines, straight and circular edges, faces with an axis, datum planes and the origin axes.
@@ -1337,7 +1346,7 @@ fn part_model(instance: Option<Uuid>, built: &BuiltModel) -> Option<&BuiltModel>
 }
 
 /// The vertex at end `end` of the edge `edge` names in `model`, 0 for its first vertex.
-fn edge_end(model: &BuiltModel, edge: &TopoRef, end: u8) -> Option<TopoRef> {
+pub(super) fn vertex_at(model: &BuiltModel, edge: &TopoRef, end: u8) -> Option<TopoRef> {
     let (first, last) = model.names.resolve_single(edge)?.as_edge()?.endpoints()?;
     let vertex = Shape::from_vertex(if end == 0 { &first } else { &last });
     Some(TopoRef {
@@ -1379,7 +1388,7 @@ impl SnapPick {
             },
             SnapKind::EdgeMidpoint => SnapGeometry::EdgeMidpoint(reference),
             SnapKind::EdgeEnd(end) => SnapGeometry::Vertex {
-                vertex: Box::new(edge_end(part_model(instance, built)?, &reference, end)?),
+                vertex: Box::new(vertex_at(part_model(instance, built)?, &reference, end)?),
                 edge: reference,
             },
         };
@@ -1430,7 +1439,7 @@ impl SnapPick {
             SnapGeometry::Vertex { vertex, edge } => {
                 let model = part_model(Some(snap.instance), built)?;
                 let end = (0..2).find(|end| {
-                    edge_end(model, edge, *end)
+                    vertex_at(model, edge, *end)
                         .is_some_and(|v| v.name == vertex.name || v.name.untwins_to(&vertex.name))
                 })?;
                 (SnapKind::EdgeEnd(end), edge)
@@ -1455,7 +1464,7 @@ impl SnapPick {
     }
 }
 
-/// A picked point: a sketch point, or a spot on a planar model face.
+/// A picked point: a sketch point, a spot on a planar model face, or a corner or circle center.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PointPick {
     Sketch {
@@ -1467,4 +1476,37 @@ pub enum PointPick {
         face: Box<SelectedPick>,
         at: [f64; 3],
     },
+    /// A corner or the center of a circular edge.
+    Model {
+        point: PointRef,
+    },
+}
+
+impl PointPick {
+    /// The point as steps store it, `None` for a spot on a face.
+    #[must_use]
+    pub fn reference(&self) -> Option<PointRef> {
+        match self {
+            Self::Sketch { sketch, point } => Some(PointRef::SketchPoint {
+                sketch: *sketch,
+                point: *point,
+            }),
+            Self::Model { point } => Some(point.clone()),
+            Self::Face { .. } => None,
+        }
+    }
+
+    /// The pick showing the stored `point`.
+    #[must_use]
+    pub fn of(point: &PointRef) -> Self {
+        match point {
+            PointRef::SketchPoint { sketch, point } => Self::Sketch {
+                sketch: *sketch,
+                point: *point,
+            },
+            point => Self::Model {
+                point: point.clone(),
+            },
+        }
+    }
 }

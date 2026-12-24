@@ -446,6 +446,7 @@ pub(super) fn view_cube_gesture(
             state.view.hovered_snap = None;
             state.view.hovered_snap_pick = None;
             state.view.snap_candidates.clear();
+            state.view.point_hover = None;
             state.view.plane_hover = None;
             state.view.axis_hover = None;
             state.tools.sketch_hover = None;

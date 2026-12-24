@@ -8,6 +8,7 @@ use super::{
     picking::{
         face_hit, near_edges, pick_within, point_segment_distance, screen_ray, PickHit, OVERLAP_PX,
     },
+    point_pick::{point_at, points_of_face},
     sketch_picks::{
         curve_hit, near_cursor, point_hit, region_hit, to_screen, VisibleSketch, CURVE_PICK_PX,
         PLAIN_CURVE_PICK_PX,
@@ -136,6 +137,8 @@ pub(super) fn model_hit(
                 face: Box::new(selected_pick(hit)),
             }))
         }
+        PickMode::ExactPoints => point_at(state, sketches, mesh, position, bounds)
+            .map(|candidate| ModelHit::Point(candidate.pick)),
         PickMode::Snaps => {
             // Joints place instances, so snaps skip the filter below.
             let near = |at: glam::Vec3| {
@@ -673,16 +676,21 @@ pub(super) fn model_hover(
     state.view.hovered_snap = None;
     state.view.hovered_snap_pick = None;
     state.view.plane_hover = None;
-    state.view.snap_candidates = if state.inbox.pick_mode == PickMode::Snaps {
-        snap_face(state, mesh, position, bounds).map_or_default(|found| {
+    state.view.point_hover = None;
+    state.view.snap_candidates = match state.inbox.pick_mode {
+        PickMode::Snaps => snap_face(state, mesh, position, bounds).map_or_default(|found| {
             joint_snaps(mesh, found.face)
                 .iter()
                 .map(|s| s.point.at)
                 .collect()
-        })
-    } else {
-        Vec::new()
+        }),
+        PickMode::ExactPoints => points_of_face(state, mesh, position, bounds),
+        _ => Vec::new(),
     };
+    if state.inbox.pick_mode == PickMode::ExactPoints {
+        state.view.point_hover = point_at(state, sketches, mesh, position, bounds);
+        return;
+    }
     match model_hit(state, sketches, mesh, position, bounds) {
         Some(ModelHit::Pick(hit)) => {
             state.view.hovered_piece = Some((hit.name.clone(), hit.fingerprint));
@@ -709,7 +717,7 @@ pub(super) fn model_hover(
         Some(ModelHit::Datum(id)) => {
             state.view.plane_hover = Some(super::plane_pick::PlaneCandidate::Datum(id));
         }
-        Some(ModelHit::Point(PointPick::Sketch { .. })) | None => {}
+        Some(ModelHit::Point(PointPick::Sketch { .. } | PointPick::Model { .. })) | None => {}
     }
 }
 
@@ -905,6 +913,7 @@ fn apply_model_hit(
                 (PointPick::Face { at, .. }, PointPick::Face { .. }) => {
                     near_cursor(camera, bounds, cursor, *at)
                 }
+                (PointPick::Model { point: a }, PointPick::Model { point: b }) => a.is_same(b),
                 _ => false,
             };
             if let Some(index) = state.view.picked_points.iter().position(same) {

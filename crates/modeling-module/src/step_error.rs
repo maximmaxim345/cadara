@@ -142,6 +142,8 @@ pub enum PlaneError {
 pub enum AxisError {
     #[error("The datum plane of the axis is no longer in the model. Pick another axis.")]
     MissingDatum,
+    #[error("The datum axis is no longer in the model. Pick another axis.")]
+    MissingDatumAxis,
     #[error("The sketch holding the axis line is gone, pick another axis.")]
     MissingSketch,
     #[error("The axis line is no longer in its sketch. Pick another axis.")]
@@ -156,6 +158,23 @@ pub enum AxisError {
     MissingFace,
     #[error("The axis face is not flat, cylindrical or conical. Pick another axis.")]
     NoFaceAxis,
+}
+
+/// Why a point does not resolve.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum PointError {
+    #[error("A picked corner is no longer in the model. Pick another point.")]
+    MissingVertex,
+    #[error("The sketch holding a picked point is gone. Pick another point.")]
+    MissingSketch,
+    #[error("A picked point is no longer in its sketch. Pick another point.")]
+    MissingPoint,
+    #[error("A picked circle is no longer in the model. Pick another point.")]
+    MissingCircle,
+    #[error("A picked edge is not circular, so it has no center. Pick another point.")]
+    NotCircular,
+    #[error("A picked datum point is no longer in the model. Pick another point.")]
+    MissingDatum,
 }
 
 /// Why an extent does not resolve to distances.
@@ -343,6 +362,8 @@ pub enum ProfileError {
     ZeroAngle,
     #[error(transparent)]
     Axis(#[from] AxisError),
+    #[error(transparent)]
+    Point(#[from] PointError),
     #[error("The axis must run parallel to the plane of the regions. Pick another axis.")]
     AxisAcrossPlane,
     #[error("The profile crosses the axis. Pick an axis beside the profile, or a profile on one side of it.")]
@@ -646,7 +667,7 @@ pub enum HoleError {
     SinkTooDeep,
 }
 
-/// Why a datum plane at an angle or midway does not build.
+/// Why a datum other than an offset plane does not build.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum DatumError {
     #[error(transparent)]
@@ -657,6 +678,34 @@ pub enum DatumError {
     AxisAcrossBase,
     #[error(transparent)]
     SecondPlane(PlaneError),
+    #[error(transparent)]
+    Point(PointError),
+    #[error("Two of the points are at the same place. Pick another point in place of one.")]
+    SamePoint,
+    #[error("The three points lie on one line. Pick a point off that line in place of one.")]
+    PointsOnLine,
+    #[error(transparent)]
+    Line(AxisError),
+    #[error("The point lies on the line. Pick a point beside it.")]
+    PointOnLine,
+    #[error("The cylinder is no longer in the model. Pick another round face.")]
+    MissingCylinder,
+    #[error("The face is not a cylinder. Pick a cylindrical face, like the wall of a hole.")]
+    NotCylinder,
+    #[error("The cylinder runs straight through the plane it is measured from. Pick a plane along the cylinder.")]
+    BaseAcrossCylinder,
+    #[error("The two planes are parallel, so they share no line. Pick a plane that crosses the first one.")]
+    PlanesParallel,
+    #[error(transparent)]
+    SecondLine(AxisError),
+    #[error("The two lines are parallel, so they never cross. Pick another line.")]
+    LinesParallel,
+    #[error(
+        "The two lines pass each other without crossing. Pick a line that crosses the first one."
+    )]
+    LinesApart,
+    #[error("The line runs along the plane, so it crosses it at no point. Pick a line that runs through the plane.")]
+    LineAlongPlane,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]

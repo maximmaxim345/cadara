@@ -8,7 +8,8 @@ use crate::design_panel::StepMessage;
 use crate::numbers::{Field, Number};
 use crate::params::DraftMessage;
 use crate::params::{
-    CoilSizeKind, DatumType, ExtentKind, HoleExtentKind, HoleType, PatternKind, RevolveExtentKind,
+    CoilSizeKind, DatumGroup, DatumType, ExtentKind, HoleExtentKind, HoleType, PatternKind,
+    RevolveExtentKind,
 };
 use crate::selection::PickField;
 use crate::sketch::SketchMessage;
@@ -17,6 +18,8 @@ use modeling_module::operation::{
     chamfer::ChamferTarget,
     coil::{Coil, CoilSection, CoilSize},
     datum::DatumKind,
+    datum_axis::DatumAxis,
+    datum_point::DatumPoint,
     extrude::{ExtrudeExtent, ExtrudeMode, RegionSelection},
     fillet::FilletTarget,
     hole::{Hole, HoleKind, HoleTip},
@@ -28,6 +31,7 @@ use modeling_module::operation::{
 use modeling_module::persistent_data::Step;
 use modeling_module::session_data::SessionChange;
 use modeling_module::step_error::{SketchError, WalkError};
+use modeling_module::tool::datum::{self, DatumInput};
 use modeling_module::tool::extrude::{self, ExtrudeInput};
 use modeling_module::tool::hole::{self, HoleInput};
 use modeling_module::topo::name::TopoName;
@@ -579,25 +583,101 @@ impl PartWorkspace {
                         Some(Message::Draft(DraftMessage::SetDatumType(kind))),
                     )
                 };
+                let group = |label, group| {
+                    icara::segment_button(
+                        label,
+                        current.group() == group,
+                        Some(Message::Draft(DraftMessage::SetDatumGroup(group))),
+                    )
+                };
                 panel = panel.push(caption(
                     "Type",
                     row![
+                        group("Plane", DatumGroup::Plane),
+                        group("Axis", DatumGroup::Axis),
+                        group("Point", DatumGroup::Point),
+                    ],
+                ));
+                let ways = match current.group() {
+                    DatumGroup::Plane => row![
                         kind("Offset", DatumType::Offset),
                         kind("Angle", DatumType::Angle),
                         kind("Midway", DatumType::Midway),
                     ],
-                ));
-                panel = panel.push(self.plane_field(cx, &step.operation));
-                match current {
-                    DatumType::Offset => {}
-                    DatumType::Angle => panel = panel.push(self.axis_field(cx, &step.operation)),
-                    DatumType::Midway => {
-                        panel = panel.push(icara::short_end(
-                            self.second_plane_field(cx, &step.operation),
-                        ));
-                    }
+                    DatumGroup::Axis => row![
+                        kind("Edge or face", DatumType::AxisAlong),
+                        kind("2 points", DatumType::AxisPoints),
+                        kind("2 planes", DatumType::AxisPlanes),
+                    ],
+                    DatumGroup::Point => row![
+                        kind("At a point", DatumType::PointAt),
+                        kind("2 edges", DatumType::PointLines),
+                        kind("Axis + plane", DatumType::PointLineAndPlane),
+                    ],
+                };
+                panel = panel.push(caption("Method", ways));
+                if current.group() == DatumGroup::Plane {
+                    panel = panel.push(row![
+                        kind("3 points", DatumType::Points),
+                        kind("Edge + point", DatumType::EdgeAndPoint),
+                        kind("Tangent", DatumType::Tangent),
+                    ]);
                 }
-                panel = panel.push(self.number_fields(cx, &step.operation));
+                let field = |field| self.pick_field(cx, field, &step.operation);
+                let flip = |flipped| {
+                    icara::segment_button(
+                        "Flip",
+                        flipped,
+                        Some(Message::Draft(DraftMessage::FlipDatum)),
+                    )
+                };
+                panel = match &datum.kind {
+                    DatumKind::Offset => panel
+                        .push(self.plane_field(cx, &step.operation))
+                        .push(self.number_fields(cx, &step.operation)),
+                    DatumKind::Angle { .. } => panel
+                        .push(self.plane_field(cx, &step.operation))
+                        .push(self.axis_field(cx, &step.operation))
+                        .push(self.number_fields(cx, &step.operation)),
+                    DatumKind::Midway { .. } => panel
+                        .push(self.plane_field(cx, &step.operation))
+                        .push(icara::short_end(
+                            self.second_plane_field(cx, &step.operation),
+                        )),
+                    // A pick may set the flip, so it never reads as pressed.
+                    DatumKind::Points { .. } | DatumKind::Axis(DatumAxis::Points { .. }) => panel
+                        .push(icara::short_end(field(PickField::Points)))
+                        .push(flip(false)),
+                    DatumKind::LineAndPoint { .. } => panel
+                        .push(self.axis_field(cx, &step.operation))
+                        .push(icara::short_end(field(PickField::Point))),
+                    DatumKind::Tangent { flip: flipped, .. } => panel
+                        .push(field(PickField::Cylinder))
+                        .push(self.plane_field(cx, &step.operation))
+                        .push(
+                            row![self.number_fields(cx, &step.operation), flip(*flipped)]
+                                .spacing(8)
+                                .align_y(iced::alignment::Vertical::Center),
+                        ),
+                    DatumKind::Axis(DatumAxis::Line { .. }) => {
+                        panel.push(self.axis_field(cx, &step.operation))
+                    }
+                    DatumKind::Axis(DatumAxis::Planes { .. }) => panel
+                        .push(self.plane_field(cx, &step.operation))
+                        .push(icara::short_end(
+                            self.second_plane_field(cx, &step.operation),
+                        ))
+                        .push(flip(false)),
+                    DatumKind::Point(DatumPoint::At { .. }) => {
+                        panel.push(icara::short_end(field(PickField::Point)))
+                    }
+                    DatumKind::Point(DatumPoint::Lines { .. }) => panel
+                        .push(self.line_field(cx, PickField::Axis, &step.operation))
+                        .push(self.line_field(cx, PickField::SecondAxis, &step.operation)),
+                    DatumKind::Point(DatumPoint::LineAndPlane { .. }) => panel
+                        .push(self.line_field(cx, PickField::Axis, &step.operation))
+                        .push(self.plane_field(cx, &step.operation)),
+                };
             }
             ModelingOperation::Extrude(extrude) => {
                 panel = panel.push(self.pick_field(cx, PickField::Profiles, &step.operation));
@@ -678,13 +758,13 @@ impl PartWorkspace {
                 crate::selection::plane_in(field, operation)
                     .map(|plane| Self::sketch_plane_label(cx, plane))
             }
-            PickField::Axis => crate::selection::axis_of(operation)
+            PickField::Axis | PickField::SecondAxis => crate::selection::axis_in(field, operation)
                 .map(|axis| Self::axis_label(cx, &axis.reference)),
             PickField::Centers => field.summary(&Self::without_lost_points(cx, operation)),
             _ => field.summary(operation),
         };
-        let deleted = field == PickField::Axis
-            && crate::selection::axis_of(operation)
+        let deleted = field.mode_is_axis()
+            && crate::selection::axis_in(field, operation)
                 .is_some_and(|axis| Self::axis_deleted(cx, &axis.reference));
         let active = self.active_field == Some(field);
         // Shown also while empty, so the first pick moves no row.
@@ -725,7 +805,7 @@ impl PartWorkspace {
         .into()
     }
 
-    /// The Second plane field of a Midway datum, with its origin planes.
+    /// The Second plane field of a datum, with its origin planes.
     fn second_plane_field<'a>(
         &self,
         cx: &ViewCx<'_>,
@@ -748,28 +828,19 @@ impl PartWorkspace {
         cx: &ViewCx<'_>,
         operation: &ModelingOperation,
     ) -> iced::Element<'a, Message> {
-        use modeling_module::operation::pattern::{AxisRef, WorldAxis};
         let axis = crate::selection::axis_of(operation);
-        let origin = |label, world| {
-            icara::segment_button(
-                label,
-                axis.is_some_and(|axis| axis.reference == AxisRef::World(world)),
-                Some(Message::Draft(DraftMessage::SetAxis(world))),
-            )
-        };
+        let through_line_and_point = matches!(operation, ModelingOperation::Datum(datum)
+            if matches!(datum.kind, DatumKind::LineAndPoint { .. }));
         iced::widget::column![
             self.pick_field(cx, PickField::Axis, operation),
             caption(
                 "Origin axis",
                 iced::widget::row![
-                    iced::widget::row![
-                        origin("X", WorldAxis::X),
-                        origin("Y", WorldAxis::Y),
-                        origin("Z", WorldAxis::Z),
-                    ],
+                    Self::origin_axis_buttons(PickField::Axis, operation),
                     icara::segment_button(
                         "Flip",
-                        axis.is_some_and(|axis| axis.flip),
+                        // The point beside a line may set the flip, so it never reads as pressed.
+                        axis.is_some_and(|axis| axis.flip) && !through_line_and_point,
                         axis.is_some()
                             .then_some(Message::Draft(DraftMessage::FlipAxis)),
                     ),
@@ -779,6 +850,47 @@ impl PartWorkspace {
         ]
         .spacing(3)
         .into()
+    }
+
+    /// The Axis or Second line `field` of a datum point, with its origin axes and no Flip.
+    fn line_field<'a>(
+        &self,
+        cx: &ViewCx<'_>,
+        field: PickField,
+        operation: &ModelingOperation,
+    ) -> iced::Element<'a, Message> {
+        iced::widget::column![
+            self.pick_field(cx, field, operation),
+            caption("Origin axis", Self::origin_axis_buttons(field, operation)),
+        ]
+        .spacing(3)
+        .into()
+    }
+
+    /// The X, Y and Z buttons of the Axis or Second line `field`.
+    fn origin_axis_buttons<'a>(
+        field: PickField,
+        operation: &ModelingOperation,
+    ) -> iced::widget::Row<'a, Message> {
+        use modeling_module::operation::pattern::{AxisRef, WorldAxis};
+        let set = if field == PickField::SecondAxis {
+            DraftMessage::SetSecondAxis
+        } else {
+            DraftMessage::SetAxis
+        };
+        let origin = |label, world| {
+            icara::segment_button(
+                label,
+                crate::selection::axis_in(field, operation)
+                    .is_some_and(|axis| axis.reference == AxisRef::World(world)),
+                Some(Message::Draft(set(world))),
+            )
+        };
+        iced::widget::row![
+            origin("X", WorldAxis::X),
+            origin("Y", WorldAxis::Y),
+            origin("Z", WorldAxis::Z),
+        ]
     }
 
     /// Labelled number fields of the drafted operation, with units and hints.
@@ -1125,11 +1237,14 @@ impl PartWorkspace {
             {
                 Some(PickField::Profiles)
             }
-            ModelingOperation::Datum(d) => match d.kind {
-                DatumKind::Angle { axis: None, .. } => Some(PickField::Axis),
-                DatumKind::Midway { second: None } => Some(PickField::SecondPlane),
-                _ => None,
-            },
+            ModelingOperation::Datum(d) => datum::missing(d).map(|input| match input {
+                DatumInput::Axis => PickField::Axis,
+                DatumInput::SecondAxis => PickField::SecondAxis,
+                DatumInput::SecondPlane => PickField::SecondPlane,
+                DatumInput::Points => PickField::Points,
+                DatumInput::Point => PickField::Point,
+                DatumInput::Cylinder => PickField::Cylinder,
+            }),
             _ => None,
         }
     }

@@ -77,6 +77,10 @@ pub struct SketchDrawData {
     pub idle_lone: Vec<(Uuid, Uuid)>,
     /// Corner quads of visible datum planes.
     pub datum_planes: Vec<[glam::Vec3; 4]>,
+    /// Both ends of every visible datum axis, by its step.
+    pub datum_axes: Vec<(Uuid, [glam::Vec3; 2])>,
+    /// The visible datum points, by their step.
+    pub datum_points: Vec<(Uuid, glam::Vec3)>,
     /// Sketches whose curves cross too often to show their regions.
     pub regions_hidden: Vec<Uuid>,
     /// The step whose dialog is open. A 3D path draws through the model meanwhile.
@@ -183,8 +187,8 @@ fn run(
         idle_curve_ids.push((id, id));
         idle_construction.push(false);
     }
-    let datum_planes = datum_quads(mesh, &hidden);
-    let datum_for_idle = datum_planes.clone();
+    let datums = shown_datums(mesh, |id| !hidden.contains(id));
+    let datums_for_idle = datums.clone();
     let construction_for_idle = idle_construction.clone();
     let idle = move |idle_curves: Vec<Vec<glam::Vec3>>| SketchDrawData {
         sketch: None,
@@ -194,9 +198,9 @@ fn run(
         idle_regions,
         idle_points,
         idle_lone,
-        datum_planes: datum_for_idle,
         regions_hidden,
         drafted,
+        ..datums_for_idle
     };
 
     let Some(step_id) = active_id else {
@@ -229,13 +233,28 @@ fn run(
             .collect(),
         sketch: Some(active),
         idle_curves,
-        idle_curve_ids: Vec::new(),
         idle_construction,
-        idle_regions: Vec::new(),
-        idle_points: Vec::new(),
-        idle_lone: Vec::new(),
-        datum_planes,
         drafted,
+        ..datums
+    }
+}
+
+/// The datums whose step is `shown`, without any sketch.
+fn shown_datums(mesh: &RichMesh, shown: impl Fn(&Uuid) -> bool) -> SketchDrawData {
+    SketchDrawData {
+        datum_planes: plane_pick::datum_quads(mesh)
+            .into_iter()
+            .filter(|(id, _)| shown(id))
+            .map(|(_, quad)| quad)
+            .collect(),
+        datum_axes: plane_pick::datum_axes(mesh)
+            .into_iter()
+            .filter(|(id, _)| shown(id))
+            .collect(),
+        datum_points: plane_pick::datum_points(mesh)
+            .filter(|(id, _)| shown(id))
+            .collect(),
+        ..SketchDrawData::default()
     }
 }
 
@@ -248,15 +267,6 @@ fn shown_paths<'a>(
     (model.paths.iter())
         .filter(move |(id, _)| !hidden.contains(id) || drafted == Some(*id))
         .map(|(id, path)| (*id, path_line(path)))
-}
-
-/// Corner quads of the datum planes not in `hidden`.
-fn datum_quads(mesh: &RichMesh, hidden: &BTreeSet<Uuid>) -> Vec<[glam::Vec3; 4]> {
-    let half = plane_pick::datum_half(mesh);
-    (mesh.datum_frames.iter())
-        .filter(|(id, _)| !hidden.contains(id))
-        .map(|(_, frame)| plane_pick::quad(frame, half))
-        .collect()
 }
 
 impl ActiveSketchDraw {

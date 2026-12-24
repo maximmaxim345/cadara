@@ -112,8 +112,8 @@ No outline, no rounded box, no pill around rows.
 
 - Glyph: outline eye (open) and eye with a diagonal slash (hidden), drawn as in
   `modeling.png`, 20 px, `INK`. No circle, no target.
-- Shown on rows whose output is reference geometry: sketches, 3D paths, datum planes,
-  later axes and points. Body-producing features (extrude, fillet, ...) have no
+- Shown on rows whose output is reference geometry: sketches, 3D paths, datum
+  planes, axes and points. Body-producing features (extrude, fillet, ...) have no
   eye, because body visibility lives in the Parts panel (as in the mockup).
 - Visible state: eye shown always (mockup), not only on hover.
 - Click toggles visibility only. It never selects the row, never starts a drag,

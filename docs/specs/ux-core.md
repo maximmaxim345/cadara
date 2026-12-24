@@ -908,7 +908,8 @@ switcher next to the panel button, on the Projects page too (5.6).
     round. Chamfer by bevel. Shell by hollow. Combine by boolean, union,
     subtract, intersect. Pattern by array, linear pattern, rectangular
     pattern. Move by transform, translate, rotate. Datum by plane, work
-    plane, construction plane. 3D path by 3d sketch, routing curve, route.
+    plane, construction plane, reference plane, and by axis and point with
+    the same three words. 3D path by 3d sketch, routing curve, route.
     Image by canvas, picture, photo, reference
     image.
   - Sketch: Rect by square. Polygon by hexagon. Slot by obround, oblong.
@@ -925,10 +926,19 @@ switcher next to the panel button, on the Projects page too (5.6).
   - Part and Assembly: Section by cross section, clipping. Measure by
     distance, ruler. Export by step, stl, 3mf, save as, download.
 - Rows only the search lists (`Tool::search_entries`) open a tool another
-  way, found by their own name and the tool's search names, each right
-  after the tool: `Offset datum`, `Angle datum` and `Midway datum` open
-  Datum with that Type, which the selection doesn't change (`steps.md`,
-  Datum planes), `Circular pattern` opens Pattern as a circular one, and
+  way, found by their own names and the tool's search names, each right
+  after the tool: `Offset datum` (offset plane, parallel plane), `Angle
+  datum` (plane at angle, angle plane), `Midway datum` (midplane, mid
+  plane), `Three point datum` (plane through three points, 3 point plane),
+  `Edge and point datum` (plane through an edge and a point, line and point
+  plane), `Tangent datum` (tangent plane), `Datum axis` (axis through edge,
+  axis through cylinder, axis of a cylinder, center line), `Two point axis`
+  (axis through two points, 2 point axis), `Two plane axis` (axis through
+  two planes, plane intersection), `Datum point` (point at vertex, point at
+  center of circle), `Two edge point` (point through two edges, line
+  intersection) and `Axis and plane point` (point at edge and plane, line
+  and plane intersection) open Datum with that Method, which the selection doesn't change (`steps.md`,
+  Datum planes, axes and points), `Circular pattern` opens Pattern as a circular one, and
   `Pipe or tube` opens Sweep with a round profile (`sweep-loft.md`). Such a row
   is greyed with the tool's reason while the tool can't run.
 - Field and list are one panel. An empty field lists nothing. The list

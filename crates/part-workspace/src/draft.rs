@@ -171,10 +171,14 @@ impl PartWorkspace {
             Self::size_to_first_pick(&cx.read(), &mut operation);
         }
         // A datum whose other fields the selection filled still picks its base plane.
-        let plane_left = matches!(operation, ModelingOperation::Datum(_))
-            && crate::selection::plane_of(&operation) == plane.as_ref();
-        let picking = PickField::opening(&operation)
-            .or_else(|| (plane.is_some() && (!filled || plane_left)).then_some(PickField::Plane));
+        let reads_base =
+            matches!(&operation, ModelingOperation::Datum(datum) if datum.kind.reads_base());
+        let plane_left = reads_base && crate::selection::plane_of(&operation) == plane.as_ref();
+        let picking = PickField::opening(&operation).or_else(|| {
+            let without_plane = matches!(operation, ModelingOperation::Datum(_)) && !reads_base;
+            (plane.is_some() && !without_plane && (!filled || plane_left))
+                .then_some(PickField::Plane)
+        });
         let is_sketch = matches!(operation, ModelingOperation::Sketch(_));
         // Only a face picked before pressing Sketch gives a new sketch its plane up front.
         let preselected_plane = matches!(
@@ -215,11 +219,9 @@ impl PartWorkspace {
         if let ModelingOperation::Sweep(sweep) = operation {
             sweep.round = sweep.round.map(|_| Self::new_round_profile(cx, sweep));
         }
-        let filled = Self::preselect(cx, preselection, operation, id);
-        // A datum type chosen by name wins over the type its picks asked for.
-        if let Some(preset @ Preset::Datum(_)) = preset {
-            preset.apply(operation);
-        }
+        // A datum type chosen by name wins over the type its picks ask for.
+        let typed = matches!(preset, Some(Preset::Datum(_)));
+        let filled = Self::preselect(cx, preselection, operation, id, typed);
         Self::tool(cx).seed_only_region(operation);
         filled
     }

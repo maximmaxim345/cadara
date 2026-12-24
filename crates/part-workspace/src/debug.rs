@@ -562,7 +562,7 @@ impl PartWorkspace {
             lines.push(workspace_kit::box_select::dump(&s));
             lines.push(format!(
                 "debug dump axis: shown={:?} hover={:?} draft={:?}",
-                s.inbox.shown_axis,
+                s.inbox.shown_axes,
                 s.view
                     .axis_hover
                     .as_ref()
@@ -590,6 +590,12 @@ impl PartWorkspace {
                 lines.push(format!(
                     "debug dump snap under cursor: {snap:?} filled={near}"
                 ));
+            }
+            if let Some(point) = &s.view.point_hover {
+                lines.push(format!("debug dump point under cursor: {:?}", point.at));
+            }
+            if !s.inbox.held_points.is_empty() {
+                lines.push(format!("debug dump held points: {:?}", s.inbox.held_points));
             }
             for snap in &s.view.picked_snaps {
                 lines.push(format!("debug dump picked snap: {:?}", snap.point));
@@ -859,6 +865,12 @@ impl PartWorkspace {
                 "z" => WorldAxis::Z,
                 _ => return None,
             })),
+            "axis2" => Message::Draft(DraftMessage::SetSecondAxis(match arg {
+                "x" => WorldAxis::X,
+                "y" => WorldAxis::Y,
+                "z" => WorldAxis::Z,
+                _ => return None,
+            })),
             "edgekind" => Message::Draft(DraftMessage::SetEdgeKind(match arg {
                 "fillet" => StepKind::Fillet,
                 "chamfer" => StepKind::Chamfer,
@@ -874,6 +886,21 @@ impl PartWorkspace {
                 "offset" => crate::params::DatumType::Offset,
                 "angle" => crate::params::DatumType::Angle,
                 "midway" => crate::params::DatumType::Midway,
+                "points" => crate::params::DatumType::Points,
+                "edgepoint" => crate::params::DatumType::EdgeAndPoint,
+                "tangent" => crate::params::DatumType::Tangent,
+                "axis" => crate::params::DatumType::AxisAlong,
+                "axispoints" => crate::params::DatumType::AxisPoints,
+                "axisplanes" => crate::params::DatumType::AxisPlanes,
+                "point" => crate::params::DatumType::PointAt,
+                "pointlines" => crate::params::DatumType::PointLines,
+                "pointplane" => crate::params::DatumType::PointLineAndPlane,
+                _ => return None,
+            })),
+            "dgroup" => Message::Draft(DraftMessage::SetDatumGroup(match arg {
+                "plane" => crate::params::DatumGroup::Plane,
+                "axis" => crate::params::DatumGroup::Axis,
+                "point" => crate::params::DatumGroup::Point,
                 _ => return None,
             })),
             "psource" => Message::Draft(DraftMessage::SetPatternObjects(match arg {
@@ -899,6 +926,14 @@ impl PartWorkspace {
                 }) =>
             {
                 Message::ReferenceImage(crate::reference_images::ImageMessage::ToggleFlip)
+            }
+            "flip"
+                if Self::draft(cx).is_some_and(|d| {
+                    matches!(&d.item.operation, ModelingOperation::Datum(datum)
+                        if crate::params::has_flip(&datum.kind))
+                }) =>
+            {
+                Message::Draft(DraftMessage::FlipDatum)
             }
             "flip"
                 if Self::draft(cx)
@@ -1132,12 +1167,16 @@ impl PartWorkspace {
                     "edges" => PickField::Edges,
                     "faces" => PickField::OpenFaces,
                     "axis" => PickField::Axis,
+                    "secondaxis" => PickField::SecondAxis,
                     "centers" => PickField::Centers,
                     "references" => PickField::References,
                     "features" => PickField::Features,
                     "bodies" => PickField::Bodies,
                     "plane" => PickField::Plane,
                     "secondplane" => PickField::SecondPlane,
+                    "points" => PickField::Points,
+                    "point" => PickField::Point,
+                    "cylinder" => PickField::Cylinder,
                     "path" => PickField::Path,
                     "guide" => PickField::GuideRail,
                     "sections" => PickField::Sections,

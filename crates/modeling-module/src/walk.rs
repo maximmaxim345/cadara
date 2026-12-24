@@ -4,6 +4,7 @@
 use crate::body::PartId;
 use crate::built_model::{BuiltModel, ToolPreview};
 use crate::inputs::{NoProject, ProjectInputs, WalkedStep};
+use crate::operation::datum_axis::WorldLine;
 use crate::operation::path::BuiltPath;
 use crate::operation::sketch::{Point2D, ResolvedFrame, Sketch, SketchRegion};
 use crate::operation::ModelingOperation;
@@ -25,6 +26,7 @@ use uuid::Uuid;
 mod cache;
 mod coil;
 mod combine;
+mod datum;
 mod drill;
 mod edge_feature;
 mod extrude;
@@ -48,7 +50,7 @@ mod sweep;
 mod sweep_path;
 
 pub use cache::{WalkCache, Walking};
-pub use references::{axis_line, face_frame};
+pub use references::{axis_line, face_frame, face_normal_line, point_at};
 pub use sketch::{project_edge, project_vertex};
 pub use sweep_path::ChainEdges;
 
@@ -383,6 +385,10 @@ struct WalkState<'a> {
     sketch_outputs: HashMap<Uuid, SketchOutput>,
     /// Resolved frames of datum plane steps walked so far.
     datum_frames: HashMap<Uuid, ResolvedFrame>,
+    /// What [`BuiltModel::datum_reach`] holds, for the steps walked so far.
+    datum_reach: HashMap<Uuid, Vec<Point3<f64>>>,
+    datum_axes: HashMap<Uuid, WorldLine>,
+    datum_points: HashMap<Uuid, Point3<f64>>,
     images: Vec<(Uuid, crate::built_model::PlacedImage)>,
     paths: Vec<(Uuid, BuiltPath)>,
     /// Body after each step walked so far, in step order, for patterns.
@@ -420,6 +426,9 @@ impl<'a> WalkState<'a> {
             notes: Vec::new(),
             sketch_outputs: HashMap::new(),
             datum_frames: HashMap::new(),
+            datum_reach: HashMap::new(),
+            datum_axes: HashMap::new(),
+            datum_points: HashMap::new(),
             images: Vec::new(),
             paths: Vec::new(),
             snapshots: Vec::new(),
@@ -528,6 +537,9 @@ impl<'a> WalkState<'a> {
                 .iter()
                 .map(|(id, frame)| (*id, frame.clone()))
                 .collect(),
+            datum_reach: self.datum_reach.into_iter().collect(),
+            datum_axes: self.datum_axes.into_iter().collect(),
+            datum_points: self.datum_points.into_iter().collect(),
             images: self.images,
             paths: self.paths,
             bodies,

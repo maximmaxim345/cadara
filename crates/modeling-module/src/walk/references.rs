@@ -1,13 +1,15 @@
 use super::{kernel_direction, kernel_point, point3, WalkState};
+use crate::operation::datum_axis::WorldLine;
 use crate::operation::extrude::RegionSelection;
 use crate::operation::pattern::{Axis, AxisRef};
+use crate::operation::point::PointRef;
 use crate::operation::sketch::{
     PlaneFrame, ResolvedFrame, Sketch, SketchEntity, SketchPlane, SketchRegion,
 };
 use crate::operation::sketch_pattern::PatternRegion;
 use crate::profile::{build_profile, Profile, RegionRef};
 use crate::snap::FaceNormal;
-use crate::step_error::{AxisError, PlaneError, ProfileError, WalkError};
+use crate::step_error::{AxisError, PlaneError, PointError, ProfileError, WalkError};
 use crate::topo::name::{FragmentStart, RegionKey, TopoRef};
 use crate::topo::registry::NameRegistry;
 use nalgebra::{Point3, Vector3};
@@ -57,6 +59,22 @@ impl WalkState<'_> {
         }
     }
 
+    /// Resolves a [`PointRef`] against the model walked so far.
+    pub(super) fn resolve_point(&self, point: &PointRef) -> Result<Point3<f64>, PointError> {
+        let datum = |id: &Uuid| self.datum_points.get(id).copied();
+        point_at(point, &self.names, datum, |sketch, point| {
+            let output = self
+                .sketch_outputs
+                .get(sketch)
+                .ok_or(PointError::MissingSketch)?;
+            let at = output
+                .sketch
+                .point_position(*point)
+                .ok_or(PointError::MissingPoint)?;
+            Ok(point3(&output.frame.lift(at)))
+        })
+    }
+
     /// Resolves an [`Axis`] against the model walked so far.
     pub(super) fn resolve_axis(&self, axis: &Axis) -> Result<geom::Axis, AxisError> {
         let sketch_line = |sketch: &Uuid, entity: &Uuid| {
@@ -75,6 +93,7 @@ impl WalkState<'_> {
             &axis.reference,
             &self.names,
             |id| self.datum_frames.get(id).cloned(),
+            |id| self.datum_axes.get(id).copied(),
             sketch_line,
         )?;
         let direction = if axis.flip { -direction } else { direction };
@@ -93,6 +112,7 @@ pub fn axis_line(
     reference: &AxisRef,
     names: &NameRegistry,
     datum: impl Fn(&Uuid) -> Option<ResolvedFrame>,
+    datum_axis: impl Fn(&Uuid) -> Option<WorldLine>,
     sketch_line: impl Fn(&Uuid, &Uuid) -> Result<(Point3<f64>, Point3<f64>), AxisError>,
 ) -> Result<(Point3<f64>, Vector3<f64>), AxisError> {
     match reference {
@@ -100,6 +120,10 @@ pub fn axis_line(
         AxisRef::Datum(id) => {
             let frame = datum(id).ok_or(AxisError::MissingDatum)?;
             Ok((frame.origin, frame.normal))
+        }
+        AxisRef::DatumAxis(id) => {
+            let line = datum_axis(id).ok_or(AxisError::MissingDatumAxis)?;
+            Ok((line.origin, line.direction))
         }
         AxisRef::SketchLine { sketch, entity } => {
             let (a, b) = sketch_line(sketch, entity)?;
@@ -138,6 +162,43 @@ pub fn axis_line(
             }
             let axis = face.revolution_axis().ok_or(AxisError::NoFaceAxis)?;
             Ok((point3(&axis.location()), upward(&axis.direction())))
+        }
+    }
+}
+
+/// The line through the center of the flat face `reference` names, pointing out of the part, `None`
+/// for any other face.
+pub fn face_normal_line(names: &NameRegistry, reference: &TopoRef) -> Option<WorldLine> {
+    let face = names.resolve_single(reference)?.as_face()?;
+    let normal = FaceNormal::Outward.of(&face)?;
+    WorldLine::new(crate::snap::face_center(&face)?, normal)
+}
+
+/// Where the point `reference` names lies.
+///
+/// # Errors
+/// Returns [`PointError`] when the referenced geometry is gone or has no such point.
+pub fn point_at(
+    reference: &PointRef,
+    names: &NameRegistry,
+    datum: impl Fn(&Uuid) -> Option<Point3<f64>>,
+    sketch_point: impl Fn(&Uuid, &Uuid) -> Result<Point3<f64>, PointError>,
+) -> Result<Point3<f64>, PointError> {
+    match reference {
+        PointRef::Vertex(reference) => names
+            .resolve_single(reference)
+            .and_then(Shape::as_vertex)
+            .map(|vertex| point3(&vertex.point()))
+            .ok_or(PointError::MissingVertex),
+        PointRef::SketchPoint { sketch, point } => sketch_point(sketch, point),
+        PointRef::Datum(id) => datum(id).ok_or(PointError::MissingDatum),
+        PointRef::CircleCenter(reference) => {
+            let edge = names
+                .resolve_single(reference)
+                .and_then(Shape::as_edge)
+                .ok_or(PointError::MissingCircle)?;
+            let axis = edge.circle_axis().ok_or(PointError::NotCircular)?;
+            Ok(point3(&axis.location()))
         }
     }
 }

@@ -54,7 +54,18 @@ const fn search_names(kind: StepKind) -> &'static [&'static str] {
         StepKind::Combine => &["boolean", "union", "subtract", "intersect"],
         StepKind::Pattern => &["array", "linear pattern", "rectangular pattern"],
         StepKind::Move => &["transform", "translate", "rotate"],
-        StepKind::Datum => &["plane", "work plane", "construction plane"],
+        StepKind::Datum => &[
+            "plane",
+            "work plane",
+            "construction plane",
+            "reference plane",
+            "work axis",
+            "construction axis",
+            "reference axis",
+            "work point",
+            "construction point",
+            "reference point",
+        ],
         StepKind::Image => &["canvas", "picture", "photo", "reference image"],
         StepKind::Sketch | StepKind::Loft | StepKind::Import => &[],
     }
@@ -67,9 +78,40 @@ fn search_entries(kind: StepKind) -> Vec<icara::MenuItem<Message>> {
     };
     match kind {
         StepKind::Datum => vec![
-            entry("Offset datum", Preset::Datum(DatumType::Offset)),
-            entry("Angle datum", Preset::Datum(DatumType::Angle)),
-            entry("Midway datum", Preset::Datum(DatumType::Midway)),
+            entry("Offset datum", Preset::Datum(DatumType::Offset))
+                .search_names(&["offset plane", "parallel plane"]),
+            entry("Angle datum", Preset::Datum(DatumType::Angle))
+                .search_names(&["plane at angle", "angle plane"]),
+            entry("Midway datum", Preset::Datum(DatumType::Midway))
+                .search_names(&["midplane", "mid plane"]),
+            entry("Three point datum", Preset::Datum(DatumType::Points))
+                .search_names(&["plane through three points", "3 point plane"]),
+            entry(
+                "Edge and point datum",
+                Preset::Datum(DatumType::EdgeAndPoint),
+            )
+            .search_names(&["plane through an edge and a point", "line and point plane"]),
+            entry("Tangent datum", Preset::Datum(DatumType::Tangent))
+                .search_names(&["tangent plane"]),
+            entry("Datum axis", Preset::Datum(DatumType::AxisAlong)).search_names(&[
+                "axis through edge",
+                "axis through cylinder",
+                "axis of a cylinder",
+                "center line",
+            ]),
+            entry("Two point axis", Preset::Datum(DatumType::AxisPoints))
+                .search_names(&["axis through two points", "2 point axis"]),
+            entry("Two plane axis", Preset::Datum(DatumType::AxisPlanes))
+                .search_names(&["axis through two planes", "plane intersection"]),
+            entry("Datum point", Preset::Datum(DatumType::PointAt))
+                .search_names(&["point at vertex", "point at center of circle"]),
+            entry("Two edge point", Preset::Datum(DatumType::PointLines))
+                .search_names(&["point through two edges", "line intersection"]),
+            entry(
+                "Axis and plane point",
+                Preset::Datum(DatumType::PointLineAndPlane),
+            )
+            .search_names(&["point at edge and plane", "line and plane intersection"]),
         ],
         StepKind::Pattern => vec![entry("Circular pattern", Preset::Circular)],
         StepKind::Sweep => vec![entry("Pipe or tube", Preset::Round)],
