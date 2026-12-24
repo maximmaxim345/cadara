@@ -422,8 +422,8 @@ The complete list found, since it is the part most likely to matter:
   of an Undo grows with how far below the tip the undone entry
   lies.
 - Autosave serializing the entries the log gained, at the first save of an
-  open project all of them (`GrowingLog::take`), and the drafts when they
-  changed. In the browser also compressing the
+  open project all of them (`GrowingLog::take`), and the drafts and files
+  beside the log when they changed. In the browser also compressing the
   entries, natively that and every write is on the thread of the save.
 - Keeping the card of the project a save wrote (`keep_cards`).
 - The Projects page listing, which reads and hashes every log whose card
@@ -508,6 +508,14 @@ the file format.
   write. `renumber.rs` makes the copy of `Save a copy`, with the clocks
   numbered anew where the log has no next one. The shell shows a refusal
   in the file banner (`edit_project`, `Context::commit`).
+- `beside.rs` writes and reads what a project keeps beside its log over a
+  restart: the entries waiting aside with the refused keys, and a viewer's
+  access and user state (`waiting_to_bytes`, `viewer_to_bytes`).
+  `beside_mark` says when either changed. `receive.rs` bounds what waits
+  and what was refused.
+- `switch_branch` parks the session and the session data of the branch it
+  leaves (`Project::parked`, `parked_data`) and resumes those of the
+  branch it opens, so each branch keeps its Undo and open drafts.
 - `branches.rs` is the module of the project wide branch list and writes
   forks (`create_branch`), `duplicate.rs` writes the copy of a document,
   and `hooks.rs` holds the optional module hooks a review and a copy use.
@@ -1445,17 +1453,20 @@ through the parts (`overlay_layer/ghosts.rs`).
   - A new piece of the log is read back before it joins the file
     (`GrowingLog::file`, `crates/project/src/growing.rs`). When it does not
     hold what went in, the whole log is compressed anew.
-  - The log, then `draft.recovery`: a dialog accepted into a change leaves
-    the recovery file only once the log holds the change. In between both
-    hold it.
-  - When another writer's log was found (`Autosave::held`), the recovery
-    file stays as it is until the project joined that log and a save wrote
-    it. The changes count as unsaved until then, and autosave looks
+  - The log, then `draft.recovery`, `waiting.entries` and `viewer.state`: a
+    dialog accepted into a change leaves the recovery file only once the
+    log holds the change. In between both hold it.
+  - `viewer.state` stays as it is while user state is held back
+    (`Project::user_state_held`): it may hold the state of the user of this
+    install, who is not known yet.
+  - When another writer's log was found (`Autosave::held`), the files after
+    the log stay as they are until the project joined that log and a save
+    wrote it. The changes count as unsaved until then, and autosave looks
     at that log again like after a failed save. A browser learns of the
     other log only after it queued the recovery file, so there this rule
     does not hold.
   - One save of a project at a time. `Autosave` keeps what the files hold
-    (`base`, `saved_len`, `kept`) as the last landed save
+    (`base`, `saved_len`, `kept`, `saved_beside`) as the last landed save
     left it, so a save never starts from one that has not landed.
   - A failed save counts what it wrote and nothing else, and the next one
     writes the rest with everything newer.
@@ -1489,7 +1500,11 @@ through the parts (`overlay_layer/ghosts.rs`).
 - **Recovery.** `crates/storage/src/recovery.rs` reads and writes
   `draft.recovery`, and `ui/recovery.rs` of `workspace-kit` finds the open drafts through the
   workspaces, reopens them and guards a draft whose preview crashed the
-  app (`draft.opening`). Spec:
+  app (`draft.opening`). Autosave writes the drafts of the open branch
+  and keeps those of the other branches as it last wrote them, reopening
+  puts each branch's drafts into that branch's parked session data, and
+  `PreviewGuards` key a guard by folder, branch and data, the branch being
+  the one open in the folder (`PreviewGuards::open_branch`). Spec:
   `docs/specs/saved-format.md` section 7.
 - **Duplicate.** `duplicate.rs` copies a document from its row menu or
   title menu: the name, `Project::duplicate_document`, the user state
@@ -1497,6 +1512,12 @@ through the parts (`overlay_layer/ghosts.rs`).
   that scrolls the page, and `kept_copy`, which `undo_redo_project`
   asks before the project's Undo takes back a copy that was changed or
   has a draft (`Project::edited_in`). Spec: `docs/specs/duplicate.md`.
+- **Beside the log.** `crates/storage/src/beside.rs` keeps
+  `waiting.entries` and `viewer.state` in the project folder. Autosave
+  writes them after the log and only once the log holds every entry of the
+  project, `ensure_open` reads them before the drafts. A file that no
+  longer reads is dropped with a line in the log. Spec:
+  `docs/specs/saved-format.md` section 14.16.
 - **Import and export.** `project_io.rs` (projects and `.cadara` archives),
   `step_import.rs` (the file picker), and export (STEP, STL, 3MF) in the
   `export.rs` of `workspace-kit`, `part-workspace` and `assembly-workspace`,

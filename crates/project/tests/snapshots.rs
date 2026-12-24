@@ -5,11 +5,9 @@
 mod random;
 
 use module::{DataSection, Module};
-use project::fixed::{BRANCHES_MODULE, BRANCH_LIST};
 use project::{
-    BranchId, BranchListArgs, BranchesModule, Change, ChangeBuilder, DataId, DocumentId, LogEntry,
-    LogKey, LogPayload, ModuleRegistry, Project, ProjectView, ProjectViewError, SessionId, UserId,
-    UserStateAt,
+    BranchId, Change, ChangeBuilder, DataId, FieldWrite, FieldWrites, LogEntry, LogKey, LogPayload,
+    ModuleRegistry, Project, ProjectView, ProjectViewError, SessionId, UserId, UserStateAt,
 };
 use random::Random;
 use serde::{Deserialize, Serialize};
@@ -83,6 +81,26 @@ impl Module for RecordModule {
     }
 }
 
+/// The last number of each remainder by three is a field two writers can disagree on.
+impl FieldWrites for RecordModule {
+    fn field_writes(args: &u32) -> Vec<FieldWrite> {
+        vec![FieldWrite {
+            target: (args % 3).into(),
+            value: (*args).into(),
+        }]
+    }
+
+    fn write_field(_target: &Value, value: &Value) -> Option<u32> {
+        u32::try_from(value.as_u64()?).ok()
+    }
+
+    fn field_value(data: &Record, target: &Value) -> Option<Value> {
+        let target = target.as_u64()?;
+        let last = data.0.iter().rfind(|n| u64::from(**n % 3) == target)?;
+        Some((*last).into())
+    }
+}
+
 /// A second module, for the registry test.
 #[derive(Debug, Clone, Default)]
 struct OtherModule;
@@ -108,7 +126,7 @@ impl Module for OtherModule {
 
 fn registry() -> ModuleRegistry {
     let mut reg = ModuleRegistry::new();
-    reg.register::<RecordModule>();
+    reg.register_field_writes::<RecordModule>();
     reg
 }
 
@@ -152,7 +170,7 @@ fn next_step(
 
 /// Checks what an Undo and a Redo of each of `data` would reach.
 fn check_next_steps(project: &mut Project, data: &[DataId], at: &str) {
-    let session = project.start_session();
+    let session = project.start_session().expect("the project takes changes");
     for &scope in data {
         for redo in [false, true] {
             let next = next_step(project.log(), session, scope, redo);
@@ -202,84 +220,6 @@ fn record(
         }
         .expect("the change applies");
     }
-}
-
-/// Writes `changes`, as whatever makes them does.
-fn write(project: &mut Project, reg: &ModuleRegistry, changes: Vec<Change>) {
-    let mut cb = ChangeBuilder::from(&*project);
-    for change in changes {
-        cb.push(change);
-    }
-    project.apply_changes(cb, reg).expect("the change applies");
-}
-
-/// Copies the document holding `data` and gives the primary data of the copy. Does nothing when
-/// the current view of `project` lacks `data`.
-fn copy_document(
-    project: &mut Project,
-    reg: &ModuleRegistry,
-    data: DataId,
-    name: usize,
-) -> Option<DataId> {
-    let view = project.create_view(reg).expect("the module is registered");
-    let source = view.documents().find(|d| d.data().contains(&data))?;
-    let ids: Vec<(DataId, DataId)> = source
-        .data()
-        .iter()
-        .map(|&id| (id, DataId::from_uuid(uuid::Uuid::new_v4())))
-        .collect();
-    let copied = ids.iter().find(|(id, _)| *id == source.primary())?.1;
-    let copy = Change::DuplicateDocument {
-        source: source.id,
-        branch: project.current_branch(),
-        taken: project.heads(),
-        document: DocumentId::from_uuid(uuid::Uuid::new_v4()),
-        path: format!("/copy{name}").try_into().expect("a valid path"),
-        data: ids,
-    };
-    write(project, reg, vec![copy]);
-    Some(copied)
-}
-
-/// Settles a field of `data` with `number`. Does nothing when the current view of `project` lacks
-/// `data`.
-fn choose(project: &mut Project, reg: &ModuleRegistry, data: DataId, number: u32) {
-    let view = project.create_view(reg).expect("the module is registered");
-    if view.open_data_by_id::<RecordModule>(data).is_none() {
-        return;
-    }
-    let Change::Transaction { args, .. } = Change::new_transaction::<RecordModule>(data, number)
-    else {
-        unreachable!("a transaction");
-    };
-    let choice = Change::Resolve {
-        kind: "field".into(),
-        id: Some(data),
-        target: Some((number % 3).into()),
-        settles: project.heads(),
-        args: Some(args),
-    };
-    write(project, reg, vec![choice]);
-}
-
-/// Forks `branch` from the open branch and adds it to the branch list, which is project wide.
-fn fork(project: &mut Project, reg: &ModuleRegistry, branch: BranchId, name: usize) {
-    let parent = project.current_branch();
-    let list = project.fixed_id(None, BRANCH_LIST);
-    project.merge_branch(parent, branch);
-    let line = BranchListArgs::AddBranch {
-        id: branch,
-        name: format!("b{name}"),
-        parent,
-    };
-    let ensure = Change::EnsureData {
-        id: list,
-        module: BRANCHES_MODULE,
-        owner: None,
-        purpose: BRANCH_LIST.into(),
-    };
-    let add = Change::new_transaction::<BranchesModule>(list, line);
-    write(project, reg, vec![ensure, add]);
 }
 
 fn new_document(project: &mut Project, reg: &ModuleRegistry, name: usize) -> DataId {
@@ -351,11 +291,30 @@ fn run(seed: u64, steps: usize, counts: &mut Steps) {
         let entries = project.log_len();
         let done = match what {
             0..4 if !old => {
-                data.extend(copy_document(&mut project, &reg, pick, step));
+                let source = project
+                    .create_view(&reg)
+                    .expect("the module is registered")
+                    .documents()
+                    .find(|document| document.data().contains(&pick))
+                    .map(|document| document.id);
+                if let Some(source) = source {
+                    let path = format!("/copy{step}").try_into().expect("a valid path");
+                    let copy = project
+                        .duplicate_document(source, path, &reg)
+                        .expect("the document exists");
+                    let view = project.create_view(&reg).expect("registered");
+                    data.push(view.open_document(copy).expect("just made").primary());
+                }
                 "copy"
             }
             4..8 if !old => {
-                choose(&mut project, &reg, pick, number);
+                let branch = project.current_branch();
+                let items = project.review_items(&reg, branch).expect("registered");
+                if !items.is_empty() {
+                    let item = &items[random.below(items.len())];
+                    let (_, value) = &item.alternatives[random.below(item.alternatives.len())];
+                    project.choose(&reg, item, value).expect("still open");
+                }
                 "choice"
             }
             0..30 => {
@@ -383,9 +342,13 @@ fn run(seed: u64, steps: usize, counts: &mut Steps) {
             62..70 => {
                 let current = project.current_branch();
                 if branches.len() < 4 && !old && random.below(2) == 0 {
+                    // Adds to the branch list, which is project wide.
                     let branch = BranchId::new();
                     branches.push(branch);
-                    fork(&mut project, &reg, branch, step);
+                    let name = format!("b{step}");
+                    project
+                        .create_branch(branch, &name, &reg)
+                        .expect("the project takes changes");
                 } else if branches.len() < 3 && random.below(2) == 0 {
                     let branch = BranchId::new();
                     branches.push(branch);

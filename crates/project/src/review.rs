@@ -212,7 +212,7 @@ impl Project {
         reg: &ModuleRegistry,
         branch: BranchId,
     ) -> Result<Vec<ReviewItem>, ProjectViewError> {
-        let rules = Rules::new(&self.log, reg);
+        let rules = std::rc::Rc::new(Rules::new(&self.log, reg));
         let history = rules.up_to(crate::replay::Upto::Tip);
         let state = replay::state_at(&rules, reg, self.user, branch, &history)?;
         Ok(items(&rules, reg, branch, &history, &state))

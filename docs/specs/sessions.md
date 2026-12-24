@@ -185,7 +185,8 @@ the guest at any time from the session list.
   their camera, sections and hidden parts (`saved-format.md` section 6)
   stay on their device. They are no entries of the project's log, not in
   the viewer's copy either, so nothing the viewer writes later can name
-  one the host never got.
+  one the host never got. They come back after a restart
+  (`saved-format.md` section 14.16).
 - A viewer raised to an editor writes in a new session from then on. Only
   what they write in it can be shared, and it names only entries of the
   shared project. Their view doesn't change: what they turned, cut and hid

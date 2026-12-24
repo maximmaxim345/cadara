@@ -564,16 +564,27 @@ impl App {
         }
         let mut kept = true;
         for path in unsaved {
-            let Some((project, _)) = self.project_of(&path) else {
+            let Some((project, view)) = self.project_of(&path) else {
                 continue;
             };
             let target = copy_beside(&path);
             match storage::files::create_project_folder(&target, project, &self.reg) {
-                Ok(()) => log::warn!(
-                    "kept the changes autosave could not store in {} as {}",
-                    path.display(),
-                    target.display()
-                ),
+                Ok(()) => {
+                    log::warn!(
+                        "kept the changes autosave could not store in {} as {}",
+                        path.display(),
+                        target.display()
+                    );
+                    let drafts = self
+                        .autosaves()
+                        .find(|autosave| autosave.path() == path)
+                        .map(|autosave| autosave.copy_at(target, project))
+                        .map_or(Ok(()), |mut copy| copy.flush(project, view, &self.reg));
+                    if let Err(e) = drafts {
+                        log::error!("keeping the drafts of the copy failed: {e}");
+                        kept = false;
+                    }
+                }
                 Err(e) => {
                     log::error!(
                         "keeping the unsaved changes of {} failed: {e}",
@@ -688,10 +699,15 @@ impl App {
             return true;
         }
         match self.read_project(path) {
-            Ok((mut project, mut view, stored, upgraded)) => {
+            Ok((mut project, _, stored, upgraded)) => {
                 // Undo must not unwind the load itself.
                 project.reset_session();
+                let stored_len = project.log_len();
+                storage::beside::read(path, &mut project, &self.reg);
+                // Reopening a draft starts a session too, which is no reason to write the log.
+                let joined = project.log_len() != stored_len;
                 let mut kept = Vec::new();
+                let mut dropped = Vec::new();
                 match storage::recovery::read(path, &self.reg) {
                     Ok(read) => {
                         kept.clone_from(&read);
@@ -705,18 +721,19 @@ impl App {
                         );
                         if let Err(e) = reopened {
                             self.report_file_error(e.to_string());
+                            dropped = e.dropped;
                         }
-                        view = Arc::new(
-                            project
-                                .create_view(&self.reg)
-                                .expect("modules of a loaded project are registered"),
-                        );
                     }
                     Err(e) => {
                         log::error!("reading the kept drafts failed: {e}");
                         self.report_file_error(format!("Reopening a step dialog failed. {e}"));
                     }
                 }
+                let view = Arc::new(
+                    project
+                        .create_view(&self.reg)
+                        .expect("modules of a loaded project are registered"),
+                );
                 // Only later edits write back: opening alone leaves the file as is.
                 let mut autosave = storage::files::Autosave::opened(
                     path.to_path_buf(),
@@ -726,7 +743,10 @@ impl App {
                     upgraded,
                 )
                 .on_threads();
-                autosave.note_kept(kept);
+                autosave.note_kept(kept, &dropped);
+                if joined {
+                    autosave.note_joined(stored_len);
+                }
                 let root = storage::layout::projects_root();
                 for id in project.missing_attachments() {
                     if self.loading_attachments.insert(id) {

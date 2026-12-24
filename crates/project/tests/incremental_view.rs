@@ -1,7 +1,9 @@
 mod common;
 
 use common::*;
-use project::{BranchId, ChangeBuilder, DataId, DocumentId, ModuleRegistry, Project, UserId};
+use project::{
+    BranchId, ChangeBuilder, DataId, DocumentId, LoadReport, ModuleRegistry, Project, UserId,
+};
 
 /// Checks the latest view, built on the replay of the view before, against a replay of the whole log.
 #[track_caller]
@@ -375,6 +377,8 @@ fn a_file_holding_an_entry_twice_loads_it_once() {
 
     let mut loaded = Project::from_bytes(&file, &reg).unwrap();
     assert_eq!(loaded.log_len(), project.log_len());
+    let twice = project.log()[project.log_len() - 2].key();
+    assert_eq!(loaded.load_reports(), [LoadReport::Repeated(twice)]);
     edit(&mut loaded, &reg, data, 32);
     assert_matches_full_replay(&loaded, &reg);
     let whole = loaded.whole_replays();

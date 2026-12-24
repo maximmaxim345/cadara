@@ -8,6 +8,7 @@
 //! browser's `IndexedDB` ([`fs`]), project logs, autosave and `.cadara`
 //! archives ([`files`]), and the recovery file of open drafts ([`recovery`]).
 
+pub mod beside;
 pub mod files;
 pub mod fs;
 pub mod layout;

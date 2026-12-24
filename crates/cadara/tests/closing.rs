@@ -63,6 +63,7 @@ fn closing_with_a_blocked_save_keeps_the_changes_as_a_copy() {
     newer.msg("docrename");
     newer.msg("docname:Bracket_kept");
     newer.msg("doccommit");
+    newer.driver_msg("add:extrude");
     newer.msg("save");
     assert_eq!(log(&project), saved, "the save is blocked");
 
@@ -74,6 +75,10 @@ fn closing_with_a_blocked_save_keeps_the_changes_as_a_copy() {
     assert!(String::from_utf8(body)
         .expect("JSON")
         .contains("Bracket kept"));
+    assert!(
+        storage::layout::recovery_path(&copies[0]).exists(),
+        "with the open step dialog"
+    );
 }
 
 #[test]

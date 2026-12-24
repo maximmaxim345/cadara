@@ -7,12 +7,13 @@ use modeling_module::ModelingModule;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 use storage::files::{deserialize_project, write_project, Autosave};
-use storage::layout::{log_path, stored_attachment};
+use storage::layout::{log_path, stored_attachment, viewer_path, waiting_path};
 use uuid::Uuid;
 
 /// The drafts of a project without open drafts.
 fn no_drafts(
     _: &project::ProjectView,
+    _: project::BranchId,
 ) -> Result<Vec<storage::recovery::KeptDraft>, serde_json::Error> {
     Ok(Vec::new())
 }
@@ -234,4 +235,83 @@ fn writing_a_blob_replaces_a_corrupt_one() {
     std::fs::write(&path, b"junk").unwrap();
     storage::fs::store().write_blob(&path, b"blob").unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), b"blob");
+}
+
+/// What a guest sends who added two sketches, the last entry on top of the others.
+fn guest_entries(f: &mut Fixture) -> Vec<project::LogEntry> {
+    let mut guest = f.project.fork_replica(project::UserId::new());
+    std::mem::swap(&mut guest, &mut f.project);
+    f.add_sketch();
+    f.add_sketch();
+    std::mem::swap(&mut guest, &mut f.project);
+    guest.missing_in(&f.project)
+}
+
+/// Nothing else changes, so only what waits calls for the write.
+#[test]
+fn an_entry_that_waits_is_written_beside_the_log_until_it_joins() {
+    let mut f = Fixture::new();
+    let mut autosave = Autosave::new(f.path.clone(), &f.project, no_drafts);
+    let view = f.view();
+    autosave.flush(&f.project, &view, &f.reg).unwrap();
+    let sent = guest_entries(&mut f);
+    let (child, parents) = sent.split_last().unwrap();
+    f.project.receive(std::slice::from_ref(child), &f.reg);
+    let start = Instant::now();
+    assert!(autosave.poll(&f.project, &view, &f.reg, start).is_none());
+    assert!(matches!(
+        autosave.poll(&f.project, &view, &f.reg, start + Autosave::QUIET),
+        Some(Ok(()))
+    ));
+
+    let bytes = std::fs::read(log_path(&f.path)).unwrap();
+    f.project = deserialize_project(&bytes, &f.reg).unwrap();
+    storage::beside::read(&f.path, &mut f.project, &f.reg);
+    assert_eq!(f.project.waiting().count(), 1);
+    let mut autosave = Autosave::new(f.path.clone(), &f.project, no_drafts);
+    f.project.receive(parents, &f.reg);
+    autosave.flush(&f.project, &f.view(), &f.reg).unwrap();
+    assert_eq!(f.steps_on_disk(&f.path), 2);
+    assert!(!waiting_path(&f.path).exists());
+}
+
+/// The user of the install is not known yet, so the file may be theirs.
+#[test]
+fn the_file_of_a_viewer_stays_while_user_state_is_held() {
+    let mut f = Fixture::new();
+    f.project.set_user(project::UserId::new(), None);
+    f.project.set_access(project::Access::View);
+    storage::beside::write(&f.path, &f.project, &f.reg).unwrap();
+    let theirs = std::fs::read(viewer_path(&f.path)).unwrap();
+
+    f.project.set_user(project::UserId::new(), None);
+    f.project.hold_user_state(true);
+    let mut autosave = Autosave::new(f.path.clone(), &f.project, no_drafts);
+    f.project.set_access(project::Access::Edit);
+    autosave.flush(&f.project, &f.view(), &f.reg).unwrap();
+    assert!(std::fs::read(viewer_path(&f.path)).unwrap() == theirs);
+    f.project.hold_user_state(false);
+    autosave.flush(&f.project, &f.view(), &f.reg).unwrap();
+    assert!(!viewer_path(&f.path).exists(), "nothing is kept any more");
+}
+
+/// Another writer replaced the log, so the entry that joined is on disk only where it waited.
+#[test]
+fn a_held_back_save_leaves_the_file_of_what_waited() {
+    let mut f = Fixture::new();
+    let sent = guest_entries(&mut f);
+    let (child, parents) = sent.split_last().unwrap();
+    f.project.receive(std::slice::from_ref(child), &f.reg);
+    let mut autosave = Autosave::new(f.path.clone(), &f.project, no_drafts);
+    storage::beside::write(&f.path, &f.project, &f.reg).unwrap();
+    f.project.receive(parents, &f.reg);
+    let theirs = b"the log of another writer";
+    std::fs::write(log_path(&f.path), theirs).unwrap();
+    autosave.flush(&f.project, &f.view(), &f.reg).unwrap();
+    assert!(autosave.held());
+    assert!(waiting_path(&f.path).exists());
+    autosave.rebase(theirs, false);
+    autosave.flush(&f.project, &f.view(), &f.reg).unwrap();
+    assert_eq!(f.steps_on_disk(&f.path), 2);
+    assert!(!waiting_path(&f.path).exists());
 }

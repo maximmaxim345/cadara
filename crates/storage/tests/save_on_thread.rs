@@ -19,11 +19,15 @@ use uuid::Uuid;
 /// The step whose dialog is open in this process, zero for none.
 static DRAFT: AtomicUsize = AtomicUsize::new(0);
 
-fn open_draft(view: &project::ProjectView) -> Result<Vec<KeptDraft>, serde_json::Error> {
+fn open_draft(
+    view: &project::ProjectView,
+    branch: project::BranchId,
+) -> Result<Vec<KeptDraft>, serde_json::Error> {
     let step = DRAFT.load(Ordering::Relaxed);
     let document = view.documents().next().expect("one document");
     Ok((step > 0)
         .then(|| KeptDraft {
+            branch,
             document: document.id,
             data: document.primary(),
             module: project::ModuleId::from_module::<ModelingModule>(),

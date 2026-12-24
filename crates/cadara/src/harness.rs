@@ -572,8 +572,12 @@ impl WorkspaceHarness {
     pub fn save(&self, folder: &std::path::Path) {
         storage::files::write_project(&storage::layout::log_path(folder), &self.project, &self.reg)
             .expect("the project folder is writable");
-        let kept = workspace_kit::ui::recovery::kept_drafts(&self.workspaces, &self.view)
-            .expect("the open drafts serialize");
+        let kept = workspace_kit::ui::recovery::kept_drafts(
+            &self.workspaces,
+            &self.view,
+            self.project.current_branch(),
+        )
+        .expect("the open drafts serialize");
         storage::recovery::write(folder, &kept, &self.reg).expect("the project folder is writable");
     }
 

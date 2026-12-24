@@ -4,7 +4,7 @@ use crate::format::{self, DecodeError};
 use crate::migration;
 use crate::module_data::{ModuleId, ModuleVersions, VersionError, MODULE_REGISTRY};
 use crate::oplog::{Change, LogEntry, LogPayload};
-use crate::{ModuleRegistry, Project};
+use crate::{LoadReport, LogKey, ModuleRegistry, Project};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -86,23 +86,8 @@ impl Project {
     /// Returns [`FromBytesError`] for files of a newer format or module version, unknown modules
     /// and damaged files.
     pub fn load(bytes: &[u8], reg: &ModuleRegistry) -> Result<Loaded, FromBytesError> {
-        let (version, json) = format::decode_with_version(bytes)?;
-        let current = version == format::FORMAT_VERSION && {
-            let modules = saved_modules(&json)?;
-            reg.check_versions(&modules)?;
-            reg.is_current(&modules)
-        };
-        let body: Body = if current {
-            with_registry(reg, || serde_json::from_slice(&json))?
-        } else {
-            let mut body = serde_json::from_slice(&json)?;
-            migration::upgrade_format(version, &mut body);
-            let header = Header::deserialize(&body)?;
-            reg.check_versions(&header.modules)?;
-            migration::upgrade_args(&mut body, &header.modules, reg);
-            with_registry(reg, || serde_json::from_value(body))?
-        };
-        let log = without_repeats(body.log, body.uuid);
+        let (body, upgraded): (Body, bool) = read_body(bytes, reg)?;
+        let (log, repeated) = without_repeats(body.log);
         let mut project = Self {
             log,
             uuid: body.uuid,
@@ -112,35 +97,32 @@ impl Project {
         project.rebuild_clock();
         project.load_reports =
             crate::receive::load_reports(&project.log, project.unrecorded_root());
+        project
+            .load_reports
+            .extend(repeated.into_iter().map(LoadReport::Repeated));
         for report in &project.load_reports {
             log::warn!(
                 "The project {} breaks a rule of its stored form: {report:?}",
                 project.uuid
             );
         }
-        Ok(Loaded {
-            project,
-            upgraded: !current,
-        })
+        Ok(Loaded { project, upgraded })
     }
 }
 
-/// The `log` of `project` with only the last entry of each key.
-fn without_repeats(mut log: Vec<LogEntry>, project: uuid::Uuid) -> Vec<LogEntry> {
-    let mut keys = HashSet::new();
+/// `log` with only the last entry of each key, and the keys of those left out.
+fn without_repeats(mut log: Vec<LogEntry>) -> (Vec<LogEntry>, Vec<LogKey>) {
+    let (mut keys, mut repeated) = (HashSet::new(), Vec::new());
     log.reverse();
     log.retain(|entry| {
         let first = keys.insert(entry.key());
         if !first {
-            log::warn!(
-                "The project {project} holds more than one entry at {:?}, of which the last loads.",
-                entry.key()
-            );
+            repeated.push(entry.key());
         }
         first
     });
     log.reverse();
-    log
+    (log, repeated)
 }
 
 /// A project read by [`Project::load`].
@@ -149,6 +131,29 @@ pub struct Loaded {
     pub project: Project,
     /// The file was saved at an older format or module version and upgraded while loading.
     pub upgraded: bool,
+}
+
+/// The body of `bytes`, whose `log` holds module data, and whether it was upgraded from an older
+/// format or module version.
+pub fn read_body<T: serde::de::DeserializeOwned>(
+    bytes: &[u8],
+    reg: &ModuleRegistry,
+) -> Result<(T, bool), FromBytesError> {
+    let (version, json) = format::decode_with_version(bytes)?;
+    let current = version == format::FORMAT_VERSION && {
+        let modules = saved_modules(&json)?;
+        reg.check_versions(&modules)?;
+        reg.is_current(&modules)
+    };
+    if current {
+        return Ok((with_registry(reg, || serde_json::from_slice(&json))?, false));
+    }
+    let mut body = serde_json::from_slice(&json)?;
+    migration::upgrade_format(version, &mut body);
+    let header = Header::deserialize(&body)?;
+    reg.check_versions(&header.modules)?;
+    migration::upgrade_args(&mut body, &header.modules, reg);
+    Ok((with_registry(reg, || serde_json::from_value(body))?, true))
 }
 
 /// The module versions of a saved body, read without its log when they come first, where every
@@ -177,7 +182,12 @@ pub fn with_registry<T>(reg: &ModuleRegistry, f: impl FnOnce() -> T) -> T {
 
 /// The modules replaying and saving `entry` needs registered.
 pub fn entry_modules(entry: &LogEntry) -> impl Iterator<Item = ModuleId> + '_ {
-    let changes = match &entry.payload {
+    payload_modules(&entry.payload)
+}
+
+/// The modules whose data `payload` creates or changes.
+pub fn payload_modules(payload: &LogPayload) -> impl Iterator<Item = ModuleId> + '_ {
+    let changes = match payload {
         LogPayload::Changes(changes) | LogPayload::UserState(changes) => changes.as_slice(),
         _ => &[],
     };

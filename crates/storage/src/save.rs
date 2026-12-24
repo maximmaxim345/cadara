@@ -4,7 +4,7 @@
 use crate::files::SaveError;
 use crate::fs::{store, Changed, GuardedWriteError, Revision};
 use crate::recovery::KeptDraft;
-use project::{Attachment, AttachmentId, GrowingLog};
+use project::{Attachment, AttachmentId, GrowingLog, ToBytesError};
 use std::io::ErrorKind;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -20,6 +20,8 @@ pub struct Save {
     pub log: Option<SaveLog>,
     /// The drafts for the recovery file, `None` when it holds them.
     pub drafts: Result<Option<SaveDrafts>, serde_json::Error>,
+    /// The files beside the log, `None` when they hold what the project does.
+    pub beside: Result<Option<SaveBeside>, ToBytesError>,
     /// The save before found the log of another writer, which the project has not joined yet.
     pub held: bool,
     /// How long it tries again while another window saves the project.
@@ -43,6 +45,13 @@ pub struct SaveDrafts {
     pub file: Vec<u8>,
 }
 
+#[derive(Debug)]
+pub struct SaveBeside {
+    /// [`project::Project::beside_mark`] of the files.
+    pub mark: (u64, u64),
+    pub files: crate::beside::Files,
+}
+
 /// How far a [`Save`] came.
 #[derive(Debug, Default)]
 pub struct Saved {
@@ -52,6 +61,7 @@ pub struct Saved {
     pub drafts: Option<Vec<KeptDraft>>,
     /// Drafts for a later save, since the log does not hold the changes made of the ones before.
     pub drafts_held: Option<Vec<KeptDraft>>,
+    pub beside: Option<(u64, u64)>,
     /// What ended it early.
     pub error: Option<SaveError>,
 }
@@ -70,14 +80,14 @@ pub enum SavedLog {
 impl Saved {
     /// Whether it went over any file.
     pub const fn any(&self) -> bool {
-        self.log.is_some() || self.drafts.is_some()
+        self.log.is_some() || self.drafts.is_some() || self.beside.is_some()
     }
 }
 
 impl Save {
     /// Whether there is nothing to write.
     pub const fn is_empty(&self) -> bool {
-        self.log.is_none() && matches!(self.drafts, Ok(None))
+        self.log.is_none() && matches!(self.drafts, Ok(None)) && matches!(self.beside, Ok(None))
     }
 
     /// Writes the files one after the other, ending at the first that fails.
@@ -117,8 +127,8 @@ impl Save {
             };
             saved.log = Some((log.len, end));
         }
-        // Only once the log is stored, so a draft that became a change is in one of the files at any
-        // moment. A browser has only queued that write by now.
+        // Only once the log is stored, so a draft that became a change and an entry that waited
+        // are in one of the files at any moment. A browser has only queued that write by now.
         if let Some(SaveDrafts { kept, file }) = self.drafts? {
             if held {
                 saved.drafts_held = Some(kept);
@@ -126,6 +136,10 @@ impl Save {
                 crate::recovery::replace(&self.folder, &file, kept.is_empty())?;
                 saved.drafts = Some(kept);
             }
+        }
+        if let (Some(beside), false) = (self.beside?, held) {
+            beside.files.write(&self.folder)?;
+            saved.beside = Some(beside.mark);
         }
         Ok(())
     }

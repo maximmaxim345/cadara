@@ -36,6 +36,8 @@ Builds on: the CRDT log of the `project` crate, attachments
   `draft.recovery`. Opening a `.cadara` imports it like Import does.
 - In the projects folder each project is a folder `<name>/` holding
   `project.log` and, while a draft is open, `draft.recovery` (section 7).
+  What waits for entries of others and what a viewer keeps to themselves
+  are two more files of this device (section 14.16).
   Once the desktop app wrote the log, the folder also holds an empty
   `project.lock`, the lock of section 12, and after an upgrade `backups/`
   (section 3). Neither is read when a project opens or lists, neither goes
@@ -213,8 +215,8 @@ Builds on: the CRDT log of the `project` crate, attachments
 - Natively, closing the window or quitting while a write fails keeps a
   project with real changes not yet written (more than user state like the
   camera, section 6) as a new project `<name> (<YYYY-MM-DD HH-MM>)` beside
-  it, like a window that can't join (section 12), and the original stays
-  as it was. While such changes wait, the banner of the failed write adds
+  it, open drafts included, like a window that can't join (section 12),
+  and the original stays as it was. While such changes wait, the banner of the failed write adds
   "Closing CADara now tries to keep your changes as a copy of the project
   beside it." When the copy fails too, the window stays open and the banner
   says "Keeping your changes as a copy failed too. If neither works by then,
@@ -415,11 +417,17 @@ step would revert it.
 
 - `draft.recovery` in the project folder next to `project.log` (a second
   record in the browser build). Same prefix, format and module versions and
-  compression. Body: `modules` and one entry per document with an open
-  draft, holding the serialized `Draft` with `history` and `redo` each
-  capped to the newest 50 checkpoints. An open Assembly draft (Insert,
+  compression. Body: `modules` and one entry per branch and data with an
+  open draft, holding the branch and the data it was made on and the
+  serialized `Draft` with `history` and `redo` each capped to the newest 50
+  checkpoints (section 14.13). So a draft left open on Main and another in
+  the same document on the branch Tall both come back. An open Assembly draft (Insert,
   Move, Joint) is kept and guarded by `draft.opening` like a step draft.
 - It exists only while some document of the project has an open draft. It
+  holds the open drafts of every branch: those of a branch that isn't open
+  stay as they were last written, and on open each comes back on its
+  branch. A draft whose document, data or branch is gone is reported and
+  dropped, the others open. It
   is written on the autosave timing when a draft changes, kept on quit and
   when a tab closes, and loses an entry on that draft's Accept (Finish for
   a sketch) or Cancel (the file goes with the last one). The draft a tab
@@ -431,7 +439,8 @@ step would revert it.
   document in the Projects page, on its project card and in the tab bar,
   which reads only the entry list of the file.
 - `draft.opening` next to it (a record in the browser build) holds a JSON
-  array of the data ids whose draft preview is guarded. Showing a draft
+  array of the `[branch, data]` pairs whose draft preview is guarded, the
+  key of a draft here too. Showing a draft
   adds it, and the first frame that drew a build with its preview removes
   it, so building or meshing that crashes the app leaves it named. Opening
   the project never builds drafts: it reopens the named ones with the
@@ -618,7 +627,8 @@ promise covers more than the bytes:
   does only with its `float_roundtrip` feature.
 
 Outside the promise: `draft.recovery` (a kept draft that no longer reads
-is reported and dropped, the project still opens), `.library/state.json`
+is reported and dropped, the project still opens), `waiting.entries` and
+`viewer.state` (section 14.16), `.library/state.json`
 (section 9) and session and shared data, which are never saved.
 
 Making a change:
@@ -750,6 +760,13 @@ message:
   no next clock opens and refuses changes, and its copy shows the same and
   takes them. `crates/project/tests/viewer.rs`: what a viewer turns and
   hides is in no entry, and a host takes the first edit after a promotion.
+- `crates/project/tests/beside.rs` and `crates/cadara/tests/beside.rs`:
+  a child that arrived before its parent joins the log after a restart
+  between them, a lost or damaged file lets a resend in, the bounds hold
+  against a flood, and a viewer reopens as a viewer with their view.
+- `crates/cadara/tests/recovery.rs`: two drafts of one document on two
+  branches both come back after a quit, and a recovery file and marker of
+  version 1 open on Main.
 - `crates/project/tests/history_semantics/`: the tests of
   `history-semantics.md` run each scenario against the real stored form
   and replay as well as against the prototype that states the rules
@@ -818,7 +835,8 @@ write checks that it replaces what its window read.
 - When the window can't read the other log (a newer CADara saved it, it is
   damaged or it is another project), or can't take in every entry of it
   (14.11), it keeps its own version as a new
-  project `<name> (<YYYY-MM-DD HH-MM>)` beside it (UTC), moves its tabs to
+  project `<name> (<YYYY-MM-DD HH-MM>)` beside it (UTC), with the open
+  drafts of every branch and what it keeps beside its log, moves its tabs to
   that copy and says: "Another window saved this project in a way this
   CADara can't join, so your changes are kept as “<copy>”. <reason>" The
   original stays as the other window wrote it. When the copy can't be
@@ -839,7 +857,8 @@ two writers in the same moment, a write that waits briefly for the lock,
 kept drafts across an upgrade),
 `crates/cadara/tests/two_windows.rs` (two app windows saving one project,
 also when one lets the project go, and an older window, or one meeting an
-entry it can't take in, keeping its edits as a copy), `crates/cadara/tests/closing.rs` (closing the window after
+entry it can't take in, keeping its edits as a copy with every open draft
+and a viewer's role), `crates/cadara/tests/closing.rs` (closing the window after
 only looking leaves an older file and a read only project, closing with
 a blocked save keeps a copy, closing while another window saves keeps
 none), `crates/cadara/tests/running_saves.rs` (deleting a project while it
@@ -1188,7 +1207,7 @@ later module version (step 26). The persistent data serializes as
   installs that merge each keep their own changes on top of that.
 - An editor's user state travels with the log like any entry. What a
   viewer of a live session turns, cuts and hides is never an entry of any
-  log, so no `seen` can name it: it is kept beside the log, on the
+  log, so no `seen` can name it: it is kept beside the log (14.16), on the
   viewer's device only (`sessions.md` section 3).
 
 ### 14.11 What makes an entry invalid
@@ -1196,7 +1215,9 @@ later module version (step 26). The persistent data serializes as
 These rules follow from 14.1 to 14.10 and add nothing to what is stored.
 An entry breaking one is refused on receive (`history-semantics.md`
 section 3) and reported once on load, where the file still opens and the
-entry replays as written:
+entry replays as written. A file that holds a key twice, which only damage
+or a hand can make, loads with the last entry of that key and is reported
+too. The rules:
 
 - In an entry with `seen`: a clock other than one above the highest clock
   `seen` names, or other than 0 when `seen` is empty (14.2).
@@ -1227,7 +1248,7 @@ An entry waiting aside is kept whole. A receiver that knew only its key
 and a hash could neither replay it once its history arrives nor take it
 when a peer sends it again, since it would count as held. A refused key is
 kept as the key and a hash of the content refused, which is all that
-telling a peer "not again" takes. What a peer says it holds counts a
+telling a peer "not again" takes. Both are kept over a restart (14.16). What a peer says it holds counts a
 waiting entry only while the entry itself is there. A load never refuses:
 what its own file holds is exposed whole.
 
@@ -1260,7 +1281,7 @@ the next entry would be above 2^53 - 16 (one action writes a few entries),
 the project takes no more of them (`Project::write_refusal`):
 
 - It opens, shows, measures, sections and exports as ever. Turning,
-  cutting and hiding works and is kept until the project closes.
+  cutting and hiding works and is kept beside the log (14.16).
 - On open, and again on an edit, Undo or Redo, which change nothing, the
   file banner says "The history of this project is full, so it can't take
   another change. Save a copy of the project to go on working."
@@ -1269,9 +1290,6 @@ the project takes no more of them (`Project::write_refusal`):
   entries (`Project::editable_copy`). An entry that jumped also names the
   entry its new clock is one above, so the copy holds no invalid clock
   and can be shared. The view of every branch stays the same.
-
-A file that holds a key twice, which only damage or a hand can make, loads
-with the last entry of that key.
 
 ### 14.12 The upgrade from version 1
 
@@ -1306,8 +1324,22 @@ entries hold equal content, not always equal bytes.
 ### 14.13 The recovery file
 
 `draft.recovery` shares the prefix, so its version moves to 2, with no step
-of its body: a kept draft and `draft.opening` stay as version 1 wrote them
-(section 7), and a version 1 recovery file opens with its drafts.
+of its body. A kept draft is keyed by the branch and the data it was made
+on, and gains `branch`, which reads as Main when left out:
+
+    Before  {"modules":{...},"drafts":[{"document":"D1","data":"E1","module":"M","draft":{...}}]}
+    After   {"modules":{...},"drafts":[{"branch":"<nil>","document":"D1","data":"E1","module":"M","draft":{...}},
+                                       {"branch":"T","document":"D1","data":"E1","module":"M","draft":{...}}]}
+
+`draft.opening` holds the same keys as `[branch, data]` pairs, and a bare
+data id, as version 1 wrote, reads as Main by the same rule:
+
+    Before  ["E1"]
+    After   [["<nil>","E1"],["T","E1"]]
+
+So the drafts of a recovery file of version 1 come back on Main, where
+every draft was made before the app had branches. The field is additive
+within version 2: a build of version 2 from before it ignores `branch`.
 
 ### 14.14 What an older build shows
 
@@ -1345,6 +1377,65 @@ module that does not have it:
 
 The `modules` header counts the module of every `CreateData`,
 `EnsureData`, `Transaction`, `UserTransaction` and `Resolve` `args`.
+
+### 14.16 Beside the log: `waiting.entries` and `viewer.state`
+
+Two files in the project folder (records in the browser build) hold what
+belongs to this device and not to the project. Neither is ever sent, put
+in a `.cadara` export or copied to a project under another id. Both have
+the prefix, compression and `modules` of `project.log`, so what they hold
+migrates with the same steps, and a body `version` of their own, 1:
+
+    waiting.entries  {"version":1,"modules":{...},"uuid":"P","log":[<entry>,...],"refused":[[[14,"B"],"<hash>"],...]}
+    viewer.state     {"version":1,"modules":{...},"uuid":"P","user":"U","access":"View",
+                      "log":[{"branch":"<nil>","payload":{"UserState":[...]}},{"branch":null,"payload":{"UserState":[...]}}]}
+
+- `waiting.entries` holds every entry waiting aside whole, as the log
+  would, and the refused keys with the hex BLAKE3 hash of the content
+  refused, in the order they were refused. When a child arrives before
+  its parent and the app restarts, the child is read back, waits on, and
+  joins the log when the parent arrives. Reading it back goes through the
+  checks of receiving, so an entry the log holds by now is dropped and
+  one whose history it holds joins it.
+- `viewer.state` holds what this copy may write (`Edit` or `View`) and
+  the user state kept beside the log, by branch, `null` for that of
+  project wide data. It exists while the copy is a viewer's or keeps such
+  state, so a viewer who opens the project offline stays a viewer and
+  sees the view they left. State kept for another user than the one of
+  the install is dropped. Until the user of the install is read or stored
+  (14.10) the file stays as it is, and what it holds shows once that user
+  turns out to be its own.
+- They are written on the autosave timing after the log, so a crash
+  between the writes leaves an entry in both, never in neither, and are
+  removed once they would hold nothing. A browser has only queued the
+  write of the log by then (section 12), so a tab that goes away in
+  between can leave an entry that just joined in neither, and a peer
+  sends it again. What a viewer turned before they were raised and is
+  just being written to the log has no such copy and can be lost.
+- A copy kept of a project whose save is blocked or whose stored log can't
+  be joined (sections 3 and 12) keeps the project id, so both files are
+  written to its folder too: a viewer's copy stays a viewer's.
+- Two windows of one project write the same two files, and the last write
+  stays. What the other window held waiting is sent again.
+- A file that is missing, damaged, of another project or of a newer
+  `version` counts as lost, and the project opens without it. Then the
+  entries that waited are no longer held, so what this copy says it holds
+  leaves them out and a peer sends them again. A refused key that is lost
+  is judged again when it arrives. A lost `viewer.state` loses the
+  viewer's own view, and what they then edit offline is refused work on
+  reconnect (`sessions.md` section 6).
+
+A hostile peer can send entries that wait forever, so both lists are
+bounded, in memory and in the file:
+
+- The entries waiting aside take at most 16 MiB together, counted as their
+  JSON. Above that those with the highest keys are dropped until the rest
+  fits. An exchange sends entries in key order, so what is dropped is what
+  is needed last, and a dropped entry is not held: a peer sends it again.
+  Nothing is refused for its size, and an entry whose history is in the
+  log never waits, so the bound can delay an entry and never lose it.
+- The newest 10000 refused keys are kept. An older one is judged again
+  should it arrive again.
 
 ## Branches and history: what the format needs now
 

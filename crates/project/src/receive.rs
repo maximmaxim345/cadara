@@ -18,10 +18,32 @@ pub const MAX_CLOCK: u64 = 1 << 53;
 /// holds. No log has that many entries, and above it as many clocks stay free as no log uses.
 pub const MAX_OLD_CLOCK: u64 = 1 << 32;
 
+/// The bytes of JSON the entries waiting aside may take together.
+pub const MAX_WAITING_BYTES: usize = 16 << 20;
+
+/// The number of refused keys kept, the newest.
+pub const MAX_REFUSED: usize = 10_000;
+
+/// An entry waiting for its history, with the bytes of its JSON.
+#[derive(Debug, Clone)]
+pub struct Aside {
+    pub entry: LogEntry,
+    bytes: usize,
+}
+
+impl Aside {
+    fn new(entry: LogEntry) -> Self {
+        let bytes = json(&entry).len();
+        Self { entry, bytes }
+    }
+}
+
 /// Entries waiting for their history and refused keys, beside the file and outside the format.
 #[derive(Debug, Default, Clone)]
 pub struct Received {
-    pub aside: BTreeMap<LogKey, LogEntry>,
+    /// Moves with every change to what waits and what was refused.
+    pub mark: u64,
+    pub aside: BTreeMap<LogKey, Aside>,
     /// The refused keys with a hash of the content refused.
     pub refused: BTreeMap<LogKey, blake3::Hash>,
     /// The refused keys in the order they were reported, each once.
@@ -54,6 +76,8 @@ pub enum LoadReport {
     UnknownKind(LogKey, String),
     /// A second start of a session, which declares nothing.
     SecondStart(LogKey),
+    /// The file held more than one entry of this key, of which the load keeps the last.
+    Repeated(LogKey),
 }
 
 /// What makes an entry invalid in the stored form (`saved-format.md` section 14.11).
@@ -282,7 +306,11 @@ pub fn load_reports(log: &[LogEntry], unrecorded: uuid::Uuid) -> Vec<LoadReport>
 
 /// The hash of an entry's content, which tells two entries at one key apart.
 pub fn content_hash(entry: &LogEntry) -> blake3::Hash {
-    blake3::hash(&serde_json::to_vec(entry).expect("a log entry serializes"))
+    blake3::hash(&json(entry))
+}
+
+fn json(entry: &LogEntry) -> Vec<u8> {
+    serde_json::to_vec(entry).expect("a log entry serializes")
 }
 
 impl Project {
@@ -312,7 +340,12 @@ impl Project {
                 .get(&key)
                 .copied()
                 .or_else(|| in_log.get(&key).map(|&i| content_hash(&self.log[i])))
-                .or_else(|| self.received.aside.get(&key).map(content_hash));
+                .or_else(|| {
+                    self.received
+                        .aside
+                        .get(&key)
+                        .map(|a| content_hash(&a.entry))
+                });
             match held {
                 Some(have) if have == content_hash(entry) => out.duplicates += 1,
                 Some(_) => {
@@ -324,19 +357,23 @@ impl Project {
                     self.refuse(key, content_hash(entry));
                 }
                 None => {
-                    self.received.aside.insert(key, entry.clone());
+                    self.received.aside.insert(key, Aside::new(entry.clone()));
+                    self.received.mark += 1;
                 }
             }
         }
         let mut in_log: HashSet<LogKey> = self.log.iter().map(LogEntry::key).collect();
         // Every entry names only lower keys, so one pass in key order exposes all it can.
-        for (key, entry) in std::mem::take(&mut self.received.aside) {
+        for (key, aside) in std::mem::take(&mut self.received.aside) {
+            let entry = &aside.entry;
             // A view of data of a module this build lacks would fail, so such an entry waits for
             // a build that has it.
-            if !ready(&entry, &in_log) || entry_modules(&entry).any(|m| reg.version(m).is_none()) {
-                self.received.aside.insert(key, entry);
+            if !ready(entry, &in_log) || entry_modules(entry).any(|m| reg.version(m).is_none()) {
+                self.received.aside.insert(key, aside);
                 continue;
             }
+            let entry = aside.entry;
+            self.received.mark += 1;
             if self.takes_outside_its_history(&entry, reg) || self.not_its_fixed_ids(&entry) {
                 out.refused += 1;
                 self.refuse(key, content_hash(&entry));
@@ -346,7 +383,23 @@ impl Project {
                 out.exposed += 1;
             }
         }
+        self.bound_received();
         out
+    }
+
+    /// Drops the waiting entries with the highest keys and the oldest refused keys above their
+    /// bounds. Neither counts as held then, so a peer sends it again.
+    fn bound_received(&mut self) {
+        let received = &mut self.received;
+        let mut bytes: usize = received.aside.values().map(|a| a.bytes).sum();
+        while bytes > MAX_WAITING_BYTES {
+            let (_, dropped) = received.aside.pop_last().expect("the bytes are of entries");
+            bytes -= dropped.bytes;
+        }
+        let over = received.reports.len().saturating_sub(MAX_REFUSED);
+        for key in received.reports.drain(..over) {
+            received.refused.remove(&key);
+        }
     }
 
     /// Whether `entry`, whose history is in the log, takes a history naming an entry its `seen`
@@ -375,8 +428,9 @@ impl Project {
         }
     }
 
-    fn refuse(&mut self, key: LogKey, hash: blake3::Hash) {
+    pub(crate) fn refuse(&mut self, key: LogKey, hash: blake3::Hash) {
         self.received.refused.insert(key, hash);
+        self.received.mark += 1;
         self.report(key);
     }
 
@@ -395,7 +449,7 @@ impl Project {
     /// The entries waiting aside for their history, which a peer reports once an exchange left
     /// nothing missing on either side.
     pub fn waiting(&self) -> impl Iterator<Item = &LogEntry> {
-        self.received.aside.values()
+        self.received.aside.values().map(|aside| &aside.entry)
     }
 
     /// The entries of this project's log that `other` holds in neither its log nor aside and

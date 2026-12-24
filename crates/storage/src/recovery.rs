@@ -10,6 +10,9 @@ pub const KEPT_CHECKPOINTS: usize = 50;
 /// A draft open in one data of a document.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeptDraft {
+    /// The branch the draft was made on, Main in a recovery file of format version 1.
+    #[serde(default = "project::BranchId::main")]
+    pub branch: project::BranchId,
     pub document: project::DocumentId,
     pub data: project::DataId,
     /// The module of the data, whose workspace reads `draft`.
