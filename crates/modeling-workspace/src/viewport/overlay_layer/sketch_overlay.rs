@@ -515,7 +515,13 @@ pub fn dimension_lines(
             .ruler_pill
             .unwrap_or(dimension_layout::DEFAULT_RULER_PILL);
         let placed = placed.or_else(|| {
-            dimension_layout::ruler_spot(&ruler, f64::from(world_per_px), (width, height), covered)
+            dimension_layout::ruler_spot(
+                &ruler,
+                sketch,
+                f64::from(world_per_px),
+                (width, height),
+                covered,
+            )
         });
         let pill = field(None).or_else(|| offered.then(|| value_floor::centered(width, height)));
         let placed = pill.map_or(placed, |pill| {

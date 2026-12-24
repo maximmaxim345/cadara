@@ -776,6 +776,11 @@ impl PartWorkspace {
                     lines.push(format!("debug dump sketch offset: {:?}", self.offset_input));
                 }
                 lines.push(format!("debug dump drawsize: {}", self.draw_size_dump(cx)));
+                lines.push(format!(
+                    "debug dump live pills: tip={:?} pills={:?}",
+                    self.hint_tip_bounds(cx),
+                    self.live_size_boxes(cx)
+                ));
                 self.dump_images(cx, &mut lines);
                 self.dump_in_place(cx, &mut lines);
             }

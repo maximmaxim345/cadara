@@ -287,15 +287,9 @@ impl PartWorkspace {
         )
     }
 
-    /// The pill showing size `index`, outlined while typing goes to it, where it sits beside its anchor and its width.
-    fn size_pill<'a>(
-        &self,
-        cx: &ViewCx<'a>,
-        index: usize,
-        size: &LiveSize,
-        target: bool,
-    ) -> (iced::Element<'a, Message>, iced::Vector, f32) {
-        let label = size.measure.map_or_else(
+    /// The text of the pill showing `size`.
+    fn size_label(cx: &ViewCx<'_>, size: &LiveSize) -> String {
+        size.measure.map_or_else(
             || {
                 format!(
                     "{} {}",
@@ -304,7 +298,18 @@ impl PartWorkspace {
                 )
             },
             |measure| Self::measure_label(cx, measure, size.value),
-        );
+        )
+    }
+
+    /// The pill showing size `index`, outlined while typing goes to it, where it sits beside its anchor and its width.
+    fn size_pill<'a>(
+        &self,
+        cx: &ViewCx<'a>,
+        index: usize,
+        size: &LiveSize,
+        target: bool,
+    ) -> (iced::Element<'a, Message>, iced::Vector, f32) {
+        let label = Self::size_label(cx, size);
         let offset = iced::Vector::new(
             pill_offset(&label).x,
             -icara::density::height(icara::VALUE_BOX_HEIGHT) / 2.0,
@@ -493,15 +498,54 @@ impl PartWorkspace {
         layers
     }
 
-    /// Both sizes of a rectangle too small for its own pills in one pill beside its first point.
-    fn joined_size_layer<'a>(
-        &'a self,
-        cx: &ViewCx<'a>,
+    /// Where the value pills of the shape following the cursor lie in the window.
+    pub(crate) fn live_size_boxes(&self, cx: &ViewCx<'_>) -> Vec<iced::Rectangle> {
+        let sizes = Self::live_sizes(cx);
+        let Some(state) = cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .filter(|_| !sizes.is_empty())
+        else {
+            return vec![];
+        };
+        let bounds = cx.viewport.bounds();
+        let world_per_px = f64::from(state.view.camera.world_per_pixel(bounds.height.max(1.0)));
+        let height = icara::density::height(icara::VALUE_BOX_HEIGHT);
+        if dimension_layout::joined(&sizes, world_per_px) {
+            return self
+                .joined_place(cx, &sizes, world_per_px)
+                .map(|(center, width, _)| {
+                    iced::Rectangle::new(
+                        center - iced::Vector::new(width / 2.0, height / 2.0),
+                        iced::Size::new(width, height),
+                    )
+                })
+                .into_iter()
+                .collect();
+        }
+        sizes
+            .iter()
+            .zip(Self::size_anchors(cx, &sizes).0)
+            .filter_map(|(size, at)| {
+                let label = Self::size_label(cx, size);
+                Some(iced::Rectangle::new(
+                    at? + iced::Vector::new(pill_offset(&label).x, -height / 2.0),
+                    iced::Size::new(crate::dimension::drawn_pill_width(&label), height),
+                ))
+            })
+            .collect()
+    }
+
+    /// Where the joined pill of `sizes` centers in the window, clear of the panels and the
+    /// dimension values where a spot allows, its width and the numbers it shows.
+    fn joined_place(
+        &self,
+        cx: &ViewCx<'_>,
         sizes: &[LiveSize],
         world_per_px: f64,
-    ) -> Option<iced::Element<'a, Message>> {
+    ) -> Option<(iced::Point, f32, Vec<String>)> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
-        let frame = state.view.last_sketch_frame.as_ref()?;
         let first = sizes.first()?.origin;
         let corner = state.tools.tool_state.cursor.map_or(first, |c| c.pos);
         let numbers: Vec<String> = sizes
@@ -509,18 +553,14 @@ impl PartWorkspace {
             .map(|s| Self::value_text(cx, Unit::Millimeter, s.value))
             .collect();
         let unit = Self::units(cx).length.suffix();
-        let typing = self.draw_size.text.as_deref();
-        let label = format!("{} x {} {unit}", numbers[0], numbers[1]);
+        let label = format!("{} x {} {unit}", numbers.first()?, numbers.get(1)?);
         #[allow(clippy::cast_possible_truncation)]
         let width = (dimension_layout::pill_width(&label)
-            + typing.map_or(0.0, |_| f64::from(JOINED_FIELD_WIDTH))) as f32;
-        let bounds = cx.viewport.bounds();
-        let covered = dimension_layout::covered_on_plane(
-            &state.view.camera,
-            frame,
-            &state.inbox.panel_covers,
-            bounds,
-        );
+            + self
+                .draw_size
+                .text
+                .as_ref()
+                .map_or(0.0, |_| f64::from(JOINED_FIELD_WIDTH))) as f32;
         let spot = dimension_layout::joined_spot(
             first,
             corner,
@@ -529,9 +569,21 @@ impl PartWorkspace {
                 f64::from(width),
                 dimension_layout::pill_height_px(state.inbox.touch_density),
             ),
-            &covered,
+            &Self::covered_with_values(cx),
         );
-        let center = Self::sketch_to_screen(cx, spot)?;
+        Some((Self::sketch_to_screen(cx, spot)?, width, numbers))
+    }
+
+    /// Both sizes of a rectangle too small for its own pills in one pill beside its first point.
+    fn joined_size_layer<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+        sizes: &[LiveSize],
+        world_per_px: f64,
+    ) -> Option<iced::Element<'a, Message>> {
+        let (center, width, numbers) = self.joined_place(cx, sizes, world_per_px)?;
+        let unit = Self::units(cx).length.suffix();
+        let typing = self.draw_size.text.as_deref();
         let part = |i: usize| -> iced::Element<'a, Message> {
             let target = i == self.draw_size.target;
             typing.filter(|_| target).map_or_else(

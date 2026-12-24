@@ -319,7 +319,7 @@ impl PartWorkspace {
         let overlays: [Option<iced::Element<'a, Message>>; 11] = [
             self.ruler_overlay(cx),
             self.pick_tip(cx),
-            Self::inference_tip(cx),
+            self.inference_tip(cx),
             self.menu_layer(cx),
             Self::pick_list_layer(cx),
             self.analysis

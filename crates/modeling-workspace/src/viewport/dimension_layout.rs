@@ -272,12 +272,14 @@ pub const DEFAULT_RULER_PILL: (f64, f64) = (DEFAULT_PILL_PX, 24.0);
 /// a radius's or diameter's outside its rim.
 ///
 /// `pill` is the pill's width and height in pixels. A length's value takes the other
-/// side of the span when its usual spot lies under more of the `covered`
-/// boxes, a radial value the direction around the rim under the fewest, and `None`
-/// keeps the usual spot.
+/// side of the span when its usual spot lies under more of the `covered` boxes, under as
+/// many while its pill lies on more curves of `sketch`, or on as many while more of them
+/// cross its dimension line, a radial value the direction around the rim under the fewest,
+/// and `None` keeps the usual spot.
 #[must_use]
 pub fn ruler_spot(
     ruler: &Ruler,
+    sketch: &Sketch,
     world_per_px: f64,
     pill: (f64, f64),
     covered: &[(Point2D, Point2D)],
@@ -295,20 +297,47 @@ pub fn ruler_spot(
     let reach_px = across_reach_px(ruler, pill) + super::inference::ENTITY_SNAP_PX;
     let offset_px = ruler::OFFSET_PX.max(reach_px);
     let offset = offset_px * world_per_px;
-    let clashes = |at: Point2D| {
+    let curves = curve_segments(sketch);
+    let clashes = |((from, to), at): ((Point2D, Point2D), Point2D)| {
         let pill = Rect::pill_sized(at, world_per_px, width, height / 2.0);
-        covered
-            .iter()
-            .filter(|&&(min, max)| Rect { min, max }.overlaps(&pill))
-            .count()
+        (
+            covered
+                .iter()
+                .filter(|&&(min, max)| Rect { min, max }.overlaps(&pill))
+                .count(),
+            curves
+                .iter()
+                .filter(|&&(_, (a, b))| pill.crosses(a, b))
+                .count(),
+            curves
+                .iter()
+                .filter(|&&(_, (a, b))| cuts(from, to, a, b))
+                .count(),
+        )
     };
-    let usual = ruler.layout(None, offset).1;
-    let other = ruler.layout(None, -offset).1;
+    let (usual, other) = (ruler.layout(None, offset), ruler.layout(None, -offset));
     if clashes(other) < clashes(usual) {
-        Some(other)
+        Some(other.1)
     } else {
-        (offset_px > ruler::OFFSET_PX).then_some(usual)
+        (offset_px > ruler::OFFSET_PX).then_some(usual.1)
     }
+}
+
+/// Whether segment `a`-`b` crosses the dimension line `from`-`to` between its ends, so a
+/// curve the line only reaches at an end, like the side of a rectangle, does not count.
+fn cuts(from: Point2D, to: Point2D, a: Point2D, b: Point2D) -> bool {
+    /// The share of the dimension line at each end a crossing must stay clear of.
+    const END: f64 = 0.01;
+    let (dx, dy) = (to.x - from.x, to.y - from.y);
+    let (ex, ey) = (b.x - a.x, b.y - a.y);
+    let denominator = dx.mul_add(ey, -(dy * ex));
+    if denominator.abs() < f64::EPSILON {
+        return false;
+    }
+    let (fx, fy) = (a.x - from.x, a.y - from.y);
+    let t = fx.mul_add(ey, -(fy * ex)) / denominator;
+    let u = fx.mul_add(dy, -(fy * dx)) / denominator;
+    (END..=1.0 - END).contains(&t) && (0.0..=1.0).contains(&u)
 }
 
 /// The boxes the values of `placed` cover, their pills `widths` wide (else a default) and `pill_height_px` high.
@@ -604,8 +633,10 @@ fn candidates(
 /// pixel widths of the pills, `pill_height_px` their height, `dragged` the value being dragged and `covered`
 /// the boxes the floating panels hide. Values the user placed stay put. The
 /// others keep their `kept` spot while it overlaps no panel, no other value
-/// and no curve. Else they take, in constraint order, the first such spot,
-/// else the one under the fewest panels over the fewest values, crossing the fewest curves.
+/// and no curve, and no other such spot has fewer curves crossing a length's
+/// dimension line between its extension lines. Else they take, in constraint
+/// order, the first spot under the fewest panels, then over the fewest values,
+/// then on the fewest curves, then with the fewest crossing its dimension line.
 /// Values left over another value then take their spots first when that leaves fewer so.
 #[must_use]
 #[allow(clippy::too_many_arguments)]
@@ -721,37 +752,50 @@ fn place_in_order(
     let mut placed = vec![(None, None); dimensions.len()];
     let mut on_values = Vec::new();
     for &i in order {
-        let (id, _, spots) = &dimensions[i];
+        let (id, ruler, spots) = &dimensions[i];
         if spots.len() <= 1 {
             placed[i] = (spots.first().copied(), None);
             continue;
         }
         let clashes = |at: Point2D| {
             let pill = pill(at, *id);
+            let line = (ruler.measure == Measure::Length).then(|| ruler.layout(Some(at), 0.0).0);
             (
                 covered.iter().filter(|c| c.overlaps(&pill)).count(),
                 taken.iter().filter(|t| t.overlaps(&pill)).count(),
-                curves.iter().filter(|(a, b)| pill.crosses(*a, *b)).count(),
+                curves
+                    .iter()
+                    .filter(|&&(_, (a, b))| pill.crosses(a, b))
+                    .count(),
+                line.map_or(0, |(from, to)| {
+                    curves
+                        .iter()
+                        .filter(|&&(_, (a, b))| cuts(from, to, a, b))
+                        .count()
+                }),
             )
         };
         let held = kept
             .iter()
             .find(|(k, _)| k == id)
             .map(|(_, spot)| *spot)
-            .filter(|spot| spots.get(*spot).is_some_and(|at| clashes(*at) == (0, 0, 0)));
-        let spot = held.unwrap_or_else(|| {
-            let mut best = ((usize::MAX, usize::MAX, usize::MAX), 0);
-            for (n, at) in spots.iter().enumerate() {
-                let count = clashes(*at);
-                if count < best.0 {
-                    best = (count, n);
-                }
-                if count == (0, 0, 0) {
-                    break;
-                }
+            .filter(|spot| {
+                spots
+                    .get(*spot)
+                    .is_some_and(|at| matches!(clashes(*at), (0, 0, 0, _)))
+            });
+        // The held spot goes first, so only a spot that counts less takes the value from it.
+        let mut best = ((usize::MAX, usize::MAX, usize::MAX, usize::MAX), 0);
+        for n in held.into_iter().chain(0..spots.len()) {
+            let count = clashes(spots[n]);
+            if count < best.0 {
+                best = (count, n);
             }
-            best.1
-        });
+            if count == (0, 0, 0, 0) {
+                break;
+            }
+        }
+        let spot = best.1;
         let at = spots[spot];
         if clashes(at).1 > 0 {
             on_values.push(i);

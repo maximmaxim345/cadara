@@ -703,6 +703,7 @@ impl PartWorkspace {
         let placed = placed.or_else(|| {
             dimension_layout::ruler_spot(
                 ruler,
+                &Self::active_sketch(cx)?.1,
                 world_per_px,
                 state
                     .inbox
