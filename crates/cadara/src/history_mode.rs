@@ -765,7 +765,10 @@ fn step_button(history: &HistoryMode, next: bool) -> iced::Element<'_, Message> 
         (icara::Icon::Back, "Previous change", history.selected > 0)
     };
     let step = Message::History(HistoryMessage::Step(next));
-    icara::tooltip(icara::icon_pill_button(glyph, enabled.then_some(step)), tip)
+    icara::tooltip(
+        icara::icon_pill_button(glyph, enabled.then_some(step)).name(tip),
+        tip,
+    )
 }
 
 /// The button that leaves History, in ink while an earlier state shows.
@@ -1573,6 +1576,13 @@ impl App {
     pub(crate) fn history_marks_pending(&self) -> usize {
         self.shown_history().map_or(0, |history| {
             history.points.iter().filter(|point| point.pending).count()
+        })
+    }
+
+    /// The tip of each mark of the timeline on screen.
+    pub(crate) fn debug_history_tips(&self) -> Vec<String> {
+        self.shown_history().map_or_else(Vec::new, |history| {
+            history.dots.iter().map(timeline::Dot::tip).collect()
         })
     }
 

@@ -3,12 +3,12 @@
 
 mod common;
 use common::rect_sketch;
-use modeling_module::expression::{AngleUnit, LengthUnit, Units};
-use modeling_module::number::Number;
+use modeling_module::expression::{AngleUnit, Expression, LengthUnit, Parameter, Units};
+use modeling_module::number::{Input, Number};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{Plane, SketchPlane};
 use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::{Create, ModelingTransaction, Step};
+use modeling_module::persistent_data::{Create, ModelingTransaction, NextSide, Step, Turned};
 use modeling_module::session_data::Draft;
 use modeling_module::tool::extrude::{self, ExtentChoice, ExtentKind};
 use modeling_module::tool::{self, StepDialog, StepTool, Writes};
@@ -65,6 +65,7 @@ impl Part {
             name: name.into(),
             operation,
             part_number: None,
+            folder: None,
         }));
         self.apply(writes);
     }
@@ -114,9 +115,10 @@ impl Part {
         self.act(|tool, dialog| {
             *dialog = StepDialog::default();
             let mut extrude = Extrude::default();
-            extrude::start(&mut extrude, tool.steps());
+            extrude::start(&mut extrude, tool.built_steps());
             let mut operation = ModelingOperation::Extrude(extrude);
-            tool.seed_only_region(&mut operation);
+            let unsettled = tool.seed_only_region(&mut operation, |_, stored| stored.clone());
+            assert_eq!(unsettled, None, "no projection cuts the region later");
             let part = tool.part_number(&operation, None, []);
             StepTool::open(StepTool::new_draft(
                 EXTRUDE,
@@ -474,9 +476,163 @@ fn flip_runs_the_depth_the_other_way_and_keeps_adding_without_a_body() {
     let mut part = Part::new();
     part.open_extrude();
 
-    let (flipped, negated) = part.read(|tool, _| tool.flipped()).unwrap();
+    let (flipped, negated) = part.read(|tool, _| tool.flipped(None)).unwrap();
 
     assert_eq!(depth(&flipped), -20.0);
     assert_eq!(flipped.mode(), ExtrudeMode::Add, "nothing to cut yet");
     assert_eq!(negated, None, "the depth reads no expression");
+}
+
+#[test]
+fn flip_turns_to_next_around_and_pressing_to_next_again_keeps_it() {
+    let mut part = Part::new();
+    part.open_extrude();
+    part.edit(|extrude| extrude.set_extent(ExtrudeExtent::UpToNext));
+
+    let (flipped, negated) = part.read(|tool, _| tool.flipped(None)).unwrap();
+
+    assert_eq!(flipped.extent, ExtrudeExtent::UpToNextBackward);
+    assert_eq!(flipped.mode(), ExtrudeMode::Add);
+    assert_eq!(negated, None);
+    assert_eq!(ExtentKind::of(&flipped.extent), Some(ExtentKind::UpToNext));
+    part.edit(|extrude| *extrude = flipped.clone());
+    let pressed = part.read(|tool, _| tool.extent(ExtentKind::UpToNext));
+    assert_eq!(pressed, Some(ExtentChoice::Set(flipped)));
+    let (back, _) = part.read(|tool, _| tool.flipped(None)).unwrap();
+    assert_eq!(back.extent, ExtrudeExtent::UpToNext);
+}
+
+/// The side the drafted Extrude landed on.
+const fn landed(backward: bool, turned: Option<Turned>) -> Option<NextSide> {
+    Some(NextSide {
+        step: EXTRUDE,
+        backward,
+        turned,
+    })
+}
+
+#[test]
+fn flip_shows_the_side_a_to_next_landed_on_and_accept_stores_it() {
+    let mut part = Part::new();
+    part.open_extrude();
+    part.edit(|extrude| extrude.set_extent(ExtrudeExtent::UpToNext));
+    let behind = landed(true, Some(Turned::NoBody));
+
+    assert_eq!(
+        part.read(|tool, _| tool.flip_pressed(&[], behind)),
+        Some(true)
+    );
+    let (flipped, _) = part.read(|tool, _| tool.flipped(behind)).unwrap();
+    assert_eq!(
+        flipped.extent,
+        ExtrudeExtent::UpToNext,
+        "Flip looks along the normal, where the extent already looks"
+    );
+    assert_eq!(
+        part.read(|tool, dialog| tool.flip_note(dialog, behind)),
+        None,
+        "nobody pressed Flip yet"
+    );
+    part.dialog.flipped = Some(flipped);
+    assert_eq!(
+        part.read(|tool, dialog| tool.flip_note(dialog, behind)),
+        Some("The profile meets no body the other way, so Flip changes nothing.")
+    );
+    let partly = landed(true, Some(Turned::PartMisses));
+    assert_eq!(
+        part.read(|tool, dialog| tool.flip_note(dialog, partly)),
+        Some("Part of the profile misses the body the other way, so Flip changes nothing.")
+    );
+    let ahead = landed(false, None);
+    assert_eq!(
+        part.read(|tool, dialog| tool.flip_note(dialog, ahead)),
+        None,
+        "Flip turned it"
+    );
+
+    part.act(|tool, _| tool.accept_landed(behind));
+    let ModelingOperation::Extrude(accepted) = &part.steps()[1].operation else {
+        panic!("the extrude is accepted");
+    };
+    assert_eq!(accepted.extent, ExtrudeExtent::UpToNextBackward);
+}
+
+#[test]
+fn accept_of_a_to_next_saved_without_its_side_stores_it_in_one_undo_step() {
+    let mut part = Part::new();
+    part.commit_step(
+        EXTRUDE,
+        "Extrude 1",
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: SKETCH,
+            extent: ExtrudeExtent::UpToNext,
+            ..Extrude::default()
+        }),
+    );
+    let extent = |part: &Part| match &part.steps()[1].operation {
+        ModelingOperation::Extrude(extrude) => extrude.extent.clone(),
+        other => panic!("expected an extrude, got {other:?}"),
+    };
+    let edit = |part: &mut Part, landed| {
+        part.act(|tool, _| StepTool::open(StepTool::edit_draft(tool.steps()[1].clone())));
+        part.act(|tool, _| tool.accept_landed(landed));
+    };
+
+    edit(&mut part, landed(false, None));
+    assert_eq!(extent(&part), ExtrudeExtent::UpToNext);
+    edit(&mut part, None);
+    assert_eq!(extent(&part), ExtrudeExtent::UpToNext, "nothing was built");
+    edit(&mut part, landed(true, Some(Turned::NoBody)));
+    assert_eq!(extent(&part), ExtrudeExtent::UpToNextBackward);
+    edit(&mut part, landed(false, Some(Turned::NoBody)));
+    assert_eq!(extent(&part), ExtrudeExtent::UpToNext);
+}
+
+#[test]
+fn flip_shows_the_way_a_depth_read_from_a_parameter_runs() {
+    let mut part = Part::new();
+    let set_gap = |part: &mut Part, value: &str| {
+        let mut writes = Writes::new();
+        writes.persistent(ModelingTransaction::SetParameter(Parameter {
+            id: Uuid::from_u128(10),
+            ..Parameter::new("gap", value)
+        }));
+        part.apply(writes);
+    };
+    let read_depth = |part: &mut Part, expression: Expression| {
+        part.act(|tool, dialog| {
+            let input = Input::Number(Number::Depth);
+            tool.type_expression(&mut dialog.batch, None, input, Some(expression))
+        });
+    };
+    let flip = |part: &mut Part| {
+        let (flipped, negated) = part.read(|tool, _| tool.flipped(None)).unwrap();
+        part.edit(|extrude| *extrude = flipped);
+        read_depth(part, negated.expect("the depth reads the parameter"));
+    };
+    let choose = |part: &mut Part, kind: ExtentKind| {
+        let Some(ExtentChoice::Set(chosen)) = part.read(|tool, _| tool.extent(kind)) else {
+            panic!("{kind:?} needs no pick");
+        };
+        part.edit(|extrude| *extrude = chosen);
+    };
+    let pressed = |part: &Part| part.read(|tool, _| tool.flip_pressed(&[], None));
+    set_gap(&mut part, "4");
+    part.open_extrude();
+    read_depth(&mut part, Expression::new("gap", Units::default()));
+    assert_eq!(pressed(&part), Some(false));
+
+    flip(&mut part);
+    assert_eq!(pressed(&part), Some(true));
+    choose(&mut part, ExtentKind::UpToNext);
+    assert_eq!(pressed(&part), Some(false));
+    choose(&mut part, ExtentKind::Blind);
+    assert_eq!(pressed(&part), Some(true), "the depth still reads -gap");
+    flip(&mut part);
+    assert_eq!(pressed(&part), Some(false));
+
+    set_gap(&mut part, "-4");
+    assert_eq!(pressed(&part), Some(true));
+    choose(&mut part, ExtentKind::ThroughAll);
+    assert_eq!(pressed(&part), None);
 }

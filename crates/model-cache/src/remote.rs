@@ -368,10 +368,10 @@ impl ModelCache {
         // An assembly takes the parts the page has already, not another copy of them, unless
         // the replica left other steps out of one.
         let mut own: HashMap<(DataId, Build), Built> = HashMap::new();
-        let (reader, landed) = Reader::read_with(reply, |landed: &Vec<Landed>| {
+        let (reader, landed) = Reader::read_sharing(reply, |landed: &Vec<Landed>| {
             let entries = self.lock();
             let mut checked = HashMap::new();
-            let mut held = Vec::new();
+            let mut held = HashMap::new();
             for landed in landed {
                 if !landed.sources.iter().all(|source| own.contains_key(source)) {
                     continue;
@@ -382,7 +382,7 @@ impl ModelCache {
                     continue;
                 };
                 if let (Some(model), Ok(shown)) = (landed.model, &built) {
-                    held.push((model, Arc::clone(shown.model())));
+                    held.insert(model, Arc::clone(shown.model()));
                 }
                 own.insert(landed.key, built);
             }
@@ -415,7 +415,7 @@ impl ModelCache {
                 validator: landed.validator,
                 sources: sources.unwrap_or_default(),
                 reads: landed.reads.into(),
-                looped,
+                spent: looped,
                 outer: landed.outer,
                 size: Arc::new(Size::of(&value)),
                 value: value.clone(),
@@ -476,6 +476,21 @@ impl Replica {
         }
     }
 
+    /// Keeps at most `bytes` of the meshes of older models placing others.
+    #[must_use]
+    pub fn keeping(mut self, bytes: usize) -> Self {
+        self.cache = self.cache.keeping(bytes);
+        self
+    }
+
+    /// About how many bytes the meshes of older models placing others take.
+    #[must_use]
+    pub fn older_meshes(&self) -> usize {
+        crate::older_placing(&self.cache.lock())
+            .map(|(_, model)| model.derived.size())
+            .sum()
+    }
+
     /// Lets `report` hear the step each walk starts, and `None` once it ended.
     #[must_use]
     pub const fn reporting(mut self, report: fn(Option<PartStep>)) -> Self {
@@ -531,7 +546,7 @@ impl Replica {
         let validator = entry.validator.clone();
         let reads = entry.reads.to_vec();
         let outer = entry.outer.clone();
-        let looped = entry.looped;
+        let looped = entry.spent;
         let value = entry.value.clone();
         drop(entries);
         for source in &sources {
@@ -544,6 +559,8 @@ impl Replica {
                 let Some(kind) = self.cache.kinds.of_data(view, key.0) else {
                     return;
                 };
+                // An older build found again let go of its mesh.
+                model_mesh::rich_mesh::mesh_with(shown.model());
                 let written = kind.write(&shown, writer);
                 model = Some(writer.model(shown.model()));
                 Ok(written)

@@ -158,6 +158,8 @@ struct RimEnd {
     at: Point3<f64>,
     /// Out of the material.
     out: Vector3<f64>,
+    /// `out` is the normal of a flat face across the rim.
+    flat: bool,
     /// `out` points away from the cylinder, so no face closes it there.
     open: bool,
     boss: bool,
@@ -180,15 +182,16 @@ fn rim_end(
     let (start, end) = (Point3::from(span.start), Point3::from(span.end));
     let away = at - (start + (end - start) / 2.0);
     let itself = Shape::from_face(face);
-    let out = shape
+    let flat = shape
         .faces()
         .filter(|f| !Shape::from_face(f).is_same(&itself) && bounds(f))
         .find_map(|f| normal.of(&f))
-        .filter(|normal| normal.dot(&away.normalize()).abs() > 1.0 - 1e-9)
-        .unwrap_or(away);
+        .filter(|normal| normal.dot(&away.normalize()).abs() > 1.0 - 1e-9);
+    let out = flat.unwrap_or(away);
     Ok(RimEnd {
         at,
         out,
+        flat: flat.is_some(),
         open: out.dot(&away) > 0.0,
         boss: span.boss,
     })
@@ -256,6 +259,58 @@ fn across_edge(
     Ok(frame_from(origin, z, into))
 }
 
+/// The flat face normal at the circle `edge`: of `on` when it is flat, else of the first flat
+/// face the edge bounds.
+fn circle_normal(
+    names: &NameRegistry,
+    shape: &Shape,
+    edge: &Shape,
+    on: Option<&TopoRef>,
+    normal: FaceNormal,
+) -> Result<Option<Vector3<f64>>, SnapError> {
+    let picked = match on {
+        Some(on) => normal.of(&face_of(names, shape, on)?),
+        None => None,
+    };
+    Ok(picked.or_else(|| {
+        shape
+            .faces()
+            .filter(|f| f.edges().any(|e| Shape::from_edge(&e).is_same(edge)))
+            .find_map(|f| normal.of(&f))
+    }))
+}
+
+/// The way out of the material at the flat face a face, circle or cylinder end snap sits on.
+///
+/// It is in the part's frame, whatever normal the [`frame_at`] of the snap reads. `None` for
+/// other snaps, and where no flat face is or `at` doesn't resolve.
+#[must_use]
+pub fn way_out(
+    names: &NameRegistry,
+    shape: &Shape,
+    at: &SnapGeometry,
+    on: Option<&TopoRef>,
+) -> Option<Vector3<f64>> {
+    let normal = FaceNormal::Outward;
+    match at {
+        SnapGeometry::FaceCenter(face) => normal.of(&face_of(names, shape, face).ok()?),
+        SnapGeometry::CircleCenter(edge) => {
+            let edge = names.resolve_single(edge)?;
+            circle_normal(names, shape, edge, on, normal).ok()?
+        }
+        SnapGeometry::CylinderEnd { face, rim } => {
+            let face = face_of(names, shape, face).ok()?;
+            let rim = names.resolve_single(rim).and_then(Shape::as_edge)?;
+            let end = rim_end(shape, &face, &rim, normal).ok()?;
+            end.flat.then_some(end.out)
+        }
+        SnapGeometry::CylinderAxis(_)
+        | SnapGeometry::EdgeMidpoint(_)
+        | SnapGeometry::Vertex { .. }
+        | SnapGeometry::Origin { .. } => None,
+    }
+}
+
 /// The frame at `at` on the part `shape`, named by `names`, in the part's
 /// frame. `on` is the face an edge, vertex or circle snap was picked from, and `face_normal`
 /// the normal its planar faces read.
@@ -285,17 +340,7 @@ pub fn frame_at(
                 .ok_or(SnapError::EdgeGone)?
                 .circle_axis()
                 .ok_or(SnapError::NotCircular)?;
-            let picked = match on {
-                Some(on) => face_normal.of(&face_of(names, shape, on)?),
-                None => None,
-            };
-            let normal = picked
-                .or_else(|| {
-                    shape
-                        .faces()
-                        .filter(|f| f.edges().any(|e| Shape::from_edge(&e).is_same(edge)))
-                        .find_map(|f| face_normal.of(&f))
-                })
+            let normal = circle_normal(names, shape, edge, on, face_normal)?
                 .unwrap_or_else(|| vector(&axis.direction()));
             Ok(frame(point(&axis.location()), normal))
         }
