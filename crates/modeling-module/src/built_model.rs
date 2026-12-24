@@ -711,7 +711,7 @@ impl BuiltModel {
     #[must_use]
     pub fn holds_edge(&self, edge: &TopoRef) -> bool {
         self.names
-            .pieces(edge, |sub| self.neighbors().of(sub))
+            .edge_pieces(edge, |sub| self.neighbors().of(sub))
             .len()
             == 1
     }

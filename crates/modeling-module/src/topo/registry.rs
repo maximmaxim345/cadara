@@ -594,7 +594,7 @@ impl NameRegistry {
     /// The pieces of the edge `r` was picked on: the one it resolves to, every piece when an
     /// earlier step split the edge since, none when it is gone. `around` gives the sorted names of
     /// the faces around a subshape.
-    pub(crate) fn pieces(
+    pub(crate) fn edge_pieces(
         &self,
         r: &TopoRef,
         around: impl FnOnce(&Shape) -> Vec<TopoName>,

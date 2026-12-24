@@ -207,6 +207,7 @@ fn section(step: Uuid, radius: f64, bore: Option<f64>, start: &PathStart) -> Opt
         },
         face,
         outer,
+        outline: vec![key(OUTER)],
         boundary_edges,
     })
 }
