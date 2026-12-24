@@ -168,37 +168,11 @@ fn bar(shapes: &mut SoftShapes, from: Vec3, to: Vec3, width: f32, normal: Vec3, 
 }
 
 impl OverlayLayer {
-    /// Draws the view cube into its square of the view, which `viewport` holds in physical
-    /// pixels of the target. It leaves the viewport of the pass at that square.
-    pub(in crate::viewport) fn draw_view_cube(
-        &self,
-        render_pass: &mut wgpu::RenderPass<'_>,
-        viewport: iced::Rectangle<u32>,
-    ) {
+    /// Draws the view cube over the whole view.
+    pub(in crate::viewport) fn draw_view_cube(&self, render_pass: &mut wgpu::RenderPass<'_>) {
         let Some((buffer, count)) = &self.view_cube else {
             return;
         };
-        #[allow(clippy::cast_precision_loss)]
-        let (x, y) = (
-            viewport.x as f32 + self.view_cube_rect.x,
-            viewport.y as f32 + self.view_cube_rect.y,
-        );
-        #[allow(clippy::cast_precision_loss)]
-        let fits = x >= viewport.x as f32
-            && y >= viewport.y as f32
-            && x + self.view_cube_rect.width <= (viewport.x + viewport.width) as f32
-            && y + self.view_cube_rect.height <= (viewport.y + viewport.height) as f32;
-        if !fits {
-            return;
-        }
-        render_pass.set_viewport(
-            x,
-            y,
-            self.view_cube_rect.width,
-            self.view_cube_rect.height,
-            0.0,
-            1.0,
-        );
         render_pass.set_pipeline(&self.on_top_pipeline);
         render_pass.set_bind_group(0, &self.view_cube_camera_bind_group, &[]);
         render_pass.set_vertex_buffer(0, buffer.slice(..));
