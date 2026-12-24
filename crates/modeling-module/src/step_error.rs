@@ -935,8 +935,6 @@ pub enum ConvertError {
         "Something stands on a wall where it is bent or ripped. Move that step after this one."
     )]
     InTheWay,
-    #[error("At an inward corner both walls would lie on the same spot once the sheet is flat. Cut one of the two walls off before this step and make it a part of its own.")]
-    InwardCorner,
     #[error("A wall hangs on no bend. Pick one of its edges.")]
     LooseWall,
     #[error("The bends and rips cut a piece of the part off. Enter a smaller inside radius, corner gap or relief.")]

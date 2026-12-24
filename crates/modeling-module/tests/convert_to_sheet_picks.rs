@@ -44,7 +44,7 @@ fn the_floor_of_a_box_proposes_its_four_edges() {
         .hollow_sheet(&face(&built, DOWN))
         .expect("it is hollow");
     assert!((sheet.thickness() - 2.0).abs() < 1e-9);
-    let bends = sheet.proposed();
+    let bends = sheet.proposed(&ConvertToSheet::default());
     let at: Vec<_> = bends.iter().map(|edge| middle(&built, edge)).collect();
     // The long ones first.
     assert_eq!(at.len(), 4);
@@ -54,7 +54,7 @@ fn the_floor_of_a_box_proposes_its_four_edges() {
     let mut short = at[2..].to_vec();
     short.sort_unstable();
     assert_eq!(short, [[0, 30, 0], [100, 30, 0]]);
-    assert_eq!(bends, sheet.proposed());
+    assert_eq!(bends, sheet.proposed(&ConvertToSheet::default()));
 }
 
 #[test]
@@ -64,7 +64,7 @@ fn a_wall_two_bends_away_hangs_on_the_longest_edge() {
         .hollow_sheet(&face(&built, FRONT))
         .expect("it is hollow");
     let at: Vec<_> = sheet
-        .proposed()
+        .proposed(&ConvertToSheet::default())
         .iter()
         .map(|edge| middle(&built, edge))
         .collect();
@@ -86,7 +86,7 @@ fn an_edge_picked_by_hand_takes_the_place_of_the_one_its_wall_hung_on() {
     let sheet = built
         .hollow_sheet(&face(&built, DOWN))
         .expect("it is hollow");
-    let before = sheet.proposed();
+    let before = sheet.proposed(&ConvertToSheet::default());
     let upright = edge_at(&built, [0, 0, 20]);
     let picked = [before.as_slice(), std::slice::from_ref(&upright)].concat();
     let (bends, missed) = sheet.settled(&before, &picked);
@@ -109,7 +109,7 @@ fn the_other_line_of_a_bent_edge_takes_it_out() {
     let sheet = built
         .hollow_sheet(&face(&built, DOWN))
         .expect("it is hollow");
-    let before = sheet.proposed();
+    let before = sheet.proposed(&ConvertToSheet::default());
     let inner = edge_at(&built, [50, 2, 2]);
     let picked = [before.as_slice(), &[inner]].concat();
     let (bends, missed) = sheet.settled(&before, &picked);
@@ -124,7 +124,7 @@ fn several_edges_at_once_leave_those_that_are_bent() {
     let sheet = built
         .hollow_sheet(&face(&built, DOWN))
         .expect("it is hollow");
-    let before = sheet.proposed();
+    let before = sheet.proposed(&ConvertToSheet::default());
     // The lines around the front wall on its inside, as a click on that face brings them.
     let lines = [[2, 2, 21], [98, 2, 21], [50, 2, 2], [50, 2, 40]];
     let lines = lines.map(|at| edge_at(&built, at));
@@ -157,7 +157,7 @@ fn an_edge_is_stored_by_the_same_line_whichever_was_clicked() {
         let built = pd.build();
         let floor = face(&built, DOWN);
         let sheet = built.hollow_sheet(&floor).expect("it is hollow");
-        let before = sheet.proposed();
+        let before = sheet.proposed(&ConvertToSheet::default());
         let lines: Vec<TopoRef> = lines.iter().map(|at| edge_at(&built, *at)).collect();
         let stored = before.iter().find(|edge| lines.contains(edge));
         let stored = stored.expect("the front edge bends");
@@ -181,7 +181,7 @@ fn both_sides_of_a_wall_propose_the_same_lines() {
     let built = boxed(&[UP]).build();
     let lines = |face: &TopoRef| {
         let sheet = built.hollow_sheet(face).expect("it is hollow");
-        let mut bends = sheet.proposed();
+        let mut bends = sheet.proposed(&ConvertToSheet::default());
         bends.sort_by_key(|edge| middle(&built, edge));
         bends
     };
@@ -202,7 +202,7 @@ fn an_edge_at_the_rim_is_told_and_left_out() {
     let sheet = built
         .hollow_sheet(&face(&built, DOWN))
         .expect("it is hollow");
-    let before = sheet.proposed();
+    let before = sheet.proposed(&ConvertToSheet::default());
     let picked = [before.as_slice(), &[edge_at(&built, [50, 0, 40])]].concat();
     assert_eq!(sheet.settled(&before, &picked), (before, true));
 }

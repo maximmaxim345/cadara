@@ -8,6 +8,7 @@ use crate::snap::FaceNormal;
 use crate::step_error::{BendRefusal, ConvertError, PickedEdge, StepWarning};
 use crate::topo::name::{BendSide, NameTag, ReliefWall, SubshapeKind, TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
+use layout::Layout;
 use nalgebra::{Point3, Vector3};
 use occara::geom::Direction;
 use occara::shape::{Edge, Face, PointState, Shape};
@@ -15,6 +16,7 @@ use sketch_solver::math;
 use uuid::Uuid;
 use walls::{inner_point, WallEdge, Walls};
 
+mod layout;
 mod walls;
 
 /// Lengths up to this much apart count as equal, in mm.
@@ -44,9 +46,11 @@ impl<'a> HollowSheet<'a> {
         self.walls.thickness
     }
 
-    /// The edges to bend so that every wall hangs on one bend, outwards from the face.
-    pub fn proposed(&self) -> Vec<TopoRef> {
-        let bends = self.walls.proposed(&self.model.names);
+    /// The edges to bend so that every wall hangs on one bend, outwards from the face, and lies free of the others
+    /// once flat. `sizes` gives the inside radius and the gap.
+    pub fn proposed(&self, sizes: &ConvertToSheet) -> Vec<TopoRef> {
+        let layout = Layout::new(&self.walls, sizes.bend_radius, sizes.gap);
+        let bends = self.walls.proposed(&self.model.names, &layout);
         bends
             .into_iter()
             .filter_map(|edge| self.stored(edge))
@@ -218,16 +222,25 @@ impl WalkState<'_> {
         if joined.solids().len() != solids.len() {
             return Err(ConvertError::Kernel);
         }
-        for edge in open {
+        let mut warn = |message| {
             self.warnings.push(StepWarning {
                 step,
-                message: format!(
-                    "A hole reaches into the bend at {}, so the bend is open there. Move the hole, or enter a smaller inside radius.",
-                    sheet.picked(edge)
-                ),
+                message,
                 accept: None,
                 pick_again: None,
             });
+        };
+        if let Some(edge) = sheet.sharing() {
+            warn(format!(
+                "Laid flat, the wall bent at {} would lie on another one. Click another of its edges to bend it there instead.",
+                sheet.picked(edge)
+            ));
+        }
+        for edge in open {
+            warn(format!(
+                "A hole reaches into the bend at {}, so the bend is open there. Move the hole, or enter a smaller inside radius.",
+                sheet.picked(edge)
+            ));
         }
         Ok(())
     }
@@ -444,13 +457,18 @@ impl Sheet<'_> {
 
     /// How far from where the insides meet the walls end at an edge.
     fn setback(&self, edge: usize) -> f64 {
-        let tan = self.walls.edges[edge].tan;
         if self.is_bent(edge) {
-            self.convert.bend_radius * tan
+            self.walls.edges[edge].bent_back(self.convert.bend_radius)
         } else {
-            // Half the gap over the cosine of half the angle.
-            self.convert.gap / 2.0 * tan.mul_add(tan, 1.0).sqrt()
+            self.walls.edges[edge].ripped_back(self.convert.gap)
         }
+    }
+
+    /// The edge of a wall that would lie on another one once the sheet is flat.
+    fn sharing(&self) -> Option<usize> {
+        let bends: Vec<usize> = self.bends.iter().map(|(_, edge)| *edge).collect();
+        let (radius, gap) = (self.convert.bend_radius, self.convert.gap);
+        Layout::new(self.walls, radius, gap).sharing(&bends)
     }
 
     /// Refuses a bend or a rip that starts beyond one of its walls, before the cuts leave nothing of it.
@@ -554,30 +572,69 @@ impl Sheet<'_> {
         let parents = [side, 1 - side].map(|side| self.wall_name(edge, side));
         let parents = parents.into_iter().collect::<Option<Vec<_>>>();
         let name = parents.map(|parents| self.face_name(NameTag::SheetRip, parents));
-        // Past the ends of the edge as far as the wall gets longer up to there.
-        let past = [0, 1].map(|end| edge.flare(side, end, setback) + spare);
-        let [outside, inside, corner, across] = self.half(edge, side, setback, spare);
-        let ring = if side == 0 {
-            [
-                (outside, name),
-                (inside, None),
-                (corner, None),
-                (across, None),
-            ]
-        } else {
-            [
-                (inside, name),
-                (outside, None),
-                (across, None),
-                (corner, None),
-            ]
+        let (into, out) = (edge.into[side], edge.out[side]);
+        // From where the cut ends in the wall to past the wall across.
+        let deep = |at: usize| {
+            let edge = &self.walls.edges[at];
+            let setback = self.setback(at);
+            let past = self
+                .walls
+                .thickness
+                .mul_add(edge.tan, self.spare(edge, setback));
+            [setback, -past]
         };
-        let start = edge.axis * (edge.span[0] - past[0]);
-        let length = edge.span[1] - edge.span[0] + past[0] + past[1];
-        polygon(
-            &ring.map(|(at, name)| (at + start, name)),
-            &(edge.axis * length),
-        )
+        let base = edge.inside - out * spare;
+        // The corners at an end of the cut, from the one in the wall to the one past the wall across, and the wall
+        // the edge there leads to.
+        let end = |end: usize| {
+            let away = if end == 0 { -edge.axis } else { edge.axis };
+            let Some((next, corner)) = self.walls.next_inward(edge.walls[side], at, end) else {
+                // Past the end of the edge as far as the wall gets longer up to there.
+                let past = edge.flare(side, end, setback) + spare;
+                let end = base + edge.axis * edge.span[end] + away * past;
+                return (deep(at).map(|deep| end + into * deep).to_vec(), None);
+            };
+            let across = &self.walls.edges[next];
+            let far = usize::from(across.walls[0] == edge.walls[side]);
+            let across_into = across.into[1 - far];
+            let (own, other) = (deep(at), deep(next));
+            let (cos, sin) = (into.dot(&across_into), across_into.dot(&away));
+            let corner = base + edge.axis * corner;
+            let place = |along: f64, deep: f64| corner + into * deep + away * along;
+            let met = |own: f64, other: f64| cos.mul_add(-own, other) / sin;
+            // Past the walls both cuts overlap.
+            let over = ((other[0] - other[1]) / 2.0 / sin).min(self.walls.thickness);
+            let outer = place(met(own[1], other[1]) + over, own[1]);
+            let points = if met(own[0], other[0]) < 0.0 {
+                // At a blunt corner the deeper cut would end where the other one meets it, before the corner. It goes
+                // on to the corner and leaves an end of the wall there.
+                vec![place(0.0, own[0]), place(0.0, other[0] / cos), outer]
+            } else if met(other[0], own[0]) < 0.0 {
+                vec![place(own[0] * sin / cos, own[0]), outer]
+            } else {
+                vec![place(met(own[0], other[0]), own[0]), outer]
+            };
+            (points, Some((across, far)))
+        };
+        let end_name = |next: Option<(&WallEdge, usize)>| {
+            let (next, far) = next?;
+            let mut name = name.clone()?;
+            name.parents.push(self.wall_name(next, far)?);
+            Some(name)
+        };
+        let [(start, before), (end, after)] = [end(0), end(1)];
+        let mut ring = vec![(start[0], name.clone())];
+        ring.extend(end.iter().map(|at| (*at, None)));
+        if end.len() > 2 {
+            ring[1].1 = end_name(after);
+        }
+        ring.extend(start[1..].iter().rev().map(|at| (*at, None)));
+        if start.len() > 2 {
+            let last = ring.len() - 1;
+            ring[last].1 = end_name(before);
+        }
+        let through = 2.0f64.mul_add(spare, self.walls.thickness);
+        polygon(&ring, &(out * through))
     }
 
     /// Whether `piece` lies wholly in what was cut away at an edge, `setback` from where its insides meet. The kernel
@@ -650,7 +707,8 @@ impl Sheet<'_> {
         Ok(plates.into_iter().flatten().collect())
     }
 
-    /// Whether something on the `plate` of a wall reaches over or under an edge it was cut at.
+    /// Whether something on the `plate` of a wall reaches over or under an edge it was cut at. What lies further
+    /// away than the wall across is thick can be another part of the wall, as at an inward corner.
     fn reaches_edge(&self, wall: usize, plate: &Shape, setback: impl Fn(usize) -> f64) -> bool {
         let points = points_of(plate);
         self.walls.edges.iter().enumerate().any(|(at, edge)| {
@@ -658,12 +716,16 @@ impl Sheet<'_> {
                 return false;
             };
             let setback = setback(at);
+            let across = (self.walls.thickness + SPARE).mul_add(edge.tan, SAME);
+            // Past an inward corner the wall goes on beside another edge.
+            let corner = |end| Some(self.walls.next_inward(wall, at, end)?.1);
+            let from = corner(0).map_or(edge.span[0], |corner| corner.max(edge.span[0]));
+            let to = corner(1).map_or(edge.span[1], |corner| corner.min(edge.span[1]));
             points.iter().any(|point| {
                 let off = point - edge.inside;
                 let along = off.dot(&edge.axis);
-                off.dot(&edge.into[side]) < setback - SAME
-                    && along > edge.span[0] + SAME
-                    && along < edge.span[1] - SAME
+                let deep = off.dot(&edge.into[side]);
+                deep < setback - SAME && deep > -across && along > from + SAME && along < to - SAME
             })
         })
     }
@@ -802,7 +864,8 @@ impl Sheet<'_> {
             let setbacks = self.setback(at) + self.setback(*other);
             let turns = 1.0 + edge.tan + next.tan;
             let across = self.walls.thickness.mul_add(turns, setbacks);
-            let sin = away.dot(&next_into).abs();
+            // None is needed at an inward corner, where the wall is cut back along both edges.
+            let sin = away.dot(&next_into);
             let reach = 2.0 * across / sin;
             let is_met = *other != at
                 && sin > TURNED

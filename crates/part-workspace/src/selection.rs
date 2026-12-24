@@ -3246,7 +3246,7 @@ impl PartWorkspace {
         // Edges picked before any face are the ones to bend.
         let picked_first = held.is_none() && !convert.bends.is_empty();
         if held.map(|held| &held.name) != Some(&face.name) && !picked_first {
-            convert.bends = sheet.proposed();
+            convert.bends = sheet.proposed(convert);
             return;
         }
         let bends = if picked_first { [].as_slice() } else { bends };

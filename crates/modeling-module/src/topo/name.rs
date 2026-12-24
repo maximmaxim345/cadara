@@ -164,7 +164,8 @@ pub enum NameTag {
     FlangeBendFlank { side: CapSide },
     /// Wall of the relief at the start or end of a flange, or of the one at the corner it shares with the next flange.
     FlangeRelief { side: CapSide, wall: ReliefWall },
-    /// End of a wall at an edge a conversion to a sheet ripped or bent. Parents: that wall and the other one.
+    /// End of a wall at an edge a conversion to a sheet ripped or bent. Parents: that wall and the other one. At a blunt
+    /// inward corner also the end beside the corner, with the wall past the corner as a third parent.
     SheetRip,
 }
 

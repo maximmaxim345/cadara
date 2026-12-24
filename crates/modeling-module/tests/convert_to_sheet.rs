@@ -14,15 +14,16 @@ use modeling_module::snap::FaceNormal;
 use modeling_module::step_error::{BendRefusal, ConvertError, Length, PickedEdge, WalkError};
 use modeling_module::topo::name::{NameTag, TopoRef};
 use module::DataSection;
-use occara::shape::Shape;
-use std::f64::consts::{FRAC_PI_2, PI};
+use nalgebra::Vector3;
+use occara::shape::{Edge, Face, Shape};
+use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, PI};
 use uuid::Uuid;
 
 mod common;
 use common::hollow::{
-    add, assert_sound, boxed, converted, cut, edge_at, extrude, face_to, reference, shapes, sheet,
-    shell, solid, tub, with, BACK, CONVERT, DOWN, FRONT, GAP, RADIUS, RECT, RELIEF, RIGHT, SIZE, T,
-    UP,
+    add, assert_sound, boxed, converted, cut, dented, edge_at, extrude, face_to, inward, propose,
+    reference, shapes, sheet, shell, solid, tub, with, BACK, CONVERT, DOWN, FRONT, GAP, RADIUS,
+    RECT, REFLEX, RELIEF, RIGHT, SIZE, T, UP,
 };
 
 #[track_caller]
@@ -127,7 +128,10 @@ fn an_inner_face_stands_for_its_wall() {
     let pd = boxed(&[UP]);
     let built = pd.build();
     let floor = inner_floor(&built);
-    let bends = built.hollow_sheet(&floor).expect("it has walls").proposed();
+    let bends = built
+        .hollow_sheet(&floor)
+        .expect("it has walls")
+        .proposed(&ConvertToSheet::default());
     let inner = ConvertToSheet {
         face: Some(floor),
         bends,
@@ -630,7 +634,10 @@ fn what_stands_free_on_the_floor_stays_from_both_sides_of_it() {
         let built = pd.build();
         let floor = inner_floor(&built);
         let inside = ConvertToSheet {
-            bends: built.hollow_sheet(&floor).expect("it has walls").proposed(),
+            bends: built
+                .hollow_sheet(&floor)
+                .expect("it has walls")
+                .proposed(&ConvertToSheet::default()),
             face: Some(floor),
             ..converted(&pd, DOWN)
         };
@@ -642,23 +649,203 @@ fn what_stands_free_on_the_floor_stays_from_both_sides_of_it() {
     }
 }
 
-/// The outline of a floor with an inward corner.
-const REFLEX: [(f64, f64); 6] = [
-    (0.0, 0.0),
-    (100.0, 0.0),
-    (100.0, 30.0),
-    (50.0, 30.0),
-    (50.0, 80.0),
-    (0.0, 80.0),
-];
+#[test]
+fn an_inward_corner_of_the_floor_bends_from_every_wall() {
+    for out in [DOWN, FRONT, BACK, RIGHT] {
+        assert_sound(&sheet(tub(Plane::XY, &REFLEX, 40.0), out).build());
+    }
+}
 
 #[test]
-fn an_inward_corner_of_the_floor_is_refused_from_every_wall() {
-    for out in [DOWN, FRONT, BACK, RIGHT] {
-        let pd = tub(Plane::XY, &REFLEX, 40.0);
-        let convert = converted(&pd, out);
-        assert_eq!(refusal(pd, convert), ConvertError::InwardCorner);
+fn a_floor_ends_in_one_clean_corner_at_an_inward_corner() {
+    for (name, pd) in inward() {
+        let built = sheet(pd, DOWN).build();
+        assert_sound(&built);
+        let lengths = built.shape.edges().filter_map(|edge| edge.length());
+        let shortest = lengths.fold(f64::MAX, f64::min);
+        // Half the gap at a corner of 90 degrees is the shortest length the step makes. Under a wall that leans over the
+        // floor the cut along its other edge takes less than 0.1 mm off the end of the floor, within its thickness.
+        let least = if name == "notch leaning out" {
+            0.05
+        } else {
+            GAP / 2.0
+        };
+        assert!(shortest > least, "{name}: {shortest}");
     }
+    let built = sheet(tub(Plane::XY, &REFLEX, 40.0), DOWN).build();
+    // The floor under the walls at the inward corner is cut back along the one that bends and the one that is ripped.
+    let ripped = T + GAP * FRAC_1_SQRT_2;
+    let corners = [
+        (48.0 - RADIUS, 30.0 - ripped),
+        (50.0 - ripped, 28.0 - RADIUS),
+    ];
+    let is_corner = |(x, y): (f64, f64)| {
+        built
+            .shape
+            .edges()
+            .filter_map(|edge| edge.ends())
+            .any(|(from, to)| {
+                let is = |at: [f64; 3]| (at[0] - x).abs() < 1e-6 && (at[1] - y).abs() < 1e-6;
+                is(from) && is(to)
+            })
+    };
+    assert_eq!(corners.into_iter().filter(|at| is_corner(*at)).count(), 1);
+}
+
+#[test]
+fn a_bend_is_as_long_as_its_wall_up_to_a_blunt_inward_corner() {
+    // The outline turns by 28, 6 and 1 degrees. A cut that ended where it meets the one beside it would end up to 50
+    // times the radius before the corner, for the large radius beyond the other end of the edge.
+    for (deep, bend_radius) in [
+        (24.7, 2.0),
+        (24.7, 12.0),
+        (5.2, 2.0),
+        (5.2, 15.0),
+        (0.9, 5.0),
+    ] {
+        let pd = tub(Plane::XY, &dented(deep), 60.0);
+        let mut convert = ConvertToSheet {
+            bend_radius,
+            ..converted(&pd, DOWN)
+        };
+        propose(&pd.build(), &mut convert);
+        let built = with(pd, convert).build();
+        assert_sound(&built);
+        // The longer wall at the corner bends from the floor. It runs along `along` up to the corner of the insides.
+        let along = Vector3::new(110.0, -deep, 0.0).normalize();
+        let out = Vector3::new(deep, 110.0, 0.0).normalize();
+        let end = |faces: &dyn Fn(&Face) -> bool| {
+            let faces = built.shape.faces().filter(faces);
+            let ends = faces.flat_map(|face| {
+                face.edges()
+                    .filter_map(|edge| edge.ends())
+                    .collect::<Vec<_>>()
+            });
+            let ends = ends.flat_map(|(a, b)| [Vector3::from(a), Vector3::from(b)]);
+            let off = ends.map(|at| at - Vector3::new(110.0, 100.0 - deep, 0.0));
+            // Not the wall across the floor.
+            let own = off.filter(|off| off.dot(&out).abs() < 20.0);
+            own.map(|off| off.dot(&along)).fold(f64::MIN, f64::max)
+        };
+        // Up to the rim, unlike the end of the floor.
+        let is_high = |face: &Face| {
+            face.edges()
+                .filter_map(|edge| edge.ends())
+                .any(|(at, _)| at[2] > 50.0)
+        };
+        let wall = end(&|face| {
+            let normal = FaceNormal::Outward.of(face);
+            is_high(face) && normal.is_some_and(|normal| (normal - out).norm() < 1e-9)
+        });
+        let bend = end(&|face| {
+            face.cylinder_radius()
+                .is_some_and(|radius| (radius - bend_radius).abs() < 1e-9)
+                && face
+                    .edges()
+                    .filter(Edge::is_line)
+                    .filter_map(|edge| edge.ends())
+                    .all(|(a, b)| {
+                        (Vector3::from(b) - Vector3::from(a))
+                            .normalize()
+                            .cross(&along)
+                            .norm()
+                            < 1e-9
+                    })
+        });
+        assert!(
+            (wall - bend).abs() < 1e-6,
+            "{deep} {bend_radius}: {bend} of {wall}"
+        );
+        assert!(wall.abs() < T, "{deep} {bend_radius}: {wall}");
+    }
+}
+
+#[test]
+fn every_face_at_an_inward_corner_has_a_name_of_its_own() {
+    for (_, pd) in inward() {
+        let built = sheet(pd, DOWN).build();
+        for face in built.shape.faces() {
+            assert!(built.names.name_of(&Shape::from_face(&face)).is_some());
+        }
+        common::assert_numbered_apart(&built);
+    }
+}
+
+/// The two edges of the floor of [`REFLEX`] at its inward corner.
+fn at_the_corner(built: &BuiltModel) -> [TopoRef; 2] {
+    [[75.0, 30.0, 0.0], [50.0, 55.0, 0.0]].map(|at| edge_at(built, at))
+}
+
+#[test]
+fn both_walls_at_an_inward_corner_bend_from_the_floor_with_a_warning() {
+    let pd = tub(Plane::XY, &REFLEX, 40.0);
+    let built = pd.build();
+    let mut convert = converted(&pd, DOWN);
+    let sheet = built.hollow_sheet(convert.face.as_ref().expect("it has a face"));
+    let sheet = sheet.expect("it is hollow");
+    for edge in at_the_corner(&built) {
+        let mut picked = convert.bends.clone();
+        if !picked.contains(&edge) {
+            picked.push(edge);
+        }
+        convert.bends = sheet.settled(&convert.bends, &picked).0;
+    }
+    for (bend_radius, gap) in [(RADIUS, GAP), (6.0, 0.02), (0.1, 1.9)] {
+        let convert = ConvertToSheet {
+            bend_radius,
+            gap,
+            ..convert.clone()
+        };
+        let built = with(pd.clone(), convert).build();
+        assert!(built.errors.is_empty(), "{}", built.errors[0]);
+        assert!(built.shape.is_valid() && built.shape.solids().len() == 1);
+        let [warning] = built.warnings.as_slice() else {
+            panic!("{:?}", built.warnings);
+        };
+        let text = "would lie on another one. Click another of its edges to bend it there instead.";
+        assert!(warning
+            .message
+            .starts_with("Laid flat, the wall bent at Edge "));
+        assert!(warning.message.ends_with(text), "{}", warning.message);
+    }
+}
+
+#[test]
+fn a_large_radius_beside_a_small_gap_leaves_nothing_at_a_slanted_inward_corner() {
+    for corner in [(60.0, 45.0), (60.0, 25.0), (75.0, 20.0)] {
+        let floor = [(0.0, 0.0), (120.0, 0.0), (120.0, 90.0), corner, (0.0, 90.0)];
+        let pd = tub(Plane::XY, &floor, 60.0);
+        for (bend_radius, gap) in [(7.0, 0.02), (0.1, 1.9)] {
+            let mut convert = ConvertToSheet {
+                bend_radius,
+                gap,
+                ..converted(&pd, DOWN)
+            };
+            propose(&pd.build(), &mut convert);
+            assert_sound(&with(pd.clone(), convert).build());
+        }
+    }
+}
+
+#[test]
+fn the_walls_of_a_shaft_lie_on_each_other_and_warn() {
+    let mut pd = solid(Plane::XY, &RECT, 12.0);
+    let hole = [(30.0, 15.0), (70.0, 15.0), (70.0, 45.0), (30.0, 45.0)];
+    let through = ExtrudeMode::Subtract;
+    extrude(&mut pd, 20, (Plane::XY, &hole), 12.0, through);
+    shell(&mut pd, &[UP]);
+    let convert = converted(&pd, DOWN);
+    // No choice lies flat, so it is the plain one: each wall bends from the floor.
+    let floor = [(50.0, 0.0), (100.0, 30.0), (50.0, 60.0), (0.0, 30.0)];
+    let hole = [(50.0, 15.0), (70.0, 30.0), (50.0, 45.0), (30.0, 30.0)];
+    let built = pd.build();
+    for (x, y) in floor.into_iter().chain(hole) {
+        assert!(convert.bends.contains(&edge_at(&built, [x, y, 0.0])));
+    }
+    assert_eq!(convert.bends.len(), 8);
+    let built = with(pd, convert).build();
+    assert!(built.errors.is_empty(), "{}", built.errors[0]);
+    assert_eq!(built.warnings.len(), 1);
 }
 
 #[test]

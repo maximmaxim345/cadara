@@ -1,6 +1,7 @@
 //! The walls of a hollow body and the edges where they meet.
 
 use super::super::{kernel_point, point3};
+use super::layout::{Laid, Layout};
 use super::SAME;
 use crate::snap::FaceNormal;
 use crate::step_error::{ConvertError, Length};
@@ -72,6 +73,17 @@ pub struct Rim {
 }
 
 impl WallEdge {
+    /// How far from where the insides meet a bend with the inside radius `radius` starts.
+    pub fn bent_back(&self, radius: f64) -> f64 {
+        radius * self.tan
+    }
+
+    /// How far from there both walls end when it is ripped, with their insides `gap` apart.
+    pub fn ripped_back(&self, gap: f64) -> f64 {
+        // Half the gap over the cosine of half the angle.
+        gap / 2.0 * self.tan.mul_add(self.tan, 1.0).sqrt()
+    }
+
     fn along(&self, point: &Point3<f64>) -> f64 {
         (point - self.inside).dot(&self.axis)
     }
@@ -147,6 +159,18 @@ pub struct Walls {
     pub thickness: f64,
     pub all: Vec<Wall>,
     pub edges: Vec<WallEdge>,
+    inward: Vec<InwardCorner>,
+}
+
+/// A corner that reaches into a wall, where two others meet that both hang on it.
+struct InwardCorner {
+    wall: usize,
+    /// The edges to both other walls.
+    edges: [usize; 2],
+    /// Whether each of them starts or ends at the corner.
+    ends: [usize; 2],
+    /// Where along each of them the insides of all three walls meet.
+    along: [f64; 2],
 }
 
 /// The faces and edges of a body by number, with which of them meet.
@@ -677,10 +701,12 @@ impl Walls {
                     depth: *depth,
                 })
             });
+        let inward = inward_corners(&edges);
         let walls = Self {
             thickness,
             all: walls.collect(),
             edges,
+            inward,
         };
         if rounded {
             return Err(ConvertError::Rounded);
@@ -688,81 +714,100 @@ impl Walls {
         if walls.edges.is_empty() {
             return Err(ConvertError::OneWall);
         }
-        if walls.has_inward_corner() {
-            return Err(ConvertError::InwardCorner);
-        }
         Ok(walls)
-    }
-
-    /// Whether some wall has an inward corner between two others that meet there, which would unfold onto
-    /// each other.
-    fn has_inward_corner(&self) -> bool {
-        self.edges.iter().any(|corner| {
-            (0..self.all.len()).any(|wall| {
-                let to = |other: usize| {
-                    let mut edges = self.edges.iter();
-                    edges.find(|edge| edge.walls == [wall, other] || edge.walls == [other, wall])
-                };
-                let (Some(a), Some(b)) = (to(corner.walls[0]), to(corner.walls[1])) else {
-                    return false;
-                };
-                let ends = a.span.map(|at| a.inside + a.axis * at);
-                let off = ends.map(|end| (end - corner.inside).cross(&corner.axis).norm());
-                let away = if off[0] < off[1] { a.axis } else { -a.axis };
-                let side = usize::from(b.walls[1] == wall);
-                away.dot(&b.into[side]) < -ALONG
-            })
-        })
     }
 
     /// The bends that hold all walls together with the picked one staying: outwards from it, the edges of the
     /// nearest walls first, then the longest, and those of one length by their names in `names` and their place.
-    pub fn proposed(&self, names: &NameRegistry) -> Vec<usize> {
-        let mut reached = vec![false; self.all.len()];
-        reached[0] = true;
-        let mut bends = Vec::new();
-        loop {
-            let next: Vec<usize> = (0..self.edges.len())
-                .filter(|edge| {
-                    let [a, b] = self.edges[*edge].walls;
-                    reached[a] != reached[b]
-                })
-                .collect();
-            let depth = |edge: &usize| {
-                let [a, b] = self.edges[*edge].walls;
-                self.all[a].depth.min(self.all[b].depth)
-            };
-            let Some(nearest) = next.iter().map(depth).min() else {
-                return bends;
-            };
-            let next = next.into_iter().filter(|edge| depth(edge) == nearest);
-            let next: Vec<usize> = next.collect();
-            let longest = next.iter().map(|edge| self.edges[*edge].length);
-            let longest = longest.fold(0.0, f64::max);
-            let name = |edge: &usize| -> Option<&TopoName> {
-                names.name_of(&Shape::from_edge(self.edges[*edge].sharp.first()?))
-            };
-            let next = next
-                .into_iter()
-                .filter(|edge| self.edges[*edge].length > longest - TIE)
-                .min_by(|a, b| {
-                    let start = |edge: &usize| {
-                        let edge = &self.edges[*edge];
-                        (edge.inside + edge.axis * edge.span[0])
-                            .coords
-                            .dot(&edge.axis)
-                    };
-                    let place = || start(a).total_cmp(&start(b));
-                    name(a).cmp(&name(b)).then_with(place)
-                });
-            let Some(edge) = next else {
-                return bends;
-            };
-            for wall in self.edges[edge].walls {
-                reached[wall] = true;
+    /// Where one lays a wall over another in `layout`, as at an inward corner, the next best is taken.
+    pub fn proposed(&self, names: &NameRegistry, layout: &Layout<'_>) -> Vec<usize> {
+        let order = self.order(names);
+        let everything = vec![true; self.all.len()];
+        // Walls that hang together over the picked one alone are tried by themselves first, as those of a hole that
+        // never lie free would only be found out after every choice for the others.
+        let groups = self.groups();
+        let is_free = groups.len() < 2
+            || groups
+                .iter()
+                .all(|group| Hung::new(self, Some(layout), &order, group).finish());
+        if is_free {
+            let mut hung = Hung::new(self, Some(layout), &order, &everything);
+            if hung.finish() {
+                return hung.bends;
             }
-            bends.push(edge);
         }
+        // Nothing found lies free, and the step says so.
+        let mut hung = Hung::new(self, None, &order, &everything);
+        hung.finish();
+        hung.bends
+    }
+
+    /// The walls that hang together without the picked one, each group by which walls are in it.
+    fn groups(&self) -> Vec<Vec<bool>> {
+        let mut groups: Vec<Vec<bool>> = Vec::new();
+        for wall in 1..self.all.len() {
+            if groups.iter().any(|group| group[wall]) {
+                continue;
+            }
+            let mut group = vec![false; self.all.len()];
+            let mut left = vec![wall];
+            while let Some(at) = left.pop() {
+                if !std::mem::replace(&mut group[at], true) {
+                    let own = self.edges.iter().filter(|edge| edge.walls.contains(&at));
+                    left.extend(own.flat_map(|edge| edge.walls).filter(|wall| *wall != 0));
+                }
+            }
+            groups.push(group);
+        }
+        groups
+    }
+
+    /// All edges, the best to hang a wall on first.
+    fn order(&self, names: &NameRegistry) -> Vec<usize> {
+        let mut left: Vec<usize> = (0..self.edges.len()).collect();
+        let mut order = Vec::with_capacity(left.len());
+        while let Some(edge) = self.best(left.clone(), names) {
+            left.retain(|other| *other != edge);
+            order.push(edge);
+        }
+        order
+    }
+
+    /// The one of `edges` nearest to the picked wall, then the longest, then by its name and place.
+    fn best(&self, edges: Vec<usize>, names: &NameRegistry) -> Option<usize> {
+        let depth = |edge: &usize| {
+            let [a, b] = self.edges[*edge].walls;
+            self.all[a].depth.min(self.all[b].depth)
+        };
+        let nearest = edges.iter().map(depth).min()?;
+        let next = edges.into_iter().filter(|edge| depth(edge) == nearest);
+        let next: Vec<usize> = next.collect();
+        let longest = next.iter().map(|edge| self.edges[*edge].length);
+        let longest = longest.fold(0.0, f64::max);
+        let name = |edge: &usize| -> Option<&TopoName> {
+            names.name_of(&Shape::from_edge(self.edges[*edge].sharp.first()?))
+        };
+        let start = |edge: &usize| {
+            let edge = &self.edges[*edge];
+            let from = edge.inside + edge.axis * edge.span[0];
+            from.coords.dot(&edge.axis)
+        };
+        next.into_iter()
+            .filter(|edge| self.edges[*edge].length > longest - TIE)
+            .min_by(|a, b| {
+                let place = || start(a).total_cmp(&start(b));
+                name(a).cmp(&name(b)).then_with(place)
+            })
+    }
+
+    /// The edge that the wall `wall` goes on along at an inward corner where `edge` starts or ends, as `end` tells, and
+    /// where along `edge` that corner lies.
+    pub fn next_inward(&self, wall: usize, edge: usize, end: usize) -> Option<(usize, f64)> {
+        self.inward.iter().find_map(|corner| {
+            let is_own = |own: &usize| (corner.edges[*own], corner.ends[*own]) == (edge, end);
+            let own = (0..2).find(is_own)?;
+            (corner.wall == wall).then(|| (corner.edges[1 - own], corner.along[own]))
+        })
     }
 
     /// The place of the edge that `sharp` of the body runs along.
@@ -799,6 +844,139 @@ impl Walls {
     }
 }
 
+/// Walls hung one on another, outwards from the picked one.
+struct Hung<'a> {
+    walls: &'a Walls,
+    layout: Option<&'a Layout<'a>>,
+    order: &'a [usize],
+    /// The walls to hang.
+    wanted: &'a [bool],
+    bends: Vec<usize>,
+    /// The place of each wall reached in the order they were.
+    place: Vec<Option<usize>>,
+    laid: Vec<Laid>,
+    /// The edges that can't be bent beside the others.
+    barred: Vec<bool>,
+    /// How many more edges are tried before giving up.
+    tries: usize,
+}
+
+impl<'a> Hung<'a> {
+    fn new(
+        walls: &'a Walls,
+        layout: Option<&'a Layout<'a>>,
+        order: &'a [usize],
+        wanted: &'a [bool],
+    ) -> Self {
+        const TRIES: usize = 10_000;
+        let mut place = vec![None; walls.all.len()];
+        place[0] = Some(0);
+        Self {
+            walls,
+            layout,
+            order,
+            wanted,
+            bends: Vec::new(),
+            place,
+            laid: layout.iter().map(|layout| layout.first()).collect(),
+            barred: vec![false; walls.edges.len()],
+            tries: TRIES,
+        }
+    }
+
+    /// Hangs the walls left on the best edges that lay each of them free, going back on the last ones where none
+    /// does. Whether it found some for all.
+    fn finish(&mut self) -> bool {
+        let mut barred = Vec::new();
+        while !self.is_whole() {
+            let mut next = self.order.iter().copied().filter(|edge| {
+                let [a, b] = self.walls.edges[*edge].walls;
+                self.place[a].is_some() != self.place[b].is_some()
+                    && !self.barred[*edge]
+                    && [a, b].iter().all(|wall| *wall == 0 || self.wanted[*wall])
+            });
+            let edge = next.next().filter(|_| self.tries > 0);
+            let Some(edge) = edge.filter(|_| self.holds_together()) else {
+                break;
+            };
+            self.tries -= 1;
+            if self.hang(edge) {
+                if self.finish() {
+                    return true;
+                }
+                self.unhang(edge);
+            }
+            self.barred[edge] = true;
+            barred.push(edge);
+        }
+        let is_whole = self.is_whole();
+        if !is_whole {
+            for edge in barred {
+                self.barred[edge] = false;
+            }
+        }
+        is_whole
+    }
+
+    fn is_whole(&self) -> bool {
+        let mut walls = self.wanted.iter().zip(&self.place).skip(1);
+        walls.all(|(wanted, place)| !wanted || place.is_some())
+    }
+
+    /// Hangs the next wall on `edge`, unless it would lie on another one.
+    fn hang(&mut self, edge: usize) -> bool {
+        let [a, b] = self.walls.edges[edge].walls;
+        let (from, to) = if self.place[a].is_some() {
+            (a, b)
+        } else {
+            (b, a)
+        };
+        if let (Some(layout), Some(at)) = (self.layout, self.place[from]) {
+            let next = layout.next(&self.laid[at], edge);
+            if layout.is_taken(&self.laid, &next) {
+                return false;
+            }
+            self.laid.push(next);
+        }
+        self.bends.push(edge);
+        self.place[to] = Some(self.bends.len());
+        true
+    }
+
+    /// Takes off the wall that was hung last, on `edge`.
+    fn unhang(&mut self, edge: usize) {
+        let last = Some(self.bends.len());
+        self.bends.pop();
+        self.laid.pop();
+        for wall in self.walls.edges[edge].walls {
+            if self.place[wall] == last {
+                self.place[wall] = None;
+            }
+        }
+    }
+
+    /// Whether the edges that aren't barred still lead to every wall to hang.
+    fn holds_together(&self) -> bool {
+        let mut reached = vec![false; self.place.len()];
+        reached[0] = true;
+        let mut left = vec![0];
+        while let Some(at) = left.pop() {
+            for (edge, barred) in self.walls.edges.iter().zip(&self.barred) {
+                if *barred || !edge.walls.contains(&at) {
+                    continue;
+                }
+                for wall in edge.walls {
+                    if !std::mem::replace(&mut reached[wall], true) {
+                        left.push(wall);
+                    }
+                }
+            }
+        }
+        let mut walls = reached.iter().zip(self.wanted);
+        walls.all(|(reached, wanted)| *reached || !wanted)
+    }
+}
+
 impl Body {
     /// The face behind the flat face `other` when both make a wall of `thickness` that meets the wall `[front,
     /// back]`, with the joints of their fronts and their backs.
@@ -816,7 +994,9 @@ impl Body {
             let far = self.joint(back, behind)?;
             // Rounded on both sides it is a bend already.
             let is_sharp = far.rounds.is_empty() || near.rounds.is_empty();
-            (is_sharp && (deep - thickness).abs() < SAME).then_some((behind, far))
+            // One further along can lie as deep, as at both arms of a T.
+            (is_sharp && (deep - thickness).abs() < SAME && self.over(other, behind))
+                .then_some((behind, far))
         });
         if let Some((behind, far)) = far {
             return Ok(Some((behind, [near, far])));
@@ -852,4 +1032,43 @@ impl Body {
                     && (0..self.faces.len()).any(is_wall)
             })
     }
+}
+
+fn inward_corners(edges: &[WallEdge]) -> Vec<InwardCorner> {
+    let mut found = Vec::new();
+    for (at, a) in edges.iter().enumerate() {
+        for (other, b) in edges.iter().enumerate().skip(at + 1) {
+            let Some(side) = (0..2).find(|side| b.walls.contains(&a.walls[*side])) else {
+                continue;
+            };
+            let wall = a.walls[side];
+            let far = usize::from(b.walls[0] == wall);
+            let meet = |edge: &&WallEdge| {
+                edge.walls.contains(&a.walls[1 - side]) && edge.walls.contains(&b.walls[far])
+            };
+            for corner in edges.iter().filter(meet) {
+                let end = |edge: &WallEdge| {
+                    let off = edge.span.map(|at| {
+                        let end = edge.inside + edge.axis * at;
+                        (end - corner.inside).cross(&corner.axis).norm()
+                    });
+                    usize::from(off[1] < off[0])
+                };
+                let ends = [end(a), end(b)];
+                let away = if ends[0] == 0 { a.axis } else { -a.axis };
+                if away.dot(&b.into[1 - far]) < -ALONG {
+                    let along = |edge: &WallEdge, next: &WallEdge, into: &Vector3<f64>| {
+                        (next.inside - edge.inside).dot(into) / edge.axis.dot(into)
+                    };
+                    found.push(InwardCorner {
+                        wall,
+                        edges: [at, other],
+                        ends,
+                        along: [along(a, b, &b.into[1 - far]), along(b, a, &a.into[side])],
+                    });
+                }
+            }
+        }
+    }
+    found
 }
