@@ -19,6 +19,7 @@ fn placed(id: u128, source: &Arc<BuiltModel>, [x, y, z]: [f64; 3]) -> Occurrence
         grounded: false,
         shown: true,
         file_color: None,
+        copy: None,
     }
 }
 

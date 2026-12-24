@@ -330,6 +330,7 @@ nothing is selected, once the part has a body.
      differ, and the part's own document shows the part's own color. A
      placement colors the bodies from its file, their pieces and copies. A
      body modeled in the part keeps no color, as in the part's own document.
+     A copy a Pattern of placed parts makes has the color of its placement.
   2. The color of the solid.
   3. The color of its part.
   4. The color most of its surface has, when only faces have one. Faces

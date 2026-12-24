@@ -50,6 +50,8 @@ fn extrude(sketch: u128, mode: ExtrudeMode) -> ModelingOperation {
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        owns_faces: false,
+        taper: 0.0,
     })
 }
 

@@ -26,6 +26,7 @@ fn add(pd: &mut PersistentData, id: Uuid, operation: ModelingOperation) {
         name: String::new(),
         operation,
         part_number: None,
+        folder: None,
     }));
 }
 
@@ -68,10 +69,12 @@ fn extrude(sketch_id: Uuid, extent: ExtrudeExtent, mode: ExtrudeMode) -> Modelin
         sketch_id,
         extent,
         picked_mode: Some(mode),
+        owns_faces: false,
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     })
 }
 
@@ -510,6 +513,7 @@ fn add_box(pd: &mut PersistentData, x: f64, part_number: u32) -> Uuid {
             ExtrudeMode::NewBody,
         ),
         part_number: Some(part_number),
+        folder: None,
     }));
     boss
 }

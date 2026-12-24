@@ -145,7 +145,7 @@ fn assign(part: &mut WorkspaceHarness, picked: &[usize], name: &str) {
 fn measured(part: &WorkspaceHarness) -> String {
     for _ in 0..500 {
         let measured = line(part, "debug dump measure:");
-        if measured.ends_with("computing=false") {
+        if measured.contains("computing=false") {
             return measured;
         }
         std::thread::sleep(std::time::Duration::from_millis(10));

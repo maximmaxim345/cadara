@@ -57,7 +57,7 @@ impl FieldWrites for MaterialsModule {
         }
     }
 
-    fn write_field(target: &Value, value: &Value) -> Option<LibraryChange> {
+    fn write_field(_: &Library, target: &Value, value: &Value) -> Option<LibraryChange> {
         let (id, field) = parse_target(target)?;
         Some(LibraryChange::Edit {
             id,
@@ -65,7 +65,7 @@ impl FieldWrites for MaterialsModule {
         })
     }
 
-    fn field_value(data: &Library, target: &Value) -> Option<Value> {
+    fn field_value(data: &Library, target: &Value, _: &Value) -> Option<Value> {
         let (id, field) = parse_target(target)?;
         let material = data.get(id)?;
         let look = &material.look;

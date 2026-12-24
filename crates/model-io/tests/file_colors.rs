@@ -3,6 +3,7 @@
 
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceTarget};
 use assembly_module::number::Expressions;
+use assembly_module::pattern::{InstancePattern, InstancePatternKind, PatternAxis};
 use assembly_module::AssemblyModule;
 use materials::{of_bodies, of_occurrence, of_solids, Material, Resolved};
 use model_cache::{ModelCache, PartStep, Remote};
@@ -123,6 +124,7 @@ fn add(project: &mut Project, part: DataId, id: u128, operation: ModelingOperati
         let step = Create {
             id: Uuid::from_u128(id),
             before: None,
+            folder: None,
             name: format!("Step {id}"),
             operation,
             part_number: None,
@@ -217,6 +219,31 @@ fn an_assembly_shows_the_same_colors_as_a_part_of_the_file() {
         data.apply_persistent(AssemblyTransaction::AddInstance(instance), cb);
     });
     assert_eq!(shown(&project, outer), colors, "also placed in another");
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_copy_a_pattern_of_placed_parts_makes_has_the_color_of_its_placement() {
+    wasm_libc::init();
+    let mut project = Project::new();
+    let assembly = import_assembly(&mut project);
+    change(&mut project, |view, cb| {
+        let data = view.open_data_by_id::<AssemblyModule>(assembly).unwrap();
+        let pattern = InstancePattern {
+            id: Uuid::from_u128(1),
+            name: "Pattern 1".into(),
+            parts: vec![data.persistent.instances()[2].id],
+            kind: InstancePatternKind::Linear {
+                direction: PatternAxis::world(WorldAxis::X),
+                count: 2,
+                spacing: 200.0,
+            },
+            skipped: Vec::new(),
+            expressions: Expressions::default(),
+        };
+        data.apply_persistent(AssemblyTransaction::AddPattern(pattern), cb);
+    });
+    let pins = [Some(SECOND_PIN); 2];
+    assert_eq!(shown(&project, assembly)[2..], pins);
 }
 
 #[wasm_bindgen_test(unsupported = test)]

@@ -25,6 +25,7 @@ module.workspace = true
 modeling-workspace.workspace = true
 modeling-module.workspace = true
 assembly-module.workspace = true
+render-setup.workspace = true
 model-cache.workspace = true
 materials.workspace = true
 model-io.workspace = true
@@ -32,6 +33,7 @@ model-mesh.workspace = true
 scene.workspace = true
 occara.workspace = true
 project.workspace = true
+project-info.workspace = true
 storage.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -43,6 +45,9 @@ nalgebra.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rfd.workspace = true

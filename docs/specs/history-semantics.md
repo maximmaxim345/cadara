@@ -25,9 +25,9 @@ and Redo inside all of this, user state, data with a fixed id created on
 first use, the branch list, and what a peer can do between two packets of
 a delivery. What the user sees of it (the history
 timeline, the branch list, the merge review) is in the specs of steps
-17, 24 and 25. Repairs of the cases that end differently by key order
-today (a constraint on a deleted point, two documents with one path, a
-document in a deleted folder) belong to step 22.
+17, 24 and 25. Repairs of the cases that would end differently by key
+order (a constraint on a deleted point, two documents with one path, a
+document in a deleted folder) are in section 16.
 
 Builds on: the project log and its compatibility promise
 (`saved-format.md` sections 2, 3, 6 and 11), branches as they exist
@@ -125,7 +125,8 @@ Read at ff8cdea23.
 - Route: one way a session reaches a branch, either directly (the session
   is on the branch) or through an import, possibly nested.
 - Project wide data: data of a module that declares it project wide, such
-  as the branch list. Every branch shows it the same (section 14).
+  as the branch list and the project info. Every branch shows it the same
+  (section 14).
 - Root: the project id fixed ids are derived from (section 14).
 
 ## 2. What an entry records
@@ -413,11 +414,19 @@ So:
   choice is still a write of its value on the branch, and the value the
   import replaced does not come back.
 
+A switch of the type of a pattern of placed parts (`SetKind`,
+`saved-format.md` section 11) is one write of its type and of the number of
+the new type, not of its count and axis. So one user's `Circular` and
+another's `Count` or `Axis` both stand in either order, unless the dialog
+wrote its own `SetCount` or `SetAxis` after the switch, which competes like
+any write. A `Spacing` typed apart from a switch to `Circular` leaves
+nothing behind in either order.
+
 The plan's exceptions to field writes (a deleted step wins over an edit
 to it, constraints and joints whose target is gone, a sketch solved
 again after unseen edits, two documents with one path, renames of one
-parameter) are repairs of step 22 and step 27 and are not part of these
-items.
+parameter) are repairs (section 16, and step 27 for a sketch solved
+again) and are not part of these items.
 
 ## 7. Undo and Redo
 
@@ -440,8 +449,8 @@ items.
 
 ## 8. User state
 
-User state (the camera, sections, shown and hidden steps and parts, the
-open branch) is
+User state (the camera, sections, shown and hidden steps and parts,
+collapsed folders, the open branch) is
 per user and outside every undo history, as today
 (`saved-format.md` section 6).
 
@@ -502,7 +511,7 @@ document, path, data }`, written in the project scope of the session
   built from a partial source.
 - Undo removes the copy, Redo brings it back under the same ids. A copy
   received twice is one copy. Two peers duplicating one source make two
-  copies even under one path, which step 22 repairs.
+  copies even under one path, the later numbered (section 16).
 - A copy of a copy reads the first copy at its own `taken`, which reaches
   strictly earlier histories.
 
@@ -962,7 +971,8 @@ settle these, beyond the owner's decisions:
 ## 14. Data created on first use and the branch list
 
 Data that belongs to a purpose and not to an edit (the material library,
-the branch list, a document's render setup) has a fixed id.
+the branch list, the project info, a document's render setup) has a fixed
+id.
 
 - The fixed id is derived from the root of the project, the owner and
   the purpose, so all writers derive the same id without looking in a
@@ -1090,8 +1100,8 @@ left.
    ones (example 26). Left: an old write competes with a new write whose
    history does not hold it.
 9. Competing writes to deleted data: no item until the deletion is
-   undone, step 22 reports the lost edits. Left: an item with no current
-   value.
+   undone, and the edits are lost edits (section 16). Left: an item with
+   no current value.
 10. Redo of an import after a refresh: the furthest position decides, so
     the Redo brings back only what the refresh left (example 14). Left: a
     redone import brings back exactly what it took until the next
@@ -1113,18 +1123,312 @@ left.
     Left: a payload of its own for creating a branch and the open branch
     in the file body.
 
+## 16. Repairs
+
+Where two writers who had not seen each other's entries would leave a result
+that depends on which key is higher, a repair makes it the same in both key
+orders where it can and says what it changed (plan step 22, the merge table
+of the plan). Repairs act only on entries that record `seen`, so a log
+written before them replays as it did (decision 17), and the baselines,
+the replay check and `every_change` stay as they were. A rule acts at
+build time where it can: the replay keeps every edit and the build skips
+what no longer has a target.
+
+What the keys may still decide is listed at the end of this section.
+Everything else ends the same whoever holds the higher key.
+
+An entry names what it edits as its writer knew it. "Apart" below means
+that the writer of an entry had not used the other one (section 6,
+Input).
+
+What is gone wins over an edit of it:
+
+- An edit of a step, a sketch point, curve or constraint has no effect once
+  what it edits is gone, in both key orders. With the edit lower, it applies
+  and the deletion removes it. With the edit higher, it finds nothing and
+  changes nothing.
+- Some transactions add what they set when it is missing: a sketch
+  pattern, a polygon, a sketch fillet. One written apart from an entry that
+  removed its object applies as written, and once its whole entry applied
+  the object is removed again as its deletion would do it, with the points
+  and constraints it came with. The other changes of the entry stay. So a
+  sketch session that changed a fillet the other side deleted keeps its
+  curves and loses the fillet, in both key orders. The removal can be a
+  deletion of the object, or of something it is made of, as a pattern goes
+  with its last source. One made again since under the same id is another
+  object, which such an entry leaves as it is.
+- Take control on one side keeps the curves and constraints it left, whoever
+  has the higher key. An edit of the polygon or fillet written apart applies
+  before it: a polygon given 8 sides apart ends as 8 plain sides held by the
+  constraints Take control added, a fillet given another radius as a plain
+  arc of that radius. What the writer of Take control did since stays so in
+  both key orders: points they moved or fixed stay where they put them,
+  circles keep the radius they set, and curves, constraints, fillets and
+  patterns they added or deleted stay so. A point counts as moved from
+  1e-12 mm on, below which a solve writes no move. An edit that can't apply
+  any more has no effect.
+- A fillet also goes, and leaves its arc as a plain curve, once a curve it
+  trims is deleted. An edit of the fillet written apart is a lost edit then.
+  The arc still takes a radius it sets, and the arc and its other constraints
+  stay. A deletion of the fillet written apart takes the arc and the
+  constraints the fillet made, in both key orders, as somebody asked for them
+  to go and nobody to keep them. It does the same when the other side took
+  control of the fillet and deleted its arc: the corner is sharp again.
+- A deletion wins over Take control in both key orders: the polygon or fillet
+  goes with its curves, and what was set on it before Take control in the
+  same history is lost with it.
+- Undo of what made an object wins over edits of others built on it, until
+  Redo brings it back: a value set on a parameter whose creation is undone
+  adds no parameter, a count set on such a pattern adds no pattern.
+- A curve or constraint added on or moved to a point or curve that went
+  apart (also a projected point, which goes with its projection) goes too,
+  once its whole entry applied, as the deletion takes what is on it. The
+  other changes of the entry stay. This holds for whatever is missing in the
+  sketch once an entry written apart removed something from it, or set a
+  pattern, polygon or fillet, which can remove what it had made. What was
+  missing for the writer too, with nothing of that apart, stays as written.
+- Undo of a step another writer edited or built on: the edits have no
+  effect until Redo brings the step back, and steps added on it stay
+  and fail to build as a step with a missing input does.
+
+Names of parameters:
+
+- A parameter is told by the entry that made it, not by its name. An entry
+  that sets, renames or deletes a name, or types it in an expression, means
+  the parameters its writer knew by that name, which follows from the entries
+  they had alone.
+- So an entry written apart from a rename reaches the parameter under its new
+  name: a value it sets, a delete and every use in an expression it types.
+  With a deletion that put a value where the parameter was used, an
+  expression typed apart gets that value too.
+  A sketch dimension typed so takes the value, and its sketch stays where the
+  deletion settled it (`saved-format.md` section 13).
+- A deletion that put no value there, which the app writes for a parameter
+  that does not evaluate, leaves the name in the uses its writer had seen.
+  They mean the next parameter of that name. In a use typed apart from the
+  deletion, or of a parameter whose creation is undone, the name gets a `?`
+  behind it (`w?`). It fails to evaluate and means no parameter, also none
+  added later. The field says "The parameter w is gone. Type a value or
+  another parameter." The other names in the text go on following renames and
+  deletions.
+- A value or name given to a parameter that is gone has no effect. So has a
+  rename or a deletion of a name no parameter had for its writer.
+- A value set under a name its writer knew no parameter by makes a new one,
+  also under a name they freed by a rename or a delete. Edits written apart
+  that name the old one still mean the old one.
+- A name belongs to one parameter at a time, the first in key order to get
+  it. A rename has an effect only while the parameter has the name its
+  writer knew and no other one has the new name.
+- Two renames of one parameter written apart: the lower key renames it, the
+  other has no effect. What a writer then does under the name their rename
+  did not get goes to the parameter they renamed. Two equal renames lose
+  nothing.
+- After an Undo of a rename, what others did under the new name goes to the
+  parameter under its old name.
+
+Parameters added apart under one name:
+
+- They are one parameter while all of them have that name. The table has it
+  once, with the value of the highest key, and different values open an item.
+- A rename or a deletion reaches only those its writer had seen. The others
+  stay under the name, with their own values and their own uses, in both key
+  orders. Alex adds `gap` = 10 and deletes it, Robin adds `gap` = 5 apart and
+  types it as a depth: `gap` = 5 stays and the depth is 5. Had Alex renamed
+  it to `g`, both would stay, `g` with Alex's uses and `gap` with Robin's. A
+  deletion whose writer had seen both takes both.
+- A writer who had seen both means both, under whatever names they have by
+  then: a value they set goes to both and a deletion takes both.
+- An expression they type means the one whose value they saw, which is the one
+  set last in what they had. When that one is renamed, the text follows it.
+  When it is deleted, the text gets what the deletion left, so the part keeps
+  its shape. It never goes over to the other one. Alex adds `gap` = 10, Robin
+  adds `gap` = 5 apart, and Carl, who has both and sees 5, types `gap` as a
+  depth. Robin renames theirs to `r` apart: the depth is `r` and 5. When the
+  value they saw had gone to both, the text keeps the name while one of the
+  two has it, else it means the one added later that is still there.
+
+A new parameter whose name another one has by then:
+
+- It gets the next free name, with a `NameNumbered` report. Everything its
+  writer did with it, before and after, goes to it under that name, also the
+  uses in expressions. Robin adds `width` = 7 and types it as a depth, apart
+  from Alex who renamed `h` to `width`: Robin's is `width_2`, and the depth is
+  `width_2` and 7. This is no lost edit.
+- A name is followed by `_2`. One that ends in `_` and a number counts on
+  from it: `width_2` gives `width_3`. Only a number from 0 up to the largest
+  of 64 bits, written without leading zeros, counts: `d_007` gives `d_007_2`.
+  The result is always a name an expression reads: it has a `_`, which no
+  unit has, and expressions have no functions.
+- A name is taken when a parameter of the part has it once every effective
+  entry with a lower key applied. The first one in the count that is not
+  taken is the next free one. A name that is only typed in an expression is
+  not taken. How or when entries arrived has no part in it.
+- So a number another writer took by then is skipped. Who adds `width_2`
+  apart with a higher key, while Robin's got that name, gets `width_3`.
+- Two parameters added apart under one name that both need a number are one
+  parameter under one number.
+- A writer who had seen `width_2` and sets, renames, deletes or types it means
+  that parameter, as with any other name.
+- The number is no edit of its own. After an Undo of what took `width`,
+  Robin's parameter has the name `width`, as Robin gave it, with the values,
+  uses and deletions others wrote under `width_2`. A name others gave it since
+  stays. Redo gives it `width_2` again.
+- After an Undo and a Redo of the add it has the same number on every peer.
+  Who adds `width_2` in between gets the next one.
+
+Places in the tree:
+
+- A step inserted or moved before a step that was deleted or moved apart goes
+  where that step was, before the one that followed it. A step moved there
+  that already followed it stays, or goes back there when it was moved since.
+- Once a writer moved a step themselves, its place is where they put it, also
+  when the step was deleted apart.
+- Steps that go to one such place stand there in key order, and a step put
+  before the one that followed it, by its name, stands after them.
+- When the step it goes before is missing since its creation was undone, it
+  goes to the end.
+
+Lost edits. Every edit that has no effect by these rules is a lost edit
+(`Project::lost_edits`): the branch, the data, the entry, what it edits as the
+module names it (`{"step": id}`, `{"step": id, "sketch": id}`,
+`{"parameter": name}`, `{"before": id}` for the step it goes before, or the
+data itself), and the entry that removed it, or none when it was missing as
+the edit applied. They are sorted by entry, data and object.
+
+- A deletion whose writer had seen the edit removes it without a lost edit,
+  also when somebody else removed the same thing apart.
+- An Undo of what the edit was made on lists it only when somebody else
+  undid it. Undone in the edit's own session, or by the same user after
+  seeing the edit, it was taken back and is not listed. So one writer alone
+  has no lost edits.
+- An edit whose own entry also removes what it edits is not listed. A curve
+  that goes with a point the same writer deletes later, a fillet that goes
+  with a curve it trims, or a constraint that goes with its fillet, is not told
+  apart from one the other side took, so an edit of it can be listed.
+- An edit that follows a rename or a place is not lost. A rename without
+  effect is, under the name its writer typed.
+- An edit written apart from Take control is not lost, since it applies before
+  it. One of a fillet that went with a curve it trims is.
+- A module names what its transactions edit, set, add, remove and release,
+  tells what they do to a name, finds the next name and follows a rename with
+  `EditsObjects`. The merge
+  review of step 26 shows them.
+
+Places of documents and folders:
+
+- An entry names a path as its writer knew it. A folder moved or renamed
+  apart takes along what the entry creates, copies, moves, renames or deletes
+  inside it.
+- Two documents given one path apart, by a create, a rename, a move, a
+  Duplicate or a move of a folder around them, both stay: the later one in
+  key order gets a number after its name as a copy does (`/Plate (2)`), with a
+  `NameTaken` report. A name that ends in a number counts on from it, up to
+  the largest of 64 bits, after which it gets a number of its own. A move of
+  a folder settles the documents it moves in the order of their ids. Two
+  folders given one path become one.
+- A document without a name, which only a broken peer writes, is named
+  `Untitled`. Receiving refuses its entry (`saved-format.md` 14.11).
+- A document created or moved into a folder the other side deleted, also
+  inside a folder that moved there, shows in the folder that held the deleted
+  one for the writer of the deletion, with a `FolderDeleted` report, and the
+  folder does not come back. In the other key order, the deletion moves the
+  documents still in it to the same place, with the same report. A folder made
+  in or at such a folder, or moved there, is gone, with a `FolderGone` report
+  in both key orders.
+- A folder deleted and renamed apart is gone under both names, with a
+  `FolderGone` report for the rename. A rename that comes after the deletion
+  moves nothing, also when a new folder has the old name by then.
+- Once a writer moved or deleted a folder that an entry apart had moved, its
+  old path means a new folder in what they do next.
+- Where a folder deleted apart had become one with another folder, what the
+  deletion's writer had seen in that other folder stays there, and so does
+  what others put there by following an entry this writer had.
+- A folder the other side deleted and made again counts as deleted for a
+  writer who had seen neither: a document they put there goes to the parent.
+  Only a writer who had seen the deletion means a new folder.
+- Two folders moved apart into each other: the lower key moves, the other
+  move has no effect, with a `FolderIntoItself` report.
+
+No rule of this section concerns an entry whose writer had every entry the
+replay read before it, so such an entry extends the last view. Every other
+one replays the branch from the newest snapshot below it, and so does one
+that places a document or a folder. What a peer shows then never depends on
+the order entries arrived in.
+
+What the keys still decide:
+
+- Which of two values set apart in one field shows until someone chooses
+  (section 6), which of two names one object, one parameter or one folder
+  gets (a folder takes the higher key's), and which of two places or folders
+  one step or document gets.
+- Which of two parameters keeps a name both were given and which gets the
+  number, and which of two documents does.
+- Which of two values stands where a parameter was used that both sides
+  deleted, each with another value: the lower key's.
+- The order of steps put at one place in the tree, and of parameters in the
+  table.
+- Which of two folders moved apart into each other moves.
+- The order in which a sketch lists what both writers added to it.
+- Whether a curve drawn on a corner of a polygon stays when the other side
+  deleted the polygon. With the lower key it keeps the corner as a plain
+  point, with the higher key it is a lost edit.
+- Whether a point nothing uses stays in the sketch, such as the far end of a
+  line drawn on a copy of a pattern that went, or the center of a fillet the
+  other side deleted while it became a chamfer.
+- Where the points of a sketch stand that both writers solved apart, until
+  plan step 27 solves it again (`saved-format.md` section 13, open points).
+  The same holds for the corners of a polygon that one side dragged while the
+  other took control of it: with the higher key the drag moves the first
+  corner and the center alone.
+- Whether a constraint on a side of a polygon stays or is a lost edit, when a
+  second writer gave the polygon too few sides for it and a third enough, all
+  apart.
+- Which id a parameter has that was added apart under one name: the one of the
+  lowest key among those that are there. An Assembly that overrides it by the
+  other id builds with the part's own value (Open work).
+- What an expression means whose writer knew no parameter by a name in it. The
+  name stays as typed and means the parameter that has it. The app writes no
+  such expression.
+
+Derived conflicts: the review items of section 6 come from the fields a
+module declares (`FieldWrites`). The modeling module declares a sketch
+dimension's value, a step's settings one field per kind of change, a
+step's expression, name and suppression, the expression of each parameter
+and the units, so two of those set apart open an item, alike on every peer.
+A field is named as it is named now, so a parameter keeps its item through a
+rename, and a field of what is gone has none. Names given to bodies apart
+open no item, the higher key shows.
+
 ## Open work
 
 - `Project::history`, which the timeline reads, still follows the rules of
   format 1: undone flags and what an import brings come from the clock
   bound, not from what each entry had seen. It agrees for every log a user
   has today, which holds no import. Steps 17 and 25 move it.
-- Only field writes have a hook, those of the Materials module and of the
-  material of a body (`saved-format.md` sections 15 and 16), so nothing
-  else has review items. No module has taken histories or the remap of a
-  copy, so a copy keeps its references where section 9 remaps them, and
-  only the branch list is project wide.
-  Each hook lands with the module that needs it.
+- The Materials module, the Render setup and the modeling module have the
+  field writes (`saved-format.md` sections 14.17, 15 and 16), and the modeling
+  module names what its edits touch (section 16). No module has taken
+  histories or the remap of a copy yet, so a copy keeps its references where
+  section 9 remaps them, and only the branch list and the project info are
+  project wide. Each hook lands with the module that needs it.
+- Assemblies have no repair hooks and no field writes yet. Two offsets of one
+  joint set apart open no item, the higher key shows. An edit of a part or
+  joint the other side removed has no effect and is not listed. A value set
+  on a parameter the other side deleted or renamed adds it again when its key
+  is higher, and such a rename does not reach expressions typed apart, also
+  those of inline parts. A joint on a removed part shows its own error.
+- An Assembly overrides a parameter of a placed part by its id. Two added
+  apart under one name are one parameter with the id of the lower key, so an
+  override by the other id is ignored and the instance builds with the part's
+  value. Nothing says so yet. The hooks of the Assembly have to follow the
+  id.
+- Lost edits and the reports of moved and numbered documents and numbered
+  parameters are only in the API (`Project::lost_edits`,
+  `ProjectView::reports`). The merge review of step 26 shows them.
+- A curve that one side moved onto a point the other side deleted goes whole,
+  though nobody deleted the curve. It is listed as a lost edit of the curve.
+  The review of step 26 has to say that the curve is gone, not only that its
+  edit is.
 - A history row is a clock in `Project::create_view_at`, not the full key
   section 5 names, so a row at (14, B) also holds (14, C).
   `Project::read_only_at` takes the full key.

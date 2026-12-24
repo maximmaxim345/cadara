@@ -16,6 +16,7 @@
 //! the sketch and idle strokes, the camera's right vector, which handles and snap markers face,
 //! and its yaw, pitch and roll, which turn the view cube.
 
+use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -159,9 +160,8 @@ impl Highlights {
                 ..Self::default()
             };
         }
-        let in_part = |name: &TopoName, parts: &[uuid::Uuid]| {
-            name.tag == NameTag::Inserted && parts.contains(&name.step)
-        };
+        let selected_parts: HashSet<_> = state.view.selected_parts.iter().copied().collect();
+        let placed_part = |name: &TopoName| (name.tag == NameTag::Inserted).then_some(name.step);
         let hovered_part = state
             .view
             .hovered
@@ -173,9 +173,13 @@ impl Highlights {
             body_index(mesh, state.inbox.selected_body.as_ref()),
             body_index(mesh, state.inbox.hovered_body.as_ref()),
         );
+        let held_bodies: Vec<u32> = (state.inbox.held_bodies.iter())
+            .filter_map(|body| body_index(mesh, Some(body)))
+            .collect();
         let face_selected = |face: &PickableFace| {
             is_selected(&face.name, &face.fingerprint)
-                || selected_body.is_some_and(|body| face_body(mesh, face) == Some(body))
+                || face_body(mesh, face)
+                    .is_some_and(|body| selected_body == Some(body) || held_bodies.contains(&body))
         };
         let boxed = state.tools.box_drag.as_ref().map(|b| &b.picks);
         let is_hovered = |name: &TopoName, fingerprint: &Fingerprint| {
@@ -208,7 +212,7 @@ impl Highlights {
                 let look = if state.inbox.named.as_ref() == Some(&edge.name) {
                     EdgeLook::Hovered
                 } else if is_selected(&edge.name, &edge.fingerprint)
-                    || in_part(&edge.name, &state.view.selected_parts)
+                    || placed_part(&edge.name).is_some_and(|part| selected_parts.contains(&part))
                     || edge
                         .adjacency
                         .iter()
@@ -221,7 +225,7 @@ impl Highlights {
                 {
                     EdgeLook::Outline
                 } else if is_hovered(&edge.name, &edge.fingerprint)
-                    || in_part(&edge.name, hovered_part.as_slice())
+                    || (hovered_part.is_some() && placed_part(&edge.name) == hovered_part)
                     || edge
                         .adjacency
                         .iter()
@@ -239,7 +243,7 @@ impl Highlights {
             selected_faces: spans(&face_selected),
             hovered_faces: spans(&|face| {
                 (is_hovered(&face.name, &face.fingerprint)
-                    || state.inbox.step_highlight == Some(face.name.step)
+                    || state.inbox.step_highlight.contains(&face.name.step)
                     || hovered_body.is_some_and(|body| face_body(mesh, face) == Some(body)))
                     && !face_selected(face)
             }),
