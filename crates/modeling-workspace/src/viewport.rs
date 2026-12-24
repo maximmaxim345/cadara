@@ -12,6 +12,7 @@ pub mod dimension_layout;
 pub mod gesture;
 pub mod inference;
 pub mod joint_handle;
+pub mod layout_memo;
 pub mod manipulator;
 mod model_picks;
 pub mod navigation;

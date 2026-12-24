@@ -938,16 +938,11 @@ fn dimension_spots(
         &state.inbox.panel_covers,
         bounds,
     );
-    dimension_layout::layout(
+    dimension_layout::shown(
+        state,
         sketch,
-        &state.tools.drag_preview,
-        &state.tools.drag_radii,
         f64::from(state.view.camera.world_per_pixel(bounds.height.max(1.0))),
-        &state.inbox.dimension_widths,
-        dimension_layout::pill_height_px(state.inbox.touch_density),
-        state.tools.dimension_drag.and_then(|d| Some((d.id, d.at?))),
         &covered,
-        &state.tools.dimension_spots,
     )
     .into_iter()
     .filter_map(|placed| Some((placed.id, placed.spot?)))

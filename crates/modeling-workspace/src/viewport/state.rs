@@ -315,6 +315,8 @@ pub struct Tools {
     pub model_picks: ModelSnaps,
     /// The automatic spot each dimension value of the active sketch took, which it keeps while that spot stays clear.
     pub dimension_spots: Vec<(Uuid, usize)>,
+    /// The last layouts of those values.
+    pub layouts: super::layout_memo::LayoutMemo,
     pub manipulator_hover: Option<super::manipulator::Handle>,
     pub manipulator_drag: Option<super::manipulator::Drag>,
     pub part_drag: Option<super::part_drag::PartDrag>,

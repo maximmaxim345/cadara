@@ -458,17 +458,7 @@ pub fn dimension_lines(
         let typed = state.inbox.dimension_field.filter(|(of, _)| *of == id);
         typed.map(|(_, field)| field)
     };
-    let values = dimension_layout::layout(
-        sketch,
-        &state.tools.drag_preview,
-        &state.tools.drag_radii,
-        f64::from(world_per_px),
-        &state.inbox.dimension_widths,
-        pill_height,
-        state.tools.dimension_drag.and_then(|d| Some((d.id, d.at?))),
-        covered,
-        &state.tools.dimension_spots,
-    );
+    let values = dimension_layout::shown(state, sketch, f64::from(world_per_px), covered);
     let covered = &with_values(covered, &values, f64::from(world_per_px), state);
     let mut out: Vec<DimensionLine> = values
         .into_iter()
