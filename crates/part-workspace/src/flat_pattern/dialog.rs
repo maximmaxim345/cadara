@@ -6,7 +6,6 @@ use crate::{Message, PartWorkspace, ViewCx};
 use model_io::flat::unfold::{Bend, DoubtKind, Unfolded};
 use model_io::path2;
 use modeling_module::body::PartId;
-use modeling_module::session_data::Rollback;
 use workspace_kit::export::{counted, ExportError};
 use workspace_kit::ui::numbers::{format_significant, format_value, size_text};
 
@@ -205,16 +204,6 @@ impl PartWorkspace {
                     ("Accept", ready.then(|| send(FlatMessage::Accept))),
                 ),
         )
-    }
-
-    /// Whether steps below the rollback marker are missing from the part that shows.
-    fn rolled_back(cx: &ViewCx<'_>) -> bool {
-        let steps = Self::steps(cx);
-        match Self::session(cx).rollback {
-            Rollback::End => false,
-            Rollback::Start => !steps.is_empty(),
-            Rollback::After(id) => steps.last().is_some_and(|step| step.id != id),
-        }
     }
 
     /// What the dialog says of the last result and what it waits for.

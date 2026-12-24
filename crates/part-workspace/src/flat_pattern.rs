@@ -246,6 +246,7 @@ impl PartWorkspace {
             return;
         }
         self.menu = None;
+        self.keep_material(cx);
         self.export = None;
         self.selected_step = None;
         self.blur_tree();
@@ -388,7 +389,7 @@ impl PartWorkspace {
         let Some(name) = self.flat_file_name(&cx.read()) else {
             return;
         };
-        match workspace_kit::export::save_dxf(&name, text, to) {
+        match workspace_kit::export::save_dxf(&name, &text, to) {
             Ok(Some(made)) => {
                 self.save_flat_pattern(cx);
                 self.close_flat_pattern(&cx.read());

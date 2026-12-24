@@ -7,12 +7,12 @@ use std::ops::Range;
 use iced::wgpu::{self, util::DeviceExt};
 
 use super::rendering::gpu::{
-    create_camera_bind_group, create_camera_layout, section_uniform, NO_SECTION,
+    create_camera_bind_group, create_camera_layout, no_section_uniform, section_uniform, NO_SECTION,
 };
 use super::rendering::{vertex_bytes, Frame, Vertex, KEPT_MESHES};
 use crate::viewport::{
     camera::{Camera, CameraUniform, Projection},
-    navigation::view_cube::cube_camera,
+    navigation::view_cube::{cube_camera, cube_in_view},
     overlays::{EdgeLook, Highlights, OverlayInput},
     section::cut_outline,
     sketch_memo::SketchMemo,
@@ -35,9 +35,12 @@ mod planes;
 mod reference_images;
 mod sketch_buffers;
 mod sketch_overlay;
+pub use sketch_overlay::dimension_lines;
 mod snap_markers;
+mod soft_shapes;
 mod stroke_font;
 mod strokes;
+mod trails;
 mod value_handle_mesh;
 mod view_cube;
 
@@ -46,7 +49,7 @@ use colors::Colors;
 pub use colors::AXIS_COLORS;
 use flat_pattern::FlatStrokes;
 use ghosts::GhostBuffers;
-use grid::grid_lines;
+use grid::{grid_lines, GridLine};
 use idle_sketches::Fill;
 use joint_handle_mesh::joint_handle_triangles;
 use manipulator_mesh::manipulator_triangles;
@@ -54,32 +57,36 @@ use model_edges::ModelEdges;
 use model_faces::ModelFaces;
 use pipelines::{
     color_buffer, create_color_layout, create_color_pipeline, create_flat_pipeline,
-    create_ghost_pipeline, OverlayDepth,
+    create_ghost_pipeline, draw_lines, FlatShape, OverlayDepth,
 };
 use planes::PlanePickBuffers;
+#[cfg(debug_driver)]
+pub use reference_images::decoding as image_decoding;
 use reference_images::ImageRenderer;
 use sketch_buffers::{sketch_buffers, SketchBuffers};
 use sketch_overlay::OverlayBuffers;
 use snap_markers::{calibration_marks, snap_markers};
-use strokes::{Segment, Stroke, StrokeBuffer, StrokeDepth, StrokeRenderer};
+pub use strokes::Segment;
+use strokes::{Stroke, StrokeBuffer, StrokeDepth, StrokeRenderer};
+use trails::trail_strokes;
 use value_handle_mesh::{pattern_handle_triangles, value_handle_triangles};
 use view_cube::view_cube_triangles;
 
-/// Vertex of the colored grid, manipulator and view cube. It fades out toward radius
-/// `fade[2]` around `fade[0..2]` on the XY plane, a zero radius never fades.
+/// Vertex of the handles and the view cube. `edges` holds the distances to up to four edges of
+/// its shape, which fade over a pixel: two facing ones, then two more.
 #[derive(Copy, Clone, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 #[repr(C)]
 struct ColorVertex {
     pos: glam::Vec3,
     color: [f32; 4],
-    fade: [f32; 3],
+    edges: [f32; 4],
 }
 
 impl ColorVertex {
     const ATTRIBS: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![
         0 => Float32x3,
         1 => Float32x4,
-        2 => Float32x3,
+        2 => Float32x4,
     ];
 
     const fn desc<'a>() -> wgpu::VertexBufferLayout<'a> {
@@ -107,15 +114,14 @@ pub(super) struct OverlayLayer {
     hidden_line_pipeline: wgpu::RenderPipeline,
     /// Ground grid, depth-tested so the model hides it.
     grid_pipeline: wgpu::RenderPipeline,
-    /// Colored geometry drawn over everything, the placement manipulator.
+    /// Colored geometry drawn over everything, the handles and the view cube.
     on_top_pipeline: wgpu::RenderPipeline,
-    /// The view cube, depth-tested against itself in its own pass.
-    view_cube_pipeline: wgpu::RenderPipeline,
     camera_bind_group: wgpu::BindGroup,
     /// The camera with the section planes, for what draws on the model.
     sectioned_camera_bind_group: wgpu::BindGroup,
     camera: wgpu::Buffer,
     section: wgpu::Buffer,
+    no_section: wgpu::Buffer,
     /// Rotation-only camera of the view cube.
     view_cube_camera_bind_group: wgpu::BindGroup,
     view_cube_camera: wgpu::Buffer,
@@ -123,8 +129,6 @@ pub(super) struct OverlayLayer {
     view_cube: Option<(wgpu::Buffer, u32)>,
     /// Placement manipulator, drawn over the model.
     manipulator: Option<(wgpu::Buffer, u32)>,
-    /// Square of the view cube in physical pixels, relative to the view's corner.
-    view_cube_rect: iced::Rectangle,
     /// Drag handle on the draft's number, drawn over the model.
     value_handle: Option<(wgpu::Buffer, u32)>,
     /// Joint handles on the selected assembly part, drawn over the model.
@@ -135,6 +139,7 @@ pub(super) struct OverlayLayer {
     removed_ghost: Option<GhostBuffers>,
     /// What overlapping parts share, as the Interference tool found it.
     interference_ghost: Option<GhostBuffers>,
+    conflict_ghost: Option<GhostBuffers>,
     sketch: SketchMemo<SketchBuffers>,
     /// Joint snap markers, drawn over the model.
     snap_markers: Option<StrokeBuffer>,
@@ -142,6 +147,8 @@ pub(super) struct OverlayLayer {
     axes: Option<StrokeBuffer>,
     /// The part laid flat.
     flat_pattern: FlatStrokes,
+    /// The ways the parts of an exploded view took, which parts in front hide.
+    trails: Option<StrokeBuffer>,
     /// Calibration points of a reference image, drawn over the model.
     calibration_marks: Option<StrokeBuffer>,
     strokes: StrokeRenderer,
@@ -157,6 +164,8 @@ pub(super) struct OverlayLayer {
     /// Faces to tint, as ranges of the mesh's indices.
     hovered_faces: Vec<Range<u32>>,
     selected_faces: Vec<Range<u32>>,
+    pale_hovered_faces: Vec<Range<u32>>,
+    pale_selected_faces: Vec<Range<u32>>,
     /// Faces of the previewed step, and whether the step subtracts.
     previewed_faces: Vec<Range<u32>>,
     preview_subtracts: bool,
@@ -211,7 +220,7 @@ impl OverlayLayer {
         let no_section = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("no section plane"),
             contents: bytemuck::cast_slice(&NO_SECTION),
-            usage: wgpu::BufferUsages::UNIFORM,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
         let camera_bind_group =
             create_camera_bind_group(device, &camera_bind_group_layout, &camera, &no_section);
@@ -234,33 +243,21 @@ impl OverlayLayer {
 
         // Flat-color overlay pipelines share the depth buffer but bias toward
         // the camera so highlights and edges read over the base faces.
-        let flat = |topology, depth| {
-            create_flat_pipeline(
-                device,
-                &shader,
-                &flat_pipeline_layout,
-                format,
-                topology,
-                depth,
-            )
+        let flat = |shape, depth| {
+            create_flat_pipeline(device, &shader, &flat_pipeline_layout, format, shape, depth)
         };
-        let highlight_pipeline = flat(
-            wgpu::PrimitiveTopology::TriangleList,
-            OverlayDepth::BiasedBlended,
-        );
-        let edge_pipeline = flat(wgpu::PrimitiveTopology::LineList, OverlayDepth::Biased);
+        let highlight_pipeline = flat(FlatShape::Triangles, OverlayDepth::BiasedBlended);
+        let edge_pipeline = flat(FlatShape::Lines, OverlayDepth::Biased);
         // The sketch overlay always reads over the (dimmed) model.
-        let translucent_pipeline =
-            flat(wgpu::PrimitiveTopology::TriangleList, OverlayDepth::Ignore);
-        let overlay_line_pipeline = flat(wgpu::PrimitiveTopology::LineList, OverlayDepth::Ignore);
+        let translucent_pipeline = flat(FlatShape::Triangles, OverlayDepth::Ignore);
+        let overlay_line_pipeline = flat(FlatShape::Lines, OverlayDepth::Ignore);
         let ghost_pipelines = |hidden| {
             [wgpu::Face::Front, wgpu::Face::Back].map(|cull| {
                 create_ghost_pipeline(device, &shader, &flat_pipeline_layout, format, cull, hidden)
             })
         };
-        let hidden_fill_pipeline =
-            flat(wgpu::PrimitiveTopology::TriangleList, OverlayDepth::Hidden);
-        let hidden_line_pipeline = flat(wgpu::PrimitiveTopology::LineList, OverlayDepth::Hidden);
+        let hidden_fill_pipeline = flat(FlatShape::Triangles, OverlayDepth::Hidden);
+        let hidden_line_pipeline = flat(FlatShape::Lines, OverlayDepth::Hidden);
 
         let colors = Colors::new(device, &color_bind_group_layout);
         let strokes = StrokeRenderer::new(
@@ -272,37 +269,28 @@ impl OverlayLayer {
             &color_bind_group_layout,
         );
 
-        let color_pipeline = |topology, depth_compare, depth_write, vertex_entry| {
+        let color_pipeline = |depth_compare, vertices, entries| {
             create_color_pipeline(
                 device,
                 &shader,
                 &pipeline_layout,
                 format,
-                topology,
                 depth_compare,
-                depth_write,
-                vertex_entry,
+                vertices,
+                entries,
             )
         };
         // The grid biases away from the camera so faces on the XY plane
         // cover it instead of fighting it.
         let grid_pipeline = color_pipeline(
-            wgpu::PrimitiveTopology::LineList,
             wgpu::CompareFunction::Less,
-            false,
-            "vs_grid",
+            GridLine::LAYOUT,
+            ["vs_grid", "fs_grid"],
         );
         let on_top_pipeline = color_pipeline(
-            wgpu::PrimitiveTopology::TriangleList,
             wgpu::CompareFunction::Always,
-            false,
-            "vs_color",
-        );
-        let view_cube_pipeline = color_pipeline(
-            wgpu::PrimitiveTopology::TriangleList,
-            wgpu::CompareFunction::LessEqual,
-            true,
-            "vs_color",
+            ColorVertex::desc(),
+            ["vs_color", "fs_color"],
         );
         let view_cube_camera = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("view cube camera"),
@@ -328,28 +316,30 @@ impl OverlayLayer {
             hidden_line_pipeline,
             grid_pipeline,
             on_top_pipeline,
-            view_cube_pipeline,
             camera_bind_group,
             sectioned_camera_bind_group,
             camera,
             section,
+            no_section,
             view_cube_camera_bind_group,
             view_cube_camera,
             grid: None,
             view_cube: None,
             manipulator: None,
-            view_cube_rect: iced::Rectangle::default(),
             value_handle: None,
             joint_handles: None,
             colors,
             added_ghost: None,
             removed_ghost: None,
             interference_ghost: None,
+            conflict_ghost: None,
             edges: None,
             kept_edges: Vec::new(),
             faces: None,
             hovered_faces: Vec::new(),
             selected_faces: Vec::new(),
+            pale_hovered_faces: Vec::new(),
+            pale_selected_faces: Vec::new(),
             previewed_faces: Vec::new(),
             preview_subtracts: false,
             dimmed_faces: Vec::new(),
@@ -357,6 +347,7 @@ impl OverlayLayer {
             snap_markers: None,
             axes: None,
             flat_pattern: FlatStrokes::default(),
+            trails: None,
             calibration_marks: None,
             strokes,
             images,
@@ -388,11 +379,7 @@ impl OverlayLayer {
         input: OverlayInput<'_>,
         frame: &Frame,
     ) {
-        let Frame {
-            bounds,
-            scale_factor,
-            ..
-        } = *frame;
+        let Frame { bounds, .. } = *frame;
         let content = input.content;
         let mesh_data = &content.mesh.mesh;
         // `scene::View` lacks the orbit target, right vector and angles that pixel sizes, handles and the cube read.
@@ -415,6 +402,11 @@ impl OverlayLayer {
                 camera.aspect,
                 frame.viewport(),
             )),
+        );
+        queue.write_buffer(
+            &self.no_section,
+            0,
+            bytemuck::cast_slice(&no_section_uniform(frame.viewport())),
         );
         let traced = (!clip.planes().is_empty()).then_some((mesh_data.id, clip));
         if traced != self.cut_traced {
@@ -439,33 +431,29 @@ impl OverlayLayer {
         self.strokes.update(queue, input.view, bounds);
 
         let cube_camera = cube_camera(&camera);
+        let rect = content.state.view_cube_rect(bounds);
         queue.write_buffer(
             &self.view_cube_camera,
             0,
-            bytemuck::cast_slice(&[CameraUniform::from(&cube_camera)]),
+            bytemuck::cast_slice(&[CameraUniform {
+                view_proj: cube_in_view(&cube_camera, rect, bounds),
+            }]),
         );
-        let rect = content.state.view_cube_rect(bounds);
-        self.view_cube_rect = iced::Rectangle {
-            x: (rect.x - bounds.x) * scale_factor,
-            y: (rect.y - bounds.y) * scale_factor,
-            width: rect.width * scale_factor,
-            height: rect.height * scale_factor,
-        };
-        let cube = view_cube_triangles(
-            cube_camera.front(),
-            cube_camera.right(),
-            cube_camera.up(),
-            content.state.view.view_cube_hover,
-        );
-        self.view_cube = color_buffer(device, &cube, "view cube");
+        // A view too small for the cube goes without it.
+        self.view_cube = rect.is_within(&bounds).then_some(()).and_then(|()| {
+            let cube = view_cube_triangles(
+                &cube_camera,
+                cube_camera.world_per_pixel_at(glam::Vec3::ZERO, rect.height),
+                content.state.view.view_cube_hover,
+            );
+            color_buffer(device, &cube, "view cube")
+        });
+        let part_picks = content.state.inbox.part_picks.is_some();
         self.manipulator = content
             .state
             .inbox
             .manipulator
-            .filter(|_| {
-                content.sketch.sketch.is_none()
-                    && content.state.inbox.pick_mode != PickMode::Calibrate
-            })
+            .filter(|_| !part_picks && content.state.inbox.pick_mode != PickMode::Calibrate)
             .and_then(|m| {
                 let triangles = manipulator_triangles(&camera, bounds, &m, &content.state);
                 color_buffer(device, &triangles, "manipulator")
@@ -481,7 +469,11 @@ impl OverlayLayer {
                 crate::viewport::value_handle::HandleTarget::SketchOffset(_)
             )
         });
-        self.value_handle = if content.sketch.sketch.is_none() || offset_handle {
+        let one_handle =
+            content.sketch.sketch.is_none() && content.state.tools.pattern_handles.is_empty();
+        self.value_handle = if part_picks {
+            None
+        } else if one_handle || offset_handle {
             color_buffer(
                 device,
                 &value_handle_triangles(&camera, bounds, &content.state),
@@ -539,6 +531,10 @@ impl OverlayLayer {
                 &mut self.interference_ghost,
                 content.state.inbox.interference.as_deref(),
             ),
+            (
+                &mut self.conflict_ghost,
+                content.state.inbox.conflict.as_deref(),
+            ),
         ] {
             if buffers.as_ref().map(|b| b.id) != ghost.map(|g| g.mesh.id) {
                 *buffers = ghost.and_then(|g| GhostBuffers::build(device, g));
@@ -586,6 +582,7 @@ impl OverlayLayer {
         self.axes = axis_strokes(device, &content.state, &camera, bounds);
         self.flat_pattern
             .update(device, content.state.inbox.flat_pattern.as_ref());
+        self.trails = trail_strokes(device, &content.state, &camera, bounds);
         self.calibration_marks = calibration_marks(device, &content.state, &camera, bounds);
         self.images.update(
             device,
@@ -596,7 +593,7 @@ impl OverlayLayer {
         );
         self.plane_pick = PlanePickBuffers::build(device, &content.state, &content.mesh);
 
-        let highlights = Highlights::of(content);
+        let highlights = Highlights::of(&input);
         let edges = &highlights.edge_mesh(content).edges;
         self.edge_highlights = StrokeBuffer::build(
             device,
@@ -614,6 +611,8 @@ impl OverlayLayer {
         );
         self.hovered_faces = highlights.hovered_faces;
         self.selected_faces = highlights.selected_faces;
+        self.pale_hovered_faces = highlights.pale_hovered_faces;
+        self.pale_selected_faces = highlights.pale_selected_faces;
         self.previewed_faces = highlights.previewed_faces;
         self.preview_subtracts = highlights.preview_subtracts;
         self.dimmed_faces = highlights.dimmed_faces;
@@ -625,6 +624,14 @@ impl OverlayLayer {
         if let Some(faces) = &self.faces {
             faces.draw(render_pass, spans);
         }
+    }
+
+    /// Tints the hovered faces, with the highlight pipeline and the camera set.
+    fn draw_hovered_faces(&self, render_pass: &mut wgpu::RenderPass<'_>) {
+        render_pass.set_bind_group(1, &self.colors.hover.bind_group, &[]);
+        self.draw_faces(render_pass, &self.hovered_faces);
+        render_pass.set_bind_group(1, &self.colors.pale_hover.bind_group, &[]);
+        self.draw_faces(render_pass, &self.pale_hovered_faces);
     }
 
     /// Draws every overlay into the pass the surface drew in, whose depth holds the surface's.
@@ -640,7 +647,7 @@ impl OverlayLayer {
                 render_pass.set_bind_group(0, &self.camera_bind_group, &[]);
                 render_pass.set_pipeline(&self.grid_pipeline);
                 render_pass.set_vertex_buffer(0, buffer.slice(..));
-                render_pass.draw(0..*count, 0..1);
+                render_pass.draw(0..6, 0..*count);
             }
         };
         if mesh_drawable {
@@ -655,9 +662,10 @@ impl OverlayLayer {
             self.draw_faces(render_pass, &self.previewed_faces);
             render_pass.set_bind_group(1, &self.colors.selected.bind_group, &[]);
             self.draw_faces(render_pass, &self.selected_faces);
+            render_pass.set_bind_group(1, &self.colors.pale_selected.bind_group, &[]);
+            self.draw_faces(render_pass, &self.pale_selected_faces);
             if sketch.overlay.is_none() {
-                render_pass.set_bind_group(1, &self.colors.hover.bind_group, &[]);
-                self.draw_faces(render_pass, &self.hovered_faces);
+                self.draw_hovered_faces(render_pass);
             }
             draw_grid(render_pass);
 
@@ -669,7 +677,8 @@ impl OverlayLayer {
             } else {
                 self.edges.iter().flat_map(ModelEdges::strokes).collect()
             };
-            for edges in edges {
+            let shown = self.edges.iter().filter(|_| self.guides);
+            for edges in edges.into_iter().chain(shown.flat_map(ModelEdges::threads)) {
                 self.strokes.draw(
                     render_pass,
                     edges,
@@ -771,6 +780,16 @@ impl OverlayLayer {
                     &self.camera_bind_group,
                 );
             }
+            if let Some(trails) = &self.trails {
+                self.strokes.draw(
+                    render_pass,
+                    trails,
+                    StrokeDepth::Tested,
+                    false,
+                    |s| self.colors.stroke(s),
+                    &self.camera_bind_group,
+                );
+            }
             for lines in [&self.axes, &self.flat_pattern.strokes]
                 .into_iter()
                 .flatten()
@@ -806,10 +825,13 @@ impl OverlayLayer {
                 render_pass.draw(0..*count, 0..1);
             }
             if let Some((buffer, count)) = &sketch.datum_outline {
-                render_pass.set_pipeline(&self.edge_pipeline);
-                render_pass.set_vertex_buffer(0, buffer.slice(..));
-                render_pass.set_bind_group(1, &self.colors.datum_edge.bind_group, &[]);
-                render_pass.draw(0..*count, 0..1);
+                draw_lines(
+                    render_pass,
+                    &self.edge_pipeline,
+                    &self.colors.datum_edge.bind_group,
+                    buffer,
+                    0..*count,
+                );
             }
             let planes = &self.plane_pick;
             for (buffer, color) in [
@@ -825,10 +847,13 @@ impl OverlayLayer {
                 }
             }
             if let Some((buffer, count)) = &planes.outline {
-                render_pass.set_pipeline(&self.edge_pipeline);
-                render_pass.set_vertex_buffer(0, buffer.slice(..));
-                render_pass.set_bind_group(1, &self.colors.plane_edge.bind_group, &[]);
-                render_pass.draw(0..*count, 0..1);
+                draw_lines(
+                    render_pass,
+                    &self.edge_pipeline,
+                    &self.colors.plane_edge.bind_group,
+                    buffer,
+                    0..*count,
+                );
             }
         }
 
@@ -852,14 +877,18 @@ impl OverlayLayer {
     fn draw_images(&self, render_pass: &mut wgpu::RenderPass<'_>) {
         self.images.draw(render_pass, &self.camera_bind_group);
         if let Some((buffer, count)) = &self.images.outlines {
-            render_pass.set_pipeline(&self.edge_pipeline);
-            render_pass.set_vertex_buffer(0, buffer.slice(..));
-            render_pass.set_bind_group(1, &self.colors.datum_edge.bind_group, &[]);
-            render_pass.draw(0..*count, 0..1);
+            draw_lines(
+                render_pass,
+                &self.edge_pipeline,
+                &self.colors.datum_edge.bind_group,
+                buffer,
+                0..*count,
+            );
         }
     }
 
-    /// Draws the previewed draft's material and the overlaps of parts translucent, with their edges.
+    /// Draws the previewed draft's material, the overlaps of parts and where a conflicting joint would
+    /// place its part translucent, with their edges.
     /// Removed material and overlaps also show faded where the model hides them.
     fn draw_ghosts(&self, render_pass: &mut wgpu::RenderPass<'_>) {
         render_pass.set_bind_group(0, &self.sectioned_camera_bind_group, &[]);
@@ -868,6 +897,12 @@ impl OverlayLayer {
         for (ghost, fill, edge, passes) in [
             (
                 &self.interference_ghost,
+                &self.colors.interference,
+                &self.colors.interference_edge,
+                &[hidden, shown][..],
+            ),
+            (
+                &self.conflict_ghost,
                 &self.colors.interference,
                 &self.colors.interference_edge,
                 &[hidden, shown][..],
@@ -897,10 +932,13 @@ impl OverlayLayer {
                     render_pass.draw_indexed(0..ghost.index_count, 0, 0..1);
                 }
                 if let Some((buffer, count)) = &ghost.edge_vertex {
-                    render_pass.set_pipeline(edge_pipeline);
-                    render_pass.set_vertex_buffer(0, buffer.slice(..));
-                    render_pass.set_bind_group(1, &edge.bind_group, &[]);
-                    render_pass.draw(0..*count, 0..1);
+                    draw_lines(
+                        render_pass,
+                        edge_pipeline,
+                        &edge.bind_group,
+                        buffer,
+                        0..*count,
+                    );
                 }
             }
         }
@@ -921,8 +959,7 @@ impl OverlayLayer {
             render_pass.set_bind_group(1, &self.colors.dim.bind_group, &[]);
             self.draw_faces(render_pass, &self.dimmed_faces);
             // What the Project tool would project shows over the dimmed model.
-            render_pass.set_bind_group(1, &self.colors.hover.bind_group, &[]);
-            self.draw_faces(render_pass, &self.hovered_faces);
+            self.draw_hovered_faces(render_pass);
             if let Some(highlights) = &self.edge_highlights {
                 self.strokes.draw(
                     render_pass,
@@ -952,10 +989,13 @@ impl OverlayLayer {
         }
 
         let lines = |render_pass: &mut wgpu::RenderPass<'_>, range: std::ops::Range<u32>| {
-            render_pass.set_pipeline(&self.overlay_line_pipeline);
-            render_pass.set_vertex_buffer(0, overlay.line_vertex.slice(..));
-            render_pass.set_bind_group(1, &self.colors.sketch_line.bind_group, &[]);
-            render_pass.draw(range, 0..1);
+            draw_lines(
+                render_pass,
+                &self.overlay_line_pipeline,
+                &self.colors.sketch_line.bind_group,
+                &overlay.line_vertex,
+                range,
+            );
         };
         lines(render_pass, 0..overlay.axis_vertex_count);
         if let Some(strokes) = &overlay.strokes {

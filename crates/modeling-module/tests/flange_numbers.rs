@@ -27,6 +27,7 @@ fn create(id: u128, operation: ModelingOperation) -> ModelingTransaction {
         name: format!("Step {id}"),
         operation,
         part_number: None,
+        folder: None,
     })
 }
 

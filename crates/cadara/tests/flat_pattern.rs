@@ -444,7 +444,7 @@ fn enter_answers_an_open_question_before_it_accepts() {
 }
 
 #[test]
-fn enter_leaves_the_question_about_a_parameter_open() {
+fn enter_answers_the_question_about_a_parameter() {
     let mut part = bracket();
     part.ui_msg("addparam:w=2");
     part.msg("edit:2");
@@ -454,12 +454,9 @@ fn enter_leaves_the_question_about_a_parameter_open() {
     part.msg("flatpattern");
     part.msg("flatpattern:k:0.3");
     part.msg("delparam:w");
-    let before = part.history_names();
     part.ui_key("Enter");
     assert!(!dump(&part).is_empty(), "the dialog stays open");
-    assert_eq!(part.history_names(), before);
-    part.msg("confirmdelparam");
-    assert_ne!(part.history_names(), before, "the question was open");
+    assert_eq!(part.history_names().0.as_deref(), Some("deleting w"));
 }
 
 #[test]
@@ -825,7 +822,7 @@ fn a_name_with_a_slash_makes_a_file_name_without_one() {
     let shown = dump(&part);
     assert!(shown.contains("part=\"Bracket L/R\""), "{shown}");
     assert!(
-        shown.contains("file=\"Bracket L_R flat pattern\""),
+        shown.contains("file=\"Bracket L-R flat pattern\""),
         "{shown}"
     );
 }

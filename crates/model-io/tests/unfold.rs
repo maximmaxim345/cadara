@@ -310,7 +310,7 @@ fn two_bends_go_opposite_ways_and_survive_a_step_file() {
     let shape = z_shape();
     let step = occara::step::write(&occara::step::Product {
         name: "z".into(),
-        content: occara::step::Content::Part(shape.clone()),
+        content: occara::step::Content::Part(shape.clone(), None),
     });
     let read = occara::step::read(&step.unwrap()).unwrap();
     for shape in [&shape, &read.solids[0].shape] {

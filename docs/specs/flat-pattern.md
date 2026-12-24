@@ -148,7 +148,7 @@ place of another keeps its entry like its name.
 
 - Named after the document, or after the part when there are several, with
   "flat pattern" behind it ("Bracket flat pattern.dxf"). What no file name can
-  hold becomes `_`, so "Bracket L/R" gives "Bracket L_R flat pattern.dxf".
+  hold becomes `-`, so "Bracket L/R" gives "Bracket L-R flat pattern.dxf".
 - The outline and the openings are on the layer `CUT`, pockets on `POCKET`,
   as `export.md` says. With `Bend lines` on, the middle of each bend is a
   line on `BEND_UP` (green) or `BEND_DOWN` (red). It is cut where an opening

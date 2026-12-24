@@ -35,7 +35,13 @@ impl WalkState<'_> {
     pub(super) fn apply_flange(&mut self, step: Uuid, flange: &Flange) {
         let (edges, picks, unresolved) = resolve_picks(&self.names, &flange.edges);
         if unresolved {
-            self.report_lost_edges(step, &flange.edges, &picks, FlangeError::MissingEdge);
+            self.report_lost_edges(
+                step,
+                &flange.edges,
+                &picks,
+                None,
+                FlangeError::MissingEdge.into(),
+            );
         }
         // An empty pick list is a flange still being set up, not an error.
         if edges.is_empty() {
@@ -120,7 +126,7 @@ impl WalkState<'_> {
             self.warnings.push(StepWarning {
                 step,
                 message: message.into(),
-                accept: None,
+                accept: vec![],
                 pick_again: None,
             });
         }
