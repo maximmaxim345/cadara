@@ -198,6 +198,16 @@ impl ViewportState {
         self.state.lock().unwrap().pending()
     }
 
+    /// When the longest running of the background outputs still being computed started, `None`
+    /// while none is.
+    ///
+    /// # Panics
+    /// Panics when the state mutex is poisoned.
+    #[must_use]
+    pub fn pending_since(&self) -> Option<iced::time::Instant> {
+        self.state.lock().unwrap().pending_since()
+    }
+
     /// The [`Viewport::project_view_version`] the view last computed or drew with, so a
     /// caller can tell that it took up a new project view.
     ///
@@ -279,7 +289,8 @@ impl Viewport {
     }
 
     /// Feeds `event` within `bounds`, as happened at `now`, through the plugins like the shader
-    /// program does. `true` when it changed their state.
+    /// program does. `true` when it changed their state, or when the view began or ended waiting
+    /// for a background output ([`ViewportState::pending`]).
     ///
     /// # Panics
     /// Panics when the pipeline update fails or a state mutex is poisoned.
@@ -327,7 +338,7 @@ impl Viewport {
     }
 
     /// The shader program drawing this viewport, publishing `on_change`
-    /// whenever an event changes the plugin state.
+    /// whenever [`Self::update_at`] returns `true` for an event.
     #[must_use]
     pub const fn program<Message>(&self, on_change: Message) -> ViewportProgram<'_, Message> {
         ViewportProgram {
@@ -391,7 +402,11 @@ pub struct ShaderPrimitive {
 }
 
 impl ShaderPrimitive {
-    fn primitive(&self) -> &dyn ErasedPrimitive {
+    /// The frame to draw, computed on the first call.
+    ///
+    /// # Panics
+    /// Panics when the computation fails or a state mutex is poisoned.
+    pub fn primitive(&self) -> &dyn ErasedPrimitive {
         self.primitive
             .get_or_init(|| {
                 time_stage!(Scene);

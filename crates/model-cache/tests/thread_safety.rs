@@ -1,4 +1,4 @@
-use model_cache::{AskedLines, Kinds, LinesTask, ModelCache, Shown};
+use model_cache::{AskedLines, Copies, Kinds, LinesTask, ModelCache, Shown};
 
 #[test]
 fn test_send_sync() {
@@ -9,4 +9,5 @@ fn test_send_sync() {
     assert_send_sync::<Kinds>();
     assert_send_sync::<AskedLines>();
     assert_send_sync::<LinesTask>();
+    assert_send_sync::<Copies>();
 }

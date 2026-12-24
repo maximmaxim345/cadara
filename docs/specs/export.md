@@ -12,16 +12,56 @@ export in `attachments-and-step-import.md`.
   dialog opens on STEP.
 - The shell places it like every workspace dialog (`ux-core.md` section
   5): floating beside the panels on Wide and Medium, else a bottom sheet in
-  portrait and a side sheet in landscape. Opening it closes the drawer, and
-  Esc closes it first.
+  portrait and a side sheet in landscape. Opening it closes the drawer. A
+  bottom sheet opens showing every input, so it has no `All inputs`, and
+  the view moves the model clear of the dialog like beside a step's
+  (`framing.md`).
+- Its rows are laid out like a step's, the label left and the value right,
+  all values of one width, and only the rows that apply show:
+
+  | Row | Values | Shows |
+  |---|---|---|
+  | `Parts` | the picked parts | with more than one part |
+  | `Format` | a list, each format with what it is for ("3MF 3D printing, keeps every part") | always |
+  | `Quality` | `Low`, `Medium`, `High` | with 3MF, STL and OBJ, which are meshes |
+  | `Contents` | `Selection`, `View` | with DXF and a body |
+  | `Face` or `Sketch` | what DXF writes, with notes | with DXF and `Selection` |
+  | `View from` | a list of the six sides | with DXF and `View` |
+  | `Hidden lines` | `Off`, `On` | with DXF and `View` |
+  | `Files` | `One file`, `One per part` | with more than one picked part, not with DXF |
+
+  An option of one format has its row right below `Format`, as `Quality`
+  has, so a format added later brings a line in the list and at most a row.
+- With the keyboard's ring on `Format` Up and Down take the format before or
+  after it, without opening the list.
+- The line over the footer says what Export writes with the current choices
+  and stays in view at every size: "Writes Lamp.stl, its 3 parts in one
+  mesh.", "Writes Lamp.step with 3 separate parts.", "Writes 3 files into a
+  folder, such as Base.stl." The button counts them: `Export 1 file`,
+  `Export 3 files`.
+- Esc closes an open list, else the dialog, and a press beside
+  the list closes only the list.
 - It takes the place of an open step (in a Part), Section or Measure
-  dialog, which shows again as it was when Export closes.
-- While the dialog is open only Undo and Redo take presses outside it, in
-  the header or floating on Phone, and of the keys only theirs act on the
-  document, so Enter or H never edits or hides the selection behind it.
-  The dialog follows the model: a part an Undo removes leaves its list, and
-  an Undo that leaves no body to export, shown or hidden, closes it, unless
-  it was opened with a sketch to write as DXF.
+  dialog, which shows again as it was when Export closes, with its picks.
+- A file holds every step as last accepted. While a step is open in a Part
+  the view shows another state, so the line over the footer says what to do:
+  "Accept Shell 1 first to export it too." for a new step, "Accept Extrude 1
+  first to export its changes." for a changed one, and "Accept Extrude 1
+  first to see the whole model and export its changes." while the view
+  hides steps after it.
+- Beside the dialog the view, its `View` menu and the Parts panel stay in
+  use, and Undo and Redo, in the header or floating on Phone, also as a tap
+  of two fingers. The tools, the title box and the other panels, on Phone
+  the document's button, are faded and take no press, and of the keys only
+  those of Undo and Redo act on the document, so Enter or H never edits or
+  hides the selection behind it. The suggestion bar and the handles of the
+  selection hide. F still fits the view.
+- The dialog follows the model: a part an Undo removes leaves its picks, and
+  an Undo that leaves no body to export, shown or hidden, closes it,
+  unless it was opened with a sketch to write as DXF.
+- On Compact and Phone the button of the panels opens them over the dialog,
+  with the rows of the Parts panel picking as beside it. That reaches a
+  part inside another, which no click in the view does.
 - Closing the system's file or folder picker without a choice leaves the
   dialog open with every choice as it was. So does an export that made no
   file: the line above the footer says why in red ("Export failed. Writing
@@ -29,62 +69,114 @@ export in `attachments-and-step-import.md`.
 - A notice at the bottom names what an export made ("Exported
   Untitled 1.stl", "Downloading Untitled 1.stl" on the web) and takes the
   place of an error banner.
+- The file name offered has a dash for each character Windows, macOS or
+  Linux refuses in one (`/ \ : * ? " < > |` and control characters):
+  `M8/M10` offers `M8-M10.step`. A project's export does the same.
 - In History an export writes the shown point's model. Every file, also
-  each of `One file per part` and the zip, has the point's date and time
+  each of `One per part` and the zip, has the point's date and time
   after its name ("Bracket 2026-12-16 10-38.step"), at `Present` the name
   alone (`history.md`).
 - Both show only on the tab that made them, while errors of the project (a
   failed autosave) show on every page. A tab's error ends with its next
   notice or its closing, a failed autosave's once a write succeeds.
+- While the rollback marker leaves steps out of a Part, every format writes
+  the model up to the marker, without an open step, and the dialog lists
+  only the parts of it. A line at the top of the dialog says "The model is
+  rolled back. Steps below the marker are not in the file."
 - A model not built yet is refused ("The model is still building. Export
   again once it shows.", `background-rebuild.md`).
+- A file name typed in the save dialog without the ending of the format
+  gets it ("lamp" saves "lamp.stl"), also where the system's dialog leaves
+  it out, as on Linux. When "lamp.stl" exists the file is saved as typed,
+  since the dialog did not ask to replace the other one. The export of a
+  project does the same with `.cadara`.
+
+## While an export runs
+
+- The files are made on a thread of their own, on the web in a worker of
+  their own, so the window keeps drawing. An export that takes longer than
+  0.3 seconds greys the choices and Export and says over the footer what it
+  makes and for how long ("Exporting Lamp.stl, body 2 of 3, 12 s"). A STEP
+  file counts no bodies, since the kernel writes it in one go, and neither
+  does the web. Several STEP files count the files.
+- Cancel and Esc stop it and give the dialog back with every choice. On the
+  desktop the body being meshed or the STEP file being written ends in the
+  background, since the kernel can't be interrupted, and what it made is
+  dropped. Once the files take their places Cancel comes too late, and the
+  export ends. On the web the worker ends at once.
+- It exports the model as it was when Export was pressed. The dialog stays
+  open with its picks as they were, so clicks in the view and the Parts
+  panel change none, while the camera still moves and Undo and Redo work. An
+  Undo that leaves nothing to export closes the dialog once the export ended.
+- A tab runs one export at a time. One whose tab goes to the background
+  goes on, and its notice or error shows with the tab. The web starts the
+  download right away also then.
+- Closing the tab or its project and quitting the app stop the export
+  without asking.
+- On the desktop a file is written under a temporary name in the folder of
+  its place and takes the place once it is whole. So an export that fails
+  or is stopped leaves no part of a file, and a file it would have replaced
+  stays as it was, also when the disk or network drive only says at the end
+  that it is full. A replaced file keeps its permissions where the disk has
+  them, a read only one is refused, and a link keeps pointing to the file,
+  which is the one replaced or, when it is gone, made.
+- A file in a folder that takes no new files is written into directly, and so
+  is a pipe or a device. Such a file can end up incomplete when writing it
+  fails.
+- An app that is killed or crashes while it writes can leave its temporary
+  file, `.cadara-export-` and numbers, beside the place. Nothing removes it
+  later.
+- When someone else's change or a merge ends editing in place while the
+  part's export runs, the export stops and the notice says so
+  (`edit-in-place.md` section 5.1).
+- Where a browser starts no worker the page makes the files itself and
+  stands still until the download starts. A DXF file the page always makes
+  itself, since that takes no time once the dialog shows its outline or has
+  the lines of its view.
 
 ## Choosing parts
 
-- With more than one part the dialog lists them by the names the Parts
-  panel shows, each with a checkbox, and the export writes the checked
-  ones. An Assembly lists its instances, a placed sub-assembly as one, and
-  leaves out those without a body. A document with one part shows no list
-  and no `Save as`, and exports that part also while it is hidden.
-- The parts selected before the dialog opened start checked: every part
+- `Parts` is a pick field that always picks: a click on a part in the view
+  or on its row in the Parts panel adds it, and a click on a picked one
+  removes it. A click on nothing changes nothing, a drag moves the camera
+  as ever, a double click counts as one, and the selection from before is there again when the dialog
+  closes. An Assembly picks its instances, a placed sub-assembly as one, and
+  leaves out those without a body. The row of a pattern picks all its copies
+  at once.
+- Picked parts are outlined in the view like the selection and their rows
+  show selected. The part under the pointer, or under it in the Parts panel
+  of a Part, lights up.
+- The field reads the name of the one picked part, "2 of 3 parts" or "All 3
+  parts". Its cross removes all, and it reads "Pick parts" then, Export is
+  greyed and the line above it says "Pick at least one part to export."
+- The parts selected before the dialog opened start picked: every part
   whose row shows selected, also through a face or edge picked in the view.
-  With nothing selected the shown parts start checked. Picks of an open
-  step or of Measure select no part for an export.
+  With nothing selected the shown parts start picked. Picks of an open
+  step or of Measure pick no part for an export.
 - `Export…` in the menu of a Parts row opens the dialog with only that part
-  checked, the short way to one part.
-- A hidden part is in the list, marked "hidden" and unchecked unless it is
-  selected. Checking it exports it and leaves it hidden in the view. With
-  every part hidden the dialog opens with none checked.
-- `All` and `None` check and uncheck every part, and the caption counts
-  ("Parts, 2 of 3"). With no part checked Export is greyed and the line
-  above it says "Check at least one part to export."
-- Resting the pointer on a row highlights the part in the view like its row
-  in the Parts panel, which tells parts of one name apart, in a Part not
-  while a step is open. An Assembly outlines the instance.
-- A floating dialog shows up to ten rows, fewer in a low window, and
-  scrolls the rest. In a window too low for three of them it scrolls all
-  its inputs. A sheet scrolls as a whole and opens at its full height, with
-  `Save as` above the list, so it is in reach with 60 instances on a phone.
-- The line saying what Export writes stays in view over the footer at every
-  size.
+  picked, the short way to one part.
+- A hidden part starts left out unless it is selected. No click in the view
+  reaches it, so a link under the field adds all of them, "Add 1 hidden
+  part", and its row in the Parts panel adds it alone. It exports and stays
+  hidden in the view. With every part hidden the dialog opens with none
+  picked. With none picked and parts showing the link adds those ("Add all
+  3").
+- A document with one part shows no `Parts` and no `Files`, and exports that
+  part also while it is hidden.
 
 ## One file or one file per part
 
-- `Save as` offers `One file`, which it opens on, and `One file per part`,
-  for every format. A line above the footer says what Export writes with
-  the current choices: "Writes Lamp.stl, its 3 parts in one mesh.", "Writes
-  Lamp.step with 3 separate parts.", "Writes 3 files into a folder, such as
-  Base.stl."
-- One STL file holds the triangles of every checked part and nothing that
+- `Files` offers `One file`, which it opens on, and `One per part`, for
+  every format.
+- One STL file holds the triangles of every picked part and nothing that
   tells them apart. STEP, 3MF and OBJ keep the parts apart and named in one
   file, so one file is enough for most programs there, and a file per part
   is for those that open one part at a time.
 - One file is named after the document, after the part when it holds one of
-  several. In `One file per part` with one part checked the export is that
-  one file. A STEP file of one instance out of several is named after it
+  several. With one part picked the export is that one file,
+  whatever `Files` was. A STEP file of one instance out of several is named after it
   inside too, not after the Assembly.
-- Each file of `One file per part` is named after its part. A character a
-  file system refuses (`/ \ : * ? " < > |`) becomes `_`, a name Windows
+- Each file of `One per part` is named after its part. A name Windows
   keeps for a device gets a `_` in front, a name past 180 bytes is cut, and
   a second part of one name is numbered ("Lid.stl", "Lid (2).stl") in the
   order of the list. Names count as one when some file system takes them for
@@ -107,11 +199,12 @@ On the desktop:
   files are never touched: when one of these names turns up while the export
   is made, that file stays and the part gets the next free number.
 - Every file is made and written under a temporary name before the first
-  takes its place. A part that can't be meshed, which the error names, or a
-  full disk leaves the folder as it was. When a file can't take its place
-  after others did, such as one another program holds open, the error says
-  how many were written and which one stopped it ("Only 2 of 3 files were
-  written, Lid.stl could not be: …").
+  takes its place, and what is there is replaced as a single file is. A part
+  that can't be meshed or a file that may not be written, which the error
+  names, a full disk or Cancel leaves the folder as it was. When a file can't take
+  its place after others did, such as one another program holds open, the
+  error says how many were written and which one stopped it ("Only 2 of 3
+  files were written, Lid.stl could not be: …").
 
 On the web:
 
@@ -127,7 +220,7 @@ On the web:
   common, so a closed body reads as a closed mesh. It writes no materials.
 - Every corner has the normal of its surface (`vn`), so a cylinder shades
   smooth and the edges between faces stay sharp in a program that reads
-  normals, whatever the Refinement.
+  normals, whatever the `Quality`.
 - The file can't say its unit or which way is up. The dialog does while OBJ
   is chosen: "OBJ has no unit. The numbers are millimeters, with Z up." A
   comment on the file's first line says the same.
@@ -145,7 +238,8 @@ On the web:
 
 A DXF file holds flat lines at full size, for a laser cutter, a router, a
 drawing or another CAD tool. CADara writes these files and does not read
-them.
+them. A part
+bent from sheet is laid flat first with its own tool (`flat-pattern.md`).
 
 With DXF chosen `Contents` says what the file holds: `Selection`, what was
 selected before the dialog opened, or `View`, parts seen from a side. It
@@ -157,12 +251,15 @@ starts on `Selection` when a flat face or a sketch was selected, else on
 - One flat face, or one sketch by its row in the Design tree or by its
   regions, curves or points in the view. In an Assembly one flat face of a
   placed part.
-- The dialog lists no parts and has no `Save as` and no Refinement. It
+- The dialog has no `Parts`, `Quality` and `Files`. Below `Contents` it
   shows the face with its size and holes ("120 x 80 mm, 4
-  holes") or the sketch with its name and size, then its notes, and says
-  "Writes Plate.dxf in millimeters at full size."
-- Without a face or sketch `Selection` can still be chosen. Export is greyed
-  and the line above it says what to do: "Select a flat face or a sketch,
+  holes") or the sketch with its name and size, then its notes, and the line
+  over the footer says "Writes Plate.dxf in millimeters at full size."
+- What was selected stays outlined in the view, and a click there or in the
+  Parts panel changes nothing. The picked parts are back with `View` and the
+  next other format.
+- Without a face or sketch `Selection` can still be chosen. `Export` is
+  greyed and the line above it says what to do: "Select a flat face or a sketch,
   then open Export again." A curved face and a selection of several say so
   in the same place. In an Assembly it says "Click a part, then a flat face
   of it, and open Export again.", since the first click selects the part.
@@ -219,7 +316,7 @@ behind it say what goes through (`crates/model-io/src/flat.rs`):
 | A chamfered or rounded rim, also on both sides | The largest outline of the sheet | "The part is larger below this face. The file has its full outline." |
 | A boss or rib on it | Nothing | "1 raised part on the face left out." |
 | A hole through a boss and the sheet | Nothing | Warning: "1 hole through a raised part left out." |
-| Another hole through the part that the face doesn't show, as beyond a groove | Nothing | Warning: "1 hole through the part is not in the file. Check the part before cutting." |
+| Another hole through the part that the face doesn't show, as beyond a groove, or one in a pocket that can't be followed to the other side | Nothing | Warning: "1 hole through the part is not in the file. Check the part before cutting." |
 | A window with a flat bar in it | Layer `POCKET`, the gaps beside a bar flush with the other side on `CUT` | Warning when the bar lies between the two sides: "1 hole is not clear all the way. Check it before cutting." |
 | A hole with a round bar, a key or other material in it | Layer `CUT` | The same warning |
 | A step, channel, boss or flange of the other side | Nothing | "The other side is not flat. What is on it is left out." |
@@ -231,6 +328,8 @@ behind it say what goes through (`crates/model-io/src/flat.rs`):
 - A flat step in a hole is a counterbore when its edges are circles around one
   center, with any number of steps. Any other flat step is the floor of a
   pocket.
+- Holes in the floor of a pocket that lead into one recess of the other side are
+  each cut, also from floors of different depths.
 - A hole ends at the nearest flat face behind that looks the other way, unless
   that is a counterbore of the other side, which it is followed through.
 - A hole is followed along its own walls only, not into a bore that meets it
@@ -254,16 +353,19 @@ behind it say what goes through (`crates/model-io/src/flat.rs`):
 ### View
 
 - `View from` offers `Top`, `Bottom`, `Front`, `Back`, `Left` and `Right`,
-  the sides the view cube names, and starts on `Top`. `Hidden lines` is
+  the sides the view cube names, in a list like `Format`'s, and starts on
+  `Top`. `Hidden lines` is
   `Off` or `On` and starts on `Off`.
-- The view shows the checked parts, chosen as for the other formats
-  ("Choosing parts" above), instances where the Assembly places them. All go
-  into one file, so there is no `Save as`.
+- The view shows the picked parts, picked as for the other formats
+  ("Choosing parts" above), instances where the Assembly places them, also
+  while an exploded view shows them apart. All go into one file, so there is
+  no `Files`.
+- The view of a rolled back Part shows the model up to the rollback marker.
 - The lines are worked out while the dialog stays usable. It says "Working
   out the lines…" with Export greyed, mostly for less than a second, then
   what Export writes: "Writes Lamp Top.dxf, 120 x 80 mm at full size."
   Another side, format or part, Cancel and Esc stop the work.
-- The file is named like one file of the checked parts ("One file or one file
+- The file is named like one file of the picked parts ("One file or one file
   per part" above) and after the side ("Lamp Top.dxf").
 - The layer `VISIBLE` holds the edges in sight and the outlines of round
   faces, such as the sides of a cylinder. With hidden lines on, the gray
@@ -285,13 +387,32 @@ behind it say what goes through (`crates/model-io/src/flat.rs`):
 - A line whose position the kernel could not give fails the export with "A
   line of the drawing has no valid position." and makes no file.
 
+## Materials
+
+- STEP and 3MF files carry the color of each body's material
+  (`materials.md`, "Exports"). 3MF also names the material of each object.
+- A body without a material has no color in the file, and the program
+  opening it picks one. Metalness, roughness and density are in no file.
+- STL, OBJ and DXF have no color.
+
 ## Assemblies
 
-- An Assembly exports its checked instances where they are placed, each
+- An Assembly exports its picked instances where they are placed, each
   instance's solids separate and sub-assemblies flattened in STL, 3MF
   and OBJ, nested in STEP.
+- A picked part that fails, or a shown one that can't be picked because it
+  fails, is not in the file, or in it without what its
+  failing step makes. The dialog says so before it writes, naming each such
+  part, also inside placed assemblies, and why ("Base will be missing from
+  the file. Base doesn't build, Extrude 1 fails. ... Open Base to fix
+  it."), at most three and then how many more. With no part that builds,
+  Export is greyed.
+- Parts shown apart in an exploded view export where they are placed
+  (`assembly.md` section 12), without closing the view.
 - A placed sub-assembly exports as it shows, with every instance, since
   what its own tab hides stays in that tab.
+- The copies of a pattern (`assembly.md`, section 12) export like
+  instances, named "Leg #2" after the part they copy.
 - Exports carry the names the Parts panel shows
   (`export::assembly_product`): in STEP every body and instance is a
   product of its own named after it, the assembly, a Part with several
