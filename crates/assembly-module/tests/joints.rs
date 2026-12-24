@@ -1,5 +1,5 @@
 use assembly_module::assembly::{Assembly, AssemblyTransaction};
-use assembly_module::build::{BuiltAssembly, JointError};
+use assembly_module::build::{BuiltAssembly, JointError, SourceError};
 use assembly_module::freedom::Freedom;
 use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, JointLimits, Limits, Snap};
 use assembly_module::number::Number;
@@ -1502,4 +1502,34 @@ fn an_animated_joint_shows_the_played_offset_over_its_expression() {
         [0.0, 0.0, 0.0],
     );
     assert!((shown - before).norm() > 2.9, "{before:?} {shown:?}");
+}
+
+#[test]
+fn a_part_without_a_body_says_so_before_its_joint_fails() {
+    let mut f = Fixture::cubes(&[(A, 0.0, true)]);
+    let empty = data_id();
+    f.assembly.apply(AssemblyTransaction::AddInstance(instance(
+        B, empty, 5.0, false,
+    )));
+    f.assembly.apply(AssemblyTransaction::AddInstance(instance(
+        C, empty, 9.0, false,
+    )));
+    f.join(JOINT, stack(&f.source, B, A));
+    let sources = Fixed::of(&[
+        (f.data, Arc::clone(&f.source)),
+        (empty, Arc::new(PersistentData::default().build())),
+    ]);
+    let built = f.assembly.build(None, &sources);
+    let failures = |id| built.failures(&f.assembly, Uuid::from_u128(id));
+    let reason = SourceError::Empty.to_string();
+    assert_eq!(failures(B), [reason]);
+    // Nothing needs the body of the other one yet.
+    assert!(failures(C).is_empty());
+    let [failure] = &failures(A)[..] else {
+        panic!("the joint fails for the other part too");
+    };
+    assert!(
+        failure.contains("failed: A part this joint uses"),
+        "{failure}"
+    );
 }

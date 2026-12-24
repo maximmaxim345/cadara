@@ -89,34 +89,17 @@ impl AssemblyWorkspace {
             });
     }
 
-    /// Why the instance, its overrides or a joint on it failed to build, one line each. A part with nothing modeled yet has not failed.
+    /// Why the instance, its overrides or a joint on it failed to build, one line each.
     fn instance_error(&self, cx: &ViewCx<'_>, instance: &Instance) -> Option<String> {
         let id = instance.id;
         let built = self.built(cx)?;
         let overridden = self.override_failure(cx, instance);
-        let joints = Self::assembly(cx).joints();
-        let own = built
-            .instance_errors
-            .iter()
-            .filter(|(i, e)| *i == id && !matches!(e, SourceError::Empty))
-            .map(|(_, e)| e.to_string());
-        let of_joints = built.joint_errors.iter().filter_map(|(j, e)| {
-            let joint = joints
-                .iter()
-                .find(|joint| joint.id == *j && joint.uses(id))?;
-            Some(format!("{} failed: {e}", joint.name))
-        });
-        let typed = built
-            .input_errors
-            .iter()
-            .filter(|(i, _)| *i == id)
-            .map(|(_, e)| e.to_string());
-        let lines: Vec<String> = overridden
-            .into_iter()
-            .chain(own)
-            .chain(typed)
-            .chain(of_joints)
-            .collect();
+        let mut lines = built.failures(Self::assembly(cx), id);
+        if let Some(overridden) = overridden {
+            // It says more than that there is no body.
+            lines.retain(|line| *line != SourceError::Empty.to_string());
+            lines.insert(0, overridden);
+        }
         (!lines.is_empty()).then(|| lines.join("\n"))
     }
 
@@ -727,7 +710,7 @@ impl AssemblyWorkspace {
         }
         if let Some((_, error)) = built.instance_errors.iter().find(|(i, _)| *i == id) {
             return Some(match error {
-                SourceError::Empty => "The part has no design yet".into(),
+                SourceError::Empty => "The part has no body".into(),
                 error => error.to_string(),
             });
         }

@@ -44,7 +44,7 @@ pub enum SourceError {
     NotInsertable,
     #[error("The placed assembly contains this assembly, so it can't be placed here.")]
     Loop,
-    #[error("The placed part has no design yet. Open it and model it.")]
+    #[error("This part has no body. Open it to model one or to bring back a suppressed step.")]
     Empty,
     #[error("The placed body is no longer in its part. Delete the row from the Parts panel.")]
     MissingBody,
@@ -116,6 +116,35 @@ pub struct WrittenAssembly {
 }
 
 impl BuiltAssembly {
+    /// Why `instance` of `assembly`, its numbers or a joint on it failed, one line each.
+    #[must_use]
+    pub fn failures(&self, assembly: &Assembly, instance: Uuid) -> Vec<String> {
+        let joints: Vec<_> = (self.joint_errors.iter())
+            .filter_map(|(id, error)| {
+                let joint = (assembly.joints().iter()).find(|joint| joint.id == *id)?;
+                joint.uses(instance).then_some((joint, error))
+            })
+            .collect();
+        let own: Vec<_> = (self.instance_errors.iter())
+            .filter(|(id, _)| *id == instance)
+            .map(|(_, error)| error)
+            // A part nothing is modeled in yet hasn't failed until a joint needs its body.
+            .filter(|error| **error != SourceError::Empty || !joints.is_empty())
+            .collect();
+        let typed = (self.input_errors.iter())
+            .filter(|(id, _)| *id == instance)
+            .map(|(_, error)| error.to_string());
+        let of_joints = joints
+            .into_iter()
+            // The part's own error says why the joint misses it.
+            .filter(|(_, error)| own.is_empty() || **error != JointError::MissingPart)
+            .map(|(joint, error)| format!("{} failed: {error}", joint.name));
+        (own.iter().map(ToString::to_string))
+            .chain(typed)
+            .chain(of_joints)
+            .collect()
+    }
+
     /// Writes the model into `writer` and keeps the rest for the message's content.
     #[must_use]
     pub fn write(&self, writer: &mut Writer) -> WrittenAssembly {
