@@ -139,7 +139,7 @@ Direction SpaceAxis::direction() const { return Direction{axis.Direction()}; }
 // TrimmedCurve
 
 namespace {
-// OCCT's Release build drops the check in Value(), which then returns a null curve.
+// Value() of a maker that found nothing throws without saying why.
 template <typename Maker> const auto &value_of(const Maker &maker, const char *name) {
   if (!maker.IsDone()) {
     throw StdFail_NotDone((std::string(name) + " found no curve through these points").c_str());
