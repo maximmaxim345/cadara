@@ -68,24 +68,7 @@ impl PartWorkspace {
             body = body.push(self.dof_line(sketch));
         }
         if self.plane_pick.is_none() {
-            body = body.push(self.show_free_box(cx, sketch));
-            body = body.push(icara::checkbox(
-                "Show all constraints",
-                cx.shared.show_constraints,
-                |show| Message::Sketch(SketchMessage::ShowConstraints(show)),
-            ));
-            body = body.push(icara::checkbox(
-                "Slice the model at the sketch plane",
-                cx.shared.sketch_slice,
-                |slice| Message::Sketch(SketchMessage::SketchSlice(slice)),
-            ));
-            let key = workspace_kit::modifiers::primary_name();
-            body = body.push(icara::tooltip(
-                icara::checkbox("Snap and add constraints", !cx.shared.snap_off, |snap| {
-                    Message::Sketch(SketchMessage::Snap(snap))
-                }),
-                format!("Hold {key} to draw or drag one shape without snapping."),
-            ));
+            body = body.push(self.sketch_options(cx, sketch));
         }
         let accept = (self.plane_pick != Some(PlanePick::First)
             && offset_error.is_none()
@@ -138,6 +121,33 @@ impl PartWorkspace {
                 discard: "Cancel sketch",
                 on_discard: cancel,
             })
+    }
+
+    /// The checkboxes of the sketch dialog: what the sketch shows and whether drawing snaps.
+    fn sketch_options<'a>(
+        &self,
+        cx: &ViewCx<'a>,
+        sketch: &Sketch,
+    ) -> iced::widget::Column<'a, Message> {
+        let key = workspace_kit::modifiers::primary_name();
+        iced::widget::column![
+            self.show_free_box(cx, sketch),
+            icara::checkbox("Show all constraints", cx.shared.show_constraints, |show| {
+                Message::Sketch(SketchMessage::ShowConstraints(show))
+            }),
+            icara::checkbox(
+                "Slice the model at the sketch plane",
+                cx.shared.sketch_slice,
+                |slice| Message::Sketch(SketchMessage::SketchSlice(slice)),
+            ),
+            icara::tooltip(
+                icara::checkbox("Snap and add constraints", !cx.shared.snap_off, |snap| {
+                    Message::Sketch(SketchMessage::Snap(snap))
+                }),
+                format!("Hold {key} to draw or drag one shape without snapping."),
+            ),
+        ]
+        .spacing(8)
     }
 
     /// The constraints that over define the drafted sketch.
