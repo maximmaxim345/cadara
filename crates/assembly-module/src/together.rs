@@ -4,6 +4,7 @@
 use crate::build::AppliedJoint;
 use crate::joint::{JointLimits, Limits};
 use crate::linkage::{Before, Bodies, Jointed};
+use crate::number::Number;
 use nalgebra::Isometry3;
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -71,9 +72,8 @@ fn limits(
         closes(Jointed { applied, ..parts }, before, tried)
     };
     let limited = |joint: &AppliedJoint| {
-        let JointLimits { angle, offset } = joint.limits;
-        (joint.kind().turns() && angle != Limits::default())
-            || (joint.kind().slides() && offset != Limits::default())
+        (Number::JOINT.into_iter().zip(joint.limits()))
+            .any(|(number, limits)| joint.kind().leaves(number) && limits != Limits::default())
     };
     let mut lifted: Vec<usize> = (around.iter().copied().chain([last]))
         .filter(|index| limited(&parts.applied[*index]))
@@ -153,7 +153,7 @@ impl<'a> Subset<'a> {
         for index in joints {
             subset.add(AppliedJoint {
                 limits: JointLimits::default(),
-                bound: [false; 2],
+                bound: [false; 6],
                 ..whole.applied[index].clone()
             });
         }

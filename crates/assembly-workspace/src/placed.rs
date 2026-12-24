@@ -2,13 +2,13 @@
 
 use crate::{AssemblyWorkspace, ViewCx};
 use assembly_module::assembly::{Assembly, AssemblyTransaction};
-use assembly_module::build::BuiltAssembly;
+use assembly_module::build::{BallFrame, BuiltAssembly};
 use assembly_module::flexible::Flexible;
 use assembly_module::joint::Joint;
 use assembly_module::linkage::JointValue;
 use assembly_module::number::{Number, Numbered};
 use assembly_module::AssemblyModule;
-use nalgebra::Isometry3;
+use nalgebra::{Isometry3, Vector3};
 use std::borrow::Cow;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -40,6 +40,26 @@ impl PlacedAssembly<'_> {
     pub fn joint(&self, joint: Uuid) -> Option<Cow<'_, Joint>> {
         let joint = self.assembly.joint(joint)?;
         Some(joint.resolved(self.assembly.parameters()).0)
+    }
+
+    /// See [`BuiltAssembly::joint_axis`], in the frame of the edited assembly.
+    pub fn joint_axis(&self, joint: Uuid) -> Option<Isometry3<f64>> {
+        Some(self.placement * self.built.joint_axis(joint)?)
+    }
+
+    /// See [`BuiltAssembly::joint_across`], in the frame of the edited assembly.
+    pub fn joint_across(&self, joint: Uuid) -> Option<[Vector3<f64>; 2]> {
+        let directions = self.built.joint_across(joint)?;
+        Some(directions.map(|direction| self.placement * direction))
+    }
+
+    /// See [`BuiltAssembly::joint_ball`], in the frame of the edited assembly.
+    pub fn joint_ball(&self, joint: Uuid) -> Option<BallFrame> {
+        let ball = self.built.joint_ball(joint)?;
+        Some(BallFrame {
+            frame: self.placement * ball.frame,
+            ..ball
+        })
     }
 }
 
@@ -91,10 +111,8 @@ pub fn store_positions(
         let Some(joint) = around.joint(value.joint) else {
             continue;
         };
-        for (number, to) in [
-            (Number::Angle, value.angle_deg),
-            (Number::Offset, value.offset),
-        ] {
+        for number in Number::JOINT {
+            let to = value.get(number);
             if joint.frees(number) && joint.value(number) != Some(to) {
                 flexible.set(outer, value.joint, number, Some(to));
             }

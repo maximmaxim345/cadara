@@ -2,10 +2,12 @@
 
 use assembly_module::assembly::{Assembly, AssemblyTransaction, InstanceChange};
 use assembly_module::build::BuiltAssembly;
+use assembly_module::held::HeldNumber;
 use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, JointLimits, Limits, Snap};
 use assembly_module::linkage::LinkageDrag;
 use assembly_module::number::Number;
 use assembly_module::session::{AssemblyDraft, AssemblySession, DraftItem, DraftOrigin, ItemDraft};
+use assembly_module::swing::Swing;
 use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::snap::SnapGeometry;
@@ -16,7 +18,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 mod common;
-use common::{assembly_of, data_id, face_at, source_cube, Fixed};
+use common::{assembly_of, data_id, exploded, face_at, source_cube, Fixed};
 
 const GROUND: u128 = 900;
 const CRANK: u128 = 901;
@@ -24,6 +26,8 @@ const COUPLER: u128 = 902;
 const ROCKER: u128 = 903;
 /// Fixed to the end of the rocker, where the coupler hangs on it.
 const PIN: u128 = 904;
+/// Turns on the ground by the angle at which the far post stands.
+const ANCHOR: u128 = 905;
 
 const CRANK_JOINT: u128 = 1;
 const COUPLER_JOINT: u128 = 2;
@@ -35,6 +39,7 @@ const BOTTOM: [f64; 3] = [0.5, 0.5, 0.0];
 
 const HINGE: JointKind = JointKind::Revolute;
 const RIGID: JointKind = JointKind::Rigid;
+const BALL: JointKind = JointKind::Ball;
 
 /// `kind`, the moving and the fixed part, `along` X and `up` from the fixed part, the angle.
 type Joining = (JointKind, [u128; 2], [f64; 2], f64);
@@ -92,7 +97,7 @@ impl Fixture {
                 min: Some(min),
                 max: Some(max),
             },
-            offset: Limits::default(),
+            ..JointLimits::default()
         };
         self
     }
@@ -117,20 +122,24 @@ impl Fixture {
     fn build_editing(&self, joint: u128, edit: impl FnOnce(&mut Joint)) -> BuiltAssembly {
         let mut joint = self.clone().joint(joint).clone();
         edit(&mut joint);
-        let session = AssemblySession {
-            draft: Some(AssemblyDraft {
-                draft: ItemDraft {
-                    item: DraftItem::Joint(joint),
-                    origin: DraftOrigin::Edit { edits: Vec::new() },
-                    preview: true,
-                    history: Vec::new(),
-                    redo: Vec::new(),
-                },
-                parameters_only: false,
-            }),
-            ..AssemblySession::default()
-        };
-        self.assembly().build(Some(&session), &self.sources())
+        (self.assembly()).build(Some(&editing(joint)), &self.sources())
+    }
+}
+
+/// `joint` open in its dialog.
+fn editing(joint: Joint) -> AssemblySession {
+    AssemblySession {
+        draft: Some(AssemblyDraft {
+            draft: ItemDraft {
+                item: DraftItem::Joint(joint),
+                origin: DraftOrigin::Edit { edits: Vec::new() },
+                preview: true,
+                history: Vec::new(),
+                redo: Vec::new(),
+            },
+            parameters_only: false,
+        }),
+        ..AssemblySession::default()
     }
 }
 
@@ -159,6 +168,49 @@ fn triangle(first: f64, second: f64) -> Fixture {
             (HINGE, [PIN, CRANK], [60.0, 0.0], 0.0),
         ],
     )
+}
+
+/// A bar of 60 mm hinged to a post, and to a second one 60 mm away that stands `degrees` round from
+/// where the bar points.
+fn bar_to_a_post(degrees: f64, bar_first: bool) -> Fixture {
+    let ends = if bar_first {
+        [PIN, COUPLER]
+    } else {
+        [COUPLER, PIN]
+    };
+    Fixture::new(
+        &[GROUND, CRANK, PIN, ANCHOR, COUPLER],
+        &[
+            (HINGE, [CRANK, GROUND], [0.0, 0.0], 0.0),
+            (RIGID, [PIN, CRANK], [60.0, 0.0], 0.0),
+            (RIGID, [ANCHOR, GROUND], [0.0, 0.0], degrees),
+            (RIGID, [COUPLER, ANCHOR], [60.0, 0.0], 0.0),
+            (HINGE, ends, [0.0, -1.0], 0.0),
+        ],
+    )
+}
+
+/// Three bars of 40 mm in a row at these angles, from a post to one `far` away that stands `degrees`
+/// round.
+fn three_bars_to_a_post([first, second, third]: [f64; 3], far: f64, degrees: f64) -> Fixture {
+    Fixture::new(
+        &[GROUND, CRANK, ROCKER, PIN, ANCHOR, COUPLER],
+        &[
+            (HINGE, [CRANK, GROUND], [0.0, 0.0], first),
+            (HINGE, [ROCKER, CRANK], [40.0, 0.0], second),
+            (HINGE, [PIN, ROCKER], [40.0, 0.0], third),
+            (RIGID, [ANCHOR, GROUND], [0.0, 0.0], degrees),
+            (RIGID, [COUPLER, ANCHOR], [far, 0.0], 0.0),
+            (HINGE, [COUPLER, PIN], [40.0, -2.0], 0.0),
+        ],
+    )
+}
+
+fn as_before(mut fixture: Fixture) -> Fixture {
+    for joint in &mut fixture.joints {
+        joint.together = false;
+    }
+    fixture
 }
 
 fn centers(built: &BuiltAssembly) -> BTreeMap<u128, Point3<f64>> {
@@ -414,6 +466,100 @@ fn an_edited_angle_stays_and_the_others_follow() {
     }
 }
 
+/// The ends of the bar can't go straight to each other, only round.
+#[test]
+fn a_bar_turns_to_its_post_wherever_that_stands() {
+    let all_round = [
+        10.0, 30.0, 45.0, 60.0, 90.0, 120.0, 150.0, 179.9, 180.0, -90.0,
+    ];
+    for degrees in all_round {
+        for bar_first in [true, false] {
+            let bar = bar_to_a_post(degrees, bar_first);
+            let mut builds = vec![bar.build()];
+            // The older solver doesn't find the way when it nearly points away.
+            if degrees != 179.9 {
+                builds.push(as_before(bar).build());
+            }
+            for built in builds {
+                assert_built(&built);
+                let off = (turned(&built, CRANK) - degrees).to_radians();
+                assert!(off.sin().abs() < 1e-6 && off.cos() > 0.0, "{degrees}");
+            }
+        }
+    }
+}
+
+#[test]
+fn three_bars_turn_to_their_post_wherever_that_stands() {
+    let starts = [
+        [0.0, 0.0, 0.0],
+        [10.0, -20.0, -20.0],
+        [30.0, 0.0, -60.0],
+        [0.0, 170.0, -170.0],
+    ];
+    for degrees in [0.0, 10.0, 45.0, 90.0, 120.0, 150.0, 180.0, -90.0] {
+        for start in starts {
+            assert_built(&three_bars_to_a_post(start, 100.0, degrees).build());
+        }
+        // Just in reach, so the bars end in one line.
+        let start = starts[if degrees == 120.0 { 3 } else { 1 }];
+        let built = three_bars_to_a_post(start, 120.0, degrees).build();
+        assert_built(&built);
+        for part in [CRANK, ROCKER, PIN] {
+            let off = (turned(&built, part) - degrees).to_radians();
+            assert!(off.cos() > 1.0 - 1e-6, "{degrees}: {off}");
+        }
+    }
+}
+
+#[test]
+fn a_loop_closes_first_on_the_side_its_bars_lie_on() {
+    let top = (50.0_f64 / 60.0).acos().to_degrees();
+    for [first, second] in [[80.0, 100.0], [10.0, 100.0], [0.0, 90.0], [100.0, 170.0]] {
+        for side in [1.0, -1.0] {
+            let built = triangle(first * side, second * side).build();
+            assert_built(&built);
+            let stands = turned(&built, CRANK);
+            assert!(
+                (stands - top * side).abs() < 1e-6,
+                "{first}, {second}: {stands}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_bar_turns_to_its_post_only_within_its_limits() {
+    for (degrees, min, max) in [(150.0, -270.0, 0.0), (-90.0, -10.0, 300.0)] {
+        let built = bar_to_a_post(degrees, true).limit(1, min, max).build();
+        assert_built(&built);
+        assert!((turned(&built, CRANK) - degrees).abs() < 1e-6);
+    }
+    let built = bar_to_a_post(120.0, true).limit(1, 0.0, 100.0).build();
+    let said =
+        "This joint can't hold within the limits of Joint 1. Change them or delete this joint.";
+    assert_eq!(failed(&built), (5, said.into()));
+}
+
+#[test]
+fn a_typed_angle_stays_as_a_loop_closes_first() {
+    for degrees in [10.0, 45.0, 90.0] {
+        let mut bars = three_bars_to_a_post([0.0, 0.0, 0.0], 80.0, degrees);
+        let edited = bars.build_editing(CRANK_JOINT, |joint| joint.angle_deg = 30.0);
+        let typed = Some(Expression::new("lean", Units::default()));
+        let change = JointChange::SetExpression(Number::Angle, typed);
+        bars.joint(CRANK_JOINT).apply_change(change);
+        let mut assembly = bars.assembly();
+        assembly.apply(AssemblyTransaction::SetParameter(Parameter::new(
+            "lean", "30 deg",
+        )));
+        for built in [edited, assembly.build(None, &bars.sources())] {
+            assert_built(&built);
+            assert!((turned(&built, CRANK) - 30.0).abs() < 1e-6, "{degrees}");
+        }
+    }
+}
+
 /// The bars of [`four_bar`] with the crank at `angle`, closed and accepted.
 fn closed_bars(angle: f64) -> Fixture {
     let mut bars = four_bar([60.0, -30.0, 100.0]);
@@ -640,6 +786,86 @@ fn an_angle_with_an_expression_stays_while_the_others_can_follow() {
     let built = assembly.build(None, &bars.sources());
     assert_built(&built);
     assert!((turned(&built, CRANK) - 45.0).abs() < 1e-6);
+}
+
+#[test]
+fn a_number_the_others_stop_says_where_it_is_held() {
+    let mut bars = closed_bars(104.2).limit(ROCKER_JOINT, 104.5, 180.0);
+    let change = JointChange::SetExpression(
+        Number::Angle,
+        Some(Expression::new("lean", Units::default())),
+    );
+    bars.joint(CRANK_JOINT).apply_change(change);
+    let (mut assembly, sources) = (bars.assembly(), bars.sources());
+    let mut held = |lean: &str| {
+        assembly.apply(AssemblyTransaction::SetParameter(Parameter::new(
+            "lean", lean,
+        )));
+        let built = assembly.build(None, &sources);
+        assert_built(&built);
+        (built.held_numbers().to_vec(), stands(&built, CRANK_JOINT))
+    };
+    assert_eq!(held("104.2 deg").0, []);
+    let (numbers, at) = held("84.2 deg");
+    assert!((at - 94.4).abs() < 0.1, "{at}");
+    let joint = Uuid::from_u128(CRANK_JOINT);
+    let number = Number::Angle;
+    assert_eq!(numbers, [HeldNumber { joint, number, at }]);
+}
+
+#[test]
+fn every_number_the_others_stop_is_named() {
+    let crank = |bars: Fixture| bars.limit(CRANK_JOINT, 50.0, 70.0);
+    let slider = slider_crank();
+    let mut across = slider.clone();
+    across.joint(ROCKER_JOINT).kind = JointKind::Planar;
+    across.joint(ROCKER_JOINT).axis = JointAxis::Z;
+    // The bars reach farthest at 50 degrees, straight on or as high as the slider holds them.
+    let [x, y] = [
+        40.0 * 50f64.to_radians().cos(),
+        40.0 * 50f64.to_radians().sin(),
+    ];
+    let slid = x + (90.0 * 90.0 - y * y).sqrt();
+    let tilted = (40.0_f64 / 131.0).asin().to_degrees();
+    for (bars, joint, number, to, expected) in [
+        (crank(slider), ROCKER_JOINT, Number::Offset, "200", slid),
+        (
+            crank(across),
+            ROCKER_JOINT,
+            Number::Across(0),
+            "200",
+            x + 90.0,
+        ),
+        (lift(), COUPLER_JOINT, Number::Tilt, "5 deg", tilted),
+    ] {
+        let (mut assembly, sources) = (bars.assembly(), bars.sources());
+        accept(&mut assembly, &sources, joint);
+        for change in [
+            AssemblyTransaction::SetParameter(Parameter::new("to", to)),
+            AssemblyTransaction::EditJoint {
+                id: Uuid::from_u128(joint),
+                change: JointChange::SetExpression(
+                    number,
+                    Some(Expression::new("to", Units::default())),
+                ),
+            },
+        ] {
+            assembly.apply(change);
+        }
+        let built = assembly.build(None, &sources);
+        assert_built(&built);
+        let [held] = built.held_numbers() else {
+            panic!("{number:?}: {:?}", built.held_numbers());
+        };
+        assert_eq!((held.joint, held.number), (Uuid::from_u128(joint), number));
+        assert!((held.at - expected).abs() < 0.01, "{held:?} {expected}");
+        // Shown apart the joints hold the same.
+        let steps = vec![exploded::step(1, &[ROCKER, COUPLER], exploded::X, 30.0)];
+        let view = AssemblyTransaction::AddExplosion(exploded::explosion(steps));
+        assembly.apply(view);
+        let apart = assembly.build(Some(&exploded::apart(None)), &sources);
+        assert_eq!(apart.held_numbers(), built.held_numbers());
+    }
 }
 
 /// Applies what accepting `joint` stores of the build of `assembly`, and how many changes.
@@ -873,4 +1099,256 @@ fn a_joint_solved_as_before_is_saved_without_the_flag() {
     let saved = serde_json::to_value(&joint).unwrap();
     assert!(saved.get("together").is_none());
     assert_eq!(serde_json::from_value::<Joint>(saved).unwrap(), joint);
+}
+
+/// The same random numbers each run.
+struct Random(u64);
+
+impl Random {
+    fn between(&mut self, low: f64, high: f64) -> f64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        low + (high - low) * (self.0 >> 11) as f64 / (1_u64 << 53) as f64
+    }
+
+    fn one_of<T: Copy>(&mut self, of: &[T]) -> T {
+        of[(self.between(0.0, of.len() as f64) as usize).min(of.len() - 1)]
+    }
+}
+
+/// An assembly edited and dragged, each change stored as the app does.
+struct Edited {
+    assembly: Assembly,
+    sources: Fixed,
+    built: BuiltAssembly,
+}
+
+impl Edited {
+    fn new(fixture: &Fixture) -> Self {
+        let (mut assembly, sources) = (fixture.assembly(), fixture.sources());
+        accept(&mut assembly, &sources, 1);
+        let built = assembly.build(None, &sources);
+        assert_built(&built);
+        Self {
+            assembly,
+            sources,
+            built,
+        }
+    }
+
+    fn joint(&self, id: u128) -> &Joint {
+        self.assembly.joint(Uuid::from_u128(id)).unwrap()
+    }
+
+    /// Edits `joint` in its dialog and accepts what the preview shows.
+    fn edit(&mut self, joint: u128, change: JointChange) {
+        let id = Uuid::from_u128(joint);
+        let mut draft = self.joint(joint).clone();
+        draft.apply_change(change.clone());
+        let session = editing(draft);
+        let preview = self.assembly.build(Some(&session), &self.sources);
+        assert_built(&preview);
+        (self.assembly).apply(AssemblyTransaction::EditJoint { id, change });
+        for change in preview.kept(&self.assembly, id) {
+            self.assembly.apply(change);
+        }
+        self.built = self.assembly.build(None, &self.sources);
+        assert_same_places(&self.built, &preview);
+    }
+
+    /// Drags the center of `part` by `by` in view of an eye above and drops it.
+    fn drag(&mut self, part: u128, by: [f64; 2]) {
+        let center = centers(&self.built)[&part];
+        let part = Uuid::from_u128(part);
+        let mut drag = LinkageDrag::new(&self.built, part, center.into()).unwrap();
+        for step in 1..=8 {
+            let [x, y] = by.map(|by| by * f64::from(step) / 8.0);
+            drag.pull([center.x + x, center.y + y, 500.0], [0.0, 0.0, -1.0]);
+        }
+        let edits: Vec<AssemblyTransaction> = (drag.changed().into_iter())
+            .flat_map(|value| {
+                let id = value.joint;
+                let changes = self.assembly.joint(id).unwrap().moved_to(&value);
+                (changes.into_iter())
+                    .map(move |change| AssemblyTransaction::EditJoint { id, change })
+            })
+            .collect();
+        let along = self.built.taken_along(&self.assembly, &edits);
+        for change in edits.into_iter().chain(along) {
+            self.assembly.apply(change);
+        }
+        self.built = self.assembly.build(None, &self.sources);
+        assert_built(&self.built);
+    }
+
+    /// Limits of `joint` around where it stands, half of them of one number only.
+    fn limits(&self, joint: u128, random: &mut Random) -> JointLimits {
+        let at = self.built.stands(Uuid::from_u128(joint)).unwrap();
+        let mut around = |at: f64, most: f64| {
+            let some = random.between(0.0, 1.0) < 0.5;
+            if some {
+                Limits {
+                    min: Some(at - random.between(0.1 * most, most)),
+                    max: Some(at + random.between(0.1 * most, most)),
+                }
+            } else {
+                Limits::default()
+            }
+        };
+        let mut limits = JointLimits {
+            angle: around(at.angle_deg, 60.0),
+            ..JointLimits::default()
+        };
+        match self.joint(joint).kind {
+            JointKind::Slider => {
+                limits.angle = Limits::default();
+                limits.offset = around(at.offset, 40.0);
+            }
+            JointKind::Planar => limits.across = at.across.map(|at| around(at, 40.0)),
+            JointKind::Ball => {
+                let tilt = at.swing.tilt_deg + random.between(1.0, 30.0);
+                limits.tilt = (random.between(0.0, 1.0) < 0.7).then_some(tilt);
+            }
+            _ => {}
+        }
+        limits
+    }
+
+    fn assert_within_limits(&self) {
+        for joint in self.assembly.joints() {
+            let at = self.built.stands(joint.id).unwrap();
+            let within = |limits: Limits, at: f64| {
+                let name = &joint.name;
+                assert!(limits.min.is_none_or(|min| at > min - 1e-6), "{name}");
+                assert!(limits.max.is_none_or(|max| at < max + 1e-6), "{name}");
+            };
+            within(joint.limits.angle, at.angle_deg);
+            within(joint.limits.offset, at.offset);
+            within(joint.limits.across[0], at.across[0]);
+            within(joint.limits.across[1], at.across[1]);
+            assert!(joint
+                .limits
+                .tilt
+                .is_none_or(|most| at.swing.tilt_deg < most + 1e-6));
+        }
+    }
+}
+
+/// A crank whose end holds a rod of 131 mm up to a slider beside it, a ball at each end. The rod
+/// never lies flat, where it could fold over.
+fn lift() -> Fixture {
+    let mut lift = Fixture::new(
+        &[GROUND, CRANK, COUPLER, ROCKER],
+        &[
+            (HINGE, [CRANK, GROUND], [0.0, 0.0], 30.0),
+            (BALL, [COUPLER, CRANK], [40.0, 0.0], 0.0),
+            (JointKind::Slider, [ROCKER, GROUND], [80.0, 121.0], 0.0),
+            (BALL, [ROCKER, COUPLER], [0.0, 130.0], 0.0),
+        ],
+    );
+    lift.joint(COUPLER_JOINT).swing = Swing {
+        tilt_deg: 22.0,
+        direction_deg: -54.0,
+    };
+    lift
+}
+
+#[test]
+fn random_edits_never_mirror_a_rod_with_ball_ends() {
+    let mut random = Random(88_172_645_463_325_252);
+    for case in 0..12 {
+        let mut lift = Edited::new(&lift());
+        for edit in 0..12 {
+            match random.between(0.0, 4.0) as u8 {
+                0 => {
+                    let angle = lift.joint(CRANK_JOINT).angle_deg + random.between(-170.0, 170.0);
+                    lift.edit(CRANK_JOINT, JointChange::SetAngle(angle));
+                }
+                1 => {
+                    let up = [80.0, 0.0, random.between(30.0, 125.0)];
+                    lift.edit(ROCKER_JOINT, JointChange::SetOffset(up));
+                }
+                2 => {
+                    let joint = random.one_of(&[1, 2, 3, 4]);
+                    let limits = lift.limits(joint, &mut random);
+                    lift.edit(joint, JointChange::SetLimits(limits));
+                }
+                _ => {
+                    let part = random.one_of(&[CRANK, COUPLER]);
+                    let by = [(); 2].map(|()| random.between(-60.0, 60.0));
+                    lift.drag(part, by);
+                }
+            }
+            lift.assert_within_limits();
+            let at = centers(&lift.built);
+            let up = at[&ROCKER].z - at[&CRANK].z;
+            assert!(up > 50.0, "edit {edit} of {case} mirrors the rod: {up}");
+        }
+    }
+}
+
+const FEET: [u128; 3] = [CRANK, COUPLER, ROCKER];
+
+/// A plate on balls on three feet, which stand on the ground at different heights by a Planar
+/// joint each.
+fn plate() -> Fixture {
+    let planar = JointKind::Planar;
+    let mut plate = Fixture::new(
+        &[GROUND, FEET[0], FEET[1], FEET[2], PIN],
+        &[
+            (planar, [FEET[0], GROUND], [0.0, 5.0], 0.0),
+            (planar, [FEET[1], GROUND], [80.0, 10.0], 0.0),
+            (planar, [FEET[2], GROUND], [20.0, 20.0], 0.0),
+            (BALL, [PIN, FEET[0]], [0.0, 0.0], 0.0),
+            (BALL, [FEET[1], PIN], [80.0, 3.0], 0.0),
+            (BALL, [FEET[2], PIN], [20.0, 13.0], 0.0),
+        ],
+    );
+    plate.joint(3).offset[1] = 70.0;
+    plate.joint(6).offset[1] = 70.0;
+    plate
+}
+
+/// Twice the area between the feet of [`plate`], above zero in the order they start in.
+fn area(built: &BuiltAssembly) -> f64 {
+    let at = centers(built);
+    let [first, second] = [1, 2].map(|foot| at[&FEET[foot]] - at[&FEET[0]]);
+    first.x * second.y - first.y * second.x
+}
+
+#[test]
+fn random_edits_never_mirror_a_plate_on_three_feet() {
+    let mut random = Random(362_436_069);
+    for case in 0..8 {
+        let mut plate = Edited::new(&plate());
+        let start = area(&plate.built);
+        for edit in 0..10 {
+            let joint = random.one_of(&[1, 2, 3]);
+            match random.between(0.0, 4.0) as u8 {
+                0 => {
+                    let angle = plate.joint(joint).angle_deg + random.between(-90.0, 90.0);
+                    plate.edit(joint, JointChange::SetAngle(angle));
+                }
+                1 => {
+                    let [x, y, up] = plate.joint(joint).offset;
+                    let [x, y] = [x, y].map(|at| at + random.between(-60.0, 60.0));
+                    plate.edit(joint, JointChange::SetOffset([x, y, up]));
+                }
+                2 => {
+                    let joint = random.one_of(&[1, 2, 3, 4, 5, 6]);
+                    let limits = plate.limits(joint, &mut random);
+                    plate.edit(joint, JointChange::SetLimits(limits));
+                }
+                _ => {
+                    let part = random.one_of(&[FEET[0], FEET[1], FEET[2], PIN]);
+                    let by = [(); 2].map(|()| random.between(-60.0, 60.0));
+                    plate.drag(part, by);
+                }
+            }
+            plate.assert_within_limits();
+            let off = area(&plate.built) - start;
+            assert!(off.abs() < 0.01, "edit {edit} of {case} mirrors it: {off}");
+        }
+    }
 }

@@ -11,8 +11,10 @@ use assembly_module::assembly::{Assembly, Instance};
 use assembly_module::build::{BuiltAssembly, JointError};
 use assembly_module::flexible::Flexible;
 use assembly_module::joint::Joint;
+use assembly_module::linkage::JointValue;
 use assembly_module::number::{Number, Numbered};
 use assembly_module::session::DraftItem;
+use assembly_module::swing::BallTurn;
 use assembly_module::AssemblyModule;
 use project::DataId;
 use std::borrow::Cow;
@@ -28,6 +30,16 @@ pub struct Position {
     pub joint: Uuid,
     pub number: Number,
 }
+
+/// The numbers of a joint in dialog order.
+const POSITIONS: [Number; 6] = [
+    Number::Across(0),
+    Number::Across(1),
+    Number::Tilt,
+    Number::Direction,
+    Number::Angle,
+    Number::Offset,
+];
 
 /// What the fields of the Positions dialog send.
 #[derive(Debug, Clone)]
@@ -52,9 +64,9 @@ pub struct Moving {
 }
 
 impl Moving {
-    /// The angle and the offset the joint leaves free.
+    /// The numbers the joint leaves free, the shifts and turns in the order of the joint dialog.
     pub fn positions(&self) -> impl Iterator<Item = Position> + '_ {
-        [Number::Angle, Number::Offset]
+        POSITIONS
             .into_iter()
             .filter(|number| self.own.frees(*number))
             .map(|number| Position {
@@ -67,6 +79,11 @@ impl Moving {
     /// The value of `number` in the document and for the instance.
     pub fn values(&self, number: Number) -> [f64; 2] {
         [&self.own, &self.set].map(|joint| joint.value(number).unwrap_or_default())
+    }
+
+    /// What the joint calls `number`.
+    pub fn label(&self, number: Number) -> &'static str {
+        self.own.label(number)
     }
 
     #[allow(clippy::float_cmp, reason = "an equal value builds the same")]
@@ -86,9 +103,30 @@ struct Typed {
 
 const fn field(number: Number) -> Field {
     match number {
+        Number::Position(i) => Field::Position(i),
+        Number::Rotation(i) => Field::Rotation(i),
         Number::Offset => Field::Offset,
-        Number::Position(_) | Number::Rotation(_) | Number::Angle => Field::Angle,
+        Number::Angle => Field::Angle,
+        Number::Across(i) => Field::Across(i),
+        Number::Tilt => Field::Tilt,
+        Number::Direction => Field::Direction,
+        Number::Count => Field::Count,
+        Number::Spacing => Field::Spacing,
     }
+}
+
+/// Whether a joint lies the same way at `a` and `b`, whole turns apart or not.
+fn same_place(a: &JointValue, b: &JointValue) -> bool {
+    let turned = [a, b].map(|at| {
+        let turn = BallTurn {
+            swing: at.swing,
+            angle_deg: at.angle_deg,
+        };
+        turn.rotation()
+    });
+    let shifts = [Number::Offset, Number::Across(0), Number::Across(1)];
+    turned[0].angle_to(&turned[1]).to_degrees() <= FOLLOWED
+        && (shifts.iter()).all(|n| (a.get(*n) - b.get(*n)).abs() <= FOLLOWED)
 }
 
 /// Reads `text` as `number` of `joint`.
@@ -378,7 +416,7 @@ impl AssemblyWorkspace {
             return;
         };
         let typed = read(&joint.own, position.number, &text);
-        let batch = Batch::Position(2 * index + usize::from(position.number == Number::Offset));
+        let batch = Batch::Position(index, field(position.number));
         if let Ok(typed) = typed {
             self.set_position(cx, position, typed.value, Some(batch));
         }
@@ -490,12 +528,8 @@ impl AssemblyWorkspace {
         if value.is_none() && !after.is_empty() {
             let home = settled(&document, document.joint(*moved)?);
             let back = after.iter().all(|at| {
-                home.iter().any(|home| {
-                    let turns = ((at.angle_deg - home.angle_deg) / 360.0).round();
-                    home.joint == at.joint
-                        && near(at.angle_deg, 360.0f64.mul_add(turns, home.angle_deg))
-                        && near(at.offset, home.offset)
-                })
+                home.iter()
+                    .any(|home| home.joint == at.joint && same_place(at, home))
             });
             if back {
                 for at in &after {
@@ -628,11 +662,12 @@ impl AssemblyWorkspace {
         let shown = |value| value_text(UNITS, number.unit(), value);
         let unit = UNITS.suffix(number.unit());
         if let Some((value, true)) = stands {
-            let reason = match number {
-                Number::Offset => "This joint closes a loop, so the other joints set its offset.",
-                _ => "This joint closes a loop, so the other joints set its angle.",
+            let what = match number {
+                Number::Across(_) => joint.label(number).to_owned(),
+                _ => joint.label(number).to_lowercase(),
             };
-            let field = icara::value_field(number.label(), shown(value), unit);
+            let reason = format!("This joint closes a loop, so the other joints set its {what}.");
+            let field = icara::value_field(joint.label(number), shown(value), unit);
             return icara::side_tooltip(field, reason);
         }
         let typing = (self.typed_position.as_ref()).is_some_and(|(at, _)| *at == position);
@@ -647,7 +682,7 @@ impl AssemblyWorkspace {
         let send = |message| Message::Draft(DraftMessage::Position(message));
         let reset = moved.then(|| send(PositionMessage::Reset(position.clone())));
         let typed = position.clone();
-        let field = icara::value_field(number.label(), text, unit)
+        let field = icara::value_field(joint.label(number), text, unit)
             .on_input(move |text| send(PositionMessage::Type(typed.clone(), text)))
             .on_focus(send(PositionMessage::Focus(position.clone())))
             .on_blur(send(PositionMessage::Blur(position)))

@@ -1,11 +1,13 @@
-//! The tools of an assembly without a UI: what the Insert, Move and Joint dialogs do with a
+//! The tools of an assembly without a UI: what the Insert, Move, Joint, Pattern and Explode dialogs do with a
 //! draft, which the dialog, a test and an outside program drive alike.
 //!
 //! An [`ItemTool`] reads an assembly and its session, with the open
 //! [`AssemblyDraft`], and returns the [`Writes`] each action makes: opening a dialog, editing
 //! its item, Accept, Cancel and Undo inside the draft. Builds include the open draft while its
 //! preview is on, and [`ItemTool::status`] reads what a build said about the drafted item.
-//! [`joint`] has the inputs of the Joint dialog, its refusals and what blocks its Accept.
+//! [`joint`], [`pattern`] and [`explode`] have the inputs of the Joint, the Pattern and the
+//! Explode dialog, their refusals and what blocks their Accept, and [`suggest`] fills the
+//! Explode dialog with a first guess.
 //!
 //! ```
 //! use assembly_module::assembly::Assembly;
@@ -27,11 +29,15 @@
 //! assert!(!writes.is_empty());
 //! ```
 
+pub mod explode;
 pub mod joint;
+pub mod pattern;
+pub mod suggest;
 
 use crate::assembly::{Assembly, AssemblyTransaction};
 use crate::build::{BuiltAssembly, JointError, SourceError};
 use crate::joint::Joint;
+use crate::pattern::PatternError;
 use crate::session::SessionChange;
 use crate::session::{AssemblyDraft, AssemblySession, DraftItem, DraftOrigin, ItemDraft};
 use crate::AssemblyModule;
@@ -40,7 +46,7 @@ use modeling_module::step_error::InputError;
 use module::tool::{Batches, Write};
 use module::DataSection;
 
-/// What an assembly tool writes: instances and joints to the log, drafts to the session.
+/// What an assembly tool writes: instances, joints, patterns and exploded views to the log, drafts to the session.
 pub type Writes = module::tool::Writes<AssemblyTransaction, SessionChange>;
 
 /// Records `writes` on `cb`, in order, as changes of `data`.
@@ -62,10 +68,13 @@ pub fn record(
 pub struct ItemStatus<'a> {
     pub instance_errors: Vec<&'a SourceError>,
     pub joint_errors: Vec<&'a JointError>,
+    pub pattern_errors: Vec<&'a PatternError>,
     /// Expressions that do not evaluate, each number keeping its stored value.
     pub input_errors: Vec<&'a InputError>,
     /// The snaps the build found by their position, which may be the wrong ones.
     pub found_by_position: Vec<SnapField>,
+    /// Whether the build found the axis of the pattern by its position.
+    pub axis_by_position: bool,
 }
 
 /// The dialogs of an assembly, over its committed data and the session holding the draft.
@@ -176,6 +185,7 @@ impl<'a> ItemTool<'a> {
             changes.extend(match &draft.draft.item {
                 DraftItem::Joint(joint) => built.kept(&accepted, joint.id),
                 DraftItem::Instance(_) => built.taken_along(self.assembly, &changes),
+                DraftItem::Pattern(_) | DraftItem::Explosion(_) => Vec::new(),
             });
         }
         for tx in changes {
@@ -226,6 +236,12 @@ impl<'a> ItemTool<'a> {
                 .filter(|(j, _)| of_item(j))
                 .map(|(_, e)| e)
                 .collect(),
+            pattern_errors: built
+                .pattern_errors
+                .iter()
+                .filter(|(p, _)| of_item(p))
+                .map(|(_, e)| e)
+                .collect(),
             input_errors: built
                 .input_errors
                 .iter()
@@ -238,6 +254,7 @@ impl<'a> ItemTool<'a> {
                 .filter(|(j, _)| of_item(j))
                 .map(|(_, snap)| SnapField::at(*snap))
                 .collect(),
+            axis_by_position: built.pattern_warnings.iter().any(of_item),
         }
     }
 }

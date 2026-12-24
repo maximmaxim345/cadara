@@ -4,12 +4,14 @@ use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
 use assembly_module::flexible::Flexible;
 use assembly_module::joint::{Joint, JointChange, JointKind, JointLimits, Limits, Snap};
 use assembly_module::number::Number;
+use assembly_module::pattern::{InstancePattern, InstancePatternKind, PatternAxis};
 use model_cache::ModelCache;
 use modeling_module::expression::{Expression, Units};
 use modeling_module::operation::extrude::ExtrudeMode;
-use modeling_module::operation::pattern::WorldAxis;
+use modeling_module::operation::pattern::{AxisRef, WorldAxis};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::snap::SnapGeometry;
+use modeling_module::topo::name::TopoRef;
 use modeling_module::ModelingModule;
 use occara::shape::Shape;
 use project::DataId;
@@ -257,6 +259,19 @@ fn a_flexible_instance_hands_out_the_joints_it_places() {
     assert!(built.inside(Uuid::from_u128(2)).is_none(), "it is rigid");
 }
 
+/// The face centered at `at` of a `cabinet` with one door as a pick on the cabinet stores it, made
+/// by a step that is gone, so only the position tells which face it was.
+fn lost_face(cabinet: &BuiltModel, at: [f64; 3]) -> TopoRef {
+    let mut face = (cabinet.shape.faces())
+        .map(|face| (cabinet.names).reference(&Shape::from_face(&face), &cabinet.shape))
+        .map(Option::unwrap)
+        .find(|r| near(r.fingerprint.centroid, at))
+        .unwrap();
+    face.name.parents[0].parents[0].step = Uuid::from_u128(99);
+    face.adjacency.clear();
+    face
+}
+
 #[test]
 fn a_snap_found_by_its_position_is_found_on_an_open_door() {
     let mut f = Fixture::new();
@@ -269,16 +284,7 @@ fn a_snap_found_by_its_position_is_found_on_an_open_door() {
     f.place(kitchen, 1, cabinet, 0.0);
     let cache = ModelCache::new(modules::kinds());
 
-    // The top of the leaf's far piece as a snap on the cabinet stores it, made by a step that
-    // is gone, so only the position tells which face it was.
-    let shut = cache.built(&f.view(), cabinet).unwrap();
-    let mut far = (shut.shape.faces())
-        .map(|face| shut.names.reference(&Shape::from_face(&face), &shut.shape))
-        .map(Option::unwrap)
-        .find(|r| near(r.fingerprint.centroid, [3.5, 0.5, 1.0]))
-        .unwrap();
-    far.name.parents[0].parents[0].step = Uuid::from_u128(99);
-    far.adjacency.clear();
+    let far = lost_face(&cache.built(&f.view(), cabinet).unwrap(), [3.5, 0.5, 1.0]);
     let snap = Snap::new(Uuid::from_u128(1), SnapGeometry::FaceCenter(far), None);
     let lies = |f: &Fixture| {
         let frame = snap.frame(&cache.built(&f.view(), kitchen).unwrap());
@@ -289,4 +295,51 @@ fn a_snap_found_by_its_position_is_found_on_an_open_door() {
     flex(&mut f, cabinet, 7, Some(Flexible::default()));
     flex(&mut f, kitchen, 1, Some(at(&[7], 90.0)));
     assert!(near(lies(&f), [-0.5, 3.5, 1.0]), "{:?}", lies(&f));
+}
+
+#[test]
+fn a_pattern_copies_an_open_door_along_a_face_of_its_leaf() {
+    let mut f = Fixture::new();
+    let leaf = f.document::<ModelingModule>().1;
+    f.bar(leaf, [1.0, 4.0], 1, ExtrudeMode::Add);
+    f.bar(leaf, [2.0, 3.0], 3, ExtrudeMode::Subtract);
+    let door = door_of(&mut f, leaf);
+    let (cabinet, kitchen) = (f.assembly(), f.assembly());
+    f.place(cabinet, 7, door, 0.0);
+    f.place(kitchen, 1, cabinet, 0.0);
+    let cache = ModelCache::new(modules::kinds());
+    let end = lost_face(&cache.built(&f.view(), cabinet).unwrap(), [4.0, 0.5, 0.5]);
+    let one = Uuid::from_u128(1);
+    let row = InstancePattern {
+        id: Uuid::from_u128(20),
+        name: "Pattern 1".into(),
+        parts: vec![one],
+        kind: InstancePatternKind::Linear {
+            direction: PatternAxis {
+                on: Some(one),
+                reference: AxisRef::Face(Box::new(end)),
+                flip: false,
+            },
+            count: 2,
+            spacing: 5.0,
+        },
+        skipped: Vec::new(),
+        expressions: assembly_module::number::Expressions::default(),
+    };
+    let row = AssemblyTransaction::AddPattern(row);
+    f.change(kitchen, row);
+    let moved = |f: &Fixture| {
+        let built = cache.built(&f.view(), kitchen).unwrap();
+        let [first, copy] = &built.occurrences[..] else {
+            panic!("one cabinet and its copy");
+        };
+        assert!(Arc::ptr_eq(&first.source, &copy.source));
+        assert_eq!(first.document.is_some(), copy.document.is_some());
+        <[f64; 3]>::from(copy.placement.translation.vector)
+    };
+    assert!(near(moved(&f), [5.0, 0.0, 0.0]), "{:?}", moved(&f));
+
+    flex(&mut f, cabinet, 7, Some(Flexible::default()));
+    flex(&mut f, kitchen, 1, Some(at(&[7], 90.0)));
+    assert!(near(moved(&f), [0.0, 5.0, 0.0]), "{:?}", moved(&f));
 }
