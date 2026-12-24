@@ -18,7 +18,8 @@ branches and the merge review (planned, steps 24 to 26 of the plan),
 what each change records about what its writer had seen and frozen
 history (`history-semantics.md`, plan step 16a), drafts and the recovery
 file (`saved-format.md` section 7, `steps.md`), what peers send each other
-(`sync.md`),
+(`sync.md`), how people find each other, the code, the connection settings
+and coming back (`joining.md`),
 the per user camera, sections and visibility (`saved-format.md`
 section 6), attachments (`attachments-and-step-import.md`), screen sizes
 and touch (`ux-core.md` section 5), the web app (`web.md`).
@@ -34,7 +35,7 @@ signaling service the owner hosts, the relay as a setting that is empty
 by default, and the server after live sessions.
 
 A sentence ending in "(open point N)" states the proposal of that open
-point, which is not decided yet.
+point. Those from 12 on are not decided yet.
 
 ## Today
 
@@ -108,8 +109,9 @@ point, which is not decided yet.
   typed and grants nothing. Two guests may use the same name, and the
   host tells them apart by their request codes. Neither does the user id
   every change carries grant anything, since every guest receives
-  everyone's user id with the history. How a guest who comes back proves
-  to be the same person is not designed yet (open point 1).
+  everyone's user id with the history. A guest who comes back proves
+  to be the same person with a secret of their own (`joining.md` section
+  5).
 - Versions are checked before any change is sent: the project format, the
   version of every module either side can write and the version of the
   unsaved channel that carries drafts. A guest whose app is older is
@@ -143,16 +145,18 @@ point, which is not decided yet.
 
 ### What the network sees
 
-- Finding the host goes through CADara's signaling service, which sees
-  the code and both sides' network addresses and passes no project data.
+- Two desktop apps on one network find each other directly. Otherwise
+  finding the host goes through a signaling service, which sees the first
+  half of the code and both sides' network addresses and passes no project
+  data (`joining.md` section 4).
 - People in a session see each other's network address.
 - A network that needs a relay while none is set says "This network needs
   a relay to reach Robin. Add a relay address in Connection settings.",
   with `Connection settings…` opening the `Relay address` field (open
   point 9). The field is empty by default. Sessions on one local network
   need no relay.
-- A relay, when set, passes all of the session's traffic. What it can
-  read is designed with the transport (plan step 32).
+- A relay, when set, passes all of the session's traffic, encrypted. It
+  sees network addresses, times and sizes (`joining.md` section 4).
 
 ### Receiving the project
 
@@ -459,6 +463,10 @@ document, sharing part of a project, and moving the host role.
 - `docs/debug-driver.md`: the messages of section 10, once built.
 
 ## Open points
+
+Points 1 to 11 are settled as picked or proposed here, and `joining.md` says
+more about 1, 2, 7 and 9. The secret of point 1 lies beside the project
+instead of in the app settings. The rest is open.
 
 Ordered by how much an implementer is blocked without the answer. "Blocks
 step 32" marks those the first implementation step (join with a code,
