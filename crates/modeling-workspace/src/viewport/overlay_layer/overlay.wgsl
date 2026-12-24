@@ -88,8 +88,9 @@ struct LineOutput {
     @location(1) @interpolate(flat) line: vec3<f32>,
 }
 
-// Physical pixels a line moves toward the camera, so faces it lies on do not cover one side of it.
-const LINE_OFFSET_PX: f32 = 3.0;
+// Physical pixels lines and preview volumes move toward the camera, so faces they lie on do not
+// cover parts of them.
+const TOWARD_CAMERA_PX: f32 = 3.0;
 
 @vertex
 fn vs_line(
@@ -99,7 +100,7 @@ fn vs_line(
 ) -> LineOutput {
     let corner = line_corner(index, start, end);
     var clip = corner.clip_position;
-    clip.z = nearer(clip, LINE_OFFSET_PX);
+    clip.z = nearer(clip, TOWARD_CAMERA_PX);
     var out: LineOutput;
     out.clip_position = clip;
     out.world_position = mix(start, end, corner.along);
@@ -153,6 +154,17 @@ fn fs_line_hidden(in: LineOutput) -> @location(0) vec4<f32> {
     }
     let covered = line_coverage(in.clip_position, in.line);
     return vec4<f32>(flat_color.color.rgb, flat_color.color.a * HIDDEN_ALPHA * covered);
+}
+
+// A preview volume has triangles of its own on the faces it shares with the model, whose depth
+// rounds another way than the model's.
+@vertex
+fn vs_ghost(vertex: Vertex) -> VertexOutput {
+    var out: VertexOutput;
+    out.clip_position = camera.view_proj * vec4<f32>(vertex.pos, 1.0);
+    out.clip_position.z = nearer(out.clip_position, TOWARD_CAMERA_PX);
+    out.world_position = vertex.pos;
+    return out;
 }
 
 // Translucent preview volume, lit so its shape reads through the tint.
