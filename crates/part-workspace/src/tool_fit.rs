@@ -60,6 +60,7 @@ const fn takes(kind: StepKind) -> &'static str {
         StepKind::Draft => "Draft takes faces and a plane",
         StepKind::DeleteFace => "Delete face takes faces",
         StepKind::OffsetFace => "Offset face takes faces",
+        StepKind::Thicken => "Thicken takes faces",
     }
 }
 
@@ -85,7 +86,8 @@ const fn makes_body(kind: StepKind) -> bool {
         | StepKind::Rib
         | StepKind::Draft
         | StepKind::DeleteFace
-        | StepKind::OffsetFace => false,
+        | StepKind::OffsetFace
+        | StepKind::Thicken => false,
     }
 }
 
@@ -225,6 +227,7 @@ impl PartWorkspace {
             | StepKind::Draft
             | StepKind::DeleteFace
             | StepKind::OffsetFace
+            | StepKind::Thicken
                 if !has_solid() =>
             {
                 Some("Make a body first")

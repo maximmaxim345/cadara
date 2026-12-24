@@ -250,6 +250,7 @@ struct Face {
   // The centroid of the area inside the outer loop, read without writing into the face.
   bool outer_centroid(geom::Point &centroid) const;
   bool normal_at(const geom::Point &point, geom::Direction &normal) const;
+  double tightest_radius(bool outward) const;
   // The ends of `edge` in the order the face's boundary runs through it, as
   // start then end coordinates in `out`.
   bool edge_ends(const Edge &edge, double *out) const;
@@ -367,6 +368,8 @@ struct ShapeOperation {
   // `solid` with `faces` moved along their outward normals, the faces around them following.
   static ShapeOperation offset_faces(const Shape &solid, const ShapeList &faces,
                                      double distance);
+  // The solid between connected `faces` and the same faces moved by `thickness` along their normals.
+  static ShapeOperation thicken(const ShapeList &faces, double thickness);
   static ShapeOperation extrude(const Face &face,
                                 const occara::geom::Vector &vector);
   static ShapeOperation revolve(const Face &face, const occara::geom::Axis &axis,

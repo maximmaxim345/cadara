@@ -59,11 +59,13 @@ mod sketch;
 mod split_face;
 mod sweep;
 mod sweep_path;
+mod thicken;
 
 pub use cache::{WalkCache, Walking};
 pub use references::{axis_line, face_frame, face_normal_line, point_at};
 pub use sketch::{project_edge, project_vertex};
 pub use sweep_path::ChainEdges;
+pub use thicken::ends_in_point;
 
 impl PersistentData {
     #[must_use]
@@ -1029,6 +1031,7 @@ impl<'a> WalkState<'a> {
             ModelingOperation::Draft(d) => self.apply_draft(step.id, d),
             ModelingOperation::DeleteFace(d) => self.apply_delete_face(step.id, d),
             ModelingOperation::OffsetFace(o) => self.apply_offset_face(step.id, o),
+            ModelingOperation::Thicken(t) => self.apply_thicken(step.id, t),
         }
         if let Some(name) = step
             .operation

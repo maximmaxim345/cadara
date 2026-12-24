@@ -717,6 +717,14 @@ impl Shape {
         ))
     }
 
+    /// The solid between `faces`, which share edges, and the same faces moved by `thickness` along their outward normals.
+    /// It holds copies of `faces` turned around. Its history modifies each face and edge of `faces` into its copy,
+    /// and each face generates the moved one.
+    #[must_use]
+    pub fn thicken_op(faces: &[Self], thickness: f64) -> ShapeOperation {
+        ShapeOperation::from(ffi::thicken_op(&shape_list(faces), thickness))
+    }
+
     /// This shape without `other` and `other` without this shape, cut from one
     /// intersection, `None` when either cut fails.
     #[must_use]
@@ -2065,6 +2073,13 @@ impl Face {
             let edge = Shape::from_edge(&edge);
             outer.iter().all(|o| !o.is_same(&edge))
         })
+    }
+
+    /// The radius of the tightest bend of the face around a center on its outer or inner side, `None` when it bends
+    /// around none there. Measured at a grid of points and along the edges, so exact where the bend is even.
+    #[must_use]
+    pub fn tightest_radius(&self, outward: bool) -> Option<f64> {
+        logged(ffi::Face_tightest_radius(&self.0, outward)).filter(|radius| *radius > 0.0)
     }
 
     /// The outward normal at the point of the face closest to `point`, `None` where it is undefined.

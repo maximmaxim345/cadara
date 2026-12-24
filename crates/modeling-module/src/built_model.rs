@@ -693,6 +693,19 @@ impl BuiltModel {
         a.len() == b.len() && a.iter().zip(&b).all(|(a, b)| a.is_same(b))
     }
 
+    /// The radius of the tightest bend of `faces` around a center on their outer or inner side, `None` when they bend
+    /// around none there. Leaves out cones ending in a point, which bend endlessly tight.
+    #[must_use]
+    pub fn tightest_radius(&self, faces: &[TopoRef], outward: bool) -> Option<f64> {
+        faces
+            .iter()
+            .flat_map(|face| self.names.resolve_all(face))
+            .filter_map(Shape::as_face)
+            .filter(|face| !crate::walk::ends_in_point(face))
+            .filter_map(|face| face.tightest_radius(outward))
+            .reduce(f64::min)
+    }
+
     /// `face` with the faces that make up one hole, pocket, boss or run of fillets with it,
     /// empty when the model does not hold it.
     #[must_use]

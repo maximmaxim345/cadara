@@ -228,6 +228,7 @@ impl<'a> StepTool<'a> {
                 | ModelingOperation::Sweep(_)
                 | ModelingOperation::Loft(_)
                 | ModelingOperation::Coil(_)
+                | ModelingOperation::Thicken(_)
                 | ModelingOperation::Pattern(_)
         ) {
             return None;
@@ -485,6 +486,7 @@ impl<'a> StepTool<'a> {
                 l.owns_faces = self.owns_faces_as(mode);
             }
             ModelingOperation::Coil(c) => c.mode = mode,
+            ModelingOperation::Thicken(t) => t.mode = mode,
             _ => {}
         }
         Some(operation)

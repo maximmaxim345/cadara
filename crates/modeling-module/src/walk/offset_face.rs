@@ -29,7 +29,7 @@ impl WalkState<'_> {
             self.fail(step, OffsetFaceError::MissingFace);
             return;
         }
-        self.preview_moved_faces(step, &picked);
+        self.preview_moved_faces(step, &picked, 1.0);
         if o.offset == 0.0 {
             self.warn(step, "With an offset of 0 mm this step changes nothing.");
             return;
@@ -47,8 +47,9 @@ impl WalkState<'_> {
         self.replace_solids(step, moves);
     }
 
-    /// Puts the handle on the largest of `picked`, where it stays also when the faces can't move that far.
-    fn preview_moved_faces(&mut self, step: Uuid, picked: &[Face]) {
+    /// Puts the handle on the largest of `picked`, pointing out of the body for a `side` of 1 and into it for -1.
+    /// It stays there also when the faces can't move that far.
+    pub(super) fn preview_moved_faces(&mut self, step: Uuid, picked: &[Face], side: f64) {
         if self.preview_step != Some(step) {
             return;
         }
@@ -58,7 +59,10 @@ impl WalkState<'_> {
             .max_by(|a, b| a.1.total_cmp(&b.1));
         self.preview.handle = largest
             .and_then(|(face, _)| sample(face))
-            .map(|(origin, direction)| HandleAnchor::Arrow { origin, direction });
+            .map(|(origin, normal)| HandleAnchor::Arrow {
+                origin,
+                direction: normal.map(|n| n * side),
+            });
     }
 }
 

@@ -924,6 +924,7 @@ impl PartWorkspace {
                 "draft" => StepKind::Draft,
                 "deleteface" => StepKind::DeleteFace,
                 "offsetface" => StepKind::OffsetFace,
+                "thicken" => StepKind::Thicken,
                 _ => return None,
             })),
             "export" => Message::Export(match arg.split_once(':') {
@@ -1366,6 +1367,11 @@ impl PartWorkspace {
                 _ => return None,
             })),
             "hollow" => Message::Draft(DraftMessage::ToggleSweepHollow),
+            "side" => Message::Draft(DraftMessage::SetThickenInside(match arg {
+                "outside" => false,
+                "inside" => true,
+                _ => return None,
+            })),
             "sweeptype" => Message::Draft(DraftMessage::SetSweepGuided(match arg {
                 "path" => false,
                 "guide" => true,

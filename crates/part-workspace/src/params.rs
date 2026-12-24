@@ -311,6 +311,8 @@ pub enum DraftMessage {
     FlipPull,
     /// The Connected faces checkbox of the Delete face dialog.
     ToggleConnectedFaces,
+    /// The Side of a Thicken, into the body or out of it.
+    SetThickenInside(bool),
 }
 
 impl PartWorkspace {
@@ -556,6 +558,12 @@ impl PartWorkspace {
                 });
                 self.load_numbers();
             }
+            DraftMessage::SetThickenInside(inside) => self.edit_draft(cx, |op| {
+                if let ModelingOperation::Thicken(t) = op {
+                    let size = t.thickness.abs();
+                    t.thickness = if *inside { -size } else { size };
+                }
+            }),
             DraftMessage::SetSweepGuided(guided) => {
                 self.edit_draft(cx, |op| {
                     if let ModelingOperation::Sweep(s) = op {
@@ -891,6 +899,10 @@ impl PartWorkspace {
                     modeling_module::operation::offset_face::OffsetFace::default(),
                 ),
                 "Offset face",
+            ),
+            StepKind::Thicken => (
+                ModelingOperation::Thicken(modeling_module::operation::thicken::Thicken::default()),
+                "Thicken",
             ),
             // Images and imports open their file pickers.
             StepKind::Image | StepKind::Import => return None,

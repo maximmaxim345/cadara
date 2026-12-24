@@ -175,6 +175,8 @@ pub enum Icon {
     DeleteFace,
     /// A block with an arrow to its dashed moved side, for offsetting faces.
     OffsetFace,
+    /// An arc with a second one inside it, closed at both ends, for thickening faces.
+    Thicken,
 }
 
 impl Icon {
@@ -288,6 +290,7 @@ impl Icon {
             Self::BoxSelect => outlines::BOX_SELECT,
             Self::DeleteFace => outlines::DELETE_FACE,
             Self::OffsetFace => outlines::OFFSET_FACE,
+            Self::Thicken => outlines::THICKEN,
         };
         (outline, matches!(self, Self::ChevronUp))
     }

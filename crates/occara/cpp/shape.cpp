@@ -25,7 +25,9 @@
 #include <Precision.hxx>
 #include <Bnd_Box.hxx>
 #include <BRepLib.hxx>
+#include <BRepLProp_SLProps.hxx>
 #include <BRepAdaptor_Curve.hxx>
+#include <BRepAdaptor_Curve2d.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepCheck_Analyzer.hxx>
@@ -50,6 +52,7 @@
 #include <BRep_TFace.hxx>
 #include <BRep_TVertex.hxx>
 #include <BRep_Tool.hxx>
+#include <TopoDS_Shell.hxx>
 #include <gp_Lin.hxx>
 #include <Poly_PolygonOnTriangulation.hxx>
 #include <Poly_Triangulation.hxx>
@@ -1064,6 +1067,58 @@ private:
   BRepOffset_MakeOffset offset;
   NCollection_List<TopoDS_Shape> images;
 };
+
+// The solid between copies of faces and their offset. Its history modifies each face and edge into its copy
+// and generates the offset face from each face.
+class FaceThickening : public BRepBuilderAPI_MakeShape {
+public:
+  FaceThickening(const ShapeList &faces, double thickness) {
+    TopoDS_Shell shell;
+    const BRep_Builder builder;
+    builder.MakeShell(shell);
+    for (const auto &face : faces.shapes) {
+      builder.Add(shell, TopoDS::Face(face.shape));
+    }
+    TopExp::MapShapes(shell, sources);
+    // The kernel raises tolerances of the faces it is given, by millimetres when it fails.
+    copy.Perform(shell, true, false);
+    offset.Initialize(copy.Shape(), thickness, 1.e-4, BRepOffset_Skin, false, false,
+                      GeomAbs_Intersection, true);
+    offset.MakeOffsetShape();
+    // Where faces twist the kernel closes gaps with tolerances of millimetres and calls the solid valid.
+    if (offset.IsDone() && !offset.Shape().IsNull() &&
+        BRep_Tool::MaxTolerance(offset.Shape(), TopAbs_VERTEX) < 0.01) {
+      myShape = offset.Shape();
+      Done();
+    }
+  }
+
+  const NCollection_List<TopoDS_Shape> &
+  Generated(const TopoDS_Shape &sub) override {
+    myGenerated.Clear();
+    if (sources.Contains(sub)) {
+      for (const TopoDS_Shape &image : offset.Generated(copy.ModifiedShape(sub))) {
+        myGenerated.Append(image);
+      }
+    }
+    return myGenerated;
+  }
+
+  const NCollection_List<TopoDS_Shape> &
+  Modified(const TopoDS_Shape &sub) override {
+    images.Clear();
+    if (sources.Contains(sub)) {
+      images.Append(copy.ModifiedShape(sub));
+    }
+    return images;
+  }
+
+private:
+  BRepBuilderAPI_Copy copy;
+  BRepOffset_MakeOffset offset;
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> sources;
+  NCollection_List<TopoDS_Shape> images;
+};
 } // namespace
 
 ShapeOperation ShapeOperation::offset_faces(const Shape &solid,
@@ -1071,6 +1126,12 @@ ShapeOperation ShapeOperation::offset_faces(const Shape &solid,
                                             double distance) {
   ShapeOperation op;
   op.maker = std::make_unique<FaceOffset>(solid.shape, faces, distance);
+  return op;
+}
+
+ShapeOperation ShapeOperation::thicken(const ShapeList &faces, double thickness) {
+  ShapeOperation op;
+  op.maker = std::make_unique<FaceThickening>(faces, thickness);
   return op;
 }
 
@@ -1544,6 +1605,46 @@ bool Face::outer_centroid(geom::Point &centroid) const {
   BRepGProp::SurfaceProperties(filled, props);
   centroid = geom::Point{props.CentreOfMass()};
   return true;
+}
+
+double Face::tightest_radius(bool outward) const {
+  constexpr int steps = 24;
+  const BRepAdaptor_Surface surface(face);
+  BRepLProp_SLProps props(surface, 2, Precision::Confusion());
+  // The kernel counts a bend around a center on the normal's side as positive.
+  const double side = outward == (face.Orientation() == TopAbs_REVERSED) ? -1.0 : 1.0;
+  double bend = 0.0;
+  const auto measure = [&](double u, double v) {
+    props.SetParameters(u, v);
+    if (props.IsCurvatureDefined()) {
+      bend = std::max({bend, side * props.MinCurvature(), side * props.MaxCurvature()});
+    }
+  };
+  double u0, u1, v0, v1;
+  BRepTools::UVBounds(face, u0, u1, v0, v1);
+  BRepTopAdaptor_FClass2d inside(face, Precision::PConfusion());
+  for (int i = 0; i <= steps; ++i) {
+    for (int j = 0; j <= steps; ++j) {
+      const gp_Pnt2d at(u0 + (u1 - u0) * i / steps, v0 + (v1 - v0) * j / steps);
+      if (inside.Perform(at) != TopAbs_OUT) {
+        measure(at.X(), at.Y());
+      }
+    }
+  }
+  for (TopExp_Explorer it(face, TopAbs_EDGE); it.More(); it.Next()) {
+    const TopoDS_Edge &edge = TopoDS::Edge(it.Current());
+    double first, last;
+    // The adaptor stays empty for an edge without a curve on the face and crashes when asked for a point.
+    if (BRep_Tool::CurveOnSurface(edge, face, first, last).IsNull()) {
+      continue;
+    }
+    const BRepAdaptor_Curve2d curve(edge, face);
+    for (int i = 0; i <= steps; ++i) {
+      const gp_Pnt2d at = curve.Value(first + (last - first) * i / steps);
+      measure(at.X(), at.Y());
+    }
+  }
+  return bend > 1e-9 ? 1.0 / bend : 0.0;
 }
 
 bool Face::normal_at(const geom::Point &point, geom::Direction &normal) const {

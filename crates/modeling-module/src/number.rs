@@ -265,7 +265,9 @@ impl Number {
                 _ => &[],
             },
             ModelingOperation::Chamfer(_) => &[Self::Distance],
-            ModelingOperation::Shell(_) | ModelingOperation::Rib(_) => &[Self::Thickness],
+            ModelingOperation::Shell(_)
+            | ModelingOperation::Rib(_)
+            | ModelingOperation::Thicken(_) => &[Self::Thickness],
             ModelingOperation::Hole(h) => Self::of_hole(h),
             ModelingOperation::Revolve(Revolve {
                 extent: RevolveExtent::TwoSides { .. },
@@ -353,6 +355,7 @@ impl Number {
             (Self::Distance, ModelingOperation::Chamfer(c)) => Some(c.distance),
             (Self::Thickness, ModelingOperation::Shell(s)) => Some(s.thickness.abs()),
             (Self::Thickness, ModelingOperation::Rib(r)) => Some(r.thickness),
+            (Self::Thickness, ModelingOperation::Thicken(t)) => Some(t.thickness.abs()),
             (_, ModelingOperation::Hole(h)) => self.get_hole(h),
             (Self::Angle, ModelingOperation::Revolve(r)) => Some(r.angle.to_degrees()),
             (
@@ -456,6 +459,9 @@ impl Number {
             (Self::Thickness, ModelingOperation::Rib(r)) => r.thickness = value,
             (Self::Thickness, ModelingOperation::Shell(s)) => {
                 s.thickness = value.copysign(s.thickness);
+            }
+            (Self::Thickness, ModelingOperation::Thicken(t)) => {
+                t.thickness = value.copysign(t.thickness);
             }
             (_, ModelingOperation::Hole(h)) => self.set_hole(h, value),
             (Self::Angle, ModelingOperation::Revolve(r)) => r.angle = value.to_radians(),

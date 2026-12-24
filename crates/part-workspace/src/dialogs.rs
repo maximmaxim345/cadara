@@ -350,6 +350,7 @@ impl PartWorkspace {
             modeling_module::operation::ModelingOperation::Draft(_) => "Draft",
             modeling_module::operation::ModelingOperation::DeleteFace(_) => "Delete face",
             modeling_module::operation::ModelingOperation::OffsetFace(_) => "Offset face",
+            modeling_module::operation::ModelingOperation::Thicken(_) => "Thicken",
         };
         let drafting = Self::draft(cx).is_some();
         let blocker = drafting
@@ -508,6 +509,22 @@ impl PartWorkspace {
                     .align_y(iced::alignment::Vertical::Bottom),
                 );
                 panel = panel.push(self.number_fields(cx, &step.operation));
+            }
+            ModelingOperation::Thicken(thicken) => {
+                panel = panel.push(self.pick_field(cx, PickField::OpenFaces, &step.operation));
+                panel = panel.push(self.number_fields(cx, &step.operation));
+                let side = |label, inside| {
+                    icara::segment_button(
+                        label,
+                        thicken.thickness.is_sign_negative() == inside,
+                        Some(Message::Draft(DraftMessage::SetThickenInside(inside))),
+                    )
+                };
+                panel = panel.push(caption(
+                    "Side",
+                    row![side("Outside", false), side("Inside", true)],
+                ));
+                panel = panel.push(caption("Operation", mode_row(thicken.mode)));
             }
             ModelingOperation::DeleteFace(_) => {
                 panel = panel.push(self.pick_field(cx, PickField::OpenFaces, &step.operation));
@@ -1291,6 +1308,7 @@ impl PartWorkspace {
             }
             ModelingOperation::DeleteFace(d) if d.faces.is_empty() => Some(PickField::OpenFaces),
             ModelingOperation::OffsetFace(o) if o.faces.is_empty() => Some(PickField::OpenFaces),
+            ModelingOperation::Thicken(t) if t.faces.is_empty() => Some(PickField::OpenFaces),
             ModelingOperation::Rib(r) if r.curve.is_empty() => Some(PickField::Curve),
             ModelingOperation::Datum(d) => datum::missing(d).map(|input| match input {
                 DatumInput::Axis => PickField::Axis,

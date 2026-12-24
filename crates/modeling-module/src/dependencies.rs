@@ -19,7 +19,7 @@ use crate::persistent_data::{PersistentData, Step};
 use crate::step_error::{
     AxisError, ChamferError, CoilError, DatumError, DeleteFaceError, DraftFacesError, ExtentError,
     FilletError, HoleError, OffsetFaceError, PatternError, PlaneError, PointError, ProfileError,
-    ShellError, SketchError, WalkError,
+    ShellError, SketchError, ThickenError, WalkError,
 };
 use crate::topo::name::TopoRef;
 use uuid::Uuid;
@@ -191,6 +191,11 @@ impl ModelingOperation {
                     topo_refs(face, &mut refs);
                 }
             }
+            Self::Thicken(thicken) => {
+                for face in &thicken.faces {
+                    topo_refs(face, &mut refs);
+                }
+            }
         }
         refs
     }
@@ -339,6 +344,7 @@ impl ModelingOperation {
             Self::Pattern(_) => PatternError::Axis(AxisError::MissingEdge).into(),
             Self::DeleteFace(_) => DeleteFaceError::MissingFace.into(),
             Self::OffsetFace(_) => OffsetFaceError::MissingFace.into(),
+            Self::Thicken(_) => ThickenError::MissingFace.into(),
             _ => return None,
         })
     }
@@ -490,6 +496,7 @@ impl ModelingOperation {
             },
             Self::DeleteFace(delete) => refs.extend(&mut delete.faces),
             Self::OffsetFace(offset) => refs.extend(&mut offset.faces),
+            Self::Thicken(thicken) => refs.extend(&mut thicken.faces),
             Self::Sweep(sweep) => {
                 refs.extend(sweep.along.iter_mut().filter_map(|curve| match curve {
                     PathCurve::Edge { reference, .. } => Some(&mut **reference),
@@ -521,6 +528,7 @@ impl ModelingOperation {
             Self::Sweep(sweep) => Some(sweep.mode),
             Self::Loft(loft) => Some(loft.mode),
             Self::Coil(coil) => Some(coil.mode),
+            Self::Thicken(thicken) => Some(thicken.mode),
             _ => None,
         }
     }

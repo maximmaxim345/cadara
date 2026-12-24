@@ -79,6 +79,8 @@ pub enum WalkError {
     #[error(transparent)]
     OffsetFace(#[from] OffsetFaceError),
     #[error(transparent)]
+    Thicken(#[from] ThickenError),
+    #[error(transparent)]
     Halted(#[from] crate::inputs::Halt),
     #[error(transparent)]
     Rib(#[from] RibError),
@@ -279,6 +281,7 @@ pub enum ProfileFeature {
     Sweep,
     Loft,
     Coil,
+    Thicken,
 }
 
 impl std::fmt::Display for ProfileFeature {
@@ -289,6 +292,7 @@ impl std::fmt::Display for ProfileFeature {
             Self::Sweep => "sweep",
             Self::Loft => "loft",
             Self::Coil => "coil",
+            Self::Thicken => "thicken",
         })
     }
 }
@@ -1004,4 +1008,23 @@ pub enum FaceLook {
     Round,
     #[error("a curved face")]
     Curved,
+}
+
+/// Why picked faces could not be thickened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum ThickenError {
+    #[error("Thicken needs a body. Make a body first.")]
+    NoBody,
+    #[error("A picked face is no longer in the model. Pick the faces again.")]
+    MissingFace,
+    #[error("A picked cone ends in a point and can't be thickened. Pick faces without a point.")]
+    Tip,
+    #[error("A picked face curves with a radius of {0} on that side. Enter a smaller thickness.")]
+    TooTight(Length),
+    #[error("The thickness is too small to build. Enter at least 0.001 mm.")]
+    TooThin,
+    #[error("The thickness is too large for these faces, since the walls would cross. Enter a smaller thickness.")]
+    TooThick,
+    #[error("These faces can't be thickened together. Pick fewer faces, or round the sharp edges between them first.")]
+    Kernel,
 }

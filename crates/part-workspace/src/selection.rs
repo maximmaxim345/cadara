@@ -23,6 +23,7 @@ use modeling_module::operation::{
     shell::Shell,
     sketch::{Plane, PlaneFrame, Point2D, ResolvedFrame, Sketch, SketchEntity, SketchPlane},
     sweep::{CurveChain, PathCurve, Sweep},
+    thicken::Thicken,
     ModelingOperation,
 };
 use modeling_module::persistent_data::{BuiltModel, RoundSeat, Step};
@@ -31,7 +32,7 @@ use modeling_module::session_data::{DraftOrigin, SessionChange};
 use modeling_module::step_error::WalkError;
 use modeling_module::tool::{datum, extrude, StepTool};
 use modeling_module::topo::name::{
-    Fingerprint, GeometryKey, NameTag, RegionKey, SubshapeKind, TopoName, TopoRef,
+    Fingerprint, NameTag, RegionKey, SubshapeKind, TopoName, TopoRef,
 };
 use modeling_workspace::viewport::axis_pick::AxisCandidate;
 use modeling_workspace::viewport::outbox::ViewRequest;
@@ -115,7 +116,7 @@ impl PickField {
         use modeling_module::step_error::{
             ChamferError, CoilError, CombineError, DatumError, DeleteFaceError, DraftFacesError,
             ExtentError, FilletError, HoleError, MoveError, OffsetFaceError, PatternError,
-            ProfileError, ProfileFeature, RibError, ShellError,
+            ProfileError, ProfileFeature, RibError, ShellError, ThickenError,
         };
         let picks_edges = |error: &FilletError| {
             matches!(
@@ -168,6 +169,9 @@ impl PickField {
             )
             | WalkError::OffsetFace(
                 OffsetFaceError::MissingFace | OffsetFaceError::Smooth | OffsetFaceError::Kernel,
+            )
+            | WalkError::Thicken(
+                ThickenError::MissingFace | ThickenError::Tip | ThickenError::Kernel,
             ) => Self::OpenFaces,
             WalkError::Profile(ProfileError::Extent(
                 ExtentError::MissingEndFace
@@ -405,6 +409,7 @@ impl PickField {
                     ModelingOperation::Draft(_)
                         | ModelingOperation::DeleteFace(_)
                         | ModelingOperation::OffsetFace(_)
+                        | ModelingOperation::Thicken(_)
                 ) =>
             {
                 "Faces"
@@ -545,6 +550,9 @@ impl PickField {
             Self::OpenFaces if matches!(operation, ModelingOperation::OffsetFace(_)) => {
                 "Pick the faces to move."
             }
+            Self::OpenFaces if matches!(operation, ModelingOperation::Thicken(_)) => {
+                "Pick the faces to thicken."
+            }
             Self::OpenFaces => "Pick the faces to remove.",
             Self::MoveBody => "Pick a face of the body to move.",
             Self::Target => "Pick the target body.",
@@ -570,7 +578,8 @@ impl PickField {
             ModelingOperation::Shell(_)
             | ModelingOperation::Draft(_)
             | ModelingOperation::DeleteFace(_)
-            | ModelingOperation::OffsetFace(_) => Some(Self::OpenFaces),
+            | ModelingOperation::OffsetFace(_)
+            | ModelingOperation::Thicken(_) => Some(Self::OpenFaces),
             ModelingOperation::Move(_) => Some(Self::MoveBody),
             ModelingOperation::Combine(_) => Some(Self::Target),
             ModelingOperation::Rib(_) => Some(Self::Curve),
@@ -620,7 +629,8 @@ impl PickField {
             ModelingOperation::Chamfer(_) => vec![Self::Edges],
             ModelingOperation::Shell(_)
             | ModelingOperation::DeleteFace(_)
-            | ModelingOperation::OffsetFace(_) => vec![Self::OpenFaces],
+            | ModelingOperation::OffsetFace(_)
+            | ModelingOperation::Thicken(_) => vec![Self::OpenFaces],
             ModelingOperation::Datum(d) => match &d.kind {
                 DatumKind::Offset => vec![Self::Plane],
                 DatumKind::Angle { .. } => vec![Self::Plane, Self::Axis],
@@ -773,6 +783,9 @@ impl PickField {
             (Self::OpenFaces, ModelingOperation::OffsetFace(o)) => {
                 count(o.faces.len(), "face", "faces")
             }
+            (Self::OpenFaces, ModelingOperation::Thicken(t)) => {
+                count(t.faces.len(), "face", "faces")
+            }
             (Self::MoveBody, ModelingOperation::Move(m)) => {
                 m.body.as_ref().map(|_| "1 body".into())
             }
@@ -818,6 +831,7 @@ impl PickField {
             (Self::Plane, ModelingOperation::Draft(d)) => d.neutral = None,
             (Self::OpenFaces, ModelingOperation::DeleteFace(d)) => d.faces.clear(),
             (Self::OpenFaces, ModelingOperation::OffsetFace(o)) => o.faces.clear(),
+            (Self::OpenFaces, ModelingOperation::Thicken(t)) => t.faces.clear(),
             (Self::Profiles, ModelingOperation::Revolve(r)) => {
                 r.regions = RegionSelection::Regions(vec![]);
             }
@@ -964,7 +978,8 @@ impl PickField {
                 ModelingOperation::Shell(Shell { faces, .. })
                 | ModelingOperation::Draft(DraftFaces { faces, .. })
                 | ModelingOperation::DeleteFace(DeleteFace { faces })
-                | ModelingOperation::OffsetFace(OffsetFace { faces, .. }),
+                | ModelingOperation::OffsetFace(OffsetFace { faces, .. })
+                | ModelingOperation::Thicken(Thicken { faces, .. }),
             ) => {
                 state
                     .view
@@ -1483,7 +1498,8 @@ impl PickField {
                 ModelingOperation::Shell(Shell { faces, .. })
                 | ModelingOperation::Draft(DraftFaces { faces, .. })
                 | ModelingOperation::DeleteFace(DeleteFace { faces })
-                | ModelingOperation::OffsetFace(OffsetFace { faces, .. }),
+                | ModelingOperation::OffsetFace(OffsetFace { faces, .. })
+                | ModelingOperation::Thicken(Thicken { faces, .. }),
             ) => {
                 *faces = refs(state, SubshapeKind::Face, faces);
             }
@@ -2683,16 +2699,14 @@ fn settle_round_pick(state: &mut ModelingViewportState, context: &ReadContext) {
     }
 }
 
-/// The smallest radius of the round ones of `faces`.
-fn smallest_radius(faces: &[TopoRef]) -> Option<f64> {
-    faces
-        .iter()
-        .filter_map(|face| match face.fingerprint.geometry {
-            GeometryKey::Cylinder { radius, .. } | GeometryKey::Sphere { radius } => Some(radius),
-            GeometryKey::Torus { minor, .. } => Some(minor),
-            _ => None,
+/// `distance` along the normals of `faces`, cut to half the radius of their tightest bend on that side,
+/// where a hole smaller than the distance would close.
+fn within_bends(built: &BuiltModel, faces: &[TopoRef], distance: f64) -> f64 {
+    built
+        .tightest_radius(faces, distance > 0.0)
+        .map_or(distance, |radius| {
+            distance.abs().min(radius / 2.0).copysign(distance)
         })
-        .reduce(f64::min)
 }
 
 /// The faces a Delete face or Offset face step holds, none for other steps.
@@ -4020,10 +4034,10 @@ impl PartWorkspace {
                 extrude::size_to_profiles(e, sketch.as_ref());
             }
             ModelingOperation::OffsetFace(o) => {
-                // A hole smaller than the offset would close.
-                if let Some(radius) = smallest_radius(&o.faces) {
-                    o.offset = o.offset.min(radius / 2.0);
-                }
+                o.offset = within_bends(&Self::model_in_view(cx), &o.faces, o.offset);
+            }
+            ModelingOperation::Thicken(t) if cx.shared.last_sizes.thicken.is_none() => {
+                t.thickness = within_bends(&Self::model_in_view(cx), &t.faces, t.thickness);
             }
             ModelingOperation::Fillet(f) if cx.shared.last_sizes.fillet.is_none() => {
                 if let FilletTarget::Edges(edges) = &f.target {

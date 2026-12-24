@@ -38,6 +38,7 @@ mod sketch_projection;
 pub mod sketch_scale;
 pub mod sketch_solve;
 pub mod sweep;
+pub mod thicken;
 pub mod thread;
 
 pub trait Operation:
@@ -71,6 +72,7 @@ pub enum ModelingOperation {
     Draft(draft::DraftFaces),
     DeleteFace(delete_face::DeleteFace),
     OffsetFace(offset_face::OffsetFace),
+    Thicken(thicken::Thicken),
 }
 
 /// A change to the operation of one step.
@@ -99,6 +101,7 @@ pub enum ModelingChange {
     Draft(draft::DraftFacesChange),
     DeleteFace(delete_face::DeleteFaceChange),
     OffsetFace(offset_face::OffsetFaceChange),
+    Thicken(thicken::ThickenChange),
 }
 
 impl ModelingChange {
@@ -126,6 +129,7 @@ impl ModelingChange {
             Self::Draft(c) => c.undo_name(),
             Self::DeleteFace(c) => c.undo_name(),
             Self::OffsetFace(c) => c.undo_name(),
+            Self::Thicken(c) => c.undo_name(),
         }
     }
 
@@ -155,6 +159,7 @@ impl ModelingChange {
             (Self::Draft(a), Self::Draft(b)) => kind(a) == kind(b),
             (Self::DeleteFace(a), Self::DeleteFace(b)) => kind(a) == kind(b),
             (Self::OffsetFace(a), Self::OffsetFace(b)) => kind(a) == kind(b),
+            (Self::Thicken(a), Self::Thicken(b)) => kind(a) == kind(b),
             _ => false,
         }
     }
@@ -198,6 +203,7 @@ impl Operation for ModelingOperation {
             (Self::Draft(op), ModelingChange::Draft(c)) => op.apply_change(c),
             (Self::DeleteFace(op), ModelingChange::DeleteFace(c)) => op.apply_change(c),
             (Self::OffsetFace(op), ModelingChange::OffsetFace(c)) => op.apply_change(c),
+            (Self::Thicken(op), ModelingChange::Thicken(c)) => op.apply_change(c),
             (operation @ Self::Fillet(_), ModelingChange::ToChamfer) => {
                 if let Self::Fillet(fillet) = &*operation {
                     if let Some(chamfer) = fillet.to_chamfer() {
@@ -245,6 +251,7 @@ impl Operation for ModelingOperation {
             (Self::OffsetFace(a), Self::OffsetFace(b)) => {
                 wrap(a.changes_to(b), ModelingChange::OffsetFace)
             }
+            (Self::Thicken(a), Self::Thicken(b)) => wrap(a.changes_to(b), ModelingChange::Thicken),
             (Self::Fillet(a), Self::Chamfer(b)) => a.to_chamfer().map_or_else(Vec::new, |a| {
                 std::iter::once(ModelingChange::ToChamfer)
                     .chain(wrap(a.changes_to(b), ModelingChange::Chamfer))
@@ -268,6 +275,7 @@ impl ModelingOperation {
             Self::Sweep(s) => Some(s.mode),
             Self::Loft(l) => Some(l.mode),
             Self::Coil(c) => Some(c.mode),
+            Self::Thicken(t) => Some(t.mode),
             _ => None,
         }
     }
