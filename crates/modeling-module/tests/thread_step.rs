@@ -12,7 +12,9 @@ use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::hole_size::ISO_METRIC;
 use modeling_module::operation::import::Import;
 use modeling_module::operation::pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis};
-use modeling_module::operation::sketch::{Plane, Sketch, SketchPlane};
+use modeling_module::operation::sketch::{
+    Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
+};
 use modeling_module::operation::thread_step::{
     ByHand, RoundWall, ThreadChange, ThreadLength, ThreadSize, ThreadStep,
 };
@@ -751,6 +753,65 @@ fn a_groove_never_cuts_through_what_lies_behind_the_wall() {
     };
     sound(&near(5.2));
     assert_eq!(errors(&near(5.1)), through);
+}
+
+/// A circle of `radius` whose middle lies `off` from the axis, away from every seam.
+fn beside(off: f64, radius: f64) -> Sketch {
+    let (sin, cos) = 120f64.to_radians().sin_cos();
+    let mut circle = circles(ground(), &[radius]);
+    circle.points[0].1.pos = Point2D::new(off * cos, off * sin);
+    circle
+}
+
+/// A triangle around the axis whose corners lie `radius` from it.
+fn triangle(radius: f64) -> Sketch {
+    let id = |i: u32| Uuid::from_u128(30 + u128::from(i));
+    let point = |i: u32| {
+        let (sin, cos) = (f64::from(i) * 120.0 + 10.0).to_radians().sin_cos();
+        let pos = Point2D::new(radius * cos, radius * sin);
+        (id(i), SketchPoint { pos, fixed: false })
+    };
+    let line = |i: u32| {
+        let (start, end) = (id(i), id((i + 1) % 3));
+        (id(i + 10), SketchEntity::Line { start, end })
+    };
+    Sketch {
+        points: (0..3).map(point).collect(),
+        entities: (0..3).map(line).collect(),
+        ..circles(ground(), &[])
+    }
+}
+
+#[test]
+fn a_groove_never_opens_into_a_hole_beside_it_or_a_sharp_corner() {
+    let through = [WalkError::Thread(ThreadError::CutThrough)];
+    let rod_with = |bore: Sketch| {
+        let mut pd = rod(5.0, 15.0);
+        let wall = walls(&pd.build(), true)[0].clone();
+        extrude(&mut pd, 220, bore, 15.0, ExtrudeMode::Subtract);
+        let step = ThreadStep {
+            faces: vec![wall],
+            ..M10.step()
+        };
+        threaded(&mut pd, step)
+    };
+    // The groove of the screw goes down to 3.93 mm, that of the nut out to 5.15 mm.
+    assert_eq!(errors(&rod_with(beside(3.5, 1.0))), through);
+    sound(&rod_with(beside(2.8, 1.0)));
+    assert_eq!(errors(&rod_with(triangle(4.3))), through);
+    sound(&rod_with(triangle(3.8)));
+    let nut_beside = |off: f64| {
+        let mut pd = hole_plate(4.25, 8.5);
+        let wall = walls(&pd.build(), false)[0].clone();
+        extrude(&mut pd, 240, beside(off, 1.5), 8.5, ExtrudeMode::Subtract);
+        let step = ThreadStep {
+            faces: vec![wall],
+            ..M10.step()
+        };
+        threaded(&mut pd, step)
+    };
+    assert_eq!(errors(&nut_beside(6.1)), through);
+    sound(&nut_beside(6.8));
 }
 
 #[test]

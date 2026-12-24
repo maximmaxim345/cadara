@@ -36,8 +36,8 @@ const SAME_RADIUS: f64 = 2e-3;
 /// The wall and every turn of the groove have an edge at 0, and one more there makes some cuts invalid.
 const SEAM: f64 = 0.5;
 /// How much a face must look away from the wall above it to be one below the wall, 1 for the bore of a tube.
-/// The corner of a hexagon socket has 0.87, the side of a cross hole half as wide as the rod 0.5.
-const FACES_AWAY: f64 = 0.6;
+/// The corner of a hexagon socket has 0.87, that of a triangular one 0.5.
+const FACES_AWAY: f64 = 0.4;
 /// Points spread through each tool for the checks of its cut.
 const SAMPLES: usize = 384;
 
@@ -218,16 +218,21 @@ impl WalkState<'_> {
             }
         }
         let whole = walls.iter().all(|wall| {
+            // The pieces of a wall cut in two share the names of their threads.
+            let pieces = walls
+                .iter()
+                .filter(|other| other.names.first() == wall.names.first());
+            let beside: HashSet<&TopoName> = pieces.flat_map(|piece| &piece.beside).collect();
             let groove: Vec<&Face> = faces
                 .iter()
                 .filter(|face| self.in_groove_of(face, step, wall))
                 .collect();
             let opens = groove.iter().flat_map(|face| face.edges()).any(|edge| {
-                let beside = around.get(&Shape::from_edge(&edge).identity_hash());
-                beside
+                let sharing = around.get(&Shape::from_edge(&edge).identity_hash());
+                sharing
                     .into_iter()
                     .flatten()
-                    .any(|face| self.lies_under(face, &edge, wall))
+                    .any(|face| self.lies_under(face, &edge, wall, &beside))
             });
             !groove.is_empty() && !opens
         });
@@ -250,7 +255,13 @@ impl WalkState<'_> {
     }
 
     /// Whether `face` closes the material below `wall` at `edge`, like the bore of a tube, rather than cross the wall.
-    fn lies_under(&self, face: &Face, edge: &Edge, wall: &Wall) -> bool {
+    fn lies_under(
+        &self,
+        face: &Face,
+        edge: &Edge,
+        wall: &Wall,
+        beside: &HashSet<&TopoName>,
+    ) -> bool {
         let own = self.names.names_of(&Shape::from_face(face));
         let crosses = own.iter().any(|name| {
             // The flanks of a thread below lean too little to tell, but its other faces meet the groove as well.
@@ -261,17 +272,18 @@ impl WalkState<'_> {
                     ..
                 }
             ) || wall.names.contains(name)
-                || wall.beside.contains(name)
+                || beside.contains(name)
         });
         if crosses {
             return false;
         }
-        edge.endpoints().is_some_and(|(point, _)| {
-            let at = point3(&point.point());
+        // Where a groove opens into a narrow hole, only the middle of the edge lies right above it.
+        edge.sample(5).into_iter().flatten().any(|point| {
+            let at = point3(&point);
             let from = at - wall.origin;
             let out = from - wall.along * from.dot(&wall.along);
             let to_wall = if wall.boss { out } else { -out };
-            face.normal_at(&point.point())
+            face.normal_at(&point)
                 .zip(to_wall.try_normalize(1e-9))
                 .is_some_and(|(normal, to_wall)| {
                     let (x, y, z) = normal.get_components();
