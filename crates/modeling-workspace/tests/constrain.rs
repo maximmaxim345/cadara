@@ -1,5 +1,6 @@
 use modeling_module::operation::sketch::{
-    Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPoint, ORIGIN, Y_AXIS,
+    projected_point_ids, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
+    SketchPoint, ORIGIN, Y_AXIS,
 };
 use modeling_module::operation::sketch_commit::on_mirror_line;
 use modeling_module::operation::sketch_solve::{apply_solution, solve_sketch};
@@ -583,5 +584,73 @@ fn a_placing_click_on_a_curve_the_dimension_cannot_take_places_it() {
         click(ConstraintKind::Dimension, &sketch, &mut picks, Some(LINE_A)),
         Click::Place(constraints)
             if matches!(constraints[..], [SketchConstraint::Distance { .. }])
+    ));
+}
+
+#[test]
+fn fix_takes_points_and_curves_together_and_leaves_the_ends_to_their_curve() {
+    let sketch = sketch();
+    let end = SketchPick::Point(Uuid::from_u128(2));
+    assert_eq!(
+        evaluate(ConstraintKind::Fix, &sketch, &[end, FREE_1, LINE_A]),
+        Fit::Complete(vec![
+            SketchConstraint::Fix {
+                geometry: Uuid::from_u128(7)
+            },
+            SketchConstraint::Fix {
+                geometry: Uuid::from_u128(11)
+            },
+        ])
+    );
+}
+
+#[test]
+fn fix_refuses_the_origin_the_axes_and_projected_geometry() {
+    let mut sketch = sketch();
+    let edge = Uuid::from_u128(30);
+    let [start, end, _] = projected_point_ids(edge);
+    for (id, x) in [(start, 5.0), (end, 6.0)] {
+        let pos = Point2D::new(x, 5.0);
+        sketch.points.push((id, SketchPoint { pos, fixed: true }));
+    }
+    sketch
+        .entities
+        .push((edge, SketchEntity::Line { start, end }));
+    for pick in [
+        SketchPick::Point(ORIGIN),
+        SketchPick::Entity(Y_AXIS),
+        SketchPick::Point(start),
+        SketchPick::Entity(edge),
+    ] {
+        assert!(
+            matches!(
+                evaluate(ConstraintKind::Fix, &sketch, &[pick]),
+                Fit::Invalid(_)
+            ),
+            "{pick:?}"
+        );
+    }
+}
+
+#[test]
+fn collinear_takes_two_lines_or_a_line_and_an_axis() {
+    let sketch = sketch();
+    let kind = ConstraintKind::Collinear;
+    let (SketchPick::Entity(a), SketchPick::Entity(b)) = (LINE_A, LINE_B) else {
+        panic!("two lines");
+    };
+    let axis = SketchPick::Entity(Y_AXIS);
+    assert_eq!(evaluate(kind, &sketch, &[LINE_A]), Fit::Prefix);
+    assert_eq!(
+        evaluate(kind, &sketch, &[LINE_A, LINE_B]),
+        Fit::Complete(vec![SketchConstraint::Collinear { a, b }])
+    );
+    assert_eq!(
+        evaluate(kind, &sketch, &[axis, LINE_B]),
+        Fit::Complete(vec![SketchConstraint::Collinear { a: Y_AXIS, b }])
+    );
+    assert!(matches!(
+        evaluate(kind, &sketch, &[LINE_A, FREE_1]),
+        Fit::Invalid(_)
     ));
 }
