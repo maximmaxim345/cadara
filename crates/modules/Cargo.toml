@@ -13,8 +13,10 @@ publish = false
 
 [dependencies]
 project.workspace = true
+project-info.workspace = true
 modeling-module.workspace = true
 assembly-module.workspace = true
+materials.workspace = true
 render-setup.workspace = true
 model-cache.workspace = true
 

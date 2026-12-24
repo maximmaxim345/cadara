@@ -3,7 +3,7 @@
 
 use crate::assembly::{Assembly, AssemblyTransaction};
 use crate::build::BuiltAssembly;
-use crate::explosion::{Along, ExplodeStep, Exploded, Explosion, ExplosionChange};
+use crate::explosion::{Along, ExplodeStep, Exploded, Explosion, ExplosionChange, Extent};
 use crate::joint::Snap;
 use crate::session::SessionChange;
 use crate::tool::{ItemTool, Writes};
@@ -86,14 +86,11 @@ pub fn part_direction(source: &BuiltModel, reference: TopoRef, face: bool) -> Op
         }
     }
     let reference = Box::new(reference);
-    let (_, direction) = source.axis_line(&Axis {
-        reference: if face {
-            AxisRef::Face(reference)
-        } else {
-            AxisRef::Edge(reference)
-        },
-        flip: false,
-    })?;
+    let (_, direction) = source.axis_line(&Axis::picked(if face {
+        AxisRef::Face(reference)
+    } else {
+        AxisRef::Edge(reference)
+    }))?;
     Vector3::from(direction).try_normalize(PARALLEL)
 }
 
@@ -146,6 +143,7 @@ pub fn new_step(instances: BTreeSet<Uuid>, along: Along) -> ExplodeStep {
         instances,
         along,
         distance: 0.0,
+        evenly: false,
     }
 }
 
@@ -168,9 +166,9 @@ impl<'a> ItemTool<'a> {
             .joint_moves
             .iter()
             .zip(&built.applied)
-            .filter(|(_, joint)| joint.parts.contains(&part))
+            .filter(|(_, joint)| joint.parts().contains(&part))
             .min_by_key(|((_, moved), _)| *moved != Some(part))?;
-        let other = joint.parts.into_iter().find(|p| *p != part)?;
+        let other = joint.parts().into_iter().find(|p| *p != part)?;
         let snap = self
             .assembly
             .joint(*id)
@@ -219,11 +217,11 @@ impl<'a> ItemTool<'a> {
     #[must_use]
     pub fn open_step(&self) -> Option<&'a ExplodeStep> {
         let explosion = self.explosion()?;
-        let until = self.session.exploded.and_then(|e| e.until);
+        let until = self.session.exploded.map(|e| e.extent);
         explosion
             .steps
             .iter()
-            .find(|step| Some(step.id) == until)
+            .find(|step| Some(Extent::UpTo(step.id)) == until)
             .or_else(|| explosion.steps.last())
     }
 
@@ -233,7 +231,7 @@ impl<'a> ItemTool<'a> {
         let mut writes = Writes::new();
         let exploded = self.explosion().map(|e| Exploded {
             explosion: e.id,
-            until: Some(id),
+            extent: Extent::UpTo(id),
         });
         if exploded.is_some() && self.session.exploded != exploded {
             writes.session(SessionChange::Explode(exploded));
@@ -251,7 +249,8 @@ impl<'a> ItemTool<'a> {
             .take_while(|s| s.id != open.id)
             .last();
         let shifts = before.map_or_else(BTreeMap::new, |step| {
-            explosion.shifts(&built.places(), Some(step.id))
+            let middle = |part| built.middle(part);
+            explosion.shifts(&built.places(), Extent::UpTo(step.id), &middle)
         });
         let mut around: Option<(Point3<f64>, Point3<f64>)> = None;
         for occurrence in &built.model.occurrences {
@@ -331,12 +330,25 @@ impl<'a> ItemTool<'a> {
         arrows
     }
 
-    fn set_steps(&self, steps: Vec<ExplodeStep>) -> Vec<AssemblyTransaction> {
+    pub(super) fn set_steps(&self, steps: Vec<ExplodeStep>) -> Vec<AssemblyTransaction> {
         self.explosion()
             .filter(|e| e.steps != steps)
             .map(|e| AssemblyTransaction::EditExplosion {
                 id: e.id,
                 change: ExplosionChange::SetSteps(steps),
+            })
+            .into_iter()
+            .collect()
+    }
+
+    /// The edit showing the way each part took, or not.
+    #[must_use]
+    pub fn set_trails(&self, trails: bool) -> Vec<AssemblyTransaction> {
+        self.explosion()
+            .filter(|e| e.trails != trails)
+            .map(|e| AssemblyTransaction::EditExplosion {
+                id: e.id,
+                change: ExplosionChange::SetTrails(trails),
             })
             .into_iter()
             .collect()
@@ -359,7 +371,7 @@ impl<'a> ItemTool<'a> {
     /// The first part of a step without a distance brings its way out from `built` along, unless
     /// `chosen` says the user gave the direction.
     #[must_use]
-    pub fn toggle_parts(
+    pub fn toggle_step_parts(
         &self,
         parts: &[Uuid],
         built: Option<&BuiltAssembly>,

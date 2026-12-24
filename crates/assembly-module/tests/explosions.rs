@@ -2,8 +2,11 @@
 
 use assembly_module::assembly::{Assembly, AssemblyTransaction, InstanceChange};
 use assembly_module::build::{BuiltAssembly, WrittenAssembly};
-use assembly_module::explosion::{Along, ExplosionChange, StepProblem};
+use assembly_module::explosion::{
+    Along, ExplodeStep, Exploded, ExplosionChange, Extent, StepProblem,
+};
 use assembly_module::joint::{JointChange, JointKind};
+use assembly_module::session::AssemblySession;
 use modeling_module::transfer::{Reader, Writer};
 use module::DataSection;
 use nalgebra::Vector3;
@@ -62,6 +65,93 @@ fn the_view_shows_the_steps_up_to_the_open_one() {
     assert_eq!(at(Some(id(202))), [7.0, 10.0, 0.0]);
     // A step that went, as an Undo in the dialog takes one, shows them all.
     assert_eq!(at(Some(id(999))), [7.0, 10.0, 0.0]);
+}
+
+/// Where the part 2 shows with the slider at each of `amounts`.
+fn slid(steps: Vec<ExplodeStep>, amounts: &[u16]) -> Vec<[f64; 3]> {
+    let (assembly, sources) = row(steps);
+    let at = |amount: &u16| {
+        let mut session = apart(None);
+        session.exploded.as_mut().unwrap().extent = Extent::Amount(*amount);
+        shown(&assembly.build(Some(&session), &sources))[1].1
+    };
+    amounts.iter().map(at).collect()
+}
+
+#[test]
+fn the_slider_moves_the_steps_one_after_another() {
+    let steps = vec![step(1, &[2, 3], Y, 10.0), step(2, &[2], X, 8.0)];
+    assert_eq!(
+        slid(steps, &[0, 250, 500, 750, 1000, u16::MAX]),
+        [
+            [2.0, 0.0, 0.0],
+            [2.0, 5.0, 0.0],
+            [2.0, 10.0, 0.0],
+            [6.0, 10.0, 0.0],
+            [10.0, 10.0, 0.0],
+            [10.0, 10.0, 0.0],
+        ]
+    );
+}
+
+#[test]
+fn a_step_that_moves_nothing_takes_no_share_of_the_slider() {
+    let gone = Along {
+        of: Some(id(9)),
+        ..X
+    };
+    let steps = vec![
+        step(1, &[9], Y, 10.0),
+        step(2, &[2], Y, 10.0),
+        step(3, &[2], gone, 5.0),
+        step(4, &[2], X, 0.0),
+        step(5, &[2], X, 8.0),
+    ];
+    let (assembly, sources) = row(steps.clone());
+    let places = assembly.build(None, &sources).places();
+    assert_eq!(assembly.explosions()[0].moving_steps(&places), 2);
+    assert_eq!(slid(steps, &[500]), [[2.0, 10.0, 0.0]]);
+}
+
+#[test]
+fn a_trail_has_one_corner_per_change_of_direction() {
+    let (assembly, sources) = row(vec![
+        step(1, &[2], Y, 10.0),
+        step(2, &[2], Along::of_assembly([0.0, 2.0, 0.0]), 5.0),
+        step(3, &[2, 3], X, 8.0),
+        step(4, &[2], X, -2.0),
+    ]);
+    let trail = |part: u128, extent| -> Vec<[f64; 3]> {
+        let session = AssemblySession {
+            exploded: Some(Exploded {
+                explosion: VIEW,
+                extent,
+            }),
+            ..AssemblySession::default()
+        };
+        let trails = assembly.build(Some(&session), &sources).trails;
+        let trail = trails.get(&id(part)).cloned().unwrap_or_default();
+        trail.into_iter().map(Into::into).collect()
+    };
+    let start = [0.0; 3];
+    let turned = [start, [0.0, 15.0, 0.0], [8.0, 15.0, 0.0], [6.0, 15.0, 0.0]];
+    assert_eq!(trail(2, Extent::APART), turned);
+    assert_eq!(trail(3, Extent::APART), [start, [8.0, 0.0, 0.0]]);
+    assert!(
+        trail(1, Extent::APART).is_empty(),
+        "a part that stays has none"
+    );
+    // On the way the trail ends where the part shows.
+    assert_eq!(
+        trail(2, Extent::UpTo(id(201))),
+        turned[..1]
+            .iter()
+            .copied()
+            .chain([[0.0, 10.0, 0.0]])
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(trail(2, Extent::Amount(375)), [start, [0.0, 12.5, 0.0]]);
+    assert!(trail(2, Extent::Amount(0)).is_empty());
 }
 
 #[test]
@@ -218,6 +308,7 @@ fn a_build_apart_survives_the_way_to_the_web_worker() {
     assert_eq!(shown(&read), shown(&built));
     assert_eq!(read.places(), built.places());
     assert!(read.is_apart(id(2)));
+    assert_eq!(read.trails, built.trails);
 }
 
 #[test]

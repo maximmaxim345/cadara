@@ -1,0 +1,122 @@
+//! The changes of a drawing. Each sets one field, so two people editing different fields of one
+//! view both keep what they set.
+
+use crate::{
+    Direction, Finite, LengthUnit, Paper, ProjectionAngle, Scale, Sheet, Shows, Side, TitleField,
+    View,
+};
+use project::DataId;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+/// A change of a drawing. One to a sheet or view that is gone does nothing.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum DrawingTransaction {
+    SetAngle(ProjectionAngle),
+    SetLength(LengthUnit),
+    /// Adds a sheet with its views, each as [`Self::AddView`] does. Does nothing when a sheet has
+    /// its id or its paper has no size.
+    AddSheet(Sheet),
+    EditSheet {
+        id: Uuid,
+        change: SheetChange,
+    },
+    /// Removes the sheet and its views.
+    RemoveSheet(Uuid),
+    /// Does nothing when a view of the drawing has its id, or when it is the side of an Iso view
+    /// or of one the sheet does not hold.
+    AddView {
+        sheet: Uuid,
+        view: View,
+    },
+    EditView {
+        id: Uuid,
+        change: ViewChange,
+    },
+    /// Removes the view, its sides and theirs.
+    RemoveView(Uuid),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SheetChange {
+    Rename(String),
+    /// Does nothing when the paper has no size.
+    SetPaper(Paper),
+    SetLandscape(bool),
+    SetScale(Scale),
+    SetTitle {
+        field: TitleField,
+        text: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ViewChange {
+    /// Does nothing to a side view, like the next two.
+    SetSource(DataId),
+    /// [`Direction::Iso`] does nothing to a view that has sides either.
+    SetDirection(Direction),
+    SetPlace([Finite; 2]),
+    /// Does nothing to a view of a model, like the next one.
+    SetSide(Side),
+    SetGap(Finite),
+    SetScale(Option<Scale>),
+    SetHidden(bool),
+    SetSmooth(bool),
+}
+
+impl DrawingTransaction {
+    pub(crate) const fn name(&self) -> &'static str {
+        match self {
+            Self::SetAngle(_) => "Set projection angle",
+            Self::SetLength(_) => "Set length unit",
+            Self::AddSheet(_) => "Add sheet",
+            Self::EditSheet { change, .. } => match change {
+                SheetChange::Rename(_) => "Rename sheet",
+                SheetChange::SetPaper(_) | SheetChange::SetLandscape(_) => "Set paper",
+                SheetChange::SetScale(_) => "Set sheet scale",
+                SheetChange::SetTitle { .. } => "Edit title block",
+            },
+            Self::RemoveSheet(_) => "Delete sheet",
+            Self::AddView { .. } => "Add view",
+            Self::EditView { change, .. } => match change {
+                ViewChange::SetPlace(_) | ViewChange::SetGap(_) => "Move view",
+                _ => "Edit view",
+            },
+            Self::RemoveView(_) => "Delete view",
+        }
+    }
+}
+
+impl SheetChange {
+    pub(crate) fn apply(self, sheet: &mut Sheet) {
+        match self {
+            Self::Rename(name) => sheet.name = name,
+            Self::SetPaper(paper) if paper.is_valid() => sheet.paper = paper,
+            Self::SetPaper(_) => {}
+            Self::SetLandscape(landscape) => sheet.landscape = landscape,
+            Self::SetScale(scale) => sheet.scale = scale,
+            Self::SetTitle { field, text } => sheet.title.set(field, text),
+        }
+    }
+}
+
+impl ViewChange {
+    pub(crate) const fn apply(self, view: &mut View) {
+        match (self, &mut view.shows) {
+            (Self::SetSource(new), Shows::Model { source, .. }) => *source = new,
+            (Self::SetDirection(new), Shows::Model { direction, .. }) => *direction = new,
+            (Self::SetPlace(new), Shows::Model { at, .. }) => *at = new,
+            (Self::SetSide(new), Shows::Side { side, .. }) => *side = new,
+            (Self::SetGap(new), Shows::Side { gap, .. }) => *gap = new,
+            (Self::SetScale(scale), _) => view.scale = scale,
+            (Self::SetHidden(hidden), _) => view.hidden = hidden,
+            (Self::SetSmooth(smooth), _) => view.smooth = smooth,
+            (
+                Self::SetSource(_) | Self::SetDirection(_) | Self::SetPlace(_),
+                Shows::Side { .. },
+            )
+            | (Self::SetSide(_) | Self::SetGap(_), Shows::Model { .. }) => {}
+        }
+    }
+}

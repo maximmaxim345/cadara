@@ -10,7 +10,7 @@ pub use interference::checking as interference_checking;
 pub use interference::{Hold, InterferenceMessage};
 #[cfg(debug_driver)]
 pub use measure::computing as measure_computing;
-pub use measure::MeasuredPart;
+pub use measure::{Densities, MeasuredPart};
 pub use section::{SectionEscape, SectionMessage, UserSections};
 
 use modeling_module::expression::Units;
@@ -46,6 +46,8 @@ pub enum AnalysisMessage {
     Section(SectionMessage),
     /// Opens or closes the Measure panel.
     ToggleMeasure,
+    /// Shows the parts of an exploded view together, handled by the Assembly workspace.
+    PutTogether,
     /// Opens or closes the Interference panel.
     ToggleInterference,
     Interference(InterferenceMessage),
@@ -94,6 +96,7 @@ impl Analysis {
         match message {
             AnalysisMessage::ToggleViewMenu
             | AnalysisMessage::HoverViewMenu
+            | AnalysisMessage::PutTogether
             | AnalysisMessage::ForceTouchDensity(_) => {}
             AnalysisMessage::RayTraced(enable) => {
                 viewport

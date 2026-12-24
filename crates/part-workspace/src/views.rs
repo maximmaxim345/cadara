@@ -66,7 +66,7 @@ impl PartWorkspace {
             &self.analysis,
             message,
             blocked,
-            Self::recall_user_state,
+            |cx, recalled| Self::recall_user_state(cx, recalled.user),
         );
         if focus {
             views::focus_name()

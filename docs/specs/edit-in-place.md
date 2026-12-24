@@ -77,9 +77,9 @@ under "Departures".
   where the placement sits in the assembly, with this placement's
   overrides in effect: with a draft open on an early step, only up to
   that step, as in the part's own tab. The rest of the assembly draws
-  dimmed around it. Every other placement of the same part draws dimmed
-  too, with the draft's whole result under its own overrides (section
-  3.1).
+  dimmed around it, in blue gray whatever its materials are. Every other
+  placement of the same part draws dimmed too, with the draft's whole
+  result under its own overrides (section 3.1).
 - The edited placement is hidden from the assembly's own drawing while in
   place, so it never shows twice. This hide lives in the tab's session,
   never in the user's saved hidden parts, so parts hidden in the assembly

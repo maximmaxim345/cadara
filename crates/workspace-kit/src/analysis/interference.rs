@@ -490,7 +490,7 @@ fn row_list<'a>(
         let item = icara::tree_row(
             icara::RowIcon::Icon(icara::Icon::Interference),
             icara::NameCell::Editor(icara::ellipsized(
-                name,
+                name.clone(),
                 icara::theme::TEXT_ROW,
                 f32::INFINITY,
             )),
@@ -502,6 +502,8 @@ fn row_list<'a>(
                 .into(),
         ))
         .selected(selected == Some(pair))
+        .control(name)
+        .picks(true)
         .on_press(AnalysisMessage::Interference(InterferenceMessage::Select(
             pair,
         )));
