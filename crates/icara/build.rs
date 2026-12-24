@@ -1,4 +1,4 @@
-//! Turns every SVG in `icons/` into filled outlines that draw in one color on any background.
+//! Turns every SVG in `icons/` and `drawings/` into filled outlines that draw in one color on any background.
 
 use i_overlay::core::fill_rule::FillRule;
 use i_overlay::core::overlay_rule::OverlayRule;
@@ -8,7 +8,7 @@ use kurbo::{
     StrokeOpts,
 };
 use std::fmt::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Flattening tolerance in units of the 24 unit view box.
 const TOLERANCE: f64 = 0.01;
@@ -333,21 +333,36 @@ fn write_variant(out: &mut String, contours: Option<Contours>) {
     }
 }
 
-fn main() {
-    let dir = Path::new("icons");
-    println!("cargo::rerun-if-changed=icons");
+/// The SVG files of the folder `dir`, sorted by name.
+fn svg_files(dir: &str) -> Vec<PathBuf> {
+    println!("cargo::rerun-if-changed={dir}");
     let mut files: Vec<_> = std::fs::read_dir(dir)
-        .expect("icons/ exists")
-        .map(|e| e.expect("icons/ is readable").path())
+        .unwrap_or_else(|e| panic!("{dir} can't be read: {e}"))
+        .map(|e| e.expect("the folder is readable").path())
         .filter(|p| p.extension().is_some_and(|e| e == "svg"))
         .collect();
     files.sort();
-    let stem = |p: &Path| {
-        p.file_stem()
-            .and_then(|s| s.to_str())
-            .expect("icon names are UTF-8")
-            .to_owned()
-    };
+    files
+}
+
+fn stem(file: &Path) -> String {
+    file.file_stem()
+        .and_then(|s| s.to_str())
+        .expect("file names are UTF-8")
+        .to_owned()
+}
+
+fn constant(name: &str) -> String {
+    name.replace('-', "_").to_uppercase()
+}
+
+fn write_out(file: &str, content: String) {
+    let dir = std::env::var("OUT_DIR").expect("cargo sets OUT_DIR");
+    std::fs::write(Path::new(&dir).join(file), content).expect("OUT_DIR is writable");
+}
+
+fn main() {
+    let files = svg_files("icons");
     for name in SMALL.iter().chain(LARGE) {
         assert!(
             files.iter().any(|f| stem(f) == *name),
@@ -358,7 +373,7 @@ fn main() {
     for file in files {
         let svg = std::fs::read_to_string(&file).expect("icon files are UTF-8");
         let icon = stem(&file);
-        let name = icon.replace('-', "_").to_uppercase();
+        let name = constant(&icon);
         let _ = write!(
             out,
             "pub(super) const {name}: Outline = Outline {{ regular: "
@@ -380,6 +395,15 @@ fn main() {
         );
         out.push_str(" };\n");
     }
-    let target = Path::new(&std::env::var("OUT_DIR").expect("cargo sets OUT_DIR")).join("icons.rs");
-    std::fs::write(target, out).expect("OUT_DIR is writable");
+    write_out("icons.rs", out);
+
+    let mut out = String::new();
+    for file in svg_files("drawings") {
+        let svg = std::fs::read_to_string(&file).expect("drawing files are UTF-8");
+        let name = constant(&stem(&file));
+        let _ = write!(out, "pub const {name}: Drawing = Drawing(");
+        write_contours(&mut out, &outline(&svg, 1.0));
+        out.push_str(");\n");
+    }
+    write_out("drawings.rs", out);
 }

@@ -321,6 +321,7 @@ impl Page {
                 left: workspace_kit::view_frame::COLUMN_MARGIN,
                 width: crate::SIDE_PANEL_WIDTH,
             }),
+            drawer: (self.panels && self.small()).then(|| self.drawer_width()),
             dialog,
             chip: (self.class == SizeClass::Phone)
                 .then(|| iced::Point::new(FLOAT_MARGIN, self.top())),

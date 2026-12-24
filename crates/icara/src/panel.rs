@@ -2,12 +2,12 @@
 
 use crate::button::{self, button, Button};
 use crate::theme::{
-    error_banner_style, panel_style, INK, OUTLINE, PANEL_OUTLINE, RADIUS_SM, RADIUS_XL, SERIF,
-    TEXT_BODY, TEXT_HEADING,
+    error_banner_style, panel_style, INK, OUTLINE, PANEL_OUTLINE, RADIUS_SM, RADIUS_XL, TEXT_BODY,
+    TEXT_HEADING,
 };
 use iced::border::Radius;
 use iced::widget::{column, container, rule, text};
-use iced::{Element, Font, Padding};
+use iced::{Element, Padding};
 
 fn heading_rule(theme: &iced::Theme) -> rule::Style {
     let mut style = rule::default(theme);
@@ -43,11 +43,28 @@ pub fn panel<'a, Message: 'a>(
 }
 
 /// Space between a [`footed_panel`]'s outline and its content.
-const CONTENT_INSET: f32 = 4.0 - PANEL_OUTLINE + 8.0;
+pub(crate) const CONTENT_INSET: f32 = 4.0 - PANEL_OUTLINE + 8.0;
+pub(crate) const CONTENT_TOP: f32 = 10.0;
+pub(crate) const CONTENT_BOTTOM: f32 = 8.0;
 
 /// A [`panel`] with `footer` across its bottom from edge to edge, such as a [`dialog_footer`],
 /// whose `content` gives up height first so the footer stays in a short window.
 pub fn footed_panel<'a, Message: 'a>(
+    title: impl text::IntoFragment<'a>,
+    content: impl Into<Element<'a, Message>>,
+    footer: impl Into<Element<'a, Message>>,
+) -> container::Container<'a, Message> {
+    let content = container::Container::new(content).padding(Padding {
+        top: CONTENT_TOP,
+        right: CONTENT_INSET,
+        bottom: CONTENT_BOTTOM,
+        left: CONTENT_INSET,
+    });
+    footed_panel_edge_to_edge(title, content, footer)
+}
+
+/// A [`footed_panel`] whose `content` brings its own space to the outline.
+pub(crate) fn footed_panel_edge_to_edge<'a, Message: 'a>(
     title: impl text::IntoFragment<'a>,
     content: impl Into<Element<'a, Message>>,
     footer: impl Into<Element<'a, Message>>,
@@ -62,12 +79,6 @@ pub fn footed_panel<'a, Message: 'a>(
         rule::horizontal(1).style(heading_rule),
     ]
     .spacing(2);
-    let content = container::Container::new(content).padding(Padding {
-        top: 10.0,
-        right: CONTENT_INSET,
-        bottom: 8.0,
-        left: CONTENT_INSET,
-    });
     container::Container::new(crate::share_column(
         vec![head.into(), content.into(), footer.into()],
         1,
@@ -88,11 +99,8 @@ pub fn collapsible_panel<'a, Message: Clone + 'a>(
     action: Option<(&'a str, Option<Message>, &'a str)>,
     content: impl Into<Element<'a, Message>>,
 ) -> container::Container<'a, Message> {
-    let chevron = if collapsed {
-        crate::Icon::ChevronDown
-    } else {
-        crate::Icon::ChevronUp
-    };
+    let title = title.into_fragment();
+    let name = title.clone();
     let header = iced::widget::row![
         container::Container::new(heading(title)).padding([2, 8]),
         iced::widget::space().width(iced::Length::Fill),
@@ -107,7 +115,7 @@ pub fn collapsible_panel<'a, Message: Clone + 'a>(
             button.into()
         }
     }))
-    .push(crate::button::icon_button(chevron, Some(on_toggle)))
+    .push(crate::button::fold_button(collapsed, on_toggle).name(name))
     .align_y(iced::Alignment::Center);
     let mut body = column![header];
     if !collapsed {
@@ -120,12 +128,38 @@ pub fn collapsible_panel<'a, Message: Clone + 'a>(
         .padding(4)
 }
 
+/// An open panel whose title row ends in `controls`, like a list its rows are being picked in.
+pub fn controls_panel<'a, Message: 'a>(
+    title: impl text::IntoFragment<'a>,
+    controls: impl Into<Element<'a, Message>>,
+    content: impl Into<Element<'a, Message>>,
+) -> container::Container<'a, Message> {
+    let header = iced::widget::row![
+        container::Container::new(heading(title)).padding([2, 8]),
+        iced::widget::space().width(iced::Length::Fill),
+        controls.into(),
+    ]
+    .align_y(iced::Alignment::Center);
+    container::Container::new(
+        column![
+            header,
+            rule::horizontal(1).style(heading_rule),
+            container::Container::new(content).padding(8),
+        ]
+        .spacing(2),
+    )
+    .style(panel_style)
+    .padding(4)
+}
+
 /// A panel folded to its title row, which shows `count` unless zero and opens on a press.
 pub fn folded_panel<'a, Message: Clone + 'a>(
     title: impl text::IntoFragment<'a>,
     count: usize,
     on_open: Message,
 ) -> container::Container<'a, Message> {
+    let title = title.into_fragment();
+    let name = title.clone();
     let header = iced::widget::row![
         container::Container::new(heading(title)).padding([2, 8]),
         iced::widget::space().width(iced::Length::Fill),
@@ -136,7 +170,7 @@ pub fn folded_panel<'a, Message: Clone + 'a>(
         })
         .size(crate::theme::TEXT_SMALL)
         .color(crate::theme::DIMMED_INK),
-        crate::button::icon_button(crate::Icon::ChevronDown, Some(on_open.clone())),
+        crate::button::fold_button(true, on_open.clone()).name(name),
     ]
     .spacing(4)
     .align_y(iced::Alignment::Center);
@@ -181,39 +215,81 @@ pub fn dialog_footer<'a, Message: Clone + 'a>(
     secondary: (&'a str, Option<Message>),
     primary: (&'a str, Option<Message>),
 ) -> Element<'a, Message> {
-    footer_bar(secondary, primary, FOOTER_CORNER, FOOTER_CORNER)
+    column![
+        rule::horizontal(1).style(heading_rule),
+        iced::widget::row![
+            footer_action(secondary, Radius::new(0).bottom_left(FOOTER_CORNER)),
+            rule::vertical(1).style(heading_rule),
+            footer_action(primary, Radius::new(0).bottom_right(FOOTER_CORNER)),
+        ]
+        .height(crate::density::height(32.0)),
+    ]
+    .into()
 }
 
 /// Radius of a footer's corner that follows a rounded corner of the panel's outline.
 pub(crate) const FOOTER_CORNER: f32 = RADIUS_XL - PANEL_OUTLINE;
 
-/// A [`dialog_footer`] whose bottom corners round by `left` and `right`.
-pub(crate) fn footer_bar<'a, Message: Clone + 'a>(
-    secondary: (&'a str, Option<Message>),
-    primary: (&'a str, Option<Message>),
+/// A footer's action, greyed without a message, with its corners rounded by `radius`.
+fn footer_action<'a, Message: Clone + 'a>(
+    (label, on_press): (&'a str, Option<Message>),
+    radius: Radius,
+) -> Button<'a, Message> {
+    footer_button(
+        text(label)
+            .size(TEXT_BODY)
+            .width(iced::Length::Fill)
+            .height(iced::Length::Fill)
+            .align_x(iced::Alignment::Center)
+            .align_y(iced::Alignment::Center),
+        on_press,
+        radius,
+    )
+    .name(label)
+}
+
+/// The [`dialog_footer`] of a dialog Enter accepts, its bottom corners rounded by `left` and `right`.
+///
+/// The keyboard reaches `accept` before `cancel`, also while it is greyed, so the control after
+/// the last input never discards the dialog.
+pub(crate) fn accept_bar<'a, Message: Clone + 'a>(
+    cancel: (&'a str, Option<Message>),
+    accept: (&'a str, Option<Message>),
     left: f32,
     right: f32,
 ) -> Element<'a, Message> {
-    let action = |(label, on_press): (&'a str, Option<Message>), radius: Radius| {
-        footer_button(
-            text(label)
-                .size(TEXT_BODY)
-                .width(iced::Length::Fill)
-                .height(iced::Length::Fill)
-                .align_x(iced::Alignment::Center)
-                .align_y(iced::Alignment::Center),
-            on_press,
-            radius,
-        )
-    };
+    let cancel = footer_action(cancel, Radius::new(0).bottom_left(left)).takes_enter(true);
+    let accept = footer_action(accept, Radius::new(0).bottom_right(right))
+        .takes_enter(true)
+        .greyed_too(true);
+    action_first(cancel, accept)
+}
+
+/// A [`dialog_footer`] whose `action`, like Export, the keyboard reaches before `cancel`, also
+/// while it is greyed, for a dialog Enter doesn't accept.
+pub fn action_footer<'a, Message: Clone + 'a>(
+    cancel: (&'a str, Option<Message>),
+    action: (&'a str, Option<Message>),
+) -> Element<'a, Message> {
+    action_first(
+        footer_action(cancel, Radius::new(0).bottom_left(FOOTER_CORNER)),
+        footer_action(action, Radius::new(0).bottom_right(FOOTER_CORNER)).greyed_too(true),
+    )
+}
+
+/// `cancel` left and `action` right, which the keyboard reaches first.
+fn action_first<'a, Message: Clone + 'a>(
+    cancel: Button<'a, Message>,
+    action: Button<'a, Message>,
+) -> Element<'a, Message> {
     column![
         rule::horizontal(1).style(heading_rule),
-        iced::widget::row![
-            action(secondary, Radius::new(0).bottom_left(left)),
+        crate::action_row::action_row(
+            cancel,
             rule::vertical(1).style(heading_rule),
-            action(primary, Radius::new(0).bottom_right(right)),
-        ]
-        .height(crate::density::height(32.0)),
+            action,
+            crate::density::height(32.0),
+        ),
     ]
     .into()
 }
@@ -256,11 +332,7 @@ pub fn lone_footer<'a, Message: 'a>(
 /// Serif heading used as panel titles.
 pub fn heading<'a>(label: impl text::IntoFragment<'a>) -> text::Text<'a> {
     text(label)
-        .font(Font {
-            family: SERIF,
-            weight: iced::font::Weight::Semibold,
-            ..Font::DEFAULT
-        })
+        .font(crate::fonts::SERIF_SEMIBOLD)
         .size(TEXT_HEADING)
         .color(INK)
 }
@@ -269,7 +341,7 @@ pub fn heading<'a>(label: impl text::IntoFragment<'a>) -> text::Text<'a> {
 pub fn error_banner<'a, Message: 'a>(
     message: impl text::IntoFragment<'a>,
 ) -> container::Container<'a, Message> {
-    container::Container::new(text(message).size(TEXT_BODY))
+    container::Container::new(crate::focus::alert(text(message).size(TEXT_BODY)))
         .style(error_banner_style)
         .padding([6, 12])
 }
@@ -278,7 +350,7 @@ pub fn error_banner<'a, Message: 'a>(
 pub fn notice_banner<'a, Message: 'a>(
     message: impl text::IntoFragment<'a>,
 ) -> container::Container<'a, Message> {
-    container::Container::new(text(message).size(TEXT_BODY))
+    container::Container::new(crate::focus::alert(text(message).size(TEXT_BODY)))
         .style(panel_style)
         .padding([6, 12])
 }

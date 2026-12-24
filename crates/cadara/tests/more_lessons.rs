@@ -262,7 +262,7 @@ impl Player {
 
     fn cut_the_floor(&mut self) {
         self.press_named("Rect");
-        for (x, y) in [(-15.0, 3.0), (15.0, 14.0)] {
+        for (x, y) in [(-15.0, -1.0), (15.0, 7.0)] {
             let corner = self.shell.sketch_point(x, y);
             self.press(corner);
         }
@@ -483,7 +483,7 @@ fn a_step_left_halfway_goes_on_from_there() {
     player.follows_steps("wall-plate", PLATE, 6);
     player.sketch_on_the_floor();
     player.shell.driver_msg("tool:rect");
-    for (x, y) in [(-15.0, 3.0), (15.0, 14.0)] {
+    for (x, y) in [(-15.0, -1.0), (15.0, 7.0)] {
         let corner = player.shell.sketch_point(x, y);
         player.press(corner);
     }
