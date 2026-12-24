@@ -36,6 +36,10 @@ pub type Cx<'a> = workspace::Context<'a, Shared>;
 /// The Assembly workspace's context while it is drawn.
 pub type ViewCx<'a> = workspace::ViewContext<'a, Shared>;
 
+/// Which dialog shows: the draft's, the Section panel's, whether the Interference panel frames
+/// the view, and whether Export lies over them.
+type DialogKey = (Option<Uuid>, Option<Uuid>, Option<bool>, bool);
+
 /// The Assembly workspace of one tab.
 pub struct AssemblyWorkspace {
     data: project::DataId,
@@ -89,9 +93,8 @@ pub struct AssemblyWorkspace {
     >,
     /// The draft as Undo last opened it again, which Cancel keeps again only once it changed.
     reopened: Option<assembly_module::session::AssemblyDraft>,
-    /// The draft's dialog, the Section panel or the Interference panel shown on the last update.
-    dialog_frame:
-        workspace_kit::view_frame::DialogFrame<(Option<Uuid>, Option<Uuid>, Option<bool>)>,
+    /// The draft's dialog, the Section panel, the Interference panel or Export shown on the last update.
+    dialog_frame: workspace_kit::view_frame::DialogFrame<DialogKey>,
     /// Height of the open dialog, for the free part of the view.
     dialog_height: f32,
     /// The instance whose Move draft the drag of its handle opened, until the drag ends.

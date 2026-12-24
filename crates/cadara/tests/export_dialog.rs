@@ -130,7 +130,7 @@ fn every_shown_part_goes_into_one_file_or_into_a_file_each() {
     assert_eq!(shells(&folder.file("all.stl")), [FIRST, SECOND, THIRD]);
 
     part.msg("export");
-    click(&mut part, "One file per part");
+    click(&mut part, "One per part");
     save(&mut part, &folder.0);
     assert_eq!(
         folder.names(),
@@ -150,22 +150,24 @@ fn every_shown_part_goes_into_one_file_or_into_a_file_each() {
 }
 
 #[test]
-fn the_selected_part_starts_checked_and_a_press_on_a_row_checks_another() {
+fn the_selected_part_starts_picked_and_a_press_on_a_row_adds_another() {
     let folder = Folder::new();
     let mut part = boxes(3);
+    part.show_side_panels();
     part.msg("part:1");
     part.msg("export");
-    assert!(part.ui_text("Parts, 1 of 3").is_some());
+    assert!(part.ui_text("Export 1 file").is_some());
     assert!(part.ui_text("Writes Part 2.step.").is_some());
 
     click(&mut part, "Part 3");
+    assert!(part.ui_text("2 of 3 parts").is_some());
     save(&mut part, &folder.file("two.stl"));
 
     assert_eq!(shells(&folder.file("two.stl")), [SECOND, THIRD]);
 }
 
 #[test]
-fn the_part_of_a_face_picked_in_the_view_starts_checked() {
+fn the_part_of_a_face_picked_in_the_view_starts_picked() {
     let folder = Folder::new();
     let mut part = boxes(3);
     part.click_world([70.0, 5.0, 10.0]);
@@ -175,20 +177,27 @@ fn the_part_of_a_face_picked_in_the_view_starts_checked() {
 }
 
 #[test]
-fn a_hidden_part_starts_unchecked_and_exports_once_checked() {
+fn a_hidden_part_starts_left_out_and_exports_once_added() {
     let folder = Folder::new();
     let mut part = boxes(3);
+    part.show_side_panels();
     part.msg("parthide:0");
     part.msg("export");
-    assert!(part.ui_text("Parts, 2 of 3").is_some());
-    assert!(part.ui_text("hidden").is_some());
+    assert!(part.ui_text("2 of 3 parts").is_some());
     save(&mut part, &folder.file("shown.stl"));
     assert_eq!(shells(&folder.file("shown.stl")), [SECOND, THIRD]);
 
     part.msg("export");
-    click(&mut part, "All");
+    click(&mut part, "Add 1 hidden part");
+    assert!(part.ui_text("All 3 parts").is_some());
+    assert!(part.ui_text("Add 1 hidden part").is_none());
     save(&mut part, &folder.file("all.stl"));
     assert_eq!(shells(&folder.file("all.stl")), [FIRST, SECOND, THIRD]);
+
+    // Its row adds it too.
+    part.msg("export");
+    click(&mut part, "Part 1");
+    assert!(part.ui_text("All 3 parts").is_some());
 }
 
 #[test]
@@ -201,7 +210,8 @@ fn export_opens_with_every_part_hidden() {
     assert_eq!(part.export_tip(), None);
     part.msg("escape");
     part.msg("export");
-    assert!(part.ui_text("Parts, 0 of 2").is_some());
+    assert!(part.ui_text("Pick parts").is_some());
+    assert!(part.ui_text("Add 2 hidden parts").is_some());
 
     let mut assembly = WorkspaceHarness::assembly();
     assert_eq!(assembly.export_tip(), Some("Insert a part first"));
@@ -221,21 +231,121 @@ fn export_opens_with_every_part_hidden() {
     assert_eq!(assembly.export_tip(), None);
     assembly.msg("escape");
     assembly.msg("export");
-    assert!(assembly.ui_text("Parts, 0 of 2").is_some());
+    assert!(assembly.ui_text("Pick parts").is_some());
 }
 
 #[test]
-fn export_is_greyed_while_no_part_is_checked() {
+fn export_is_greyed_while_no_part_is_picked() {
     let mut part = boxes(2);
     part.msg("export");
-    click(&mut part, "None");
-    assert!(part.ui_text("Check at least one part to export.").is_some());
+    part.msg("exportparts:none");
+    assert!(part.ui_text("Pick at least one part to export.").is_some());
     // The title reads Export too, so the footer's button is found from the one beside it.
     let cancel = part.ui_text("Cancel").unwrap().center();
     part.ui_click(iced::Point::new(cancel.x + 180.0, cancel.y));
     assert!(part.has_dialog(), "Export took no press");
-    part.ui_click(cancel);
+    click(&mut part, "Add all 2");
+    assert!(part.ui_text("Export 1 file").is_some());
+    click(&mut part, "One per part");
+    assert!(part.ui_text("Export 2 files").is_some());
+    click(&mut part, "Cancel");
     assert!(!part.has_dialog());
+}
+
+#[test]
+fn a_click_in_the_view_adds_or_drops_the_part_and_leaves_the_selection_alone() {
+    let mut part = boxes(3);
+    part.click_world([10.0, 5.0, 10.0]);
+    let selected = part.view_state().view.selected.clone();
+    part.msg("export");
+    assert!(part.ui_text("Writes Part 1.step.").is_some());
+
+    part.click_world([70.0, 5.0, 10.0]);
+    assert!(part.ui_text("2 of 3 parts").is_some());
+    let picks = |part: &WorkspaceHarness| part.view_state().inbox.part_picks.clone().unwrap();
+    assert_eq!(picks(&part).bodies.len(), 2);
+    part.click_world([10.0, 5.0, 10.0]);
+    assert!(part.ui_text("Writes Part 3.step.").is_some());
+    // Behind the boxes.
+    part.click_world([45.0, 60.0, 0.0]);
+    assert!(part.ui_text("Writes Part 3.step.").is_some());
+    part.click_world([70.0, 5.0, 10.0]);
+    assert!(part.ui_text("Pick parts").is_some());
+
+    part.ui_key("Escape");
+    assert!(!part.has_dialog());
+    assert_eq!(part.view_state().inbox.part_picks, None);
+    assert_eq!(part.view_state().view.selected, selected);
+}
+
+#[test]
+fn rows_show_only_where_they_apply() {
+    let mut part = boxes(2);
+    part.show_side_panels();
+    part.msg("export");
+    assert!(part.ui_text("Quality").is_none());
+    assert!(part.ui_text("Files").is_some());
+    click(&mut part, "Part 2");
+    assert!(part.ui_text("Files").is_none());
+
+    click(&mut part, "STEP");
+    click(&mut part, "3D printing, keeps every part");
+    assert!(part.ui_text("Quality").is_some());
+    assert!(part.ui_text("Writes Part 1.3mf.").is_some());
+
+    let mut lone = boxes(1);
+    lone.msg("export");
+    assert!(lone.ui_text("Export 1 file").is_some());
+    assert!(lone.ui_text("Files").is_none());
+    assert!(lone.ui_text("Click parts to add or remove them").is_none());
+}
+
+#[test]
+fn a_press_beside_the_formats_or_esc_closes_only_them() {
+    let formats = "Other CAD programs, exact shape";
+    let mut part = boxes(2);
+    part.show_side_panels();
+    part.msg("export");
+    click(&mut part, "STEP");
+    assert!(part.ui_text(formats).is_some());
+    let row = part.ui_text("Part 2").unwrap().center();
+    part.ui_click(row);
+    assert!(part.ui_text(formats).is_none());
+    assert!(
+        part.ui_text("All 2 parts").is_some(),
+        "the press only closed the list"
+    );
+
+    click(&mut part, "STEP");
+    part.ui_key("Escape");
+    assert!(part.ui_text(formats).is_none() && part.has_dialog());
+    part.ui_key("Escape");
+    assert!(!part.has_dialog());
+}
+
+#[test]
+fn an_open_step_and_measure_get_none_of_the_clicks_and_show_again() {
+    let mut part = boxes(2);
+    part.msg("add:fillet");
+    let edges = |part: &WorkspaceHarness| part.view_state().view.selected.len();
+    let before = edges(&part);
+    part.msg("export");
+    part.click_world([10.0, 5.0, 10.0]);
+    assert!(part.ui_text("Writes Part 2.step.").is_some());
+    assert_eq!(edges(&part), before);
+    part.ui_key("Escape");
+    assert!(part.ui_text("Edges").is_some() && part.has_dialog());
+    part.msg("cancel");
+
+    part.msg("measure");
+    part.click_world([10.0, 5.0, 10.0]);
+    part.msg("export");
+    part.click_world([40.0, 5.0, 10.0]);
+    assert!(part.ui_text("Writes Part 1.step.").is_some());
+    assert_eq!(edges(&part), 1);
+    part.ui_key("Escape");
+    assert_eq!(edges(&part), 1);
+    assert!(part.ui_text("Measure").is_some());
 }
 
 #[test]
@@ -275,6 +385,7 @@ fn files_the_folder_has_are_replaced_only_after_asking() {
 fn a_failed_export_keeps_the_dialog_with_every_choice() {
     let folder = Folder::new();
     let mut part = boxes(3);
+    part.show_side_panels();
     part.msg("export");
     part.msg("exportfiles:each");
     click(&mut part, "Part 1");
@@ -283,7 +394,7 @@ fn a_failed_export_keeps_the_dialog_with_every_choice() {
 
     let error = std::fs::write(missing.join("Part 2.stl"), "").unwrap_err();
     let failed = format!("Export failed. Writing the file failed: {error}");
-    assert!(part.ui_text("Parts, 2 of 3").is_some());
+    assert!(part.ui_text("2 of 3 parts").is_some());
     assert!(part.ui_text(&failed).is_some());
     click(&mut part, "Low");
     assert!(part.ui_text(&failed).is_none());
@@ -298,32 +409,36 @@ fn a_failed_export_keeps_the_dialog_with_every_choice() {
 }
 
 #[test]
-fn an_undone_part_leaves_the_list_and_one_part_lists_none() {
+fn an_undone_part_leaves_the_field_and_one_part_shows_none() {
     let folder = Folder::new();
     let mut part = boxes(2);
     part.msg("export");
     part.msg("exportfiles:each");
-    assert!(part.ui_text("Save as").is_some());
+    assert!(part.ui_text("Files").is_some());
     // The extrude of the second box.
     part.msg("undo");
-    assert!(part.ui_text("Save as").is_none());
-    assert!(part.ui_text("Part 1").is_none());
+    assert!(part.ui_text("Files").is_none());
+    assert!(part.ui_text("All 2 parts").is_none());
 
     save(&mut part, &folder.file("lone.stl"));
     assert_eq!(shells(&folder.file("lone.stl")), [FIRST]);
 }
 
 #[test]
-fn a_hovered_row_highlights_its_part_until_the_dialog_closes() {
+fn a_hovered_row_and_the_part_under_the_pointer_light_up() {
     let mut part = boxes(2);
+    part.show_side_panels();
     part.msg("export");
     let row = part.ui_text("Part 2").unwrap().center();
     part.ui_move(row);
-    let hovered = |part: &WorkspaceHarness| part.view_state().inbox.hovered_body.clone();
     let modeling_module::body::PartId::Body(second) = part.view_state().outbox.parts[1].0.clone();
-    assert_eq!(hovered(&part), Some(second));
-    part.ui_key("Escape");
-    assert_eq!(hovered(&part), None);
+    assert_eq!(part.view_state().inbox.hovered_body, Some(second));
+
+    let over = part.on_screen([10.0, 5.0, 10.0]);
+    part.ui_move(over);
+    part.move_to(over);
+    assert_eq!(part.view_state().inbox.hovered_body, None);
+    assert!(part.view_state().view.hovered.is_some());
 }
 
 /// An assembly with a box placed 0, 40 and 80 mm along X, the last one selected.
@@ -360,8 +475,9 @@ fn one_instance_of_several_goes_into_a_step_file_named_after_it_inside_too() {
 }
 
 #[test]
-fn the_instance_of_a_picked_face_starts_checked_and_a_hovered_row_outlines_its_own() {
+fn the_instance_of_a_picked_face_starts_picked_and_clicks_change_the_set() {
     let mut assembly = three_placed_boxes();
+    assembly.show_side_panels();
     assembly.msg("escape");
     assembly.msg("escape");
     assembly.click_world([50.0, 5.0, 10.0]);
@@ -377,24 +493,33 @@ fn the_instance_of_a_picked_face_starts_checked_and_a_hovered_row_outlines_its_o
         .iter()
         .map(|instance| instance.id)
         .collect();
-    let outlined = |assembly: &WorkspaceHarness| assembly.view_state().inbox.outlined_parts.clone();
-    assert!(outlined(&assembly).is_empty());
-    let row = assembly.ui_text("Box 3").unwrap().center();
-    assembly.ui_move(row);
-    assert_eq!(outlined(&assembly), [instances[2]]);
+    let picked = |assembly: &WorkspaceHarness| {
+        let picks = assembly.view_state().inbox.part_picks.clone();
+        picks.unwrap().instances
+    };
+    assert_eq!(picked(&assembly), [instances[1]]);
+    assembly.click_world([90.0, 5.0, 10.0]);
+    assert_eq!(picked(&assembly), [instances[1], instances[2]]);
+    assembly.click_world([50.0, 5.0, 10.0]);
+    assert_eq!(picked(&assembly), [instances[2]]);
+    assembly.click_world([45.0, 60.0, 0.0]);
+    assert_eq!(picked(&assembly), [instances[2]]);
+    click(&mut assembly, "Box");
+    assert_eq!(picked(&assembly), [instances[0], instances[2]]);
 }
 
 #[test]
 fn an_assembly_writes_a_file_per_instance_where_it_is_placed() {
     let folder = Folder::new();
     let mut assembly = three_placed_boxes();
+    assembly.show_side_panels();
     // Accept leaves the inserted instance selected.
     assembly.msg("export");
-    assert!(assembly.ui_text("Parts, 1 of 3").is_some());
+    assert!(assembly.ui_text("Export 1 file").is_some());
     assembly.msg("escape");
     assembly.msg("escape");
     assembly.msg("export");
-    assert!(assembly.ui_text("Parts, 3 of 3").is_some());
+    assert!(assembly.ui_text("All 3 parts").is_some());
     click(&mut assembly, "Box 2");
     assembly.msg("exportfiles:each");
     save(&mut assembly, &folder.0);
@@ -418,7 +543,7 @@ fn a_low_window_keeps_what_export_writes_over_the_footer() {
     shell.key("Escape");
     shell.settle();
     shell.workspace_msg("export");
-    assert!(shell.shows_text("Parts, 3 of 3"), "{:#?}", shell.texts());
+    assert!(shell.shows_text("All 3 parts"), "{:#?}", shell.texts());
 
     for format in ["step", "stl"] {
         shell.workspace_msg(&format!("exportformat:{format}"));
@@ -441,6 +566,69 @@ fn a_low_window_keeps_what_export_writes_over_the_footer() {
                     "{format} at {height}, touch {touch}: the line at {line:?}, Cancel at {footer:?}"
                 );
             }
+        }
+    }
+}
+
+#[test]
+fn a_phone_shows_every_input_at_once_over_the_view() {
+    let projects = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/edit-in-place");
+    let mut shell = cadara_lib::harness::ShellHarness::with_projects(&projects);
+    shell.resize(390.0, 844.0);
+    shell.density(true);
+    shell.msg("openproject:0");
+    shell.msg("opendoc:1");
+    shell.settle();
+    shell.workspace_msg("export");
+    for format in ["step", "stl"] {
+        shell.workspace_msg(&format!("exportformat:{format}"));
+        shell.settle();
+        assert!(shell.shows_text("One per part"), "{:#?}", shell.texts());
+        assert!(!shell.shows_text("All inputs"), "{:#?}", shell.texts());
+    }
+    let title = shell
+        .text_bounds("Export")
+        .expect("the sheet has its title");
+    assert!(
+        title.y > 844.0 / 2.0,
+        "the view keeps the upper half: {title:?}"
+    );
+}
+
+#[test]
+fn the_model_moves_over_the_export_sheet_whatever_the_sheet_behind_it_was() {
+    let projects = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/edit-in-place");
+    let window = iced::Rectangle::new(iced::Point::ORIGIN, iced::Size::new(390.0, 844.0));
+    let rest = |shell: &mut cadara_lib::harness::ShellHarness| {
+        for _ in 0..3 {
+            shell.comes_to_rest();
+            shell.settle();
+        }
+    };
+    // The sketch shows as a chip, the step as a sheet folded to its title.
+    for (doc, step) in [(0, Some("edit:0")), (0, Some("edit:1")), (1, None)] {
+        let mut shell = cadara_lib::harness::ShellHarness::with_projects(&projects);
+        shell.resize(window.width, window.height);
+        shell.density(true);
+        shell.msg("openproject:0");
+        shell.msg(&format!("opendoc:{doc}"));
+        rest(&mut shell);
+        if let Some(step) = step {
+            shell.workspace_msg(step);
+            rest(&mut shell);
+        }
+        shell.msg("sheet:collapse");
+        shell.workspace_msg("export");
+        rest(&mut shell);
+        let title = shell
+            .text_bounds("Export")
+            .expect("the sheet has its title");
+        let camera = shell.camera().expect("the view has a camera");
+        for corner in [[-40.0, -25.0], [40.0, -25.0], [-40.0, 25.0], [40.0, 25.0]] {
+            let at = camera
+                .world_to_screen([corner[0], corner[1], 0.0], window)
+                .expect("the plate lies in front of the camera");
+            assert!(at.y < title.y, "{doc} {step:?}: {at:?} {title:?}");
         }
     }
 }
@@ -470,7 +658,7 @@ fn export_of_an_assembly_says_its_first_model_builds() {
     assert_eq!(shell.export_tip(), None);
     assert!(!shell.shows_text("Cancel"), "a press while it built waits");
     shell.workspace_msg("export");
-    assert!(shell.shows_text("Parts, 2 of 2"), "{:#?}", shell.texts());
+    assert!(shell.shows_text("All 2 parts"), "{:#?}", shell.texts());
 }
 
 #[test]

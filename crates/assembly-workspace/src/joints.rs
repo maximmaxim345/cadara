@@ -451,11 +451,9 @@ impl AssemblyWorkspace {
                     })
             }
             (None, None) => self
-                .export
-                .as_ref()
-                .and_then(|dialog| dialog.hovered().map(|id| vec![*id]))
-                .or_else(|| self.analysis.interference_outlined().map(Vec::from))
-                .unwrap_or_default(),
+                .analysis
+                .interference_outlined()
+                .map_or_default(Vec::from),
         };
         cx.viewport
             .state

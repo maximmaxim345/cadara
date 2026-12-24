@@ -55,6 +55,7 @@ impl AssemblyWorkspace {
     pub(crate) fn bar_shown(&self, cx: &ViewCx<'_>) -> bool {
         Self::draft(cx).is_none()
             && self.picker.is_none()
+            && self.export.is_none()
             && !self.analysis.measuring()
             && !self.analysis.section_shown()
             && !self.analysis.interfering()

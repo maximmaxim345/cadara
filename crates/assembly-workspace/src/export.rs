@@ -1,7 +1,8 @@
 //! The Export dialog of an assembly: its instances in place.
 
-use crate::boundary::Message;
+use crate::boundary::{Message, RowMessage};
 use crate::{AssemblyWorkspace, Cx, ViewCx};
+use modeling_workspace::viewport::part_picks::PartPicks;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 use workspace::Read;
@@ -34,6 +35,7 @@ impl AssemblyWorkspace {
                 }
                 self.menu = None;
                 self.picker = None;
+                self.analysis.close_view_menu();
                 self.export = Some(ExportDialog::new(
                     self.selected_to_export(&cx.read()),
                     cx.export_stamp,
@@ -65,6 +67,57 @@ impl AssemblyWorkspace {
             }
             ExportMessage::Close => self.export = None,
         }
+    }
+
+    /// Whether the open dialog takes `message`: presses in the Parts panel pick, and nothing opens
+    /// a menu, a tab or an editor behind it.
+    pub(crate) fn export_takes(&mut self, cx: &ViewCx<'_>, message: &Message) -> bool {
+        if self.export.is_none() {
+            return false;
+        }
+        match message {
+            Message::Row(RowMessage::Select(id)) => {
+                self.toggle_exported(cx, *id);
+                true
+            }
+            Message::Row(
+                RowMessage::ToggleHidden(_)
+                | RowMessage::HoverJoint(_)
+                | RowMessage::RenameInput(_)
+                | RowMessage::CommitRename,
+            ) => false,
+            Message::Row(_) | Message::OpenMenu(..) => true,
+            _ => false,
+        }
+    }
+
+    fn toggle_exported(&mut self, cx: &ViewCx<'_>, instance: Uuid) {
+        let listed = self.listed(cx);
+        if let Some(dialog) = &mut self.export {
+            dialog.toggle(instance, &listed);
+        }
+    }
+
+    /// Takes the instances clicked in the view into the open dialog and tells the view which it
+    /// holds.
+    pub(crate) fn sync_export(&mut self, cx: &ViewCx<'_>) {
+        let clicked = cx
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.outbox.take_clicked_parts())
+            .unwrap_or_default();
+        for name in clicked {
+            self.toggle_exported(cx, name.step);
+        }
+        let picks = self.export.as_ref().map(|dialog| {
+            let listed = self.listed(cx);
+            PartPicks {
+                bodies: Vec::new(),
+                instances: dialog.picked_parts(&listed),
+                open: listed.len() > 1,
+            }
+        });
+        PartPicks::show(cx.viewport, picks);
     }
 
     /// The instances selected as whole parts or by a face or edge, none while Measure takes the
@@ -189,17 +242,18 @@ impl AssemblyWorkspace {
         &'a self,
         cx: &ViewCx<'a>,
     ) -> Option<workspace::Dialog<'a, Message>> {
-        Some(self.export.as_ref()?.view(
+        let content = self.export.as_ref()?.view(
             &Self::exported_document(cx),
             &self.listed(cx),
             &cx.layout,
-            cx.viewport.bounds().size(),
             |message| Message::Export(ExportMessage::Dialog(message)),
             (
                 Message::Export(ExportMessage::Save),
                 Message::Export(ExportMessage::Close),
             ),
-        ))
+        );
+        let resized = |size| Message::DialogResized(size, None);
+        Some(workspace::Dialog::measured(content, &"export", resized).picking())
     }
 }
 

@@ -264,6 +264,7 @@ impl PartWorkspace {
         self.sync_single_pick(&cx.read());
         self.sync_step_highlight(&cx.read());
         self.sync_part_highlight(&cx.read());
+        self.sync_export(&cx.read());
         self.sync_pattern_highlight(&cx.read());
         self.sync_fillet_highlight(&cx.read());
         Self::sync_picked_image(&cx.read());

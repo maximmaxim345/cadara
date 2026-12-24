@@ -307,9 +307,13 @@ impl AssemblyWorkspace {
         }
     }
 
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn handle(&mut self, cx: &mut Cx<'_>, message: Message) -> iced::Task<Message> {
         if stops_animation(&message) {
             self.stop_animation(cx);
+        }
+        if self.export_takes(&cx.read(), &message) {
+            return iced::Task::none();
         }
         if self.confirm_delete.is_some()
             && !matches!(
@@ -515,7 +519,8 @@ impl AssemblyWorkspace {
         {
             return true;
         }
-        if crate::export::ExportDialog::escape(&mut self.export)
+        if (self.export.is_some() && self.analysis.close_view_menu())
+            || crate::export::ExportDialog::escape(&mut self.export)
             || self.menu.take().is_some()
             || self.params.menu.take().is_some()
             || self.params.edit.take().is_some()
@@ -772,6 +777,7 @@ impl AssemblyWorkspace {
     /// The free part of the view, beside or below the dialog while one is open.
     fn sync_free_frame(&self, cx: &ViewCx<'_>) {
         let insets = if Self::draft(cx).is_some()
+            || self.export.is_some()
             || self.analysis.section_shown()
             || self.analysis.interfering()
         {
@@ -1010,6 +1016,7 @@ impl AssemblyWorkspace {
                 })
         });
         let pill = |label, message| icara::pill_button(label, message);
+        let exporting = self.export.is_some();
         Panels {
             annotations: vec![
                 container(self.snap_overlay(cx)).into(),
@@ -1020,6 +1027,7 @@ impl AssemblyWorkspace {
                 container(
                     self.analysis
                         .measure_overlay(cx.viewport, UNITS)
+                        .filter(|_| !exporting)
                         .map(|overlay| overlay.map(Message::Analysis)),
                 )
                 .into(),
@@ -1035,15 +1043,17 @@ impl AssemblyWorkspace {
             }),
             side: [
                 Some(self.parts_panel(cx)),
-                Some(self.joints_panel(cx)),
-                self.analysis.sections_panel(
-                    &Self::user(cx).sections,
-                    Self::draft(cx).is_some(),
-                    cx.shared.sections_collapsed,
-                    Message::ToggleSectionsPanel,
-                    Message::Analysis,
-                ),
-                Some(self.parameters_panel(cx)),
+                Some(icara::waiting_panel(self.joints_panel(cx), exporting)),
+                self.analysis
+                    .sections_panel(
+                        &Self::user(cx).sections,
+                        Self::draft(cx).is_some(),
+                        cx.shared.sections_collapsed,
+                        Message::ToggleSectionsPanel,
+                        Message::Analysis,
+                    )
+                    .map(|panel| icara::waiting_panel(panel, exporting)),
+                Some(icara::waiting_panel(self.parameters_panel(cx), exporting)),
             ]
             .into_iter()
             .flatten()
@@ -1051,7 +1061,7 @@ impl AssemblyWorkspace {
             side_folded: (!cx.shared.params_collapsed
                 && !cx.shared.params_opened
                 && self.params.edit.is_none())
-            .then(|| Self::folded_parameters_panel(cx)),
+            .then(|| icara::waiting_panel(Self::folded_parameters_panel(cx), exporting)),
             view_controls: Some(
                 workspace_kit::analysis::Analysis::view_controls(&cx.layout).map(Message::Analysis),
             ),
@@ -1100,6 +1110,7 @@ impl AssemblyWorkspace {
         self.frame_history_step(cx);
         self.sync_field(cx);
         self.sync_joint_draft(cx);
+        self.sync_export(&cx.read());
         self.sync_manipulator(&cx.read());
         self.sync_part_motions(&cx.read());
         let drafting = Self::draft(&cx.read()).is_some();
@@ -1115,14 +1126,15 @@ impl AssemblyWorkspace {
             Self::draft(&cx.read()).map(|d| d.draft.item.id()),
             self.analysis.section_edited(),
             self.analysis.interference_framed(),
+            self.export.is_some(),
         );
         self.dialog_frame.show(
             key,
             &cx.layout,
-            key.0.is_some() || key.1.is_some() || key.2 == Some(true),
+            key.0.is_some() || key.1.is_some() || key.2 == Some(true) || key.3,
             &mut self.dialog_height,
         );
-        if key.2 == Some(false) {
+        if key.2 == Some(false) && !key.3 {
             self.dialog_frame.shows_unframed();
         }
         self.sync_free_frame(&cx.read());

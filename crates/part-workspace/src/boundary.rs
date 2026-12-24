@@ -276,6 +276,7 @@ impl PartWorkspace {
     }
 
     /// The document page's layers of the part on screen.
+    #[allow(clippy::too_many_lines)]
     fn layers<'a>(&'a self, cx: &ViewCx<'a>) -> Panels<'a, Message> {
         use iced::widget::{container, stack};
         use iced::Length::Fill;
@@ -316,9 +317,10 @@ impl PartWorkspace {
                     })
                     .map(|panel| workspace::Dialog::unmeasured(panel.map(Message::Analysis)))
             });
+        let exporting = self.export.is_some();
         let overlays: [Option<iced::Element<'a, Message>>; 11] = [
             self.ruler_overlay(cx),
-            self.pick_tip(cx),
+            self.pick_tip(cx).filter(|_| !exporting),
             Self::inference_tip(cx),
             self.menu_layer(cx),
             Self::pick_list_layer(cx),
@@ -329,7 +331,9 @@ impl PartWorkspace {
             self.delete_parameter_dialog(cx),
             self.delete_step_dialog(cx),
             Self::drag_label(cx),
-            self.value_box(cx).or_else(|| self.pattern_boxes(cx)),
+            self.value_box(cx)
+                .or_else(|| self.pattern_boxes(cx))
+                .filter(|_| !exporting),
             self.draw_size_overlay(cx),
         ];
         Panels {
@@ -342,6 +346,7 @@ impl PartWorkspace {
                 container(
                     self.analysis
                         .measure_overlay(cx.viewport, Self::units(cx))
+                        .filter(|_| !exporting)
                         .map(|overlay| overlay.map(Message::Analysis)),
                 )
                 .into(),
@@ -349,16 +354,18 @@ impl PartWorkspace {
             ],
             empty_state: None,
             side: [
-                Some(self.design_panel(cx)),
-                self.analysis.sections_panel(
-                    &Self::user(cx).sections,
-                    Self::draft(cx).is_some(),
-                    cx.shared.sections_collapsed,
-                    Message::Panel(parts_panel::PanelMessage::ToggleSectionsPanel),
-                    Message::Analysis,
-                ),
+                Some(icara::waiting_panel(self.design_panel(cx), exporting)),
+                self.analysis
+                    .sections_panel(
+                        &Self::user(cx).sections,
+                        Self::draft(cx).is_some(),
+                        cx.shared.sections_collapsed,
+                        Message::Panel(parts_panel::PanelMessage::ToggleSectionsPanel),
+                        Message::Analysis,
+                    )
+                    .map(|panel| icara::waiting_panel(panel, exporting)),
                 Some(self.parts_panel(cx)),
-                Some(self.parameters_panel(cx)),
+                Some(icara::waiting_panel(self.parameters_panel(cx), exporting)),
             ]
             .into_iter()
             .flatten()
@@ -366,7 +373,7 @@ impl PartWorkspace {
             side_folded: (!cx.shared.params_collapsed
                 && !cx.shared.params_opened
                 && self.params.edit.is_none())
-            .then(|| Self::folded_parameters_panel(cx)),
+            .then(|| icara::waiting_panel(Self::folded_parameters_panel(cx), exporting)),
             view_controls: Some(Self::view_controls(cx)),
             dialog,
             overlays: overlays

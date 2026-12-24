@@ -226,7 +226,15 @@ impl PartWorkspace {
             );
         }
         let picked = Self::picked_bodies(cx);
+        let exported = self
+            .export
+            .as_ref()
+            .map(|dialog| dialog.picked_parts(&self.listed(cx)));
         for (part, _) in parts {
+            let selected = exported.as_ref().map_or_else(
+                || self.part_row_selected(cx, &part, &picked),
+                |exported| exported.contains(&part),
+            );
             let name: icara::NameCell<'_, Message> = match &self.renaming {
                 Some(renaming) if renaming.target == RenameTarget::Part(part.clone()) => {
                     icara::NameCell::Editor(icara::commit_outside(
@@ -253,7 +261,7 @@ impl PartWorkspace {
             );
             let row = icara::tree_row(icara::RowIcon::Icon(icara::Icon::Part), name)
                 .trailing(iced::Element::from(eye))
-                .selected(self.part_row_selected(cx, &part, &picked))
+                .selected(selected)
                 .on_press(Message::Panel(PanelMessage::SelectPart(part.clone())))
                 .on_double_click(Message::Step(StepMessage::StartRename(RenameTarget::Part(
                     part.clone(),
@@ -333,11 +341,11 @@ impl PartWorkspace {
             .take_if(|(body, at)| Self::part_place(cx, body) != Some(*at));
         let shown = Self::draft(cx).is_none();
         let selected = self.body_selected.as_ref().filter(|_| shown);
-        let exported = self.export.as_ref().and_then(|dialog| dialog.hovered());
-        let hovered = exported
-            .map(|PartId::Body(body)| body)
-            .or_else(|| self.hovered_part.as_ref().map(|(body, _)| body))
-            .filter(|_| shown);
+        let hovered = self
+            .hovered_part
+            .as_ref()
+            .map(|(body, _)| body)
+            .filter(|_| shown || self.export.is_some());
         if cx
             .viewport
             .state

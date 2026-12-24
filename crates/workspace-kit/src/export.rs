@@ -17,13 +17,23 @@ pub enum Format {
 }
 
 impl Format {
+    /// Every format in the order the dialog lists them.
+    pub const ALL: [Self; 3] = [Self::Step, Self::ThreeMf, Self::Stl];
+
+    /// What files of the format are for, beside its label in the dialog.
+    const fn purpose(self) -> &'static str {
+        match self {
+            Self::Step => "Other CAD programs, exact shape",
+            Self::ThreeMf => "3D printing, keeps every part",
+            Self::Stl => "3D printing, older programs",
+        }
+    }
+
     /// The format named by its file extension.
     #[cfg(not(target_arch = "wasm32"))]
     #[must_use]
     pub fn from_extension(extension: &str) -> Option<Self> {
-        [Self::Step, Self::Stl, Self::ThreeMf]
-            .into_iter()
-            .find(|f| f.extension() == extension)
+        Self::ALL.into_iter().find(|f| f.extension() == extension)
     }
 
     const fn extension(self) -> &'static str {

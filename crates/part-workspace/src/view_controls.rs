@@ -12,14 +12,16 @@ use modeling_workspace::viewport::plane_pick::PlaneCandidate;
 use modeling_workspace::viewport::state::{FitIfCovered, ModelingViewportState};
 use workspace_kit::analysis::AnalysisMessage;
 
-/// Which dialog shows: the step's, the sketch's or its pattern's, or the Section panel's.
+/// Which dialog shows: the step's, the sketch's or its pattern's, the Section panel's, or Export over any of them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct DialogKey {
     step: Option<uuid::Uuid>,
     sketching: bool,
     pattern: bool,
     polygon: bool,
     section: Option<uuid::Uuid>,
+    export: bool,
 }
 
 impl PartWorkspace {
@@ -27,7 +29,7 @@ impl PartWorkspace {
     /// parameter dialog or the Section panel, the view cube, and the suggestion bar.
     pub(crate) fn viewport_insets(&self, cx: &ViewCx<'_>) -> Option<iced::Padding> {
         let bar = self.bar_shown(cx);
-        if self.selected_step.is_none() && !self.analysis.section_shown() {
+        if self.selected_step.is_none() && !self.analysis.section_shown() && self.export.is_none() {
             let insets = workspace_kit::view_frame::column_insets(cx.viewport, &cx.layout);
             return Some(if bar {
                 iced::Padding {
@@ -42,7 +44,7 @@ impl PartWorkspace {
                 insets
             });
         }
-        let layout = Self::dialog_layout(cx);
+        let layout = self.shown_layout(cx);
         let insets = workspace_kit::view_frame::dialog_insets(
             cx.viewport,
             &layout,
@@ -60,6 +62,15 @@ impl PartWorkspace {
         } else {
             insets
         })
+    }
+
+    /// [`Self::dialog_layout`], or the plain one while Export takes the dialog's place.
+    fn shown_layout(&self, cx: &ViewCx<'_>) -> workspace::Layout {
+        if self.export.is_some() {
+            cx.layout
+        } else {
+            Self::dialog_layout(cx)
+        }
     }
 
     /// The layout with the open dialog where the shell shows it, a sketch as a chip on Phone
@@ -201,14 +212,15 @@ impl PartWorkspace {
             pattern: Self::pattern_draft(cx).is_some() || Self::fillet_draft(cx).is_some(),
             polygon: Self::polygon_draft(cx).is_some(),
             section: self.analysis.section_edited(),
+            export: self.export.is_some(),
         }
     }
 
     /// Syncs the free view frame and frames the scene beside a newly shown dialog once it has its size.
     pub(crate) fn sync_dialog_frame(&mut self, cx: &mut Cx<'_>) {
         let key = self.dialog_key(&cx.read());
-        let frames = key.step.is_some() || key.section.is_some();
-        let layout = Self::dialog_layout(&cx.read());
+        let frames = key.step.is_some() || key.section.is_some() || key.export;
+        let layout = self.shown_layout(&cx.read());
         self.dialog_frame
             .show(key, &layout, frames, &mut cx.shared.dialog_height);
         let cx = &cx.read();

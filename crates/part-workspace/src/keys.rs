@@ -25,6 +25,9 @@ impl PartWorkspace {
         cx: &mut Cx<'_>,
         message: &Message,
     ) -> Option<iced::Task<Message>> {
+        if self.export_takes(&cx.read(), message) {
+            return Some(iced::Task::none());
+        }
         let confirming_delete = self.confirm_delete_step.is_some();
         let pattern_open = Self::pattern_draft(&cx.read()).is_some();
         let polygon_open = Self::polygon_draft(&cx.read()).is_some();
@@ -208,6 +211,7 @@ impl PartWorkspace {
             return true;
         }
         if workspace_kit::box_select::cancel_box(cx.viewport)
+            || (self.export.is_some() && self.analysis.close_view_menu())
             || crate::export::ExportDialog::escape(&mut self.export)
         {
             return true;

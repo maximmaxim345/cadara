@@ -233,6 +233,10 @@ impl AssemblyWorkspace {
             .state
             .plugin_state::<ModelingViewportState>()
             .map_or_default(|s| s.view.selected_parts.clone());
+        let exported = self
+            .export
+            .as_ref()
+            .map(|dialog| dialog.picked_parts(&self.listed(cx)));
         let mut rows = column![];
         let instances = Self::instances(cx);
         if instances.is_empty() && Self::assembly(cx).parts().is_empty() {
@@ -268,7 +272,10 @@ impl AssemblyWorkspace {
             )
             .trailing(trailing)
             .error(error.is_some())
-            .selected(selected.contains(&id) || self.params.shown_uses.contains(&id))
+            .selected(exported.as_ref().map_or_else(
+                || selected.contains(&id) || self.params.shown_uses.contains(&id),
+                |exported| exported.contains(&id),
+            ))
             .on_press(Message::Row(RowMessage::Select(id)))
             .on_double_click(Message::Row(RowMessage::Open(id)))
             .on_right_press(move |at| Message::OpenMenu(target, at));
@@ -279,8 +286,7 @@ impl AssemblyWorkspace {
         }
         rows = rows.push(icara::link_button(
             "+ Insert",
-            Self::draft(cx)
-                .is_none()
+            (Self::draft(cx).is_none() && self.export.is_none())
                 .then_some(Message::Picker(super::boundary::PickerMessage::Open(None))),
         ));
         if Self::assembly(cx).instances().len() == 1 && Self::draft(cx).is_none() {
@@ -312,7 +318,7 @@ impl AssemblyWorkspace {
     /// Greyed rows of the inline parts no instance places, each offering Place.
     fn unplaced_part_rows<'a>(&'a self, cx: &ViewCx<'a>) -> Vec<iced::Element<'a, Message>> {
         let mut rows = Vec::new();
-        let free = Self::draft(cx).is_none();
+        let free = Self::draft(cx).is_none() && self.export.is_none();
         for part in Self::assembly(cx).parts() {
             if Self::instances(cx).iter().any(|i| i.source == part.data) {
                 continue;
