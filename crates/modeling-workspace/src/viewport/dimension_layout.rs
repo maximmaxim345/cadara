@@ -168,7 +168,7 @@ pub fn curve_segments(sketch: &Sketch) -> Vec<(Uuid, (Point2D, Point2D))> {
                     points
                         .unwrap_or_default()
                         .windows(2)
-                        .map(|pair| (pair[0], pair[1])),
+                        .map(|pair| (*id, (pair[0], pair[1]))),
                 );
             }
             SketchEntity::Line { start, end } => {

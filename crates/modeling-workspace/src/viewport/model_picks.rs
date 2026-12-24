@@ -158,11 +158,6 @@ pub(super) fn model_hit(
         }
         PickMode::ExactPoints => point_at(state, sketches, mesh, position, bounds)
             .map(|candidate| ModelHit::Point(candidate.pick)),
-        PickMode::Parts => {
-            return topo()
-                .filter(|hit| hit.name.tag == NameTag::Inserted)
-                .map(ModelHit::Pick);
-        }
         PickMode::Snaps => {
             // Joints place instances, so snaps skip the filter below.
             let near = |at: glam::Vec3| {
