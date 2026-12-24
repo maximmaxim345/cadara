@@ -5,6 +5,9 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use uuid::Uuid;
 
+mod common;
+use common::minimal_test_module::MinimalTestModule;
+
 /// A module whose data reads other data, like an assembly reads its parts.
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ReferenceTestModule {}
@@ -101,6 +104,55 @@ fn users_include_data_reading_through_others() {
     assert_eq!(view.users(ids[2]), BTreeSet::from([ids[0], ids[1], ids[3]]));
 }
 
+fn delete(project: &mut Project, reg: &ModuleRegistry, gone: DataId) {
+    let view = project.create_view(reg).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    view.open_data_by_id::<ReferenceTestModule>(gone)
+        .unwrap()
+        .delete(&mut cb);
+    project.apply_changes(cb, reg).unwrap();
+}
+
+#[test]
+fn data_reading_through_deleted_data_is_outdated_until_the_undo_and_by_it() {
+    let reg = registry();
+    let (mut project, ids) = data(&reg, 4);
+    read(&mut project, &reg, ids[0], ids[1]);
+    read(&mut project, &reg, ids[1], ids[2]);
+    let whole = project.create_view(&reg).unwrap();
+
+    delete(&mut project, &reg, ids[2]);
+    let without = project.create_view(&reg).unwrap();
+    assert_eq!(
+        without.outdated_since(&whole),
+        BTreeSet::from([ids[0], ids[1]])
+    );
+    assert_eq!(without.outdated_since(&without), BTreeSet::new());
+
+    project.undo();
+    let restored = project.create_view(&reg).unwrap();
+    assert_eq!(
+        restored.outdated_since(&without),
+        BTreeSet::from([ids[0], ids[1], ids[2]])
+    );
+}
+
+#[test]
+fn an_edit_outdates_the_data_and_its_users_alone() {
+    let reg = registry();
+    let (mut project, ids) = data(&reg, 4);
+    read(&mut project, &reg, ids[0], ids[1]);
+    let before = project.create_view(&reg).unwrap();
+
+    read(&mut project, &reg, ids[1], ids[2]);
+
+    let after = project.create_view(&reg).unwrap();
+    assert_eq!(
+        after.outdated_since(&before),
+        BTreeSet::from([ids[0], ids[1]])
+    );
+}
+
 #[test]
 fn a_loop_ends_its_queries_and_never_lists_data_as_its_own_user() {
     let reg = registry();
@@ -129,4 +181,28 @@ fn a_cache_reading_reaches_is_invalid_once_a_visited_data_reads_more() {
     let changed = project.create_view(&reg).unwrap();
     assert!(changed.reaches(ids[0], ids[2]));
     assert!(!validator.is_cache_valid(&view, &changed));
+}
+
+#[test]
+fn a_cache_reading_reaches_holds_while_the_visited_data_read_the_same() {
+    let mut reg = registry();
+    reg.register::<MinimalTestModule>();
+    let (mut project, ids) = data(&reg, 2);
+    let view = project.create_view(&reg).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    let leaf = view.create_data::<MinimalTestModule>(&mut cb);
+    project.apply_changes(cb, &reg).unwrap();
+    read(&mut project, &reg, ids[0], leaf);
+    let view = Arc::new(project.create_view(&reg).unwrap());
+    let (tracked, recorder) = TrackedProjectView::new(Arc::clone(&view));
+    assert!(!tracked.reaches(ids[0], ids[1]));
+    let validator = recorder.freeze();
+
+    let mut cb = ChangeBuilder::from(&*view);
+    view.open_data_by_id::<MinimalTestModule>(leaf)
+        .unwrap()
+        .apply_persistent(7, &mut cb);
+    project.apply_changes(cb, &reg).unwrap();
+
+    assert!(validator.is_cache_valid(&view, &project.create_view(&reg).unwrap()));
 }
