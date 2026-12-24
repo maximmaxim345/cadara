@@ -1,6 +1,9 @@
 //! Sockets and connections of the desktop app, on a thread of their own.
 
-use crate::{ConnectionEvent, Ice, ServiceAddress};
+use crate::limits::{
+    ANSWERING, CONNECTING, GATHERING, LAST_WORDS, LOST, MOST_UNSENT, PATIENCE, SILENT_FOR,
+};
+use crate::{ConnectionEvent, Ice, ServiceAddress, Wake};
 use bytes::BytesMut;
 use futures_util::future::{join3, select, Either};
 use futures_util::{SinkExt, StreamExt};
@@ -29,29 +32,11 @@ use webrtc::peer_connection::{
     SettingEngineBuilder,
 };
 
-/// How long connecting to a service may take.
-const PATIENCE: Duration = Duration::from_secs(10);
-/// A service sends a ping every 30 s.
-const SILENT_FOR: Duration = Duration::from_secs(75);
-/// How long to look for addresses of this device. The rest are left out.
-const GATHERING: Duration = Duration::from_secs(2);
-/// How long a connection may take once both sides are described.
-const CONNECTING: Duration = Duration::from_secs(20);
-/// How long the other side may take to answer, as long as a service keeps an introduction.
-const ANSWERING: Duration = Duration::from_secs(120);
-/// How long the last messages may take when a connection is closed.
-const LAST_WORDS: Duration = Duration::from_secs(2);
-/// Without a sign of life for 5 s a connection counts as disturbed, and after 10 s more as lost.
+/// Without a sign of life for this long a connection counts as disturbed.
 const DISTURBED: Duration = Duration::from_secs(5);
-const LOST: Duration = Duration::from_secs(10);
-/// Above this many unsent bytes a connection takes no more, half of them in `WebRTC`.
-const MOST_UNSENT: usize = 1024 * 1024;
 const READY_BELOW: usize = MOST_UNSENT / 2;
 /// Messages that wait for the app. `WebRTC` keeps about 500 more, and then the other side waits.
 const WAITING: usize = 16;
-
-/// Called when there is something to pump, from another thread.
-pub type Wake = Arc<dyn Fn() + Send + Sync>;
 
 /// The thread all connections of this device run on. It ends with the last of them.
 #[derive(Clone)]

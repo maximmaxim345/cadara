@@ -19,6 +19,8 @@ pub use settings::{BadAddress, Ice, Relay, ServiceAddress};
 #[cfg(not(target_arch = "wasm32"))]
 mod hosting;
 #[cfg(not(target_arch = "wasm32"))]
+mod limits;
+#[cfg(not(target_arch = "wasm32"))]
 mod native;
 #[cfg(not(target_arch = "wasm32"))]
 mod visiting;
@@ -28,6 +30,9 @@ pub use {
     native::{Connection, Network, Socket},
     visiting::{GuestEvent, NotJoined, Visiting},
 };
+
+/// Called when there is something to pump, from another thread.
+pub type Wake = std::sync::Arc<dyn Fn() + Send + Sync>;
 
 /// Messages one pump takes of a service, so that one that never stops can't hold the app.
 #[cfg(not(target_arch = "wasm32"))]
