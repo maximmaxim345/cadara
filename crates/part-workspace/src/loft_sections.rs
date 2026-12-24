@@ -159,7 +159,7 @@ impl PartWorkspace {
                 let list = if Self::floats(&cx.read()) {
                     LIST_SCROLL
                 } else {
-                    icara::SHEET_INPUTS
+                    icara::SHEET_INPUTS.into()
                 };
                 return iced::widget::operation::scroll_by(
                     list,
@@ -258,8 +258,18 @@ impl PartWorkspace {
         let dragged = loft.clone();
         let list = icara::timeline(rows)
             .on_reorder(
-                move |from, gap| dragged.reordered(from, drop_target(from, gap)).is_some(),
-                |from, gap| Message::Loft(LoftMessage::Drop { from, gap }),
+                move |from, gap| icara::DropLine {
+                    allowed: dragged
+                        .reordered(from, drop_target(from, gap.rows_above))
+                        .is_some(),
+                    indent: 0.0,
+                },
+                |from, gap| {
+                    Message::Loft(LoftMessage::Drop {
+                        from,
+                        gap: gap.rows_above,
+                    })
+                },
             )
             .rows_named(&loft.sections)
             .on_edge_scroll(|dy| Message::Loft(LoftMessage::EdgeScroll(dy)));

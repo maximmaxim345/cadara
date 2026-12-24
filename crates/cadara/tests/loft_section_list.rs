@@ -215,7 +215,7 @@ fn the_arrow_keys_leave_the_list_alone_while_a_text_field_or_a_confirm_is_open()
     let press_all = |part: &mut WorkspaceHarness, open: &str| {
         for held in [&[][..], &["alt"]] {
             for key in ["ArrowDown", "ArrowUp"] {
-                part.ui_key_holding(key, held);
+                part.ui_key_with(key, held);
                 assert_eq!(sections(part), order, "{open}: {held:?} {key}");
                 assert_eq!(list(part), rows, "{open}: {held:?} {key}");
             }
@@ -228,25 +228,25 @@ fn the_arrow_keys_leave_the_list_alone_while_a_text_field_or_a_confirm_is_open()
     press_all(&mut part, "the confirm of a delete");
     part.msg("confirmdelparam");
     assert_eq!(sections(&part), order);
-    part.ui_key_holding("ArrowDown", &["alt"]);
+    part.ui_key_with("ArrowDown", &["alt"]);
     assert_eq!(sections(&part), [order[1], order[0], order[2]]);
 }
 
 #[test]
 fn a_row_undone_under_the_pointer_gives_the_highlight_back_to_the_selected_one() {
     let mut part = stacked(3, false);
-    let highlighted = |part: &WorkspaceHarness| part.view_state().inbox.step_highlight;
+    let highlighted = |part: &WorkspaceHarness| part.view_state().inbox.step_highlight.clone();
     let [first, _, last] = sections(&part)[..] else {
         panic!("three sections");
     };
     part.ui_key("ArrowDown");
-    assert_eq!(highlighted(&part), Some(first));
+    assert_eq!(highlighted(&part), [first].into());
     let at = row(&mut part, 2).center();
     part.ui_move(at);
-    assert_eq!(highlighted(&part), Some(last));
+    assert_eq!(highlighted(&part), [last].into());
     part.msg("undo");
     assert_eq!(sections(&part).len(), 2);
-    assert_eq!(highlighted(&part), Some(first));
+    assert_eq!(highlighted(&part), [first].into());
 }
 
 #[test]
@@ -274,17 +274,17 @@ fn the_arrow_keys_select_a_row_and_alt_moves_it() {
     let [a, b, c] = sections(&part)[..] else {
         panic!("three sections");
     };
-    part.ui_key_holding("ArrowDown", &["alt"]);
+    part.ui_key_with("ArrowDown", &["alt"]);
     assert_eq!(sections(&part), [a, b, c], "no row is selected");
     part.ui_key("ArrowDown");
     assert!(list(&part).unwrap().starts_with("\"1. Sketch 1\"*"));
     part.ui_key("ArrowDown");
-    part.ui_key_holding("ArrowDown", &["alt"]);
+    part.ui_key_with("ArrowDown", &["alt"]);
     assert_eq!(sections(&part), [a, c, b]);
-    part.ui_key_holding("ArrowUp", &["alt"]);
-    part.ui_key_holding("ArrowUp", &["alt"]);
+    part.ui_key_with("ArrowUp", &["alt"]);
+    part.ui_key_with("ArrowUp", &["alt"]);
     assert_eq!(sections(&part), [b, a, c]);
-    part.ui_key_holding("ArrowUp", &["alt"]);
+    part.ui_key_with("ArrowUp", &["alt"]);
     assert_eq!(sections(&part), [b, a, c]);
     assert_eq!(part.notice().as_deref(), Some("This is the first section."));
 }
@@ -352,5 +352,5 @@ fn the_list_shows_from_two_sections_on_and_only_in_the_dialog() {
     part.msg("cancel");
     assert_eq!(list(&part), None);
     part.ui_key("ArrowDown");
-    part.ui_key_holding("ArrowDown", &["alt"]);
+    part.ui_key_with("ArrowDown", &["alt"]);
 }

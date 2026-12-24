@@ -27,10 +27,14 @@ pub struct DebugDriver {
     pub build_wait: Option<iced::time::Instant>,
     /// How many frames the view had drawn when the next line started waiting.
     pub wait_frames: Option<u64>,
+    /// The size the last `resize` asked for and when, until the window has it.
+    pub resizing: Option<(iced::Size, iced::time::Instant)>,
     /// Whether the next line saw something still run, so what landed gets a tick to show.
     pub landing: bool,
     /// Ticks the pending lines still wait after a `tick` line.
     pub skip_ticks: u32,
+    /// The path of the shot being taken and since when, which later lines wait for.
+    pub shot: Option<(String, iced::time::Instant)>,
 }
 
 impl DebugDriver {
@@ -47,8 +51,10 @@ impl DebugDriver {
             fingers: std::collections::HashMap::new(),
             build_wait: None,
             wait_frames: None,
+            resizing: None,
             landing: false,
             skip_ticks: 0,
+            shot: None,
         })
     }
 
@@ -178,7 +184,15 @@ pub fn key_press<'a>(
         "Tab" => Key::Named(key::Named::Tab),
         "ArrowUp" => Key::Named(key::Named::ArrowUp),
         "ArrowDown" => Key::Named(key::Named::ArrowDown),
+        "ArrowLeft" => Key::Named(key::Named::ArrowLeft),
+        "ArrowRight" => Key::Named(key::Named::ArrowRight),
+        "Home" => Key::Named(key::Named::Home),
+        "End" => Key::Named(key::Named::End),
         "Space" => Key::Named(key::Named::Space),
+        "F2" => Key::Named(key::Named::F2),
+        "F6" => Key::Named(key::Named::F6),
+        "F10" => Key::Named(key::Named::F10),
+        "Menu" => Key::Named(key::Named::ContextMenu),
         c => Key::Character(c.into()),
     };
     let modifiers = modifier_names.fold(Modifiers::empty(), |m, part| match part {
@@ -213,6 +227,14 @@ use std::sync::{Arc, Mutex};
 /// A synthetic event and the UI-level cursor it was queued at.
 pub type Queued = (iced::Event, Option<iced::Point>);
 
+/// The control with the keyboard's ring as `dump` logs it, like `"Flip" in Dialog`.
+pub fn ring() -> String {
+    icara::focus::shown().map_or_else(
+        || "none".into(),
+        |ring| format!("{:?} in {:?}", ring.name, ring.area),
+    )
+}
+
 /// Synthetic events waiting to be replayed into the whole widget tree,
 /// each with the UI-level cursor it was queued at. Once set, the synthetic
 /// cursor also stands in for the real one, so hover states and tooltips
@@ -221,6 +243,8 @@ pub type Queued = (iced::Event, Option<iced::Point>);
 pub struct UiInjector {
     pub queue: Arc<Mutex<Vec<Queued>>>,
     pub cursor: Arc<Mutex<Option<iced::Point>>>,
+    /// The window to capture once its next frame is drawn.
+    pub capture: Arc<Mutex<Option<iced::window::Id>>>,
 }
 
 impl UiInjector {
@@ -240,15 +264,18 @@ impl UiInjector {
 /// Wraps the application root and replays queued synthetic events into it
 /// with the injector's cursor, so the debug driver can click real widgets.
 /// Each replayed event then goes to every `listeners` entry with its capture
-/// status, like the runtime hands events to subscriptions.
+/// status, like the runtime hands events to subscriptions. The frame drawn for a shot sends
+/// `capture`.
 pub fn inject<'a, Message: 'a>(
     content: impl Into<iced::Element<'a, Message>>,
     injector: UiInjector,
+    capture: fn(iced::window::Id) -> Message,
     listeners: &'a [fn(&iced::Event, iced::event::Status) -> Option<Message>],
 ) -> iced::Element<'a, Message> {
     iced::Element::new(Inject {
         content: content.into(),
         injector,
+        capture,
         listeners,
     })
 }
@@ -256,6 +283,7 @@ pub fn inject<'a, Message: 'a>(
 struct Inject<'a, Message> {
     content: iced::Element<'a, Message>,
     injector: UiInjector,
+    capture: fn(iced::window::Id) -> Message,
     listeners: &'a [fn(&iced::Event, iced::event::Status) -> Option<Message>],
 }
 
@@ -376,6 +404,14 @@ impl<Message> iced::advanced::Widget<Message, iced::Theme, iced::Renderer> for I
         shell: &mut iced::advanced::Shell<'_, Message>,
         viewport: &iced::Rectangle,
     ) {
+        // A window action sent while a frame is drawn runs right after it, before the next update.
+        // The renderer drops texts the page changed since the frame, so a later capture lacks them.
+        if let iced::Event::Window(iced::window::Event::RedrawRequested(_)) = event {
+            let window = self.injector.capture.lock().unwrap().take();
+            if let Some(window) = window {
+                shell.publish((self.capture)(window));
+            }
+        }
         let cursor = self.injector.cursor_or(cursor);
         self.content.as_widget_mut().update(
             tree, event, layout, cursor, renderer, clipboard, shell, viewport,

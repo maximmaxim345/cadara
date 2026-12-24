@@ -24,7 +24,13 @@ fn rows(names: [u8; 3]) -> Element<'static, Drop> {
         (row.into(), icara::RailMark::Active)
     };
     icara::timeline(names.map(row).into())
-        .on_reorder(|_, _| true, |from, gap| (from, gap))
+        .on_reorder(
+            |_, _| icara::DropLine {
+                allowed: true,
+                indent: 0.0,
+            },
+            |from, gap| (from, gap.rows_above),
+        )
         .rows_named(&names)
         .into()
 }

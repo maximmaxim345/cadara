@@ -241,6 +241,8 @@ fn a_fillet_runs_all_the_way_around_a_ring() {
     let fillet = Fillet {
         radius: 1.0,
         target: FilletTarget::Edges(along),
+        end: None,
+        more_sets: Vec::new(),
     };
     add(&mut pd, LATER, ModelingOperation::Fillet(fillet));
     let gone = ring.shape.volume() - build(&pd).shape.volume();

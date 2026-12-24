@@ -9,7 +9,10 @@ use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction, PersistentData};
+use modeling_module::persistent_data::{
+    BuiltModel, Create, ModelingTransaction, PersistentData, Step,
+};
+use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
 use modeling_module::topo::name::{NameTag, TopoName};
 use module::DataSection;
 use occara::shape::Shape;
@@ -17,6 +20,10 @@ use std::collections::HashMap;
 use uuid::Uuid;
 use web_time::Instant;
 
+pub mod datums;
+pub mod fillets;
+pub mod plates;
+pub mod split;
 pub mod twin_cases;
 
 /// A clock that stands still, so the trial builds explaining a failure never run out of time.
@@ -67,6 +74,7 @@ pub fn add(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
         name: format!("Step {id}"),
         operation,
         part_number: None,
+        folder: None,
     }));
 }
 
@@ -117,6 +125,7 @@ pub fn rect_sketch(plane: SketchPlane, id_base: u128, min: (f64, f64), max: (f64
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     }
 }
 
@@ -139,6 +148,7 @@ pub fn cube(pd: &mut PersistentData, x0: f64, base: u128) {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
 }
@@ -190,13 +200,10 @@ pub fn bottle(sketch_id: u128, revolve_id: u128) -> PersistentData {
         revolve_id,
         ModelingOperation::Revolve(Revolve {
             sketch_id: Uuid::from_u128(sketch_id),
-            axis: Some(Axis {
-                reference: AxisRef::SketchLine {
-                    sketch: Uuid::from_u128(sketch_id),
-                    entity: Uuid::from_u128(200 + count - 1),
-                },
-                flip: false,
-            }),
+            axis: Some(Axis::picked(AxisRef::SketchLine {
+                sketch: Uuid::from_u128(sketch_id),
+                entity: Uuid::from_u128(200 + count - 1),
+            })),
             angle: std::f64::consts::TAU,
             mode: ExtrudeMode::Add,
             owns_faces: false,
@@ -241,5 +248,27 @@ pub fn assert_numbered_apart(built: &BuiltModel) {
         if let Some(name) = built.names.name_of(sub) {
             visit(name, &mut seen);
         }
+    }
+}
+
+/// A session with a new step running `operation` in its open dialog, which previews.
+pub fn drafting(operation: ModelingOperation) -> SessionData {
+    SessionData {
+        draft: Some(Draft {
+            item: Step {
+                id: Uuid::from_u128(9),
+                name: String::new(),
+                operation,
+                part_number: None,
+                expressions: vec![],
+                suppressed: false,
+                piece_marks: vec![],
+            },
+            origin: DraftOrigin::New(None),
+            preview: true,
+            history: vec![],
+            redo: vec![],
+        }),
+        ..SessionData::default()
     }
 }

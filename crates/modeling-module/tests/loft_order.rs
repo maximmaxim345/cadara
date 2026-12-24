@@ -1,6 +1,7 @@
 //! Putting the sections of a loft in another order.
 
-use modeling_module::occurrence::{joined_names, Occurrence};
+use modeling_module::model_names::ModelNames;
+use modeling_module::occurrence::Occurrence;
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::loft::{Loft, LoftChange, LoftPoint};
 use modeling_module::operation::sketch::{
@@ -9,6 +10,7 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::sweep::CurveChain;
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData};
+use modeling_module::step_error::StepWarning;
 use modeling_module::topo::name::{NameTag, TopoRef};
 use modeling_module::topo::registry::NameRegistry;
 use modeling_module::transfer::{ModelIndex, Reader, Writer};
@@ -154,12 +156,22 @@ fn corner_edge(built: &BuiltModel) -> TopoRef {
         .expect("it has a name")
 }
 
+/// Clicks Looks right on `warning`.
+fn accept(pd: &mut PersistentData, warning: &StepWarning) {
+    assert!(!warning.accept.is_empty(), "it offers Looks right");
+    for args in warning.accept.clone() {
+        pd.apply(args);
+    }
+}
+
 #[test]
 fn a_fillet_keeps_its_edge_or_says_that_it_was_repaired() {
     let mut pd = lofted(&[1, 2, 3]);
     let fillet = Fillet {
         radius: 1.0,
         target: FilletTarget::Edges(vec![corner_edge(&pd.build())]),
+        end: None,
+        more_sets: Vec::new(),
     };
     add(&mut pd, FILLET, ModelingOperation::Fillet(fillet));
     let before = pd.build();
@@ -172,8 +184,7 @@ fn a_fillet_keeps_its_edge_or_says_that_it_was_repaired() {
     assert!(turned.errors.is_empty(), "{:?}", turned.errors);
     assert!((turned.shape.volume() - before.shape.volume()).abs() < 1e-3);
     assert_eq!(turned.warnings.len(), 1, "{:?}", turned.warnings);
-    let accept = turned.warnings[0].accept.clone().expect("Looks right");
-    pd.apply(accept);
+    accept(&mut pd, &turned.warnings[0]);
     let kept = pd.build();
     assert!(kept.warnings.is_empty(), "{:?}", kept.warnings);
     assert!((kept.shape.volume() - before.shape.volume()).abs() < 1e-3);
@@ -257,6 +268,8 @@ fn round_front_edge(pd: &mut PersistentData) -> TopoRef {
     let fillet = Fillet {
         radius: 1.0,
         target: FilletTarget::Edges(vec![named.clone()]),
+        end: None,
+        more_sets: Vec::new(),
     };
     add(pd, FILLET, ModelingOperation::Fillet(fillet));
     named
@@ -287,15 +300,20 @@ fn a_fillet_whose_number_went_to_another_edge_warns_and_stays_there() {
     assert!(bare.names.found_by_fingerprint(&edge));
     let after = pd.build();
     assert!(after.errors.is_empty(), "{:?}", after.errors);
-    let [warning] = &after.warnings[..] else {
-        panic!("one warning, got {:?}", after.warnings);
+    // The kernel rounds the back edge badly at any radius, which the fillet warns of as well.
+    let repaired = |built: &BuiltModel| {
+        let mut warnings = built.warnings.clone();
+        warnings.retain(|warning| warning.message.contains("repaired from its position"));
+        warnings
+    };
+    let [warning] = &repaired(&after)[..] else {
+        panic!("one repaired pick, got {:?}", after.warnings);
     };
     assert_eq!(warning.step, id(FILLET));
-    assert!(warning.message.contains("repaired from its position"));
 
-    pd.apply(warning.accept.clone().expect("Looks right"));
+    accept(&mut pd, warning);
     let kept = pd.build();
-    assert!(kept.warnings.is_empty(), "{:?}", kept.warnings);
+    assert!(repaired(&kept).is_empty(), "{:?}", kept.warnings);
     assert!((kept.shape.volume() - after.shape.volume()).abs() < 1e-6);
 }
 
@@ -325,7 +343,7 @@ fn a_loft_that_moves_as_a_whole_warns_and_keeps_its_edge() {
     let [warning] = &built.warnings[..] else {
         panic!("one warning, got {:?}", built.warnings);
     };
-    higher.apply(warning.accept.clone().expect("Looks right"));
+    accept(&mut higher, warning);
     let kept = higher.build();
     assert!(kept.warnings.is_empty(), "{:?}", kept.warnings);
 }
@@ -371,12 +389,15 @@ fn a_copy_of_a_loft_warns_as_the_loft_itself() {
     let placed = |source: &Arc<BuiltModel>| {
         let occurrence = Occurrence {
             id: id(20),
+            data: project::DataId::from_uuid(id(21)),
             source: Arc::clone(source),
             placement: Isometry3::translation(5.0, 0.0, 0.0),
             grounded: false,
             shown: true,
+            copy: None,
         };
-        occurrence.placed().expect("the kernel places it")
+        let shape = occurrence.placed_shape().expect("the kernel places it");
+        (shape.clone(), ModelNames::placed([(occurrence, shape)]))
     };
     let (shape, names) = placed(&before);
     let faces = shape.faces().map(|f| Shape::from_face(&f));
@@ -386,6 +407,6 @@ fn a_copy_of_a_loft_warns_as_the_loft_itself() {
         .collect();
     let (_, names) = placed(&after);
     assert_eq!(doubted(&names, &on_placed), count, "on a placed part");
-    let joined = joined_names(std::slice::from_ref(&after.names));
-    assert_eq!(doubted(&joined, &picks), count, "in an assembly");
+    let beside = names.beside(&on_placed[0].name);
+    assert_eq!(doubted(beside, &on_placed), count, "beside a pick");
 }

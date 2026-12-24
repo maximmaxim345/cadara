@@ -150,10 +150,7 @@ fn a_move_of_a_mirrored_body_follows_it_when_a_chamfer_of_its_source_moves_up() 
     common::add(
         &mut pd,
         CHAMFER,
-        ModelingOperation::Chamfer(Chamfer {
-            distance: 0.1,
-            target: ChamferTarget::Edges(vec![reference]),
-        }),
+        ModelingOperation::Chamfer(Chamfer::new(0.1, ChamferTarget::Edges(vec![reference]))),
     );
     common::add(
         &mut pd,
@@ -170,6 +167,7 @@ fn a_move_of_a_mirrored_body_follows_it_when_a_chamfer_of_its_source_moves_up() 
     pd.apply(ModelingTransaction::Reorder(Reorder {
         id: Uuid::from_u128(CHAMFER),
         before: Some(Uuid::from_u128(MIRROR)),
+        folder: None,
     }));
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
@@ -294,6 +292,7 @@ fn a_move_of_a_mirror_copy_fails_once_a_step_joins_it_to_another_copy() {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     move_up_y(&mut pd, second_copy);

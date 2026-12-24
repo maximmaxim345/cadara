@@ -1,6 +1,8 @@
 //! Buttons of the design language: pills, segments, toolbar and link buttons.
 
 use crate::density;
+use crate::focus::{stop, Role};
+use crate::hit_area::touch_wide;
 use crate::icon::{inline_icon, Icon};
 use crate::theme::{
     armed_style, button_style, ACCENT, ACTIVE_FILL, DANGER, DISABLED_INK, HOVER_FILL, INK, OUTLINE,
@@ -8,20 +10,47 @@ use crate::theme::{
 };
 use iced::widget::{container, text};
 use iced::{Background, Border, Element, Length, Padding, Shadow, Theme};
+use std::borrow::Cow;
+use std::rc::Rc;
 
 pub use iced::widget::button::{Status, Style};
 
+/// The style of a button in each status.
+type SharedStyle<'a> = Rc<dyn Fn(&Theme, Status) -> Style + 'a>;
+
 /// A button of the design language around `content`, disabled until it gets a message.
 ///
-/// Every button of the app is one of these, built like iced's button of the same name.
+/// Every button of the app is one of these, built like iced's button of the same name. Once it
+/// has a name it is a [`stop`](crate::focus::stop()) for the keyboard, which those built from a
+/// label name after it.
+#[allow(clippy::struct_excessive_bools)]
 pub struct Button<'a, Message> {
     inner: iced::widget::Button<'a, Message>,
+    name: Cow<'a, str>,
+    role: Role,
+    active: bool,
+    greyed_too: bool,
+    spoken: bool,
+    takes_enter: bool,
+    on_press: Option<Message>,
+    on_ring: Option<Message>,
+    /// Its style, which the ring takes the corners from.
+    look: Option<SharedStyle<'a>>,
 }
 
 /// A bare [`Button`], for a look none of the others here has.
 pub fn button<'a, Message>(content: impl Into<Element<'a, Message>>) -> Button<'a, Message> {
     Button {
         inner: iced::widget::button(content),
+        name: Cow::Borrowed(""),
+        role: Role::Button,
+        active: false,
+        greyed_too: false,
+        spoken: false,
+        takes_enter: false,
+        on_press: None,
+        on_ring: None,
+        look: None,
     }
 }
 
@@ -53,20 +82,94 @@ impl<'a, Message> Button<'a, Message> {
     /// Sends `message` when pressed, disabled when `None`.
     #[must_use]
     pub fn on_press_maybe(mut self, message: Option<Message>) -> Self {
-        self.inner = self.inner.on_press_maybe(message);
+        self.on_press = message;
         self
     }
 
     #[must_use]
     pub fn style(mut self, style: impl Fn(&Theme, Status) -> Style + 'a) -> Self {
-        self.inner = self.inner.style(style);
+        self.look = Some(Rc::new(style));
+        self
+    }
+
+    /// Names the button for the keyboard, where it shows no label, shares it with another or
+    /// changes it when pressed.
+    #[must_use]
+    pub fn name(mut self, name: impl Into<Cow<'a, str>>) -> Self {
+        self.name = name.into();
+        self
+    }
+
+    /// Names the button to a screen reader only, where the keyboard has another way to do the same.
+    pub(crate) fn spoken(mut self, name: impl Into<Cow<'a, str>>) -> Self {
+        self.spoken = true;
+        self.name(name)
+    }
+
+    /// Keeps the button in the keyboard's reach while greyed.
+    pub(crate) const fn greyed_too(mut self, greyed_too: bool) -> Self {
+        self.greyed_too = greyed_too;
+        self
+    }
+
+    /// Lets Enter press the button also in a dialog Enter accepts.
+    pub(crate) const fn takes_enter(mut self, takes_enter: bool) -> Self {
+        self.takes_enter = takes_enter;
+        self
+    }
+
+    /// Marks the button as the chosen one of its area, where the ring goes first, or the entry
+    /// whose submenu is open.
+    pub(crate) const fn active(mut self, active: bool) -> Self {
+        self.active = active;
+        self
+    }
+
+    /// Sends `message` when the button gets the ring.
+    pub(crate) fn on_ring_maybe(mut self, message: Option<Message>) -> Self {
+        self.on_ring = message;
+        self
+    }
+
+    /// Lets the keyboard reach the button also while it is greyed, for a tip that says why.
+    #[must_use]
+    pub const fn explains(mut self) -> Self {
+        self.greyed_too = true;
+        self
+    }
+
+    /// Makes the button turn something on or off, which is on while `checked`.
+    pub(crate) const fn check(mut self, checked: bool) -> Self {
+        self.role = Role::Check;
+        self.active = checked;
+        self
+    }
+
+    /// Makes the button one choice of a row, `active` while it is the chosen one.
+    const fn choice(mut self, active: bool) -> Self {
+        self.role = Role::Choice;
+        self.active = active;
         self
     }
 }
 
 impl<'a, Message: Clone + 'a> From<Button<'a, Message>> for Element<'a, Message> {
     fn from(button: Button<'a, Message>) -> Self {
-        button.inner.into()
+        let mut inner = button.inner.on_press_maybe(button.on_press.clone());
+        let look = button
+            .look
+            .unwrap_or_else(|| Rc::new(iced::widget::button::primary));
+        let corners = Rc::clone(&look);
+        inner = inner.style(move |theme, status| look(theme, status));
+        stop(inner, button.name, button.role)
+            .active(button.active)
+            .greyed_too(button.greyed_too)
+            .spoken(button.spoken)
+            .takes_enter(button.takes_enter)
+            .on_press_maybe(button.on_press.map(|message| move || message.clone()))
+            .on_ring_maybe(button.on_ring.map(|message| move || message.clone()))
+            .radius(move |theme| corners(theme, Status::Active).border.radius)
+            .into()
     }
 }
 
@@ -75,10 +178,36 @@ pub fn pill_button<'a, Message: Clone + 'a>(
     label: impl text::IntoFragment<'a>,
     on_press: Option<Message>,
 ) -> Button<'a, Message> {
-    button(text(label).size(TEXT_BODY))
+    let label = label.into_fragment();
+    button(touch_wide(text(label.clone()).size(TEXT_BODY), 10.0))
+        .name(label)
         .style(|_theme, status| button_style(status, false, 1.2, RADIUS_MD))
         .padding([density::padding(4.0, density::line(TEXT_BODY)), 10.0])
         .on_press_maybe(on_press)
+}
+
+/// A pill drawn like [`pill_button`], lettered in `ink` and outlined in `outline`, which lets presses and hover through to what lies below it.
+pub fn passive_pill<'a, Message: 'a>(
+    label: impl text::IntoFragment<'a>,
+    ink: iced::Color,
+    outline: iced::Color,
+) -> Element<'a, Message> {
+    container(text(label).size(TEXT_BODY))
+        .padding([density::padding(4.0, density::line(TEXT_BODY)), 10.0])
+        .style(move |_theme| {
+            let style = button_style(Status::Active, false, 1.2, RADIUS_MD);
+            container::Style {
+                background: style.background,
+                border: Border {
+                    color: outline,
+                    ..style.border
+                },
+                text_color: Some(ink),
+                shadow: style.shadow,
+                snap: false,
+            }
+        })
+        .into()
 }
 
 /// A pill drawn like [`pill_button`] holding `parts` in a row, such as values typed into apart.
@@ -110,25 +239,31 @@ pub fn joined_value<'a, Message: Clone + 'a>(
     ready: bool,
     on_press: Message,
 ) -> Element<'a, Message> {
-    let value = button(text(label).size(TEXT_BODY).wrapping(text::Wrapping::None))
-        .padding([density::padding(2.0, density::line(TEXT_BODY) + 4.0), 4.0])
-        .on_press(on_press)
-        .style(move |_theme, status| Style {
-            background: matches!(status, Status::Hovered | Status::Pressed)
-                .then_some(Background::Color(HOVER_FILL)),
-            text_color: INK,
-            border: if ready {
-                Border {
-                    color: ACCENT,
-                    width: 2.0,
-                    radius: RADIUS_SM.into(),
-                }
-            } else {
-                Border::default()
-            },
-            shadow: Shadow::default(),
-            snap: false,
-        });
+    let label = label.into_fragment();
+    let value = button(
+        text(label.clone())
+            .size(TEXT_BODY)
+            .wrapping(text::Wrapping::None),
+    )
+    .name(label)
+    .padding([density::padding(2.0, density::line(TEXT_BODY) + 4.0), 4.0])
+    .on_press(on_press)
+    .style(move |_theme, status| Style {
+        background: matches!(status, Status::Hovered | Status::Pressed)
+            .then_some(Background::Color(HOVER_FILL)),
+        text_color: INK,
+        border: if ready {
+            Border {
+                color: ACCENT,
+                width: 2.0,
+                radius: RADIUS_SM.into(),
+            }
+        } else {
+            Border::default()
+        },
+        shadow: Shadow::default(),
+        snap: false,
+    });
     crate::hit_area(value)
 }
 
@@ -166,7 +301,29 @@ pub fn link_button<'a, Message: Clone + 'a>(
     label: impl text::IntoFragment<'a>,
     on_press: Option<Message>,
 ) -> Button<'a, Message> {
-    button(text(label).size(TEXT_BODY))
+    let label = label.into_fragment();
+    button(touch_wide(text(label.clone()).size(TEXT_BODY), 6.0))
+        .name(label)
+        .style(|_theme, status| button_style(status, false, 0.0, RADIUS_SM))
+        .padding([density::padding(2.0, density::line(TEXT_BODY)), 6.0])
+        .on_press_maybe(on_press)
+}
+
+/// A [`link_button`] with `glyph` before its label.
+pub fn icon_link_button<'a, Message: Clone + 'a>(
+    glyph: Icon,
+    label: impl text::IntoFragment<'a>,
+    on_press: Option<Message>,
+) -> Button<'a, Message> {
+    let label = label.into_fragment();
+    let content = iced::widget::row![
+        inline_icon(glyph, 14.0),
+        text(label.clone()).size(TEXT_BODY)
+    ]
+    .spacing(6)
+    .align_y(iced::Alignment::Center);
+    button(content)
+        .name(label)
         .style(|_theme, status| button_style(status, false, 0.0, RADIUS_SM))
         .padding([density::padding(2.0, density::line(TEXT_BODY)), 6.0])
         .on_press_maybe(on_press)
@@ -177,13 +334,15 @@ pub fn menu_button<'a, Message: Clone + 'a>(
     label: impl text::IntoFragment<'a>,
     on_press: Option<Message>,
 ) -> Button<'a, Message> {
+    let label = label.into_fragment();
     let content = iced::widget::row![
-        text(label).size(TEXT_BODY),
+        text(label.clone()).size(TEXT_BODY),
         inline_icon(Icon::ChevronDown, 10.0)
     ]
     .spacing(4)
     .align_y(iced::Alignment::Center);
-    button(content)
+    button(touch_wide(content, 6.0))
+        .name(label)
         .style(|_theme, status| button_style(status, false, 0.0, RADIUS_SM))
         .padding([density::padding(2.0, density::line(TEXT_BODY)), 6.0])
         .on_press_maybe(on_press)
@@ -202,7 +361,7 @@ pub fn icon_pill_button<'a, Message: Clone + 'a>(
         .style(|_theme, status| button_style(status, false, 1.2, RADIUS_MD))
         .padding([
             density::padding(4.0, ICON_PILL_GLYPH),
-            (ICON_PILL_WIDTH - ICON_PILL_GLYPH) / 2.0,
+            density::padding((ICON_PILL_WIDTH - ICON_PILL_GLYPH) / 2.0, ICON_PILL_GLYPH),
         ])
         .on_press_maybe(on_press)
 }
@@ -212,10 +371,30 @@ pub fn icon_button<'a, Message: Clone + 'a>(
     glyph: Icon,
     on_press: Option<Message>,
 ) -> Button<'a, Message> {
-    button(inline_icon(glyph, 18.0))
+    icon_button_of(inline_icon(glyph, 18.0), on_press)
+}
+
+fn icon_button_of<'a, Message: Clone + 'a>(
+    icon: impl Into<Element<'a, Message>>,
+    on_press: Option<Message>,
+) -> Button<'a, Message> {
+    button(icon)
         .style(|_theme, status| button_style(status, false, 0.0, RADIUS_SM))
-        .padding([density::padding(2.0, 18.0), 6.0])
+        .padding([density::padding(2.0, 18.0), density::padding(6.0, 18.0)])
         .on_press_maybe(on_press)
+}
+
+/// The [`icon_button`] that opens a panel while it is `folded` and folds it otherwise.
+pub(crate) fn fold_button<'a, Message: Clone + 'a>(
+    folded: bool,
+    on_press: Message,
+) -> Button<'a, Message> {
+    let icon: Element<'a, Message> = if folded {
+        crate::focus::said("folded", inline_icon(Icon::ChevronDown, 18.0))
+    } else {
+        inline_icon(Icon::ChevronUp, 18.0)
+    };
+    icon_button_of(icon, Some(on_press))
 }
 
 /// An [`icon_button`] at the end of a row, whose line and highlight show through until it is hovered.
@@ -241,7 +420,19 @@ pub struct GlyphButton<Message> {
     selected: bool,
     alert: bool,
     muted: bool,
+    name: String,
     on_press: Option<Message>,
+}
+
+/// What a finger may press for a [`glyph_button`] around it: a [`density::TOUCH_TARGET`] square with nothing drawn, for below every plate.
+#[must_use]
+pub fn glyph_reach<'a, Message: Clone + 'a>(on_press: Message) -> Element<'a, Message> {
+    crate::hit_area(
+        button(iced::widget::space().width(16).height(16))
+            .style(|_theme, _status| Style::default())
+            .padding([1, 4])
+            .on_press(on_press),
+    )
 }
 
 /// A clickable icon drawn as a plain marker, with no chrome until hovered or selected.
@@ -252,11 +443,19 @@ pub const fn glyph_button<Message>(glyph: Icon, on_press: Option<Message>) -> Gl
         selected: false,
         alert: false,
         muted: false,
+        name: String::new(),
         on_press,
     }
 }
 
 impl<Message> GlyphButton<Message> {
+    /// Names the button for the keyboard, which doesn't reach it without a name.
+    #[must_use]
+    pub fn name(mut self, name: impl Into<String>) -> Self {
+        self.name = name.into();
+        self
+    }
+
     #[must_use]
     pub const fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
@@ -285,35 +484,38 @@ impl<'a, Message: Clone + 'a> From<GlyphButton<Message>> for Element<'a, Message
             selected,
             alert,
             muted,
+            name,
             on_press,
         } = glyph;
-        crate::hit_area(
-            button(inline_icon(glyph, 16.0))
-                .style(move |_theme, status| {
-                    let hovered = matches!(status, Status::Hovered | Status::Pressed);
-                    Style {
-                        background: (selected || hovered).then_some(Background::Color(
-                            if selected { ACTIVE_FILL } else { HOVER_FILL },
-                        )),
-                        text_color: if alert {
-                            DANGER
-                        } else if muted {
-                            DISABLED_INK
-                        } else {
-                            INK
-                        },
-                        border: Border {
-                            color: if alert { DANGER } else { OUTLINE },
-                            width: if selected || alert { 1.0 } else { 0.0 },
-                            radius: RADIUS_SM.into(),
-                        },
-                        shadow: Shadow::default(),
-                        snap: false,
-                    }
-                })
-                .padding([1, 4])
-                .on_press_maybe(on_press),
-        )
+        button(inline_icon(glyph, 16.0))
+            .style(move |_theme, status| {
+                let hovered = matches!(status, Status::Hovered | Status::Pressed);
+                Style {
+                    background: (selected || hovered).then_some(Background::Color(if selected {
+                        ACTIVE_FILL
+                    } else {
+                        HOVER_FILL
+                    })),
+                    text_color: if alert {
+                        DANGER
+                    } else if muted {
+                        DISABLED_INK
+                    } else {
+                        INK
+                    },
+                    border: Border {
+                        color: if alert { DANGER } else { OUTLINE },
+                        width: if selected || alert { 1.0 } else { 0.0 },
+                        radius: RADIUS_SM.into(),
+                    },
+                    shadow: Shadow::default(),
+                    snap: false,
+                }
+            })
+            .padding([1, 4])
+            .name(name)
+            .on_press_maybe(on_press)
+            .into()
     }
 }
 
@@ -341,12 +543,14 @@ pub fn labeled_button<'a, Message: Clone + 'a>(
     active: bool,
     on_press: Option<Message>,
 ) -> Button<'a, Message> {
+    let label = label.into_fragment();
     tool_button(
         inline_icon(glyph, TOOL_ICON),
-        tool_label(label).into(),
+        tool_label(label.clone()).into(),
         Look::from_flags(false, active),
         on_press,
     )
+    .name(label)
 }
 
 /// How a toolbar button shows its tool's state.
@@ -428,10 +632,16 @@ pub fn colored_segment_button<'a, Message: Clone + 'a>(
     active: bool,
     on_press: Option<Message>,
 ) -> Button<'a, Message> {
-    button(text(label).size(TEXT_BODY).color(color))
-        .style(move |_theme, status| button_style(status, active, 1.2, 0.0))
-        .padding([density::padding(4.0, density::line(TEXT_BODY)), 10.0])
-        .on_press_maybe(on_press)
+    let label = label.into_fragment();
+    button(touch_wide(
+        text(label.clone()).size(TEXT_BODY).color(color),
+        10.0,
+    ))
+    .name(label)
+    .choice(active)
+    .style(move |_theme, status| button_style(status, active, 1.2, 0.0))
+    .padding([density::padding(4.0, density::line(TEXT_BODY)), 10.0])
+    .on_press_maybe(on_press)
 }
 
 /// One choice of a segmented control, squared so segments visually join.
@@ -440,7 +650,10 @@ pub fn segment_button<'a, Message: Clone + 'a>(
     active: bool,
     on_press: Option<Message>,
 ) -> Button<'a, Message> {
-    button(text(label).size(TEXT_BODY))
+    let label = label.into_fragment();
+    button(touch_wide(text(label.clone()).size(TEXT_BODY), 10.0))
+        .name(label)
+        .choice(active)
         .style(move |_theme, status| button_style(status, active, 1.2, 0.0))
         .padding([density::padding(4.0, density::line(TEXT_BODY)), 10.0])
         .on_press_maybe(on_press)

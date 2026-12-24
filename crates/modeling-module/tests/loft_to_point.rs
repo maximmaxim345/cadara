@@ -277,6 +277,8 @@ fn add_fillet(pd: &mut PersistentData, targets: Vec<TopoRef>) {
     let fillet = Fillet {
         radius: 1.0,
         target: FilletTarget::Edges(targets),
+        more_sets: vec![],
+        end: None,
     };
     add(pd, FILLET, ModelingOperation::Fillet(fillet));
 }
