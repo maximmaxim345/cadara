@@ -75,6 +75,7 @@ impl Dialog {
             name: "Hole 1".into(),
             operation: ModelingOperation::Hole(hole),
             part_number: None,
+            folder: None,
         }));
         let mut session = SessionData::default();
         let committed = persistent.steps()[0].clone();

@@ -6,6 +6,7 @@ use crate::params::DraftMessage;
 use crate::sketch::SketchMessage;
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use icara::caption;
+use icara::focus::Direction;
 use modeling_module::operation::extrude::ExtrudeExtent;
 use modeling_module::operation::hole::{Hole, HoleKind};
 use modeling_module::operation::hole_size::{HoleFit, HoleShape, HoleSize, HoleStandard};
@@ -208,15 +209,20 @@ impl PartWorkspace {
                 list.marked = Some(list.marked.map_or(0, |marked| (marked + 1).min(sizes)));
                 list.typed.clear();
             }
-            Message::Number(NumberMessage::TabKey) => {
+            Message::Number(NumberMessage::TabKey(direction)) => {
                 let standard = list.standard;
                 let groups =
                     Self::drafted_hole(&cx.read()).map_or(ROUND_GROUPS, |hole| size_groups(&hole));
-                let after = groups.iter().skip_while(|s| **s != standard).nth(1);
+                let at = groups.iter().position(|s| *s == standard);
+                let next = match (direction, at) {
+                    (Direction::Forward, Some(at)) => groups.get(at + 1).or_else(|| groups.first()),
+                    (Direction::Forward, None) => groups.first(),
+                    (Direction::Back, at) => at
+                        .and_then(|at| at.checked_sub(1))
+                        .map_or_else(|| groups.last(), |at| groups.get(at)),
+                };
                 return Some(
-                    after
-                        .or_else(|| groups.first())
-                        .map_or_else(iced::Task::none, |next| self.list_sizes(&cx.read(), *next)),
+                    next.map_or_else(iced::Task::none, |next| self.list_sizes(&cx.read(), *next)),
                 );
             }
             Message::Step(StepMessage::TreeKey(_))

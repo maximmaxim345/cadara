@@ -46,10 +46,12 @@ fn plate(size: (f64, f64)) -> PersistentData {
             sketch_id: Uuid::from_u128(1),
             extent: ExtrudeExtent::Blind { depth: 10.0 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd
@@ -463,6 +465,7 @@ fn patterned_and_mirrored_pockets_turn_with_the_body() {
             direction: Axis {
                 reference: AxisRef::World(WorldAxis::X),
                 flip: half_turned,
+                oriented: false,
             },
             count: 2,
             spacing: 14.0,
@@ -533,18 +536,23 @@ fn edge_removers(pd: &PersistentData) -> [(&'static str, Vec<ModelingOperation>)
         sketch_id: Uuid::from_u128(REMOVER),
         extent: ExtrudeExtent::Blind { depth: 10.0 },
         picked_mode: Some(ExtrudeMode::Subtract),
+        owns_faces: false,
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     };
     let fillet = Fillet {
         radius: 2.0,
         target: FilletTarget::Edges(vec![edge.clone()]),
+        more_sets: vec![],
+        end: None,
     };
     let chamfer = Chamfer {
         distance: 2.0,
         target: ChamferTarget::Edges(vec![edge]),
+        uneven: None,
     };
     [
         (
@@ -578,7 +586,10 @@ fn a_pocket_whose_edge_is_gone_stands_as_placed_and_warns() {
                 panic!("{case}: {:?}", after.warnings);
             };
             assert_eq!(warning.pick_again, Some(HoleError::MissingAlong.into()));
-            pd.apply(warning.accept.clone().expect("Looks right settles it"));
+            assert!(!warning.accept.is_empty(), "{case}");
+            for change in &warning.accept {
+                pd.apply(change.clone());
+            }
             let settled = pd.build();
             assert!(settled.warnings.is_empty(), "{case}");
             assert_eq!(walls(&before), walls(&settled), "{case}");
@@ -607,7 +618,7 @@ fn a_pocket_lined_up_with_an_edge_of_a_suppressed_step_names_it() {
         panic!("{:?}", after.warnings);
     };
     assert!(warning.message.contains(&format!("Step {}", REMOVER + 1)));
-    assert_eq!(warning.accept, None);
+    assert!(warning.accept.is_empty());
 }
 
 #[test]
@@ -630,10 +641,12 @@ fn a_pocket_lines_up_with_an_edge_a_groove_cuts_in_two() {
                 sketch_id: Uuid::from_u128(REMOVER),
                 extent: ExtrudeExtent::Blind { depth: 10.0 },
                 picked_mode: Some(ExtrudeMode::Subtract),
+                owns_faces: false,
                 regions: RegionSelection::All,
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         );
         let body = pd.build().bodies[0].id.clone();

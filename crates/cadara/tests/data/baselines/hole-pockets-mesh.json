@@ -69,7 +69,6 @@
 {"adjacency":"456110d399adcf44","axial":true,"count":1,"geometry":"Line","name":"ec49bc34e6876e6b","size":12.0,"snaps":[["EdgeMidpoint",[48.903431,22.880066,6.0]],["EdgeEnd(0)",[48.903431,22.880066,12.0]],["EdgeEnd(1)",[48.903431,22.880066,0.0]]]},
 {"adjacency":"c4d27fee40dfd777","axial":true,"count":1,"geometry":"Line","name":"ecfa8757985819e0","size":11.5,"snaps":[["EdgeMidpoint",[51.981613,31.337299,5.75]],["EdgeEnd(0)",[51.981613,31.337299,11.5]],["EdgeEnd(1)",[51.981613,31.337299,0.0]]]},
 {"adjacency":"ec3b2e210db4f14b","axial":true,"count":1,"geometry":"Line","name":"f2154d8e949d2e7d","size":60.0,"snaps":[["EdgeMidpoint",[30.0,0.0,12.0]],["EdgeEnd(0)",[0.0,0.0,12.0]],["EdgeEnd(1)",[60.0,0.0,12.0]]]},
-{"adjacency":"dbd921b8d9befbe9","axial":false,"count":1,"geometry":"Circle","name":"f21df773acc17bb4","size":0.0,"snaps":[]},
 {"adjacency":"42d73281dc84382b","axial":true,"count":1,"geometry":"Circle","name":"fcbd8c52c68af04a","size":13.823008,"snaps":[["CircleCenter",[12.00322,29.996674,10.2]]]},
 {"adjacency":"80bc2b213de6f0b9","axial":true,"count":1,"geometry":"Line","name":"fce4b63913fd37d1","size":5.1961524,"snaps":[["EdgeMidpoint",[46.462036,23.76866,0.0]],["EdgeEnd(0)",[44.020645,24.657253,0.0]],["EdgeEnd(1)",[48.903431,22.880066,0.0]]]}
 ],
@@ -184,7 +183,6 @@
 {"length":12.0,"name":"ec49bc34e6876e6b"},
 {"length":11.5,"name":"ecfa8757985819e0"},
 {"length":60.0,"name":"f2154d8e949d2e7d"},
-{"length":0.0,"name":"f21df773acc17bb4"},
 {"length":13.812716,"name":"fcbd8c52c68af04a"},
 {"length":5.1961517,"name":"fce4b63913fd37d1"}
 ],
