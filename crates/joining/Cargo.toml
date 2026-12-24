@@ -1,0 +1,30 @@
+[package]
+name = "joining"
+description = "How a guest proves itself to a host: the code of a session, the key exchange and the request."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+categories.workspace = true
+keywords.workspace = true
+publish = false
+
+[dependencies]
+signaling.workspace = true
+blake3.workspace = true
+chacha20poly1305.workspace = true
+data-encoding.workspace = true
+getrandom.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+spake2.workspace = true
+thiserror.workspace = true
+
+# What `spake2` takes its random numbers from, which needs to be told that a browser runs it.
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+getrandom_0_2 = { package = "getrandom", version = "0.2", features = ["js"] }
+
+[dev-dependencies]
+wasm-bindgen-test.workspace = true

@@ -27,6 +27,7 @@ members = [
   "crates/replay-check",
   "crates/shots",
   "crates/signaling",
+  "crates/joining",
 ]
 resolver = "2"
 
@@ -56,6 +57,7 @@ modules = { path = "crates/modules" }
 sketch-solver = { path = "crates/sketch-solver" }
 wasm-libc = { path = "crates/wasm-libc" }
 shots = { path = "crates/shots" }
+signaling = { path = "crates/signaling" }
 
 iced = { version = "0.14", features = ["advanced", "webgl", "tokio", "canvas", "image-without-codecs"] }
 iced_runtime = "0.14"
@@ -96,6 +98,9 @@ nalgebra = { version = "0.35", features = ["serde-serialize"] }
 web-time = "1.1"
 flate2 = "1.1"
 blake3 = "1.8"
+spake2 = "0.4"
+chacha20poly1305 = "0.10"
+data-encoding = "2.9"
 zip = { version = "9.0", default-features = false, features = ["deflate-flate2"] }
 rfd = "0.18"
 libc = "0.2"
