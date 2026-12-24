@@ -76,9 +76,15 @@ impl AssemblyWorkspace {
         placeable(cx.view, cx.data, source)
     }
 
-    pub(crate) fn open_picker(&mut self, cx: &mut Cx<'_>, selected: Option<DataId>) {
+    /// Opens the picker with the caret in its filter, on a touch screen without it, so no
+    /// keyboard covers the list.
+    pub(crate) fn open_picker(
+        &mut self,
+        cx: &mut Cx<'_>,
+        selected: Option<DataId>,
+    ) -> iced::Task<Message> {
         if Self::draft(&cx.read()).is_some() {
-            return;
+            return iced::Task::none();
         }
         self.close_analysis(&cx.read());
         workspace_kit::box_select::end_box_next(cx.viewport);
@@ -87,6 +93,11 @@ impl AssemblyWorkspace {
             ..InsertPicker::default()
         });
         cx.request(workspace::Request::Thumbnails);
+        if icara::density::touch() {
+            iced::Task::none()
+        } else {
+            icara::system_keyboard::focus(INSERT_FILTER_ID)
+        }
     }
 
     /// Opens the Insert draft of `source` beside the parts already placed.
@@ -138,9 +149,13 @@ impl AssemblyWorkspace {
         self.open_draft(cx, DraftItem::Instance(instance), true, false);
     }
 
-    pub(crate) fn update_picker(&mut self, cx: &mut Cx<'_>, message: PickerMessage) {
+    pub(crate) fn update_picker(
+        &mut self,
+        cx: &mut Cx<'_>,
+        message: PickerMessage,
+    ) -> iced::Task<Message> {
         match message {
-            PickerMessage::Open(selected) => self.open_picker(cx, selected),
+            PickerMessage::Open(selected) => return self.open_picker(cx, selected),
             PickerMessage::Select(source) if Self::insertable(&cx.read(), source).is_err() => {}
             PickerMessage::Select(source) => {
                 if let Some(picker) = &mut self.picker {
@@ -163,6 +178,7 @@ impl AssemblyWorkspace {
             }
             PickerMessage::Close => self.picker = None,
         }
+        iced::Task::none()
     }
 
     /// The documents the picker lists, Parts and Assemblies by name, with their folder.
@@ -235,7 +251,8 @@ impl AssemblyWorkspace {
             icara::search_field("Filter documents", &picker.filter)
                 .id(INSERT_FILTER_ID)
                 .on_input(|t| Message::Picker(PickerMessage::Filter(t)))
-                .on_submit(submit),
+                .on_submit(submit)
+                .on_escape(Message::Picker(PickerMessage::Close)),
         )
         .width(if narrow {
             iced::Length::Fill
@@ -372,9 +389,16 @@ impl AssemblyWorkspace {
                 on_press: toggle.clone(),
                 // A double click also sends two presses, so a third toggle nets one.
                 on_double_click: toggle.clone(),
-                on_right_press: toggle,
+                on_right_press: toggle.clone(),
                 on_tap: None,
                 on_long_press: None,
+                keys: Some(icara::RowKeys {
+                    name: folder.get_name().into_owned(),
+                    select: None,
+                    open: toggle,
+                    on_menu: None,
+                    leaves_keys: false,
+                }),
             }));
             if expanded {
                 Self::picker_children(cx, picker, &FolderPath::Path(folder), depth + 1, rows);
@@ -412,6 +436,7 @@ impl AssemblyWorkspace {
         } else {
             icara::theme::INK
         };
+        let label = name.clone();
         let name = iced::widget::container(icara::ellipsized(
             name,
             icara::theme::TEXT_ROW,
@@ -440,6 +465,13 @@ impl AssemblyWorkspace {
             on_right_press: Message::Picker(PickerMessage::Select(data)),
             on_tap: None,
             on_long_press: None,
+            keys: Some(icara::RowKeys {
+                name: label,
+                select: Some(Message::Picker(PickerMessage::Select(data))),
+                open: Message::Picker(PickerMessage::Insert(data)),
+                on_menu: None,
+                leaves_keys: false,
+            }),
         });
         match blocked {
             Some(reason) => icara::tooltip(row, reason),

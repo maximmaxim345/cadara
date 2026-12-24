@@ -73,8 +73,9 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   Tab enters it at the chosen one, Left, Right, Home and End move the ring
   along it, and only Space chooses, since each choice is an undo step and a
   rebuild.
-- A list of rows, like the pairs of Interference, is one stop too, which Tab
-  enters at the selected row and Up, Down, Home and End move along.
+- A list of rows, like the pairs of Interference or the documents of the Insert
+  picker, is one stop too, also with a heading between its rows. Tab enters it
+  at the selected row and Up, Down, Home and End move along.
 - On a number, Space opens the field with its text selected, and a digit, `.`
   or `-` replaces the number right away. Backspace and Delete do nothing
   there, so they never delete what is selected in the view. A text field gets
@@ -96,7 +97,7 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   question), it stays in that one. While a menu, the pick list or a question
   is open, neither Enter nor a digit reaches the dialog under it, and Tab
   closes a menu first (Menus below). F6 leaves a dialog for the page beside it
-  (`ux-core.md` 6.5). The rows of the Insert picker are not reached yet.
+  (`ux-core.md` 6.5).
 - While a shape is being drawn in a sketch, Tab, Shift+Tab and digits belong
   to its sizes (`sketch.md`), not to the dialog.
 - The ring is 2 px in `icara::theme::FOCUS`, a dark blue at least 3 to 1

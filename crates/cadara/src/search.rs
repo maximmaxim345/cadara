@@ -234,13 +234,24 @@ impl App {
     /// Esc clears the text, which closes the dropdown. `false` when there
     /// was nothing to clear.
     pub(crate) fn escape_search(&mut self) -> bool {
-        let search = &mut self.home.search;
-        if search.text.is_empty() {
+        if self.home.search.text.is_empty() {
             return std::mem::take(&mut self.home.search_open);
         }
-        search.text.clear();
-        search.highlight = 0;
+        self.close_search_results();
         true
+    }
+
+    /// Tab and F6 leave the search like Esc.
+    pub(crate) fn leave_search(&mut self) {
+        if self.active_tab == crate::home::ActiveTab::Projects {
+            self.close_search_results();
+        }
+    }
+
+    /// Clears the text, which closes the dropdown.
+    fn close_search_results(&mut self) {
+        self.home.search.text.clear();
+        self.home.search.highlight = 0;
     }
 
     /// The header search field with its scope chip, filling its place.

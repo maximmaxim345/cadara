@@ -20,7 +20,8 @@ const SCROLL_MARGIN: f32 = 8.0;
 pub struct Walk {
     memory: Memory,
     areas: Vec<Found>,
-    /// The areas around what is visited now, `None` for one inside an area at least as high.
+    /// The areas around what is visited now, `None` for one out of reach or inside an area at least
+    /// as high.
     open_areas: Vec<Option<usize>>,
     unreachable: usize,
     scrolls: Vec<Scroll>,
@@ -56,6 +57,8 @@ struct FoundStop {
     role: Role,
     active: bool,
     enabled: bool,
+    /// In an [`unreachable`](super::unreachable) part, like the chevron in the row of a folder.
+    hidden: bool,
     focus: Focus,
     bounds: Rectangle,
     /// The scrollables around it, the outermost first.
@@ -98,7 +101,7 @@ impl Walk {
         let mut groups: Vec<Vec<usize>> = Vec::new();
         let mut before: Option<usize> = None;
         for (index, stop) in self.stops.iter().enumerate() {
-            if stop.area != Some(area) {
+            if stop.area != Some(area) || stop.hidden {
                 continue;
             }
             let joins = before.is_some_and(|before| self.stops[before].joins(stop));
@@ -307,11 +310,12 @@ impl Walk {
     /// Where Tab goes from a part of the page or without a dialog: to the next part, or on in the
     /// part whose control with the ring is gone.
     fn step_page(&self, direction: Direction, leave: bool) -> Place {
-        if !leave && self.stops.iter().any(|stop| stop.focus == Focus::Caret) {
+        let caret = self.stops.iter().any(|stop| stop.focus == Focus::Caret);
+        if caret && !leave {
             return Place::nowhere();
         }
         let open = self.open_stops();
-        if self.ring().is_none() {
+        if self.ring().is_none() && !caret {
             let left = self.memory.last.as_ref().and_then(|last| {
                 open.iter().find(|area| {
                     self.areas[**area].key == last.area && last.dialog == self.dialog()
@@ -657,9 +661,19 @@ impl Walk {
                 })
                 .min_by(|a, b| across(a).total_cmp(&across(b)))
         };
+        // Left and Right pass the cards of a grid, not the rows of a list.
+        let along = |next: usize| {
+            let to = self.stops[next].bounds;
+            let list = self.stops[ring].role == Role::Row && (from.x - to.x).abs() < TOUCHING;
+            if list {
+                ring
+            } else {
+                next
+            }
+        };
         Some(match key {
-            Named::ArrowLeft => entries[at.saturating_sub(1)],
-            Named::ArrowRight => entries[(at + 1).min(entries.len() - 1)],
+            Named::ArrowLeft => along(entries[at.saturating_sub(1)]),
+            Named::ArrowRight => along(entries[(at + 1).min(entries.len() - 1)]),
             Named::ArrowUp => row(false).unwrap_or(ring),
             Named::ArrowDown => row(true).unwrap_or(ring),
             Named::Home => entries[0],
@@ -734,7 +748,8 @@ impl FoundStop {
         self.enabled && (self.role == Role::Text || !self.name.is_empty())
     }
 
-    /// `next` is another choice of the same row or the next row of the same list.
+    /// `next` is another choice of the same row or the next row of the same list, which may have a
+    /// gap or a heading in it.
     fn joins(&self, next: &Self) -> bool {
         let (from, to) = (self.bounds, next.bounds);
         self.role == next.role
@@ -743,10 +758,7 @@ impl FoundStop {
                     (from.y - to.y).abs() < TOUCHING
                         && (from.x + from.width - to.x).abs() <= TOUCHING
                 }
-                Role::Row => {
-                    (from.x - to.x).abs() < TOUCHING
-                        && (from.y + from.height - to.y).abs() <= TOUCHING
-                }
+                Role::Row => (from.x - to.x).abs() < TOUCHING,
                 _ => false,
             }
     }
@@ -791,6 +803,7 @@ impl<T> Operation<T> for Walk {
                 role: Role::Text,
                 active: false,
                 enabled: self.unreachable == 0,
+                hidden: self.unreachable > 0,
                 focus: Focus::Nothing,
                 bounds,
                 scrolls: self.open_scrolls.clone(),
@@ -812,6 +825,8 @@ impl<T> Operation<T> for Walk {
     fn custom(&mut self, _id: Option<&Id>, bounds: Rectangle, state: &mut dyn Any) {
         if let Some(memory) = state.downcast_ref::<Memory>() {
             self.memory = memory.clone();
+        } else if state.is::<AreaMark>() && self.unreachable > 0 {
+            self.open_areas.push(None);
         } else if let Some(mark) = state.downcast_ref::<AreaMark>() {
             let around = self.area();
             let part = matches!(mark.area, Area::Part(_));
@@ -851,6 +866,7 @@ impl<T> Operation<T> for Walk {
                 role: mark.role,
                 active: mark.active,
                 enabled: mark.enabled && self.unreachable == 0,
+                hidden: self.unreachable > 0,
                 focus: if mark.ring {
                     Focus::Ring
                 } else {

@@ -94,7 +94,8 @@ pub use ellipsized::{
     TEXT_FONT,
 };
 pub use explorer::{
-    empty_state, empty_state_with, file_row, gutter_chevron, thumbnail, FileRow, Landing, RowLead,
+    empty_state, empty_state_with, file_row, gutter_chevron, thumbnail, FileRow, Landing, RowKeys,
+    RowLead,
 };
 pub use field::{bare_checkbox, checkbox, checkbox_maybe, prompt_line, value_field};
 pub use finger_tap::finger_tap;

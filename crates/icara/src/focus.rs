@@ -37,7 +37,7 @@ use iced::advanced::widget::{operate, Id};
 use iced::keyboard::{Key, Modifiers};
 use iced::{Rectangle, Task, Vector};
 use std::any::Any;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 /// What a control with the ring does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -118,6 +118,7 @@ pub struct Reached {
 
 thread_local! {
     static SHOWN: RefCell<Option<Shown>> = const { RefCell::new(None) };
+    static TOOK_ESC: Cell<bool> = const { Cell::new(false) };
 }
 
 /// The control that has the ring, as [`root()`] last saw it.
@@ -138,6 +139,13 @@ fn types_number(key: &Key, modifiers: Modifiers) -> bool {
         && (modifiers - Modifiers::SHIFT).is_empty()
 }
 
+/// Whether the last Esc only took the ring away, for an app that hears of every key. Asking again
+/// says no.
+#[must_use]
+pub fn took_esc() -> bool {
+    TOOK_ESC.take()
+}
+
 /// Whether `state`, which an operation got from a widget, is a control with the ring.
 pub(crate) fn has_ring(state: &dyn Any) -> bool {
     state
@@ -153,7 +161,8 @@ fn note_shown(shown: Option<Shown>) {
 ///
 /// Without a ring it starts from the text field with the caret, else from where the ring last
 /// was, else from the number field `from`, else from the area's edge. A text field beside the area
-/// keeps its caret, and nothing moves, unless `leave` is set for a number's box in the view.
+/// keeps its caret, and nothing moves, unless `leave` is set, as for a number's box in the view or
+/// a field that is a stop of the page itself.
 pub fn step(direction: Direction, from: Option<Id>, leave: bool) -> Task<Reached> {
     let step = Step {
         walk: Walk::default(),

@@ -5,7 +5,9 @@
 use crate::explorer::Item;
 use crate::layout::{Page, SizeClass};
 use crate::{App, Message};
+use icara::focus::Part;
 use icara::theme::TEXT_LARGE;
+use iced::keyboard::{key::Named, Key as ShellKey};
 use std::path::{Path, PathBuf};
 use workspace_kit::ui::library::{self, project_name, Collection, ProjectCard};
 
@@ -331,6 +333,17 @@ pub fn header_bottom(page: Page) -> f32 {
     };
     strip + HEADER_HEIGHT - HEADER_PADDING.height
 }
+
+/// The panel of a collection or project, as a part of the page for the keyboard.
+const SIDE: Part = Part::Panel(0);
+/// The heading of a page with its buttons and filter.
+pub const ACTIONS: Part = Part::Panel(1);
+/// The cards or rows of a page.
+pub const LIST: Part = Part::Panel(2);
+/// The collections under the recent projects.
+const SECOND_LIST: Part = Part::Panel(3);
+/// The lessons, above or below the projects.
+const LESSONS: Part = Part::Panel(4);
 
 /// Id of the in-place name field, focused when a draft starts.
 pub const DRAFT_ID: &str = "home-draft";
@@ -729,6 +742,7 @@ impl App {
             }
             HomeMessage::OpenData(path, document, data) => self.open_data(&path, document, data),
             HomeMessage::Key(key) => return self.home_key(key),
+            HomeMessage::Escape if icara::focus::took_esc() => {}
             HomeMessage::Escape => self.home_escape(),
         }
         iced::Task::none()
@@ -791,6 +805,10 @@ impl App {
                 Key::Rename | Key::Delete => iced::Task::none(),
             };
         }
+        // The selected row lies under the drawer.
+        if self.drawer_open() {
+            return iced::Task::none();
+        }
         if let (
             Key::Enter,
             Some(Menu {
@@ -815,6 +833,11 @@ impl App {
             Key::Rename => E::StartRename(item),
             Key::Delete => E::AskDelete(item),
         })
+    }
+
+    /// The Collection or Project panel is open as a drawer over the dimmed page.
+    fn drawer_open(&self) -> bool {
+        self.page().dims() && !matches!(self.home_view, HomeView::Overview)
     }
 
     /// What Delete sends in the Delete question on screen, `None` without one.
@@ -1288,11 +1311,11 @@ impl App {
             HomeView::Overview => (None, self.overview()),
             HomeView::Collection(name) => {
                 let (side, body) = self.collection_page(name);
-                (Some(side), body)
+                (Some(self.home_part(SIDE, side)), body)
             }
             HomeView::Project { path, folder } => {
                 let (side, body) = self.project_page(path, folder.as_ref());
-                (Some(side), body)
+                (Some(self.home_part(SIDE, side)), body)
             }
         };
         let (side, body) = match side {
@@ -1306,7 +1329,7 @@ impl App {
         let page_column = self.home_column(page, body.into());
         let framed = self.in_safe_area(if page.tabs() {
             icara::tab_strip(
-                self.tab_bar(),
+                self.home_part(Part::Tabs, self.tab_bar()),
                 column![icara::hairline(icara::theme::OUTLINE), page_column],
             )
         } else {
@@ -1318,6 +1341,11 @@ impl App {
         )
         .on_show(|size| Message::Home(HomeMessage::Resized(size)))
         .on_resize(|size| Message::Home(HomeMessage::Resized(size)));
+        let content: iced::Element<'_, Message> = if self.drawer_open() {
+            icara::focus::unreachable(content)
+        } else {
+            content.into()
+        };
         let mut layers = iced::widget::stack![content];
         if page.small() {
             layers = layers.push(self.in_safe_area(self.home_floating(page, side)));
@@ -1356,7 +1384,7 @@ impl App {
         let banner_bottom = if page.small() { above_buttons } else { 16.0 };
         if let Some(banner) = self.notice_and_file_error(None, 0.0) {
             let banner = crate::document_page::at_bottom(banner, banner_bottom);
-            layers = layers.push(self.in_safe_area(banner));
+            layers = layers.push(self.in_safe_area(self.home_part(Part::View, banner)));
         } else if let Some(notice) = self.page_notice() {
             layers = layers.push(self.in_safe_area(notice));
         }
@@ -1366,6 +1394,16 @@ impl App {
             layers = layers.push(self.in_safe_area(list));
         }
         layers.into()
+    }
+
+    /// `content` as the `part` of the page on screen the keyboard's ring stays in.
+    pub(crate) fn home_part<'a>(
+        &self,
+        part: Part,
+        content: impl Into<iced::Element<'a, Message>>,
+    ) -> iced::Element<'a, Message> {
+        let page = icara::dialog::key_of(&format!("{:?}", self.home_view));
+        icara::focus::part(content, part, page)
     }
 
     /// The navigation header, but on Phone, over the scrolling `body`.
@@ -1380,11 +1418,12 @@ impl App {
         let sides = if page.small() { 16.0 } else { 32.0 };
         container(
             column![]
-                .push(
-                    (!phone).then(|| {
-                        column![self.home_header(), icara::hairline(icara::theme::OUTLINE)]
-                    }),
-                )
+                .push((!phone).then(|| {
+                    column![
+                        self.home_part(Part::Toolbar, self.home_header()),
+                        icara::hairline(icara::theme::OUTLINE)
+                    ]
+                }))
                 .push(
                     scrollable(icara::scroll_lock(
                         container(body)
@@ -1416,7 +1455,8 @@ impl App {
         let mut segments = self.breadcrumb();
         segments.pop()?;
         let (name, open) = segments.pop()?;
-        Some(icara::link_button(format!("\u{2039} {name}"), Some(open)).into())
+        let link = icara::link_button(format!("\u{2039} {name}"), Some(open));
+        Some(self.home_part(Part::Toolbar, link))
     }
 
     /// The panel button, the document switcher and on Phone the search
@@ -1444,11 +1484,14 @@ impl App {
             .spacing(8);
         let search = (phone && !upright_drawer).then(|| {
             icara::tooltip(
-                icara::shield(icara::floating_button(
-                    icara::icon(icara::Icon::Search, 20.0, icara::theme::INK),
-                    self.home.search_open,
-                    Some(Message::Home(HomeMessage::ToggleSearch)),
-                )),
+                icara::shield(
+                    icara::floating_button(
+                        icara::icon(icara::Icon::Search, 20.0, icara::theme::INK),
+                        self.home.search_open,
+                        Some(Message::Home(HomeMessage::ToggleSearch)),
+                    )
+                    .name("Search"),
+                ),
                 "Search",
             )
         });
@@ -1467,6 +1510,7 @@ impl App {
         .align_bottom(Fill)
         .padding(workspace_kit::view_frame::FLOAT_MARGIN)
         .into();
+        let buttons = self.home_part(Part::View, buttons);
         match side.filter(|_| open) {
             Some(side) => {
                 let top = if phone { 0.0 } else { HEADER_HEIGHT + 1.0 };
@@ -1542,12 +1586,14 @@ impl App {
             icara::icon_button(
                 icara::Icon::Back,
                 back.then_some(Message::Home(HomeMessage::Back))
-            ),
+            )
+            .name("Back"),
             icara::icon_button(
                 icara::Icon::Forward,
                 forward.then_some(Message::Home(HomeMessage::Forward))
-            ),
-            icara::breadcrumb((wordmark(), home), segments, menu),
+            )
+            .name("Forward"),
+            icara::breadcrumb(("All projects", wordmark(), home), segments, menu),
             icara::pill_button("Import", Some(Message::ImportProject)),
             self.recent_button(),
             self.search_field().width(self.search_width()),
@@ -1588,10 +1634,10 @@ impl App {
             .push(phone.then(|| iced::widget::space().width(iced::Length::Fill)))
             .push(phone.then(|| icara::pill_button("Import", Some(Message::ImportProject))))
             .align_y(iced::Alignment::Center);
-        let mut lessons = Some(self.learning_center(columns));
+        let mut lessons = Some(self.home_part(LESSONS, self.learning_center(columns)));
         let mut sections = column![]
             .push(lessons.take_if(|_| self.lessons.state.offer))
-            .push(heading)
+            .push(self.home_part(ACTIONS, heading))
             .spacing(16);
         let naming = matches!(
             &self.home.draft,
@@ -1609,24 +1655,27 @@ impl App {
             ))
         } else if recent.is_empty() {
             sections.push(
-                iced::widget::container(icara::empty_state(
-                    "No projects yet. A project holds your parts and assemblies.",
-                    [(
-                        "New project",
-                        Message::Home(HomeMessage::StartNewProject(
-                            storage::layout::PERSONAL.into(),
-                        )),
-                    )],
-                ))
-                .padding([24, 0])
-                .center_x(iced::Length::Fill),
+                self.home_part(
+                    LIST,
+                    iced::widget::container(icara::empty_state(
+                        "No projects yet. A project holds your parts and assemblies.",
+                        [(
+                            "New project",
+                            Message::Home(HomeMessage::StartNewProject(
+                                storage::layout::PERSONAL.into(),
+                            )),
+                        )],
+                    ))
+                    .padding([24, 0])
+                    .center_x(iced::Length::Fill),
+                ),
             )
         } else {
-            sections.push(card_grid(recent, columns))
+            sections.push(self.home_part(LIST, card_grid(recent, columns)))
         };
         sections
             .push(icara::display_heading("Collections"))
-            .push(card_grid(collections, columns))
+            .push(self.home_part(SECOND_LIST, card_grid(collections, columns)))
             .push(lessons)
             .push(
                 iced::widget::text(format!("CADara {}", crate::BUILD_ID))
@@ -1658,7 +1707,7 @@ impl App {
                     Message::Home(HomeMessage::SubmitDraft),
                 );
                 icara::commit_outside(
-                    iced::widget::column![field, draft_hint("Enter saves it", "Esc cancels")]
+                    iced::widget::column![field, field_hint("Enter saves it", "Esc cancels")]
                         .spacing(4),
                     Message::Home(HomeMessage::LeaveDraft),
                     Message::Home(HomeMessage::DismissMenu),
@@ -1700,7 +1749,7 @@ impl App {
                     name,
                 );
                 icara::commit_outside(
-                    iced::widget::column![field, draft_hint("Enter adds the tag", "Esc closes")]
+                    iced::widget::column![field, field_hint("Enter adds the tag", "Esc closes")]
                         .spacing(4),
                     Message::Home(HomeMessage::LeaveDraft),
                     Message::Home(HomeMessage::DismissMenu),
@@ -1787,18 +1836,18 @@ impl App {
             }
             _ => {
                 let menu = MenuTarget::Collection(c.name.clone());
-                icara::card(
+                let open =
+                    Message::Home(HomeMessage::Navigate(HomeView::Collection(c.name.clone())));
+                let card = icara::card(
                     described_title(icara::card_title(c.name.clone()), described),
                     body,
                     iced::widget::space(),
                     icon,
-                    Some(Message::Home(HomeMessage::Navigate(HomeView::Collection(
-                        c.name,
-                    )))),
+                    Some(open.clone()),
                 )
                 .on_right_press(Message::Home(HomeMessage::OpenMenu(menu.clone())))
-                .on_long_press(Message::Home(HomeMessage::LongPress(menu)))
-                .into()
+                .on_long_press(Message::Home(HomeMessage::LongPress(menu.clone())));
+                card_control(card, c.name, open, Some(menu))
             }
         }
     }
@@ -1859,14 +1908,16 @@ impl App {
             )
             .into();
         }
-        icara::card(
-            icara::card_title(format!("+ {title}")),
+        let name = format!("+ {title}");
+        let start = Message::Home(start);
+        let card = icara::card(
+            icara::card_title(name.clone()),
             body,
             iced::widget::space(),
             iced::widget::space(),
-            Some(Message::Home(start)),
-        )
-        .into()
+            Some(start.clone()),
+        );
+        card_control(card, name, start, None)
     }
 
     /// One project card: name, description, document count, tags, collection, and the
@@ -1936,13 +1987,16 @@ impl App {
                 Some(Message::Home(HomeMessage::OpenProject(p.path.clone()))),
             )
         };
+        let menu = MenuTarget::Project(p.path.clone());
         let card = card
-            .on_right_press(Message::Home(HomeMessage::OpenMenu(MenuTarget::Project(
-                p.path.clone(),
-            ))))
-            .on_long_press(Message::Home(HomeMessage::LongPress(MenuTarget::Project(
-                p.path.clone(),
-            ))));
+            .on_right_press(Message::Home(HomeMessage::OpenMenu(menu.clone())))
+            .on_long_press(Message::Home(HomeMessage::LongPress(menu.clone())));
+        let card = if renaming.is_some() {
+            card.into()
+        } else {
+            let open = Message::Home(HomeMessage::OpenProject(p.path.clone()));
+            card_control(card, p.name.clone(), open, Some(menu))
+        };
         iced::widget::mouse_area(card)
             .on_enter(Message::Home(HomeMessage::HoverProject(
                 p.path.clone(),
@@ -2041,10 +2095,13 @@ impl App {
         .align_y(iced::Alignment::Center);
         (
             side.into(),
-            column![heading, card_grid(cards, page.card_columns())]
-                .spacing(18)
-                .width(iced::Length::Fill)
-                .into(),
+            column![
+                self.home_part(ACTIONS, heading),
+                self.home_part(LIST, card_grid(cards, page.card_columns()))
+            ]
+            .spacing(18)
+            .width(iced::Length::Fill)
+            .into(),
         )
     }
 
@@ -2070,18 +2127,20 @@ impl App {
         let count_width = icara::text_width(&count, TEXT_LARGE) + COUNT_GAP;
         iced::widget::responsive(move |room| {
             let menu = MenuTarget::Collection(name.clone());
-            let mut heading = icara::tap_area(icara::cut_heading(
+            let heading = icara::tap_area(icara::cut_heading(
                 &name,
                 (room.width - count_width).max(0.0),
             ))
             .on_right_press(Message::Home(HomeMessage::OpenMenu(menu.clone())))
-            .on_long_press(Message::Home(HomeMessage::LongPress(menu)));
-            if name != storage::layout::PERSONAL {
-                heading = heading.on_click(Message::Home(HomeMessage::StartRenameCollection(
-                    name.clone(),
-                )));
-            }
-            counted(heading.into(), count.clone())
+            .on_long_press(Message::Home(HomeMessage::LongPress(menu.clone())));
+            let heading = if name == storage::layout::PERSONAL {
+                heading.into()
+            } else {
+                let rename = Message::Home(HomeMessage::StartRenameCollection(name.clone()));
+                let heading = heading.on_click(rename.clone());
+                card_control(heading, "Collection name".into(), rename, Some(menu))
+            };
+            counted(heading, count.clone())
         })
         .height(iced::Length::Shrink)
         .into()
@@ -2137,7 +2196,8 @@ impl App {
                 menu_item(
                     "Rename",
                     home(HomeMessage::StartRenameProject(path.clone())),
-                ),
+                )
+                .shortcut("F2"),
                 menu_item("Move to collection", None).submenu(self.collection_targets(path)),
                 menu_item(
                     "Export project\u{2026}",
@@ -2148,7 +2208,8 @@ impl App {
                     "Remove from recents",
                     home(HomeMessage::ForgetRecent(path.clone())),
                 ),
-                menu_item("Delete", home(HomeMessage::AskDeleteProject(path.clone()))),
+                menu_item("Delete", home(HomeMessage::AskDeleteProject(path.clone())))
+                    .shortcut("Del"),
             ],
             MenuTarget::Collection(name) => collection_menu(name),
             MenuTarget::NewDocument(folder) => {
@@ -2298,7 +2359,7 @@ fn new_document_items(
 }
 
 /// What ends the field above it: the keys, or `Cancel` after a touch, as a finger has no Esc.
-fn draft_hint<'a>(enter: &str, esc: &str) -> iced::Element<'a, Message> {
+fn field_hint<'a>(enter: &str, esc: &str) -> iced::Element<'a, Message> {
     let caption = |hint: String| {
         iced::widget::text(hint)
             .size(icara::theme::TEXT_CAPTION)
@@ -2318,6 +2379,43 @@ fn draft_hint<'a>(enter: &str, esc: &str) -> iced::Element<'a, Message> {
 
 const fn draft_input(text: String) -> Message {
     Message::Home(HomeMessage::DraftInput(text))
+}
+
+/// `card` as a control of the keyboard, which knows it by `name`: Enter sends `open`, Space opens
+/// the menu of its `target` or without one does as Enter, and F2 and Delete act on the target.
+pub fn card_control<'a>(
+    card: impl Into<iced::Element<'a, Message>>,
+    name: String,
+    open: Message,
+    target: Option<MenuTarget>,
+) -> iced::Element<'a, Message> {
+    let menu = target
+        .clone()
+        .map(|target| move |at| Message::Home(HomeMessage::OpenMenuAt(target.clone(), at)));
+    icara::focus::stop(card, name, icara::focus::Role::Row)
+        .on_press_maybe(Some(move || open.clone()))
+        .on_menu_maybe(menu)
+        .on_key(move |key| {
+            let renames = *key == ShellKey::Named(Named::F2);
+            let deletes = matches!(key, ShellKey::Named(Named::Delete | Named::Backspace));
+            let message = match target.as_ref()? {
+                MenuTarget::Project(path) if renames => {
+                    HomeMessage::StartRenameProject(path.clone())
+                }
+                MenuTarget::Project(path) if deletes => HomeMessage::AskDeleteProject(path.clone()),
+                MenuTarget::Collection(name) if name == storage::layout::PERSONAL => return None,
+                MenuTarget::Collection(name) if renames => {
+                    HomeMessage::StartRenameCollection(name.clone())
+                }
+                MenuTarget::Collection(name) if deletes => {
+                    HomeMessage::AskDeleteCollection(name.clone())
+                }
+                _ => return None,
+            };
+            Some(Message::Home(message))
+        })
+        .radius(|_theme| icara::theme::RADIUS_LG.into())
+        .into()
 }
 
 /// A page filter field: magnifier and inline text, Esc clears it.

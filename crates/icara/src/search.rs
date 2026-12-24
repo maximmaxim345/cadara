@@ -9,25 +9,27 @@ use crate::theme::{
 use iced::widget::{column, container, row, text, text_input};
 use iced::{Background, Border, Color, Element, Length, Shadow};
 
-/// Clickable path segments after a `root` crumb, the last one is plain text.
+/// Clickable path segments after a `root` crumb the keyboard knows by its name, the last one is
+/// plain text.
 /// The segment `menu` counts after the root sends its message on a right press.
 ///
 /// The path takes the width it is given. The longest names give way where it doesn't fit, the last
 /// one only down to about 12 letters while the others have room to, each cut with an ellipsis and
 /// whole in its tip.
 pub fn breadcrumb<'a, Message: Clone + 'a>(
-    root: (Element<'a, Message>, Message),
+    root: (&'a str, Element<'a, Message>, Message),
     segments: Vec<(String, Message)>,
     menu: Option<(usize, Message)>,
 ) -> Element<'a, Message> {
-    let (root, open_root) = root;
+    let (name, root, open_root) = root;
     let alone = segments.is_empty();
     let root = if alone {
-        crumb(root, None)
+        crumb(name.to_owned(), root, None)
     } else {
         // Taller than a name, so padded like one it would not fit the header.
         crate::touch_target(
             button(root)
+                .name(name)
                 .style(ghost_button_style)
                 .padding([2.0, CRUMB_PAD / 2.0])
                 .on_press(open_root),
@@ -44,8 +46,8 @@ pub fn breadcrumb<'a, Message: Clone + 'a>(
         for (index, (label, open)) in segments.iter().enumerate() {
             let last = index + 1 == segments.len();
             let widest = if last { last_name } else { others };
-            let label = crate::cut_line(label, TEXT_GLYPH, crate::TEXT_FONT, widest);
-            let crumb = crumb(label, (!last).then(|| open.clone()));
+            let shown = crate::cut_line(label, TEXT_GLYPH, crate::TEXT_FONT, widest);
+            let crumb = crumb(label.clone(), shown, (!last).then(|| open.clone()));
             path = path
                 .push(text("/").size(SEPARATOR_SIZE).color(INK))
                 .push(match &menu {
@@ -102,8 +104,9 @@ fn name_widths(widths: &[f32], room: f32) -> (f32, f32) {
     }
 }
 
-/// One name of a path, a button sending `open` or plain text without it.
+/// One `name` of a path shown as `label`, a button sending `open` or plain text without it.
 fn crumb<'a, Message: Clone + 'a>(
+    name: String,
     label: Element<'a, Message>,
     open: Option<Message>,
 ) -> Element<'a, Message> {
@@ -114,6 +117,7 @@ fn crumb<'a, Message: Clone + 'a>(
                 crate::density::padding(2.0, crate::density::line(TEXT_GLYPH)),
                 CRUMB_PAD / 2.0,
             ])
+            .name(name)
             .on_press(open)
             .into(),
         None => container(label).padding([2.0, CRUMB_PAD / 2.0]).into(),
@@ -144,6 +148,7 @@ pub struct SearchField<'a, Message> {
     id: Option<iced::widget::Id>,
     on_input: Option<Box<dyn Fn(String) -> Message + 'a>>,
     on_submit: Option<Message>,
+    on_escape: Option<Message>,
     scope: Option<(String, Message)>,
     width: Option<f32>,
 }
@@ -162,6 +167,7 @@ pub fn search_field<'a, Message>(placeholder: &'a str, value: &'a str) -> Search
         id: None,
         on_input: None,
         on_submit: None,
+        on_escape: None,
         scope: None,
         width: None,
     }
@@ -184,6 +190,13 @@ impl<'a, Message> SearchField<'a, Message> {
     #[must_use]
     pub fn on_submit(mut self, message: Message) -> Self {
         self.on_submit = Some(message);
+        self
+    }
+
+    /// Sends `message` on Esc while the field has the caret, which else only loses it.
+    #[must_use]
+    pub fn on_escape(mut self, message: Message) -> Self {
+        self.on_escape = Some(message);
         self
     }
 
@@ -254,9 +267,14 @@ impl<'a, Message: Clone + 'a> From<SearchField<'a, Message>> for Element<'a, Mes
                     snap: false,
                 })
                 .padding([2, 8])
+                .name(label.clone())
                 .on_press(on_remove),
             ));
         }
+        let input = match field.on_escape {
+            Some(message) => crate::select_on_focus(input, None, None, Some(message)),
+            None => input.into(),
+        };
         let rim = if crate::density::touch() { 0.0 } else { 4.0 };
         container(content.push(crate::system_keyboard(input, field.value)))
             .padding([rim, 12.0])
@@ -324,6 +342,7 @@ pub fn results_list<'a, Message: Clone + 'a>(
         }));
         for result in results {
             let highlighted = result.highlighted;
+            let name = result.name.clone();
             let ink = if result.on_press.is_some() {
                 INK
             } else {
@@ -360,6 +379,7 @@ pub fn results_list<'a, Message: Clone + 'a>(
                     })
                     .padding([4, 8])
                     .width(Length::Fill)
+                    .name(name)
                     .on_press_maybe(result.on_press),
             );
         }

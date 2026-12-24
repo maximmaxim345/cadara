@@ -282,3 +282,21 @@ fn a_phone_reaches_its_floating_buttons() {
         assert!(seen.iter().any(|ring| ring == name), "{name} in {seen:?}");
     }
 }
+
+#[test]
+fn the_ring_stays_in_the_open_drawer_of_a_document() {
+    let _serial = serial();
+    let mut shell = part(390.0);
+    shell.msg("drawer");
+    let mut seen = Vec::new();
+    for _ in 0..12 {
+        shell.ui_key("Tab");
+        for _ in 0..8 {
+            seen.extend(shell.ui_ring());
+            shell.ui_key("ArrowRight");
+        }
+    }
+    assert!(seen.iter().any(|ring| ring == "Design"), "{seen:?}");
+    assert!(seen.iter().any(|ring| ring == "Panels"), "{seen:?}");
+    assert!(!seen.iter().any(|ring| ring == "View"), "{seen:?}");
+}

@@ -201,10 +201,20 @@ impl App {
             lifted_floating,
             lifted_drawer_buttons,
         ];
+        // The keyboard stays in the open drawer and what lies above it.
+        let drawn_over = drawer.is_some();
+        let under = |layer| {
+            if drawn_over {
+                icara::focus::unreachable(layer)
+            } else {
+                layer
+            }
+        };
         // A hidden layer keeps its slot, so showing or hiding it never resets the layers above.
         // The workspace's annotations and overlays place themselves in window coordinates.
         below
             .chain(shell.into_iter().map(|layer| self.in_safe_area(layer)))
+            .map(under)
             .chain(
                 [
                     lesson,
@@ -215,11 +225,10 @@ impl App {
                         .map(|controls| self.page_part(Part::View, map(controls))),
                     dialog,
                     floating,
-                    drawer,
-                    drawer_notice,
                 ]
-                .map(|layer| self.in_safe_area(layer)),
+                .map(|layer| under(self.in_safe_area(layer))),
             )
+            .chain([drawer, drawer_notice].map(|layer| self.in_safe_area(layer)))
             .chain(panels.overlays.into_iter().map(map))
             .chain([container(blocker).into(), self.in_safe_area(modal_dialog)])
             .chain(history_above.map(|layer| self.in_safe_area(layer)))

@@ -4,14 +4,15 @@
 
 use cadara_lib::harness::WorkspaceHarness;
 use icara::focus::Role;
-use iced::{Point, Rectangle};
+use iced::Point;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent};
 use modeling_module::operation::hole::HoleKind;
 use modeling_module::operation::pattern::Pattern;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::ModelingModule;
+use workspace_kit::kinds::Kind;
 
-type Control = (String, Role, Rectangle);
+const PART: Kind = Kind::of_workspace::<part_workspace::PartWorkspace>();
 
 /// A Part with a 40 x 25 x 10 mm box, seen from the top.
 fn part_with_a_box() -> WorkspaceHarness {
@@ -126,14 +127,6 @@ fn ring_to(harness: &mut WorkspaceHarness, name: &str) {
     panic!("Tab never reaches {name}, only {seen:?}");
 }
 
-/// Whether `next` is another choice of the row `choice` is in.
-fn same_row(choice: &Control, next: &Control) -> bool {
-    choice.1 == Role::Choice
-        && next.1 == Role::Choice
-        && (choice.2.y - next.2.y).abs() < 1.0
-        && (choice.2.x + choice.2.width - next.2.x).abs() < 1.5
-}
-
 /// Tabs once around the open dialog and compares what gets the ring with what is drawn.
 fn walk(harness: &mut WorkspaceHarness, dialog: &str) -> Vec<String> {
     let controls = harness.ui_controls();
@@ -153,34 +146,32 @@ fn walk(harness: &mut WorkspaceHarness, dialog: &str) -> Vec<String> {
             pair[0].0
         );
     }
-    let mut rows = 1;
-    for pair in controls.windows(2) {
-        rows += usize::from(!same_row(&pair[0], &pair[1]));
-    }
-
     let mut visited = Vec::new();
-    for _ in 0..rows {
+    while visited.len() < controls.len() {
         harness.ui_key("Tab");
         let ring = harness.ui_ring();
-        let in_row = ring.as_ref().is_some_and(|ring| {
-            controls
-                .iter()
-                .any(|(name, role, _)| name == ring && *role == Role::Choice)
+        let role = ring.as_ref().and_then(|ring| {
+            let control = controls.iter().find(|(name, ..)| name == ring);
+            control.map(|(_, role, _)| *role)
         });
-        if !in_row {
-            visited.push(ring.unwrap_or_default());
-            continue;
-        }
+        let next = match role {
+            Some(Role::Choice) => "ArrowRight",
+            Some(Role::Row) => "ArrowDown",
+            _ => {
+                visited.push(ring.unwrap_or_default());
+                continue;
+            }
+        };
         harness.ui_key("Home");
         let mut at = harness.ui_ring();
         loop {
             visited.push(at.clone().unwrap_or_default());
-            harness.ui_key("ArrowRight");
-            let next = harness.ui_ring();
-            if next == at {
+            harness.ui_key(next);
+            let ring = harness.ui_ring();
+            if ring == at {
                 break;
             }
-            at = next;
+            at = ring;
         }
     }
     let first = visited
@@ -324,7 +315,103 @@ fn tab_visits_every_control_of_the_assembly_dialogs() {
     walk(&mut parameters, "part parameters");
     let mut picker = assembly();
     picker.ui_msg("add:insert");
+    // Out of the filter onto a document, which lets Insert take a press.
+    picker.ui_key("Tab");
     walk(&mut picker, "insert");
+}
+
+#[test]
+fn the_documents_of_the_insert_picker_are_one_list() {
+    let mut assembly = assembly_with_a_part_parameter();
+    let data = assembly.data();
+    for path in ["/Holders/Clamp", "/Bracket", "/Clamp"] {
+        assembly.create_tab(PART, path);
+    }
+    assembly.show_tab_of(data);
+    assembly.ui_msg("add:insert");
+    let rows: Vec<String> = assembly
+        .ui_controls()
+        .into_iter()
+        .filter(|(_, role, _)| *role == Role::Row)
+        .map(|(name, ..)| name)
+        .collect();
+    assert_eq!(
+        rows.len(),
+        5,
+        "its part, a folder and three documents: {rows:?}"
+    );
+    ring_to(&mut assembly, &rows[0]);
+    for row in &rows[1..] {
+        assembly.ui_key("ArrowDown");
+        assert_eq!(assembly.ui_ring().as_ref(), Some(row));
+    }
+    assembly.ui_key("Home");
+    assert_eq!(assembly.ui_ring().as_ref(), Some(&rows[0]));
+    assembly.ui_key("End");
+    assert_eq!(assembly.ui_ring().as_ref(), rows.last());
+    assembly.ui_key("Tab");
+    let next = assembly.ui_ring().expect("a ring");
+    assert!(!rows.contains(&next), "Tab leaves the list");
+}
+
+/// The state of the Insert picker, `picker=None` while it is closed.
+fn picker_state(assembly: &WorkspaceHarness) -> String {
+    let dump = assembly.dump();
+    let line = dump.iter().find_map(|line| line.split_once(" picker="));
+    let (_, rest) = line.expect("the dump tells the picker");
+    rest.split(" hidden=").next().expect("its state").to_owned()
+}
+
+#[test]
+fn typing_after_i_filters_the_documents_and_starts_no_tool() {
+    let mut assembly = assembly();
+    let data = assembly.data();
+    assembly.create_tab(PART, "/Bushing");
+    assembly.show_tab_of(data);
+
+    assembly.ui_key("i");
+    assembly.ui_type("bush");
+
+    assert_eq!(picker_state(&assembly), r#"Some((None, "bush"))"#);
+    let rows: Vec<String> = assembly
+        .ui_controls()
+        .into_iter()
+        .filter(|(_, role, _)| *role == Role::Row)
+        .map(|(name, ..)| name)
+        .collect();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert!(rows[0].contains("Bushing"), "{rows:?}");
+}
+
+#[test]
+fn one_esc_closes_the_insert_picker_from_its_filter() {
+    let mut assembly = assembly();
+    assembly.ui_key("i");
+    assembly.ui_type("b");
+    assembly.ui_key("Escape");
+    assert_eq!(picker_state(&assembly), "None");
+}
+
+#[test]
+fn enter_on_a_row_of_the_insert_picker_places_it() {
+    let mut assembly = assembly();
+    assembly.ui_msg("add:insert");
+    let controls = assembly.ui_controls();
+    let row = controls.iter().find(|(_, role, _)| *role == Role::Row);
+    let name = row.expect("the picker lists a document").0.clone();
+    ring_to(&mut assembly, &name);
+    let picker = |assembly: &WorkspaceHarness| {
+        let dump = assembly.dump();
+        dump.iter().any(|line| line.contains("picker=Some((Some("))
+    };
+    assert!(
+        picker(&assembly),
+        "the ring selects it: {:#?}",
+        assembly.dump()
+    );
+    assembly.ui_key("Enter");
+    assert!(!picker(&assembly));
+    assert!(assembly.has_dialog(), "the Insert draft is open");
 }
 
 const BLIND: [&str; 6] = ["1", "0", "Tab", "5", "Enter", "Enter"];

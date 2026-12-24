@@ -1,6 +1,8 @@
 //! The project page: a file explorer tree of folders and documents.
 
-use crate::home::{Described, Draft, HomeMessage, HomeView, MenuTarget, DRAFT_ID};
+use crate::home::{
+    card_control, Described, Draft, HomeMessage, HomeView, MenuTarget, ACTIONS, DRAFT_ID, LIST,
+};
 use crate::workspaces::PART;
 use crate::{App, Message};
 use assembly_module::assembly::InlinePart;
@@ -761,12 +763,14 @@ impl App {
                 let path = path.to_path_buf();
                 self.page_heading(name, move |heading| {
                     let menu = MenuTarget::Project(path.clone());
-                    icara::touch_target(
+                    let rename = Message::Home(HomeMessage::StartRenameProject(path.clone()));
+                    let heading = icara::touch_target(
                         icara::tap_area(heading)
-                            .on_click(Message::Home(HomeMessage::StartRenameProject(path.clone())))
+                            .on_click(rename.clone())
                             .on_right_press(Message::Home(HomeMessage::OpenMenu(menu.clone())))
-                            .on_long_press(Message::Home(HomeMessage::LongPress(menu))),
-                    )
+                            .on_long_press(Message::Home(HomeMessage::LongPress(menu.clone()))),
+                    );
+                    card_control(heading, "Project name".into(), rename, Some(menu))
                 })
             }
         }
@@ -903,7 +907,7 @@ impl App {
             .on_exit(Message::Home(HomeMessage::DragOverPage(false)));
         (
             side,
-            column![actions, area]
+            column![self.home_part(ACTIONS, actions), self.home_part(LIST, area)]
                 .spacing(16)
                 .width(iced::Length::Fill)
                 .into(),
@@ -1161,6 +1165,7 @@ impl Tree<'_> {
             on_long_press: Some(Message::Home(HomeMessage::LongPress(MenuTarget::Item(
                 item.clone(),
             )))),
+            keys: self.row_keys(&item, part.name.clone()),
         });
         let folder = self
             .view
@@ -1235,6 +1240,7 @@ impl Tree<'_> {
             on_long_press: Some(Message::Home(HomeMessage::LongPress(MenuTarget::Item(
                 item.clone(),
             )))),
+            keys: self.row_keys(&item, folder.get_name().into_owned()),
         });
         drop_area(row, item, as_parent)
     }
@@ -1270,6 +1276,25 @@ impl Tree<'_> {
             on_right_press: Message::Home(HomeMessage::DismissMenu),
             on_tap: None,
             on_long_press: None,
+            keys: None,
+        })
+    }
+
+    /// What the keyboard does with the row of `item`, which it can't reach while renaming it.
+    fn row_keys(&self, item: &Item, name: String) -> Option<icara::RowKeys<'static, Message>> {
+        if matches!(&self.app.home.draft, Some(Draft::Rename { item: renaming, .. }) if renaming == item)
+        {
+            return None;
+        }
+        let menu = item.clone();
+        Some(icara::RowKeys {
+            name,
+            select: Some(explorer(ExplorerMessage::Tap(item.clone()))),
+            open: explorer(ExplorerMessage::Activate(item.clone())),
+            on_menu: Some(Box::new(move |at| {
+                Message::Home(HomeMessage::OpenMenuAt(MenuTarget::Item(menu.clone()), at))
+            })),
+            leaves_keys: true,
         })
     }
 
@@ -1298,7 +1323,8 @@ impl Tree<'_> {
             .view
             .open_document(id)
             .is_some_and(|d| crate::workspaces::kinds().has_draft(self.view, d.primary()));
-        let name = name.to_string();
+        let label = name.to_string();
+        let name = label.clone();
         let name = match kind {
             Some(kind) => {
                 iced::widget::row![icara::icon(kind.icon(), KIND_GLYPH_SIZE, icara::theme::INK)]
@@ -1341,6 +1367,7 @@ impl Tree<'_> {
             on_long_press: Some(Message::Home(HomeMessage::LongPress(MenuTarget::Item(
                 item.clone(),
             )))),
+            keys: self.row_keys(&item, label),
         });
         let folder = self
             .view
@@ -1407,11 +1434,22 @@ fn new_document_button(folder: &FolderPath) -> iced::Element<'static, Message> {
             ))
         }
     };
-    icara::anchored(
-        icara::pill_button("+ New document", Some(open(iced::Point::ORIGIN))),
-        open,
-    )
-    .into()
+    let below_ring = {
+        let open = open.clone();
+        move || {
+            let at = icara::focus::shown().map_or(iced::Point::ORIGIN, |ring| {
+                iced::Point::new(ring.bounds.x, ring.bounds.y + ring.bounds.height)
+            });
+            open(at)
+        }
+    };
+    let name = "+ New document";
+    let button = icara::pill_button(name, Some(open(iced::Point::ORIGIN)));
+    let button = icara::focus::unreachable(icara::anchored(button, open));
+    icara::focus::stop(button, name, icara::focus::Role::Button)
+        .on_press_maybe(Some(below_ring))
+        .radius(|_theme| icara::theme::RADIUS_MD.into())
+        .into()
 }
 
 /// The Delete panel centered over the page, asking `question`.

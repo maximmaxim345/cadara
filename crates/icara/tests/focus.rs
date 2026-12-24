@@ -1075,13 +1075,39 @@ fn a_row_that_picks_is_picked_by_a_key_and_not_by_the_ring() {
 }
 
 #[test]
+fn what_lies_out_of_reach_keeps_no_ring() {
+    let covered: Shared<bool> = std::rc::Rc::default();
+    let cover = std::rc::Rc::clone(&covered);
+    let mut page = Page::new(move || {
+        let under = row![
+            focus::part(pill("Under"), Part::Toolbar, 0),
+            dialog(pill("Beside")),
+        ];
+        let under = if cover.get() {
+            focus::unreachable(under)
+        } else {
+            under.into()
+        };
+        row![under, focus::part(pill("Drawer"), Part::View, 0)].into()
+    });
+    assert_eq!(page.jump(Direction::Forward).as_deref(), Some("Under"));
+    covered.set(true);
+    assert_eq!(page.ring(), None);
+    for _ in 0..2 {
+        assert_eq!(page.step(Direction::Forward).as_deref(), Some("Drawer"));
+    }
+}
+
+#[test]
 fn a_list_in_a_dialog_is_one_stop() {
     let mut page = Page::new(|| {
         let row = |name: &str| {
             let icon = icara::RowIcon::Icon(icara::Icon::Part);
-            Element::from(icara::tree_row(icon, name.to_owned()).on_press("select"))
+            let row = icara::tree_row(icon, name.to_owned()).trailing(pill("Eye"));
+            Element::from(row.on_press("select"))
         };
-        dialog(column![pill("Stop"), row("One"), row("Two"), pill("Close")])
+        let list = column![row("One"), text("Heading"), row("Two")].spacing(4);
+        dialog(column![pill("Stop"), list, pill("Close")])
     });
     let mut names = Vec::new();
     for _ in 0..3 {

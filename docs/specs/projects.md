@@ -354,6 +354,35 @@ A project has tags, words it is found by across collections, such as
 - Left out: tags suggested while typing, renaming a tag in every project at
   once, tags on collections and documents, colors.
 
+## Keyboard
+
+What the ring is and how menus work is in `steps.md`, Keyboard and Menus, how
+Tab and F6 go from part to part in `ux-core.md` 6.4.
+
+- The parts of a page are its header, the `Collection` or `Project` panel, the
+  heading with its buttons and filter, the cards or rows (recent projects and
+  collections apart on the home page), on Compact and Phone the floating
+  buttons, and the document tabs. Each is one stop of Tab, and the arrow keys
+  move inside.
+- Cards: all four arrows move through the grid. Enter opens the card, Space,
+  Shift+F10 or the Menu key opens its menu, F2 renames it and Delete asks as
+  its menu does. `+ New project` and `+ New collection` start on Enter or Space.
+  Personal can't be renamed or deleted.
+- Rows of a project: Up and Down move and select, Right opens a folder or the
+  parts of an assembly, Left closes it. Enter opens the document or folder,
+  Space its menu, F2 and Delete work on the selected row, also after a click.
+- On the name of a collection or project in the heading Enter or F2 renames it
+  and Space opens its menu.
+- Tab leaves the filter and search fields. Out of the header's `Search` it, or
+  F6, also clears the text, which closes the results. It closes the recent
+  documents like a menu. A name being typed keeps the caret until Enter or Esc.
+- `+ New document` opens its menu under the button with the ring in it.
+- While the panel is open as a drawer (`ux-core.md` 5.6), Tab and F6 stay in it
+  and its floating buttons, and Enter, F2 and Delete leave the row selected
+  under it alone.
+- Esc takes the ring first, and only the next one closes, clears or drops
+  something. A menu or dialog closes at once and gives the ring back.
+
 ## Thumbnails
 
 - Rendered from the document's viewport: isometric standard view, fit to all
