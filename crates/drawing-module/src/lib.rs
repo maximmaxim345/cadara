@@ -1,0 +1,96 @@
+#![warn(clippy::nursery)]
+#![warn(clippy::pedantic)]
+#![allow(clippy::module_name_repetitions)]
+#![allow(clippy::cognitive_complexity)]
+
+//! Drawings: sheets of paper with views of the parts and assemblies of a project
+//! (`docs/specs/drawings.md`).
+//!
+//! A drawing stores what each view shows and where it lies, never the lines themselves.
+//!
+//! ```
+//! use drawing_module::{DrawingModule, DrawingTransaction, Paper, Scale, Sheet};
+//! use project::{ChangeBuilder, ModuleRegistry, Project};
+//!
+//! let mut reg = ModuleRegistry::new();
+//! reg.register_references::<DrawingModule>();
+//! let mut project = Project::new();
+//!
+//! let view = project.create_view(&reg).unwrap();
+//! let mut cb = ChangeBuilder::from(&view);
+//! let drawing = view
+//!     .create_document::<DrawingModule>(&mut cb, "/Bracket drawing".try_into().unwrap())
+//!     .primary;
+//! project.apply_changes(cb, &reg).unwrap();
+//!
+//! let view = project.create_view(&reg).unwrap();
+//! let mut cb = ChangeBuilder::from(&view);
+//! let sheet = Sheet::new("Sheet 1", Paper::A4, Scale::FULL);
+//! view.open_data_by_id::<DrawingModule>(drawing)
+//!     .unwrap()
+//!     .apply_persistent(DrawingTransaction::AddSheet(sheet), &mut cb);
+//! project.apply_changes(cb, &reg).unwrap();
+//!
+//! let view = project.create_view(&reg).unwrap();
+//! let drawing = view.open_data_by_id::<DrawingModule>(drawing).unwrap();
+//! assert_eq!(drawing.persistent.sheets()[0].size(), [210.0, 297.0]);
+//! ```
+
+mod drawing;
+mod number;
+mod sheet;
+mod transaction;
+mod view;
+
+pub use drawing::{Drawing, LengthUnit, ProjectionAngle};
+pub use number::{Finite, NotFinite};
+pub use sheet::{Paper, Scale, Sheet, TitleBlock, TitleField};
+pub use transaction::{DrawingTransaction, SheetChange, ViewChange};
+pub use view::{Direction, Shows, Side, View};
+
+use module::DataSection;
+use project::DataId;
+use serde::{Deserialize, Serialize};
+
+/// The module of a Drawing document.
+#[derive(Debug, Clone, Default)]
+pub struct DrawingModule;
+
+impl module::Module for DrawingModule {
+    type PersistentData = Drawing;
+    type PersistentUserData = NoState;
+    type SessionData = NoState;
+    type SharedData = NoState;
+
+    fn name() -> String {
+        "Drawing".to_string()
+    }
+
+    fn uuid() -> uuid::Uuid {
+        uuid::uuid!("65d8d4bf-c362-4518-a7c9-44698e272c99")
+    }
+
+    fn version() -> u32 {
+        1
+    }
+}
+
+impl project::DataReferences for DrawingModule {
+    fn references(data: &Drawing) -> Vec<DataId> {
+        data.sources()
+    }
+}
+
+/// The user, session and shared data of a drawing, which hold nothing.
+#[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoState;
+
+impl DataSection for NoState {
+    type Args = ();
+
+    fn apply(&mut self, (): Self::Args) {}
+
+    fn undo_history_name((): &Self::Args) -> String {
+        String::new()
+    }
+}

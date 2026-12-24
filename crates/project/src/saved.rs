@@ -4,8 +4,9 @@ use crate::format::{self, DecodeError};
 use crate::migration;
 use crate::module_data::{ModuleId, ModuleVersions, VersionError, MODULE_REGISTRY};
 use crate::oplog::{Change, LogEntry, LogPayload};
-use crate::{ModuleRegistry, Project};
+use crate::{LoadReport, LogKey, ModuleRegistry, Project};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 
 #[derive(Serialize)]
 struct BodyRef<'a> {
@@ -86,8 +87,9 @@ impl Project {
     /// and damaged files.
     pub fn load(bytes: &[u8], reg: &ModuleRegistry) -> Result<Loaded, FromBytesError> {
         let (body, upgraded): (Body, bool) = read_body(bytes, reg)?;
+        let (log, repeated) = without_repeats(body.log);
         let mut project = Self {
-            log: body.log,
+            log,
             uuid: body.uuid,
             ..Self::default()
         };
@@ -95,6 +97,9 @@ impl Project {
         project.rebuild_clock();
         project.load_reports =
             crate::receive::load_reports(&project.log, project.unrecorded_root());
+        project
+            .load_reports
+            .extend(repeated.into_iter().map(LoadReport::Repeated));
         for report in &project.load_reports {
             log::warn!(
                 "The project {} breaks a rule of its stored form: {report:?}",
@@ -103,6 +108,21 @@ impl Project {
         }
         Ok(Loaded { project, upgraded })
     }
+}
+
+/// `log` with only the last entry of each key, and the keys of those left out.
+fn without_repeats(mut log: Vec<LogEntry>) -> (Vec<LogEntry>, Vec<LogKey>) {
+    let (mut keys, mut repeated) = (HashSet::new(), Vec::new());
+    log.reverse();
+    log.retain(|entry| {
+        let first = keys.insert(entry.key());
+        if !first {
+            repeated.push(entry.key());
+        }
+        first
+    });
+    log.reverse();
+    (log, repeated)
 }
 
 /// A project read by [`Project::load`].
@@ -121,9 +141,9 @@ pub fn read_body<T: serde::de::DeserializeOwned>(
 ) -> Result<(T, bool), FromBytesError> {
     let (version, json) = format::decode_with_version(bytes)?;
     let current = version == format::FORMAT_VERSION && {
-        let header: Header = serde_json::from_slice(&json)?;
-        reg.check_versions(&header.modules)?;
-        reg.is_current(&header.modules)
+        let modules = saved_modules(&json)?;
+        reg.check_versions(&modules)?;
+        reg.is_current(&modules)
     };
     if current {
         return Ok((with_registry(reg, || serde_json::from_slice(&json))?, false));
@@ -134,6 +154,21 @@ pub fn read_body<T: serde::de::DeserializeOwned>(
     reg.check_versions(&header.modules)?;
     migration::upgrade_args(&mut body, &header.modules, reg);
     Ok((with_registry(reg, || serde_json::from_value(body))?, true))
+}
+
+/// The module versions of a saved body, read without its log when they come first, where every
+/// build of format version 2 writes them.
+fn saved_modules(json: &[u8]) -> Result<ModuleVersions, serde_json::Error> {
+    let first = json.strip_prefix(b"{\"modules\":").and_then(|rest| {
+        serde_json::Deserializer::from_slice(rest)
+            .into_iter()
+            .next()?
+            .ok()
+    });
+    match first {
+        Some(modules) => Ok(modules),
+        None => Ok(serde_json::from_slice::<Header>(json)?.modules),
+    }
 }
 
 /// Runs `f` with `reg` reachable by the deserializers of type-erased module data.

@@ -14,7 +14,6 @@ publish = false
 [dependencies]
 modeling-module.workspace = true
 module.workspace = true
-occara.workspace = true
 project.workspace = true
 uuid.workspace = true
 serde.workspace = true

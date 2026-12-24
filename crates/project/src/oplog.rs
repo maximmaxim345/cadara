@@ -295,6 +295,19 @@ impl Change {
         }
     }
 
+    /// The transaction on persistent data it applies, its own or that of a choice.
+    pub(crate) const fn applied(&self) -> Option<(DataId, &ErasedDataTransactionArgs)> {
+        match self {
+            Self::Transaction { id, args }
+            | Self::Resolve {
+                id: Some(id),
+                args: Some(args),
+                ..
+            } => Some((*id, args)),
+            _ => None,
+        }
+    }
+
     /// The data and arguments of a transaction on the persistent data of module `M`.
     #[must_use]
     pub fn transaction<M: Module>(

@@ -126,15 +126,15 @@ fn patterned_sketch() -> Sketch {
     });
     sketch.apply_change(SketchChange::SetPattern {
         id: id(40),
-        pattern: SketchPattern {
-            sources: vec![CIRCLE],
-            kind: PatternKind::Circular {
+        pattern: SketchPattern::new(
+            vec![CIRCLE],
+            PatternKind::Circular {
                 center: CENTER,
                 count: 5,
                 angle: 360f64.to_radians(),
                 spread: AngleSpread::Total,
             },
-        },
+        ),
     });
     sketch
 }
@@ -161,6 +161,7 @@ fn upgraded(reg: &ModuleRegistry) -> Project {
         name: "Sketch 2".into(),
         operation: ModelingOperation::Sketch(patterned_sketch()),
         part_number: None,
+        folder: None,
     });
     let parameter = ModelingTransaction::SetParameter(Parameter {
         id: id(50),

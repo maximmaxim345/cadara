@@ -24,6 +24,10 @@ export in `attachments-and-step-import.md`.
 - A notice at the bottom names the file an export made ("Exported
   Untitled 1.stl", "Downloading Untitled 1.stl" on the web) and replaces
   the error banner, which says why an export made none.
+- The file name offered is the document's name, with a dash for each
+  character Windows, macOS or Linux refuses in one (`/ \ : * ? " < > |` and
+  control characters): `M8/M10` offers `M8-M10.step`. A project's export
+  does the same.
 - In History an export writes the shown point's model, its file named
   with the point's date and time after the document's name ("Bracket
   2026-12-16 10-38.step"), at `Present` the name alone (`history.md`).
@@ -32,6 +36,12 @@ export in `attachments-and-step-import.md`.
   notice or its closing, a failed autosave's once a write succeeds.
 - A model not built yet is refused ("The model is still building. Export
   again once it shows.", `background-rebuild.md`).
+
+- A file name typed in the save dialog without the ending of the format
+  gets it ("lamp" saves "lamp.stl"), also where the system's dialog leaves
+  it out, as on Linux. When "lamp.stl" exists the file is saved as typed,
+  since the dialog did not ask to replace the other one. The export of a
+  project does the same with `.cadara`.
 
 ## Materials
 
@@ -46,8 +56,18 @@ export in `attachments-and-step-import.md`.
 - An Assembly exports its shown instances where they are placed, each
   instance's solids separate and sub-assemblies flattened in STL and 3MF,
   nested in STEP.
+- A shown part that fails is not in the file, or in it without what its
+  failing step makes. The dialog says so before it writes, naming each such
+  part, also inside placed assemblies, and why ("Base will be missing from
+  the file. Base doesn't build, Extrude 1 fails. ... Open Base to fix
+  it."), at most three and then how many more. With no shown part that
+  builds, Export is greyed.
+- Parts shown apart in an exploded view export where they are placed
+  (`assembly.md` section 12), without closing the view.
 - A placed sub-assembly exports as it shows, with every instance, since
   what its own tab hides stays in that tab.
+- The copies of a pattern (`assembly.md`, section 12) export like
+  instances, named "Leg #2" after the part they copy.
 - Exports carry the names the Parts panel shows
   (`export::assembly_product`): in STEP every body and instance is a
   product of its own named after it, the assembly, a Part with several

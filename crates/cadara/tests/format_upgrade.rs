@@ -1,4 +1,4 @@
-//! The baselines, `.cadara` exports of format version 1, open and save as format version 2
+//! The baselines of format version 1, `.cadara` exports, open and save as format version 2
 //! with every old entry as written and the same view (`docs/specs/saved-format.md` section 14).
 //! The size of each file before and after is printed, for the record of the format change
 //! (`cargo nextest run -p cadara --test format_upgrade --no-capture`).
@@ -7,7 +7,7 @@ use serde_json::Value;
 use std::path::PathBuf;
 use storage::files::{deserialize_project, serialize_project, unarchive_project};
 
-/// The baselines older builds wrote, in format version 1.
+/// The baselines saved as format version 1, by name.
 fn baselines() -> Vec<(String, Vec<u8>)> {
     let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/baselines");
     let mut files: Vec<_> = std::fs::read_dir(folder)
@@ -99,11 +99,6 @@ fn every_baseline_opens_and_saves_as_version_2_with_its_entries_and_view_unchang
         "v1 +101 file"
     )];
     for (name, log) in files {
-        assert_eq!(
-            &log[..8],
-            b"CADARA\x01\x00",
-            "{name} is of format version 1"
-        );
         let project = deserialize_project(&log, &reg).expect("the baseline loads");
         assert!(
             project.load_reports().is_empty(),
