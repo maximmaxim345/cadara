@@ -261,7 +261,8 @@ fn a_copy_kept_of_a_log_that_can_not_be_joined_has_the_drafts_of_every_branch() 
         branch: tall,
         ..kept[0].clone()
     });
-    storage::recovery::write(&folder, &kept, &reg).expect("the folder is writable");
+    let open: Vec<_> = kept.iter().map(Into::into).collect();
+    storage::recovery::write(&folder, &open, &reg).expect("the folder is writable");
 
     window.restart();
     window.resize(1280.0, 800.0);

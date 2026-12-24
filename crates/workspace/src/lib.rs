@@ -88,14 +88,12 @@ pub trait Workspace {
     fn close(&mut self, _cx: &mut Context<'_, Self::Shared>) {}
     /// The data has an open draft the recovery file keeps, read without an open tab.
     fn has_draft(view: &ProjectView, data: DataId) -> bool;
-    /// The data's open draft for the recovery file, read without an open tab.
+    /// The data's open draft for the recovery file, in the text `storage::sorted_json` makes, read
+    /// without an open tab.
     ///
     /// # Errors
     /// Returns the [`serde_json::Error`] of a draft that fails to serialize.
-    fn kept_draft(
-        view: &ProjectView,
-        data: DataId,
-    ) -> Result<Option<serde_json::Value>, serde_json::Error>;
+    fn kept_draft(view: &ProjectView, data: DataId) -> Result<Option<String>, serde_json::Error>;
     /// Reopens a draft [`Workspace::kept_draft`] kept, with its preview off while `held`.
     ///
     /// # Errors

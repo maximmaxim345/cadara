@@ -4,7 +4,8 @@
 use std::collections::BTreeSet;
 use std::io::{Read, Write};
 
-use crate::save::{Save, SaveBeside, SaveDrafts, SaveLog, Saved, SavedLog, Saving};
+use crate::recovery::DraftsMark;
+use crate::save::{Save, SaveBeside, SaveDrafts, SaveLog, Saved, SavedDrafts, SavedLog, Saving};
 
 /// Error loading a project file.
 #[derive(Debug, thiserror::Error)]
@@ -187,7 +188,7 @@ pub fn store_attachments(
 pub type KeepDrafts = fn(
     &project::ProjectView,
     project::BranchId,
-) -> Result<Vec<crate::recovery::KeptDraft>, serde_json::Error>;
+) -> Result<Vec<crate::recovery::OpenDraft>, serde_json::Error>;
 
 /// Writes a project's log and kept drafts back to its folder shortly after they stop changing.
 ///
@@ -208,12 +209,16 @@ pub struct Autosave {
     saved_len: usize,
     seen_len: usize,
     /// Drafts in the recovery file.
-    kept: Vec<crate::recovery::KeptDraft>,
+    kept: DraftsMark,
     /// The recovery file doesn't hold exactly `kept` yet.
     kept_due: bool,
     /// [`project::Project::beside_mark`] of what the files beside the log hold.
     saved_beside: (u64, u64),
     seen_beside: (u64, u64),
+    /// The view whose drafts `kept` holds.
+    kept_view: std::sync::Weak<project::ProjectView>,
+    /// The drafts in `kept`, those of every branch: a view shows only those of the open one.
+    drafts: Vec<crate::recovery::OpenDraft>,
     /// The last view seen, whose replacement may hold changed drafts.
     seen_view: std::sync::Weak<project::ProjectView>,
     /// First and latest time the log or view was seen changing since the last write.
@@ -290,10 +295,12 @@ impl Autosave {
             stored: project.attachments().map(|(id, _)| id).collect(),
             saved_len: project.log_len(),
             seen_len: project.log_len(),
-            kept: Vec::new(),
+            kept: DraftsMark::default(),
             kept_due: false,
             saved_beside: project.beside_mark(),
             seen_beside: project.beside_mark(),
+            kept_view: std::sync::Weak::new(),
+            drafts: Vec::new(),
             seen_view: std::sync::Weak::new(),
             changed: None,
             retry: None,
@@ -309,8 +316,9 @@ impl Autosave {
     #[must_use]
     pub fn copy_at(&self, path: std::path::PathBuf, project: &project::Project) -> Self {
         let mut copy = Self::new(path, project, self.keep);
-        copy.kept.clone_from(&self.kept);
-        copy.kept_due = !self.kept.is_empty();
+        copy.drafts.clone_from(&self.drafts);
+        copy.kept = self.kept;
+        copy.kept_due = self.kept.any();
         copy.on_threads = self.on_threads;
         copy
     }
@@ -370,7 +378,7 @@ impl Autosave {
     pub fn unsaved(&self, project: &project::Project) -> bool {
         let changes = project.log_len() != self.saved_len
             && (self.saved_len == usize::MAX || project.changes_since(self.saved_len));
-        changes || self.held && self.kept_due && !self.kept.is_empty()
+        changes || self.held && self.kept_due && self.kept.any()
     }
 
     /// The log the last write stored, or issued where writes land later, once.
@@ -403,11 +411,16 @@ impl Autosave {
     /// them are `dropped`: those leave the file with the next write.
     pub fn note_kept(
         &mut self,
-        mut kept: Vec<crate::recovery::KeptDraft>,
+        kept: &[crate::recovery::KeptDraft],
         dropped: &[(project::BranchId, project::DataId)],
+        registry: &project::ModuleRegistry,
     ) {
-        kept.retain(|draft| !dropped.contains(&(draft.branch, draft.data)));
-        self.kept = kept;
+        // Drafts that were read as JSON are written as such again.
+        self.drafts = (kept.iter())
+            .filter(|draft| !dropped.contains(&(draft.branch, draft.data)))
+            .map(Into::into)
+            .collect();
+        self.kept = crate::recovery::body(&self.drafts, registry).map_or_default(|(_, mark)| mark);
         self.kept_due = !dropped.is_empty();
     }
 
@@ -625,21 +638,26 @@ impl Autosave {
         }))
     }
 
-    /// The drafts for the recovery file, `None` when it holds them.
+    /// The drafts of `view` for the recovery file, `None` when it is known to hold them.
     fn due_drafts(
         &self,
         project: &project::Project,
-        view: &project::ProjectView,
+        view: &std::sync::Arc<project::ProjectView>,
         registry: &project::ModuleRegistry,
-    ) -> Result<Option<SaveDrafts>, serde_json::Error> {
+    ) -> Option<SaveDrafts> {
+        let seen = std::ptr::eq(self.kept_view.as_ptr(), std::sync::Arc::as_ptr(view));
         let open = project.current_branch();
-        let mut kept = (self.keep)(view, open)?;
-        kept.extend(self.kept.iter().filter(|k| k.branch != open).cloned());
-        if !self.kept_due && kept == self.kept {
-            return Ok(None);
-        }
-        let file = crate::recovery::encode(&kept, registry)?;
-        Ok(Some(SaveDrafts { kept, file }))
+        (self.kept_due || !seen).then(|| SaveDrafts {
+            view: view.clone(),
+            branch: open,
+            others: (self.drafts.iter())
+                .filter(|draft| draft.branch != open)
+                .cloned()
+                .collect(),
+            keep: self.keep,
+            registry: registry.clone(),
+            stored: (!self.kept_due).then_some(self.kept),
+        })
     }
 
     /// Takes over what the save that ended with `saved` did, `true` when it wrote anything.
@@ -659,13 +677,14 @@ impl Autosave {
                 }
             }
         }
-        if let Some(kept) = saved.drafts {
-            self.kept = kept;
-            self.kept_due = false;
-        }
-        if let Some(kept) = saved.drafts_held {
-            self.kept = kept;
-            self.kept_due = true;
+        if let Some((view, drafts, end)) = saved.drafts {
+            self.drafts = drafts;
+            match end {
+                SavedDrafts::Written(kept) => (self.kept, self.kept_due) = (kept, false),
+                SavedDrafts::Held(kept) => (self.kept, self.kept_due) = (kept, true),
+                SavedDrafts::Same => {}
+            }
+            self.kept_view = view;
         }
         if let Some(mark) = saved.beside {
             self.saved_beside = mark;

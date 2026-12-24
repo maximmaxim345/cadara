@@ -268,12 +268,14 @@ fn two_parts() -> (Parts, Vec<storage::recovery::KeptDraft>) {
         };
         session(&mut project, &reg, data, SessionChange::OpenDraft(draft));
     }
-    let kept = recovery::kept_drafts(
+    let open = recovery::kept_drafts(
         &kinds(),
         &project.create_view(&reg).unwrap(),
         project.current_branch(),
     )
     .unwrap();
+    let written = storage::recovery::encode(&open, &reg).unwrap();
+    let kept = storage::recovery::decode(&written, &reg).unwrap();
     for &(_, data) in &parts {
         session(&mut project, &reg, data, SessionChange::CloseDraft);
     }
@@ -298,7 +300,8 @@ fn version_1_recovery(
     kept: &[storage::recovery::KeptDraft],
     reg: &project::ModuleRegistry,
 ) -> Vec<u8> {
-    let bytes = storage::recovery::encode(kept, reg).unwrap();
+    let open: Vec<_> = kept.iter().map(Into::into).collect();
+    let bytes = storage::recovery::encode(&open, reg).unwrap();
     let mut body: serde_json::Value =
         serde_json::from_slice(&project::format::decode(&bytes).unwrap()).unwrap();
     for draft in body["drafts"].as_array_mut().unwrap() {
@@ -317,7 +320,8 @@ fn a_version_1_recovery_file_opens_with_its_drafts_on_main() {
     let read = storage::recovery::decode(&old, &p.reg).unwrap();
     assert_eq!(read, kept);
     assert!(read.iter().all(|d| d.branch == project::BranchId::main()));
-    let written = storage::recovery::encode(&read, &p.reg).unwrap();
+    let open: Vec<_> = read.iter().map(Into::into).collect();
+    let written = storage::recovery::encode(&open, &p.reg).unwrap();
     assert_eq!(&written[..8], b"CADARA\x02\x00");
     std::fs::remove_dir_all(&p.dir).unwrap();
 }
@@ -507,7 +511,7 @@ fn kept_drafts_the_app_wrote_reopen_and_are_written_back_byte_for_byte() {
     let mut again = recovery::kept_drafts(&kinds(), &view, project.current_branch()).unwrap();
     // Documents list in hash order, so the drafts come back in the file's order only once sorted.
     again.sort_by_key(|draft| kept.iter().position(|k| k.data == draft.data));
-    assert_eq!(again, kept);
+    assert_eq!(again, kept.iter().map(Into::into).collect::<Vec<_>>());
     // The fixture was written at version 1 of the format and the modules: written back, it is the
     // same body with the module versions of today and the branch of each draft, Main.
     assert_eq!(&written[..8], b"CADARA\x01\x00");

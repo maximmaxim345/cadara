@@ -38,7 +38,7 @@ pub fn kind_of(module: ModuleId) -> Option<Kind> {
 pub fn shell_drafts(
     view: &project::ProjectView,
     branch: project::BranchId,
-) -> Result<Vec<storage::recovery::KeptDraft>, serde_json::Error> {
+) -> Result<Vec<storage::recovery::OpenDraft>, serde_json::Error> {
     workspace_kit::ui::recovery::kept_drafts(&kinds(), view, branch)
 }
 

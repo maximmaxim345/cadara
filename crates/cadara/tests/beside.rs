@@ -158,6 +158,7 @@ fn a_draft_of_a_branch_that_is_gone_is_reported_once_and_leaves_the_file() {
     let mut gone = kept[0].clone();
     gone.branch = project::BranchId::new();
     kept.push(gone);
+    let kept: Vec<_> = kept.iter().map(Into::into).collect();
     storage::recovery::write(&folder, &kept, &reg).unwrap();
 
     window.restart();

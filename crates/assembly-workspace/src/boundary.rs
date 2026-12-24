@@ -1520,13 +1520,10 @@ impl Workspace for AssemblyWorkspace {
             .is_some_and(|data| data.session_data.draft.is_some())
     }
 
-    fn kept_draft(
-        view: &ProjectView,
-        data: DataId,
-    ) -> Result<Option<serde_json::Value>, serde_json::Error> {
+    fn kept_draft(view: &ProjectView, data: DataId) -> Result<Option<String>, serde_json::Error> {
         view.open_data_by_id::<AssemblyModule>(data)
             .and_then(|data| KeptDraft::of(&data))
-            .map(|kept| serde_json::to_value(kept.capped()))
+            .map(|kept| storage::sorted_json::to_string(&kept.capped()))
             .transpose()
     }
 

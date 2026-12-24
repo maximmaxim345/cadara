@@ -779,7 +779,7 @@ impl App {
                     upgraded,
                 )
                 .on_threads();
-                autosave.note_kept(kept, &dropped);
+                autosave.note_kept(&kept, &dropped, &self.reg);
                 if joined {
                     autosave.note_joined(stored_len);
                 }

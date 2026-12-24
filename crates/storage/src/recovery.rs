@@ -20,10 +20,46 @@ pub struct KeptDraft {
     pub draft: serde_json::Value,
 }
 
+/// A [`KeptDraft`] to write, its draft in the text [`crate::sorted_json`] makes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenDraft {
+    pub branch: project::BranchId,
+    pub document: project::DocumentId,
+    pub data: project::DataId,
+    pub module: project::ModuleId,
+    pub draft: String,
+}
+
+impl From<&KeptDraft> for OpenDraft {
+    fn from(kept: &KeptDraft) -> Self {
+        Self {
+            branch: kept.branch,
+            document: kept.document,
+            data: kept.data,
+            module: kept.module,
+            draft: kept.draft.to_string(),
+        }
+    }
+}
+
+/// The fields of a [`KeptDraft`] before its draft.
 #[derive(Serialize)]
-struct BodyRef<'a> {
-    modules: project::ModuleVersions,
-    drafts: &'a [KeptDraft],
+struct Place {
+    branch: project::BranchId,
+    document: project::DocumentId,
+    data: project::DataId,
+    module: project::ModuleId,
+}
+
+/// Which drafts a recovery file holds, by the hash of its JSON body, `None` for no file.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DraftsMark(Option<crate::fs::Revision>);
+
+impl DraftsMark {
+    /// Whether there are any drafts.
+    pub(crate) const fn any(self) -> bool {
+        self.0.is_some()
+    }
 }
 
 #[derive(Deserialize)]
@@ -49,22 +85,62 @@ pub enum ReadRecoveryError {
     Json(#[from] serde_json::Error),
 }
 
+/// The JSON body of a recovery file holding `drafts`, `None` when there are none, with its mark.
+pub(crate) fn body(
+    drafts: &[OpenDraft],
+    registry: &project::ModuleRegistry,
+) -> Result<(Option<Vec<u8>>, DraftsMark), serde_json::Error> {
+    if drafts.is_empty() {
+        return Ok((None, DraftsMark::default()));
+    }
+    let json = json(drafts, registry)?;
+    let mark = DraftsMark(Some(crate::fs::Revision::of(&json)));
+    Ok((Some(json), mark))
+}
+
+fn json(
+    drafts: &[OpenDraft],
+    registry: &project::ModuleRegistry,
+) -> Result<Vec<u8>, serde_json::Error> {
+    let modules: project::ModuleVersions = drafts
+        .iter()
+        .filter_map(|open| Some((open.module, registry.version(open.module)?)))
+        .collect();
+    let mut json = br#"{"modules":"#.to_vec();
+    json.reserve(drafts.iter().map(|open| open.draft.len() + 256).sum());
+    serde_json::to_writer(&mut json, &modules)?;
+    json.extend_from_slice(br#","drafts":["#);
+    for (i, open) in drafts.iter().enumerate() {
+        if i > 0 {
+            json.push(b',');
+        }
+        serde_json::to_writer(
+            &mut json,
+            &Place {
+                branch: open.branch,
+                document: open.document,
+                data: open.data,
+                module: open.module,
+            },
+        )?;
+        json.pop();
+        json.extend_from_slice(br#","draft":"#);
+        json.extend_from_slice(open.draft.as_bytes());
+        json.push(b'}');
+    }
+    json.extend_from_slice(b"]}");
+    Ok(json)
+}
+
 /// `drafts` in the saved format.
 ///
 /// # Errors
 /// Returns the [`serde_json::Error`] of a draft that fails to serialize.
 pub fn encode(
-    drafts: &[KeptDraft],
+    drafts: &[OpenDraft],
     registry: &project::ModuleRegistry,
 ) -> Result<Vec<u8>, serde_json::Error> {
-    let modules = drafts
-        .iter()
-        .filter_map(|kept| Some((kept.module, registry.version(kept.module)?)))
-        .collect();
-    Ok(project::format::encode(&serde_json::to_vec(&BodyRef {
-        modules,
-        drafts,
-    })?))
+    Ok(project::format::encode(&json(drafts, registry)?))
 }
 
 /// The drafts of a recovery file written by [`encode`].
@@ -87,12 +163,12 @@ pub fn decode(
     Ok(drafts)
 }
 
-/// Replaces the recovery file of the project folder `project` with `file`, or removes it when
-/// `empty`, as no draft is open.
-pub(crate) fn replace(project: &Path, file: &[u8], empty: bool) -> std::io::Result<()> {
+/// Replaces the recovery file of the project folder `project` with one of this [`body`], or
+/// removes it without one.
+pub(crate) fn replace(project: &Path, body: Option<&[u8]>) -> std::io::Result<()> {
     let path = crate::layout::recovery_path(project);
-    if !empty {
-        return crate::fs::store().write_atomic(&path, file);
+    if let Some(body) = body {
+        return crate::fs::store().write_atomic(&path, &project::format::encode(body));
     }
     if crate::fs::store().exists(&path) {
         crate::fs::store().remove_file(&path)?;
@@ -106,10 +182,10 @@ pub(crate) fn replace(project: &Path, file: &[u8], empty: bool) -> std::io::Resu
 /// Returns [`crate::files::SaveError`] when serializing or writing fails.
 pub fn write(
     project: &Path,
-    drafts: &[KeptDraft],
+    drafts: &[OpenDraft],
     registry: &project::ModuleRegistry,
 ) -> Result<(), crate::files::SaveError> {
-    replace(project, &encode(drafts, registry)?, drafts.is_empty())?;
+    replace(project, body(drafts, registry)?.0.as_deref())?;
     Ok(())
 }
 

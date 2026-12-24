@@ -14,7 +14,7 @@ use storage::fs::{self, OtherTab};
 use storage::layout::{
     backups_dir, card_cache_path, card_key_path, library_dir, log_path, projects_root,
 };
-use storage::recovery::KeptDraft;
+use storage::recovery::OpenDraft;
 use uuid::Uuid;
 use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 
@@ -32,7 +32,7 @@ fn registry(newer: bool) -> ModuleRegistry {
 fn no_drafts(
     _: &project::ProjectView,
     _: project::BranchId,
-) -> Result<Vec<KeptDraft>, serde_json::Error> {
+) -> Result<Vec<OpenDraft>, serde_json::Error> {
     Ok(Vec::new())
 }
 
