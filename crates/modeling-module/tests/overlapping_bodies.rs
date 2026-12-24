@@ -48,10 +48,12 @@ fn block(
             sketch_id: Uuid::from_u128(base),
             extent: ExtrudeExtent::Blind { depth },
             picked_mode: Some(mode),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
 }

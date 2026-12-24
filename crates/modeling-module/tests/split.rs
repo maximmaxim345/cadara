@@ -48,10 +48,12 @@ fn extrude(sketch: u128, depth: f64, mode: ExtrudeMode) -> ModelingOperation {
         sketch_id: id(sketch),
         extent: ExtrudeExtent::Blind { depth },
         picked_mode: Some(mode),
+        owns_faces: false,
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     })
 }
 
@@ -290,6 +292,7 @@ fn a_boss_added_to_the_far_end_keeps_the_ids_of_the_pieces() {
             name: format!("Boss {n}"),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     let built = pd.build();
@@ -655,6 +658,8 @@ fn a_piece_that_disappears_hands_nothing_to_the_next_one() {
             let fillet = Fillet {
                 radius: 0.25,
                 target: FilletTarget::Edges(uprights.clone()),
+                more_sets: vec![],
+                end: None,
             };
             add(&mut pd, LATER + 1, ModelingOperation::Fillet(fillet));
             pd
@@ -836,8 +841,14 @@ fn a_fillet_in_front_of_a_split_leaves_the_pieces_their_names() {
         id: id(0),
         before: Some(id(DATUM)),
         name: "Fillet 1".into(),
-        operation: ModelingOperation::Fillet(Fillet { radius, target }),
+        operation: ModelingOperation::Fillet(Fillet {
+            radius,
+            target,
+            more_sets: vec![],
+            end: None,
+        }),
         part_number: None,
+        folder: None,
     }));
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
@@ -886,7 +897,7 @@ fn an_imported_body_that_is_unsound_already_splits() {
     });
     let plate = Product {
         name: "Plate".into(),
-        content: Content::Part(pd.build().shape.clone()),
+        content: Content::Part(pd.build().shape.clone(), None),
     };
     let file = occara::step::write(&plate).expect("the plate exports");
     let file = String::from_utf8(file).expect("a STEP file is text");
@@ -956,9 +967,11 @@ fn ball(pd: &mut PersistentData, base: u128, z: f64, radius: f64, mode: ExtrudeM
                     entity: line,
                 },
                 flip: false,
+                oriented: false,
             }),
             angle: std::f64::consts::TAU,
             mode,
+            owns_faces: false,
             regions: RegionSelection::All,
             extent: RevolveExtent::OneSide,
         }),
@@ -1037,6 +1050,8 @@ fn a_pick_made_before_a_split_is_put_in_front_of_it_still_resolves() {
     let fillet = Fillet {
         radius: 0.5,
         target: FilletTarget::Edges(edges),
+        more_sets: vec![],
+        end: None,
     };
     add(&mut pd, LATER, ModelingOperation::Fillet(fillet));
     assert!(pd.build().errors.is_empty());
@@ -1049,6 +1064,7 @@ fn a_pick_made_before_a_split_is_put_in_front_of_it_still_resolves() {
             tool: Some(SplitTool::Datum(id(DATUM))),
         }),
         part_number: None,
+        folder: None,
     }));
     let built = pd.build();
     let corner = (1.0 - PI / 4.0) * 0.25;
@@ -1093,6 +1109,8 @@ fn picks_on_both_pieces_survive_later_edits() {
     let fillet = Fillet {
         radius: 0.5,
         target: FilletTarget::Edges(edges),
+        more_sets: vec![],
+        end: None,
     };
     add(&mut pd, LATER, ModelingOperation::Fillet(fillet));
     let corner = (1.0 - PI / 4.0) * 0.25;
@@ -1165,6 +1183,7 @@ fn a_split_split_again_keeps_names_apart() {
             ..DatumPlane::default()
         }),
         part_number: None,
+        folder: None,
     }));
     let built = pd.build();
     assert_sound(&built, &[12.0, 36.0, 28.0, 84.0]);
@@ -1228,9 +1247,9 @@ fn a_revolved_body_splits_through_its_axis_and_seam_and_by_its_own_wall() {
 fn a_split_depends_on_its_bodies_and_its_datum() {
     let (pd, _) = split_bar();
     for step in [1, 2, DATUM] {
-        assert!(pd.dependents(id(step)).contains(&id(SPLIT)), "{step}");
+        assert!(pd.dependents(&[id(step)]).contains(&id(SPLIT)), "{step}");
     }
-    assert!(pd.order_blocker(3, 2).is_some());
+    assert!(pd.order_blocker(3..4, 2).is_some());
 }
 
 #[test]
@@ -1316,6 +1335,7 @@ fn the_part_stays_on_its_front_piece_when_a_step_before_the_split_takes_a_shared
             name: format!("Lower {n}"),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     let built = pd.build();
@@ -1386,6 +1406,7 @@ fn corner_cut_off(along: f64, slant: f64) -> BodyId {
             entity: id(710),
         },
         flip: false,
+        oriented: false,
     };
     let turned = DatumPlane {
         base: SketchPlane::World(Plane::XY),
@@ -1603,6 +1624,7 @@ fn ring(pd: &mut PersistentData, base: u128) {
         axis: Some(Axis::world(WorldAxis::X)),
         angle: std::f64::consts::TAU,
         mode: ExtrudeMode::NewBody,
+        owns_faces: false,
         regions: RegionSelection::All,
         extent: RevolveExtent::OneSide,
     };

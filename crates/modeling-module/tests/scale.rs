@@ -43,6 +43,8 @@ fn block(pd: &mut PersistentData, base: u128, min: (f64, f64), max: (f64, f64), 
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        owns_faces: false,
+        taper: 0.0,
     };
     add(pd, base + 1, ModelingOperation::Extrude(extrude));
 }
@@ -186,6 +188,8 @@ fn a_scaled_body_keeps_its_id_and_later_picks_hold_while_the_factor_changes() {
     let fillet = Fillet {
         radius: 0.5,
         target: FilletTarget::Edges(edges),
+        end: None,
+        more_sets: Vec::new(),
     };
     add(&mut pd, LATER, ModelingOperation::Fillet(fillet));
     for factor in [2.0f64, 3.0, 0.8] {
@@ -311,6 +315,8 @@ fn the_body_center_is_the_same_whichever_faces_were_meshed_before() {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            owns_faces: false,
+            taper: 0.0,
         })
     };
     let blind = ExtrudeExtent::Blind { depth: 3.0 };

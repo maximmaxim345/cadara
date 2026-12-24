@@ -6,10 +6,10 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 /// The pieces of every Split so far that have a face to themselves.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SplitPieces(Arc<Vec<SplitPiece>>);
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct SplitPiece {
     pub step: Uuid,
     pub side: SplitSide,
