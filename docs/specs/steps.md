@@ -93,8 +93,9 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 - Tab stays in the open dialog. Where a dialog covers the page (a Delete
   question), it stays in that one. While a menu, the pick list or a question
   is open, neither Enter nor a digit reaches the dialog under it, and Tab
-  closes a menu first (Menus below). The toolbar, the panels and the rows of
-  the Insert picker are not reached yet.
+  closes a menu first (Menus below). F6 leaves a dialog for the page beside it
+  (`ux-core.md` 6.5). The panels and the rows of the Insert picker are not
+  reached yet.
 - While a shape is being drawn in a sketch, Tab, Shift+Tab and digits belong
   to its sizes (`sketch.md`), not to the dialog.
 - The ring is 2 px in `icara::theme::FOCUS`, a dark blue at least 3 to 1

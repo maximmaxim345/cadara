@@ -124,14 +124,6 @@ fn esc_backs_out_one_step_at_a_time() {
 }
 
 #[test]
-fn tab_without_a_dialog_shows_no_ring() {
-    let _serial = serial();
-    let mut shell = part();
-    shell.ui_key("Tab");
-    assert_eq!(shell.ui_ring(), None);
-}
-
-#[test]
 fn a_dialog_over_the_page_keeps_the_ring_and_esc_closes_it_at_once() {
     let _serial = serial();
     let mut shell = part();

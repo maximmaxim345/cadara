@@ -190,6 +190,7 @@ pub fn key_press<'a>(
         "End" => Key::Named(key::Named::End),
         "Space" => Key::Named(key::Named::Space),
         "F2" => Key::Named(key::Named::F2),
+        "F6" => Key::Named(key::Named::F6),
         c => Key::Character(c.into()),
     };
     let modifiers = modifier_names.fold(Modifiers::empty(), |m, part| match part {

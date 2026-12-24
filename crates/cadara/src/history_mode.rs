@@ -987,7 +987,8 @@ impl App {
                 icara::icon_pill_button(
                     glyph,
                     enabled.then_some(Message::History(HistoryMessage::Step(next))),
-                ),
+                )
+                .name(tip),
                 tip,
             )
         };

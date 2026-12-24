@@ -1168,6 +1168,40 @@ characters, so the line break after a copied number goes. `icara::one_line`
 does it for every field, since the text layout panics on such a character
 between a left to right and a right to left text.
 
+### 6.5 The page with the keyboard
+
+What Tab does in a dialog and what the ring looks like is in `steps.md`,
+Keyboard.
+
+- Without a dialog Tab enters the page. Each part of it is one stop, in this
+  order: the toolbar, the title box, the suggestion bar, the buttons over the
+  view with the notices, and the document tabs (`icara::focus::Part`). A part
+  without a button is passed over. After the last comes the first, and
+  Shift+Tab goes back.
+- F6 and Shift+F6 go from part to part at any time, also out of an open step
+  dialog and back into it. Without a ring F6 goes to the part used last, like
+  the tool that opened the dialog. A dialog that covers the page and an open
+  menu keep the ring.
+- In a part Left and Right move the ring from button to button, Up and Down to
+  the row above or below, Home and End to the first and last. The ends don't go
+  around. A toolbar group, the tool strip and the tabs scroll along.
+- Every part remembers its place. The toolbar starts on the armed tool, on
+  `Select` when none is, and the tabs always on the one on screen.
+- Space and Enter press the button. Down on a tool with variants opens its `▾`.
+- A greyed tool gets the ring too, so its tip can say why. The tip of a button
+  shows under it while it has the ring, above it at the bottom of the window.
+- In the title box Space opens the document menu and F2 renames. On a document
+  tab Space and Enter show the document, Delete and Backspace close the tab.
+- In the tool gallery Down or Tab goes from the empty field into the tiles,
+  where all four arrows move. A letter typed there goes on into the field.
+- A step dialog that opens or closes takes the ring from the page, so letters,
+  digits, Space and Enter work as without it, and Enter after Accept starts
+  nothing again. Another tab or the Projects page takes it too. Esc takes it
+  away and does nothing else.
+- Letters start their tool and S opens the search also with a ring.
+- On Compact and Phone the floating buttons and the document switcher belong to
+  the buttons over the view, and the tool strip to the toolbar.
+
 ## 7. Debug driver
 
 - New commands listed in 1.6, plus a `layout` line in `dump`: the size class,

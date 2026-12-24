@@ -1791,6 +1791,14 @@ impl ShellHarness {
         }
     }
 
+    /// Draws the window once, in the widgets that keep their state, so those that react to a frame do.
+    pub fn ui_frame(&mut self) {
+        let now = iced::time::Instant::now();
+        self.ui_event(&iced::Event::Window(iced::window::Event::RedrawRequested(
+            now,
+        )));
+    }
+
     /// The name of the control with the keyboard's ring.
     pub fn ui_ring(&mut self) -> Option<String> {
         self.ui_operate(&mut icara::focus::Walk::default());

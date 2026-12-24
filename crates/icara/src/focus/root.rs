@@ -25,8 +25,8 @@ struct Root<'a, Message> {
 #[derive(Default)]
 struct State {
     memory: Memory,
-    /// The Space or Enter pressed with a ring and not released yet.
-    held: Option<Named>,
+    /// The key pressed with a ring that acts once until it is released.
+    held: Option<Key>,
     /// A frame since the last key found no ring, so the next ones needn't look.
     settled: bool,
 }
@@ -41,20 +41,18 @@ impl State {
                 repeat,
                 ..
             }) => {
-                let named = match key {
-                    Key::Named(named @ (Named::Space | Named::Enter)) => Some(*named),
-                    _ => None,
-                };
-                let ring = shown().is_some();
+                let presses =
+                    shown().is_some() && matches!(key, Key::Named(Named::Space | Named::Enter));
                 if *repeat {
-                    return named.is_some() && (ring || named == self.held);
+                    return presses || self.held.as_ref() == Some(key);
                 }
-                self.held = named.filter(|_| ring && modifiers.is_empty());
+                self.held = (presses && modifiers.is_empty()).then(|| key.clone());
             }
-            Event::Keyboard(keyboard::Event::KeyReleased {
-                key: Key::Named(key),
-                ..
-            }) if self.held == Some(*key) => self.held = None,
+            Event::Keyboard(keyboard::Event::KeyReleased { key, .. })
+                if self.held.as_ref() == Some(key) =>
+            {
+                self.held = None;
+            }
             _ => {}
         }
         false
@@ -95,6 +93,17 @@ impl<Message> Root<'_, Message> {
         note_shown(None);
     }
 
+    /// Finds the ring in a page built anew since, where its control may have moved, then
+    /// [notes](Self::note) it.
+    fn settle(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &iced::Renderer) -> Walk {
+        if shown().is_some() {
+            if let Some(mut place) = self.walk(tree, layout, renderer).moved() {
+                self.visit(tree, layout, renderer, &mut black_box(&mut place));
+            }
+        }
+        self.note(tree, layout, renderer)
+    }
+
     /// Notes which stop has the ring now, after taking it into a menu that opened, back from one
     /// that closed, or from a stop it doesn't belong to, and forgets its place once the dialog it
     /// was in is gone.
@@ -114,9 +123,9 @@ impl<Message> Root<'_, Message> {
             );
         }
         note_shown(ring.and_then(|ring| walk.shown(ring)));
-        if walk.left_area() {
-            tree.state.downcast_mut::<State>().memory.last = None;
-        }
+        let memory = &mut tree.state.downcast_mut::<State>().memory;
+        memory.last.take_if(|last| walk.closed(last));
+        memory.places.retain(|place| !walk.closed(place));
         walk
     }
 
@@ -231,7 +240,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Root<'_, Message>
         operation: &mut dyn Operation,
     ) {
         if remembers(&tree.state.downcast_ref::<State>().memory) {
-            self.note(tree, layout, renderer);
+            self.settle(tree, layout, renderer);
         }
         let before = shown().is_some();
         self.visit(tree, layout, renderer, operation);
@@ -259,7 +268,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Root<'_, Message>
                 self.drop_ring(tree, layout, renderer);
                 shell.request_redraw();
             }
-            tree.state.downcast_mut::<State>().memory = Memory::default();
+            let memory = &mut tree.state.downcast_mut::<State>().memory;
+            memory.last = None;
+            memory.back.clear();
         }
         let key = match event {
             Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => {
@@ -274,7 +285,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Root<'_, Message>
                 redraw && state.settled && shown().is_none() && state.memory.back.is_empty();
             state.settled = redraw;
             if !settled && remembers(&state.memory) {
-                self.note(tree, layout, renderer);
+                self.settle(tree, layout, renderer);
             }
         }
         if tree.state.downcast_mut::<State>().repeats(event) {
@@ -303,6 +314,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Root<'_, Message>
         let Some((key, modifiers)) = key else {
             return;
         };
+        if ring.is_some() && shell.is_event_captured() && !types_number(key, modifiers) {
+            tree.state.downcast_mut::<State>().held = Some(key.clone());
+        }
         let digit = types_number(key, modifiers);
         if (digit || *key == Key::Named(Named::Enter))
             && !shell.is_event_captured()

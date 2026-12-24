@@ -30,6 +30,12 @@ page writes in `saved-format.md` section 10.
   programmatic focus of such a field, such as Rename or a dimension value).
 - Text typed while no field has the keyboard is dropped.
 
+## Tab and F6
+
+- The canvas keeps every key while it has the focus, so Tab goes around in the
+  app and never reaches the browser's own buttons (`ux-core.md` 6.5).
+- While a text field has the hidden `<input>`, F6 goes to the browser.
+
 ## Tools the web lacks
 
 The Interference tool of an Assembly is greyed with the tip "Interference

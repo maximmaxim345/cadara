@@ -4,6 +4,7 @@ use crate::layout::{Gallery, SizeClass, STRIP_GAP};
 use crate::tabs::ShellMenu;
 use crate::tool_search::ToolSearchMessage;
 use crate::{App, Message};
+use icara::focus::Part;
 use icara::{Tool, ToolGroup};
 use iced::widget::{container, row};
 use workspace_kit::view_frame::FLOAT_MARGIN;
@@ -47,6 +48,7 @@ impl App {
             row![search, all_tools].spacing(TOOLBAR_SPACING).into()
         };
         let band = icara::scrolling_toolbar(&groups, inert_unless_free(end), on_open);
+        let band = self.page_part(Part::Toolbar, band);
         let band = container(band)
             .width(iced::Length::Fill)
             .padding(8)
@@ -55,7 +57,7 @@ impl App {
         if page.tabs() && history_only {
             icara::tab_strip(icara::inert(tabs()), band)
         } else if page.tabs() {
-            icara::tab_strip(tabs(), band)
+            icara::tab_strip(self.page_part(Part::Tabs, tabs()), band)
         } else {
             band.into()
         }

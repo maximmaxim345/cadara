@@ -8,6 +8,10 @@
 //! Space presses the control with the ring. Enter does too, except in an [`accepting()`] dialog,
 //! where the page accepts the dialog with it.
 //!
+//! The page itself has [`part`]s, like the toolbar and the suggestion bar. Without a dialog Tab
+//! goes from one to the next, and [`jump`] does so at any time. Arrow keys move inside a part,
+//! which remembers its place.
+//!
 //! A menu opened while the ring shows takes it to its first entry, and gives it back to the
 //! control it came from when it closes, as a dialog over the page does.
 //!
@@ -21,7 +25,7 @@ mod stop;
 mod walk;
 
 pub(crate) use area::menu;
-pub use area::{accepting, area, unreachable};
+pub use area::{accepting, area, dropdown, part, unreachable};
 pub use root::root;
 pub use stop::{stop, Stop};
 pub use walk::Walk;
@@ -50,13 +54,30 @@ pub enum Role {
     Text,
 }
 
+/// A part of the page, in the order [`jump`] visits them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Part {
+    Toolbar,
+    /// The document's title box.
+    Title,
+    Suggestions,
+    /// The buttons over the view and the notices.
+    View,
+    /// The tabs of the open documents.
+    Tabs,
+}
+
 /// A part of the window the ring stays in, the topmost one last.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Area {
+    /// A part of the page under every dialog, where the arrow keys move the ring.
+    Part(Part),
     /// The dialog of a step or tool, beside which the rest of the page stays usable.
     Dialog,
     /// A dialog that covers the page.
     Modal,
+    /// Something opened over the page like the tool gallery, where the arrow keys move the ring.
+    Popover,
     /// A menu, or its open submenu beside it, where the ring moves with Up and Down.
     Menu,
 }
@@ -111,6 +132,13 @@ fn types_number(key: &Key, modifiers: Modifiers) -> bool {
         && (modifiers - Modifiers::SHIFT).is_empty()
 }
 
+/// Whether `state`, which an operation got from a widget, is a control with the ring.
+pub(crate) fn has_ring(state: &dyn Any) -> bool {
+    state
+        .downcast_ref::<stop::Mark>()
+        .is_some_and(|mark| mark.ring)
+}
+
 fn note_shown(shown: Option<Shown>) {
     SHOWN.set(shown);
 }
@@ -132,6 +160,20 @@ pub fn step(direction: Direction, from: Option<Id>, leave: bool) -> Task<Reached
         step.walk
             .step(step.direction, step.from.as_ref(), step.leave)
     }))
+}
+
+/// Moves the ring to the next part of the page or the dialog beside it, to where it last was
+/// there, and scrolls it into view. Without a ring it goes to the part it was in last.
+///
+/// Nothing moves under a dialog that covers the page or a menu.
+pub fn jump(direction: Direction) -> Task<Reached> {
+    let step = Step {
+        walk: Walk::default(),
+        direction,
+        from: None,
+        leave: true,
+    };
+    operate(then(step, |step| step.walk.jump(step.direction)))
 }
 
 /// Takes the ring away and finds whether a text field has the caret, which stays.
@@ -231,6 +273,23 @@ struct Memory {
     last: Option<Last>,
     /// The controls the ring left for a menu or dialog over them, the last one left last.
     back: Vec<Back>,
+    /// Where the ring last was in each part of the page and in the dialog, the last used one last.
+    places: Vec<Last>,
+}
+
+/// How many places the page remembers, past those of the parts it shows for the tabs left last.
+const MOST_PLACES: usize = 24;
+
+impl Memory {
+    /// The ring is on `last` now.
+    fn note(&mut self, last: Last) {
+        self.places.retain(|place| place.area != last.area);
+        self.places.push(last.clone());
+        if self.places.len() > MOST_PLACES {
+            self.places.remove(0);
+        }
+        self.last = Some(last);
+    }
 }
 
 /// A control the ring goes back to once the area over it is gone.
@@ -249,4 +308,8 @@ struct Last {
     names: Vec<String>,
     /// How many stops of the area had its name.
     alike: usize,
+    /// The dialog that was open beside the page.
+    dialog: Option<u64>,
+    /// It is in a part of the page, not in a dialog or menu.
+    part: bool,
 }

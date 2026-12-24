@@ -269,7 +269,7 @@ fn rows<'a, Message: Clone + 'a>(
             .align_y(iced::Alignment::Center);
         let entry = button(content)
             .name(item.label.clone())
-            .opened(open_submenu == Some(index))
+            .active(open_submenu == Some(index))
             .on_ring_maybe(item.on_enter.clone())
             .style(row_style(enabled, fill_highlighted && item.highlighted))
             .padding([

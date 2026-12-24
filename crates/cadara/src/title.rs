@@ -5,6 +5,7 @@ use crate::history_mode::HistoryMessage;
 use crate::tabs::ShellMenu;
 use crate::{App, Message};
 use icara::{menu_item, menu_separator};
+use iced::keyboard::{key::Named, Key};
 
 /// Title messages, see `App::update_title`.
 #[derive(Debug, Clone)]
@@ -358,9 +359,16 @@ fn title_box<'a>(
             .padding([icara::density::padding(4.0, title), 8.0])
             .width(iced::Length::Fill)
     };
+    let menu = on_press.clone();
     let name = iced::widget::mouse_area(iced::widget::hover(body(false), body(true)))
         .on_press(on_press)
         .interaction(iced::mouse::Interaction::Pointer);
+    let name = icara::focus::stop(name, "Document menu", icara::focus::Role::Button)
+        .on_press_maybe(Some(move || menu.clone()))
+        .on_key(|key| {
+            (*key == Key::Named(Named::F2)).then_some(Message::Title(TitleMessage::StartDocRename))
+        })
+        .radius(|_theme| icara::theme::RADIUS_MD.into());
     let row = iced::widget::row![]
         .push(lead)
         .push(name)

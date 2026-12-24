@@ -177,16 +177,50 @@ fn child(layout: Layout<'_>) -> Layout<'_> {
 pub fn anchored<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
     on_press: impl Fn(Point) -> Message + 'a,
-) -> Element<'a, Message> {
-    Element::new(Anchored {
+) -> Anchored<'a, Message> {
+    Anchored {
         content: content.into(),
         on_press: Box::new(on_press),
-    })
+        below: None,
+    }
 }
 
-struct Anchored<'a, Message> {
+const TOOLBAR: crate::focus::Area = crate::focus::Area::Part(crate::focus::Part::Toolbar);
+
+/// An area from [`anchored`].
+pub struct Anchored<'a, Message> {
     content: Element<'a, Message>,
     on_press: Box<dyn Fn(Point) -> Message + 'a>,
+    /// The tool whose Down key does what a press does.
+    below: Option<String>,
+}
+
+impl<Message> Anchored<'_, Message> {
+    /// Also acts on Down while the tool `name` of the toolbar has the keyboard's ring.
+    #[must_use]
+    pub fn below(mut self, name: String) -> Self {
+        self.below = Some(name);
+        self
+    }
+
+    /// `event` is Down pressed on the control it opens under.
+    fn opened_by(&self, event: &Event) -> bool {
+        use iced::keyboard::{key::Named, Event::KeyPressed, Key};
+        let Event::Keyboard(KeyPressed { key, modifiers, .. }) = event else {
+            return false;
+        };
+        *key == Key::Named(Named::ArrowDown)
+            && modifiers.is_empty()
+            && self.below.is_some()
+            && crate::focus::shown()
+                .is_some_and(|ring| ring.area == TOOLBAR && Some(ring.name) == self.below)
+    }
+}
+
+impl<'a, Message: 'a> From<Anchored<'a, Message>> for Element<'a, Message> {
+    fn from(anchored: Anchored<'a, Message>) -> Self {
+        Self::new(anchored)
+    }
 }
 
 /// How far scrolling moved the content from where it is laid out.
@@ -270,9 +304,10 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Anchored<'_, Mess
         viewport: &Rectangle,
     ) {
         let bounds = layout.bounds();
-        if crate::pointer::Pointer::from_event(event, cursor).is_some_and(|p| p.is_primary_press())
-            && cursor.is_over(bounds)
-        {
+        let pressed = crate::pointer::Pointer::from_event(event, cursor)
+            .is_some_and(|p| p.is_primary_press())
+            && cursor.is_over(bounds);
+        if pressed || (!shell.is_event_captured() && self.opened_by(event)) {
             let Translation(translation) = *tree.state.downcast_ref::<Translation>();
             shell.publish((self.on_press)(
                 Point::new(bounds.x, bounds.y + bounds.height) + translation,

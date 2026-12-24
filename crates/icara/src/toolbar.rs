@@ -373,6 +373,9 @@ impl<Message: Clone> ToolGroup<Message> {
                     tool.on_press.clone(),
                     touch_size,
                 )
+                .name(tool.label.clone())
+                .active(tool.active || tool.pressed)
+                .explains()
                 .into();
                 let button = if tool.locked {
                     let mark = container(crate::icon(Icon::Lock, 8.0, INVERSE_INK))
@@ -407,9 +410,12 @@ impl<Message: Clone> ToolGroup<Message> {
                 .height(iced::Length::Fill)
                 .on_press(on_open(index, Point::ORIGIN));
                 mark(crate::hit_area(
-                    row![button, anchored(chevron, move |at| on_open(index, at))]
-                        .spacing(1)
-                        .height(iced::Length::Shrink),
+                    row![
+                        button,
+                        anchored(chevron, move |at| on_open(index, at)).below(tool.label.clone())
+                    ]
+                    .spacing(1)
+                    .height(iced::Length::Shrink),
                 ))
             })
             .collect()

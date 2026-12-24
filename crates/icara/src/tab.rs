@@ -1,10 +1,12 @@
 //! Document tabs: rounded-top outlined tabs.
 
 use crate::button::{self, button};
+use crate::focus::{stop, Role};
 use crate::theme::{
     ghost_button_style, ACCENT, ACTIVE_FILL, INK, OUTLINE, PANEL, RADIUS_LG, STRIP, TEXT_ROW,
 };
 use iced::border::Radius;
+use iced::keyboard::{key::Named, Key};
 use iced::widget::{container, text};
 use iced::{Background, Border, Element, Shadow, Theme};
 
@@ -48,8 +50,11 @@ pub fn tab<'a, Message: Clone + 'a>(
     active: bool,
     on_press: Option<Message>,
 ) -> Element<'a, Message> {
-    let label = container(text(label).size(TEXT_ROW).color(INK)).center_y(TAB_HEIGHT);
+    let name = label.into_fragment();
+    let label = container(text(name.clone()).size(TEXT_ROW).color(INK)).center_y(TAB_HEIGHT);
     let button = button(label)
+        .name(name)
+        .active(active)
         .style(move |_theme, status| button::Style {
             background: Some(Background::Color(match status {
                 _ if active => PANEL,
@@ -115,6 +120,9 @@ pub struct DocumentTab<'a, Message> {
     on_press: Message,
     on_enter: Option<Message>,
     on_exit: Option<Message>,
+    on_ring: Option<Message>,
+    on_key_press: Option<Message>,
+    alike: usize,
     on_close: Message,
 }
 
@@ -136,6 +144,9 @@ pub fn document_tab<'a, Message>(
         on_press,
         on_enter: None,
         on_exit: None,
+        on_ring: None,
+        on_key_press: None,
+        alike: 0,
         on_close,
     }
 }
@@ -183,6 +194,28 @@ impl<'a, Message> DocumentTab<'a, Message> {
         self
     }
 
+    /// Lets the keyboard reach the tab: Space and Enter send `message`, Delete and
+    /// Backspace close it.
+    #[must_use]
+    pub fn on_key_press(mut self, message: Message) -> Self {
+        self.on_key_press = Some(message);
+        self
+    }
+
+    /// Tells the tab from the `alike` ones before it with the same label, for the keyboard.
+    #[must_use]
+    pub const fn alike(mut self, alike: usize) -> Self {
+        self.alike = alike;
+        self
+    }
+
+    /// Sends `message`, if any, when the tab gets the keyboard's ring.
+    #[must_use]
+    pub fn on_ring_maybe(mut self, message: Option<Message>) -> Self {
+        self.on_ring = message;
+        self
+    }
+
     /// Sends `message` when the cursor leaves the tab.
     #[must_use]
     pub fn on_exit(mut self, message: Message) -> Self {
@@ -203,6 +236,9 @@ impl<'a, Message: Clone + 'a> From<DocumentTab<'a, Message>> for Element<'a, Mes
             on_press,
             on_enter,
             on_exit,
+            on_ring,
+            on_key_press,
+            alike,
             on_close,
         } = tab;
         #[allow(
@@ -262,14 +298,28 @@ impl<'a, Message: Clone + 'a> From<DocumentTab<'a, Message>> for Element<'a, Mes
         let body = crate::tap_area(body)
             .on_press(on_press.clone())
             .on_finger_drag(on_press);
-        let mut area = iced::widget::mouse_area(body).on_middle_press(on_close);
+        let mut area = iced::widget::mouse_area(body).on_middle_press(on_close.clone());
         if let Some(message) = on_enter {
             area = area.on_enter(message);
         }
         if let Some(message) = on_exit {
             area = area.on_exit(message);
         }
-        seated(crate::hit_area(area), active)
+        let name = match (&on_key_press, alike) {
+            (None, _) => String::new(),
+            (_, 0) => label,
+            (_, alike) => format!("{label}, {}", alike + 1),
+        };
+        let stop = stop(area, name, Role::Button)
+            .active(active)
+            .on_press_maybe(on_key_press.map(|message| move || message.clone()))
+            .on_ring_maybe(on_ring.map(|message| move || message.clone()))
+            .on_key(move |key| {
+                matches!(key, Key::Named(Named::Delete | Named::Backspace))
+                    .then(|| on_close.clone())
+            })
+            .radius(|_theme| Radius::default().top_left(RADIUS_LG).top_right(RADIUS_LG));
+        seated(crate::hit_area(stop), active)
     }
 }
 
