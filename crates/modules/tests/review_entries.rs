@@ -2,17 +2,26 @@
 //! (`docs/specs/history-semantics.md` section 6), read from the log that holds one of each kind
 //! (`crates/cadara/tests/every_change.rs`).
 
+#[path = "common/peers.rs"]
+mod peers;
+
 use assembly_module::AssemblyModule;
+use modeling_module::operation::sketch::{
+    DistanceAxis, Point2D, SketchChange, SketchConstraint, SketchEntity, SketchPoint,
+};
 use modeling_module::ModelingModule;
 use module::{DataSection, Module};
-use project::{FieldWrite, FieldWrites};
-use serde_json::Value;
+use peers::{hexagon, POLYGON};
+use project::{EditsObjects, FieldWrite, FieldWrites};
+use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
+use uuid::Uuid;
 
 const LOG: &str = include_str!("../../cadara/tests/data/every-change/log.jsonl");
 
 /// Changes that set no field, so a review has nothing to choose for them. What they change
-/// stands beside the other branch's change, or the later one holds.
+/// stands beside the other branch's change or takes it away, which the review tells, or it is
+/// how a sketch is drawn, where the later one holds.
 const NO_FIELD: &[&str] = &[
     "Create",
     "Delete",
@@ -46,7 +55,6 @@ const NO_FIELD: &[&str] = &[
     "Edit Sketch SetDriven",
     "Edit Sketch SetAutomatic",
     "Edit Sketch PlaceDimension",
-    "Edit Sketch SetDistanceAxis",
     "Edit Sketch DeletePattern",
     "Edit Sketch DeletePolygon",
     "Edit Sketch BreakPolygon",
@@ -137,8 +145,51 @@ fn read<M: Module>(args: Value) -> <Data<M> as DataSection>::Args {
     serde_json::from_value(args).unwrap()
 }
 
+/// What the sketch of [`made`] holds, by the change of it that sets a field.
+const IN_SKETCH: [(&str, u128); 4] = [
+    ("SetCircleRadius", 0x702),
+    ("SetDistanceAxis", 0x703),
+    ("SetConstraintValue", 0x703),
+    ("SetPolygon", POLYGON.as_u128()),
+];
+
+/// The changes that draw them.
+fn drawn() -> Vec<SketchChange> {
+    let [circle, dimension] = [0x702, 0x703].map(Uuid::from_u128);
+    let [a, b] = [0x700, 0x701].map(Uuid::from_u128);
+    let point = |id, x| SketchChange::AddPoint {
+        id,
+        point: SketchPoint {
+            pos: Point2D::new(x, 0.0),
+            fixed: false,
+        },
+    };
+    let entity = SketchEntity::Circle {
+        center: a,
+        radius: 2.0,
+    };
+    let constraint = SketchConstraint::Distance {
+        a,
+        b,
+        value: 5.0,
+        axis: DistanceAxis::Aligned,
+    };
+    let mut drawn = vec![
+        point(a, 0.0),
+        point(b, 5.0),
+        SketchChange::AddEntity { id: circle, entity },
+        SketchChange::AddConstraint {
+            id: dimension,
+            constraint,
+        },
+    ];
+    drawn.extend(hexagon());
+    drawn
+}
+
 /// Data holding one object of each kind the log makes, with the id of each by the operation of
-/// a step or the transaction that adds it.
+/// a step or the transaction that adds it. The sketch has what [`IN_SKETCH`] names, and the
+/// fillet a further set.
 fn made<M: Module>(log: &[Value]) -> (Data<M>, BTreeMap<String, Value>) {
     let mut data = Data::<M>::default();
     let mut ids = BTreeMap::new();
@@ -154,6 +205,19 @@ fn made<M: Module>(log: &[Value]) -> (Data<M>, BTreeMap<String, Value>) {
             ids.insert(kind.to_string(), inner[id].clone());
             data.apply(read::<M>(args.clone()));
         }
+    }
+    let is_set = |args: &&Value| !args["Edit"]["change"]["Fillet"]["AddSet"].is_null();
+    let set = log.iter().find(is_set);
+    let id = set.map(|args| args["Edit"]["change"]["Fillet"]["AddSet"]["id"].clone());
+    ids.extend(id.map(|id| ("AddSet".to_string(), id)));
+    let set = set.map(|args| aimed(args, &ids));
+    let drawn = ids.get("Sketch").into_iter().flat_map(|sketch| {
+        let edit =
+            move |change| json!({ "Edit": { "step_id": sketch, "change": { "Sketch": change } } });
+        drawn().into_iter().map(edit)
+    });
+    for args in set.into_iter().chain(drawn) {
+        data.apply(read::<M>(args));
     }
     (data, ids)
 }
@@ -176,17 +240,47 @@ fn aimed(args: &Value, ids: &BTreeMap<String, Value>) -> Value {
     if let Some(made) = ids.get(&kind) {
         inner[id] = made.clone();
     }
+    let Some(change) = inner.get_mut("change").and_then(|c| c.get_mut(&kind)) else {
+        return args;
+    };
+    for (name, id) in IN_SKETCH {
+        if let Some(change) = change.get_mut(name) {
+            change["id"] = json!(Uuid::from_u128(id));
+        }
+    }
+    for name in ["SetEdgesOf", "SetRadiusOf", "SetEnd", "SetEndRadius"] {
+        if let Some(change) = change.get_mut(name) {
+            change["set"] = ids["AddSet"].clone();
+        }
+    }
     args
 }
 
-/// What a review of `write`, which `data` just took, has no entry for.
-fn lacking<M: FieldWrites>(kind: &str, data: &Data<M>, write: &FieldWrite) -> Option<String> {
+/// `args` for a step of `ids` that has the number it types.
+fn typed<M: EditsObjects>(mut args: Value, data: &Data<M>, ids: &BTreeMap<String, Value>) -> Value {
+    if let Some(inner) = args.get_mut("SetExpression") {
+        let has = |id: &&Value| M::exists(data, &json!({ "step": id, "input": inner["input"] }));
+        if let Some(id) = ids.values().find(has) {
+            inner["step_id"] = id.clone();
+        }
+    }
+    args
+}
+
+/// What a review of `write`, which `data` just took, has no entry for. Puts `kind` into
+/// `wordless` when no words fit the value.
+fn lacking<M: FieldWrites + EditsObjects>(
+    kind: &str,
+    data: &Data<M>,
+    write: &FieldWrite,
+    wordless: &mut BTreeSet<String>,
+) -> Option<String> {
     let FieldWrite { target, value } = write;
     if M::field_name(data, target).is_none() {
         return Some(format!("no label for {target} in `describe.rs`"));
     }
-    // One code reads and writes all numbers, and what lies inside a step may not be there.
-    if ["input", "sketch", "set"].map(|key| target.get(key)) != [None; 3] {
+    // One code reads and writes all numbers, and the log types some that nothing in it has.
+    if target.get("input").is_some() && M::field_value(data, target, value).is_none() {
         return None;
     }
     let Some(held) = M::field_value(data, target, value) else {
@@ -197,18 +291,20 @@ fn lacking<M: FieldWrites>(kind: &str, data: &Data<M>, write: &FieldWrite) -> Op
     if !sets {
         return Some(format!("`write_field` does not set {target}"));
     }
-    let words = M::value_text(data, target, &held).is_some();
-    (!words && !NO_WORDS.contains(&kind))
-        .then(|| format!("no text for a value of {target} in `describe.rs`"))
+    if M::value_text(data, target, &held).is_some() {
+        return None;
+    }
+    wordless.insert(kind.to_string());
+    (!NO_WORDS.contains(&kind)).then(|| format!("no text for a value of {target} in `describe.rs`"))
 }
 
 /// The changes of `M` without a field, or whose field a review can not name, read or write.
-fn missing<M: FieldWrites>() -> BTreeSet<String> {
+fn missing<M: FieldWrites + EditsObjects>(wordless: &mut BTreeSet<String>) -> BTreeSet<String> {
     let log = transactions::<M>();
     let (made, ids) = made::<M>(&log);
     let missing = log.iter().filter_map(|args| {
         let kind = kind(args);
-        let args = read::<M>(aimed(args, &ids));
+        let args = read::<M>(typed::<M>(aimed(args, &ids), &made, &ids));
         let writes = M::field_writes(&args);
         let lacks = match (writes.is_empty(), NO_FIELD.contains(&kind.as_str())) {
             (true, true) => return None,
@@ -219,7 +315,7 @@ fn missing<M: FieldWrites>() -> BTreeSet<String> {
                 data.apply(args);
                 writes
                     .iter()
-                    .find_map(|write| lacking::<M>(&kind, &data, write))?
+                    .find_map(|write| lacking::<M>(&kind, &data, write, wordless))?
             }
         };
         Some(format!("{kind}: {lacks}"))
@@ -229,8 +325,11 @@ fn missing<M: FieldWrites>() -> BTreeSet<String> {
 
 #[test]
 fn a_review_can_name_read_and_write_what_every_change_sets() {
-    let mut missing = missing::<ModelingModule>();
-    missing.append(&mut self::missing::<AssemblyModule>());
+    let mut wordless = BTreeSet::new();
+    let mut missing = missing::<ModelingModule>(&mut wordless);
+    missing.append(&mut self::missing::<AssemblyModule>(&mut wordless));
+    let read = NO_WORDS.iter().filter(|kind| !wordless.contains(**kind));
+    missing.extend(read.map(|kind| format!("{kind}: it has words, so take it off `NO_WORDS`")));
     let missing: Vec<String> = missing.into_iter().collect();
     assert!(
         missing.is_empty(),

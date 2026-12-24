@@ -23,7 +23,7 @@ use crate::operation::{
     revolve::{RevolveChange, RevolveExtent},
     rib::{RibChange, RibSide},
     shell::ShellChange,
-    sketch::{Plane, SketchChange, SketchConstraint, SketchPlane},
+    sketch::{DistanceAxis, Plane, SketchChange, SketchConstraint, SketchPlane},
     sweep::{CurveChain, RoundProfile, SweepChange, SweepOrientation},
     thicken::ThickenChange,
     ModelingChange, ModelingOperation,
@@ -105,7 +105,7 @@ pub fn field_name(data: &PersistentData, target: &Value) -> Option<String> {
         | "DeleteFace.SetFaces"
         | "OffsetFace.SetFaces"
         | "Thicken.SetFaces" => "Faces",
-        "Extrude.SetFacesOriented" | "Extrude.SetEndsOnPlane" => "Direction",
+        "axis" | "Extrude.SetFacesOriented" | "Extrude.SetEndsOnPlane" => "Direction",
         "Fillet.SetTarget" | "Fillet.SetEdgesOf" | "Chamfer.SetTarget" => "Edges",
         "Fillet.SetEnd" => "Change along the edge",
         "Chamfer.SetUneven" | "Chamfer.SetSecondSize" => "Chamfer type",
@@ -502,6 +502,14 @@ pub fn value_text(data: &PersistentData, target: &Value, value: &Value) -> Optio
         "radius" => {
             let diameter = value.as_f64()? * 2.0;
             Some(with_unit(data.units(), Unit::Millimeter, diameter))
+        }
+        "axis" => {
+            let axis = match read(value)? {
+                DistanceAxis::Aligned => "Aligned",
+                DistanceAxis::Horizontal => "Horizontal",
+                DistanceAxis::Vertical => "Vertical",
+            };
+            Some(axis.into())
         }
         "units" => {
             let units: crate::expression::Units = read(value)?;

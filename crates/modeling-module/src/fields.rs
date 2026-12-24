@@ -5,7 +5,8 @@
 //! the expression it was typed as, or null where a writer dropped its expression and kept the
 //! stored number. What a change sets beside its numbers, such as the kind of an extent, is
 //! another field, `{"step": .., "field": "Extrude.SetExtent"}`. The sides of a polygon and the
-//! radius of a circle in a sketch are `{"step": .., "sketch": .., "field": "sides"}`, the edges of
+//! radius of a circle in a sketch, or the way a dimension runs, are
+//! `{"step": .., "sketch": .., "field": "sides"}`, the edges of
 //! a further set of a fillet `{"step": .., "set": .., "field": "Fillet.SetEdgesOf"}`.
 //!
 //! The matches that find the numbers and the fields name every change, so that a new kind of
@@ -640,6 +641,9 @@ fn sketch_writes(step: &Uuid, change: &SketchChange) -> Vec<FieldWrite> {
         SketchChange::SetCircleRadius { id, radius } => {
             vec![write(field(in_sketch(step, *id), "radius"), json!(radius))]
         }
+        SketchChange::SetDistanceAxis { id, axis } => {
+            vec![write(field(in_sketch(step, *id), "axis"), json!(axis))]
+        }
         SketchChange::AddPoint { .. }
         | SketchChange::MovePoint { .. }
         | SketchChange::SetPointFixed { .. }
@@ -653,7 +657,6 @@ fn sketch_writes(step: &Uuid, change: &SketchChange) -> Vec<FieldWrite> {
         | SketchChange::SetDriven { .. }
         | SketchChange::SetAutomatic { .. }
         | SketchChange::PlaceDimension { .. }
-        | SketchChange::SetDistanceAxis { .. }
         | SketchChange::DeletePattern { .. }
         | SketchChange::DeletePolygon { .. }
         | SketchChange::BreakPolygon { .. }
@@ -677,7 +680,7 @@ fn plane_value(plane: &SketchPlane) -> Value {
     json!(ModelingChange::Sketch(plane))
 }
 
-/// The value of the field `name` of the polygon or circle `id` in a sketch.
+/// The value of the field `name` of the polygon, circle or dimension `id` in a sketch.
 fn in_sketch_value(operation: &ModelingOperation, id: Uuid, name: &str) -> Option<Value> {
     let ModelingOperation::Sketch(sketch) = operation else {
         return None;
@@ -685,11 +688,15 @@ fn in_sketch_value(operation: &ModelingOperation, id: Uuid, name: &str) -> Optio
     match (name, sketch.entity(id)) {
         ("sides", _) => Some(json!(sketch.polygon(id)?.sides)),
         ("radius", Some(SketchEntity::Circle { radius, .. })) => Some(json!(radius)),
+        ("axis", _) => sketch.constraints.iter().find_map(|(i, c)| match c {
+            SketchConstraint::Distance { axis, .. } if *i == id => Some(json!(axis)),
+            _ => None,
+        }),
         _ => None,
     }
 }
 
-/// The change that sets the field `name` of the polygon or circle `id` in a sketch.
+/// The change that sets the field `name` of the polygon, circle or dimension `id` in a sketch.
 fn in_sketch_change(
     operation: &ModelingOperation,
     id: Uuid,
@@ -710,6 +717,10 @@ fn in_sketch_change(
         "radius" => SketchChange::SetCircleRadius {
             id,
             radius: value.as_f64()?,
+        },
+        "axis" => SketchChange::SetDistanceAxis {
+            id,
+            axis: read(value)?,
         },
         _ => return None,
     };
