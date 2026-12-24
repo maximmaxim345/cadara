@@ -11,12 +11,11 @@ Builds on: `topo::name` (`TopoName`, `NameTag`, `TopoRef`), `topo::registry`
 (`CurveFragmentKey`, `RegionKey`, `RegionRef`), `rich_mesh.rs`.
 
 Not in this spec: hole centers as ids instead of list positions (with Hole),
-joint `EdgeEnd { end }` as a vertex reference, hiding cylinder seams
-(`feat/pick-polish`).
+joint `EdgeEnd { end }` as a vertex reference, hiding cylinder seams.
 
-## Finding: why edges go unnamed
+## Finding: why edges went unnamed
 
-Measured on `feat/naming-edges` at `b4cd0aa3` with a throwaway test that
+Measured before this spec, at `b4cd0aa3`, with a throwaway test that
 builds each model and lists every face, edge and vertex without a semantic
 name (the same check `meshdump` does in the app).
 
@@ -49,9 +48,8 @@ Other gaps, same check:
 | Sweep | 0 of 6 | 12 of 12 | all edges |
 | Loft | 0 of 6 | 12 of 12 | all edges |
 
-No vertex is named in any model (only Import names vertices). Unnamed edges
-draw since `fix/draw-unnamed-edges` but are not pickable, so nothing on a
-loft or sweep can be filleted.
+No vertex was named in any model (only Import named vertices). Unnamed edges
+drew but were not pickable, so nothing on a loft or sweep could be filleted.
 
 ## Names
 
@@ -84,7 +82,6 @@ keep their real names (`ExtrudeSpineEdge`, ...), not a fallback.
 - Saved format: none.
 - User sees: every edge of a filleted or chamfered body pickable again, and
   picks made before the fillet still resolve by name.
-- Branch: `feat/naming-edges`.
 
 ## 2. Fallback names for every face, edge and vertex
 
@@ -120,7 +117,6 @@ Decisions:
   never stored).
 - User sees: every visible edge pickable, on lofts, sweeps, shells, pattern
   copies and cut rims too. Vertices are named for vertex picks.
-- Branch: `feat/naming-edges`.
 
 ## 3. Pattern copy edges and vertices
 
@@ -132,7 +128,6 @@ unnamed delta subshapes fall to the pass.
 - Saved format: none (the tag exists).
 - User sees: copy edges named after their source, so a fillet on a copy
   survives edits like one on the source.
-- Branch: `feat/naming-edges`.
 
 ## 4. Unify same domain after booleans
 
@@ -150,7 +145,6 @@ deleted with their names.
 - Saved format: none.
 - User sees: extruding a whole top face gives 6 faces, not 10, and no seam
   ring to pick or to fail a fillet on.
-- Branch: `feat/naming-edges`.
 
 ## 5. Two-sided and symmetric extrudes as one prism
 
@@ -162,7 +156,6 @@ at the back, End at the front), side faces and spine edges come out whole.
 - Saved format: none.
 - User sees: no ring of edges around the middle, one side face per profile
   edge, fillets along the full height work.
-- Branch: `feat/naming-edges`.
 
 ## 6. Caps named by the stored pick key
 
@@ -184,7 +177,6 @@ ends are (`EndRank` in `walk/sweep_path.rs`, sweep-loft.md).
 - Saved format: same type, different meaning (no compatibility needed).
 - User sees: a notch or any outline edit in the base sketch no longer renames
   the cap, so a sketch on the cap and picks on it keep working.
-- Branch: `feat/naming-format`.
 
 ## 7. Fragment keys by the cut they start at
 
@@ -208,7 +200,6 @@ never renames it or the names built from it.
   every later fragment shifts its index and its picks move or break). A line
   splitting an outline edge of an extruded region keeps every name of the
   body, a fillet on the corner next to the split included.
-- Branch: `feat/naming-format`.
 
 ## 8. Fingerprint v2
 
@@ -246,7 +237,6 @@ centroid, then size.
 - User sees: fewer silent jumps to a wrong face of similar size nearby, and
   repair that works the same on small and large parts (today's 0.1 absolute
   tolerance is wrong at both ends).
-- Branch: `feat/naming-format`.
 
 ## 9. No positional `side`
 
@@ -259,7 +249,6 @@ and its neighbor, which is the same identity without a position.
 - Saved format: three tags removed.
 - User sees: a pick on a fillet's boundary edge stays on the same edge when
   a dimension change reorders the edges.
-- Branch: `feat/naming-format`.
 
 ## 10. Adjacency at every pick site, repair by neighbors first
 
@@ -291,7 +280,6 @@ to every pick.
 - Saved format: none (the field exists, it now holds data).
 - User sees: picks survive edits that move or resize the picked face, as
   long as its neighbors are still there.
-- Branch: `feat/naming-repair`.
 
 ## 11. Trim keeps the id and the constraints
 
@@ -307,13 +295,12 @@ and dimensions deleted.
 
 Decision, the start piece and not the longest: its fragments keep their
 `Own` and `Cut` keys, so the side faces built from them keep their names.
-`feat/trim-curves` (phase 5) reuses `SetEntity` for arcs and circles.
+Trimming arcs and circles uses `SetEntity` too.
 
 - Saved format: one new `SketchChange` variant.
 - User sees: trimming an overhang keeps the line's horizontal, parallel and
   other constraints and the faces and picks built on it. No loose endpoints
   left behind.
-- Branch: `feat/naming-repair`.
 
 ## 12. Region split keeps both halves (decided)
 
@@ -349,14 +336,13 @@ other as its own reference.
   body to one half. `tests/regions.rs`
   `region_reference_survives_added_intersection` changes to assert the full
   region.
-- Branch: `feat/naming-repair`.
 
-`feat/naming-repair` also fixes three region bugs on the way: the probe is
-the scanline midpoint farthest from the boundary, circle pieces are keyed by
-the order along the cutter (two full circles by the side of the line through
-both centers) instead of where angle 0 lies, and tangent touches within the
-point tolerance close regions, curves splitting at endpoints of other curves
-lying on them.
+Three more rules keep regions stable: the probe is the scanline midpoint
+farthest from the boundary, circle pieces are keyed by the order along the
+cutter (two full circles by the side of the line through both centers)
+instead of where angle 0 lies, and tangent touches within the point
+tolerance close regions, curves splitting at endpoints of other curves lying
+on them.
 
 ## 13. Twins: no two subshapes a step makes share a name
 
@@ -431,20 +417,9 @@ target gives the names and volume of a Distance extrude to it.
   the end of a Distance extrude, so picks on them work the same.
 - Tests: `tests/extrude_up_to_surface.rs`.
 
-## Branches and order
-
-`feat/naming-edges` (1 to 5), then `feat/naming-format` (6 to 9, needs
-`EdgeBetween` from edges for 9), then `feat/naming-repair` (10 to 12, its
-repair needs fingerprint v2). Sequential, all in `modeling-module` plus
-occara for unify and the geometry queries. `feat/naming-repair` also touches
-the pick sites in `cadara` and `modeling-workspace`: one constructor call
-per site, rebased onto whatever phase 3 has landed (`refactor/doc-state`).
-`feat/naming-edges` changes the extrude walk that `feat/preview-diff` also
-edits, whichever lands second rebases.
-
 ## Tests
 
-`feat/naming-edges`, in a new `tests/pickable_names.rs` with one shared
+Sections 1 to 5, in `tests/pickable_names.rs` with one shared
 check (every face, edge and vertex has a name, `rich_mesh` reports 0
 unnamed):
 - Pickable names after fillet, chamfer, linear pattern of a cut, body mirror,
@@ -457,7 +432,7 @@ unnamed):
 - Face extrude of a whole top face has 6 faces and an old side face name
   resolves to the merged side.
 
-`feat/naming-format`:
+Sections 6 to 9:
 - Outline edit under a face sketch: a notch in the base sketch, the sketch
   on the cap still resolves with no error.
 - A crossing line added before an existing crossing: a pick on the side
@@ -467,7 +442,7 @@ unnamed):
 - A fillet boundary edge pick stays on the edge along the same neighbor
   after a dimension change that reorders the created face's edges.
 
-`feat/naming-repair`:
+Sections 10 to 12:
 - Trim: the kept piece has the line's id and its horizontal constraint, and
   a side face pick on it still resolves.
 - Split pieces plus a dimension change: a line splits a picked region, both
@@ -478,31 +453,26 @@ unnamed):
 - Picks from `rich_mesh` carry their neighbor names, and a step's
   dependencies leave out the adjacency steps.
 
-## Saved format work (`feat/format-version`)
+## Saved format
 
-- No version bump: format and module versions stay `1` until 0.1. Files saved
-  before `feat/naming-format` stop opening, with a parse error rather than
-  the "newer CADara" message. Fine before 0.1, test
-  projects go with it, `draft.recovery` too.
-- After 0.1 the naming rules are part of what stored args mean: a stored
-  `TopoRef` only resolves right under the rules that produced it. Any later
-  change to tags, fallback order or fragment keys then needs a
-  `Module::version()` bump and a migration that rewrites stored names, which
-  needs a rebuild per step. So all three naming branches land before 0.1.
+The naming rules are part of what stored args mean: a stored `TopoRef` only
+resolves right under the rules that produced it. Any change to tags,
+fallback order or fragment keys needs a `Module::version()` bump and a
+migration that rewrites stored names, which needs a rebuild per step.
 
 ## Decisions
 
 1. A closed curve drawn later fully inside a picked region (a circle in an
    extruded plate) keeps both pieces, like a split, so no hole appears until
-   the user re-picks (`feat/naming-repair`).
+   the user re-picks.
 2. A pick repaired through its neighbors shows a light warning in the step
    status ("a pick was repaired, check it"), as a step warning through the
-   existing warnings path (`feat/naming-repair`). Looks right beside it
+   existing warnings path. Looks right beside it
    stores the repaired subshape's current reference as one undo step, which
-   clears the warning (`fix/phase2-feedback`).
+   clears the warning.
 3. `SplitPiece { index }` orders the pieces of a split name by their names,
    not by size, so a dimension change that swaps sizes keeps the names on
-   their bodies (`feat/naming-format`). Rule: compare the pieces by the
+   their bodies. Rule: compare the pieces by the
    timeline positions of the names on their faces (the step that
    registered each name, then its order within that step, which follows
    the sketch's entity creation order), oldest first.
