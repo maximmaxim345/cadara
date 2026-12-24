@@ -205,6 +205,9 @@ Builds on: the CRDT log of the `project` crate, attachments
     unchanged.
   - 7, assembly only: `exploded` in the state of a named view
     (`named-views.md` section 2). Older args and drafts read unchanged.
+  - 8, assembly only: `evenly` of an exploded view's step
+    (`ExplodeStep`, `assembly.md` section 12), left out while false. Older
+    args and drafts read unchanged.
 - Versions of the project info module (section 17):
   - 1: descriptions.
   - 2: tags. Version 1 changes read unchanged.

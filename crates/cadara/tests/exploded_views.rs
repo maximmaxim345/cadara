@@ -414,6 +414,63 @@ fn accept_waits_for_parts_and_a_distance_and_drops_empty_steps() {
 }
 
 #[test]
+fn suggested_steps_fill_an_empty_dialog_and_one_undo_takes_them_back() {
+    let mut assembly = plates();
+    let ids = ids(&assembly);
+    let together = shown(&assembly);
+    assembly.msg("explode");
+    assembly.msg("suggeststeps");
+    let suggested = steps(&assembly);
+    let mut moved: Vec<Uuid> = suggested
+        .iter()
+        .flat_map(|(parts, _)| parts.clone())
+        .collect();
+    moved.sort();
+    let mut expected = ids[1..].to_vec();
+    expected.sort();
+    assert_eq!(moved, expected, "the grounded plate stays");
+    assert!(suggested.iter().all(|(_, distance)| *distance > 0.0));
+    // The whole view shows, the last step open.
+    let apart = shown(&assembly);
+    assert_eq!(apart[0], together[0]);
+    assert!((1..3).all(|part| apart[part] != together[part]));
+    // Steps with parts are not replaced.
+    assembly.msg("suggeststeps");
+    assert_eq!(steps(&assembly), suggested);
+
+    assembly.msg("undo");
+    assert_eq!(steps(&assembly), [(Vec::new(), 0.0)]);
+    assembly.msg("suggeststeps");
+    assembly.msg("accept");
+    assert_eq!(stored(&assembly).explosions().len(), 1);
+    assert_shown(&assembly, &apart);
+}
+
+#[test]
+fn an_even_step_spreads_its_parts() {
+    let mut assembly = plates();
+    let together = shown(&assembly);
+    assembly.msg("part:1");
+    assembly.msg("explode");
+    assembly.msg("part:2");
+    assembly.msg("along:x");
+    assembly.msg("value:distance=30");
+    let alike = moved(
+        moved(together.clone(), 1, [30.0, 0.0, 0.0]),
+        2,
+        [30.0, 0.0, 0.0],
+    );
+    assert_shown(&assembly, &alike);
+    assembly.msg("evenly");
+    // The free plate was inserted beside the others, so it lies farther along X.
+    assert_eq!(steps(&assembly).len(), 1);
+    assert!(drafted(&assembly).steps[0].evenly);
+    assert_shown(&assembly, &moved(alike.clone(), 2, [30.0, 0.0, 0.0]));
+    assembly.msg("evenly");
+    assert_shown(&assembly, &alike);
+}
+
+#[test]
 fn a_direction_picked_on_a_part_follows_the_part() {
     let mut assembly = plates();
     let parts = ids(&assembly);
@@ -1178,6 +1235,7 @@ fn lift(shell: &mut ShellHarness) -> (DataId, Uuid) {
                 instances: [part].into(),
                 along: Along::of_assembly([0.0, 0.0, 1.0]),
                 distance: 5.0,
+                evenly: false,
             }],
             trails: true,
         }),

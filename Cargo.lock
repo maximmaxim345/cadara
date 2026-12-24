@@ -3878,6 +3878,7 @@ version = "0.1.0"
 dependencies = [
  "assembly-module",
  "materials",
+ "model-mesh",
  "modeling-module",
  "module",
  "modules",

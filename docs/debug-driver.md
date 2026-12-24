@@ -1079,7 +1079,8 @@ row menu. The arrows drag with `move`/`press`/`move`/`release`, and `dump`
 logs where each one is grabbed. `msg explosioneye:<n>` clicks an eye,
 `msg explosionmenu:<n>` opens a row's menu, and `msg explosioncopy:<n>`,
 `msg explosionrename:<n>` and `msg explosiondelete:<n>` are its actions.
-`msg traillines` toggles the dialog's `Trail lines`. While a view shows,
+`msg traillines` toggles the dialog's `Trail lines`, `msg evenly` the open
+step's `Space evenly`, and `msg suggeststeps` is `Suggest steps`. While a view shows,
 `msg slide:<0..1000>` slides it from together to apart, `msg playexploded`
 is its Play and Stop, `msg playframe:<seconds>` shows a running play that
 far after its start, and `msg puttogether` is `Put together`. `dump` logs

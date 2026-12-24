@@ -143,6 +143,7 @@ pub fn new_step(instances: BTreeSet<Uuid>, along: Along) -> ExplodeStep {
         instances,
         along,
         distance: 0.0,
+        evenly: false,
     }
 }
 
@@ -248,7 +249,8 @@ impl<'a> ItemTool<'a> {
             .take_while(|s| s.id != open.id)
             .last();
         let shifts = before.map_or_else(BTreeMap::new, |step| {
-            explosion.shifts(&built.places(), Extent::UpTo(step.id))
+            let middle = |part| built.middle(part);
+            explosion.shifts(&built.places(), Extent::UpTo(step.id), &middle)
         });
         let mut around: Option<(Point3<f64>, Point3<f64>)> = None;
         for occurrence in &built.model.occurrences {
@@ -328,7 +330,7 @@ impl<'a> ItemTool<'a> {
         arrows
     }
 
-    fn set_steps(&self, steps: Vec<ExplodeStep>) -> Vec<AssemblyTransaction> {
+    pub(super) fn set_steps(&self, steps: Vec<ExplodeStep>) -> Vec<AssemblyTransaction> {
         self.explosion()
             .filter(|e| e.steps != steps)
             .map(|e| AssemblyTransaction::EditExplosion {

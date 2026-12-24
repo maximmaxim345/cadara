@@ -6,7 +6,8 @@
 //! its item, Accept, Cancel and Undo inside the draft. Builds include the open draft while its
 //! preview is on, and [`ItemTool::status`] reads what a build said about the drafted item.
 //! [`joint`], [`pattern`] and [`explode`] have the inputs of the Joint, the Pattern and the
-//! Explode dialog, their refusals and what blocks their Accept.
+//! Explode dialog, their refusals and what blocks their Accept, and [`suggest`] fills the
+//! Explode dialog with a first guess.
 //!
 //! ```
 //! use assembly_module::assembly::Assembly;
@@ -31,6 +32,7 @@
 pub mod explode;
 pub mod joint;
 pub mod pattern;
+pub mod suggest;
 
 use crate::assembly::{Assembly, AssemblyTransaction};
 use crate::build::{BuiltAssembly, JointError, SourceError};

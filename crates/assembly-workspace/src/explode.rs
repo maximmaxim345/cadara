@@ -54,6 +54,10 @@ pub enum ExplodeMessage {
     /// Along an axis of the assembly.
     Axis(usize),
     Flip,
+    /// Moves the parts of the open step by one, two, three times its distance, or all by one.
+    Evenly(bool),
+    /// Fills an empty dialog with a guess at how the assembly comes apart.
+    Suggest,
     /// Shows or leaves out the lines of the way each part took.
     Trails(bool),
 }
@@ -337,11 +341,34 @@ impl AssemblyWorkspace {
                 self.explode.chosen = true;
                 self.edit_step(cx, |step| step.along = step.along.flipped());
             }
+            ExplodeMessage::Evenly(evenly) => self.edit_step(cx, |step| step.evenly = evenly),
+            ExplodeMessage::Suggest => self.suggest_steps(cx),
             ExplodeMessage::Trails(trails) => {
                 let edits = Self::tool(&cx.read()).set_trails(trails);
                 self.edit_draft(cx, None, edits);
             }
         }
+    }
+
+    fn suggest_steps(&mut self, cx: &mut Cx<'_>) {
+        let read = cx.read();
+        if !Self::steps_empty(&read) {
+            return;
+        }
+        let Some(built) = self.built(&read) else {
+            return;
+        };
+        let edits = Self::tool(&read).suggest(&built);
+        self.edit_draft(cx, None, edits);
+        let steps = Self::draft_explosion(&cx.read()).map(|e| e.steps.last().map(|s| s.id));
+        if let Some(last) = steps.flatten() {
+            self.open_step(cx, last);
+        }
+    }
+
+    /// Whether no step of the open dialog has parts.
+    fn steps_empty(cx: &ViewCx<'_>) -> bool {
+        Self::draft_explosion(cx).is_some_and(|e| e.steps.iter().all(|s| s.instances.is_empty()))
     }
 
     fn edit_step(&mut self, cx: &mut Cx<'_>, change: impl FnOnce(&mut ExplodeStep)) {
@@ -826,6 +853,14 @@ impl AssemblyWorkspace {
             Some(reason) => icara::tooltip(next, reason),
             None => next.into(),
         };
+        let suggest = Self::steps_empty(cx).then(|| {
+            let press = self.built(cx).map(|_| send(ExplodeMessage::Suggest));
+            icara::tooltip(
+                icara::link_button("Suggest steps", press),
+                "Guess how the parts come apart, to change as you like",
+            )
+        });
+        let next = row![next].push(suggest).spacing(12);
         let picks_along = self.explode.along_picks;
         let axis = |label, axis: usize| {
             icara::colored_segment_button(
@@ -864,10 +899,20 @@ impl AssemblyWorkspace {
             ]
             .spacing(12),
             self.number_field(cx, Number::Distance(open.id)),
+        ]
+        .push((open.instances.len() > 1).then(|| {
+            icara::tooltip(
+                icara::checkbox("Space evenly", open.evenly, move |evenly| {
+                    send(ExplodeMessage::Evenly(evenly))
+                }),
+                "Moves the next part along the line by twice the distance, the one after by three times",
+            )
+        }))
+        .push(
             icara::checkbox("Trail lines", explosion.trails, move |trails| {
                 send(ExplodeMessage::Trails(trails))
             }),
-        ]
+        )
         .spacing(6)
         .into()
     }

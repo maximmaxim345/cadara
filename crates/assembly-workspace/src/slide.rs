@@ -8,7 +8,6 @@ use assembly_module::explosion::{Exploded, Explosion, Extent};
 use assembly_module::session::SessionChange;
 use iced::time::Instant;
 use modeling_workspace::viewport::state::ModelingViewportState;
-use nalgebra::Point3;
 use std::collections::BTreeMap;
 use uuid::Uuid;
 use workspace::Read;
@@ -108,9 +107,7 @@ fn trails(built: &BuiltAssembly) -> Vec<Vec<glam::Vec3>> {
         .filter(|occurrence| occurrence.shown)
         .filter_map(|occurrence| {
             let trail = built.trails.get(&occurrence.id)?;
-            let (min, max) = occurrence.source.enclosing_box()?;
-            let middle = nalgebra::center(&Point3::from(min), &Point3::from(max));
-            let from = built.placement(occurrence.id)? * middle;
+            let from = built.middle(occurrence.id)?;
             let points = trail.iter().map(|by| {
                 let at = from + by;
                 glam::DVec3::new(at.x, at.y, at.z).as_vec3()

@@ -1060,11 +1060,12 @@ compare places call `AssemblyWorkspace::put_together`
 (`crates/assembly-workspace/src/explode.rs`) first. `src/tool/explode.rs`
 holds the Explode dialog without UI: the step edits, the way a part leaves
 its joint and the arrows of the open step. The workspace keeps those arrows
-(`StepView`) until the draft or the built parts change. `Exploded::extent`
-says how much of the view shows, up to a step in the dialog or an amount
-from the slider, which `crates/assembly-workspace/src/slide.rs` commits to
-the session on every move and frame of a play, so each position is a build
-of its own.
+(`StepView`) until the draft or the built parts change. `src/tool/suggest.rs`
+makes the guess `Suggest steps` fills the dialog with, from the boxes, joints
+and real places of the placed parts. `Exploded::extent` says how much of the
+view shows, up to a step in the dialog or an amount from the slider, which
+`crates/assembly-workspace/src/slide.rs` commits to the session on every move
+and frame of a play, so each position is a build of its own.
 `BuiltAssembly::trails` holds the way the parts took in that build, so the
 trail lines always end at the parts the view shows.
 

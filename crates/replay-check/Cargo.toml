@@ -18,6 +18,7 @@ modeling-module.workspace = true
 assembly-module.workspace = true
 materials.workspace = true
 modules.workspace = true
+model-mesh.workspace = true
 nalgebra.workspace = true
 render-setup.workspace = true
 serde.workspace = true

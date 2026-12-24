@@ -1,13 +1,15 @@
 //! Assemblies of cubes with an exploded view.
 
-use super::{assembly_of, data_id, face_at, source_cube, Fixed};
-use assembly_module::assembly::{Assembly, AssemblyTransaction};
+use super::{assembly_of, data_id, face_at, instance, source_cube, Fixed};
+use assembly_module::assembly::{Assembly, AssemblyTransaction, Instance};
 use assembly_module::build::BuiltAssembly;
 use assembly_module::explosion::{Along, ExplodeStep, Exploded, Explosion, Extent};
 use assembly_module::joint::{Joint, JointKind, Snap};
 use assembly_module::session::AssemblySession;
+use modeling_module::placement::Placement;
 use modeling_module::snap::SnapGeometry;
 use module::DataSection;
+use project::DataId;
 use uuid::Uuid;
 
 pub const VIEW: Uuid = Uuid::from_u128(100);
@@ -26,6 +28,7 @@ pub fn step(number: u128, parts: &[u128], along: Along, distance: f64) -> Explod
         instances: parts.iter().map(|p| id(*p)).collect(),
         along,
         distance,
+        evenly: false,
     }
 }
 
@@ -88,4 +91,34 @@ pub fn shown(built: &BuiltAssembly) -> Vec<(Uuid, [f64; 3])> {
         .iter()
         .map(|o| (o.id, o.placement.translation.vector.into()))
         .collect()
+}
+
+/// `source` placed at `at`.
+pub fn placed(part: u128, source: DataId, at: [f64; 3], grounded: bool) -> Instance {
+    Instance {
+        placement: Placement {
+            translation: at,
+            rotation_deg: [0.0; 3],
+        },
+        ..instance(part, source, 0.0, grounded)
+    }
+}
+
+/// An assembly placing `parts`.
+pub fn assembly_with(parts: Vec<Instance>) -> Assembly {
+    let mut assembly = Assembly::default();
+    for part in parts {
+        assembly.apply(AssemblyTransaction::AddInstance(part));
+    }
+    assembly
+}
+
+/// The assembly built with `steps` shown apart.
+pub fn shown_apart(
+    mut assembly: Assembly,
+    sources: &Fixed,
+    steps: Vec<ExplodeStep>,
+) -> BuiltAssembly {
+    assembly.apply(AssemblyTransaction::AddExplosion(explosion(steps)));
+    assembly.build(Some(&apart(None)), sources)
 }
