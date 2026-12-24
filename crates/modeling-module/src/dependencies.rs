@@ -23,6 +23,7 @@ use crate::step_error::{
 };
 use crate::topo::name::TopoRef;
 use std::ops::Range;
+use std::sync::Arc;
 use uuid::Uuid;
 
 impl ModelingOperation {
@@ -419,7 +420,7 @@ impl ModelingOperation {
                 plane_refs_mut(&mut sketch.plane, &mut refs);
                 for (_, entity) in &mut sketch.entities {
                     if let SketchEntity::Projected { reference } = entity {
-                        refs.push(reference);
+                        refs.push(Arc::make_mut(reference));
                     }
                 }
             }

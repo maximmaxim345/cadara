@@ -874,7 +874,7 @@ impl BuiltModel {
         };
         let projected = |sub: &Shape| {
             Some(SketchEntity::Projected {
-                reference: Box::new(around.reference(sub)?),
+                reference: Arc::new(around.reference(sub)?),
             })
         };
         let mut seen = std::collections::HashSet::new();

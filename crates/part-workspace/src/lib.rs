@@ -203,6 +203,8 @@ pub struct PartWorkspace {
     solved_sketch: std::cell::RefCell<crate::sketch_dialog::SolvedState>,
     /// The sketch and fillet dialog the fillet blocker last judged, with its answer.
     fillet_blocked: std::cell::RefCell<crate::sketch_fillets::BlockedState>,
+    /// The sketch and pattern the pattern dialog last judged, with its answers.
+    judged_pattern: std::cell::RefCell<Option<crate::sketch_patterns::JudgedPattern>>,
     /// The draft's number being typed into.
     number_edit: Option<crate::value_box::NumberEdit>,
     /// The number of the open step dialog Tab moved typing to.
@@ -309,6 +311,7 @@ impl PartWorkspace {
             lesson_shapes: std::cell::RefCell::default(),
             solved_sketch: std::cell::RefCell::default(),
             fillet_blocked: std::cell::RefCell::default(),
+            judged_pattern: std::cell::RefCell::default(),
             number_edit: None,
             size_list: None,
             number_target: None,

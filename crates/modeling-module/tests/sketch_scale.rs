@@ -12,6 +12,7 @@ use modeling_module::topo::name::{
     CurveFragmentKey, Fingerprint, FragmentStart, GeometryKey, NameTag, RefSelector, SubshapeKind,
     TopoName, TopoRef,
 };
+use std::sync::Arc;
 use uuid::Uuid;
 
 mod common;
@@ -241,8 +242,12 @@ fn what_sets_the_size_outside_dimensions_keeps_it() {
         (
             "a projection",
             Box::new(|s, _| {
-                s.entities
-                    .push((id(41), SketchEntity::Projected { reference: face() }));
+                s.entities.push((
+                    id(41),
+                    SketchEntity::Projected {
+                        reference: Arc::from(face()),
+                    },
+                ));
             }),
             false,
         ),

@@ -328,7 +328,7 @@ impl PartWorkspace {
             if Self::fillet_draft(cx).is_some() {
                 return self.fillet_dialog(cx);
             }
-            let sketch = Self::shown_sketch(cx, step.id, sketch.clone());
+            let sketch = Self::shown_sketch(cx, step.id, sketch);
             return Self::drafting(cx, step.id).then(|| self.sketch_dialog(cx, step.id, &sketch));
         }
         let title = match step.operation {
