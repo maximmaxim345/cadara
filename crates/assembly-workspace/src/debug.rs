@@ -2,28 +2,57 @@
 
 use crate::animation::AnimationMessage;
 use crate::boundary::{DraftMessage, Message, PickerMessage, RowMessage};
-use crate::dialogs::{Number, LIMITS};
+use crate::dialogs::LIMITS;
+use crate::explode::ExplodeMessage;
 use crate::export::ExportMessage;
 use crate::joints::SnapField;
 use crate::panels::RowTarget;
 use crate::positions::{Position, PositionMessage};
+use crate::slide::SlideMessage;
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace_kit::analysis::{AnalysisMessage, SectionMessage};
 use workspace_kit::documents::instance_name;
 use workspace_kit::parameters::ParamMessage;
 
+use assembly_module::build::SourceError;
 use assembly_module::freedom::Freedom;
-use assembly_module::joint::{JointAxis, JointKind, Snap};
+use assembly_module::joint::{Joint, JointAxis, JointKind, JointLimits, Snap};
+use assembly_module::number::Numbered;
+use assembly_module::swing::Swing;
+use assembly_module::tool::explode::StepMove;
+use assembly_module::tool::pattern::{PatternField, PatternType};
+use modeling_module::operation::pattern::WorldAxis;
 use modeling_workspace::viewport::part_drag::PartMotion;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use nalgebra::{Isometry3, Vector3};
 
 /// Each number typed as an expression, as `label=text`.
-fn expressions(expressions: &assembly_module::number::Expressions) -> Vec<String> {
-    expressions
+fn expressions(item: &impl Numbered) -> Vec<String> {
+    item.expressions()
         .iter()
-        .map(|(number, expression)| format!("{}={}", number.label(), expression.text))
+        .map(|(number, expression)| format!("{}={}", item.label(*number), expression.text))
         .collect()
+}
+
+/// The limits of `joint`, those a Rigid, Revolute, Slider or Cylindrical joint has not left out for them.
+fn limits_text(joint: &Joint) -> String {
+    if joint.kind.slides_across() || joint.kind.swings() {
+        return format!("{:?}", joint.limits);
+    }
+    let JointLimits { angle, offset, .. } = joint.limits;
+    format!("JointLimits {{ angle: {angle:?}, offset: {offset:?} }}")
+}
+
+/// The tilt and direction of a Ball `joint`, nothing for another.
+fn swing_text(joint: &Joint) -> String {
+    if !joint.kind.swings() {
+        return String::new();
+    }
+    let Swing {
+        tilt_deg,
+        direction_deg,
+    } = joint.swing;
+    format!(" tilt={tilt_deg} direction={direction_deg}")
 }
 
 /// A frame as its origin, X and Z.
@@ -74,9 +103,18 @@ impl AssemblyWorkspace {
         {
             return Some(Message::Analysis(message));
         }
+        if let Some(message) = workspace_kit::views::debug_message(head, arg, Self::views_setup(cx))
+        {
+            return Some(Message::Views(message));
+        }
         let nth = |n: &str| n.parse::<usize>().ok();
         let nth_instance = |n: &str| Some(Self::instances(cx).get(nth(n)?)?.id);
         let nth_joint = |n: &str| Some(Self::assembly(cx).joints().get(nth(n)?)?.id);
+        let nth_pattern = |n: &str| Some(Self::assembly(cx).patterns().get(nth(n)?)?.id);
+        let nth_copy = |n: &str| Some(self.built(cx)?.copies.get(nth(n)?)?.id);
+        let nth_explosion = |n: &str| Some(Self::assembly(cx).explosions().get(nth(n)?)?.id);
+        let nth_step = |n: &str| Some(Self::draft_explosion(cx)?.steps.get(nth(n)?)?.id);
+        let explode = |message| Message::Draft(DraftMessage::Explode(message));
         let nth_link = |n: &str| Some(Self::assembly(cx).motion_links().get(nth(n)?)?.id);
         let nth_part = |n: &str| Some(Self::assembly(cx).parts().get(nth(n)?)?.data);
         let nth_document = |n: &str| {
@@ -95,6 +133,12 @@ impl AssemblyWorkspace {
             "second" | "2" => Some(SnapField::Second),
             _ => None,
         };
+        let axis = Self::draft_joint(cx).map_or_default(|j| j.axis);
+        let pattern_field = |name: &str| match name {
+            "parts" => Some(PatternField::Parts),
+            "axis" => Some(PatternField::Axis),
+            _ => None,
+        };
         Some(match head {
             "interference" => Message::Analysis(self.analysis.interference_debug(arg)?),
             "add" if arg == "insert" => Message::Picker(PickerMessage::Open(None)),
@@ -108,12 +152,44 @@ impl AssemblyWorkspace {
                 ),
             }),
             "joint" => Message::AddJoint,
+            "pattern" => Message::AddPattern,
+            "ptype" => Message::Draft(DraftMessage::SetPatternType(
+                PatternType::ALL
+                    .into_iter()
+                    .find(|ty| ty.label().eq_ignore_ascii_case(arg))?,
+            )),
+            "paxis" => Message::Draft(DraftMessage::SetPatternAxis(match arg {
+                "x" => WorldAxis::X,
+                "y" => WorldAxis::Y,
+                "z" => WorldAxis::Z,
+                _ => return None,
+            })),
+            "pfield" => Message::Draft(DraftMessage::ActivatePattern(pattern_field(arg)?)),
+            "pclear" => Message::Draft(DraftMessage::ClearPattern(pattern_field(arg)?)),
+            "patternrow" => Message::Row(RowMessage::SelectPattern(nth_pattern(arg)?)),
+            "patternopen" => Message::Row(RowMessage::TogglePattern(nth_pattern(arg)?)),
+            "patternhide" => Message::Row(RowMessage::ToggleCopies(nth_pattern(arg)?)),
+            "editpattern" => Message::Row(RowMessage::EditPattern(nth_pattern(arg)?)),
+            "delpattern" => Message::Row(RowMessage::DeletePattern(nth_pattern(arg)?)),
+            "patternrename" => Message::Row(RowMessage::StartRename(RowTarget::Pattern(
+                nth_pattern(arg)?,
+            ))),
+            "patternmenu" => Message::OpenMenu(
+                RowTarget::Pattern(nth_pattern(arg)?),
+                iced::Point::new(200.0, 300.0),
+            ),
+            "copy" => Message::Row(RowMessage::Select(nth_copy(arg)?)),
+            "copyhide" => Message::Row(RowMessage::ToggleHidden(nth_copy(arg)?)),
+            "copymenu" => Message::OpenMenu(
+                RowTarget::Copy(nth_copy(arg)?),
+                iced::Point::new(200.0, 300.0),
+            ),
             "motionlink" => Message::AddMotionLink(nth_joint(arg)),
             "linkmotion" => {
                 let (side, number) = arg.split_once('=')?;
                 let number = assembly_module::number::Number::JOINT
                     .into_iter()
-                    .find(|n| n.label().eq_ignore_ascii_case(number))?;
+                    .find(|n| n.label(axis).eq_ignore_ascii_case(number))?;
                 Message::Draft(DraftMessage::SetLinked(field(side)?, number))
             }
             "reverse" => Message::Draft(DraftMessage::ToggleReverse),
@@ -135,6 +211,8 @@ impl AssemblyWorkspace {
                 "revolute" => JointKind::Revolute,
                 "slider" => JointKind::Slider,
                 "cylindrical" => JointKind::Cylindrical,
+                "planar" => JointKind::Planar,
+                "ball" => JointKind::Ball,
                 _ => return None,
             })),
             "jaxis" => Message::Draft(DraftMessage::SetAxis(match arg {
@@ -143,17 +221,18 @@ impl AssemblyWorkspace {
                 "z" => JointAxis::Z,
                 _ => return None,
             })),
-            "jlimit" => Message::Draft(DraftMessage::ToggleLimit(
-                LIMITS
-                    .into_iter()
-                    .find(|n| n.label().eq_ignore_ascii_case(&arg.replace('_', " ")))?,
-            )),
+            "jlimit" => {
+                Message::Draft(DraftMessage::ToggleLimit(LIMITS.into_iter().find(|n| {
+                    n.label(axis).eq_ignore_ascii_case(&arg.replace('_', " "))
+                })?))
+            }
             "jface" => Message::Draft(DraftMessage::OtherFace(field(arg)?)),
             "field" => Message::Draft(DraftMessage::Activate(field(arg)?)),
             "clear" => Message::Draft(DraftMessage::Clear(field(arg)?)),
             "flip" if section => {
                 Message::Analysis(AnalysisMessage::Section(SectionMessage::ToggleFlip))
             }
+            "flip" if Self::draft_explosion(cx).is_some() => explode(ExplodeMessage::Flip),
             "flip" => Message::Draft(DraftMessage::ToggleFlip),
             "offsetbox" => Message::Draft(DraftMessage::EditOffsetBox),
             "value" if section => {
@@ -162,9 +241,8 @@ impl AssemblyWorkspace {
             }
             "value" => {
                 let (name, text) = arg.split_once('=').unwrap_or(("", arg));
-                let draft = Self::draft(cx)?;
-                let number = Number::of(&draft.draft.item).into_iter().find(|n| {
-                    name.is_empty() || n.label().eq_ignore_ascii_case(&name.replace('_', " "))
+                let number = Self::dialog_numbers(cx).into_iter().find(|n| {
+                    name.is_empty() || n.label(axis).eq_ignore_ascii_case(&name.replace('_', " "))
                 })?;
                 Message::Draft(DraftMessage::Number(number, text.into()))
             }
@@ -191,6 +269,41 @@ impl AssemblyWorkspace {
                     .id;
                 Message::Draft(DraftMessage::Override(id, text.into()))
             }
+            "explode" if arg.is_empty() => Message::Explode,
+            "explode" => Message::Row(RowMessage::EditExplosion(nth_explosion(arg)?)),
+            "explosioneye" => Message::Row(RowMessage::ToggleExplosion(nth_explosion(arg)?)),
+            "explosioncopy" => Message::Row(RowMessage::DuplicateExplosion(nth_explosion(arg)?)),
+            "explosiondelete" => Message::Row(RowMessage::DeleteExplosion(nth_explosion(arg)?)),
+            "explosionrename" => Message::Row(RowMessage::StartRename(RowTarget::Explosion(
+                nth_explosion(arg)?,
+            ))),
+            "explosionmenu" => Message::OpenMenu(
+                RowTarget::Explosion(nth_explosion(arg)?),
+                iced::Point::new(200.0, 500.0),
+            ),
+            "puttogether" => Message::PutTogether,
+            "slide" => Message::Slide(SlideMessage::To(arg.parse().ok()?)),
+            "playexploded" => Message::Slide(SlideMessage::TogglePlay),
+            "playframe" => Message::Slide(self.play_frame_at(arg.parse().ok()?)?),
+            "evenly" => explode(ExplodeMessage::Evenly(!Self::tool(cx).open_step()?.evenly)),
+            "suggeststeps" => explode(ExplodeMessage::Suggest),
+            "traillines" => explode(ExplodeMessage::Trails(!Self::draft_explosion(cx)?.trails)),
+            "step" => explode(ExplodeMessage::Open(nth_step(arg)?)),
+            "nextstep" => explode(ExplodeMessage::NextStep),
+            "stepup" => explode(ExplodeMessage::Move(nth_step(arg)?, StepMove::Up)),
+            "stepdown" => explode(ExplodeMessage::Move(nth_step(arg)?, StepMove::Down)),
+            "stepdelete" => explode(ExplodeMessage::Delete(nth_step(arg)?)),
+            "stepmenu" => Message::OpenMenu(
+                RowTarget::Step(nth_step(arg)?),
+                iced::Point::new(700.0, 200.0),
+            ),
+            "along" => explode(match arg {
+                "x" => ExplodeMessage::Axis(0),
+                "y" => ExplodeMessage::Axis(1),
+                "z" => ExplodeMessage::Axis(2),
+                "" => ExplodeMessage::PickAlong,
+                _ => return None,
+            }),
             "partflexible" => Message::Row(RowMessage::ToggleFlexible(nth_instance(arg)?)),
             "partpositions" => Message::Row(RowMessage::Positions(nth_instance(arg)?)),
             "position" => {
@@ -265,9 +378,10 @@ impl AssemblyWorkspace {
         let (joint, number) = name.split_once('/').unwrap_or((name, ""));
         let moving = Self::moving_joints(cx, Self::draft_instance(cx)?);
         let joint = (moving.iter()).find(|m| m.name.replace(' ', "_") == joint)?;
-        let position = joint
-            .positions()
-            .find(|p| number.is_empty() || p.number.label().eq_ignore_ascii_case(number));
+        let position = joint.positions().find(|p| {
+            let label = joint.label(p.number).replace(' ', "_");
+            number.is_empty() || label.eq_ignore_ascii_case(number)
+        });
         position
     }
 
@@ -280,7 +394,7 @@ impl AssemblyWorkspace {
                 .flat_map(|joint| {
                     let shown = |position: Position| {
                         let [own, set] = joint.values(position.number);
-                        let label = position.number.label().to_lowercase();
+                        let label = joint.label(position.number).to_lowercase();
                         let said = (self.position_note(cx, instance, joint, &position))
                             .map_or_else(String::new, |said| format!(" said={said}"));
                         format!("{} {label}={set} in document={own}{said}", joint.name)
@@ -331,6 +445,12 @@ impl AssemblyWorkspace {
         let mut lines = Vec::new();
         let built = self.built(cx);
         lines.extend(self.analysis.measure_dump());
+        lines.extend(self.views.dump::<assembly_module::AssemblyModule>(
+            cx.view,
+            cx.document,
+            cx.data,
+            cx.viewport,
+        ));
         lines.extend(
             self.analysis
                 .interference_dump(|id| Self::instance_name(cx, id)),
@@ -348,6 +468,10 @@ impl AssemblyWorkspace {
                 .as_ref()
                 .map_or("none", |b| match b.freedom(instance.id) {
                     Freedom::Held => "held",
+                    Freedom::Joint {
+                        across: Some(_), ..
+                    } => "turns+slides across",
+                    Freedom::Joint { ball: Some(_), .. } => "turns every way",
                     Freedom::Linkage { .. } => "linkage",
                     Freedom::Free { .. } => "free",
                     Freedom::Joint {
@@ -361,15 +485,16 @@ impl AssemblyWorkspace {
             let errors: Vec<String> = built
                 .iter()
                 .flat_map(|b| b.instance_errors.iter())
-                .filter(|(i, _)| *i == instance.id)
+                .filter(|(i, e)| *i == instance.id && *e == SourceError::Empty)
                 .map(|(_, e)| e.to_string())
+                .chain(self.instance_error(cx, &instance))
                 .collect();
             let bounds = model.as_ref().and_then(|m| {
                 m.0.occurrences
                     .iter()
                     .find(|o| o.id == instance.id)
-                    .and_then(modeling_module::occurrence::Occurrence::placed)
-                    .and_then(|(shape, _)| shape.bounding_box())
+                    .and_then(modeling_module::occurrence::Occurrence::placed_shape)
+                    .and_then(|shape| shape.bounding_box())
             });
             let overrides: Vec<&str> = instance
                 .overrides
@@ -382,7 +507,7 @@ impl AssemblyWorkspace {
                 instance.grounded,
                 instance.placement,
                 Self::overrides_note(cx, &instance),
-                expressions(&instance.expressions),
+                expressions(&instance),
             ));
         }
         lines.extend(self.flexible_lines(cx));
@@ -434,33 +559,64 @@ impl AssemblyWorkspace {
                 .iter()
                 .flat_map(|b| b.joint_errors.iter())
                 .find(|(j, _)| *j == joint.id)
-                .map(|(_, e)| e.to_string());
+                .map(|(_, e)| self.joint_error_text(cx, &joint, e));
             let moved = self
                 .moved_by(cx, joint.id)
                 .map(|id| Self::instance_name(cx, id));
             lines.push(format!(
-                "debug dump joint: {} kind={:?} axis={:?} offset={:?} angle={} flip={} limits={:?} first=[{}] second=[{}] moves={moved:?} error={error:?} expressions={:?} together={}",
+                "debug dump joint: {} kind={:?} axis={:?} offset={:?} angle={}{} flip={} limits={} first=[{}] second=[{}] moves={moved:?} error={error:?} expressions={:?} together={}{}",
                 joint.name,
                 joint.kind,
                 joint.axis,
                 joint.offset,
                 joint.angle_deg,
+                swing_text(&joint),
                 joint.flip,
-                joint.limits,
+                limits_text(&joint),
                 snap(joint.first.as_deref()),
                 snap(joint.second.as_deref()),
-                expressions(&joint.expressions),
+                expressions(&joint),
                 joint.together,
+                self.joint_warning(cx, &joint)
+                    .map_or_else(String::new, |warning| format!(" warning={warning:?}")),
             ));
         }
+        for pattern in Self::patterns(cx) {
+            lines.push(format!(
+                "debug dump pattern: {} parts={:?} kind={:?} skipped={:?} expressions={:?} error={:?} warning={:?} note={:?}",
+                pattern.name,
+                Self::copied_names(cx, &pattern),
+                pattern.kind,
+                pattern.skipped,
+                expressions(&pattern),
+                self.pattern_error(cx, pattern.id),
+                self.pattern_warning(cx, &pattern),
+                Self::pattern_note(cx, &pattern),
+            ));
+        }
+        for copy in built.iter().flat_map(|b| b.copies.iter()) {
+            let placed = model.as_ref().and_then(|m| {
+                let occurrence = m.0.occurrences.iter().find(|o| o.id == copy.id)?;
+                Some(frame_text(&occurrence.placement))
+            });
+            lines.push(format!(
+                "debug dump copy: {} of {} {}",
+                Self::instance_name(cx, copy.id),
+                Self::pattern_name(cx, copy.pattern),
+                placed.unwrap_or_else(|| "gone".into()),
+            ));
+        }
+        lines.extend(Self::explosion_lines(cx));
+        lines.push(self.slide_dump(cx));
         for link in Self::motion_links(cx) {
             let sides: Vec<String> = (link.motion.sides.iter().flatten())
                 .map(|side| {
                     let joint = Self::assembly(cx).joint(side.joint);
+                    let axis = joint.map_or_default(|joint| joint.axis);
                     format!(
                         "{} {} per={} at={}",
                         joint.map_or("gone", |joint| joint.name.as_str()),
-                        side.number.label(),
+                        side.number.label(axis),
                         side.per,
                         side.at
                     )
@@ -516,11 +672,12 @@ impl AssemblyWorkspace {
                         PartMotion::Linkage { joint, .. } => self.linkage_value(joint),
                         _ => None,
                     })
-                    .map(|own| (own.joint, own.angle_deg, own.offset)),
+                    .map(|own| (own.joint, own.angle_deg, own.offset, own.across)),
                 state.tools.part_drag.as_ref().map(|d| (
                     &d.path,
                     d.angle_deg,
                     d.offset,
+                    d.across,
                     d.shift,
                     d.handle
                 )),
@@ -573,6 +730,13 @@ impl AssemblyWorkspace {
                 .map(|p| (p.selected, p.filter.as_str())),
             Self::session(cx).hidden,
         ));
+        for gap in self.export.iter().flat_map(|_| self.export_gaps(cx)) {
+            lines.push(format!("debug dump export gap: {gap}"));
+        }
+        lines.push(format!(
+            "debug dump pattern field: {:?}",
+            self.pattern_field
+        ));
         if Self::draft(cx).is_some() {
             for line in self.status_lines(cx) {
                 let level = match line.level() {
@@ -585,6 +749,66 @@ impl AssemblyWorkspace {
             lines.push(format!(
                 "debug dump accept: blocked={:?}",
                 self.accept_blocker(cx)
+            ));
+        }
+        lines
+    }
+
+    /// The exploded views with their steps, the one shown, and the arrows of the open Explode
+    /// dialog with where a press takes each.
+    fn explosion_lines(cx: &ViewCx<'_>) -> Vec<String> {
+        let mut lines = Vec::new();
+        let drafted = Self::draft_explosion(cx);
+        let shown = Self::shown_explosion(cx).map(|e| e.id);
+        let stored = Self::assembly(cx).explosions();
+        for explosion in stored
+            .iter()
+            .filter(|e| drafted.is_none_or(|d| d.id != e.id))
+            .chain(drafted)
+        {
+            let steps: Vec<String> = explosion
+                .steps
+                .iter()
+                .map(|step| {
+                    let parts: Vec<String> = step
+                        .instances
+                        .iter()
+                        .map(|id| Self::instance_name(cx, *id))
+                        .collect();
+                    format!(
+                        "{}mm{} along={:?} of={:?} parts={parts:?}",
+                        step.distance,
+                        if step.evenly { " each" } else { "" },
+                        step.along.direction,
+                        step.along.of.map(|id| Self::instance_name(cx, id)),
+                    )
+                })
+                .collect();
+            lines.push(format!(
+                "debug dump exploded view: {} shown={} open={} steps={steps:?}",
+                explosion.name,
+                shown == Some(explosion.id),
+                drafted.is_some_and(|d| d.id == explosion.id),
+            ));
+        }
+        let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
+            return lines;
+        };
+        for arrow in &state.inbox.arrows {
+            let grab = arrow
+                .outline(arrow.value, &state.view.camera, cx.viewport.bounds())
+                .and_then(|line| {
+                    let middle = (*line.first()? + *line.get(1)?) / 2.0;
+                    state.view.camera.world_to_screen(
+                        [middle.x.into(), middle.y.into(), middle.z.into()],
+                        cx.viewport.bounds(),
+                    )
+                });
+            lines.push(format!(
+                "debug dump explode arrow: {:?} value={} grab={:?}",
+                arrow.target,
+                arrow.value,
+                grab.map(|at| (at.x.round(), at.y.round())),
             ));
         }
         lines

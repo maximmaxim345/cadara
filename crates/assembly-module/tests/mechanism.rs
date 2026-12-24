@@ -334,6 +334,34 @@ fn five_bars_follow_the_cursor_two_ways() {
 }
 
 #[test]
+fn five_bars_follow_the_cursor_again_after_a_limit() {
+    let p = [
+        [0.0, 0.0],
+        [-20.0, 50.0],
+        [50.0, 90.0],
+        [120.0, 50.0],
+        [100.0, 0.0],
+    ];
+    let links = vec![
+        hinge(0, p[0]),
+        hinge(1, p[1]),
+        hinge(0, p[4]),
+        hinge(3, p[3]),
+    ];
+    let mut bars = hinged(links, [2, 4], p[2], 100.0);
+    for limited in [0, 2] {
+        // The second time both of them stop it.
+        bars.set_range(limited, [-0.1, 0.1]);
+        for out in [[90.0, 60.0], [0.0, 60.0], [50.0, 20.0]] {
+            let path = [line(p[2], out, 40), line(out, p[2], 40)].concat();
+            let frames = dragged(&bars, 2, p[2], &path);
+            let end = now(&bars, frames.last().unwrap(), 2, p[2]);
+            assert!(distance(end, p[2]) < 1e-6, "{out:?} ends at {end:?}");
+        }
+    }
+}
+
+#[test]
 fn only_what_the_loops_leave_free_counts_as_moving() {
     let bars = four_bar(BARS, 60.0);
     assert_eq!(bars.mechanism.moving(&[0.0; 4]), [false, true, true, true]);

@@ -18,8 +18,12 @@ pub enum LinkRefusal {
     NotTogether,
     /// The joints have fewer than two motions to link.
     NothingToLink,
+    /// The same, and some are Ball joints.
+    OnlyBalls,
     /// The joint, by its name, neither turns nor slides.
     Rigid(String),
+    /// The joint, by its name, is a Ball, which has no one angle to link.
+    Ball(String),
     /// The other side has the only motion of the joint, by its name.
     Taken(String),
 }
@@ -32,12 +36,31 @@ impl LinkRefusal {
                 "Choose Solve joints together in the menu of a joint first".to_string()
             }
             Self::NothingToLink => "Add two joints that turn or slide first".to_string(),
+            Self::OnlyBalls => {
+                "Add two joints that turn or slide first, a Ball can't be linked".to_string()
+            }
+            Self::Ball(name) => {
+                format!("{name} turns every way, so it can't be linked. Pick another joint.")
+            }
             Self::Rigid(name) => {
                 format!("{name} does not move. Pick a joint that turns or slides.")
             }
             Self::Taken(name) => {
                 format!("{name} is on the other side already. Pick another joint.")
             }
+        }
+    }
+
+    /// Why no motion link can be added, short enough for one line of a menu.
+    #[must_use]
+    pub const fn note(&self) -> &'static str {
+        match self {
+            Self::NotTogether => "Solve joints together first",
+            Self::NothingToLink => "Needs two joints that move",
+            Self::OnlyBalls => "Needs two joints, not a Ball",
+            Self::Ball(_) => "A Ball can't be linked",
+            Self::Rigid(_) => "A Rigid joint does not move",
+            Self::Taken(_) => "On the other side already",
         }
     }
 }
@@ -99,14 +122,26 @@ impl<'a> ItemTool<'a> {
     /// Why no motion link can be added, `None` when one can but for an open dialog.
     #[must_use]
     pub fn link_refusal(&self) -> Option<LinkRefusal> {
-        let motions = self.assembly.joints().iter().map(|j| j.motions().len());
-        if motions.sum::<usize>() < 2 {
-            Some(LinkRefusal::NothingToLink)
+        let joints = self.assembly.joints();
+        if joints.iter().map(|j| j.motions().len()).sum::<usize>() < 2 {
+            Some(if joints.iter().any(|joint| joint.kind.swings()) {
+                LinkRefusal::OnlyBalls
+            } else {
+                LinkRefusal::NothingToLink
+            })
         } else if self.assembly.solves_together() {
             None
         } else {
             Some(LinkRefusal::NotTogether)
         }
+    }
+
+    /// Why `joint` can't start a motion link, `None` when it can but for an open dialog.
+    #[must_use]
+    pub fn link_refusal_of(&self, joint: Uuid) -> Option<LinkRefusal> {
+        let ball = (self.assembly.joint(joint)).filter(|joint| joint.kind.swings());
+        let ball = ball.map(|joint| LinkRefusal::Ball(joint.name.clone()));
+        ball.or_else(|| self.link_refusal())
     }
 
     /// A new motion link of the first two of the joints `from` that move. `None` while a dialog
@@ -147,7 +182,7 @@ impl<'a> ItemTool<'a> {
     ///
     /// # Errors
     ///
-    /// Refuses a joint without a motion the other side doesn't have.
+    /// Refuses a Ball joint, and one without a motion the other side doesn't have.
     pub fn pick_linked(
         &self,
         side: usize,
@@ -159,10 +194,13 @@ impl<'a> ItemTool<'a> {
         };
         let other = link.motion.sides[1 - side].filter(|other| other.joint == joint.id);
         let Some(picked) = linked(joint, other.map(|other| other.number)) else {
-            return Err(if joint.motions().is_empty() {
-                LinkRefusal::Rigid(joint.name.clone())
+            let name = joint.name.clone();
+            return Err(if joint.kind.swings() {
+                LinkRefusal::Ball(name)
+            } else if joint.motions().is_empty() {
+                LinkRefusal::Rigid(name)
             } else {
-                LinkRefusal::Taken(joint.name.clone())
+                LinkRefusal::Taken(name)
             });
         };
         if link.motion.sides[side].is_some_and(|had| had.joint == joint.id) {
@@ -261,7 +299,7 @@ impl<'a> ItemTool<'a> {
         let (number, value) = set.next().filter(|_| set.next().is_none())?;
         let side = (link.motion.both()?.iter()).position(|side| side.number == number)?;
         let other = link.motion.both()?[1 - side].number;
-        if joint.expressions.get(other).is_some() || !joint.frees(other) {
+        if joint.expressions.get(other).is_some() || !joint.motions().contains(&other) {
             return None;
         }
         let limits = |number| match number {

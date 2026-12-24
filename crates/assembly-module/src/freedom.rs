@@ -1,8 +1,8 @@
 //! How far a built instance can still move, for drags of the instance.
 
-use crate::build::BuiltAssembly;
+use crate::build::{BallFrame, BuiltAssembly};
 use crate::linkage::{Bodies, Jointed};
-use nalgebra::Isometry3;
+use nalgebra::{Isometry3, Vector3};
 use std::collections::{BTreeSet, HashMap};
 use uuid::Uuid;
 
@@ -23,6 +23,10 @@ pub enum Freedom {
         axis: Isometry3<f64>,
         turns: bool,
         slides: bool,
+        /// Where a Planar joint slides this instance as each of its two offsets across the axis grows.
+        across: Option<[Vector3<f64>; 2]>,
+        /// Where a Ball joint turns this instance.
+        ball: Option<BallFrame>,
     },
     /// Joints hold it in a loop that leaves motion, or loops pushed the one it hangs by off its
     /// stored values: a drag changes several of them, see
@@ -55,6 +59,26 @@ impl BuiltAssembly {
             .iter()
             .find(|applied| applied.id == joint)
             .map(|applied| applied.axis)
+    }
+
+    /// Where the applied `joint` slides the part it moved as each of its offsets along
+    /// [`JointAxis::across`](crate::joint::JointAxis::across) grows, `None` for a joint that failed.
+    #[must_use]
+    pub fn joint_across(&self, joint: Uuid) -> Option<[Vector3<f64>; 2]> {
+        self.applied
+            .iter()
+            .find(|applied| applied.id == joint)
+            .map(|applied| applied.across)
+    }
+
+    /// Where the applied Ball `joint` turns the part it moved, `None` for another motion or a
+    /// joint that failed.
+    #[must_use]
+    pub fn joint_ball(&self, joint: Uuid) -> Option<BallFrame> {
+        self.applied
+            .iter()
+            .find(|applied| applied.id == joint)?
+            .ball
     }
 
     pub(crate) fn grounded(&self, instance: Uuid) -> bool {
@@ -103,7 +127,9 @@ impl BuiltAssembly {
                 return fixed;
             };
             let applied = &self.applied[own];
-            let turns_only = applied.kind().turns() && !applied.kind().slides();
+            let kind = applied.kind();
+            let turns_only =
+                kind.turns() && !(kind.slides() || kind.slides_across() || kind.swings());
             let of = bodies.loops.iter().position(|l| l.places(own));
             let Some(of) = of else {
                 return if bodies.stands_as_stored(applied) {
@@ -112,6 +138,8 @@ impl BuiltAssembly {
                         axis: applied.axis,
                         turns: applied.kind().turns(),
                         slides: applied.kind().slides(),
+                        across: applied.kind().slides_across().then_some(applied.across),
+                        ball: applied.ball,
                     }
                 } else if bodies.storable(own, root) {
                     // The next build would return it to its values unless the drag stores where

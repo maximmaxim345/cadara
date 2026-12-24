@@ -71,6 +71,7 @@ impl WalkState<'_> {
                         })
                     })
                     .collect::<Result<Vec<_>, _>>()
+                    .and_then(|parts| state.owned_parts(step, parts))
                     .map_err(|_| ProfileError::Kernel(ProfileFeature::Revolve))
             },
         );

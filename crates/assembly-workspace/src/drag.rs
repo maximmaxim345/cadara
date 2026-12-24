@@ -5,19 +5,20 @@ use crate::dialogs::{
 };
 use crate::overlay::OFFSET_FROM_PX;
 use crate::placed::{MovingPart, PlacedAssembly};
-use crate::{AssemblyWorkspace, Cx, ViewCx};
+use crate::{AssemblyWorkspace, Cx, Message, ViewCx};
 use assembly_module::assembly::AssemblyTransaction;
-use assembly_module::build::BuiltAssembly;
+use assembly_module::build::{BallFrame, BuiltAssembly};
 use assembly_module::freedom::Freedom;
-use assembly_module::joint::{Joint, JointChange, Limits};
+use assembly_module::joint::{Joint, JointAxis, JointChange, Limits};
 use assembly_module::linkage::{JointValue, LinkageDrag};
-use assembly_module::number::Numbered;
+use assembly_module::number::{Number as Bound, Numbered};
 use assembly_module::session::{DraftItem, SessionChange};
+use assembly_module::swing::{BallTurn, Swing};
 use modeling_module::number::Unit;
 use modeling_module::occurrence::{isometry, placement};
-use modeling_workspace::viewport::joint_handle::{JointHandle, JointHandles, SLIDE_FROM_PX};
+use modeling_workspace::viewport::joint_handle::{JointHandles, SLIDE_FROM_PX};
 use modeling_workspace::viewport::outbox::ViewRequest;
-use modeling_workspace::viewport::part_drag::{PartDrag, PartMotion};
+use modeling_workspace::viewport::part_drag::{AcrossMotion, BallMotion, PartDrag, PartMotion};
 use modeling_workspace::viewport::state::ModelingViewportState;
 use nalgebra::{Isometry3, Point3, Vector3};
 use std::borrow::Cow;
@@ -37,8 +38,8 @@ pub struct LinkageDragged {
     /// The drag the joints follow, as far as they did.
     drag: PartDrag,
     solved: LinkageDrag,
-    /// The offset of the part's own joint at the start.
-    offset: f64,
+    /// Where the part's own joint stood at the start.
+    from: JointValue,
     /// The assembly whose joints it moves, as built when the drag started.
     built: Arc<BuiltAssembly>,
     /// The instances down to that assembly.
@@ -59,6 +60,8 @@ fn same_start(a: &PartMotion, b: &PartMotion) -> bool {
                 slides,
                 angle_deg,
                 offset,
+                across,
+                ball,
                 ..
             },
             PartMotion::Joint {
@@ -67,11 +70,15 @@ fn same_start(a: &PartMotion, b: &PartMotion) -> bool {
                 slides: other_slides,
                 angle_deg: other_angle,
                 offset: other_offset,
+                across: other_across,
+                ball: other_ball,
                 ..
             },
         ) => {
             (joint, turns, slides, angle_deg, offset)
                 == (other, other_turns, other_slides, other_angle, other_offset)
+                && across.map(|a| a.offsets) == other_across.map(|a| a.offsets)
+                && ball.map(|b| b.swing_deg) == other_ball.map(|b| b.swing_deg)
         }
         (PartMotion::Linkage { joint, .. }, PartMotion::Linkage { joint: other, .. }) => {
             joint == other
@@ -121,18 +128,88 @@ fn offset_dragged(joint: &Joint, offset: f64) -> Vec<AssemblyTransaction> {
     edit_joint_unbinding(joint, vec![JointChange::SetOffset(shifted)])
 }
 
-/// The angle and offset of a dragged joint, each with the range that holds it.
-fn joint_label(angle: Option<(f64, [f64; 2])>, offset: Option<(f64, [f64; 2])>) -> String {
-    let angle = angle.map(|(value, range)| {
-        let text = value_text(UNITS, Unit::Degree, value);
-        format!("Angle {text}\u{b0}{}", held_at(value, range))
-    });
-    let offset = offset.map(|(value, range)| {
-        let text = value_text(UNITS, Unit::Millimeter, value);
-        format!("Offset {text} mm{}", held_at(value, range))
-    });
-    let shown: Vec<String> = angle.into_iter().chain(offset).collect();
+/// The numbers of a joint about `axis` a drag sets, each with its value and the range that holds it.
+fn joint_label(
+    axis: JointAxis,
+    values: impl IntoIterator<Item = (Number, f64, [f64; 2])>,
+) -> String {
+    let shown: Vec<String> = values
+        .into_iter()
+        .map(|(number, value, range)| {
+            let text = value_with_unit(number.unit(), value);
+            format!("{} {text}{}", number.label(axis), held_at(value, range))
+        })
+        .collect();
     shown.join("  ")
+}
+
+/// The slides across the axis of `joint`, along `directions` as built, it leaves a part, and the
+/// values they start from.
+pub fn across_motion(joint: &Joint, directions: [Vector3<f64>; 2]) -> AcrossMotion {
+    AcrossMotion {
+        directions,
+        offsets: joint.across(),
+        ranges: joint.limits.across.map(|limits| range(limits, false)),
+    }
+}
+
+/// The turns about its center the Ball `joint` leaves a part, and the tilt they start from.
+const fn ball_motion(joint: &Joint, ball: BallFrame) -> BallMotion {
+    let Swing {
+        tilt_deg,
+        direction_deg,
+    } = joint.swing;
+    BallMotion {
+        frame: ball.frame,
+        reversed: ball.reversed,
+        swing_deg: [tilt_deg, direction_deg],
+    }
+}
+
+/// Where `drag` rolled the part of the Ball `joint`, `None` for a drag that rolls nothing.
+pub fn rolled(joint: &Joint, drag: &PartDrag) -> Option<BallTurn> {
+    let PartMotion::Joint {
+        ball: Some(ball), ..
+    } = drag.motion
+    else {
+        return None;
+    };
+    if !drag.rolls() {
+        return None;
+    }
+    let radius = (Vector3::from(drag.grabbed()) - ball.frame.translation.vector).norm();
+    let snap = |from: f64, to: f64| drag.snapped_angle(from, to, radius).unwrap_or(to);
+    Some(joint.rolled(&drag.roll, snap))
+}
+
+/// Where `drag` leaves `joint`, which it moves and the build knows as `known`.
+fn dragged_to(known: Uuid, joint: &Joint, drag: &PartDrag) -> JointValue {
+    let turn = rolled(joint, drag);
+    JointValue {
+        joint: known,
+        angle_deg: turn.map_or(drag.angle_deg, |turn| turn.angle_deg),
+        offset: drag.offset,
+        across: drag.across,
+        swing: turn.map_or(joint.swing, |turn| turn.swing),
+    }
+}
+
+/// The numbers that turn a Ball joint at `turn`, each with the range that holds it.
+fn ball_values(joint: &Joint, turn: BallTurn) -> [(Number, f64, [f64; 2]); 3] {
+    let most = Limits {
+        min: None,
+        max: joint.limits.tilt,
+    };
+    let angle = range(joint.limits.angle, false);
+    [
+        (Number::Tilt, turn.swing.tilt_deg, range(most, false)),
+        (
+            Number::Direction,
+            turn.swing.direction_deg,
+            range(most, true),
+        ),
+        (Number::Angle, turn.angle_deg, angle),
+    ]
 }
 
 /// The joints of the assembly at `way` and of those inside its opened instances, each with the way
@@ -210,6 +287,8 @@ impl Motions<'_, '_> {
                 axis,
                 turns,
                 slides,
+                across,
+                ball,
             } => {
                 let (inside, id) = around.built.joint_path(joint);
                 let within = [way, inside].concat();
@@ -232,6 +311,10 @@ impl Motions<'_, '_> {
                     offset: stored.offset[axis_index(stored.axis)],
                     angle_range: range(stored.limits.angle, !stored.kind.turns()),
                     offset_range: range(stored.limits.offset, !stored.kind.slides()),
+                    across: (across.and_then(|_| around.joint_across(joint)))
+                        .map(|along| across_motion(&stored, along)),
+                    ball: (ball.and_then(|_| around.joint_ball(joint)))
+                        .map(|ball| ball_motion(&stored, ball)),
                 })
             }
         }
@@ -284,17 +367,25 @@ impl AssemblyWorkspace {
         let joint =
             Self::draft_joint(cx).filter(|_| self.field.is_none() && self.animation.is_none())?;
         let instance = self.moved_by(cx, joint.id)?;
+        let built = self.built(cx)?;
+        let ball = built.joint_ball(joint.id);
+        let axis = ball.map_or_else(
+            || built.joint_axis(joint.id),
+            |ball| Some(ball.slide_axis()),
+        )?;
         Some(JointHandles {
             instance,
             motion: PartMotion::Joint {
                 joint: joint.id,
-                axis: self.built(cx)?.joint_axis(joint.id)?,
+                axis,
                 turns: false,
                 slides: true,
                 angle_deg: joint.angle_deg,
                 offset: joint.offset[axis_index(joint.axis)],
                 angle_range: range(joint.limits.angle, !joint.kind.turns()),
                 offset_range: range(joint.limits.offset, !joint.kind.slides()),
+                across: None,
+                ball: None,
             },
             slide_from_px: OFFSET_FROM_PX,
         })
@@ -320,10 +411,11 @@ impl AssemblyWorkspace {
         }
     }
 
-    /// Takes a released drag of the open joint's offset arrow into the draft as one undo step.
-    pub(crate) fn apply_offset_drop(&mut self, cx: &mut Cx<'_>) {
+    /// Takes a released drag of the open joint's offset arrow into the draft as one undo step,
+    /// moving typing to the Offset, also away from a number field that kept the focus.
+    pub(crate) fn apply_offset_drop(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
         let Some(joint) = Self::draft_joint(&cx.read()).map(|j| j.id) else {
-            return;
+            return iced::Task::none();
         };
         let Some(drag) = cx
             .viewport
@@ -334,21 +426,30 @@ impl AssemblyWorkspace {
                 };
                 s.outbox
                     .take(|request| match request {
-                        ViewRequest::PartDropped(drag) if offsets(drag) => Some(drag.clone()),
+                        ViewRequest::PartDropped(drag) if offsets(drag) => Some(PartDrag::clone(drag)),
                         _ => None,
                     })
                     .pop()
             })
             .flatten()
         else {
-            return;
+            return iced::Task::none();
         };
         let edits = self.drag_edits(&cx.read(), &drag);
         if !Self::session(&cx.read()).drag.is_empty() {
             Self::commit_session(cx, SessionChange::Drag(Vec::new()));
         }
         self.numbers.remove(&Number::Offset);
+        self.number_target = Some(Number::Offset);
+        self.override_target = None;
+        self.typed_number = None;
         self.edit_draft(cx, None, edits);
+        if self.focused_number.take().is_some() {
+            return iced::advanced::widget::operate(
+                iced::advanced::widget::operation::focusable::unfocus(),
+            );
+        }
+        iced::Task::none()
     }
 
     /// Drops the live part drag, like Esc, once its part no longer moves the way the drag started.
@@ -394,7 +495,8 @@ impl AssemblyWorkspace {
         cancelled
     }
 
-    /// Whether presses in the view reach the parts: no dialog, field, menu, Measure, Section or animation takes them.
+    /// Whether presses in the view reach the parts: no dialog, field, menu, Measure, Section or animation takes them,
+    /// and no exploded view shows them away from where they stand.
     pub(crate) fn parts_take_presses(&self, cx: &ViewCx<'_>) -> bool {
         Self::draft(cx).is_none()
             && self.field.is_none()
@@ -404,6 +506,7 @@ impl AssemblyWorkspace {
             && !self.analysis.measuring()
             && !self.analysis.section_shown()
             && self.animation.is_none()
+            && Self::session(cx).exploded.is_none()
     }
 
     /// How each part that can move drags, none while a dialog, field, menu or analysis takes presses.
@@ -430,7 +533,7 @@ impl AssemblyWorkspace {
                 let dropped = s
                     .outbox
                     .take(|request| match request {
-                        ViewRequest::PartDropped(drag) => Some(drag.clone()),
+                        ViewRequest::PartDropped(drag) => Some(PartDrag::clone(drag)),
                         _ => None,
                     })
                     .pop();
@@ -524,7 +627,7 @@ impl AssemblyWorkspace {
                 let solved = LinkageDrag::new(&around.built, part, grab.into())?;
                 Some(LinkageDragged {
                     drag: drag.clone(),
-                    offset: solved.own().offset,
+                    from: solved.own(),
                     solved,
                     joints: stored_joints(self, cx, (&way, &around.built))?,
                     way,
@@ -545,10 +648,18 @@ impl AssemblyWorkspace {
             (to_joints * Vector3::from(direction)).into(),
         );
         let own = linkage.solved.own();
-        linkage.solved.snap(
-            drag.snapped_angle(own.angle_deg, linkage.solved.radius()),
-            drag.snapped_offset(linkage.offset, own.offset),
-        );
+        let radius = linkage.solved.radius();
+        let angle = drag.snapped_angle(linkage.from.angle_deg, own.angle_deg, radius);
+        let offset = drag.snapped_offset(linkage.from.offset, own.offset);
+        let across = [0, 1].map(|i| {
+            let to = drag.snapped_offset(linkage.from.across[i], own.across[i])?;
+            Some((Bound::Across(i), to))
+        });
+        let numbers = [
+            angle.map(|to| (Bound::Angle, to)),
+            offset.map(|to| (Bound::Offset, to)),
+        ];
+        (linkage.solved).snap(numbers.into_iter().chain(across).flatten());
     }
 
     /// The live drag through loops that `joint` places the dragged part in, with where it stands.
@@ -564,13 +675,8 @@ impl AssemblyWorkspace {
         let linkage = self.linkage.as_ref()?;
         let beyond = linkage.solved.beyond()?;
         let name = linkage.built.joint_name(beyond.joint)?;
-        let unit = if beyond.turns {
-            Unit::Degree
-        } else {
-            Unit::Millimeter
-        };
         let side = if beyond.above { "maximum" } else { "minimum" };
-        let limit = value_with_unit(unit, beyond.limit);
+        let limit = value_with_unit(beyond.number.unit(), beyond.limit);
         Some(format!("{name} is past its {side}, {limit}"))
     }
 
@@ -627,13 +733,11 @@ impl AssemblyWorkspace {
                 if let Some(drafted) = Self::draft_joint(cx).filter(|j| j.id == joint) {
                     return offset_dragged(drafted, drag.offset);
                 }
-                let to = JointValue {
-                    joint,
-                    angle_deg: drag.angle_deg,
-                    offset: drag.offset,
-                };
                 (self.moving_part(cx, &drag.path)).map_or_else(Vec::new, |moving| {
-                    self.joint_edits(cx, (&moving.way, &moving.around.built), &[to])
+                    let from = (&moving.way[..], &*moving.around.built);
+                    let stored = self.joint_at(cx, from.0, from.1, joint);
+                    let to = stored.and_then(|at| Some(dragged_to(joint, &*at.joint()?, drag)));
+                    self.joint_edits(cx, from, to.as_slice())
                 })
             }
             PartMotion::Linkage { .. } => (self.linkage.as_ref())
@@ -703,17 +807,26 @@ impl AssemblyWorkspace {
                 format!("Moved {} mm", value_text(UNITS, Unit::Millimeter, moved))
             }
             PartMotion::Joint {
-                turns,
-                slides,
+                joint,
                 angle_range,
                 offset_range,
+                across,
                 ..
             } => {
-                let turns = turns && drag.handle != Some(JointHandle::Slide);
-                let slides = slides && drag.handle != Some(JointHandle::Turn);
-                let angle = turns.then_some((drag.angle_deg, angle_range));
-                let offset = slides.then_some((drag.offset, offset_range));
-                joint_label(angle, offset)
+                let moving = self.moving_part(cx, &drag.path)?;
+                let at = self.joint_at(cx, &moving.way, &moving.around.built, joint)?;
+                let joint = at.joint()?;
+                let axis = joint.axis;
+                if let Some(turn) = rolled(&joint, drag) {
+                    return Some(joint_label(axis, ball_values(&joint, turn)));
+                }
+                let angle = (drag.turns()).then_some((Number::Angle, drag.angle_deg, angle_range));
+                let offset = (drag.slides()).then_some((Number::Offset, drag.offset, offset_range));
+                let across = across.filter(|_| drag.slides_across()).map(|across| {
+                    [0, 1].map(|i| (Number::Across(i), drag.across[i], across.ranges[i]))
+                });
+                let across = across.into_iter().flatten();
+                joint_label(axis, angle.into_iter().chain(offset).chain(across))
             }
             PartMotion::Linkage { joint, .. } => {
                 if let Some(waits) = self.linkage_waits() {
@@ -721,11 +834,32 @@ impl AssemblyWorkspace {
                 }
                 let own = self.linkage_value(joint)?;
                 let joint = self.linkage.as_ref()?.joint(joint)?;
-                let angle =
-                    (joint.kind.turns()).then(|| (own.angle_deg, range(joint.limits.angle, false)));
-                let offset =
-                    (joint.kind.slides()).then(|| (own.offset, range(joint.limits.offset, false)));
-                joint_label(angle, offset)
+                if joint.kind.swings() {
+                    let turn = BallTurn {
+                        swing: own.swing,
+                        angle_deg: own.angle_deg,
+                    };
+                    return Some(joint_label(joint.axis, ball_values(joint, turn)));
+                }
+                let angle = (joint.kind.turns()).then_some((
+                    Number::Angle,
+                    own.angle_deg,
+                    joint.limits.angle,
+                ));
+                let offset = (joint.kind.slides()).then_some((
+                    Number::Offset,
+                    own.offset,
+                    joint.limits.offset,
+                ));
+                let across = joint.kind.slides_across().then(|| {
+                    [0, 1].map(|i| (Number::Across(i), own.across[i], joint.limits.across[i]))
+                });
+                let across = across.into_iter().flatten();
+                let values = angle.into_iter().chain(offset).chain(across);
+                joint_label(
+                    joint.axis,
+                    values.map(|(number, value, limits)| (number, value, range(limits, false))),
+                )
             }
         })
     }
