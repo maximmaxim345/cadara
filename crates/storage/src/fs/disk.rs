@@ -360,6 +360,10 @@ fn take_changed() -> Vec<Changed> {
 pub struct DiskStore;
 
 impl super::Store for DiskStore {
+    fn sync_dir(&self, path: &Path) {
+        sync_folder(path);
+    }
+
     fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
         read(path)
     }

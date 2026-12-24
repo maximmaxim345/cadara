@@ -140,6 +140,10 @@ pub trait Store: Send + Sync {
     /// Returns the [`io::Error`] of the failed creation.
     fn create_dir_all(&self, path: &Path) -> io::Result<()>;
 
+    /// Returns once the names in the folder at `path` outlive a power cut, where the store can tell.
+    /// What is written afterwards then never outlives them.
+    fn sync_dir(&self, _path: &Path) {}
+
     /// Moves a file, or a folder with everything inside it.
     ///
     /// # Errors
