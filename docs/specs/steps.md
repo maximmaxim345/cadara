@@ -68,6 +68,13 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   another instance or joint, so Looks right, a pick or a corrected number
   never moves its footer up under the pointer, and a Hole keeps its hint
   line while it has no hint.
+- A pick field of a step dialog never gets shorter while the dialog shows
+  the step, so the rows below it stay when a short name replaces one that
+  took two lines, and a Hole keeps the place of its References field when a
+  sketch point takes it away (`icara::held_height_top`). A pick still moves
+  the rows below it down by what it adds: the second line of a long name,
+  the References a Hole on a sketch point gets with a flat face, or the
+  "From edge 1" of the first edge picked into them.
 - A Move of a part with several bodies opens with an empty Body field, and
   Accept waits with "Pick a face of the body to move." until one is
   picked. A Move saved without a body still builds and moves nothing.

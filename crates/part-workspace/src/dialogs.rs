@@ -435,10 +435,17 @@ impl PartWorkspace {
                 panel = panel.push(self.number_fields(cx, &step.operation));
             }
             ModelingOperation::Hole(hole) => {
-                panel = panel.push(self.pick_field(cx, PickField::Centers, &step.operation));
+                let mut centers =
+                    column![self.pick_field(cx, PickField::Centers, &step.operation)].spacing(3);
                 if hole.face_plane().is_some() {
-                    panel = panel.push(self.pick_field(cx, PickField::References, &step.operation));
+                    centers =
+                        centers.push(self.pick_field(cx, PickField::References, &step.operation));
                 }
+                // Sketch points drop References, whose place stays so Type keeps its place.
+                panel = panel.push(icara::held_height_top(
+                    centers,
+                    icara::dialog::key_of(&(step.id, "Centers and References")),
+                ));
                 let to_face = self.dialog.end_face_pending || hole.extent.ends_on_face_or_datum();
                 panel = panel.push(hole_rows(hole, to_face));
                 // A hole waiting for its end face shows the numbers it will have once the face is picked.
@@ -722,17 +729,17 @@ impl PartWorkspace {
                 "Click the field, then edges or faces to add them"
             })
         });
-        icara::selection_field(
-            field.label(operation),
-            summary,
-            field.placeholder(operation),
+        let label = field.label(operation);
+        // A name on two lines keeps its height when a pick shortens it, so the rows below stay.
+        icara::held_height_top(
+            icara::selection_field(label, summary, field.placeholder(operation))
+                .hint(more)
+                .error((deleted && !active).then_some("This axis is no longer in the model."))
+                .active(active)
+                .on_activate(Message::Draft(DraftMessage::ActivateField(field)))
+                .on_clear(Message::Draft(DraftMessage::ClearField(field))),
+            icara::dialog::key_of(&(self.selected_step, label)),
         )
-        .hint(more)
-        .error((deleted && !active).then_some("This axis is no longer in the model."))
-        .active(active)
-        .on_activate(Message::Draft(DraftMessage::ActivateField(field)))
-        .on_clear(Message::Draft(DraftMessage::ClearField(field)))
-        .into()
     }
 
     /// The Plane field of the drafted operation, with its origin planes.
