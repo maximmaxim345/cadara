@@ -228,17 +228,26 @@ impl PartWorkspace {
         }
     }
 
-    /// Enter or Tab in the Offset field: keeps the typed offset and ends the typing, unless the text does not evaluate.
+    /// Enter in the Offset field: keeps the typed offset and leaves the field, unless the text does not evaluate.
     pub(crate) fn commit_sketch_offset(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
+        if self.keep_sketch_offset(cx) {
+            crate::value_box::unfocus()
+        } else {
+            iced::Task::none()
+        }
+    }
+
+    /// Keeps the typed offset and ends the typing. Returns whether the text evaluates.
+    pub(crate) fn keep_sketch_offset(&mut self, cx: &mut Cx<'_>) -> bool {
         if self
             .parse_field(&cx.read(), Field::SketchOffset, &self.offset_input)
             .is_none()
         {
-            return iced::Task::none();
+            return false;
         }
         self.apply_sketch_offset(cx);
         self.params.typing = None;
-        crate::value_box::unfocus()
+        true
     }
 
     /// Moves the sketch along its plane's normal by the typed offset, when it evaluates.
@@ -373,8 +382,7 @@ impl PartWorkspace {
         );
         let definition = sketch_definition(&sketch);
         let free_points = sketch
-            .points
-            .iter()
+            .drawn_points()
             .filter(|(id, _)| definition.free_points.binary_search(id).is_ok())
             .flat_map(|(_, p)| {
                 [(reach, 0.0), (-reach, 0.0), (0.0, reach), (0.0, -reach)]

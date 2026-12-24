@@ -1,6 +1,7 @@
 //! Constraint glyphs beside the geometry they hold, shown while that geometry is hovered or selected.
 
 use crate::{Cx, Message, PartWorkspace, ViewCx};
+use modeling_module::operation::sketch_spline::named_by_curves;
 
 use crate::constraint_tool::{constraint_icon, constraint_label, ConstraintMessage};
 use crate::dimension;
@@ -11,6 +12,7 @@ use crate::sketch_patterns::{
     pattern_name, pattern_picks, pattern_symbol, type_of, PatternMessage,
 };
 
+use icara::theme::{DANGER, DISABLED_INK, INK, OUTLINE};
 use icara::Icon;
 use modeling_module::operation::sketch::{
     Point2D, ResolvedFrame, Sketch, SketchConstraint, SketchEntity, ORIGIN, X_AXIS, Y_AXIS,
@@ -20,7 +22,7 @@ use modeling_module::operation::sketch_pattern::PatternKind;
 use modeling_module::session_data::ConstraintKind;
 use modeling_workspace::viewport::camera::Camera;
 use modeling_workspace::viewport::dimension_layout;
-use modeling_workspace::viewport::sketch_mode::SketchPick;
+use modeling_workspace::viewport::sketch_mode::{drag_draws, SketchPick};
 use modeling_workspace::viewport::state::ModelingViewportState;
 use std::cell::{OnceCell, Ref};
 use uuid::Uuid;
@@ -189,14 +191,22 @@ pub fn element_name(sketch: &Sketch, pick: SketchPick) -> String {
         SketchEntity::Line { .. } => "Line",
         SketchEntity::Circle { .. } => "Circle",
         SketchEntity::Arc { .. } => "Arc",
+        SketchEntity::Spline { .. } => "Spline",
         SketchEntity::Projected { .. } => "Projected edge",
     };
     match pick {
         SketchPick::Point(id) if id == ORIGIN => "Origin".into(),
         SketchPick::Entity(id) if id == X_AXIS => "X axis".into(),
         SketchPick::Entity(id) if id == Y_AXIS => "Y axis".into(),
+        SketchPick::Point(id) | SketchPick::Entity(id) if sketch.arm_of(id).is_some() => {
+            let own = sketch.arm_of(id).and_then(|arm| {
+                let point = sketch.spline_points(arm.spline)?.get(arm.index)?.point;
+                Some(element_name(sketch, SketchPick::Point(point)))
+            });
+            format!("Arm of {}", own.unwrap_or_default())
+        }
         SketchPick::Point(id) => {
-            let number = sketch.points.iter().take_while(|(i, _)| *i != id).count() + 1;
+            let number = sketch.drawn_points().take_while(|(i, _)| *i != id).count() + 1;
             format!("Point {number}")
         }
         SketchPick::Entity(id) => {
@@ -281,6 +291,7 @@ fn marks(sketch: &Sketch) -> Vec<Mark> {
         // A fillet shows one glyph for the constraints it owns.
         .filter(|(id, _)| sketch.fillet_owning(*id).is_none())
         .filter_map(|(id, constraint)| {
+            let constraint = &named_by_curves(sketch, constraint);
             let (icon, beside) = glyph_of(sketch, constraint, sketch.is_automatic(*id))?;
             Some(Mark {
                 id: *id,
@@ -520,7 +531,11 @@ impl PartWorkspace {
         let names: Vec<String> = (mark.picks.iter())
             .map(|p| element_name(sketch, *p))
             .collect();
-        let mut tip = format!("{}: {}", constraint_label(constraint), names.join(", "));
+        let mut tip = format!(
+            "{}: {}",
+            constraint_label(&named_by_curves(sketch, constraint)),
+            names.join(", ")
+        );
         if sketch.is_automatic(id) {
             tip.push_str(&icara::pointer::tap_word(
                 "\nAutomatic: a drag can pull it off. Click to keep or remove it.",
@@ -547,7 +562,10 @@ impl PartWorkspace {
                 let (_, sketch) = Self::active_sketch(cx)?;
                 let sketch = sketch.with_anchors_as_fixes();
                 match sketch.constraints.iter().find(|(i, _)| *i == id) {
-                    Some((_, constraint)) => Some(constraint_picks(&sketch, constraint)),
+                    Some((_, constraint)) => Some(constraint_picks(
+                        &sketch,
+                        &named_by_curves(&sketch, constraint),
+                    )),
                     None if sketch.fillet(id).is_some() => Some(fillet_picks(&sketch, id)),
                     None => Some(pattern_picks(&sketch, id)),
                 }
@@ -609,6 +627,7 @@ impl PartWorkspace {
     }
 
     /// Sketch annotations: dimension pills and constraint glyphs clear of them.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn annotation_overlays<'a>(
         &'a self,
         cx: &ViewCx<'a>,
@@ -617,6 +636,8 @@ impl PartWorkspace {
         let glyphs = self.constraint_glyphs(cx, &pill_bounds(&pills));
         let conflicts = self.shown_conflicts(cx);
         let bar_shown = self.bar_shown(cx);
+        // A click meant for the shape being drawn never opens a value it lands on.
+        let drawing = drag_draws(Self::session(cx).active_tool);
         let mut overlays = Vec::new();
         // Below every value and plate, so a finger on one takes it, whatever else is in reach.
         if icara::density::touch() {
@@ -636,22 +657,35 @@ impl PartWorkspace {
                 }
                 Pill::Dimension(label, driven) => {
                     let select = Some(Message::Constraint(ConstraintMessage::SelectDimension(id)));
-                    let pill: iced::Element<'_, Message> = if driven {
+                    let conflicting = conflicts.contains(&id);
+                    let pill: iced::Element<'_, Message> = if drawing {
+                        let (ink, outline) = match (driven, conflicting) {
+                            (true, _) => (DISABLED_INK, OUTLINE),
+                            (false, true) => (DANGER, DANGER),
+                            (false, false) => (INK, OUTLINE),
+                        };
+                        icara::passive_pill(label, ink, outline)
+                    } else if driven {
                         icara::tooltip(
                             icara::quiet_pill_button(label, select),
                             "Driven dimension: shows the measured value",
                         )
-                    } else if conflicts.contains(&id) {
+                    } else if conflicting {
                         icara::alert_pill_button(label, select).into()
                     } else {
                         icara::pill_button(label, select).into()
                     };
-                    icara::grab(
-                        pill,
-                        Message::Constraint(ConstraintMessage::GrabDimension(id)),
-                        Message::Constraint(ConstraintMessage::ReleaseDimension),
-                    )
+                    if drawing {
+                        pill
+                    } else {
+                        icara::grab(
+                            pill,
+                            Message::Constraint(ConstraintMessage::GrabDimension(id)),
+                            Message::Constraint(ConstraintMessage::ReleaseDimension),
+                        )
+                    }
                 }
+                Pill::Offset(label) if drawing => icara::passive_pill(label, INK, OUTLINE),
                 Pill::Offset(label) => icara::pill_button(
                     label,
                     Some(Message::SketchPattern(PatternMessage::Edit(id))),

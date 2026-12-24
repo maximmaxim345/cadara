@@ -39,6 +39,7 @@ mod snap_markers;
 mod soft_shapes;
 mod stroke_font;
 mod strokes;
+mod trails;
 mod value_handle_mesh;
 mod view_cube;
 
@@ -57,11 +58,15 @@ use pipelines::{
     create_ghost_pipeline, draw_lines, FlatShape, OverlayDepth,
 };
 use planes::PlanePickBuffers;
+#[cfg(debug_driver)]
+pub use reference_images::decoding as image_decoding;
 use reference_images::ImageRenderer;
 use sketch_buffers::{sketch_buffers, SketchBuffers};
 use sketch_overlay::OverlayBuffers;
 use snap_markers::{calibration_marks, snap_markers};
-use strokes::{Segment, Stroke, StrokeBuffer, StrokeDepth, StrokeRenderer};
+pub use strokes::Segment;
+use strokes::{Stroke, StrokeBuffer, StrokeDepth, StrokeRenderer};
+use trails::trail_strokes;
 use value_handle_mesh::{pattern_handle_triangles, value_handle_triangles};
 use view_cube::view_cube_triangles;
 
@@ -138,6 +143,8 @@ pub(super) struct OverlayLayer {
     snap_markers: Option<StrokeBuffer>,
     /// The shown axis and the offered origin axes.
     axes: Option<StrokeBuffer>,
+    /// The ways the parts of an exploded view took, which parts in front hide.
+    trails: Option<StrokeBuffer>,
     /// Calibration points of a reference image, drawn over the model.
     calibration_marks: Option<StrokeBuffer>,
     strokes: StrokeRenderer,
@@ -153,6 +160,8 @@ pub(super) struct OverlayLayer {
     /// Faces to tint, as ranges of the mesh's indices.
     hovered_faces: Vec<Range<u32>>,
     selected_faces: Vec<Range<u32>>,
+    pale_hovered_faces: Vec<Range<u32>>,
+    pale_selected_faces: Vec<Range<u32>>,
     /// Faces of the previewed step, and whether the step subtracts.
     previewed_faces: Vec<Range<u32>>,
     preview_subtracts: bool,
@@ -325,12 +334,15 @@ impl OverlayLayer {
             faces: None,
             hovered_faces: Vec::new(),
             selected_faces: Vec::new(),
+            pale_hovered_faces: Vec::new(),
+            pale_selected_faces: Vec::new(),
             previewed_faces: Vec::new(),
             preview_subtracts: false,
             dimmed_faces: Vec::new(),
             sketch: SketchMemo::default(),
             snap_markers: None,
             axes: None,
+            trails: None,
             calibration_marks: None,
             strokes,
             images,
@@ -435,10 +447,7 @@ impl OverlayLayer {
             .state
             .inbox
             .manipulator
-            .filter(|_| {
-                content.sketch.sketch.is_none()
-                    && content.state.inbox.pick_mode != PickMode::Calibrate
-            })
+            .filter(|_| content.state.inbox.pick_mode != PickMode::Calibrate)
             .and_then(|m| {
                 let triangles = manipulator_triangles(&camera, bounds, &m, &content.state);
                 color_buffer(device, &triangles, "manipulator")
@@ -454,7 +463,9 @@ impl OverlayLayer {
                 crate::viewport::value_handle::HandleTarget::SketchOffset(_)
             )
         });
-        self.value_handle = if content.sketch.sketch.is_none() || offset_handle {
+        let one_handle =
+            content.sketch.sketch.is_none() && content.state.tools.pattern_handles.is_empty();
+        self.value_handle = if one_handle || offset_handle {
             color_buffer(
                 device,
                 &value_handle_triangles(&camera, bounds, &content.state),
@@ -561,6 +572,7 @@ impl OverlayLayer {
         );
         self.snap_markers = snap_markers(device, &content.state, &camera, bounds);
         self.axes = axis_strokes(device, &content.state, &camera, bounds);
+        self.trails = trail_strokes(device, &content.state, &camera, bounds);
         self.calibration_marks = calibration_marks(device, &content.state, &camera, bounds);
         self.images.update(
             device,
@@ -571,7 +583,7 @@ impl OverlayLayer {
         );
         self.plane_pick = PlanePickBuffers::build(device, &content.state, &content.mesh);
 
-        let highlights = Highlights::of(content);
+        let highlights = Highlights::of(&input);
         let edges = &highlights.edge_mesh(content).edges;
         self.edge_highlights = StrokeBuffer::build(
             device,
@@ -589,6 +601,8 @@ impl OverlayLayer {
         );
         self.hovered_faces = highlights.hovered_faces;
         self.selected_faces = highlights.selected_faces;
+        self.pale_hovered_faces = highlights.pale_hovered_faces;
+        self.pale_selected_faces = highlights.pale_selected_faces;
         self.previewed_faces = highlights.previewed_faces;
         self.preview_subtracts = highlights.preview_subtracts;
         self.dimmed_faces = highlights.dimmed_faces;
@@ -600,6 +614,14 @@ impl OverlayLayer {
         if let Some(faces) = &self.faces {
             faces.draw(render_pass, spans);
         }
+    }
+
+    /// Tints the hovered faces, with the highlight pipeline and the camera set.
+    fn draw_hovered_faces(&self, render_pass: &mut wgpu::RenderPass<'_>) {
+        render_pass.set_bind_group(1, &self.colors.hover.bind_group, &[]);
+        self.draw_faces(render_pass, &self.hovered_faces);
+        render_pass.set_bind_group(1, &self.colors.pale_hover.bind_group, &[]);
+        self.draw_faces(render_pass, &self.pale_hovered_faces);
     }
 
     /// Draws every overlay into the pass the surface drew in, whose depth holds the surface's.
@@ -630,9 +652,10 @@ impl OverlayLayer {
             self.draw_faces(render_pass, &self.previewed_faces);
             render_pass.set_bind_group(1, &self.colors.selected.bind_group, &[]);
             self.draw_faces(render_pass, &self.selected_faces);
+            render_pass.set_bind_group(1, &self.colors.pale_selected.bind_group, &[]);
+            self.draw_faces(render_pass, &self.pale_selected_faces);
             if sketch.overlay.is_none() {
-                render_pass.set_bind_group(1, &self.colors.hover.bind_group, &[]);
-                self.draw_faces(render_pass, &self.hovered_faces);
+                self.draw_hovered_faces(render_pass);
             }
             draw_grid(render_pass);
 
@@ -741,6 +764,16 @@ impl OverlayLayer {
                 self.strokes.draw(
                     render_pass,
                     picks,
+                    StrokeDepth::Tested,
+                    false,
+                    |s| self.colors.stroke(s),
+                    &self.camera_bind_group,
+                );
+            }
+            if let Some(trails) = &self.trails {
+                self.strokes.draw(
+                    render_pass,
+                    trails,
                     StrokeDepth::Tested,
                     false,
                     |s| self.colors.stroke(s),
@@ -913,8 +946,7 @@ impl OverlayLayer {
             render_pass.set_bind_group(1, &self.colors.dim.bind_group, &[]);
             self.draw_faces(render_pass, &self.dimmed_faces);
             // What the Project tool would project shows over the dimmed model.
-            render_pass.set_bind_group(1, &self.colors.hover.bind_group, &[]);
-            self.draw_faces(render_pass, &self.hovered_faces);
+            self.draw_hovered_faces(render_pass);
             if let Some(highlights) = &self.edge_highlights {
                 self.strokes.draw(
                     render_pass,

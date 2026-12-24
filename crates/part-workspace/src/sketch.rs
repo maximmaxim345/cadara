@@ -1,6 +1,7 @@
 //! Sketch editing: constraints, dimensions, and the sketch toolbar and panel.
 
 use crate::{Cx, Message, PartWorkspace, ViewCx};
+use std::sync::Arc;
 use workspace::Read;
 
 use crate::constraint_tool::ConstraintMessage;
@@ -47,6 +48,8 @@ pub enum SketchMessage {
     CommitRuler,
     /// Deletes the sketch selection while sketching.
     DeleteSelection,
+    /// Adds a point to the selected spline.
+    AddSplinePoint,
     ToggleConstruction,
     /// Offers the planes in the view again for the drafted sketch.
     ChangeSketchPlane,
@@ -270,7 +273,7 @@ impl PartWorkspace {
                 changes.push(SketchChange::AddEntity {
                     id: Uuid::new_v4(),
                     entity: SketchEntity::Projected {
-                        reference: Box::new(edge),
+                        reference: Arc::new(edge),
                     },
                 });
             }
@@ -278,8 +281,12 @@ impl PartWorkspace {
         Self::edit_sketch(cx, step_id, changes);
     }
 
-    /// Sketch `step_id` as stored when the viewport last walked it, and as walked.
-    fn walked_sketch(cx: &ViewCx<'_>, step_id: Uuid) -> Option<(Sketch, Sketch)> {
+    /// What `read` makes of sketch `step_id` as stored when the viewport last walked it, and as walked.
+    fn walked_sketch<R>(
+        cx: &ViewCx<'_>,
+        step_id: Uuid,
+        read: impl FnOnce(&Sketch, &Sketch) -> R,
+    ) -> Option<R> {
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
@@ -287,18 +294,21 @@ impl PartWorkspace {
                     .walked_sketches
                     .iter()
                     .find(|(id, _, _)| *id == step_id)
-                    .map(|(_, stored, walked)| (stored.clone(), walked.clone()))
+                    .map(|(_, stored, walked)| read(stored, walked))
             })
             .flatten()
     }
 
     /// `stored` as the viewport shows it, as walked when the walk solves it.
-    pub(crate) fn shown_sketch(cx: &ViewCx<'_>, step_id: Uuid, stored: Sketch) -> Sketch {
-        match Self::walked_sketch(cx, step_id) {
-            Some((built_from, walked)) if built_from == stored => walked,
-            Some((_, walked)) => stored.with_projections(&walked),
-            None => stored,
-        }
+    pub(crate) fn shown_sketch(cx: &ViewCx<'_>, step_id: Uuid, stored: &Sketch) -> Sketch {
+        Self::walked_sketch(cx, step_id, |built_from, walked| {
+            if built_from == stored {
+                walked.clone()
+            } else {
+                stored.with_projections(walked)
+            }
+        })
+        .unwrap_or_else(|| stored.clone())
     }
 
     /// Applies sketch changes plus the solver's `MovePoint`s as one undo step of the draft.
@@ -328,7 +338,9 @@ impl PartWorkspace {
         if changes.is_empty() {
             return None;
         }
-        let walked = Self::walked_sketch(&cx.read(), step_id);
+        let walked = Self::walked_sketch(&cx.read(), step_id, |built_from, walked| {
+            (built_from.clone(), walked.clone())
+        });
         let walked = walked
             .as_ref()
             .map(|(built_from, walked)| (built_from, walked));
@@ -393,6 +405,19 @@ impl PartWorkspace {
         let mut families = crate::draw_tools::buttons(cx.shared.draw_variants, active_tool, locked);
         let polygon = families.split_off(3);
         draw.extend(families);
+        draw.push(
+            Tool::new(
+                Icon::Spline,
+                "Spline",
+                active_tool == SketchTool::Spline,
+                Some(Message::Sketch(SketchMessage::ToolButton(
+                    SketchTool::Spline,
+                ))),
+            )
+            .locked(locked == Some(SketchTool::Spline))
+            .search_names(&["curve", "bezier", "fit point"])
+            .tip(Some("A smooth curve through the points you click")),
+        );
         let slot = Tool::new(
             Icon::Slot,
             "Slot",
@@ -427,6 +452,7 @@ impl PartWorkspace {
             ]
             .into_iter()
             .chain(Self::fillet_tools(cx))
+            .chain([Self::transform_tool(cx)])
             .collect(),
         );
         let mut groups = vec![draw, modify, Self::pattern_group(cx)];
@@ -459,11 +485,13 @@ impl PartWorkspace {
         let point = draw.pop();
         let polygon = draw.pop();
         let slot = draw.pop();
+        let spline = draw.pop();
         if let Some(select) = draw.first_mut() {
             select.variants.clear();
         }
         draw.into_iter()
             .chain(dimension)
+            .chain(spline)
             .chain(slot)
             .chain(polygon)
             .chain(point)
@@ -506,9 +534,9 @@ impl PartWorkspace {
         }
     }
 
-    /// Ends a running line chain, `false` when none runs.
+    /// Ends a running chain of lines or a spline being drawn, `false` when none runs.
     pub(crate) fn end_line_chain(cx: &ViewCx<'_>) -> bool {
-        Self::session(cx).active_tool == SketchTool::Line
+        modeling_workspace::viewport::sketch_mode::draws_chain(Self::session(cx).active_tool)
             && cx
                 .viewport
                 .state
@@ -516,6 +544,36 @@ impl PartWorkspace {
                     s.tools.tool_state.end_chain()
                 })
                 .unwrap_or(false)
+    }
+
+    /// Adds a point to the one selected spline, where it was picked.
+    fn add_spline_point(cx: &mut Cx<'_>) {
+        let Some((step_id, sketch)) =
+            Self::active_sketch(&cx.read()).filter(|(id, _)| Self::drafting(&cx.read(), *id))
+        else {
+            return;
+        };
+        let picked = cx
+            .viewport
+            .state
+            .plugin_state::<ModelingViewportState>()
+            .and_then(|s| match s.tools.sketch_selection[..] {
+                [SketchPick::Entity(id)] => {
+                    let at = s.tools.spline_pick.filter(|(spline, _)| *spline == id);
+                    Some((id, at.map(|(_, at)| at)))
+                }
+                _ => None,
+            });
+        let changes = picked.and_then(|(id, at)| {
+            modeling_workspace::viewport::sketch_mode::spline_point_changes(&sketch, id, at)
+        });
+        // A second press goes on in the longest piece left.
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| s.tools.spline_pick = None);
+        if let Some(changes) = changes {
+            Self::edit_sketch(cx, step_id, changes);
+        }
     }
 
     /// The check dot on the last point of a running line chain, which a click or tap ends it on.
@@ -652,6 +710,7 @@ impl PartWorkspace {
                 }
             }
             SketchMessage::DeleteSelection => self.delete_selection(cx),
+            SketchMessage::AddSplinePoint => Self::add_spline_point(cx),
             SketchMessage::Done => {
                 Self::commit_session(cx, SessionChange::SetTool(SketchTool::Select));
             }

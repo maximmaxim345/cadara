@@ -66,6 +66,7 @@ fn box_model() -> PersistentData {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     };
     let mut pd = PersistentData::default();
     add(&mut pd, SKETCH, ModelingOperation::Sketch(sketch));
@@ -253,15 +254,15 @@ fn shell_errors_of_filleted_top(mut pd: PersistentData) -> Vec<WalkError> {
     add(
         &mut pd,
         FILLET,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.2,
-            target: FilletTarget::Edges(vec![TopoRef {
+        ModelingOperation::Fillet(Fillet::new(
+            0.2,
+            FilletTarget::Edges(vec![TopoRef {
                 name,
                 selector: RefSelector::Single,
                 fingerprint,
                 adjacency: vec![],
             }]),
-        }),
+        )),
     );
     let filleted = pd.build();
     let cap = top_cap_ref(&filleted);
@@ -376,6 +377,7 @@ fn shell_opening_a_face_with_a_hole_says_so() {
             name: format!("Step {id}"),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     let built = pd.build();
@@ -654,6 +656,7 @@ fn a_handle_drag_tries_the_other_joins_only_on_release() {
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                piece_marks: vec![],
             },
             origin: DraftOrigin::New(None),
             preview: true,

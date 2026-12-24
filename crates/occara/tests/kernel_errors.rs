@@ -142,7 +142,7 @@ fn shell_whose_offset_faces_meet_without_an_edge_is_an_error() {
     // Only the body a STEP file gives back meets like this.
     let step = occara::step::write(&Product {
         name: "Body".into(),
-        content: Content::Part(body),
+        content: Content::Part(body, None),
     })
     .unwrap();
     let body = &occara::step::read(&step).unwrap().solids[0].shape;

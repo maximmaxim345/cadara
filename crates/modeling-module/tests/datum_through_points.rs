@@ -478,7 +478,7 @@ fn the_plane_a_datum_through_points_no_longer_reads_ties_it_to_no_step() {
             ..Default::default()
         };
         add(&mut pd, DATUM, ModelingOperation::Datum(datum));
-        pd.dependents(id(BODY)).contains(&id(DATUM))
+        pd.dependents(&[id(BODY)]).contains(&id(DATUM))
     };
     assert!(on_face(DatumKind::Offset));
     assert!(!on_face(through(&[], false)));

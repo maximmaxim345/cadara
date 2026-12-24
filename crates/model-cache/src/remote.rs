@@ -7,6 +7,7 @@
 //! which the page then checks against its own views like a build of its own.
 
 use crate::background::{Failed, Running};
+use crate::copies::Size;
 use crate::inputs::{Chain, OuterRead};
 use crate::reads::Read;
 use crate::PartStep;
@@ -15,12 +16,14 @@ use assembly_module::build::SourceError;
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::inputs::Halt;
 use modeling_module::persistent_data::BuiltModel;
+use modeling_module::step_error::WalkError;
 use modeling_module::transfer::{ModelIndex, ReadError, Reader, Writer};
 use project::{CacheValidator, DataId, ModuleRegistry, ProjectView, ReadChangesError, ViewChanges};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
+use uuid::Uuid;
 
 /// Carries build requests to a [`Replica`], whose replies the host hands to [`ModelCache::land`].
 pub trait Remote: Send + Sync + std::fmt::Debug {
@@ -69,12 +72,25 @@ struct Landed {
     reads: Vec<Read>,
     outer: Option<OuterRead>,
     looped: bool,
+    /// Where its model sits in the reply.
+    model: Option<ModelIndex>,
     /// The builds of the parts and assemblies it placed, whose entries come before it in the reply.
     sources: Vec<(DataId, Build)>,
-    /// Its model in the message, `None` when the build failed.
-    model: Option<ModelIndex>,
+    /// The steps its walk left out, which what it read does not say.
+    left_out: Vec<(Uuid, Halt)>,
     /// What [`crate::Kind::write`] of the data's kind wrote.
     value: Result<serde_json::Value, SourceError>,
+}
+
+/// The steps the walk of `built` left out after a stop or a crash.
+fn left_out(built: &Built) -> Vec<(Uuid, Halt)> {
+    let errors = built.iter().flat_map(|shown| &shown.model().errors);
+    errors
+        .filter_map(|error| match error.error {
+            WalkError::Halted(halt) => Some((error.step, halt)),
+            _ => None,
+        })
+        .collect()
 }
 
 /// What [`ModelCache::built_soon`] and [`ModelCache::shown_soon`] have for a data.
@@ -165,11 +181,14 @@ impl ModelCache {
             return false;
         };
         drop(running);
-        let walking = run.walking();
+        let (walking, released) = (run.walking(), run.released());
         let (view, mut next) = run.into_views();
-        let landed = reply.is_some_and(|reply| self.insert_reply(&view, key, reply).is_ok());
-        if !landed {
-            if let Some(step) = walking.filter(|_| reply.is_none()) {
+        // A copy opened since may show the state a released build made.
+        let unwanted = released && !next.as_ref().is_some_and(|next| next.is_read_only_copy());
+        let taken =
+            reply.is_some_and(|reply| unwanted || self.insert_reply(&view, key, reply).is_ok());
+        if !taken {
+            if let Some(step) = walking.filter(|_| reply.is_none() && !released) {
                 if !self.crashed().insert(step) {
                     self.halts().insert(step, Halt::Crashed);
                 }
@@ -179,7 +198,11 @@ impl ModelCache {
                 if let Some(link) = reply.and(self.remote.as_ref()) {
                     link.remote.restart();
                 }
-                self.fail(&view, key);
+                if !released {
+                    self.failed()
+                        .insert(key, Failed::on(&self.kinds, &view, key));
+                }
+                self.resend_waiting();
             }
         }
         if let Some(next) = next.filter(|next| self.cached(next, key).is_none()) {
@@ -209,12 +232,15 @@ impl ModelCache {
     /// Ends the replica while a request for `data` waits, and sends every
     /// request again to a new one, without the step the one it served
     /// walked, or without that request when it walked none or a read only
-    /// copy asked for it last.
+    /// copy asked for it last. A build only closed copies asked for goes too,
+    /// and what waits behind it counts as served.
     pub(crate) fn stop_remote(&self, link: &Link, data: DataId) {
         let mut running = self.running();
-        if !running.keys().any(|(running, _)| *running == data) {
+        let waits = |(key, run): (&(DataId, Build), &Running)| key.0 == data && run.wanted();
+        if !running.iter().any(waits) {
             return;
         }
+        running.retain(|_, run| run.skip_released());
         let Some((&key, served)) = served_entry(&running) else {
             return;
         };
@@ -312,19 +338,13 @@ impl ModelCache {
         self.notify_landed();
     }
 
-    /// Notes the failure of `key` on `view` and sends the requests still waiting to the new replica.
-    fn fail(&self, view: &Arc<ProjectView>, key: (DataId, Build)) {
-        self.failed()
-            .insert(key, Failed::on(&self.kinds, view, key));
-        self.resend_waiting();
-    }
-
     /// Sends every request still waiting to a new replica.
     fn resend_waiting(&self) {
         if let Some(link) = &self.remote {
             *link.sent() = None;
         }
         let mut running = self.running();
+        running.retain(|_, run| run.skip_released());
         let waiting: Vec<_> = running
             .iter()
             .filter(|(_, run)| run.request().is_some())
@@ -345,26 +365,34 @@ impl ModelCache {
         requested: (DataId, Build),
         reply: &[u8],
     ) -> Result<(), ReadError> {
-        // The builds kept here for the same project stand for the ones sent, so an assembly
-        // places the models the page keeps instead of a copy with each reply.
+        // An assembly takes the parts the page has already, not another copy of them, unless
+        // the replica left other steps out of one.
+        let mut own: HashMap<(DataId, Build), Built> = HashMap::new();
         let (reader, landed) = Reader::read_sharing(reply, |landed: &Vec<Landed>| {
             let entries = self.lock();
             let mut checked = HashMap::new();
-            landed
-                .iter()
-                .filter_map(|landed| {
-                    let (_, own) =
-                        crate::valid(&self.kinds, &entries, landed.key, view, &mut checked)?;
-                    Some((landed.model?, Arc::clone(own.ok()?.model())))
-                })
-                .collect()
+            let mut held = HashMap::new();
+            for landed in landed {
+                if !landed.sources.iter().all(|source| own.contains_key(source)) {
+                    continue;
+                }
+                let kept = crate::valid(&self.kinds, &entries, landed.key, view, &mut checked);
+                let Some((_, built)) = kept.filter(|(_, kept)| left_out(kept) == landed.left_out)
+                else {
+                    continue;
+                };
+                if let (Some(model), Ok(shown)) = (landed.model, &built) {
+                    held.insert(model, Arc::clone(shown.model()));
+                }
+                own.insert(landed.key, built);
+            }
+            drop(entries);
+            held
         })?;
         let mut resolved: HashMap<(DataId, Build), Built> = HashMap::new();
         let mut entries = self.lock();
         for landed in landed {
-            if let Some((_, own)) =
-                crate::valid(&self.kinds, &entries, landed.key, view, &mut HashMap::new())
-            {
+            if let Some(own) = own.remove(&landed.key) {
                 resolved.insert(landed.key, own);
                 continue;
             }
@@ -382,24 +410,26 @@ impl ModelCache {
                 .map(|key| Some((*key, resolved.get(key)?.clone())))
                 .collect();
             let looped = landed.looped || sources.is_none();
-            entries.entry(landed.key).or_default().insert(
-                0,
-                Entry {
-                    view: Arc::clone(view),
-                    validator: landed.validator,
-                    sources: sources.unwrap_or_default(),
-                    reads: landed.reads.into(),
-                    looped,
-                    outer: landed.outer,
-                    value: value.clone(),
-                    used: self.clock.fetch_add(1, Ordering::Relaxed),
-                },
-            );
+            let entry = Entry {
+                view: Arc::clone(view),
+                validator: landed.validator,
+                sources: sources.unwrap_or_default(),
+                reads: landed.reads.into(),
+                spent: looped,
+                outer: landed.outer,
+                size: Arc::new(Size::of(&value)),
+                value: value.clone(),
+                used: 0,
+                own_used: None,
+                copy_used: None,
+            };
+            entries.entry(landed.key).or_default().insert(0, entry);
+            let own = self.used_by_project(view);
+            crate::use_entry(&mut entries, landed.key, 0, crate::now(), own);
             resolved.insert(landed.key, value);
         }
-        crate::drop_oldest(&mut entries);
-        crate::drop_older_meshes(&entries, self.older_bytes);
         drop(entries);
+        self.stored();
         if resolved.contains_key(&requested) {
             Ok(())
         } else {
@@ -439,7 +469,7 @@ impl Replica {
         Self {
             view: None,
             cache: ModelCache {
-                meshes_for_page: true,
+                for_page: true,
                 ..ModelCache::new(kinds)
             },
             report: None,
@@ -516,23 +546,26 @@ impl Replica {
         let validator = entry.validator.clone();
         let reads = entry.reads.to_vec();
         let outer = entry.outer.clone();
-        let looped = entry.looped;
+        let looped = entry.spent;
         let value = entry.value.clone();
         drop(entries);
         for source in &sources {
             self.collect(*source, view, writer, landed);
         }
-        let (model, value) = match value {
+        let left_out = left_out(&value);
+        let mut model = None;
+        let value = match value {
             Ok(shown) => {
                 let Some(kind) = self.cache.kinds.of_data(view, key.0) else {
                     return;
                 };
                 // An older build found again let go of its mesh.
                 model_mesh::rich_mesh::mesh_with(shown.model());
-                let model = writer.model(shown.model());
-                (Some(model), Ok(kind.write(&shown, writer)))
+                let written = kind.write(&shown, writer);
+                model = Some(writer.model(shown.model()));
+                Ok(written)
             }
-            Err(error) => (None, Err(error)),
+            Err(error) => Err(error),
         };
         landed.push(Landed {
             key,
@@ -540,8 +573,9 @@ impl Replica {
             reads,
             outer,
             looped,
-            sources,
             model,
+            sources,
+            left_out,
             value,
         });
     }

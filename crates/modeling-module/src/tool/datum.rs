@@ -1,10 +1,12 @@
 //! What the Datum dialog does with its picks: the ones Accept waits for, how points fill their
-//! field and which way a plane made of new picks faces.
+//! field, what another type takes over and which way a datum made of new picks faces.
 
 use crate::built_model::BuiltModel;
 use crate::operation::datum::{
     line_point_frame, line_running, points_frame, running, DatumKind, DatumPlane, POINTS,
 };
+use crate::operation::datum_axis::{DatumAxis, WorldLine};
+use crate::operation::datum_point::DatumPoint;
 use crate::operation::pattern::{Axis, AxisRef};
 use crate::operation::point::PointRef;
 use crate::operation::sketch::{Plane, ResolvedFrame, SketchPlane};
@@ -17,39 +19,102 @@ use std::mem::discriminant;
 /// An input Accept waits for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DatumInput {
-    /// The axis of an Angle datum or the line of one through a line and a point.
+    /// The axis of an Angle datum or the first line of another kind.
     Axis,
+    SecondAxis,
     SecondPlane,
     Points,
-    /// The point beside the line.
+    /// The one point of a kind with one.
     Point,
     Cylinder,
 }
 
 /// The first input `datum` still needs before Accept.
 #[must_use]
-pub const fn missing(datum: &DatumPlane) -> Option<DatumInput> {
-    match &datum.kind {
-        DatumKind::Angle { axis: None, .. } | DatumKind::LineAndPoint { line: None, .. } => {
-            Some(DatumInput::Axis)
-        }
-        DatumKind::Midway { second: None } => Some(DatumInput::SecondPlane),
-        DatumKind::Points { points, .. } if points.len() < POINTS => Some(DatumInput::Points),
-        DatumKind::LineAndPoint { point: None, .. } => Some(DatumInput::Point),
+pub fn missing(datum: &DatumPlane) -> Option<DatumInput> {
+    let kind = &datum.kind;
+    match kind {
+        DatumKind::Angle { axis: None, .. }
+        | DatumKind::LineAndPoint { line: None, .. }
+        | DatumKind::Axis(DatumAxis::Line { line: None, .. })
+        | DatumKind::Point(
+            DatumPoint::Lines { first: None, .. } | DatumPoint::LineAndPlane { line: None },
+        ) => Some(DatumInput::Axis),
+        DatumKind::Point(DatumPoint::Lines { second: None, .. }) => Some(DatumInput::SecondAxis),
+        DatumKind::Midway { second: None }
+        | DatumKind::Axis(DatumAxis::Planes { second: None, .. }) => Some(DatumInput::SecondPlane),
         DatumKind::Tangent { face: None, .. } => Some(DatumInput::Cylinder),
-        _ => None,
+        _ if kind.points().len() >= kind.points_needed() => None,
+        DatumKind::LineAndPoint { .. } | DatumKind::Point(_) => Some(DatumInput::Point),
+        _ => Some(DatumInput::Points),
     }
 }
 
-/// Adds `point` to a plane's `points`, which full ones take in place of the first `lost` one,
-/// else of the newest.
-pub fn take_point(points: &mut Vec<PointRef>, point: PointRef, lost: impl Fn(&PointRef) -> bool) {
-    if points.len() < POINTS {
+/// Adds `point` to `points`, which take it in place of the first `lost` one, else of the newest,
+/// once they are `full`.
+pub fn take_point(
+    points: &mut Vec<PointRef>,
+    full: usize,
+    point: PointRef,
+    lost: impl Fn(&PointRef) -> bool,
+) {
+    if points.len() < full {
         points.push(point);
         return;
     }
-    let replaced = points.iter().position(lost).unwrap_or(POINTS - 1);
+    let replaced = points.iter().position(lost).unwrap_or(full - 1);
     points[replaced] = point;
+}
+
+/// `to`, a kind without picks, holding the picks of `from` it takes too.
+///
+/// The axis of an Angle datum stays empty, since a line picked for something else rarely runs
+/// along the base plane.
+#[must_use]
+pub fn switched(from: &DatumKind, mut to: DatumKind, model: &BuiltModel) -> DatumKind {
+    let cylinder = match from {
+        DatumKind::Tangent {
+            face: Some(face), ..
+        } => Some(AxisRef::Face(face.clone())),
+        _ => None,
+    };
+    let lines: Vec<AxisRef> = [from.line(), from.second_line()]
+        .into_iter()
+        .flatten()
+        .map(|line| line.reference.clone())
+        .chain(cylinder)
+        .collect();
+    let line = |i: usize| lines.get(i).cloned().map(Axis::picked);
+    let needed = to.points_needed();
+    match &mut to {
+        DatumKind::Points { points, .. } | DatumKind::Axis(DatumAxis::Points { points, .. }) => {
+            points.extend(from.points().iter().take(needed).cloned());
+        }
+        DatumKind::Point(DatumPoint::At { point }) => *point = from.points().first().cloned(),
+        DatumKind::LineAndPoint {
+            line: held, point, ..
+        } => {
+            *held = line(0);
+            *point = from.points().first().cloned();
+        }
+        DatumKind::Point(DatumPoint::Lines { first, second }) => {
+            *first = line(0);
+            *second = line(1);
+        }
+        DatumKind::Axis(DatumAxis::Line { line: held, .. })
+        | DatumKind::Point(DatumPoint::LineAndPlane { line: held }) => *held = line(0),
+        DatumKind::Midway { second } | DatumKind::Axis(DatumAxis::Planes { second, .. }) => {
+            *second = from.second_plane().cloned();
+        }
+        DatumKind::Tangent { face, .. } => {
+            *face = lines.iter().find_map(|line| match line {
+                AxisRef::Face(face) if is_cylinder(model, face) => Some(face.clone()),
+                _ => None,
+            });
+        }
+        DatumKind::Offset | DatumKind::Angle { .. } => {}
+    }
+    to
 }
 
 /// Whether `face` is a cylinder in `model`, which a tangent plane can touch.
@@ -68,13 +133,13 @@ fn cylinder_axis(model: &BuiltModel, face: &TopoRef) -> Option<Vector3<f64>> {
 struct Held<'a> {
     /// The kind with all its picks the dialog had last, else the step as saved.
     kind: Option<&'a DatumKind>,
-    /// The way its plane faced, with lost picks where they lay when picked.
-    normal: Option<Vector3<f64>>,
+    /// The way its plane faced, with lost picks where they lay when picked, or its axis ran.
+    way: Option<Vector3<f64>>,
     /// Whether the step was saved with all its picks, so something may stand on its plane.
     saved: bool,
 }
 
-/// Keeps the plane of `datum`, whose picks changed from those of `before`, on the side it was on.
+/// Keeps `datum`, whose picks changed from those of `before`, facing or running the way it did.
 ///
 /// `saved` is the step as last accepted, which tells the side while `before` misses picks. A
 /// plane that never had one faces up. Stores the way a line or cylinder runs now, and measures a
@@ -85,17 +150,23 @@ pub fn settle(
     saved: Option<&DatumPlane>,
     model: &BuiltModel,
 ) {
-    if datum.kind == before.kind {
+    if datum.kind == before.kind && datum.base == before.base {
         return;
     }
-    let whole = |held: &&DatumPlane| {
-        discriminant(&held.kind) == discriminant(&datum.kind) && missing(held).is_none()
+    let method = |kind: &DatumKind| {
+        let axis = match kind {
+            DatumKind::Axis(axis) => Some(discriminant(axis)),
+            _ => None,
+        };
+        (discriminant(kind), axis)
     };
+    let whole =
+        |held: &&DatumPlane| method(&held.kind) == method(&datum.kind) && missing(held).is_none();
     let saved = saved.filter(whole);
     let kinds = || Some(before).filter(whole).into_iter().chain(saved);
     let held = Held {
         kind: kinds().map(|held| &held.kind).next(),
-        normal: kinds().find_map(|held| recorded_normal(&held.kind, model)),
+        way: kinds().find_map(|held| recorded_way(held, model)),
         saved: saved.is_some(),
     };
     match &mut datum.kind {
@@ -121,6 +192,7 @@ pub fn settle(
                 datum.base = SketchPlane::World(plane_along(plane, axis, ran));
             }
         }
+        DatumKind::Axis(axis) => settle_axis(axis, &datum.base, before, &held, model),
         _ => {}
     }
 }
@@ -137,7 +209,7 @@ fn settle_points(kind: &mut DatumKind, held: &Held, model: &BuiltModel) {
         Some(DatumKind::Points {
             points: was,
             flip: flipped,
-        }) if held.normal.is_none() && held.saved => {
+        }) if held.way.is_none() && held.saved => {
             let kept = points.iter().zip(was).filter(|(a, b)| a.is_same(b)).count();
             if kept + 1 >= POINTS {
                 *flip = *flipped;
@@ -146,7 +218,7 @@ fn settle_points(kind: &mut DatumKind, held: &Held, model: &BuiltModel) {
         }
         _ => {}
     }
-    *flip ^= now.normal.dot(&like(now.normal, held.normal)) < 0.0;
+    *flip ^= now.normal.dot(&like(now.normal, held.way)) < 0.0;
 }
 
 fn settle_line(kind: &mut DatumKind, before: &DatumKind, held: &Held, model: &BuiltModel) {
@@ -178,10 +250,10 @@ fn settle_line(kind: &mut DatumKind, before: &DatumKind, held: &Held, model: &Bu
     let Some(now) = free_frame(kind, |point| model.point_at(point), model) else {
         return;
     };
-    if held.normal.is_none() && held.saved {
+    if held.way.is_none() && held.saved {
         return;
     }
-    if now.normal.dot(&like(now.normal, held.normal)) < 0.0 {
+    if now.normal.dot(&like(now.normal, held.way)) < 0.0 {
         if let DatumKind::LineAndPoint {
             line: Some(line), ..
         } = kind
@@ -243,6 +315,132 @@ fn plane_along(plane: Plane, axis: Vector3<f64>, ran: Option<Vector3<f64>>) -> P
     }
 }
 
+fn settle_axis(
+    axis: &mut DatumAxis,
+    base: &SketchPlane,
+    before: &DatumPlane,
+    held: &Held,
+    model: &BuiltModel,
+) {
+    match axis {
+        // A new axis runs in the order of its points.
+        DatumAxis::Points { points, flip } => {
+            let runs = points_line(points, |point| model.point_at(point));
+            if held.way.zip(runs).is_some_and(|(ran, line)| {
+                let runs = line.flipped(*flip).direction;
+                ran.dot(&runs) < -SIDEWAYS
+            }) {
+                *flip = !*flip;
+            }
+        }
+        DatumAxis::Planes {
+            second,
+            along,
+            flip,
+        } => {
+            if *base == before.base && second.as_ref() == before.kind.second_plane() {
+                return;
+            }
+            let runs = second
+                .as_ref()
+                .and_then(|second| meeting(base, second, None, model))
+                .map(|line| line.direction);
+            if let Some(runs) = runs {
+                *along = Some(runs.into());
+                *flip = runs.dot(&like(runs, held.way)) < 0.0;
+            }
+        }
+        DatumAxis::Line { line, along } => {
+            let was = match &before.kind {
+                DatumKind::Axis(DatumAxis::Line { line, .. }) => line.as_ref(),
+                _ => None,
+            };
+            let Some(line) = line else { return };
+            if Some(&line.reference) == was.map(|line| &line.reference) {
+                return;
+            }
+            // The outward normal of a flat face never turns around.
+            *along = outward(line, model)
+                .is_none()
+                .then(|| stored_way(model, line))
+                .flatten();
+            if let Some(DatumKind::Axis(DatumAxis::Line {
+                line: Some(held),
+                along: held_along,
+            })) = held.kind
+            {
+                let runs = |line: &Axis, along| {
+                    outward(line, model)
+                        .map_or_else(|| way(model, line, along), |line| Some(line.direction))
+                };
+                let ran = runs(held, *held_along).or_else(|| held_along.map(Vector3::from));
+                let now = runs(line, None);
+                run_like(line, along, held.flip, ran, now);
+            }
+        }
+    }
+}
+
+/// The line where `first` and `second` meet, before its flip.
+fn meeting(
+    first: &SketchPlane,
+    second: &SketchPlane,
+    along: Option<[f64; 3]>,
+    model: &BuiltModel,
+) -> Option<WorldLine> {
+    let (first, second) = (model.plane_frame(first)?, model.plane_frame(second)?);
+    WorldLine::meeting(&first, &second, along)
+}
+
+/// The axis `datum` makes through its points or where its planes meet, `None` for any other datum.
+#[must_use]
+pub fn made_axis(datum: &DatumPlane, model: &BuiltModel) -> Option<WorldLine> {
+    let (line, flip) = match &datum.kind {
+        DatumKind::Axis(DatumAxis::Points { points, flip }) => {
+            (points_line(points, |point| model.point_at(point))?, flip)
+        }
+        DatumKind::Axis(DatumAxis::Planes {
+            second,
+            along,
+            flip,
+        }) => (meeting(&datum.base, second.as_ref()?, *along, model)?, flip),
+        _ => return None,
+    };
+    Some(line.flipped(*flip))
+}
+
+/// The line through the `points` of an axis, which lie `at`, before its flip.
+fn points_line(
+    points: &[PointRef],
+    at: impl Fn(&PointRef) -> Option<Point3<f64>>,
+) -> Option<WorldLine> {
+    let [from, to] = points else { return None };
+    WorldLine::between(at(from)?, at(to)?)
+}
+
+/// The normal of the flat face `line` names out of the part, `None` for any other line.
+fn outward(line: &Axis, model: &BuiltModel) -> Option<WorldLine> {
+    match &line.reference {
+        AxisRef::Face(face) => model.outward_line(face),
+        _ => None,
+    }
+}
+
+/// The `line` a datum of `kind` holds as its step reads it.
+#[must_use]
+pub fn line_in(kind: &DatumKind, line: &Axis, model: &BuiltModel) -> Option<WorldLine> {
+    let along = match kind {
+        DatumKind::LineAndPoint { along, .. } => *along,
+        DatumKind::Axis(DatumAxis::Line { along, .. }) => match outward(line, model) {
+            Some(normal) => return Some(normal.flipped(line.flip)),
+            None => *along,
+        },
+        _ => None,
+    };
+    let (origin, direction) = model.axis_line(line)?;
+    WorldLine::along(origin.into(), direction.into(), line, along)
+}
+
 /// The sine of the angle below which a cylinder runs along a plane's normal.
 const ALONG_AXIS: f64 = 1e-6;
 
@@ -262,13 +460,29 @@ fn stored_way(model: &BuiltModel, line: &Axis) -> Option<[f64; 3]> {
     way(model, line, None).map(Into::into)
 }
 
-/// The way the plane of `kind` faced on `model`, with its lost picks where they lay when picked.
-fn recorded_normal(kind: &DatumKind, model: &BuiltModel) -> Option<Vector3<f64>> {
+/// The way the plane of `datum` faced on `model`, with its lost picks where they lay when picked,
+/// or its axis through points or of planes ran.
+fn recorded_way(datum: &DatumPlane, model: &BuiltModel) -> Option<Vector3<f64>> {
     let point_at = |point: &PointRef| {
         let recorded = || Some(point.topology()?.fingerprint.centroid.into());
         model.point_at(point).or_else(recorded)
     };
-    free_frame(kind, point_at, model).map(|frame| frame.normal)
+    let (runs, flip) = match &datum.kind {
+        DatumKind::Axis(DatumAxis::Points { points, flip }) => {
+            (points_line(points, point_at)?.direction, flip)
+        }
+        DatumKind::Axis(DatumAxis::Planes {
+            second,
+            along,
+            flip,
+        }) => {
+            let line = meeting(&datum.base, second.as_ref()?, *along, model);
+            let runs = line.map(|line| line.direction);
+            (runs.or_else(|| along.map(Vector3::from))?, flip)
+        }
+        kind => return free_frame(kind, point_at, model).map(|frame| frame.normal),
+    };
+    Some(if *flip { -runs } else { runs })
 }
 
 /// The plane of a datum that reads no base plane and whose points lie `at`, `None` while it

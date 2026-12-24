@@ -184,7 +184,8 @@ fn a_cut_whose_wall_is_gone_says_that_it_turned_and_keeps_the_new_side_with_look
     assert_eq!(warnings(&pd), [TURNED]);
 
     let accept = pd.build().warnings.remove(0).accept;
-    pd.apply(accept.expect("the new side can be kept"));
+    assert!(!accept.is_empty(), "the new side can be kept");
+    accept.into_iter().for_each(|tx| pd.apply(tx));
 
     assert_volume(&pd, walls_volume(0.0, 40.0) - RIGHT_HOLE);
     assert_eq!(warnings(&pd), Vec::<String>::new());

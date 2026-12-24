@@ -4,6 +4,7 @@ use super::extrude::ExtrudeExtent;
 use super::hole_size::HoleSize;
 use super::sketch::{Point2D, ResolvedFrame, SketchPlane};
 use super::thread::Thread;
+use crate::persistent_data::Step;
 use crate::step_error::HoleError;
 use crate::topo::name::{GeometryKey, TopoRef};
 use nalgebra::{Point3, Vector2, Vector3};
@@ -41,6 +42,10 @@ pub struct Hole {
     /// The thread cut into the hole, which its shape doesn't show.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread: Option<Thread>,
+    /// The round edge the first center follows, which stays where `centers` puts it once
+    /// that is gone or no longer round.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub concentric: Option<Box<TopoRef>>,
 }
 
 impl Default for Hole {
@@ -79,6 +84,7 @@ impl Hole {
             }),
             size: None,
             thread: None,
+            concentric: None,
         }
     }
 
@@ -230,6 +236,27 @@ impl Hole {
         self.points
             .as_ref()
             .map_or(!self.centers.is_empty(), |p| !p.points.is_empty())
+    }
+
+    /// The round edge the hole follows, which only a single hole on a face does.
+    #[must_use]
+    pub fn followed(&self) -> Option<&TopoRef> {
+        self.concentric
+            .as_deref()
+            .filter(|_| self.drill.is_some() && self.points.is_none() && self.centers.len() == 1)
+    }
+
+    /// Like [`Self::followed`], reading what the hole of the edge drills at now from `steps`.
+    ///
+    /// # Errors
+    ///
+    /// That hole drills at sketch points, whose rims trade names when a point goes.
+    pub fn followed_among(&self, steps: &[Step]) -> Result<Option<&TopoRef>, HoleError> {
+        let round = self.followed();
+        if round.is_some_and(|edge| crate::walk::drilled_points(&edge.name, steps).is_some()) {
+            return Err(HoleError::RoundAtPoints);
+        }
+        Ok(round)
     }
 
     /// The plane a hole placed by clicks sits on.
@@ -416,6 +443,7 @@ pub enum HoleChange {
     SetDrill(Option<Drill>),
     SetSize(Option<HoleSize>),
     SetThread(Option<Thread>),
+    SetConcentric(Option<Box<TopoRef>>),
 }
 
 impl crate::operation::Operation for Hole {
@@ -432,6 +460,7 @@ impl crate::operation::Operation for Hole {
             HoleChange::SetDrill(d) => self.drill = d,
             HoleChange::SetSize(s) => self.size = s,
             HoleChange::SetThread(t) => self.thread = t,
+            HoleChange::SetConcentric(c) => self.concentric = c,
         }
     }
 
@@ -464,6 +493,9 @@ impl crate::operation::Operation for Hole {
         if self.thread != target.thread {
             changes.push(HoleChange::SetThread(target.thread.clone()));
         }
+        if self.concentric != target.concentric {
+            changes.push(HoleChange::SetConcentric(target.concentric.clone()));
+        }
         changes
     }
 }
@@ -481,6 +513,7 @@ impl HoleChange {
             Self::SetDrill(_) => "Set drill",
             Self::SetSize(_) => "Set size",
             Self::SetThread(_) => "Set thread",
+            Self::SetConcentric(_) => "Set center",
         }
     }
 }

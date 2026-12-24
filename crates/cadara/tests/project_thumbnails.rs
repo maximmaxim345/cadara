@@ -90,6 +90,7 @@ impl Fixture {
                     name: format!("Step {id}"),
                     operation,
                     part_number: None,
+                    folder: None,
                 });
                 view.open_data_by_id::<ModelingModule>(part)
                     .unwrap()

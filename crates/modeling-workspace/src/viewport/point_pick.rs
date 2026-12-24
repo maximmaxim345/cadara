@@ -1,7 +1,8 @@
-//! Choosing a point in the view: sketch points, corners and the centers of circular edges.
+//! Choosing a point in the view: sketch and datum points, corners and the centers of circular edges.
 
 use super::model_picks::edge_pick;
-use super::picking::{face_hit, pick_within, point_visible, screen_ray};
+use super::picking::{face_hit, pick_within, point_visible, screen_ray, MESH_SLACK};
+use super::plane_pick::datum_points;
 use super::sketch_picks::{point_hit_within, to_screen, VisibleSketch, POINT_PICK_PX};
 use super::state::{vertex_at, ModelingViewportState, PointPick};
 use model_mesh::rich_mesh::{PickableEdge, RichMesh};
@@ -63,8 +64,8 @@ fn candidate(
 
 /// The point a click picks, the nearest to the cursor that the model does not hide.
 ///
-/// Sketch points come first where several draw over each other. Away from every point it is the
-/// center of the circular edge under the cursor.
+/// Sketch and datum points come first where several draw over each other, but not a datum point behind a
+/// corner. Away from every point it is the center of the circular edge under the cursor.
 #[must_use]
 pub fn point_at(
     state: &ModelingViewportState,
@@ -77,17 +78,20 @@ pub fn point_at(
     let clip = state.clip(mesh);
     let radius = POINT_PICK_PX.max(state.edge_pick_radius());
     let at_cursor = glam::Vec2::new(cursor.x, cursor.y);
-    let drawn = point_hit_within(sketches, camera, cursor, bounds, radius);
+    let near_cursor = |at: glam::Vec3| {
+        let px = to_screen(camera, bounds, at)?;
+        let distance = px.distance(at_cursor);
+        let origin = screen_ray(camera, iced::Point::new(px.x, px.y), bounds).origin;
+        (distance <= radius).then(|| (distance, at.distance(origin)))
+    };
     let model = &mesh.model.as_ref()?.0;
     let mut near: Vec<Near<'_>> = own_edges(mesh)
         .flat_map(|edge| points_of(edge).map(move |(kind, at)| (edge, kind, at)))
         .filter_map(|(edge, kind, at)| {
-            let px = to_screen(camera, bounds, at)?;
-            let distance = px.distance(at_cursor);
-            let origin = screen_ray(camera, iced::Point::new(px.x, px.y), bounds).origin;
-            (distance <= radius).then(|| Near {
+            let (distance, depth) = near_cursor(at)?;
+            Some(Near {
                 distance,
-                depth: at.distance(origin),
+                depth,
                 edge,
                 kind,
                 at,
@@ -110,15 +114,32 @@ pub fn point_at(
                 }
             })
     });
-    if let Some((distance, sketch, point, at)) = drawn {
+    let datums = datum_points(mesh)
+        .filter(|(id, _)| !state.view.hidden_datums.contains(id))
+        .filter_map(|(id, at)| {
+            let (distance, depth) = near_cursor(at)?;
+            let covered = corner.as_ref().is_some_and(|corner| {
+                corner.distance <= distance + OVERLAP_PX && corner.depth + MESH_SLACK < depth
+            });
+            let shown = !covered && point_visible(mesh, camera, bounds, at, clip);
+            let point = PointRef::Datum(id);
+            let pick = PointPick::Model { point };
+            shown.then_some((distance, PointCandidate { pick, at }))
+        });
+    let drawn = point_hit_within(sketches, camera, cursor, bounds, radius)
+        .map(|(distance, sketch, point, at)| {
+            let pick = PointPick::Sketch { sketch, point };
+            (distance, PointCandidate { pick, at })
+        })
+        .into_iter()
+        .chain(datums)
+        .min_by(|a, b| a.0.total_cmp(&b.0));
+    if let Some((distance, drawn)) = drawn {
         if corner
             .as_ref()
             .is_none_or(|corner| distance <= corner.distance + OVERLAP_PX)
         {
-            return Some(PointCandidate {
-                pick: PointPick::Sketch { sketch, point },
-                at,
-            });
+            return Some(drawn);
         }
     }
     if let Some(Near { edge, kind, at, .. }) = corner {

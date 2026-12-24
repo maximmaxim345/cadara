@@ -37,7 +37,13 @@ impl Steps {
             (row.into(), icara::RailMark::Active)
         };
         let mut element: Element<'_, _> = icara::timeline((0..3).map(|_| step()).collect())
-            .on_reorder(move |_, _| allowed, |from, to| (from, to))
+            .on_reorder(
+                move |_, _| icara::DropLine {
+                    allowed,
+                    indent: 0.0,
+                },
+                |from, to| (from, to.rows_above),
+            )
             .into();
         let renderer: iced::Renderer = iced::futures::executor::block_on(iced::Renderer::new(
             Font::DEFAULT,

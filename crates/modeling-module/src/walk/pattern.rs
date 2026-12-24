@@ -1,5 +1,5 @@
 use super::{body_is_empty, kernel_point, touches, united, WalkState};
-use crate::body::BodyId;
+use crate::body::{Body, BodyId};
 use crate::operation::pattern::{Pattern, PatternSource};
 use crate::step_error::{PatternError, StepNote, StepWarning, WalkError};
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
@@ -98,14 +98,18 @@ impl WalkState<'_> {
         if ids.is_empty() {
             return;
         }
-        let mut sources = Vec::new();
+        let mut picked: Vec<&Body> = Vec::new();
         for id in ids {
             let Some(body) = self.bodies.body(id) else {
                 self.fail(step, PatternError::MissingBody);
                 return;
             };
-            sources.push(body.shape.clone());
+            // An id the body had before and the one it has now may both be picked.
+            if picked.iter().all(|other| other.id != body.id) {
+                picked.push(body);
+            }
         }
+        let sources: Vec<Shape> = picked.iter().map(|body| body.shape.clone()).collect();
         let Some(transforms) = self.pattern_transforms(step, p) else {
             return;
         };
@@ -247,7 +251,7 @@ impl WalkState<'_> {
             self.warnings.push(StepWarning {
                 step,
                 message: format!("{feature} failed, so {name} copies only the other features."),
-                accept: None,
+                accept: vec![],
                 pick_again: None,
             });
         }
@@ -350,7 +354,7 @@ impl WalkState<'_> {
         self.warnings.push(StepWarning {
             step,
             message: format!("{noun} {} {what}.", instances.join(", ")),
-            accept: None,
+            accept: vec![],
             pick_again: None,
         });
     }

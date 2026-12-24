@@ -11,6 +11,7 @@ use super::sketch_solve::{
     implying_automatic, polygon_moves, solve_sketch, solve_typed, taking_freedom, typed_moves,
     Addition,
 };
+use super::sketch_spline::held_by_arms;
 use super::Operation;
 use crate::session_data::ConstraintKind;
 use sketch_solver::math;
@@ -116,7 +117,8 @@ pub fn solve_edit(
     changes: Vec<SketchChange>,
     keep_shape: bool,
 ) -> Result<Vec<SketchChange>, EditError> {
-    let mut sketch = sketch.clone();
+    let stored = sketch;
+    let mut sketch = stored.clone();
     let typed = changes.iter().any(|c| match c {
         SketchChange::SetConstraintValue { .. } => true,
         SketchChange::AddConstraint { constraint, .. } => constraint_value(constraint).is_some(),
@@ -140,6 +142,7 @@ pub fn solve_edit(
     for change in &changes {
         sketch.apply_change(change.clone());
     }
+    let asked = changes.clone();
     let changes: Vec<SketchChange> = followed.into_iter().chain(changes).collect();
     let solving = shown(&sketch);
     let moves = if typed {
@@ -152,6 +155,15 @@ pub fn solve_edit(
     } else {
         converged_moves(&solving)
     };
+    for change in &moves {
+        sketch.apply_change(change.clone());
+    }
+    // Solved again with the copies that would stay behind following, from before what was asked, so
+    // it does not move what is placed from itself where it does not reach it.
+    if let Some(settling) = sketch.settling_change(Some(stored)) {
+        let changes = std::iter::once(settling).chain(asked).collect();
+        return solve_edit(stored, walked, changes, keep_shape);
+    }
     if keep_shape {
         let mut solved = solving;
         for change in &moves {
@@ -294,6 +306,24 @@ pub fn add_constraints(
     }
     if kind == ConstraintKind::Fix {
         return add_fixes(sketch, constraints);
+    }
+    let (arms, constraints) = held_by_arms(sketch, constraints);
+    if !arms.is_empty() {
+        if constraints.iter().all(|c| sketch.has_equivalent(c)) {
+            return add_constraints(sketch, kind, constraints, placement, scale);
+        }
+        let mut armed = sketch.clone();
+        for change in &arms {
+            armed.apply_change(change.clone());
+        }
+        let adding = add_constraints(&armed, kind, constraints, placement, scale)?;
+        return Ok(match adding {
+            Adding::Constrains { changes, added } => Adding::Constrains {
+                changes: arms.into_iter().chain(changes).collect(),
+                added,
+            },
+            keeps @ (Adding::Keeps(_) | Adding::Releases(_)) => keeps,
+        });
     }
     let kept = keep_changes(sketch, &constraints);
     let added: Vec<SketchChange> = constraints

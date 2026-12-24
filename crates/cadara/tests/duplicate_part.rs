@@ -53,7 +53,7 @@ fn picture(folder: &Path) -> PathBuf {
 fn saved(shell: &mut ShellHarness, name: &str) -> (project::Project, ProjectView) {
     shell.msg("save");
     let reg = modules::registry();
-    let folder = shell.project_folder(name);
+    let folder = shell.personal_project_folder(name);
     let log = std::fs::read(storage::layout::log_path(&folder)).unwrap();
     let mut project = storage::files::deserialize_project(&log, &reg).unwrap();
     let new = InstallUser::new_random();
@@ -189,6 +189,7 @@ fn a_copy_of_an_imported_step_file_names_the_same_file() {
     shell.resize(1440.0, 900.0);
     shell.msg("newproject:Personal");
     shell.import_step(&step);
+    shell.settle();
     shell.msg("home");
     shell.msg("duplicaterow:0");
     let name = shell_project(&shell);
@@ -260,9 +261,11 @@ fn a_copy_from_the_title_menu_keeps_the_camera_and_leaves_the_draft_behind() {
     let view = saved(&mut shell, "Workshop").1;
     let opened = user_state(&view, primary(&view, "Untitled 1"))["view"].clone();
     shell.msg("opendoc:0");
+    shell.settle_drawn();
     shell.workspace_msg("view:top");
     shell.workspace_msg("edit:1");
     shell.workspace_msg("value:7");
+    shell.settle_drawn();
     let draft = draft_lines(&shell);
     assert!(
         draft.iter().any(|line| line.contains("Depth=7")),
@@ -359,6 +362,17 @@ impl Drop for ReadOnly {
     }
 }
 
+/// Autosaves until `done`, since a save runs on a thread of its own, for at most a few seconds.
+#[cfg(unix)]
+fn saved_until(shell: &mut ShellHarness, done: impl Fn(&ShellHarness) -> bool) {
+    for _ in 0..40 {
+        shell.autosave();
+        if done(shell) {
+            return;
+        }
+    }
+}
+
 // A read only folder still takes new files on Windows.
 #[cfg(unix)]
 #[test]
@@ -373,10 +387,10 @@ fn a_copy_made_while_writes_fail_is_written_once_they_succeed() {
     shell.add_project_folder(&folder.join("project"), "Workshop");
     shell.msg("opendoc:0");
 
-    let readonly = ReadOnly::new(shell.project_folder("Workshop"));
+    let readonly = ReadOnly::new(shell.personal_project_folder("Workshop"));
     shell.msg("duplicate");
     shell.workspace_msg("addparam:width=12 mm");
-    shell.autosave();
+    saved_until(&mut shell, |shell| shell.shown_notice().is_some());
     let banner = shell.shown_notice().unwrap_or_default();
     assert!(banner.starts_with("Autosave failed, retrying."), "{banner}");
     assert!(
@@ -387,7 +401,7 @@ fn a_copy_made_while_writes_fail_is_written_once_they_succeed() {
     assert_eq!(shell.shown_notice(), Some(banner));
 
     drop(readonly);
-    shell.autosave();
+    saved_until(&mut shell, |shell| shell.shown_notice().is_none());
     assert_eq!(shell.shown_notice(), None);
     shell.restart();
     let view = saved(&mut shell, "Workshop").1;

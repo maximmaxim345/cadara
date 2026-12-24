@@ -1,7 +1,7 @@
 # Step dialogs: Esc, status block, undo and previews
 
 Scope: what every dialog shares, in a Part and an Assembly: how Esc backs
-out, the status block with its errors, warnings and info lines, why a
+out, how the keyboard reaches its buttons, the status block with its errors, warnings and info lines, why a
 fillet, chamfer, revolve or shell fails, the Revolve extent, the Datum
 types, undo inside and outside a draft and how a draft previews.
 Typing into a dialog's numbers is in `ux-core.md` section 2.4.1, how
@@ -36,6 +36,99 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   once no dialog, menu or selection (a selected row of the Design tree or
   the Parameters panel too) takes it, Esc returns to the present
   (`history.md`).
+
+- While the keyboard's ring shows (Keyboard below), Esc takes it away
+  before all of this. In a dialog that covers the page, like Delete, Esc
+  closes the dialog at once.
+
+## Keyboard
+
+- Tab moves a ring through the open dialog in the order it is drawn, Shift+Tab
+  back, around the end and the start (`icara::focus::step`). It visits
+  everything that takes a press or a value: buttons, choices, check boxes,
+  number fields, the pick fields with their Clear, and the footer.
+  A greyed one is passed over. What the ring reaches scrolls into view.
+- Accept comes before Cancel, also while it is greyed, so Tab after the last
+  number never leads to the button that discards the step. Export and Insert
+  come before Cancel in the same way. A Delete question starts on Cancel.
+- Tab starts after the number that takes typing (`ux-core.md` 2.4.1), or
+  after the field with the caret. Without a number it starts at the top.
+- Space presses the control with the ring, which stays there, so another
+  Space presses again.
+- Enter depends on the dialog:
+  - With an Accept (steps, joints, the tools inside a sketch), Enter accepts
+    wherever the ring is, so a number, Tab, Enter does what it does without a
+    ring. Only on Cancel it cancels. On a number it keeps what was typed, else
+    accepts. While Accept is greyed Enter does nothing.
+  - The Sketch and Section dialogs have an Accept or Finish that Enter doesn't
+    press without a ring (`ux-core.md` 2.4.1). There Enter only presses with
+    the ring on one of the two buttons of the footer. In a small window the
+    popover of the sketch's chip has no Finish, so there Enter presses the
+    control with the ring like Space.
+  - Without an Accept (a Delete question, Export, Measure, Interference, the
+    Insert picker), Enter presses the control with the ring like Space.
+- With the ring, a held Space or Enter acts once, also when its press closed
+  the dialog.
+- A row of choices that touch, like Add, Subtract and New body, is one stop.
+  Tab enters it at the chosen one, Left, Right, Home and End move the ring
+  along it, and only Space chooses, since each choice is an undo step and a
+  rebuild.
+- A list of rows, like the pairs of Interference or the documents of the Insert
+  picker, is one stop too, also with a heading between its rows. Tab enters it
+  at the selected row and Up, Down, Home and End move along.
+- On a number, Space opens the field with its text selected, and a digit, `.`
+  or `-` replaces the number right away. Backspace and Delete do nothing
+  there, so they never delete what is selected in the view. A text field gets
+  the caret from Tab.
+- A digit typed while the ring is on something else goes to the next number
+  after it, so `10`, Tab, `5`, Enter, Enter sets two numbers and accepts, also
+  with a button between them. The field opens with the digit itself, so a
+  Space or Enter typed right after it is part of the typing.
+- Without a ring everything works as before: Space opens the tool search,
+  letters start tools and Enter accepts. `S` opens the search also with a
+  ring, which then goes away.
+- Only the keyboard shows a ring. A click, a tap or a drag anywhere takes it
+  away, and so do typing into a field and closing the dialog. The next Tab
+  starts anew, also in the same dialog opened again.
+- The ring belongs to the control's name. When its control goes away or turns
+  into another, the ring goes too, and the next Tab goes on from its place. It
+  never moves onto a neighbor by itself.
+- Tab stays in the open dialog. Where a dialog covers the page (a Delete
+  question), it stays in that one. While a menu, the pick list or a question
+  is open, neither Enter nor a digit reaches the dialog under it, and Tab
+  closes a menu first (Menus below). F6 leaves a dialog for the page beside it
+  (`ux-core.md` 6.5).
+- While a shape is being drawn in a sketch, Tab, Shift+Tab and digits belong
+  to its sizes (`sketch.md`), not to the dialog.
+- The ring is 2 px in `icara::theme::FOCUS`, a dark blue at least 3 to 1
+  against every background it lies on, with a 1 px white line inside for
+  buttons filled in ink or blue. The number that takes typing keeps its thin
+  light blue outline, so both can show.
+
+### Menus
+
+- An open menu takes the arrow keys, Home, End, Tab and Esc before the page and
+  before an open dialog, and with a ring Space and Enter too (`icara::menu`).
+  Left and Right do nothing where no submenu opens or closes, so History stays
+  where it is. Other keys go on to the page, like F2, H and Delete, which act on the
+  selected row. This holds for every menu: the row menus of the panels, the
+  title menu, the pick list, the view cube's menu and those of the Projects
+  page.
+- Opened with the keyboard, a menu starts with the ring on its first entry and
+  ignores the pointer under it until that moves or presses. Opened by a click
+  or a finger it shows none, and the first Down or Home puts it on the first
+  entry, the first Up or End on the last.
+- Up and Down move the ring from entry to entry and around the ends, Home and
+  End to the first and last. Separators and greyed entries are passed over, and
+  a long menu scrolls. Space and Enter choose the entry.
+- Right, Space or Enter on an entry with a submenu opens it with the ring on
+  its first entry, Left closes it and the ring is back on the entry.
+- Esc closes the menu. Tab closes it too and goes on in the page.
+- When a menu opened with the ring closes, the ring returns to the button that
+  opened it, if that button is still there. A dialog that covers the page, like
+  Delete, does the same.
+- The entry with the ring does what hovering it does: in the pick list the view
+  shows what it picks (`picking.md`).
 
 ## The status block
 
@@ -117,11 +210,15 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   field, and so does the warning of a Fillet or Chamfer counting the picked
   smooth edges (`Shape::is_smooth_edge`), which stay as they are while the
   sharp ones build.
-- Looks right accepts a pick repaired from its neighbors or its position,
-  and that warning stays while a pick field turns the preview off. Each
-  Looks right keeps the picks of its own warning. On an Extrude that turned
-  to the other side of its profile it stores that side (`sketch.md`
-  section 7).
+- Looks right accepts a pick repaired from its neighbors, its position or
+  its profile, and that warning stays while a pick field turns the preview
+  off. Each Looks right keeps the picks of its own warning, and further
+  picks into the field leave them as confirmed. On an Extrude that turned to the other side of its profile it stores that side
+  (`sketch.md` section 7).
+- A step that picked one piece of a cut body keeps to it when a line of the
+  body or of the cut is drawn again, and warns when it had to find it under
+  another id or can't tell it from the others (`naming.md` section 16).
+  Looks right or picking the body again ends the warning.
 - Hovering an error that names a picked edge ("Edge 2") draws that edge
   hovered, also over the field's picks (`Inbox::named`),
   until the pointer leaves the line, the line goes, the dialog closes, an
@@ -168,6 +265,14 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   that edge builds alone and the room is half the way to another picked
   edge across the face, it names both edges as meeting there. Else the
   text says what to try.
+- A fillet or chamfer on an edge that another edge of the same face touches
+  in one point, like the rim of a plate and a round boss that just reaches
+  it, is refused before the kernel gets it, which built none of those tried
+  and can crash (`touched_edge`). The error names the picked edge, or the chain
+  running on from it, and says to leave a gap or an overlap larger than the
+  size, which builds. Only a point where three faces meet counts. Where more
+  meet, as at a boss that touches with a corner or touches two sides, an
+  edge like this can build, so the kernel still tries it and can crash.
 - A fillet or chamfer that leaves a face of the body that cannot be drawn
   counts as one that does not build.
 - A fillet or chamfer whose new faces (not the faces it trims) meet a
@@ -175,11 +280,54 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   thin wall behind its edge does, builds and warns "The chamfer cuts through a face behind its
   edges, so the body crosses itself. Try a smaller distance." (a fillet
   says radius). A handle drag checks it on release.
+- A fillet or chamfer that makes a solid the kernel's checks refuse out of
+  one they pass also builds, and warns on release "The fillet left faces
+  that don't fit together, so later steps and exports can go wrong. Try a
+  smaller radius, or fewer edges at once." (a chamfer says distance). The
+  warning above goes first, so a step shows one of the two.
+- In a fillet with several radii the message names the set, like "In set 2,
+  the fillet is larger than the face beside Edge 1 allows. Try a radius of
+  18 mm or less.", with Pick again on the Edges of that set. The size it
+  gives builds beside the other sets as they are, or without them when
+  another set fails too. Where fillets of two sets meet across a face it
+  names both edges and both sets.
+- A chain of tangent edges takes one radius, since the kernel would let it
+  run from one to the other depending on the order of the picks. An edge on
+  a chain an earlier set rounds takes the radius of that set and warns, with
+  Pick again. A radius that changes on purpose (`edge-pick-preview.md`) goes
+  over the whole chain.
+- A fillet whose radius changes has to pass the kernel's checks, not only
+  draw, since the kernel now and then gives one that crosses itself. "Try a
+  radius of 4 mm or less" then holds for both ends. At a corner it can't
+  end at it says "Use Add another radius to round the edges that meet it
+  there too. A radius of 3 mm builds.", once that built.
+- The end with the start radius is found by the way a face beside the edge
+  runs along it, with the corner there as a second witness: by its name when
+  that holds no number given by position, else by its direction from the
+  edge, which tells until the part has turned by about 50 degrees. When the
+  two disagree or only one of them tells, except the name of the corner, the
+  step builds and warns "The start and end radius may hold at the wrong ends
+  after an earlier step changed, check them." with Pick again and Looks
+  right. When nothing tells the ends apart it fails with Pick again on
+  Edges. One case trades the ends without a warning: a corner told only by
+  its direction, when the extrude is turned over and the edge turned by more
+  than about 127 degrees since the fillet was made. Then both witnesses name
+  the same wrong end.
+- Looks right on an edge repaired from its neighbors or its position stores
+  the corner of the start along with it, so the direction still tells.
+- In a chamfer of two distances the size it names is the most either of
+  them may be, and in one of a distance and an angle the most the distance
+  may be at that angle. An angle at which the cut never reaches the other
+  face names the angle to stay under ("Try an angle below 90 deg.").
 - A chain of tangent edges the kernel refuses from the picked edge builds
   once more from another of its edges.
 - A handle drag skips that retry and the diagnosis until its release, and
   the diagnosis starts no trial build 1 s after the failure
   (`DIAGNOSIS_TIME`).
+- A fillet, chamfer or shell that fails leaves the part as it was before
+  the step, though the kernel wrote into it while it tried, so a size its
+  text names builds the same right after the failure, in a later step and
+  when the project is opened again.
 - A revolve whose profile crosses its axis is refused.
 - A profile reaching at most 1e-6 mm past its axis, as a point drawn onto
   the axis with snapping off does, builds as if it ended on the axis, with
@@ -209,6 +357,10 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   the result has no volume, inward is not smaller, or the kernel's checks
   find it invalid. Those checks run last since they can crash on a solid
   without volume.
+- A shell whose open face an earlier step split opens the piece that fits
+  the pick best, as before, and says which piece it left closed. When none
+  fits best, which failed before, it opens all of them. Both warn with Pick
+  again and Looks right (`naming.md` section 13).
 - It also fails when a corner of the inner wall of a curved face lies
   nearer to that face than 99 % of the thickness, as on the wall of a
   round face offset past its axis: walls of 22 mm in a cylinder of radius
@@ -267,10 +419,13 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   way while that number takes typing (Tab moves typing to it).
 - A Revolve saved before the extent existed reads as One side.
 
-## Datum planes
+## Datum planes, axes and points
 
-- A Datum is a work plane for sketches, mirrors, images and sections. Its
-  dialog reads Type, then the rows of that type:
+- A Datum is a work plane for sketches, mirrors, images and sections, a
+  work axis for the Axis fields of other steps or a work point for the
+  point fields of a Datum. Its dialog reads Type (Plane, Axis or Point),
+  Method, then the rows of that method. A new Datum is a Plane.
+- The methods of a Plane:
   - Offset: Base plane with its origin plane buttons, Offset.
   - Angle: Base plane with its origin plane buttons, Axis with its origin
     axes and Flip, Angle.
@@ -280,13 +435,24 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   - Edge + point: Line with its origin axes and Flip, Point.
   - Tangent: Cylinder, Base plane with its origin plane buttons, Angle and
     Flip.
-- Type is two rows of three segment buttons: Offset, Angle and Midway,
-  which start from a plane, then 3 points, Edge + point and Tangent, which
-  start from the model. All six show at once, so nobody has to open a list
-  to learn what there is, and each is named by what it picks. The tool
-  search finds each by the name other programs give it (`ux-core.md`
-  5.3.1).
-- The Base plane row (First plane with Midway) keeps its place under Type
+- The methods of an Axis:
+  - Edge or face: Line with its origin axes and Flip.
+  - 2 points: Points and Flip.
+  - 2 planes: First plane and Second plane, each with its origin plane
+    buttons, and Flip.
+- The methods of a Point:
+  - At a point: Point.
+  - 2 edges: First line and Second line, each with its origin axes.
+  - Axis + plane: Line with its origin axes, Plane with its origin plane
+    buttons.
+- Type and Method are segment buttons. The methods of a Plane take two
+  rows: Offset, Angle and Midway, which start from a plane, then 3 points,
+  Edge + point and Tangent, which start from the model. An Axis and a Point
+  have one row of three. All methods of the Type show at once and never
+  more than six, so nobody has to open a list to learn what there is, and
+  each is named by what it picks. The tool search finds each by the name
+  other programs give it (`ux-core.md` 5.3.1).
+- The Base plane row (First plane with Midway) keeps its place under Method
   for Offset, Angle and Midway, and the rows below it change like
   Pattern's.
 - Offset moves the Base plane along its normal by Offset (mm, negative
@@ -387,6 +553,52 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   - The frame: the x axis runs along the cylinder, the origin is the Base
     plane's origin dropped onto the touching line, so a longer cylinder
     moves no sketch on the plane.
+- An Axis along an edge or face picks its Line like an Axis field
+  (`picking.md`, Axis fields): a straight edge or sketch line, the axis of
+  a circle, cylinder or cone, the normal of a flat face or datum plane, an
+  origin axis or another datum axis.
+  - The axis of a flat face stands on its center and always points out of
+    the part. A sketch line runs from its start to its end. An edge, a
+    cylinder or a cone has no way of its own, so the step stores the way it
+    ran when it was picked. An edit that turns it by less than 90° from
+    there keeps the axis running that way, one that turns it further
+    reverses it.
+- An Axis through 2 points runs from the first to the second, Flip the
+  other way. They pick like the points of a Plane. Another point picked in
+  place of one keeps the way the axis ran, setting Flip where the order
+  says otherwise, so Flip never reads as pressed. Two at the same place
+  fail the step with the message of a Plane.
+- An Axis of 2 planes is the line where they meet.
+  - The second pick sets Flip so the axis points up (along Z, else as the
+    snaps of a sketch do), and a replaced plane keeps the way it ran.
+  - The step stores the way the line ran when the planes were picked, so an
+    edit that tilts one plane past the other never turns the axis around.
+  - Parallel planes, also a plane picked twice, fail the step: "Second
+    plane: The two planes are parallel, so they share no line. Pick a plane
+    that crosses the first one.".
+- A Point at a point stays on a corner, a sketch point or the center of a
+  round edge or sketch circle and moves with it.
+- A Point of 2 edges is where two lines cross, also past their ends, so
+  two edges of a rounded corner give the corner from before the fillet.
+  - A picked First line moves on to Second line while that is empty.
+  - Lines passing each other nearer than 0.0001 mm cross. Others fail the
+    step: "Second line: The two lines pass each other without crossing.
+    Pick a line that crosses the first one." and "Second line: The two
+    lines are parallel, so they never cross. Pick another line.".
+- A Point of an axis and a plane is where the line crosses the plane, also
+  past its ends. One along the plane fails the step: "Line: The line runs
+  along the plane, so it crosses it at no point. Pick a line that runs
+  through the plane.".
+- An Axis draws as a dashed line about the middle of its points or its
+  edge, level with the model when it has none, and reaches a little past
+  the model. A Point draws as a dot. Both have the color of the outline of
+  a datum plane and the eye of their Design tree row, and hide with it.
+- A datum axis picks in every Axis field, in the view and by its Design
+  tree row, and a datum point in the Points and Point fields of a Datum.
+  Turning, moving or editing one moves what is made from it, and a step
+  whose datum was deleted fails with "The datum axis is no longer in the
+  model. Pick another axis." or "A picked datum point is no longer in the
+  model. Pick another point.".
 - Every type draws its plane as large as the others, but those through
   points and Tangent draw about the middle of their points or their
   touching line, and larger where these reach further, so the plane always
@@ -404,19 +616,26 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   selected sketch line or edge the Axis takes (straight or circular) opens
   Angle (a flat face beside it fills
   the Base plane, the line or edge the Axis), two selected flat faces
-  open Midway, anything else opens Offset as without the selection. Corners
+  open Midway, two round edges or sketch circles open an Axis through 2
+  points, anything else opens Offset as without the selection. Corners
   can't be selected before a tool opens, so they seed nothing. A
-  Datum the tool search opens with a Type (`ux-core.md` 5.3.1) keeps that
-  Type, and the selection fills only its fields. The
+  Datum the tool search opens with a Method (`ux-core.md` 5.3.1) keeps that
+  Method, and the selection fills only its fields. The
   tool's fit on the suggestion bar follows the same type. A new Datum
   opens picking its first empty field, else its Base plane unless the
   selection filled it.
-- Switching Type keeps the Base plane, starts the other fields of the new
-  type empty (Angle at 45°, Offset at the value it had last) and picks into
-  the first empty one. A number typed as an expression keeps it for the
-  type that has the number too, like the Angle of Angle and Tangent. An
-  undo or redo that takes away the field being picked into picks into the
-  first empty field of the type it leaves.
+- Switching Method keeps the Base plane and every pick the new method takes
+  (points, lines, the Second plane, a round face as cylinder or as Line),
+  so three points become an axis through the first two. The other fields
+  start empty (Angle at 45°, Offset at the value it had last), the Axis of
+  an Angle datum always does, and picking goes to the first empty one. A
+  number typed as an expression keeps it for the method that has the number
+  too, like the Angle of Angle and Tangent.
+  Switching Type picks the method that takes what is picked: Edge or face,
+  Edge + point and 2 edges for a line, 2 points, 3 points and At a point
+  for points, 2 planes and Midway for planes, else the first one. An undo
+  or redo that takes away the field being picked into picks into the first
+  empty field of the method it leaves.
 - The drafted plane shows while its fields pick, so a pick shows where it
   lands, and never picks itself.
 - A picked edge, face or sketch line resolves through stable names and
@@ -436,7 +655,15 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   don't read, so it ties them to no step. `along` is `null` for a line
   that always runs one way. They came with modeling version 3
   (`saved-format.md` section 2).
-- A datum is also where an Extrude or Hole with To face may end
+- `DatumKind` also has `Axis(DatumAxis)` with `Line { line, along }`,
+  `Points { points, flip }` and `Planes { second, flip }`, and
+  `Point(DatumPoint)` with `At { point }`, `Lines { first, second }` and
+  `LineAndPlane { line }`. The first plane of Planes and the plane of
+  LineAndPlane are the Base plane, the others don't read it. A later method
+  is one more variant of either. `AxisRef::DatumAxis` and
+  `PointRef::Datum` name the step of a datum axis or point another step
+  picks. They came with modeling version 4.
+- A datum plane is also where an Extrude or Hole with To face may end
   (`ExtrudeExtent::UpToDatum`, `sketch.md` section 7, `hole.md`), also an
   Angle or Midway datum tilted against the profile, whose end then slants
   along the plane. Deleting it fails those steps with "The end plane is no
@@ -444,7 +671,9 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   face, and the delete confirm names them like every step using the datum.
 - Left out for later: picking a corner before the tool opens, a plane
   tangent to a cone or a ball, and one tangent through a point or an edge.
-  An origin plane as the end of To face.
+  An origin plane as the end of To face. Selecting a datum axis or point in
+  the view before a tool opens, Project of one into a sketch and a Hole on
+  a datum point.
 
 ## Undo
 
@@ -485,7 +714,10 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   reach ("Undo Extrude 1 (Cmd+Z)", a rename of a step, part, parameter,
   joint or the document "Undo renaming to Bracket", a deleted step "Undo
   deleting Extrude 1", a step moved in the Design tree "Undo moving
-  Fillet 1", a suppressed step "Undo suppressing Extrude 1", a
+  Fillet 1", a suppressed step "Undo suppressing Extrude 1", several at
+  once "Undo deleting 3 steps" or "Undo suppressing 3 steps", a folder
+  "Undo grouping Bolt holes", "Undo ungrouping Bolt holes", "Undo moving
+  Bolt holes" and "Undo suppressing Bolt holes", a
   parameter of a Part or an Assembly added or set "Undo setting width to
   32 mm" with its value as its row shows it, in an
   Assembly "Undo inserting Leg 2", "Undo moving Leg 2", "Undo grounding
@@ -505,10 +737,10 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 
 - A previewed draft draws what it adds green and what it removes red, both
   translucent.
-- Extrude, Revolve, Sweep, Loft, Coil, Rib, Pattern, Hole and Combine record
-  their tool, every other step (Fillet, Chamfer, Shell, Draft, Move) records the
-  difference of the body before and after it, and when those volumes don't add up its faces
-  are tinted instead.
+- Extrude, Revolve, Sweep, Loft, Coil, Rib, Thicken, Pattern, Hole and Combine record
+  their tool, every other step (Fillet, Chamfer, Shell, Draft, Move, Delete
+  face, Offset face) records the difference of the body before and after it,
+  and when those volumes don't add up its faces are tinted instead.
 - The removed volume and its edges also draw faded where the model hides
   them, so a pocket's depth shows from outside.
 - While a handle drags, the faces are tinted and the difference shows on

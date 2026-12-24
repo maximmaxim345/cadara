@@ -78,6 +78,7 @@ fn saved() -> (Vec<u8>, Uuid) {
             pattern: SketchPattern {
                 sources: vec![edge.id],
                 kind: PatternKind::Mirror { axis: Y_AXIS },
+                mixed_ids: false,
             },
         },
     ] {
@@ -107,6 +108,7 @@ fn saved() -> (Vec<u8>, Uuid) {
                 name: step.name.clone(),
                 operation: step.operation.clone(),
                 part_number: None,
+                folder: None,
             }),
             &mut cb,
         );
@@ -138,8 +140,5 @@ fn a_build_before_projected_pattern_sources_refuses_the_file() {
     let mut reg = ModuleRegistry::new();
     reg.register::<Version2>();
     let error = Project::from_bytes(&bytes, &reg).expect_err("the file is newer than the build");
-    assert_eq!(
-        error.to_string(),
-        "This project was saved by a newer CADara. Update CADara to open it."
-    );
+    assert_eq!(error.to_string(), project::format::NEWER_CADARA);
 }

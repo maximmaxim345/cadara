@@ -6,16 +6,20 @@ use crate::glyphs::{constraint_picks, element_name};
 use crate::numbers::NumberMessage;
 use crate::parameters::ParamMessage;
 use crate::params::{
-    CoilSizeKind, DraftMessage, ExtentKind, HoleExtentKind, HoleType, RevolveExtentKind,
+    ChamferType, CoilSizeKind, DraftMessage, ExtentKind, HoleExtentKind, HoleType,
+    RevolveExtentKind,
 };
 use crate::parts_panel::PanelMessage;
 use crate::pick_list::PickListMessage;
+use crate::selection::PickField;
 use crate::sketch::SketchMessage;
 use crate::step_kind::StepKind;
+use crate::suggestions::{Preset, Suggest};
 use crate::{Cx, Message, PartWorkspace, ViewCx};
+#[cfg(debug_driver)]
+use modeling_module::operation::sketch_spline::named_by_curves;
 use modeling_module::operation::{
     coil::CoilSection,
-    datum::DatumKind,
     extrude::ExtrudeMode,
     hole_size::{HoleFit, ISO_METRIC},
     pattern::WorldAxis,
@@ -154,7 +158,10 @@ impl PartWorkspace {
         lines.push(format!(
             "debug dump value handle: {:?} {}={value} anchor={:?} step={step} grab={grab:?} hover={} drag={:?}",
             handle.target,
-            number.label(),
+            Self::draft(cx).map_or_else(
+                || number.label(),
+                |draft| number.field_label(&draft.item.operation)
+            ),
             handle.at(0.0).to_array(),
             s.tools.value_handle_hover,
             s.tools.value_drag.as_ref().map(|d| (handle.shown(d.value).1, d.step)),
@@ -361,18 +368,28 @@ impl PartWorkspace {
             ))
         ));
         if let Some(draft) = Self::draft(cx) {
-            let fields: Vec<String> = crate::selection::PickField::fields(&draft.item.operation)
+            let fields: Vec<String> = PickField::fields(&draft.item.operation)
                 .into_iter()
-                .map(|field| format!("{field:?}={:?}", field.summary(&draft.item.operation)))
+                .map(|field| {
+                    let name = match (&draft.item.operation, field) {
+                        (ModelingOperation::Fillet(f), PickField::SetEdges(_)) => {
+                            crate::fillet_sets::place_of(f, field)
+                                .map(|place| format!("Set{}", place + 1))
+                        }
+                        _ => None,
+                    }
+                    .unwrap_or_else(|| format!("{field:?}"));
+                    format!("{name}={:?}", field.summary(&draft.item.operation))
+                })
                 .collect();
             lines.push(format!("debug dump fields: {}", fields.join(" ")));
             let numbers: Vec<String> = crate::numbers::Number::of(&draft.item.operation)
-                .iter()
-                .map(|&number| {
+                .into_iter()
+                .map(|number| {
                     let text = self
                         .field_text(cx, crate::numbers::Field::Step(number))
                         .unwrap_or_default();
-                    format!("{}={text:?}", number.label())
+                    format!("{}={text:?}", number.label_in(&draft.item.operation))
                 })
                 .collect();
             lines.push(format!("debug dump numbers: {}", numbers.join(" ")));
@@ -401,6 +418,16 @@ impl PartWorkspace {
             .map(|s| s.name)
             .collect();
         lines.push(format!("debug dump suppressed: {suppressed:?}"));
+        let selected: Vec<String> = Self::steps(cx)
+            .into_iter()
+            .filter(|s| self.rows.contains(s.id))
+            .map(|s| s.name)
+            .collect();
+        lines.push(format!(
+            "debug dump selected rows: {selected:?} select_more={}",
+            self.rows.more()
+        ));
+        lines.push(format!("debug dump tree: {:?}", self.tree_dump(cx)));
         if let Some(s) = &state {
             let saved = Self::steps(cx);
             let mut steps = saved.clone();
@@ -498,6 +525,7 @@ impl PartWorkspace {
             if let Some((_, sketch)) = Self::active_sketch(cx) {
                 let sketch = sketch.with_anchors_as_fixes();
                 let named = |constraint: &SketchConstraint| {
+                    let constraint = &named_by_curves(&sketch, constraint);
                     let names: Vec<String> = constraint_picks(&sketch, constraint)
                         .into_iter()
                         .map(|pick| element_name(&sketch, pick))
@@ -601,7 +629,7 @@ impl PartWorkspace {
             lines.push(workspace_kit::box_select::dump(&s));
             lines.push(format!(
                 "debug dump axis: shown={:?} hover={:?} draft={:?}",
-                s.inbox.shown_axis,
+                s.inbox.shown_axes,
                 s.view
                     .axis_hover
                     .as_ref()
@@ -795,10 +823,18 @@ impl PartWorkspace {
             "dump" => {
                 self.dump_state(cx, &mut lines);
                 lines.extend(self.analysis.measure_dump());
+                lines.extend(self.material_dump(cx));
+                lines.extend(self.views.dump::<ModelingModule>(
+                    cx.view,
+                    cx.document,
+                    cx.data,
+                    cx.viewport,
+                ));
                 Self::dump_draft(cx, &mut lines);
                 lines.push(format!("debug dump patterns: {}", self.pattern_dump(cx)));
                 lines.push(format!("debug dump polygons: {}", self.polygon_dump(cx)));
                 lines.push(format!("debug dump fillets: {}", self.fillet_dump(cx)));
+                lines.push(format!("debug dump move: {}", self.transform_dump(cx)));
                 lines.push(format!("debug dump typing: {}", self.typing_dump(cx)));
                 lines.push(format!(
                     "debug dump parameters: selected={:?}",
@@ -862,10 +898,20 @@ impl PartWorkspace {
         if let Some(message) = Self::debug_fillet_message(cx, head, arg) {
             return Some(message);
         }
+        if let Some(message) = self.debug_material_message(head, arg) {
+            return Some(message);
+        }
+        if let Some(message) = Self::debug_transform_message(cx, head, arg) {
+            return Some(message);
+        }
         if let Some(message) =
             workspace_kit::analysis::debug_message(head, arg, &Self::user(cx).sections)
         {
             return Some(Message::Analysis(message));
+        }
+        if let Some(message) = workspace_kit::views::debug_message(head, arg, Self::views_setup(cx))
+        {
+            return Some(Message::Views(message));
         }
         let nth_step = |n: &str| {
             let steps = Self::steps(cx);
@@ -873,7 +919,17 @@ impl PartWorkspace {
                 .ok()
                 .and_then(|i| steps.get(i).map(|s| s.id))
         };
+        // A row by its step, or by its folder as f0, f1 and so on.
+        let nth_folder = |n: &str| {
+            let rows = self.tree_rows(cx);
+            let index: usize = n.strip_prefix('f')?.parse().ok()?;
+            rows.folders().get(index).map(|f| f.id)
+        };
+        let nth_row = |n: &str| nth_folder(n).or_else(|| nth_step(n));
         Some(match head {
+            "add" if arg == "pipe" => {
+                Message::Suggest(Suggest::Step(StepKind::Sweep, Preset::Round))
+            }
             "add" => Message::Draft(DraftMessage::AddStep(match arg {
                 "sketch" => StepKind::Sketch,
                 "extrude" => StepKind::Extrude,
@@ -891,6 +947,9 @@ impl PartWorkspace {
                 "combine" => StepKind::Combine,
                 "rib" => StepKind::Rib,
                 "draft" => StepKind::Draft,
+                "deleteface" => StepKind::DeleteFace,
+                "offsetface" => StepKind::OffsetFace,
+                "thicken" => StepKind::Thicken,
                 _ => return None,
             })),
             "export" => Message::Export(match arg.split_once(':') {
@@ -901,6 +960,12 @@ impl PartWorkspace {
                 ),
             }),
             "axis" => Message::Draft(DraftMessage::SetAxis(match arg {
+                "x" => WorldAxis::X,
+                "y" => WorldAxis::Y,
+                "z" => WorldAxis::Z,
+                _ => return None,
+            })),
+            "axis2" => Message::Draft(DraftMessage::SetSecondAxis(match arg {
                 "x" => WorldAxis::X,
                 "y" => WorldAxis::Y,
                 "z" => WorldAxis::Z,
@@ -924,6 +989,18 @@ impl PartWorkspace {
                 "points" => crate::params::DatumType::Points,
                 "edgepoint" => crate::params::DatumType::EdgeAndPoint,
                 "tangent" => crate::params::DatumType::Tangent,
+                "axis" => crate::params::DatumType::AxisAlong,
+                "axispoints" => crate::params::DatumType::AxisPoints,
+                "axisplanes" => crate::params::DatumType::AxisPlanes,
+                "point" => crate::params::DatumType::PointAt,
+                "pointlines" => crate::params::DatumType::PointLines,
+                "pointplane" => crate::params::DatumType::PointLineAndPlane,
+                _ => return None,
+            })),
+            "dgroup" => Message::Draft(DraftMessage::SetDatumGroup(match arg {
+                "plane" => crate::params::DatumGroup::Plane,
+                "axis" => crate::params::DatumGroup::Axis,
+                "point" => crate::params::DatumGroup::Point,
                 _ => return None,
             })),
             "psource" => Message::Draft(DraftMessage::SetPatternObjects(match arg {
@@ -940,6 +1017,7 @@ impl PartWorkspace {
             })),
             "keeptools" => Message::Draft(DraftMessage::ToggleKeepTools),
             "chain" => Message::Draft(DraftMessage::ToggleSweepChain),
+            "connected" => Message::Draft(DraftMessage::ToggleConnectedFaces),
             "flip" if self.analysis.section_shown() => {
                 Message::Analysis(AnalysisMessage::Section(SectionMessage::ToggleFlip))
             }
@@ -953,7 +1031,7 @@ impl PartWorkspace {
             "flip"
                 if Self::draft(cx).is_some_and(|d| {
                     matches!(&d.item.operation, ModelingOperation::Datum(datum)
-                        if matches!(datum.kind, DatumKind::Points { .. } | DatumKind::Tangent { .. }))
+                        if crate::params::has_flip(&datum.kind))
                 }) =>
             {
                 Message::Draft(DraftMessage::FlipDatum)
@@ -992,6 +1070,18 @@ impl PartWorkspace {
                 "both" => RibSide::Both,
                 "one" => RibSide::One,
                 "other" => RibSide::Other,
+                _ => return None,
+            })),
+            "flip"
+                if Self::draft(cx)
+                    .is_some_and(|d| matches!(d.item.operation, ModelingOperation::Chamfer(_))) =>
+            {
+                Message::Draft(DraftMessage::FlipChamfer)
+            }
+            "chamfertype" => Message::Draft(DraftMessage::SetChamferType(match arg {
+                "equal" => ChamferType::Equal,
+                "two" => ChamferType::Two,
+                "angle" => ChamferType::Angle,
                 _ => return None,
             })),
             "htype" => Message::Draft(DraftMessage::SetHoleType(match arg {
@@ -1080,24 +1170,45 @@ impl PartWorkspace {
             "selecttool" => Message::Select,
             "done" => Message::Sketch(SketchMessage::Done),
             "select" | "edit" => Message::Step(StepMessage::EditStep(nth_step(arg)?)),
-            "row" => Message::Step(StepMessage::SelectRow(nth_step(arg)?)),
+            "row" => Message::Step(StepMessage::SelectRow(nth_row(arg)?)),
+            "addrow" => Message::Step(StepMessage::ToggleRow(nth_row(arg)?)),
+            "rowsto" => Message::Step(StepMessage::SelectRowsTo(nth_row(arg)?)),
+            "selectmore" => Message::Step(StepMessage::SelectMore(nth_row(arg)?)),
+            "selectdone" => Message::Step(StepMessage::DoneSelecting),
             "hoverrow" => match arg {
                 "off" => Message::Step(StepMessage::HoverRow(self.hovered_row?.0, false)),
                 _ => Message::Step(StepMessage::HoverRow(nth_step(arg)?, true)),
             },
             "eye" => Message::Panel(PanelMessage::ToggleStepVisibility(nth_step(arg)?)),
             "suppress" | "unsuppress" => {
-                Message::Step(StepMessage::Suppress(nth_step(arg)?, head == "suppress"))
+                let steps = vec![nth_step(arg)?];
+                Message::Step(StepMessage::Suppress(steps, head == "suppress"))
             }
-            "rename" => Message::Step(StepMessage::StartRename(
-                crate::design_panel::RenameTarget::Step(nth_step(arg)?),
-            )),
+            "group" => Message::Step(StepMessage::Group),
+            "ungroup" => Message::Step(StepMessage::Ungroup(nth_folder(arg)?)),
+            "togglefolder" => Message::Step(StepMessage::ToggleFolder(nth_folder(arg)?)),
+            "moverow" => {
+                let mut parts = arg.split(':');
+                Message::Step(StepMessage::MoveRow(crate::tree_rows::RowMove {
+                    row: nth_row(parts.next()?)?,
+                    to: parts.next()?.parse().ok()?,
+                    folder: parts.next().and_then(nth_folder),
+                }))
+            }
+            "rename" => Message::Step(StepMessage::StartRename(nth_folder(arg).map_or_else(
+                || nth_step(arg).map(crate::design_panel::RenameTarget::Step),
+                |id| Some(crate::design_panel::RenameTarget::Folder(id)),
+            )?)),
             "renametext" => Message::Step(StepMessage::RenameInput(arg.replace('_', " "))),
             "renamecommit" => Message::Step(StepMessage::CommitRename),
             "menu" => {
-                let n: u16 = arg.parse().ok()?;
+                let n: u16 = arg.trim_start_matches('f').parse().ok()?;
+                let target = match nth_folder(arg) {
+                    Some(id) => crate::design_panel::MenuTarget::Folder(id),
+                    None => crate::design_panel::MenuTarget::Step(nth_step(arg)?),
+                };
                 Message::OpenMenu(
-                    crate::design_panel::MenuTarget::Step(nth_step(arg)?),
+                    target,
                     iced::Point::new(
                         120.0,
                         32.0f32.mul_add(f32::from(n), workspace_kit::view_frame::PANEL_TOP + 110.0),
@@ -1117,7 +1228,7 @@ impl PartWorkspace {
             "confirmdelparam" => Message::Params(ParamMessage::ConfirmDelete),
             "showuses" => Message::Params(ParamMessage::ShowUses(arg.into())),
             "openparams" => Message::Panel(PanelMessage::OpenParamsPanel),
-            "tabkey" => Message::Number(NumberMessage::TabKey),
+            "tabkey" => Message::Number(NumberMessage::TabKey(icara::focus::Direction::Forward)),
             "units" => {
                 let units = Self::units(cx);
                 let length = modeling_module::expression::LengthUnit::ALL
@@ -1162,10 +1273,16 @@ impl PartWorkspace {
             "treekey" => Message::Step(StepMessage::TreeKey(match arg {
                 "up" => crate::design_panel::TreeKey::Up,
                 "down" => crate::design_panel::TreeKey::Down,
+                "shiftup" => crate::design_panel::TreeKey::GrowUp,
+                "shiftdown" => crate::design_panel::TreeKey::GrowDown,
                 "enter" => crate::design_panel::TreeKey::Edit,
                 "f2" => crate::design_panel::TreeKey::Rename,
                 "delete" => crate::design_panel::TreeKey::Delete,
                 "h" => crate::design_panel::TreeKey::ToggleVisibility,
+                "left" => crate::design_panel::TreeKey::Collapse,
+                "right" => crate::design_panel::TreeKey::Open,
+                "group" => crate::design_panel::TreeKey::Group,
+                "ungroup" => crate::design_panel::TreeKey::Ungroup,
                 _ => return None,
             })),
             "calibrate" => {
@@ -1204,12 +1321,16 @@ impl PartWorkspace {
                 Self::draft(cx)
                     .and_then(|d| {
                         crate::numbers::Number::of(&d.item.operation)
-                            .iter()
+                            .into_iter()
                             .find(|n| {
                                 name.is_empty()
-                                    || n.label().eq_ignore_ascii_case(&name.replace('_', " "))
+                                    || [
+                                        n.field_label(&d.item.operation),
+                                        n.label_in(&d.item.operation),
+                                    ]
+                                    .iter()
+                                    .any(|l| l.eq_ignore_ascii_case(&name.replace('_', " ")))
                             })
-                            .copied()
                     })
                     .map_or_else(
                         || Message::Draft(DraftMessage::ValueInput(text.into())),
@@ -1221,14 +1342,14 @@ impl PartWorkspace {
                         },
                     )
             }
-            "field" | "clear" => {
-                use crate::selection::PickField;
+            "field" | "clear" | "pickagain" => {
                 let field = match arg {
                     "profiles" => PickField::Profiles,
                     "endface" => PickField::EndFace,
                     "edges" => PickField::Edges,
                     "faces" => PickField::OpenFaces,
                     "axis" => PickField::Axis,
+                    "secondaxis" => PickField::SecondAxis,
                     "centers" => PickField::Centers,
                     "references" => PickField::References,
                     "features" => PickField::Features,
@@ -1246,13 +1367,32 @@ impl PartWorkspace {
                     "target" => PickField::Target,
                     "tools" => PickField::Tools,
                     "curve" => PickField::Curve,
-                    _ => return None,
+                    _ => match &Self::draft(cx)?.item.operation {
+                        ModelingOperation::Fillet(f) => {
+                            let place: usize = arg.strip_prefix("set")?.parse().ok()?;
+                            crate::fillet_sets::field_at(f, place.checked_sub(1)?)?
+                        }
+                        _ => return None,
+                    },
                 };
-                if head == "field" {
-                    Message::Draft(DraftMessage::ActivateField(field))
-                } else {
-                    Message::Draft(DraftMessage::ClearField(field))
-                }
+                Message::Draft(match head {
+                    "field" => DraftMessage::ActivateField(field),
+                    "clear" => DraftMessage::ClearField(field),
+                    _ => DraftMessage::PickAgain(field),
+                })
+            }
+            "addradius" => Message::Draft(DraftMessage::AddRadius),
+            "removeradius" => {
+                let place: usize = arg.parse().ok()?;
+                Message::Draft(DraftMessage::RemoveRadius(place.checked_sub(1)?))
+            }
+            "changeradius" | "oneradius" | "swapends" => {
+                let place = arg.parse::<usize>().ok()?.checked_sub(1)?;
+                Message::Draft(match head {
+                    "changeradius" => DraftMessage::ChangeRadius(place),
+                    "oneradius" => DraftMessage::UseOneRadius(place),
+                    _ => DraftMessage::SwapRadiusEnds(place),
+                })
             }
             "extent" => Message::Draft(DraftMessage::SetExtrudeExtent(match arg {
                 "blind" => ExtentKind::Blind,
@@ -1283,6 +1423,17 @@ impl PartWorkspace {
                 "circle" => CoilSection::Circle,
                 "square" => CoilSection::Square,
                 "sketch" => CoilSection::Sketch,
+                _ => return None,
+            })),
+            "sweepprofile" => Message::Draft(DraftMessage::SetSweepRound(match arg {
+                "sketch" => false,
+                "round" => true,
+                _ => return None,
+            })),
+            "hollow" => Message::Draft(DraftMessage::ToggleSweepHollow),
+            "side" => Message::Draft(DraftMessage::SetThickenInside(match arg {
+                "outside" => false,
+                "inside" => true,
                 _ => return None,
             })),
             "sweeptype" => Message::Draft(DraftMessage::SetSweepGuided(match arg {
@@ -1399,6 +1550,7 @@ fn tool_named(name: &str) -> Option<SketchTool> {
         "select" => SketchTool::Select,
         "line" => SketchTool::Line,
         "slot" => SketchTool::Slot,
+        "spline" => SketchTool::Spline,
         "point" => SketchTool::Point,
         "trim" => SketchTool::Trim,
         "project" => SketchTool::Project,

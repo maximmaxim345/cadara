@@ -1,10 +1,11 @@
 //! Dialog input filled from a list of standard entries.
 
+use crate::button::{button, Style};
 use crate::theme::{
     ghost_button_style, panel_style, ACCENT, DIMMED_INK, DISABLED_INK, HOVER_FILL, INK, OUTLINE,
     PANEL, RADIUS_MD, TEXT_BODY, TEXT_CAPTION, TEXT_SMALL,
 };
-use iced::widget::{button, column, container, row, scrollable, space, text};
+use iced::widget::{column, container, row, scrollable, space, text};
 use iced::{Background, Border, Element, Length};
 
 /// Rows of the open list that show at once, the last one cut to tell that it scrolls.
@@ -108,6 +109,12 @@ impl<'a, Message: Clone + 'a> From<ChoiceField<'a, Message>> for Element<'a, Mes
         ])
         .width(Length::Fill)
         .on_press(on_toggle.clone());
+        // The page moves the mark of the open list, so the ring leaves the keys to it.
+        let chip = if open {
+            chip.spoken(label)
+        } else {
+            chip.name(label)
+        };
         let chip = container(chip)
             .style(move |_theme| container::Style {
                 background: Some(Background::Color(PANEL)),
@@ -144,6 +151,7 @@ fn rows<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     let height = crate::density::height(crate::menu::ROW_HEIGHT);
     let entries = choices.into_iter().enumerate().map(|(i, choice)| {
+        let name = choice.label.clone();
         button(
             row![
                 text(choice.label).size(TEXT_BODY).color(INK),
@@ -155,7 +163,7 @@ fn rows<'a, Message: Clone + 'a>(
         )
         .style(move |theme, status| {
             let style = ghost_button_style(theme, status);
-            button::Style {
+            Style {
                 background: style
                     .background
                     .or_else(|| (i == marked).then_some(Background::Color(HOVER_FILL))),
@@ -165,6 +173,7 @@ fn rows<'a, Message: Clone + 'a>(
         .padding([0, 10])
         .width(Length::Fill)
         .height(height)
+        .spoken(name)
         .on_press(choice.on_pick)
         .into()
     });

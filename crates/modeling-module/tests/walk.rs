@@ -19,6 +19,7 @@ fn add(pd: &mut PersistentData, id: Uuid, op: ModelingOperation) {
         name: "x".into(),
         operation: op,
         part_number: None,
+        folder: None,
     }));
 }
 
@@ -66,6 +67,7 @@ fn square_sketch(x0: f64, y0: f64, side: f64, point_base: u128, line_base: u128)
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     }
 }
 
@@ -254,10 +256,7 @@ fn fillet_whole_body_shrinks_bounding_box_or_equal() {
     add(
         &mut pd,
         Uuid::new_v4(),
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.1,
-            target: FilletTarget::WholeBody,
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.1, FilletTarget::WholeBody)),
     );
     let (minx1, maxx1, _, _, _, _) = bbox(&pd);
     assert!(
@@ -294,9 +293,9 @@ fn fillet_with_dead_reference_is_noop() {
     add(
         &mut pd,
         Uuid::new_v4(),
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.1,
-            target: FilletTarget::Edges(vec![TopoRef {
+        ModelingOperation::Fillet(Fillet::new(
+            0.1,
+            FilletTarget::Edges(vec![TopoRef {
                 name: TopoName {
                     step: Uuid::from_u128(777),
                     kind: SubshapeKind::Edge,
@@ -311,7 +310,7 @@ fn fillet_with_dead_reference_is_noop() {
                 },
                 adjacency: vec![],
             }]),
-        }),
+        )),
     );
     let after = bbox(&pd);
     assert_eq!(before, after, "out-of-range fillet must not change body");
@@ -407,6 +406,7 @@ fn disconnected_sketch_walks_without_aborting() {
             patterns: vec![],
             polygons: vec![],
             fillets: vec![],
+            settles: false,
         }),
     );
     add(

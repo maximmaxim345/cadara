@@ -12,6 +12,7 @@
 
 use crate::error::logged;
 use crate::{ffi, geom, KernelError};
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::io::Write;
@@ -212,13 +213,32 @@ impl Shape {
         ))
     }
 
-    /// The shape in OCCT's binary format with its triangulation, which
-    /// [`Self::read_binary`] reads back with every shared subshape shared.
+    /// What a kernel call that fails may still write into the shape, to put back with [`ShapeState::restore`].
+    #[must_use]
+    pub fn state(&self) -> ShapeState {
+        ShapeState(ffi::Shape_state(&self.0))
+    }
+
+    /// The shape in OCCT's binary format, then its triangulation, which
+    /// [`Self::read_binary`] of this build reads back with every shared subshape shared.
     ///
     /// # Errors
     /// Returns [`OperationError`] when the kernel can't write the shape.
     pub fn write_binary(&self) -> Result<Vec<u8>, OperationError> {
-        Ok(ffi::Shape_write_binary(&self.0).map_err(KernelError::from)?)
+        self.written(true)
+    }
+
+    /// [`Self::write_binary`] without the triangulation, for a reader that meshes anew.
+    ///
+    /// # Errors
+    /// Returns [`OperationError`] when the kernel can't write the shape.
+    pub fn write_binary_untriangulated(&self) -> Result<Vec<u8>, OperationError> {
+        self.written(false)
+    }
+
+    fn written(&self, triangles: bool) -> Result<Vec<u8>, OperationError> {
+        let bytes = ffi::Shape_write_binary(&self.0, triangles).map_err(KernelError::from)?;
+        Ok(bytes.as_bytes().to_vec())
     }
 
     /// Reads what [`Self::write_binary`] of the same build wrote.
@@ -461,11 +481,18 @@ impl Shape {
     #[must_use]
     pub fn distance(&self, other: &Self) -> Option<Distance> {
         let mut out = [0.0; 7];
-        logged(ffi::Shape_distance(&self.0, &other.0, &mut out))?.then(|| Distance {
-            value: out[0],
-            on_self: [out[1], out[2], out[3]],
-            on_other: [out[4], out[5], out[6]],
-        })
+        logged(ffi::Shape_distance(&self.0, &other.0, &mut out))?.then(|| Distance::read(out))
+    }
+
+    /// Like [`Self::distance`], which takes minutes between large shapes with many places equally
+    /// near, `None` also when `stop` ended it.
+    #[must_use]
+    pub fn distance_until(&self, other: &Self, stop: &Stop) -> Option<Distance> {
+        let mut out = [0.0; 7];
+        logged(ffi::Shape_distance_until(
+            &self.0, &other.0, &stop.0, &mut out,
+        ))?
+        .then(|| Distance::read(out))
     }
 
     /// The solids of this shape in explorer order.
@@ -670,6 +697,34 @@ impl Shape {
         ShapeOperation::from(ffi::Shape_split_op(&self.0, &shape_list(tools)))
     }
 
+    /// This solid without `faces`, the faces around them grown until they close the gap.
+    #[must_use]
+    pub fn remove_faces_op(&self, faces: &[Self]) -> FaceRemoval {
+        FaceRemoval(ShapeOperation::from(ffi::Shape_remove_faces_op(
+            &self.0,
+            &shape_list(faces),
+        )))
+    }
+
+    /// This solid with `faces` moved by `distance` along their outward normals, the faces around them grown or cut to follow.
+    /// Every face, edge and corner counts as modified into the one it became.
+    #[must_use]
+    pub fn offset_faces_op(&self, faces: &[Self], distance: f64) -> ShapeOperation {
+        ShapeOperation::from(ffi::Shape_offset_faces_op(
+            &self.0,
+            &shape_list(faces),
+            distance,
+        ))
+    }
+
+    /// The solid between `faces`, which share edges, and the same faces moved by `thickness` along their outward normals.
+    /// It holds copies of `faces` turned around. Its history modifies each face and edge of `faces` into its copy,
+    /// and each face generates the moved one.
+    #[must_use]
+    pub fn thicken_op(faces: &[Self], thickness: f64) -> ShapeOperation {
+        ShapeOperation::from(ffi::thicken_op(&shape_list(faces), thickness))
+    }
+
     /// This shape without `other` and `other` without this shape, cut from one
     /// intersection, `None` when either cut fails.
     #[must_use]
@@ -711,6 +766,29 @@ unsafe impl Send for Shape {}
 // hold must be triangulated before they get it, and copied with `deep_copy` before such an operation.
 unsafe impl Sync for Shape {}
 
+/// The tolerances, flags, points and curves the vertices, edges and faces of a shape had when
+/// [`Shape::state`] took them, without the surfaces.
+pub struct ShapeState(cxx::UniquePtr<ffi::ShapeState>);
+
+impl ShapeState {
+    /// Puts the state back into the shape and every clone of it, for as often as needed.
+    ///
+    /// What a successful operation made shares faces and edges with the shape, so it must be gone.
+    pub fn restore(&self) {
+        ffi::ShapeState_restore(&self.0);
+    }
+}
+
+impl fmt::Debug for ShapeState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ShapeState").finish_non_exhaustive()
+    }
+}
+
+// SAFETY: Safe because the underlying C++ type contains no thread-local state
+// and all internal data is properly encapsulated.
+unsafe impl Send for ShapeState {}
+
 /// Where a point lies against a solid, `Unknown` when the kernel cannot tell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PointState {
@@ -727,6 +805,43 @@ pub struct Distance {
     pub on_self: [f64; 3],
     pub on_other: [f64; 3],
 }
+
+impl Distance {
+    const fn read(out: [f64; 7]) -> Self {
+        Self {
+            value: out[0],
+            on_self: [out[1], out[2], out[3]],
+            on_other: [out[4], out[5], out[6]],
+        }
+    }
+}
+
+/// Ends kernel work another thread does, from when on it gives no result.
+pub struct Stop(cxx::UniquePtr<ffi::StopSignal>);
+
+impl Stop {
+    pub fn stop(&self) {
+        ffi::StopSignal_stop(&self.0);
+    }
+}
+
+impl Default for Stop {
+    fn default() -> Self {
+        Self(ffi::StopSignal_create())
+    }
+}
+
+impl fmt::Debug for Stop {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Stop").finish_non_exhaustive()
+    }
+}
+
+// SAFETY: The C++ type holds only an atomic flag.
+unsafe impl Send for Stop {}
+
+// SAFETY: The C++ type holds only an atomic flag.
+unsafe impl Sync for Stop {}
 
 pub struct Mesh(pub(crate) cxx::UniquePtr<ffi::Mesh>);
 
@@ -1203,6 +1318,43 @@ impl ShapeHistory for ShapeCopy {
     }
 }
 
+/// A solid with some of its faces removed, with its [`ShapeHistory`].
+#[derive(Debug)]
+pub struct FaceRemoval(ShapeOperation);
+
+impl FaceRemoval {
+    /// The solid without the faces the kernel could remove, which leaves the [`Self::kept`] ones in it.
+    ///
+    /// # Errors
+    /// Returns [`OperationError`] when the kernel could not run the removal.
+    pub fn shape(&self) -> Result<Shape, OperationError> {
+        self.0.shape()
+    }
+
+    /// The faces the kernel could not remove, since the faces around them do not close the gap.
+    #[must_use]
+    pub fn kept(&self) -> Vec<Shape> {
+        let Ok(operation) = &self.0 .0 else {
+            return Vec::new();
+        };
+        listed(ffi::ShapeOperation_unremoved_faces(operation))
+    }
+}
+
+impl ShapeHistory for FaceRemoval {
+    fn modified(&self, sub: &Shape) -> Vec<Shape> {
+        self.0.modified(sub)
+    }
+
+    fn generated(&self, sub: &Shape) -> Vec<Shape> {
+        self.0.generated(sub)
+    }
+
+    fn is_deleted(&self, sub: &Shape) -> bool {
+        self.0.is_deleted(sub)
+    }
+}
+
 /// A shape with same-domain faces and edges merged, with its [`ShapeHistory`], or why the
 /// merge failed.
 pub struct SameDomainUnion(Result<cxx::UniquePtr<ffi::SameDomainUnion>, KernelError>);
@@ -1218,10 +1370,11 @@ impl SameDomainUnion {
     /// Whether the kernel's checks pass the shape and refuse the merged one. They refuse some merged
     /// shapes that are fine, and also `true` when they cannot run.
     #[must_use]
-    pub fn is_refused(&self) -> bool {
-        self.0
-            .as_ref()
-            .is_ok_and(|unified| logged(ffi::SameDomainUnion_is_refused(unified)).unwrap_or(true))
+    pub fn is_refused(&self, volumes: &FaceVolumes) -> bool {
+        self.0.as_ref().is_ok_and(|unified| {
+            let mut volumes = volumes.0.borrow_mut();
+            logged(ffi::SameDomainUnion_is_refused(unified, volumes.pin_mut())).unwrap_or(true)
+        })
     }
 
     /// Takes back the tolerances and curves the merged faces need of the edges and vertices they share
@@ -1274,6 +1427,35 @@ impl fmt::Debug for SameDomainUnion {
 // and all internal data is properly encapsulated.
 unsafe impl Send for SameDomainUnion {}
 
+/// Volumes of shapes that share faces, each face measured once. A volume is summed anew from the
+/// shares of its faces, so its rounding doesn't grow with the shapes measured before.
+pub struct FaceVolumes(RefCell<cxx::UniquePtr<ffi::FaceVolumes>>);
+
+impl FaceVolumes {
+    /// The volume [`Shape::volume`] gives, up to the rounding of its sum.
+    #[must_use]
+    pub fn volume(&self, shape: &Shape) -> f64 {
+        let mut volumes = self.0.borrow_mut();
+        logged(ffi::FaceVolumes_volume(volumes.pin_mut(), &shape.0)).unwrap_or(0.0)
+    }
+}
+
+impl Default for FaceVolumes {
+    fn default() -> Self {
+        Self(RefCell::new(ffi::FaceVolumes_create()))
+    }
+}
+
+impl fmt::Debug for FaceVolumes {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FaceVolumes").finish_non_exhaustive()
+    }
+}
+
+// SAFETY: Safe because the underlying C++ type contains no thread-local state
+// and all internal data is properly encapsulated.
+unsafe impl Send for FaceVolumes {}
+
 pub struct VertexIterator(pub(crate) cxx::UniquePtr<ffi::VertexIterator>);
 
 impl Iterator for VertexIterator {
@@ -1325,6 +1507,16 @@ impl FilletBuilder {
         Ok(())
     }
 
+    /// Adds `edge` with the edges tangent to it as one contour whose radius goes smoothly from `first` at its first vertex to `last` at its last one.
+    ///
+    /// # Errors
+    /// Returns [`FilletError`] when the edge does not bound the shape or its contour is closed, so it has no ends.
+    pub fn add_changing(&mut self, first: f64, last: f64, edge: &Edge) -> Result<(), FilletError> {
+        ffi::FilletBuilder_add_changing(self.0.pin_mut(), first, last, &edge.0)
+            .map_err(KernelError::from)?;
+        Ok(())
+    }
+
     /// # Errors
     /// Returns [`FilletError`] when OCCT cannot build the fillet, usually because the radius is too large for the geometry.
     pub fn build(&mut self) -> Result<Shape, FilletError> {
@@ -1344,6 +1536,18 @@ impl FilletBuilder {
     pub fn contours(&self) -> Vec<Vec<Shape>> {
         (1..=logged(ffi::FilletBuilder_contour_count(&self.0)).unwrap_or(0))
             .map(|ic| listed(ffi::FilletBuilder_contour(&self.0, ic)))
+            .collect()
+    }
+
+    /// The first and last vertex of each contour in the order of [`Self::contours`], `None` for a closed one.
+    #[must_use]
+    pub fn contour_ends(&self) -> Vec<Option<[Shape; 2]>> {
+        (1..=logged(ffi::FilletBuilder_contour_count(&self.0)).unwrap_or(0))
+            .map(|ic| {
+                listed(ffi::FilletBuilder_contour_ends(&self.0, ic))
+                    .try_into()
+                    .ok()
+            })
             .collect()
     }
 }
@@ -1379,6 +1583,40 @@ impl ChamferBuilder {
     /// Returns [`ChamferError`] when the edge does not bound the shape.
     pub fn add(&mut self, distance: f64, edge: &Edge) -> Result<(), ChamferError> {
         ffi::ChamferBuilder_add_edge(self.0.pin_mut(), distance, &edge.0)
+            .map_err(KernelError::from)?;
+        Ok(())
+    }
+
+    /// Adds `edge` with the edges tangent to it, cut back by `on_face` along `face`, one of the two faces beside `edge`,
+    /// and by `other` along the other one. The distances keep their side along the tangent edges.
+    ///
+    /// # Errors
+    /// Returns [`ChamferError`] when the edge does not bound the shape.
+    pub fn add_two_distances(
+        &mut self,
+        on_face: f64,
+        other: f64,
+        edge: &Edge,
+        face: &Face,
+    ) -> Result<(), ChamferError> {
+        ffi::ChamferBuilder_add_two_distances(self.0.pin_mut(), on_face, other, &edge.0, &face.0)
+            .map_err(KernelError::from)?;
+        Ok(())
+    }
+
+    /// Adds `edge` with the edges tangent to it, cut back by `on_face` along `face`, one of the two faces beside `edge`,
+    /// and from there at `angle` radians to that face.
+    ///
+    /// # Errors
+    /// Returns [`ChamferError`] when the edge does not bound the shape.
+    pub fn add_angle(
+        &mut self,
+        on_face: f64,
+        angle: f64,
+        edge: &Edge,
+        face: &Face,
+    ) -> Result<(), ChamferError> {
+        ffi::ChamferBuilder_add_angle(self.0.pin_mut(), on_face, angle, &edge.0, &face.0)
             .map_err(KernelError::from)?;
         Ok(())
     }
@@ -1557,6 +1795,24 @@ impl Edge {
         (!edge.is_null()).then(|| Self(edge))
     }
 
+    /// One edge along cubic Bezier `pieces` joined end to end, each its four control points and how much of the edge's parameter it takes.
+    ///
+    /// The edge is as smooth as the pieces run on into each other over that parameter.
+    ///
+    /// # Errors
+    /// Returns [`EdgeError`] when there are no pieces, a piece takes no parameter or the edge has no length.
+    pub fn spline(pieces: &[([geom::Point; 4], f64)]) -> Result<Self, EdgeError> {
+        let first = pieces.iter().take(1).map(|(control, _)| &control[0]);
+        let controls: Vec<f64> = first
+            .chain(pieces.iter().flat_map(|(control, _)| &control[1..]))
+            .flat_map(|p| [p.x(), p.y(), p.z()])
+            .collect();
+        let spans: Vec<f64> = pieces.iter().map(|(_, span)| *span).collect();
+        Ok(Self(
+            ffi::Edge_from_cubics(&controls, &spans).map_err(KernelError::from)?,
+        ))
+    }
+
     /// # Errors
     /// Returns [`EdgeError`] when the points coincide.
     pub fn line(p1: &geom::Point, p2: &geom::Point) -> Result<Self, EdgeError> {
@@ -1656,6 +1912,30 @@ impl Edge {
             Vertex(logged(ffi::Edge_last_vertex(&self.0))?),
         ))
     }
+
+    /// The first and the last end of the edge's curve, `None` when it has no vertex or no
+    /// direction there.
+    #[must_use]
+    pub fn ends(&self) -> Option<[EdgeEnd; 2]> {
+        let mut out = [0.0; 14];
+        logged(ffi::Edge_ends(&self.0, &mut out))?.then(|| {
+            [0, 7].map(|i| EdgeEnd {
+                point: [out[i], out[i + 1], out[i + 2]],
+                direction: [out[i + 3], out[i + 4], out[i + 5]],
+                tolerance: out[i + 6],
+            })
+        })
+    }
+}
+
+/// Where an edge's curve starts or ends.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EdgeEnd {
+    pub point: [f64; 3],
+    /// Unit direction the curve runs in there, from its first end to its last.
+    pub direction: [f64; 3],
+    /// How far the kernel lets the curve's end lie from `point`.
+    pub tolerance: f64,
 }
 
 impl Clone for Edge {
@@ -1719,6 +1999,12 @@ impl Face {
     #[must_use]
     pub fn surface(&self) -> geom::Surface {
         geom::Surface(ffi::Face_surface(&self.0))
+    }
+
+    /// How many triangles its triangulation has, 0 without one.
+    #[must_use]
+    pub fn triangle_count(&self) -> usize {
+        ffi::Face_triangle_count(&self.0)
     }
 
     /// The center of mass, `None` when the kernel can't compute it (a degenerate face).
@@ -1847,6 +2133,13 @@ impl Face {
         })
     }
 
+    /// The radius of the tightest bend of the face around a center on its outer or inner side, `None` when it bends
+    /// around none there. Measured at a grid of points and along the edges, so exact where the bend is even.
+    #[must_use]
+    pub fn tightest_radius(&self, outward: bool) -> Option<f64> {
+        logged(ffi::Face_tightest_radius(&self.0, outward)).filter(|radius| *radius > 0.0)
+    }
+
     /// The outward normal at the point of the face closest to `point`, `None` where it is undefined.
     #[must_use]
     pub fn normal_at(&self, point: &geom::Point) -> Option<geom::Direction> {
@@ -1873,6 +2166,15 @@ impl Face {
             &self.0, &edge.0, &vertex.0, &mut out,
         ))?
         .then_some(out)
+    }
+
+    /// Points on the curve of `edge` along its polyline on the face: `per` for each segment,
+    /// starting with the segment's first point, then the last point. Empty when the face isn't
+    /// triangulated or `edge` doesn't bound it.
+    #[must_use]
+    pub fn edge_curve_points(&self, edge: &Edge, per: usize) -> Vec<[f64; 3]> {
+        logged(ffi::Face_edge_curve_points(&self.0, &edge.0, per))
+            .map_or_default(|points| points.as_slice().as_chunks().0.to_vec())
     }
 
     /// Whether the face lies on both sides of `edge`, like a cylinder along its seam.

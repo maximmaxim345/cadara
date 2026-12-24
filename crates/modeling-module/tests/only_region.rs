@@ -109,6 +109,7 @@ fn block(hole: Option<(f64, f64)>, projected: &[u128], drawn: Sketch) -> Persist
             sketch_id: id(BASE),
             extent: ExtrudeExtent::Blind { depth: 10.0 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::Regions(regions),
             ..Extrude::default()
         }),
@@ -128,7 +129,7 @@ fn block(hole: Option<(f64, f64)>, projected: &[u128], drawn: Sketch) -> Persist
             },
             parents: vec![],
         };
-        let reference = Box::new(TopoRef {
+        let reference = std::sync::Arc::new(TopoRef {
             fingerprint: names.resolve(&name)[0].fingerprint,
             name,
             selector: RefSelector::Single,
@@ -174,6 +175,7 @@ fn extrude() -> ModelingOperation {
         sketch_id: id(SKETCH),
         extent: ExtrudeExtent::Blind { depth: 5.0 },
         picked_mode: Some(ExtrudeMode::NewBody),
+        owns_faces: false,
         regions: RegionSelection::Regions(vec![]),
         ..Extrude::default()
     })

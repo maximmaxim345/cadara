@@ -96,13 +96,9 @@ fn assert_received_alike(
     reg: &ModuleRegistry,
     branches: &[BranchId],
 ) {
-    let held: BTreeSet<LogKey> = b.log().iter().map(LogEntry::key).collect();
-    let mut missing: Vec<&LogEntry> = a.log().iter().collect();
-    missing.retain(|e| !held.contains(&e.key()));
-    missing.sort_by_key(|e| e.key());
-    for entry in missing {
-        b.write_unchecked(entry.clone());
-    }
+    let delivery = b.receive(a.log(), reg);
+    assert_eq!(delivery.refused, 0, "{:?}", b.refused());
+    assert!(b.waiting().next().is_none());
     let heads = a.heads();
     for viewer in [a.user(), b.user()] {
         for branch in branches {

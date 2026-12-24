@@ -10,6 +10,7 @@ use modeling_module::operation::rib::{Rib, RibChange, RibSide};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
+use modeling_module::operation::sketch_spline::SplinePoint;
 use modeling_module::operation::sweep::CurveChain;
 use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
 use modeling_module::persistent_data::{
@@ -659,6 +660,23 @@ fn curves_that_form_no_open_chain_are_refused() {
 }
 
 #[test]
+fn a_spline_among_the_curves_is_refused_by_its_name() {
+    let mut mixed = lines(50000, &[(20.0, 60.0), (20.0, 50.0), (50.0, 20.0)], false);
+    let through = [50001, 50002].map(|point| SplinePoint::new(id(point)));
+    mixed.entities[1].1 = SketchEntity::Spline {
+        through: through.to_vec(),
+        closed: false,
+    };
+    let mut alone = mixed.clone();
+    alone.entities.remove(0);
+    for sketch in [mixed, alone] {
+        let rib = rib(&sketch);
+        let built = with_rib(bracket(), sketch, rib).build();
+        assert_eq!(only_error(&built), RibError::Spline.into());
+    }
+}
+
+#[test]
 fn a_rib_without_a_body_asks_for_one() {
     let built = ribbed(PersistentData::default(), &[(20.0, 50.0), (50.0, 20.0)]);
     assert_eq!(only_error(&built), RibError::NoBody.into());
@@ -781,6 +799,8 @@ fn a_fillet_on_a_rib_follows_its_thickness() {
         ModelingOperation::Fillet(Fillet {
             radius: 1.0,
             target: FilletTarget::Edges(vec![reference]),
+            end: None,
+            more_sets: Vec::new(),
         }),
     );
     assert!(pd.build().errors.is_empty(), "{:?}", pd.build().errors);

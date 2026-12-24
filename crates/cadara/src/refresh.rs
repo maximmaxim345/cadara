@@ -30,6 +30,7 @@ impl App {
             return iced::Task::none();
         };
         self.poll_history();
+        self.show_kept_view();
         self.sync_retained_images();
         task.map(Message::Workspace)
     }
@@ -148,6 +149,7 @@ impl App {
                 .any(|open| open.autosave.pending())
             || !self.user.stored()
             || !self.loading_attachments.is_empty()
+            || self.passes_point()
             || storage::fs::store().busy()
             || self
                 .home

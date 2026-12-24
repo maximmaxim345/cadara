@@ -64,6 +64,7 @@ fn rect_sketch(plane: SketchPlane, id_base: u128, corners: [(f64, f64); 4]) -> S
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     }
 }
 
@@ -209,10 +210,7 @@ fn mounting_plate() -> PersistentData {
     add(
         &mut pd,
         600,
-        ModelingOperation::Chamfer(Chamfer {
-            distance: 0.05,
-            target: ChamferTarget::Edges(rim_edges),
-        }),
+        ModelingOperation::Chamfer(Chamfer::new(0.05, ChamferTarget::Edges(rim_edges))),
     );
     pd
 }
@@ -304,6 +302,7 @@ fn l_bracket() -> PersistentData {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     };
     cut.construction.clear();
     add(&mut pd, 500, ModelingOperation::Sketch(cut));
@@ -334,18 +333,12 @@ fn l_bracket() -> PersistentData {
     add(
         &mut pd,
         700,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.05,
-            target: FilletTarget::Edges(vec![fillet_edge]),
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.05, FilletTarget::Edges(vec![fillet_edge]))),
     );
     add(
         &mut pd,
         800,
-        ModelingOperation::Chamfer(Chamfer {
-            distance: 0.05,
-            target: ChamferTarget::Edges(vec![chamfer_edge]),
-        }),
+        ModelingOperation::Chamfer(Chamfer::new(0.05, ChamferTarget::Edges(vec![chamfer_edge]))),
     );
     pd
 }
@@ -468,10 +461,7 @@ fn revolved_shaft() -> PersistentData {
     add(
         &mut pd,
         500,
-        ModelingOperation::Chamfer(Chamfer {
-            distance: 0.02,
-            target: ChamferTarget::Edges(vec![rim]),
-        }),
+        ModelingOperation::Chamfer(Chamfer::new(0.02, ChamferTarget::Edges(vec![rim]))),
     );
     pd
 }
@@ -550,10 +540,7 @@ fn shelled_box() -> PersistentData {
     add(
         &mut pd,
         400,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.05,
-            target: FilletTarget::Edges(verticals),
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.05, FilletTarget::Edges(verticals))),
     );
     pd
 }
@@ -659,6 +646,7 @@ fn lens_cut_plate() -> PersistentData {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     };
     let lens_region = region_ref_at(300, &lens, Point2D::new(1.15, 1.0));
     add(&mut pd, 300, ModelingOperation::Sketch(lens));

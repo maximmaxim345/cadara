@@ -8,14 +8,22 @@ use workspace_kit::ui::numbers::starts_number;
 
 use crate::constraint_tool::ConstraintMessage;
 use crate::design_panel::StepMessage;
+use crate::material_dialog::MaterialMessage;
 use crate::numbers::NumberMessage;
 use crate::params::DraftMessage;
+use crate::parts_panel::PanelMessage;
+use crate::row_selection::RowSelection;
 use crate::sketch::SketchMessage;
 use crate::sketch_fillets::FilletMessage;
 use crate::sketch_patterns::PatternMessage;
 use crate::sketch_polygons::PolygonMessage;
+use crate::sketch_transforms::{TransformField, TransformMessage};
+use crate::step_kind::StepKind;
 use crate::suggestions::Suggest;
+use crate::tool_fit::ToolFit;
+use crate::toolbar::{step_key, CREATE_TOOLS};
 use crate::{design_panel, parameters};
+use modeling_module::body::PartId;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::session_data::{ConstraintKind, Draft, SessionChange, SketchTool};
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -33,13 +41,15 @@ const fn reads_selection(message: &Message) -> bool {
         Message::Sketch(SketchMessage::ToggleConstruction)
         | Message::Suggest(Suggest::Constrain(..))
         | Message::SketchPattern(PatternMessage::Open(_))
-        | Message::SketchFillet(FilletMessage::Open(_)) => true,
+        | Message::SketchFillet(FilletMessage::Open(_))
+        | Message::SketchTransform(TransformMessage::Open) => true,
         _ => false,
     }
 }
 
 impl PartWorkspace {
     /// Handles the keys the list of the Size field, the delete confirm, the pattern dialog or a focused panel takes, `None` for the rest.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn gate(
         &mut self,
         cx: &mut Cx<'_>,
@@ -48,11 +58,26 @@ impl PartWorkspace {
         if let Some(task) = self.size_list_key(cx, message) {
             return Some(task);
         }
-        let confirming_delete = self.confirm_delete_step.is_some();
+        let confirming_delete = self.confirms_delete();
+        if !confirming_delete && self.material_key(cx, message) {
+            return Some(iced::Task::none());
+        }
         let pattern_open = Self::pattern_draft(&cx.read()).is_some();
         let polygon_open = Self::polygon_draft(&cx.read()).is_some();
         let fillet_open = Self::fillet_draft(&cx.read()).is_some();
+        if Self::transform_draft(&cx.read()).is_some() {
+            if let Some(task) = self.transform_gate(cx, message) {
+                return Some(task);
+            }
+        }
         match message {
+            // The delete confirms are modal: Esc cancels, Enter confirms, other keys wait.
+            Message::Confirm if self.confirm_delete_steps.is_some() => {
+                Some(self.update_tree(cx, &StepMessage::ConfirmDeleteStep))
+            }
+            Message::Confirm if confirming_delete => {
+                Some(self.update_parameters(cx, parameters::ParamMessage::ConfirmDelete))
+            }
             Message::Confirm | Message::Step(StepMessage::AcceptStep) if polygon_open => {
                 self.update_sketch_polygon(cx, PolygonMessage::Accept);
                 Some(iced::Task::none())
@@ -82,17 +107,7 @@ impl PartWorkspace {
                 Some(iced::Task::none())
             }
             Message::Draft(DraftMessage::AddStep(_)) if pattern_open => Some(iced::Task::none()),
-            // The delete confirm is modal: Enter confirms, Esc cancels, other keys wait.
-            Message::Confirm if confirming_delete => {
-                Some(self.update_tree(cx, &StepMessage::ConfirmDeleteStep))
-            }
-            Message::Confirm | Message::Number(NumberMessage::TypeKey(_))
-                if self.params.confirm_delete.is_some() =>
-            {
-                Some(iced::Task::none())
-            }
             Message::Draft(DraftMessage::AddStep(_))
-            | Message::Number(NumberMessage::TypeKey(_))
             | Message::Sketch(
                 SketchMessage::ToolKey(_)
                 | SketchMessage::DeleteSelection
@@ -100,11 +115,28 @@ impl PartWorkspace {
                 | SketchMessage::ToggleShowConstraints,
             )
             | Message::DimensionKey
+            | Message::StepKey(_)
             | Message::Step(StepMessage::TreeKey(_))
             | Message::Analysis(
                 workspace_kit::analysis::AnalysisMessage::Section(_)
                 | workspace_kit::analysis::AnalysisMessage::ToggleMeasure,
             ) if confirming_delete => Some(iced::Task::none()),
+            Message::Step(StepMessage::TreeKey(design_panel::TreeKey::Rename))
+                if !self.tree_focused && self.renaming.is_none() && self.views.selected() =>
+            {
+                Some(self.update_views(cx, workspace_kit::views::ViewsMessage::RenameSelected))
+            }
+            Message::Step(StepMessage::TreeKey(design_panel::TreeKey::Rename))
+                if self.params.selected.is_some() && self.renaming.is_none() =>
+            {
+                let name = self.params.selected.clone().unwrap_or_default();
+                Some(self.update_parameters(cx, parameters::ParamMessage::Edit(name)))
+            }
+            Message::Step(StepMessage::TreeKey(
+                key @ (design_panel::TreeKey::Rename | design_panel::TreeKey::ToggleVisibility),
+            )) if !self.tree_focused && self.renaming.is_none() => {
+                Some(self.selected_part_key(cx, *key))
+            }
             Message::Step(StepMessage::TreeKey(_))
                 if !self.tree_focused || self.renaming.is_some() =>
             {
@@ -112,7 +144,9 @@ impl PartWorkspace {
             }
             Message::Confirm | Message::Sketch(SketchMessage::DeleteSelection)
                 if self.tree_focused
-                    && self.tree_selected.is_some()
+                    && (!matches!(message, Message::Confirm)
+                        || icara::focus::shown().is_none())
+                    && !self.rows.ids(&Self::steps(&cx.read())).is_empty()
                     && Self::session(&cx.read()).active_sketch.is_none()
                     && Self::draft(&cx.read()).is_none() =>
             {
@@ -126,12 +160,6 @@ impl PartWorkspace {
                     design_panel::TreeKey::Delete
                 };
                 Some(self.update_tree(cx, &StepMessage::TreeKey(key)))
-            }
-            Message::Step(StepMessage::TreeKey(design_panel::TreeKey::Rename))
-                if self.params.selected.is_some() =>
-            {
-                let name = self.params.selected.clone().unwrap_or_default();
-                Some(self.update_parameters(cx, parameters::ParamMessage::Edit(name)))
             }
             _ => self.leave_value_field(cx, message),
         }
@@ -159,6 +187,7 @@ impl PartWorkspace {
                 | Message::Analysis(workspace_kit::analysis::AnalysisMessage::BoxSelect)
                 | Message::SketchPattern(PatternMessage::Open(_))
                 | Message::SketchFillet(FilletMessage::Open(_))
+                | Message::SketchTransform(TransformMessage::Open)
         );
         if !presses_tool || self.dimension_edit.is_none() {
             return None;
@@ -177,6 +206,75 @@ impl PartWorkspace {
         None
     }
 
+    /// Enter, Accept and Cancel for the open Material dialog, `false` for the rest.
+    fn material_key(&mut self, cx: &mut Cx<'_>, message: &Message) -> bool {
+        let Some(dialog) = &self.material else {
+            return false;
+        };
+        let deleting = dialog.deleting().is_some();
+        let message = match message {
+            Message::Confirm if deleting => MaterialMessage::ConfirmDelete,
+            Message::Confirm if self.overlay_open(&cx.read()) => return true,
+            Message::Confirm | Message::Step(StepMessage::AcceptStep) => MaterialMessage::Accept,
+            Message::Step(StepMessage::CancelStep) => MaterialMessage::Cancel,
+            _ => return false,
+        };
+        self.update_material(cx, message);
+        true
+    }
+
+    /// The keys and buttons the open move dialog takes or holds back, `None` for the rest.
+    fn transform_gate(
+        &mut self,
+        cx: &mut Cx<'_>,
+        message: &Message,
+    ) -> Option<iced::Task<Message>> {
+        match message {
+            Message::Confirm => return Some(self.submit_transform(cx)),
+            Message::Step(StepMessage::AcceptStep) => {
+                self.update_sketch_transform(cx, TransformMessage::Accept);
+            }
+            Message::Step(StepMessage::CancelStep) => {
+                self.update_sketch_transform(cx, TransformMessage::Cancel);
+            }
+            Message::Draft(DraftMessage::AddStep(_)) => {}
+            Message::DimensionKey
+            | Message::Constraint(_)
+            | Message::Sketch(
+                SketchMessage::ToolKey(_)
+                | SketchMessage::ToolButton(_)
+                | SketchMessage::ConvertRuler
+                | SketchMessage::DeleteLostProjections(_)
+                | SketchMessage::DeleteSelection
+                | SketchMessage::ToggleConstruction,
+            ) => self.notify("Finish the move first.".into()),
+            _ => return None,
+        }
+        Some(iced::Task::none())
+    }
+
+    /// Whether the question before deleting a step or a parameter shows.
+    pub(crate) const fn confirms_delete(&self) -> bool {
+        self.confirm_delete_steps.is_some() || self.params.confirm_delete.is_some()
+    }
+
+    /// F2 and H on the row selected in the Parts panel.
+    fn selected_part_key(
+        &mut self,
+        cx: &mut Cx<'_>,
+        key: design_panel::TreeKey,
+    ) -> iced::Task<Message> {
+        let Some(part) = self.body_selected.clone().map(PartId::Body) else {
+            return iced::Task::none();
+        };
+        if key == design_panel::TreeKey::Rename {
+            let target = design_panel::RenameTarget::Part(part);
+            return self.update_tree(cx, &StepMessage::StartRename(target));
+        }
+        self.update_panels(cx, PanelMessage::TogglePartVisibility(part));
+        iced::Task::none()
+    }
+
     /// Typing in sketch mode that no value takes: says what to do.
     pub(crate) fn drop_sketch_typing(&mut self, cx: &crate::ViewCx<'_>) {
         let sketching = Self::session(cx)
@@ -189,6 +287,7 @@ impl PartWorkspace {
             || Self::pattern_draft(cx).is_some()
             || Self::polygon_draft(cx).is_some()
             || Self::fillet_draft(cx).is_some()
+            || Self::transform_draft(cx).is_some()
         {
             return;
         }
@@ -235,7 +334,6 @@ impl PartWorkspace {
         } else if self.calibration.is_none()
             && Self::draft(&cx.read())
                 .is_some_and(|d| !matches!(d.item.operation, ModelingOperation::Sketch(_)))
-            && !self.overlay_open(&cx.read())
         {
             self.accept_draft(cx);
         }
@@ -264,15 +362,45 @@ impl PartWorkspace {
         iced::Task::none()
     }
 
-    /// Esc: the pick list, a box selection and the Export dialog take it, then typing, a point or curve drag, the pattern dialog and the delete confirm, then it ends a parameter edit, Section, a menu or a rename, else [`Self::back_out`]. `false` when nothing took it.
+    /// Opens the step of `kind` like its button, or says what the document lacks for it.
+    pub(crate) fn step_key(&mut self, cx: &mut Cx<'_>, kind: StepKind) -> iced::Task<Message> {
+        let view = cx.read();
+        if Self::draft(&view).is_some()
+            || self.overlay_open(&view)
+            || self.params.confirm_delete.is_some()
+        {
+            return iced::Task::none();
+        }
+        let lacks = self
+            .tool_fits(&view)
+            .into_iter()
+            .find_map(|(tool, fit)| match fit {
+                ToolFit::Invalid(why) if tool == kind => Some(why),
+                _ => None,
+            });
+        if let Some(why) = lacks {
+            self.notify(why.into());
+            return iced::Task::none();
+        }
+        self.analysis.close_section_menu();
+        self.handle(cx, Message::Draft(DraftMessage::AddStep(kind)))
+    }
+
+    /// Esc: the pick list, a box selection and the Export dialog take it, then the Delete parameter question, typing, a point or curve drag, the pattern dialog and the delete confirm, then it ends a parameter edit, Section, a menu or a rename, else [`Self::back_out`]. `false` when nothing took it.
     pub(crate) fn escape_key(&mut self, cx: &mut Cx<'_>) -> bool {
         if Self::close_pick_list(cx.viewport) || self.size_list.take().is_some() {
             return true;
         }
-        if workspace_kit::box_select::cancel_box(cx.viewport) || self.export.take().is_some() {
+        if workspace_kit::box_select::cancel_box(cx.viewport)
+            || self.export.take().is_some()
+            || self.params.confirm_delete.take().is_some()
+        {
             return true;
         }
-        if self.number_edit.is_some() || self.pattern_edit.is_some() || self.fillet_typing.is_some()
+        if self.number_edit.is_some()
+            || self.pattern_edit.is_some()
+            || self.fillet_typing.is_some()
+            || self.transform_typing.is_some()
         {
             self.cancel_typing(cx);
             return true;
@@ -280,7 +408,7 @@ impl PartWorkspace {
         if self.cancel_draw_size(&cx.read()) {
             return true;
         }
-        if self.cancel_value_drag(cx) {
+        if self.cancel_value_drag(cx) || self.cancel_transform_drag(cx) {
             return true;
         }
         let cancelled = cx
@@ -299,6 +427,14 @@ impl PartWorkspace {
             } else {
                 self.update_sketch_fillet(cx, FilletMessage::Cancel);
             }
+        } else if Self::transform_draft(&cx.read()).is_some() {
+            if self.transform_field == Some(TransformField::Center) {
+                self.transform_field = Some(TransformField::Picks);
+            } else if Self::transform_changed(&cx.read()) {
+                self.notify(KEEPS_CHANGES.into());
+            } else {
+                self.update_sketch_transform(cx, TransformMessage::Cancel);
+            }
         } else if Self::pattern_draft(&cx.read()).is_some() {
             if let Some(field) = self.pattern_field {
                 self.update_sketch_pattern(cx, PatternMessage::Activate(field));
@@ -311,18 +447,25 @@ impl PartWorkspace {
             if !Self::polygon_changed(&cx.read()) {
                 self.update_sketch_polygon(cx, PolygonMessage::Cancel);
             }
-        } else if self.confirm_delete_step.is_some() {
+        } else if self.confirm_delete_steps.is_some() {
             let _ = self.update_tree(cx, &StepMessage::CancelDeleteStep);
         } else if self.params.edit.is_some() {
             self.params.edit = None;
         } else if self.params.selected.is_some() {
             self.clear_parameter_selection();
-        } else if !self.analysis.close_section_menu() && !self.analysis.close_view_menu() {
+        } else if !self.analysis.close_section_menu()
+            && !self.analysis.close_view_menu()
+            && !self.views.close_menu()
+            && !self.views.cancel_rename()
+        {
             match self.analysis.escape_section(cx.viewport) {
                 SectionEscape::KeptChanges => self.notify(KEEPS_CHANGES.into()),
                 SectionEscape::BackedOut => {}
                 SectionEscape::NotOpen => {
-                    if self.menu.take().is_none() && self.renaming.take().is_none() {
+                    if self.menu.take().is_none()
+                        && self.renaming.take().is_none()
+                        && !self.escape_material(&cx.read())
+                    {
                         return self.back_out(cx);
                     }
                 }
@@ -388,7 +531,8 @@ impl PartWorkspace {
                             || !s.view.picked_regions.is_empty()
                             || !s.view.picked_curves.is_empty()))
             });
-        let row_selected = model_picks && self.tree_selected.is_some();
+        let row_selected = model_picks
+            && (self.rows.more() || !self.rows.ids(&Self::steps(&cx.read())).is_empty());
         if has_selection
             || row_selected
             || self.selected_constraint.is_some()
@@ -396,7 +540,7 @@ impl PartWorkspace {
         {
             if model_picks {
                 self.release_fields(&cx.read());
-                self.tree_selected = None;
+                self.rows = RowSelection::default();
             }
             self.body_selected = None;
             cx.viewport
@@ -435,19 +579,35 @@ impl PartWorkspace {
     }
 }
 
-/// The part's message bound to a key press no widget captured.
+/// The step whose tool the key `letter` opens, pressed with `shift` or without.
+fn step_of(letter: &str, shift: bool) -> Option<StepKind> {
+    CREATE_TOOLS.into_iter().map(|(_, kind)| kind).find(|kind| {
+        step_key(*kind).is_some_and(|key| {
+            let shifted = key.strip_prefix("Shift+");
+            shifted.is_some() == shift && shifted.unwrap_or(key).eq_ignore_ascii_case(letter)
+        })
+    })
+}
+
+/// The part's message bound to a key press no widget captured, `sketching` while a sketch is open.
 pub fn shortcut(
     key: &iced::keyboard::Key,
     modifiers: iced::keyboard::Modifiers,
+    sketching: bool,
 ) -> Option<Message> {
     use iced::keyboard::{key::Named, Key};
     let primary = workspace_kit::modifiers::primary_held(modifiers);
     let plain = !primary && !modifiers.alt() && !modifiers.shift();
+    if let Key::Character(c) = key.as_ref() {
+        let step = step_of(c, modifiers.shift());
+        if let Some(kind) = step.filter(|_| !primary && !modifiers.alt() && !sketching) {
+            return Some(Message::StepKey(kind));
+        }
+    }
     match key.as_ref() {
         Key::Named(Named::Enter) => Some(Message::Confirm),
-        Key::Named(Named::Tab) if !modifiers.shift() && !modifiers.control() => {
-            Some(Message::Number(NumberMessage::TabKey))
-        }
+        Key::Named(Named::Tab) => workspace_kit::modifiers::tab_direction(modifiers)
+            .map(|direction| Message::Number(NumberMessage::TabKey(direction))),
         Key::Character(c) if !primary && !modifiers.alt() && starts_number(c) => {
             Some(Message::Number(NumberMessage::TypeKey(c.to_string())))
         }

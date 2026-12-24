@@ -297,7 +297,11 @@ fn a_press_anywhere_on_a_glyph_selects_that_glyph() {
         let mut part = crowded();
         let shown = glyphs(&part);
         assert!(shown.len() > 14, "{shown:?}");
-        for glyph in &shown {
+        // A finger's Sketch dialog reaches down over the lowest ones on the left.
+        let finish = part.ui_text("Finish").expect("the Sketch dialog shows");
+        let covered =
+            |at: Point| at.x < finish.x + finish.width + 20.0 && at.y < finish.y + finish.height;
+        for glyph in shown.iter().filter(|glyph| !covered(glyph.at)) {
             for (dx, dy) in [(0.0, 0.0), (-11.0, -8.0), (11.0, 8.0)] {
                 let at = Point::new(glyph.at.x + dx, glyph.at.y + dy);
                 if touch {
