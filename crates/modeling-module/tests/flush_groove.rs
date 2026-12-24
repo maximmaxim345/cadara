@@ -92,6 +92,7 @@ fn turn_ring(pd: &mut PersistentData, id: u128, inner: f64, mode: ExtrudeMode) {
             mode,
             regions: RegionSelection::All,
             extent: RevolveExtent::OneSide,
+            owns_faces: false,
         }),
     );
 }

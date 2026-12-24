@@ -130,6 +130,8 @@ fn extrude(sketch: Sketch, region: RegionRef) -> BuiltModel {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            owns_faces: false,
+            taper: 0.0,
         }),
     );
     pd.build()

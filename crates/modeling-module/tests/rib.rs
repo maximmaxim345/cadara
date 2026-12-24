@@ -76,6 +76,8 @@ const fn extrude(sketch: u128, extent: ExtrudeExtent, mode: ExtrudeMode) -> Mode
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        owns_faces: false,
+        taper: 0.0,
     })
 }
 

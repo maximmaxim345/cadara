@@ -395,6 +395,8 @@ fn failing_hole() -> ModelingOperation {
         points: None,
         references: Vec::new(),
         drill: None,
+        size: None,
+        thread: None,
     })
 }
 

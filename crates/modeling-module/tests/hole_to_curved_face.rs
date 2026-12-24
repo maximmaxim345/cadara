@@ -82,6 +82,8 @@ fn extrude(
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            owns_faces: false,
+            taper: 0.0,
         }),
     );
 }
@@ -227,11 +229,13 @@ fn hollow_block() -> PersistentData {
                     entity: Uuid::from_u128(ROUND_SKETCH + 12),
                 },
                 flip: false,
+                oriented: false,
             }),
             angle: std::f64::consts::TAU,
             mode: ExtrudeMode::Subtract,
             regions: RegionSelection::All,
             extent: RevolveExtent::OneSide,
+            owns_faces: false,
         }),
     );
     pd

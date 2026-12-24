@@ -312,6 +312,7 @@ fn a_new_revolve_and_a_new_sweep_pick_the_cut_region_whole() {
             axis: Some(Axis {
                 reference: AxisRef::World(WorldAxis::Y),
                 flip: false,
+                oriented: false,
             }),
             mode: ExtrudeMode::NewBody,
             regions: RegionSelection::Regions(vec![]),

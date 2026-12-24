@@ -164,6 +164,7 @@ fn a_revolve_of_two_touching_circles_draws_whole_or_fails() {
         mode: ExtrudeMode::Add,
         regions: RegionSelection::All,
         extent: RevolveExtent::OneSide,
+        owns_faces: false,
     });
     let circles = [(4.0, -1.0, 1.5), (7.5, -1.0, 2.0)];
     circle_step(&mut pd, 1, SketchPlane::World(Plane::XZ), &circles, revolve);
@@ -308,6 +309,7 @@ fn a_refused_merge_leaves_no_tolerances_for_the_next_cut() {
         mode: ExtrudeMode::Subtract,
         regions: RegionSelection::All,
         extent: RevolveExtent::OneSide,
+        owns_faces: false,
     });
     add(&mut pd, 4, ball);
     let bore = ModelingOperation::Extrude(Extrude {

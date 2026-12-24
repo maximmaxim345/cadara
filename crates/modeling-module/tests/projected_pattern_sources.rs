@@ -62,6 +62,8 @@ fn extrude(sketch: u128, depth: f64, regions: RegionSelection) -> ModelingOperat
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        owns_faces: false,
+        taper: 0.0,
     })
 }
 
