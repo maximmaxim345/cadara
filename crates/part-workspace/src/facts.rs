@@ -93,10 +93,15 @@ fn longer_side(sketch: &Sketch) -> Option<u64> {
         .iter()
         .filter(|(id, _)| !sketch.construction.contains(id))
         .filter_map(|(id, _)| match sketch.entity(*id)? {
-            SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. } => {
-                Some([sketch.point_position(start)?, sketch.point_position(end)?])
-            }
-            SketchEntity::Circle { center, radius } => around(center, radius),
+            SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. } => Some(vec![
+                sketch.point_position(start)?,
+                sketch.point_position(end)?,
+            ]),
+            SketchEntity::Circle { center, radius } => around(center, radius).map(Vec::from),
+            SketchEntity::Spline { through, .. } => through
+                .iter()
+                .map(|through| sketch.point_position(through.point))
+                .collect(),
             SketchEntity::Projected { .. } => None,
         })
         .flatten()
@@ -183,7 +188,7 @@ impl PartWorkspace {
                 return None;
             };
             Some(if step.solves_in_walk() {
-                Self::shown_sketch(cx, step.id, sketch.clone())
+                Self::shown_sketch(cx, step.id, sketch)
             } else {
                 sketch.clone()
             })

@@ -6,13 +6,17 @@
 use iced::{time, Subscription};
 use std::sync::Arc;
 
+mod branch_switch;
 mod build_notice;
 mod builds;
 #[cfg(debug_driver)]
 mod debug_commands;
 #[cfg(debug_driver)]
 mod debug_driver;
+#[cfg(debug_driver)]
+mod debug_materials;
 mod document_page;
+mod duplicate;
 pub mod example;
 mod explorer;
 mod gallery;
@@ -32,6 +36,8 @@ mod native_pinch;
 mod native_quit;
 mod place_drop;
 mod project_io;
+#[cfg(target_os = "linux")]
+mod reader;
 mod recent;
 mod refresh;
 mod search;
@@ -55,6 +61,8 @@ struct App {
     project_view: Arc<project::ProjectView>,
     /// The built parts and assemblies of the project the App fields edit.
     model_cache: Arc<model_cache::ModelCache>,
+    /// Makes the model cache of each project opened.
+    builds: builds::Builds,
     reg: project::ModuleRegistry,
     /// The user this install writes every project as.
     user: workspace_kit::ui::install_user::CurrentUser,
@@ -70,8 +78,10 @@ struct App {
     touchpad_seen: bool,
     /// Physical pixels per logical pixel of the window, once known.
     scale_factor: Option<f32>,
+    /// How long a drag along the timeline of History rests on a point before it builds.
+    drag_rest: iced::time::Duration,
     /// The shell's own notice at the bottom of the document page, shown on the tab of this data until the time it goes.
-    shell_notice: Option<(String, iced::time::Instant, Option<project::DataId>)>,
+    shell_notice: Option<(String, iced::time::Instant, Option<tabs::Shown>)>,
     /// Measured height of the title box, to open its menu below it.
     title_height: f32,
     /// Measured height of the toolbar header without tabs, on Compact.
@@ -96,6 +106,12 @@ struct App {
     loading_attachments: std::collections::BTreeSet<project::AttachmentId>,
     /// Open document tabs in strip order.
     tabs: Vec<tabs::Tab>,
+    /// Tabs a switch closed since their data was missing, by project folder and the branch
+    /// they show again on.
+    closed_by_switch: std::collections::HashMap<
+        (std::path::PathBuf, project::BranchId),
+        Vec<(project::DocumentId, project::DataId)>,
+    >,
     /// Tab on screen, or behind the Projects page.
     active_doc: Option<usize>,
     /// Tab drag and close confirmation.
@@ -104,8 +120,8 @@ struct App {
     thumbnails: thumbnails::Thumbnails,
     /// Last failed file operation, whether its banner was dismissed and where it shows.
     file_error: Option<(String, bool, project_io::ErrorOn)>,
-    /// Whether closing kept the window open because of a failed save, so closing again closes.
-    close_refused: bool,
+    /// What closing kept the window open for after a failed save, so closing again closes.
+    close_refused: Option<project_io::Unsaved>,
     /// The window's logical size inside its safe area, zero until the window reports it.
     window: iced::Size,
     /// The edges of the window the notch and the home indicator cover, which the pages keep clear.
@@ -123,6 +139,9 @@ struct App {
     gallery: Option<layout::Gallery>,
     tool_search: Option<tool_search::ToolSearch>,
     lessons: lessons::Lessons,
+    /// What tells a screen reader the page.
+    #[cfg(target_os = "linux")]
+    reader: reader::Reader,
     goals: goals::Goals,
     /// File-driven UI automation, `None` outside debug sessions.
     #[cfg(debug_driver)]
@@ -156,6 +175,7 @@ enum Message {
     ModelLanded,
     /// Stops the build of the tab on screen.
     StopBuild,
+    BuildAgain,
     /// The header of the document tab on screen got this size.
     HeaderResized(iced::Size),
     /// The left column of the document tab on screen got this size.
@@ -179,6 +199,10 @@ enum Message {
     /// The pointer entered a row of the open menu.
     HoverMenu(Option<usize>),
     Escape,
+    /// Tab no workspace takes: moves the keyboard's ring one stop on.
+    StepRing(icara::focus::Direction),
+    /// Moves the keyboard's ring to the next part of the page, or back and forth with a dialog.
+    JumpRing(icara::focus::Direction),
     Title(title::TitleMessage),
     History(history_mode::HistoryMessage),
     Home(home::HomeMessage),
@@ -188,6 +212,8 @@ enum Message {
     ImportProject,
     /// Saves the archive of the project at this path, or downloads it in the browser.
     ExportProject(std::path::PathBuf),
+    /// Copies this project with its history to a new one beside it and opens that.
+    SaveACopy(std::path::PathBuf),
     /// Writes the archive of the project at the first path to the second without asking.
     #[cfg(debug_driver)]
     ExportProjectTo(std::path::PathBuf, std::path::PathBuf),
@@ -235,12 +261,55 @@ enum Message {
     #[cfg(target_arch = "wasm32")]
     KeyboardEdited,
     /// The browser hid the page or is about to end it.
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(any(target_arch = "wasm32", debug_driver))]
     PageHidden,
+    /// The page asks whether the app still runs.
+    #[cfg(target_arch = "wasm32")]
+    PageAsked,
+    /// Of a screen reader.
+    #[cfg(target_os = "linux")]
+    Reader(reader::ReaderMessage),
     Undo,
     Redo,
+    Branch(branch_switch::BranchMessage),
+    /// The window a shot is taken of at its next frame.
     #[cfg(debug_driver)]
-    DebugWriteShot(iced::window::Screenshot, String, shots::Info),
+    DebugAimShot(iced::window::Id),
+    /// The window draws the frame a shot is taken of.
+    #[cfg(debug_driver)]
+    DebugCapture(iced::window::Id),
+    #[cfg(debug_driver)]
+    DebugWriteShot(iced::window::Screenshot, shots::Info),
+}
+
+impl Message {
+    /// Whether this comes between a press and its release without being what the press does.
+    const fn comes_during_a_press(&self) -> bool {
+        use home::HomeMessage as H;
+        #[cfg(debug_driver)]
+        if matches!(self, Self::DebugTick) {
+            return true;
+        }
+        matches!(
+            self,
+            Self::Poll
+                | Self::WindowResized(_)
+                | Self::HeaderResized(_)
+                | Self::ColumnResized(_)
+                | Self::ViewportChanged
+                | Self::ModelLanded
+                | Self::Touched
+                | Self::Thumbnails(_)
+                | Self::Home(
+                    H::Press
+                        | H::CursorMoved(_)
+                        | H::HoverProject(..)
+                        | H::HoverMenu(_)
+                        | H::Resized(_)
+                        | H::LeaveDraft
+                )
+        )
+    }
 }
 
 /// The modules of the app. In debug builds `CADARA_DEBUG_NEWER_VERSIONS` raises the version of
@@ -269,8 +338,9 @@ impl App {
         native_quit::install();
         let reg = registry();
         let (project, project_view) = Self::blank_project(&reg);
-        let model_cache = builds::model_cache();
         let root = storage::layout::projects_root();
+        let builds = builds::Builds::new(&root);
+        let model_cache = builds.model_cache();
         let example = crate::example::add_to_fresh(&root, &reg).unwrap_or_else(|e| {
             log::error!("adding the example project failed: {e}");
             None
@@ -282,6 +352,7 @@ impl App {
             project,
             project_view,
             model_cache,
+            builds,
             reg,
             user: workspace_kit::ui::install_user::CurrentUser::default(),
             shared: workspaces::kinds().shared(&library_state, &preview_guards),
@@ -290,6 +361,7 @@ impl App {
             scroll_input: library_state.scroll_input,
             touchpad_seen: false,
             scale_factor: None,
+            drag_rest: history_mode::REST,
             shell_notice: None,
             title_height: 40.0,
             toolbar_height: 0.0,
@@ -302,11 +374,12 @@ impl App {
             open_projects: Vec::new(),
             loading_attachments: std::collections::BTreeSet::new(),
             tabs: Vec::new(),
+            closed_by_switch: std::collections::HashMap::new(),
             active_doc: None,
             tab_strip: tabs::TabStrip::default(),
             thumbnails: thumbnails::Thumbnails::default(),
             file_error: None,
-            close_refused: false,
+            close_refused: None,
             window: iced::Size::ZERO,
             safe_area: iced::Padding::ZERO,
             panels_shown: true,
@@ -317,6 +390,8 @@ impl App {
             gallery: None,
             tool_search: None,
             lessons: lessons::Lessons::new(library_state.lessons),
+            #[cfg(target_os = "linux")]
+            reader: reader::Reader::default(),
             goals: goals::Goals::default(),
             #[cfg(debug_driver)]
             debug: debug_driver::DebugDriver::from_env(),
@@ -366,6 +441,9 @@ impl App {
         #[cfg(target_arch = "wasm32")]
         let _builds = model_cache::NoBuildsHere::enter();
         let panels_shown = self.panels_shown();
+        if !message.comes_during_a_press() {
+            self.settle_draft();
+        }
         let task = self.handle(message);
         if panels_shown && !self.panels_shown() {
             if let Some(tab) = self.tab_mut() {
@@ -388,6 +466,7 @@ impl App {
             Message::DebugTick => return self.run_debug_commands(),
             Message::Poll | Message::ViewportChanged | Message::ModelLanded => {}
             Message::StopBuild => self.stop_build(),
+            Message::BuildAgain => self.build_again(),
             Message::Touched => icara::density::set_touched(true),
             Message::TogglePanels => self.show_panels(!self.panels_shown()),
             Message::BackToHost => self.back_to_host(),
@@ -423,8 +502,10 @@ impl App {
             Message::SafeArea(safe_area) => self.set_safe_area(safe_area),
             #[cfg(target_arch = "wasm32")]
             Message::KeyboardEdited => {}
-            #[cfg(target_arch = "wasm32")]
+            #[cfg(any(target_arch = "wasm32", debug_driver))]
             Message::PageHidden => self.save_now(),
+            #[cfg(target_arch = "wasm32")]
+            Message::PageAsked => web::answer(),
             Message::HeaderResized(size) | Message::ColumnResized(size) => {
                 use modeling_workspace::viewport::state::ModelingViewportState;
                 let header = matches!(message, Message::HeaderResized(_));
@@ -450,7 +531,16 @@ impl App {
                 return iced::window::latest()
                     .and_then(|id| iced::Task::done(Message::CloseRequested(id)));
             }
-            Message::ScaleFactor(scale_factor) => self.scale_factor = Some(scale_factor),
+            Message::ScaleFactor(scale_factor) => {
+                self.scale_factor = Some(scale_factor);
+                #[cfg(target_os = "linux")]
+                self.reader.tell(scale_factor);
+            }
+            #[cfg(target_os = "linux")]
+            Message::Reader(message) => {
+                let scale = self.scale_factor.unwrap_or(1.0);
+                return self.reader.update(message, scale);
+            }
             Message::CloseRequested(window) => return self.close_window(window),
             Message::HoverMenu(submenu) => self.menu_submenu = submenu,
             Message::MenuPick(message) => {
@@ -462,6 +552,17 @@ impl App {
             Message::Workspace(message) => return self.update_workspace(message),
             Message::Key(key, modifiers) => return self.key(&key, modifiers),
             Message::Escape => return self.escape_key(),
+            Message::StepRing(direction) => {
+                self.leave_search();
+                // The fields of the Projects page are stops themselves, except a name being typed.
+                let leave =
+                    self.active_tab == home::ActiveTab::Projects && self.home.draft.is_none();
+                return icara::focus::step(direction, None, leave).discard();
+            }
+            Message::JumpRing(direction) => {
+                self.leave_search();
+                return icara::focus::jump(direction).discard();
+            }
             Message::OpenMenu(target, position) => {
                 if let Some(tab) = self.tab_mut() {
                     tab.menu = Some((target, position));
@@ -484,6 +585,7 @@ impl App {
             Message::Tab(message) => self.update_tabs(message),
             Message::ImportProject => return self.import_project(),
             Message::ExportProject(path) => return self.export_project(&path),
+            Message::SaveACopy(path) => self.save_a_copy(&path),
             #[cfg(target_arch = "wasm32")]
             Message::ProjectArchived(file_name, archived, missing) => {
                 if let Some(bytes) = self.finish_export(archived, missing) {
@@ -507,13 +609,28 @@ impl App {
                 }
             }
             Message::File(message) => self.update_files(&message),
+            Message::Branch(message) => self.update_branches(&message),
             Message::Thumbnails(event) => self.update_thumbnails(event),
             Message::Undo | Message::Redo => {
                 self.route_undo_redo(matches!(message, Message::Undo));
             }
             #[cfg(debug_driver)]
-            Message::DebugWriteShot(shot, path, info) => {
-                debug_driver::write_screenshot(&shot, &path, info);
+            Message::DebugAimShot(window) => {
+                if let Some(debug) = &self.debug {
+                    *debug.ui.capture.lock().unwrap() = Some(window);
+                }
+            }
+            #[cfg(debug_driver)]
+            Message::DebugCapture(window) => {
+                let info = self.debug_shot_info();
+                return iced::window::screenshot(window)
+                    .map(move |shot| Message::DebugWriteShot(shot, info.clone()));
+            }
+            #[cfg(debug_driver)]
+            Message::DebugWriteShot(shot, info) => {
+                if let Some((path, _)) = self.debug.as_mut().and_then(|debug| debug.shot.take()) {
+                    debug_driver::write_screenshot(&shot, &path, info);
+                }
             }
         }
         iced::Task::none()
@@ -521,15 +638,19 @@ impl App {
 
     fn view(&self) -> iced::Element<'_, Message> {
         let _builds = model_cache::NoBuildsHere::enter();
-        let content = icara::touch_hover(match self.active_tab {
+        let page = icara::focus::root(icara::touch_hover(match self.active_tab {
             home::ActiveTab::Projects => self.home_page(),
             home::ActiveTab::Document => self.with_ring(self.document_page()),
-        });
+        }));
+        #[cfg(target_os = "linux")]
+        let page = page.on_seen_maybe(self.reader.on_seen());
+        let content = page.into();
         #[cfg(debug_driver)]
         if let Some(debug) = &self.debug {
             return debug_driver::inject(
                 content,
                 debug.ui.clone(),
+                Message::DebugCapture,
                 &[
                     app_event,
                     home::event_message,
@@ -552,13 +673,15 @@ impl App {
             thumbnails::subscription(),
         ];
         #[cfg(target_arch = "wasm32")]
-        subscriptions.extend([web::keyboard_edits(), web::hides()]);
+        subscriptions.extend([web::keyboard_edits(), web::hides(), web::questions()]);
         subscriptions.push(builds::subscription());
         subscriptions
             .push(modeling_workspace::viewport::appearance::frames().map(|()| Message::Poll));
-        if self.waits_on_time() || self.shell_notice.is_some() {
+        if self.waits_on_time() || self.shell_notice.is_some() || self.home.notice.is_some() {
             subscriptions.push(time::every(time::Duration::from_millis(20)).map(|_| Message::Poll));
-        } else if !self.model_cache.idle() {
+        } else if !self.model_cache.idle()
+            || self.tab().is_some_and(|tab| tab.viewport.state.pending())
+        {
             // Counts the seconds of the build notice.
             subscriptions
                 .push(time::every(time::Duration::from_millis(250)).map(|_| Message::Poll));
@@ -573,6 +696,8 @@ impl App {
         if self.thumbnail_outdated() {
             subscriptions.push(time::every(time::Duration::from_secs(1)).map(|_| Message::Poll));
         }
+        #[cfg(target_os = "linux")]
+        subscriptions.push(reader::subscription().map(Message::Reader));
         #[cfg(target_os = "macos")]
         subscriptions.push(native_pinch::subscription().map(Message::Pinch));
         #[cfg(target_os = "macos")]
@@ -640,21 +765,19 @@ fn install_store(store: Box<dyn storage::fs::Store>) {
 }
 
 fn run_app() {
-    let app = iced::application(App::boot, App::update, App::view).default_font(iced::Font {
-        family: icara::theme::SANS,
-        ..iced::Font::DEFAULT
-    });
-    let app = icara::theme::SERIF_FONTS
-        .into_iter()
-        .chain(icara::theme::SANS_FONTS)
-        .chain([icara::theme::SYMBOL_FONT])
-        .fold(app, iced::Application::font);
+    icara::fonts::load();
+    let app = iced::application(App::boot, App::update, App::view).default_font(icara::fonts::SANS);
     let background = cfg!(debug_driver)
         && std::env::var_os("CADARA_DEBUG_DRIVER").is_some()
         && std::env::var_os("CADARA_BACKGROUND").is_some();
     app.title("CADara")
         .window(iced::window::Settings {
             visible: !background,
+            #[cfg(target_os = "linux")]
+            platform_specific: iced::window::settings::PlatformSpecific {
+                application_id: "cadara".to_owned(),
+                ..Default::default()
+            },
             ..iced::window::Settings::default()
         })
         .theme(|_app: &App| icara::theme())

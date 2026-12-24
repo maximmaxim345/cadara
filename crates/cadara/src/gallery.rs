@@ -73,11 +73,15 @@ impl App {
         };
         if page.small() {
             let sheet = icara::Dialog::new("All tools", body)
-                .full_sheet(page.window.height * SHEET_HEIGHT, Some(field));
+                .pinned(field)
+                .full_sheet(page.window.height * SHEET_HEIGHT);
             return Some(
                 stack![
                     close(icara::floating::scrim_style),
-                    column![space().height(Fill), shield(closes(keep_focus(sheet)))],
+                    column![
+                        space().height(Fill),
+                        shield(closes(keep_focus(popover(sheet))))
+                    ],
                 ]
                 .into(),
             );
@@ -87,7 +91,7 @@ impl App {
             Gallery::Toolbar => window.height - page.top() - FLOAT_MARGIN,
             Gallery::Suggestions => window.height - page.top() - bar_top,
         } - 48.0;
-        let panel = shield(closes(keep_focus(
+        let panel = shield(closes(keep_focus(popover(
             icara::panel(
                 "All tools",
                 column![
@@ -101,7 +105,7 @@ impl App {
                 .spacing(8),
             )
             .width(PANEL_WIDTH.min(2.0f32.mul_add(-FLOAT_MARGIN, window.width))),
-        )));
+        ))));
         let placed = match at {
             Gallery::Toolbar => container(panel).align_right(Fill).padding(iced::Padding {
                 top: page.top(),
@@ -135,6 +139,11 @@ impl App {
                 }
             })
     }
+}
+
+/// The gallery as an area the keyboard's ring moves in with the arrow keys.
+fn popover<'a>(content: impl Into<iced::Element<'a, Message>>) -> iced::Element<'a, Message> {
+    icara::focus::area(content, icara::focus::Area::Popover, 0)
 }
 
 /// Finds where the container with this id lies.

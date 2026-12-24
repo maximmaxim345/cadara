@@ -24,8 +24,8 @@ impl App {
     /// Where the dragged row would land now, with the data it places or why the target refuses it.
     pub(crate) fn landing(&self) -> Option<(Landing, Result<DataId, String>)> {
         let drag = self.home.drag.as_ref().filter(|d| d.moved)?;
-        let (landing, index) = if let Some((data, _)) = drag.over_tab {
-            let index = self.tabs.iter().position(|t| t.data == data)?;
+        let (landing, index) = if let Some((over, _)) = &drag.over_tab {
+            let index = self.tabs.iter().position(|t| t.shown() == *over)?;
             (Landing::Tab(index), index)
         } else if self.active_tab == ActiveTab::Document && drag.over_view {
             (Landing::View, self.active_doc?)
@@ -69,13 +69,13 @@ impl App {
 
     /// Notes the document tab at `index` that the dragged row entered or left.
     pub(crate) fn row_over_tab(&mut self, index: usize, entered: bool) {
-        let (Some(data), Some(drag)) = (self.tabs.get(index).map(|t| t.data), &mut self.home.drag)
+        let (Some(tab), Some(drag)) = (self.tabs.get(index).map(Tab::shown), &mut self.home.drag)
         else {
             return;
         };
         if entered {
-            drag.over_tab = Some((data, iced::time::Instant::now()));
-        } else if drag.over_tab.is_some_and(|(over, _)| over == data) {
+            drag.over_tab = Some((tab, iced::time::Instant::now()));
+        } else if drag.over_tab.as_ref().is_some_and(|(over, _)| *over == tab) {
             drag.over_tab = None;
         }
     }
@@ -89,7 +89,7 @@ impl App {
             .home
             .drag
             .as_ref()
-            .and_then(|d| d.over_tab)
+            .and_then(|d| d.over_tab.as_ref())
             .is_some_and(|(_, since)| since.elapsed() >= HOLD_DELAY);
         let shown = self.active_tab == ActiveTab::Document && self.active_doc == Some(index);
         if held && !shown {

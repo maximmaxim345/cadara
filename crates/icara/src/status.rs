@@ -91,20 +91,29 @@ pub fn status_block<'a, Message: Clone + 'a>(
                 StatusLevel::Warning => (crate::warning_badge(), WARNING_INK),
                 StatusLevel::Info => (crate::info_badge(), DIMMED_INK),
             };
-            let head = row![
-                badge,
-                text(line.message)
-                    .size(TEXT_CAPTION)
-                    .color(ink)
-                    .width(Length::Fill),
-            ]
-            .extend(
-                line.actions
-                    .into_iter()
-                    .map(|(label, message)| crate::pill_button(label, Some(message)).into()),
-            )
-            .spacing(6)
-            .align_y(iced::Alignment::Center);
+            let name = |label: &str| format!("{label}: {}", line.message);
+            let actions: Vec<Element<'a, Message>> = line
+                .actions
+                .into_iter()
+                .map(|(label, message)| {
+                    crate::pill_button(label, Some(message))
+                        .name(name(label))
+                        .into()
+                })
+                .collect();
+            let message = text(line.message)
+                .size(TEXT_CAPTION)
+                .color(ink)
+                .width(Length::Fill);
+            let message: Element<'a, Message> = if line.level == StatusLevel::Error {
+                crate::focus::alert(message)
+            } else {
+                message.into()
+            };
+            let head = row![badge, message]
+                .extend(actions)
+                .spacing(6)
+                .align_y(iced::Alignment::Center);
             let line_view: Element<'a, Message> = column![head].push(line.below).spacing(4).into();
             match line.hover {
                 Some((enter, exit)) => mouse_area(line_view).on_enter(enter).on_exit(exit).into(),

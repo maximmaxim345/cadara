@@ -773,7 +773,18 @@ fn a_solid_without_its_hole_is_drilled() {
             player.press_named("Hole");
             let spot = player.shell.world_point([22.0, 0.0, 4.0]);
             player.press(spot);
-            player.value("Diameter", "6");
+            if player.touch {
+                // The field lies below the sheet's edge, where a finger scrolls to it.
+                let below = player.shell.text_bounds("Diameter").expect("a field");
+                let up = iced::Vector::new(0.0, 150.0);
+                let sheet = player.text_at("Accept") - iced::Vector::new(0.0, 60.0);
+                player.drag(sheet, sheet - up);
+                player.press(below.center() - up);
+                player.shell.page_type("6");
+                player.enter();
+            } else {
+                player.value("Diameter", "6");
+            }
             player.accept();
         });
         let done = "done start-sketch outline hole solid";
@@ -1307,7 +1318,7 @@ fn a_part_is_framed_beside_the_card() {
 
 impl Player {
     /// Asserts that the card covers nothing the user may need, `when`.
-    fn clear(&self, size: (f32, f32), when: &str) {
+    fn clear(&mut self, size: (f32, f32), when: &str) {
         let card =
             (self.shell.lesson_card()).unwrap_or_else(|| panic!("no card {when} at {size:?}"));
         for (name, bounds) in self.shell.texts_beside_card() {
@@ -1493,4 +1504,21 @@ fn a_selected_plane_hides_only_what_the_bar_offers_without_it() {
     let crossing = player.shell.world_point([0.0; 3]);
     player.press(crossing + iced::Vector::new(0.0, 25.0));
     assert_eq!(player.shell.deselected_actions(), ["Sketch"]);
+}
+
+#[test]
+fn the_card_is_reached_with_f6_and_hidden_with_esc() {
+    let _serial = serial();
+    let mut player = Player::started(DESKTOP);
+    let shell = &mut player.shell;
+    let mut seen = Vec::new();
+    while shell.ui_ring().as_deref() != Some("Close") {
+        assert!(seen.len() < 12, "F6 never reaches the card: {seen:?}");
+        shell.ui_key("F6");
+        seen.push(shell.ui_ring());
+    }
+    shell.ui_key("End");
+    assert_eq!(shell.ui_ring().as_deref(), Some("Skip"));
+    shell.ui_key("Escape");
+    assert_eq!(shell.lesson(), "hidden");
 }

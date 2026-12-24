@@ -6,6 +6,7 @@ use crate::lessons::around::{AroundMessage, Hints, Room};
 use crate::tabs::ShellMenu;
 use crate::{App, Message};
 use icara::floating::FLOATING_HEIGHT;
+use icara::focus::Part;
 use icara::shield;
 use iced::widget::{column, container, row, space};
 use iced::Length::Fill;
@@ -97,6 +98,10 @@ impl App {
         } else {
             page.layout().with_strip()
         };
+        let layout = panels
+            .controls
+            .as_ref()
+            .map_or(layout, |controls| layout.with_controls(controls.height));
         let notice_bottom = if panels.bar.is_some() || page.history {
             workspace_kit::view_frame::bar_above_buttons(&layout, sheet > 0.0)
         } else {
@@ -104,31 +109,34 @@ impl App {
         } + layout.bottom;
         let candidates = self.gallery_candidates(panels.bar.as_ref());
         let menu = self.menu_layer(title_entries, &strip);
-        let (suggestions, bar) =
-            self.suggestion_bar(page, sheet, panels.bar, strip, panels.dialog.is_some());
-        let floating_lifted = modal && page.class == SizeClass::Phone;
-        let (column_layer, drawer, lifted_drawer_buttons) = self.side_layers(
+        let (suggestions, bar) = self.suggestion_bar(
             page,
-            tab.data,
-            panels.side.into_iter().map(map).collect(),
-            panels.side_folded.map(map),
-            &history,
-            floating_lifted,
+            sheet,
+            panels.bar,
+            panels.controls,
+            strip,
+            panels.dialog.is_some(),
         );
+        let floating_lifted = modal && page.class == SizeClass::Phone;
+        let last = panels.side.len().saturating_sub(1);
+        let panel = |(index, panel)| self.page_part(Part::Panel(index), map(panel));
+        let side = panels.side.into_iter().enumerate().map(panel).collect();
+        let folded = panels.side_folded.map(|folded| panel((last, folded)));
+        let (column_layer, drawer, lifted_drawer_buttons) =
+            self.side_layers(page, tab.data, side, folded, &history, floating_lifted);
         let sheet_shown = place.is_some_and(workspace::DialogPlace::is_sheet);
-        let banner = self.file_error_banner(
-            if sheet_shown {
-                None
-            } else {
-                self.build_notice(true)
-            },
-            notice_bottom,
-        );
         // The open drawer would cover a notice, often the one its own rows asked for, so the
         // notice draws above it, unshielded so taps reach the rows under it.
-        let above_drawer = drawer.is_some() && banner.is_none() && !sheet_shown;
+        let above_drawer = drawer.is_some() && !sheet_shown;
+        let notice = self.notice(panels.notice, !above_drawer).map(|notice| {
+            if modal && sheet_shown {
+                icara::inert(notice)
+            } else {
+                notice
+            }
+        });
         let notice = self
-            .notice(panels.notice, !above_drawer)
+            .notice_and_file_error(notice, sheet)
             .map(|notice| around(notice, AroundMessage::Notice));
         let room = Room::new(
             page,
@@ -137,8 +145,7 @@ impl App {
             notice_bottom,
             Hints {
                 prompt,
-                notice: notice.is_some() && (sheet_shown || banner.is_none()),
-                banner: banner.is_some(),
+                notice: notice.is_some(),
                 start,
             },
             &self.around,
@@ -149,18 +156,8 @@ impl App {
         let (notice, sheet_notice) = if sheet_shown {
             (None, notice)
         } else {
-            (notice, None)
+            (notice.map(|n| at_bottom(n, notice_bottom)), None)
         };
-        let notice = notice.map(|notice| -> iced::Element<'_, Message> {
-            container(notice)
-                .center_x(Fill)
-                .align_bottom(Fill)
-                .padding(iced::Padding {
-                    bottom: notice_bottom,
-                    ..iced::Padding::new(16.0)
-                })
-                .into()
-        });
         let (notice, drawer_notice) = if above_drawer {
             (None, notice)
         } else {
@@ -172,7 +169,7 @@ impl App {
             (page.header() && !modal).then(|| header(false).into()),
             column_layer,
             suggestions,
-            banner.or(notice),
+            notice.map(|notice| self.page_part(Part::View, notice)),
         ];
         let mut middle = Some(bar_among_buttons(
             page,
@@ -186,12 +183,13 @@ impl App {
             None
         } else {
             let buttons = (page.small() && !page.panels)
-                .then(|| self.floating_column(page, &history, None, false).into());
+                .then(|| self.floating_column(page, &history, None, false));
             self.timeline(page, buttons)
         };
         let collapsed_timeline = (page.history && sheet_shown)
             .then(|| self.collapsed_timeline(page))
-            .flatten();
+            .flatten()
+            .map(|timeline| self.page_part(Part::View, timeline));
         let floating = (floating_shown && !floating_lifted && !page.history)
             .then(|| self.floating_buttons(page, &history, middle.take(), false));
         let lifted_floating = (floating_shown && floating_lifted)
@@ -237,23 +235,34 @@ impl App {
             lifted_floating,
             lifted_drawer_buttons,
         ];
+        // The keyboard stays in the open drawer and what lies above it.
+        let drawn_over = drawer.is_some();
+        let under = |layer| {
+            if drawn_over {
+                icara::focus::unreachable(layer)
+            } else {
+                layer
+            }
+        };
         // A hidden layer keeps its slot, so showing or hiding it never resets the layers above.
         // The workspace's annotations and overlays place themselves in window coordinates.
         below
             .chain(shell.into_iter().map(|layer| self.in_safe_area(layer)))
+            .map(under)
             .chain(
                 [
                     guide,
-                    timeline,
+                    timeline.map(|timeline| self.page_part(Part::View, timeline)),
                     self.history_tag(page, place),
-                    panels.view_controls.map(map),
+                    panels
+                        .view_controls
+                        .map(|controls| self.page_part(Part::View, map(controls))),
                     dialog,
                     floating,
-                    drawer,
-                    drawer_notice,
                 ]
-                .map(|layer| self.in_safe_area(layer)),
+                .map(|layer| under(self.in_safe_area(layer))),
             )
+            .chain([drawer, drawer_notice].map(|layer| self.in_safe_area(layer)))
             .chain(panels.overlays.into_iter().map(map))
             .chain([container(blocker).into(), self.in_safe_area(modal_dialog)])
             .chain(history_above.map(|layer| self.in_safe_area(layer)))
@@ -264,20 +273,56 @@ impl App {
     }
 }
 
+/// `notice` centered `bottom` above the bottom of the page.
+pub fn at_bottom<'a>(
+    notice: impl Into<iced::Element<'a, Message>>,
+    bottom: f32,
+) -> iced::Element<'a, Message> {
+    container(notice)
+        .center_x(Fill)
+        .align_bottom(Fill)
+        .padding(iced::Padding {
+            bottom,
+            ..iced::Padding::new(16.0)
+        })
+        .into()
+}
+
 impl App {
-    /// The suggestion bar as its own layer at the bottom of the free area,
-    /// else for the floating buttons on Compact and Phone.
-    fn suggestion_bar(
+    /// `content` as the `part` of the document on screen the keyboard's ring stays in.
+    pub(crate) fn page_part<'a>(
         &self,
+        part: Part,
+        content: impl Into<iced::Element<'a, Message>>,
+    ) -> iced::Element<'a, Message> {
+        let page = icara::dialog::key_of(&self.tab().map(|tab| tab.data));
+        icara::focus::part(content, part, page)
+    }
+
+    /// The card of a lesson as a part of the page, which Esc closes with `on_esc`.
+    pub(crate) fn page_card<'a>(
+        &self,
+        card: impl Into<iced::Element<'a, Message>>,
+        on_esc: Option<Message>,
+    ) -> iced::Element<'a, Message> {
+        let Some(on_esc) = on_esc else {
+            return self.page_part(Part::Card, card);
+        };
+        let page = icara::dialog::key_of(&self.tab().map(|tab| tab.data));
+        icara::focus::part_with_esc(card, Part::Card, page, on_esc)
+    }
+
+    /// The suggestion bar under the workspace's `controls`, as its own layer at the bottom of
+    /// the free area, else for the floating buttons on Compact and Phone.
+    fn suggestion_bar<'a>(
+        &'a self,
         page: Page,
         sheet: f32,
         bar: Option<workspace::SuggestionBar<WorkspaceMessage>>,
+        controls: Option<workspace::Controls<'a, WorkspaceMessage>>,
         strip: Vec<icara::Tool<Message>>,
         dialog: bool,
-    ) -> (
-        Option<iced::Element<'_, Message>>,
-        Option<iced::Element<'_, Message>>,
-    ) {
+    ) -> (Layer<'a>, Layer<'a>) {
         let Some(bar) = bar else {
             return (None, None);
         };
@@ -307,24 +352,35 @@ impl App {
             },
             shape,
         ));
+        let controls = controls.map(|controls| {
+            let content = container(map(controls.content))
+                .style(icara::theme::panel_style)
+                .width(shape.width())
+                .height(controls.height);
+            self.page_part(Part::Controls, shield(content))
+        });
+        let bar = self.page_part(Part::Suggestions, bar);
         if page.small() {
             let strip = (!strip.is_empty()).then(|| {
-                tools(icara::tool_strip(strip, shape.width(), |tool, at| {
+                let strip = icara::tool_strip(strip, shape.width(), |tool, at| {
                     Message::OpenMenu(ShellMenu::Strip(tool), at)
-                }))
+                });
+                self.page_part(Part::Toolbar, tools(strip))
             });
-            return (
-                None,
-                Some(column![].push(strip).push(bar).spacing(STRIP_GAP).into()),
-            );
+            let bar = column![].push(strip).push(bar).spacing(STRIP_GAP);
+            let bar = column![].push(controls).push(bar);
+            return (None, Some(bar.spacing(workspace::CONTROLS_GAP).into()));
         }
         let place =
             workspace_kit::view_frame::suggestion_bar_place(page.window, &page.layout(), dialog);
-        let layer = container(bar).align_bottom(Fill).padding(iced::Padding {
-            bottom: SUGGESTION_BAR_GAP,
-            left: place.x,
-            ..iced::Padding::ZERO
-        });
+        let bar = column![].push(controls).push(bar);
+        let layer = container(bar.spacing(workspace::CONTROLS_GAP))
+            .align_bottom(Fill)
+            .padding(iced::Padding {
+                bottom: SUGGESTION_BAR_GAP,
+                left: place.x,
+                ..iced::Padding::ZERO
+            });
         (Some(layer.into()), None)
     }
 
@@ -341,7 +397,9 @@ impl App {
         lift_buttons: bool,
     ) -> (Layer<'a>, Layer<'a>, Layer<'a>) {
         let side = icara::share_column(
-            std::iter::once(self.doc_title()).chain(side).collect(),
+            std::iter::once(self.page_part(Part::Title, self.doc_title()))
+                .chain(side)
+                .collect(),
             1,
             SIDE_MAIN_SHARE,
             SIDE_PANEL_FLOOR,
@@ -392,12 +450,9 @@ impl App {
                 bottom: workspace_kit::view_frame::COLUMN_MARGIN,
             })
         } else {
-            container(shield(icara::panel_button(
-                false,
-                icara::PanelButton::Floating,
-                Message::TogglePanels,
-            )))
-            .padding(iced::Padding {
+            let button =
+                icara::panel_button(false, icara::PanelButton::Floating, Message::TogglePanels);
+            container(self.page_part(Part::Title, shield(button))).padding(iced::Padding {
                 top: PANEL_TOP + TITLE_INSET,
                 left: workspace_kit::view_frame::COLUMN_MARGIN + TITLE_INSET,
                 right: 0.0,
@@ -513,7 +568,7 @@ impl App {
         history: &workspace::History<WorkspaceMessage>,
         middle: Option<Middle<'a>>,
         history_only: bool,
-    ) -> iced::widget::Column<'a, Message> {
+    ) -> iced::Element<'a, Message> {
         let inert = |element| {
             if history_only {
                 icara::inert(element)
@@ -530,10 +585,11 @@ impl App {
             Some(Middle::Between(element)) => (Some(element), None),
             None => (None, None),
         };
-        column![]
+        let column = column![]
             .push(above)
             .push(self.floating_row(page, history, middle, history_only))
-            .spacing(FLOATING_GAP)
+            .spacing(FLOATING_GAP);
+        self.page_part(Part::View, column)
     }
 
     /// The row of [`App::floating_buttons`] spanning the width it gets, with
@@ -547,13 +603,14 @@ impl App {
     ) -> iced::widget::Row<'a, Message> {
         let upright_drawer = page.class == SizeClass::Phone && !page.landscape && page.panels;
         let back = self.in_place_names().map(|(_, assembly)| {
-            shield(icara::floating_button(
+            let button = icara::floating_button(
                 iced::widget::text(format!("‹ {assembly}"))
                     .size(icara::theme::TEXT_BODY)
                     .wrapping(iced::widget::text::Wrapping::None),
                 false,
                 Some(Message::BackToHost),
-            ))
+            );
+            shield(button.name("Back to the assembly"))
         });
         let beside = if history.finish.is_some() {
             crate::layout::FINISH_WIDTH
@@ -574,12 +631,15 @@ impl App {
             left.into()
         };
         let history = (page.class == SizeClass::Phone && !upright_drawer).then(|| {
-            let button = |glyph, enabled: bool, message| {
-                shield(icara::floating_button(
-                    icara::icon(glyph, 20.0, icara::theme::INK),
-                    false,
-                    enabled.then_some(message),
-                ))
+            let button = |name, glyph, enabled: bool, message| {
+                shield(
+                    icara::floating_button(
+                        icara::inline_icon(glyph, 20.0),
+                        false,
+                        enabled.then_some(message),
+                    )
+                    .name(name),
+                )
             };
             let finish = history.finish.clone().map(|finish| {
                 let label = row![
@@ -588,10 +648,13 @@ impl App {
                 ]
                 .spacing(6)
                 .align_y(iced::Alignment::Center);
-                let finish = shield(icara::floating_ink_button(
-                    label,
-                    history.can_finish.then_some(Message::Workspace(finish)),
-                ));
+                let finish = shield(
+                    icara::floating_ink_button(
+                        label,
+                        history.can_finish.then_some(Message::Workspace(finish)),
+                    )
+                    .name("Finish"),
+                );
                 if history_only {
                     icara::inert(finish)
                 } else {
@@ -600,8 +663,18 @@ impl App {
             });
             row![]
                 .push(finish)
-                .push(button(icara::Icon::Undo, history.can_undo, Message::Undo))
-                .push(button(icara::Icon::Redo, history.can_redo, Message::Redo))
+                .push(button(
+                    "Undo",
+                    icara::Icon::Undo,
+                    history.can_undo,
+                    Message::Undo,
+                ))
+                .push(button(
+                    "Redo",
+                    icara::Icon::Redo,
+                    history.can_redo,
+                    Message::Redo,
+                ))
                 .spacing(8)
         });
         let row = row![left].spacing(8).align_y(iced::Alignment::End);
@@ -682,16 +755,10 @@ impl App {
             modal,
             sheet: bottom,
         };
+        let placed = dialog_area(placed, key, modal);
         let placed = measured_dialog(shield(placed), key, sized, shown, dialog.resized);
         let floating = column![]
-            .push(notice.map(|notice| {
-                let notice = container(notice).center_x(Fill);
-                if modal {
-                    icara::inert(notice)
-                } else {
-                    notice.into()
-                }
-            }))
+            .push(notice.map(|notice| container(notice).center_x(Fill)))
             .push((!page.dims()).then(|| self.floating_column(page, history, middle, modal)))
             .spacing(8);
         match place {
@@ -756,7 +823,8 @@ impl App {
             sheet: false,
         };
         let chip = column![measured_dialog(shield(chip), key, true, shown, resized)]
-            .push(below.map(shield).map(|below| {
+            .push(below.map(|below| {
+                let below = shield(dialog_area(below, key, false));
                 if self.sheet.chip_open {
                     below
                 } else {
@@ -804,6 +872,16 @@ pub fn dialog_place(
     } else {
         page.layout().dialog
     }
+}
+
+/// `placed` as an area the keyboard's ring stays in, told from another dialog by its `key`.
+pub fn dialog_area<'a, M: 'a>(
+    placed: iced::Element<'a, M>,
+    key: u64,
+    modal: bool,
+) -> iced::Element<'a, M> {
+    use icara::focus::Area;
+    icara::focus::area(placed, if modal { Area::Modal } else { Area::Dialog }, key)
 }
 
 /// `placed` sending the workspace's `resized` of its size, once `sized`, and `shown` once it shows.
