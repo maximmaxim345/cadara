@@ -1,0 +1,20 @@
+Bracket (Part)
+     1  +  0:00:00  local  ● Create Untitled 1
+     2  +  0:00:07  local  ● Create
+     3  +  0:00:07  local  ● Create
+     4  +  0:00:10  local  ● Create
+     5  +  0:01:01  local  ● Create
+     6  +  0:01:12  local  ● Rename to Bracket
+     7  +  0:01:14  local  ● Create
+Housing (Part)
+     9  +  0:01:16  local  ● Create Untitled 1
+    10  +  0:01:17  local  ● Rename to Housing
+    11  +  0:01:20  local  ● Create
+    12  +  0:01:20  local  ● Create
+    13  +  0:01:23  local  ● Create
+    14  +  0:01:26  local  ● Create
+    15  +  0:01:26  local  ● Create
+    16  +  0:01:32  local  ● Create
+    17  +  0:01:46  local  ● Create
+    18  +  0:01:47  local  ● Set parameter
+    20  +  0:02:05  local  ● Create

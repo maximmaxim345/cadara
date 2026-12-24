@@ -5,7 +5,6 @@ use crate::{Library, Material, MaterialsModule};
 use modeling_module::body::BodyId;
 use modeling_module::persistent_data::{BodyMaterial, BuiltModel, PersistentData};
 use modeling_module::ModelingModule;
-use occara::shape::Shape;
 use project::{fixed, DataId, ProjectView, TrackedProjectView};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -165,14 +164,11 @@ pub fn of_bodies(
         return resolver.part(data, model);
     }
     model
-        .occurrences
+        .leaves()
         .iter()
-        .flat_map(|o| {
-            resolver
-                .placed(o.data, &o.source)
-                .iter()
-                .cloned()
-                .collect::<Vec<_>>()
+        .flat_map(|leaf| {
+            let part = leaf.occurrence();
+            resolver.placed(part.data, &part.source).to_vec()
         })
         .collect()
 }
@@ -183,9 +179,11 @@ pub fn of_bodies(
 pub fn of_solids(
     source: &impl Source,
     data: DataId,
-    model: &Arc<BuiltModel>,
+    model: &BuiltModel,
 ) -> Vec<Option<Arc<Resolved>>> {
-    Resolver::of(source).by_shape(data, model)
+    let bodies = of_bodies(source, data, model);
+    let solids = model.solid_bodies().into_iter();
+    solids.map(|body| bodies.get(body?)?.clone()).collect()
 }
 
 /// The parts of `new` whose bodies may draw in other colors than in `old`, an earlier view of
@@ -214,7 +212,7 @@ type Bodies = Vec<Option<Arc<Resolved>>>;
 struct Resolver<'a, S> {
     source: &'a S,
     library: HashMap<Uuid, Arc<Material>>,
-    /// The bodies of each placed model by its data and address, in the order a mesh numbers them.
+    /// The bodies of each placed part by its data and the address of its model.
     sources: HashMap<(DataId, usize), Arc<Bodies>>,
 }
 
@@ -255,53 +253,14 @@ impl<'a, S: Source> Resolver<'a, S> {
             .collect()
     }
 
-    /// The bodies of `model` as a mesh placing it numbers them: a part's in its own order, an
-    /// assembly's solids in the order of its shape.
+    /// The bodies of the part `data` a model places as `model`, resolved once for all its places.
     fn placed(&mut self, data: DataId, model: &Arc<BuiltModel>) -> Arc<Bodies> {
         let key = (data, Arc::as_ptr(model).addr());
         if let Some(bodies) = self.sources.get(&key) {
             return Arc::clone(bodies);
         }
-        let bodies = Arc::new(if model.occurrences.is_empty() {
-            self.part(data, model)
-        } else {
-            let mut at = HashMap::new();
-            let shown = model.occurrences.iter().filter(|o| o.shown);
-            for (occurrence, shape) in shown.zip(model.shape.children()) {
-                let bodies = self.by_shape(occurrence.data, &occurrence.source);
-                for (solid, body) in shape.solids().iter().zip(bodies) {
-                    at.insert(solid.identity_hash(), body);
-                }
-            }
-            model
-                .shape
-                .solids()
-                .iter()
-                .map(|solid| at.get(&solid.identity_hash())?.clone())
-                .collect()
-        });
+        let bodies = Arc::new(self.part(data, model));
         self.sources.insert(key, Arc::clone(&bodies));
         bodies
-    }
-
-    /// The bodies of `model` in the order of the solids of its shape, which placing it keeps.
-    fn by_shape(&mut self, data: DataId, model: &Arc<BuiltModel>) -> Bodies {
-        let bodies = self.placed(data, model);
-        if !model.occurrences.is_empty() {
-            return bodies.to_vec();
-        }
-        let at: HashMap<u64, usize> = model
-            .shape_bodies()
-            .iter()
-            .enumerate()
-            .map(|(index, body)| (body.shape.identity_hash(), index))
-            .collect();
-        model
-            .shape
-            .solids()
-            .iter()
-            .map(Shape::identity_hash)
-            .map(|solid| bodies.get(*at.get(&solid)?)?.clone())
-            .collect()
     }
 }

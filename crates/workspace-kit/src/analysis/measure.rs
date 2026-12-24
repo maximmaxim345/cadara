@@ -1,23 +1,28 @@
 //! The Measure tool: pick one or two faces, edges, snap points or bodies and
 //! read their sizes, distance and angle.
 
+mod job;
+
+#[cfg(debug_driver)]
+pub use job::computing;
+
 use crate::analysis::{Analysis, AnalysisMessage};
 
-use model_io::measure::{BodyProperties, Measurement, Quantity, Target};
+use job::Job;
+use model_io::measure::{Answer, BodyProperties, Measurement, Quantity, Question, Target};
 use model_mesh::mesh_cache::SharedModel;
+use model_mesh::snap::SnapPoint;
 use modeling_module::body::BodyId;
 use modeling_module::expression::{AngleUnit, Units};
 use modeling_module::number::Unit;
 use modeling_module::persistent_data::BuiltModel;
-use modeling_module::topo::name::{SubshapeKind, TopoName};
+use modeling_module::topo::name::{NameTag, SubshapeKind, TopoName, NOISE};
 use modeling_workspace::viewport::state::{
     ModelingViewportState, PickMode, SelectedPick, SnapPick,
 };
-use nalgebra::Isometry3;
+use nalgebra::{Isometry3, Vector3};
 use occara::shape::Shape;
 use std::collections::BTreeSet;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock};
 
 /// One pick of the Measure tool, in the order they were made.
 #[derive(Debug, Clone, PartialEq)]
@@ -43,80 +48,77 @@ pub enum MeasuredPart<'a> {
 /// known, empty for nothing to say.
 pub type Densities = Result<Vec<f64>, String>;
 
-/// Body properties computing away from the drawing thread.
-static COMPUTING: AtomicUsize = AtomicUsize::new(0);
-
-/// Whether the properties of a measured body still compute.
-#[cfg(debug_driver)]
-pub fn computing() -> bool {
-    COMPUTING.load(Ordering::SeqCst) > 0
-}
-
 /// The properties of the body measured alone.
 #[derive(Debug, Clone)]
 struct BodyJob {
     /// The body in its own frame, whose properties a pick of the same shape reuses.
     source: Shape,
     placement: Isometry3<f64>,
-    properties: Arc<OnceLock<Option<BodyProperties>>>,
+    job: Job,
 }
 
 impl BodyJob {
     /// The job for `source` placed by `placement`, reusing the properties of `last` when it measured the same shape.
     fn new(source: Shape, placement: Isometry3<f64>, last: Option<&Self>) -> Self {
-        let properties = match last {
-            Some(last) if last.source.is_same(&source) => Arc::clone(&last.properties),
-            _ => compute(source.clone()),
+        let job = match last {
+            Some(last) if last.source.is_same(&source) => last.job.clone(),
+            _ => Job::ask(Question::Body(source.clone())),
         };
         Self {
             source,
             placement,
-            properties,
+            job,
+        }
+    }
+
+    /// The properties in the body's own frame, `None` while they compute and a `None` in it when the kernel failed.
+    fn properties(&self) -> Option<&Option<BodyProperties>> {
+        match self.job.answer()? {
+            Answer::Body(properties) => Some(properties),
+            Answer::Targets(_) => None,
         }
     }
 
     /// The properties where the body is placed, `None` while they compute or when the kernel failed.
     fn placed(&self) -> Option<BodyProperties> {
-        Some(self.properties.get()?.as_ref()?.placed(&self.placement))
+        Some(self.properties()?.as_ref()?.placed(&self.placement))
     }
-}
-
-/// Starts computing the properties of `source`, natively on a build thread, which wakes the app when done.
-fn compute(source: Shape) -> Arc<OnceLock<Option<BodyProperties>>> {
-    struct Running;
-    impl Drop for Running {
-        fn drop(&mut self) {
-            COMPUTING.fetch_sub(1, Ordering::SeqCst);
-        }
-    }
-    let properties = Arc::new(OnceLock::new());
-    let slot = Arc::clone(&properties);
-    COMPUTING.fetch_add(1, Ordering::SeqCst);
-    let running = Running;
-    let work = move || {
-        let _running = running;
-        let _ = slot.set(BodyProperties::of(&source));
-    };
-    #[cfg(not(target_arch = "wasm32"))]
-    crate::background::spawner().spawn(Box::new(work));
-    #[cfg(target_arch = "wasm32")]
-    work();
-    properties
 }
 
 /// The open Measure panel.
 #[derive(Debug, Clone, Default)]
 pub struct MeasureTool {
     picks: Vec<Pick>,
-    measurement: Measurement,
-    /// The model `measurement` was taken on, so edits and undo measure again.
+    /// The measurement of the picks, `None` without any.
+    targets: Option<Job>,
+    /// The model `targets` was measured on, so edits and undo measure again.
     measured: Option<SharedModel>,
     body: Option<BodyJob>,
     /// The densities of the body measured alone.
     densities: Option<Densities>,
+    /// From where the picks show back to where their parts stand in the assembly.
+    back: Vector3<f64>,
+    /// The two picks lie on parts an exploded view shows apart from each other, so nothing
+    /// between them is measured.
+    apart: bool,
 }
 
 impl MeasureTool {
+    /// What the picks measure, `None` while it computes and without a pick.
+    fn measurement(&self) -> Option<&Measurement> {
+        match self.targets.as_ref()?.answer()? {
+            Answer::Targets(measurement) => Some(measurement),
+            Answer::Body(_) => None,
+        }
+    }
+
+    /// Whether the measurement of the picks still computes.
+    fn measures(&self) -> bool {
+        self.targets
+            .as_ref()
+            .is_some_and(|job| job.answer().is_none())
+    }
+
     /// The properties of the body measured alone, its center weighed by the densities of its solids.
     fn properties(&self) -> Option<BodyProperties> {
         let mut properties = self.body.as_ref()?.placed()?;
@@ -128,10 +130,17 @@ impl MeasureTool {
         Some(properties)
     }
 
-    /// The measured quantities, those of a body measured alone once they are computed.
+    /// The measured quantities as far as they are computed.
     fn quantities(&self) -> Vec<Quantity> {
-        let mut quantities = self.measurement.quantities.clone();
+        let mut quantities = self
+            .measurement()
+            .map_or_default(|measurement| measurement.quantities.clone());
         quantities.extend(self.properties().map_or_default(|p| p.quantities()));
+        for quantity in &mut quantities {
+            if let Quantity::Position(at) | Quantity::CenterOfMass(at) = quantity {
+                *at = (Vector3::from(*at) + self.back).into();
+            }
+        }
         quantities
     }
 
@@ -143,6 +152,88 @@ impl MeasureTool {
                 .mass(densities)
                 .map(|(grams, _)| Ok(crate::materials::mass_text(grams))),
             Err(why) => (!why.is_empty()).then_some(Err(why)),
+        }
+    }
+
+    /// Puts the picks where the parts they lie on went from the model last measured to `model`,
+    /// and returns the old and new pick of each that moved.
+    fn follow(&mut self, model: &BuiltModel) -> Vec<(Pick, Pick)> {
+        let Some(before) = &self.measured else {
+            return Vec::new();
+        };
+        let mut moved = Vec::new();
+        for pick in &mut self.picks {
+            if let Some(new) = pick.moved(&before.0, model) {
+                moved.push((std::mem::replace(pick, new.clone()), new));
+            }
+        }
+        moved
+    }
+}
+
+/// Where `built` shows the placed part `part`.
+fn placement(built: &BuiltModel, part: uuid::Uuid) -> Option<Isometry3<f64>> {
+    let mut placed = built.occurrences.iter();
+    Some(placed.find(|o| o.id == part)?.placement)
+}
+
+/// The placed part `pick` lies on.
+fn part_of(pick: &SelectedPick) -> Option<uuid::Uuid> {
+    (pick.name.tag == NameTag::Inserted).then_some(pick.name.step)
+}
+
+/// `pick` on `model` once its part moved by `by`, `None` when nothing lies there.
+fn moved_entity(
+    pick: &SelectedPick,
+    by: &Isometry3<f64>,
+    model: &BuiltModel,
+) -> Option<SelectedPick> {
+    let expected = pick.fingerprint.transformed(by);
+    let live = model.names.resolve(&pick.name).iter();
+    let fingerprint = live
+        .map(|live| live.fingerprint)
+        .min_by(|a, b| a.distance(&expected).total_cmp(&b.distance(&expected)))
+        .filter(|found| found.distance(&expected) < NOISE)?;
+    Some(SelectedPick {
+        fingerprint,
+        ..pick.clone()
+    })
+}
+
+impl Pick {
+    /// The placed part the pick lies on or is.
+    fn part(&self) -> Option<uuid::Uuid> {
+        match self {
+            Self::Entity(entity) => part_of(entity),
+            Self::Point(snap) => part_of(&snap.pick),
+            Self::Part(part) => Some(*part),
+            Self::Body(_) | Self::Datum(_) => None,
+        }
+    }
+
+    /// The pick in `after` when its part shows elsewhere there than in `before`.
+    fn moved(&self, before: &BuiltModel, after: &BuiltModel) -> Option<Self> {
+        let part = self.part()?;
+        let (from, to) = (placement(before, part)?, placement(after, part)?);
+        if from == to {
+            return None;
+        }
+        let by = to * from.inverse();
+        match self {
+            Self::Entity(entity) => Some(Self::Entity(Box::new(moved_entity(entity, &by, after)?))),
+            Self::Point(snap) => {
+                let at = by * nalgebra::Point3::from(snap.point.at.as_dvec3().to_array());
+                let on = snap.on.as_ref();
+                Some(Self::Point(Box::new(SnapPick {
+                    pick: moved_entity(&snap.pick, &by, after)?,
+                    point: SnapPoint {
+                        at: glam::DVec3::new(at.x, at.y, at.z).as_vec3(),
+                        ..snap.point
+                    },
+                    on: on.and_then(|on| moved_entity(on, &by, after)),
+                })))
+            }
+            Self::Part(_) | Self::Body(_) | Self::Datum(_) => None,
         }
     }
 }
@@ -198,12 +289,57 @@ impl Analysis {
         true
     }
 
+    /// Keeps the picks on parts that moved since they were last measured, in the view too.
+    fn follow_moved_parts(&mut self, viewport: &viewport::Viewport) {
+        let Some(tool) = &mut self.measure else {
+            return;
+        };
+        let state = viewport.state.plugin_state::<ModelingViewportState>();
+        let Some(model) = state.and_then(|s| s.view.model.clone()) else {
+            return;
+        };
+        if tool.measured.as_ref() == Some(&model) {
+            return;
+        }
+        let moved = tool.follow(&model.0);
+        if moved.is_empty() {
+            return;
+        }
+        viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                for (old, new) in moved {
+                    match (old, new) {
+                        (Pick::Entity(old), Pick::Entity(new)) => {
+                            if s.view.selected.remove(&*old) {
+                                s.view.selected.insert(*new);
+                            }
+                        }
+                        (Pick::Point(old), Pick::Point(new)) => {
+                            let mut snaps = s.view.picked_snaps.iter_mut();
+                            if let Some(snap) = snaps.find(|snap| **snap == *old) {
+                                *snap = *new;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            });
+    }
+
     /// Follows the viewport picks, keeping the two newest, and measures them when they change.
+    ///
+    /// `stands` tells where a placed part stands when an exploded view shows it elsewhere.
     #[expect(
         clippy::too_many_lines,
         reason = "keeps the two newest picks of every kind Measure takes in one place"
     )]
-    pub fn sync_measure(&mut self, viewport: &viewport::Viewport) {
+    pub fn sync_measure(
+        &mut self,
+        viewport: &viewport::Viewport,
+        stands: impl Fn(uuid::Uuid) -> Option<Isometry3<f64>>,
+    ) {
+        self.follow_moved_parts(viewport);
         let Some(tool) = &self.measure else {
             return;
         };
@@ -287,7 +423,17 @@ impl Analysis {
         if unchanged {
             return;
         }
-        let measurement = model_io::measure::measure(&targets);
+        let back = |pick: &Pick| {
+            let part = pick.part()?;
+            let shown = placement(&model.as_ref()?.0, part)?;
+            Some(stands(part)?.translation.vector - shown.translation.vector)
+        };
+        let backs: Vec<Vector3<f64>> = picks
+            .iter()
+            .map(|pick| back(pick).unwrap_or_default())
+            .collect();
+        let apart = matches!(backs.as_slice(), [a, b] if (a - b).norm() > NOISE);
+        let targets = (!apart && !targets.is_empty()).then(|| Job::ask(Question::Targets(targets)));
         let faces = model
             .as_ref()
             .map_or_default(|model| picked_body_faces(&model.0, &picks));
@@ -303,10 +449,12 @@ impl Analysis {
         };
         self.measure = Some(MeasureTool {
             picks,
-            measurement,
+            targets,
             measured: model,
             body,
             densities: None,
+            back: backs.first().copied().unwrap_or_default(),
+            apart,
         });
     }
 
@@ -358,12 +506,14 @@ impl Analysis {
     pub fn measure_dump(&self) -> Option<String> {
         let tool = self.measure.as_ref()?;
         // Read first, since the properties can land while the line is put together.
-        let computing = (tool.body.as_ref()).is_some_and(|job| job.properties.get().is_none());
+        let computing =
+            tool.measures() || (tool.body.as_ref()).is_some_and(|body| body.properties().is_none());
         Some(format!(
-            "debug dump measure: picks={} quantities={:?} mass={:?} computing={computing}",
+            "debug dump measure: picks={} quantities={:?} mass={:?} computing={computing} apart={}",
             tool.picks.len(),
             tool.quantities(),
             tool.mass(),
+            tool.apart,
         ))
     }
 }
@@ -371,7 +521,7 @@ impl Analysis {
 /// The geometry of `pick` in `built`, `None` when the picked face or edge is gone.
 fn target(built: &BuiltModel, pick: &Pick) -> Option<Target> {
     let is_pick = |sub: &Shape, pick: &SelectedPick| {
-        built.names.live_of(sub) == Some((&pick.name, pick.fingerprint))
+        built.names.beside(&pick.name).live_of(sub) == Some((&pick.name, pick.fingerprint))
     };
     match pick {
         Pick::Point(snap) => Some(Target::Point(snap.point.at.as_dvec3().into())),
@@ -379,8 +529,8 @@ fn target(built: &BuiltModel, pick: &Pick) -> Option<Target> {
             .occurrences
             .iter()
             .find(|o| o.id == *part && o.shown)?
-            .placed()
-            .map(|(shape, _)| Target::Part(shape)),
+            .placed_shape()
+            .map(Target::Part),
         Pick::Body(body) => Some(Target::Part(built.body(body)?.shape.clone())),
         Pick::Datum(datum) => built
             .datum_frames
@@ -402,6 +552,7 @@ fn target(built: &BuiltModel, pick: &Pick) -> Option<Target> {
 
 impl Analysis {
     /// The Measure panel, naming picked parts with `part_name`.
+    #[allow(clippy::too_many_lines)]
     pub fn measure_panel(
         &self,
         units: Units,
@@ -431,6 +582,14 @@ impl Analysis {
                 })
                 .collect();
             body = body.push(result_row("Selection", names.join(", ")));
+        }
+        if tool.apart {
+            body = body
+                .push(text("These parts are apart.").size(icara::theme::TEXT_SMALL))
+                .push(icara::pill_button(
+                    "Put together",
+                    Some(AnalysisMessage::PutTogether),
+                ));
         }
         let length = |v: f64| crate::ui::numbers::value_text(units, Unit::Millimeter, v);
         let suffix = units.length.suffix();
@@ -479,17 +638,23 @@ impl Analysis {
                 body = body.push(result_row("Mass", mass.clone()));
             }
         }
-        let notice = tool
-            .body
-            .as_ref()
-            .and_then(|job| match job.properties.get() {
+        let notice = if tool.measures() {
+            Some(match tool.picks.len() {
+                1 => "Computing its size.",
+                _ => "Computing the distance.",
+            })
+        } else if tool.measurement().is_some_and(|m| m.failed) {
+            Some("This distance can't be measured.")
+        } else {
+            tool.body.as_ref().and_then(|body| match body.properties() {
                 None => Some("Computing the volume."),
                 Some(None) => Some("This body can't be measured."),
                 Some(Some(p)) if p.solid.is_none() => {
                     Some("Not a closed solid, so it has no volume or mass.")
                 }
                 Some(Some(_)) => None,
-            });
+            })
+        };
         let notice = notice.or_else(|| mass?.err());
         if let Some(notice) = notice {
             body = body.push(
@@ -518,8 +683,9 @@ impl Analysis {
         if let Some((_, center)) = center {
             return center_mark(viewport, center);
         }
-        let (from, to) = tool.measurement.line?;
-        let distance = tool.measurement.quantities.iter().find_map(|q| match q {
+        let measurement = tool.measurement()?;
+        let (from, to) = measurement.line?;
+        let distance = measurement.quantities.iter().find_map(|q| match q {
             Quantity::Distance(d) => Some(*d),
             _ => None,
         })?;

@@ -5,16 +5,22 @@ use crate::theme::{panel_style, toolbar_group_style, ACCENT, DISABLED_INK, INK, 
 use iced::widget::{container, row, text};
 use iced::Element;
 
-/// Shows `tip` in a small panel below `content` while it is hovered or held by a finger.
+/// Shows `tip` in a small panel below `content` while it is hovered or held by a finger, or has the
+/// keyboard's ring in the page beside every dialog.
 pub fn tooltip<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
     tip: impl text::IntoFragment<'a>,
 ) -> Element<'a, Message> {
-    crate::touch_tip::touch_tip(hover_tip(
-        content,
-        tip,
-        iced::widget::tooltip::Position::Bottom,
-    ))
+    let tip = tip.into_fragment();
+    let hovered = crate::touch_tip::touch_tip(
+        TipOf(tip.to_string()),
+        hover_tip(
+            content,
+            tip.clone(),
+            iced::widget::tooltip::Position::Bottom,
+        ),
+    );
+    crate::press_tip::ring_tip(hovered, tip)
 }
 
 /// A [`tooltip`] right of `content`, for a dialog row whose tip would cover the controls below it or the panels left of the dialog.
@@ -24,10 +30,35 @@ pub fn side_tooltip<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
     tip: impl text::IntoFragment<'a>,
 ) -> Element<'a, Message> {
-    crate::touch_tip::touch_tip_beside(
-        hover_tip(content, tip, iced::widget::tooltip::Position::Right),
+    let tip = tip.into_fragment();
+    let hovered = crate::touch_tip::touch_tip_beside(
+        TipOf(tip.to_string()),
+        hover_tip(content, tip.clone(), iced::widget::tooltip::Position::Right),
         TIP_GAP,
-    )
+    );
+    crate::press_tip::ring_tip(hovered, tip)
+}
+
+/// What a tooltip reports to a widget operation's `custom`: the text of its tip, with the
+/// bounds of what it is a tip of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TipOf(pub String);
+
+/// The whole `name` right of `content`, which shows it cut, or over `content` where the window has no room there.
+pub(crate) fn name_tooltip<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    name: impl text::IntoFragment<'a>,
+) -> Element<'a, Message> {
+    let name = name.into_fragment();
+    let hovered = crate::touch_tip::touch_tip(
+        TipOf(name.to_string()),
+        hover_tip(
+            content,
+            name.clone(),
+            iced::widget::tooltip::Position::Right,
+        ),
+    );
+    crate::press_tip::ring_tip(hovered, name)
 }
 
 /// A [`side_tooltip`] for a row of a side panel, right of the whole panel so it covers no other row.
@@ -35,22 +66,13 @@ pub fn row_tooltip<'a, Message: 'a>(
     row: impl Into<Element<'a, Message>>,
     tip: impl text::IntoFragment<'a>,
 ) -> Element<'a, Message> {
-    crate::touch_tip::touch_tip_beside(
-        hover_tip(row, tip, iced::widget::tooltip::Position::Right).gap(PANEL_GAP),
+    let tip = tip.into_fragment();
+    let hovered = crate::touch_tip::touch_tip_beside(
+        TipOf(tip.to_string()),
+        hover_tip(row, tip.clone(), iced::widget::tooltip::Position::Right).gap(PANEL_GAP),
         PANEL_GAP,
-    )
-}
-
-/// The whole `name` right of `content`, which shows it cut, or over `content` where the window has no room there.
-pub(crate) fn name_tooltip<'a, Message: 'a>(
-    content: impl Into<Element<'a, Message>>,
-    name: impl text::IntoFragment<'a>,
-) -> Element<'a, Message> {
-    crate::touch_tip::touch_tip(hover_tip(
-        content,
-        name,
-        iced::widget::tooltip::Position::Right,
-    ))
+    );
+    crate::press_tip::ring_tip(hovered, tip)
 }
 
 /// Space between a tip and what it is about.

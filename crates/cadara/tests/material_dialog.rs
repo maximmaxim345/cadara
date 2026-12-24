@@ -54,6 +54,16 @@ fn mirrored_box(material: &str) -> WorkspaceHarness {
     part
 }
 
+/// The file `part` exports as `format`.
+fn exported(part: &mut WorkspaceHarness, format: &str) -> Vec<u8> {
+    let file = format!("cadara-materials-{}.{format}", std::process::id());
+    let path = std::env::temp_dir().join(file);
+    part.msg(&format!("export:{format}:{}", path.display()));
+    let bytes = std::fs::read(&path).expect("the export writes the file");
+    std::fs::remove_file(&path).expect("the file was just read");
+    bytes
+}
+
 fn stored(part: &WorkspaceHarness) -> Option<&Library> {
     library(part.view(), library_id(part.project()))
 }
@@ -135,7 +145,7 @@ fn assign(part: &mut WorkspaceHarness, picked: &[usize], name: &str) {
 fn measured(part: &WorkspaceHarness) -> String {
     for _ in 0..500 {
         let measured = line(part, "debug dump measure:");
-        if measured.ends_with("computing=false") {
+        if measured.contains("computing=false") {
             return measured;
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
@@ -629,5 +639,59 @@ fn every_piece_of_a_bar_cut_twice_at_once_weighs_and_follows_the_bar() {
     assert_eq!(
         masses,
         [grams("1.24 g"), grams("2.232 g"), grams("2.232 g")]
+    );
+    let pla = materials::srgb8(held(&part, "PLA").look.base_color);
+    let step = occara::step::read_colored(&exported(&mut part, "step")).expect("a STEP file");
+    let colors = step
+        .solids
+        .iter()
+        .map(|solid| solid.color.map(materials::srgb8));
+    assert_eq!(colors.collect::<Vec<_>>(), [Some(pla); 3]);
+}
+
+#[test]
+fn a_part_exports_its_bodies_in_their_materials() {
+    let mut part = cubes(3);
+    assign(&mut part, &[0], "PLA");
+    assign(&mut part, &[2], "Steel");
+    let hex = |name: &str| materials::srgb_hex(held(&part, name).look.base_color);
+    let bases = ["PLA", "Steel"]
+        .map(|name| format!(r#"<base name="{name}" displaycolor="{}"/>"#, hex(name)));
+    let colors = ["PLA", "Steel"].map(|name| materials::srgb8(held(&part, name).look.base_color));
+
+    let package = std::io::Cursor::new(exported(&mut part, "3mf"));
+    let mut archive = zip::ZipArchive::new(package).expect("a zip archive");
+    let model = archive.by_name("3D/3dmodel.model").expect("the model");
+    let model = std::io::read_to_string(model).expect("UTF-8");
+    for base in bases {
+        assert_eq!(model.matches(&base).count(), 1, "{base}");
+    }
+    let tags: Vec<_> = model
+        .split("<object ")
+        .skip(1)
+        .map(|object| object.split_once('>').expect("a tag").0)
+        .collect();
+    assert_eq!(
+        tags,
+        [
+            r#"id="1" name="Part 1" type="model" pid="4" pindex="0""#,
+            r#"id="2" name="Part 2" type="model""#,
+            r#"id="3" name="Part 3" type="model" pid="4" pindex="1""#,
+        ]
+    );
+
+    let step = occara::step::read_colored(&exported(&mut part, "step")).expect("a STEP file");
+    let read: Vec<_> = step
+        .solids
+        .iter()
+        .map(|solid| (solid.name.as_deref(), solid.color.map(materials::srgb8)))
+        .collect();
+    assert_eq!(
+        read,
+        [
+            (Some("Part 1"), Some(colors[0])),
+            (Some("Part 2"), None),
+            (Some("Part 3"), Some(colors[1])),
+        ]
     );
 }

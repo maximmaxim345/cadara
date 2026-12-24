@@ -1,18 +1,20 @@
 //! Tips a finger opens with a long press.
 
-use crate::pointer::{Gesture, Tracker};
+use crate::pointer::{Gesture, Kind, Tracker};
 use crate::tooltip::TIP_GAP;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
-use iced::{touch, window, Element, Event, Length, Point, Rectangle, Size, Vector};
+use iced::{touch, Element, Event, Length, Point, Rectangle, Size, Vector};
 
-/// Wraps `tooltip`, an iced tooltip, so a finger opens its tip only with a
+/// Wraps `tooltip`, an iced tooltip showing `tip`, so a finger opens its tip only with a
 /// long press, and lifting after the long press doesn't press what it covers.
 pub fn touch_tip<'a, Message: 'a>(
+    tip: crate::tooltip::TipOf,
     tooltip: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     Element::new(TouchTip {
+        tip,
         content: tooltip.into(),
         beside: None,
     })
@@ -20,16 +22,19 @@ pub fn touch_tip<'a, Message: 'a>(
 
 /// A [`touch_tip`] of a tooltip that opens right of its content by `gap`, or close above or below it where the window has no room there.
 pub fn touch_tip_beside<'a, Message: 'a>(
+    tip: crate::tooltip::TipOf,
     tooltip: impl Into<Element<'a, Message>>,
     gap: f32,
 ) -> Element<'a, Message> {
     Element::new(TouchTip {
+        tip,
         content: tooltip.into(),
         beside: Some(gap),
     })
 }
 
 struct TouchTip<'a, Message> {
+    tip: crate::tooltip::TipOf,
     content: Element<'a, Message>,
     /// The gap to a tip right of the content, which moves where it doesn't fit there.
     beside: Option<f32>,
@@ -40,6 +45,17 @@ struct State {
     tracker: Tracker,
     /// The finger down on the content held still long enough to open the tip.
     held: bool,
+}
+
+impl State {
+    /// Whether the press of `finger` at `position` is the one that opened the tip.
+    fn held_by(&self, finger: touch::Finger, position: Point) -> bool {
+        self.held
+            && self
+                .tracker
+                .press()
+                .is_some_and(|press| press.finger == finger && press.start == position)
+    }
 }
 
 impl<Message> Widget<Message, iced::Theme, iced::Renderer> for TouchTip<'_, Message> {
@@ -106,6 +122,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for TouchTip<'_, Mess
         renderer: &iced::Renderer,
         operation: &mut dyn Operation,
     ) {
+        operation.custom(None, layout.bounds(), &mut self.tip);
         self.content
             .as_widget_mut()
             .operate(&mut tree.children[0], layout, renderer, operation);
@@ -122,52 +139,64 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for TouchTip<'_, Mess
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
+        // The tip opening under the mouse takes the place of the one a press opened.
+        if matches!(event, Event::Mouse(mouse::Event::CursorMoved { .. }))
+            && cursor.is_over(layout.bounds())
+            && crate::press_tip::close_open()
+        {
+            shell.request_redraw();
+        }
         let state = tree.state.downcast_mut::<State>();
         let bounds = layout.bounds();
         // The press is followed before the content captures it, the long press after the
         // content had its own chance at it.
-        let pressed = matches!(event, Event::Touch(touch::Event::FingerPressed { .. }));
-        if pressed {
+        let pressed = if let Event::Touch(touch::Event::FingerPressed { id, position }) = *event {
+            // A finger tap hands on the press it kept once the finger lifts.
+            if state.held_by(id, position) {
+                return;
+            }
             state.held = false;
             state
                 .tracker
                 .update(event, cursor, bounds, (false, true), shell);
-        }
-        let mut forwarded = event.clone();
-        let mut content_cursor = cursor;
-        match *event {
+            true
+        } else {
+            if state.tracker.press().is_none() && cursor.is_over(bounds) {
+                if let Some(press) = crate::pointer::kept() {
+                    state.tracker.follow(press);
+                }
+            }
+            false
+        };
+        let lifted = match *event {
             Event::Touch(touch::Event::FingerLifted { id, position }) if state.held => {
-                state.held = false;
-                forwarded = Event::Touch(touch::Event::FingerLost { id, position });
                 shell.request_redraw();
+                Some(Event::Touch(touch::Event::FingerLost { id, position }))
             }
-            Event::Window(window::Event::RedrawRequested(_)) | Event::Mouse(_)
-                if state.tracker.press().is_some() && !state.held =>
-            {
-                content_cursor = cursor.levitate();
-            }
-            _ => {}
-        }
+            _ => None,
+        };
         self.content.as_widget_mut().update(
             &mut tree.children[0],
-            &forwarded,
+            lifted.as_ref().unwrap_or(event),
             layout,
-            content_cursor,
+            cursor,
             renderer,
             clipboard,
             shell,
             viewport,
         );
+        if pressed {
+            return;
+        }
         let state = tree.state.downcast_mut::<State>();
-        let gesture = if pressed {
-            None
-        } else {
-            state
-                .tracker
-                .update(event, cursor, bounds, (false, true), shell)
-        };
-        if let Some(Gesture::LongPress(_)) = gesture {
-            state.held = true;
+        let was_held = state.held;
+        let gesture = state
+            .tracker
+            .update(event, cursor, bounds, (false, true), shell);
+        state.held = state.tracker.press().is_some()
+            && (was_held || matches!(gesture, Some(Gesture::LongPress(_))));
+        if state.held != was_held {
+            shell.invalidate_layout();
             shell.request_redraw();
         }
     }
@@ -197,6 +226,11 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for TouchTip<'_, Mess
         viewport: &Rectangle,
         translation: Vector,
     ) -> Option<overlay::Element<'b, Message, iced::Theme, iced::Renderer>> {
+        // The content still sees the finger as hover, so a button lights up under it.
+        let held = tree.state.downcast_ref::<State>().held;
+        if !held && crate::pointer::last_kind() == Kind::Touch {
+            return None;
+        }
         let tip = self.content.as_widget_mut().overlay(
             &mut tree.children[0],
             layout,

@@ -54,12 +54,12 @@ impl Kind for PartKind {
             .as_ref()
             .unwrap_or_else(|| part.persistent_part(WALKED));
         let walk = cache.walk_of(data);
-        // A walk of another view running on the cache keeps this one from it instead of waiting.
+        // A walk already running on the cache keeps its steps there, and this one goes beside it.
         // An overridden build walks aside, so the part's own walk keeps its own values.
         let walking = if overridden.is_some() {
             None
         } else {
-            walk.try_walk()
+            Some(walk.join())
         };
         let drafted = cx
             .build
