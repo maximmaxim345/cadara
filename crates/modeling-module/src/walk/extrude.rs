@@ -48,16 +48,21 @@ impl From<Vec<(Shape, NameRegistry)>> for RegionTools {
 }
 
 /// What the dialog offers to turn around an extrude that changes nothing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Turn {
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Turn<'a> {
     /// Flip runs the depth the other way and keeps the picked mode.
     Flip,
     /// The depth's sign picks the mode, `flips` telling whether Flip runs the depth the other way.
     SignedMode { flips: bool },
+    /// Flip runs this To next extrude to the body the other way, if one lies there.
+    ToNext(&'a Extrude),
 }
 
-impl Turn {
-    fn of(e: &Extrude) -> Option<Self> {
+impl<'a> Turn<'a> {
+    fn of(e: &'a Extrude) -> Option<Self> {
+        if e.extent.ends_on_next() {
+            return Some(Self::ToNext(e));
+        }
         let flips = matches!(e.extent, ExtrudeExtent::Blind { .. });
         match e.picked_mode {
             None => Some(Self::SignedMode { flips }),
@@ -101,9 +106,15 @@ impl WalkState<'_> {
                     })
                     .collect::<Result<_, _>>()
                     .map_err(kernel_error)?,
-                Reach::Target(target) => up_to_target(selected, &target, |region, length| {
-                    extrude_region_to(region, step, &normal, length, &target)
-                })?,
+                Reach::Target(target) => {
+                    let landed = up_to_target(selected, &target, |region, length| {
+                        extrude_region_to(region, step, &normal, length, &target)
+                    })?;
+                    if landed.flip_idle {
+                        state.note_idle_flip(step);
+                    }
+                    landed.parts
+                }
             };
             state.owned_parts(step, parts).map_err(kernel_error)
         };
@@ -135,6 +146,7 @@ impl WalkState<'_> {
             }
         }
         let mut parts: Vec<(Shape, NameRegistry)> = Vec::new();
+        let mut flip_idle = !profiles.is_empty();
         for profile in &profiles {
             let reach = match self.resolve_reach(e, &profile.frame, &[], &[&profile.face]) {
                 Ok(reach) => reach,
@@ -149,7 +161,10 @@ impl WalkState<'_> {
             }
             let built = match reach {
                 Reach::Span(span) => extrude_face_profile(profile, step, &normal, span)
-                    .map(|part| vec![part])
+                    .map(|part| Landed {
+                        parts: vec![part],
+                        flip_idle: false,
+                    })
                     .map_err(kernel_error),
                 Reach::Target(target) => {
                     up_to_target(std::slice::from_ref(profile), &target, |profile, length| {
@@ -157,21 +172,26 @@ impl WalkState<'_> {
                     })
                 }
             };
-            let owned = |mut built: Vec<(Shape, NameRegistry)>| {
+            let built = built.and_then(|built| {
+                flip_idle &= built.flip_idle;
+                let mut parts = built.parts;
                 if self.own_body_steps.contains(&step) {
-                    for (solid, names) in &mut built {
+                    for (solid, names) in &mut parts {
                         name_shared_start(names, step, profile, solid);
                     }
                 }
-                self.owned_parts(step, built).map_err(kernel_error)
-            };
-            match built.and_then(owned) {
+                self.owned_parts(step, parts).map_err(kernel_error)
+            });
+            match built {
                 Ok(built) => parts.extend(built),
                 Err(error) => {
                     self.fail(step, error);
                     return;
                 }
             }
+        }
+        if flip_idle {
+            self.note_idle_flip(step);
         }
         self.merge_feature_tool(
             step,
@@ -207,6 +227,58 @@ impl WalkState<'_> {
                 Ok((own, names))
             })
             .collect()
+    }
+
+    /// Says that a flipped To next ends where it would without Flip.
+    fn note_idle_flip(&mut self, step: Uuid) {
+        self.notes.push(StepNote {
+            step,
+            message: "The profile meets no body the other way, so Flip changes nothing.".into(),
+        });
+    }
+
+    /// Whether the To next extrude `e` would add material to the body after Flip.
+    fn adds_flipped(&self, step: Uuid, e: &Extrude) -> bool {
+        let mut other = e.clone();
+        other.flip();
+        let target = |frame: &ResolvedFrame| match self.resolve_reach(&other, frame, &[], &[]) {
+            Ok(Reach::Target(target)) => Some(target),
+            Ok(Reach::Span(_)) | Err(_) => None,
+        };
+        let parts = if e.faces.is_empty() {
+            self.sketch_outputs.get(&e.sketch_id).and_then(|sketch| {
+                let chosen =
+                    choose_regions(e.sketch_id, &sketch.regions, &e.regions, &sketch.sketch).chosen;
+                let selected = merge_regions(e.sketch_id, &sketch.sketch, &sketch.frame, chosen);
+                let normal = sketch.frame.normal_dir();
+                let target = target(&sketch.frame)?;
+                let landed = up_to_target(&selected, &target, |region, length| {
+                    extrude_region_to(region, step, &normal, length, &target)
+                });
+                Some(landed.ok()?.parts)
+            })
+        } else {
+            e.faces
+                .iter()
+                .map(|face| {
+                    let profile = self.face_profile(face, FaceNormal::new(e.faces_oriented))?;
+                    let target = target(&profile.frame)?;
+                    let landed = up_to_target(&[profile], &target, |profile, length| {
+                        extrude_face_profile_to(profile, step, length, &target)
+                    });
+                    Some(landed.ok()?.parts)
+                })
+                .collect::<Option<Vec<_>>>()
+                .map(|parts| parts.into_iter().flatten().collect())
+        };
+        let body = self.body.solids();
+        parts.is_some_and(|parts| {
+            parts.iter().any(|(part, _)| {
+                part.subtract_all_op(&body)
+                    .shape()
+                    .is_ok_and(|outside| outside.volume() > part.volume() * 1e-6)
+            })
+        })
     }
 
     /// Resolves a planar body face, framed along its `normal`, and names its edges and vertices
@@ -297,7 +369,7 @@ impl WalkState<'_> {
         parts: Vec<(Shape, NameRegistry)>,
         mode: ExtrudeMode,
         feature: ProfileFeature,
-        turn: Option<Turn>,
+        turn: Option<Turn<'_>>,
         samples: Option<Vec<([f64; 3], f64)>>,
     ) {
         let mut combined: Option<(Shape, NameRegistry)> = None;
@@ -391,7 +463,13 @@ impl WalkState<'_> {
                     if !adds {
                         let hint = match turn {
                             Some(Turn::Flip) => " Press Flip to extrude the other way.",
-                            Some(Turn::SignedMode { .. }) => " Pick Subtract to cut it.",
+                            Some(Turn::ToNext(e)) if self.adds_flipped(step, e) => {
+                                " Press Flip to extrude the other way."
+                            }
+                            Some(Turn::ToNext(e)) if e.picked_mode.is_some() => "",
+                            Some(Turn::SignedMode { .. } | Turn::ToNext(_)) => {
+                                " Pick Subtract to cut it."
+                            }
                             None => "",
                         };
                         warn(&mut self.warnings, format!("This adds nothing.{hint}"));
@@ -414,7 +492,7 @@ impl WalkState<'_> {
                     Some(Turn::SignedMode { flips: true }) => {
                         " Press Flip, then pick Subtract, to cut the other way."
                     }
-                    Some(Turn::SignedMode { flips: false }) | None => "",
+                    Some(Turn::SignedMode { flips: false } | Turn::ToNext(_)) | None => "",
                 };
                 let removes_nothing = format!("This cut removes nothing.{hint}");
                 // A checked cut tells from the volume it removed, since the overlap test is a boolean that can fail on its own.
@@ -469,10 +547,11 @@ impl WalkState<'_> {
                 misses,
                 unmet,
                 through_wall,
+                backward: *extent == ExtrudeExtent::UpToNextBackward,
             }))
         };
         match extent {
-            ExtrudeExtent::UpToNext => {
+            ExtrudeExtent::UpToNext | ExtrudeExtent::UpToNextBackward => {
                 if body_is_empty(&self.body) {
                     return Err(ExtentError::NoBodyToReach);
                 }
@@ -583,7 +662,7 @@ impl WalkState<'_> {
                     .ok_or(ExtentError::MissingEndDatum)?;
                 depth_to_plane(frame, (datum.origin, datum.normal), EndPlane::DATUM)
             }
-            ExtrudeExtent::UpToNext => {
+            ExtrudeExtent::UpToNext | ExtrudeExtent::UpToNextBackward => {
                 if body_is_empty(&self.body) {
                     return Err(ExtentError::NoBodyToReach);
                 }
@@ -642,7 +721,7 @@ impl WalkState<'_> {
         feature: ProfileFeature,
         sketch_id: Uuid,
         selection: &RegionSelection,
-        (mode, turn): (ExtrudeMode, Option<Turn>),
+        (mode, turn): (ExtrudeMode, Option<Turn<'_>>),
         tools: impl FnOnce(&mut Self, &ResolvedFrame, &[SketchRegion]) -> Result<T, E>,
     ) {
         let Some(sketch) = self.sketch_outputs.get(&sketch_id) else {
@@ -735,6 +814,8 @@ pub(super) struct Target {
     /// Whether a profile starting outside `shape` runs through the first stretch of `shape` it
     /// meets and ends where it leaves `shape` again.
     through_wall: bool,
+    /// Whether the profiles look for `shape` against the normal first.
+    backward: bool,
 }
 
 impl Target {
@@ -766,13 +847,21 @@ pub(super) enum Meeting {
     Not,
 }
 
+/// What profiles build up to a target.
+struct Landed {
+    parts: Vec<(Shape, NameRegistry)>,
+    /// Whether a `backward` target lies on one side of the profiles only, so they end where
+    /// they would looking along the normal first.
+    flip_idle: bool,
+}
+
 /// Each profile's piece up to `target`, along the normal when any profile meets `target`
-/// there and else the other way.
+/// there and else the other way, or the other way first for a `backward` target.
 fn up_to_target<P>(
     profiles: &[P],
     target: &Target,
     build: impl Fn(&P, f64) -> Result<Meeting, ProfileError>,
-) -> Result<Vec<(Shape, NameRegistry)>, ProfileError> {
+) -> Result<Landed, ProfileError> {
     let toward = |length: f64| -> Result<Vec<Meeting>, ProfileError> {
         profiles
             .iter()
@@ -780,20 +869,32 @@ fn up_to_target<P>(
             .collect()
     };
     let unmet = |meetings: &[Meeting]| meetings.iter().all(|m| matches!(m, Meeting::Not));
-    let mut meetings = toward(target.reach)?;
-    if unmet(&meetings) {
-        meetings = toward(-target.reach)?;
+    let first = if target.backward {
+        -target.reach
+    } else {
+        target.reach
+    };
+    let mut meetings = toward(first)?;
+    let one_sided = if unmet(&meetings) {
+        meetings = toward(-first)?;
         if unmet(&meetings) {
             return Err(ProfileError::Extent(target.unmet));
         }
-    }
-    meetings
+        true
+    } else {
+        target.backward && toward(-first).is_ok_and(|other| unmet(&other))
+    };
+    let parts = meetings
         .into_iter()
         .map(|meeting| match meeting {
             Meeting::Lands(part) => Ok(part),
             Meeting::Partly | Meeting::Not => Err(ProfileError::Extent(target.misses)),
         })
-        .collect()
+        .collect::<Result<_, _>>()?;
+    Ok(Landed {
+        parts,
+        flip_idle: target.backward && one_sided,
+    })
 }
 
 fn kernel_error(_: OperationError) -> ProfileError {
@@ -1332,6 +1433,7 @@ fn plane_reach(
         misses: errors.crosses,
         unmet: errors.never_meets,
         through_wall: false,
+        backward: false,
     }))
 }
 

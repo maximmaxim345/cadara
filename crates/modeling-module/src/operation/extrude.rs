@@ -21,6 +21,8 @@ pub enum ExtrudeExtent {
     UpToNext,
     /// Up to the whole plane of a datum step.
     UpToDatum(Uuid),
+    /// Like `UpToNext`, looking for the body against the sketch normal first.
+    UpToNextBackward,
 }
 
 impl ExtrudeExtent {
@@ -28,6 +30,24 @@ impl ExtrudeExtent {
     #[must_use]
     pub const fn ends_on_face_or_datum(&self) -> bool {
         matches!(self, Self::UpToFace(_) | Self::UpToDatum(_))
+    }
+
+    /// Whether the extent ends where the profile first meets the body.
+    #[must_use]
+    pub const fn ends_on_next(&self) -> bool {
+        matches!(self, Self::UpToNext | Self::UpToNextBackward)
+    }
+
+    /// Whether Flip has turned the extent against the profile normal, `None` for one Flip
+    /// can't turn.
+    #[must_use]
+    pub const fn flipped(&self) -> Option<bool> {
+        match self {
+            Self::Blind { depth } => Some(*depth < 0.0),
+            Self::UpToNext => Some(false),
+            Self::UpToNextBackward => Some(true),
+            _ => None,
+        }
     }
 }
 
@@ -65,6 +85,7 @@ impl Hash for ExtrudeExtent {
                 6u8.hash(state);
                 id.hash(state);
             }
+            Self::UpToNextBackward => 7u8.hash(state),
         }
     }
 }
@@ -139,10 +160,13 @@ impl Extrude {
         self.picked_mode.get_or_insert(mode);
     }
 
-    /// Runs a Distance extrude the other way along the profile normal.
-    pub const fn flip(&mut self) {
-        if let ExtrudeExtent::Blind { depth } = &mut self.extent {
-            *depth = -*depth;
+    /// Runs a Distance or To next extrude the other way along the profile normal.
+    pub fn flip(&mut self) {
+        match &mut self.extent {
+            ExtrudeExtent::Blind { depth } => *depth = -*depth,
+            extent @ ExtrudeExtent::UpToNext => *extent = ExtrudeExtent::UpToNextBackward,
+            extent @ ExtrudeExtent::UpToNextBackward => *extent = ExtrudeExtent::UpToNext,
+            _ => {}
         }
     }
 

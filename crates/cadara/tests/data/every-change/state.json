@@ -1240,7 +1240,7 @@
                 "name": "c3ae44e074f1b7167854949d439a4caeb3504e1535680b0ee5fded315f5ab468",
                 "operation": {
                   "Extrude": {
-                    "extent": "UpToNext",
+                    "extent": "UpToNextBackward",
                     "faces": [
                       {
                         "adjacency": [

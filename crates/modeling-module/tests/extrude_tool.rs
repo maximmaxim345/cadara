@@ -481,3 +481,22 @@ fn flip_runs_the_depth_the_other_way_and_keeps_adding_without_a_body() {
     assert_eq!(flipped.mode(), ExtrudeMode::Add, "nothing to cut yet");
     assert_eq!(negated, None, "the depth reads no expression");
 }
+
+#[test]
+fn flip_turns_to_next_around_and_pressing_to_next_again_keeps_it() {
+    let mut part = Part::new();
+    part.open_extrude();
+    part.edit(|extrude| extrude.set_extent(ExtrudeExtent::UpToNext));
+
+    let (flipped, negated) = part.read(|tool, _| tool.flipped()).unwrap();
+
+    assert_eq!(flipped.extent, ExtrudeExtent::UpToNextBackward);
+    assert_eq!(flipped.mode(), ExtrudeMode::Add);
+    assert_eq!(negated, None);
+    assert_eq!(ExtentKind::of(&flipped.extent), Some(ExtentKind::UpToNext));
+    part.edit(|extrude| *extrude = flipped.clone());
+    let pressed = part.read(|tool, _| tool.extent(ExtentKind::UpToNext));
+    assert_eq!(pressed, Some(ExtentChoice::Set(flipped)));
+    let (back, _) = part.read(|tool, _| tool.flipped()).unwrap();
+    assert_eq!(back.extent, ExtrudeExtent::UpToNext);
+}

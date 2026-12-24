@@ -647,12 +647,7 @@ impl PartWorkspace {
                         Some(Message::Draft(DraftMessage::SetExtrudeExtent(kind))),
                     )
                 };
-                let flipped = match extrude.extent {
-                    ExtrudeExtent::Blind { depth } if current == Some(ExtentKind::Blind) => {
-                        Some(depth < 0.0)
-                    }
-                    _ => None,
-                };
+                let flipped = extrude.extent.flipped();
                 panel = panel.push(caption(
                     "Extent",
                     row![

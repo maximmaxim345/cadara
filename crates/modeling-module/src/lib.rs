@@ -51,8 +51,8 @@ impl module::Module for ModelingModule {
         uuid::Uuid::parse_str("04d338d9-b7a9-4f5a-b04d-724466f4058f").expect("static UUID")
     }
 
-    // Versions 2 and 3 only added fields with defaults and variants, so older args and drafts read unchanged.
+    // Every version after 1 only added fields with defaults and variants, so older args and drafts read unchanged.
     fn version() -> u32 {
-        4
+        5
     }
 }

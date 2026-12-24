@@ -1,7 +1,6 @@
-//! A project this build saves holds each module at its version of today, a build that registers
-//! them at version 1, as every build did before the additions of `docs/specs/saved-format.md`
-//! section 2 raised them, refuses it as saved by a newer `CADara`, and a project saved at version 1
-//! opens.
+//! A project this build saves holds both modules at their versions, a build that registers them at
+//! version 1, as every build did before the additions of `docs/specs/saved-format.md` section 2
+//! raised them, refuses it as saved by a newer `CADara`, and a project saved at version 1 opens.
 
 use assembly_module::AssemblyModule;
 use modeling_module::ModelingModule;
@@ -80,10 +79,16 @@ fn baseline(name: &str) -> Vec<u8> {
 }
 
 #[test]
-fn a_new_project_holds_the_module_versions_of_today() {
+fn a_new_project_holds_both_modules_at_their_versions() {
     let modules = modules_of(&saved_project());
-    assert_eq!(modules[ModelingModule::uuid().to_string()], 4);
-    assert_eq!(modules[AssemblyModule::uuid().to_string()], 2);
+    assert_eq!(
+        modules[ModelingModule::uuid().to_string()],
+        ModelingModule::version()
+    );
+    assert_eq!(
+        modules[AssemblyModule::uuid().to_string()],
+        AssemblyModule::version()
+    );
 }
 
 #[test]

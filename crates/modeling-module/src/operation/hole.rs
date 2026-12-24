@@ -149,7 +149,8 @@ impl Hole {
             ExtrudeExtent::ThroughAll
             | ExtrudeExtent::Symmetric { .. }
             | ExtrudeExtent::TwoSides { .. }
-            | ExtrudeExtent::UpToNext => (ExtrudeExtent::ThroughAll, false),
+            | ExtrudeExtent::UpToNext
+            | ExtrudeExtent::UpToNextBackward => (ExtrudeExtent::ThroughAll, false),
         };
         Self {
             extent,

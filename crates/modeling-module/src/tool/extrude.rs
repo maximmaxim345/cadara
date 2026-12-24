@@ -33,7 +33,7 @@ impl ExtentKind {
             ExtrudeExtent::Symmetric { .. } => Some(Self::Symmetric),
             ExtrudeExtent::ThroughAll => Some(Self::ThroughAll),
             ExtrudeExtent::UpToFace(_) | ExtrudeExtent::UpToDatum(_) => Some(Self::UpToFace),
-            ExtrudeExtent::UpToNext => Some(Self::UpToNext),
+            ExtrudeExtent::UpToNext | ExtrudeExtent::UpToNextBackward => Some(Self::UpToNext),
             ExtrudeExtent::TwoSides { .. } => None,
         }
     }
@@ -183,6 +183,7 @@ impl StepTool<'_> {
             ExtentKind::Blind => ExtrudeExtent::Blind { depth },
             ExtentKind::Symmetric => ExtrudeExtent::Symmetric { depth },
             ExtentKind::ThroughAll => ExtrudeExtent::ThroughAll,
+            ExtentKind::UpToNext if extrude.extent.ends_on_next() => extrude.extent.clone(),
             ExtentKind::UpToNext => ExtrudeExtent::UpToNext,
         };
         let mut extrude = extrude.clone();

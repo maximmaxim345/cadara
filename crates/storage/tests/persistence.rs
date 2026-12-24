@@ -366,7 +366,8 @@ fn an_older_build_refuses_an_extrude_up_to_a_datum_as_not_valid() {
     assert_eq!(
         message,
         "The file is not a valid CADara project: unknown variant `UpToLaterDatum`, expected one \
-         of `Blind`, `Symmetric`, `TwoSides`, `ThroughAll`, `UpToFace`, `UpToNext`, `UpToDatum`"
+         of `Blind`, `Symmetric`, `TwoSides`, `ThroughAll`, `UpToFace`, `UpToNext`, `UpToDatum`, \
+         `UpToNextBackward`"
     );
     let column = position
         .strip_suffix('.')

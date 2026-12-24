@@ -134,6 +134,7 @@ Builds on: the CRDT log of the `project` crate, attachments
   - 3 of the Part module: `owns_faces` of `Extrude`, `Revolve` and `Loft`
     (section 11).
   - 4 of the Part module: `oriented` of an `Axis` (section 11).
+  - 5 of the Part module: `ExtrudeExtent::UpToNextBackward` (section 11).
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails
@@ -564,6 +565,9 @@ promise covers more than the bytes:
   gives the new body its own copy (`naming.md` section 15). A step accepted
   with New body keeps what it was saved with. A Sweep and a Coil share
   nothing and have no flag.
+- To next: `ExtrudeExtent::UpToNext` looks for the body along the profile
+  normal first, as every To next saved before Flip took it does, and
+  `UpToNextBackward` against it (modeling version 5).
 - The camera of `SavedView`: yaw, pitch and roll turn as `Camera::front`
   does, and `distance` is the perspective distance at a 60 degree
   vertical lens (`camera::SAVED_FOV`), whatever lens the view draws with,
