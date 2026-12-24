@@ -432,6 +432,7 @@ impl Number {
     }
 
     /// Writes a parsed value into the operation.
+    #[allow(clippy::too_many_lines)]
     pub fn set(self, operation: &mut ModelingOperation, value: f64) {
         match (self, operation) {
             (Self::Depth, ModelingOperation::Extrude(e)) => match &mut e.extent {

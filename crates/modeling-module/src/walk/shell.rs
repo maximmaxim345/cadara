@@ -33,20 +33,7 @@ impl WalkState<'_> {
         }
         // The kernel hollows no compound of several solids, so each solid holding opened faces is hollowed on its own.
         let solids = self.body.solids();
-        let mut groups: Vec<(Shape, Vec<&Face>)> = Vec::new();
-        for face in &chosen {
-            let sub = Shape::from_face(face);
-            let Some(solid) = solids
-                .iter()
-                .find(|solid| solid.faces().any(|f| Shape::from_face(&f).is_same(&sub)))
-            else {
-                continue;
-            };
-            match groups.iter_mut().find(|(s, _)| s.is_same(solid)) {
-                Some((_, faces)) => faces.push(face),
-                None => groups.push((solid.clone(), vec![face])),
-            }
-        }
+        let mut groups = by_solid(&solids, &chosen);
         if let [(solid, _)] = groups.as_mut_slice() {
             if solids.len() == 1 {
                 *solid = self.body.clone();
@@ -115,6 +102,25 @@ impl WalkState<'_> {
         self.warnings.extend(split);
         self.preview_offset(step, &offsets, shell.thickness.abs());
     }
+}
+
+/// The `faces` by the one of `solids` that holds them.
+fn by_solid<'f>(solids: &[Shape], faces: &'f [Face]) -> Vec<(Shape, Vec<&'f Face>)> {
+    let mut groups: Vec<(Shape, Vec<&Face>)> = Vec::new();
+    for face in faces {
+        let sub = Shape::from_face(face);
+        let Some(solid) = solids
+            .iter()
+            .find(|solid| solid.faces().any(|f| Shape::from_face(&f).is_same(&sub)))
+        else {
+            continue;
+        };
+        match groups.iter_mut().find(|(s, _)| s.is_same(solid)) {
+            Some((_, faces)) => faces.push(face),
+            None => groups.push((solid.clone(), vec![face])),
+        }
+    }
+    groups
 }
 
 /// How a Shell's warnings speak of the pieces of a split face.
