@@ -245,7 +245,7 @@ impl PartWorkspace {
             let Some(fit) = fits.iter().find(|(k, _)| *k == kind).map(|(_, fit)| fit) else {
                 return Tool::new(step_icon(kind), label, false, None)
                     .search_names(search_names(kind))
-                    .help(step_help(kind))
+                    .help(Some(step_help(kind)))
                     .search_entries(search_entries(kind))
                     .tip(open_tip)
                     .fit(icara::Fit::Partial);
@@ -258,7 +258,7 @@ impl PartWorkspace {
                     .then_some(Message::Draft(DraftMessage::AddStep(kind))),
             )
             .search_names(search_names(kind))
-            .help(step_help(kind))
+            .help(Some(step_help(kind)))
             .search_entries(search_entries(kind))
             .tip(fit.tip(kind))
             .fit(match fit {
