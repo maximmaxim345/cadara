@@ -4,10 +4,10 @@
 //! keep the faces and edges they share, which leaves some fuses unsound.
 
 use super::overlaps::{boxes_apart, Arguments, BoundingBox};
-use super::{changed_solids, united, Made, SHARED_TOLERANCE};
-use occara::shape::{OperationError, Shape, ShapeOperation};
+use super::{changed_solids, united, Checked, SHARED_TOLERANCE};
+use occara::shape::{OperationError, Shape};
 
-type Fused = Result<(ShapeOperation, Shape), OperationError>;
+type Fused<H> = Result<Checked<H>, OperationError>;
 
 /// How far apart two boxes may lie for their solids to count as touching.
 const TOUCHING: f64 = 1e-6;
@@ -130,37 +130,40 @@ pub(super) struct Ways<P, A> {
     pub(super) alone_first: bool,
 }
 
-impl<P: Fn() -> Fused, A: Fn() -> Fused> Ways<P, A> {
-    /// The merged result of the first way `judge` finds sound, else the plain one and `false`.
+impl<P, A> Ways<P, A> {
+    /// What the first way `judge` finds sound made, else the plain one and `false`.
     /// In doubt the plain one stays, since a saved step names its faces.
-    pub(super) fn sound(
-        &self,
-        before: &Shape,
-        judge: &Judge<'_>,
-    ) -> Result<(Made, bool), OperationError> {
-        let alone = || {
-            (self.alone)()
-                .ok()
-                .map(|fused| Made::new(fused, before))
-                .filter(|made| judge.sound(&made.body) == Some(true))
-        };
+    /// A way runs on the edges the other one merged, so what goes first takes its merge back.
+    pub(super) fn sound<H>(&self, judge: &Judge<'_>) -> Result<(Checked<H>, bool), OperationError>
+    where
+        P: Fn() -> Fused<H>,
+        A: Fn() -> Fused<H>,
+    {
         if self.alone_first {
-            if let Some(made) = alone() {
-                return Ok((made, true));
+            if let Ok(made) = (self.alone)() {
+                if judge.sound(&made.body) == Some(true) {
+                    return Ok((made, true));
+                }
+                made.undo_merge();
             }
         }
-        let plain = (self.plain)().map(|fused| Made::new(fused, before));
-        if plain
+        let plain = (self.plain)();
+        let told = plain
             .as_ref()
-            .is_ok_and(|made| judge.sound(&made.body) != Some(false))
-        {
-            return plain.map(|made| (made, true));
+            .is_ok_and(|made| judge.sound(&made.body) != Some(false));
+        if self.alone_first || told {
+            return plain.map(|made| (made, told));
         }
-        if !self.alone_first {
-            if let Some(made) = alone() {
-                return Ok((made, true));
-            }
+        if let Ok(plain) = &plain {
+            plain.undo_merge();
         }
-        plain.map(|made| (made, false))
+        match (self.alone)() {
+            Ok(made) if judge.sound(&made.body) == Some(true) => return Ok((made, true)),
+            Ok(made) => made.undo_merge(),
+            Err(_) => {}
+        }
+        let plain = plain?;
+        plain.redo_merge();
+        Ok((plain, false))
     }
 }

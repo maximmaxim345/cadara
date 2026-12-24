@@ -42,10 +42,12 @@ fn extrude(pd: &mut PersistentData, base: u128, sketch: Sketch, depth: f64, mode
             sketch_id: Uuid::from_u128(base),
             extent: ExtrudeExtent::Blind { depth },
             picked_mode: Some(mode),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
 }
@@ -144,15 +146,13 @@ fn add_bar(pd: &mut PersistentData, x: (f64, f64)) {
         6,
         ModelingOperation::Revolve(Revolve {
             sketch_id: Uuid::from_u128(5),
-            axis: Some(Axis {
-                reference: AxisRef::SketchLine {
-                    sketch: Uuid::from_u128(5),
-                    entity: line,
-                },
-                flip: false,
-            }),
+            axis: Some(Axis::picked(AxisRef::SketchLine {
+                sketch: Uuid::from_u128(5),
+                entity: line,
+            })),
             angle: TAU,
             mode: ADD,
+            owns_faces: false,
             regions: RegionSelection::All,
             extent: RevolveExtent::OneSide,
         }),
@@ -238,6 +238,7 @@ fn a_twisted_sweep_and_a_loft_on_two_touching_boxes_are_sound() {
         ModelingOperation::Loft(Loft {
             sections: vec![Uuid::from_u128(5), Uuid::from_u128(6)],
             mode: ADD,
+            owns_faces: false,
             centerline: CurveChain::default(),
         }),
     );
@@ -328,6 +329,7 @@ fn a_new_coil_refused_on_two_tangent_pins_leaves_them_like_a_saved_one() {
                     entity: Uuid::from_u128(502),
                 },
                 flip: false,
+                oriented: false,
             }),
             diameter: 1.7,
             revolutions: 1.0,
