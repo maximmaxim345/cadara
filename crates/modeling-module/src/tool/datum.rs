@@ -84,12 +84,7 @@ pub fn switched(from: &DatumKind, mut to: DatumKind, model: &BuiltModel) -> Datu
         .map(|line| line.reference.clone())
         .chain(cylinder)
         .collect();
-    let line = |i: usize| {
-        lines.get(i).map(|reference| Axis {
-            reference: reference.clone(),
-            flip: false,
-        })
-    };
+    let line = |i: usize| lines.get(i).cloned().map(Axis::picked);
     let needed = to.points_needed();
     match &mut to {
         DatumKind::Points { points, .. } | DatumKind::Axis(DatumAxis::Points { points, .. }) => {
