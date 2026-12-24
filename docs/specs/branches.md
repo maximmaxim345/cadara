@@ -47,20 +47,59 @@ names the open point.
 
 ## Today
 
-- The project log already knows branches: every session declares its
-  branch, a merge entry imports another branch, and a project can switch
-  branch (`crates/project/src/branch.rs`, `Project::switch_branch` and
-  `Project::merge_branch` in `crates/project/src/lib.rs`). Nothing in the
-  app calls them, so every project has one line of work. Switching today
-  starts a new session, so Undo of the old branch is gone
-  (`crates/project/src/lib.rs:744`). Section 8 resumes it instead.
+- The project holds its branches: `Project::create_branch_at`,
+  `branches`, `switch_branch` and `merge_branch_at`
+  (`crates/project/src/branches.rs`, `crates/project/src/lib.rs`). A
+  name is needed and unique ignoring case, and a fork or a merge whose
+  history lies outside the writer's log or lacks the source branch is
+  refused before anything is written. The list names each branch's
+  author, the user whose session wrote its fork.
+- Two peers that create branches with the same name ignoring case at the
+  same time keep both: each peer checks the name only against the
+  branches it holds. Every peer lists them in the order of their forks
+  (the fork's clock, then its session), so the list is the same
+  everywhere, and a later create of that name is refused. The debug
+  driver's `branch:switch` and `branch:merge` take the first of them
+  until renaming (open point 12) lets the user tell them apart.
+- Switching parks the session and the open drafts of the branch left and
+  resumes those of the branch opened (section 8). The app reaches it only
+  through the debug driver (section 10) until step 26 adds the branch
+  menu: every tab of the project is made again from the branch, a tab
+  whose data the branch lacks closes and comes back on switching back
+  (open point 3), and each tab keeps the camera it had (open point 10 as
+  proposed), while a tab that opens fresh on the branch takes the camera
+  last saved there. A switch to the branch already open does nothing. A
+  project opens on the branch its user last had open.
+- A switch, also the one after creating a branch, saves the project and
+  its drafts first. When that fails, it doesn't happen and no branch is
+  made: the project stays on its branch with every draft open and shows
+  that saving failed. Saving is tried again on its own, and once it works
+  the error goes and the user can switch.
+- A tab that edits a part in place goes back to its Assembly in a switch,
+  with the Assembly's camera. An open draft stays with the part on the
+  branch left.
+- Renaming a project or moving it to another collection keeps the
+  drafts of every branch and the tabs a switch closed.
+- The Projects page shows the open branch of a project only while the
+  project is open in the app. The card of a project that isn't open
+  shows its documents, folders and edit times on Main, and a thumbnail is
+  one picture per data, showing the branch that drew it last, until step
+  26 (section 1).
 - Undo of the project's own changes (scope `None`) is reached only on the
   Projects page while it shows the project (`route_undo_redo`,
   `crates/cadara/src/undo.rs:11`). A tab's Undo steps its own data.
-- A merge doesn't freeze what it took, and nothing records where both
-  sides changed the same thing (plan, "The project log").
-- A kept draft in the recovery file names its document and data, not a
-  branch (`crates/storage/src/recovery.rs:12`).
+- A merge takes the source as its writer had it, and a change arriving
+  later with an earlier time waits for the next merge
+  (`history-semantics.md` section 4). Where both sides set the same field
+  of a part apart, a review item records it (`history-semantics.md`
+  section 6), and the repairs of the merge table settle deleted targets
+  and documents that would share a path or sit in a deleted folder
+  (`history-semantics.md` section 16). The app shows neither until step
+  26.
+- A kept draft in the recovery file names its document and data, and
+  since format version 2 the branch it was made on, Main for a draft an
+  older build kept (`crates/storage/src/recovery.rs`, `saved-format.md`
+  section 14.13).
 
 ## 1. What a branch is
 
@@ -151,6 +190,9 @@ names the open point.
   picks and undo. A quit keeps them too, and each comes back on its
   branch after a restart (`saved-format.md` section 7). Only Accept
   (Finish for a sketch) or Cancel end a draft (`steps.md`).
+- A switch waits for the project and its drafts to be saved, and doesn't
+  happen when saving fails: "The project stays on this branch, since
+  saving it failed." with the reason.
 - Shown and hidden steps, parts and sections are the ones last saved on
   the branch, since per user state belongs to the branch it was saved on
   (`saved-format.md` section 6). The camera after a switch is open point
@@ -403,7 +445,11 @@ say what a session is here and where a merge and its choices undo.
 
 ## 10. Debug driver
 
-New debug messages, proposed:
+Today `msg branch:new:<name>` creates a branch from the open one at its
+newest point and switches to it, `msg branch:switch:<name>` switches,
+`msg branch:merge:<name>` merges that branch into the open one, and
+`dump` logs the branches with their authors, the open one marked
+(`docs/debug-driver.md`). The branch menu of step 26 adds, proposed:
 - `msg allbranches` toggles `All branches`, `msg branchpick:<name>` picks
   a branch in the branch menu.
 - `msg switchproject` presses `Switch project` and confirms.

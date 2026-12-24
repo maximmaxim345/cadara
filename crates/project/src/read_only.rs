@@ -76,6 +76,7 @@ impl Project {
                 ..self.private.clone()
             },
             UserStateAt::Point => Private {
+                access: self.private.access,
                 held: self.private.held,
                 ..Private::default()
             },

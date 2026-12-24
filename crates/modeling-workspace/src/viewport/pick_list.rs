@@ -76,6 +76,7 @@ pub(super) fn offered(state: &ModelingViewportState) -> bool {
                 | PickMode::FacesOrDatums
                 | PickMode::Regions
                 | PickMode::Curves
+                | PickMode::CurvesAndEdges
                 | PickMode::Profiles
                 | PickMode::Plane
                 | PickMode::Measure
@@ -137,7 +138,10 @@ pub fn candidates(
     let ray = screen_ray(camera, at, bounds);
     let mode = state.inbox.pick_mode;
     let mut out = Vec::new();
-    if matches!(mode, PickMode::Normal | PickMode::Edges | PickMode::Measure) {
+    if matches!(
+        mode,
+        PickMode::Normal | PickMode::Edges | PickMode::CurvesAndEdges | PickMode::Measure
+    ) {
         out.extend(
             near_edges(mesh, camera, at, bounds, clip, state.edge_pick_radius())
                 .into_iter()
@@ -189,7 +193,10 @@ pub fn candidates(
                 .map(|(_, sketch, region)| PickCandidate::Region(sketch, region)),
         );
     }
-    if matches!(mode, PickMode::Normal | PickMode::Curves) {
+    if matches!(
+        mode,
+        PickMode::Normal | PickMode::Curves | PickMode::CurvesAndEdges
+    ) {
         out.extend(
             curves_near(sketches, camera, at, bounds, CURVE_PICK_PX, |_| true)
                 .into_iter()
