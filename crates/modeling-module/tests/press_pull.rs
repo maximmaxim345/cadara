@@ -57,6 +57,7 @@ fn cube() -> PersistentData {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     };
     let mut pd = PersistentData::default();
     add(&mut pd, SKETCH, ModelingOperation::Sketch(sketch));
@@ -174,10 +175,7 @@ fn fillet_on_a_pulled_cap_edge_survives_an_upstream_depth_change() {
     add(
         &mut pd,
         FILLET,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.2,
-            target: FilletTarget::Edges(vec![edge]),
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.2, FilletTarget::Edges(vec![edge]))),
     );
     pd.apply(ModelingTransaction::Edit {
         step_id: Uuid::from_u128(BASE),

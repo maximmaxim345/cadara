@@ -87,7 +87,8 @@ impl<'a, Message: Clone + 'a> ValueBox<'a, Message> {
             unit,
             note: "",
             state: State::Typing(Box::new(Typing {
-                field: crate::inline_text(id, &text, on_input, on_submit.clone()),
+                // The padding a finger needs would leave the text no room in the box.
+                field: crate::inline_text(id, &text, on_input, on_submit.clone()).padding([2, 6]),
                 text,
                 on_outside: on_submit,
                 on_escape,
@@ -193,7 +194,11 @@ impl<'a, Message: Clone + 'a> From<ValueBox<'a, Message>> for Element<'a, Messag
                 } else {
                     editor
                 };
-                crate::commit_outside(editor, on_outside, on_escape)
+                crate::commit_outside(
+                    crate::focus::field(label, typed, editor),
+                    on_outside,
+                    on_escape,
+                )
             }
         }
     }

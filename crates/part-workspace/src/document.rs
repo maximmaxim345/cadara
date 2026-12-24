@@ -105,13 +105,10 @@ impl PartWorkspace {
     pub(crate) fn active_sketch(cx: &ViewCx<'_>) -> Option<(Uuid, Sketch)> {
         let data = cx.view.open_data_by_id::<ModelingModule>(cx.data).unwrap();
         let step_id = data.session_data.active_sketch?;
-        let sketch = data
-            .session_data
-            .step(data.persistent.steps(), step_id)
-            .and_then(|s| match &s.operation {
-                modeling_module::operation::ModelingOperation::Sketch(sk) => Some(sk.clone()),
-                _ => None,
-            })?;
+        let step = data.session_data.step(data.persistent.steps(), step_id)?;
+        let modeling_module::operation::ModelingOperation::Sketch(sketch) = &step.operation else {
+            return None;
+        };
         Some((step_id, Self::shown_sketch(cx, step_id, sketch)))
     }
 

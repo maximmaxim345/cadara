@@ -1,6 +1,35 @@
 #![allow(dead_code)]
 
 use serde_json::Value;
+use std::path::PathBuf;
+use std::sync::Arc;
+use storage::files::{deserialize_project, unarchive_project};
+
+/// The file `file` of the recorded projects.
+pub fn baseline_path(file: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/data/baselines")
+        .join(file)
+}
+
+/// Opens the recorded project `file` as the app imports it, with the attachments it holds.
+pub fn open_baseline(file: &str) -> Arc<project::ProjectView> {
+    let bytes = std::fs::read(baseline_path(file)).expect("the baseline is readable");
+    let archive = unarchive_project(&bytes).expect("the baseline unarchives");
+    let reg = modules::registry();
+    let mut project = deserialize_project(&archive.project_file, &reg).expect("the baseline loads");
+    for (id, bytes) in archive.attachments {
+        project
+            .insert_attachment(id, bytes)
+            .expect("the archive holds attachments of its project");
+    }
+    let missing = project.missing_attachments();
+    assert!(missing.is_empty(), "{file} lacks {missing:?}");
+    Arc::new(project.create_view(&reg).expect("the baseline replays"))
+}
+
+#[cfg(debug_driver)]
+pub mod fillets;
 
 /// Whether this run writes its records instead of checking them, which only `CADARA_RECORD=1` asks for.
 pub fn recording() -> bool {

@@ -173,6 +173,8 @@ pub struct ViewState {
     /// The last move was skipped since the pointer had already moved on, so the hover is an
     /// earlier one's.
     pub hover_behind: bool,
+    /// The sketch regions the hover was last computed with.
+    pub hover_regions: super::sketch_regions::ShownRegions,
     pub hovered: Option<TopoName>,
     /// The piece under the pointer, which alone of the pieces of `hovered` draws hovered.
     pub hovered_piece: Option<(TopoName, Fingerprint)>,
@@ -217,10 +219,18 @@ pub struct ViewState {
     pub snap_candidates: Vec<glam::Vec3>,
     /// Point under the cursor while a field picks exact points.
     pub point_hover: Option<super::point_pick::PointCandidate>,
-    /// Profiles of the sketches shown in the 3D view, kept until their sketch changes.
-    pub sketch_profiles: Shared<Vec<(Uuid, Sketch, modeling_module::profile::Profile)>>,
+    /// Profiles of the sketches shown in the 3D view, each kept until the one of its changed sketch is found.
+    pub sketch_profiles: Shared<
+        Vec<(
+            Uuid,
+            Sketch,
+            std::sync::Arc<modeling_module::profile::Profile>,
+        )>,
+    >,
     /// The last build, for queries on its exact geometry.
     pub model: Option<SharedModel>,
+    /// The model before a previewed draft whose edges are drawn and picked instead of `model`'s.
+    pub before_draft: Option<SharedModel>,
     /// World box around the model and visible sketches, `None` when empty.
     pub scene_bounds: SceneBounds,
     /// Whether the model had a body on the previous update, so the first
@@ -238,6 +248,8 @@ pub struct ViewState {
     pub framed_zoom: Option<f32>,
     /// The active sketch waits for the free part of the view to look onto its plane.
     pub sketch_view_pending: bool,
+    /// The scene after a sketch waits to be framed for the model with that sketch.
+    pub sketch_fit_pending: bool,
     /// The face or edge picked last, where the selection's handle sits.
     pub last_pick: Option<TopoName>,
     /// The view cube face, edge or corner under the cursor.
@@ -291,6 +303,10 @@ pub struct Tools {
     pub dimension_drag: Option<super::dimension_layout::DimensionDrag>,
     /// Sketch element under the cursor (Select tool).
     pub sketch_hover: Option<SketchPick>,
+    /// The spline arm end under the cursor.
+    pub arm_hover: Option<super::spline_arms::ArmEnd>,
+    /// The spline picked last and where, which `Add point` adds one at.
+    pub spline_pick: Option<(Uuid, Point2D)>,
     /// The curve a Trim or Extend click at the cursor acts on.
     pub edit_hit: Option<Uuid>,
     /// Curves of `sketch_region_curves` bounding the region under the cursor.
@@ -328,7 +344,7 @@ pub struct Tools {
     pub value_handle: Option<super::value_handle::ValueHandle>,
     pub value_handle_hover: bool,
     pub value_drag: Option<super::value_handle::ValueDrag>,
-    /// The drag handles of the open sketch pattern dialog.
+    /// The drag handles of the open sketch pattern dialog or the arrows of the open Explode dialog.
     pub pattern_handles: Vec<super::value_handle::ValueHandle>,
     pub pattern_handle_hover: Option<super::value_handle::HandleTarget>,
     /// Whether the active sketch's regions built too slowly for a count drag to raise the count further.
@@ -348,6 +364,8 @@ pub struct Inbox {
     pub named: Option<TopoName>,
     /// The faces of `picked_bodies`, whose edges draw selected, set by the application.
     pub picked_body_faces: BTreeSet<TopoName>,
+    /// The materials the open Material dialog previews, set by the application.
+    pub material_preview: Option<super::scene_nodes::MaterialPreview>,
     /// Instances drawn with their outline in the hover color, set by the application.
     pub outlined_parts: Vec<Uuid>,
     /// The next drag draws a box from wherever it starts, set by the application's Box select.
@@ -377,9 +395,9 @@ pub struct Inbox {
     /// (red) instead of additive (green). Set by the application while a
     /// step's parameter panel is open.
     pub preview: Option<(Uuid, bool)>,
-    /// The step whose faces tint and whose sketch draws hovered, the one of the Design tree row
-    /// under the pointer or else the selected one, set by the application.
-    pub step_highlight: Option<Uuid>,
+    /// The steps whose faces tint and whose sketches draw hovered, the one of the Design tree row
+    /// under the pointer or else the selected ones, set by the application.
+    pub step_highlight: BTreeSet<Uuid>,
     /// The body whose faces tint selected, the one of the selected Parts row, set by the
     /// application.
     pub selected_body: Option<modeling_module::body::BodyId>,
@@ -398,13 +416,13 @@ pub struct Inbox {
     pub body_from_history: bool,
     /// The plane a plane field holds, drawn while it picks another, set by the application.
     pub held_plane: Option<PlaneCandidate>,
-    /// The axis of the open step dialog, set by the application.
-    pub shown_axis: Option<ShownAxis>,
+    /// The axes of the open step dialog, set by the application.
+    pub shown_axes: Vec<ShownAxis>,
     /// The reference edges of the open Hole, drawn picked, set by the application.
     pub held_edges: Vec<TopoName>,
     /// The picked points of the open Datum, marked in the view, set by the application.
     pub held_points: Vec<glam::Vec3>,
-    /// The picked edges of the open Fillet or Chamfer while its field is idle, drawn picked, set by the application.
+    /// The picked edges of the open Fillet, Chamfer or Sweep while its field is idle, drawn picked, set by the application.
     pub held_picks: Vec<SelectedPick>,
     /// The bodies the idle Target or Tools field of an open Combine holds while the other one
     /// picks, drawn picked, set by the application.
@@ -435,6 +453,12 @@ pub struct Inbox {
     pub part_motions: Vec<(Uuid, super::part_drag::PartMotion)>,
     /// The selected part that moves by a joint showing its handles, set by the application.
     pub joint_handles: Option<super::joint_handle::JointHandles>,
+    /// The arrows moving parts in the open Explode dialog, set by the application.
+    pub arrows: Vec<super::value_handle::ValueHandle>,
+    /// Lines from where the parts of an exploded view stand to where they show, each with a point at every corner, set by the application.
+    pub trails: Vec<Vec<glam::Vec3>>,
+    /// The axis field also takes the edges and faces of instances, set by the application.
+    pub axis_on_parts: bool,
     /// An assembly animation plays, set by the application: a click or tap stops it and picks nothing.
     pub animating: bool,
     /// The number of the drafted step that takes typing, whose handle shows where the walk placed one, set by the application.
@@ -526,31 +550,39 @@ impl ModelingViewportState {
     /// Whether `pick` stands for the subshape `name` and `fingerprint`
     /// describe: of the subshapes sharing its name, the one nearest its
     /// fingerprint. A name stored before twins had names of their own stands
-    /// for the nearest of them, and a name numbered by rounding noise for the
-    /// one subshape numbered alike that matches its fingerprint.
+    /// for the nearest of them, a name numbered by rounding noise for the
+    /// one subshape numbered alike that matches its fingerprint, and a name
+    /// that went to another piece of a cut subshape for the piece picked.
     #[must_use]
     pub fn pick_is(&self, pick: &SelectedPick, name: &TopoName, fingerprint: &Fingerprint) -> bool {
         let same = pick.name == *name;
         if same && pick.fingerprint == *fingerprint {
             return true;
         }
+        let edges_of = self.view.before_draft.as_ref();
+        let model = edges_of
+            .filter(|_| name.kind == SubshapeKind::Edge)
+            .or(self.view.model.as_ref());
+        let names = || Some(model?.0.names.beside(&pick.name));
         if pick.name.holds_order_index() && (same || name.alike_but_order(&pick.name)) {
-            if let Some(found) = self
-                .view
-                .model
-                .as_ref()
-                .and_then(|m| m.0.names.matching_alike(&pick.name, &pick.fingerprint))
+            if let Some(found) =
+                names().and_then(|names| names.matching_alike(&pick.name, &pick.fingerprint))
             {
                 return found.fingerprint == *fingerprint;
+            }
+        }
+        if name.alike_but_pieces(&pick.name) {
+            let beside = model.and_then(|m| m.0.names.found_beside_name(&pick.reference()));
+            if let Some(found) = beside {
+                return NameRegistry::fingerprint(found) == *fingerprint;
             }
         }
         if !same && !name.untwins_to(&pick.name) {
             return false;
         }
-        let Some(model) = &self.view.model else {
+        let Some(names) = names() else {
             return same;
         };
-        let names = &model.0.names;
         let sharing: Vec<_> = if same {
             names.resolve(name).iter().collect()
         } else {
@@ -766,6 +798,7 @@ impl ModelingViewportState {
         self.view.plane_hover = None;
         self.view.axis_hover = None;
         self.tools.sketch_hover = None;
+        self.tools.arm_hover = None;
         self.tools.sketch_region_hover.clear();
         self.tools.manipulator_hover = None;
         self.tools.value_handle_hover = false;
@@ -939,6 +972,7 @@ impl ModelingViewportState {
             self.inbox.pick_mode,
             PickMode::Regions
                 | PickMode::Curves
+                | PickMode::CurvesAndEdges
                 | PickMode::Points
                 | PickMode::ExactPoints
                 | PickMode::Axis
@@ -998,10 +1032,13 @@ impl ModelingViewportState {
         }
     }
 
-    /// The instance a plain click on `name` selects as a whole, before its faces and edges.
+    /// The instance a click on `name` takes as a whole, in plain selection before its faces and edges.
     #[must_use]
     pub fn part_click_target(&self, name: &TopoName) -> Option<Uuid> {
         let step = name.step;
+        if self.inbox.pick_mode == PickMode::Parts {
+            return (name.tag == NameTag::Inserted).then_some(step);
+        }
         (self.inbox.pick_mode == PickMode::Normal
             && self.view.last_active_sketch.is_none()
             && name.tag == NameTag::Inserted
@@ -1016,10 +1053,14 @@ impl ModelingViewportState {
 
     /// Returns to the default view direction and frames the scene.
     pub fn fit_default_view(&mut self) {
+        self.default_direction();
+        self.fit_all();
+    }
+
+    fn default_direction(&mut self) {
         let view = &mut *self.view;
         view.camera.default_perspective();
         view.camera.set_orthographic(view.orthographic);
-        self.fit_all();
     }
 
     /// The camera to save for the user, in sketch mode the view from before the sketch.
@@ -1048,16 +1089,15 @@ impl ModelingViewportState {
         }
     }
 
-    /// The view a document without a saved view opens with: the scene framed from the default direction.
+    /// The view a document without a saved view opens with: the scene framed from the default direction, in perspective.
     #[must_use]
     pub fn default_view(&self) -> SavedView {
         let mut camera = self.view.camera.clone();
         camera.default_perspective();
-        camera.set_orthographic(self.view.orthographic);
         if let Some((min, max)) = self.view.scene_bounds {
             camera.fit(min, max, self.fit_frame());
         }
-        view_of(&camera, self.view.orthographic, self.inbox.view_size)
+        view_of(&camera, false, self.inbox.view_size)
     }
 
     /// Shows `view` in place of framing the first body, as much of it as it showed across, and in a smaller view fits the scene clear of `covers`.
@@ -1128,23 +1168,130 @@ impl ModelingViewportState {
         self.move_view(rotation, translation);
     }
 
+    /// The view on screen as a named view keeps it: its camera and where the window showed it.
+    #[must_use]
+    pub fn named_view(&self) -> (SavedView, ViewPlace) {
+        let camera = &self.view.camera;
+        let size = self.inbox.view_size;
+        let whole = iced::Rectangle::with_size(size);
+        let free = self.free_rect(whole);
+        let shift = camera.lens_shift;
+        let aim = iced::Point::new(
+            shift.x.mul_add(0.5, 0.5) * size.width,
+            shift.y.mul_add(-0.5, 0.5) * size.height,
+        );
+        let place = ViewPlace {
+            frame: (free != whole).then_some([free.x, free.y, free.width, free.height]),
+            aim: (aim.distance(free.center()) > AIM_SLACK_PX).then_some([aim.x, aim.y]),
+        };
+        (self.view_of(camera), place)
+    }
+
+    /// Turns the camera to the named `view` saved at `place`, from the view's direction and in
+    /// its projection.
+    ///
+    /// In a window of the size it was saved in whose free area still holds the frame, it draws
+    /// as it did. Else the middle of the frame moves to the middle of the free area now, and the
+    /// view zooms out, never in, until it shows as much across and down as the frame did at the
+    /// point it looks at and every corner of the scene the frame showed.
+    pub fn recall_view(&mut self, view: &SavedView, place: ViewPlace) {
+        if self.view.last_active_sketch.is_some() {
+            return;
+        }
+        let from = self.view.camera.clone();
+        self.view.orthographic = view.orthographic;
+        self.view.had_body = true;
+        self.view.restored = None;
+        let size = self.inbox.view_size;
+        let window = iced::Rectangle::with_size(size);
+        let saved = view
+            .window
+            .filter(|[w, h]| *w > 0.0 && *h > 0.0)
+            .map_or(size, |[w, h]| iced::Size::new(w, h));
+        let frame = place
+            .frame
+            .filter(|[_, _, w, h]| *w > 0.0 && *h > 0.0)
+            .map_or_else(
+                || iced::Rectangle::with_size(saved),
+                |[x, y, width, height]| iced::Rectangle {
+                    x,
+                    y,
+                    width,
+                    height,
+                },
+            );
+        let aim = place.aim.map_or_else(|| frame.center(), iced::Point::from);
+        let free = self.free_rect(window);
+        self.show_view(view);
+        if (size.width - saved.width).abs() <= WINDOW_SLACK_PX
+            && (size.height - saved.height).abs() <= WINDOW_SLACK_PX
+            && holds(free, frame)
+        {
+            self.view.camera.aim_at(aim, size);
+        } else if free.width > 0.0 && free.height > 0.0 && saved.height > 0.0 {
+            let mut then = self.view.camera.clone();
+            then.aim_at(aim, saved);
+            let shows = |camera: &Camera, corner: glam::Vec3, window, area: iced::Rectangle| {
+                camera
+                    .world_to_screen(corner.to_array().map(f64::from), window)
+                    .is_some_and(|at| holds(area, iced::Rectangle::new(at, iced::Size::ZERO)))
+            };
+            let kept: Vec<glam::Vec3> = self
+                .view
+                .scene_bounds
+                .map(|(min, max)| {
+                    [min.x, max.x].into_iter().flat_map(move |x| {
+                        [min.y, max.y]
+                            .into_iter()
+                            .flat_map(move |y| [min.z, max.z].map(|z| glam::Vec3::new(x, y, z)))
+                    })
+                })
+                .into_iter()
+                .flatten()
+                .filter(|c| shows(&then, *c, iced::Rectangle::with_size(saved), frame))
+                .collect();
+            let across = frame.width / free.width;
+            let down = frame.height / free.height;
+            let mut scale = (across.max(down) * size.height / saved.height).max(1.0);
+            for _ in 0..RECALL_STEPS {
+                self.show_view(&SavedView {
+                    distance: view.distance * scale,
+                    ..*view
+                });
+                // Pixels now per pixel of the saved window, at the point the camera looks at.
+                let pixels = size.height / (saved.height * scale);
+                let camera = &mut self.view.camera;
+                camera.aim_at(free.center() + (aim - frame.center()) * pixels, size);
+                if kept.iter().all(|c| shows(camera, *c, window, free)) {
+                    break;
+                }
+                scale *= RECALL_STEP;
+            }
+        }
+        self.animate_to(from);
+    }
+
     /// Keeps the view on screen to show again when the sketch ends.
     pub fn enter_sketch(&mut self) {
+        self.view.sketch_fit_pending = false;
         self.view.view_before_sketch =
             Some((self.saved_view(), self.view.camera.is_orthographic()));
     }
 
     /// Turns back to the view from before the sketch, framing the scene, or to the default view.
     pub fn leave_sketch(&mut self) {
+        self.turn_back();
+        self.fit_all();
+    }
+
+    /// Shows the view from before the sketch, or the default one, without framing the scene.
+    pub(super) fn turn_back(&mut self) {
         match self.view.view_before_sketch.take() {
-            Some((view, orthographic)) => {
-                self.show_view(&SavedView {
-                    orthographic,
-                    ..view
-                });
-                self.fit_all();
-            }
-            None => self.fit_default_view(),
+            Some((view, orthographic)) => self.show_view(&SavedView {
+                orthographic,
+                ..view
+            }),
+            None => self.default_direction(),
         }
     }
 
@@ -1248,6 +1395,32 @@ impl ModelingViewportState {
 /// How much smaller a view may be than the one a view was saved in and still count as the same size.
 const WINDOW_SLACK_PX: f32 = 0.5;
 
+/// How far the point the camera looks at may lie from the center of the free area and still count
+/// as in it.
+const AIM_SLACK_PX: f32 = 0.05;
+
+/// How much a recall zooms out at a time while a corner of the scene its view showed is out of the
+/// free area, and how often at most, which is about seven times as far.
+const RECALL_STEP: f32 = 1.02;
+const RECALL_STEPS: usize = 100;
+
+/// Where a named view showed in the window it was saved in, in logical pixels of that window.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ViewPlace {
+    /// The free area (x, y, width, height), `None` for the whole view.
+    pub frame: Option<[f32; 4]>,
+    /// Where the point the camera looks at lay, `None` for the center of the free area.
+    pub aim: Option<[f32; 2]>,
+}
+
+/// Whether `inner` lies in `area`, up to the slack of a window's size.
+fn holds(area: iced::Rectangle, inner: iced::Rectangle) -> bool {
+    inner.x >= area.x - WINDOW_SLACK_PX
+        && inner.y >= area.y - WINDOW_SLACK_PX
+        && inner.x + inner.width <= area.x + area.width + WINDOW_SLACK_PX
+        && inner.y + inner.height <= area.y + area.height + WINDOW_SLACK_PX
+}
+
 /// Millimeters the shorter side of the free area spans in an empty sketch, at least and at most.
 const EMPTY_SKETCH_SPAN: (f32, f32) = (100.0, 200.0);
 
@@ -1287,6 +1460,8 @@ pub enum PickMode {
     Profiles,
     /// Curves of visible sketches.
     Curves,
+    /// Curves of visible sketches and edges.
+    CurvesAndEdges,
     /// Points of visible sketches, or points on planar faces.
     Points,
     /// Points of visible sketches, corners and the centers of circular edges.
@@ -1295,6 +1470,8 @@ pub enum PickMode {
     Plane,
     /// Sketch lines, straight and circular edges, faces with an axis, datum planes and the origin axes.
     Axis,
+    /// Whole instances, each click adding one to `selected_parts` or taking it out.
+    Parts,
     /// Snap points of faces and edges, on own parts and instances.
     Snaps,
     /// Faces and edges of own parts and instances, or a snap point once the cursor is near it.
@@ -1314,7 +1491,8 @@ pub struct SnapPick {
 
 /// The instance `pick` lies on, `None` on the model's own geometry, and its
 /// reference in the names of the part it lies on.
-fn part_reference(pick: &SelectedPick, built: &BuiltModel) -> Option<(Option<Uuid>, TopoRef)> {
+#[must_use]
+pub fn part_reference(pick: &SelectedPick, built: &BuiltModel) -> Option<(Option<Uuid>, TopoRef)> {
     let name = &pick.name;
     if name.tag != NameTag::Inserted {
         return Some((None, pick.reference()));
@@ -1492,6 +1670,8 @@ pub enum PointPick {
     Face {
         face: Box<SelectedPick>,
         at: [f64; 3],
+        /// The round edge whose center `at` is.
+        round: Option<Box<SelectedPick>>,
     },
     /// A corner or the center of a circular edge.
     Model {

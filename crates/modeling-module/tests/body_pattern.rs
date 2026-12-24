@@ -13,7 +13,7 @@ use occara::shape::Shape;
 use uuid::Uuid;
 
 mod common;
-use common::{add, cube};
+use common::{add, cube, rect_sketch};
 
 const CUBE: u128 = 1;
 const OTHER: u128 = 3;
@@ -224,10 +224,7 @@ fn fillet_on_a_copy_edge_survives_a_count_change() {
     add(
         &mut pd,
         FILLET,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.2,
-            target: FilletTarget::Edges(vec![reference]),
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.2, FilletTarget::Edges(vec![reference]))),
     );
     let filleted = pd.build();
     assert!(filleted.errors.is_empty(), "{:?}", filleted.errors);
@@ -275,4 +272,118 @@ fn a_body_mirrored_onto_itself_says_it_adds_nothing() {
             .collect::<Vec<_>>(),
         ["The mirrored copy lands on the original, so this adds nothing."]
     );
+}
+
+#[test]
+fn copies_as_new_bodies_came_from_their_source() {
+    let (mut pd, body) = unit_cube();
+    cube(&mut pd, 5.0, OTHER);
+    add(
+        &mut pd,
+        PATTERN,
+        ModelingOperation::Pattern(linear(vec![body.clone()], true, 2.0, 2)),
+    );
+    let built = pd.build();
+    let other = built
+        .bodies
+        .iter()
+        .find(|b| b.id.step == Uuid::from_u128(OTHER + 1))
+        .unwrap();
+    let copy = built
+        .bodies
+        .iter()
+        .find(|b| b.id.step == Uuid::from_u128(PATTERN))
+        .unwrap();
+    assert_eq!(built.came_from(&copy.id), Some(&body));
+    assert_eq!(built.came_from(&body), None);
+    assert_eq!(built.came_from(&other.id), None);
+}
+
+/// The body of `built` whose lowest corner lies at `x`, `y`, both within 0.1.
+fn body_at(built: &BuiltModel, x: f64, y: f64) -> BodyId {
+    let starts = |b: &&modeling_module::body::Body| {
+        let (min, _) = b.shape.bounding_box().unwrap();
+        (min[0] - x).abs() < 0.1 && (min[1] - y).abs() < 0.1
+    };
+    built.bodies.iter().find(starts).unwrap().id.clone()
+}
+
+/// Extrudes the rectangles from corner to corner `rects` in one step `base + 1`.
+fn boxes(
+    pd: &mut PersistentData,
+    base: u128,
+    rects: [((f64, f64), (f64, f64)); 2],
+    mode: ExtrudeMode,
+) {
+    let plane = SketchPlane::World(Plane::XY);
+    let [first, second] = rects;
+    let mut sketch = rect_sketch(plane.clone(), base * 100, first.0, first.1);
+    let other = rect_sketch(plane, base * 100 + 50, second.0, second.1);
+    sketch.points.extend(other.points);
+    sketch.entities.extend(other.entities);
+    add(pd, base, ModelingOperation::Sketch(sketch));
+    add(
+        pd,
+        base + 1,
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(base),
+            extent: if mode == ExtrudeMode::Subtract {
+                ExtrudeExtent::ThroughAll
+            } else {
+                ExtrudeExtent::Blind { depth: 1.0 }
+            },
+            picked_mode: Some(mode),
+            regions: RegionSelection::All,
+            faces: Vec::new(),
+            faces_oriented: true,
+            ends_on_plane: true,
+            owns_faces: false,
+            taper: 0.0,
+        }),
+    );
+}
+
+/// Repeats the step `feature` once, 5 mm along y.
+fn repeat(pd: &mut PersistentData, feature: u128) {
+    add(
+        pd,
+        PATTERN,
+        ModelingOperation::Pattern(Pattern::Linear {
+            source: PatternSource::Features(vec![Uuid::from_u128(feature)]),
+            direction: Axis::world(WorldAxis::Y),
+            count: 2,
+            spacing: 5.0,
+        }),
+    );
+}
+
+#[test]
+fn a_piece_cut_by_a_patterned_slot_came_from_the_body_the_copy_cut() {
+    let mut pd = PersistentData::default();
+    let bars = [((0.0, 0.0), (5.0, 1.0)), ((0.0, 5.0), (5.0, 6.0))];
+    boxes(&mut pd, 1, bars, ExtrudeMode::NewBody);
+    let far = body_at(&pd.build(), 0.0, 5.0);
+    let slots = [((1.0, -1.0), (1.2, 2.0)), ((3.0, -1.0), (3.2, 2.0))];
+    boxes(&mut pd, 3, slots, ExtrudeMode::Subtract);
+    repeat(&mut pd, 4);
+    let built = pd.build();
+    assert_eq!(built.bodies.len(), 6);
+    let pieces = [0.0, 1.2, 3.2].map(|x| body_at(&built, x, 5.0));
+    for piece in pieces.iter().filter(|id| **id != far) {
+        assert_eq!(built.came_from(piece), Some(&far));
+    }
+}
+
+#[test]
+fn each_copy_of_a_feature_making_two_bodies_came_from_the_one_it_copies() {
+    let mut pd = PersistentData::default();
+    let pads = [((0.0, 0.0), (1.0, 1.0)), ((3.0, 0.0), (4.0, 1.0))];
+    boxes(&mut pd, 1, pads, ExtrudeMode::NewBody);
+    repeat(&mut pd, 2);
+    let built = pd.build();
+    assert_eq!(built.bodies.len(), 4);
+    for x in [0.0, 3.0] {
+        let copy = body_at(&built, x, 5.0);
+        assert_eq!(built.came_from(&copy), Some(&body_at(&built, x, 0.0)));
+    }
 }

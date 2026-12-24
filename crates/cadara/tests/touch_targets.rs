@@ -1,0 +1,208 @@
+//! Under touch density every control a finger taps is at least 44 px across both ways, also
+//! where it draws smaller, so a near miss reaches it and not its neighbour.
+//!
+//! Touch density is process wide, so each test holds [`serial`] while it runs.
+#![cfg(debug_driver)]
+
+use cadara_lib::harness::{use_app_fonts, ShellHarness};
+use iced::Rectangle;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+const FINGER: f32 = 44.0;
+const STEP: f32 = 2.0;
+
+fn serial() -> MutexGuard<'static, ()> {
+    static SERIAL: Mutex<()> = Mutex::new(());
+    SERIAL.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A Part with a sketch and the parameter `height`, at touch density in a `width` by `height`
+/// window.
+fn part(width: f32, height: f32) -> ShellHarness {
+    let mut shell = ShellHarness::new();
+    shell.resize(width, height);
+    shell.density(true);
+    shell.msg("newproject:Personal");
+    shell.msg("newdoc");
+    shell.workspace_msg("add:sketch");
+    shell.workspace_msg("plane:xy");
+    shell.workspace_msg("finish");
+    shell.workspace_msg("addparam:height=10");
+    shell.key("Escape");
+    shell
+}
+
+/// Document `index` of `tests/data/edit-in-place`, a drilled plate and its assembly, in a `width`
+/// by `height` phone window.
+fn pair(width: f32, height: f32, index: usize) -> ShellHarness {
+    let projects =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/edit-in-place");
+    let mut shell = ShellHarness::with_projects(&projects);
+    shell.resize(width, height);
+    shell.msg("openproject:0");
+    shell.msg(&format!("opendoc:{index}"));
+    shell.settle();
+    shell
+}
+
+/// What a tap in `area` sends that answers less than a finger, leaving out what follows the
+/// finger anywhere (the view, a hover, a press outside a panel).
+fn too_small(shell: &ShellHarness, area: Rectangle) -> Vec<String> {
+    const ANYWHERE: [&str; 7] = [
+        "Viewport",
+        "CursorMoved",
+        "PressOutside",
+        "Touched",
+        "Hover",
+        "Enter(",
+        "Exit(",
+    ];
+    shell
+        .tap_regions(area, STEP)
+        .into_iter()
+        .filter(|(message, _)| !ANYWHERE.iter().any(|word| message.contains(word)))
+        .filter(|(_, region)| region.width < FINGER || region.height < FINGER)
+        .map(|(message, region)| format!("{message} answers {}x{}", region.width, region.height))
+        .collect()
+}
+
+#[test]
+fn every_toolbar_control_answers_a_finger_under_touch_density() {
+    let _serial = serial();
+    use_app_fonts();
+    let shell = part(820.0, 1180.0);
+
+    let toolbar = Rectangle::new(iced::Point::ORIGIN, iced::Size::new(820.0, 120.0));
+
+    assert_eq!(too_small(&shell, toolbar), Vec::<String>::new());
+}
+
+#[test]
+fn the_parameters_answer_a_finger_under_touch_density() {
+    let _serial = serial();
+    let mut shell = part(390.0, 844.0);
+    shell.msg("drawer");
+    let down_the_values =
+        Rectangle::new(iced::Point::new(150.0, 0.0), iced::Size::new(STEP, 844.0));
+
+    let (_, value) = shell
+        .tap_regions(down_the_values, STEP)
+        .into_iter()
+        .find(|(message, _)| message.contains("EditValue(\"height\")"))
+        .expect("the drawer lists the parameter");
+
+    assert!(value.height >= FINGER, "{value:?}");
+    shell.workspace_msg("editparam:height");
+    let fields = shell.text_fields();
+    assert!(!fields.is_empty(), "editing a parameter shows its fields");
+    for field in fields {
+        assert!(
+            field.height >= FINGER,
+            "the field at {:?} is {} px tall",
+            field.position(),
+            field.height
+        );
+    }
+}
+
+#[test]
+fn the_close_button_of_a_tab_is_a_finger_wide_beside_a_long_name() {
+    let _serial = serial();
+    let mut shell = part(1180.0, 820.0);
+    shell.workspace_msg("add:sketch");
+    shell.workspace_msg("plane:xy");
+
+    let strip = Rectangle::new(iced::Point::ORIGIN, iced::Size::new(600.0, 38.0));
+    let close = shell
+        .tap_regions(strip, STEP)
+        .into_iter()
+        .find(|(message, _)| message.contains("Close("))
+        .expect("the tab strip closes tabs");
+
+    assert!(close.1.width >= FINGER, "{close:?}");
+}
+
+#[test]
+fn the_clear_button_of_a_pick_chip_is_a_finger_wide() {
+    let _serial = serial();
+    let mut shell = pair(390.0, 844.0, 1);
+    shell.workspace_msg("editjoint:0");
+
+    let chip = Rectangle::new(iced::Point::new(300.0, 460.0), iced::Size::new(90.0, 80.0));
+    let (_, clear) = shell
+        .tap_regions(chip, STEP)
+        .into_iter()
+        .find(|(message, _)| message.contains("Clear(First)"))
+        .expect("the joint's first snap can be cleared");
+
+    assert!(clear.width >= FINGER && clear.height >= FINGER, "{clear:?}");
+}
+
+#[test]
+fn every_extent_of_an_extrude_answers_a_finger_in_the_landscape_sheet() {
+    let _serial = serial();
+    let mut shell = pair(844.0, 390.0, 0);
+    shell.workspace_msg("add:extrude");
+
+    let rows = Rectangle::new(iced::Point::new(0.0, 120.0), iced::Size::new(320.0, 110.0));
+    let extents: Vec<_> = shell
+        .tap_regions(rows, STEP)
+        .into_iter()
+        .filter(|(message, _)| message.contains("SetExtrudeExtent"))
+        .collect();
+
+    assert_eq!(extents.len(), 5, "{extents:?}");
+    for (message, region) in extents {
+        assert!(
+            region.width >= FINGER && region.height >= FINGER,
+            "{message} answers {region:?}"
+        );
+    }
+}
+
+#[test]
+fn the_logo_of_the_header_stays_level_under_touch_density() {
+    let _serial = serial();
+    let bottoms = [false, true].map(|touch| {
+        let mut shell = ShellHarness::new();
+        shell.resize(1400.0, 900.0);
+        shell.density(touch);
+        shell.msg("newproject:Personal");
+        ["CAD", "ara"].map(|text| {
+            let bounds = shell.text_bounds(text).expect("the logo shows");
+            bounds.y + bounds.height
+        })
+    });
+    for [cad, ara] in bottoms {
+        assert!((cad - ara).abs() < 0.5, "CAD ends at {cad}, ara at {ara}");
+    }
+}
+
+#[test]
+fn a_tablet_held_upright_shows_the_name_of_a_project() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.resize(820.0, 1180.0);
+    shell.density(true);
+    shell.msg("newproject:Personal");
+    shell.msg("renameproject:0");
+    shell.msg("draft:Bench_vise_2");
+    shell.msg("submitdraft");
+
+    let name = shell
+        .text_bounds("Bench vise 2")
+        .expect("the name is whole");
+    assert!(name.y < 70.0, "the first name is the header's: {name:?}");
+    let whole = shell
+        .texts()
+        .iter()
+        .filter(|t| *t == "Bench vise 2")
+        .count();
+    assert_eq!(whole, 2, "the header and the heading");
+    let import = shell.text_bounds("Import").expect("the button shows");
+    assert!(name.x + name.width < import.x, "{name:?} under {import:?}");
+    assert!(
+        import.x + import.width < 820.0 - 200.0,
+        "the search keeps 200 px: {import:?}"
+    );
+}

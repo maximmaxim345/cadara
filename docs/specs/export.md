@@ -43,13 +43,31 @@ export in `attachments-and-step-import.md`.
   since the dialog did not ask to replace the other one. The export of a
   project does the same with `.cadara`.
 
+## Materials
+
+- STEP and 3MF files carry the color of each body's material
+  (`materials.md`, "Exports"). 3MF also names the material of each object.
+- A body without a material has no color in the file, and the program
+  opening it picks one. Metalness, roughness and density are in no file.
+- STL has no color.
+
 ## Assemblies
 
 - An Assembly exports its shown instances where they are placed, each
   instance's solids separate and sub-assemblies flattened in STL and 3MF,
   nested in STEP.
+- A shown part that fails is not in the file, or in it without what its
+  failing step makes. The dialog says so before it writes, naming each such
+  part, also inside placed assemblies, and why ("Base will be missing from
+  the file. Base doesn't build, Extrude 1 fails. ... Open Base to fix
+  it."), at most three and then how many more. With no shown part that
+  builds, Export is greyed.
+- Parts shown apart in an exploded view export where they are placed
+  (`assembly.md` section 12), without closing the view.
 - A placed sub-assembly exports as it shows, with every instance, since
   what its own tab hides stays in that tab.
+- The copies of a pattern (`assembly.md`, section 12) export like
+  instances, named "Leg #2" after the part they copy.
 - Exports carry the names the Parts panel shows
   (`export::assembly_product`): in STEP every body and instance is a
   product of its own named after it, the assembly, a Part with several

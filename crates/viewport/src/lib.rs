@@ -401,7 +401,11 @@ pub struct ShaderPrimitive {
 }
 
 impl ShaderPrimitive {
-    fn primitive(&self) -> &dyn ErasedPrimitive {
+    /// The frame to draw, computed on the first call.
+    ///
+    /// # Panics
+    /// Panics when the computation fails or a state mutex is poisoned.
+    pub fn primitive(&self) -> &dyn ErasedPrimitive {
         self.primitive
             .get_or_init(|| {
                 time_stage!(Scene);

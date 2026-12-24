@@ -71,7 +71,8 @@ plane, a datum plane or a flat face. Positive moves the sketch along the
 plane's normal (out of the solid for a face). It takes expressions and
 parameters like every number field, and is stored as `SketchPlane::Offset`
 around the plane. Enter and Tab keep a text that evaluates and leave the
-field, so the next keys are shortcuts again, and a click elsewhere keeps it
+field, Tab with the ring on the next control (`steps.md`, Keyboard), so
+letters are shortcuts again, and a click elsewhere keeps it
 too, so the sketch moves before Finish. Esc puts back the text the field
 showed before typing. The offset belongs to the sketch, not to
 the picked plane: picking another plane keeps it, and a face plane keeps it
@@ -103,8 +104,8 @@ In sketch mode the header replaces the Document and Create groups with:
 ```
  Draw                                             Modify                      Constrain
 ┌──────────────────────────────────────────────┐  ┌───────────────────────┐   ┌────────────────────────────────────────┐
-│ Select Line Rect Circle Arc Slot Poly Point  │  │ Trim Extend Constr.   │   │ Dim Coinc Conc Horiz Vert Para Perp    │
-│ Esc     L    R     C    A               N    │  │  T     E    X   Proj  │   │  D   ...  Tan Equal Mid Sym Collin Fix │
+│ Select Line Rect Circle Arc Spline Slot ...  │  │ Trim Extend Constr.   │   │ Dim Coinc Conc Horiz Vert Para Perp    │
+│ Esc     L    R     C    A                    │  │  T     E    X   Proj  │   │  D   ...  Tan Equal Mid Sym Collin Fix │
 └──────────────────────────────────────────────┘  └───────────────────────┘   └────────────────────────────────────────┘
 ```
 
@@ -115,11 +116,15 @@ In sketch mode the header replaces the Document and Create groups with:
   joined to the line (drawn with other tools too), closes the loop
   (`sketch_mode::closes_loop`): the chain ends and the tool hands back to
   Select.
-- The last point of a running Line chain draws a check dot
+- `Spline` draws a smooth curve through the clicked points with the rules of
+  `Line`, and a click on its first point closes it (`sketch-splines.md`).
+- The last point of a running Line chain or spline draws a check dot
   (`ToolState::chain_end`, a widget that lets clicks through). A click or tap that would snap onto that point (or lands on the dot with snapping off), so also a double click, or Enter ends the chain and hands back to Select, while a nearer point or a click closing the loop draws (`on_check_dot`). Its hover shows no line. Enter with only the start point placed drops it and leaves Line armed, like Esc. Done ends a running chain and the tool at once. Esc ends a running chain first and leaves Line armed, and the tool on the next press. A locked Line (section "Locking a tool") stays armed after a chain ends, also on the first Esc, and disarms on Done or the next Esc.
 - `Constr` becomes `Construction` (toggle, X): converts selected curves to
   construction (dashed) or back. With nothing selected it arms the next drawn
   shape as construction.
+- `Move`, last in Modify, moves, turns, scales and copies the selection
+  (sketch-transform.md).
 - `Project` keeps its name with tooltip "Project model edges into this sketch".
 - `Dim` is `Dimension` (D), the first and largest button in Constrain, as in
   every industry tool (SolidWorks Smart Dimension, Fusion Sketch Dimension).
@@ -173,14 +178,21 @@ In sketch mode the header replaces the Document and Create groups with:
     modify tool arms, when the sketch is fully or over defined (the box
     unticks), and when the sketch closes. It is view state and never saved.
   - Only while it shows does the sketch work out how its free points move
-    (the solver's null space at the solved sketch, and one more solve that
-    tells real groups from points that only stay apart to first order), so
+    (the solver's null space at the solved sketch, and two more solves that
+    tell real groups from points that only stay apart to first order), so
     with it off a change costs what it did before.
 - A closed profile (curves joined end to end without a branch) that
   crosses or touches itself warns in the dialog's status block and on its
   Design tree row: "The profile crosses itself, check its dimensions." Its
   regions still build.
-- The sketch shades its closed regions while it is edited. A sketch whose
+- A dimension takes any length. When the kernel can't make a region of the
+  sketch at that size, or its area is too large for a number, the dialog's
+  status block and the Design tree row say "The sketch is too large or too
+  far from its origin to build. Undo the last change or enter smaller
+  dimensions."
+  Curves around no region are never too large.
+- The sketch shades its closed regions while it is edited
+  (`pending-nodes.md` says what shows while they are found). A sketch whose
   curves cross at more than 1500 points (`REGION_CROSSING_LIMIT`, counted
   before any region is found, an end two curves share left out) shades
   none, in or out of sketch mode. Its dialog's status block then says
@@ -522,7 +534,10 @@ once placed, like the other geometry first constraints.
 
 Existing dimensions: always visible while in sketch mode. Dragging the
 value moves it and stores where it was dropped, as one undo step, and from
-then on it stays there. A press and release in place opens its value.
+then on it stays there. A press and release in place opens its value. While
+a drawing tool is armed, a value (an offset's too) lets presses and hover
+through (`icara::passive_pill`), so a click on it places the shape's next
+point, and it opens again with Select.
 Delete removes a selected one. Over-defining dimensions follow
 rule 16. A typed value, also one typed while the dimension is created or read
 from a parameter, moves the geometry to the nearest shape, unless that fails
@@ -774,7 +789,8 @@ Pickable outside sketch mode with no tool armed: faces (ray pick), edges
   has too many crossing curves to show its regions."
 
 Extrude flow A, selection first:
-1. Select one or more regions and/or planar faces, click `Extrude` (E).
+1. Select one or more regions and/or planar faces, click `Extrude` or press
+   E outside a sketch (`ux-core.md` 5.3.2).
 2. Draft opens with `Profiles: 2 selected` filled, preview visible
    immediately at the default depth, depth arrow handle shown.
 
@@ -881,19 +897,20 @@ Extrude flow B, tool first:
   then To face again. Clicking the End face it holds or accepting it
   unchanged keeps the flat end, and the dialog shows no sign of it.
   Clearing the End face picks All, so a face picked after that, the same
-  one too, ends on its plane. To next ends each part of the profile where
-  it first meets the body, on flat and curved faces alike, for sketch
-  regions and picked faces. A new To next and a curved To face run along
-  the profile normal when the profile meets the body or End face that way,
-  and the other way only when it meets nothing there, so a pillar sketched
-  on a block's top runs up to a plate above rather than down through the
-  block. A To next also runs the other way when only part of the profile
-  meets the body along the normal and all of it does the other way. A
-  curved To face that part of the profile misses fails with "Part of the
-  profile misses the end face. Pick a face the whole profile meets, or pick
-  Distance." and a To next that neither way takes the whole profile with
-  "Part of the profile misses the body. Move the profile over the body, or
-  pick Distance.", which Flip can't help.
+  one too, ends on its plane. An End face or a picked face an earlier step
+  split into pieces is described in `naming.md` section 13. To next ends
+  each part of the profile where it first meets the body, on flat and curved
+  faces alike, for sketch regions and picked faces. A new To next and a
+  curved To face run along the profile normal when the profile meets the
+  body or End face that way, and the other way only when it meets nothing
+  there, so a pillar sketched on a block's top runs up to a plate above
+  rather than down through the block. A To next also runs the other way when
+  only part of the profile meets the body along the normal and all of it
+  does the other way. A curved To face that part of the profile misses fails
+  with "Part of the profile misses the end face. Pick a face the whole
+  profile meets, or pick Distance." and a To next that neither way takes the
+  whole profile with "Part of the profile misses the body. Move the profile
+  over the body, or pick Distance.", which Flip can't help.
 - Accept of a new or edited To next stores the side the preview shows, once
   the build of the preview is there, which an Accept pressed before waits
   for. The step then looks there first, so a wall that grows or shrinks on
@@ -953,7 +970,7 @@ Extrude flow B, tool first:
   that projects to another curve (a circle seen at a slant, a free-form
   spline) neither projects nor snaps, and the Project tool says why in a
   notice. The curve is recognized from points sampled along the edge
-  (`walk::sketch::recognize`). Sketches hold no splines.
+  (`walk::sketch::recognize`).
 - Drawing and point drags snap onto model vertices and edges as projected
   onto the sketch plane (Fusion's auto project on reference). A click or
   release that commits Coincident onto a model vertex or Point on curve
@@ -1071,7 +1088,7 @@ ones stay automatic.
   middle of a side. The sketch stores an editable polygon that owns its
   lines (`sketch-polygons.md`).
 
-Debug driver: `msg tool:<rect|rect-center|rect-3pt|circle|circle-2pt|circle-3pt|arc|arc-center|arc-tangent|slot|polygon|polygon-out>`
+Debug driver: `msg tool:<rect|rect-center|rect-3pt|circle|circle-2pt|circle-3pt|arc|arc-center|arc-tangent|spline|slot|polygon|polygon-out>`
 arms a variant and remembers it like the menu, `msg toolmenu:<label>` opens
 the `▾` menu of the toolbar button with that label (`rect`, `circle`,
 `arc`, `polygon`).
@@ -1112,7 +1129,8 @@ show no size yet, and the line shows no angle yet.
 - Typing (`crates/part-workspace/src/draw_size.rs`): a digit, `.` or `-` that no field takes
   types into the first value (length, width, diameter), which is outlined in
   `ACCENT` while it takes typing. Tab keeps what was typed and moves typing to the next value
-  (height, then back to width). A click or tap on a pill types into it,
+  (height, then back to width), Shift+Tab to the one before, staying on the
+  first. A click or tap on a pill types into it,
   with the on-screen keyboard on touch (`icara::system_keyboard`). The
   shape holds still while the mouse is over a pill or a panel
   (`pointer_free`). A value reads units and parameters
@@ -1233,7 +1251,7 @@ switching per document, expressions and named parameters, driven (reference)
 dimensions in parentheses (SolidWorks), a context mini toolbar of valid
 constraints next to the selection.
 
-Out of scope: splines, text, 3D sketches.
+Out of scope: text, 3D sketches.
 
 ## Acceptance criteria
 

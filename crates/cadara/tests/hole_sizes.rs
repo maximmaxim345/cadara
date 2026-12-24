@@ -313,3 +313,36 @@ fn a_selected_hole_row_names_the_thread_of_the_hole() {
     let bar = dumped(&part, "debug dump suggestions:");
     assert!(bar.contains("detail=Some(\"M5 x 0.8 thread\")"), "{bar}");
 }
+
+/// Presses Tab until the ring is on the Size of the hole.
+fn tab_to_size(part: &mut WorkspaceHarness) {
+    for _ in 0..30 {
+        part.ui_key("Tab");
+        if part.ui_ring().as_deref() == Some("Size") {
+            return;
+        }
+    }
+    panic!("Tab never reaches Size");
+}
+
+#[test]
+fn the_keyboard_opens_the_list_and_picks_a_size() {
+    for (keys, picked) in [
+        (&["ArrowDown"; 3][..], "M2.5 Normal"),
+        (&["4"][..], "M4 Normal"),
+    ] {
+        let mut part = plate_with_hole_dialog();
+        part.msg("hsize:custom");
+        tab_to_size(&mut part);
+        part.ui_key("Space");
+        assert!(part.ui_text("M5").is_some(), "the list is open");
+        for key in keys {
+            part.ui_key(key);
+        }
+        part.ui_key("Enter");
+        assert_eq!(size(&part), picked, "{keys:?}");
+        assert!(part.has_dialog(), "Enter does not accept the hole");
+        part.ui_key("Tab");
+        assert_eq!(part.ui_ring().as_deref(), Some("Size"));
+    }
+}

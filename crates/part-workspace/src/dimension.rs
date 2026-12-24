@@ -331,7 +331,10 @@ impl PartWorkspace {
         iced::Rectangle {
             x: FIELD_OFFSET.x,
             y: FIELD_OFFSET.y,
-            width: f32::from(buttons).mul_add(icara::ICON_PILL_WIDTH + FIELD_SPACING, FIELD_WIDTH),
+            width: f32::from(buttons).mul_add(
+                icara::density::width(icara::ICON_PILL_WIDTH) + FIELD_SPACING,
+                FIELD_WIDTH,
+            ),
             height: icara::density::height(icara::VALUE_BOX_HEIGHT),
         }
     }

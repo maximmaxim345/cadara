@@ -1,8 +1,10 @@
+use super::end_face::{up_to_end, EndFace, UpTo};
 use super::naming::{
     cap_edges_along, cap_name, edge_touches_vertex, face_has_edge, insert_told_apart,
     name_prism_caps, name_prism_sides_and_spines,
 };
 use super::references::{choose_regions, ChosenRegions};
+use super::split_face::SplitWords;
 use super::{
     body_is_empty, kernel_point, overlaps, point3, scaled_vector, solid_volume, sound_boolean,
     united, Check, CutError, WalkState,
@@ -23,7 +25,8 @@ use crate::step_error::{
     ExtentError, ProfileError, ProfileFeature, StepNote, StepWarning, WalkError,
 };
 use crate::topo::name::{
-    sort_by_fingerprint, untwined_parents, CapSide, NameTag, SubshapeKind, TopoName, TopoRef,
+    sort_by_fingerprint, untwined_parents, CapSide, NameTag, RegionKey, SubshapeKind, TopoName,
+    TopoRef,
 };
 use crate::topo::registry::{NameRegistry, ShapeMap};
 use nalgebra::{Point3, Vector3};
@@ -57,6 +60,8 @@ pub(super) enum Turn<'a> {
     SignedMode { flips: bool },
     /// Flip runs this To next extrude to the body the other way, if one lies there.
     ToNext(&'a Extrude),
+    /// The Side of a Thicken that grows out of the body.
+    Inside,
 }
 
 impl<'a> Turn<'a> {
@@ -87,9 +92,11 @@ impl WalkState<'_> {
             self.apply_face_extrude(step, e);
             return;
         }
+        let mut split: Option<StepWarning> = None;
         let extrude = |state: &mut Self, frame: &ResolvedFrame, selected: &[SketchRegion]| {
             let footprint: Vec<&Face> = selected.iter().map(|region| &region.face).collect();
-            let reach = state.resolve_reach(e, frame, selected, &footprint)?;
+            let end = state.end_of(&e.extent)?;
+            let reach = state.resolve_reach(e, end.as_ref(), frame, selected, &footprint)?;
             let normal = frame.normal_dir();
             if let Some(center) = selected[0].face.centroid() {
                 state.preview_depth(step, &e.extent, &center, &normal);
@@ -108,17 +115,23 @@ impl WalkState<'_> {
                     .collect::<Result<_, _>>()
                     .map_err(kernel_error)?,
                 Reach::Target(target) => {
-                    let landed = up_to_target(selected, &target, |region, length| {
-                        extrude_region_to(region, step, &normal, length, &target)
+                    let (built, landing) = up_to_end(&target, end.as_ref(), |target| {
+                        up_to_target(selected, target, |region, length| {
+                            extrude_region_to(region, step, &normal, length, target)
+                        })
                     })?;
-                    state.note_next_side(step, e, &[landed.turned]);
-                    landed.parts
+                    state.note_next_side(step, e, &[built.turned]);
+                    split = end
+                        .zip(landing)
+                        .and_then(|(end, landing)| state.landing_warning(step, &end, &[landing]));
+                    built.parts
                 }
             };
             let prisms = parts.into_iter().map(|part| (frame, part)).collect();
             let parts = state.tapered(e, prisms)?;
             state.owned_parts(step, parts).map_err(kernel_error)
         };
+        let failures = self.errors.len();
         self.apply_region_feature(
             step,
             ProfileFeature::Extrude,
@@ -127,29 +140,61 @@ impl WalkState<'_> {
             (e.mode(), Turn::of(e)),
             extrude,
         );
+        if self.errors.len() == failures {
+            self.warnings.extend(split);
+        }
     }
 
     /// Extrudes planar body faces along their outward normals, one prism per face.
+    #[allow(clippy::too_many_lines)]
     fn apply_face_extrude(&mut self, step: Uuid, e: &Extrude) {
-        let mut profiles: Vec<FaceProfile> = Vec::new();
-        for reference in &e.faces {
-            let Some(profile) = self.face_profile(reference, FaceNormal::new(e.faces_oriented))
-            else {
-                self.fail(step, ProfileError::MissingFace);
-                continue;
-            };
-            let sub = Shape::from_face(&profile.face);
-            if profiles
-                .iter()
-                .all(|p| !Shape::from_face(&p.face).is_same(&sub))
-            {
-                profiles.push(profile);
-            }
+        // A pick saved before faces named alike had names of their own can stand for several of
+        // them, and an extrude takes none of those.
+        let (alike, picks): (Vec<TopoRef>, Vec<TopoRef>) = e
+            .faces
+            .iter()
+            .cloned()
+            .partition(|pick| self.names.resolve_all(pick).len() > 1);
+        let picked = self.picked_faces(&picks);
+        let profiles: Vec<FaceProfile> = picked
+            .faces
+            .iter()
+            .filter_map(|face| self.face_profile(face, FaceNormal::new(e.faces_oriented)))
+            .collect();
+        if picked.unresolved || !alike.is_empty() || profiles.len() < picked.faces.len() {
+            self.fail(step, ProfileError::MissingFace);
         }
+        let words = SplitWords {
+            taken: "extruded",
+            spared: ["is left out", "are left out"],
+            act: "extrude",
+            pick_again: ProfileError::MissingFace.into(),
+        };
+        let mut split = self.split_warnings(step, &e.faces, &picked, &words, |faces| {
+            ModelingTransaction::Edit {
+                step_id: step,
+                change: ModelingChange::Extrude(ExtrudeChange::SetFaces(faces)),
+            }
+        });
+        let failures = self.errors.len();
         let mut prisms: Vec<(&ResolvedFrame, (Shape, NameRegistry))> = Vec::new();
+        let end = if profiles.is_empty() {
+            Ok(None)
+        } else {
+            self.end_of(&e.extent)
+        };
+        let end = match end {
+            Ok(end) => end,
+            Err(error) => {
+                self.fail(step, ProfileError::Extent(error));
+                return;
+            }
+        };
+        let mut landings = Vec::new();
         let mut turned = Vec::new();
         for profile in &profiles {
-            let reach = match self.resolve_reach(e, &profile.frame, &[], &[&profile.face]) {
+            let reach = self.resolve_reach(e, end.as_ref(), &profile.frame, &[], &[&profile.face]);
+            let reach = match reach {
                 Ok(reach) => reach,
                 Err(error) => {
                     self.fail(step, ProfileError::Extent(error));
@@ -162,35 +207,40 @@ impl WalkState<'_> {
             }
             let built = match reach {
                 Reach::Span(span) => extrude_face_profile(profile, step, &normal, span)
-                    .map(|part| Landed {
-                        parts: vec![part],
-                        turned: None,
-                    })
+                    .map(|part| (vec![part], None))
                     .map_err(kernel_error),
-                Reach::Target(target) => {
-                    up_to_target(std::slice::from_ref(profile), &target, |profile, length| {
-                        extrude_face_profile_to(profile, step, length, &target)
+                Reach::Target(target) => up_to_end(&target, end.as_ref(), |target| {
+                    let profile = std::slice::from_ref(profile);
+                    up_to_target(profile, target, |profile, length| {
+                        extrude_face_profile_to(profile, step, length, target)
                     })
-                }
+                })
+                .map(|(built, landing)| {
+                    landings.extend(landing);
+                    (built.parts, built.turned)
+                }),
             };
-            let built = built.map(|built| {
-                turned.push(built.turned);
-                let mut parts = built.parts;
+            let owned = |mut built: Vec<(Shape, NameRegistry)>| {
                 if self.own_body_steps.contains(&step) {
-                    for (solid, names) in &mut parts {
+                    for (solid, names) in &mut built {
                         name_shared_start(names, step, profile, solid);
                     }
                 }
-                parts
-            });
+                built
+            };
+            let built = built.map(|(built, side)| (owned(built), side));
             match built {
-                Ok(built) => prisms.extend(built.into_iter().map(|part| (&profile.frame, part))),
+                Ok((built, side)) => {
+                    prisms.extend(built.into_iter().map(|part| (&profile.frame, part)));
+                    turned.push(side);
+                }
                 Err(error) => {
                     self.fail(step, error);
                     return;
                 }
             }
         }
+        split.extend(end.and_then(|end| self.landing_warning(step, &end, &landings)));
         self.note_next_side(step, e, &turned);
         // The taper names what it tilts by the faces it had, so the copies come after it.
         let parts = self
@@ -211,6 +261,9 @@ impl WalkState<'_> {
             Turn::of(e),
             None,
         );
+        if self.errors.len() == failures {
+            self.warnings.extend(split);
+        }
     }
 
     /// The `parts` of `step`, with a copy of each one that shares a face, edge or vertex with the body
@@ -287,10 +340,13 @@ impl WalkState<'_> {
         self.warnings.push(StepWarning {
             step,
             message,
-            accept: whole.then_some(ModelingTransaction::Edit {
-                step_id: step,
-                change: ModelingChange::Extrude(ExtrudeChange::SetExtent(other.extent)),
-            }),
+            accept: whole
+                .then_some(ModelingTransaction::Edit {
+                    step_id: step,
+                    change: ModelingChange::Extrude(ExtrudeChange::SetExtent(other.extent)),
+                })
+                .into_iter()
+                .collect(),
             pick_again: None,
         });
     }
@@ -299,7 +355,8 @@ impl WalkState<'_> {
     fn adds_flipped(&self, step: Uuid, e: &Extrude) -> bool {
         let mut other = e.clone();
         other.flip();
-        let target = |frame: &ResolvedFrame| match self.resolve_reach(&other, frame, &[], &[]) {
+        let target = |frame: &ResolvedFrame| match self.resolve_reach(&other, None, frame, &[], &[])
+        {
             Ok(Reach::Target(target)) => Some(target),
             Ok(Reach::Span(_)) | Err(_) => None,
         };
@@ -316,7 +373,8 @@ impl WalkState<'_> {
                 Some(landed.ok()?.parts)
             })
         } else {
-            e.faces
+            self.picked_faces(&e.faces)
+                .faces
                 .iter()
                 .map(|face| {
                     let profile = self.face_profile(face, FaceNormal::new(e.faces_oriented))?;
@@ -339,15 +397,15 @@ impl WalkState<'_> {
         })
     }
 
-    /// Resolves a planar body face, framed along its `normal`, and names its edges and vertices
+    /// The planar body face `picked`, framed along its `normal`, with its edges and vertices named
     /// by their neighbor faces.
-    fn face_profile(&self, reference: &TopoRef, normal: FaceNormal) -> Option<FaceProfile> {
-        let single = self.names.resolve_single(reference)?;
+    fn face_profile(&self, picked: &Face, normal: FaceNormal) -> Option<FaceProfile> {
+        let picked = Shape::from_face(picked);
         // The body's own copy carries the orientation the outward normal needs.
         let faces: Vec<Face> = self.body.faces().collect();
         let face = faces
             .iter()
-            .find(|f| Shape::from_face(f).is_same(single))?
+            .find(|f| Shape::from_face(f).is_same(&picked))?
             .clone();
         let normal = normal.of(&face)?;
         let centroid = face.centroid()?;
@@ -358,11 +416,7 @@ impl WalkState<'_> {
             &PlaneFrame::new(centroid, [1.0, 0.0, 0.0]),
         );
         let face_sub = Shape::from_face(&face);
-        let source = self
-            .names
-            .name_of(&face_sub)
-            .cloned()
-            .unwrap_or_else(|| reference.name.clone());
+        let source = self.names.name_of(&face_sub)?.clone();
         let edges: Vec<(TopoName, Edge)> = face
             .edges()
             .map(|edge| {
@@ -443,7 +497,8 @@ impl WalkState<'_> {
                         let fused = op.shape()?;
                         Ok((op, fused))
                     };
-                    let Ok(fused) = sound_boolean(fuse, vec![acc.clone(), solid.clone()]) else {
+                    let inputs = vec![acc.clone(), solid.clone()];
+                    let Ok(fused) = sound_boolean(fuse, inputs, &self.volumes) else {
                         self.fail(step, ProfileError::Boolean(feature));
                         return;
                     };
@@ -472,7 +527,7 @@ impl WalkState<'_> {
             warnings.push(StepWarning {
                 step,
                 message,
-                accept: None,
+                accept: vec![],
                 pick_again: None,
             });
         };
@@ -512,7 +567,7 @@ impl WalkState<'_> {
                         };
                         let (before, after) = (changed(&solids, &after), changed(&after, &solids));
                         let united_volume =
-                            |solids: &[Shape]| united(solids).as_ref().and_then(solid_volume);
+                            |solids: &[Shape]| solid_volume(&self.volumes, &united(solids)?);
                         before.len() > 1
                             && united_volume(&before)
                                 .zip(united_volume(&after))
@@ -528,7 +583,7 @@ impl WalkState<'_> {
                             Some(Turn::SignedMode { .. } | Turn::ToNext(_)) => {
                                 " Pick Subtract to cut it."
                             }
-                            None => "",
+                            Some(Turn::Inside) | None => "",
                         };
                         warn(&mut self.warnings, format!("This adds nothing.{hint}"));
                     } else if fused.solids().len() > solids.len() {
@@ -550,6 +605,7 @@ impl WalkState<'_> {
                     Some(Turn::SignedMode { flips: true }) => {
                         " Press Flip, then pick Subtract, to cut the other way."
                     }
+                    Some(Turn::Inside) => " Pick Inside to cut into the body.",
                     Some(Turn::SignedMode { flips: false } | Turn::ToNext(_)) | None => "",
                 };
                 let removes_nothing = format!("This cut removes nothing.{hint}");
@@ -587,60 +643,57 @@ impl WalkState<'_> {
         }
     }
 
-    /// How far the extent of `e` reaches along the normal, or for To next, a curved To face and
+    /// The end face of `extent`, when it ends on one.
+    fn end_of(&self, extent: &ExtrudeExtent) -> Result<Option<EndFace>, ExtentError> {
+        match extent {
+            ExtrudeExtent::UpToFace(pick) => self.end_face(pick).map(Some),
+            _ => Ok(None),
+        }
+    }
+
+    /// How far the extent of `e` with the end face `end` reaches along the normal, or for To next, a curved To face and
     /// an end plane tilted against the profiles in `footprint` the shape the extrude ends on.
     fn resolve_reach(
         &self,
         e: &Extrude,
+        end: Option<&EndFace>,
         frame: &ResolvedFrame,
         regions: &[SketchRegion],
         footprint: &[&Face],
     ) -> Result<Reach, ExtentError> {
         let extent = &e.extent;
-        let target = |shape: Shape, misses: ExtentError, unmet: ExtentError, through_wall| {
-            let reach = self.body_reach(frame).ok_or(ExtentError::Unmeasured)?;
-            Ok(Reach::Target(Target {
-                shape,
-                reach,
-                misses,
-                unmet,
-                through_wall,
-                backward: *extent == ExtrudeExtent::UpToNextBackward,
-                turns_from_part: extent.ends_on_next(),
-            }))
-        };
         match extent {
             ExtrudeExtent::UpToNext | ExtrudeExtent::UpToNextBackward => {
                 if body_is_empty(&self.body) {
                     return Err(ExtentError::NoBodyToReach);
                 }
-                target(
-                    self.body.clone(),
-                    ExtentError::MissesBody,
-                    ExtentError::NoHit,
-                    e.mode() == ExtrudeMode::Subtract,
-                )
+                Ok(Reach::Target(Target {
+                    shape: self.body.clone(),
+                    reach: self.body_reach(frame).ok_or(ExtentError::Unmeasured)?,
+                    misses: ExtentError::MissesBody,
+                    unmet: ExtentError::NoHit,
+                    through_wall: e.mode() == ExtrudeMode::Subtract,
+                    backward: *extent == ExtrudeExtent::UpToNextBackward,
+                    turns_from_part: true,
+                }))
             }
-            ExtrudeExtent::UpToFace(reference) => {
-                let face = self
-                    .names
-                    .resolve_single(reference)
-                    .and_then(Shape::as_face)
-                    .ok_or(ExtentError::MissingEndFace)?;
-                if let Some(plane) = face.surface().as_plane() {
+            ExtrudeExtent::UpToFace(_) => {
+                let face = end.ok_or(ExtentError::MissingEndFace)?;
+                if let Some(plane) = face.plane() {
                     if !e.ends_on_plane {
-                        return Ok(Reach::Span(self.resolve_extent(extent, frame, regions)?));
+                        return depth_to_plane(frame, plane, EndPlane::FACE).map(Reach::Span);
                     }
-                    let (x, y, z) = plane.axis().get_components();
-                    let end = (point3(&plane.location()), Vector3::new(x, y, z));
-                    return plane_reach(frame, end, footprint, EndPlane::FACE);
+                    return plane_reach(frame, plane, footprint, EndPlane::FACE);
                 }
-                target(
-                    Shape::from_face(&face),
-                    ExtentError::MissesEndFace,
-                    ExtentError::MissesEndFace,
-                    false,
-                )
+                Ok(Reach::Target(Target {
+                    shape: face.shape(),
+                    reach: self.body_reach(frame).ok_or(ExtentError::Unmeasured)?,
+                    misses: ExtentError::MissesEndFace,
+                    unmet: ExtentError::MissesEndFace,
+                    through_wall: false,
+                    backward: false,
+                    turns_from_part: false,
+                }))
             }
             ExtrudeExtent::UpToDatum(id) => {
                 let datum = self
@@ -701,18 +754,9 @@ impl WalkState<'_> {
                 })
             }
             ExtrudeExtent::UpToFace(reference) => {
-                let face = self
-                    .names
-                    .resolve_single(reference)
-                    .and_then(Shape::as_face)
-                    .ok_or(ExtentError::MissingEndFace)?;
-                let plane = face
-                    .surface()
-                    .as_plane()
-                    .ok_or(ExtentError::MissingEndFace)?;
-                let (x, y, z) = plane.axis().get_components();
-                let end = (point3(&plane.location()), Vector3::new(x, y, z));
-                depth_to_plane(frame, end, EndPlane::FACE)
+                let face = self.end_face(reference)?;
+                let plane = face.plane().ok_or(ExtentError::MissingEndFace)?;
+                depth_to_plane(frame, plane, EndPlane::FACE)
             }
             ExtrudeExtent::UpToDatum(id) => {
                 let datum = self
@@ -792,9 +836,14 @@ impl WalkState<'_> {
             missing,
             found_again,
         } = choose_regions(sketch_id, &sketch.regions, selection, &sketch.sketch);
+        let picked: Vec<(RegionKey, RegionKey)> = chosen
+            .iter()
+            .map(|(region, stored)| (region.key.clone(), stored.clone()))
+            .collect();
         // Adjacent picks union into one profile: no interior seams to
         // split faces and hinder later fillets/chamfers.
         let selected = merge_regions(sketch_id, &sketch.sketch, &sketch.frame, chosen);
+        self.bodies.sweep(step, &selected, &picked, &sketch.regions);
         if let Some(now) = found_again {
             let regions = RegionSelection::Regions(now);
             let change = match feature {
@@ -810,7 +859,7 @@ impl WalkState<'_> {
                 ProfileFeature::Coil => Some(ModelingChange::Coil(CoilChange::SetProfile(Some(
                     CoilProfile { sketch_id, regions },
                 )))),
-                ProfileFeature::Loft => None,
+                ProfileFeature::Loft | ProfileFeature::Thicken => None,
             };
             let hidden = too_busy_for_regions(&sketch.sketch);
             let message = if hidden {
@@ -821,10 +870,13 @@ impl WalkState<'_> {
             self.warnings.push(StepWarning {
                 step,
                 message: message.into(),
-                accept: change.map(|change| ModelingTransaction::Edit {
-                    step_id: step,
-                    change,
-                }),
+                accept: change
+                    .map(|change| ModelingTransaction::Edit {
+                        step_id: step,
+                        change,
+                    })
+                    .into_iter()
+                    .collect(),
                 pick_again: (!hidden).then(|| ProfileError::MissingRegion(feature).into()),
             });
         }
@@ -893,6 +945,13 @@ impl Target {
     }
 }
 
+impl Target {
+    /// This target with `shape` to end on.
+    pub(super) const fn with_shape(&self, shape: Shape) -> Self {
+        Self { shape, ..*self }
+    }
+}
+
 /// What an extent resolved to.
 pub(super) enum Reach {
     Span(ExtentSpan),
@@ -909,20 +968,13 @@ pub(super) enum Meeting {
     Not,
 }
 
-/// What profiles build up to a target.
-struct Landed {
-    parts: Vec<(Shape, NameRegistry)>,
-    /// Why the profiles run the other way than they looked first, `None` when they don't.
-    turned: Option<Turned>,
-}
-
 /// Each profile's piece up to `target`, along the normal when any profile meets `target`
 /// there and else the other way, or the other way first for a `backward` target.
 fn up_to_target<P>(
     profiles: &[P],
     target: &Target,
     build: impl Fn(&P, f64) -> Result<Meeting, ProfileError>,
-) -> Result<Landed, ProfileError> {
+) -> Result<UpTo, ProfileError> {
     let toward = |length: f64| -> Result<Vec<Meeting>, ProfileError> {
         profiles
             .iter()
@@ -957,7 +1009,11 @@ fn up_to_target<P>(
             Meeting::Partly | Meeting::Not => Err(ProfileError::Extent(target.misses)),
         })
         .collect::<Result<_, _>>()?;
-    Ok(Landed { parts, turned })
+    Ok(UpTo {
+        parts,
+        backwards: turned.is_some() != target.backward,
+        turned,
+    })
 }
 
 fn kernel_error(_: OperationError) -> ProfileError {

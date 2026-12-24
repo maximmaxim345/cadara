@@ -125,6 +125,10 @@ pub enum LessonMessage {
     /// Closes the card until `Show lesson`.
     Hide,
     Show,
+    /// Draws a ring around the control the step names.
+    ShowMe,
+    /// The control the step names came to the page or went, or a press ends its ring.
+    Pointed(icara::Pointed),
     /// Opens the card on a phone, or folds it to its line.
     Unfold(bool),
     /// The card got this size, `None` where the view isn't framed beside it.
@@ -147,6 +151,7 @@ pub fn debug_message(name: &str) -> Option<LessonMessage> {
         "skip" => LessonMessage::Skip,
         "hide" => LessonMessage::Hide,
         "show" => LessonMessage::Show,
+        "showme" => LessonMessage::ShowMe,
         "unfold" => LessonMessage::Unfold(true),
         "fold" => LessonMessage::Unfold(false),
         "done" => LessonMessage::Done,
@@ -164,6 +169,12 @@ pub struct Lessons {
     pub shown: Option<Shown>,
     /// The card is open on a phone, not folded to a line.
     unfolded: bool,
+    /// Where a control the step names lies in the window, while the page shows one.
+    control: Option<iced::Rectangle>,
+    /// The ring around that control shows.
+    ringed: bool,
+    /// How often this text was asked for its controls, one after the other.
+    asked: usize,
     /// The size the card last had where the view is framed beside it, `None` before the first.
     measured: Option<iced::Size>,
     /// The parts the offer was on screen in since the app started.
@@ -308,6 +319,10 @@ impl App {
     /// Looks at the part on screen for the lesson running in it, or for whether to offer one.
     pub(crate) fn sync_lesson(&mut self) {
         let before = self.lessons.shown.take();
+        let place = self.lesson_place();
+        if place.is_none() {
+            self.lessons.control = None;
+        }
         let running = self
             .open_lesson()
             .filter(|(_, open)| !open.hidden)
@@ -315,7 +330,7 @@ impl App {
         if running.is_none() && !self.lessons.state.offer {
             return;
         }
-        let Some((_, _, data)) = self.lesson_place() else {
+        let Some((_, _, data)) = place else {
             return;
         };
         let Some((workspace, show)) = self.shown_workspace() else {
@@ -337,7 +352,24 @@ impl App {
         if matches!(shown, Some(Shown::End { .. })) && !matches!(before, Some(Shown::End { .. })) {
             self.lessons.unfolded = true;
         }
+        if shown != before {
+            self.lessons.ringed = false;
+            if self.said(shown.as_ref()) != self.said(before.as_ref()) {
+                self.lessons.asked = 0;
+            }
+        }
         self.lessons.shown = shown;
+    }
+
+    /// The step `shown` is at and the text the card has for it.
+    fn said(&self, shown: Option<&Shown>) -> Option<(&'static str, usize, String)> {
+        let named = self.lessons.control.is_some();
+        let text = card::shown_text(shown?, self.page(), named)?;
+        match shown? {
+            Shown::Offer => None,
+            Shown::Step { lesson, at, .. } => Some((*lesson, *at, text)),
+            Shown::End { lesson, done } => Some((*lesson, done.len(), text)),
+        }
     }
 
     /// Whether this user has drawn a sketch, a document of the example counting only when the
@@ -498,6 +530,12 @@ impl App {
                 self.change_open_lesson(|open| open.hidden = false);
                 self.lessons.unfolded = true;
             }
+            LessonMessage::ShowMe => {
+                self.lessons.ringed = true;
+                self.lessons.asked += 1;
+            }
+            LessonMessage::Pointed(icara::Pointed::Found(at)) => self.lessons.control = at,
+            LessonMessage::Pointed(icara::Pointed::Pressed) => self.lessons.ringed = false,
             LessonMessage::Unfold(unfolded) => self.lessons.unfolded = unfolded,
             LessonMessage::Measured(size) => self.lessons.measured = size.or(self.lessons.measured),
             LessonMessage::Done => {
@@ -550,7 +588,14 @@ impl App {
     /// The text of the card on screen, for the tests that play it.
     #[cfg(debug_driver)]
     pub(crate) fn lesson_text(&self) -> Option<String> {
-        card::shown_text(self.lessons.shown.as_ref()?, self.page())
+        let named = self.lessons.control.is_some();
+        card::shown_text(self.lessons.shown.as_ref()?, self.page(), named)
+    }
+
+    /// The control the ring is around, `None` while there is no ring.
+    #[cfg(debug_driver)]
+    pub(crate) fn lesson_ring(&self) -> Option<iced::Rectangle> {
+        self.lessons.control.filter(|_| self.lessons.ringed)
     }
 
     /// The entry of the title menu that shows a hidden lesson again.

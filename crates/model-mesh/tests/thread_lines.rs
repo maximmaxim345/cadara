@@ -29,6 +29,7 @@ fn add(pd: &mut PersistentData, step: u128, operation: ModelingOperation) {
         name: format!("Step {step}"),
         operation,
         part_number: None,
+        folder: None,
     }));
 }
 
@@ -258,6 +259,7 @@ fn the_preview_of_a_threaded_hole_shows_its_helix() {
                     part_number: None,
                     expressions: vec![],
                     suppressed: false,
+                    piece_marks: vec![],
                 },
                 origin: DraftOrigin::New(None),
                 preview: true,

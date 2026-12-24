@@ -12,6 +12,7 @@ use modeling_module::topo::name::{
     CurveFragmentKey, Fingerprint, FragmentStart, GeometryKey, NameTag, RefSelector, SubshapeKind,
     TopoName, TopoRef,
 };
+use std::sync::Arc;
 use uuid::Uuid;
 
 mod common;
@@ -170,6 +171,7 @@ fn image_on(plane: SketchPlane) -> Step {
         part_number: None,
         expressions: vec![],
         suppressed: false,
+        piece_marks: vec![],
     }
 }
 
@@ -185,6 +187,7 @@ fn scales(sketch: Sketch, steps: &[Step]) -> bool {
             part_number: None,
             expressions: vec![],
             suppressed: false,
+            piece_marks: vec![],
         },
         origin: DraftOrigin::New(None),
         preview: true,
@@ -198,10 +201,7 @@ type Setup<'a> = Box<dyn Fn(&mut Sketch, &mut Vec<Step>) + 'a>;
 
 #[test]
 fn what_sets_the_size_outside_dimensions_keeps_it() {
-    let pattern = |kind| SketchPattern {
-        sources: vec![id(15)],
-        kind,
-    };
+    let pattern = |kind| SketchPattern::new(vec![id(15)], kind);
     let mut cube = PersistentData::default();
     common::cube(&mut cube, 0.0, 1);
     let cases: [(&str, Setup<'_>, bool); 7] = [
@@ -239,8 +239,12 @@ fn what_sets_the_size_outside_dimensions_keeps_it() {
         (
             "a projection",
             Box::new(|s, _| {
-                s.entities
-                    .push((id(41), SketchEntity::Projected { reference: face() }));
+                s.entities.push((
+                    id(41),
+                    SketchEntity::Projected {
+                        reference: Arc::from(face()),
+                    },
+                ));
             }),
             false,
         ),

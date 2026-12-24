@@ -11,8 +11,13 @@
 pub fn registry() -> project::ModuleRegistry {
     let mut reg = project::ModuleRegistry::new();
     reg.register::<modeling_module::ModelingModule>();
+    reg.register_field_writes::<modeling_module::ModelingModule>();
+    reg.register_edits_objects::<modeling_module::ModelingModule>();
     reg.register_references::<assembly_module::AssemblyModule>();
     reg.register_remap::<assembly_module::AssemblyModule>();
+    materials::register(&mut reg);
+    project_info::register(&mut reg);
+    render_setup::register(&mut reg);
     reg
 }
 

@@ -182,6 +182,7 @@ fn add_step(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
         name: "x".into(),
         operation,
         part_number: None,
+        folder: None,
     }));
 }
 
@@ -747,10 +748,7 @@ fn a_region_kept_as_found_again_names_what_later_steps_pick_as_before() {
     add_step(
         &mut pd,
         600,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.5,
-            target: FilletTarget::Edges(vec![edge]),
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.5, FilletTarget::Edges(vec![edge]))),
     );
     draw_line(&mut pd, 700, (5.5, 2.0), (5.5, 8.0));
 
@@ -760,9 +758,10 @@ fn a_region_kept_as_found_again_names_what_later_steps_pick_as_before() {
     let accept = split
         .warnings
         .iter()
-        .find_map(|w| w.accept.clone())
+        .map(|w| w.accept.clone())
+        .find(|accept| !accept.is_empty())
         .expect("the pick can be kept");
-    pd.apply(accept);
+    accept.into_iter().for_each(|tx| pd.apply(tx));
     let kept = pd.build();
     assert!(kept.errors.is_empty(), "{:?}", kept.errors);
     assert!(kept.warnings.is_empty(), "{:?}", kept.warnings);

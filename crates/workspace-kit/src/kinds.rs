@@ -50,7 +50,7 @@ pub struct Kind {
     open: fn(DataId, Arc<model_cache::ModelCache>) -> Box<dyn Dispatch>,
     has_draft: fn(&ProjectView, DataId) -> bool,
     copy_user: fn(&ProjectView, DataId, DataId, &mut ChangeBuilder),
-    kept_draft: fn(&ProjectView, DataId) -> Result<Option<serde_json::Value>, serde_json::Error>,
+    kept_draft: fn(&ProjectView, DataId) -> Result<Option<String>, serde_json::Error>,
     restore_draft: fn(
         &ProjectView,
         DataId,
@@ -256,7 +256,7 @@ impl Kinds {
         module: ModuleId,
         view: &ProjectView,
         data: DataId,
-    ) -> Result<Option<serde_json::Value>, serde_json::Error> {
+    ) -> Result<Option<String>, serde_json::Error> {
         self.of(module)
             .map_or(Ok(None), |kind| (kind.kept_draft)(view, data))
     }
@@ -449,12 +449,14 @@ trait Dispatch {
     fn undo(&mut self, lend: Lend<'_>, redo: bool) -> Option<String>;
     fn escape(&mut self, lend: Lend<'_>) -> bool;
     fn close_menu(&mut self) -> bool;
+    fn asks(&self) -> bool;
     fn side_panels_hidden(&mut self);
     fn reads_only(&self, message: &WorkspaceMessage) -> bool;
     fn change_name(&self, show: Show<'_>, changes: &[project::Change]) -> Option<String>;
     fn enter(&mut self, lend: Lend<'_>);
     fn point_changed(&mut self, lend: Lend<'_>);
     fn leave(&mut self, lend: Lend<'_>);
+    fn close(&mut self, lend: Lend<'_>);
     #[cfg(debug_driver)]
     fn debug_message(
         &mut self,
@@ -536,6 +538,10 @@ impl<W: KindWorkspace> Dispatch for W {
         Workspace::close_menu(self)
     }
 
+    fn asks(&self) -> bool {
+        Workspace::asks(self)
+    }
+
     fn side_panels_hidden(&mut self) {
         Workspace::side_panels_hidden(self);
     }
@@ -562,6 +568,10 @@ impl<W: KindWorkspace> Dispatch for W {
 
     fn leave(&mut self, mut lend: Lend<'_>) {
         Workspace::leave(self, &mut lend.context());
+    }
+
+    fn close(&mut self, mut lend: Lend<'_>) {
+        Workspace::close(self, &mut lend.context());
     }
 
     #[cfg(debug_driver)]
@@ -690,7 +700,7 @@ impl WorkspaceState {
                     .collect();
                 tool.search_entries = std::mem::take(&mut tool.search_entries)
                     .into_iter()
-                    .map(|item| item.greyed_unless(&keep, workspace::READ_ONLY_SHORT))
+                    .map(|entry| entry.greyed_unless(&keep, workspace::READ_ONLY))
                     .collect();
             }
         }
@@ -731,6 +741,7 @@ impl WorkspaceState {
                 .collect(),
             bar: None,
             strip: Vec::new(),
+            controls: None,
             ..panels
         }
     }
@@ -782,6 +793,11 @@ impl WorkspaceState {
         self.workspace.close_menu()
     }
 
+    #[must_use]
+    pub fn asks(&self) -> bool {
+        self.workspace.asks()
+    }
+
     pub fn side_panels_hidden(&mut self) {
         self.workspace.side_panels_hidden();
     }
@@ -797,6 +813,10 @@ impl WorkspaceState {
 
     pub fn leave(&mut self, lend: Lend<'_>) {
         self.workspace.leave(lend);
+    }
+
+    pub fn close(&mut self, lend: Lend<'_>) {
+        self.workspace.close(lend);
     }
 
     #[cfg(debug_driver)]
@@ -841,6 +861,10 @@ fn map_panels<'a, M: 'a>(
             .into_iter()
             .map(|tool| tool.map(wrap))
             .collect(),
+        controls: panels.controls.map(|controls| workspace::Controls {
+            content: map(controls.content),
+            height: controls.height,
+        }),
         notice: panels.notice,
     }
 }

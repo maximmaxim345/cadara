@@ -1,7 +1,8 @@
 //! Toolbar strips holding groups of buttons.
 
 use crate::button::{sized_tool_button, tool_label, tool_width, Look, STRIP_TOOL, TOUCH_TOOL};
-use crate::icon::{inline_icon, Icon};
+use crate::help_tip::HelpTip;
+use crate::icon::{inline_icon, Drawing, Icon};
 use crate::menu::{menu_item, MenuItem};
 use crate::overflow::anchored;
 use crate::side_scroll::side_scroll;
@@ -15,6 +16,8 @@ use iced::{Element, Point};
 const TOOL_SPACING: f32 = 3.0;
 /// Space around the buttons inside a [`toolbar_group`].
 const GROUP_PADDING: f32 = 4.0;
+/// Space between a [`toolbar_group`] and a menu opened from it.
+const MENU_GAP: f32 = 2.0;
 /// Space between a tool's button and its chevron.
 const CHEVRON_SPACING: f32 = 1.0;
 const CHEVRON_ICON: f32 = 10.0;
@@ -50,6 +53,15 @@ pub enum Fit {
     Complete,
 }
 
+/// What a tool does, shown once its tip has grown.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ToolHelp {
+    /// One to three drawings, from what the tool takes to what it makes. Two fit side by side.
+    pub frames: &'static [Drawing],
+    /// What it makes, then what to pick first.
+    pub text: &'static str,
+}
+
 /// One button of a [`ToolGroup`].
 #[derive(Debug, Clone)]
 #[allow(
@@ -71,18 +83,96 @@ pub struct Tool<Message> {
     pub tip: Option<String>,
     /// The key that runs the tool, shown on hover after the tip or else the label.
     pub key: Option<&'static str>,
+    /// What the tool does, which its tip grows into.
+    pub help: Option<ToolHelp>,
     /// [`Fit::Partial`] for an enabled tool and [`Fit::Invalid`] for a disabled one unless set.
     pub fit: Fit,
     /// Other ways to run the tool, listed by a chevron beside its button.
     pub variants: Vec<MenuItem<Message>>,
     /// Other names the tool search finds the tool by.
     pub search_names: &'static [&'static str],
-    /// Ways to run the tool only the tool search lists, found by their label or the tool's search names.
-    pub search_entries: Vec<MenuItem<Message>>,
+    /// Ways to run the tool, or what belongs beside it, only the tool search lists.
+    pub search_entries: Vec<SearchEntry<Message>>,
     /// Drawn as it is but taking no press or hover, like a tool under a dialog.
     pub inert: bool,
     /// Its place among the tools of its toolbar when they don't all fit: the highest leaves the row first.
     pub place: usize,
+}
+
+/// A row only the tool search lists, right after its tool and only running while that can.
+#[derive(Debug, Clone)]
+pub struct SearchEntry<Message> {
+    /// The icon of the tool unless set.
+    pub icon: Option<Icon>,
+    pub label: String,
+    /// Other names the tool search finds the row by.
+    pub names: &'static [&'static str],
+    /// More names that find only this row, beside `names` it shares with its tool.
+    pub own_names: &'static [&'static str],
+    /// Disabled when `None`.
+    pub on_press: Option<Message>,
+    /// Why the row is disabled while its tool can run.
+    pub tip: Option<String>,
+}
+
+impl<Message> SearchEntry<Message> {
+    pub fn new(
+        label: impl Into<String>,
+        names: &'static [&'static str],
+        on_press: Option<Message>,
+    ) -> Self {
+        Self {
+            icon: None,
+            label: label.into(),
+            names,
+            own_names: &[],
+            on_press,
+            tip: None,
+        }
+    }
+
+    #[must_use]
+    pub const fn icon(mut self, icon: Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    #[must_use]
+    pub fn tip(mut self, tip: Option<impl Into<String>>) -> Self {
+        self.tip = tip.map(Into::into);
+        self
+    }
+
+    /// Names that find this row and no other of its tool.
+    #[must_use]
+    pub const fn search_names(mut self, names: &'static [&'static str]) -> Self {
+        self.own_names = names;
+        self
+    }
+
+    /// The same row greyed with `reason` unless `keep` takes its message.
+    #[must_use]
+    pub fn greyed_unless(self, keep: &impl Fn(&Message) -> bool, reason: &str) -> Self {
+        if self.on_press.as_ref().is_none_or(keep) {
+            return self;
+        }
+        Self {
+            on_press: None,
+            tip: Some(reason.to_owned()),
+            ..self
+        }
+    }
+
+    fn map<B>(self, f: impl Fn(Message) -> B) -> SearchEntry<B> {
+        SearchEntry {
+            icon: self.icon,
+            label: self.label,
+            names: self.names,
+            own_names: self.own_names,
+            on_press: self.on_press.map(f),
+            tip: self.tip,
+        }
+    }
 }
 
 impl<Message> Tool<Message> {
@@ -106,6 +196,7 @@ impl<Message> Tool<Message> {
             on_press,
             tip: None,
             key: None,
+            help: None,
             variants: Vec::new(),
             search_names: &[],
             search_entries: Vec::new(),
@@ -130,6 +221,44 @@ impl<Message> Tool<Message> {
     pub const fn key(mut self, key: &'static str) -> Self {
         self.key = Some(key);
         self
+    }
+
+    #[must_use]
+    pub const fn help(mut self, help: Option<ToolHelp>) -> Self {
+        self.help = help;
+        self
+    }
+
+    /// `button`, the tool's own, with its tip: why it is disabled, what it leaves out or its
+    /// name, and what it does once the pointer rests on it.
+    pub(crate) fn hinted<'a, B: 'a>(&self, button: Element<'a, B>) -> Element<'a, B> {
+        let keyed = |name: &str| {
+            self.key
+                .map_or_else(|| name.to_owned(), |key| format!("{name} ({key})"))
+        };
+        let disabled = self.on_press.is_none();
+        let hint = match &self.tip {
+            Some(reason) if disabled => reason.clone(),
+            Some(tip) => keyed(tip),
+            None if self.key.is_some() || self.help.is_some() => keyed(&self.label),
+            None => return button,
+        };
+        let tipped = match self.help {
+            Some(help) => crate::help_tip::help_tip(
+                button,
+                HelpTip {
+                    hint: Some(hint),
+                    reason: self.tip.clone(),
+                    name: keyed(&self.label),
+                    help,
+                },
+            ),
+            None => crate::tooltip(button, hint),
+        };
+        match &self.tip {
+            Some(reason) if disabled => crate::press_tip::press_tip(tipped, reason.clone()),
+            _ => tipped,
+        }
     }
 
     #[must_use]
@@ -163,7 +292,7 @@ impl<Message> Tool<Message> {
     }
 
     #[must_use]
-    pub fn search_entries(mut self, entries: Vec<MenuItem<Message>>) -> Self {
+    pub fn search_entries(mut self, entries: Vec<SearchEntry<Message>>) -> Self {
         self.search_entries = entries;
         self
     }
@@ -179,6 +308,7 @@ impl<Message> Tool<Message> {
             on_press: self.on_press.map(&f),
             tip: self.tip,
             key: self.key,
+            help: self.help,
             fit: self.fit,
             variants: self.variants.into_iter().map(|item| item.map(&f)).collect(),
             search_names: self.search_names,
@@ -241,6 +371,7 @@ impl<Message: Clone> ToolGroup<Message> {
             .map(|(index, tool)| {
                 let on_open = on_open.clone();
                 tool.button(
+                    &tool.label,
                     (!tool.variants.is_empty()).then_some(move |at| on_open(index, at)),
                     touch_size,
                 )
@@ -377,6 +508,10 @@ impl<Message: Clone> ToolGroup<Message> {
     where
         Message: 'a,
     {
+        let on_open = {
+            let on_open = on_open.clone();
+            move |menu, at| on_open(menu, at + iced::Vector::new(0.0, GROUP_PADDING + MENU_GAP))
+        };
         let lists_variants = self.lists_variants();
         let tools = self.tools.iter().enumerate();
         let shown = tools
@@ -384,6 +519,7 @@ impl<Message: Clone> ToolGroup<Message> {
             .map(|(tool, button)| {
                 let on_open = on_open.clone();
                 button.button(
+                    &button.label,
                     (!lists_variants && !button.variants.is_empty())
                         .then_some(move |at| on_open(Dropdown::Variants { group, tool }, at)),
                     TOUCH_TOOL,
@@ -392,16 +528,17 @@ impl<Message: Clone> ToolGroup<Message> {
         let more = self.more(hidden).map(|mut more| {
             let on_open = on_open.clone();
             let open = move |at| on_open(Dropdown::More { group, kept }, at);
-            let button = if more.on_press.is_some() {
-                more.button(None::<fn(Point) -> Message>, TOUCH_TOOL)
-            } else {
+            // Two groups may hide as many tools, so the keyboard needs more than the label.
+            let name = more.tip.clone().unwrap_or_else(|| more.label.clone());
+            let opens = more.on_press.is_none();
+            if opens {
                 more.on_press = Some(open(Point::ORIGIN));
-                let button = more.button(None::<fn(Point) -> Message>, TOUCH_TOOL);
-                if more.inert {
-                    button
-                } else {
-                    anchored(button, open)
-                }
+            }
+            let button = more.button(&name, None::<fn(Point) -> Message>, TOUCH_TOOL);
+            let button = if opens && !more.inert {
+                anchored(button, open).below(name).into()
+            } else {
+                button
             };
             container(button).id(more_id(&self.caption)).into()
         });
@@ -413,10 +550,11 @@ impl<Message: Clone> ToolGroup<Message> {
 }
 
 impl<Message: Clone> Tool<Message> {
-    /// The tool's button, at least `touch_size` under touch density, with a chevron sending
+    /// The tool's button called `name` by the keyboard, at least `touch_size` under touch density, with a chevron sending
     /// `on_open` where its variants open.
     fn button<'a>(
         &self,
+        name: &str,
         on_open: Option<impl Fn(Point) -> Message + 'a>,
         touch_size: iced::Size,
     ) -> Element<'a, Message>
@@ -430,6 +568,9 @@ impl<Message: Clone> Tool<Message> {
             self.on_press.clone(),
             touch_size,
         )
+        .name(name.to_owned())
+        .active(self.active || self.pressed)
+        .explains()
         .into();
         let button = if self.locked {
             let mark = container(crate::icon(Icon::Lock, 8.0, INVERSE_INK))
@@ -439,20 +580,7 @@ impl<Message: Clone> Tool<Message> {
         } else {
             button
         };
-        let button = match &self.tip {
-            Some(tip) if self.on_press.is_none() => {
-                crate::press_tip::press_tip(crate::tooltip(button, tip.clone()), tip.clone())
-            }
-            Some(tip) => crate::tooltip(
-                button,
-                self.key
-                    .map_or_else(|| tip.clone(), |key| format!("{tip} ({key})")),
-            ),
-            None => match self.key {
-                Some(key) => crate::tooltip(button, format!("{} ({key})", self.label)),
-                None => button,
-            },
-        };
+        let button = self.hinted(button);
         let mark = |button| {
             let button = if self.inert {
                 crate::inert(button)
@@ -472,11 +600,11 @@ impl<Message: Clone> Tool<Message> {
             container(inline_icon(Icon::ChevronDown, CHEVRON_ICON)).center_y(iced::Length::Fill),
         )
         .style(|_theme, status| button_style(status, false, 1.2, RADIUS_MD))
-        .padding([3.0, CHEVRON_PADDING])
+        .padding([3.0, crate::density::padding(CHEVRON_PADDING, 10.0)])
         .height(iced::Length::Fill)
         .on_press(on_open(Point::ORIGIN));
         mark(crate::hit_area(
-            row![button, anchored(chevron, on_open)]
+            row![button, anchored(chevron, on_open).below(name.to_owned())]
                 .spacing(CHEVRON_SPACING)
                 .height(iced::Length::Shrink),
         ))

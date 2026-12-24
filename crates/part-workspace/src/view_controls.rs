@@ -12,7 +12,9 @@ use modeling_workspace::viewport::plane_pick::PlaneCandidate;
 use modeling_workspace::viewport::state::{FitIfCovered, ModelingViewportState};
 use workspace_kit::analysis::AnalysisMessage;
 
-/// Which dialog shows: the step's, the sketch's or its pattern's, or the Section panel's.
+/// Which dialog shows: the step's, the sketch's or its pattern's, the Section panel's or the Material dialog.
+// The dialogs are independent of each other.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct DialogKey {
     step: Option<uuid::Uuid>,
@@ -20,6 +22,7 @@ pub struct DialogKey {
     pattern: bool,
     polygon: bool,
     section: Option<uuid::Uuid>,
+    material: bool,
 }
 
 impl PartWorkspace {
@@ -27,7 +30,7 @@ impl PartWorkspace {
     /// parameter dialog or the Section panel, the view cube, and the suggestion bar.
     pub(crate) fn viewport_insets(&self, cx: &ViewCx<'_>) -> Option<iced::Padding> {
         let bar = self.bar_shown(cx);
-        if self.selected_step.is_none() && !self.analysis.section_shown() {
+        if self.selected_step.is_none() && !self.side_dialog_open() {
             let insets = workspace_kit::view_frame::column_insets(cx.viewport, &cx.layout);
             return Some(if bar {
                 iced::Padding {
@@ -68,7 +71,8 @@ impl PartWorkspace {
         let sketch = Self::draft(cx)
             .is_some_and(|d| matches!(d.item.operation, ModelingOperation::Sketch(_)))
             && Self::pattern_draft(cx).is_none()
-            && Self::fillet_draft(cx).is_none();
+            && Self::fillet_draft(cx).is_none()
+            && Self::transform_draft(cx).is_none();
         if sketch {
             cx.layout.chipped().with_strip()
         } else {
@@ -212,16 +216,19 @@ impl PartWorkspace {
         DialogKey {
             step: self.selected_step,
             sketching: Self::session(cx).active_sketch.is_some(),
-            pattern: Self::pattern_draft(cx).is_some() || Self::fillet_draft(cx).is_some(),
+            pattern: Self::pattern_draft(cx).is_some()
+                || Self::fillet_draft(cx).is_some()
+                || Self::transform_draft(cx).is_some(),
             polygon: Self::polygon_draft(cx).is_some(),
             section: self.analysis.section_edited(),
+            material: self.material.is_some(),
         }
     }
 
     /// Syncs the free view frame and frames the scene beside a newly shown dialog once it has its size.
     pub(crate) fn sync_dialog_frame(&mut self, cx: &mut Cx<'_>) {
         let key = self.dialog_key(&cx.read());
-        let frames = key.step.is_some() || key.section.is_some();
+        let frames = key.step.is_some() || key.section.is_some() || key.material;
         let layout = Self::dialog_layout(&cx.read());
         self.dialog_frame
             .show(key, &layout, frames, &mut cx.shared.dialog_height);
@@ -337,14 +344,26 @@ impl PartWorkspace {
         workspace_kit::analysis::Analysis::view_controls(&cx.layout).map(Message::Analysis)
     }
 
+    /// The open menu of a section row, a view row or the `View` button.
+    pub(crate) fn open_view_menu<'a>(
+        &'a self,
+        cx: &ViewCx<'a>,
+    ) -> Option<iced::Element<'a, Message>> {
+        self.analysis
+            .section_menu(&Self::user(cx).sections, cx.viewport.bounds())
+            .map(|menu| menu.map(Message::Analysis))
+            .or_else(|| self.views_menu(cx))
+            .or_else(|| self.view_menu(cx))
+    }
+
     /// The open `View` menu.
     pub(crate) fn view_menu<'a>(&self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
-        self.analysis
-            .view_menu(
-                cx.viewport,
-                &cx.layout,
-                Self::session(cx).active_sketch.is_some(),
-            )
-            .map(|menu| menu.map(Message::Analysis))
+        self.analysis.view_menu(
+            cx.viewport,
+            &cx.layout,
+            Self::session(cx).active_sketch.is_some(),
+            Self::views_menu_items(cx),
+            Message::Analysis,
+        )
     }
 }

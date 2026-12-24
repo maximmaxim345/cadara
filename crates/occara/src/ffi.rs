@@ -258,6 +258,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         type ShapeList;
         #[namespace = "occara::shape"]
+        type StopSignal;
+        #[namespace = "occara::shape"]
         type ShapeOperation;
         #[namespace = "occara::shape"]
         type PipeShell;
@@ -266,7 +268,13 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         type SameDomainUnion;
         #[namespace = "occara::shape"]
+        type FaceVolumes;
+        #[namespace = "occara::shape"]
+        type ShapeState;
+        #[namespace = "occara::shape"]
         type MappedMesh;
+        #[namespace = "occara::shape"]
+        type HiddenLines;
 
         // Vertex functions
         #[namespace = "occara::shape"]
@@ -283,6 +291,13 @@ pub mod ffi {
         fn FilletBuilder_add_edge(
             fillet_builder: Pin<&mut FilletBuilder>,
             radius: f64,
+            edge: &Edge,
+        ) -> Result<()>;
+        #[namespace = "occara::shape"]
+        fn FilletBuilder_add_changing(
+            fillet_builder: Pin<&mut FilletBuilder>,
+            first: f64,
+            last: f64,
             edge: &Edge,
         ) -> Result<()>;
         #[namespace = "occara::shape"]
@@ -308,6 +323,11 @@ pub mod ffi {
         fn FilletBuilder_contour_count(fillet_builder: &FilletBuilder) -> Result<i32>;
         #[namespace = "occara::shape"]
         fn FilletBuilder_contour(
+            fillet_builder: &FilletBuilder,
+            contour: i32,
+        ) -> Result<UniquePtr<ShapeList>>;
+        #[namespace = "occara::shape"]
+        fn FilletBuilder_contour_ends(
             fillet_builder: &FilletBuilder,
             contour: i32,
         ) -> Result<UniquePtr<ShapeList>>;
@@ -373,6 +393,21 @@ pub mod ffi {
         ) -> Result<UniquePtr<ShapeOperation>>;
         #[namespace = "occara::shape"]
         fn Shape_split_op(a: &Shape, tools: &ShapeList) -> Result<UniquePtr<ShapeOperation>>;
+        #[namespace = "occara::shape"]
+        fn Shape_remove_faces_op(
+            solid: &Shape,
+            faces: &ShapeList,
+        ) -> Result<UniquePtr<ShapeOperation>>;
+        #[namespace = "occara::shape"]
+        fn ShapeOperation_unremoved_faces(op: &ShapeOperation) -> Result<UniquePtr<ShapeList>>;
+        #[namespace = "occara::shape"]
+        fn Shape_offset_faces_op(
+            solid: &Shape,
+            faces: &ShapeList,
+            distance: f64,
+        ) -> Result<UniquePtr<ShapeOperation>>;
+        #[namespace = "occara::shape"]
+        fn thicken_op(faces: &ShapeList, thickness: f64) -> Result<UniquePtr<ShapeOperation>>;
         #[namespace = "occara::shape"]
         fn Face_extrude_op(face: &Face, vector: &Vector) -> Result<UniquePtr<ShapeOperation>>;
         #[namespace = "occara::shape"]
@@ -458,7 +493,14 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn SameDomainUnion_shape(unified: &SameDomainUnion) -> UniquePtr<Shape>;
         #[namespace = "occara::shape"]
-        fn SameDomainUnion_is_refused(unified: &SameDomainUnion) -> Result<bool>;
+        fn SameDomainUnion_is_refused(
+            unified: &SameDomainUnion,
+            volumes: Pin<&mut FaceVolumes>,
+        ) -> Result<bool>;
+        #[namespace = "occara::shape"]
+        fn FaceVolumes_create() -> UniquePtr<FaceVolumes>;
+        #[namespace = "occara::shape"]
+        fn FaceVolumes_volume(volumes: Pin<&mut FaceVolumes>, shape: &Shape) -> Result<f64>;
         #[namespace = "occara::shape"]
         fn SameDomainUnion_put(unified: &SameDomainUnion, merged: bool) -> Result<()>;
         #[namespace = "occara::shape"]
@@ -504,6 +546,22 @@ pub mod ffi {
             chamfer_builder: Pin<&mut ChamferBuilder>,
             distance: f64,
             edge: &Edge,
+        ) -> Result<()>;
+        #[namespace = "occara::shape"]
+        fn ChamferBuilder_add_two_distances(
+            chamfer_builder: Pin<&mut ChamferBuilder>,
+            on_face: f64,
+            other: f64,
+            edge: &Edge,
+            face: &Face,
+        ) -> Result<()>;
+        #[namespace = "occara::shape"]
+        fn ChamferBuilder_add_angle(
+            chamfer_builder: Pin<&mut ChamferBuilder>,
+            on_face: f64,
+            angle: f64,
+            edge: &Edge,
+            face: &Face,
         ) -> Result<()>;
         #[namespace = "occara::shape"]
         fn ChamferBuilder_build(
@@ -562,7 +620,11 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Shape_deep_copy(shape: &Shape) -> Result<UniquePtr<Shape>>;
         #[namespace = "occara::shape"]
-        fn Shape_write_binary(shape: &Shape) -> Result<Vec<u8>>;
+        fn Shape_state(shape: &Shape) -> UniquePtr<ShapeState>;
+        #[namespace = "occara::shape"]
+        fn ShapeState_restore(state: &ShapeState);
+        #[namespace = "occara::shape"]
+        fn Shape_write_binary(shape: &Shape, triangles: bool) -> Result<UniquePtr<CxxString>>;
         #[namespace = "occara::shape"]
         fn Shape_read_binary(bytes: &[u8]) -> Result<UniquePtr<Shape>>;
         #[namespace = "occara::shape"]
@@ -630,6 +692,17 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Shape_distance(shape: &Shape, other: &Shape, out: &mut [f64]) -> Result<bool>;
         #[namespace = "occara::shape"]
+        fn StopSignal_create() -> UniquePtr<StopSignal>;
+        #[namespace = "occara::shape"]
+        fn StopSignal_stop(stop: &StopSignal);
+        #[namespace = "occara::shape"]
+        fn Shape_distance_until(
+            shape: &Shape,
+            other: &Shape,
+            stop: &StopSignal,
+            out: &mut [f64],
+        ) -> Result<bool>;
+        #[namespace = "occara::shape"]
         fn Shape_differences(shape: &Shape, other: &Shape) -> Result<UniquePtr<ShapeList>>;
         #[namespace = "occara::shape"]
         fn Shape_is_same(shape: &Shape, other: &Shape) -> bool;
@@ -665,6 +738,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Edge_clone(edge: &Edge) -> UniquePtr<Edge>;
         #[namespace = "occara::shape"]
+        fn Edge_from_cubics(controls: &[f64], spans: &[f64]) -> Result<UniquePtr<Edge>>;
+        #[namespace = "occara::shape"]
         fn Edge_from_2d_curve(curve: &Curve2D, surface: &Surface) -> Result<UniquePtr<Edge>>;
         #[namespace = "occara::shape"]
         fn Edge_circle(center: &Point, normal: &Direction, radius: f64) -> Result<UniquePtr<Edge>>;
@@ -690,6 +765,8 @@ pub mod ffi {
         fn Edge_curve_type(edge: &Edge, out: &mut [f64]) -> Result<i32>;
         #[namespace = "occara::shape"]
         fn Edge_sample(edge: &Edge, out: &mut [f64]) -> Result<bool>;
+        #[namespace = "occara::shape"]
+        fn Edge_ends(edge: &Edge, out: &mut [f64]) -> Result<bool>;
         #[namespace = "occara::shape"]
         fn Edge_first_vertex(edge: &Edge) -> Result<UniquePtr<Vertex>>;
         #[namespace = "occara::shape"]
@@ -725,6 +802,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Face_is_reversed(face: &Face) -> bool;
         #[namespace = "occara::shape"]
+        fn Face_triangle_count(face: &Face) -> usize;
+        #[namespace = "occara::shape"]
         fn Face_cylinder_radius(face: &Face, radius: &mut f64) -> Result<bool>;
         #[namespace = "occara::shape"]
         fn Face_revolution_axis(face: &Face) -> Result<UniquePtr<Axis>>;
@@ -734,6 +813,8 @@ pub mod ffi {
         fn Face_outer_centroid(face: &Face) -> Result<UniquePtr<Point>>;
         #[namespace = "occara::shape"]
         fn Face_normal_at(face: &Face, point: &Point) -> Result<UniquePtr<Direction>>;
+        #[namespace = "occara::shape"]
+        fn Face_tightest_radius(face: &Face, outward: bool) -> Result<f64>;
         #[namespace = "occara::shape"]
         fn Face_edge_ends(face: &Face, edge: &Edge, out: &mut [f64]) -> bool;
         #[namespace = "occara::shape"]
@@ -747,6 +828,12 @@ pub mod ffi {
             vertex: &Vertex,
             out: &mut [f64],
         ) -> Result<bool>;
+        #[namespace = "occara::shape"]
+        fn Face_edge_curve_points(
+            face: &Face,
+            edge: &Edge,
+            per: usize,
+        ) -> Result<UniquePtr<CxxVector<f64>>>;
         #[namespace = "occara::shape"]
         fn Face_surface_type(face: &Face, out: &mut [f64]) -> Result<i32>;
         #[namespace = "occara::shape"]
@@ -864,14 +951,34 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn MappedMesh_edge_counts(mesh: &MappedMesh) -> &CxxVector<usize>;
 
+        #[namespace = "occara::shape"]
+        fn HiddenLines_of(
+            shape: &Shape,
+            right: &[f64],
+            up: &[f64],
+            deflection: f64,
+        ) -> Result<UniquePtr<HiddenLines>>;
+        #[namespace = "occara::shape"]
+        fn HiddenLines_points(lines: &HiddenLines) -> &CxxVector<f64>;
+        #[namespace = "occara::shape"]
+        fn HiddenLines_starts(lines: &HiddenLines) -> &CxxVector<usize>;
+        #[namespace = "occara::shape"]
+        fn HiddenLines_counts(lines: &HiddenLines) -> &CxxVector<usize>;
+        #[namespace = "occara::shape"]
+        fn HiddenLines_kinds(lines: &HiddenLines) -> &CxxVector<u8>;
+        #[namespace = "occara::shape"]
+        fn HiddenLines_hidden(lines: &HiddenLines) -> &CxxVector<u8>;
+
         #[namespace = "occara::step"]
         type StepModel;
         #[namespace = "occara::step"]
-        fn StepModel_read(bytes: &[u8]) -> Result<UniquePtr<StepModel>>;
+        fn StepModel_read(bytes: &[u8], colors: bool) -> Result<UniquePtr<StepModel>>;
         #[namespace = "occara::step"]
         fn StepModel_solids(model: &StepModel) -> &CxxVector<Shape>;
         #[namespace = "occara::step"]
         fn StepModel_name(model: &StepModel, index: usize) -> Result<String>;
+        #[namespace = "occara::step"]
+        fn StepModel_color(model: &StepModel, index: usize) -> Result<&CxxVector<f64>>;
         #[namespace = "occara::step"]
         fn StepModel_skipped(model: &StepModel) -> usize;
         #[namespace = "occara::step"]
@@ -879,7 +986,12 @@ pub mod ffi {
         #[namespace = "occara::step"]
         fn StepWriter_new() -> UniquePtr<StepWriter>;
         #[namespace = "occara::step"]
-        fn StepWriter_part(writer: Pin<&mut StepWriter>, name: &str, shape: &Shape) -> usize;
+        fn StepWriter_part(
+            writer: Pin<&mut StepWriter>,
+            name: &str,
+            shape: &Shape,
+            color: &[f64],
+        ) -> usize;
         #[namespace = "occara::step"]
         fn StepWriter_assembly(writer: Pin<&mut StepWriter>, name: &str) -> usize;
         #[namespace = "occara::step"]

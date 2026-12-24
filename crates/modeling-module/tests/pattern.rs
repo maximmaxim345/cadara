@@ -64,6 +64,7 @@ fn rectangle_sketch(plane: SketchPlane, id_base: u128, corners: [(f64, f64); 4])
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
     }
 }
 
@@ -397,6 +398,7 @@ fn failing_hole() -> ModelingOperation {
         drill: None,
         size: None,
         thread: None,
+        concentric: None,
     })
 }
 
@@ -448,6 +450,7 @@ fn a_pattern_whose_feature_moved_after_it_names_the_order() {
         modeling_module::persistent_data::Reorder {
             id: Uuid::from_u128(PATTERN),
             before: Some(Uuid::from_u128(HOLE)),
+            folder: None,
         },
     ));
     assert_eq!(
@@ -596,6 +599,7 @@ fn previewed_copies_that_each_touch_the_one_before_do_not_warn() {
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                piece_marks: vec![],
             },
             origin: DraftOrigin::New(None),
             preview: true,

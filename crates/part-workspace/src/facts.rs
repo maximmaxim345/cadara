@@ -93,10 +93,15 @@ fn longer_side(sketch: &Sketch) -> Option<u64> {
         .iter()
         .filter(|(id, _)| !sketch.construction.contains(id))
         .filter_map(|(id, _)| match sketch.entity(*id)? {
-            SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. } => {
-                Some([sketch.point_position(start)?, sketch.point_position(end)?])
-            }
-            SketchEntity::Circle { center, radius } => around(center, radius),
+            SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. } => Some(vec![
+                sketch.point_position(start)?,
+                sketch.point_position(end)?,
+            ]),
+            SketchEntity::Circle { center, radius } => around(center, radius).map(Vec::from),
+            SketchEntity::Spline { through, .. } => through
+                .iter()
+                .map(|through| sketch.point_position(through.point))
+                .collect(),
             SketchEntity::Projected { .. } => None,
         })
         .flatten()
@@ -158,6 +163,7 @@ impl PartWorkspace {
             started: !steps.is_empty() || session.draft.is_some(),
             sketching: drawn.is_some(),
             drafting: session.draft.is_some() && session.active_sketch.is_none(),
+            deselected: self.deselected_actions(cx),
             front: state
                 .as_ref()
                 .filter(|s| s.view.view_animation.is_none() && s.view.last_active_sketch.is_none())
@@ -181,7 +187,7 @@ impl PartWorkspace {
                 return None;
             };
             Some(if step.solves_in_walk() {
-                Self::shown_sketch(cx, step.id, sketch.clone())
+                Self::shown_sketch(cx, step.id, sketch)
             } else {
                 sketch.clone()
             })

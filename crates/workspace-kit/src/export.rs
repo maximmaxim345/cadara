@@ -1,7 +1,8 @@
 //! STEP, STL and 3MF files of solids, and the Export dialog of the Part and Assembly workspaces.
 
-use model_io::mesh_export::{Refinement, Triangles};
-use occara::step::{Content, Location, Product, IDENTITY};
+use materials::Source;
+use model_io::mesh_export::{Base, Object, Refinement, Triangles};
+use occara::step::{Content, Location, Material, Product, IDENTITY};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Format {
@@ -86,7 +87,7 @@ pub fn bundle(name: String, mut products: Vec<Product>) -> Option<Product> {
     }
 }
 
-/// `bodies` of the part `data`, each named as its Parts panel names it.
+/// `bodies` of the part `data`, each named as its Parts panel names it, with its material.
 pub fn named_bodies<'a>(
     view: &project::ProjectView,
     data: project::DataId,
@@ -94,6 +95,15 @@ pub fn named_bodies<'a>(
     bodies: impl IntoIterator<Item = &'a modeling_module::body::Body>,
 ) -> Vec<Product> {
     let part = view.open_data_by_id::<modeling_module::ModelingModule>(data);
+    let library = view.library();
+    let material = |id| {
+        let part = part.as_ref()?.persistent;
+        let material = library?.get(part.body_material(built, id).material()?)?;
+        Some(Material {
+            name: material.name.clone(),
+            color: material.look.clamped().base_color,
+        })
+    };
     bodies
         .into_iter()
         .map(|body| Product {
@@ -101,13 +111,13 @@ pub fn named_bodies<'a>(
                 .as_ref()
                 .and_then(|p| p.persistent.body_name_in(built, &body.id))
                 .map_or_else(|| body.default_name(), str::to_owned),
-            content: Content::Part(body.shape.clone()),
+            content: Content::Part(body.shape.clone(), material(&body.id)),
         })
         .collect()
 }
 
-/// The assembly `data` named after its document, holding its shown instances as the view
-/// places them.
+/// The assembly `data` named after its document, holding its shown instances where they really
+/// stand, also while an exploded view shows them apart.
 ///
 /// # Errors
 /// Returns [`ExportError`] while the assembly builds, when its build failed or when its
@@ -127,7 +137,7 @@ pub fn assembly_product(
         .ok_or(ExportError::Empty)?;
     let mut instances = assembly.persistent.instances().to_vec();
     if let Some(draft) = &assembly.session_data.draft {
-        draft.splice_into(&mut instances, &mut Vec::new());
+        draft.splice_into(&mut instances, &mut Vec::new(), &mut Vec::new());
     }
     let name = view
         .owner_of(data)
@@ -137,6 +147,11 @@ pub fn assembly_product(
         view,
         &instances,
         &built.model.occurrences,
+        |occurrence| {
+            built
+                .placement(occurrence.id)
+                .unwrap_or(occurrence.placement)
+        },
         &assembly.session_data.hidden,
     );
     if placed.is_empty() {
@@ -153,16 +168,18 @@ fn placed(
     view: &project::ProjectView,
     instances: &[assembly_module::assembly::Instance],
     occurrences: &[modeling_module::occurrence::Occurrence],
+    place: impl Fn(&modeling_module::occurrence::Occurrence) -> nalgebra::Isometry3<f64>,
     hidden: &std::collections::BTreeSet<uuid::Uuid>,
 ) -> Vec<(Location, Product)> {
     occurrences
         .iter()
         .filter(|o| !hidden.contains(&o.id))
         .filter_map(|occurrence| {
-            let source = instances.iter().find(|i| i.id == occurrence.id)?.source;
-            let name = crate::documents::instance_name(view, instances, occurrence.id);
+            let id = occurrence.copy.map_or(occurrence.id, |copy| copy.instance);
+            let source = instances.iter().find(|i| i.id == id)?.source;
+            let name = crate::documents::occurrence_name(view, instances, occurrence);
             let product = source_product(view, name, source, &occurrence.source)?;
-            let m = occurrence.placement.to_homogeneous();
+            let m = place(occurrence).to_homogeneous();
             Some((
                 std::array::from_fn(|r| std::array::from_fn(|c| m[(r, c)])),
                 product,
@@ -184,6 +201,7 @@ fn source_product(
             view,
             assembly.persistent.instances(),
             &built.occurrences,
+            |occurrence| occurrence.placement,
             &std::collections::BTreeSet::new(),
         );
         return (!placed.is_empty()).then_some(Product {
@@ -220,18 +238,23 @@ fn bytes(product: &Product, choices: Choices) -> Result<Vec<u8>, ExportError> {
         product
             .parts()
             .into_iter()
-            .map(|(location, name, shape)| {
-                Ok((
-                    name.to_owned(),
-                    Triangles::of(shape, choices.refinement)?.placed(&location),
-                ))
+            .map(|(location, name, shape, material)| {
+                Ok(Object {
+                    name: name.to_owned(),
+                    base: material.map(|material| Base {
+                        name: material.name.clone(),
+                        color: materials::srgb8(material.color),
+                    }),
+                    triangles: Triangles::of(shape, choices.refinement)?.placed(&location),
+                })
             })
             .collect::<Result<Vec<_>, ExportError>>()
     };
     Ok(match choices.format {
         Format::Step => occara::step::write(product)?,
         Format::Stl => {
-            model_io::mesh_export::stl(&meshes()?.into_iter().map(|(_, t)| t).collect::<Vec<_>>())
+            let triangles: Vec<_> = meshes()?.into_iter().map(|o| o.triangles).collect();
+            model_io::mesh_export::stl(&triangles)
         }
         Format::ThreeMf => model_io::mesh_export::three_mf(&meshes()?),
     })
@@ -375,6 +398,6 @@ pub fn dialog<'a, M: Clone + 'a>(
     if let Some(extra) = extra {
         body = body.push(extra);
     }
-    let footer = icara::dialog_footer(("Cancel", Some(close)), ("Export", Some(save)));
+    let footer = icara::action_footer(("Cancel", Some(close)), ("Export", Some(save)));
     workspace::Dialog::unmeasured(icara::Dialog::new("Export", body).footer(footer)).modal()
 }

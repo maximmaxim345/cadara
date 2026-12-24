@@ -22,10 +22,14 @@ pub enum ViewRequest {
     Constraints(Vec<SketchConstraint>),
     /// The armed constraint rejected a pick.
     PickRejected,
+    /// Why the armed tool can't take the curve a click hit.
+    Refused(&'static str),
     /// A model edge or face clicked with the Project tool.
     Projection(SelectedPick),
     /// A click in the sketch, so the application can drop a glyph selection.
     SketchClick,
+    /// Where a click landed in the sketch while its move dialog is open.
+    SketchPlace(Point2D),
     /// The boundary of the region a click in the sketch picked.
     RegionClicked(Vec<CurveFragmentKey>),
     /// The polygon, fillet or pattern a double tap in sketch mode asks to open.
@@ -40,6 +44,8 @@ pub enum ViewRequest {
     PlaneMissed,
     /// The axis clicked while an axis field picks.
     AxisPicked(AxisCandidate),
+    /// A face clicked in an edge field, with the edges it stands for.
+    FaceEdgesPicked(SelectedPick, Vec<SelectedPick>),
     /// A face whose body the pick list chose, for the application to select.
     BodyPicked(TopoName),
     /// A click of plain selection without Shift or Ctrl/Cmd, on something or on nothing, so the
@@ -55,7 +61,7 @@ pub enum ViewRequest {
     /// A lost or second finger dropped the handle drag, until the application puts its value back.
     ValueDragDropped,
     /// The part drag the last release ended.
-    PartDropped(PartDrag),
+    PartDropped(Box<PartDrag>),
     /// A two-finger tap asks to undo.
     Undo,
     /// A click or tap stopped the animation.
@@ -81,6 +87,8 @@ pub struct Outbox {
     pub parts: Vec<(modeling_module::body::PartId, u32)>,
     /// Sketches whose curves cross too often to show their regions.
     pub regions_hidden: Vec<Uuid>,
+    /// The edited sketch once the regions found last for it are any.
+    pub closed_sketch: Option<Uuid>,
     /// A Scroll input the user chose here, for the application to apply to every tab.
     pub scroll_input_chosen: Option<super::gesture::ScrollInput>,
 }

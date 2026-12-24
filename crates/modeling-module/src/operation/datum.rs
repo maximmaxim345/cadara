@@ -1,5 +1,7 @@
-//! Datum plane steps: reusable work planes derived from other planes.
+//! Datum steps: reusable work planes, axes and points.
 
+use super::datum_axis::{DatumAxis, AXIS_POINTS};
+use super::datum_point::DatumPoint;
 use super::pattern::Axis;
 use super::point::PointRef;
 use super::sketch::{ResolvedFrame, SketchPlane};
@@ -10,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use sketch_solver::math;
 use std::hash::{Hash, Hasher};
 
-/// A named work plane: a base plane moved along its normal, turned about an axis or halfway to a second plane, or a plane through points or touching a cylinder.
+/// A named work plane: a base plane moved along its normal, turned about an axis or halfway to a second plane, or a plane through points or touching a cylinder. Or a work axis or point.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct DatumPlane {
     /// Read only when [`DatumKind::reads_base`].
@@ -21,7 +23,7 @@ pub struct DatumPlane {
     pub kind: DatumKind,
 }
 
-/// How a datum plane follows from its base plane.
+/// What a datum is and how it follows from its picks.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub enum DatumKind {
     /// The base plane moved by the datum's offset.
@@ -56,6 +58,10 @@ pub enum DatumKind {
         /// Like [`DatumKind::LineAndPoint`]'s, for the axis of the cylinder.
         along: Option<[f64; 3]>,
     },
+    /// An axis in place of a plane.
+    Axis(DatumAxis),
+    /// A point in place of a plane.
+    Point(DatumPoint),
 }
 
 /// The points a plane goes through.
@@ -70,19 +76,87 @@ impl DatumKind {
         matches!(self, Self::Offset)
     }
 
-    /// Whether the plane follows from the datum's base plane.
+    /// Whether the datum follows from its base plane.
     #[must_use]
     pub const fn reads_base(&self) -> bool {
-        !matches!(self, Self::Points { .. } | Self::LineAndPoint { .. })
+        matches!(
+            self,
+            Self::Offset
+                | Self::Angle { .. }
+                | Self::Midway { .. }
+                | Self::Tangent { .. }
+                | Self::Axis(DatumAxis::Planes { .. })
+                | Self::Point(DatumPoint::LineAndPlane { .. })
+        )
     }
 
-    /// The points picked for the plane.
+    /// The points picked for the datum.
     #[must_use]
     pub fn points(&self) -> &[PointRef] {
         match self {
-            Self::Points { points, .. } => points,
-            Self::LineAndPoint { point, .. } => point.as_slice(),
+            Self::Points { points, .. } | Self::Axis(DatumAxis::Points { points, .. }) => points,
+            Self::LineAndPoint { point, .. } | Self::Point(DatumPoint::At { point }) => {
+                point.as_slice()
+            }
             _ => &[],
+        }
+    }
+
+    /// The points the datum is built from once picked.
+    #[must_use]
+    pub const fn points_needed(&self) -> usize {
+        match self {
+            Self::Points { .. } => POINTS,
+            Self::Axis(DatumAxis::Points { .. }) => AXIS_POINTS,
+            Self::LineAndPoint { .. } | Self::Point(DatumPoint::At { .. }) => 1,
+            _ => 0,
+        }
+    }
+
+    /// The first line picked for the datum.
+    #[must_use]
+    pub const fn line(&self) -> Option<&Axis> {
+        match self {
+            Self::Angle { axis: line, .. }
+            | Self::LineAndPoint { line, .. }
+            | Self::Axis(DatumAxis::Line { line, .. })
+            | Self::Point(
+                DatumPoint::Lines { first: line, .. } | DatumPoint::LineAndPlane { line },
+            ) => line.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// Where the first line of the datum is kept, `None` for a kind without one.
+    pub const fn line_mut(&mut self) -> Option<&mut Option<Axis>> {
+        match self {
+            Self::Angle { axis: line, .. }
+            | Self::LineAndPoint { line, .. }
+            | Self::Axis(DatumAxis::Line { line, .. })
+            | Self::Point(
+                DatumPoint::Lines { first: line, .. } | DatumPoint::LineAndPlane { line },
+            ) => Some(line),
+            _ => None,
+        }
+    }
+
+    /// The second line picked for the datum.
+    #[must_use]
+    pub const fn second_line(&self) -> Option<&Axis> {
+        match self {
+            Self::Point(DatumPoint::Lines { second, .. }) => second.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// The second plane picked for the datum.
+    #[must_use]
+    pub const fn second_plane(&self) -> Option<&SketchPlane> {
+        match self {
+            Self::Midway { second } | Self::Axis(DatumAxis::Planes { second, .. }) => {
+                second.as_ref()
+            }
+            _ => None,
         }
     }
 }
@@ -136,6 +210,14 @@ impl Hash for DatumKind {
                 angle.to_bits().hash(state);
                 flip.hash(state);
                 along.map(|along| along.map(f64::to_bits)).hash(state);
+            }
+            Self::Axis(axis) => {
+                6u8.hash(state);
+                axis.hash(state);
+            }
+            Self::Point(point) => {
+                7u8.hash(state);
+                point.hash(state);
             }
         }
     }
@@ -195,7 +277,7 @@ pub fn midway_frame(first: &ResolvedFrame, second: &ResolvedFrame) -> ResolvedFr
 }
 
 /// Points nearer than this (mm) are one point.
-const SAME_POINT: f64 = 1e-6;
+pub(super) const SAME_POINT: f64 = 1e-6;
 
 /// Three points whose triangle is flatter than this share of its longest side lie on a line.
 const ON_LINE: f64 = 1e-6;

@@ -3,6 +3,7 @@
 use crate::dimension::pill_offset;
 use crate::numbers::{Field, Unit};
 use crate::{Message, PartWorkspace, ViewCx};
+use icara::focus::Direction;
 use modeling_module::operation::sketch::Point2D;
 use modeling_workspace::viewport::dimension_layout;
 use modeling_workspace::viewport::outbox::ViewRequest;
@@ -158,13 +159,22 @@ impl PartWorkspace {
             });
     }
 
-    /// Tab while a shape follows the cursor: keeps what was typed and moves typing to the next size.
-    pub(crate) fn tab_draw_size(&mut self, cx: &ViewCx<'_>) -> Option<iced::Task<Message>> {
+    /// Tab while a shape follows the cursor: keeps what was typed and moves typing to the next size,
+    /// Shift+Tab to the one before, staying on the first.
+    pub(crate) fn tab_draw_size(
+        &mut self,
+        cx: &ViewCx<'_>,
+        direction: Direction,
+    ) -> Option<iced::Task<Message>> {
         let count = Self::live_sizes(cx).len();
         if count == 0 {
             return None;
         }
-        self.draw_size.target = (self.draw_size.target + 1) % count;
+        self.draw_size.target = match direction {
+            Direction::Forward => (self.draw_size.target + 1) % count,
+            Direction::Back if self.draw_size.target == 0 => return Some(iced::Task::none()),
+            Direction::Back => self.draw_size.target - 1,
+        };
         Some(if self.draw_size.text.take().is_some() {
             crate::value_box::unfocus()
         } else {
@@ -595,15 +605,19 @@ impl PartWorkspace {
                     )
                 },
                 |text| {
-                    icara::system_keyboard(
-                        icara::inline_text(
-                            DRAW_SIZE_FIELD,
-                            text,
-                            |text| Message::DrawSize(DrawSizeMessage::Text(text)),
-                            Message::DrawSize(DrawSizeMessage::Submit),
-                        )
-                        .width(JOINED_FIELD_WIDTH),
+                    icara::focus::field(
+                        ["Width", "Height"][i],
                         text,
+                        icara::system_keyboard(
+                            icara::inline_text(
+                                DRAW_SIZE_FIELD,
+                                text,
+                                |text| Message::DrawSize(DrawSizeMessage::Text(text)),
+                                Message::DrawSize(DrawSizeMessage::Submit),
+                            )
+                            .width(JOINED_FIELD_WIDTH),
+                            text,
+                        ),
                     )
                 },
             )

@@ -200,6 +200,13 @@ between. In order:
 3. `SetFillet` with the new record.
 4. Each stored corner the dialog leaves out is put back.
 
+Pressing the other one of Fillet and Chamfer changes a new fillet the same
+way when the sketch was edited under its dialog (a side dragged, a dimension
+moved), since its preview no longer undoes alone. A chamfer then gets its
+arc's center (`AddPoint`), and a fillet loses it with its constraints, unless
+another curve uses it. An arc saved without its center, as versions before
+could write it, gets one with its next new radius.
+
 So through a size change, a chamfer type change, Flip, and a corner added
 or left out, every point, curve and constraint of a kept corner keeps its
 id, and constraints, dimensions, patterns, offsets and later steps' picks on

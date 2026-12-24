@@ -184,8 +184,15 @@ pub fn key_press<'a>(
         "Tab" => Key::Named(key::Named::Tab),
         "ArrowUp" => Key::Named(key::Named::ArrowUp),
         "ArrowDown" => Key::Named(key::Named::ArrowDown),
+        "ArrowLeft" => Key::Named(key::Named::ArrowLeft),
+        "ArrowRight" => Key::Named(key::Named::ArrowRight),
+        "Home" => Key::Named(key::Named::Home),
+        "End" => Key::Named(key::Named::End),
         "Space" => Key::Named(key::Named::Space),
         "F2" => Key::Named(key::Named::F2),
+        "F6" => Key::Named(key::Named::F6),
+        "F10" => Key::Named(key::Named::F10),
+        "Menu" => Key::Named(key::Named::ContextMenu),
         c => Key::Character(c.into()),
     };
     let modifiers = modifier_names.fold(Modifiers::empty(), |m, part| match part {
@@ -218,6 +225,14 @@ use std::sync::{Arc, Mutex};
 
 /// A synthetic event and the UI-level cursor it was queued at.
 pub type Queued = (iced::Event, Option<iced::Point>);
+
+/// The control with the keyboard's ring as `dump` logs it, like `"Flip" in Dialog`.
+pub fn ring() -> String {
+    icara::focus::shown().map_or_else(
+        || "none".into(),
+        |ring| format!("{:?} in {:?}", ring.name, ring.area),
+    )
+}
 
 /// Synthetic events waiting to be replayed into the whole widget tree,
 /// each with the UI-level cursor it was queued at. Once set, the synthetic

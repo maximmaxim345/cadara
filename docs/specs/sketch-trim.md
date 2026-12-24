@@ -9,7 +9,9 @@ trimmed line keeps its id and constraints is in `naming.md` section 11.
   (within the entity snap radius). Clicks on empty space do nothing.
 - Trim removes the piece between the crossings around the click (a circle
   becomes an arc), keeps the id on the piece at the start and holds each
-  new end on the curve that cut it.
+  new end on the curve that cut it. A new end takes a point already there,
+  but not one that moves with a pattern measured from the trimmed curve
+  (`sketch-patterns.md` section 1).
 - Construction curves cut and get trimmed too.
 - A line or arc crossing nothing, or a circle crossed at most once, is
   deleted.

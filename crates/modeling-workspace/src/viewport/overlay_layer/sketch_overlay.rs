@@ -11,8 +11,10 @@ use crate::viewport::{
     camera::{Camera, DEFAULT_VIEW_SIZE},
     dimension_layout,
     overlay_layer::strokes::{Segment, Stroke, StrokeBuffer},
+    point_drag::PointDrag,
     ruler,
     sketch_mode::{tessellate_entity, PreviewLine},
+    spline_arms::{shown_arms, ArmEnd},
     state::ModelingViewportState,
     value_floor,
 };
@@ -204,7 +206,16 @@ fn overlay_line_list(
         });
     };
     // Entities honor drag previews.
+    let extended = state
+        .tools
+        .tool_state
+        .drawing
+        .filter(|_| !state.tools.tool_state.preview.is_empty());
     for (id, _) in &active.sketch.entities {
+        // The preview draws the spline with the point the next click adds.
+        if extended == Some(*id) {
+            continue;
+        }
         let Some(polyline) = tessellate_entity(
             &active.sketch,
             *id,
@@ -257,6 +268,7 @@ fn overlay_line_list(
             segment(pair[0], pair[1]);
         }
     }
+    strokes.extend(arm_strokes(active, state));
     strokes.extend(tool_curves(active, state, world_per_px));
     if let Some(line) = state.tools.touch_lift {
         let ends = line.map(|p| lift_vec3(&active.frame, p));
@@ -304,6 +316,53 @@ fn overlay_line_list(
         ));
     }
     (lines, strokes)
+}
+
+/// The shown spline arms, a thin line from their point to a dot at each end.
+fn arm_strokes(
+    active: &crate::viewport::sketch_overlay::ActiveSketchDraw,
+    state: &ModelingViewportState,
+) -> Vec<(Stroke, Vec<Segment>)> {
+    let pulled = state.tools.point_drag.as_ref().and_then(PointDrag::arm);
+    shown_arms(state, &active.sketch)
+        .into_iter()
+        .flat_map(|end| {
+            let [from, at] = [end.from, end.at].map(|p| lift_vec3(&active.frame, p));
+            let under = |other: &ArmEnd| other.is(&end);
+            let stroke = if end.handle.is_some_and(|handle| {
+                let pick = crate::viewport::sketch_mode::SketchPick::Point(handle);
+                sketch_stroke(state, &pick) == Stroke::Selected
+            }) {
+                Stroke::Selected
+            } else if pulled
+                .as_ref()
+                .or(state.tools.arm_hover.as_ref())
+                .is_some_and(under)
+            {
+                Stroke::Hovered
+            } else {
+                Stroke::Free
+            };
+            [
+                (
+                    Stroke::Ruler,
+                    vec![Segment {
+                        a: from,
+                        b: at,
+                        width: 1.0,
+                    }],
+                ),
+                (
+                    stroke,
+                    vec![Segment {
+                        a: at,
+                        b: at,
+                        width: stroke.dot_width(),
+                    }],
+                ),
+            ]
+        })
+        .collect()
 }
 
 /// The curves the active drawing tool's next click adds, as strokes.
@@ -536,7 +595,7 @@ pub(super) fn build_overlay_buffers(
     let mut region_ranges: Vec<(std::ops::Range<u32>, bool)> = Vec::new();
     // Fills recompute on commit only, so they lag live drags: hide them
     // until the drag lands instead of showing stale shapes.
-    let region_meshes: &[crate::viewport::sketch_overlay::RegionMesh] =
+    let region_meshes: &[crate::viewport::sketch_regions::RegionMesh] =
         if state.tools.drag_preview.is_empty() {
             active.region_meshes.as_deref().unwrap_or_default()
         } else {
@@ -545,8 +604,8 @@ pub(super) fn build_overlay_buffers(
     for mesh in region_meshes {
         let base = region_vertices.len() as u32;
         let start = region_indices.len() as u32;
-        region_vertices.extend(mesh.vertices.iter().map(|p| Vertex { pos: *p }));
-        region_indices.extend(mesh.indices.iter().map(|i| i + base));
+        region_vertices.extend(mesh.fill.vertices.iter().map(|p| Vertex { pos: *p }));
+        region_indices.extend(mesh.fill.indices.iter().map(|i| i + base));
         let picked = state
             .view
             .picked_regions
@@ -580,7 +639,7 @@ pub(super) fn build_overlay_buffers(
             fixed: false,
         },
     );
-    for (id, point) in active.sketch.points.iter().chain([&origin]) {
+    for (id, point) in active.sketch.drawn_points().chain([&origin]) {
         let pos = state
             .tools
             .drag_preview

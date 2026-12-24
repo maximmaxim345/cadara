@@ -43,7 +43,7 @@ const fn takes(kind: StepKind) -> &'static str {
         StepKind::Sketch => "Sketch takes one flat face or plane",
         StepKind::Extrude => "Extrude takes sketch regions or flat faces",
         StepKind::Revolve => "Revolve takes sketch regions and an axis",
-        StepKind::Sweep => "Sweep takes sketch regions and a sketch curve",
+        StepKind::Sweep => "Sweep takes sketch regions and sketch curves or edges",
         StepKind::Loft => "Loft takes sketch regions",
         StepKind::Coil => "Coil takes an axis: an edge, a face, a plane or a sketch line",
         StepKind::Fillet => "Fillet takes edges or faces",
@@ -58,6 +58,9 @@ const fn takes(kind: StepKind) -> &'static str {
         StepKind::Import => "Import picks a file",
         StepKind::Rib => "Rib takes a sketch curve",
         StepKind::Draft => "Draft takes faces and a plane",
+        StepKind::DeleteFace => "Delete face takes faces",
+        StepKind::OffsetFace => "Offset face takes faces",
+        StepKind::Thicken => "Thicken takes faces",
     }
 }
 
@@ -81,7 +84,10 @@ const fn makes_body(kind: StepKind) -> bool {
         | StepKind::Image
         | StepKind::Hole
         | StepKind::Rib
-        | StepKind::Draft => false,
+        | StepKind::Draft
+        | StepKind::DeleteFace
+        | StepKind::OffsetFace
+        | StepKind::Thicken => false,
     }
 }
 
@@ -219,6 +225,9 @@ impl PartWorkspace {
             | StepKind::Move
             | StepKind::Rib
             | StepKind::Draft
+            | StepKind::DeleteFace
+            | StepKind::OffsetFace
+            | StepKind::Thicken
                 if !has_solid() =>
             {
                 Some("Make a body first")

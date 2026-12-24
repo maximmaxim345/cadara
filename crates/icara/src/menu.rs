@@ -1,11 +1,14 @@
 //! Context menus: a floating list of actions opened at the cursor.
 
 use crate::button::{self, button};
+use crate::focus;
 use crate::icon::{icon, Icon};
+use crate::resting::resting;
 use crate::theme::{
     ghost_button_style, panel_style, DISABLED_INK, HOVER_FILL, INK, SEPARATOR, TEXT_BODY,
     TEXT_SMALL,
 };
+use iced::keyboard::{key::Named, Key, Modifiers};
 use iced::widget::{column, container, mouse_area, row, space, text};
 use iced::{Color, Element, Length, Point};
 
@@ -38,7 +41,6 @@ pub struct MenuItem<Message> {
     highlighted: bool,
     pub(crate) checked: Option<bool>,
     pub(crate) icon: Option<Icon>,
-    pub(crate) search_names: &'static [&'static str],
     on_enter: Option<Message>,
 }
 
@@ -57,7 +59,6 @@ pub fn menu_item<Message>(
         highlighted: false,
         checked: None,
         icon: None,
-        search_names: &[],
         on_enter: None,
     }
 }
@@ -72,13 +73,6 @@ pub fn menu_separator<Message>() -> MenuItem<Message> {
 }
 
 impl<Message> MenuItem<Message> {
-    /// Other names a tool search finds the entry by besides its label and its tool's names.
-    #[must_use]
-    pub const fn search_names(mut self, names: &'static [&'static str]) -> Self {
-        self.search_names = names;
-        self
-    }
-
     /// Shows a keyboard shortcut hint at the right edge.
     #[must_use]
     pub fn shortcut(mut self, hint: impl Into<String>) -> Self {
@@ -141,7 +135,6 @@ impl<Message> MenuItem<Message> {
             highlighted: self.highlighted,
             checked: self.checked,
             icon: self.icon,
-            search_names: self.search_names,
             on_enter: self.on_enter.map(f),
         }
     }
@@ -216,21 +209,23 @@ fn row_style(
 /// The entries of a menu, its highlighted entry filled only while the cursor is elsewhere.
 fn list<'a, Message: Clone + 'a>(
     items: &[MenuItem<Message>],
+    open_submenu: Option<usize>,
     on_hover: &dyn Fn(Option<usize>) -> Message,
     max_height: f32,
 ) -> Element<'a, Message> {
     if items.iter().any(|item| item.highlighted) {
         iced::widget::hover(
-            rows(items, on_hover, true, max_height),
-            rows(items, on_hover, false, max_height),
+            crate::focus::unreachable(rows(items, open_submenu, on_hover, true, max_height)),
+            rows(items, open_submenu, on_hover, false, max_height),
         )
     } else {
-        rows(items, on_hover, false, max_height)
+        rows(items, open_submenu, on_hover, false, max_height)
     }
 }
 
 fn rows<'a, Message: Clone + 'a>(
     items: &[MenuItem<Message>],
+    open_submenu: Option<usize>,
     on_hover: &dyn Fn(Option<usize>) -> Message,
     fill_highlighted: bool,
     max_height: f32,
@@ -252,11 +247,6 @@ fn rows<'a, Message: Clone + 'a>(
         .push((!item.submenu.is_empty()).then(|| icon(Icon::ChevronRight, CHEVRON, DISABLED_INK)))
         .align_y(iced::Alignment::Center);
         let room = label_room(item, checks, icons);
-        let cut = crate::text_width(&item.label, TEXT_BODY) > room;
-        let cut_detail = item
-            .detail
-            .as_ref()
-            .filter(|detail| crate::text_width(detail, TEXT_SMALL) > room);
         let label = label(item, ink, room);
         let check = checks.then(|| {
             let mark: Element<'a, Message> = if item.checked == Some(true) {
@@ -280,7 +270,13 @@ fn rows<'a, Message: Clone + 'a>(
             .push(space().width(Length::Fill))
             .push(trailing)
             .align_y(iced::Alignment::Center);
-        let entry = button(content)
+        let entry = button(content).name(item.label.clone());
+        let entry = match item.checked {
+            Some(checked) => entry.check(checked),
+            None => entry.active(open_submenu == Some(index)),
+        };
+        let entry = entry
+            .on_ring_maybe(item.on_enter.clone())
             .style(row_style(enabled, fill_highlighted && item.highlighted))
             .padding([
                 if item.detail.is_some() {
@@ -302,16 +298,7 @@ fn rows<'a, Message: Clone + 'a>(
                 .clone()
                 .or_else(|| hovered.map(|_| on_hover(hovered))),
         );
-        let entry: Element<'a, Message> = if let Some(detail) = cut_detail {
-            let tip = crate::tooltip::name_tooltip(entry, detail.clone());
-            crate::press_tip::press_tip(tip, detail.clone())
-        } else if cut {
-            // Above the entry its name would read as the one of the entry it covers.
-            crate::tooltip::name_tooltip(entry, item.label.clone())
-        } else {
-            entry.into()
-        };
-        mouse_area(entry)
+        mouse_area(with_cut_text(entry, item, room))
             .on_enter(item.on_enter.clone().unwrap_or_else(|| on_hover(hovered)))
             .into()
     });
@@ -334,6 +321,25 @@ fn rows<'a, Message: Clone + 'a>(
             .padding(MENU_PADDING)
             .width(MENU_WIDTH),
     )
+}
+
+/// `entry` with a tip showing the reason or else the name of `item` whole where `room` cuts it.
+fn with_cut_text<'a, Message: Clone + 'a>(
+    entry: impl Into<Element<'a, Message>>,
+    item: &MenuItem<Message>,
+    room: f32,
+) -> Element<'a, Message> {
+    let detail = item.detail.as_ref();
+    let cut_detail = detail.filter(|detail| crate::text_width(detail, TEXT_SMALL) > room);
+    if let Some(detail) = cut_detail {
+        let tip = crate::tooltip::name_tooltip(entry, detail.clone());
+        crate::press_tip::press_tip(tip, detail.clone())
+    } else if crate::text_width(&item.label, TEXT_BODY) > room {
+        // Above the entry its name would read as the one of the entry it covers.
+        crate::tooltip::name_tooltip(entry, item.label.clone())
+    } else {
+        entry.into()
+    }
 }
 
 /// An entry's label on one line in `ink` with its detail line under it, both cut with an ellipsis past `room`.
@@ -397,6 +403,38 @@ pub fn context_menu<'a, Message: Clone + 'a>(
     )
 }
 
+/// Tells a menu from its submenus, each of the entry at an index.
+fn menu_key(submenu: Option<usize>) -> u64 {
+    crate::dialog::key_of(&("menu", submenu))
+}
+
+/// The keys of an open menu beside those its entries take: Right opens the submenu of the entry
+/// with the ring, and Left closes the open one.
+fn keys<Message: Clone>(
+    items: &[MenuItem<Message>],
+    open_submenu: Option<usize>,
+    on_hover: &dyn Fn(Option<usize>) -> Message,
+) -> impl Fn(&Key, Modifiers) -> Option<Message> {
+    let opens: Vec<(String, Message)> = items
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| !item.submenu.is_empty())
+        .map(|(index, item)| (item.label.clone(), on_hover(Some(index))))
+        .collect();
+    let close = open_submenu.map(|_| on_hover(None));
+    move |key, modifiers| match key.as_ref() {
+        Key::Named(Named::ArrowLeft) if modifiers.is_empty() => close.clone(),
+        Key::Named(Named::ArrowRight) if modifiers.is_empty() => {
+            let ring = focus::shown().filter(|ring| ring.key == menu_key(None))?;
+            opens
+                .iter()
+                .find(|(label, _)| *label == ring.name)
+                .map(|(_, open)| open.clone())
+        }
+        _ => None,
+    }
+}
+
 /// A [`context_menu`] at most `max_height` tall, scrolling its rows when they don't fit.
 pub fn bounded_context_menu<'a, Message: Clone + 'a>(
     position: Point,
@@ -406,18 +444,20 @@ pub fn bounded_context_menu<'a, Message: Clone + 'a>(
     on_hover: impl Fn(Option<usize>) -> Message + 'a,
     on_dismiss: Message,
 ) -> Element<'a, Message> {
+    let on_key = keys(items, open_submenu, &on_hover);
     // Claiming the pointer outside the menu hides it from the layers below, so their tips and hovers end.
     let mut layers = iced::widget::stack![mouse_area(
         container(space()).width(Length::Fill).height(Length::Fill)
     )
     .interaction(iced::mouse::Interaction::Idle)
     .on_press(on_dismiss.clone())
-    .on_right_press(on_dismiss)];
+    .on_right_press(on_dismiss.clone())];
     // Leaving the menu ends the hover of its entries, unless the pointer moves on into the open submenu.
-    let mut menu = mouse_area(list(items, &on_hover, max_height));
+    let mut menu = mouse_area(list(items, open_submenu, &on_hover, max_height));
     if open_submenu.is_none() {
         menu = menu.on_exit(on_hover(None));
     }
+    let menu = focus::menu(resting(menu), menu_key(None), on_dismiss, on_key);
     layers = layers.push(iced::widget::pin(menu).x(position.x).y(position.y));
     if let Some(index) = open_submenu {
         let above: f32 = items[..index.min(items.len())]
@@ -428,10 +468,15 @@ pub fn bounded_context_menu<'a, Message: Clone + 'a>(
             // The rows of a menu that scrolls lie higher than their heights add up to.
             let lowest = (max_height - menu_height(&parent.submenu)).max(0.0);
             layers = layers.push(
-                iced::widget::pin(list(
-                    &parent.submenu,
-                    &|_| on_hover(Some(index)),
-                    f32::INFINITY,
+                iced::widget::pin(focus::area(
+                    resting(list(
+                        &parent.submenu,
+                        None,
+                        &|_| on_hover(Some(index)),
+                        f32::INFINITY,
+                    )),
+                    focus::Area::Menu,
+                    menu_key(Some(index)),
                 ))
                 .x(position.x + MENU_WIDTH - 6.0)
                 .y(position.y + above.min(lowest)),

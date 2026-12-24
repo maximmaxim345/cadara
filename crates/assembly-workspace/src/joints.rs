@@ -77,7 +77,7 @@ fn faces_along(model: &BuiltModel, instance: Uuid, edge: &TopoRef) -> Vec<TopoRe
 }
 
 /// The corners of a box around a shape, tight or loose.
-type BoxOf = fn(&occara::shape::Shape) -> Option<([f64; 3], [f64; 3])>;
+type BoxOf = fn(&modeling_module::persistent_data::BuiltModel) -> Option<([f64; 3], [f64; 3])>;
 
 impl AssemblyWorkspace {
     /// Opens a new joint dialog picking its first snap, or joining the origins of two selected parts.
@@ -208,7 +208,8 @@ impl AssemblyWorkspace {
             match Self::tool(&cx.read()).pick_snap(&self.joint_dialog, field, snap) {
                 Ok(edits) => edits,
                 Err(refusal) => {
-                    let SnapRefusal::SamePart { instance } = refusal;
+                    let (SnapRefusal::SamePart { instance } | SnapRefusal::Copy { copy: instance }) =
+                        refusal;
                     let name = Self::instance_name(&cx.read(), instance);
                     cx.request(workspace::Request::Notice(refusal.message(&name)));
                     self.activate_field(&cx.read(), field);
@@ -298,6 +299,8 @@ impl AssemblyWorkspace {
 
     pub(crate) fn set_joint_kind(&mut self, cx: &mut Cx<'_>, kind: JointKind) {
         let edits = Self::tool(&cx.read()).with_kind(kind);
+        // A text typed for a number the new motion resets would put it back.
+        self.numbers.clear();
         self.edit_draft(cx, None, edits);
     }
 
@@ -328,7 +331,9 @@ impl AssemblyWorkspace {
             *n != number.limited() && (!LIMITS.contains(n) || n.limited() != number.limited())
         });
         if bound.take().is_none() {
-            *bound = number.limited().get(&item);
+            *bound = self
+                .closing_value(&cx.read(), number.limited())
+                .or_else(|| number.limited().get(&item));
             self.number_target = Some(number);
         } else if self.number_target == Some(number) {
             self.number_target = None;
@@ -502,7 +507,9 @@ impl AssemblyWorkspace {
                 Self::commit_session(cx, SessionChange::SetDraftPreview(!picking));
             }
         }
+        let pattern = self.pattern_outlined(&cx.read());
         let outlined: Vec<Uuid> = match (Self::draft_joint(&cx.read()), self.hovered_joint) {
+            _ if pattern.is_some() => pattern.unwrap_or_default(),
             (Some(joint), _) => self.moved_by(&cx.read(), joint.id).into_iter().collect(),
             (None, Some(hovered)) => {
                 Self::assembly(&cx.read())
@@ -620,7 +627,7 @@ pub fn box_corners(
     occurrence: &modeling_module::occurrence::Occurrence,
     around: BoxOf,
 ) -> Vec<glam::Vec3> {
-    let Some((min, max)) = around(&occurrence.source.shape) else {
+    let Some((min, max)) = around(&occurrence.source) else {
         return Vec::new();
     };
     (0..8)

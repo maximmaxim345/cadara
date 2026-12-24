@@ -322,17 +322,10 @@ impl System {
             c.residuals(self, &mut values);
             rows.resize(values.len(), Vec::new());
             for slot in slots {
-                let var = |at: usize| {
-                    if at == slot {
-                        Dual::variable(self.vars[at])
-                    } else {
-                        self.vars[at].into()
-                    }
-                };
                 residuals.clear();
                 c.equations(Slopes {
                     sys: self,
-                    var,
+                    var: self.along(slot),
                     out: &mut residuals,
                 });
                 let column = column[slot].expect("a constraint reads free slots only");
@@ -342,5 +335,35 @@ impl System {
             }
         }
         rows
+    }
+
+    /// How the point moves with each free variable it depends on, as `(column, (x, y))`, `column` holding that of each free slot.
+    pub(crate) fn point_slopes(
+        &self,
+        h: PointHandle,
+        column: &[Option<usize>],
+    ) -> Vec<(usize, (f64, f64))> {
+        let mut slots = Vec::new();
+        self.point_slots(h, &mut slots);
+        slots.sort_unstable();
+        slots.dedup();
+        slots
+            .into_iter()
+            .filter_map(|slot| {
+                let (x, y) = self.point_at(h, &self.along(slot));
+                Some((column[slot]?, (x.slope, y.slope)))
+            })
+            .collect()
+    }
+
+    /// The variables, that of `slot` as the one derivatives are taken along.
+    fn along(&self, slot: usize) -> impl Fn(usize) -> Dual + '_ {
+        move |at| {
+            if at == slot {
+                Dual::variable(self.vars[at])
+            } else {
+                self.vars[at].into()
+            }
+        }
     }
 }

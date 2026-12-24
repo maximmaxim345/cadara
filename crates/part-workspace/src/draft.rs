@@ -7,8 +7,14 @@ use crate::boundary::KeptDraft;
 use crate::numbers::Number;
 use crate::selection::{Filled, PickField, Preselection};
 use crate::suggestions::Preset;
+use modeling_module::body::BodyId;
 use modeling_module::operation::{
-    extrude::RegionSelection, hole::Hole, hole_size::HoleSize, sketch::SketchPlane, thread::Thread,
+    extrude::RegionSelection,
+    hole::Hole,
+    hole_size::HoleSize,
+    sketch::SketchPlane,
+    sweep::{RoundProfile, Sweep},
+    thread::Thread,
     ModelingOperation, Operation,
 };
 use modeling_module::persistent_data::{ModelingTransaction, NextSide, Step, StepWarning};
@@ -94,12 +100,25 @@ impl PartWorkspace {
         batch: Option<DraftBatch>,
         edit: impl FnOnce(&mut ModelingOperation),
     ) {
+        self.edit_draft_picking(cx, batch, &[], edit);
+    }
+
+    /// Edits the draft like [`Self::edit_draft_in`], `picked` naming the bodies just picked, whose
+    /// piece is marked again also when the draft held them.
+    pub(crate) fn edit_draft_picking(
+        &mut self,
+        cx: &mut Cx<'_>,
+        batch: Option<DraftBatch>,
+        picked: &[BodyId],
+        edit: impl FnOnce(&mut ModelingOperation),
+    ) {
         let Some(draft) = Self::draft(&cx.read()) else {
             return;
         };
         let mut operation = draft.item.operation.clone();
         edit(&mut operation);
-        let edits = Self::tool(&cx.read()).edits(&operation);
+        let model = Self::model_in_view(&cx.read());
+        let edits = Self::tool(&cx.read()).marked_edits(&operation, &model, picked);
         self.write_draft_edits(cx, batch, edits);
     }
 
@@ -148,6 +167,7 @@ impl PartWorkspace {
         let step = draft.item.id;
         let name = draft.item.name.clone();
         self.numbers_edited = false;
+        self.face_clicks = Vec::new();
         self.dialog = StepDialog::default();
         self.size_list = None;
         self.number_target = None;
@@ -177,9 +197,18 @@ impl PartWorkspace {
         let Filled {
             took: filled,
             only_region,
+            faces,
             ..
         } = Self::fill_new_step(&cx.read(), &mut operation, preselection, id, preset);
+        let clicked = crate::chamfer_sizes::FaceClick::at_first(&operation, faces);
         self.only_region = only_region.map(|region| (id, region));
+        if matches!(
+            operation,
+            ModelingOperation::DeleteFace(_) | ModelingOperation::OffsetFace(_)
+        ) {
+            let built = Self::model_in_view(&cx.read());
+            crate::selection::bring_faces(&built, false, None, &mut operation);
+        }
         if filled {
             Self::size_to_first_pick(&cx.read(), &mut operation);
             Self::grow_to_body(&cx.read(), None, &mut operation);
@@ -203,10 +232,12 @@ impl PartWorkspace {
             .into_iter()
             .map(|(_, number)| number);
         let part_number = Self::tool(&cx.read()).part_number(&operation, before, shown);
-        self.open_draft(
-            cx,
-            StepTool::new_draft(id, name, operation, before, part_number),
-        );
+        let mut draft = StepTool::new_draft(id, name, operation, before, part_number);
+        let model = Self::model_in_view(&cx.read());
+        let marks = draft.item.operation.bodies();
+        draft.item.piece_marks = marks.iter().filter_map(|id| model.piece_mark(id)).collect();
+        self.open_draft(cx, draft);
+        self.face_clicks = vec![clicked];
         if is_sketch {
             if preselected_plane {
                 Self::commit_session(cx, SessionChange::EnterSketch(id));
@@ -230,11 +261,17 @@ impl PartWorkspace {
         if let Some(preset) = preset {
             preset.apply(operation);
         }
+        if let ModelingOperation::Sweep(Sweep {
+            round: Some(round), ..
+        }) = operation
+        {
+            *round = Self::new_round_profile(cx);
+        }
         // A datum type chosen by name wins over the type its picks ask for.
         let typed = matches!(preset, Some(Preset::Datum(_)));
         let mut filled = Self::preselect(cx, preselection, operation, id, typed);
         filled.only_region = Self::tool(cx).seed_only_region(operation, |sketch_id, stored| {
-            Self::shown_sketch(cx, sketch_id, stored.clone())
+            Self::shown_sketch(cx, sketch_id, stored)
         });
         filled
     }
@@ -286,6 +323,16 @@ impl PartWorkspace {
                     .shell
                     .unwrap_or_else(|| size(0.05).map_or(fallback, |thickness| -thickness));
             }
+            ModelingOperation::Thicken(thicken) => {
+                thicken.thickness = cx
+                    .shared
+                    .last_sizes
+                    .thicken
+                    .unwrap_or_else(|| size(0.05).unwrap_or(thicken.thickness));
+            }
+            ModelingOperation::OffsetFace(offset) => {
+                offset.offset = size(0.05).unwrap_or(offset.offset);
+            }
             ModelingOperation::Hole(hole) => {
                 if let Some(last) = &cx.shared.last_sizes.hole {
                     *hole = Hole::new(last.diameter);
@@ -312,6 +359,15 @@ impl PartWorkspace {
             .filter(|side| *side > 0.0)
             .reduce(f64::min)?;
         Some(round_nice(side * fraction))
+    }
+
+    /// The round profile a sweep starts with, as wide as suits the scene.
+    pub(crate) fn new_round_profile(cx: &ViewCx<'_>) -> RoundProfile {
+        let default = RoundProfile::default();
+        RoundProfile {
+            diameter: Self::body_fraction(cx, 0.1).unwrap_or(default.diameter),
+            ..default
+        }
     }
 
     /// Opens `step` like a new one, picking into the field a new one would pick into.
@@ -416,6 +472,10 @@ impl PartWorkspace {
             return;
         }
         let landed = self.landed_side(&cx.read());
+        self.settle_chamfer_sides(cx);
+        let Some(draft) = Self::draft(&cx.read()).cloned() else {
+            return;
+        };
         self.release_fields(&cx.read());
         self.size_list = None;
         Self::end_preview_hold(cx);
@@ -505,6 +565,7 @@ pub struct LastSizes {
     pub(crate) fillet: Option<f64>,
     pub(crate) chamfer: Option<f64>,
     pub(crate) shell: Option<f64>,
+    pub(crate) thicken: Option<f64>,
 }
 
 /// The diameter of the last hole, with the screw size it was picked for and its thread.
@@ -528,6 +589,7 @@ impl LastSizes {
             ModelingOperation::Fillet(fillet) => self.fillet = Some(fillet.radius),
             ModelingOperation::Chamfer(chamfer) => self.chamfer = Some(chamfer.distance),
             ModelingOperation::Shell(shell) => self.shell = Some(shell.thickness),
+            ModelingOperation::Thicken(thicken) => self.thicken = Some(thicken.thickness),
             _ => {}
         }
     }

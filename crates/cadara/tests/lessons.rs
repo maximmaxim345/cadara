@@ -103,15 +103,34 @@ impl Player {
         self.press(at);
     }
 
-    /// Presses the control `label`, which the card must name.
+    /// Presses the control `label` where `Show me` points, which the card must name.
     fn press_named(&mut self, label: &str) {
         let text = self.shell.lesson_text().expect("a card shows");
         assert!(
             text.contains(&format!("[{label}]")),
             "`{label}` isn't in the card: {text}"
         );
-        self.press_text(label);
+        let ring = self.ring_around(label, text.matches('[').count());
+        self.press(ring.center());
         self.pressed.push(label.to_owned());
+    }
+
+    /// The ring once it lies around `label`, one of the `named` controls it goes through.
+    fn ring_around(&mut self, label: &str, named: usize) -> iced::Rectangle {
+        let mut others = Vec::new();
+        for _ in 0..named {
+            self.shell.msg("lesson:showme");
+            self.shell.settle_page();
+            let ring = self.shell.lesson_ring().expect("a ring");
+            let texts = self.shell.texts_beside_card();
+            let mut inside = texts.iter().filter(|(_, at)| ring.contains(at.center()));
+            if inside.any(|(text, _)| text == label) {
+                assert_one_control(ring);
+                return ring;
+            }
+            others.push(ring);
+        }
+        panic!("no ring is around `{label}`, but at {others:?}");
     }
 
     /// Presses Skip, on a phone after a tap on the card's line.
@@ -341,6 +360,10 @@ impl Player {
     }
 }
 
+fn assert_one_control(ring: iced::Rectangle) {
+    assert!(ring.width < 280.0 && ring.height < 90.0, "{ring:?}");
+}
+
 const STEPS: [&str; 7] = [
     "start-sketch",
     "outline",
@@ -378,6 +401,186 @@ fn the_card_leads_through_the_lesson_with_taps_on_a_phone() {
     let mut player = Player::started(PHONE);
     player.plays(7);
     assert_eq!(player.shell.lesson(), at_step(7));
+}
+
+impl Player {
+    /// Asks the card to show where its controls are and checks that the ring is around `label`.
+    fn shows(&mut self, label: &str) {
+        let ring = self.ring();
+        let at = self.text_at(label);
+        assert!(ring.contains(at), "`{label}` at {at:?} is not in {ring:?}");
+    }
+
+    /// The ring after a press on `Show me`, which is no larger than a control.
+    fn ring(&mut self) -> iced::Rectangle {
+        self.press_text("Show me");
+        let ring = self.shell.lesson_ring().expect("a ring");
+        assert_one_control(ring);
+        ring
+    }
+
+    fn shows_nothing(&self) {
+        assert_eq!(self.shell.text_bounds("Show me"), None);
+        assert_eq!(self.shell.lesson_ring(), None);
+    }
+
+    fn rename_document(&mut self, name: &str) {
+        for message in ["docrename", &format!("docname:{name}"), "doccommit"] {
+            self.shell.msg(message);
+        }
+        self.shell.settle_page();
+    }
+}
+
+#[test]
+fn show_me_rings_the_controls_of_each_step_in_turn() {
+    let _serial = serial();
+    let mut player = Player::started(DESKTOP);
+    player.shows_nothing();
+    player.start_sketch();
+    player.shows("Rect");
+    let empty = player.shell.sketch_point(10.0, 25.0);
+    player.press(empty);
+    assert_eq!(player.shell.lesson_ring(), None, "a press ends the ring");
+    player.outline();
+    player.shows("Circle");
+    player.hole();
+    player.shows("Finish and extrude");
+    player.solid();
+    player.shows_nothing();
+    player.look_around();
+    player.shows("View");
+    player.shows("Fillet");
+    player.shows("View");
+    player.press_text("View");
+    player.press_text("Home view");
+    player.shows("Fillet");
+    player.round();
+    player.shows("Sketch 1");
+    player.open_sketch();
+    player.press_text("60 mm");
+    player.shell.page_type("80");
+    player.enter();
+    let finish = player.ring();
+    player.press(finish.center());
+    assert_eq!(player.shell.lesson(), at_step(7));
+}
+
+#[test]
+fn show_me_rings_the_button_of_the_menu_with_a_tool_that_left_the_row() {
+    let _serial = serial();
+    let mut player = Player::started(DESKTOP);
+    player.plays(2);
+    player.skip();
+    player.solid();
+    for _ in 0..3 {
+        player.skip();
+    }
+    player.shell.resize(600.0, 900.0);
+    player.shell.settle_page();
+    let text = player.shell.lesson_text().expect("a card shows");
+    assert!(text.contains("[Hole]"), "{text}");
+    assert_eq!(player.shell.text_bounds("Hole"), None, "it left the row");
+    let ring = player.ring();
+    player.press(ring.center());
+    player.shell.settle_page();
+    assert!(player.shell.text_bounds("Hole").is_some(), "{ring:?}");
+    player.shell.key("Escape");
+    player.shell.resize(DESKTOP.0, DESKTOP.1);
+    player.shell.settle_page();
+    player.shows("Hole");
+    player.shell.driver_msg("lesson:skip");
+    player.shell.settle_page();
+    assert_eq!(
+        player.shell.lesson_ring(),
+        None,
+        "the next step has no ring"
+    );
+}
+
+#[test]
+fn show_me_points_at_the_row_of_a_selected_step_and_not_at_the_bar() {
+    let _serial = serial();
+    for size in [DESKTOP, PHONE] {
+        let mut player = Player::started(size);
+        player.plays(6);
+        if player.touch {
+            player.shell.msg("drawer");
+            player.shell.settle_page();
+        }
+        player.press_text("Sketch 1");
+        if player.touch {
+            player.shell.msg("drawer");
+            player.shell.msg("lesson:unfold");
+            player.shell.settle_page();
+            assert!(player.shell.text_bounds("Sketch 1").is_some());
+            player.shows_nothing();
+        } else {
+            let texts = player.shell.texts();
+            let named = texts.iter().filter(|text| *text == "Sketch 1").count();
+            assert_eq!(named, 2, "the bar names the selection: {texts:?}");
+            player.shows("Sketch 1");
+        }
+    }
+}
+
+#[test]
+fn show_me_takes_a_tool_before_a_name_the_user_gave() {
+    let _serial = serial();
+    for size in [DESKTOP, PHONE] {
+        let mut player = Player::started(size);
+        player.plays(2);
+        player.skip();
+        player.solid();
+        for _ in 0..3 {
+            player.skip();
+        }
+        let text = player.shell.lesson_text().expect("a card shows");
+        assert!(text.contains("[Hole]"), "{size:?}: {text}");
+        player.shell.msg("lesson:unfold");
+        player.shell.settle_page();
+        let tool = player.ring();
+        player.rename_document("Hole");
+        for message in ["partrename:0", "renametext:Hole", "renamecommit"] {
+            player.shell.driver_msg(message);
+        }
+        player.shell.settle_page();
+        for _ in 0..2 {
+            player.shell.msg("lesson:unfold");
+            player.shell.settle_page();
+            assert_eq!(player.ring(), tool, "{size:?}");
+        }
+    }
+}
+
+#[test]
+fn the_name_on_a_tab_is_no_control() {
+    let _serial = serial();
+    let mut player = Player::started(DESKTOP);
+    player.shell.msg("drawer");
+    player.rename_document("Sketch on it");
+    let texts = player.shell.texts();
+    assert!(texts.iter().any(|text| text == "Sketch on it"), "{texts:?}");
+    player.shows_nothing();
+}
+
+#[test]
+fn a_lesson_begun_anew_shows_no_control_of_the_last_one() {
+    let _serial = serial();
+    let mut player = Player::started(DESKTOP);
+    player.plays(1);
+    player.shows("Rect");
+    player.shell.driver_msg("finish");
+    player.shell.settle_page();
+    player.shows("Sketch 1");
+    player.shell.msg("home");
+    player.shell.settle_page();
+    player.shell.msg("deldoc:0");
+    player.shell.msg("confirmdel");
+    player.shell.msg("lesson:open");
+    player.shell.settle_page();
+    assert_eq!(player.shell.lesson(), at_step(0));
+    player.shows_nothing();
 }
 
 #[test]
@@ -525,6 +728,8 @@ fn an_outline_without_numbers_is_widened_by_a_drag() {
         let text = player.shell.lesson_text().expect("a card shows");
         assert!(text.contains("Drag a side"), "{size:?}: {text}");
         player.open_sketch();
+        let text = player.shell.lesson_text().expect("a card shows");
+        assert!(text.starts_with("Drag a side"), "{size:?}: {text}");
         let side = player.shell.sketch_point(30.0, -4.0);
         let out = player.shell.sketch_point(40.0, -4.0);
         player.drag(side, out);
@@ -638,6 +843,8 @@ fn the_end_names_the_way_to_export() {
             player.shell.msg("drawer");
             player.shell.settle_page();
             player.press_text("Untitled 1");
+        } else {
+            player.shows("Export");
         }
         player.press_named("Export");
     }
@@ -952,7 +1159,7 @@ fn a_part_is_framed_beside_the_card() {
 
 impl Player {
     /// Asserts that the card covers nothing the user may need, `when`.
-    fn clear(&self, size: (f32, f32), when: &str) {
+    fn clear(&mut self, size: (f32, f32), when: &str) {
         let card = self.shell.lesson_card().expect("the card shows");
         for (name, bounds) in self.shell.texts_beside_card() {
             assert!(
@@ -1083,4 +1290,75 @@ fn the_project_of_the_lessons_is_followed_and_made_again_once_deleted() {
     shell.settle_page();
     assert_eq!(shell.lesson(), at_step(0));
     assert_eq!(lesson_projects(&shell), ["Lessons (2)"]);
+}
+
+#[test]
+fn a_selection_that_hides_the_named_control_is_cleared_first() {
+    let _serial = serial();
+    for size in [DESKTOP, PHONE] {
+        let mut player = Player::started(size);
+        let asks = |player: &Player| {
+            let text = player.shell.lesson_text().expect("a card shows");
+            text.contains("an empty spot of the view first")
+        };
+        let select_the_axis = |player: &mut Player| {
+            // Clear of the dimensions of the outline.
+            let axis = player.shell.sketch_point(0.0, 8.0);
+            player.press(axis);
+            let offered = player.shell.deselected_actions();
+            assert!(
+                offered.contains(&"Finish".to_owned()),
+                "{size:?}: {offered:?}"
+            );
+        };
+        let press_an_empty_spot = |player: &mut Player| {
+            let empty = player.shell.sketch_point(-10.0, 25.0);
+            player.press(empty);
+            assert_eq!(player.shell.deselected_actions(), [""; 0], "{size:?}");
+        };
+        player.start_sketch();
+        select_the_axis(&mut player);
+        assert!(!asks(&player), "{size:?}: the bar never offers Rect");
+        press_an_empty_spot(&mut player);
+        player.outline();
+        player.hole();
+        select_the_axis(&mut player);
+        assert_eq!(player.shell.text_bounds("Finish and extrude"), None);
+        assert!(asks(&player), "{size:?}");
+        press_an_empty_spot(&mut player);
+        assert!(!asks(&player), "{size:?}");
+        player.solid();
+        player.look_around();
+        player.round();
+        player.open_sketch();
+        select_the_axis(&mut player);
+        assert!(!asks(&player), "{size:?}: the page still shows Finish");
+    }
+}
+
+#[test]
+fn a_selected_plane_hides_only_what_the_bar_offers_without_it() {
+    let _serial = serial();
+    let mut player = Player::started(DESKTOP);
+    assert_eq!(player.shell.deselected_actions(), [""; 0]);
+    let crossing = player.shell.world_point([0.0; 3]);
+    player.press(crossing + iced::Vector::new(0.0, 25.0));
+    assert_eq!(player.shell.deselected_actions(), ["Sketch"]);
+}
+
+#[test]
+fn the_card_is_reached_with_f6_and_hidden_with_esc() {
+    let _serial = serial();
+    let mut player = Player::started(DESKTOP);
+    let shell = &mut player.shell;
+    let mut seen = Vec::new();
+    while shell.ui_ring().as_deref() != Some("Close") {
+        assert!(seen.len() < 12, "F6 never reaches the card: {seen:?}");
+        shell.ui_key("F6");
+        seen.push(shell.ui_ring());
+    }
+    shell.ui_key("End");
+    assert_eq!(shell.ui_ring().as_deref(), Some("Skip"));
+    shell.ui_key("Escape");
+    assert_eq!(shell.lesson(), "hidden");
 }

@@ -78,11 +78,16 @@ state (`saved-format.md` section 9).
 - Where the text would not fit, a line above it says what to do first:
   open the sketch again, close the gap in the shape, leave the sketch, or
   open the Design list while its panel is closed.
+- While something is selected the suggestion bar offers other actions. If the
+  page then shows no control the step names, but the bar would once nothing
+  is selected, a line above the text says to click an empty spot first.
 - The text names the sketch and its longer side as the part has them now.
   An outline drawn without typed sizes has no number to click, and the text
   then says to drag a side.
+  Once the sketch is open to change the width, the text goes on from there.
 - While a dialog is open and in every sketch the card is short: the number
   and title of the step and its text. It narrows beside a floating dialog.
+  The number stands alone while `Show me` is beside it.
 - On a phone it is one line at the left under the sketch's chip,
   `2/7 Draw the outline`. A tap opens it, and a touch on the view or a tap
   on its title folds it again. So does a sheet that opens, which leaves the
@@ -93,7 +98,19 @@ state (`saved-format.md` section 9).
 - The card counts as covered for framing (`framing.md`), so a part is
   framed beside it. In a sketch and on a phone it doesn't, so it never
   moves the drawing.
-- It takes no keys: Enter and Esc keep their meaning.
+- `Show me` beside `Skip` or `Done` scrolls to the control the text names and
+  draws a ring around it, or around the `more` button of its group when the
+  tool left the toolbar's row (`ux-core.md` 5.3). Pressing it again goes to the next one the text
+  names, starting over with another step or text. The next press anywhere
+  ends the ring, and the link is only there while the page shows such a
+  control.
+- The ring follows its control without scrolling to it again, so the user can
+  look at the rest of the page. A tool comes before a step or part the
+  user gave the same name. The names in the suggestion bar and on the tabs
+  never get a ring.
+- It takes no keys while the keyboard's ring is elsewhere: Enter and Esc keep
+  their meaning. F6 and Tab reach it as a part of the page (`ux-core.md` 6.5),
+  and Esc hides it while the ring is in it. The offer stays on Esc.
 - Its cross hides it. The title menu then has `Show lesson`.
 
 ## 5. The Learning Center

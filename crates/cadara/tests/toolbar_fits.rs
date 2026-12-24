@@ -34,7 +34,7 @@ fn sketch(width: f32) -> ShellHarness {
 }
 
 /// The texts of the toolbar's row with their bounds, from left to right.
-fn row(shell: &ShellHarness) -> Vec<(String, Rectangle)> {
+fn row(shell: &mut ShellHarness) -> Vec<(String, Rectangle)> {
     let search = shell.text_bounds("Search").expect("the toolbar has Search");
     let mut row = shell.texts_beside_card();
     row.retain(|(_, bounds)| (bounds.center_y() - search.center_y()).abs() < 2.0);
@@ -43,7 +43,7 @@ fn row(shell: &ShellHarness) -> Vec<(String, Rectangle)> {
 }
 
 /// The tools of the workspace that show in the toolbar's row.
-fn shown(shell: &ShellHarness) -> Vec<String> {
+fn shown(shell: &mut ShellHarness) -> Vec<String> {
     let toolbar = shell.toolbar();
     let tools: Vec<&String> = toolbar.iter().flat_map(|(_, tools)| tools).collect();
     let mut row: Vec<String> = row(shell).into_iter().map(|(text, _)| text).collect();
@@ -52,7 +52,7 @@ fn shown(shell: &ShellHarness) -> Vec<String> {
 }
 
 /// The `more` buttons of the toolbar's groups from left to right.
-fn more_buttons(shell: &ShellHarness) -> Vec<(String, Point)> {
+fn more_buttons(shell: &mut ShellHarness) -> Vec<(String, Point)> {
     row(shell)
         .into_iter()
         .filter(|(text, _)| {
@@ -109,10 +109,10 @@ fn the_row_ends_before_the_search_button_at_every_width() {
         ] {
             shell.resize(width, 900.0);
             let search = shell.text_bounds("Search").expect("the toolbar has Search");
-            let shown = shown(&shell);
-            let mores = more_buttons(&shell).into_iter().map(|(more, _)| more);
+            let shown = shown(&mut shell);
+            let mores = more_buttons(&mut shell).into_iter().map(|(more, _)| more);
             for text in shown.iter().cloned().chain(mores) {
-                let bounds = row(&shell)
+                let bounds = row(&mut shell)
                     .into_iter()
                     .find_map(|(label, bounds)| (label == text).then_some(bounds))
                     .expect("the row shows it");
@@ -131,16 +131,58 @@ fn the_row_ends_before_the_search_button_at_every_width() {
 #[test]
 fn a_sketch_keeps_dimension_in_the_row_on_a_tablet() {
     let _serial = serial();
-    let shell = sketch(820.0);
+    let mut shell = sketch(820.0);
     assert_eq!(
-        shown(&shell),
+        shown(&mut shell),
         ["Select", "Line", "Rect", "Circle", "Dimension"]
     );
-    let mores = more_buttons(&shell).into_iter().map(|(more, _)| more);
+    let mores = more_buttons(&mut shell).into_iter().map(|(more, _)| more);
     assert_eq!(
         mores.collect::<Vec<_>>(),
-        ["4 more", "7 tools", "3 tools", "12 more"]
+        ["5 more", "8 tools", "3 tools", "12 more"]
     );
+}
+
+/// Presses `key` until the ring is on `name`.
+fn ring_on(shell: &mut ShellHarness, name: &str, key: &str) {
+    let mut seen = Vec::new();
+    for _ in 0..40 {
+        let ring = shell.ui_ring();
+        if ring.as_deref() == Some(name) {
+            return;
+        }
+        seen.extend(ring);
+        shell.ui_key(key);
+    }
+    panic!("{key} never reaches {name}, only {seen:?}");
+}
+
+#[test]
+fn enter_space_and_down_open_the_more_menu_below_its_button() {
+    let _serial = serial();
+    for key in ["Enter", "Space", "ArrowDown"] {
+        let mut shell = shell(900.0, "newdoc");
+        let create = shell.toolbar().remove(0);
+        let shown = shown(&mut shell);
+        assert!(!shown.contains(&"Datum".to_owned()), "{shown:?}");
+        let hidden = create.1.iter().filter(|tool| !shown.contains(tool));
+        let label = format!("{} more", hidden.count());
+        let mut mores = more_buttons(&mut shell).into_iter();
+        let (_, button) = mores
+            .find(|(more, _)| *more == label)
+            .expect("Create is cut");
+        shell.ui_key("Tab");
+        ring_on(&mut shell, &format!("{label} in Create"), "ArrowRight");
+        shell.ui_key(key);
+        let entry = shell.text_bounds("Datum").expect("the menu is open");
+        assert!(
+            entry.y > button.y && (entry.x - button.x).abs() < 120.0,
+            "{key} opens it at {entry:?}, its button is at {button:?}"
+        );
+        ring_on(&mut shell, "Datum", "ArrowDown");
+        shell.ui_key("Enter");
+        assert!(shell.shows_text("Accept"), "{key}: the Datum dialog opens");
+    }
 }
 
 /// The tool the open sketch runs, as the dump names it.
@@ -157,9 +199,11 @@ fn active_tool(shell: &ShellHarness) -> String {
 fn a_tool_picked_from_the_more_menu_runs_on_its_button_until_a_press_there() {
     let _serial = serial();
     let mut shell = sketch(1000.0);
-    let row = shown(&shell);
+    let row = shown(&mut shell);
     let constrain = shell.toolbar().pop().expect("a sketch has Constrain").1;
-    let (_, more) = more_buttons(&shell).pop().expect("Constrain doesn't fit");
+    let (_, more) = more_buttons(&mut shell)
+        .pop()
+        .expect("Constrain doesn't fit");
     let select = active_tool(&shell);
 
     shell.click_at(more);
@@ -171,7 +215,7 @@ fn a_tool_picked_from_the_more_menu_runs_on_its_button_until_a_press_there() {
     let tangent = active_tool(&shell);
     assert!(tangent.contains("Tangent"), "{tangent} runs");
     assert_eq!(
-        shown(&shell),
+        shown(&mut shell),
         row,
         "the row stands still and the menu closed"
     );
@@ -180,14 +224,14 @@ fn a_tool_picked_from_the_more_menu_runs_on_its_button_until_a_press_there() {
     std::thread::sleep(std::time::Duration::from_millis(350));
     shell.click_at(more);
     assert_eq!(active_tool(&shell), select, "a press on the button ends it");
-    assert_eq!(shown(&shell), row, "that press opens no menu");
+    assert_eq!(shown(&mut shell), row, "that press opens no menu");
 }
 
 #[test]
 fn the_more_menu_shows_the_key_of_a_tool_and_the_reason_of_a_greyed_one() {
     let _serial = serial();
     let mut shell = sketch(820.0);
-    let modify = more_buttons(&shell)[1].1;
+    let modify = more_buttons(&mut shell)[1].1;
     shell.click_at(modify);
     let texts = shell.texts();
     for text in ["Trim", "T", "Extend", "E", "Construction", "X"] {
@@ -195,7 +239,7 @@ fn the_more_menu_shows_the_key_of_a_tool_and_the_reason_of_a_greyed_one() {
     }
 
     let mut shell = self::shell(820.0, "newassembly");
-    let (_, inspect) = more_buttons(&shell).pop().expect("Inspect doesn't fit");
+    let (_, inspect) = more_buttons(&mut shell).pop().expect("Inspect doesn't fit");
     shell.click_at(inspect);
     let texts = shell.texts();
     assert!(texts.contains(&"Interference".to_owned()), "{texts:?}");
@@ -207,7 +251,7 @@ fn the_more_menu_shows_the_key_of_a_tool_and_the_reason_of_a_greyed_one() {
 fn a_finger_opens_the_kinds_of_a_tool_from_the_more_menu() {
     let _serial = serial();
     let mut shell = sketch(820.0);
-    let (_, draw) = more_buttons(&shell)[0];
+    let (_, draw) = more_buttons(&mut shell)[0];
     shell.page_tap(draw);
     assert!(shell.shows_text("A"), "Arc shows its key beside its arrow");
     let kinds = shell.text_bounds("Kinds of Rect").expect("the menu has it");
@@ -227,7 +271,7 @@ fn a_finger_opens_the_kinds_of_a_tool_from_the_more_menu() {
 fn esc_and_another_width_close_the_more_menu() {
     let _serial = serial();
     let mut shell = sketch(820.0);
-    let (_, draw) = more_buttons(&shell)[0];
+    let (_, draw) = more_buttons(&mut shell)[0];
     shell.click_at(draw);
     assert!(shell.shows_text("Kinds of Rect"));
     shell.key("Escape");
@@ -245,7 +289,7 @@ fn the_more_menu_lists_the_kinds_of_a_greyed_tool_with_its_reason() {
     let mut shell = shell(1900.0, "newdoc");
     shell.density(true);
     shell.workspace_msg("add:sketch");
-    let mores = more_buttons(&shell);
+    let mores = more_buttons(&mut shell);
     let [(label, more)] = mores.as_slice() else {
         panic!("only the kinds of Select are in a menu: {mores:?}");
     };
@@ -255,5 +299,6 @@ fn the_more_menu_lists_the_kinds_of_a_greyed_tool_with_its_reason() {
     shell.density(false);
     let at = texts.iter().position(|text| text == "Box select");
     let at = at.unwrap_or_else(|| panic!("the menu is not empty: {texts:?}"));
-    assert!(texts[at + 1].contains("open dialog"), "{:?}", texts[at + 1]);
+    let reason = &texts[at + 1];
+    assert!(reason.starts_with("Press Accept or Cancel"), "{reason}");
 }
