@@ -1457,6 +1457,13 @@ impl Edge {
         Some(length)
     }
 
+    /// How far in mm this edge or a corner at its end may lie beside the faces it belongs to,
+    /// `None` when the kernel can't tell.
+    #[must_use]
+    pub fn looseness(&self) -> Option<f64> {
+        logged(ffi::Edge_looseness(&self.0))
+    }
+
     /// [`Self::centroid`] and [`Self::length`] from one integration.
     #[must_use]
     pub fn centroid_and_length(&self) -> Option<([f64; 3], f64)> {

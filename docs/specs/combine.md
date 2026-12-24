@@ -236,7 +236,7 @@ bodies, so the Design tree refuses to move it above them, like a Move.
   each edge that ends there, inside its error, have to lie at least 0.99 of
   the gap away from the tool. So the room is there, which is what a print
   needs, but the corner isn't exact: it can lie too far out by up to that
-  error.
+  error, and a later Fillet or Chamfer on an edge that ends there can fail.
 - With Keep tools on, the boolean takes copies of the Tools, whose faces,
   edges and vertices are named as copies of the tool's
   (`NameTag::CombineTool`, the first parent the tool subshape's name), so

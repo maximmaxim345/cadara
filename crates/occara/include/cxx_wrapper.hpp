@@ -969,6 +969,10 @@ inline void Edge_centroid_and_length(const Edge& e, rust::Slice<double> out) {
     e.centroid_and_length(out.data());
 }
 
+inline double Edge_looseness(const Edge& e) {
+    return std::max(BRep_Tool::Tolerance(e.edge), BRep_Tool::MaxTolerance(e.edge, TopAbs_VERTEX));
+}
+
 inline bool Edge_is_line(const Edge& e) {
     return e.is_line();
 }

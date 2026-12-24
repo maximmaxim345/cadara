@@ -56,6 +56,13 @@ impl EdgeFeature {
         }
     }
 
+    const fn loose_corner_error(self, edge: PickedEdge) -> WalkError {
+        match self {
+            Self::Fillet { .. } => WalkError::Fillet(FilletError::LooseCorner { edge }),
+            Self::Chamfer { .. } => WalkError::Chamfer(ChamferError::LooseCorner { edge }),
+        }
+    }
+
     const fn smooth_edge_error(self) -> WalkError {
         match self {
             Self::Fillet { .. } => WalkError::Fillet(FilletError::SmoothEdge),
@@ -612,7 +619,16 @@ fn edge_feature_error(
         narrowest.as_ref().map(|n| n.limit),
         time_left,
     ) else {
-        return kernel_error;
+        // Without the time to try smaller sizes nothing says that they fail too.
+        let loose = contours.iter().flatten().find(|edge| {
+            edge.as_edge()
+                .and_then(|edge| edge.looseness())
+                .is_some_and(|by| by > LOOSE)
+        });
+        return match loose {
+            Some(edge) if time_left() => feature.loose_corner_error(pick_of(edge)),
+            _ => kernel_error,
+        };
     };
     let Some(n) =
         narrowest.filter(|n| builds <= n.limit * EXPLAINS && builds >= n.limit / EXPLAINS)
@@ -633,6 +649,9 @@ fn edge_feature_error(
         _ => feature.smaller_error(Length::mm(builds)),
     }
 }
+
+/// How far in mm a corner may lie off its faces before a failure is blamed on it.
+const LOOSE: f64 = 0.01;
 
 /// The most chains of tangent edges whose failure is diagnosed, since every try builds them all and some sizes keep the kernel busy for long.
 const DIAGNOSED_CHAINS: usize = 4;

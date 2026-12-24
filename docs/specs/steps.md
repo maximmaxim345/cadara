@@ -144,7 +144,9 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   alone fails too, and names a face under 0.1 mm wide by its width. When
   that edge builds alone and the room is half the way to another picked
   edge across the face, it names both edges as meeting there. Else the
-  text says what to try.
+  text says what to try. When smaller sizes were tried and failed too and an
+  edge ends in a corner more than 0.01 mm off its faces (`combine.md`), it
+  names that edge and says to leave it out.
 - A fillet or chamfer that leaves a face of the body that cannot be drawn
   counts as one that does not build.
 - A fillet or chamfer whose new faces (not the faces it trims) meet a

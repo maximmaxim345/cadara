@@ -15,11 +15,11 @@ use modeling_module::operation::sketch::{Plane, SketchPlane};
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData, Step};
 use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
-use modeling_module::step_error::{CombineError, Length, WalkError};
+use modeling_module::step_error::{CombineError, FilletError, Length, WalkError};
 use modeling_module::topo::name::{SubshapeKind, TopoName};
 use modeling_module::topo::registry::NameRegistry;
 use module::DataSection;
-use occara::geom::{Direction, Point, Vector};
+use occara::geom::{Direction, Point, Transformation, Vector};
 use occara::shape::{AddableToWire, Edge, Shape, Wire};
 use occara::step::{Content, Product};
 use std::cell::Cell;
@@ -425,6 +425,18 @@ fn cut_out(tool: &Shape, gap: f64) -> (BuiltModel, BodyId, f64) {
 
 /// Like [`cut_out`], with a clock that moves by `per_read` on each read.
 fn cut_out_in(tool: &Shape, gap: f64, per_read: Duration) -> (BuiltModel, BodyId, f64) {
+    let (pd, inputs, target, tool) = to_cut_out(tool, gap, per_read);
+    let built = pd.build_with(&inputs);
+    let taken = 60.0f64.powi(3) - volume_of(&built, &target);
+    (built, tool, taken)
+}
+
+/// The model of [`cut_out_in`] with the files it reads, its target and its tool.
+fn to_cut_out(
+    tool: &Shape,
+    gap: f64,
+    per_read: Duration,
+) -> (PersistentData, File, BodyId, BodyId) {
     const NOWHERE: occara::step::Location = [
         [1.0, 0.0, 0.0, 0.0],
         [0.0, 1.0, 0.0, 0.0],
@@ -479,9 +491,7 @@ fn cut_out_in(tool: &Shape, gap: f64, per_read: Duration) -> (BuiltModel, BodyId
         COMBINE,
         ModelingOperation::Combine(cut(&target, std::slice::from_ref(&tool), gap)),
     );
-    let built = pd.build_with(&inputs);
-    let taken = 60.0f64.powi(3) - volume_of(&built, &target);
-    (built, tool, taken)
+    (pd, inputs, target, tool)
 }
 
 fn cuboid(min: [f64; 3], max: [f64; 3]) -> Shape {
@@ -663,6 +673,75 @@ fn a_tool_whose_faces_meet_at_a_few_degrees_leaves_a_sound_cut() {
         combine_errors(&built)[..],
         [CombineError::GapTooLarge { .. }]
     ));
+}
+
+/// `tool` moved up to end 10 mm above the target of [`to_cut_out`], so its side leaves an edge in the target's top.
+fn raised(tool: &Shape) -> Shape {
+    tool.transform_op(&Transformation::translation(&Vector::new(0.0, 0.0, 30.0)))
+        .shape()
+        .unwrap()
+}
+
+/// The model of [`to_cut_out`] without a gap, with a fillet on the edge the cut leaves around `rim_at`.
+fn with_filleted_rim(tool: &Shape, rim_at: [f64; 3]) -> (PersistentData, File) {
+    let (mut pd, inputs, ..) = to_cut_out(tool, 0.0, Duration::ZERO);
+    let built = pd.build_with(&inputs);
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let off = |e: &Shape| {
+        let at = NameRegistry::fingerprint(e).centroid;
+        rim_at
+            .iter()
+            .zip(at)
+            .map(|(a, b)| (a - b).powi(2))
+            .sum::<f64>()
+    };
+    let rim = target_of(&built)
+        .edges()
+        .map(|e| Shape::from_edge(&e))
+        .min_by(|a, b| off(a).total_cmp(&off(b)))
+        .expect("the cut has a rim");
+    assert!(off(&rim) < 1.0, "{}", off(&rim));
+    let reference = built.names.reference(&rim, &built.shape).expect("named");
+    add(
+        &mut pd,
+        COMBINE + 1,
+        ModelingOperation::Fillet(Fillet {
+            radius: 0.2,
+            target: FilletTarget::Edges(vec![reference]),
+        }),
+    );
+    (pd, inputs)
+}
+
+#[test]
+fn a_fillet_that_fails_at_a_loose_corner_does_not_blame_its_radius() {
+    let rim_at = [flat_at(5.0), 0.0, 30.0];
+    let (mut pd, inputs) = with_filleted_rim(&raised(&flattened_rod(5.0)), rim_at);
+    let built = pd.build_with(&inputs);
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    change(&mut pd, CombineChange::SetGap(0.4));
+    let built = pd.build_with(&inputs);
+    let [error] = &built.errors[..] else {
+        panic!("the fillet fails: {:?}", built.errors);
+    };
+    let WalkError::Fillet(FilletError::LooseCorner { edge }) = &error.error else {
+        panic!("the corner is to blame: {}", error.error);
+    };
+    assert!(edge.0.is_some(), "the edge can be shown");
+    assert_eq!(
+        error.error.to_string(),
+        format!("The fillet could not be built with a smaller radius either, and {edge} ends in a corner that is not exact, as the Gap of a Combine can leave one. Leave that edge out, or set that Gap to 0.")
+    );
+    // Without the time to try smaller radii the corner may not be the cause.
+    let hurried = File {
+        per_read: Duration::from_secs(3600),
+        ..inputs
+    };
+    let built = pd.build_with(&hurried);
+    assert!(!built
+        .errors
+        .iter()
+        .any(|e| matches!(e.error, WalkError::Fillet(FilletError::LooseCorner { .. }))));
 }
 
 #[test]

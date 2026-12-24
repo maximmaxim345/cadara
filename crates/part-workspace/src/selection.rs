@@ -100,6 +100,7 @@ impl PickField {
                 | FilletError::TooLarge { .. }
                 | FilletError::Meets { .. }
                 | FilletError::NarrowFace { .. }
+                | FilletError::LooseCorner { .. }
                 | FilletError::Corner(_),
             )
             | WalkError::Chamfer(
@@ -108,6 +109,7 @@ impl PickField {
                 | ChamferError::TooLarge { .. }
                 | ChamferError::Meets { .. }
                 | ChamferError::NarrowFace { .. }
+                | ChamferError::LooseCorner { .. }
                 | ChamferError::Corner(_),
             ) => Self::Edges,
             WalkError::Shell(

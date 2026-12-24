@@ -96,12 +96,14 @@ impl WalkError {
                 FilletError::TooLarge { edge, .. }
                 | FilletError::Meets { edge, .. }
                 | FilletError::NarrowFace { edge, .. }
+                | FilletError::LooseCorner { edge }
                 | FilletError::Corner(Corner { edge, .. }),
             )
             | Self::Chamfer(
                 ChamferError::TooLarge { edge, .. }
                 | ChamferError::Meets { edge, .. }
                 | ChamferError::NarrowFace { edge, .. }
+                | ChamferError::LooseCorner { edge }
                 | ChamferError::Corner(Corner { edge, .. }),
             ) => edge.0,
             _ => None,
@@ -448,6 +450,10 @@ pub enum FilletError {
     Kernel,
     #[error("The fillet could not be built on this edge. Try a smaller radius.")]
     KernelOnEdge,
+    #[error(
+        "The fillet could not be built with a smaller radius either, and {edge} ends in a corner that is not exact, as the Gap of a Combine can leave one. Leave that edge out, or set that Gap to 0."
+    )]
+    LooseCorner { edge: PickedEdge },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
@@ -486,6 +492,10 @@ pub enum ChamferError {
     Kernel,
     #[error("The chamfer could not be built on this edge. Try a smaller distance.")]
     KernelOnEdge,
+    #[error(
+        "The chamfer could not be built with a smaller distance either, and {edge} ends in a corner that is not exact, as the Gap of a Combine can leave one. Leave that edge out, or set that Gap to 0."
+    )]
+    LooseCorner { edge: PickedEdge },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
