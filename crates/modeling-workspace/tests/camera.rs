@@ -849,6 +849,98 @@ fn a_dialog_over_a_zoom_the_user_chose_only_pans() {
     assert!(state.view.camera.screen_box(&points, bounds()).unwrap().x > left + 1.0);
 }
 
+/// A close-up of the box in which no part of the free area is empty, with the dialog of a small
+/// step at `at` opening over it.
+fn dialog_of_a_step_at(at: Vec3) -> (ModelingViewportState, Vec<Vec3>, Vec<Vec3>) {
+    let (mut state, points) = dialog_over_box();
+    let target = state.view.camera.target;
+    state.view.camera.zoom_at(0.4, target);
+    if let Some(request) = &mut state.inbox.fit_if_covered {
+        request.draft = Some(uuid::Uuid::nil());
+    }
+    let step = box_corners(at - Vec3::splat(0.5), at + Vec3::splat(0.5));
+    (state, points, step)
+}
+
+fn open_dialog_of(state: &mut ModelingViewportState, points: &[Vec3], step: &[Vec3]) {
+    let event = iced::Event::Mouse(iced::mouse::Event::CursorEntered);
+    fit_if_covered(state, &event, true, |_| true, points, step, bounds());
+    let start = iced::time::Instant::now();
+    state.animate_view(start);
+    state.animate_view(start + iced::time::Duration::from_secs(1));
+}
+
+#[test]
+fn a_dialog_over_its_step_in_a_close_up_pans_the_step_free() {
+    for orthographic in [false, true] {
+        let (mut state, points, step) = dialog_of_a_step_at(Vec3::new(-2.0, -1.0, 3.0));
+        state.view.camera.set_orthographic(orthographic);
+        let free = state.free_screen_rect(bounds());
+        let before = state.view.camera.clone();
+        let covered = before.screen_box(&step, bounds()).unwrap();
+        assert!(covered.y + covered.height < free.y, "{covered:?} {free:?}");
+
+        open_dialog_of(&mut state, &points, &step);
+
+        let after = &state.view.camera;
+        let shown = after.screen_box(&step, bounds()).unwrap();
+        assert!(
+            shown.is_within(&free.expand(1.0)),
+            "{shown:?} outside {free:?}, orthographic: {orthographic}"
+        );
+        assert!((after.view_height() - before.view_height()).abs() < 1e-4);
+        assert!((after.front() - before.front()).length() < 1e-4);
+        assert!((after.up() - before.up()).length() < 1e-4);
+    }
+}
+
+#[test]
+fn a_dialog_beside_its_step_in_a_close_up_keeps_the_view() {
+    let (mut state, points, step) = dialog_of_a_step_at(Vec3::new(0.0, 0.0, -3.0));
+    let before = state.view.camera.clone();
+
+    open_dialog_of(&mut state, &points, &step);
+
+    assert_eq!(state.view.camera, before);
+}
+
+#[test]
+fn a_step_too_large_for_the_free_area_shows_its_handle() {
+    use modeling_workspace::viewport::value_handle::{HandleShape, HandleTarget, ValueHandle};
+    // The second zoom lies so close that the step reaches behind the camera.
+    for (closer, value) in [(1.0, 10.0), (0.3, 2.0)] {
+        let (mut state, points, _) = dialog_of_a_step_at(Vec3::ZERO);
+        let target = state.view.camera.target;
+        state.view.camera.zoom_at(closer, target);
+        let ahead = state.view.camera.screen_box(&points, bounds()).is_some();
+        assert_eq!(ahead, closer > 0.5);
+        let handle = ValueHandle {
+            target: HandleTarget::Step(uuid::Uuid::nil()),
+            number: modeling_module::number::Number::Depth,
+            value,
+            shape: HandleShape::Arrow {
+                zero: Vec3::ZERO,
+                direction: Vec3::Z,
+            },
+        };
+        state.tools.value_handle = Some(handle);
+        let tip = |state: &ModelingViewportState| {
+            let (tip, _) = handle
+                .tip_on_screen(handle.value, &state.view.camera, bounds())
+                .expect("the arrow lies across the view");
+            iced::Point::new(tip.x, tip.y)
+        };
+        let free = state.free_screen_rect(bounds());
+        assert!(!free.contains(tip(&state)));
+        let height = state.view.camera.view_height();
+
+        open_dialog_of(&mut state, &points, &points);
+
+        assert!(free.expand(1.0).contains(tip(&state)), "{:?}", tip(&state));
+        assert!((state.view.camera.view_height() - height).abs() < 1e-3);
+    }
+}
+
 #[test]
 fn a_closed_dialog_pans_the_scene_out_from_under_a_panel_without_zooming_in() {
     let (mut state, points) = dialog_over_box();

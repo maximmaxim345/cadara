@@ -466,6 +466,21 @@ pub struct FitIfCovered {
     pub restore: bool,
 }
 
+impl FitIfCovered {
+    /// Whether a panel covers part of `screen` in a view of `bounds`.
+    #[must_use]
+    pub fn covers(&self, screen: iced::Rectangle, bounds: iced::Rectangle) -> bool {
+        self.covers.iter().any(|cover| {
+            screen.intersects(&iced::Rectangle {
+                x: cover.x.mul_add(bounds.width, bounds.x),
+                y: cover.y.mul_add(bounds.height, bounds.y),
+                width: cover.width * bounds.width,
+                height: cover.height * bounds.height,
+            })
+        })
+    }
+}
+
 /// Minimum and maximum corner of a world-space box.
 pub type SceneBounds = Option<(glam::Vec3, glam::Vec3)>;
 
@@ -773,16 +788,7 @@ impl ModelingViewportState {
     /// screen, moves into the free part of the view or covers it where larger.
     pub fn pan_into_free_frame(&mut self, screen: iced::Rectangle, bounds: iced::Rectangle) {
         let free = self.free_screen_rect(bounds);
-        let shift = |lo: f32, size: f32, free_lo: f32, free_size: f32| {
-            let (hi, free_hi) = (lo + size, free_lo + free_size);
-            if size <= free_size {
-                (free_lo - lo).max(0.0) + (free_hi - hi).min(0.0)
-            } else {
-                (free_lo - lo).min(0.0) + (free_hi - hi).max(0.0)
-            }
-        };
-        let dx = shift(screen.x, screen.width, free.x, free.width);
-        let dy = shift(screen.y, screen.height, free.y, free.height);
+        let iced::Vector { x: dx, y: dy } = super::navigation::shift_into(screen, free);
         let Some((min, max)) = self.view.scene_bounds.filter(|_| dx != 0.0 || dy != 0.0) else {
             return;
         };
