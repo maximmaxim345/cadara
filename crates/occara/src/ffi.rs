@@ -756,6 +756,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Face_is_reversed(face: &Face) -> bool;
         #[namespace = "occara::shape"]
+        fn Face_triangle_count(face: &Face) -> usize;
+        #[namespace = "occara::shape"]
         fn Face_cylinder_radius(face: &Face, radius: &mut f64) -> Result<bool>;
         #[namespace = "occara::shape"]
         fn Face_revolution_axis(face: &Face) -> Result<UniquePtr<Axis>>;

@@ -2,6 +2,7 @@
 //!
 //! A message holds every shape of its models as the children of one kernel
 //! compound, so subshapes shared between them stay shared when read back, and
+//! a model placing others only where, so it shares theirs. It holds
 //! the rest as JSON naming each shape by its index among those children,
 //! and what a viewer derived from each model as bytes of their own.
 
@@ -10,7 +11,7 @@ use crate::built_model::{
     BuiltModel, Derived, HandleAnchor, Lookups, NextSide, PlacedImage, ToolPreview, WallThread,
 };
 use crate::number::Number;
-use crate::occurrence::{CopyOf, Occurrence};
+use crate::occurrence::{joined_names, CopyOf, Occurrence};
 use crate::operation::sketch::{ResolvedFrame, Sketch};
 use crate::step_error::{StepError, StepNote, StepWarning};
 use crate::topo::name::{Fingerprint, TopoName};
@@ -21,6 +22,7 @@ use project::DataId;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::{BTreeSet, HashMap};
+use std::ops::Not;
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
@@ -70,14 +72,12 @@ impl Writer {
             self.derived.extend_from_slice(&bytes);
             bytes.len()
         });
-        let written = Model {
-            derived,
-            shape: self.shape(&model.shape),
-            occurrences,
-            names: model
-                .names
-                .entries()
-                .iter()
+        let placing = !model.occurrences.is_empty();
+        let names = if placing {
+            Vec::new()
+        } else {
+            let entries = model.names.entries().iter();
+            entries
                 .map(|(name, live)| {
                     let live = live
                         .iter()
@@ -85,7 +85,13 @@ impl Writer {
                         .collect();
                     (name.clone(), live)
                 })
-                .collect(),
+                .collect()
+        };
+        let written = Model {
+            derived,
+            shape: placing.not().then(|| self.shape(&model.shape)),
+            occurrences,
+            names,
             errors: model.errors.clone(),
             warnings: model.warnings.clone(),
             notes: model.notes.clone(),
@@ -261,7 +267,7 @@ impl Reader {
                     copy: placed.copy,
                 })
             })
-            .collect::<Option<_>>()?;
+            .collect::<Option<Vec<_>>>()?;
         let names = model
             .names
             .into_iter()
@@ -277,7 +283,11 @@ impl Reader {
                     .collect::<Option<_>>()?;
                 Some((name, live))
             })
-            .collect::<Option<_>>()?;
+            .collect::<Option<Vec<_>>>()?;
+        let (shape_of_all, names) = match model.shape {
+            Some(index) => (shape(index)?, NameRegistry::from_entries(names)),
+            None => placed(&occurrences)?,
+        };
         let read_bodies = |bodies: Vec<WrittenBody>| {
             bodies
                 .into_iter()
@@ -316,9 +326,9 @@ impl Reader {
             None => None,
         };
         Some(BuiltModel {
-            shape: shape(model.shape)?,
+            shape: shape_of_all,
             occurrences,
-            names: NameRegistry::from_entries(names),
+            names,
             errors: model.errors,
             warnings: model.warnings,
             notes: model.notes,
@@ -341,6 +351,18 @@ impl Reader {
     }
 }
 
+/// The shape and names of a model placing `occurrences`, as its build made them.
+fn placed(occurrences: &[Occurrence]) -> Option<(Shape, NameRegistry)> {
+    let mut shape = Compound::builder();
+    let mut names = Vec::new();
+    for occurrence in occurrences.iter().filter(|occurrence| occurrence.shown) {
+        let (placed, placed_names) = occurrence.placed()?;
+        shape.add(&placed);
+        names.push(placed_names);
+    }
+    Some((shape.build(), joined_names(&names)))
+}
+
 #[derive(Serialize, Deserialize)]
 struct Message<T> {
     models: Vec<Model>,
@@ -352,7 +374,8 @@ struct Message<T> {
 struct Model {
     /// The length of the bytes a viewer derived from it.
     derived: Option<usize>,
-    shape: usize,
+    /// `None` for a model placing others, made of theirs with its names.
+    shape: Option<usize>,
     occurrences: Vec<PlacedSource>,
     names: Vec<(TopoName, Vec<(usize, Fingerprint)>)>,
     errors: Vec<StepError>,
@@ -410,7 +433,6 @@ impl Model {
                     a.id == b.id && a.number == b.number && a.label == b.label && a.faces == b.faces
                 })
         };
-        let names = built.names.entries();
         self.preview.is_none()
             && built.preview.is_none()
             && self.errors == built.errors
@@ -443,7 +465,13 @@ impl Model {
                         && a.grounded == b.grounded
                         && a.shown == b.shown
                 })
-            && self.names.len() == names.len()
+            // A model placing others has the names of those, which are compared on their own.
+            && (!self.occurrences.is_empty() || self.names_as(built))
+    }
+
+    fn names_as(&self, built: &BuiltModel) -> bool {
+        let names = built.names.entries();
+        self.names.len() == names.len()
             && self
                 .names
                 .iter()

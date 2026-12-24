@@ -1160,6 +1160,10 @@ inline bool Face_is_reversed(const Face& f) {
     return f.is_reversed();
 }
 
+inline size_t Face_triangle_count(const Face& f) {
+    return f.triangle_count();
+}
+
 inline int32_t Face_surface_type(const Face& f, rust::Slice<double> out) {
     if (out.size() != 5) {
         throw std::invalid_argument("Face_surface_type takes five numbers");

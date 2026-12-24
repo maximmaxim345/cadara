@@ -162,6 +162,10 @@ mod native {
             wake();
         }
 
+        fn discard(&self, dropped: Box<dyn Send>) {
+            spawn_counted(Box::new(move || drop(dropped)));
+        }
+
         fn started(&self) {
             user_initiated();
         }

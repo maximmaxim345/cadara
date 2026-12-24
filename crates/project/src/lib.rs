@@ -489,8 +489,8 @@ pub struct Project {
     attachments: AttachmentStore,
     /// Unique identifier to associate a project with its views and [`ChangeBuilder`]s
     uuid: uuid::Uuid,
-    /// Made by [`Project::read_only_at`].
-    read_only_copy: bool,
+    /// The id of the project a copy was made of by [`Project::read_only_at`], else `None`.
+    copy_of: Option<uuid::Uuid>,
     /// What this session can undo and redo.
     history: std::sync::Mutex<Option<SessionHistory>>,
     /// The replay of the last view of the whole log, without session and shared data.
@@ -580,7 +580,7 @@ impl Default for Project {
             parked_data: HashMap::default(),
             attachments: AttachmentStore::default(),
             uuid: uuid::Uuid::new_v4(),
-            read_only_copy: false,
+            copy_of: None,
             history: std::sync::Mutex::default(),
             replay: std::sync::Mutex::default(),
             snapshots: std::sync::Mutex::default(),
@@ -712,7 +712,7 @@ impl Project {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .put(branch, self.user, line);
         let parts = if latest {
-            let mut state = replay.state.to_view(reg);
+            let mut state = replay.state.clone().into_view(reg);
             self.apply_private(reg, branch, &mut state.0)?;
             *self
                 .replay
@@ -765,7 +765,7 @@ impl Project {
                         .0
                         .get(&session_data.module)
                         .ok_or(ProjectViewError::UnknownModule(session_data.module))?;
-                    if let Err(err) = (entry.replace_session_data)(d, session_data) {
+                    if let Err(err) = (entry.replace_session_data)(Arc::make_mut(d), session_data) {
                         error!("Failed to replace Data::session with SessionData: {err}");
                     }
                 }
@@ -783,7 +783,7 @@ impl Project {
                         .0
                         .get(&shared_data.module)
                         .ok_or(ProjectViewError::UnknownModule(shared_data.module))?;
-                    if let Err(err) = (entry.replace_shared_data)(d, shared_data) {
+                    if let Err(err) = (entry.replace_shared_data)(Arc::make_mut(d), shared_data) {
                         error!("Failed to replace Data::shared with SharedData: {err}");
                     }
                 }
@@ -802,7 +802,7 @@ impl Project {
             attachments: Arc::clone(&self.attachments),
             references: reg.reference_fns(),
             uuid: self.uuid,
-            read_only_copy: self.read_only_copy,
+            copy_of: self.copy_of,
             reports,
             fixed,
         })
@@ -851,7 +851,7 @@ impl Project {
             parked_data: HashMap::new(),
             attachments: Arc::clone(&self.attachments),
             uuid: self.uuid,
-            read_only_copy: false,
+            copy_of: None,
             history: std::sync::Mutex::default(),
             replay: std::sync::Mutex::default(),
             snapshots: std::sync::Mutex::default(),

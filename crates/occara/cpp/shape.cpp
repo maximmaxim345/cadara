@@ -1277,6 +1277,12 @@ bool Face::is_reversed() const {
   return face.Orientation() == TopAbs_REVERSED;
 }
 
+size_t Face::triangle_count() const {
+  TopLoc_Location location;
+  const Handle(Poly_Triangulation) &mesh = BRep_Tool::Triangulation(face, location);
+  return mesh.IsNull() ? 0 : static_cast<size_t>(mesh->NbTriangles());
+}
+
 namespace {
 void put_direction(double *out, const gp_Dir &direction) {
   out[0] = direction.X();
