@@ -4,6 +4,7 @@ use crate::{Cx, PartWorkspace, ViewCx};
 use workspace::Read;
 
 use crate::selection::PickField;
+use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::Step;
 use modeling_module::session_data::{SessionChange, SketchTool};
 use modeling_module::tool::StepTool;
@@ -99,6 +100,21 @@ impl PartWorkspace {
         let reached = Self::history_name(&cx.read(), !undo);
         cx.step_history(!undo);
         let after = Self::steps(&cx.read());
+        // Only a step that makes a body counts, so the flag never waits for one the user makes next.
+        let brings_body = after.iter().any(|s| {
+            !s.suppressed
+                && !matches!(
+                    s.operation,
+                    ModelingOperation::Sketch(_)
+                        | ModelingOperation::Datum(_)
+                        | ModelingOperation::ReferenceImage(_)
+                )
+        });
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.inbox.body_from_history = brings_body;
+            });
         let named = |steps: &[modeling_module::persistent_data::Step]| -> Vec<_> {
             steps
                 .iter()
