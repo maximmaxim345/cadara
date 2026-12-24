@@ -578,7 +578,7 @@ impl<'a> WalkState<'a> {
             lookups: crate::built_model::Lookups::default(),
             shape: self.body,
             occurrences: Vec::new(),
-            names: self.names,
+            names: self.names.into(),
             errors: self.errors,
             warnings: self.warnings,
             notes: self.notes,

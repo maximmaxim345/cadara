@@ -299,7 +299,7 @@ fn a_shell_arrow_moves_an_inner_wall_with_the_thickness() {
     let operation = ModelingOperation::Shell(Shell {
         thickness: -0.1,
         faces: vec![TopoRef {
-            name: top.name,
+            name: top.name.clone(),
             selector: RefSelector::Single,
             fingerprint: top.fingerprint,
             adjacency: vec![],
@@ -544,10 +544,11 @@ fn tilted_side(pd: &PersistentData, degrees: f64, flipped: bool) -> ModelingOper
         .faces
         .into_iter()
         .find(|f| (f.fingerprint.centroid[0] - 1.0).abs() < 1e-6)
-        .expect("the cube has a side");
+        .expect("the cube has a side")
+        .clone();
     ModelingOperation::Draft(DraftFaces {
         faces: vec![TopoRef {
-            name: side.name,
+            name: side.name.clone(),
             selector: RefSelector::Single,
             fingerprint: side.fingerprint,
             adjacency: vec![],

@@ -391,8 +391,8 @@ impl AssemblyWorkspace {
                 m.0.occurrences
                     .iter()
                     .find(|o| o.id == instance.id)
-                    .and_then(modeling_module::occurrence::Occurrence::placed)
-                    .and_then(|(shape, _)| shape.bounding_box())
+                    .and_then(modeling_module::occurrence::Occurrence::placed_shape)
+                    .and_then(|shape| shape.bounding_box())
             });
             let overrides: Vec<&str> = instance
                 .overrides

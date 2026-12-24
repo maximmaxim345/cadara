@@ -565,9 +565,10 @@ impl ModelingViewportState {
         let model = edges_of
             .filter(|_| name.kind == SubshapeKind::Edge)
             .or(self.view.model.as_ref());
+        let names = || Some(model?.0.names.beside(&pick.name));
         if pick.name.holds_order_index() && (same || name.alike_but_order(&pick.name)) {
             if let Some(found) =
-                model.and_then(|m| m.0.names.matching_alike(&pick.name, &pick.fingerprint))
+                names().and_then(|names| names.matching_alike(&pick.name, &pick.fingerprint))
             {
                 return found.fingerprint == *fingerprint;
             }
@@ -581,10 +582,9 @@ impl ModelingViewportState {
         if !same && !name.untwins_to(&pick.name) {
             return false;
         }
-        let Some(model) = model else {
+        let Some(names) = names() else {
             return same;
         };
-        let names = &model.0.names;
         let sharing: Vec<_> = if same {
             names.resolve(name).iter().collect()
         } else {

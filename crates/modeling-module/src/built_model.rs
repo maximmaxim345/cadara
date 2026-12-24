@@ -1,4 +1,5 @@
 use crate::body::Marked;
+use crate::model_names::ModelNames;
 use crate::occurrence::{Leaf, Occurrence};
 use crate::operation::coil::Coil;
 use crate::operation::datum_axis::WorldLine;
@@ -36,7 +37,7 @@ pub struct BuiltModel {
     pub shape: Shape,
     /// The placed instances inside `shape`, each with its placement.
     pub occurrences: Vec<Occurrence>,
-    pub names: NameRegistry,
+    pub names: ModelNames,
     pub errors: Vec<StepError>,
     pub warnings: Vec<StepWarning>,
     /// What steps did that needs nothing done, shown as info lines in their dialogs.

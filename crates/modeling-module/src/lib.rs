@@ -13,6 +13,7 @@ pub mod fields;
 pub mod free_curve;
 mod history_hooks;
 pub mod inputs;
+pub mod model_names;
 pub mod number;
 pub mod occurrence;
 pub mod operation;

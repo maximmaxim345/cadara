@@ -903,7 +903,9 @@ fn picks_on_a_part_shown_apart_stay_when_it_goes_together() {
             .as_ref()
             .expect("the view shows the plates")
             .0;
-        let (shape, _) = model.occurrences[2].placed().expect("the plate builds");
+        let shape = model.occurrences[2]
+            .placed_shape()
+            .expect("the plate builds");
         shape.bounding_box().expect("the plate has a size")
     };
     let corner = [high[0], low[1], high[2]];

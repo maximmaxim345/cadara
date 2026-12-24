@@ -74,7 +74,7 @@ fn overlap(built: &BuiltAssembly) -> bool {
         .model
         .occurrences
         .iter()
-        .filter_map(|o| o.placed()?.0.bounding_box())
+        .filter_map(|o| o.placed_shape()?.bounding_box())
         .collect();
     boxes.iter().enumerate().any(|(n, (a_low, a_high))| {
         boxes[..n].iter().any(|(low, high)| {

@@ -10,8 +10,9 @@ use crate::body::{Body, BodyId};
 use crate::built_model::{
     BuiltModel, Derived, HandleAnchor, Lookups, NextSide, PlacedImage, ToolPreview, WallThread,
 };
+use crate::model_names::ModelNames;
 use crate::number::Number;
-use crate::occurrence::{joined_names, CopyOf, Occurrence};
+use crate::occurrence::{CopyOf, Occurrence};
 use crate::operation::sketch::{ResolvedFrame, Sketch};
 use crate::step_error::{StepError, StepNote, StepWarning};
 use crate::topo::name::{Fingerprint, TopoName};
@@ -285,7 +286,7 @@ impl Reader {
             })
             .collect::<Option<Vec<_>>>()?;
         let (shape_of_all, names) = match model.shape {
-            Some(index) => (shape(index)?, NameRegistry::from_entries(names)),
+            Some(index) => (shape(index)?, NameRegistry::from_entries(names).into()),
             None => placed(&occurrences)?,
         };
         let read_bodies = |bodies: Vec<WrittenBody>| {
@@ -352,15 +353,15 @@ impl Reader {
 }
 
 /// The shape and names of a model placing `occurrences`, as its build made them.
-fn placed(occurrences: &[Occurrence]) -> Option<(Shape, NameRegistry)> {
+fn placed(occurrences: &[Occurrence]) -> Option<(Shape, ModelNames)> {
     let mut shape = Compound::builder();
-    let mut names = Vec::new();
+    let mut placed = Vec::new();
     for occurrence in occurrences.iter().filter(|occurrence| occurrence.shown) {
-        let (placed, placed_names) = occurrence.placed()?;
-        shape.add(&placed);
-        names.push(placed_names);
+        let moved = occurrence.placed_shape()?;
+        shape.add(&moved);
+        placed.push((occurrence.clone(), moved));
     }
-    Some((shape.build(), joined_names(&names)))
+    Some((shape.build(), ModelNames::placed(placed)))
 }
 
 #[derive(Serialize, Deserialize)]

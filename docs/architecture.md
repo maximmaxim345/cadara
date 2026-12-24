@@ -939,7 +939,12 @@ fingerprint and reporting when it did (`repaired_by_neighbors`,
 of a cut body with a `PieceMark` on its step (`src/body.rs`), which tells it
 from the other pieces. A front end gets the marks with the edits of a draft
 from `StepTool::marked_edits` and for a new step from
-`BuiltModel::piece_mark`. Spec: `docs/specs/naming.md`.
+`BuiltModel::piece_mark`. Spec: `docs/specs/naming.md`. A built model holds
+them as `ModelNames` (`src/model_names.rs`), which reads like a
+`NameRegistry`. A model placing others makes its names from theirs when
+something first reads them, so a drag, which builds a model per frame, does
+not name every face of every instance each time. What a frame does read
+asks for one instance (`ModelNames::beside`).
 
 **Sketches and the solver.** A `Sketch` (`src/operation/sketch.rs`) stores
 points with solved positions, entities, constraints, construction ids,
@@ -2031,7 +2036,11 @@ wasm exception handling (exnref) or WebGL 2 or WebGPU. CI runs
   build keeps its mesh and its ids. The pieces of a placed mesh share those
   source meshes (`MeshPiece::mesh`), so the scene reads them without a copy. A
   mesh from the Web Worker arrives with their ids only, and the page reads each
-  part's source mesh from the mesh the worker sent with that part.
+  part's source mesh from the mesh the worker sent with that part. An
+  instance that lies where one of the kept meshes shows it, found by
+  `MeshPiece::key`, is copied from there (`RichMesh::copy`) and shares its
+  edges and the names of its faces (`FaceNames`), so a drag places only the
+  parts it moves.
 - **Meshes kept with a model** (`BuiltModel::derived`), only on the web: the
   worker keeps the mesh it made of each model, the page the bytes it came
   as. Of these, the older models placing others keep at most `OLDER_BYTES`

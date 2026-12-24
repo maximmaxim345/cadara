@@ -11,7 +11,8 @@ use crate::session::{splice, AssemblySession, DraftItem, ShownSession};
 use crate::swing::{BallTurn, Swing};
 use modeling_module::body::BodyId;
 use modeling_module::expression::ParameterOverrides;
-use modeling_module::occurrence::{isometry, joined_names, placement, CopyOf, Occurrence};
+use modeling_module::model_names::ModelNames;
+use modeling_module::occurrence::{isometry, placement, CopyOf, Occurrence};
 use modeling_module::persistent_data::{BuiltModel, Derived, Lookups};
 use modeling_module::placement::Placement;
 use modeling_module::snap::SnapError;
@@ -704,7 +705,7 @@ fn select(target: &InstanceTarget, built: Arc<BuiltModel>) -> Result<Arc<BuiltMo
     let model = Arc::new(BuiltModel {
         shape: body.shape.clone(),
         occurrences: Vec::new(),
-        names,
+        names: names.into(),
         bodies: vec![body],
         unpreviewed_bodies: None,
         origins: built.origins.of_one(&built.bodies),
@@ -1194,15 +1195,15 @@ impl BuildState {
         let (together, trails) =
             exploded.map_or_default(|(explosion, shown)| self.explode(explosion, shown.extent));
         let mut shape = Compound::builder();
-        let mut names = Vec::new();
+        let mut placed = Vec::new();
         for occurrence in &mut self.occurrences {
             if hidden.is_some_and(|h| h.contains(&occurrence.id)) {
                 continue;
             }
-            if let Some((placed, placed_names)) = occurrence.placed() {
-                shape.add(&placed);
-                names.push(placed_names);
+            if let Some(moved) = occurrence.placed_shape() {
+                shape.add(&moved);
                 occurrence.shown = true;
+                placed.push((occurrence.clone(), moved));
             } else {
                 let error = SourceError::Placement;
                 self.instance_errors.push((occurrence.id, error));
@@ -1219,7 +1220,7 @@ impl BuildState {
             model: Arc::new(BuiltModel {
                 shape: shape.build(),
                 occurrences: self.occurrences,
-                names: joined_names(&names),
+                names: ModelNames::placed(placed),
                 errors: Vec::new(),
                 warnings: Vec::new(),
                 notes: Vec::new(),
