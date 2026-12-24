@@ -1,10 +1,9 @@
-//! The fields a Part change sets, which the review of competing writes reads
-//! (`docs/specs/history-semantics.md` section 6): so far the material of a body.
+//! The material of a body as a field the review of competing writes reads
+//! (`docs/specs/history-semantics.md` section 6).
 
 use crate::body::BodyId;
-use crate::persistent_data::{ModelingTransaction, PersistentData, SetBodyMaterial};
 use crate::ModelingModule;
-use project::{ChangeBuilder, DataId, FieldWrite, FieldWrites, ProjectView};
+use project::{ChangeBuilder, DataId, ProjectView};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -38,38 +37,12 @@ pub fn body_material_target(id: &BodyId) -> Value {
     json!(["body_material", id])
 }
 
-fn parse_target(target: &Value) -> Option<BodyId> {
+/// The body whose material `target` names.
+pub(crate) fn body_of_target(target: &Value) -> Option<BodyId> {
     let [kind, id] = target.as_array()?.as_slice() else {
         return None;
     };
     (kind.as_str()? == "body_material")
         .then(|| serde_json::from_value(id.clone()).ok())
         .flatten()
-}
-
-/// A `SetBodyMaterial` writes the material of its body. No other change writes a field yet.
-impl FieldWrites for ModelingModule {
-    fn field_writes(args: &ModelingTransaction) -> Vec<FieldWrite> {
-        match args {
-            ModelingTransaction::SetBodyMaterial(SetBodyMaterial { id, material }) => {
-                vec![FieldWrite {
-                    target: body_material_target(id),
-                    value: json!(material),
-                }]
-            }
-            _ => Vec::new(),
-        }
-    }
-
-    fn write_field(target: &Value, value: &Value) -> Option<ModelingTransaction> {
-        Some(ModelingTransaction::SetBodyMaterial(SetBodyMaterial {
-            id: parse_target(target)?,
-            material: serde_json::from_value(value.clone()).ok()?,
-        }))
-    }
-
-    fn field_value(data: &PersistentData, target: &Value) -> Option<Value> {
-        let id = parse_target(target)?;
-        data.stored_material(&id).map(|material| json!(material))
-    }
 }

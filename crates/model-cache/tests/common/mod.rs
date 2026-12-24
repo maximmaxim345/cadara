@@ -65,6 +65,24 @@ impl Fixture {
         part
     }
 
+    pub fn delete(&mut self, document: DocumentId) {
+        let view = self.view();
+        let mut cb = ChangeBuilder::from(&*view);
+        view.open_document(document).unwrap().delete(&mut cb);
+        self.project.apply_changes(cb, &self.reg).unwrap();
+    }
+
+    /// The project as it was right after the entry at `position` of its log.
+    pub fn copy_at(&self, position: usize) -> Arc<ProjectView> {
+        let history = self.project.history(&self.reg).unwrap();
+        let key = history.entry(position).unwrap().key;
+        let copy = self
+            .project
+            .read_only_at(&self.reg, Some(key), project::UserStateAt::Present)
+            .unwrap();
+        Arc::new(copy.create_view(&self.reg).unwrap())
+    }
+
     /// A new part inside `document`, beside its primary data.
     pub fn inline_part(&mut self, document: DocumentId) -> DataId {
         let view = self.view();
@@ -94,6 +112,7 @@ impl Fixture {
                 name: format!("Step {id}"),
                 operation,
                 part_number: None,
+                folder: None,
             }),
             &mut cb,
         );
@@ -154,10 +173,12 @@ impl Fixture {
                 sketch_id: Uuid::from_u128(step),
                 extent: ExtrudeExtent::Blind { depth: 1.0 },
                 picked_mode: Some(mode),
+                owns_faces: false,
                 regions: RegionSelection::All,
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         );
     }
@@ -209,15 +230,13 @@ impl Fixture {
             step + 1,
             ModelingOperation::Revolve(Revolve {
                 sketch_id: Uuid::from_u128(step),
-                axis: Some(Axis {
-                    reference: AxisRef::SketchLine {
-                        sketch: Uuid::from_u128(step),
-                        entity: Uuid::from_u128(ids + 11),
-                    },
-                    flip: false,
-                }),
+                axis: Some(Axis::picked(AxisRef::SketchLine {
+                    sketch: Uuid::from_u128(step),
+                    entity: Uuid::from_u128(ids + 11),
+                })),
                 angle: std::f64::consts::PI,
                 mode: ExtrudeMode::Add,
+                owns_faces: false,
                 regions: RegionSelection::All,
                 extent: RevolveExtent::OneSide,
             }),

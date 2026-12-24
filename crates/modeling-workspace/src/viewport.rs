@@ -12,6 +12,7 @@ pub mod dimension_layout;
 pub mod gesture;
 pub mod inference;
 pub mod joint_handle;
+pub mod layout_memo;
 pub mod manipulator;
 mod model_picks;
 pub mod navigation;
@@ -23,11 +24,13 @@ pub mod pick_list;
 pub mod picking;
 pub mod plane_pick;
 pub mod point_drag;
+pub mod point_pick;
 pub mod reference_images;
 mod rendering;
-pub use overlay_layer::AXIS_COLORS;
+pub use overlay_layer::{dimension_lines, Segment, AXIS_COLORS};
 pub use rendering::{RenderPrimitive, RAY_QUERY_SHADER};
 pub mod pattern_handles;
+mod round_edges;
 pub mod ruler;
 pub mod scene_nodes;
 pub mod section;
@@ -39,8 +42,13 @@ pub mod sketch_memo;
 pub mod sketch_mode;
 pub mod sketch_overlay;
 pub mod sketch_picks;
+pub mod sketch_regions;
+pub mod spline_arms;
 pub mod state;
+pub mod value_floor;
 pub mod value_handle;
+#[cfg(target_arch = "wasm32")]
+pub mod web_worker;
 
 /// The WGSL modules the viewport hands to wgpu on every device, by label, glued as the app
 /// glues them.
@@ -227,6 +235,39 @@ fn run(&self, _project: &ProjectState) -> (viewport::SceneGraph, ModelingViewpor
             "sketch_definition".to_string(),
         )
         .unwrap();
+
+    let region_sources_node = graph
+        .add_node(
+            sketch_regions::RegionSourcesNode {
+                data_uuid: self.data_uuid,
+            },
+            "region_sources".to_string(),
+        )
+        .unwrap();
+    let sketch_regions_node = graph
+        .add_node(
+            sketch_regions::SketchRegionsNode {
+                data_uuid: self.data_uuid,
+                cache: self.cache.clone(),
+            },
+            "sketch_regions".to_string(),
+        )
+        .unwrap();
+    graph
+        .connect(model_node.output(), region_sources_node.input_model())
+        .expect("just created the nodes");
+    graph
+        .connect(
+            region_sources_node.output(),
+            sketch_regions_node.input_sources(),
+        )
+        .expect("just created the nodes");
+    graph
+        .connect(
+            sketch_regions_node.output(),
+            sketch_overlay_node.input_regions(),
+        )
+        .expect("just created the nodes");
 
     let images_node = graph
         .add_node(

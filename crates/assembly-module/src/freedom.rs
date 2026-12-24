@@ -1,8 +1,8 @@
 //! How far a built instance can still move, for drags of the instance.
 
-use crate::build::BuiltAssembly;
-use crate::linkage::Bodies;
-use nalgebra::Isometry3;
+use crate::build::{BallFrame, BuiltAssembly};
+use crate::linkage::{Bodies, Jointed};
+use nalgebra::{Isometry3, Vector3};
 use std::collections::{BTreeSet, HashMap};
 use uuid::Uuid;
 
@@ -23,6 +23,10 @@ pub enum Freedom {
         axis: Isometry3<f64>,
         turns: bool,
         slides: bool,
+        /// Where a Planar joint slides this instance as each of its two offsets across the axis grows.
+        across: Option<[Vector3<f64>; 2]>,
+        /// Where a Ball joint turns this instance.
+        ball: Option<BallFrame>,
     },
     /// Joints hold it in a loop that leaves motion, or loops pushed the one it hangs by off its
     /// stored values: a drag changes several of them, see
@@ -34,11 +38,13 @@ pub enum Freedom {
 }
 
 impl BuiltAssembly {
-    pub(crate) fn group_of(&self, mut instance: Uuid) -> Uuid {
-        while let Some(parent) = self.joined.get(&instance) {
-            instance = *parent;
+    pub(crate) fn jointed(&self) -> Jointed<'_> {
+        Jointed {
+            occurrences: &self.model.occurrences,
+            applied: &self.applied,
+            moves: &self.joint_moves,
+            joined: &self.joined,
         }
-        instance
     }
 
     /// The axis of the applied `joint` through its offset second snap, Z pointing the way a
@@ -51,11 +57,28 @@ impl BuiltAssembly {
             .map(|applied| applied.axis)
     }
 
-    pub(crate) fn grounded(&self, instance: Uuid) -> bool {
-        self.model
-            .occurrences
+    /// Where the applied `joint` slides the part it moved as each of its offsets along
+    /// [`JointAxis::across`](crate::joint::JointAxis::across) grows, `None` for a joint that failed.
+    #[must_use]
+    pub fn joint_across(&self, joint: Uuid) -> Option<[Vector3<f64>; 2]> {
+        self.applied
             .iter()
-            .any(|o| o.id == instance && o.grounded)
+            .find(|applied| applied.id == joint)
+            .map(|applied| applied.across)
+    }
+
+    /// Where the applied Ball `joint` turns the part it moved, `None` for another motion or a
+    /// joint that failed.
+    #[must_use]
+    pub fn joint_ball(&self, joint: Uuid) -> Option<BallFrame> {
+        self.applied
+            .iter()
+            .find(|applied| applied.id == joint)?
+            .ball
+    }
+
+    pub(crate) fn grounded(&self, instance: Uuid) -> bool {
+        self.jointed().grounded(instance)
     }
 
     #[must_use]
@@ -68,13 +91,14 @@ impl BuiltAssembly {
     }
 
     fn find_freedoms(&self) -> HashMap<Uuid, Freedom> {
-        let bodies = Bodies::of(self);
+        let parts = self.jointed();
+        let bodies = Bodies::of(parts);
         let grounded: BTreeSet<Uuid> = self
             .model
             .occurrences
             .iter()
             .filter(|o| o.grounded)
-            .map(|o| self.group_of(o.id))
+            .map(|o| parts.group_of(o.id))
             .collect();
         // The same bodies move whichever is pulled, unless an expression holds the joint placing it.
         let mut moving: HashMap<(usize, Option<usize>), Vec<Uuid>> = HashMap::new();
@@ -82,7 +106,7 @@ impl BuiltAssembly {
             let Some(body) = bodies.body(instance) else {
                 return Freedom::Held;
             };
-            let root = self.group_of(instance);
+            let root = parts.group_of(instance);
             let fixed = if grounded.contains(&root) {
                 Freedom::Held
             } else {
@@ -100,6 +124,8 @@ impl BuiltAssembly {
                         axis: applied.axis,
                         turns: applied.kind().turns(),
                         slides: applied.kind().slides(),
+                        across: applied.kind().slides_across().then_some(applied.across),
+                        ball: applied.ball,
                     }
                 } else if bodies.storable(own, root) {
                     // The next build would return it to its values unless the drag stores where

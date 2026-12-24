@@ -313,6 +313,9 @@ fn plate(step: u128, x: f64) -> Arc<BuiltModel> {
         points: None,
         references: Vec::new(),
         drill: None,
+        concentric: None,
+        size: None,
+        thread: None,
     };
     common::add(&mut plate, step, ModelingOperation::Hole(hole));
     let plate = plate.build();

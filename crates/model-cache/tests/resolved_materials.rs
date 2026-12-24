@@ -255,6 +255,7 @@ fn one_placed_body_inherits_from_a_body_whose_id_changed() {
         ModelingOperation::Chamfer(Chamfer {
             distance: 0.1,
             target: ChamferTarget::Edges(vec![edge]),
+            uneven: None,
         }),
     );
     assign(&mut f, part, copy.clone(), BLUE);
@@ -263,6 +264,7 @@ fn one_placed_body_inherits_from_a_body_whose_id_changed() {
         ModelingTransaction::Reorder(Reorder {
             id: Uuid::from_u128(CHAMFER),
             before: Some(Uuid::from_u128(MIRROR)),
+            folder: None,
         }),
     );
     let model = built(&f, part);

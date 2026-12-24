@@ -13,7 +13,9 @@ mod debug;
 mod dialogs;
 mod document;
 mod drag;
+mod explode;
 mod export;
+mod failures;
 mod in_place;
 mod inline;
 mod inside;
@@ -25,7 +27,9 @@ mod panels;
 mod parameters;
 mod patterns;
 mod picker;
+mod slide;
 mod suggestions;
+mod views;
 
 pub use boundary::{Message, PickerMessage, OPEN_DIALOG_TIP};
 pub use picker::placeable;
@@ -45,13 +49,15 @@ pub struct AssemblyWorkspace {
     cache: Arc<model_cache::ModelCache>,
     analysis: workspace_kit::analysis::Analysis,
     placed_materials: std::cell::RefCell<body_materials::PlacedMaterials>,
+    /// The Views panel: its row menu and the name being typed.
+    views: workspace_kit::views::Views,
     /// The open Insert picker.
     picker: Option<picker::InsertPicker>,
     /// The open Export dialog.
     export: Option<workspace_kit::export::Choices>,
     /// Open row menu and where it opens.
     menu: Option<(panels::RowTarget, iced::Point)>,
-    /// Inline rename in progress in the Parts or Joints panel.
+    /// Inline rename in progress in the Parts, Joints or Exploded views panel.
     renaming: Option<(panels::RowTarget, String)>,
     /// Instance waiting for the confirmation to delete it with its joints, or inline part with its instances.
     confirm_delete: Option<panels::RowTarget>,
@@ -78,15 +84,19 @@ pub struct AssemblyWorkspace {
     shown_inside: Vec<Vec<Uuid>>,
     /// Text typed into the open dialog's number fields.
     numbers: BTreeMap<dialogs::Number, String>,
-    /// The number of the open dialog Tab moved typing to.
+    /// The number of the open dialog typing goes to, the one entered or Tabbed to last.
     number_target: Option<dialogs::Number>,
+    /// The part parameter field typing goes to in place of a number, the one entered last.
+    override_target: Option<Uuid>,
+    /// The part parameter field that has the focus, or takes it for a key typed into it.
+    focused_override: Option<Uuid>,
     /// The number whose dialog field has the focus, or takes it for a key typed into it.
     focused_number: Option<dialogs::Number>,
     /// The number typed into since its field took the focus, whose Enter keeps the value.
     typed_number: Option<dialogs::Number>,
     /// The text of what the draft held for `typed_number` when typing into it started.
     typed_from: Option<String>,
-    /// The Offset text when typing into the offset arrow's value box started, while it is typed into.
+    /// The text of its number when typing into the value box of the dialog's arrow started, while it is typed into.
     offset_box: Option<String>,
     /// Text typed into the open dialog's parameter fields, by parameter id.
     typed_overrides: BTreeMap<Uuid, String>,
@@ -95,7 +105,16 @@ pub struct AssemblyWorkspace {
     /// The field the newest draft undo step groups typing in, extended while it continues.
     batch: module::tool::Batches<dialogs::Batch>,
     /// The joint's angle and offset from before the batch typing a limit began.
-    limit_start: Option<(f64, [f64; 3])>,
+    limit_start: Option<(f64, [f64; 3], assembly_module::swing::Swing)>,
+    /// The drafted joint as the last build with it stood, with that build's errors of it, which
+    /// hold while a snap field picks and the view builds without the joint.
+    checked_joint: Option<(
+        assembly_module::joint::Joint,
+        Vec<assembly_module::build::JointError>,
+    )>,
+    /// The red ghost of where the drafted joint alone would place its part, kept with the
+    /// part's built model and that placement while they hold.
+    conflict_ghost: Option<joints::ConflictGhost>,
     /// Joint row under the pointer, whose snaps and parts show.
     hovered_joint: Option<Uuid>,
     /// Joint row selected by a press, while the view selects nothing.
@@ -115,12 +134,18 @@ pub struct AssemblyWorkspace {
     handle_draft: Option<Uuid>,
     /// The joint draft just got both snaps, so the view keeps the parts it joins in view once it shows them.
     joined_fit: bool,
-    /// Where the parts were placed before an undo or redo, so the view brings the parts it placed elsewhere into view once they build.
+    /// Where the parts showed before an undo or redo or an exploded view, so the view brings the parts shown elsewhere into view once they build.
     history_fit: Option<Vec<(Uuid, nalgebra::Isometry3<f64>)>>,
     /// The live drag of a part through the loops that hold it.
     linkage: Option<drag::LinkageDragged>,
     /// The joints playing through their motion.
     animation: Option<animation::Animation>,
+    /// What the Explode dialog keeps beside its draft.
+    explode: explode::ExplodeDialog,
+    /// The view still draws the parts where an exploded view put them.
+    drawn_apart: bool,
+    /// Where each exploded view was slid to, its play and what its trail lines read.
+    slides: slide::Slides,
     params: parameters::ParamsUi,
 }
 
@@ -132,6 +157,7 @@ impl AssemblyWorkspace {
             cache,
             analysis: workspace_kit::analysis::Analysis::default(),
             placed_materials: std::cell::RefCell::default(),
+            views: workspace_kit::views::Views::default(),
             picker: None,
             export: None,
             menu: None,
@@ -151,11 +177,15 @@ impl AssemblyWorkspace {
             typed_from: None,
             offset_box: None,
             number_target: None,
+            override_target: None,
+            focused_override: None,
             focused_number: None,
             typed_overrides: BTreeMap::new(),
             typed_override: None,
             batch: module::tool::Batches::default(),
             limit_start: None,
+            checked_joint: None,
+            conflict_ghost: None,
             hovered_joint: None,
             selected_joint: None,
             restore_pending: true,
@@ -168,6 +198,9 @@ impl AssemblyWorkspace {
             handle_draft: None,
             linkage: None,
             animation: None,
+            explode: explode::ExplodeDialog::default(),
+            drawn_apart: false,
+            slides: slide::Slides::default(),
             params: parameters::ParamsUi::default(),
         }
     }
@@ -183,6 +216,8 @@ pub struct Shared {
     pub parts_collapsed: bool,
     /// Joints panel collapsed to its heading.
     pub joints_collapsed: bool,
+    /// Exploded views panel collapsed to its heading.
+    pub explosions_collapsed: bool,
     /// Sections panel collapsed to its heading.
     pub sections_collapsed: bool,
     /// Parameters panel collapsed to its heading.
@@ -193,6 +228,6 @@ pub struct Shared {
     pub joint_intro_dismissed: bool,
     /// Drafts whose preview crashed the app or still waits for its first drawn build, shared with the Part workspace.
     pub preview_guards: workspace_kit::ui::recovery::PreviewGuards,
-    /// Names of the parts, joints and patterns this session deleted, by id, for the Undo tip that brings them back.
+    /// Names of the parts, joints, patterns and exploded views this session deleted, by id, for the Undo tip that brings them back.
     pub deleted_names: std::collections::HashMap<Uuid, String>,
 }

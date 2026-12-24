@@ -60,5 +60,6 @@ fn vs_main(vertex: Vertex) -> VertexOutput {
     return out;
 }
 
-// Relative depth offset for line pipelines, about the bias a constant of 2 gives on `Depth32Float`.
+// Relative depth step, about the bias a constant of 2 gives on `Depth32Float`. The grid moves back
+// by it and the caps of a cut stay ahead of kept faces by twice it.
 const LINE_DEPTH_OFFSET: f32 = 2.384e-7;

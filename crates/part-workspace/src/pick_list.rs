@@ -76,6 +76,7 @@ impl PartWorkspace {
                         SketchEntity::Line { .. } => "Line",
                         SketchEntity::Circle { .. } => "Circle",
                         SketchEntity::Arc { .. } => "Arc",
+                        SketchEntity::Spline { .. } => "Spline",
                         SketchEntity::Projected { .. } => "Projected edge",
                     });
                 of(kind, *sketch)

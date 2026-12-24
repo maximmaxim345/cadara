@@ -261,6 +261,7 @@ impl AssemblyWorkspace {
             icara::NameCell::Label(name_in(cx, within, placed)),
         )
         .selected(selected)
+        .picks(self.analysis.measuring())
         .on_press(Message::Row(RowMessage::SelectInside(path.to_vec())))
         .on_double_click(Message::Row(RowMessage::OpenInside(path.to_vec())))
         .on_right_press(move |at| Message::OpenMenu(target.clone(), at));
