@@ -2959,6 +2959,14 @@ impl ShellHarness {
             .map(|tab| tab.workspace.kind().label())
     }
 
+    /// What the tips of Undo and Redo name.
+    #[must_use]
+    pub fn history_names(&self) -> (Option<String>, Option<String>) {
+        let history = self.app.shown_workspace();
+        let history = history.map(|(workspace, show)| workspace.history(show));
+        history.map_or_default(|history| (history.undo_name, history.redo_name))
+    }
+
     /// The lines the debug driver's `dump` logs for the workspace of the tab on screen.
     #[must_use]
     pub fn dump(&self) -> Vec<String> {

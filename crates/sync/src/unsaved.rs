@@ -53,6 +53,11 @@ pub struct UnsavedTooLarge;
 pub struct Origin(Uuid);
 
 impl Origin {
+    #[must_use]
+    pub const fn uuid(self) -> Uuid {
+        self.0
+    }
+
     /// What a host calls the origin `self` of the guest `who`, so no guest can speak for another.
     #[must_use]
     pub fn of(self, who: ParticipantId) -> Self {

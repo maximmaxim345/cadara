@@ -37,6 +37,7 @@ mod native_pinch;
 #[cfg(target_os = "macos")]
 mod native_quit;
 mod offline_copy;
+mod others_drafts;
 mod place_drop;
 mod project_io;
 #[cfg(target_os = "linux")]
@@ -109,6 +110,7 @@ struct App {
     /// What others write into the open projects, by project folder.
     arrivals: std::collections::HashMap<std::path::PathBuf, arrivals::Arrivals>,
     sessions: sessions::Sessions,
+    others_drafts: others_drafts::OthersDrafts,
     boxes: session_boxes::Boxes,
     /// Attachments requested from storage that have not arrived yet.
     loading_attachments: std::collections::BTreeSet<project::AttachmentId>,
@@ -277,6 +279,8 @@ enum Message {
     Redo,
     Branch(branch_switch::BranchMessage),
     Session(sessions::SessionMessage),
+    /// Hides the draft of somebody else in the tab on screen, or shows it again.
+    ToggleOthersDraft(uuid::Uuid),
     SessionBox(session_boxes::BoxMessage),
     /// The window a shot is taken of at its next frame.
     #[cfg(debug_driver)]
@@ -379,6 +383,7 @@ impl App {
             open_projects: Vec::new(),
             arrivals: std::collections::HashMap::new(),
             sessions: sessions::Sessions::default(),
+            others_drafts: others_drafts::OthersDrafts::default(),
             boxes: session_boxes::Boxes::default(),
             loading_attachments: std::collections::BTreeSet::new(),
             tabs: Vec::new(),
@@ -619,6 +624,7 @@ impl App {
             Message::File(message) => self.update_files(&message),
             Message::Branch(message) => self.update_branches(&message),
             Message::Session(message) => return self.update_sessions(message),
+            Message::ToggleOthersDraft(id) => self.toggle_others_draft(id),
             Message::SessionBox(message) => return self.update_session_boxes(message),
             Message::Thumbnails(event) => self.update_thumbnails(event),
             Message::Undo | Message::Redo => {

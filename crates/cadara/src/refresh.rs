@@ -13,6 +13,8 @@ impl App {
         self.poll_autosave();
         self.pump_sessions();
         let arrived = self.take_arrivals();
+        // After the changes that accept them.
+        self.show_others_drafts();
         self.sync_read_only();
         self.sync_requests();
         self.close_lost_session_box();
@@ -155,6 +157,7 @@ impl App {
             || !self.user.stored()
             || !self.loading_attachments.is_empty()
             || self.arrivals_wait()
+            || self.others_drafts.waits()
             || self.passes_point()
             || storage::fs::store().busy()
             || self

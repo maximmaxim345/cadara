@@ -17,7 +17,7 @@ use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use storage::fs::Hold;
-use sync::{LinkError, Local, VersionMismatch};
+use sync::{LinkError, Local, Peer, VersionMismatch};
 use workspace::ReadOnly;
 
 /// What somebody in a session may do (`docs/specs/sessions.md` section 3).
@@ -130,6 +130,22 @@ impl Sessions {
     pub fn has_message(&mut self, path: &Path) -> bool {
         let host = self.hosts.get_mut(path);
         host.is_some_and(HostSession::has_message)
+    }
+
+    /// The exchange with the others who have the project at `path`, `None` without a session.
+    pub fn peer(&self, path: &Path) -> Option<&Peer> {
+        let host = self.hosts.get(path).and_then(HostSession::peer);
+        host.or_else(|| self.guests.get(path).map(|guest| guest.peer().0))
+    }
+
+    pub fn peer_mut(&mut self, path: &Path) -> Option<&mut Peer> {
+        let host = self.hosts.get_mut(path).and_then(HostSession::peer_mut);
+        host.or_else(|| self.guests.get_mut(path).map(GuestSession::peer_mut))
+    }
+
+    /// The projects of all sessions.
+    pub fn projects(&self) -> impl Iterator<Item = PathBuf> + '_ {
+        self.hosts.keys().chain(self.guests.keys()).cloned()
     }
 
     pub fn guest(&self, path: &Path) -> Option<&GuestSession> {
@@ -487,7 +503,7 @@ impl App {
     }
 
     /// The person this device was in its last session.
-    fn known_person(&self) -> Person {
+    pub(crate) fn known_person(&self) -> Person {
         let user = self.user.user();
         let name = user.name.clone().and_then(|name| Name::try_from(name).ok());
         Person {
@@ -764,6 +780,7 @@ impl App {
             self.host_once_read(&path);
         }
         self.grant_own_branches();
+        self.share_drafts();
         let hosts: Vec<_> = self.sessions.hosts.keys().cloned().collect();
         for path in hosts {
             self.pump_host(&path);
@@ -836,8 +853,9 @@ impl App {
             }
             HostNews::CodeChanged => self.tell(format!("The session of {name} has a new code, since somebody else uses the old one. People who are in stay.")),
             HostNews::CodeClosed => self.tell(format!("The code of the session of {name} was closed after many wrong tries. Replace it under Session\u{2026} in the project's menu to let others join.")),
-            // The replay of what arrives and the drafts of others look for themselves.
-            HostNews::Received | HostNews::UnsavedChanged => {}
+            HostNews::UnsavedChanged => self.others_drafts.note_news(path),
+            // The replay of what arrives looks for itself.
+            HostNews::Received => {}
         }
     }
 
@@ -924,6 +942,7 @@ impl App {
                     "The way back to the session of {name} could not be stored, retrying. Until it is, this project leaves the session when CADara quits. {error}."
                 ));
             }
+            GuestNews::UnsavedChanged => self.others_drafts.note_news(path),
             _ => {}
         }
     }

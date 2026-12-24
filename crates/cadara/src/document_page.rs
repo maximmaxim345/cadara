@@ -230,6 +230,7 @@ impl App {
                     lesson,
                     timeline.map(|timeline| self.page_part(Part::View, timeline)),
                     self.history_tag(page, place),
+                    self.others_drafts_layer(page, place),
                     panels
                         .view_controls
                         .map(|controls| self.page_part(Part::View, map(controls))),

@@ -82,6 +82,10 @@ impl App {
                 let (code, called) = arg.split_once(':')?;
                 SessionMessage::Join(Code::parse(&code.replace('_', " ")).ok()?, name(called)?)
             }
+            "hidedraft" => {
+                let label = self.others_draft_labels().get(arg.parse::<usize>().ok()?)?;
+                return Some(Message::ToggleOthersDraft(label.id));
+            }
             "canceljoin" => SessionMessage::CancelJoin,
             "admit" => {
                 let (n, rest) = arg.split_once(':')?;
@@ -164,6 +168,14 @@ impl App {
                         .map_or(0, |keeping| keeping.looks)
                 ));
             }
+        }
+        for (n, label) in self.others_draft_labels().iter().enumerate() {
+            lines.push(format!(
+                "draft {n} {}: {} hidden={}",
+                label.by.as_str(),
+                label.does.as_ref().map_or("-", Name::as_str),
+                label.hidden
+            ));
         }
         if let Some(status) = self.sync_status(&path) {
             let tip = status.tip().replace('\n', " | ");
