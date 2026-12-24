@@ -78,8 +78,10 @@ pub enum Number {
     EndInset,
     ReliefWidth,
     ReliefDepth,
-    /// What two flanges leave open at their corner.
+    /// What two flanges or ripped walls leave open at their corner.
     Gap,
+    /// How wide and deep the reliefs of a converted sheet are.
+    Relief,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -137,6 +139,7 @@ impl Number {
             Self::ReliefWidth => "Relief width",
             Self::ReliefDepth => "Relief depth",
             Self::Gap => "Corner gap",
+            Self::Relief => "Relief",
         }
     }
 
@@ -195,7 +198,8 @@ impl Number {
             | Self::EndInset
             | Self::ReliefWidth
             | Self::ReliefDepth
-            | Self::Gap => Unit::Millimeter,
+            | Self::Gap
+            | Self::Relief => Unit::Millimeter,
         }
     }
 
@@ -267,6 +271,7 @@ impl Number {
                 &[Self::Width, Self::Thickness, Self::BendRadius]
             }
             ModelingOperation::Flange(f) => Self::of_flange(f),
+            ModelingOperation::ConvertToSheet(_) => &[Self::BendRadius, Self::Gap, Self::Relief],
             _ => &[],
         }
     }
@@ -325,6 +330,9 @@ impl Number {
             (Self::Thickness, ModelingOperation::ContourFlange(f)) => Some(f.thickness),
             (Self::BendRadius, ModelingOperation::ContourFlange(f)) => Some(f.bend_radius),
             (_, ModelingOperation::Flange(f)) => self.get_flange(f),
+            (Self::BendRadius, ModelingOperation::ConvertToSheet(c)) => Some(c.bend_radius),
+            (Self::Gap, ModelingOperation::ConvertToSheet(c)) => Some(c.gap),
+            (Self::Relief, ModelingOperation::ConvertToSheet(c)) => Some(c.relief),
             (Self::Pitch, ModelingOperation::Coil(c)) => match c.size {
                 CoilSize::Pitch { pitch } => Some(pitch),
                 CoilSize::Height { .. } => None,
@@ -402,6 +410,9 @@ impl Number {
             (Self::Thickness, ModelingOperation::ContourFlange(f)) => f.thickness = value,
             (Self::BendRadius, ModelingOperation::ContourFlange(f)) => f.bend_radius = value,
             (_, ModelingOperation::Flange(f)) => self.set_flange(f, value),
+            (Self::BendRadius, ModelingOperation::ConvertToSheet(c)) => c.bend_radius = value,
+            (Self::Gap, ModelingOperation::ConvertToSheet(c)) => c.gap = value,
+            (Self::Relief, ModelingOperation::ConvertToSheet(c)) => c.relief = value,
             (Self::Pitch, ModelingOperation::Coil(c)) => {
                 if let CoilSize::Pitch { pitch } = &mut c.size {
                     *pitch = value;
@@ -690,7 +701,8 @@ impl Number {
             | Self::Length
             | Self::ReliefWidth
             | Self::ReliefDepth
-            | Self::Gap => value > 1e-12,
+            | Self::Gap
+            | Self::Relief => value > 1e-12,
             Self::StartInset | Self::EndInset => value >= 0.0,
             Self::BendAngle => {
                 let [least, most] = Flange::ANGLES;
@@ -755,7 +767,8 @@ impl Number {
             | Self::Length
             | Self::ReliefWidth
             | Self::ReliefDepth
-            | Self::Gap => "Enter a length above 0, like 2 or 0.5 mm.",
+            | Self::Gap
+            | Self::Relief => "Enter a length above 0, like 2 or 0.5 mm.",
             Self::StartInset | Self::EndInset => "Enter 0 or a length above it, like 5 mm.",
             Self::BendAngle => "Enter an angle from 2 to 170, like 90 or 45 deg.",
             Self::Revolutions => "Enter a number of turns above 0 and up to 100, like 5 or 2.5.",

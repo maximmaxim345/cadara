@@ -25,12 +25,14 @@ mod cache;
 mod coil;
 mod combine;
 mod contour_flange;
+mod convert_to_sheet;
 mod drill;
 mod edge_feature;
 mod extrude;
 mod flange;
 mod hole;
 mod overlaps;
+pub use convert_to_sheet::HollowSheet;
 pub use drill::edge_line;
 pub use flange::sheet_thickness;
 mod import;
@@ -930,6 +932,7 @@ impl<'a> WalkState<'a> {
             ModelingOperation::Coil(c) => self.apply_coil(step.id, c),
             ModelingOperation::ContourFlange(f) => self.apply_contour_flange(step.id, f),
             ModelingOperation::Flange(f) => self.apply_flange(step.id, f),
+            ModelingOperation::ConvertToSheet(c) => self.apply_convert_to_sheet(step.id, c),
         }
         if let Some(name) = step
             .operation

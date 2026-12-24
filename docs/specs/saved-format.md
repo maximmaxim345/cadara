@@ -110,6 +110,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     drafts read unchanged.
   - 5, the Part only: the Flange step and its names. Older args and drafts
     read unchanged.
+  - 6, the Part only: the Convert to sheet step and its names. Older args and
+    drafts read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails

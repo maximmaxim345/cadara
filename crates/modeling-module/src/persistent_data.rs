@@ -75,6 +75,7 @@ impl Step {
                 edges
             }
             ModelingOperation::Flange(f) => &f.edges,
+            ModelingOperation::ConvertToSheet(c) => &c.bends,
             _ => return None,
         };
         Some(&edges.get(error.named_edge()?)?.name)
@@ -348,8 +349,10 @@ impl DataSection for PersistentData {
                     .and_then(|a| self.steps.iter().position(|s| s.id == a))
                     .unwrap_or(self.steps.len());
                 let mut operation = c.operation;
-                if let ModelingOperation::Flange(flange) = &mut operation {
-                    flange.number_edges();
+                match &mut operation {
+                    ModelingOperation::Flange(flange) => flange.number_edges(),
+                    ModelingOperation::ConvertToSheet(convert) => convert.number_edges(),
+                    _ => {}
                 }
                 self.steps.insert(
                     pos,

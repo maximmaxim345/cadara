@@ -1826,3 +1826,165 @@ fn flange_is_greyed_until_there_is_a_body() {
     assert!(empty.starts_with(greyed), "{empty}");
     assert!(sheet.starts_with("Flange=Partial"), "{sheet}");
 }
+
+/// A box of 40 x 25 x 10 mm hollowed out 0.5 mm thick and open at the top, seen from the front above.
+fn hollow_box(part: &mut WorkspaceHarness) {
+    extruded_rectangle(part);
+    part.msg("view:iso");
+    part.msg("fit");
+    part.click_world([10.0, 5.0, 10.0]);
+    part.msg("add:shell");
+    part.msg("accept");
+    part.msg("view:iso");
+    part.msg("fit");
+}
+
+/// The Convert to sheet in the open dialog.
+fn drafted_sheet(
+    part: &WorkspaceHarness,
+) -> modeling_module::operation::convert_to_sheet::ConvertToSheet {
+    match drafted_operation(part) {
+        ModelingOperation::ConvertToSheet(convert) => convert,
+        other => panic!("expected a conversion, got {other:?}"),
+    }
+}
+
+/// On the outside of the front wall of the [`hollow_box`], away from its edges.
+const FRONT_WALL: [f64; 3] = [20.0, 0.0, 5.0];
+
+#[test]
+fn one_click_on_a_wall_makes_a_box_a_sheet_that_lies_flat() {
+    let mut part = WorkspaceHarness::part();
+    hollow_box(&mut part);
+    part.msg("add:converttosheet");
+    let blocked = dump_line(&part, "debug dump accept:");
+    assert!(blocked.contains("Pick the face that stays"), "{blocked}");
+    part.click_world(FRONT_WALL);
+    let convert = drafted_sheet(&part);
+    assert!(convert.face.is_some());
+    assert_eq!(convert.bends.len(), 4);
+    assert_eq!(
+        (convert.bend_radius, convert.gap, convert.relief),
+        (0.5, 0.1, 0.5)
+    );
+    part.msg("accept");
+    assert_eq!(draft(&part), None, "Accept closes the dialog");
+    part.msg("flatpattern");
+    let sheet = dump_line(&part, "debug dump flat pattern:");
+    assert_eq!(sheet.matches("90°").count(), 4, "{sheet}");
+}
+
+#[test]
+fn a_wall_selected_first_fills_the_conversion() {
+    let mut part = WorkspaceHarness::part();
+    hollow_box(&mut part);
+    part.click_world(FRONT_WALL);
+    let face = only_selected(&part);
+    part.msg("add:converttosheet");
+    let convert = drafted_sheet(&part);
+    assert_eq!(convert.face, Some(face.reference()));
+    assert_eq!(convert.bends.len(), 4);
+}
+
+#[test]
+fn edges_picked_before_the_face_stay_the_ones_to_bend() {
+    let mut part = WorkspaceHarness::part();
+    hollow_box(&mut part);
+    part.msg("add:converttosheet");
+    part.msg("field:edges");
+    part.click_world([40.0, 0.0, 5.0]);
+    assert_eq!(drafted_sheet(&part).bends.len(), 1);
+    part.msg("field:face");
+    part.click_world(FRONT_WALL);
+    let convert = drafted_sheet(&part);
+    assert!(convert.face.is_some());
+    assert_eq!(convert.bends.len(), 1);
+}
+
+#[test]
+fn a_click_on_another_edge_rips_the_one_it_replaces() {
+    let mut part = WorkspaceHarness::part();
+    hollow_box(&mut part);
+    part.msg("add:converttosheet");
+    part.click_world(FRONT_WALL);
+    let before = drafted_sheet(&part).bends;
+    // The upright edges of the front wall are bent, the one between the right wall and the back isn't.
+    part.msg("view:back");
+    part.msg("fit");
+    part.click_world([40.0, 25.0, 5.0]);
+    let after = drafted_sheet(&part).bends;
+    assert_eq!(after.len(), 4);
+    assert_ne!(after, before);
+    part.click_world([40.0, 25.0, 5.0]);
+    assert_eq!(
+        drafted_sheet(&part).bends.len(),
+        3,
+        "a second click rips it"
+    );
+    part.msg("fit");
+    let status = dump_line(&part, "debug dump status: error:");
+    assert!(status.contains("A wall hangs on no bend"), "{status}");
+    part.msg("undo");
+    assert_eq!(drafted_sheet(&part).bends, after);
+}
+
+#[test]
+fn a_click_on_the_inside_of_a_wall_adds_its_edges_and_keeps_its_bend() {
+    let mut part = WorkspaceHarness::part();
+    hollow_box(&mut part);
+    part.msg("add:converttosheet");
+    part.click_world(FRONT_WALL);
+    let before = drafted_sheet(&part).bends;
+    // The back wall, seen over the front one.
+    part.click_world([20.0, 24.5, 6.0]);
+    let after = drafted_sheet(&part).bends;
+    assert_eq!(after.len(), 4);
+    let kept = before.iter().filter(|edge| after.contains(edge)).count();
+    assert_eq!(kept, 2, "the bends at the floor stay");
+}
+
+#[test]
+fn another_face_brings_its_own_edges_and_keeps_typed_numbers() {
+    let mut part = WorkspaceHarness::part();
+    hollow_box(&mut part);
+    part.msg("add:converttosheet");
+    part.msg("value:inside_radius=1");
+    part.click_world(FRONT_WALL);
+    let front = drafted_sheet(&part);
+    assert_eq!((front.bend_radius, front.relief), (1.0, 0.5));
+    part.msg("field:face");
+    part.click_world([40.0, 12.0, 5.0]);
+    let right = drafted_sheet(&part);
+    assert_ne!(right.face, front.face);
+    assert_ne!(right.bends, front.bends);
+    assert_eq!(right.bends.len(), 4);
+    assert_eq!(right.bend_radius, 1.0);
+}
+
+#[test]
+fn a_block_says_why_it_is_no_sheet() {
+    let mut part = WorkspaceHarness::part();
+    extruded_rectangle(&mut part);
+    part.msg("view:iso");
+    part.msg("fit");
+    part.click_world(FRONT_WALL);
+    part.msg("add:converttosheet");
+    let status = dump_line(&part, "debug dump status: error:");
+    assert!(status.contains("too thick for a sheet"), "{status}");
+}
+
+#[test]
+fn convert_to_sheet_is_greyed_until_there_is_a_body() {
+    let mut part = WorkspaceHarness::part();
+    let tool = |part: &WorkspaceHarness| {
+        let line = dump_line(part, "debug dump tools:");
+        let at = line.find(" ConvertToSheet=").expect("the tools list it") + 1;
+        line[at..].to_owned()
+    };
+    let empty = tool(&part);
+    hollow_box(&mut part);
+    let hollow = tool(&part);
+    let greyed = r#"ConvertToSheet=Invalid("Make a body first")"#;
+    assert!(empty.starts_with(greyed), "{empty}");
+    assert!(hollow.starts_with("ConvertToSheet=Partial"), "{hollow}");
+}

@@ -340,6 +340,12 @@ impl BuiltModel {
         crate::walk::sheet_thickness(&self.shape, &edge)
     }
 
+    /// The walls of the hollow body `face` bounds, `None` where they make no sheet.
+    #[must_use]
+    pub fn hollow_sheet(&self, face: &TopoRef) -> Option<crate::walk::HollowSheet<'_>> {
+        crate::walk::HollowSheet::of(self, face)
+    }
+
     /// References to the named faces of the body `id`.
     #[must_use]
     pub fn body_faces(&self, id: &crate::body::BodyId) -> Vec<TopoRef> {

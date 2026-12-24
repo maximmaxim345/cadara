@@ -222,6 +222,10 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   Chamfer keeps the size its open dialog shows when edges are picked into
   it, like Fusion. A Flange takes its sizes from the sheet at the first edge
   (`flange.md`).
+- Convert to sheet takes one face, then picks its Edges, which that face
+  filled. A click there swaps edges so every wall still hangs on one
+  (`convert-to-sheet.md`). Of a face clicked there only the edges at other
+  walls count.
 - A selected Parts row stands for its body in Pattern (which then copies
   Bodies) and Move, a selected Design tree row for its feature in
   Pattern's Features (a press on the toolbar keeps the row selected, a

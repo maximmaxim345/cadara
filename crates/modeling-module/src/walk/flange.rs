@@ -29,7 +29,7 @@ const LEAST: f64 = 1e-3;
 const SPARE: f64 = 1e-2;
 /// Material this close to the faces of the sheet still counts as the sheet, in mm.
 const LEVEL: f64 = 2e-5;
-const SIDES: [CapSide; 2] = [CapSide::Start, CapSide::End];
+pub(super) const SIDES: [CapSide; 2] = [CapSide::Start, CapSide::End];
 
 impl WalkState<'_> {
     pub(super) fn apply_flange(&mut self, step: Uuid, flange: &Flange) {
@@ -257,7 +257,7 @@ impl WalkState<'_> {
 }
 
 /// The parent of the names of a flange: the picked edge's `name`, as piece `number` of it when picks share it.
-fn numbered(step: Uuid, name: TopoName, number: u32) -> TopoName {
+pub(super) fn numbered(step: Uuid, name: TopoName, number: u32) -> TopoName {
     if number == 0 {
         return name;
     }
@@ -1095,7 +1095,7 @@ impl<'a> Outline<'a> {
     }
 }
 
-fn vector(v: &Vector3<f64>) -> Vector {
+pub(super) fn vector(v: &Vector3<f64>) -> Vector {
     Vector::new(v.x, v.y, v.z)
 }
 

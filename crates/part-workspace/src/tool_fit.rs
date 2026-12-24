@@ -58,6 +58,7 @@ const fn takes(kind: StepKind) -> &'static str {
         StepKind::Import => "Import picks a file",
         StepKind::ContourFlange => "Contour flange takes a sketch curve",
         StepKind::Flange => "Flange takes edges",
+        StepKind::ConvertToSheet => "Convert to sheet takes a face",
     }
 }
 
@@ -199,6 +200,7 @@ impl PartWorkspace {
             StepKind::Fillet
             | StepKind::Chamfer
             | StepKind::Flange
+            | StepKind::ConvertToSheet
             | StepKind::Shell
             | StepKind::Hole
             | StepKind::Pattern

@@ -462,7 +462,7 @@ fn kept_drafts_the_app_wrote_reopen_and_are_written_back_byte_for_byte() {
     assert_eq!(
         modules(&again_written),
         serde_json::json!({
-            ModelingModule::uuid().to_string(): 5,
+            ModelingModule::uuid().to_string(): 6,
             assembly_module::AssemblyModule::uuid().to_string(): 2,
         })
     );

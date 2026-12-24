@@ -151,7 +151,8 @@ pub enum NameTag {
     ContourEnd { entity: Uuid, side: CapSide },
     /// Flat side of a contour flange at the lower or upper end of its width along the sketch's normal.
     ContourFlank { side: CapSide },
-    /// Flat face of a flange. The first parent of every flange tag is the picked edge.
+    /// Flat face of a flange. The first parent of every flange tag is the picked edge, also where a conversion to a
+    /// sheet made the bend.
     FlangeLeg { face: BendSide },
     /// Bend of a flange.
     FlangeBend { face: BendSide },
@@ -163,6 +164,8 @@ pub enum NameTag {
     FlangeBendFlank { side: CapSide },
     /// Wall of the relief at the start or end of a flange, or of the one at the corner it shares with the next flange.
     FlangeRelief { side: CapSide, wall: ReliefWall },
+    /// End of a wall at an edge a conversion to a sheet ripped or bent. Parents: that wall and the other one.
+    SheetRip,
 }
 
 /// The two faces of a bent sheet.

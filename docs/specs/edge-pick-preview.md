@@ -42,7 +42,7 @@ picking on the original edges.
   picking field. Today one Esc closes it, since the field is idle.
 
 A Flange behaves the same way (`flange.md`), its flanges in green and its
-reliefs in red.
+reliefs in red, and so does Convert to sheet (`convert-to-sheet.md`).
 
 ## What is stored
 
@@ -76,7 +76,7 @@ stored as before, as references to the body before the step.
   a rollback) are checked against this body while the Edges field picks
   with the preview on, kept until it lands and then checked against it.
 - The viewport meshes that body in the background while a Fillet,
-  Chamfer, Flange or Hole draft previews (`BeforeDraftNode`, `BeforeDraftMeshingNode`),
+  Chamfer, Flange, Convert to sheet or Hole draft previews (`BeforeDraftNode`, `BeforeDraftMeshingNode`),
   and hover, clicks, box selection and the pick list of the edge field use
   its mesh once it was made from the current body. The edge highlights
   draw from it too.

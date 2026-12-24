@@ -34,6 +34,7 @@
 //! ```
 
 pub mod contour_flange;
+pub mod convert_to_sheet;
 pub mod extrude;
 pub mod flange;
 pub mod hole;

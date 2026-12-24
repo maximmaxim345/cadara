@@ -15,6 +15,7 @@ use modeling_module::operation::pattern::{Axis, AxisRef, Pattern, PatternSource,
 use modeling_module::operation::{
     coil::{Coil, CoilSection, CoilSize},
     contour_flange::{ContourFlange, WidthSide},
+    convert_to_sheet::ConvertToSheet,
     datum::{DatumKind, NEW_ANGLE},
     extrude::{Extrude, ExtrudeExtent, ExtrudeMode},
     fillet::Fillet,
@@ -611,6 +612,10 @@ impl PartWorkspace {
                 "Contour flange",
             ),
             StepKind::Flange => (ModelingOperation::Flange(Flange::default()), "Flange"),
+            StepKind::ConvertToSheet => (
+                ModelingOperation::ConvertToSheet(ConvertToSheet::default()),
+                "Convert to sheet",
+            ),
             // Images and imports open their file pickers.
             StepKind::Image | StepKind::Import => return None,
         })
