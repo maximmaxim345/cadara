@@ -5,16 +5,16 @@
 use crate::numbers::{Field, Number, NumberMessage, Unit};
 use crate::selection::PickField;
 use crate::{Cx, Message, PartWorkspace, ViewCx};
+use modeling_module::operation::path::PointValue;
 #[cfg(debug_driver)]
 use modeling_module::operation::sketch_pattern::PatternValue;
+use modeling_workspace::viewport::manipulator::{handles, Handle, DOT_PX};
 use modeling_workspace::viewport::state::ModelingViewportState;
 use modeling_workspace::viewport::value_handle::ValueHandle;
 use workspace::Read;
 
 /// The text field of the value box while it is typed into.
 const VALUE_BOX_FIELD: &str = "value-box";
-/// How far above a dragging finger the box sits.
-const ABOVE_FINGER_PX: f32 = 76.0;
 
 #[derive(Debug, Clone)]
 pub enum ValueBoxMessage {
@@ -40,29 +40,84 @@ pub fn step_field_id(number: Number) -> iced::widget::Id {
     iced::widget::Id::from(format!("step-number-{}", number.label()))
 }
 
-/// What the box shows: the handle, the value and whether a finger drags.
+/// What the box shows: a number with its value, its handle's tip and whether a finger drags.
 pub struct Shown {
-    pub handle: ValueHandle,
-    pub value: f64,
-    pub finger: Option<iced::Point>,
+    number: Number,
+    value: f64,
+    /// The tip on screen and the way it points, `None` outside the view.
+    tip: Option<(glam::Vec2, glam::Vec2)>,
+    finger: Option<iced::Point>,
 }
 
 impl Shown {
-    /// The handle being dragged, else the handle that shows.
-    pub fn of(state: &ModelingViewportState) -> Option<Self> {
+    /// The handle being dragged, else the handle that shows, in `view`.
+    pub fn of(state: &ModelingViewportState, view: iced::Rectangle) -> Option<Self> {
         if let Some(drag) = &state.tools.value_drag {
-            return Some(Self {
-                handle: drag.handle,
-                value: drag.value,
-                finger: drag.touch.then_some(state.view.cursor_position),
-            });
+            let finger = drag.touch.then_some(state.view.cursor_position);
+            return Some(Self::at(&drag.handle, drag.value, finger, state, view));
         }
         let handle = state.tools.value_handle?;
+        Some(Self::at(&handle, handle.value, None, state, view))
+    }
+
+    /// The arrow of the open path point whose distance takes typing.
+    fn of_path_arrow(state: &ModelingViewportState, view: iced::Rectangle) -> Option<Self> {
+        let manipulator = state.inbox.manipulator.filter(|m| m.point)?;
+        let number = state.inbox.handle_number?;
+        let Number::PathPoint { value, .. } = number else {
+            return None;
+        };
+        let axis = PointValue::OFFSETS.iter().position(|v| *v == value)?;
+        let drag = state.tools.manipulator_drag.as_ref();
+        if drag.is_some_and(|drag| drag.handle == Handle::Center) {
+            return None;
+        }
+        let camera = &state.view.camera;
+        let on_screen = |at: glam::Vec3| {
+            let at = camera.world_to_screen(at.to_array().map(f64::from), view)?;
+            Some(glam::Vec2::new(at.x, at.y))
+        };
+        let center = on_screen(manipulator.origin())?;
+        let scale = state.manipulator_scale(&manipulator);
+        let arrow = handles(camera, view, &manipulator, scale)
+            .into_iter()
+            .find(|(handle, _)| *handle == Handle::Arrow(axis))
+            .and_then(|(_, line)| on_screen(*line.last()?));
+        // An arrow pointing at the viewer hides, so the box sits beside the dot.
+        let beside = || (center + glam::Vec2::X * DOT_PX * scale, glam::Vec2::X);
+        let tip = arrow.map_or_else(beside, |tip| {
+            (tip, (tip - center).normalize_or(glam::Vec2::X))
+        });
         Some(Self {
-            handle,
-            value: handle.value,
-            finger: None,
+            number,
+            value: manipulator.placement.translation[axis],
+            tip: Some(tip),
+            finger: drag
+                .filter(|drag| drag.touch)
+                .map(|_| state.view.cursor_position),
         })
+    }
+
+    /// `handle` at `value`, dragged by `finger`.
+    pub fn at(
+        handle: &ValueHandle,
+        value: f64,
+        finger: Option<iced::Point>,
+        state: &ModelingViewportState,
+        view: iced::Rectangle,
+    ) -> Self {
+        let camera = &state.view.camera;
+        // Far away the arrow tip turns edge on, so the box sits beside the anchor to take the value typed back.
+        let tip = handle
+            .tip_on_screen(value, camera, view)
+            .or_else(|| handle.tip_on_screen(0.0, camera, view));
+        let (number, value) = handle.shown(value);
+        Self {
+            number,
+            value,
+            tip,
+            finger,
+        }
     }
 }
 
@@ -71,7 +126,8 @@ impl PartWorkspace {
         if Self::session(cx).active_sketch.is_some() || Self::draft(cx).is_none() {
             return None;
         }
-        Shown::of(state)
+        let view = local(cx.viewport.bounds());
+        Shown::of(state, view).or_else(|| Shown::of_path_arrow(state, view))
     }
 
     /// The box of `shown`: the number it shows and the box reading its value or the text typed into it.
@@ -80,7 +136,7 @@ impl PartWorkspace {
         cx: &ViewCx<'_>,
         shown: &Shown,
     ) -> (Number, icara::ValueBox<'a, Message>) {
-        let (number, value) = shown.handle.shown(shown.value);
+        let number = shown.number;
         let units = Self::units(cx);
         let unit = match number.unit() {
             Unit::Millimeter => units.length.suffix(),
@@ -104,7 +160,7 @@ impl PartWorkspace {
         } else {
             icara::ValueBox::reading(
                 number.box_label(),
-                Self::value_text(cx, number.unit(), value),
+                Self::value_text(cx, number.unit(), shown.value),
                 unit,
                 Message::ValueBox(ValueBoxMessage::Edit),
             )
@@ -142,16 +198,17 @@ impl PartWorkspace {
         covers: &[(glam::Vec2, glam::Vec2)],
     ) -> Option<glam::Vec2> {
         let bounds = cx.viewport.bounds();
-        let camera = &state.view.camera;
-        // Far away the arrow tip turns edge on, so the box sits beside the anchor to take the value typed back.
-        let (tip, direction) = shown
-            .handle
-            .tip_on_screen(shown.value, camera, local(bounds))
-            .or_else(|| shown.handle.tip_on_screen(0.0, camera, local(bounds)))?;
+        let (tip, direction) = shown.tip?;
         let (low, high) =
             workspace_kit::value_box::center_range(local(bounds), state.inbox.top_inset, width);
         if let Some(finger) = shown.finger {
-            return Some(glam::Vec2::new(finger.x, finger.y - ABOVE_FINGER_PX).clamp(low, high));
+            return Some(
+                glam::Vec2::new(
+                    finger.x,
+                    finger.y - workspace_kit::value_box::ABOVE_FINGER_PX,
+                )
+                .clamp(low, high),
+            );
         }
         let spots = workspace_kit::value_box::beside_tip(tip, direction, width, (low, high));
         Some(workspace_kit::view_frame::clear_spot(
@@ -205,7 +262,7 @@ impl PartWorkspace {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let shown = Self::value_box_shown(cx, &state)?;
         Self::value_box_center(cx, &state, &shown, icara::VALUE_BOX_WIDTH)?;
-        Some(shown.handle.shown(shown.value).0)
+        Some(shown.number)
     }
 
     /// The number of the open step dialog that typing goes to: the one Tab moved to, else the first.
@@ -535,7 +592,7 @@ impl PartWorkspace {
                 let Some(shown) = Self::value_box_shown(&cx.read(), &state) else {
                     return iced::Task::none();
                 };
-                let (number, _) = shown.handle.shown(shown.value);
+                let number = shown.number;
                 let Some(draft) = Self::draft(&cx.read()).cloned() else {
                     return iced::Task::none();
                 };

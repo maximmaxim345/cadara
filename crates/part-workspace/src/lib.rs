@@ -176,6 +176,8 @@ pub struct PartWorkspace {
     number_target: Option<crate::numbers::Number>,
     /// The point of the open 3D path dialog whose numbers show, `None` for the last one.
     path_point: Option<Uuid>,
+    /// The path point a drag in the view moves, as it was when the drag began.
+    path_drag: Option<modeling_module::tool::path::HeldPoint>,
     /// The pointer rests on the Design timeline.
     timeline_hovered: bool,
     /// The step whose Design tree row the pointer rests on, with the place of that row in the
@@ -204,6 +206,8 @@ pub struct PartWorkspace {
     selection_drag: Option<crate::selection_handle::SelectionDrag>,
     /// How many undo steps the open draft had when the handle drag in progress first moved.
     value_drag_history: Option<usize>,
+    /// How many undo steps the open draft had when the manipulator drag in progress first moved.
+    manipulator_drag_history: Option<usize>,
     /// The number a handle drag rests at zero on, and whether that turned the draft's preview off.
     zero_rest: Option<(crate::numbers::Number, bool)>,
     /// A typed draft number changed the model, which frames into the free view.
@@ -269,6 +273,7 @@ impl PartWorkspace {
             number_edit: None,
             number_target: None,
             path_point: None,
+            path_drag: None,
             timeline_hovered: false,
             hovered_row: None,
             hovered_part: None,
@@ -286,6 +291,7 @@ impl PartWorkspace {
             pattern_fit_pending: false,
             draw_size: crate::draw_size::DrawSize::default(),
             value_drag_history: None,
+            manipulator_drag_history: None,
         }
     }
 }

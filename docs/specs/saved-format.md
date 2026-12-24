@@ -110,6 +110,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     args and drafts read unchanged.
   - 5, the modeling module only: 3D path steps (`Path`) and sweeps along
     them. Version 4 args and drafts read unchanged.
+  - 6, the modeling module only: points of a 3D path measured from a picked
+    point (`PathBase::Point`). Version 5 args and drafts read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails

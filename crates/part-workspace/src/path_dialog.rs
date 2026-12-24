@@ -1,14 +1,21 @@
 //! The 3D path dialog: its points, one of them open with its numbers, and their numbers in the view.
 
+use crate::draft::DraftBatch;
 use crate::numbers::Number;
+use crate::selection::PickField;
 use crate::value_box::unfocus;
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use icara::caption;
-use modeling_module::operation::path::{Path3d, PathBase, PathPoint, PointValue};
+use modeling_module::operation::path::{BuiltPath, Path3d, PathBase, PathPoint, PointValue};
+use modeling_module::operation::point::PointRef;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::ModelingTransaction;
+use modeling_module::placement::Placement;
+use modeling_module::session_data::StepDraft;
+use modeling_module::step_error::WalkError;
 use modeling_module::tool::path::FEWEST_POINTS;
 use modeling_module::tool::StepTool;
+use modeling_workspace::viewport::manipulator::{Handle, Manipulator, Moved, DOT_PX};
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 use workspace::Read;
@@ -18,11 +25,8 @@ const POINT_LIST: iced::widget::Id = iced::widget::Id::new("path-points");
 /// The row of the open point with its numbers.
 const OPEN_POINT: iced::widget::Id = iced::widget::Id::new("path-open-point");
 
-/// Radius of the numbered dot on a point in the view.
-const DOT_RADIUS: f32 = 10.0;
-
 /// Messages of the 3D path dialog, see `PartWorkspace::update_path`.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub enum PathMessage {
     /// Shows the numbers of the point and types into its X.
     Open(Uuid),
@@ -31,6 +35,8 @@ pub enum PathMessage {
     Remove(Uuid),
     /// Measures the open point from there, leaving it where it is.
     From(PathBase),
+    /// Opens the point and starts or stops picking the point of the model it is measured from.
+    PickBase(Uuid),
     /// The Own bend radius checkbox of the open point.
     ToggleOwnRadius,
     ToggleClosed,
@@ -83,6 +89,29 @@ impl PartWorkspace {
         });
     }
 
+    /// Where the points picked into the open path lie, `None` for one that is gone.
+    pub(crate) fn picked_at(cx: &ViewCx<'_>) -> impl Fn(&PointRef) -> Option<[f64; 3]> {
+        let model = Self::shown_model(cx);
+        let step = Self::draft(cx).map(|draft| draft.item.id);
+        move |point| {
+            let model = model.as_ref()?;
+            // A later step may have cut off what the path was built on.
+            let built = model.paths.iter().find(|(id, _)| Some(*id) == step);
+            let held = |(_, path): &(Uuid, BuiltPath)| {
+                let found = path.picked.iter().find(|(base, _)| base.is_same(point));
+                found.map(|(_, at)| *at)
+            };
+            built
+                .and_then(held)
+                .or_else(|| model.point_at(point).map(Into::into))
+        }
+    }
+
+    /// Whether the open point of the path takes the next point picked.
+    fn picks_base(&self) -> bool {
+        self.active_field == Some(PickField::PathBase)
+    }
+
     /// Makes `edits` one undo step of the dialog, whose fields then show the draft's values.
     fn edit_path(&mut self, cx: &mut Cx<'_>, edits: Vec<ModelingTransaction>) {
         let writes = StepTool::edit(&mut self.dialog.batch, None, edits, false);
@@ -112,6 +141,10 @@ impl PartWorkspace {
     }
 
     fn change_path(&mut self, cx: &mut Cx<'_>, message: PathMessage) {
+        let picking = self.picks_base();
+        if picking {
+            self.deactivate_field(cx);
+        }
         let read = cx.read();
         let Some(path) = Self::path_draft(&read) else {
             return;
@@ -120,11 +153,20 @@ impl PartWorkspace {
             return;
         };
         let (tool, outer) = (Self::tool(&read), Self::outer_parameters(&read));
+        let picked = Self::picked_at(&read);
         match message {
             PathMessage::Open(point) => self.open_path_point(point),
+            PathMessage::PickBase(point) => {
+                if point != open.id {
+                    self.open_path_point(point);
+                }
+                if !picking || point != open.id {
+                    self.activate_field(cx, PickField::PathBase);
+                }
+            }
             PathMessage::Add => {
                 let new = Uuid::new_v4();
-                let edits = tool.add_path_point(open.id, new, &outer);
+                let edits = tool.add_path_point(open.id, new, &picked, &outer);
                 self.edit_path(cx, edits);
                 self.open_path_point(new);
             }
@@ -148,7 +190,7 @@ impl PartWorkspace {
                 }
             }
             PathMessage::From(base) => {
-                let edits = tool.measure_path_point(open.id, base, &outer);
+                let edits = tool.measure_path_point(open.id, base, &picked, &outer);
                 self.edit_path(cx, edits);
             }
             PathMessage::ToggleOwnRadius => {
@@ -161,6 +203,134 @@ impl PartWorkspace {
                 }
             }),
         }
+    }
+
+    /// Measures the open point from the point just picked, which ends picking.
+    pub(crate) fn take_path_base(&mut self, cx: &mut Cx<'_>) {
+        let picked = cx
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                std::mem::take(&mut s.view.picked_points)
+            });
+        let read = cx.read();
+        let base = picked
+            .into_iter()
+            .flatten()
+            .filter_map(|pick| pick.reference())
+            .rfind(|point| Self::path_reads(&read, point));
+        let Some(open) = Self::path_draft(&read).and_then(|path| self.open_point(path)) else {
+            return;
+        };
+        let Some(base) = base else {
+            self.read_picks = None;
+            return;
+        };
+        let base = Self::model_in_view(&read).with_neighbors(&base);
+        let picked = Self::picked_at(&read);
+        let outer = Self::outer_parameters(&read);
+        let edits =
+            Self::tool(&read).measure_path_point(open.id, PathBase::Point(base), &picked, &outer);
+        self.edit_path(cx, edits);
+        self.deactivate_field(cx);
+    }
+
+    /// Whether `point` comes from a step before the open path.
+    fn path_reads(cx: &ViewCx<'_>, point: &PointRef) -> bool {
+        Self::draft(cx).is_some_and(|draft| {
+            let step = point.step();
+            step != draft.item.id && !draft.steps_from(&Self::steps(cx)).contains(&step)
+        })
+    }
+
+    /// The point of `path` whose picked one is gone, which `error` reports.
+    pub(crate) fn failed_path_point(
+        cx: &ViewCx<'_>,
+        error: &WalkError,
+        path: &Path3d,
+    ) -> Option<Uuid> {
+        let picked = Self::picked_at(cx);
+        let index = match error {
+            WalkError::PathPoint { point, .. } => point.checked_sub(1),
+            _ => path.points.iter().position(|point| {
+                point
+                    .from
+                    .picked()
+                    .is_some_and(|base| picked(base).is_none())
+            }),
+        };
+        Some(path.points.get(index?)?.id)
+    }
+
+    /// The arrows on the open point of the drafted `path`, `None` while it takes a pick.
+    pub(crate) fn path_manipulator(
+        &self,
+        cx: &ViewCx<'_>,
+        step: Uuid,
+        path: &Path3d,
+    ) -> Option<Manipulator> {
+        if self.picks_base() {
+            return None;
+        }
+        let open = self.open_point(path)?;
+        let at = path.positions(&Self::picked_at(cx))[path.index(open.id)?];
+        Some(Manipulator {
+            step,
+            placement: Placement {
+                translation: open.offset,
+                rotation_deg: [0.0; 3],
+            },
+            pivot: std::array::from_fn(|i| at[i] - open.offset[i]),
+            plane: None,
+            touch_sized: true,
+            point: true,
+        })
+    }
+
+    /// Moves the open point where its arrow or dot was dragged, one draft undo step per drag.
+    pub(crate) fn drag_path_point(&mut self, cx: &mut Cx<'_>, moved: &Moved) {
+        if moved.first {
+            self.end_typing(cx);
+        }
+        self.begin_manipulator_drag(&cx.read(), moved);
+        let read = cx.read();
+        let Some(open) = Self::path_draft(&read)
+            .and_then(|path| self.open_point(path))
+            .map(|open| open.id)
+        else {
+            return;
+        };
+        let (tool, outer) = (Self::tool(&read), Self::outer_parameters(&read));
+        if moved.first || self.path_drag.as_ref().is_none_or(|held| held.id() != open) {
+            self.path_drag = tool.hold_path_point(open, &outer);
+        }
+        let Some(held) = &self.path_drag else {
+            return;
+        };
+        let onto = (moved.onto.as_ref())
+            .filter(|point| Self::path_reads(&read, point))
+            .map(|point| Self::model_in_view(&read).with_neighbors(point));
+        let refused = moved.onto.is_some() && onto.is_none();
+        let edits = tool.drag_path_point(held, moved.placement.translation, onto, &outer);
+        if refused {
+            cx.viewport
+                .state
+                .with_plugin_state_mut(|s: &mut ModelingViewportState| s.view.point_hover = None);
+        }
+        if let Handle::Arrow(i) = moved.handle {
+            self.number_target = Some(Number::PathPoint {
+                point: open,
+                value: PointValue::OFFSETS[i],
+            });
+        }
+        let writes = StepTool::edit(
+            &mut self.dialog.batch,
+            Some(DraftBatch::Placement),
+            edits,
+            false,
+        );
+        Self::commit_writes(cx, writes);
+        self.load_numbers();
     }
 
     /// The rows of the 3D path dialog. A sheet shows only the open point, with a way to step
@@ -302,27 +472,43 @@ impl PartWorkspace {
         open: &PathPoint,
         index: usize,
     ) -> iced::Element<'a, Message> {
-        let from = |label, base| {
+        let picking = self.picks_base();
+        let to_point = picking || open.from.picked().is_some();
+        // The first point has none before it, so the origin is all it is measured from.
+        let from = |label, base: PathBase, held: bool| {
             icara::segment_button(
                 label,
-                index > 0 && open.from == base,
-                (index > 0).then_some(Message::Path(PathMessage::From(base))),
+                held && !to_point,
+                Some(Message::Path(PathMessage::From(base))),
             )
         };
+        let mut bases = iced::widget::row![];
+        if index > 0 {
+            bases = bases.push(from(
+                "Previous",
+                PathBase::Previous,
+                open.from == PathBase::Previous,
+            ));
+        }
+        bases = bases
+            .push(from(
+                "Origin",
+                PathBase::Origin,
+                index == 0 || open.from == PathBase::Origin,
+            ))
+            .push(icara::segment_button(
+                "Point",
+                to_point,
+                Some(Message::Path(PathMessage::PickBase(open.id))),
+            ));
         let bends = path.closed || (index > 0 && index + 1 < path.points.len());
         let own = open.radius.is_some();
         let toggle = (bends || own).then_some(|_| Message::Path(PathMessage::ToggleOwnRadius));
-        let mut fields = iced::widget::column![
-            caption(
-                "From",
-                iced::widget::row![
-                    from("Previous", PathBase::Previous),
-                    from("Origin", PathBase::Origin),
-                ],
-            ),
-            icara::checkbox_maybe("Own bend radius", own, toggle),
-        ]
-        .spacing(4);
+        let mut fields = iced::widget::column![caption("From", bases)].spacing(4);
+        if to_point {
+            fields = fields.push(Self::base_field(cx, open, index, picking));
+        }
+        fields = fields.push(icara::checkbox_maybe("Own bend radius", own, toggle));
         if own {
             let number = Number::PathPoint {
                 point: open.id,
@@ -331,6 +517,32 @@ impl PartWorkspace {
             fields = fields.push(self.step_number_field(cx, operation, number));
         }
         fields.into()
+    }
+
+    /// The field holding the point of the model the open point is measured from.
+    fn base_field<'a>(
+        cx: &ViewCx<'_>,
+        open: &PathPoint,
+        index: usize,
+        picking: bool,
+    ) -> iced::Element<'a, Message> {
+        let base = open.from.picked();
+        let lost = base.is_some_and(|base| Self::picked_at(cx)(base).is_none());
+        let without = if index == 0 {
+            PathBase::Origin
+        } else {
+            PathBase::Previous
+        };
+        icara::selection_field(
+            "Point",
+            base.map(|base| Self::point_label(cx, base)),
+            "Pick a point",
+        )
+        .error((lost && !picking).then_some("This point is no longer in the model."))
+        .active(picking)
+        .on_activate(Message::Path(PathMessage::PickBase(open.id)))
+        .on_clear(Message::Path(PathMessage::From(without)))
+        .into()
     }
 
     /// Where a point lies as its row says it, like "Y 60, Z 10 mm".
@@ -348,14 +560,16 @@ impl PartWorkspace {
                 ))
             })
             .collect();
-        match (offsets.is_empty(), from_origin) {
-            (true, true) => "At the origin".into(),
-            (true, false) => "At the point before".into(),
-            (false, _) => {
-                let from = if index > 0 && from_origin {
-                    " from origin"
-                } else {
-                    ""
+        let base = point.from.picked().map(|base| Self::point_label(cx, base));
+        match (offsets.is_empty(), base) {
+            (true, Some(base)) => base,
+            (true, None) if from_origin => "At the origin".into(),
+            (true, None) => "At the point before".into(),
+            (false, base) => {
+                let from = match base {
+                    Some(base) => format!(" from {base}"),
+                    None if index > 0 && from_origin => " from origin".into(),
+                    None => String::new(),
                 };
                 let unit = Self::units(cx).suffix(unit);
                 format!("{} {unit}{from}", offsets.join(", "))
@@ -364,6 +578,7 @@ impl PartWorkspace {
     }
 
     /// The numbers of the drafted path's points on them in the view, a click on one opens it.
+    /// The open point's and every one while a point is picked leave the press to the view.
     pub(crate) fn path_dots<'a>(&self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
         let Some(ModelingOperation::Path(path)) = Self::resolved_draft(cx) else {
             return None;
@@ -371,13 +586,24 @@ impl PartWorkspace {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let open = self.open_point(&path).map(|point| point.id);
         let bounds = cx.viewport.bounds();
-        let dots = (path.points.iter().zip(path.positions()).enumerate())
+        let picking = self.picks_base();
+        let at = path.positions(&Self::picked_at(cx));
+        let dots = (path.points.iter().zip(at).enumerate())
             .filter_map(|(i, (point, at))| {
                 let at = state.view.camera.world_to_screen(at, bounds)?;
-                Some((at, path_dot(i + 1, point.id, Some(point.id) == open)))
+                let open = Some(point.id) == open;
+                let press = (!open && !picking).then_some(point.id);
+                Some((at, path_dot(i + 1, press, open)))
             })
             .collect();
         Some(icara::pinned::pinned(dots))
+    }
+
+    /// Picks the base of the open point, for the debug driver.
+    #[cfg(debug_driver)]
+    pub(crate) fn debug_pick_base(&self, cx: &ViewCx<'_>) -> Option<Message> {
+        let open = self.open_point(Self::path_draft(cx)?)?;
+        Some(Message::Path(PathMessage::PickBase(open.id)))
     }
 
     /// The `n`-th point of the drafted path, counting from 1, for the debug driver.
@@ -404,7 +630,8 @@ impl PartWorkspace {
             path.closed
         ));
         let bounds = cx.viewport.bounds();
-        for (i, (point, at)) in path.points.iter().zip(path.positions()).enumerate() {
+        let at = path.positions(&Self::picked_at(cx));
+        for (i, (point, at)) in path.points.iter().zip(at).enumerate() {
             lines.push(format!(
                 "debug dump path point: {} at={at:?} from={:?} radius={:?} dot={:?}",
                 i + 1,
@@ -416,23 +643,39 @@ impl PartWorkspace {
     }
 }
 
-/// The dot of point `number`.
-fn path_dot<'a>(number: usize, point: Uuid, open: bool) -> iced::Element<'a, Message> {
+/// The dot of point `number`, which a press opens unless it is left to the view.
+fn path_dot<'a>(number: usize, press: Option<Uuid>, open: bool) -> iced::Element<'a, Message> {
     use iced::widget::{button, container, text};
     let label = text(number.to_string())
         .size(icara::theme::TEXT_CAPTION)
         .center();
-    button(container(label).center(iced::Length::Fill))
-        .style(move |_theme, status| {
-            if open {
-                icara::theme::armed_style(DOT_RADIUS)
-            } else {
-                icara::theme::button_style(status, false, 1.2, DOT_RADIUS)
-            }
-        })
-        .padding(0)
-        .width(2.0 * DOT_RADIUS)
-        .height(2.0 * DOT_RADIUS)
-        .on_press(Message::Path(PathMessage::Open(point)))
-        .into()
+    let style = move |status| {
+        if open {
+            icara::theme::armed_style(DOT_PX)
+        } else {
+            icara::theme::button_style(status, false, 1.2, DOT_PX)
+        }
+    };
+    let label = container(label).center(iced::Length::Fill);
+    if let Some(point) = press {
+        button(label)
+            .style(move |_theme, status| style(status))
+            .padding(0)
+            .width(2.0 * DOT_PX)
+            .height(2.0 * DOT_PX)
+            .on_press(Message::Path(PathMessage::Open(point)))
+            .into()
+    } else {
+        let style = style(button::Status::Active);
+        container(label)
+            .style(move |_theme| container::Style {
+                text_color: Some(style.text_color),
+                background: style.background,
+                border: style.border,
+                ..container::Style::default()
+            })
+            .width(2.0 * DOT_PX)
+            .height(2.0 * DOT_PX)
+            .into()
+    }
 }

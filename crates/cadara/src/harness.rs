@@ -144,6 +144,14 @@ struct Ui {
     cursor: iced::Point,
 }
 
+/// What a finger does in [`WorkspaceHarness::view_touch`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TouchPhase {
+    Down,
+    Move,
+    Up,
+}
+
 impl WorkspaceHarness {
     /// Opens an empty Part.
     #[must_use]
@@ -606,6 +614,13 @@ impl WorkspaceHarness {
         self.settle();
     }
 
+    /// Holds `modifiers` from here on, none with an empty set.
+    pub fn hold(&mut self, modifiers: iced::keyboard::Modifiers) {
+        let held = iced::keyboard::Event::ModifiersChanged(modifiers);
+        self.event(&iced::Event::Keyboard(held), self.cursor());
+        self.settle();
+    }
+
     /// Clicks the sketch region at the world point `at` like [`Self::click_world`], then keeps
     /// `probe`, in the sketch's coordinates, as the point inside it the pick holds. A click holds
     /// where its ray met the sketch plane, which differs between platforms in the last digits.
@@ -685,6 +700,19 @@ impl WorkspaceHarness {
         ] {
             self.ui_event(&iced::Event::Touch(event));
         }
+        self.settle();
+    }
+
+    /// Feeds the view what `finger` does at the window point `at`, like `touch`.
+    pub fn view_touch(&mut self, finger: u64, phase: TouchPhase, at: iced::Point) {
+        use iced::touch::{Event, Finger};
+        let (id, position) = (Finger(finger), at);
+        let event = match phase {
+            TouchPhase::Down => Event::FingerPressed { id, position },
+            TouchPhase::Move => Event::FingerMoved { id, position },
+            TouchPhase::Up => Event::FingerLifted { id, position },
+        };
+        self.event(&iced::Event::Touch(event), at);
         self.settle();
     }
 
@@ -1063,6 +1091,16 @@ impl WorkspaceHarness {
             .state
             .set_spawner(Arc::clone(&held) as Arc<dyn computegraph::Spawn>);
         self.held = Some(held);
+    }
+
+    /// Opens the document again and holds back every build after its first, so the view keeps
+    /// the model it shows.
+    pub fn hold_builds(&mut self) {
+        self.cache = Arc::new(model_cache::ModelCache::in_background(
+            modules::kinds(),
+            Arc::new(HeldWork::default()),
+        ));
+        self.reopen();
     }
 
     /// Lets `ms` milliseconds pass before the next event.

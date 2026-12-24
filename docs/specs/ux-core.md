@@ -177,7 +177,8 @@ along both axes at once, which a shifted or tilted wheel never sends.
 - A two-finger tap is two fingers lifting within 0.5 s without orbit, zoom
   or roll.
 - A second finger during a one-finger drag drops what the drag drew or
-  moved (`GestureKind::DragCancel`) and the two fingers take over.
+  moved (`GestureKind::DragCancel`) and the two fingers take over. A
+  dragged value, Move, Image or path point returns to where it was.
 - A third finger cancels the gesture in progress and restores the camera
   from its start, as an escape hatch.
 - In sketch mode with a drawing tool active, one finger draws (tap places a
@@ -342,6 +343,8 @@ suggestion bar can never disagree with the toolbar.
   `value_handle.rs`) shows a value box next to its tip: the field's label,
   the value and the unit, `Depth 12 mm`, `Radius 2.5 mm`, `Angle 90°`.
   The snap step is not shown, it shows in how the value moves.
+- The arrows on the open point of a 3D path share one box, beside the arrow
+  of the distance that takes typing (`path-3d.md`).
 - The box (`crates/part-workspace/src/value_box.rs`) sits 16 px beside the tip, on the side
   away from the arrow's screen direction, and stays inside the viewport,
   clear of the panels and floating buttons like the Joint's Offset box

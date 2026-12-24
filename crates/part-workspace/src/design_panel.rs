@@ -792,6 +792,7 @@ impl PartWorkspace {
                         | crate::selection::PickField::SecondAxis
                         | crate::selection::PickField::Points
                         | crate::selection::PickField::Point
+                        | crate::selection::PickField::PathBase
                 )
             );
         let mut rows = Vec::with_capacity(steps.len() + 1);

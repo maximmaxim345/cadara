@@ -75,6 +75,11 @@ fn space_path(radius: f64) -> Path3d {
     )
 }
 
+/// The curves of a path measured from no picked point.
+fn curves(path: &Path3d) -> Result<Vec<PathSegment>, PathShapeError> {
+    path.curves(&path.positions(&|_| None))
+}
+
 fn ends(segment: &PathSegment) -> [Point3<f64>; 2] {
     let (SegmentCurve::Line { start, end } | SegmentCurve::Arc { start, end, .. }) = segment.curve;
     [start.into(), end.into()]
@@ -251,7 +256,7 @@ fn face_names(built: &BuiltModel) -> BTreeSet<String> {
 #[test]
 fn legs_and_bends_join_into_one_path() {
     let path = space_path(12.0);
-    let segments = path.curves().unwrap();
+    let segments = curves(&path).unwrap();
     // Four legs and the bends between them.
     assert_eq!(segments.len(), 7);
     let offsets: Vec<[f64; 3]> = path.points.iter().map(|p| p.offset).collect();
@@ -272,7 +277,7 @@ fn a_point_is_measured_from_the_one_before_or_from_the_origin() {
     let mut path = path(&[[5.0, 0.0, 0.0], [0.0, 10.0, 0.0], [0.0, 0.0, 7.0]], 1.0);
     path.points[1].from = PathBase::Origin;
     assert_eq!(
-        path.positions(),
+        path.positions(&|_| None),
         [[5.0, 0.0, 0.0], [0.0, 10.0, 0.0], [0.0, 10.0, 7.0]]
     );
 }
@@ -291,12 +296,12 @@ fn a_point_keeps_a_bend_radius_of_its_own() {
     path.points[2].radius = Some(20.0);
     // Each quarter turn saves this much of its radius.
     let saved = 2.0 - FRAC_PI_2;
-    assert_close(length(&path.curves().unwrap()), 150.0 - 25.0 * saved);
+    assert_close(length(&curves(&path).unwrap()), 150.0 - 25.0 * saved);
 }
 
 #[test]
 fn bends_longer_than_their_leg_name_the_radius_that_fits() {
-    let error = |path: &Path3d| path.curves().unwrap_err();
+    let error = |path: &Path3d| curves(path).unwrap_err();
     let three = path(
         &[
             [0.0; 3],
@@ -312,7 +317,7 @@ fn bends_longer_than_their_leg_name_the_radius_that_fits() {
     );
     let mut fitting = three;
     fitting.radius = 13.0;
-    assert!(fitting.curves().is_ok());
+    assert!(curves(&fitting).is_ok());
 
     let first = path(&[[0.0; 3], [0.0, 0.0, 8.0], [0.0, 50.0, 0.0]], 10.0);
     assert_eq!(
@@ -345,7 +350,7 @@ fn bends_that_just_fill_a_leg_leave_it_out() {
         ],
         10.0,
     );
-    let segments = path.curves().unwrap();
+    let segments = curves(&path).unwrap();
     assert_eq!(segments.len(), 4);
     let straight = 30.0 + 30.0;
     assert_close(length(&segments), straight + 20.0 * FRAC_PI_2);
@@ -358,7 +363,7 @@ fn bends_that_just_fill_a_leg_leave_it_out() {
 #[test]
 fn a_path_running_straight_through_a_point_has_no_bend_there() {
     let straight = path(&[[0.0; 3], [0.0, 0.0, 20.0], [0.0, 0.0, 30.0]], 500.0);
-    let segments = straight.curves().unwrap();
+    let segments = curves(&straight).unwrap();
     assert_eq!(segments.len(), 2);
     assert_close(volume(&bar_along(&straight).build()), 24.0 * 50.0);
 }
@@ -373,7 +378,7 @@ fn a_path_that_barely_turns_sweeps_whole() {
                 &[[0.0; 3], [0.0, 0.0, 50.0], [0.0, 50.0 * sin, 50.0 * cos]],
                 radius,
             );
-            assert_eq!(path.curves().unwrap().len(), count, "{degrees} {radius}");
+            assert_eq!(curves(&path).unwrap().len(), count, "{degrees} {radius}");
             let built = bar_along(&path).build();
             assert_close(volume(&built), 2400.0);
         }
@@ -384,12 +389,12 @@ fn a_path_that_barely_turns_sweeps_whole() {
 fn a_path_that_turns_back_or_stays_in_place_names_its_points() {
     let back = path(&[[0.0; 3], [0.0, 0.0, 40.0], [0.0, 0.0, -10.0]], 0.0);
     assert_eq!(
-        back.curves().unwrap_err().to_string(),
+        curves(&back).unwrap_err().to_string(),
         "The path turns back on itself at point 2. Move the point."
     );
     let still = path(&[[0.0; 3], [0.0, 0.0, 40.0], [0.0; 3]], 5.0);
     assert_eq!(
-        still.curves().unwrap_err().to_string(),
+        curves(&still).unwrap_err().to_string(),
         "Points 2 and 3 lie in the same place. Move one of them."
     );
     let mut loop_back = path(
@@ -402,9 +407,9 @@ fn a_path_that_turns_back_or_stays_in_place_names_its_points() {
         5.0,
     );
     loop_back.closed = true;
-    assert_eq!(loop_back.curves(), Err(PathShapeError::EndsOnStart(4)));
+    assert_eq!(curves(&loop_back), Err(PathShapeError::EndsOnStart(4)));
     assert_eq!(
-        loop_back.curves().unwrap_err().to_string(),
+        curves(&loop_back).unwrap_err().to_string(),
         "Points 1 and 4 lie in the same place. Remove one."
     );
 }
@@ -510,7 +515,7 @@ fn a_closed_path_rounds_every_point_and_a_rod_closes_around_it() {
         8.0,
     );
     frame.closed = true;
-    let segments = frame.curves().unwrap();
+    let segments = curves(&frame).unwrap();
     assert_eq!(segments.len(), 8);
     let around = 200.0 - 4.0 * 8.0 * (2.0 - FRAC_PI_2);
     assert_close(length(&segments), around);
@@ -520,13 +525,13 @@ fn a_closed_path_rounds_every_point_and_a_rod_closes_around_it() {
 
     // Lifting one corner leaves no plane through the path.
     frame.points[2].offset[2] = 25.0;
-    let around = length(&frame.curves().unwrap());
+    let around = length(&curves(&frame).unwrap());
     assert_close(volume(&rod_along(&frame, 4.0).build()), 4.0 * PI * around);
 
     let mut two = path(&[[0.0; 3], [60.0, 0.0, 0.0]], 8.0);
     two.closed = true;
     assert_eq!(
-        two.curves().unwrap_err().to_string(),
+        curves(&two).unwrap_err().to_string(),
         "Two points can't close a path. Add a third point, or turn off Closed."
     );
 }
@@ -565,7 +570,7 @@ fn a_large_closed_rod_that_crosses_itself_says_so() {
 #[test]
 fn sweeps_follow_a_path_in_no_plane() {
     let path = space_path(12.0);
-    let long = length(&path.curves().unwrap());
+    let long = length(&curves(&path).unwrap());
     let bar = bar_along(&path).build();
     assert_close(volume(&bar), 24.0 * long);
     // Four sides along each of seven curves, and two ends.

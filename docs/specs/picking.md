@@ -99,6 +99,9 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
 - A Sweep's Path picks sketch curves, 3D paths and edges at once (`CurvesAndEdges`):
   the nearer one on screen wins, a curve drawn over an edge wins over it,
   and a face never stands for its edges (`sweep-path.md`).
+- The `Point` a 3D path's point is measured from picks like the points of a
+  Datum (`ExactPoints`), and a path point dragged by its dot snaps onto what
+  such a click would pick (`path-3d.md`).
 - While `Edges` picks the nearest edge within the edge zone wins, a face
   standing for its edges only where no edge is near or from the pick list.
 - While `Faces` picks the face under the cursor wins also inside its
@@ -260,6 +263,8 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   press elsewhere or Esc ends it).
 - Extrude takes selected regions over faces, and a sketch Mirror takes a
   selected construction line as its mirror line.
+- 3D path takes selected points, and round edges and circles for their
+  centers, as its points (`path-3d.md`).
 - Datum picks its Method from the selection before filling its fields
   (`steps.md`, Datum planes, axes and points), and Coil turns its Section to Sketch when
   sketch regions are selected (`coil.md`, A section drawn in a sketch).

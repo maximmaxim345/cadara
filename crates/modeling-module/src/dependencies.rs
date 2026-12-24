@@ -8,6 +8,7 @@ use crate::operation::datum_point::DatumPoint;
 use crate::operation::extrude::{ExtrudeExtent, ExtrudeMode};
 use crate::operation::fillet::FilletTarget;
 use crate::operation::loft::Loft;
+use crate::operation::path::{Path3d, PathBase, PathPoint};
 use crate::operation::pattern::{AxisRef, Pattern, PatternSource};
 use crate::operation::point::PointRef;
 use crate::operation::sketch::{SketchEntity, SketchPlane};
@@ -64,16 +65,20 @@ impl ModelingOperation {
         if let Some(AxisRef::SketchLine { sketch, .. }) = axis.map(|axis| &axis.reference) {
             sketches.push(*sketch);
         }
+        let sketch_of = |point: &PointRef| match point {
+            PointRef::SketchPoint { sketch, .. } => Some(*sketch),
+            _ => None,
+        };
+        if let Self::Path(path) = self {
+            sketches.extend(path_bases(path).filter_map(sketch_of));
+        }
         if let Self::Datum(datum) = self {
             if let Some(AxisRef::SketchLine { sketch, .. }) =
                 datum.kind.second_line().map(|line| &line.reference)
             {
                 sketches.push(*sketch);
             }
-            sketches.extend(datum.kind.points().iter().filter_map(|point| match point {
-                PointRef::SketchPoint { sketch, .. } => Some(*sketch),
-                _ => None,
-            }));
+            sketches.extend(datum.kind.points().iter().filter_map(sketch_of));
         }
         sketches
     }
@@ -164,7 +169,12 @@ impl ModelingOperation {
                     | Pattern::Circular { axis, .. } => axis_refs(&axis.reference, &mut refs),
                 }
             }
-            Self::Import(_) | Self::Path(_) => {}
+            Self::Path(path) => {
+                for base in path_bases(path) {
+                    point_refs(base, &mut refs);
+                }
+            }
+            Self::Import(_) => {}
             Self::Move(m) => refs.steps.extend(m.body.as_ref().map(|body| body.step)),
             Self::Combine(c) => refs
                 .steps
@@ -202,6 +212,11 @@ fn datum_refs<'a>(datum: &'a DatumPlane, refs: &mut Refs<'a>) {
     {
         topo_refs(face, refs);
     }
+}
+
+/// The picked points that points of `path` are measured from.
+fn path_bases(path: &Path3d) -> impl Iterator<Item = &PointRef> {
+    path.points.iter().filter_map(|point| point.from.picked())
 }
 
 /// The sketch a coil sweeps the regions of, read only under [`CoilSection::Sketch`].
@@ -306,6 +321,13 @@ impl ModelingOperation {
                 PatternError::Plane(PlaneError::MissingFace).into()
             }
             Self::Pattern(_) => PatternError::Axis(AxisError::MissingEdge).into(),
+            Self::Path(path) => {
+                let held = |base: &PointRef| base.topology() == Some(reference);
+                let lost = |point: &PathPoint| point.from.picked().is_some_and(held);
+                let point = path.points.iter().position(lost)? + 1;
+                let error = PointError::MissingVertex;
+                WalkError::PathPoint { point, error }
+            }
             _ => return None,
         })
     }
@@ -381,7 +403,15 @@ impl ModelingOperation {
                     PathCurve::Sketch { .. } | PathCurve::Path { .. } => None,
                 }));
             }
-            Self::Loft(_) | Self::Import(_) | Self::Move(_) | Self::Combine(_) | Self::Path(_) => {}
+            Self::Path(path) => {
+                refs.extend(path.points.iter_mut().filter_map(|point| {
+                    let PathBase::Point(base) = &mut point.from else {
+                        return None;
+                    };
+                    point_ref_mut(base)
+                }));
+            }
+            Self::Loft(_) | Self::Import(_) | Self::Move(_) | Self::Combine(_) => {}
         }
         refs
     }

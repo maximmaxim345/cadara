@@ -734,7 +734,7 @@ pub(super) fn toggle_model_pick(
     if state.inbox.pick_mode == PickMode::Normal && !adding {
         state.outbox.replace(ViewRequest::SelectionReplaced);
     }
-    apply_model_hit(state, hit, bounds);
+    click_model(state, hit, bounds);
 }
 
 /// The edges face `hit` stands for in an edge field: its sharp ones, else all of them.
@@ -797,7 +797,7 @@ pub(super) fn apply_candidate(
             return;
         }
     };
-    apply_model_hit(state, Some(hit), bounds);
+    click_model(state, Some(hit), bounds);
 }
 
 /// Adds the edges of a clicked face, or drops them when all are picked.
@@ -834,6 +834,13 @@ fn toggle<T: PartialEq>(list: &mut Vec<T>, item: T) {
     } else {
         list.push(item);
     }
+}
+
+/// Applies a click on `hit` and notes where it comes in the order of the picks.
+fn click_model(state: &mut ModelingViewportState, hit: Option<ModelHit>, bounds: iced::Rectangle) {
+    state.view.note_pick_order();
+    apply_model_hit(state, hit, bounds);
+    state.view.note_pick_order();
 }
 
 /// Toggles `hit` in the picks, a miss clears the selection outside a pick mode.

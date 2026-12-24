@@ -155,6 +155,14 @@ pub struct ModelingViewportState {
     pub outbox: super::outbox::Outbox,
 }
 
+/// A picked edge or sketch curve in [`ViewState::pick_order`].
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum OrderedPick {
+    Edge(TopoName, Fingerprint),
+    /// A sketch step and its curve.
+    Curve(Uuid, Uuid),
+}
+
 /// What the view shows: the camera, the drawn model, the selection, the hover and the pointer.
 #[derive(Default, Clone, Debug, PartialEq)]
 // Input state is naturally a set of independent flags.
@@ -176,6 +184,8 @@ pub struct ViewState {
     /// The faces of the body the hovered pick list entry stands for, whose edges draw hovered.
     pub hovered_body_faces: BTreeSet<TopoName>,
     pub selected: Shared<BTreeSet<SelectedPick>>,
+    /// The picked edges and sketch curves in the order they were clicked.
+    pub pick_order: Vec<OrderedPick>,
     /// Datum steps picked in plain selection or Measure, in the order they were picked.
     pub selected_datums: Vec<Uuid>,
     /// The instances selected as whole parts, in the order they were selected.
@@ -488,6 +498,27 @@ pub struct DrawnPoints {
 pub struct ShownAxis {
     pub origin: glam::Vec3,
     pub direction: glam::Vec3,
+}
+
+impl ViewState {
+    /// Adds the picked edges and sketch curves clicked since the last call to `pick_order` and
+    /// drops the ones no longer picked.
+    pub(super) fn note_pick_order(&mut self) {
+        let edges = (self.selected.iter())
+            .filter(|p| p.kind == SubshapeKind::Edge)
+            .map(|p| OrderedPick::Edge(p.name.clone(), p.fingerprint));
+        let curves = (self.picked_curves.iter()).map(|&(s, c)| OrderedPick::Curve(s, c));
+        let mut picked: BTreeSet<OrderedPick> = edges.chain(curves).collect();
+        self.pick_order.retain(|pick| picked.remove(pick));
+        self.pick_order.extend(picked);
+    }
+
+    /// When `pick` was clicked among the edges and curves still picked, last when it was not.
+    #[must_use]
+    pub fn pick_rank(&self, pick: &OrderedPick) -> usize {
+        let rank = self.pick_order.iter().position(|p| p == pick);
+        rank.unwrap_or(usize::MAX)
+    }
 }
 
 impl ModelingViewportState {

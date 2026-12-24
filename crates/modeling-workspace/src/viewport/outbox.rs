@@ -50,6 +50,9 @@ pub enum ViewRequest {
     OpenStep(Uuid),
     /// The placement the manipulator drag's last move produced.
     ManipulatorMoved(Moved),
+    /// A lost or second finger dropped the manipulator drag, until the application puts back what
+    /// it moved. The Assembly workspace leaves it unread, the outbox keeps one.
+    ManipulatorDropped,
     /// The value the handle drag's last move produced.
     ValueDragged(ValueDragged),
     /// A lost or second finger dropped the handle drag, until the application puts its value back.

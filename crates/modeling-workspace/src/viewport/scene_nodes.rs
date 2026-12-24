@@ -695,6 +695,7 @@ pub fn run(
                     gesture.modifiers,
                     tool,
                     active_sketch.as_ref(),
+                    &sketches,
                     mesh,
                     event.bounds,
                     now,
@@ -706,6 +707,7 @@ pub fn run(
                 gesture.modifiers,
                 tool,
                 active_sketch.as_ref(),
+                &sketches,
                 mesh,
                 event.bounds,
                 now,
@@ -1066,7 +1068,9 @@ fn drop_drag(state: &mut ModelingViewportState) {
     }
     state.view.dragging = false;
     state.view.press_position = None;
-    state.tools.manipulator_drag = None;
+    if state.tools.manipulator_drag.take().is_some() {
+        state.outbox.replace(ViewRequest::ManipulatorDropped);
+    }
     if state.tools.value_drag.take().is_some() {
         state.outbox.replace(ViewRequest::ValueDragDropped);
     }

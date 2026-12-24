@@ -591,6 +591,7 @@ impl AssemblyWorkspace {
                     pivot: pivot.into(),
                     plane: None,
                     touch_sized: true,
+                    point: false,
                 }
             });
         cx.viewport
@@ -647,7 +648,7 @@ impl AssemblyWorkspace {
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.outbox
                     .take(|request| match request {
-                        ViewRequest::ManipulatorMoved(moved) => Some(*moved),
+                        ViewRequest::ManipulatorMoved(moved) => Some(moved.clone()),
                         _ => None,
                     })
                     .pop()
@@ -657,7 +658,7 @@ impl AssemblyWorkspace {
             return;
         };
         if Self::draft(&cx.read()).is_none() {
-            self.open_move_from_handle(cx, moved);
+            self.open_move_from_handle(cx, &moved);
             return;
         }
         let Some(instance) = Self::draft_instance(&cx.read()).cloned() else {
@@ -675,11 +676,11 @@ impl AssemblyWorkspace {
     }
 
     /// Opens the Move draft of the dragged part once its placement leaves the stored one, the drag's placement as its opening state.
-    fn open_move_from_handle(&mut self, cx: &mut Cx<'_>, moved: Moved) {
+    fn open_move_from_handle(&mut self, cx: &mut Cx<'_>, moved: &Moved) {
         let Some(instance) = Self::assembly(&cx.read()).instance(moved.step).cloned() else {
             return;
         };
-        let placement = self.about_middle(&cx.read(), &moved);
+        let placement = self.about_middle(&cx.read(), moved);
         if instance.placement == placement {
             return;
         }

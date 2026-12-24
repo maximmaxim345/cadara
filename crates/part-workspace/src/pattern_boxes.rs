@@ -34,8 +34,12 @@ impl PartWorkspace {
         if Self::pattern_draft(cx).is_none() {
             return Vec::new();
         }
-        let offset = Shown::of(&state)
-            .filter(|shown| matches!(shown.handle.target, HandleTarget::SketchOffset(_)))
+        let view = local(cx.viewport.bounds());
+        let dragged = state.tools.value_drag.as_ref().map(|drag| drag.handle);
+        let offset = dragged
+            .or(state.tools.value_handle)
+            .filter(|handle| matches!(handle.target, HandleTarget::SketchOffset(_)))
+            .and_then(|_| Shown::of(&state, view))
             .and_then(|shown| {
                 let value = PatternValue::Distance;
                 let value_box = self.pattern_box(cx, value);
@@ -46,7 +50,6 @@ impl PartWorkspace {
                     center,
                 })
             });
-        let view = local(cx.viewport.bounds());
         let panels = Self::box_covers_in_view(cx);
         let reach = glam::Vec2::splat(KNOB_PX + KNOB_CLEAR_PX);
         let handles = pattern_handles::drawn(&state);
@@ -73,16 +76,13 @@ impl PartWorkspace {
             {
                 continue;
             }
-            let shown = Shown {
-                handle: *handle,
-                value: handle.value,
-                finger: state
-                    .tools
-                    .value_drag
-                    .as_ref()
-                    .filter(|d| d.handle.target == handle.target && d.touch)
-                    .map(|_| state.view.cursor_position),
-            };
+            let finger = state
+                .tools
+                .value_drag
+                .as_ref()
+                .filter(|d| d.handle.target == handle.target && d.touch)
+                .map(|_| state.view.cursor_position);
+            let shown = Shown::at(handle, handle.value, finger, &state, view);
             let value_box = self.pattern_box(cx, value);
             let width = value_box.width();
             let half = workspace_kit::value_box::half(width);
