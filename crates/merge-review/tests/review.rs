@@ -166,6 +166,7 @@ fn an_item_left_open_names_both_branches_and_the_value_now_until_a_choice_settle
     );
     let [into, from] = BOTH_SIDES;
     assert_eq!(inputs(&item), [("720 mm", into), ("900 mm", from)]);
+    assert_eq!(field(&item).from.as_deref(), Some("Tall"));
     assert_eq!(field(&item).used_input, None);
 
     let open = field(&item).item.clone();
@@ -186,6 +187,7 @@ fn two_people_who_set_a_field_apart_on_one_branch_leave_an_item_with_their_names
 
     let review = review_left(&alex.project, &reg).unwrap();
     let item = only(&review);
+    assert_eq!(field(&item).from, None);
     let mut set: Vec<_> = field(&item).inputs.iter().collect();
     set.sort_by_key(|input| input.text.clone());
     let set = set.iter().map(|i| (i.author.user, i.text.as_str(), i.side));

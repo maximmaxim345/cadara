@@ -178,7 +178,7 @@ impl MergeReview {
     fn inputs<'a>(&'a self, field: &'a Field, width: f32) -> iced::Element<'a, Message> {
         let half = (width - BETWEEN) / 2.0 - BUTTON_SIDES;
         let fits = |input: &Input| {
-            let side = self.side_of(input).unwrap_or_default();
+            let side = self.side_of(field, input).unwrap_or_default();
             icara::text_width(&input.text, TEXT_BODY) <= half
                 && icara::text_width(side, TEXT_SMALL) <= half
         };
@@ -195,7 +195,7 @@ impl MergeReview {
     /// The button that chooses `input`, filled once it is chosen.
     fn input<'a>(&'a self, field: &'a Field, input: &'a Input) -> iced::Element<'a, Message> {
         let chosen = self.chosen(field) == Some(&input.value);
-        let side = self.side_of(input).map(|side| {
+        let side = self.side_of(field, input).map(|side| {
             text(side)
                 .size(TEXT_SMALL)
                 .color_maybe((!chosen).then_some(DIMMED_INK))
@@ -222,11 +222,10 @@ impl MergeReview {
     }
 
     /// The branch that set `input`, `None` where its text says so already.
-    fn side_of(&self, input: &Input) -> Option<&str> {
-        let [into, from] = &self.names;
+    fn side_of<'a>(&'a self, field: &'a Field, input: &Input) -> Option<&'a str> {
         let side = match input.side? {
-            MergeSide::Into => into,
-            MergeSide::From => from,
+            MergeSide::Into => &self.names[0],
+            MergeSide::From => field.from.as_deref()?,
             MergeSide::Both => "Both",
         };
         let said = input

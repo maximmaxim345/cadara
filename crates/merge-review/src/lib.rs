@@ -105,6 +105,8 @@ pub struct Field {
     pub item: ReviewItem,
     /// The label of the field, such as `Depth`.
     pub label: String,
+    /// The name of the branch whose merge brought it, `None` when it comes from no merge.
+    pub from: Option<String>,
     pub inputs: Vec<Input>,
     /// The value the result uses, with its unit, `None` when it no longer has the field.
     pub used: Option<String>,
@@ -369,6 +371,7 @@ fn field_item(
             label: view
                 .field_name(reg, data, target)
                 .unwrap_or_else(|| "Input".into()),
+            from: fields.from.map(str::to_owned),
             inputs,
             used,
             used_input,
