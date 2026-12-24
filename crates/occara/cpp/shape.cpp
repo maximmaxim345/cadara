@@ -18,7 +18,12 @@
 #include <BRepTools.hxx>
 #include <BRepTopAdaptor_FClass2d.hxx>
 #include <gp_Pnt2d.hxx>
+#include <Geom2d_BSplineCurve.hxx>
+#include <Geom2d_Line.hxx>
+#include <GeomAPI_ProjectPointOnCurve.hxx>
 #include <GeomAPI_ProjectPointOnSurf.hxx>
+#include <GeomConvert_ApproxCurve.hxx>
+#include <GeomFill.hxx>
 #include <GeomLib.hxx>
 #include <GeomLProp_SLProps.hxx>
 #include <IntCurvesFace_ShapeIntersector.hxx>
@@ -26,6 +31,7 @@
 #include <Bnd_Box.hxx>
 #include <BRepLib.hxx>
 #include <BRepLProp_SLProps.hxx>
+#include <BRepLib_CheckCurveOnSurface.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Curve2d.hxx>
 #include <BRepAdaptor_Surface.hxx>
@@ -43,10 +49,15 @@
 #include <Extrema_POnCurv.hxx>
 #include <GeomAdaptor_Curve.hxx>
 #include <Geom_BSplineCurve.hxx>
+#include <Geom_Circle.hxx>
+#include <Geom_ConicalSurface.hxx>
 #include <Geom_Curve.hxx>
+#include <Geom_CylindricalSurface.hxx>
 #include <Geom_Line.hxx>
 #include <Geom_OffsetSurface.hxx>
 #include <Geom_RectangularTrimmedSurface.hxx>
+#include <Geom_OffsetCurve.hxx>
+#include <Geom_Plane.hxx>
 #include <Geom_Surface.hxx>
 #include <Geom_SweptSurface.hxx>
 #include <Geom_TrimmedCurve.hxx>
@@ -1512,6 +1523,494 @@ ShapeOperation ShapeOperation::offset_outline(const Face &face,
                                               double distance) {
   ShapeOperation op;
   op.maker = std::make_unique<OutlineOffset>(face.face, distance);
+  return op;
+}
+
+namespace {
+// Stands ridges on the walls of a solid, or cuts grooves into them, without a boolean: the wall
+// gets a hole and the faces of the ridge close it. All curves are known from the edge the wall
+// runs down from, which keeps this fast on spline walls, where a boolean takes seconds.
+class Ridges : public BRepBuilderAPI_MakeShape {
+public:
+  Ridges(const TopoDS_Shape &solid, const gp_Dir &down) : down(down) {
+    if (solid.ShapeType() != TopAbs_SOLID) {
+      throw Standard_ConstructionError("Ridges stand on one solid");
+    }
+    this->solid = TopoDS::Solid(solid);
+    TopExp::MapShapesAndAncestors(solid, TopAbs_EDGE, TopAbs_FACE, beside);
+  }
+
+  // A ridge under `edge` between the projections of the ends of `along`, longer by `margin` at
+  // both, that covers the wall between the depths `from` and `to` and rises by `height` out of
+  // the solid, or for a negative one into it, with slopes of 45 degrees.
+  void add(const TopoDS_Edge &edge, const std::array<gp_Pnt, 3> &along,
+           double margin, double from, double to, double height) {
+    if (!beside.Contains(edge)) {
+      throw Standard_ConstructionError("The edge is not part of the solid");
+    }
+    if (from < 0.0 || std::abs(height) < Precision::Confusion() ||
+        to - from <= 2.0 * std::abs(height) + Precision::Confusion()) {
+      throw Standard_ConstructionError("The ridge has no crest");
+    }
+    double first = 0.0;
+    double last = 0.0;
+    const Handle(Geom_Curve) curve = BRep_Tool::Curve(edge, first, last);
+    if (curve.IsNull()) {
+      throw Standard_ConstructionError("The edge has no curve");
+    }
+    std::array<double, 3> at{};
+    for (std::size_t i = 0; i < 3; ++i) {
+      GeomAPI_ProjectPointOnCurve project(along[i], curve, first, last);
+      if (project.NbPoints() == 0) {
+        throw Standard_ConstructionError("The ridge leaves its edge");
+      }
+      at[i] = project.LowerDistanceParameter();
+    }
+    if (at[0] > at[2]) {
+      std::swap(at[0], at[2]);
+    }
+    const bool in_order = at[0] < at[1] && at[1] < at[2];
+    at[0] -= margin / speed(curve, at[0]);
+    at[2] += margin / speed(curve, at[2]);
+    if (!in_order || at[0] < first || at[2] > last) {
+      throw Standard_ConstructionError("The ridge leaves its edge");
+    }
+    for (const TopoDS_Shape &face : beside.FindFromKey(edge)) {
+      if (stand(edge, TopoDS::Face(face), curve, at[0], at[2], from, to,
+                height)) {
+        return;
+      }
+    }
+    throw Standard_ConstructionError("No straight wall runs down from the edge");
+  }
+
+  void Build(const Message_ProgressRange & = Message_ProgressRange()) override {
+    BRep_Builder builder;
+    TopoDS_Solid result;
+    builder.MakeSolid(result);
+    for (TopExp_Explorer shells(solid, TopAbs_SHELL); shells.More();
+         shells.Next()) {
+      TopoDS_Shell shell;
+      builder.MakeShell(shell);
+      for (TopoDS_Iterator it(shells.Current()); it.More(); it.Next()) {
+        const Wall *wall = walls.Seek(it.Value());
+        if (wall == nullptr) {
+          builder.Add(shell, it.Value());
+          continue;
+        }
+        const TopAbs_Orientation side = it.Value().Orientation();
+        builder.Add(shell, wall->face.Oriented(side));
+        for (const TopoDS_Shape &face : wall->ridges) {
+          builder.Add(shell, face.Composed(side));
+        }
+      }
+      shell.Closed(BRep_Tool::IsClosed(shell));
+      builder.Add(result, shell);
+    }
+    myShape = result;
+    Done();
+  }
+
+  const NCollection_List<TopoDS_Shape> &
+  Modified(const TopoDS_Shape &sub) override {
+    myGenerated.Clear();
+    if (const Wall *wall = walls.Seek(sub)) {
+      myGenerated.Append(wall->face.Oriented(sub.Orientation()));
+    }
+    return myGenerated;
+  }
+
+  const NCollection_List<TopoDS_Shape> &
+  Generated(const TopoDS_Shape &sub) override {
+    const NCollection_List<TopoDS_Shape> *found = made.Seek(sub);
+    return found ? *found : none;
+  }
+
+  bool IsDeleted(const TopoDS_Shape &) override { return false; }
+
+private:
+  // A wall looking along its surface, and the faces of its ridges, looking the way they do beside it.
+  struct Wall {
+    TopoDS_Face face;
+    NCollection_List<TopoDS_Shape> ridges;
+  };
+
+  gp_Dir down;
+  TopoDS_Solid solid;
+  NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>,
+                             TopTools_ShapeMapHasher>
+      beside;
+  NCollection_DataMap<TopoDS_Shape, Wall, TopTools_ShapeMapHasher> walls;
+  NCollection_DataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>,
+                      TopTools_ShapeMapHasher>
+      made;
+  NCollection_List<TopoDS_Shape> none;
+
+  static double speed(const Handle(Geom_Curve) & curve, double at) {
+    gp_Pnt point;
+    gp_Vec tangent;
+    curve->D1(at, point, tangent);
+    if (tangent.Magnitude() < gp::Resolution()) {
+      throw Standard_ConstructionError("The edge has a cusp");
+    }
+    return tangent.Magnitude();
+  }
+
+  // Writes the straight line from `start` to `end` as the curve of `edge` on `face`.
+  static void draw(const TopoDS_Edge &edge, const TopoDS_Face &face,
+                   const gp_Pnt2d &start, const gp_Pnt2d &end) {
+    double first = 0.0;
+    double last = 0.0;
+    BRep_Tool::Range(edge, first, last);
+    const gp_Vec2d step = gp_Vec2d(start, end) / (last - first);
+    Handle(Geom2d_Curve) line;
+    if (std::abs(step.Magnitude() - 1.0) < 1.e-9) {
+      line = new Geom2d_Line(start.Translated(step * -first), step);
+    } else {
+      NCollection_Array1<gp_Pnt2d> poles(1, 2);
+      poles(1) = start;
+      poles(2) = end;
+      NCollection_Array1<double> knots(1, 2);
+      knots(1) = first;
+      knots(2) = last;
+      NCollection_Array1<int> ends(1, 2);
+      ends(1) = ends(2) = 2;
+      line = new Geom2d_BSplineCurve(poles, knots, ends, 1);
+    }
+    BRep_Builder().UpdateEdge(edge, line, face, Precision::Confusion());
+  }
+
+  // Raises the tolerance of `edge` to how far its curve lies off `face`, false when that is far.
+  static bool fits(const TopoDS_Edge &edge, const TopoDS_Face &face) {
+    BRepLib_CheckCurveOnSurface check(edge, face);
+    check.Perform();
+    if (!check.IsDone() || check.MaxDistance() > 1.e-4) {
+      return false;
+    }
+    const double tolerance =
+        std::max(Precision::Confusion(), check.MaxDistance() * 1.05);
+    BRep_Builder builder;
+    builder.UpdateEdge(edge, tolerance);
+    for (TopoDS_Iterator it(edge); it.More(); it.Next()) {
+      builder.UpdateVertex(TopoDS::Vertex(it.Value()), tolerance);
+    }
+    return true;
+  }
+
+  static TopAbs_Orientation side_of(const TopoDS_Shape &face,
+                                    const TopoDS_Shape &edge) {
+    for (TopExp_Explorer it(face, TopAbs_EDGE); it.More(); it.Next()) {
+      if (it.Current().IsSame(edge)) {
+        return it.Current().Orientation();
+      }
+    }
+    throw Standard_ConstructionError("The faces of a ridge don't meet");
+  }
+
+  // Turns `face` to look out of the same solid as `neighbor` across `edge`.
+  static void match(TopoDS_Face &face, const TopoDS_Face &neighbor,
+                    const TopoDS_Edge &edge) {
+    if (side_of(face, edge) == side_of(neighbor, edge)) {
+      face.Reverse();
+    }
+  }
+
+  static Handle(Geom_Curve) lowered(const Handle(Geom_Curve) & curve,
+                                    const gp_Vec &by) {
+    return Handle(Geom_Curve)::DownCast(curve->Translated(by));
+  }
+
+  static TopoDS_Edge edge_on(const Handle(Geom_Curve) & curve,
+                             const TopoDS_Vertex &start,
+                             const TopoDS_Vertex &end, double first,
+                             double last) {
+    BRepBuilderAPI_MakeEdge maker(curve, start, end, first, last);
+    if (!maker.IsDone()) {
+      throw_not_done(maker);
+    }
+    return maker.Edge();
+  }
+
+  // `curve` between the parameters as a spline that is not rational.
+  static Handle(Geom_BSplineCurve)
+      spline(const Handle(Geom_Curve) & curve, double tolerance) {
+    GeomConvert_ApproxCurve approx(curve, tolerance, GeomAbs_C1, 60, 9);
+    if (!approx.HasResult() || approx.MaxError() > 10.0 * tolerance) {
+      throw StdFail_NotDone("The curve of the wall can't be followed");
+    }
+    return approx.Curve();
+  }
+
+  // False when the wall does not run straight down.
+  bool stand(const TopoDS_Edge &edge, const TopoDS_Face &wall,
+             const Handle(Geom_Curve) & curve, double start, double end,
+             double from, double to, double height) {
+    const TopoDS_Face forward =
+        TopoDS::Face(wall.Oriented(TopAbs_FORWARD));
+    double first = 0.0;
+    double last = 0.0;
+    const Handle(Geom2d_Curve) trace =
+        BRep_Tool::CurveOnSurface(edge, forward, first, last);
+    if (trace.IsNull()) {
+      return false;
+    }
+    // The step on the surface that goes 1 down.
+    const double middle = (start + end) / 2.0;
+    gp_Pnt2d uv;
+    gp_Vec2d along_uv;
+    trace->D1(middle, uv, along_uv);
+    gp_Pnt point;
+    gp_Vec du;
+    gp_Vec dv;
+    BRep_Tool::Surface(forward)->D1(uv.X(), uv.Y(), point, du, dv);
+    const double uu = du.Dot(du);
+    const double uw = du.Dot(dv);
+    const double ww = dv.Dot(dv);
+    const double det = uu * ww - uw * uw;
+    if (det < gp::Resolution()) {
+      return false;
+    }
+    const double du_down = du.Dot(gp_Vec(down));
+    const double dv_down = dv.Dot(gp_Vec(down));
+    const gp_Vec2d step((du_down * ww - dv_down * uw) / det,
+                        (dv_down * uu - du_down * uw) / det);
+    if ((du * step.X() + dv * step.Y() - gp_Vec(down)).Magnitude() > 1.e-6) {
+      return false;
+    }
+    gp_Vec out = du.Crossed(dv).Normalized();
+    if (wall.Orientation() == TopAbs_REVERSED) {
+      out.Reverse();
+    }
+
+    // The edges that run along the wall: on it, up to the crest, along it and back.
+    const double slope = std::abs(height);
+    const gp_Vec deep(down);
+    const Handle(Geom_Curve) base = basis(curve);
+    const Handle(Geom_Line) line = Handle(Geom_Line)::DownCast(base);
+    Handle(Geom_Circle) circle = Handle(Geom_Circle)::DownCast(base);
+    if (!circle.IsNull() && !circle->Axis().Direction().IsParallel(down, 1.e-9)) {
+      circle.Nullify();
+    }
+    Handle(Geom_Curve) on_wall = base;
+    Handle(Geom_Curve) crest;
+    if (!line.IsNull()) {
+      crest = lowered(base, out * height);
+    } else if (!circle.IsNull()) {
+      const bool outward =
+          gp_Vec(circle->Location(), curve->Value(middle)).Dot(out) > 0.0;
+      const double radius = circle->Radius() + (outward ? height : -height);
+      if (radius < Precision::Confusion()) {
+        return false;
+      }
+      gp_Circ moved = circle->Circ();
+      moved.SetRadius(radius);
+      crest = new Geom_Circle(moved);
+    } else {
+      gp_Vec tangent;
+      curve->D1(middle, point, tangent);
+      const double side = tangent.Crossed(deep).Dot(out) > 0.0 ? 1.0 : -1.0;
+      const Handle(Geom_Curve) part = new Geom_TrimmedCurve(curve, start, end);
+      on_wall = spline(part, 1.e-6);
+      crest = spline(new Geom_OffsetCurve(part, side * height, down), 1.e-6);
+    }
+    const std::array<Handle(Geom_Curve), 4> curves = {
+        lowered(on_wall, deep * from), lowered(crest, deep * (from + slope)),
+        lowered(crest, deep * (to - slope)), lowered(on_wall, deep * to)};
+    std::array<std::array<TopoDS_Vertex, 2>, 4> corners;
+    std::array<TopoDS_Edge, 4> along;
+    for (std::size_t i = 0; i < 4; ++i) {
+      corners[i] = {BRepBuilderAPI_MakeVertex(curves[i]->Value(start)).Vertex(),
+                    BRepBuilderAPI_MakeVertex(curves[i]->Value(end)).Vertex()};
+      along[i] = edge_on(curves[i], corners[i][0], corners[i][1], start, end);
+    }
+    std::array<std::array<TopoDS_Edge, 2>, 4> across;
+    for (std::size_t i = 0; i < 4; ++i) {
+      for (std::size_t k = 0; k < 2; ++k) {
+        BRepBuilderAPI_MakeEdge maker(corners[i][k], corners[(i + 1) % 4][k]);
+        if (!maker.IsDone()) {
+          throw_not_done(maker);
+        }
+        across[i][k] = maker.Edge();
+      }
+    }
+
+    // The hole in the wall. It is only kept when its edges lie on the wall.
+    BRep_Builder builder;
+    const auto on_trace = [&](double at, double depth) {
+      return trace->Value(at).Translated(step * depth);
+    };
+    builder.UpdateEdge(along[0],
+                       Handle(Geom2d_Curve)::DownCast(trace->Translated(step * from)),
+                       forward, Precision::Confusion());
+    builder.UpdateEdge(along[3],
+                       Handle(Geom2d_Curve)::DownCast(trace->Translated(step * to)),
+                       forward, Precision::Confusion());
+    draw(across[3][0], forward, on_trace(start, to), on_trace(start, from));
+    draw(across[3][1], forward, on_trace(end, to), on_trace(end, from));
+    for (const TopoDS_Edge &border :
+         {along[0], along[3], across[3][0], across[3][1]}) {
+      if (!fits(border, forward)) {
+        return false;
+      }
+    }
+    BRepTopAdaptor_FClass2d inside(forward, Precision::PConfusion());
+    for (int i = 0; i <= 8; ++i) {
+      const double at = start + (end - start) * i / 8.0;
+      if (inside.Perform(on_trace(at, from)) != TopAbs_IN ||
+          inside.Perform(on_trace(at, to)) != TopAbs_IN) {
+        return false;
+      }
+    }
+    TopoDS_Wire hole;
+    builder.MakeWire(hole);
+    builder.Add(hole, along[0]);
+    builder.Add(hole, across[3][1].Reversed());
+    builder.Add(hole, along[3].Reversed());
+    builder.Add(hole, across[3][0]);
+    hole.Closed(true);
+    if (along_uv.Crossed(step) > 0.0) {
+      hole.Reverse();
+    }
+
+    std::array<TopoDS_Face, 5> faces;
+    for (std::size_t i = 0; i < 3; ++i) {
+      faces[i] = strip(curves[i], curves[i + 1], {along[i], along[i + 1]},
+                       across[i], !line.IsNull(), circle);
+    }
+    for (std::size_t k = 0; k < 2; ++k) {
+      BRepBuilderAPI_MakeWire wire(across[0][k], across[1][k], across[2][k],
+                                   across[3][k]);
+      if (!wire.IsDone()) {
+        throw_not_done(wire);
+      }
+      BRepBuilderAPI_MakeFace maker(wire.Wire(), true);
+      if (!maker.IsDone()) {
+        throw_not_done(maker);
+      }
+      faces[3 + k] = maker.Face();
+    }
+
+    if (!walls.IsBound(wall)) {
+      Wall opened;
+      opened.face = TopoDS::Face(forward.EmptyCopied());
+      builder.NaturalRestriction(opened.face, false);
+      for (TopoDS_Iterator it(forward); it.More(); it.Next()) {
+        builder.Add(opened.face, it.Value());
+      }
+      walls.Bind(wall, opened);
+    }
+    Wall &opened = walls.ChangeFind(wall);
+    builder.Add(opened.face, hole);
+    match(faces[0], opened.face, along[0]);
+    match(faces[1], faces[0], along[1]);
+    match(faces[2], faces[1], along[2]);
+    match(faces[3], faces[0], across[0][0]);
+    match(faces[4], faces[0], across[0][1]);
+    if (!made.IsBound(edge)) {
+      made.Bind(edge, NCollection_List<TopoDS_Shape>());
+    }
+    for (const TopoDS_Face &face : faces) {
+      opened.ridges.Append(face);
+      made.ChangeFind(edge).Append(face.Composed(wall.Orientation()));
+    }
+    made.ChangeFind(edge).Append(strip(curves[3], curves[0],
+                                       {along[3], along[0]}, across[3],
+                                       !line.IsNull(), circle));
+    return true;
+  }
+
+  static Handle(Geom_Curve) basis(Handle(Geom_Curve) curve) {
+    while (const auto trimmed = Handle(Geom_TrimmedCurve)::DownCast(curve)) {
+      curve = trimmed->BasisCurve();
+    }
+    return curve;
+  }
+
+  // The face between two curves of the same run, one step across from each other.
+  static TopoDS_Face strip(const Handle(Geom_Curve) & from,
+                           const Handle(Geom_Curve) & to,
+                           const std::array<TopoDS_Edge, 2> &along,
+                           const std::array<TopoDS_Edge, 2> &across, bool flat,
+                           const Handle(Geom_Circle) & round) {
+    double start = 0.0;
+    double end = 0.0;
+    BRep_Tool::Range(along[0], start, end);
+    const gp_Pnt corner = from->Value(start);
+    const gp_Vec step(corner, to->Value(start));
+    Handle(Geom_Surface) surface;
+    double left = start;
+    double right = end;
+    double low = 0.0;
+    double high = step.Magnitude();
+    if (flat) {
+      const gp_Vec run(corner, from->Value(end));
+      surface = new Geom_Plane(gp_Ax3(corner, run.Crossed(step), run));
+      left = 0.0;
+      right = run.Magnitude();
+    } else if (!round.IsNull()) {
+      const gp_Circ first = Handle(Geom_Circle)::DownCast(from)->Circ();
+      const gp_Circ second = Handle(Geom_Circle)::DownCast(to)->Circ();
+      const gp_Ax3 position(first.Position());
+      const double rise = gp_Vec(first.Location(), second.Location())
+                              .Dot(gp_Vec(position.Direction()));
+      const double wider = second.Radius() - first.Radius();
+      if (std::abs(wider) < Precision::Confusion()) {
+        surface = new Geom_CylindricalSurface(position, first.Radius());
+        high = rise;
+      } else {
+        const double angle = std::atan(wider / rise);
+        surface = new Geom_ConicalSurface(position, angle, first.Radius());
+        high = rise / std::cos(angle);
+      }
+    } else {
+      surface = GeomFill::Surface(from, to);
+      surface->Bounds(left, right, low, high);
+    }
+    BRep_Builder builder;
+    TopoDS_Face face;
+    builder.MakeFace(face, surface, Precision::Confusion());
+    draw(along[0], face, gp_Pnt2d(left, low), gp_Pnt2d(right, low));
+    draw(along[1], face, gp_Pnt2d(left, high), gp_Pnt2d(right, high));
+    draw(across[0], face, gp_Pnt2d(left, low), gp_Pnt2d(left, high));
+    draw(across[1], face, gp_Pnt2d(right, low), gp_Pnt2d(right, high));
+    for (const TopoDS_Edge &border :
+         {along[0], along[1], across[0], across[1]}) {
+      if (!fits(border, face)) {
+        throw StdFail_NotDone("The ridge does not follow its wall");
+      }
+    }
+    TopoDS_Wire wire;
+    builder.MakeWire(wire);
+    builder.Add(wire, along[0]);
+    builder.Add(wire, across[1]);
+    builder.Add(wire, along[1].Reversed());
+    builder.Add(wire, across[0].Reversed());
+    wire.Closed(true);
+    builder.Add(face, high > low ? wire : TopoDS::Wire(wire.Reversed()));
+    return face;
+  }
+};
+} // namespace
+
+ShapeOperation ShapeOperation::ridges(const Shape &solid,
+                                      const ShapeList &edges,
+                                      const occara::geom::Vector &down,
+                                      const std::vector<double> &numbers) {
+  constexpr std::size_t each = 13;
+  if (numbers.size() != edges.shapes.size() * each) {
+    throw Standard_ConstructionError("Every ridge takes 13 numbers");
+  }
+  auto maker = std::make_unique<Ridges>(solid.shape, gp_Dir(down.vector));
+  for (std::size_t i = 0; i < edges.shapes.size(); ++i) {
+    const double *n = numbers.data() + i * each;
+    maker->add(TopoDS::Edge(edges.shapes[i].shape),
+               {gp_Pnt(n[0], n[1], n[2]), gp_Pnt(n[3], n[4], n[5]),
+                gp_Pnt(n[6], n[7], n[8])},
+               n[9], n[10], n[11], n[12]);
+  }
+  maker->Build();
+  ShapeOperation op;
+  op.maker = std::move(maker);
   return op;
 }
 

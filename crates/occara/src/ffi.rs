@@ -411,6 +411,13 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Face_offset_outline_op(face: &Face, distance: f64) -> Result<UniquePtr<ShapeOperation>>;
         #[namespace = "occara::shape"]
+        fn Shape_ridges_op(
+            solid: &Shape,
+            edges: &ShapeList,
+            down: &Vector,
+            numbers: &[f64],
+        ) -> Result<UniquePtr<ShapeOperation>>;
+        #[namespace = "occara::shape"]
         fn Face_extrude_op(face: &Face, vector: &Vector) -> Result<UniquePtr<ShapeOperation>>;
         #[namespace = "occara::shape"]
         fn Face_revolve_op(

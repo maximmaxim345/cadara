@@ -383,6 +383,14 @@ struct ShapeOperation {
   static ShapeOperation thicken(const ShapeList &faces, double thickness);
   // The flat `face`, which has no holes, with its outline moved outward in its plane.
   static ShapeOperation offset_outline(const Face &face, double distance);
+  // `solid` with a ridge on the wall that runs `down` from each of `edges`, given by 13 numbers:
+  // where it starts, its middle and its end, how much longer it is at both, the depths it covers
+  // between, and its height. Generated from an edge are six faces for each of its ridges: the
+  // slope next to the edge, the crest, the other slope, the two ends, and the piece of the wall
+  // it stands on, which is not part of the result.
+  static ShapeOperation ridges(const Shape &solid, const ShapeList &edges,
+                               const occara::geom::Vector &down,
+                               const std::vector<double> &numbers);
   static ShapeOperation extrude(const Face &face,
                                 const occara::geom::Vector &vector);
   static ShapeOperation revolve(const Face &face, const occara::geom::Axis &axis,
