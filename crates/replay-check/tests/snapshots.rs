@@ -150,6 +150,7 @@ baselines! {
     holes: "holes",
     joint_conflict: "joint-conflict",
     lid: "lid",
+    lid_snap: "lid-snap",
     pin_in_hole: "pin-in-hole",
     polygons: "polygons",
     settled_angle: "settled-angle",

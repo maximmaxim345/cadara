@@ -1,0 +1,80 @@
+{
+  "assemblies": [],
+  "parts": [
+    {
+      "data": "3e96cee5-2d99-4945-a536-38bd0b363180",
+      "name": "Untitled 1 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 1",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            80.0,
+            50.0,
+            30.0
+          ],
+          "edges": 12,
+          "error": null,
+          "faces": 6,
+          "name": "Extrude 1",
+          "solids": 1,
+          "vertices": 8,
+          "volume": 120000.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            80.0,
+            50.0,
+            30.0
+          ],
+          "edges": 24,
+          "error": null,
+          "faces": 11,
+          "name": "Shell 1",
+          "solids": 1,
+          "vertices": 16,
+          "volume": 22112.000000000015,
+          "warnings": []
+        },
+        {
+          "bodies": 2,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            80.0,
+            50.0,
+            32.0
+          ],
+          "edges": 156,
+          "error": null,
+          "faces": 67,
+          "name": "Lid 1",
+          "solids": 2,
+          "vertices": 104,
+          "volume": 31612.799261222703,
+          "warnings": []
+        }
+      ]
+    }
+  ]
+}
