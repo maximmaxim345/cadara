@@ -284,9 +284,9 @@ fn a_face_put_down_turns_its_part_until_lay_flat() {
     put_down(&mut part, "Part 1", "10 x 10 x 20");
     assert_eq!(size(&part, "Part 2"), "20 x 10 x 10");
 
-    // The side stays while the part is unchecked.
-    click(&mut part, "Part 1");
-    click(&mut part, "Part 1");
+    // The side stays while the part is not picked.
+    part.msg("part:0");
+    part.msg("part:0");
     assert_eq!(size(&part, "Part 1"), "10 x 10 x 20");
     click(&mut part, "Lay flat");
     assert_eq!(size(&part, "Part 1"), "20 x 10 x 10");
@@ -364,11 +364,11 @@ fn printed_names(name: &str) -> Vec<(String, Vec<String>)> {
 }
 
 #[test]
-fn bodies_that_hold_each_other_lie_as_one_while_both_are_checked() {
+fn bodies_that_hold_each_other_lie_as_one_while_both_are_picked() {
     let mut part = WorkspaceHarness::part();
     add_held(&mut part);
     part.msg("print");
-    click(&mut part, "All");
+    part.msg("exportparts:all");
     let piece = Some("Part 1, Part 2".to_owned());
     for body in ["Part 1", "Part 2"] {
         assert_eq!(held_in(&part, body), piece);
@@ -394,10 +394,10 @@ fn bodies_that_hold_each_other_lie_as_one_while_both_are_checked() {
     }
     assert!(part.ui_text("Lay flat").is_none());
 
-    click(&mut part, "Part 2");
+    part.msg("exportpart:1");
     assert_eq!(held_in(&part, "Part 1"), None);
     assert_eq!(size(&part, "Part 1"), "20 x 20 x 10");
-    click(&mut part, "Part 2");
+    part.msg("exportpart:1");
     assert_eq!(held_in(&part, "Part 1"), piece);
 }
 
@@ -406,17 +406,17 @@ fn a_piece_lies_apart_until_it_is_kept_together_again() {
     let mut part = WorkspaceHarness::part();
     add_held(&mut part);
     part.msg("print");
-    click(&mut part, "All");
+    part.msg("exportparts:all");
     assert!(part.ui_text("Kept together: Part 1, Part 2").is_some());
     click(&mut part, "Lay apart");
     assert_eq!(held_in(&part, "Part 1"), None);
     assert_eq!(size(&part, "Part 1"), "20 x 20 x 10");
     assert!(part.ui_text("Laid apart: Part 1, Part 2").is_some());
 
-    // It stays while a body is unchecked, and after the model is built again.
-    click(&mut part, "Part 2");
+    // It stays while a body is not picked, and after the model is built again.
+    part.msg("exportpart:1");
     assert!(part.ui_text("Laid apart: Part 1, Part 2").is_none());
-    click(&mut part, "Part 2");
+    part.msg("exportpart:1");
     assert_eq!(held_in(&part, "Part 1"), None);
     part.msg("undo");
     part.msg("redo");
@@ -428,13 +428,13 @@ fn a_piece_lies_apart_until_it_is_kept_together_again() {
 }
 
 #[test]
-fn the_last_choice_to_lay_a_piece_apart_counts_for_a_body_checked_later() {
+fn the_last_choice_to_lay_a_piece_apart_counts_for_a_body_picked_later() {
     let mut part = WorkspaceHarness::part();
     add_held(&mut part);
     // A knob held by the bar, like the one of a lid.
     add_body(&mut part, [7.0, 7.0], [13.0, 13.0], 40);
     part.msg("print");
-    click(&mut part, "All");
+    part.msg("exportparts:all");
     let all = Some("Part 1, Part 2, Part 4".to_owned());
     assert_eq!(held_in(&part, "Part 1"), all);
 
@@ -462,7 +462,7 @@ fn a_side_put_down_leaves_the_ones_of_other_bodies_and_the_last_one_turns_a_piec
     let mut part = WorkspaceHarness::part();
     add_held(&mut part);
     part.msg("print");
-    click(&mut part, "All");
+    part.msg("exportparts:all");
     click(&mut part, "Lay apart");
     // The first face of each body that turns it.
     let turn = |part: &mut WorkspaceHarness, body: usize, name: &str| {
@@ -518,7 +518,7 @@ fn parts_that_take_too_long_to_check_lie_apart_and_the_dialog_says_so() {
         });
     let bodies = [("Ring", ring), ("Pin", pin)].map(|(name, shape)| Product {
         name: name.into(),
-        content: Content::Part(shape),
+        content: Content::Part(shape, None),
     });
     let part = Product {
         name: "Lamp".into(),
@@ -546,7 +546,7 @@ fn parts_that_take_too_long_to_check_lie_apart_and_the_dialog_says_so() {
     );
     let mut part = WorkspaceHarness::import(&archive.unwrap(), data);
     part.msg("print");
-    click(&mut part, "All");
+    part.msg("exportparts:all");
     assert_eq!(
         warnings(&part),
         ["Some parts could not be checked for holding each other, so they lie apart."]
@@ -564,7 +564,7 @@ fn a_piece_of_bodies_is_one_object_in_the_file_for_each_placed_part() {
     let slicer = Slicer::new("Slicer", "");
     let print = |workspace: &mut WorkspaceHarness| {
         workspace.msg("print");
-        click(workspace, "All");
+        workspace.msg("exportparts:all");
         workspace.msg(&format!("printslicer:{}", slicer.program.display()));
         click(workspace, "Open in slicer");
         workspace.finish_export();
@@ -657,15 +657,17 @@ fn a_finger_in_a_scrolled_dialog_presses_what_shows_under_it() {
     for n in 1..5 {
         add_box(&mut part, 30.0 * f64::from(n), [10.0, 10.0, 10.0]);
     }
+    // So low that the dialog scrolls.
+    part.resize(1280.0, 640.0, false);
     part.msg("print");
     // Alone it shows large.
     for n in 2..=5 {
-        click(&mut part, &format!("Part {n}"));
+        part.msg(&format!("exportpart:{}", n - 1));
     }
     let end = place_to_press(&mut part, "10 x 10 x 40");
     part.msg("printsizes");
     let printer = part.ui_text("Printer").unwrap();
-    let last = part.ui_text("Part 1").unwrap().center();
+    let sizes = part.ui_text("Common sizes").unwrap().center();
     let by = 70.0;
     part.ui_wheel(printer.center(), -by);
     let up = |at: iced::Point| at - iced::Vector::new(0.0, by);
@@ -673,11 +675,11 @@ fn a_finger_in_a_scrolled_dialog_presses_what_shows_under_it() {
     part.ui_tap(up(end));
     assert_eq!(size(&part, "Part 1"), "10 x 10 x 40", "the face under it");
     part.msg("printflat");
-    // The row now shows where the picture was.
-    assert!(up(last).y < end.y + 30.0, "{last:?} {end:?}");
-    part.ui_tap(up(last));
-    assert!(part.ui_text("Parts, 0 of 5").is_some(), "the row took it");
-    part.ui_tap(up(last));
+    // The button now shows where the picture was.
+    assert!(up(sizes).y < end.y + 30.0, "{sizes:?} {end:?}");
+    part.ui_tap(up(sizes));
+    let common = "300 x 300 x 300 mm, Creality K1 Max";
+    assert!(part.ui_text(common).is_none(), "the button took it");
     assert_eq!(size(&part, "Part 1"), "10 x 40 x 10", "and no face");
 }
 
@@ -794,14 +796,14 @@ fn a_body_that_can_not_be_meshed_is_named_and_the_others_print() {
     let printed = printed("Untitled 1.3mf").into_iter().map(|(name, _)| name);
     assert_eq!(printed.collect::<Vec<_>>(), ["Part 1", "Part 3"]);
 
-    // Unchecked it is none of the dialog's business, and alone it leaves nothing to print.
+    // Not picked it is none of the dialog's business, and alone it leaves nothing to print.
     part.msg("print");
     part.msg("exportpart:1");
     part.msg("printbreak:1");
     assert!(warnings(&part).is_empty());
     part.msg("exportparts:none");
     part.msg("exportpart:1");
-    let nothing = "None of the checked parts can be printed.";
+    let nothing = "None of the picked parts can be printed.";
     assert!(part.ui_text(nothing).is_some());
     part.msg("printopen");
     part.finish_export();
@@ -968,13 +970,13 @@ fn more_than_one_plate_takes_is_said() {
     part.msg("print");
     part.msg("printsize:width:22");
     part.msg("printsize:depth:50");
-    let crowded = "These parts need more room than one plate has. Check fewer, or move them in \
+    let crowded = "These parts need more room than one plate has. Pick fewer, or move them in \
                    your slicer.";
     assert_eq!(warnings(&part), [crowded]);
-    click(&mut part, "Part 1");
+    part.msg("part:0");
     assert!(warnings(&part).is_empty());
-    click(&mut part, "None");
-    assert!(part.ui_text("Check at least one part to print.").is_some());
+    part.msg("exportparts:none");
+    assert!(part.ui_text("Pick at least one part to print.").is_some());
 }
 
 #[test]
@@ -1058,8 +1060,8 @@ fn an_assembly_prints_each_placed_part_flat_wherever_it_stands() {
     }
     let model = assembly.view().clone();
     assembly.msg("print");
-    // The part inserted last is still selected and starts checked alone.
-    click(&mut assembly, "All");
+    // The part inserted last is still selected and starts picked alone.
+    assembly.msg("exportparts:all");
     let slicer = Slicer::new("Slicer", "");
     assembly.msg(&format!("printslicer:{}", slicer.program.display()));
     click(&mut assembly, "Open in slicer");

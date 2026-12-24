@@ -61,6 +61,9 @@ impl App {
         if let Some(message) = self.history_key(key).filter(|_| !renaming) {
             return self.handle(message);
         }
+        if let Some(message) = page_ring_key(key, modifiers) {
+            return self.handle(message);
+        }
         if self.active_tab == home::ActiveTab::Document && !renaming && !self.history_only() {
             let message = self
                 .shown_workspace()
@@ -75,6 +78,21 @@ impl App {
             }
         }
         shortcut(key, modifiers).map_or_else(iced::Task::none, |message| self.handle(message))
+    }
+}
+
+/// F6 at any time, and Tab while a part of the page has the ring, which the workspace's numbers
+/// don't take from it.
+fn page_ring_key(key: &Key, modifiers: Modifiers) -> Option<Message> {
+    use iced::keyboard::key::Named;
+    let direction = workspace_kit::modifiers::tab_direction(modifiers)?;
+    let in_page = || {
+        icara::focus::shown().is_some_and(|ring| matches!(ring.area, icara::focus::Area::Part(_)))
+    };
+    match key {
+        Key::Named(Named::F6) => Some(Message::JumpRing(direction)),
+        Key::Named(Named::Tab) if in_page() => Some(Message::StepRing(direction)),
+        _ => None,
     }
 }
 
@@ -112,6 +130,9 @@ fn shortcut(key: &Key, modifiers: Modifiers) -> Option<Message> {
             Some(Message::ToolSearch(ToolSearchMessage::Open))
         }
         Key::Named(Named::Escape) => Some(Message::Escape),
+        Key::Named(Named::Tab) => {
+            workspace_kit::modifiers::tab_direction(modifiers).map(Message::StepRing)
+        }
         _ => None,
     }
 }

@@ -1,0 +1,27 @@
+[package]
+name = "view-lines"
+description = "The visible and hidden lines of solids seen from a direction, worked out from their triangles."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+categories.workspace = true
+keywords.workspace = true
+publish = false
+
+[dependencies]
+occara.workspace = true
+libm.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+model-cache.workspace = true
+modeling-module.workspace = true
+modules.workspace = true
+serde_json.workspace = true
+storage.workspace = true
+wasm-bindgen-test.workspace = true
+wasm-libc.workspace = true
+web-time.workspace = true

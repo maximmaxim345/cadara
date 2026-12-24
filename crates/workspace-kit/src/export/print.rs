@@ -424,7 +424,7 @@ struct Modeled<'a> {
 /// The parts in `product`, which lies at `at`.
 fn modeled<'a>(product: &'a Product, at: &Location) -> Vec<Modeled<'a>> {
     match &product.content {
-        Content::Part(shape) => vec![Modeled {
+        Content::Part(shape, _) => vec![Modeled {
             location: *at,
             name: &product.name,
             bodies: vec![(&product.name, shape)],
@@ -434,7 +434,7 @@ fn modeled<'a>(product: &'a Product, at: &Location) -> Vec<Modeled<'a>> {
             vec![Modeled {
                 location: placed.map_or(*at, |placed| compose(at, &placed)),
                 name: &product.name,
-                bodies: bodies.map(|(_, name, shape)| (name, shape)).collect(),
+                bodies: bodies.map(|(_, name, shape, _)| (name, shape)).collect(),
             }]
         }
         Content::Assembly(components) => components
@@ -936,7 +936,7 @@ impl<Id: Clone + PartialEq> Print<Id> {
                         let mut bodies: Vec<_> = (lying.bodies.iter())
                             .map(|(_, body)| Product {
                                 name: body.name.clone(),
-                                content: Content::Part(body.shape.clone()),
+                                content: Content::Part(body.shape.clone(), None),
                             })
                             .collect();
                         let product = match bodies.len() {
@@ -974,7 +974,7 @@ impl<Id: Clone + PartialEq> Print<Id> {
             return Err(None);
         }
         if set.lying.is_empty() {
-            return Err(Some("None of the checked parts can be printed."));
+            return Err(Some("None of the picked parts can be printed."));
         }
         Ok(())
     }
@@ -1025,7 +1025,7 @@ impl<Id: Clone + PartialEq> Print<Id> {
         }
         if set.plate.crowded {
             large.push(
-                "These parts need more room than one plate has. Check fewer, or move them in \
+                "These parts need more room than one plate has. Pick fewer, or move them in \
                  your slicer."
                     .into(),
             );
@@ -1066,7 +1066,7 @@ impl<Id: Clone + PartialEq> Print<Id> {
             .collect()
     }
 
-    fn picture(&self, set: &Set<'_, Id>, hovered: Option<&Id>) -> Picture {
+    fn picture(&self, set: &Set<'_, Id>) -> Picture {
         let printer = self.printer();
         let lying = set.lying.iter().zip(&set.plate.places);
         Picture {
@@ -1092,7 +1092,6 @@ impl<Id: Clone + PartialEq> Print<Id> {
                             body: Arc::clone(&body.sides()?.body),
                             location,
                             beyond,
-                            highlighted: hovered == Some(&body.part),
                         })
                     })
                 })
@@ -1104,7 +1103,6 @@ impl<Id: Clone + PartialEq> Print<Id> {
     pub(super) fn plate_view<'a, M: Clone + 'a>(
         &self,
         prints: impl Fn(&Id) -> bool,
-        hovered: Option<&Id>,
         place: workspace::DialogPlace,
         send: Option<impl Fn(PrintMessage) -> M + Copy + 'a>,
     ) -> iced::Element<'a, M> {
@@ -1116,7 +1114,7 @@ impl<Id: Clone + PartialEq> Print<Id> {
         let send_side = send.filter(|_| self.next.is_none());
         let put_down = send_side
             .map(|send| move |body: usize, face| send(PrintMessage::Face(shown[body], face)));
-        let picture = self.picture(&set, hovered);
+        let picture = self.picture(&set);
         let picture = picture.view(picture_height(place), put_down);
         let lays = (set.waits && set.lying.is_empty()).then(|| {
             let line = text("Laying the parts flat…").size(icara::theme::TEXT_SMALL);

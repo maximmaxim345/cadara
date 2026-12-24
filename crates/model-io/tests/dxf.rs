@@ -81,7 +81,7 @@ fn half_disk() -> Flat {
 
 #[test]
 fn a_file_holds_millimeters_true_arcs_and_closed_polylines_on_their_layers() {
-    let records = records(&half_disk().dxf());
+    let records = records(&half_disk().dxf().unwrap());
     let header = &records[0];
     let after = |name: &str| {
         let at = header.iter().position(|(_, value)| value == name).unwrap();
@@ -130,7 +130,7 @@ fn an_arc_running_clockwise_covers_the_same_part_of_its_circle() {
         ..Flat::default()
     };
     let angles = |flat: &Flat| {
-        let records = records(&flat.dxf());
+        let records = records(&flat.dxf().unwrap());
         let (_, arc) = entities(&records, "ARC")[0];
         (values(arc, 50)[0], values(arc, 51)[0])
     };
@@ -140,7 +140,7 @@ fn an_arc_running_clockwise_covers_the_same_part_of_its_circle() {
 
 #[test]
 fn every_handle_is_unique_and_below_the_next_free_one() {
-    let records = records(&half_disk().dxf());
+    let records = records(&half_disk().dxf().unwrap());
     let mut handles = HashSet::new();
     for record in &records[1..] {
         let kind = record[0].1.as_str();

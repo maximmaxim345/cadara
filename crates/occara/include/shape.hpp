@@ -14,11 +14,17 @@
 #include "BRepOffsetAPI_MakePipe.hxx"
 #include "BRepPrimAPI_MakeRevol.hxx"
 #include "BRepTools_History.hxx"
+#include "BRep_CurveRepresentation.hxx"
+#include "BRep_PointRepresentation.hxx"
+#include "BRep_TEdge.hxx"
+#include "BRep_TFace.hxx"
+#include "BRep_TVertex.hxx"
 #include "BRep_Tool.hxx"
 #include "IMeshData_Status.hxx"
 #include "IMeshTools_Parameters.hxx"
 #include "ShapeUpgrade_UnifySameDomain.hxx"
 #include "TopExp_Explorer.hxx"
+#include "NCollection_DataMap.hxx"
 #include "NCollection_Map.hxx"
 #include "TopTools_ShapeMapHasher.hxx"
 #include "NCollection_IndexedMap.hxx"
@@ -28,6 +34,8 @@
 #include "TopoDS_Vertex.hxx"
 #include "TopoDS_Wire.hxx"
 #include "geom.hpp"
+#include <atomic>
+#include <string>
 
 namespace occara::shape {
 
@@ -66,6 +74,7 @@ struct FilletBuilder {
   FilletBuilder clone() const;
 
   void add_edge(double radius, const Edge &edge);
+  void add_changing(double first, double last, const Edge &edge);
   Shape build();
 };
 
@@ -75,6 +84,10 @@ struct ChamferBuilder {
   ChamferBuilder clone() const;
 
   void add_edge(double distance, const Edge &edge);
+  void add_two_distances(double on_face, double other, const Edge &edge,
+                         const Face &face);
+  void add_angle(double on_face, double angle, const Edge &edge,
+                 const Face &face);
   Shape build();
 };
 
@@ -112,11 +125,25 @@ enum class ShapeType : uint32_t {
   Shape
 };
 
+// Ends the kernel's work on another thread.
+class StopSignal {
+  mutable std::atomic<bool> is_stopped{false};
+
+public:
+  void stop() const { is_stopped.store(true); }
+  bool stopped() const { return is_stopped.load(); }
+};
+
 struct Shape {
   TopoDS_Shape shape;
 
   Shape clone() const;
   Shape deep_copy() const;
+
+  // The bytes read_binary of this build reads, with the triangulations of the
+  // faces when `triangles`.
+  std::string write_binary(bool triangles) const;
+  static Shape read_binary(const char *bytes, size_t size);
 
   FilletBuilder fillet() const;
   ChamferBuilder chamfer() const;
@@ -142,7 +169,9 @@ struct Shape {
   double area() const;
   bool bounding_box(double *out) const;
   bool enclosing_box(double *out) const;
-  bool distance(const Shape &other, double *out) const;
+  // `false` without a solution, also once `stop`, when given, ended the search.
+  bool distance(const Shape &other, double *out,
+                const StopSignal *stop = nullptr) const;
   ShapeList solids() const;
   ShapeList children() const;
 
@@ -170,6 +199,9 @@ struct Edge {
   TopoDS_Edge edge;
 
   static Edge from_curve(const occara::geom::TrimmedCurve &curve);
+  // Cubic Bezier pieces joined end to end, 3 * `count` + 1 control points as x, y, z and the
+  // parameter length of each piece.
+  static Edge from_cubics(const double *controls, const double *spans, size_t count);
   Edge clone() const;
   static Edge from_2d_curve(const occara::geom::Curve2D &curve,
                             const occara::geom::Surface &surface);
@@ -181,6 +213,8 @@ struct Edge {
   void endpoints(Vertex &first, Vertex &last) const;
   // Start and end the way this edge is oriented, as x, y, z in `out`.
   bool ends(double *out) const;
+  // Per end the point, the unit direction the curve runs in there and the vertex tolerance.
+  bool curve_ends(double *out) const;
   bool is_line() const;
   bool circle_axis(geom::Axis &axis) const;
   bool circle_radius(double &radius) const;
@@ -218,6 +252,8 @@ struct Face {
   void centroid_and_area(double *out) const;
   bool contains_point(const geom::Point &point) const;
   bool is_reversed() const;
+  // The triangles of its triangulation, 0 without one.
+  size_t triangle_count() const;
   bool cylinder_radius(double &radius) const;
   // The axis of a cylindrical or conical face through the middle of the face's extent along it.
   bool revolution_axis(geom::Axis &axis) const;
@@ -227,11 +263,15 @@ struct Face {
   // The centroid of the area inside the outer loop, read without writing into the face.
   bool outer_centroid(geom::Point &centroid) const;
   bool normal_at(const geom::Point &point, geom::Direction &normal) const;
+  double tightest_radius(bool outward) const;
   // The ends of `edge` in the order the face's boundary runs through it, as
   // start then end coordinates in `out`.
   bool edge_ends(const Edge &edge, double *out) const;
   // The direction the face's boundary runs along `edge` at its vertex `vertex`, in `out`.
   bool edge_tangent(const Edge &edge, const Vertex &vertex, double *out) const;
+  // `per` points of the edge's curve for each segment of its polyline on this face, then the
+  // last point. Empty when the face holds no such polyline.
+  std::vector<double> edge_curve_points(const Edge &edge, std::size_t per) const;
   // Whether the face lies on both sides of `edge`, like a cylinder along its seam.
   bool is_seam(const Edge &edge) const;
   // Surface kind (0 other, 1 plane, 2 cylinder, 3 cone, 4 sphere, 5 torus) with
@@ -334,6 +374,15 @@ struct ShapeOperation {
   static ShapeOperation intersect_all(const Shape &a, const ShapeList &tools,
                                       double fuzzy = 0.0);
   static ShapeOperation split(const Shape &a, const ShapeList &tools);
+  // `solid` without `faces`, the faces around them grown back together.
+  static ShapeOperation remove_faces(const Shape &solid, const ShapeList &faces);
+  // The faces `remove_faces` left in the solid. Empty for other makers.
+  ShapeList unremoved_faces() const;
+  // `solid` with `faces` moved along their outward normals, the faces around them following.
+  static ShapeOperation offset_faces(const Shape &solid, const ShapeList &faces,
+                                     double distance);
+  // The solid between connected `faces` and the same faces moved by `thickness` along their normals.
+  static ShapeOperation thicken(const ShapeList &faces, double thickness);
   // The flat `face`, which has no holes, with its outline moved outward in its plane.
   static ShapeOperation offset_outline(const Face &face, double distance);
   // `solid` with a ridge on the wall that runs `down` from each of `edges`, given by 13 numbers:
@@ -373,17 +422,117 @@ struct ShapeOperation {
   Shape last_shape() const;
 };
 
+// Copies of shapes and their sub shapes that share the geometry. Unlike `ShapeOperation::copy` the edges
+// keep every curve they carry, also those on surfaces of no face in the shape.
+class TopologyCopy {
+  NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher> copies;
+
+public:
+  TopoDS_Shape add(const TopoDS_Shape &shape);
+  // Makes `add` take the originals for what `other` copied from them.
+  void undo(const TopologyCopy &other);
+  // What `add` made of a shape it got or found in one, null for any other.
+  TopoDS_Shape copied(const TopoDS_Shape &sub) const;
+};
+
+// Volumes of shapes summed from what each of their faces adds, which is measured once per face.
+class FaceVolumes {
+  // An edge of a face with the curves the face is measured along.
+  struct Side {
+    TopoDS_Shape edge;
+    Handle(Standard_Transient) curve, other;
+    double first, last;
+
+    bool operator==(const Side &side) const;
+  };
+  // What a face adds to a volume measured from `origin`. It changes linearly with that point, by `area`,
+  // the sum of the face's normals, so it holds for shapes measured from other points.
+  struct Share {
+    Handle(Geom_Surface) surface;
+    TopLoc_Location location;
+    std::vector<Side> sides;
+    gp_XYZ origin;
+    double volume;
+    gp_XYZ area;
+    // The sum of the vertices the kernel takes the point it measures from from.
+    gp_XYZ vertices;
+    int vertex_count;
+  };
+  NCollection_DataMap<TopoDS_Shape, Share, TopTools_ShapeMapHasher> shares;
+
+  static std::vector<Side> sides_of(const TopoDS_Face &face);
+  static bool measure(const TopoDS_Face &face, Share &share);
+  const Share *share_of(const TopoDS_Face &face);
+
+public:
+  // The volume `Shape::volume` gives, up to the rounding of its sum.
+  double volume(const TopoDS_Shape &shape);
+};
+
 // A shape with neighboring faces and edges on one surface or curve merged.
 // create() throws when the merge gives no shape.
 struct SameDomainUnion {
+  TopoDS_Shape input;
   TopoDS_Shape result;
+  // The copy the merge ran on, which `history` starts from, and the way back to the shape's own
+  // faces and edges, null when nothing merged.
+  std::shared_ptr<TopologyCopy> copy;
   Handle(BRepTools_History) history;
+  std::shared_ptr<TopologyCopy> back;
+  // An edge or vertex of the shape that bounds a merged face, without and with what the merge wrote into it.
+  struct Shared {
+    struct State {
+      double tolerance;
+      NCollection_List<Handle(BRep_CurveRepresentation)> curves;
+      bool modified, checked;
+    };
+    TopoDS_Shape sub;
+    State before, merged;
+
+    static State state_of(const TopoDS_Shape &sub);
+    void put(const State &state) const;
+  };
+  std::vector<Shared> shared;
 
   static SameDomainUnion create(const Shape &shape);
 
+  // Whether the kernel's checks pass the shape and refuse what the merge made of it.
+  bool is_refused(FaceVolumes &volumes) const;
+  // Takes back what the merge wrote into the shape's edges and vertices, or writes it again.
+  void put(bool merged) const;
+
+  ShapeList made(const NCollection_List<TopoDS_Shape> &merged) const;
   ShapeList modified(const Shape &sub) const;
   ShapeList generated(const Shape &sub) const;
   bool is_deleted(const Shape &sub) const;
+};
+
+// The tolerances, flags, points and curves of the vertices, edges and faces of a shape.
+struct ShapeState {
+  struct VertexState {
+    Handle(BRep_TVertex) vertex;
+    gp_Pnt point;
+    double tolerance;
+    NCollection_List<Handle(BRep_PointRepresentation)> points;
+    std::vector<double> parameters;
+  };
+  struct EdgeState {
+    Handle(BRep_TEdge) edge;
+    double tolerance;
+    bool same_parameter;
+    bool same_range;
+    NCollection_List<Handle(BRep_CurveRepresentation)> curves;
+  };
+  struct FaceState {
+    Handle(BRep_TFace) face;
+    double tolerance;
+  };
+  std::vector<VertexState> vertices;
+  std::vector<EdgeState> edges;
+  std::vector<FaceState> faces;
+
+  static ShapeState create(const Shape &shape);
+  void restore() const;
 };
 
 // Throws StdFail_NotDone naming the algorithm and the errors it reported.

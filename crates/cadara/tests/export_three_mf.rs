@@ -12,11 +12,13 @@ use occara::step::{Content, Location, Product, IDENTITY};
 use std::path::PathBuf;
 use workspace_kit::export::{remote, write, Choices, Format, Progress};
 
-const THREE_MF: Choices = Choices {
-    format: Format::ThreeMf,
-    refinement: model_io::mesh_export::Refinement::Medium,
-    files: workspace_kit::export::Files::One,
-};
+/// The choices of a 3MF export.
+fn three_mf() -> Choices {
+    Choices {
+        format: Format::ThreeMf,
+        ..Choices::default()
+    }
+}
 
 fn file(name: &str) -> PathBuf {
     std::env::temp_dir().join(format!("cadara-3mf-{name}-{}.3mf", std::process::id()))
@@ -25,10 +27,10 @@ fn file(name: &str) -> PathBuf {
 /// The objects of `product` written on the desktop, which the web's worker writes too.
 fn objects(name: &str, product: &Product) -> Vec<Object> {
     let path = file(name);
-    write(product, THREE_MF, &path, &Progress::default()).unwrap();
+    write(product, three_mf(), &path, &Progress::default()).unwrap();
     let bytes = std::fs::read(&path).unwrap();
     std::fs::remove_file(&path).unwrap();
-    let request = remote::request(std::slice::from_ref(product), false, None, THREE_MF).unwrap();
+    let request = remote::request(std::slice::from_ref(product), false, None, three_mf()).unwrap();
     let objects = read(&bytes);
     assert_eq!(objects, read(&remote::serve(&request).unwrap()));
     objects
@@ -39,7 +41,10 @@ fn rod(name: &str, x: f64, radius: f64, heights: [f64; 2]) -> Product {
     let base = Point::new(x, 0.0, heights[0]).plane_axis_with(&Direction::z());
     Product {
         name: name.into(),
-        content: Content::Part(Shape::cylinder(&base, radius, heights[1] - heights[0]).unwrap()),
+        content: Content::Part(
+            Shape::cylinder(&base, radius, heights[1] - heights[0]).unwrap(),
+            None,
+        ),
     }
 }
 

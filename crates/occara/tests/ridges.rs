@@ -44,9 +44,9 @@ fn assert_near(a: f64, b: f64) {
     assert!((a - b).abs() < 1e-6, "{a} vs {b}");
 }
 
-#[test]
-#[wasm_bindgen_test]
+#[wasm_bindgen_test(unsupported = test)]
 fn ridges_add_to_a_wall_and_grooves_take_from_it() {
+    wasm_libc::init();
     let block = block();
     for (height, sign) in [(0.5, 1.0), (-0.5, -1.0)] {
         let ridges = [
@@ -69,9 +69,9 @@ fn ridges_add_to_a_wall_and_grooves_take_from_it() {
     }
 }
 
-#[test]
-#[wasm_bindgen_test]
+#[wasm_bindgen_test(unsupported = test)]
 fn a_round_wall_takes_ridges_on_both_sides() {
+    wasm_libc::init();
     let center = Point::origin().plane_axis_with(&Direction::z());
     let rod = |radius| Shape::cylinder(&center, radius, 10.0).unwrap();
     let ring = rod(20.0).subtract(&rod(15.0)).unwrap().solids().remove(0);
@@ -99,9 +99,9 @@ fn a_round_wall_takes_ridges_on_both_sides() {
     }
 }
 
-#[test]
-#[wasm_bindgen_test]
+#[wasm_bindgen_test(unsupported = test)]
 fn a_ridge_that_leaves_its_wall_or_has_no_crest_fails() {
+    wasm_libc::init();
     let block = block();
     let good = || on_front(&block, 5.0, 15.0, 0.5);
     let fails = |ridge: Ridge| block.ridges_op(&down(), &[ridge]).shape().is_err();
