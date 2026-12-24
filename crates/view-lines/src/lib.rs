@@ -1,0 +1,122 @@
+//! The visible and hidden lines of solids seen from a direction.
+//!
+//! The lines come from the triangles of the solids, which every built part already holds: the
+//! model edges and the outlines of curved faces are laid onto the sheet, cut where a nearer
+//! triangle hides them, freed of doubles and written as lines, arcs, ellipses and polylines.
+//! [`Work`] does it in slices, so a caller can stop between two of them.
+//!
+//! ```
+//! use occara::geom::{Direction as Axis, Point};
+//! use occara::shape::Shape;
+//! use view_lines::{view_lines, Curve2, Direction, Solid};
+//!
+//! let foot = Point::origin().plane_axis_with(&Axis::z());
+//! let rod = Shape::cylinder(&foot, 5.0, 20.0)?;
+//! let lines = view_lines(&Solid::read_all(&rod)?, Direction::Top.frame());
+//! assert!(matches!(lines[0].curve, Curve2::Arc { radius: 5.0, .. }));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+#![warn(clippy::nursery)]
+#![warn(clippy::pedantic)]
+#![allow(clippy::module_name_repetitions)]
+#![allow(clippy::cognitive_complexity)]
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    clippy::many_single_char_names,
+    reason = "grid cells and curve parameters go between indices and lengths"
+)]
+#![allow(
+    clippy::suboptimal_flops,
+    reason = "wasm has no instruction for `mul_add` and calls a slow function instead"
+)]
+
+mod candidates;
+mod curve;
+mod cut;
+mod doubles;
+mod edges;
+mod frame;
+mod grid;
+mod join;
+mod math;
+mod outlines;
+mod sides;
+mod solid;
+mod vector;
+mod work;
+
+pub use curve::Curve2;
+pub use frame::{Direction, Frame, Placed};
+pub use solid::Solid;
+pub use work::Work;
+
+/// How far, in millimeters, the triangles are asked to lie from their faces at most. They don't
+/// always, so every face and edge carries what was measured on it.
+pub const DEFLECTION: f64 = 0.01;
+
+/// What a line is, in the order a line on top of another wins.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum LineKind {
+    Edge,
+    /// Where a curved face turns away from the viewer.
+    Outline,
+    /// An edge between tangent faces.
+    Smooth,
+}
+
+/// The edge or face a line shows, by its place in `Shape::edges` or `Shape::faces` of its solid,
+/// not of the shape [`Solid::read_all`] took the solid out of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Item {
+    Edge(u32),
+    Face(u32),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Source {
+    /// The place of the solid among those the view was made of, a shape read with
+    /// [`Solid::read_all`] giving one for each of its solids.
+    pub solid: u32,
+    pub item: Item,
+}
+
+/// A stretch of one edge or of the outline of one face. A rim made of two edges is two lines.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ViewLine {
+    pub curve: Curve2,
+    pub kind: LineKind,
+    pub hidden: bool,
+    pub from: Source,
+}
+
+/// Which lines a view has. One that is off doesn't cover another either.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Options {
+    /// Whether it has edges between tangent faces, as [`LineKind::Smooth`]. Where the outline of a
+    /// solid runs along one, that shows either way.
+    pub smooth: bool,
+    pub hidden: bool,
+}
+
+impl Default for Options {
+    /// Everything on.
+    fn default() -> Self {
+        Self {
+            smooth: true,
+            hidden: true,
+        }
+    }
+}
+
+/// All lines of `solids` seen in `frame` where they were read, worked out in one go.
+#[must_use]
+pub fn view_lines(solids: &[Solid], frame: Frame) -> Vec<ViewLine> {
+    let mut work = Work::new(solids.iter().map(Placed::from), frame, Options::default());
+    loop {
+        if let Some(lines) = work.advance(|| false) {
+            return lines;
+        }
+    }
+}
