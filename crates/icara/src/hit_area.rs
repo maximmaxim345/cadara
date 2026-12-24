@@ -22,6 +22,14 @@ pub fn touch_target<'a, Message: 'a>(
     laid_out(content, Size::new(TOUCH_TARGET, TOUCH_TARGET))
 }
 
+/// Like [`touch_target`], but takes only the height of the layout, so what follows `content` stays
+/// where it is, for a control beside a label that takes no press itself.
+pub(crate) fn touch_tall<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    laid_out(content, Size::new(0.0, TOUCH_TARGET))
+}
+
 /// The content of a button padded by `padding` on each side, wide enough under touch density for
 /// the button to be [`TOUCH_TARGET`] wide.
 pub(crate) fn touch_wide<'a, Message: 'a>(

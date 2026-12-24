@@ -303,5 +303,5 @@ pub fn checkbox_maybe<'a, Message: 'a>(
                 text_color: Some(ink),
             }
         });
-    crate::touch_target(crate::first_input::input(checkbox))
+    crate::hit_area::touch_tall(crate::first_input::input(checkbox))
 }
