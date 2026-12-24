@@ -3291,6 +3291,18 @@ impl ShellHarness {
     /// message a tap sends, the box around the taps that send it.
     #[must_use]
     pub fn tap_regions(&self, area: iced::Rectangle, step: f32) -> Vec<(String, iced::Rectangle)> {
+        self.tap_regions_after(None, area, step)
+    }
+
+    /// Like [`Self::tap_regions`], once a finger swiped from the first to the second point of
+    /// `swipe`, which scrolls what lies under it.
+    #[must_use]
+    pub fn tap_regions_after(
+        &self,
+        swipe: Option<[iced::Point; 2]>,
+        area: iced::Rectangle,
+        step: f32,
+    ) -> Vec<(String, iced::Rectangle)> {
         use iced::touch::{Event, Finger};
         let mut renderer = headless_renderer();
         let mut regions: std::collections::BTreeMap<String, iced::Rectangle> =
@@ -3301,6 +3313,22 @@ impl ShellHarness {
             iced_runtime::user_interface::Cache::default(),
             &mut renderer,
         );
+        if let Some([from, to]) = swipe {
+            let id = Finger(7);
+            for (position, event) in [
+                (from, Event::FingerPressed { id, position: from }),
+                (to, Event::FingerMoved { id, position: to }),
+                (to, Event::FingerLifted { id, position: to }),
+            ] {
+                let _ = ui.update(
+                    &[iced::Event::Touch(event)],
+                    iced::mouse::Cursor::Available(position),
+                    &mut renderer,
+                    &mut iced::advanced::clipboard::Null,
+                    &mut Vec::new(),
+                );
+            }
+        }
         let taps = |from: f32, length: f32| {
             std::iter::successors(Some(from + step / 2.0), move |at| Some(at + step))
                 .take_while(move |at| *at < from + length)

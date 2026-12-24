@@ -46,7 +46,8 @@ fn pair(width: f32, height: f32, index: usize) -> ShellHarness {
 }
 
 /// What a tap in `area` sends that answers less than a finger, leaving out what follows the
-/// finger anywhere (the view, a hover, a press outside a panel).
+/// finger anywhere (the view, a hover, a press outside a panel). A control cut at the edge of a
+/// row that scrolls sideways counts as wide as it is once a swipe brought it in.
 fn too_small(shell: &ShellHarness, area: Rectangle) -> Vec<String> {
     const ANYWHERE: [&str; 7] = [
         "Viewport",
@@ -57,11 +58,22 @@ fn too_small(shell: &ShellHarness, area: Rectangle) -> Vec<String> {
         "Enter(",
         "Exit(",
     ];
+    let small = |region: &Rectangle| region.width < FINGER || region.height < FINGER;
     shell
         .tap_regions(area, STEP)
         .into_iter()
         .filter(|(message, _)| !ANYWHERE.iter().any(|word| message.contains(word)))
-        .filter(|(_, region)| region.width < FINGER || region.height < FINGER)
+        .filter(|(_, region)| small(region))
+        .map(|(message, region)| {
+            let from = region.center();
+            let to = iced::Point::new(from.x - 2.0 * FINGER, from.y);
+            let whole = (shell
+                .tap_regions_after(Some([from, to]), area, STEP)
+                .into_iter())
+            .find_map(|(other, region)| (other == message).then_some(region));
+            (message, whole.unwrap_or(region))
+        })
+        .filter(|(_, region)| small(region))
         .map(|(message, region)| format!("{message} answers {}x{}", region.width, region.height))
         .collect()
 }
