@@ -553,10 +553,11 @@ message:
   (`settled-angle`), sketch offsets of a rectangle by
   a parameter, a circle and a slot (`sketch-offset`), bent sheets along
   lines with an added corner, along a drawn arc and cut out of a plate
-  (`contour-flange`) and flanges as a tray on a plate made thinner later,
+  (`contour-flange`), flanges as a tray on a plate made thinner later,
   flush between reliefs, on another flange, on a bent sheet and on both pieces
   of a split edge with a fillet on the second one, whose first piece was
-  dropped later (`flange`),
+  dropped later (`flange`), and a shelled box with a slot over one edge made a
+  sheet, one edge swapped by hand and a flange on its rim (`convert-to-sheet`),
   all in
   `tests/data/baselines/`, read
   as Import reads them and build every step of every part (error, warnings,

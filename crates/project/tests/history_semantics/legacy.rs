@@ -398,6 +398,7 @@ baselines!(
     "tester-b",
     "contour-flange",
     "flange",
+    "convert-to-sheet",
 );
 
 #[cfg(not(target_arch = "wasm32"))]
