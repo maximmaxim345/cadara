@@ -157,6 +157,21 @@ impl AssemblyWorkspace {
         Self::commit_tx(cx, tx);
     }
 
+    /// Deletes joint `id` and, in the same undo step, keeps the parts it frees or loosens where
+    /// the view shows them.
+    pub(crate) fn delete_joint(&self, cx: &mut Cx<'_>, id: Uuid) {
+        let kept = self
+            .built(&cx.read())
+            .map_or_default(|built| Self::assembly(&cx.read()).kept_without_joint(id, &built));
+        Self::remember_names(cx);
+        Self::commit(cx, |data, cb| {
+            data.apply_persistent(AssemblyTransaction::RemoveJoint(id), cb);
+            for tx in kept {
+                data.apply_persistent(tx, cb);
+            }
+        });
+    }
+
     pub(crate) fn commit_session(cx: &mut Cx<'_>, change: SessionChange) {
         Self::commit(cx, |data, cb| data.apply_session(change, cb));
     }
