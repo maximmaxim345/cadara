@@ -294,6 +294,7 @@ impl App {
                 Some(Message::Title(TitleMessage::ShowInProject)),
             ),
         ])
+        .chain(self.tab().map(|tab| self.session_entry(&tab.path)))
         .collect()
     }
 }

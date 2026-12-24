@@ -1,5 +1,6 @@
 //! What the debug driver does and logs of live sessions.
 
+use crate::session_boxes::{BoxMessage, Field, Typed};
 use crate::sessions::{Role, SessionMessage};
 use crate::{App, Message};
 use session::{Code, GuestSession, HostSession, Name, Relay, ServiceAddress, Settings, Stage};
@@ -55,6 +56,25 @@ impl App {
                 local_network: arg == "on",
                 ..settings
             }),
+            "invite" if arg.is_empty() => {
+                return Some(Message::SessionBox(BoxMessage::Invite(shown()?)));
+            }
+            "join" if arg.is_empty() => return Some(Message::SessionBox(BoxMessage::Join)),
+            "connection" => return Some(Message::SessionBox(BoxMessage::Settings)),
+            "boxtype" => {
+                let (field, typed) = arg.split_once(':')?;
+                let field = match field {
+                    "code" => Field::Code,
+                    "name" => Field::Name,
+                    "service" => Field::Service,
+                    "relay" => Field::Relay,
+                    "relayuser" => Field::RelayUser,
+                    "relaypassword" => Field::RelayPassword,
+                    _ => return None,
+                };
+                let typed = Typed(typed.replace('_', " "));
+                return Some(Message::SessionBox(BoxMessage::Type(field, typed)));
+            }
             "invite" => SessionMessage::Start(shown()?, name(arg)?),
             "endsession" => SessionMessage::End(shown()?),
             "replacecode" => SessionMessage::ReplaceCode(shown()?),
@@ -119,7 +139,7 @@ impl App {
 
     /// The lines `dump` logs of the sessions of the shown project and the one being joined.
     pub(crate) fn debug_session_dump(&self) -> Vec<String> {
-        let mut lines = Vec::new();
+        let mut lines = self.debug_box_dump();
         if let Some(joining) = self.sessions.joining() {
             lines.push(format!("joining {}", guest_line(joining)));
         }

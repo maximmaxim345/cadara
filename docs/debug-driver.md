@@ -1004,7 +1004,7 @@ points and measured distance.
 
 ## Sessions
 
-Live sessions have no UI yet, only these messages. `CADARA_SESSIONS_HERE=1`
+`CADARA_SESSIONS_HERE=1`
 keeps every connection within this device and the local network off, so two
 instances with a projects folder each can meet over a `cadara-signaling` on
 this device (`docs/signaling.md`). Set it in every debug session that doesn't
@@ -1016,6 +1016,11 @@ and requests count from 0 as `dump` lists them.
   (`ws://127.0.0.1:8900`), without an address none, `msg
   relay:<address>:<user>:<password>` a relay, and `msg localnetwork:on` or
   `:off` the local network. The projects folder keeps them.
+- `msg invite`, `msg join` and `msg connection` open the Invite or session box
+  of the project, the Join box and the connection settings. `msg
+  boxtype:<field>:<text>` fills a field of the open box: `code`, `name`,
+  `service`, `relay`, `relayuser` or `relaypassword`. Its buttons take `ui*`
+  clicks, and `key Escape` closes it.
 - `msg invite:<name>` hosts a session of the project under this name of the
   user, `msg replacecode` gives it a new code and `msg endsession` ends it.
   `msg sessioncode:<path>` writes its code to a file. A code lets people in,
@@ -1031,11 +1036,15 @@ and requests count from 0 as `dump` lists them.
   which also takes a session back that another browser tab or a window with
   a lock of its own took. While another window holds it that does nothing.
 
-`dump` logs a line for each service, request and person, how far a guest is
+`dump` logs the open box, the request on screen with the role chosen for it,
+whether its buttons take presses (`ready`) and whether it is folded,
+and a line for each service, request and person, how far a guest is
 and what this copy may write. `returns` says whether a person comes back by
 themselves, which nobody does after the session ended:
 
 ```text
+debug dump session: box session
+debug dump session: box request code=HNC PG5 role=ViewOnly before=None ready=true folded=false
 debug dump session: hosting runs=true code=true elsewhere=false stored=true
 debug dump session: request 0 Robin code=HNC PG5
 debug dump session: person 0 Kim code=K4W 7TR access=own connected=true removed=false returns=true

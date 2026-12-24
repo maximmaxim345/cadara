@@ -52,16 +52,54 @@ pub fn footed_panel<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
     footer: impl Into<Element<'a, Message>>,
 ) -> container::Container<'a, Message> {
-    let head = column![
-        container::Container::new(heading(title)).padding(Padding {
-            top: 4.0 - PANEL_OUTLINE + 2.0,
-            right: CONTENT_INSET,
-            bottom: 2.0,
-            left: CONTENT_INSET,
-        }),
-        rule::horizontal(1).style(heading_rule),
-    ]
-    .spacing(2);
+    footed(footed_title(title), content, footer)
+}
+
+/// A [`footed_panel`] that a press on its title line folds to that line and opens again.
+pub fn folding_footed_panel<'a, Message: Clone + 'a>(
+    title: impl text::IntoFragment<'a>,
+    folded: bool,
+    on_toggle: Message,
+    content: impl Into<Element<'a, Message>>,
+    footer: impl Into<Element<'a, Message>>,
+) -> container::Container<'a, Message> {
+    let chevron = if folded {
+        crate::Icon::ChevronDown
+    } else {
+        crate::Icon::ChevronUp
+    };
+    let title = footed_title(title).width(iced::Length::Fill);
+    let chevron = crate::button::icon_button(chevron, Some(on_toggle.clone()));
+    // Its own background stays clear of the rounded corner.
+    let chevron = container::Container::new(chevron).padding(4.0 - PANEL_OUTLINE);
+    let line = iced::widget::row![title, chevron].align_y(iced::Alignment::Center);
+    let line = crate::tap_area(line).on_press(on_toggle);
+    if folded {
+        container::Container::new(line)
+            .style(panel_style)
+            .padding(PANEL_OUTLINE)
+    } else {
+        footed(line, content, footer)
+    }
+}
+
+fn footed_title<'a, Message: 'a>(
+    title: impl text::IntoFragment<'a>,
+) -> container::Container<'a, Message> {
+    container::Container::new(heading(title)).padding(Padding {
+        top: 4.0 - PANEL_OUTLINE + 2.0,
+        right: CONTENT_INSET,
+        bottom: 2.0,
+        left: CONTENT_INSET,
+    })
+}
+
+fn footed<'a, Message: 'a>(
+    title: impl Into<Element<'a, Message>>,
+    content: impl Into<Element<'a, Message>>,
+    footer: impl Into<Element<'a, Message>>,
+) -> container::Container<'a, Message> {
+    let head = column![title.into(), rule::horizontal(1).style(heading_rule)].spacing(2);
     let content = container::Container::new(content).padding(Padding {
         top: 10.0,
         right: CONTENT_INSET,

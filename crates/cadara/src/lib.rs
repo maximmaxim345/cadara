@@ -37,6 +37,7 @@ mod project_io;
 mod recent;
 mod refresh;
 mod search;
+mod session_boxes;
 mod sessions;
 mod step_import;
 mod tabs;
@@ -96,6 +97,7 @@ struct App {
     /// What others write into the open projects, by project folder.
     arrivals: std::collections::HashMap<std::path::PathBuf, arrivals::Arrivals>,
     sessions: sessions::Sessions,
+    boxes: session_boxes::Boxes,
     /// Attachments requested from storage that have not arrived yet.
     loading_attachments: std::collections::BTreeSet<project::AttachmentId>,
     /// Open document tabs in strip order.
@@ -244,8 +246,8 @@ enum Message {
     Undo,
     Redo,
     Branch(branch_switch::BranchMessage),
-    #[cfg_attr(not(debug_driver), allow(dead_code))]
     Session(sessions::SessionMessage),
+    SessionBox(session_boxes::BoxMessage),
     #[cfg(debug_driver)]
     DebugWriteShot(iced::window::Screenshot, String, shots::Info),
 }
@@ -307,6 +309,7 @@ impl App {
             open_projects: Vec::new(),
             arrivals: std::collections::HashMap::new(),
             sessions: sessions::Sessions::default(),
+            boxes: session_boxes::Boxes::default(),
             loading_attachments: std::collections::BTreeSet::new(),
             tabs: Vec::new(),
             closed_by_switch: std::collections::HashMap::new(),
@@ -382,6 +385,9 @@ impl App {
 
     #[allow(clippy::too_many_lines)]
     fn handle(&mut self, message: Message) -> iced::Task<Message> {
+        if self.session_box_takes(&message) {
+            return iced::Task::none();
+        }
         match message {
             #[cfg(debug_driver)]
             Message::DebugTick => return self.run_debug_commands(),
@@ -500,6 +506,7 @@ impl App {
             Message::File(message) => self.update_files(&message),
             Message::Branch(message) => self.update_branches(&message),
             Message::Session(message) => return self.update_sessions(message),
+            Message::SessionBox(message) => return self.update_session_boxes(message),
             Message::Thumbnails(event) => self.update_thumbnails(event),
             Message::Undo | Message::Redo => {
                 self.route_undo_redo(matches!(message, Message::Undo));
@@ -514,10 +521,11 @@ impl App {
 
     fn view(&self) -> iced::Element<'_, Message> {
         let _builds = model_cache::NoBuildsHere::enter();
-        let content = icara::touch_hover(match self.active_tab {
+        let page = match self.active_tab {
             home::ActiveTab::Projects => self.home_page(),
             home::ActiveTab::Document => self.document_page(),
-        });
+        };
+        let content = icara::touch_hover(self.with_session_boxes(page));
         #[cfg(debug_driver)]
         if let Some(debug) = &self.debug {
             return debug_driver::inject(

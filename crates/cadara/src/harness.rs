@@ -2011,6 +2011,52 @@ impl ShellHarness {
         self.frame();
     }
 
+    /// Holds the left button on the middle of the text `label`, draws the window after each call
+    /// of `goes_on` until that says no, and lets go.
+    ///
+    /// # Panics
+    /// Panics when the window shows no text `label`.
+    pub fn hold_text(&mut self, label: &str, mut goes_on: impl FnMut(&mut Self) -> bool) {
+        use iced::mouse::{Button, Event};
+        let at = self.text_center(label);
+        let mut renderer = headless_renderer();
+        let mut cache = iced_runtime::user_interface::Cache::default();
+        let mut events = vec![
+            Event::CursorMoved { position: at },
+            Event::ButtonPressed(Button::Left),
+        ];
+        loop {
+            let last = events == [Event::ButtonReleased(Button::Left)];
+            let mut messages = Vec::new();
+            let mut ui = iced_runtime::UserInterface::build(
+                self.app.view(),
+                self.app.window,
+                cache,
+                &mut renderer,
+            );
+            let batch = std::mem::take(&mut events).into_iter();
+            let batch: Vec<_> = batch.map(iced::Event::Mouse).collect();
+            let _ = ui.update(
+                &batch,
+                iced::mouse::Cursor::Available(at),
+                &mut renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut messages,
+            );
+            cache = ui.into_cache();
+            for message in messages {
+                self.run(message);
+            }
+            if last {
+                break;
+            }
+            if !goes_on(self) {
+                events.push(Event::ButtonReleased(Button::Left));
+            }
+        }
+        self.frame();
+    }
+
     /// Whether the window shows the text `label`.
     #[must_use]
     pub fn shows_text(&self, label: &str) -> bool {
@@ -2087,6 +2133,11 @@ impl ShellHarness {
         self.app.project.defer_arrivals(true);
         self.app.project.receive(entries, &self.app.reg);
         self.run(crate::Message::Poll);
+    }
+
+    /// Keeps the buttons of a request to join grey for `time` after it shows something new.
+    pub fn settle_requests_for(&mut self, time: std::time::Duration) {
+        self.app.boxes.settle_for(time);
     }
 
     /// Runs what waits on time or on a landing, as the shell does many times a second.

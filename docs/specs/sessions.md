@@ -1,11 +1,11 @@
 # Live sessions: inviting, joining with a code, roles and going offline
 
 Status: draft for the owner's review (step 31 of the foundations plan).
-Built so far, without any UI or connection between devices: what each role may
-write, the host's check of every write and the copy of refused work
-(sections 3 and 6) in the `project` crate, and the exchange of
-entries, files and unsaved values between peers in memory in the `sync`
-crate (`sync.md`, for the host's part section 8).
+Built: inviting, joining, the request box, roles, the list of people and
+the connection settings (sections 1 to 3), and coming back after a lost
+connection. Not built yet: other people's drafts (section 4), the sync
+status (section 5) and the offline copy of refused work (section 6), of which
+only the host's check and the `project` crate's part exist.
 
 Scope: a host inviting people into a project with a session code, guests
 joining with it, the three roles, what every guest receives and shares,
@@ -52,8 +52,8 @@ point, which is not decided yet.
 ## 1. Inviting
 
 - The project's menu (on its card, its page title and its breadcrumb
-  segment, `projects.md`) gets `Invite…`, which opens the Invite box
-  (open point 3).
+  segment, `projects.md`) and the title menu of its documents have
+  `Invite…`, which opens the Invite box (open point 3).
 - The Invite box says, before any code shows: "Everyone you admit
   receives the whole project, including every branch, past change and
   attached file. Ending their access can't take those back. Even viewers
@@ -61,16 +61,20 @@ point, which is not decided yet.
   name and the drafts you have open."
 - It has a `Your display name` field, which guests see in every message
   about the host (open point 5).
-- Under it the session code, large, with `Copy code`, and "You approve
-  each person before sharing starts."
+- `Start session` starts it. The box then shows the session code, large, with
+  `Copy code`, and "You approve each person before sharing starts." It says
+  when the signaling service can't be reached or none is set, and when the
+  session can't be stored.
 - A session has one code (5.1A). The same code serves every guest, so a
   group can join from one invitation, and the host still admits each
   person on their own (section 2).
-- `End session` ends the session for everyone, and `Replace code` makes a
-  new code (open point 10). A replaced or ended code admits nobody: a
+- `End session`, left in the box's footer beside `Close`, ends the session
+  for everyone, and `Replace code` beside `Copy code` makes a new code (open
+  point 10). A replaced or ended code admits nobody: a
   guest trying it sees "This code is no longer valid. Ask the host for a
   new one."
-- Closing the Invite box keeps the session running. The project's menu
+- `Cancel` or Esc while the box still says `Starting…` starts no session.
+- Closing the box of a running session keeps it running. The project's menu
   then reads `Session…` and opens the same box, with the people in the
   session listed under the code (section 3).
 - Hosting changes nothing about how the host's tabs, Undo and autosave
@@ -87,7 +91,8 @@ point, which is not decided yet.
 - In a browser the tab opened last hosts, and the one before leaves its
   guests to it. That one doesn't take them back by itself: once the newer
   tab is closed, guests have no host until `Invite…` is pressed in the
-  older one or the page is opened again.
+  older one or the page is opened again. The window that lost the session
+  says so in a notice, and its `Session…` box offers `Take it back here`.
 - A session goes on by itself only for the install that started it. In a
   project folder that was copied or synced to somebody else, `Invite…`
   starts a new session. Of a project and copies of its folder on one device
@@ -103,7 +108,7 @@ point, which is not decided yet.
 ## 2. Joining with a code
 
 - The Projects header gets a `Join with a code` pill before `Import`
-  (beside `Recent projects` on Phone, where `Import` sits there,
+  (both under `Recent projects` on Phone,
   `ux-core.md` section 5.6) (open point 3). It opens the Join box with
   two fields: `Session code` and `Your display name` (open point 5).
 - The Join box says: "The host chooses what you can edit. Joining
@@ -114,7 +119,9 @@ point, which is not decided yet.
   it grants nothing.
 - The guest waits with "Waiting for Robin to let you in", the request
   code of their request ("Request code 7KP W2M", below) with "Robin sees
-  this code beside your request.", and `Cancel`. Nothing of the project
+  this code beside your request.", and `Cancel`. `Wait in the background` or
+  Esc closes the box and keeps the request, `Join with a code` shows it again,
+  and the answer then arrives as a notice. Nothing of the project
   reaches the guest's device before the host admits them and both sides
   agree on versions.
 - The host sees "Alex wants to join Workshop", whichever page or tab is
@@ -122,7 +129,22 @@ point, which is not decided yet.
   W2M"), "Check who is asking before sharing Workshop. Alex is a display
   name. Ask Alex which request code their screen shows.", an `Access for
   Alex` choice and `Decline` and `Admit Alex`. Several waiting guests each
-  get their own request.
+  get their own request, shown one after the other ("1 of 2", `Next
+  request`). The box lies at the bottom right, on Compact and Phone at the
+  bottom, over any open box. Esc doesn't close it, and the page beside it
+  goes on working. On Compact and Phone a press on its title line folds it to
+  that line, which lies beside the view cube, on the Projects page above the
+  floating buttons, and another press opens it again. A new request opens it
+  too.
+- `Decline` and `Admit Alex` answer only the request the box showed when they
+  were pressed. They are grey for half a second once the box shows another
+  person or the warning below, so the second press of a double click answers
+  nothing.
+- When somebody with the same user id was in the project before, `Admit Alex`
+  first warns: "Someone called Alex was in this project with the same user id.
+  Everyone who had the project knows that id, so admit Alex only when you are
+  sure that it is the same person. Their earlier access ends then." `Yes,
+  admit Alex` lets them in.
 - `Access for Alex` starts on `View only` (5.2A), so editing is always
   granted on purpose. Beside the choice the box says what the chosen role
   permits (section 3) and repeats "All roles receive every branch, past
@@ -173,9 +195,14 @@ point, which is not decided yet.
 - People in a session see each other's network address.
 - A network that needs a relay while none is set says "This network needs
   a relay to reach Robin. Add a relay address in Connection settings.",
-  with `Connection settings…` opening the `Relay address` field (open
-  point 9). The field is empty by default. Sessions on one local network
-  need no relay.
+  with `Connection settings…` in the box (open point 9). It has the
+  `Signaling service`, `Relay address`, `Relay user`, `Relay password` and,
+  but in a browser, `Find people on the local network`. The relay is empty by
+  default. Sessions on one local network need no relay. Saved settings count
+  at once, also in a session that runs: people who are connected stay on the
+  way they came, and who connects from then on uses the new ones. When the
+  saved settings can't be read, the box says so and shows the ones CADara
+  starts with.
 - A relay, when set, passes all of the session's traffic. What it can
   read is designed with the transport (plan step 32).
 
@@ -197,7 +224,10 @@ point, which is not decided yet.
 ## 3. Roles
 
 The host gives each guest one of three roles and can change it or remove
-the guest at any time from the session list.
+the guest at any time from the session list. A guest hears of a changed role,
+their removal and the end of the session in a notice. In a guest's copy
+`Session…` shows the host, what the guest may do and whether they are
+connected, with `Disconnect` and `Connect`.
 
 | Role | What the guest can do |
 |---|---|
@@ -464,8 +494,9 @@ each message.
 
 ## 10. Debug driver
 
-`msg invite` opens the Invite box of the shown project and `msg
-endsession` and `msg replacecode` act in it. `msg join:<code>:<name>` sends
+`msg invite` opens the Invite box of the shown project, `msg join` the Join
+box and `msg connection` the connection settings. `msg
+endsession` and `msg replacecode` act on the session. `msg join:<code>:<name>` sends
 a join request (`_` types a space). On the host `msg admit:<n>:<role>`
 (role `view`, `own` or `shared`), `msg decline:<n>`, `msg
 access:<n>:<role>` and `msg removeguest:<n>` act on the n-th request or
@@ -494,7 +525,7 @@ document, sharing part of a project, and moving the host role.
 - `saved-format.md` section 6: user state written by a guest counts as
   that guest's, from their user id, with `local` entries a baseline every
   viewer inherits (plan decision 19). Done with format version 2.
-- `ux-core.md` section 5.6: `Join with a code` beside `Import` on Phone.
+- `ux-core.md` section 5.6: `Join with a code` with `Import` on Phone.
 - `docs/debug-driver.md`: the messages of section 10, once built.
 
 ## Open points

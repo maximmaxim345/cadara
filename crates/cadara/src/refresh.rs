@@ -14,6 +14,8 @@ impl App {
         self.pump_sessions();
         let arrived = self.take_arrivals();
         self.sync_read_only();
+        self.sync_requests();
+        self.close_lost_session_box();
         self.poll_thumbnails();
         self.close_stale_submenu();
         self.expand_hovered_folder();

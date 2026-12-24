@@ -1239,6 +1239,7 @@ impl App {
             ),
             icara::breadcrumb((wordmark(), home), segments, menu),
             iced::widget::space().width(iced::Length::Fill),
+            join_button(),
             icara::pill_button("Import", Some(Message::ImportProject)),
             self.recent_button(),
             self.search_field(iced::Length::Fixed(crate::search::SEARCH_WIDTH)),
@@ -1275,10 +1276,17 @@ impl App {
             HomeMessage::StartNewCollection,
         ));
         let phone = self.page().class == SizeClass::Phone;
-        let heading = iced::widget::row![icara::display_heading("Recent projects")]
-            .push(phone.then(|| iced::widget::space().width(iced::Length::Fill)))
-            .push(phone.then(|| icara::pill_button("Import", Some(Message::ImportProject))))
-            .align_y(iced::Alignment::Center);
+        // Both pills beside the heading are wider than a phone.
+        let pills = phone.then(|| {
+            iced::widget::row![
+                join_button(),
+                icara::pill_button("Import", Some(Message::ImportProject)),
+            ]
+            .spacing(8)
+        });
+        let heading = column![icara::display_heading("Recent projects")]
+            .push(pills)
+            .spacing(8);
         let mut sections = column![heading].spacing(16);
         let naming = matches!(
             &self.home.draft,
@@ -1649,6 +1657,7 @@ impl App {
                     home(HomeMessage::StartRenameProject(path.clone())),
                 ),
                 menu_item("Move to collection", None).submenu(self.collection_targets(path)),
+                self.session_entry(path),
                 menu_item(
                     "Export project\u{2026}",
                     Some(Message::ExportProject(path.clone())),
@@ -1903,6 +1912,11 @@ pub fn event_message(event: &iced::Event, status: iced::event::Status) -> Option
         _ => return None,
     };
     Some(Message::Home(message))
+}
+
+fn join_button<'a>() -> icara::Button<'a, Message> {
+    let join = Message::SessionBox(crate::session_boxes::BoxMessage::Join);
+    icara::pill_button("Join with a code", Some(join))
 }
 
 /// The `CADara` wordmark: serif CAD with a small ara.

@@ -1,16 +1,17 @@
-//! The live sessions of the open projects (`docs/specs/sessions.md`), which only the debug driver
-//! reaches until the boxes and lists for them exist.
+//! The live sessions of the open projects (`docs/specs/sessions.md`). Their boxes are in
+//! [`crate::session_boxes`].
 //!
 //! A project this device hosts stays open while its session runs and hosts again when the app
 //! starts. A project from the session of somebody else connects when it opens and goes with it.
 
 use crate::branch_switch::parts;
 use crate::{App, Message};
-use project::{Access, BranchId, ParticipantId, Project, ProjectSource, WriteRefusal};
+use project::{Access, AdmitError, BranchId, ParticipantId, Project, ProjectSource, WriteRefusal};
 use session::{
     Caller, Code, Device, DeviceFiles, GuestNews, GuestSession, HostNews, HostSession,
-    HostedElsewhere, Name, Person, Settings, Stage,
+    HostedElsewhere, Name, NotLetIn, Over, Person, Request, Settings, Stage,
 };
+use std::cell::OnceCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use storage::fs::Hold;
@@ -19,7 +20,6 @@ use workspace::ReadOnly;
 
 /// What somebody in a session may do (`docs/specs/sessions.md` section 3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(not(debug_driver), allow(dead_code))]
 pub enum Role {
     ViewOnly,
     OwnBranch,
@@ -28,7 +28,6 @@ pub enum Role {
 
 /// Actions on the sessions of this device.
 #[derive(Clone, Debug)]
-#[cfg_attr(not(debug_driver), allow(dead_code))]
 pub enum SessionMessage {
     /// Uses these settings for every session that starts or connects from now on.
     Settings(Settings),
@@ -90,13 +89,20 @@ pub struct Returning {
     name: Option<Name>,
 }
 
+/// The connection settings in use.
+struct Known {
+    settings: Settings,
+    /// Why those the user saved are not in use.
+    unread: Option<String>,
+}
+
 /// The sessions of this device.
 #[derive(Default)]
 pub struct Sessions {
     /// There from the first session on.
     device: Option<Device>,
     /// Read for the first session or the box that shows them.
-    settings: Option<Settings>,
+    known: OnceCell<Known>,
     /// By project folder, also those that ended while somebody may still come to hear so.
     hosts: BTreeMap<PathBuf, HostSession>,
     guests: BTreeMap<PathBuf, GuestSession>,
@@ -109,7 +115,6 @@ pub struct Sessions {
 }
 
 impl Sessions {
-    #[cfg_attr(not(debug_driver), allow(dead_code))]
     pub fn host(&self, path: &Path) -> Option<&HostSession> {
         self.hosts.get(path)
     }
@@ -120,14 +125,52 @@ impl Sessions {
         host.is_some_and(HostSession::has_message)
     }
 
-    #[cfg_attr(not(debug_driver), allow(dead_code))]
     pub fn guest(&self, path: &Path) -> Option<&GuestSession> {
         self.guests.get(path)
     }
 
-    #[cfg_attr(not(debug_driver), allow(dead_code))]
     pub const fn joining(&self) -> Option<&GuestSession> {
         self.joining.as_ref()
+    }
+
+    /// The project of a session just joined, while it arrives.
+    pub fn arriving(&self) -> Option<&Path> {
+        self.arriving.as_deref()
+    }
+
+    /// Lets the project that arrives go on without showing it at the end.
+    pub fn show_no_arrival(&mut self) {
+        self.arriving = None;
+    }
+
+    /// Forgets why joining failed.
+    pub fn forget_not_joined(&mut self) {
+        let failed = |guest: &mut GuestSession| matches!(guest.stage(), Stage::NotJoined(_));
+        self.joining.take_if(failed);
+    }
+
+    /// Everybody who waits to be let into a project hosted here, with its path.
+    pub fn requests(&self) -> impl Iterator<Item = (&Path, &Request)> {
+        let hosts = self.hosts.iter();
+        hosts.flat_map(|(path, host)| host.requests().iter().map(|one| (path.as_path(), one)))
+    }
+
+    /// Whether the session the user asked for in the project at `path` is about to start.
+    pub fn starts(&self, path: &Path) -> bool {
+        let returning = self.returning.get(path);
+        returning.is_some_and(|returning| returning.name.is_some())
+    }
+
+    /// Gives up the session the user asked for in the project at `path`, unless it runs.
+    pub fn cancel_start(&mut self, path: &Path) {
+        if let Some(returning) = self.returning.get_mut(path) {
+            returning.name = None;
+        }
+    }
+
+    /// Whether this window is about to host the project at `path`.
+    pub fn returns(&self, path: &Path) -> bool {
+        self.returning.contains_key(path)
     }
 
     /// Whether any session has something to do as time passes.
@@ -199,23 +242,33 @@ impl Sessions {
     }
 
     pub fn settings(&self) -> Settings {
-        if let Some(settings) = &self.settings {
-            return settings.clone();
-        }
-        let stored = Settings::stored(&storage::layout::projects_root());
-        let mut settings = stored.unwrap_or_else(|e| {
-            log::error!("reading the connection settings failed: {e}");
-            Settings::of_this_build()
-        });
-        settings.local_network &= !stays_here();
-        settings
+        self.known().settings.clone()
+    }
+
+    /// Why the connection settings the user saved are not in use.
+    pub fn settings_unread(&self) -> Option<&str> {
+        self.known().unread.as_deref()
+    }
+
+    fn known(&self) -> &Known {
+        self.known.get_or_init(|| {
+            let stored = Settings::stored(&storage::layout::projects_root());
+            let (mut settings, unread) = match stored {
+                Ok(settings) => (settings, None),
+                Err(e) => {
+                    log::error!("reading the connection settings failed: {e}");
+                    (Settings::of_this_build(), Some(e.to_string()))
+                }
+            };
+            settings.local_network &= !stays_here();
+            Known { settings, unread }
+        })
     }
 
     /// What all sessions share, made for the first one.
     fn device(&mut self) -> std::io::Result<&mut Device> {
         if self.device.is_none() {
             let settings = self.settings();
-            self.settings = Some(settings.clone());
             let wake = std::sync::Arc::new(workspace_kit::background::wake);
             let root = storage::layout::projects_root();
             #[cfg(not(target_arch = "wasm32"))]
@@ -284,6 +337,7 @@ fn free_branch_name(name: &str, taken: &[project::Branch]) -> String {
 impl App {
     pub(crate) fn update_sessions(&mut self, message: SessionMessage) -> iced::Task<Message> {
         let mut task = iced::Task::none();
+        self.boxes.act();
         let hosted = message.changes_hosted();
         let hosted = hosted.and_then(|path| self.sessions.hosts.get(path));
         if hosted.is_some_and(HostSession::is_elsewhere) {
@@ -348,9 +402,13 @@ impl App {
         task
     }
 
-    /// Says why what the user just asked for did not happen, also when they dismissed the same
-    /// error before.
+    /// Says why what the user just asked for did not happen, in the box they asked it in, and also
+    /// when they dismissed the same error before.
     fn refuse(&mut self, why: String) {
+        if self.boxes.is_open() {
+            self.boxes.say(why);
+            return;
+        }
         self.file_error
             .take_if(|(shown, dismissed, _)| *dismissed && *shown == why);
         self.report_file_error(why);
@@ -358,7 +416,10 @@ impl App {
 
     fn set_session_settings(&mut self, settings: Settings) -> Result<(), String> {
         let stored = settings.store(&storage::layout::projects_root());
-        self.sessions.settings = Some(settings.clone());
+        self.sessions.known = OnceCell::from(Known {
+            settings: settings.clone(),
+            unread: None,
+        });
         let Sessions { device, hosts, .. } = &mut self.sessions;
         if let Some(device) = device {
             device.settings = settings;
@@ -638,6 +699,7 @@ impl App {
         let me = self.person(name)?;
         let device = self.sessions.device().map_err(|e| e.to_string())?;
         let guest = GuestSession::join(device, code, me, &self.reg);
+        self.sessions.arriving = None;
         self.sessions.joining = Some(guest);
         Ok(())
     }
@@ -714,6 +776,9 @@ impl App {
                 return;
             }
         }
+        if host.is_elsewhere() && !host.waits() {
+            self.say_session_taken(path);
+        }
         if host.is_needed() || host.is_elsewhere() {
             self.sessions.hosts.insert(path.to_path_buf(), host);
         } else {
@@ -728,8 +793,8 @@ impl App {
             HostNews::Ended(who, error) => {
                 log::warn!("the exchange with {who:?} over {name} ended: {error}");
             }
-            HostNews::CodeChanged => log::warn!("the session of {name} has a new code"),
-            HostNews::CodeClosed => log::warn!("the code of the session of {name} was closed"),
+            HostNews::CodeChanged => self.tell(format!("The session of {name} has a new code, since somebody else uses the old one. People who are in stay.")),
+            HostNews::CodeClosed => self.tell(format!("The code of the session of {name} was closed after many wrong tries. Replace it under Session\u{2026} in the project's menu to let others join.")),
             // The replay of what arrives and the drafts of others look for themselves.
             HostNews::Received | HostNews::UnsavedChanged => {}
         }
@@ -738,6 +803,11 @@ impl App {
     /// Tells the user something about a session, on whichever page they are.
     pub(crate) fn tell(&mut self, text: String) {
         self.report_error_on(text, crate::project_io::ErrorOn::Notice);
+    }
+
+    fn say_session_taken(&mut self, path: &Path) {
+        let name = workspace_kit::ui::library::project_name(path);
+        self.tell(format!("Another window of CADara has the session of {name} now. Take it back under Session\u{2026} in the project's menu."));
     }
 
     fn say_file_not_stored(&mut self, error: &std::io::Error) {
@@ -762,11 +832,42 @@ impl App {
         ) else {
             return;
         };
+        let access = |app: &Self| app.project_of(path).map(|(project, _)| project.access());
+        let before = access(self);
+        let was_elsewhere = matches!(guest.stage(), Stage::Elsewhere);
         let news = self.lend(path, |local| guest.pump(&device, Some(local)));
         self.sessions.device = Some(device);
+        let over = match guest.stage() {
+            Stage::Over(over) => Some(*over),
+            _ => None,
+        };
+        let is_taken = !was_elsewhere && matches!(guest.stage(), Stage::Elsewhere);
+        let host = guest.host().map_or("The host", Name::as_str).to_owned();
         self.sessions.guests.insert(path.to_path_buf(), guest);
         for news in news.into_iter().flatten() {
             self.take_guest_news(path, &news);
+        }
+        let arrives = self.sessions.arriving.as_deref() == Some(path);
+        let name = workspace_kit::ui::library::project_name(path);
+        if is_taken {
+            self.say_session_taken(path);
+        } else if let Some(over) = over {
+            let what = match over {
+                Over::Ended => format!("{host} ended the session of {name}."),
+                Over::Removed => format!("{host} ended your access to {name}."),
+            };
+            let copy = if arrives {
+                self.sessions.arriving = None;
+                "Not all of it arrived."
+            } else {
+                "Your copy stays on this device."
+            };
+            self.tell(format!("{what} {copy}"));
+        } else if !arrives && access(self) != before {
+            // What it is on arrival is said there.
+            if let Some(text) = self.access_text(path) {
+                self.tell(text);
+            }
         }
     }
 
@@ -792,7 +893,18 @@ impl App {
         else {
             return;
         };
+        let had_failed = matches!(guest.stage(), Stage::NotJoined(_));
         let news = guest.pump(device, None);
+        if let Stage::NotJoined(why) = guest.stage() {
+            // The Join box shows why itself.
+            if !had_failed && !self.boxes.shows_joining() {
+                let settings = &device.settings;
+                let other = guest.other_version();
+                let why = crate::session_boxes::not_joined(*why, guest.host(), other, settings);
+                self.report_file_error(why);
+            }
+            return;
+        }
         let shared = news.into_iter().find_map(|news| match news {
             GuestNews::Shared { project, root } => Some((project, root)),
             _ => None,
@@ -809,7 +921,14 @@ impl App {
                 self.sessions.guests.insert(path.clone(), guest);
                 self.sessions.arriving = Some(path);
             }
-            Err(e) => self.report_file_error(format!("Joining {title} failed. {e}")),
+            Err(e) => {
+                let why = format!("Joining {title} failed. {e}");
+                if self.boxes.shows_joining() {
+                    self.boxes.say(why);
+                } else {
+                    self.report_file_error(why);
+                }
+            }
         }
     }
 
@@ -884,7 +1003,13 @@ impl App {
             self.switch_branch_of(&path, own);
         }
         self.sessions.arriving = None;
+        if self.boxes.shows_joining() {
+            self.boxes.close();
+        }
         self.open_project_file(&path);
+        if let Some(text) = self.access_text(&path) {
+            self.tell(text);
+        }
     }
 
     fn admit(
@@ -909,6 +1034,11 @@ impl App {
         self.sessions.hosts.insert(path.to_path_buf(), host);
         let who = match admitted {
             Some(Ok(who)) => who,
+            Some(Err(NotLetIn::Refused(e))) => {
+                let before = self.called_before(path, &e);
+                let asks = before.is_some_and(|name| self.boxes.ask_whether_same(caller, name));
+                return if asks { Ok(()) } else { Err(e.to_string()) };
+            }
             Some(Err(e)) => return Err(e.to_string()),
             None => return Err("The project is not open.".into()),
         };
@@ -916,6 +1046,21 @@ impl App {
             self.set_role(path, who, role)?;
         }
         Ok(())
+    }
+
+    /// What the person was called whose user id kept somebody from being let in, when the host may
+    /// say that they are the same.
+    fn called_before(&self, path: &Path, refused: &AdmitError) -> Option<String> {
+        let who = match refused {
+            AdmitError::Taken(who) | AdmitError::Removed(who) => who,
+            AdmitError::Wrote { name } => {
+                return Some(name.clone().unwrap_or_else(|| "Somebody".into()));
+            }
+            AdmitError::Host | AdmitError::Nobody => return None,
+        };
+        let people = self.sessions.host(path)?.participants();
+        let person = people.into_iter().find(|person| person.id == *who);
+        person.map(|person| person.name)
     }
 
     fn set_role(&mut self, path: &Path, who: ParticipantId, role: Role) -> Result<(), String> {
@@ -1111,7 +1256,13 @@ impl App {
 
     /// Runs `Poll` as long as sessions have something to do as time passes.
     pub(crate) fn session_ticks(&self) -> Option<iced::Subscription<Message>> {
-        let every = iced::time::every(iced::time::Duration::from_secs(1));
-        self.sessions.any().then(|| every.map(|_| Message::Poll))
+        let every = if self.boxes.settles() {
+            iced::time::Duration::from_millis(50)
+        } else if self.sessions.any() {
+            iced::time::Duration::from_secs(1)
+        } else {
+            return None;
+        };
+        Some(iced::time::every(every).map(|_| Message::Poll))
     }
 }

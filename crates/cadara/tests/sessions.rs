@@ -448,8 +448,10 @@ fn a_guest_opens_the_project_on_the_branch_they_may_edit() {
     both.until("the project", |shell, _, _| {
         dumped(shell, "arrived=true") == 1
     });
+    let arrived = "You edit the branch Alex. Main changes only when someone who may edit it merges your work.";
+    assert_eq!(both.shell.file_banner(), Some(arrived));
     both.shell.msg("newdoc");
-    assert_eq!(both.shell.file_banner(), None);
+    assert_eq!(both.shell.file_banner(), Some(arrived));
     let on_branch = |app: &App| {
         let mut copy = app.project().fork_replica(app.user());
         copy.switch_branch(branch);
@@ -506,6 +508,7 @@ fn a_project_this_device_hosts_is_not_joined_as_well() {
     both.until("the end", |shell, _, _| dumped(shell, "Over(Ended)") == 1);
     both.shell.msg("invite:Alex");
     assert_eq!(dumped(&both.shell, "hosting runs=true"), 1);
+    both.shell.dismiss_file_banner();
 
     both.host.replace_code();
     let code = both.host.code().unwrap().text().replace(' ', "_");

@@ -692,6 +692,9 @@ the file format.
   passed on before it is. What arrives waits aside in the project and joins
   the log through `arrivals.rs`, like what another window saved. A project
   stays open without a tab while its session runs or it is connected. The
+  boxes over every page are in `session_boxes.rs`: a box that covers the page
+  and keeps keys from it (`App::session_box_takes`), and the request of
+  whoever waits to be let in, beside which the page goes on. The
   host's sessions go on when the app starts, a guest's when its project
   opens. Before a session ends or a guest is removed, `take_rest` reads,
   replays (`finish_arrivals`) and stores what they had already sent, so they

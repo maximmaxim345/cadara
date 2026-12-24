@@ -123,6 +123,7 @@ pub struct GuestSession {
     /// Whether everything the host had arrived once.
     arrived: bool,
     stage: Stage,
+    other_version: Option<Refusal>,
     tries: u32,
     /// When to try again, `None` while connected or stopped.
     again: Option<Instant>,
@@ -181,6 +182,7 @@ impl GuestSession {
             peer: Peer::new(reg),
             link: None,
             arrived: false,
+            other_version: None,
             stage: Stage::Looking,
             tries: 0,
             again: Some(Instant::now()),
@@ -197,6 +199,13 @@ impl GuestSession {
     #[must_use]
     pub const fn stage(&self) -> &Stage {
         &self.stage
+    }
+
+    /// When the last try failed, whether an app on the local network is newer than this one
+    /// ([`Refusal::Update`]) or older ([`Refusal::OtherIsOlder`]). It may be the host or anybody.
+    #[must_use]
+    pub const fn other_version(&self) -> Option<Refusal> {
+        self.other_version
     }
 
     /// What the host calls themselves, once they said so.
@@ -392,6 +401,7 @@ impl GuestSession {
     }
 
     fn ended(&mut self, why: NotJoined) {
+        self.other_version = self.visiting.as_ref().and_then(Visiting::other_version);
         self.leave();
         let over = match why {
             NotJoined::Refused(Refusal::Elsewhere) => {
