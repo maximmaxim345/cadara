@@ -84,6 +84,18 @@ pub fn moving(name: &str) -> String {
     format!("moving {name}")
 }
 
+/// What putting steps into the folder `name` reads as in an Undo or Redo tip.
+#[must_use]
+pub fn grouping(name: &str) -> String {
+    format!("grouping {name}")
+}
+
+/// What removing the folder `name` from around its steps reads as in an Undo or Redo tip.
+#[must_use]
+pub fn ungrouping(name: &str) -> String {
+    format!("ungrouping {name}")
+}
+
 /// What suppressing the step `name`, or unsuppressing it for `!suppressed`, reads as in an Undo or Redo tip.
 #[must_use]
 pub fn suppressing(name: &str, suppressed: bool) -> String {
