@@ -214,6 +214,7 @@ fn square_sketch(x0: f64, y0: f64, side: f64, point_base: u128, line_base: u128)
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
         from_circles: vec![],
     }
 }
@@ -231,6 +232,7 @@ fn add_step(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
         name: "x".into(),
         operation,
         part_number: None,
+        folder: None,
     }));
 }
 
@@ -250,10 +252,12 @@ fn box_model() -> PersistentData {
             sketch_id: Uuid::from_u128(SKETCH_ID),
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd
@@ -303,15 +307,15 @@ fn fillet_reference_survives_sketch_edit() {
     add_step(
         &mut pd,
         FILLET_ID,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.1,
-            target: FilletTarget::Edges(vec![TopoRef {
+        ModelingOperation::Fillet(Fillet::new(
+            0.1,
+            FilletTarget::Edges(vec![TopoRef {
                 name: spine.clone(),
                 selector: RefSelector::Single,
                 fingerprint,
                 adjacency: vec![],
             }]),
-        }),
+        )),
     );
 
     let filleted = pd.build();
@@ -355,15 +359,15 @@ fn fillet_reports_error_when_reference_dies() {
     add_step(
         &mut pd,
         FILLET_ID,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.1,
-            target: FilletTarget::Edges(vec![TopoRef {
+        ModelingOperation::Fillet(Fillet::new(
+            0.1,
+            FilletTarget::Edges(vec![TopoRef {
                 name: spine,
                 selector: RefSelector::Single,
                 fingerprint,
                 adjacency: vec![],
             }]),
-        }),
+        )),
     );
 
     // Delete both lines meeting at the referenced corner and close the
@@ -467,10 +471,12 @@ fn stored_fingerprints_match_fresh_ones_after_a_fillet_and_a_pattern() {
                 sketch_id: Uuid::from_u128(base),
                 extent: ExtrudeExtent::Blind { depth },
                 picked_mode: Some(ExtrudeMode::Add),
+                owns_faces: false,
                 regions: RegionSelection::All,
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         );
     }
@@ -491,10 +497,7 @@ fn stored_fingerprints_match_fresh_ones_after_a_fillet_and_a_pattern() {
     add_step(
         &mut pd,
         FILLET_ID,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.2,
-            target: FilletTarget::Edges(vec![reference]),
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.2, FilletTarget::Edges(vec![reference]))),
     );
     let body = pd.build().bodies[0].id.clone();
     add_step(

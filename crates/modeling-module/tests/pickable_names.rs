@@ -80,10 +80,7 @@ fn filleted_cube() -> PersistentData {
     add(
         &mut pd,
         3,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.2,
-            target: FilletTarget::Edges(vec![target]),
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.2, FilletTarget::Edges(vec![target]))),
     );
     pd
 }
@@ -133,6 +130,7 @@ fn circle_sketch(center: (f64, f64), radius: f64, id_base: u128) -> Sketch {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
         from_circles: vec![],
     }
 }
@@ -152,10 +150,12 @@ fn cube_with_through_cut() -> PersistentData {
             sketch_id: Uuid::from_u128(3),
             extent: ExtrudeExtent::ThroughAll,
             picked_mode: Some(ExtrudeMode::Subtract),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd
@@ -236,6 +236,7 @@ fn everything_named_after_loft() {
         ModelingOperation::Loft(Loft {
             sections: vec![Uuid::from_u128(1), Uuid::from_u128(2)],
             mode: ExtrudeMode::Add,
+            owns_faces: false,
             centerline: CurveChain::default(),
         }),
     );
@@ -312,6 +313,7 @@ fn a_loft_along_three_centerline_curves_names_every_side_face() {
         ModelingOperation::Loft(Loft {
             sections: vec![Uuid::from_u128(1), Uuid::from_u128(2)],
             mode: ExtrudeMode::Add,
+            owns_faces: false,
             centerline: CurveChain {
                 sketch: Uuid::from_u128(3),
                 curves: (40..43).map(Uuid::from_u128).collect(),
@@ -365,10 +367,12 @@ fn everything_named_after_body_mirror() {
             sketch_id: Uuid::from_u128(3),
             extent: ExtrudeExtent::Blind { depth: 0.3 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     add(
@@ -402,10 +406,12 @@ fn symmetric_extrude() -> PersistentData {
             sketch_id: Uuid::from_u128(1),
             extent: ExtrudeExtent::Symmetric { depth: 1.0 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd
@@ -475,10 +481,12 @@ fn face_extrude_of_a_whole_face_merges_the_sides() {
             sketch_id: Uuid::nil(),
             extent: ExtrudeExtent::Blind { depth: 0.5 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::Regions(vec![]),
             faces: vec![top],
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let built = pd.build();
@@ -524,6 +532,7 @@ fn full_revolve_names_its_flat_rings_after_their_profile_edges() {
             axis: Some(Axis::world(WorldAxis::Y)),
             angle: TAU,
             mode: ExtrudeMode::Add,
+            owns_faces: false,
             regions: RegionSelection::All,
             extent: RevolveExtent::OneSide,
         }),
@@ -575,6 +584,7 @@ fn polygon_sketch(corners: &[(f64, f64)]) -> Sketch {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
         from_circles: vec![],
     }
 }
@@ -597,20 +607,19 @@ fn fillet_boundary_edge_pick_stays_on_its_neighbor_after_reordering() {
             sketch_id: Uuid::from_u128(1),
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let target = reference(&pd.build(), spine(110, 111));
     add(
         &mut pd,
         3,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.4,
-            target: FilletTarget::Edges(vec![target]),
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.4, FilletTarget::Edges(vec![target]))),
     );
     let first = pd.build();
     assert!(first.errors.is_empty(), "{:?}", first.errors);
@@ -673,10 +682,12 @@ fn slotted_bar() -> PersistentData {
             sketch_id: Uuid::from_u128(3),
             extent: ExtrudeExtent::ThroughAll,
             picked_mode: Some(ExtrudeMode::Subtract),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd
@@ -779,8 +790,10 @@ fn a_hole_in_one_piece_keeps_names_and_bodies_on_their_pieces() {
                 points: None,
                 references: Vec::new(),
                 drill: None,
+                ..modeling_module::operation::hole::Hole::default()
             }),
             part_number: None,
+            folder: None,
         },
     ));
     let holed = pd.build();
@@ -899,6 +912,7 @@ fn a_crossing_added_before_another_keeps_the_later_side_names() {
             sketch_id: Uuid::from_u128(1),
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::Regions(vec![modeling_module::profile::RegionRef {
                 boundary: right.key.boundary.clone(),
                 key: right.key,
@@ -909,6 +923,7 @@ fn a_crossing_added_before_another_keeps_the_later_side_names() {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let front = |built: &BuiltModel| {
@@ -945,6 +960,7 @@ fn picked_extrude(built: &BuiltModel, sketch: u128, depth: f64) -> ModelingOpera
         sketch_id: Uuid::from_u128(sketch),
         extent: ExtrudeExtent::Blind { depth },
         picked_mode: Some(ExtrudeMode::Add),
+        owns_faces: false,
         regions: RegionSelection::Regions(vec![modeling_module::profile::RegionRef {
             boundary: region.key.boundary.clone(),
             key: region.key,
@@ -955,6 +971,7 @@ fn picked_extrude(built: &BuiltModel, sketch: u128, depth: f64) -> ModelingOpera
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     })
 }
 
@@ -1154,7 +1171,7 @@ fn a_draft_outside_the_preview_still_warns_about_its_repaired_pick() {
         built
             .warnings
             .iter()
-            .any(|w| w.step == Uuid::from_u128(3) && w.accept.is_some()),
+            .any(|w| w.step == Uuid::from_u128(3) && !w.accept.is_empty()),
         "the repair stays acceptable while picking: {:?}",
         built.warnings
     );
@@ -1168,9 +1185,10 @@ fn accepting_a_neighbor_repair_makes_the_pick_resolve_by_name() {
         .warnings
         .into_iter()
         .find(|w| w.step == Uuid::from_u128(3))
-        .and_then(|w| w.accept)
-        .expect("the repair can be accepted");
-    pd.apply(accept);
+        .map(|w| w.accept)
+        .expect("the repair is reported");
+    assert!(!accept.is_empty(), "the repair can be accepted");
+    accept.into_iter().for_each(|tx| pd.apply(tx));
     let accepted = pd.build();
     assert!(accepted.errors.is_empty(), "{:?}", accepted.errors);
     assert!(

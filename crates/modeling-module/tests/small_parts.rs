@@ -64,6 +64,7 @@ fn rect_sketch(plane: SketchPlane, id_base: u128, corners: [(f64, f64); 4]) -> S
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
         from_circles: vec![],
     }
 }
@@ -73,10 +74,12 @@ fn extrude(sketch: u128, extent: ExtrudeExtent, mode: ExtrudeMode) -> ModelingOp
         sketch_id: Uuid::from_u128(sketch),
         extent,
         picked_mode: Some(mode),
+        owns_faces: false,
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     })
 }
 
@@ -168,6 +171,7 @@ fn mounting_plate() -> PersistentData {
             points: None,
             references: Vec::new(),
             drill: None,
+            ..Hole::default()
         }),
     );
     add(
@@ -207,10 +211,7 @@ fn mounting_plate() -> PersistentData {
     add(
         &mut pd,
         600,
-        ModelingOperation::Chamfer(Chamfer {
-            distance: 0.05,
-            target: ChamferTarget::Edges(rim_edges),
-        }),
+        ModelingOperation::Chamfer(Chamfer::new(0.05, ChamferTarget::Edges(rim_edges))),
     );
     pd
 }
@@ -302,6 +303,7 @@ fn l_bracket() -> PersistentData {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
         from_circles: vec![],
     };
     cut.construction.clear();
@@ -333,18 +335,12 @@ fn l_bracket() -> PersistentData {
     add(
         &mut pd,
         700,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.05,
-            target: FilletTarget::Edges(vec![fillet_edge]),
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.05, FilletTarget::Edges(vec![fillet_edge]))),
     );
     add(
         &mut pd,
         800,
-        ModelingOperation::Chamfer(Chamfer {
-            distance: 0.05,
-            target: ChamferTarget::Edges(vec![chamfer_edge]),
-        }),
+        ModelingOperation::Chamfer(Chamfer::new(0.05, ChamferTarget::Edges(vec![chamfer_edge]))),
     );
     pd
 }
@@ -429,15 +425,13 @@ fn revolved_shaft() -> PersistentData {
         200,
         ModelingOperation::Revolve(Revolve {
             sketch_id: Uuid::from_u128(100),
-            axis: Some(Axis {
-                reference: AxisRef::SketchLine {
-                    sketch: Uuid::from_u128(100),
-                    entity: Uuid::from_u128(35),
-                },
-                flip: false,
-            }),
+            axis: Some(Axis::picked(AxisRef::SketchLine {
+                sketch: Uuid::from_u128(100),
+                entity: Uuid::from_u128(35),
+            })),
             angle: TAU,
             mode: ExtrudeMode::Add,
+            owns_faces: false,
             regions: RegionSelection::All,
             extent: RevolveExtent::OneSide,
         }),
@@ -448,15 +442,13 @@ fn revolved_shaft() -> PersistentData {
         400,
         ModelingOperation::Revolve(Revolve {
             sketch_id: Uuid::from_u128(300),
-            axis: Some(Axis {
-                reference: AxisRef::SketchLine {
-                    sketch: Uuid::from_u128(300),
-                    entity: Uuid::from_u128(65),
-                },
-                flip: false,
-            }),
+            axis: Some(Axis::picked(AxisRef::SketchLine {
+                sketch: Uuid::from_u128(300),
+                entity: Uuid::from_u128(65),
+            })),
             angle: TAU,
             mode: ExtrudeMode::Subtract,
+            owns_faces: false,
             regions: RegionSelection::All,
             extent: RevolveExtent::OneSide,
         }),
@@ -471,10 +463,7 @@ fn revolved_shaft() -> PersistentData {
     add(
         &mut pd,
         500,
-        ModelingOperation::Chamfer(Chamfer {
-            distance: 0.02,
-            target: ChamferTarget::Edges(vec![rim]),
-        }),
+        ModelingOperation::Chamfer(Chamfer::new(0.02, ChamferTarget::Edges(vec![rim]))),
     );
     pd
 }
@@ -553,10 +542,7 @@ fn shelled_box() -> PersistentData {
     add(
         &mut pd,
         400,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.05,
-            target: FilletTarget::Edges(verticals),
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.05, FilletTarget::Edges(verticals))),
     );
     pd
 }
@@ -662,6 +648,7 @@ fn lens_cut_plate() -> PersistentData {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
         from_circles: vec![],
     };
     let lens_region = region_ref_at(300, &lens, Point2D::new(1.15, 1.0));
@@ -673,10 +660,12 @@ fn lens_cut_plate() -> PersistentData {
             sketch_id: Uuid::from_u128(300),
             extent: ExtrudeExtent::ThroughAll,
             picked_mode: Some(ExtrudeMode::Subtract),
+            owns_faces: false,
             regions: RegionSelection::Regions(vec![lens_region]),
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd

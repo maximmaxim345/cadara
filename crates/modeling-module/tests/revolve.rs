@@ -83,6 +83,7 @@ fn ring_sketch() -> Sketch {
         patterns: vec![],
         polygons: vec![],
         fillets: vec![],
+        settles: false,
         from_circles: vec![],
     }
 }
@@ -99,15 +100,13 @@ fn revolved_ring_with(angle: f64, extent: RevolveExtent) -> PersistentData {
         REVOLVE,
         ModelingOperation::Revolve(Revolve {
             sketch_id: Uuid::from_u128(SKETCH),
-            axis: Some(Axis {
-                reference: AxisRef::SketchLine {
-                    sketch: Uuid::from_u128(SKETCH),
-                    entity: Uuid::from_u128(AXIS_LINE),
-                },
-                flip: false,
-            }),
+            axis: Some(Axis::picked(AxisRef::SketchLine {
+                sketch: Uuid::from_u128(SKETCH),
+                entity: Uuid::from_u128(AXIS_LINE),
+            })),
             angle,
             mode: ExtrudeMode::Add,
+            owns_faces: false,
             regions: RegionSelection::All,
             extent,
         }),
@@ -218,15 +217,13 @@ fn revolve_with_missing_axis_reports_error() {
         REVOLVE,
         ModelingOperation::Revolve(Revolve {
             sketch_id: Uuid::from_u128(SKETCH),
-            axis: Some(Axis {
-                reference: AxisRef::SketchLine {
-                    sketch: Uuid::from_u128(SKETCH),
-                    entity: Uuid::from_u128(999),
-                },
-                flip: false,
-            }),
+            axis: Some(Axis::picked(AxisRef::SketchLine {
+                sketch: Uuid::from_u128(SKETCH),
+                entity: Uuid::from_u128(999),
+            })),
             angle: TAU,
             mode: ExtrudeMode::Add,
+            owns_faces: false,
             regions: RegionSelection::All,
             extent: RevolveExtent::OneSide,
         }),
@@ -296,13 +293,10 @@ fn missing_revolve_region_names_the_revolve() {
         REVOLVE,
         ModelingOperation::Revolve(Revolve {
             sketch_id: Uuid::from_u128(SKETCH),
-            axis: Some(Axis {
-                reference: AxisRef::SketchLine {
-                    sketch: Uuid::from_u128(SKETCH),
-                    entity: Uuid::from_u128(AXIS_LINE),
-                },
-                flip: false,
-            }),
+            axis: Some(Axis::picked(AxisRef::SketchLine {
+                sketch: Uuid::from_u128(SKETCH),
+                entity: Uuid::from_u128(AXIS_LINE),
+            })),
             regions: RegionSelection::Regions(vec![RegionRef {
                 key: gone,
                 probe: Point2D::new(-5.0, -5.0),
@@ -377,10 +371,12 @@ fn box_and_revolve_around(axis: Axis) -> PersistentData {
             sketch_id: Uuid::from_u128(1),
             extent: ExtrudeExtent::Blind { depth: 10.0 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     add(
@@ -423,13 +419,10 @@ fn axis_across_the_profile_plane_is_refused() {
 
 #[test]
 fn axis_parallel_to_the_profile_plane_builds() {
-    let pd = box_and_revolve_around(Axis {
-        reference: AxisRef::SketchLine {
-            sketch: Uuid::from_u128(1),
-            entity: Uuid::from_u128(110),
-        },
-        flip: false,
-    });
+    let pd = box_and_revolve_around(Axis::picked(AxisRef::SketchLine {
+        sketch: Uuid::from_u128(1),
+        entity: Uuid::from_u128(110),
+    }));
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     assert!(
@@ -460,10 +453,12 @@ fn extrude_after_a_refused_revolve_keeps_the_box() {
             sketch_id: Uuid::from_u128(5),
             extent: ExtrudeExtent::Blind { depth: 8.0 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let built = pd.build();
@@ -487,6 +482,7 @@ fn revolved_about_x(sketch: Sketch) -> PersistentData {
             axis: Some(Axis::world(WorldAxis::X)),
             angle: TAU,
             mode: ExtrudeMode::Add,
+            owns_faces: false,
             regions: RegionSelection::All,
             extent: RevolveExtent::OneSide,
         }),
@@ -532,6 +528,7 @@ fn disc_drawn_to_the_axis(inner_x: f64) -> Shape {
             axis: Some(Axis::world(WorldAxis::Z)),
             angle: TAU,
             mode: ExtrudeMode::Add,
+            owns_faces: false,
             regions: RegionSelection::All,
             extent: RevolveExtent::OneSide,
         }),

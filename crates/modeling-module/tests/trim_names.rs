@@ -95,6 +95,7 @@ fn spots(fragment: &CurveFragment) -> [Point2D; 3] {
             let p = at(radius, angle);
             Point2D::new(center.x + p.x, center.y + p.y)
         }),
+        FragmentCurve::Spline { .. } => unreachable!("the sketches here hold no spline"),
     }
 }
 
@@ -229,10 +230,12 @@ fn build(sketch: &Sketch, region: &ProfileRegion) -> BuiltModel {
             sketch_id: Uuid::from_u128(1),
             extent: ExtrudeExtent::Blind { depth: 5.0 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: RegionSelection::Regions(vec![pick]),
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     part.build()
@@ -310,7 +313,15 @@ fn walls_of_trimmed_circles_are_found_after_a_fillet_of_their_corners() {
 
 /// `sketch` with a pattern `id` of `sources`.
 fn with_pattern(sketch: &Sketch, id: u128, sources: Vec<Uuid>, kind: PatternKind) -> Sketch {
-    let (id, pattern) = (Uuid::from_u128(id), SketchPattern { sources, kind });
+    let mixed_ids = false;
+    let (id, pattern) = (
+        Uuid::from_u128(id),
+        SketchPattern {
+            sources,
+            kind,
+            mixed_ids,
+        },
+    );
     applied(sketch, [SketchChange::SetPattern { id, pattern }])
 }
 
