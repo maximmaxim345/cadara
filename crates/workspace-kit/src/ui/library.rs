@@ -45,6 +45,8 @@ pub struct ProjectCard {
     pub name: String,
     pub path: PathBuf,
     pub collection: String,
+    /// One paragraph saying what the project is, empty for none.
+    pub description: String,
     /// Seconds since the epoch of the last write of its log or recovery file.
     pub modified: u64,
     /// Seconds since the epoch of the last time the project was opened.
@@ -584,6 +586,35 @@ pub fn dismiss_joint_intro(root: &Path) -> Result<(), SaveStateError> {
     save_state(root, &state)
 }
 
+/// The description of Personal until the user writes another.
+const PERSONAL_DESCRIPTION: &str = "Your private project space.";
+
+/// Makes `text` the description of the collection `name`, as one paragraph. Personal gets its
+/// first one back for an empty text.
+///
+/// # Errors
+/// Returns [`SaveStateError`] when the state can not be written.
+pub fn describe_collection(root: &Path, name: &str, text: &str) -> Result<(), SaveStateError> {
+    let mut text = project_info::paragraph(text);
+    if name == PERSONAL && text == PERSONAL_DESCRIPTION {
+        text.clear();
+    }
+    let mut state = load_state(root);
+    let kept = state
+        .collections
+        .get(name)
+        .map_or("", |c| c.description.as_str());
+    if kept == text {
+        return Ok(());
+    }
+    state
+        .collections
+        .entry(name.to_string())
+        .or_default()
+        .description = text;
+    save_state(root, &state)
+}
+
 /// Creates the folder of a new collection and stores its details.
 ///
 /// # Errors
@@ -753,10 +784,20 @@ pub fn folder_names(folder: &project::FolderPath) -> Vec<String> {
     }
 }
 
+/// Documents, folders and description of a project.
+type Contents = (Vec<DocumentEntry>, Vec<project::Path>, String);
+
+/// What the card of `project` shows.
+fn contents(project: &project::Project, view: &project::ProjectView) -> Contents {
+    let (documents, folders) = summarize(project, view);
+    let info = project_info::info(view, project_info::info_id(project));
+    (documents, folders, info.description)
+}
+
 /// Version of the layout of `card.cache`. Raise it whenever what the file holds or how a card
 /// is read from a log changes, [`DocumentEntry`] included, so no build takes a card another
 /// build read differently.
-const CARD_LAYOUT: u32 = 1;
+const CARD_LAYOUT: u32 = 2;
 
 /// What the card of a project shows, read from the log whose hash it names: the `card.cache`
 /// of its folder.
@@ -771,6 +812,7 @@ struct CachedCard {
     modules: project::ModuleVersions,
     documents: Vec<DocumentEntry>,
     folders: Vec<project::Path>,
+    description: String,
 }
 
 thread_local! {
@@ -810,7 +852,7 @@ fn kept_card_key(root: &Path) -> Option<[u8; 32]> {
     card_key(root)
 }
 
-/// The documents and folders the `card.cache` of the project folder `path` holds for the log
+/// The contents the `card.cache` of the project folder `path` holds for the log
 /// `log`. `None` when the file is missing, unreadable, of another layout, read by a build of
 /// other versions, from another log or hashed with another key than `key`.
 fn cached_card(
@@ -818,24 +860,24 @@ fn cached_card(
     log: Revision,
     key: &[u8; 32],
     reg: &project::ModuleRegistry,
-) -> Option<(Vec<DocumentEntry>, Vec<project::Path>)> {
+) -> Option<Contents> {
     let bytes = storage::fs::store().read(&card_cache_path(path)).ok()?;
     let cached: CachedCard = serde_json::from_slice(&bytes).ok()?;
     let current = cached.layout == CARD_LAYOUT
         && cached.log == log.keyed_hex(key)
         && cached.format == project::format::FORMAT_VERSION
         && cached.modules == reg.versions();
-    current.then_some((cached.documents, cached.folders))
+    current.then_some((cached.documents, cached.folders, cached.description))
 }
 
-/// Keeps the documents and folders read from the log `log` in the `card.cache` of the project
+/// Keeps the contents read from the log `log` in the `card.cache` of the project
 /// folder `path` of the projects root `root`. A failure is only logged, since the next listing
 /// reads the log again.
 fn write_card_cache(
     root: &Path,
     path: &Path,
     log: Revision,
-    contents: &(Vec<DocumentEntry>, Vec<project::Path>),
+    contents: &Contents,
     reg: &project::ModuleRegistry,
 ) {
     let Some(key) = kept_card_key(root) else {
@@ -848,6 +890,7 @@ fn write_card_cache(
         modules: reg.versions(),
         documents: contents.0.clone(),
         folders: contents.1.clone(),
+        description: contents.2.clone(),
     };
     let written = serde_json::to_vec(&cached)
         .map_err(std::io::Error::from)
@@ -867,10 +910,10 @@ pub fn keep_card(
     view: &project::ProjectView,
     reg: &project::ModuleRegistry,
 ) {
-    write_card_cache(root, path, log, &summarize(project, view), reg);
+    write_card_cache(root, path, log, &contents(project, view), reg);
 }
 
-/// Documents and folders of the project folder at `path` of the projects root `root`, from
+/// The contents of the project folder at `path` of the projects root `root`, from
 /// its `card.cache` when that was read from the stored log and hashed with `key`, else by
 /// replaying the log, which writes the cache anew.
 fn read_contents(
@@ -878,7 +921,7 @@ fn read_contents(
     path: &Path,
     key: Option<&[u8; 32]>,
     reg: &project::ModuleRegistry,
-) -> Result<(Vec<DocumentEntry>, Vec<project::Path>), storage::files::LoadError> {
+) -> Result<Contents, storage::files::LoadError> {
     let bytes = storage::fs::store().read(&log_path(path))?;
     let log = Revision::of(&bytes);
     if let Some(cached) = key.and_then(|key| cached_card(path, log, key, reg)) {
@@ -887,13 +930,13 @@ fn read_contents(
     REPLAYS.set(REPLAYS.get() + 1);
     let project = storage::files::deserialize_project(&bytes, reg)?;
     let view = project.create_view(reg)?;
-    let contents = summarize(&project, &view);
+    let contents = contents(&project, &view);
     write_card_cache(root, path, log, &contents, reg);
     Ok(contents)
 }
 
 /// Reads one project folder into a card, noting why when it can't be read,
-/// its documents and folders taken from `open` when the project is loaded.
+/// its contents taken from `open` when the project is loaded.
 fn read_card(
     root: &Path,
     path: PathBuf,
@@ -905,7 +948,7 @@ fn read_card(
 ) -> ProjectCard {
     let contents = open.map_or_else(
         || read_contents(root, &path, key, reg),
-        |(project, view)| Ok(summarize(project, view)),
+        |(project, view)| Ok(contents(project, view)),
     );
     let (contents, error) = match contents {
         Ok(contents) => (contents, None),
@@ -922,6 +965,7 @@ fn read_card(
             .map_or_else(String::new, |s| s.to_string_lossy().into_owned()),
         path,
         collection: collection.to_string(),
+        description: contents.2,
         modified,
         opened: None,
         documents: contents.0,
@@ -949,7 +993,12 @@ pub fn scan(
     let mut projects: Vec<ProjectCard> = Vec::new();
     let mut collections = vec![Collection {
         name: PERSONAL.to_string(),
-        description: "Your private project space.".to_string(),
+        description: state
+            .collections
+            .get(PERSONAL)
+            .map(|meta| meta.description.clone())
+            .filter(|description| !description.is_empty())
+            .unwrap_or_else(|| PERSONAL_DESCRIPTION.to_string()),
     }];
     let card = |path: PathBuf, modified: u64, collection: &str| {
         let loaded = open

@@ -2242,17 +2242,14 @@ impl ShellHarness {
     /// Hands the shell `event` as the window does when no widget takes it, to its shortcuts and
     /// the Projects tab's keys, then draws a frame.
     pub fn event(&mut self, event: &iced::Event) {
-        let status = iced::event::Status::Ignored;
+        let ignored = iced::event::Status::Ignored;
         for message in [
-            crate::keys::app_event(event, status),
-            crate::home::event_message(event, status),
+            crate::keys::app_event(event, ignored),
+            crate::home::event_message(event, ignored),
         ]
         .into_iter()
         .flatten()
         {
-            let _ = self.app.update(message);
-        }
-        if let Some(message) = crate::home::event_message(event, iced::event::Status::Ignored) {
             let _ = self.app.update(message);
         }
         self.frame();
@@ -2368,6 +2365,13 @@ impl ShellHarness {
         self.event(&iced::Event::Window(iced::window::Event::Resized(
             iced::Size::new(width, height),
         )));
+    }
+
+    /// Presses Ctrl+F, which focuses the header search on the Projects tab.
+    pub fn find(&mut self) {
+        for event in crate::debug_driver::key_press("f", std::iter::once("ctrl")) {
+            self.event(&event);
+        }
     }
 
     /// Runs `msg density:on` or `msg density:off`.
@@ -2864,6 +2868,57 @@ impl ShellHarness {
             }
         }
         regions.into_iter().collect()
+    }
+
+    /// Presses `button` at the window point `at` and releases it a frame later, as a hand does:
+    /// the press's messages run and lay the window out anew before the release reaches it.
+    pub fn press_then_release_at(&mut self, at: iced::Point, button: iced::mouse::Button) {
+        self.press_then_release_around(at, button, |_| ());
+    }
+
+    /// Like [`Self::press_then_release_at`], running `between` while the button is down.
+    pub fn press_then_release_around(
+        &mut self,
+        at: iced::Point,
+        button: iced::mouse::Button,
+        between: impl FnOnce(&mut Self),
+    ) {
+        use iced::mouse::Event;
+        let mut renderer = headless_renderer();
+        let mut cache = iced_runtime::user_interface::Cache::default();
+        let mut between = Some(between);
+        for event in [
+            Event::CursorMoved { position: at },
+            Event::ButtonPressed(button),
+            Event::ButtonReleased(button),
+        ]
+        .map(iced::Event::Mouse)
+        {
+            if matches!(event, iced::Event::Mouse(Event::ButtonReleased(_))) {
+                if let Some(between) = between.take() {
+                    between(self);
+                }
+            }
+            let mut messages = Vec::new();
+            let mut ui = iced_runtime::UserInterface::build(
+                self.app.view(),
+                self.app.window,
+                cache,
+                &mut renderer,
+            );
+            let _ = ui.update(
+                std::slice::from_ref(&event),
+                iced::mouse::Cursor::Available(at),
+                &mut renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut messages,
+            );
+            cache = ui.into_cache();
+            for message in messages {
+                self.run(message);
+            }
+            self.event(&event);
+        }
     }
 
     /// Whether the window shows the text `label`.

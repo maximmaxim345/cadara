@@ -44,7 +44,14 @@ impl HomeView {
     }
 }
 
-/// A name being typed in place.
+/// What a description is written for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Described {
+    Project(PathBuf),
+    Collection(String),
+}
+
+/// A name or description being typed in place.
 #[derive(Debug, Clone)]
 pub enum Draft {
     NewCollection(String),
@@ -68,21 +75,45 @@ pub enum Draft {
         from: String,
         name: String,
     },
+    Description {
+        of: Described,
+        /// The description the field started with or stored last, to tell a text left as it was.
+        from: String,
+        text: icara::Paragraph,
+    },
 }
 
 impl Draft {
-    const fn name_mut(&mut self) -> &mut String {
+    /// Whether it is a text of the project or collection, not a name.
+    pub(crate) const fn is_text(&self) -> bool {
+        matches!(self, Self::Description { .. })
+    }
+
+    fn set_text(&mut self, typed: String) {
         match self {
             Self::NewCollection(name)
             | Self::NewProject { name, .. }
             | Self::NewFolder { name, .. }
             | Self::Rename { name, .. }
             | Self::RenameProject { name, .. }
-            | Self::RenameCollection { name, .. } => name,
+            | Self::RenameCollection { name, .. } => *name = typed,
+            Self::Description { text, .. } => *text = icara::Paragraph::new(&typed),
         }
     }
 
-    /// Whether a press outside the field creates the item, else it drops the draft.
+    fn text(&self) -> String {
+        match self {
+            Self::NewCollection(name)
+            | Self::NewProject { name, .. }
+            | Self::NewFolder { name, .. }
+            | Self::Rename { name, .. }
+            | Self::RenameProject { name, .. }
+            | Self::RenameCollection { name, .. } => name.clone(),
+            Self::Description { text, .. } => text.text(),
+        }
+    }
+
+    /// Whether a press outside the field keeps what was typed, else it drops the draft.
     fn usable(&self) -> bool {
         match self {
             Self::NewCollection(name)
@@ -91,6 +122,7 @@ impl Draft {
             Self::NewFolder { name, .. }
             | Self::Rename { name, .. }
             | Self::RenameProject { name, .. } => !name.trim().is_empty(),
+            Self::Description { .. } => true,
         }
     }
 }
@@ -142,6 +174,9 @@ pub struct HomeState {
     /// Contents of the page's filter field.
     pub filter: String,
     pub draft: Option<Draft>,
+    /// A press beside the field of a description, which `App::settle_draft` ends once it hit
+    /// its target.
+    pub leaving: bool,
     pub menu: Option<Menu>,
     /// Item waiting for its delete confirmation.
     pub confirm_delete: Option<Item>,
@@ -188,7 +223,7 @@ pub enum HomeMessage {
     DraftInput(String),
     SubmitDraft,
     CancelDraft,
-    /// A press outside the name field: creates the item when the name can name it.
+    /// A press outside the field: keeps what was typed unless it is a name that can't name the item.
     LeaveDraft,
     CursorMoved(iced::Point),
     Resized(iced::Size),
@@ -204,6 +239,9 @@ pub enum HomeMessage {
     CancelDeleteProject,
     DeleteProject,
     StartRenameCollection(String),
+    /// Starts writing the description in place.
+    StartDescription(Described),
+    EditDescription(icara::ParagraphEdit),
     AskDeleteCollection(String),
     CancelDeleteCollection,
     DeleteCollection,
@@ -225,6 +263,8 @@ pub enum HomeMessage {
     LongPress(MenuTarget),
     /// The left mouse button went down.
     Press,
+    /// Another mouse button came up, which only ends a press beside an open field.
+    Released,
     /// The cursor entered or left a project card.
     HoverProject(PathBuf, bool),
     /// A dragged project entered or left a collection card.
@@ -293,6 +333,7 @@ impl App {
     }
 
     fn show_page(&mut self, view: HomeView) {
+        self.submit_typed_text();
         if let HomeView::Project { path, .. } = &view {
             if !self.ensure_open(path) {
                 return;
@@ -336,6 +377,41 @@ impl App {
         icara::system_keyboard::focus(DRAFT_ID).chain(iced::widget::operation::select_all(DRAFT_ID))
     }
 
+    /// Keeps what is typed in the field a press beside it left, or closes the field when it
+    /// can't be kept.
+    pub(crate) fn settle_draft(&mut self) {
+        if !std::mem::take(&mut self.home.leaving) {
+            return;
+        }
+        if self.home.draft.as_ref().is_some_and(Draft::usable) {
+            self.submit_draft();
+        } else {
+            self.home.draft = None;
+        }
+    }
+
+    /// Stores the text being typed, which is content and no name of an item yet to come, and
+    /// closes its field.
+    pub(crate) fn submit_typed_text(&mut self) {
+        if self.home.draft.as_ref().is_some_and(Draft::is_text) {
+            self.submit_draft();
+        }
+    }
+
+    /// Stores the text being typed with its field left open, as a page that hides may come back.
+    #[cfg(any(target_arch = "wasm32", debug_driver))]
+    pub(crate) fn store_typed_text(&mut self) {
+        self.home.draft = match self.home.draft.take() {
+            Some(Draft::Description { of, from, text }) => {
+                let typed = text.text();
+                let stored = self.describe(&of, &from, &typed);
+                let from = if stored { typed } else { from };
+                Some(Draft::Description { of, from, text })
+            }
+            other => other,
+        };
+    }
+
     #[allow(clippy::too_many_lines)]
     pub(crate) fn update_home(&mut self, message: HomeMessage) -> iced::Task<Message> {
         match message {
@@ -363,16 +439,16 @@ impl App {
             HomeMessage::CreateProject(collection) => self.new_project(&collection, "New project"),
             HomeMessage::DraftInput(text) => {
                 if let Some(draft) = &mut self.home.draft {
-                    *draft.name_mut() = text;
+                    draft.set_text(text);
                 }
             }
             HomeMessage::SubmitDraft => self.submit_draft(),
             HomeMessage::CancelDraft => self.home.draft = None,
             HomeMessage::LeaveDraft => {
-                if self.home.draft.as_ref().is_some_and(Draft::usable) {
-                    self.submit_draft();
-                } else {
-                    self.home.draft = None;
+                self.home.leaving = true;
+                // Closing its field moves what is below it from under the pointer.
+                if !self.home.draft.as_ref().is_some_and(Draft::is_text) {
+                    self.settle_draft();
                 }
             }
             HomeMessage::CursorMoved(position) => {
@@ -451,6 +527,17 @@ impl App {
                 let name = from.clone();
                 return self.start_draft(Draft::RenameCollection { from, name });
             }
+            HomeMessage::StartDescription(of) => {
+                self.home.menu = None;
+                let from = self.description_of(&of);
+                let text = icara::Paragraph::new(&from);
+                return self.start_draft(Draft::Description { of, from, text });
+            }
+            HomeMessage::EditDescription(edit) => {
+                if let Some(Draft::Description { text, .. }) = &mut self.home.draft {
+                    text.edit(edit);
+                }
+            }
             HomeMessage::AskDeleteCollection(name) => {
                 self.home.menu = None;
                 self.home.confirm_delete_collection = Some(name);
@@ -512,6 +599,8 @@ impl App {
                 self.drop_project();
                 return placed.unwrap_or_else(iced::Task::none);
             }
+            // `App::update` has settled the field before.
+            HomeMessage::Released => {}
             HomeMessage::DragCancel => {
                 self.home.drag = None;
                 self.home.project_drag = None;
@@ -593,6 +682,13 @@ impl App {
     /// Esc closes the menu, recents, search results, dialog or name field, else clears the filter.
     fn home_escape(&mut self) {
         if self.active_tab == ActiveTab::Projects && std::mem::take(&mut self.tab_strip.switcher) {
+            return;
+        }
+        // It is written in the drawer, which Esc closes next.
+        if self.active_tab == ActiveTab::Projects
+            && self.home.draft.as_ref().is_some_and(Draft::is_text)
+        {
+            self.home.draft = None;
             return;
         }
         if self.active_tab == ActiveTab::Projects && self.page().dims() {
@@ -688,9 +784,56 @@ impl App {
             }
             Draft::RenameProject { path, name } => self.rename_project(&path, name.trim()),
             Draft::RenameCollection { from, name } => self.rename_collection(&from, name.trim()),
+            Draft::Description { of, from, text } => {
+                self.describe(&of, &from, &text.text());
+            }
             Draft::NewFolder { parent, name } => self.create_folder(&parent, name.trim()),
             Draft::Rename { item, name } => self.rename_item(&item, name.trim()),
         }
+    }
+
+    /// The description a project or collection shows, empty for none.
+    fn description_of(&self, of: &Described) -> String {
+        match of {
+            Described::Project(path) => self
+                .home_listing
+                .project(path)
+                .map_or_default(|p| p.description.clone()),
+            Described::Collection(name) => self
+                .home_listing
+                .collections
+                .iter()
+                .find(|c| c.name == *name)
+                .map_or_default(|c| c.description.clone()),
+        }
+    }
+
+    /// Stores `text` as the description of a project, in its log, or of a collection, `false`
+    /// when that failed. A text left as it was in `from` stores nothing, since somebody else may
+    /// have written a newer one meanwhile.
+    fn describe(&mut self, of: &Described, from: &str, text: &str) -> bool {
+        let typed = project_info::paragraph(text);
+        if typed == project_info::paragraph(from) || typed == self.description_of(of) {
+            return true;
+        }
+        let failed = match of {
+            Described::Project(path) => self
+                .write_project(path, |project, _, reg| {
+                    project_info::set_description(project, reg, text)
+                })
+                .err()
+                .map(|e| e.to_string()),
+            Described::Collection(name) => {
+                let root = storage::layout::projects_root();
+                let written = library::describe_collection(&root, name, text);
+                self.rescan();
+                written.err().map(|e| e.to_string())
+            }
+        };
+        if let Some(e) = &failed {
+            self.report_file_error(format!("Saving the description failed. {e}"));
+        }
+        failed.is_none()
     }
 
     /// Creates an empty project in the collection and shows its page.
@@ -1376,6 +1519,52 @@ impl App {
             .into()
     }
 
+    /// The button that writes the description of `of` in place, or its field while it is written.
+    pub(crate) fn description_editor(
+        &self,
+        of: Described,
+        described: bool,
+    ) -> iced::Element<'_, Message> {
+        let hint = match &of {
+            Described::Project(_) => "What this project is",
+            Described::Collection(_) => "What this collection is for",
+        };
+        match &self.home.draft {
+            Some(Draft::Description {
+                of: written, text, ..
+            }) if *written == of => {
+                let field = icara::paragraph_field(
+                    DRAFT_ID,
+                    hint,
+                    text,
+                    |edit| Message::Home(HomeMessage::EditDescription(edit)),
+                    Message::Home(HomeMessage::SubmitDraft),
+                );
+                icara::commit_outside(
+                    iced::widget::column![field, draft_hint("Enter saves it", "Esc cancels")]
+                        .spacing(4),
+                    Message::Home(HomeMessage::LeaveDraft),
+                    Message::Home(HomeMessage::DismissMenu),
+                )
+            }
+            _ => icara::icon_link_button(
+                icara::Icon::Draft,
+                if described {
+                    "Edit description"
+                } else {
+                    "Add description"
+                },
+                Some(Message::Home(HomeMessage::StartDescription(of))),
+            )
+            .into(),
+        }
+    }
+
+    /// Whether the description of `of` is being written in place.
+    pub(crate) fn describing(&self, of: &Described) -> bool {
+        matches!(&self.home.draft, Some(Draft::Description { of: written, .. }) if written == of)
+    }
+
     /// A collection card with its menu, its name field while `renames` and it is being renamed.
     fn collection_card<'a>(&self, c: Collection, renames: bool) -> iced::Element<'a, Message> {
         let glyph = if c.name == storage::layout::PERSONAL {
@@ -1384,11 +1573,20 @@ impl App {
             icara::Icon::Collection
         };
         let icon = icara::icon(glyph, 64.0, icara::theme::INK);
+        // The panel, which never renames, shows the whole description.
+        let (described, body) = if renames {
+            (c.description, String::new())
+        } else {
+            (String::new(), c.description)
+        };
         match &self.home.draft {
             Some(Draft::RenameCollection { from, name }) if renames && *from == c.name => {
                 icara::card(
-                    collection_name_field(name, icara::theme::TEXT_TITLE),
-                    c.description,
+                    described_title(
+                        collection_name_field(name, icara::theme::TEXT_TITLE),
+                        described,
+                    ),
+                    body,
                     iced::widget::space(),
                     icon,
                     None,
@@ -1398,8 +1596,8 @@ impl App {
             _ => {
                 let menu = MenuTarget::Collection(c.name.clone());
                 icara::card(
-                    icara::card_title(c.name.clone()),
-                    c.description,
+                    described_title(icara::card_title(c.name.clone()), described),
+                    body,
                     iced::widget::space(),
                     icon,
                     Some(Message::Home(HomeMessage::Navigate(HomeView::Collection(
@@ -1446,11 +1644,7 @@ impl App {
         start: HomeMessage,
     ) -> iced::Element<'_, Message> {
         if editing {
-            let name = self
-                .home
-                .draft
-                .clone()
-                .map_or_else(String::new, |mut d| std::mem::take(d.name_mut()));
+            let name = self.home.draft.as_ref().map_or_default(Draft::text);
             return icara::card(
                 icara::commit_outside(
                     icara::system_keyboard(
@@ -1483,7 +1677,7 @@ impl App {
         .into()
     }
 
-    /// One project card: name, document count, collection, and the
+    /// One project card: name, description, document count, collection, and the
     /// thumbnail of its most recently edited document, with a pencil while a document keeps a draft.
     pub(crate) fn project_card<'a>(&'a self, p: &'a ProjectCard) -> iced::Element<'a, Message> {
         let renaming = match &self.home.draft {
@@ -1504,15 +1698,18 @@ impl App {
             iced::widget::text(format!("in {}", p.collection)).size(icara::theme::TEXT_SMALL);
         let card = if let Some(name) = renaming {
             icara::card(
-                icara::system_keyboard(
-                    icara::inline_text(
-                        DRAFT_ID,
+                described_title(
+                    icara::system_keyboard(
+                        icara::inline_text(
+                            DRAFT_ID,
+                            name,
+                            draft_input,
+                            Message::Home(HomeMessage::SubmitDraft),
+                        )
+                        .size(icara::theme::TEXT_TITLE),
                         name,
-                        draft_input,
-                        Message::Home(HomeMessage::SubmitDraft),
-                    )
-                    .size(icara::theme::TEXT_TITLE),
-                    name,
+                    ),
+                    p.description.clone(),
                 ),
                 body,
                 footer,
@@ -1526,11 +1723,14 @@ impl App {
                 !p.kept.is_empty()
             };
             icara::card(
-                iced::widget::row![]
-                    .push(crate::explorer::kept_mark(kept))
-                    .push(icara::card_title(p.name.clone()))
-                    .spacing(8)
-                    .align_y(iced::Alignment::Center),
+                described_title(
+                    iced::widget::row![]
+                        .push(crate::explorer::kept_mark(kept))
+                        .push(icara::card_title(p.name.clone()))
+                        .spacing(8)
+                        .align_y(iced::Alignment::Center),
+                    p.description.clone(),
+                ),
                 body,
                 footer,
                 aside,
@@ -1573,7 +1773,11 @@ impl App {
                 .filter(move |p| p.collection == name)
         };
         let mut cards: Vec<iced::Element<'_, Message>> = in_collection()
-            .filter(|p| p.name.to_lowercase().contains(&filter))
+            .filter(|p| {
+                [&p.name, &p.description]
+                    .iter()
+                    .any(|text| text.to_lowercase().contains(&filter))
+            })
             .map(|p| self.project_card(p))
             .collect();
         let count = in_collection().count();
@@ -1587,7 +1791,7 @@ impl App {
             editing,
             HomeMessage::StartNewProject(name.to_string()),
         ));
-        let collection = self
+        let mut collection = self
             .home_listing
             .collections
             .iter()
@@ -1597,7 +1801,20 @@ impl App {
                 name: name.to_string(),
                 description: String::new(),
             });
-        let side = icara::panel("Collection", self.collection_card(collection, false)).width(280);
+        let of = Described::Collection(name.to_string());
+        let described = !collection.description.is_empty();
+        if self.describing(&of) {
+            collection.description.clear();
+        }
+        let side = icara::panel(
+            "Collection",
+            column![
+                self.collection_card(collection, false),
+                self.description_editor(of, described),
+            ]
+            .spacing(6),
+        )
+        .width(280);
         let filter = filter_field("Filter projects", &self.home.filter);
         let (side, filter): (iced::Element<'_, Message>, _) = if page.small() {
             (column![side, filter].spacing(10).into(), None)
@@ -1873,6 +2090,25 @@ fn new_document_items(
         .collect()
 }
 
+/// What ends the field above it: the keys, or `Cancel` after a touch, as a finger has no Esc.
+fn draft_hint<'a>(enter: &str, esc: &str) -> iced::Element<'a, Message> {
+    let caption = |hint: String| {
+        iced::widget::text(hint)
+            .size(icara::theme::TEXT_CAPTION)
+            .color(icara::theme::DIMMED_INK)
+    };
+    if !icara::density::touch() {
+        return caption(format!("{enter}, {esc}.")).into();
+    }
+    iced::widget::row![
+        caption(format!("{enter}.")),
+        icara::link_button("Cancel", Some(Message::Home(HomeMessage::CancelDraft))),
+    ]
+    .spacing(6)
+    .align_y(iced::Alignment::Center)
+    .into()
+}
+
 const fn draft_input(text: String) -> Message {
     Message::Home(HomeMessage::DraftInput(text))
 }
@@ -1902,6 +2138,20 @@ pub fn card_grid(
         rows = rows.push(icara::card_row(chunk, columns));
     }
     rows.into()
+}
+
+/// `title` over the first two lines of `description`, for a card.
+fn described_title<'a>(
+    title: impl Into<iced::Element<'a, Message>>,
+    description: String,
+) -> iced::Element<'a, Message> {
+    iced::widget::column![title.into()]
+        .push(
+            (!description.is_empty())
+                .then(|| icara::ellipsized_lines(description, icara::theme::TEXT_BODY, 2)),
+        )
+        .spacing(6)
+        .into()
 }
 
 /// The inline field renaming a collection, sized `size`.
@@ -1942,6 +2192,7 @@ pub fn event_message(event: &iced::Event, status: iced::event::Status) -> Option
         iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)) => {
             HomeMessage::DragRelease
         }
+        iced::Event::Mouse(iced::mouse::Event::ButtonReleased(_)) => HomeMessage::Released,
         iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)) => {
             HomeMessage::Press
         }

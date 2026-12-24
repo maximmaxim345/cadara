@@ -197,6 +197,21 @@ pub fn link_button<'a, Message: Clone + 'a>(
         .on_press_maybe(on_press)
 }
 
+/// A [`link_button`] with `glyph` before its label.
+pub fn icon_link_button<'a, Message: Clone + 'a>(
+    glyph: Icon,
+    label: impl text::IntoFragment<'a>,
+    on_press: Option<Message>,
+) -> Button<'a, Message> {
+    let content = iced::widget::row![inline_icon(glyph, 14.0), text(label).size(TEXT_BODY)]
+        .spacing(6)
+        .align_y(iced::Alignment::Center);
+    button(content)
+        .style(|_theme, status| button_style(status, false, 0.0, RADIUS_SM))
+        .padding([density::padding(2.0, density::line(TEXT_BODY)), 6.0])
+        .on_press_maybe(on_press)
+}
+
 /// A [`link_button`] with a chevron, for opening a menu under it.
 pub fn menu_button<'a, Message: Clone + 'a>(
     label: impl text::IntoFragment<'a>,

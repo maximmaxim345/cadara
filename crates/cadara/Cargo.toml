@@ -48,6 +48,7 @@ serde_json.workspace = true
 thiserror.workspace = true
 log.workspace = true
 project.workspace = true
+project-info.workspace = true
 uuid.workspace = true
 image.workspace = true
 glam.workspace = true

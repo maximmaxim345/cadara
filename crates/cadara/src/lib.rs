@@ -240,7 +240,7 @@ enum Message {
     #[cfg(target_arch = "wasm32")]
     KeyboardEdited,
     /// The browser hid the page or is about to end it.
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(any(target_arch = "wasm32", debug_driver))]
     PageHidden,
     /// The page asks whether the app still runs.
     #[cfg(target_arch = "wasm32")]
@@ -256,6 +256,36 @@ enum Message {
     DebugCapture(iced::window::Id),
     #[cfg(debug_driver)]
     DebugWriteShot(iced::window::Screenshot, shots::Info),
+}
+
+impl Message {
+    /// Whether this comes between a press and its release without being what the press does.
+    const fn comes_during_a_press(&self) -> bool {
+        use home::HomeMessage as H;
+        #[cfg(debug_driver)]
+        if matches!(self, Self::DebugTick) {
+            return true;
+        }
+        matches!(
+            self,
+            Self::Poll
+                | Self::WindowResized(_)
+                | Self::HeaderResized(_)
+                | Self::ColumnResized(_)
+                | Self::ViewportChanged
+                | Self::ModelLanded
+                | Self::Touched
+                | Self::Thumbnails(_)
+                | Self::Home(
+                    H::Press
+                        | H::CursorMoved(_)
+                        | H::HoverProject(..)
+                        | H::HoverMenu(_)
+                        | H::Resized(_)
+                        | H::LeaveDraft
+                )
+        )
+    }
 }
 
 /// The modules of the app. In debug builds `CADARA_DEBUG_NEWER_VERSIONS` raises the version of
@@ -380,6 +410,9 @@ impl App {
         #[cfg(target_arch = "wasm32")]
         let _builds = model_cache::NoBuildsHere::enter();
         let panels_shown = self.panels_shown();
+        if !message.comes_during_a_press() {
+            self.settle_draft();
+        }
         let task = self.handle(message);
         if panels_shown && !self.panels_shown() {
             if let Some(tab) = self.tab_mut() {
@@ -434,7 +467,7 @@ impl App {
             Message::SafeArea(safe_area) => self.set_safe_area(safe_area),
             #[cfg(target_arch = "wasm32")]
             Message::KeyboardEdited => {}
-            #[cfg(target_arch = "wasm32")]
+            #[cfg(any(target_arch = "wasm32", debug_driver))]
             Message::PageHidden => self.save_now(),
             #[cfg(target_arch = "wasm32")]
             Message::PageAsked => web::answer(),

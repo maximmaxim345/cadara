@@ -152,7 +152,8 @@ its folder in the projects root (`<name>/project.log`). Point
 `CADARA_PROJECTS_DIR` at a scratch folder so debug sessions never write into
 the user's `~/CADara`. An empty projects folder starts with the example
 project `Examples` (`ui::example`, `docs/specs/projects.md`), so a fresh
-scratch folder lists one project. `msg save` forces pending changes to disk. Set
+scratch folder lists one project. `msg save` forces pending changes to disk,
+`msg hidepage` does what the web app does when the browser hides its page. Set
 `CADARA_BACKGROUND=1` alongside the driver to keep the window hidden, so the
 app never takes focus from the user. It still renders, `shot` still
 captures real pixels, and all driver input still works.
@@ -737,7 +738,10 @@ row), `msg opendoc:<n>` (n-th document of the shown project by name), `msg seldo
 `msg nav:<breadcrumb index>`, `msg home`, `msg tab:<n>` (0 is Projects),
 `msg closetab:<n>`, `msg draft:<text>` and `msg submitdraft` for in-place
 name fields (`_` types a space), `msg leavedraft` (a press outside the field
-of a new collection, project or folder, or of a collection being renamed), `msg search:<text>`, `msg searchdown` and
+of a new collection, project or folder, of a collection being renamed or of
+a description), `msg editdescription` (starts writing the description of the
+shown project or collection, then `msg draft:<text>` and `msg submitdraft`),
+`msg pagefilter:<text>` (the filter field of the shown page), `msg search:<text>`, `msg searchdown` and
 `msg searchenter` for the header search. `msg exportproject:<n>:<path>`
 writes the `.cadara` archive of the n-th listed project to `path` without
 the save dialog, `msg copyproject:<n>` chooses its `Save a copy`, and

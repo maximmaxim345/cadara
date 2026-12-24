@@ -521,6 +521,7 @@ dependencies = [
  "occara",
  "part-workspace",
  "project",
+ "project-info",
  "render-setup",
  "rfd",
  "scene",
@@ -2580,6 +2581,7 @@ dependencies = [
  "module",
  "occara",
  "project",
+ "project-info",
  "render-setup",
  "scene",
  "serde_json",
@@ -3531,6 +3533,17 @@ dependencies = [
  "thiserror 2.0.21",
  "uuid",
  "wasm-bindgen-test",
+]
+
+[[package]]
+name = "project-info"
+version = "0.1.0"
+dependencies = [
+ "module",
+ "project",
+ "serde",
+ "thiserror 2.0.21",
+ "uuid",
 ]
 
 [[package]]
@@ -5561,6 +5574,7 @@ dependencies = [
  "nalgebra",
  "occara",
  "project",
+ "project-info",
  "render-setup",
  "rfd",
  "scene",

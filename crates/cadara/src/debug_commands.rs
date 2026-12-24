@@ -1260,9 +1260,11 @@ impl App {
     /// Maps a debug command on a collection, on a document row, or on the `n`-th listed project
     /// as `<command>:<n>[:<arg>]`, to its message.
     fn debug_project_message(&self, head: &str, arg: &str) -> Option<Message> {
-        if let Some(message) =
-            debug_collection_message(head, arg).or_else(|| self.debug_row_message(head, arg))
-        {
+        let shown = || {
+            self.debug_row_message(head, arg)
+                .or_else(|| self.debug_page_message(head, arg))
+        };
+        if let Some(message) = debug_collection_message(head, arg).or_else(shown) {
             return Some(message);
         }
         let (n, rest) = arg.split_once(':').unwrap_or((arg, ""));
@@ -1273,6 +1275,28 @@ impl App {
             "delproject" => HomeMessage::AskDeleteProject(path),
             _ => return None,
         }))
+    }
+
+    /// Maps a debug command on the shown page, of a project or collection for all but `hidepage`, to its message.
+    fn debug_page_message(&self, head: &str, arg: &str) -> Option<Message> {
+        if head == "hidepage" {
+            return Some(Message::PageHidden);
+        }
+        Some(Message::Home(match head {
+            "editdescription" => HomeMessage::StartDescription(self.described()?),
+            "pagefilter" => HomeMessage::Filter(arg.replace('_', " ")),
+            _ => return None,
+        }))
+    }
+
+    /// The project or collection of the shown page.
+    fn described(&self) -> Option<crate::home::Described> {
+        use crate::home::{Described, HomeView};
+        match &self.home_view {
+            HomeView::Overview => None,
+            HomeView::Collection(name) => Some(Described::Collection(name.clone())),
+            HomeView::Project { path, .. } => Some(Described::Project(path.clone())),
+        }
     }
 
     /// The `n`-th document of the shown project by name.

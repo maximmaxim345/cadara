@@ -59,6 +59,7 @@ the browser.
 | `workspace` | The `Workspace` trait between shell and workspaces |
 | `opencascade-sys` | Builds OpenCASCADE with CMake |
 | `module` | The `Module` and `DataSection` traits, the draft engine both modules share |
+| `project-info` | What a project says about itself, its description: one data of a module of its own that belongs to no document |
 | `modules` | `registry()` and `kinds()`: every module a project may hold data of and the kind the model cache builds it as, registered once |
 | `replay-check` | Tests only: the baseline projects replay on every target as recorded natively |
 
@@ -85,6 +86,7 @@ flowchart TD
     cadara --> viewport
     cadara --> computegraph
     cadara --> project
+    cadara --> project-info
     cadara --> module
     cadara --> occara
     cadara -. wasm only .-> wasm-libc
@@ -132,6 +134,7 @@ flowchart TD
     workspace-kit --> viewport
     workspace-kit --> computegraph
     workspace-kit --> project
+    workspace-kit --> project-info
     workspace-kit --> storage
     workspace-kit --> module
     workspace-kit --> occara
@@ -156,6 +159,7 @@ flowchart TD
     modules --> materials
     modules --> render-setup
     modules --> project
+    modules --> project-info
     model-cache --> assembly-module
     model-cache --> modeling-module
     model-cache --> project
@@ -189,6 +193,8 @@ flowchart TD
     render-setup --> project
     render-setup --> module
     project --> module
+    project-info --> project
+    project-info --> module
     occara -. build .-> opencascade-sys
 ```
 
@@ -625,13 +631,20 @@ saved and undone, `PersistentUserData` saved per user and never undone,
 `SessionData` in memory per session, `SharedData` in memory and meant for
 other users), a UUID and a `version()`. A `DataSection` has an `Args` type
 and `apply(&mut self, args)`, documented as deterministic and infallible.
-The app has four modules: `ModelingModule`
+The app has five modules: `ModelingModule`
 (`crates/modeling-module/src/lib.rs`) and `AssemblyModule`
 (`crates/assembly-module/src/lib.rs`) make documents. `MaterialsModule`
-(`crates/materials/src/lib.rs`) and the render setup of a document
-(`RenderSetupModule`, `crates/render-setup/src/lib.rs`) hold data beside
-them at ids fixed by their purpose (`crates/project/src/fixed.rs`), like
-the Branches module `project` registers itself. `modules::registry`
+(`crates/materials/src/lib.rs`), the render setup of a document
+(`RenderSetupModule`, `crates/render-setup/src/lib.rs`) and what a project
+says about itself (`ProjectInfoModule`, `crates/project-info/src/lib.rs`)
+hold data beside them at ids fixed by their purpose
+(`crates/project/src/fixed.rs`), like the Branches module `project`
+registers itself. The project info is one project wide data without a
+document, read with `project_info::info` and written with
+`project_info::set_description`. The first write creates the data with
+`EnsureData` in an entry of its own, so two windows that each write first
+fill the same data and Undo never takes the other's text along
+(`docs/specs/saved-format.md` section 17). `modules::registry`
 (`crates/modules/src/lib.rs`) registers them, the Materials and Render
 setup modules with their field writes, and the app, its web worker and the
 tests that need them call it. The

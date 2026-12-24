@@ -40,6 +40,7 @@ mod note_line;
 pub mod one_line;
 pub mod overflow;
 pub mod panel;
+pub mod paragraph_field;
 pub mod pointer;
 mod press_tip;
 pub mod scroll_lock;
@@ -71,8 +72,8 @@ pub mod value_box;
 
 pub use button::{
     alert_pill_button, button, colored_segment_button, glyph_button, glyph_reach, icon_button,
-    icon_pill_button, joined_pill, joined_value, labeled_button, link_button, menu_button,
-    passive_pill, pill_button, quiet_pill_button, segment_button, Button, GlyphButton,
+    icon_link_button, icon_pill_button, joined_pill, joined_value, labeled_button, link_button,
+    menu_button, passive_pill, pill_button, quiet_pill_button, segment_button, Button, GlyphButton,
     ICON_PILL_WIDTH,
 };
 pub use card::{card, card_title, cut_heading, display_heading};
@@ -83,7 +84,8 @@ pub use dialog::{Dialog, DialogChip, SheetHeight, SHEET_INPUTS};
 pub use dimension_line::dimension_line;
 pub use drop_below::drop_below;
 pub use ellipsized::{
-    cut_line, ellipsized, ellipsized_before, ellipsized_middle, text_width, TEXT_FONT,
+    cut_line, ellipsized, ellipsized_before, ellipsized_lines, ellipsized_middle, text_width,
+    TEXT_FONT,
 };
 pub use explorer::{empty_state, empty_state_with, file_row, thumbnail, FileRow, Landing, RowLead};
 pub use field::{checkbox, checkbox_maybe, prompt_line, value_field};
@@ -110,6 +112,7 @@ pub use panel::{
     alert_caption, caption, collapsible_panel, dialog_footer, error_banner, folded_panel,
     footed_panel, hairline, heading, lone_footer, notice_banner, panel,
 };
+pub use paragraph_field::{paragraph_field, Paragraph, ParagraphEdit};
 pub use scroll_lock::scroll_lock;
 pub use search::{
     breadcrumb, breadcrumb_room, results_dropdown, results_list, search_field, SearchField,
