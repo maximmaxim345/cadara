@@ -342,6 +342,8 @@ pub struct Inbox {
     pub picked_body_faces: BTreeSet<TopoName>,
     /// Instances drawn with their outline in the hover color, set by the application.
     pub outlined_parts: Vec<Uuid>,
+    /// While clicks pick whole parts in place of everything else, the parts picked, set by the application.
+    pub part_picks: Option<super::part_picks::PartPicks>,
     /// The next drag draws a box from wherever it starts, set by the application's Box select.
     pub box_next: bool,
     /// A field that takes one pick picks, so no box draws, set by the application.

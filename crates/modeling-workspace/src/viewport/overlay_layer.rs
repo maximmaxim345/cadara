@@ -453,12 +453,14 @@ impl OverlayLayer {
             content.state.view.view_cube_hover,
         );
         self.view_cube = color_buffer(device, &cube, "view cube");
+        let part_picks = content.state.inbox.part_picks.is_some();
         self.manipulator = content
             .state
             .inbox
             .manipulator
             .filter(|_| {
                 content.sketch.sketch.is_none()
+                    && !part_picks
                     && content.state.inbox.pick_mode != PickMode::Calibrate
             })
             .and_then(|m| {
@@ -476,7 +478,9 @@ impl OverlayLayer {
                 crate::viewport::value_handle::HandleTarget::SketchOffset(_)
             )
         });
-        self.value_handle = if content.sketch.sketch.is_none() || offset_handle {
+        self.value_handle = if part_picks {
+            None
+        } else if content.sketch.sketch.is_none() || offset_handle {
             color_buffer(
                 device,
                 &value_handle_triangles(&camera, bounds, &content.state),

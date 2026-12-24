@@ -19,6 +19,7 @@ pub mod outbox;
 mod overlay_layer;
 pub mod overlays;
 pub mod part_drag;
+pub mod part_picks;
 pub mod pick_list;
 pub mod picking;
 pub mod plane_pick;

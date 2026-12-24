@@ -15,6 +15,7 @@ use super::{
     },
     outbox::ViewRequest,
     overlays::OverlayContent,
+    part_picks::part_gesture,
     pattern_handles::pattern_handles,
     pick_list,
     reference_images::ImageDrawData,
@@ -612,6 +613,9 @@ pub fn run(
             state.outbox.replace(ViewRequest::AnimationStopped);
             state.view.press_position = None;
             state.view.dragging = false;
+            continue;
+        }
+        if part_gesture(&mut state, &gesture, picks, event.bounds, now) {
             continue;
         }
         let box_mode = BoxMode::of(&state, in_sketch_mode, tool);

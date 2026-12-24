@@ -101,6 +101,9 @@ impl Highlights {
                 .map(|f| f.start as u32..(f.start + f.count) as u32)
                 .collect()
         };
+        if let Some(picks) = &state.inbox.part_picks {
+            return super::part_picks::part_highlights(picks, content);
+        }
         if content.sketch.sketch.is_some() {
             let hovered = |name: &TopoName| state.view.hovered.as_ref() == Some(name);
             return Self {
@@ -218,7 +221,10 @@ impl Highlights {
 
 /// The index the bodies of `mesh` give `body`, `None` for a body its model does not hold and
 /// for the mesh of an assembly, whose bodies count the solids it places.
-fn body_index(mesh: &RichMesh, body: Option<&modeling_module::body::BodyId>) -> Option<u32> {
+pub(super) fn body_index(
+    mesh: &RichMesh,
+    body: Option<&modeling_module::body::BodyId>,
+) -> Option<u32> {
     let model = &mesh.model.as_ref()?.0;
     if !model.occurrences.is_empty() {
         return None;
@@ -231,7 +237,7 @@ fn body_index(mesh: &RichMesh, body: Option<&modeling_module::body::BodyId>) -> 
 }
 
 /// The body of `face` among those of `mesh`, read from the first corner of its triangles.
-fn face_body(mesh: &RichMesh, face: &PickableFace) -> Option<u32> {
+pub(super) fn face_body(mesh: &RichMesh, face: &PickableFace) -> Option<u32> {
     let corner = *mesh
         .mesh
         .indices

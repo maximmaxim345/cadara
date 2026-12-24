@@ -18,6 +18,7 @@ use super::{
     model_picks::{model_hover, project_hit, selected_pick, toggle_model_pick},
     navigation::{orbit, orbiting, pan, ORBIT_RATE},
     part_drag::{drag_part, grab_part},
+    part_picks::part_hover,
     picking::{face_hit, screen_ray},
     plane_pick,
     point_drag::PointDrag,
@@ -230,6 +231,10 @@ pub(super) fn hover_at(
 ) {
     let in_sketch_mode = active_sketch.is_some() || state.view.last_active_sketch.is_some();
     let over_panel = !state.view.pointer_free && !state.view.pointer_touch;
+    if state.inbox.part_picks.is_some() {
+        part_hover(state, mesh, position, bounds);
+        return;
+    }
     hover_joint_handle(state, position, bounds);
     if drag_dimension(state, active_sketch, position, bounds)
         || drag_manipulator(state, position, bounds)

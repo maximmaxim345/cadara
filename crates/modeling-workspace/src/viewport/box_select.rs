@@ -93,7 +93,7 @@ impl BoxMode {
         in_sketch_mode: bool,
         tool: SketchTool,
     ) -> Option<Self> {
-        if state.tools.pick_list.is_some() {
+        if state.tools.pick_list.is_some() || state.inbox.part_picks.is_some() {
             return None;
         }
         if in_sketch_mode {
