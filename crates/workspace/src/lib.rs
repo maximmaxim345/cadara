@@ -36,6 +36,19 @@ pub enum RestoreError {
     Damaged(#[from] serde_json::Error),
 }
 
+/// A draft of somebody else in the type of the workspace that read it.
+pub type ReadDraft = std::sync::Arc<dyn std::any::Any + Send + Sync>;
+
+/// The draft somebody else in a live session has open in a data.
+#[derive(Debug, Clone)]
+pub struct OthersDraft {
+    pub id: uuid::Uuid,
+    /// What [`Workspace::read_draft`] made of it.
+    pub draft: ReadDraft,
+    /// The user wants no picture of it.
+    pub hidden: bool,
+}
+
 /// How the shell works with the workspace of one tab, constructed by the shell with what it needs.
 pub trait Workspace {
     type Message: Clone + std::fmt::Debug + Send + 'static;
@@ -109,6 +122,29 @@ pub trait Workspace {
         held: bool,
         cb: &mut ChangeBuilder,
     ) -> Result<(), RestoreError>;
+    /// The data's open draft as others in a live session draw it, `None` without one or while it
+    /// shows no preview here either.
+    #[must_use]
+    fn shared_draft(_view: &ProjectView, _data: DataId) -> Option<serde_json::Value> {
+        None
+    }
+    /// Reads what [`Workspace::shared_draft`] gave on the device of somebody else, or anything
+    /// else they sent, `None` when it is no draft.
+    #[must_use]
+    fn read_draft(_draft: &serde_json::Value) -> Option<ReadDraft> {
+        None
+    }
+    /// Draws `drafts` in the data in place of those drawn before, without saving anything. Gives
+    /// what each does, like "Adding Extrude 1", leaving out those that go to something that isn't
+    /// there.
+    fn show_drafts(
+        _view: &ProjectView,
+        _data: DataId,
+        _drafts: &[OthersDraft],
+        _cb: &mut ChangeBuilder,
+    ) -> Vec<(uuid::Uuid, String)> {
+        Vec::new()
+    }
     /// Whether `message`, sent by a tool, a title menu entry or a shortcut, only looks at the
     /// data, so it works while the tab shows an earlier state in History, like Measure, Section
     /// and Export.

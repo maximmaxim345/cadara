@@ -10,7 +10,8 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 use workspace::{
-    Context, Embedding, History, Panels, Request, RestoreError, ViewContext, Workspace,
+    Context, Embedding, History, OthersDraft, Panels, ReadDraft, Request, RestoreError,
+    ViewContext, Workspace,
 };
 
 /// A workspace the shell opens for the data of one module, in a tab of a document of its kind.
@@ -37,6 +38,9 @@ pub trait KindWorkspace: Workspace<Shared: Any> + Sized + 'static {
 
 type UserData<M> = <M as module::Module>::PersistentUserData;
 type UserArgs<M> = <UserData<M> as module::DataSection>::Args;
+/// [`Workspace::show_drafts`] of a kind.
+type ShowDrafts =
+    fn(&ProjectView, DataId, &[OthersDraft], &mut ChangeBuilder) -> Vec<(uuid::Uuid, String)>;
 
 /// What a document is, set by the module of its primary data, with everything the shell needs of it.
 #[derive(Clone, Copy)]
@@ -58,6 +62,9 @@ pub struct Kind {
         bool,
         &mut ChangeBuilder,
     ) -> Result<(), RestoreError>,
+    shared_draft: fn(&ProjectView, DataId) -> Option<serde_json::Value>,
+    read_draft: fn(&serde_json::Value) -> Option<ReadDraft>,
+    show_drafts: ShowDrafts,
 }
 
 impl Kind {
@@ -76,6 +83,9 @@ impl Kind {
             copy_user: copy_user::<W>,
             kept_draft: W::kept_draft,
             restore_draft: W::restore_draft,
+            shared_draft: W::shared_draft,
+            read_draft: W::read_draft,
+            show_drafts: W::show_drafts,
         }
     }
 
@@ -278,6 +288,31 @@ impl Kinds {
         self.of(module).map_or(Err(RestoreError::Gone), |kind| {
             (kind.restore_draft)(view, data, draft, held, cb)
         })
+    }
+
+    /// The open draft of `data` as others in a live session draw it.
+    #[must_use]
+    pub fn shared_draft(&self, view: &ProjectView, data: DataId) -> Option<serde_json::Value> {
+        let kind = self.of(view.module_of(data)?)?;
+        (kind.shared_draft)(view, data)
+    }
+
+    /// Reads the draft somebody else has open in a data of `module`, see [`Workspace::read_draft`].
+    #[must_use]
+    pub fn read_draft(&self, module: ModuleId, draft: &serde_json::Value) -> Option<ReadDraft> {
+        (self.of(module)?.read_draft)(draft)
+    }
+
+    /// Draws the drafts of others in `data`, see [`Workspace::show_drafts`].
+    pub fn show_drafts(
+        &self,
+        view: &ProjectView,
+        data: DataId,
+        drafts: &[OthersDraft],
+        cb: &mut ChangeBuilder,
+    ) -> Vec<(uuid::Uuid, String)> {
+        let kind = view.module_of(data).and_then(|module| self.of(module));
+        kind.map_or_else(Vec::new, |kind| (kind.show_drafts)(view, data, drafts, cb))
     }
 }
 

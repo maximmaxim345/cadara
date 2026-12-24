@@ -16,7 +16,7 @@ use modeling_module::session_data::StepDraft;
 use modeling_module::session_data::{
     Draft, FilletDraft, PatternDraft, SessionChange, SketchTool, TransformDraft,
 };
-use modeling_module::ModelingModule;
+use modeling_module::{shared_data, ModelingModule};
 use modeling_workspace::viewport::state::ModelingViewportState;
 use project::{ChangeBuilder, DataId, DataView, ProjectView};
 use std::sync::Arc;
@@ -677,6 +677,46 @@ impl Workspace for PartWorkspace {
             .ok_or(RestoreError::Gone)?;
         kept.reopen(&data, held, cb);
         Ok(())
+    }
+
+    fn shared_draft(view: &ProjectView, data: DataId) -> Option<serde_json::Value> {
+        let part = view.open_data_by_id::<ModelingModule>(data)?;
+        let draft = part.session_data.draft.as_ref();
+        let draft = draft.filter(|draft| draft.preview)?;
+        serde_json::to_value(shared_data::OthersDraft::from(draft)).ok()
+    }
+
+    fn read_draft(draft: &serde_json::Value) -> Option<workspace::ReadDraft> {
+        let draft = <shared_data::OthersDraft as serde::Deserialize>::deserialize(draft).ok()?;
+        Some(std::sync::Arc::new(draft))
+    }
+
+    fn show_drafts(
+        view: &ProjectView,
+        data: DataId,
+        drafts: &[workspace::OthersDraft],
+        cb: &mut ChangeBuilder,
+    ) -> Vec<(uuid::Uuid, String)> {
+        let Some(part) = view.open_data_by_id::<ModelingModule>(data) else {
+            return Vec::new();
+        };
+        let mut shown = std::collections::BTreeMap::new();
+        let mut names = Vec::new();
+        for one in drafts {
+            let draft = one.draft.downcast_ref::<shared_data::OthersDraft>();
+            let Some(draft) = draft.filter(|draft| draft.fits(part.persistent.steps())) else {
+                continue;
+            };
+            let does = if draft.is_new() { "Adding" } else { "Editing" };
+            names.push((one.id, format!("{does} {}", draft.step().name)));
+            if !one.hidden {
+                shown.insert(one.id, draft.clone());
+            }
+        }
+        if part.shared_data.drafts != shown {
+            part.apply_shared(shared_data::SharedChange::ShowDrafts(shown), cb);
+        }
+        names
     }
 
     #[cfg(debug_driver)]
