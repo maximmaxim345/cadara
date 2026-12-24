@@ -103,7 +103,7 @@ pub struct Asker {
     warned: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum Shown {
     /// The session of the project at this path.
     Session(PathBuf),
@@ -557,18 +557,23 @@ impl App {
         }
     }
 
-    /// The key, page or tab message that must not reach what an open box covers. Esc closes it.
-    pub(crate) fn session_box_takes(&mut self, message: &Message) -> bool {
+    /// What becomes of a key, page or tab message that must not reach what an open box covers. Esc
+    /// closes the box, and Tab goes on in it.
+    pub(crate) fn session_box_takes(&mut self, message: &Message) -> Option<iced::Task<Message>> {
         use crate::home::HomeMessage;
         use crate::tabs::TabMessage;
         use iced::keyboard::{key::Named, Key};
         if !self.boxes.is_open() {
-            return false;
+            return None;
         }
         match message {
+            Message::Key(Key::Named(Named::Tab), modifiers) => {
+                let direction = workspace_kit::modifiers::tab_direction(*modifiers);
+                direction.map(|to| icara::focus::step(to, None, true).discard())
+            }
             Message::Escape | Message::Key(Key::Named(Named::Escape), _) => {
                 self.close_session_box();
-                true
+                Some(iced::Task::none())
             }
             Message::Key(..)
             | Message::Home(
@@ -580,9 +585,9 @@ impl App {
                 | HomeMessage::Forward,
             )
             | Message::Tab(TabMessage::CloseActive | TabMessage::Cycle(_) | TabMessage::Jump(_)) => {
-                true
+                Some(iced::Task::none())
             }
-            _ => false,
+            _ => None,
         }
     }
 
@@ -1264,8 +1269,19 @@ impl App {
         &'a self,
         page: Element<'a, Message>,
     ) -> Element<'a, Message> {
-        let covered = self.session_box().map(|shown| self.in_safe_area(shown));
-        let asked = self.request_box().map(|shown| self.in_safe_area(shown));
+        let covered = self.session_box().map(|shown| {
+            let key = icara::dialog::key_of(&(self.boxes.settings, &self.boxes.shown));
+            let area = icara::focus::Area::Modal;
+            self.in_safe_area(icara::focus::area(shown, area, key))
+        });
+        let asked = self.request_box().map(|shown| {
+            // It is no dialog: Tab goes on where the user works, and F6 gets here.
+            let card = icara::focus::Part::Card;
+            self.in_safe_area(match self.active_tab {
+                crate::home::ActiveTab::Projects => self.home_part(card, shown),
+                crate::home::ActiveTab::Document => self.page_part(card, shown),
+            })
+        });
         iced::widget::stack![
             page,
             covered.unwrap_or_else(|| space().into()),

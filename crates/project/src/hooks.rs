@@ -23,8 +23,9 @@ pub struct FieldWrite {
 pub trait FieldWrites: Module {
     /// The fields `args` sets, each with the value it stores, in the order it sets them.
     fn field_writes(args: &<Self::PersistentData as DataSection>::Args) -> Vec<FieldWrite>;
-    /// The args that set `target` to `value`, `None` when the module can not write it.
+    /// The args that set `target` to `value` in `data`, `None` when the module can not write it.
     fn write_field(
+        data: &Self::PersistentData,
         target: &Value,
         value: &Value,
     ) -> Option<<Self::PersistentData as DataSection>::Args>;
@@ -293,7 +294,7 @@ pub trait RemapReferences: Module {
 }
 
 pub type FieldWritesFn = fn(&ErasedDataTransactionArgs) -> Vec<FieldWrite>;
-pub type WriteFieldFn = fn(&Value, &Value) -> Option<ErasedDataTransactionArgs>;
+pub type WriteFieldFn = fn(&ErasedData, &Value, &Value) -> Option<ErasedDataTransactionArgs>;
 pub type FieldValueFn = fn(&ErasedData, &Value, &Value) -> Option<Value>;
 pub type ObjectsFn = fn(&ErasedDataTransactionArgs) -> Vec<Value>;
 pub type TakenFn = fn(&ErasedDataTransactionArgs) -> Vec<TakenHistory>;
@@ -407,8 +408,8 @@ impl ModuleRegistry {
                 args.downcast_ref::<M>()
                     .map_or_else(Vec::new, |args| M::field_writes(&args.0))
             },
-            |target, value| {
-                M::write_field(target, value)
+            |data, target, value| {
+                M::write_field(&data.downcast_ref::<M>()?.persistent, target, value)
                     .map(|args| ErasedDataTransactionArgs::from(DataTransactionArgs::<M>(args)))
             },
             |data, target, written| {

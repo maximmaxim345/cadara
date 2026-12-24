@@ -63,6 +63,14 @@ pub trait DataSection:
     /// # Returns
     /// The name of the transaction, should be a short string, ideally max 20 characters.
     fn undo_history_name(args: &Self::Args) -> String;
+
+    /// Whether a reader of the part `part` of this data sees the same in `other`, for a cache
+    /// that read only that part. A module names its parts in constants of its own, and any part
+    /// it does not name is the whole data.
+    fn part_eq(&self, other: &Self, part: &str) -> bool {
+        let _ = part;
+        self == other
+    }
 }
 
 /// Modules are the main building blocks of a project in `CADara`.

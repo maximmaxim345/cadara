@@ -268,6 +268,24 @@ fn a_viewer_finds_what_writes_greyed_on_the_page_of_the_project() {
     assert!(both.shell.delete_question().is_some());
 }
 
+#[test]
+fn a_viewer_changes_neither_the_description_nor_the_tags_and_duplicates_nothing() {
+    let mut both = Joining::joined("boxes-viewer-info", "Shop", Access::View);
+    let entries = both.shell.log_len();
+    for label in ["Add description", "+ Add tag"] {
+        both.shell.click_text(label);
+        assert!(both.shell.shows_text(label), "{label} opened a field");
+    }
+    for name in ["editdescription", "draft:Pump", "submitdraft"] {
+        both.shell.msg(name);
+    }
+    assert!(!says(&both.shell, "Pump"));
+    both.shell.right_click_text("Plate");
+    both.shell.click_text("Duplicate");
+    assert!(!says(&both.shell, "Plate copy"));
+    assert_eq!(both.shell.log_len(), entries);
+}
+
 #[cfg(unix)]
 fn allow(folder: &std::path::Path, mode: u32) {
     use std::os::unix::fs::PermissionsExt;
@@ -372,6 +390,29 @@ fn an_open_box_keeps_keys_from_the_page_and_esc_closes_it() {
     assert_eq!(dumped(&shell, "box settings"), 1);
     shell.key("Escape");
     assert_eq!(dumped(&shell, "box session"), 1);
+}
+
+#[test]
+fn tab_stays_in_an_open_box() {
+    let service = Here::start();
+    let mut shell = Hosted::workshop(&service);
+    shell.resize(1440.0, 900.0);
+    shell.msg("opendoc:0");
+    for open in ["invite", "join", "connection"] {
+        shell.msg(open);
+        let mut rings = Vec::new();
+        for _ in 0..12 {
+            shell.ui_key("Tab");
+            rings.extend(shell.ui_ring());
+        }
+        assert!(!rings.is_empty(), "{open} shows no ring");
+        for page in ["Undo", "Redo", "Sketch", "Extrude", "Invite"] {
+            assert!(!rings.iter().any(|ring| ring == page), "{open}: {rings:?}");
+        }
+        assert_eq!(dumped(&shell, "box "), 1, "{open}");
+        shell.key("Escape");
+        assert_eq!(dumped(&shell, "box "), 0, "{open}");
+    }
 }
 
 #[test]

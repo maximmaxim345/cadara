@@ -1,7 +1,7 @@
 //! A solve ends after a count of multiplications known from the structure of its equations, so
 //! every device stops at the same place (`docs/specs/saved-format.md` section 11).
 
-use sketch_solver::{Constraint, PointHandle, ScalarHandle, SolveStatus, System, MAX_WORK};
+use sketch_solver::{Constraint, Plan, PointHandle, ScalarHandle, SolveStatus, System, MAX_WORK};
 
 /// A point computed through `levels` mirror images, each about a line starting at the one before.
 fn image(sys: &mut System, levels: u32, at: f64) -> PointHandle {
@@ -36,6 +36,17 @@ fn a_solve_too_large_ends_before_it_starts_and_moves_nothing() {
     assert_eq!(format!("{sys:?}"), before);
     assert!(sys.conflicts(&[0, 1], &[]).is_empty());
     assert!(started.elapsed().as_secs() < 30);
+}
+
+#[test]
+fn a_plan_stops_where_a_solve_does() {
+    let mut plan = Plan::default();
+    for repeats in [20, 20_000, 20_000, 20] {
+        let (mut sys, mut planned) = (heavy(repeats), heavy(repeats));
+        let (result, by_plan) = (sys.solve(), plan.solve(&mut planned));
+        assert_eq!(by_plan.status, result.status);
+        assert_eq!(format!("{planned:?}"), format!("{sys:?}"));
+    }
 }
 
 #[test]
