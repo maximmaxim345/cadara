@@ -138,6 +138,32 @@ impl Default for CurrentUser {
 }
 
 impl CurrentUser {
+    #[must_use]
+    pub const fn user(&self) -> &InstallUser {
+        &self.user
+    }
+
+    /// Calls the user `name` from now on, also after the next start once the user is stored.
+    ///
+    /// # Errors
+    /// Returns [`InstallUserError`] when the name can not be stored, which this run uses anyway.
+    pub fn set_name(&mut self, root: &Path, name: String) -> Result<(), InstallUserError> {
+        if self.user.name.as_ref() == Some(&name) {
+            return Ok(());
+        }
+        self.user.name = Some(name);
+        if self.stored {
+            self.write(root)?;
+        }
+        Ok(())
+    }
+
+    fn write(&self, root: &Path) -> Result<(), InstallUserError> {
+        let path = library_dir(root).join("user.json");
+        storage::fs::store().write_atomic(&path, &serde_json::to_vec_pretty(&self.user)?)?;
+        Ok(())
+    }
+
     /// Whether the next start finds this user again.
     #[must_use]
     pub const fn stored(&self) -> bool {
@@ -191,9 +217,13 @@ impl CurrentUser {
                     if user.id != self.user.id {
                         self.kept = None;
                     }
+                    let named = self.user.name.take();
                     self.user = user;
                     self.stored = true;
                     self.retry = None;
+                    if let Some(name) = named {
+                        self.set_name(root, name)?;
+                    }
                 }
                 Ok(())
             }
