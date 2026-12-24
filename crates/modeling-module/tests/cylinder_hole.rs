@@ -69,10 +69,12 @@ fn extrude(sketch: u128, extent: ExtrudeExtent, mode: ExtrudeMode) -> ModelingOp
         sketch_id: Uuid::from_u128(sketch),
         extent,
         picked_mode: Some(mode),
+        owns_faces: false,
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     })
 }
 
@@ -272,6 +274,7 @@ fn a_flat_face_and_a_cone_give_no_place() {
     let chamfer = Chamfer {
         distance: 2.0,
         target: ChamferTarget::Edges(vec![top_rim(&pd)]),
+        uneven: None,
     };
     add(&mut pd, BORE, ModelingOperation::Chamfer(chamfer));
     let built = pd.build();
@@ -1124,6 +1127,7 @@ fn a_hole_in_a_cross_bore_keeps_to_its_mouth_when_that_is_chamfered() {
             .names
             .reference(&Shape::from_edge(&mouth), &built.shape)
             .expect("every edge is named")]),
+        uneven: None,
     };
     let mut chamfered = plain.clone();
     add(&mut chamfered, LATER, ModelingOperation::Chamfer(chamfer));
@@ -1158,6 +1162,7 @@ fn slanted_bore_in_a_cone() -> PersistentData {
         axis: Some(Axis::world(WorldAxis::Z)),
         angle: std::f64::consts::TAU,
         mode: ExtrudeMode::Add,
+        owns_faces: false,
         regions: RegionSelection::All,
         extent: RevolveExtent::OneSide,
     };
@@ -1326,6 +1331,8 @@ fn a_fillet_on_the_end_counts_the_distance_from_where_the_cylinder_ends() {
     let fillet = Fillet {
         radius: 2.0,
         target: FilletTarget::Edges(vec![top_rim(&pd)]),
+        more_sets: vec![],
+        end: None,
     };
     add(&mut pd, BORE, ModelingOperation::Fillet(fillet));
     let hole = simple(clicked(&pd, 10.0, [10.0, 0.0, 33.0]), 4.0, 6.0);
@@ -1496,6 +1503,7 @@ fn the_handles_run_from_the_end_and_around_the_axis() {
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                piece_marks: vec![],
             },
             origin: DraftOrigin::New(None),
             preview: true,

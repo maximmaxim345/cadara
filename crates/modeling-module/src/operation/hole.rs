@@ -19,9 +19,9 @@ use uuid::Uuid;
 ///
 /// A hole with a `drill` reads `extent` from the plane along its drilling direction:
 /// `Blind` to the depth where the tip starts, `ThroughAll` through every body that way and
-/// `UpToFace` or `UpToDatum` to where each axis meets the face's or datum's plane. Without a
-/// `drill` it reads `extent` like an extrude's from the plane, with a flat end, and opens its
-/// counterbore or countersink toward the side it reaches.
+/// `UpToFace` or `UpToDatum` to where each axis meets the flat face's or datum's plane, or to a
+/// curved face itself. Without a `drill` it reads `extent` like an extrude's from the plane,
+/// with a flat end, and opens its counterbore or countersink toward the side it reaches.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Hole {
     pub plane: SketchPlane,
@@ -285,7 +285,8 @@ impl Hole {
             ExtrudeExtent::ThroughAll
             | ExtrudeExtent::Symmetric { .. }
             | ExtrudeExtent::TwoSides { .. }
-            | ExtrudeExtent::UpToNext => (ExtrudeExtent::ThroughAll, false),
+            | ExtrudeExtent::UpToNext
+            | ExtrudeExtent::UpToNextBackward => (ExtrudeExtent::ThroughAll, false),
         };
         Self {
             extent,

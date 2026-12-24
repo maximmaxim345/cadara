@@ -1,7 +1,9 @@
 use super::cylinder::{line_at, tip_height, CylinderSeat, Reach, SeatReach};
+use super::extrude::{cut_at, Meeting};
 use super::sound_cut::{Cut, Proof, Taken};
 use super::{
-    body_is_empty, kernel_direction, kernel_point, overlaps, pocket, point3, CutError, WalkState,
+    body_is_empty, kernel_direction, kernel_point, overlaps, pocket, point3, touches, CutError,
+    WalkState,
 };
 use crate::built_model::HandleAnchor;
 use crate::number::Number;
@@ -17,12 +19,16 @@ use crate::topo::name::{hole_section, NameTag, SubshapeKind, TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
 use nalgebra::{Point3, Vector2, Vector3};
 use occara::geom;
-use occara::shape::{Line, OperationError, Shape};
+use occara::shape::{AddableToWire, Compound, Edge, Face, Line, OperationError, Shape, Wire};
 use sketch_solver::math;
 use std::f64::consts::PI;
 use uuid::Uuid;
 
+/// How close the centers of the arcs of one circle lie, in millimeters.
+const SAME_CENTER: f64 = 1e-6;
+
 impl WalkState<'_> {
+    #[allow(clippy::too_many_lines)]
     pub(super) fn drill_hole(&mut self, step: Uuid, hole: &Hole, drill: Drill) {
         if !hole.is_placed() {
             return;
@@ -52,13 +58,17 @@ impl WalkState<'_> {
         }
         let hole = lined_up.as_ref();
         let direction = self.drill_direction(hole, drill, &frame);
-        let lengths = match self.hole_lengths(hole, &frame, &centers, direction) {
-            Ok(lengths) => lengths,
-            Err(e) => return self.fail(step, e),
-        };
         let seated = seat
             .map(|seat| self.reach_of(hole, &seat, direction).map(|r| (seat, r)))
             .transpose();
+        let start = seated.as_ref().map_or(0.0, |seated| {
+            seated.map_or(0.0, |(_, reach)| reach.own.start)
+        });
+        let place = (&frame, centers.as_slice(), start);
+        let bores = match self.bores(step, hole, place, direction) {
+            Ok(bores) => bores,
+            Err(e) => return self.fail(step, e),
+        };
         if let Some(first) = centers.first() {
             let top = seated
                 .as_ref()
@@ -76,7 +86,7 @@ impl WalkState<'_> {
             }
         };
         let reach = seated.map_or_else(Reach::default, |(_, reach)| reach.own);
-        if let Err(e) = check_sizes(hole, &lengths, reach.top) {
+        if let Err(e) = check_sizes(hole, &bores, reach.top) {
             self.fail(step, e);
             return;
         }
@@ -87,19 +97,19 @@ impl WalkState<'_> {
         self.warnings.extend(misfit.map(|message| StepWarning {
             step,
             message,
-            accept: None,
+            accept: vec![],
             pick_again: None,
         }));
         let stops_short = reach.stop.is_some()
-            && seat.zip(lengths.first()).is_some_and(|(seat, length)| {
-                self.reaches_past(hole, drill.tip, &seat, direction, *length)
+            && seat.zip(bores.first()).is_some_and(|(seat, bore)| {
+                self.reaches_past(hole, drill.tip, &seat, direction, bore.length)
             });
         let bores = Bores {
             hole,
             tip: drill.tip,
             frame: &frame,
             centers: &centers,
-            lengths: &lengths,
+            each: &bores,
             direction,
             reach,
         };
@@ -137,7 +147,7 @@ impl WalkState<'_> {
                 return Ok(0.0);
             };
             self.subtract_from_body(step, std::slice::from_ref(&tool), names, None)?;
-            return Ok(tool.volume());
+            return Ok(self.volume_of(&tool));
         };
         let proof = Proof {
             lines: bores.lines(),
@@ -154,7 +164,7 @@ impl WalkState<'_> {
                     return Ok(cuts
                         .iter()
                         .flat_map(|cut| &cut.tools)
-                        .map(Shape::volume)
+                        .map(|tool| self.volume_of(tool))
                         .fold(0.0, f64::max))
                 }
             }
@@ -180,14 +190,22 @@ impl WalkState<'_> {
             cuts.push(Cut {
                 solids: own,
                 tools: vec![tool],
-                taken: Taken::Spans(bores.taken(&lines)),
+                taken: bores.taken(&lines).map_or(Taken::Tools, Taken::Spans),
             });
         }
+        let (start, own) = (reach.beside, bores.each);
+        #[allow(clippy::float_cmp, reason = "a start that did not change is the same")]
+        let again = if own.iter().all(|bore| bore.landed.is_none()) || start == reach.own.start {
+            None
+        } else {
+            // The solid of a bore that ends on a curved face begins where the bore does.
+            let place = (bores.frame, bores.centers, start);
+            let again = self.bores(step, bores.hole, place, bores.direction);
+            Some(again.map_err(|_| OperationError::Invalid)?)
+        };
         let beside = Bores {
-            reach: Reach {
-                start: reach.beside,
-                ..reach.own
-            },
+            each: again.as_deref().unwrap_or(own),
+            reach: Reach { start, ..reach.own },
             ..*bores
         };
         let Some((tool, mut tool_names)) = beside.tool(step, Some(seam))? else {
@@ -207,15 +225,18 @@ impl WalkState<'_> {
                 let aside = (Point3::from(line.point) - place.point()).dot(&bores.frame.y_axis);
                 place.past_from(aside, reach.inward)
             };
-            let taken = lines.iter().zip(beside.taken(&lines)).map(|(line, spans)| {
-                let from = from(line);
-                let past = spans.into_iter().map(|[start, end]| [start.max(from), end]);
-                past.filter(|[start, end]| end > start).collect()
+            let taken = beside.taken(&lines).map_or(Taken::Tools, |taken| {
+                let past = lines.iter().zip(taken).map(|(line, spans)| {
+                    let from = from(line);
+                    let past = spans.into_iter().map(|[start, end]| [start.max(from), end]);
+                    past.filter(|[start, end]| end > start).collect()
+                });
+                Taken::Spans(past.collect())
             });
             cuts.push(Cut {
                 solids: reached,
                 tools: vec![past],
-                taken: Taken::Spans(taken.collect()),
+                taken,
             });
         }
         Ok((cuts, names))
@@ -235,15 +256,23 @@ impl WalkState<'_> {
             flipped: !drill.flipped,
             ..drill
         };
+        let through_all = Hole {
+            extent: ExtrudeExtent::ThroughAll,
+            ..hole.clone()
+        };
         let message = if self.drills_material(step, hole, flipped, frame, centers, seat) {
             "This hole removes nothing. Press Flip to drill the other way."
+        } else if hole.extent.ends_on_face_or_datum()
+            && self.drills_material(step, &through_all, drill, frame, centers, seat)
+        {
+            "This hole ends before it reaches any material. Pick an end face behind the material, or pick All."
         } else {
             "This hole removes nothing, since there is no material where it drills."
         };
         self.warnings.push(StepWarning {
             step,
             message: message.into(),
-            accept: None,
+            accept: vec![],
             pick_again: None,
         });
     }
@@ -266,7 +295,7 @@ impl WalkState<'_> {
             self.warnings.push(StepWarning {
                 step,
                 message,
-                accept: None,
+                accept: vec![],
                 pick_again: Some(HoleError::MissingPoint.into()),
             });
         }
@@ -283,13 +312,13 @@ impl WalkState<'_> {
                     step_id: step,
                     change: ModelingChange::Hole(HoleChange::SetConcentric(None)),
                 };
-                (error.to_string(), Some(let_go))
+                (error.to_string(), vec![let_go])
             },
             |name| {
                 let message = format!(
                     "The round edge the hole follows is on {name}, which is suppressed, so the hole stays where it was placed."
                 );
-                (message, None)
+                (message, vec![])
             },
         );
         self.warnings.push(StepWarning {
@@ -324,7 +353,7 @@ impl WalkState<'_> {
         self.warnings.push(StepWarning {
             step,
             message,
-            accept: let_go,
+            accept: let_go.into_iter().collect(),
             pick_again: Some(HoleError::MissingAlong.into()),
         });
     }
@@ -349,9 +378,6 @@ impl WalkState<'_> {
         seat: Option<CylinderSeat>,
     ) -> bool {
         let direction = self.drill_direction(hole, drill, frame);
-        let Ok(lengths) = self.hole_lengths(hole, frame, centers, direction) else {
-            return false;
-        };
         let Ok(seated) = seat
             .map(|seat| self.reach_of(hole, &seat, direction).map(|r| (seat, r)))
             .transpose()
@@ -359,7 +385,11 @@ impl WalkState<'_> {
             return false;
         };
         let reach = seated.map_or_else(Reach::default, |(_, reach)| reach.own);
-        if check_sizes(hole, &lengths, reach.top).is_err() {
+        let place = (frame, centers, reach.start);
+        let Ok(bores) = self.bores(step, hole, place, direction) else {
+            return false;
+        };
+        if check_sizes(hole, &bores, reach.top).is_err() {
             return false;
         }
         let bores = Bores {
@@ -367,7 +397,7 @@ impl WalkState<'_> {
             tip: drill.tip,
             frame,
             centers,
-            lengths: &lengths,
+            each: &bores,
             direction,
             reach,
         };
@@ -492,30 +522,61 @@ impl WalkState<'_> {
         })
     }
 
-    /// How far each of `centers` drills along `direction` before its hole ends, the tip left out.
-    fn hole_lengths(
+    /// The bore each of `centers` in the plane of `frame` drills along `direction`, the tip left out.
+    /// The solid of one that ends on a curved face begins `start` along it.
+    fn bores(
         &self,
+        step: Uuid,
         hole: &Hole,
-        frame: &ResolvedFrame,
-        centers: &[Point2D],
+        (frame, centers, start): (&ResolvedFrame, &[Point2D], f64),
         direction: Vector3<f64>,
-    ) -> Result<Vec<f64>, HoleError> {
+    ) -> Result<Vec<Bore>, HoleError> {
+        let straight = |length: f64| vec![Bore::straight(length); centers.len()];
         let (on, normal, (behind, parallel)) = match &hole.extent {
-            ExtrudeExtent::Blind { depth } => return Ok(vec![*depth; centers.len()]),
+            ExtrudeExtent::Blind { depth } => return Ok(straight(*depth)),
             ExtrudeExtent::ThroughAll => {
                 let reach = self.body_reach(frame).ok_or(HoleError::Kernel)?;
-                return Ok(vec![reach; centers.len()]);
+                return Ok(straight(reach));
             }
             ExtrudeExtent::UpToFace(reference) => {
                 let face = self
-                    .names
-                    .resolve_single(reference)
-                    .and_then(Shape::as_face)
-                    .ok_or(HoleError::MissingEndFace)?;
-                let plane = face.surface().as_plane().ok_or(HoleError::CurvedEndFace)?;
-                let (x, y, z) = plane.axis().get_components();
+                    .end_face(reference)
+                    .map_err(|_| HoleError::MissingEndFace)?;
+                let Some((on, normal)) = face.plane() else {
+                    if face.is_in_pieces() {
+                        return Err(HoleError::MissingEndFace);
+                    }
+                    let reach = self.body_reach(frame).ok_or(HoleError::Kernel)?;
+                    let end = face.shape();
+                    return (0..)
+                        .zip(centers)
+                        .map(|(index, center)| {
+                            let top = point3(&frame.lift(*center)) + direction * start;
+                            let mouth = if hole.is_pocket() {
+                                pocket::outline(hole, frame, *center)
+                            } else {
+                                disc(top, direction, hole.diameter() / 2.0)
+                            }
+                            .ok_or(HoleError::Kernel)?;
+                            let walls = |prism: &Shape| {
+                                if hole.is_pocket() {
+                                    let of = (step, index, hole, prism);
+                                    pocket::wall_names(of, frame, *center, direction)
+                                } else {
+                                    round_wall_names(step, index, prism)
+                                }
+                            };
+                            let bore =
+                                self.bore_to(step, index, &mouth, walls, direction * reach, &end)?;
+                            Ok(Bore {
+                                length: start + bore.length,
+                                ..bore
+                            })
+                        })
+                        .collect();
+                };
                 let errors = (HoleError::EndFaceBehind, HoleError::EndFaceParallel);
-                (point3(&plane.location()), Vector3::new(x, y, z), errors)
+                (on, normal, errors)
             }
             ExtrudeExtent::UpToDatum(id) => {
                 let datum = self
@@ -527,7 +588,8 @@ impl WalkState<'_> {
             }
             ExtrudeExtent::Symmetric { .. }
             | ExtrudeExtent::TwoSides { .. }
-            | ExtrudeExtent::UpToNext => return Err(HoleError::DrillExtent),
+            | ExtrudeExtent::UpToNext
+            | ExtrudeExtent::UpToNextBackward => return Err(HoleError::DrillExtent),
         };
         let toward = direction.dot(&normal);
         if toward.abs() < 1e-9 {
@@ -538,12 +600,113 @@ impl WalkState<'_> {
             .map(|center| {
                 let length = (on - point3(&frame.lift(*center))).dot(&normal) / toward;
                 if length > 1e-9 {
-                    Ok(length)
+                    Ok(Bore::straight(length))
                 } else {
                     Err(behind)
                 }
             })
             .collect()
+    }
+
+    /// The bore from its `mouth` along `reach` up to the curved face `end`, and to the faces that one
+    /// runs smoothly into where its border crosses the bore. One that has drilled through nothing by
+    /// then goes on to where it meets them again. `walls` names the sides of its prism.
+    fn bore_to(
+        &self,
+        step: Uuid,
+        center: u32,
+        mouth: &Face,
+        walls: impl Fn(&Shape) -> NameRegistry,
+        reach: Vector3<f64>,
+        end: &Shape,
+    ) -> Result<Bore, HoleError> {
+        let section = hole_section::BORE;
+        let floor = TopoName {
+            step,
+            kind: SubshapeKind::Face,
+            tag: NameTag::HoleFloor { center, section },
+            parents: vec![],
+        };
+        let extruded =
+            |reach: Vector3<f64>| mouth.extrude_op(&geom::Vector::new(reach.x, reach.y, reach.z));
+        let op = extruded(reach);
+        let prism = op.shape().map_err(|_| HoleError::Kernel)?;
+        let walls = walls(&prism);
+        let up_to = |end: &Shape| match cut_at(&op, walls.clone(), end, Some(&self.body), &floor) {
+            Ok(Meeting::Lands(landed)) => Ok(Some(landed)),
+            Ok(Meeting::Partly | Meeting::Not) => Ok(None),
+            Err(_) => Err(HoleError::Kernel),
+        };
+        let landed = match up_to(end)? {
+            None => match self.joined_smoothly(end, &prism) {
+                Some(joined) => up_to(&joined)?,
+                None => None,
+            },
+            landed => landed,
+        };
+        let Some((solid, names)) = landed else {
+            return Err(if shares_area(end, &prism) {
+                HoleError::MissesEndFace
+            } else if extruded(-reach)
+                .shape()
+                .is_ok_and(|behind| shares_area(end, &behind))
+            {
+                HoleError::EndFaceBehind
+            } else {
+                HoleError::NeverMeetsEndFace
+            });
+        };
+        let mouth = Shape::from_face(mouth);
+        let length = solid
+            .faces()
+            .map(|face| Shape::from_face(&face))
+            .filter(|face| {
+                names
+                    .name_of(face)
+                    .is_some_and(|name| name.untwined() == floor)
+            })
+            .filter_map(|face| Some(mouth.distance(&face)?.value))
+            .reduce(f64::min)
+            .ok_or(HoleError::Kernel)?;
+        Ok(Bore {
+            length,
+            landed: Some((solid, names)),
+        })
+    }
+
+    /// The body's face `end` with the faces it runs smoothly into inside `prism`, `None` when it
+    /// runs into none there.
+    fn joined_smoothly(&self, end: &Shape, prism: &Shape) -> Option<Shape> {
+        let mut borders: Vec<Shape> = self
+            .body
+            .smooth_edges()
+            .into_iter()
+            .filter(|edge| touches(prism, edge))
+            .collect();
+        let faces: Vec<Shape> = self.body.faces().map(|f| Shape::from_face(&f)).collect();
+        let borders_on = |face: &Shape, edge: &Shape| {
+            face.edges().any(|own| Shape::from_edge(&own).is_same(edge))
+        };
+        let mut joined = vec![end.clone()];
+        while let Some(crossed) = borders
+            .iter()
+            .position(|edge| joined.iter().any(|face| borders_on(face, edge)))
+        {
+            let edge = borders.swap_remove(crossed);
+            for face in &faces {
+                if borders_on(face, &edge) && !joined.iter().any(|j| j.is_same(face)) {
+                    joined.push(face.clone());
+                }
+            }
+        }
+        if joined.len() == 1 {
+            return None;
+        }
+        let mut all = Compound::builder();
+        for face in &joined {
+            all.add(face);
+        }
+        Some(all.build())
     }
 
     /// Records the handles of the previewed hole, on the hole at `center`, whose recess counts
@@ -630,6 +793,15 @@ impl WalkState<'_> {
     }
 }
 
+/// Whether part of `face` lies in `solid`, more than along a line.
+fn shares_area(face: &Shape, solid: &Shape) -> bool {
+    face.intersect_op(solid)
+        .shape()
+        .ok()
+        .and_then(|common| common.area())
+        .is_some_and(|area| area > 1e-9)
+}
+
 /// Where a hole drills: its plane, its centers, the feet of its reference edges, how many sketch
 /// points are gone, why it lost the round edge it follows and the place on a cylinder it has.
 struct Placed {
@@ -641,16 +813,66 @@ struct Placed {
     seat: Option<CylinderSeat>,
 }
 
-/// Checks the sizes of `hole`, whose holes drill `lengths` before they end and whose recess
-/// counts from `top`.
-fn check_sizes(hole: &Hole, lengths: &[f64], top: f64) -> Result<(), HoleError> {
+/// The bore of one hole, without its tip.
+#[derive(Clone)]
+struct Bore {
+    /// How far it drills before its end, to the nearest point of a curved one.
+    length: f64,
+    /// Its solid with its face names when it ends on a curved face.
+    landed: Option<(Shape, NameRegistry)>,
+}
+
+impl Bore {
+    /// A bore that ends flat after `length`.
+    const fn straight(length: f64) -> Self {
+        Self {
+            length,
+            landed: None,
+        }
+    }
+}
+
+/// Names the round wall of the `prism` a hole at `center` drills.
+fn round_wall_names(step: Uuid, center: u32, prism: &Shape) -> NameRegistry {
+    let section = hole_section::BORE;
+    let mut names = NameRegistry::default();
+    for wall in prism.faces() {
+        if wall.surface().as_plane().is_none() {
+            names.insert(
+                TopoName {
+                    step,
+                    kind: SubshapeKind::Face,
+                    tag: NameTag::HoleWall { center, section },
+                    parents: vec![],
+                },
+                Shape::from_face(&wall),
+            );
+        }
+    }
+    names
+}
+
+/// A round face of `radius` around `center`, across `axis`.
+fn disc(center: Point3<f64>, axis: Vector3<f64>, radius: f64) -> Option<Face> {
+    let axis = kernel_direction(&axis).ok()?;
+    let rim = Edge::circle(&kernel_point(&center), &axis, radius).ok()?;
+    Face::from_wires(&Wire::new(&[&rim as &dyn AddableToWire]).ok()?, &[]).ok()
+}
+
+/// Checks the sizes of `hole`, whose holes drill `bores` and whose recess counts
+/// from `top`.
+fn check_sizes(hole: &Hole, bores: &[Bore], top: f64) -> Result<(), HoleError> {
     if let ExtrudeExtent::Blind { depth } = hole.extent {
         if depth <= 1e-12 {
             return Err(HoleError::Depth);
         }
     }
-    let shortest = (hole.extent != ExtrudeExtent::ThroughAll)
-        .then(|| lengths.iter().copied().fold(f64::INFINITY, f64::min));
+    let shortest = (hole.extent != ExtrudeExtent::ThroughAll).then(|| {
+        bores
+            .iter()
+            .map(|bore| bore.length)
+            .fold(f64::INFINITY, f64::min)
+    });
     let too_deep = shortest.is_some_and(|shortest| hole.recess_depth() + top >= shortest);
     match hole.kind {
         HoleKind::Simple { .. } | HoleKind::Hexagon { .. } => {}
@@ -696,8 +918,8 @@ struct Bores<'a> {
     tip: HoleTip,
     frame: &'a ResolvedFrame,
     centers: &'a [Point2D],
-    /// How far the hole at each of `centers` drills.
-    lengths: &'a [f64],
+    /// What the hole at each of `centers` drills.
+    each: &'a [Bore],
     direction: Vector3<f64>,
     reach: Reach,
 }
@@ -712,8 +934,8 @@ impl Bores<'_> {
     ) -> Result<Option<(Shape, NameRegistry)>, OperationError> {
         let mut names = NameRegistry::default();
         let mut tool: Option<Shape> = None;
-        for ((index, center), &length) in (0..).zip(self.centers).zip(self.lengths) {
-            for (solid, solid_names) in self.solids(step, index, *center, length, seam)? {
+        for ((index, center), bore) in (0..).zip(self.centers).zip(self.each) {
+            for (solid, solid_names) in self.solids(step, index, *center, bore, seam)? {
                 tool = Some(match tool {
                     None => {
                         names.merge(solid_names);
@@ -732,26 +954,39 @@ impl Bores<'_> {
         Ok(tool.map(|tool| (tool, names)))
     }
 
-    /// The solids of the hole at `center` that drills `length`, each with its face names.
+    /// The solid with its face names of `bore` when it ends on a curved face, before a hollow stops it.
+    fn landed<'b>(&self, bore: &'b Bore) -> Option<&'b (Shape, NameRegistry)> {
+        let stop = self.reach.stop.unwrap_or(f64::INFINITY);
+        bore.landed.as_ref().filter(|_| bore.length <= stop)
+    }
+
+    /// The solids of the hole at `center` that drills `bore`, each with its face names.
     fn solids(
         &self,
         step: Uuid,
         index: u32,
         center: Point2D,
-        length: f64,
+        bore: &Bore,
         seam: Option<Vector3<f64>>,
     ) -> Result<Vec<(Shape, NameRegistry)>, OperationError> {
         let (hole, frame, direction) = (self.hole, self.frame, self.direction);
+        let landed = self.landed(bore);
         if hole.is_pocket() {
-            let solid = pocket::solid(hole, frame, center, direction, length)?;
+            if let Some(landed) = landed {
+                return Ok(vec![landed.clone()]);
+            }
+            let solid = pocket::solid(hole, frame, center, direction, bore.length)?;
             let names = pocket::names(step, index, hole, &solid, frame, center, direction);
             return Ok(vec![(solid, names)]);
         }
         let top = point3(&frame.lift(center));
         let mouth = top + direction * self.reach.start;
-        tool_sections(hole, self.tip, length, self.reach)
+        tool_sections(hole, self.tip, bore.length, self.reach)
             .into_iter()
             .map(|section| {
+                if let Some(landed) = landed.filter(|_| section.name == hole_section::BORE) {
+                    return Ok(landed.clone());
+                }
                 let solid = section.solid(top, direction, seam)?;
                 let names = section_names(step, index, section.name, &solid, mouth, direction);
                 Ok((solid, names))
@@ -761,9 +996,9 @@ impl Bores<'_> {
 
     /// The radius at the widest place of the tool.
     fn widest(&self) -> f64 {
-        self.lengths
+        self.each
             .iter()
-            .flat_map(|length| tool_sections(self.hole, self.tip, *length, self.reach))
+            .flat_map(|bore| tool_sections(self.hole, self.tip, bore.length, self.reach))
             .map(|section| section.wide)
             .fold(0.0, f64::max)
     }
@@ -807,30 +1042,34 @@ impl Bores<'_> {
             .collect()
     }
 
-    /// What the holes take of each of `lines` along them.
-    fn taken(&self, lines: &[Line]) -> Vec<Vec<[f64; 2]>> {
+    /// What the holes take of each of `lines` along them, `None` when one ends on a curved face.
+    fn taken(&self, lines: &[Line]) -> Option<Vec<Vec<[f64; 2]>>> {
+        if self.each.iter().any(|bore| self.landed(bore).is_some()) {
+            return None;
+        }
         let sections: Vec<(Point3<f64>, Vec<Section>)> = self
             .centers
             .iter()
-            .zip(self.lengths)
-            .map(|(center, length)| {
+            .zip(self.each)
+            .map(|(center, bore)| {
                 let top = point3(&self.frame.lift(*center));
-                (top, tool_sections(self.hole, self.tip, *length, self.reach))
+                (
+                    top,
+                    tool_sections(self.hole, self.tip, bore.length, self.reach),
+                )
             })
             .collect();
-        lines
-            .iter()
-            .map(|line| {
-                let at = Point3::from(line.point);
-                sections
-                    .iter()
-                    .flat_map(|(top, sections)| {
-                        let aside = (at - top).norm();
-                        sections.iter().filter_map(move |s| s.span(aside))
-                    })
-                    .collect()
-            })
-            .collect()
+        let taken = lines.iter().map(|line| {
+            let at = Point3::from(line.point);
+            sections
+                .iter()
+                .flat_map(|(top, sections)| {
+                    let aside = (at - top).norm();
+                    sections.iter().filter_map(move |s| s.span(aside))
+                })
+                .collect()
+        });
+        Some(taken.collect())
     }
 }
 
@@ -1070,7 +1309,7 @@ pub fn followed_center(
         .transpose()
 }
 
-/// Where the axis of the round `edge` meets the plane of `frame`.
+/// Where the axis of the round `edge`, whole or cut into arcs, meets the plane of `frame`.
 ///
 /// # Errors
 ///
@@ -1080,9 +1319,24 @@ fn round_center(
     edge: &TopoRef,
     frame: &ResolvedFrame,
 ) -> Result<Point2D, HoleError> {
-    let axis = names
-        .resolve_single(edge)
-        .ok_or(HoleError::MissingRound)?
+    let mut pieces = names.resolve_all(edge);
+    if pieces.is_empty() {
+        let live = names.resolve_or_twins(&edge.name);
+        pieces.extend(live.iter().map(|live| &live.shape));
+    }
+    let mut centers = pieces.iter().map(|piece| axis_foot(piece, frame));
+    let first = centers.next().ok_or(HoleError::MissingRound)??;
+    let one_circle = |center| matches!(center, Ok(c) if first.distance(c) < SAME_CENTER);
+    if centers.all(one_circle) {
+        Ok(first)
+    } else {
+        Err(HoleError::MissingRound)
+    }
+}
+
+/// Where the axis of the round edge `piece` meets the plane of `frame`.
+fn axis_foot(piece: &Shape, frame: &ResolvedFrame) -> Result<Point2D, HoleError> {
+    let axis = piece
         .as_edge()
         .and_then(|edge| edge.circle_axis())
         .ok_or(HoleError::NotRound)?;

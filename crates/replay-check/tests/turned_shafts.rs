@@ -67,6 +67,7 @@ fn add(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
         name: format!("Step {id}"),
         operation,
         part_number: None,
+        folder: None,
     }));
 }
 
@@ -80,10 +81,12 @@ fn extrude(sketch: u128, extent: ExtrudeExtent, mode: ExtrudeMode) -> ModelingOp
         sketch_id: Uuid::from_u128(sketch),
         extent,
         picked_mode: Some(mode),
+        owns_faces: false,
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     })
 }
 
@@ -308,12 +311,15 @@ fn a_shaft_with_another_end_keeps_the_end_when_it_is_turned() {
     let fillet = Fillet {
         radius: 2.0,
         target: FilletTarget::Edges(edges()),
+        more_sets: vec![],
+        end: None,
     };
     add(&mut rounded, CUT, ModelingOperation::Fillet(fillet));
     let mut chamfered = plain.clone();
     let chamfer = Chamfer {
         distance: 2.0,
         target: ChamferTarget::Edges(edges()),
+        uneven: None,
     };
     add(&mut chamfered, CUT, ModelingOperation::Chamfer(chamfer));
     let mut slanted = plain.clone();

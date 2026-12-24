@@ -105,6 +105,8 @@ fn extrude(sketch: u128, depth: f64, mode: ExtrudeMode) -> ModelingOperation {
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        owns_faces: false,
+        taper: 0.0,
     })
 }
 
@@ -369,7 +371,11 @@ fn a_hole_whose_edge_is_gone_stays_and_warns() {
         warning.pick_again,
         Some(WalkError::Hole(HoleError::MissingRound))
     );
-    pd.apply(warning.accept.expect("Looks right lets go of the edge"));
+    assert!(
+        !warning.accept.is_empty(),
+        "Looks right lets go of the edge"
+    );
+    warning.accept.into_iter().for_each(|tx| pd.apply(tx));
     let built = pd.build();
     assert_bores(&built, &[[10.0, 5.0]]);
     assert_clean(&built);
@@ -648,7 +654,7 @@ fn a_hole_whose_edge_is_on_a_suppressed_step_names_it() {
         warning.message,
         "The round edge the hole follows is on Step 7, which is suppressed, so the hole stays where it was placed."
     );
-    assert_eq!(warning.accept, None, "the edge comes back with its step");
+    assert_eq!(warning.accept, [], "the edge comes back with its step");
     assert_eq!(
         warning.pick_again,
         Some(WalkError::Hole(HoleError::MissingRound))
@@ -841,12 +847,9 @@ fn assert_stays_off_the_rims_of_points(mut pd: PersistentData, at: [f64; 3]) {
         assert!(warning.pick_again.is_some());
         assert_shown_at(&pd, &built, place);
         let mut accepted = pd.clone();
-        accepted.apply(
-            warning
-                .accept
-                .clone()
-                .expect("Looks right lets go of the edge"),
-        );
+        let accept = warning.accept.clone();
+        assert!(!accept.is_empty(), "Looks right lets go of the edge");
+        accept.into_iter().for_each(|tx| accepted.apply(tx));
         let built = accepted.build();
         assert_clean(&built);
         assert_bores(&built, &[place]);

@@ -83,7 +83,7 @@ pub(super) fn solid(
 
 /// The face the pocket `hole` leaves in the plane of `frame` at `center`. `None` for a round
 /// hole and where the kernel fails.
-fn outline(hole: &Hole, frame: &ResolvedFrame, center: Point2D) -> Option<Face> {
+pub(super) fn outline(hole: &Hole, frame: &ResolvedFrame, center: Point2D) -> Option<Face> {
     let normals = flat_normals(hole);
     let at =
         |offset: Vector2<f64>| frame.lift(Point2D::new(center.x + offset.x, center.y + offset.y));
@@ -299,6 +299,25 @@ pub(super) fn names(
         );
     }
     names
+}
+
+/// Names the walls of the `prism` the pocket `hole` cuts, like [`names`] without a floor.
+pub(super) fn wall_names(
+    (step, index, hole, prism): (Uuid, u32, &Hole, &Shape),
+    frame: &ResolvedFrame,
+    center: Point2D,
+    direction: Vector3<f64>,
+) -> NameRegistry {
+    let mut walls = NameRegistry::default();
+    let names = names(step, index, hole, prism, frame, center, direction);
+    for (name, live) in names.entries() {
+        if matches!(name.tag, NameTag::HoleWall { .. }) {
+            for live in live {
+                walls.insert(name.clone(), live.shape.clone());
+            }
+        }
+    }
+    walls
 }
 
 /// The longest straight edge of the flat `face` and its direction in the plane of `frame`, with the

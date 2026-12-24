@@ -185,22 +185,27 @@ fn a_nut_pocket_opened_on_a_selected_screw_hole_lines_up() {
 
 #[test]
 fn the_angle_handle_turns_a_pocket_in_the_view() {
-    let mut part = plate_with_hole(40.0, 25.0);
-    part.msg("hsize:m8nut");
-    part.msg("value:angle=30");
-    let grab = handle(&part);
-    let center = part.on_screen([10.0, 10.0, 20.0]);
-    let to = Point::new(
-        2.0_f32.mul_add(center.x, -grab.x),
-        2.0_f32.mul_add(center.y, -grab.y),
-    );
-    part.ui_drag(grab, to);
-    let numbers = dumped(&part, "debug dump numbers:");
-    let angle: f64 = numbers
-        .split_once("Angle=\"")
-        .and_then(|(_, rest)| rest.trim_end_matches('"').parse().ok())
-        .expect("the pocket has an angle");
-    assert!((angle.abs() - 180.0).abs() < 45.0, "{numbers}");
+    for start in [0, 30] {
+        let mut part = plate_with_hole(40.0, 25.0);
+        part.msg("hsize:m8nut");
+        part.msg(&format!("value:angle={start}"));
+        let grab = handle(&part);
+        let center = part.on_screen([10.0, 10.0, 20.0]);
+        let to = Point::new(
+            2.0_f32.mul_add(center.x, -grab.x),
+            2.0_f32.mul_add(center.y, -grab.y),
+        );
+        part.ui_drag(grab, to);
+        let numbers = dumped(&part, "debug dump numbers:");
+        let angle: f64 = numbers
+            .split_once("Angle=\"")
+            .and_then(|(_, rest)| rest.trim_end_matches('"').parse().ok())
+            .expect("the pocket has an angle");
+        assert!(
+            (angle.abs() - 180.0).abs() < 45.0,
+            "from {start}: {numbers}"
+        );
+    }
 }
 
 #[test]

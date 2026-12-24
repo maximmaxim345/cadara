@@ -1,8 +1,7 @@
 //! Cuts that prove themselves, for tools whose walls nearly touch the round face they cut.
 
 use super::{
-    compound_of, merge_faces, overlaps, solid_volume, with_untouched, CutError, SolidCuts,
-    WalkState,
+    compound_of, merge_faces, overlaps, solid_volume, with_untouched, Booleans, CutError, WalkState,
 };
 use crate::topo::registry::NameRegistry;
 use occara::shape::{Line, PointState, Shape, ShapeOperation};
@@ -71,7 +70,7 @@ impl WalkState<'_> {
             }
             #[allow(clippy::cast_precision_loss)]
             let times = hit.len() as f64;
-            let volumes: Vec<f64> = tools.iter().map(Shape::volume).collect();
+            let volumes: Vec<f64> = tools.iter().map(|tool| self.volume_of(tool)).collect();
             most = volumes.iter().sum::<f64>().mul_add(times, most);
             least_tool = volumes.into_iter().fold(least_tool, f64::min);
             edited.push((compound_of(&hit), cut));
@@ -88,7 +87,7 @@ impl WalkState<'_> {
             _ => compound_of(&made.iter().flat_map(Shape::solids).collect::<Vec<_>>()),
         };
         let had = compound_of(&reached);
-        let volume = had.volume();
+        let volume = self.volume_of(&had);
         let least = volume.mul_add(1.0 - 1e-6, -most * LOOSE);
         let result = with_untouched(made, &untouched);
         if result.solids().is_empty() {
@@ -107,7 +106,7 @@ impl WalkState<'_> {
             let solids = super::changed_solids(made, &untouched);
             let changed = compound_of(&solids);
             // The kernel's checks can crash on a solid without volume.
-            solid_volume(&changed).map_or(least <= 0.0, |left| {
+            solid_volume(&self.volumes, &changed).map_or(least <= 0.0, |left| {
                 // Each on its own, since solids that touch make no valid shape together.
                 (least..=gain).contains(&left)
                     && (!was_sound || solids.iter().all(Shape::is_valid))
@@ -118,7 +117,13 @@ impl WalkState<'_> {
                             .is_some_and(|expected| proof.holds(&changed, expected)))
             })
         };
-        let merged = merge_faces(&result, &body).filter(|(_, merged)| sound(merged));
+        let merged = merge_faces(&result, &body).filter(|(merge, merged)| {
+            let sound = sound(merged);
+            if !sound {
+                merge.undo();
+            }
+            sound
+        });
         if merged.is_none() && !sound(&result) {
             return Err(CutError::Kernel);
         }
@@ -126,7 +131,7 @@ impl WalkState<'_> {
             self.preview_cuts(step, &target, tools);
         }
         self.names.merge(names);
-        self.names.apply_history(&SolidCuts(ops), &result);
+        self.names.apply_history(&Booleans(ops), &result);
         self.body = match merged {
             Some((merge, merged)) => {
                 self.names.apply_history(&merge, &merged);

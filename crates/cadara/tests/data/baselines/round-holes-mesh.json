@@ -5,12 +5,10 @@
 "bodies": [0],
 "datum_frames": 0,
 "edges": [
-{"adjacency":"cea9ff26348a6bb0","axial":false,"count":1,"geometry":"Circle","name":"0220fd0231254b6b","size":0.0,"snaps":[]},
 {"adjacency":"55b4e5843ee5443c","axial":true,"count":1,"geometry":"Circle","name":"0753c00ae4930011","size":62.831853,"snaps":[["CircleCenter",[60.0,0.0,0.0]]]},
 {"adjacency":"b20f5da2272e8bb2","axial":false,"count":1,"geometry":"\"OtherCurve\"","name":"20ca81e4b871704a","size":2.4526822,"snaps":[["EdgeEnd(0)",[48.0,0.0,-4.0]],["EdgeEnd(1)",[47.121319,-2.1213202,-3.391165]]]},
 {"adjacency":"4b4c8d13f4eb5331","axial":false,"count":1,"geometry":"\"OtherCurve\"","name":"2fe3bdd6c4581e32","size":4.7190843,"snaps":[["EdgeEnd(0)",[28.5,10.0,0.0]],["EdgeEnd(1)",[31.5,10.0,0.0]]]},
 {"adjacency":"f42d253d4b5ce7e7","axial":true,"count":1,"geometry":"Line","name":"2feec90d915276e1","size":3.0,"snaps":[["EdgeMidpoint",[10.5,0.0,4.0]],["EdgeEnd(0)",[12.0,0.0,4.0]],["EdgeEnd(1)",[9.0,0.0,4.0]]]},
-{"adjacency":"303f600b0a219942","axial":false,"count":1,"geometry":"Circle","name":"352a11e638b967ae","size":0.0,"snaps":[]},
 {"adjacency":"5d001221dd4ed64b","axial":false,"count":1,"geometry":"\"OtherCurve\"","name":"3708eaf0e9f41a99","size":9.4381685,"snaps":[]},
 {"adjacency":"17da284fa405c369","axial":false,"count":1,"geometry":"\"OtherCurve\"","name":"3866ae22b7bf9d82","size":2.4526822,"snaps":[["EdgeEnd(0)",[18.0,0.0,-4.0]],["EdgeEnd(1)",[17.121321,-2.1213202,-3.391165]]]},
 {"adjacency":"b20f5da2272e8bb2","axial":false,"count":1,"geometry":"\"OtherCurve\"","name":"4789a403c6209992","size":9.8879738,"snaps":[["EdgeEnd(0)",[42.0,0.0,-4.0]],["EdgeEnd(1)",[48.0,0.0,-4.0]]]},
@@ -80,12 +78,10 @@
 "mesh": {
 "edge_centroid": [29.462646,-0.25342527,1.8396887],
 "edges": [
-{"length":0.0,"name":"0220fd0231254b6b"},
 {"length":62.821518,"name":"0753c00ae4930011"},
 {"length":2.4514157,"name":"20ca81e4b871704a"},
 {"length":4.7144991,"name":"2fe3bdd6c4581e32"},
 {"length":3.0,"name":"2feec90d915276e1"},
-{"length":0.0,"name":"352a11e638b967ae"},
 {"length":9.4289977,"name":"3708eaf0e9f41a99"},
 {"length":2.4514145,"name":"3866ae22b7bf9d82"},
 {"length":9.882646,"name":"4789a403c6209992"},
