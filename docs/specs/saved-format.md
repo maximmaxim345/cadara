@@ -36,11 +36,41 @@ Builds on: the CRDT log of the `project` crate, attachments
   `draft.recovery`. Opening a `.cadara` imports it like Import does.
 - In the projects folder each project is a folder `<name>/` holding
   `project.log` and, while a draft is open, `draft.recovery` (section 7).
+  What waits for entries of others and what a viewer keeps to themselves
+  are two more files of this device (section 14.16).
   Once the desktop app wrote the log, the folder also holds an empty
   `project.lock`, the lock of section 12, and after an upgrade `backups/`
   (section 3). Neither is read when a project opens or lists, neither goes
   into a `.cadara` export or a copy of the project, and the browser has
   neither file (its copy is a record, its check a marker).
+- Once the app listed or wrote a project, its folder also holds
+  `card.cache` (a record at that path in the browser): what the project's
+  card on the Projects page shows (its documents with their names, kinds,
+  edit times and inline parts, and its folders), the BLAKE3 hash of the
+  `project.log` bytes it was read from, keyed with the projects root's
+  card key, the layout version of the file itself, and the format and
+  module versions of the build that read it. The card key is 32 random
+  bytes in `.library/card.key`, made by the first card the root keeps. A
+  listing takes a card from the file only when all four equal its own and
+  the keyed hash of the stored log, and otherwise reads the log as before
+  and writes the file again. A card copied in from another projects root
+  or another machine, made by hand without the key or damaged is
+  therefore read again, as is every card once the key is lost. It is
+  written after the log, by autosave and by a listing, never for a
+  project the listing can't open, and a failure to write it or the key is
+  logged and ignored, also in the browser, where neither is retried nor
+  shown as a save error. In the browser it can land before a log write
+  that waits behind another, and until that log lands it names a log not
+  stored, so it counts as stale. It is a cache and nothing else: it is not
+  read when a project opens, it is not part of a `.cadara` export, a
+  backup or a copy the app makes of the project, and it is outside the
+  compatibility promise of section 11. Deleting it only makes the next
+  listing slower, a build without it ignores it, and a build that changes
+  what it holds raises its layout version. What it can still do: whoever
+  can write into the projects root can read the key and write a card that
+  shows other documents than the log holds, or none of the error of a log
+  that can't be read, until the log changes. Opening the project always
+  reads the log.
   The version lives inside the file, never in a file name. The browser
   build uses the same paths as records.
 - Projects page: a visible folder in the root holding `project.log` is a
@@ -49,9 +79,14 @@ Builds on: the CRDT log of the `project` crate, attachments
   projects. The folder name is the project name. New projects and imports
   take `<name>`, then `<name> (2)`, ... as `free_project_path` does today.
   Rename renames the folder. A card is reread when the modification time of
-  its `project.log` changes, and recents in `.library/state.json` key the
+  its `project.log` changes, from `card.cache` while that names the
+  stored log, and recents in `.library/state.json` key the
   project by its folder path. Loose `.cadara` files in the projects folder
   are not listed.
+- `.library/building/` holds what each running desktop window builds, one
+  file per window, for the start after a crash (`pending-nodes.md`, After
+  the app closed during a build). Never in a project, an export or the
+  browser.
 - Attachments stay in the shared `.library/attachments/<blake3>` store,
   since its blobs are content addressed and written once (deduplicated
   across projects), and in the browser they live outside the file mirror,
@@ -89,7 +124,8 @@ Builds on: the CRDT log of the `project` crate, attachments
   file instead of dropping what it does not know and saving the file
   without it, and the sync handshake catches it. Session and shared args
   are never stored, they only matter to the handshake.
-- Module versions so far, 1 and 2 the same for both modules:
+- Module versions so far, 1 and 2 the same for the Modeling and Assembly
+  modules, later ones naming theirs (Materials starts at 1, section 15):
   - 1: the user test build of 2026-11-30 (8a68e48ac).
   - 2: everything added after it up to 2026-12-20 (the Combine and Coil
     steps and their names, twin names, Datum planes at an angle and
@@ -101,15 +137,94 @@ Builds on: the CRDT log of the `project` crate, attachments
     limits and cylinder end snaps, the flags of section 11, the saved
     view's `window` and `face_view`, the assembly draft's
     `parameters_only`). Version 1 args and drafts read unchanged.
-  - 3, the Part only: how a body is laid flat (`flat_patterns`, set by
-    `SetFlatPattern`, `flat-pattern.md`). The changes of a Part without any
-    are saved as before, but the header says 3, so a build from before this
-    version refuses every project with a Part that this one saved. Older
+  - 3 of the Part module: `owns_faces` of `Extrude`, `Revolve` and `Loft`
+    (section 11).
+  - 4 of the Part module: `oriented` of an `Axis` (section 11).
+  - 5 of the Part module: `ExtrudeExtent::UpToNextBackward` (section 11).
+  - 6 of the Part module: the Fix constraint (`sketch.md`).
+  - 7 of the Part module: the Collinear constraint (`sketch.md`).
+  - 8 of the Part module: a sketch pattern may copy projected edges
+    (`docs/specs/sketch-patterns.md` section 6). No stored form changed, so
+    older args and drafts read unchanged, but an older build drops such a
+    source from its pattern when it replays the change. No older build
+    stored one: each refused projected edges as sources.
+  - 9 of the Part module: the Rib step and its names. An assembly joint
+    can hold a rib's name too, but the project then holds the part's log,
+    so an older build refuses it by its version of the Part module.
+  - 10 of the Part module: the Draft step (`draft.md`).
+  - 11 of the Part module: the Taper angle of an Extrude (`sketch.md`
+    section 7).
+  - 12 of the Part module: Datum planes through three points, through a
+    line and a point and along a cylinder.
+  - 13 of the Part module: the screw size of a Hole (`hole.md`).
+  - 14 of the Part module: the thread of a Hole (`hole.md`).
+  - 15 of the Part module: the material of a body (section 16).
+  - 16 of the Part module: the further sets of a Fillet, each with its own
+    radius.
+  - 17 of the Part module: a Fillet radius that changes along its edge.
+  - 18 of the Part module: the round edge a Hole follows (`hole.md`).
+  - 19 of the Part module: datum axes and points and the axis and point
+    fields holding them.
+  - 20 of the Part module: sweep paths along edges and through several
+    sketches (`along`).
+  - 21 of the Part module: round sweep profiles (`round`).
+  - 22 of the Part module: folders of the Design tree (section 18). Older
     args and drafts read unchanged.
+  - 23 of the Part module: the Delete face step (`delete-face.md`).
+  - 24 of the Part module: the Offset face step (`offset-face.md`).
+  - 25 of the Part module: the Thicken step (`thicken.md`).
+  - 26 of the Part module: the marks of picked pieces of cut bodies (`Step::piece_marks` and the
+    change `ModelingTransaction::MarkPieces`, which replaces all marks of a
+    step, `naming.md` section 16). A mark holds the id of the piece, faces
+    and its center, and the piece is found by the faces first, then by the
+    center, then by the stored id with a warning. When two users pick into
+    the Target and the Tools of a Combine at once, the marks of the later
+    change stay, and the other body counts as unmarked. Older args and
+    drafts read unchanged. A step without marks builds the same shape as
+    before.
+  - 27 of the Part module: the open Move dialog of a sketch in a kept draft
+    (`sketch-transform.md`). Older args and drafts read unchanged.
+  - 28 of the Part module: `Sketch::settles` with the change that sets it,
+    `SketchChange::SettleCopies`, and `SketchPattern::mixed_ids` (both
+    section 11). Older args and drafts read unchanged.
+  - 29 of the Part module: splines in sketches with their points and both
+    ends of their arms (`docs/specs/sketch-splines.md`). Older args and
+    drafts read unchanged.
+  - 30 of the Part module: a Chamfer of two distances or of a distance and
+    an angle. Older args and drafts read unchanged.
+  - 31 of the Part module: how a body is laid flat (`flat_patterns`, set by
+    `SetFlatPattern`, `flat-pattern.md`). The changes of a Part without any
+    are saved as before. Older args and drafts read unchanged.
+  - 3 of the Assembly module: Planar joints with their limits across the
+    axis. Older args and drafts read unchanged.
+  - 4 of the Assembly module: Ball joints with their tilt and its limit.
+    Older args and drafts read unchanged.
+  - 5 of the Assembly module: patterns of placed parts (`AddPattern`,
+    `EditPattern`, `RemovePattern` and the drafted pattern). Older args and
+    drafts read unchanged.
+  - 6 of the Assembly module: exploded views (`Assembly::explosions`,
+    `AddExplosion`, `EditExplosion`, `RemoveExplosion` and the draft of the
+    Explode dialog, `assembly.md` section 12). Older args and drafts read
+    unchanged.
+  - 7 of the Assembly module: `exploded` in the state of a named view
+    (`named-views.md` section 2). Older args and drafts read unchanged.
+  - 8 of the Assembly module: `evenly` of an exploded view's step
+    (`ExplodeStep`, `assembly.md` section 12), left out while false. Older
+    args and drafts read unchanged.
+  - 9 of the Assembly module: `Joint::together`, left out of the file while
+    it is off, and the change `SetTogether`. A joint saved without it keeps
+    the loop solve of version 2 for its whole assembly. Older args and
+    drafts read unchanged.
+- Versions of the project info module (section 17):
+  - 1: descriptions.
+  - 2: tags. Version 1 changes read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
-- Opening a file whose format or module version is newer than the app's fails
-  with "This project was saved by a newer CADara. Update CADara to open it."
+- Opening a file whose format or module version is newer than the app's, or
+  that holds data of a module the app doesn't know, fails with "This project
+  was saved by a newer CADara. Update CADara to open it.", on the web with
+  "Reload the page to open it." instead. The project's files stay as they
+  are. Tests: `crates/cadara/tests/newer_project.rs`.
 - Format cleanups in this branch: `user` and `session` leave the file (the app
   sets the user on open, the session is reset on open already), `wall_clock`
   becomes a required `u64` of milliseconds since the epoch, the
@@ -167,11 +282,21 @@ Builds on: the CRDT log of the `project` crate, attachments
 - Natively, closing the window or quitting while a write fails keeps a
   project with real changes not yet written (more than user state like the
   camera, section 6) as a new project `<name> (<YYYY-MM-DD HH-MM>)` beside
-  it, like a window that can't join (section 12), and the original stays
-  as it was. While such changes wait, the banner of the failed write adds
-  "Closing CADara now keeps your changes as a copy of the project beside
-  it." User state alone is dropped at close, so a project in a read only
+  it, open drafts included, like a window that can't join (section 12),
+  and the original stays as it was. While such changes wait, the banner of the failed write adds
+  "Closing CADara now tries to keep your changes as a copy of the project
+  beside it." When the copy fails too, the window stays open and the banner
+  says "Keeping your changes as a copy failed too. If neither works by then,
+  closing CADara again loses them." The next close tries both again and then
+  closes. User state alone is dropped at close, so a project in a read only
   folder that was only looked at leaves no copy.
+- Natively, while a save runs for more than 5 s, as when a network folder
+  no longer answers, the banner of a failed write says "Saving takes
+  unusually long, so your latest changes are not saved yet. Check that the
+  projects folder can be reached.", unless it shows why another write or
+  storing the user of the install failed. It goes once the save ends or its project is gone, and does not
+  count as the warning that a save failed. Closing the window waits for
+  that save.
 - After the write that kept the copy, the banner the file errors use says
   so once, in the calm style of a notice (the panel's paper and outline,
   not the error red), until it is closed or replaced: "This project was
@@ -239,9 +364,17 @@ decompress call.
   multi-megabyte files or the network protocol, where a self-describing
   binary (CBOR) keeps the `Value` based migrations. The prefix version allows
   the switch without a break.
-- Later, not now: autosave rewrites and recompresses the whole file. Once
-  files reach several MB, an append friendly body (compressed chunks of
-  entries, new entries appended as a chunk) avoids that.
+- Autosave compresses only the entries the log gained since its last save.
+  The body stays one zlib stream over the same JSON: each save ends its
+  entries at a byte boundary (a sync flush), and `]}` with the checksum
+  follows as a last block of its own, which the next save replaces
+  (`GrowingLog`). Every build of format version 2 reads it. The first save
+  after opening compresses the whole log anew. Each new piece is read back
+  and compared with its entries before the file is written, and a piece that
+  differs is replaced by the whole log compressed anew.
+- Later, not now: autosave still writes and hashes the whole file. An append
+  friendly body (compressed chunks of entries, new entries appended as a
+  chunk) avoids that under a new format version.
 
 ## 5. One stored change per drag
 
@@ -323,7 +456,10 @@ step would revert it.
   `Changes` stays undoable with the changes around it.
 - Written when a document tab is left (switching tabs, closing it, closing
   the app), only if the view changed since the last save
-  (`view_frame::save_view`). Never per frame:
+  (`view_frame::save_view`). Without a save yet it is compared with the
+  view such a document opens with, the scene framed in perspective, so
+  leaving an untouched empty document writes nothing and choosing
+  Orthographic in it does. Never per frame:
   each save stays in the history forever. A crash loses the last view.
 - `UserState` entries are not edits: `document_edit_times` and the future
   history list skip them.
@@ -351,11 +487,19 @@ step would revert it.
 
 - `draft.recovery` in the project folder next to `project.log` (a second
   record in the browser build). Same prefix, format and module versions and
-  compression. Body: `modules` and one entry per document with an open
-  draft, holding the serialized `Draft` with `history` and `redo` each
-  capped to the newest 50 checkpoints. An open Assembly draft (Insert,
+  compression. Body: `modules` and one entry per branch and data with an
+  open draft, holding the branch and the data it was made on and the
+  serialized `Draft` with `history` and `redo` each capped to the newest 50
+  checkpoints (section 14.13). So a draft left open on Main and another in
+  the same document on the branch Tall both come back. An open Assembly draft (Insert,
   Move, Joint) is kept and guarded by `draft.opening` like a step draft.
 - It exists only while some document of the project has an open draft. It
+  holds the open drafts of every branch: those of a branch that isn't open
+  stay as they were last written, also when the project's folder is renamed
+  or moved, and on open each comes back on its branch. A switch of branches
+  whose write fails doesn't happen (`branches.md` section 3), so no draft
+  is left unwritten on a branch that isn't open. A draft whose document,
+  data or branch is gone is reported and dropped, the others open. It
   is written on the autosave timing when a draft changes, kept on quit and
   when a tab closes, and loses an entry on that draft's Accept (Finish for
   a sketch) or Cancel (the file goes with the last one). The draft a tab
@@ -367,7 +511,8 @@ step would revert it.
   document in the Projects page, on its project card and in the tab bar,
   which reads only the entry list of the file.
 - `draft.opening` next to it (a record in the browser build) holds a JSON
-  array of the data ids whose draft preview is guarded. Showing a draft
+  array of the `[branch, data]` pairs whose draft preview is guarded, the
+  key of a draft here too. Showing a draft
   adds it, and the first frame that drew a build with its preview removes
   it, so building or meshing that crashes the app leaves it named. Opening
   the project never builds drafts: it reopens the named ones with the
@@ -412,7 +557,11 @@ deterministic across native and wasm, which one math library gives
 - `.library/state.json` in the projects folder holds what belongs to the
   user and not to a project: recents, collection icons and descriptions,
   and settings (Show constraints, Draw variants, Scroll input, Touch-sized
-  controls, the Joint intro). It is JSON written whole on each change.
+  controls, the Joint intro), and the guided lessons (`lessons.md`
+  section 6). It is JSON written whole on each change.
+- A description of Personal is stored like any collection's. Without one,
+  or with an empty one, Personal shows its first text ("Your private project
+  space.").
 - Every field has a default, a missing field takes it, and a top-level
   field this build does not know is kept as it is and written back, so an
   older build never drops what a newer one stored there.
@@ -425,13 +574,19 @@ deterministic across native and wasm, which one math library gives
   written back, and the app says once, at start, that settings were reset
   and, outside the browser, where the file is kept, in the banner the file
   errors use.
+- `.library/card.key` holds the 32 random bytes every `card.cache` of the
+  root keys its log hash with (section 1). It is a cache key, outside the
+  compatibility promise: a missing or damaged key is made anew and every
+  card is read again once.
 
 ## 10. Leaving the page in the browser
 
 - When the page hides (`visibilitychange` to hidden: another tab, another
   app, a locked phone) or goes away (`pagehide`: a closed tab, a reload, a
   link), the app writes at once what autosave would write after its quiet
-  time, and the camera of the shown document like closing the window does.
+  time, a description or tag being typed (`projects.md`, "Descriptions"
+  and "Tags") and the camera of the shown document like closing the window
+  does.
 - Browser storage is `IndexedDB`, which has no synchronous write. The
   writes are issued inside the event, from the app's update that the event
   triggers before the browser goes on, and committed at once
@@ -476,23 +631,46 @@ promise covers more than the bytes:
   replays that (section 13), so only changes written before solve again.
   They solve with the `libm` crate, pinned to one version in `Cargo.toml`,
   so a `libm` update changes how old changes replay and is a format change.
+  An assembly solved together (`Joint::together`) closes its loops on every
+  build from the stored placements, angles and offsets, so where a loop
+  closes is covered as well, also after a part of it changed. The baseline
+  `four-bar-together` holds one that has to be solved and that a limit
+  stops.
 - Topological names: `TopoName`, `NameTag` and the rule numbering names
   among equal parents. A change to how a name is built is a format change
   even when the JSON still parses, since old names then resolve to another
   subshape or to none. Names numbered by fingerprint order tie numbers
   while each gap between them in sorted order is under 1e-6, and a pick of
   one whose subshape no longer matches its stored fingerprint takes the one
-  subshape numbered alike that does, warning that it was repaired.
-- Face normals: a face plane, a face extrude and a joint snap saved without
-  `PlaneFrame::oriented`, `Extrude::faces_oriented` or `Snap::oriented`
-  read a flat face's normal from the plane's axis turned by the face's
-  orientation, which points into the material on revolve caps, mirrored
-  faces and some chamfer faces. A new pick sets the flag and reads the
-  normal out of the material. A face extrude whose faces change sets
-  `faces_oriented` for every face it holds (`ExtrudeChange::SetFacesOriented`). A hole saved with `Drill::oriented` on a
-  plane without `PlaneFrame::oriented` takes the normal from the face's
-  orientation (`hole.md`). `GeometryKey::Plane` and an axis of Revolve
-  or Pattern on a flat face keep the axis formula on every face.
+  subshape numbered alike that does, warning that it was repaired. A pick of
+  a piece of a cut subshape (`SplitPiece`) or of a twin does the same, unless
+  its neighbors speak for the named one (`naming.md` section 10).
+- Face normals: a face plane, a face extrude, a joint snap and the axis
+  of a Revolve, Coil, Pattern or Angle datum saved without
+  `PlaneFrame::oriented`, `Extrude::faces_oriented`, `Snap::oriented` or
+  `Axis::oriented` read a flat face's normal from the plane's axis
+  turned by the face's orientation, which points into the material on
+  revolve caps, mirrored faces and some chamfer faces. A new pick sets
+  the flag and reads the normal out of the material. A face extrude
+  whose faces change sets `faces_oriented` for every face it holds
+  (`ExtrudeChange::SetFacesOriented`). A hole saved with
+  `Drill::oriented` on a plane without `PlaneFrame::oriented` takes the
+  normal from the face's orientation (`hole.md`). `GeometryKey::Plane`
+  keeps the axis formula on every face.
+- Picking an axis from a face (`BuiltModel::repicked_axis`) sets
+  `Axis::oriented`. The face the axis already holds, found by what both
+  picks resolve to in the model and not by their names, turns Flip over
+  where the two normals are opposite, so the step runs the way it did,
+  also when the face was found again under another name. Any other face,
+  also another piece of the same split face, starts with Flip off and
+  runs out of the material. When the held face is gone, an axis saved
+  without the flag keeps the way it ran: its direction is read from the
+  pick's stored fingerprint, and Flip turns on where the new face points
+  against it. An axis with the flag takes the new face like any other. A
+  clicked face that resolves to nothing leaves the axis as it is. An
+  edit that leaves the axis alone leaves the flag alone. A build from
+  before the flag leaves it out, so on a face whose plane axis points
+  in, it runs an axis carrying the flag the other way.
 - End planes: a To face extrude saved without `Extrude::ends_on_plane`
   ends flat at the depth its flat End face's plane has on the sketch
   normal through the sketch origin, also under a tilted face, until
@@ -504,15 +682,109 @@ promise covers more than the bytes:
   flag. A build from before the flag ends a step carrying it flat, without
   a sign, and refuses a log holding `SetEndsOnPlane` as not a valid
   project.
+- Bodies sharing a face: an Extrude with New body from a flat face or up to
+  a side with its own outline, and an Extrude, a Revolve short of a full
+  turn or a Loft with New body from a sketch region another body was made
+  from, make a body that holds the same face, or the same edges around it,
+  as the older one. Saved without `owns_faces` the two keep sharing them,
+  so a later step that changes the new body (for a Loft, one that changes
+  both) gives it a new id and the next free part number, which names and
+  joints of a saved project may point at. Picking New body sets the flag
+  (`SetOwnsFaces` of `ExtrudeChange`, `RevolveChange` and `LoftChange`) and
+  gives the new body its own copy (`naming.md` section 15). A step accepted
+  with New body keeps what it was saved with. A Sweep and a Coil share
+  nothing and have no flag.
+- To next: `ExtrudeExtent::UpToNext` looks for the body along the profile
+  normal first, as every To next saved before Flip took it does, and
+  `UpToNextBackward` against it (modeling version 5). Both look the other
+  way when the profile meets nothing there, or only partly while all of it
+  meets the body the other way. Accept writes the variant of the side the
+  extrude landed on, and no build or load changes a saved one.
+- Tapers: an Extrude keeps its `taper` while an extent other than Distance
+  is chosen, and builds straight. An extent that learns to taper later
+  leaves steps saved before it straight, by a flag or a migration.
+- Fillet sets: `Fillet::radius` and `Fillet::target` are the first set and
+  `Fillet::more_sets` holds the others, left out while there are none, so a
+  fillet with one radius saves the bytes it always did. An edge in two sets
+  takes the radius of the first.
+- A changing fillet radius: `end` of the `Fillet` or of a further set, left
+  out while the radius is constant. It holds the radius at the far end of
+  the chain and `start` (`ChainEnd`), the end where the set's own radius
+  holds: an edge of the chain, a face beside it, whether the chain runs
+  from that end along the edge the way the boundary of the face does
+  (inside of the face to the left, seen from outside), and the corner
+  there. `named` says whether the name of that corner differs from the one
+  at the other end in more than a number given by position, which an edit
+  can swap, since only then the name tells the ends apart. Which end the
+  kernel calls first is never stored.
+- Copies of copies: a sketch without `Sketch::settles` places its polygons
+  and pattern copies as the builds before it did, which can leave copies of
+  copies and polygons on copies behind, until a `SettleCopies` sets the flag.
+  With it they are placed in the order they depend on each other, and what is
+  placed from itself once for each change that sets it or moves a point or
+  radius it is placed from (`sketch-patterns.md` section 1). Nothing takes the
+  flag back but Undo. When one window undoes the edit that set it after another
+  window made an edit relying on it, that later edit replays without the flag
+  and can leave a copy behind, until the next edit that needs the flag sets it
+  again.
+- Ids of copies: a pattern without `SketchPattern::mixed_ids` derives them
+  with `copy_id`, one with it with `mixed_copy_id`, and editing a pattern
+  never changes which (`sketch-patterns.md` section 3).
+- Chamfer sides: `Chamfer::uneven` holds the second distance or the angle
+  (in radians), left out while the chamfer has one distance, so that one
+  saves the bytes it always did. `sides` pairs each picked edge with a
+  reference to the face its distance lies on, told by its name and never by
+  its place in an order, and `flip` turns them all. When both faces beside
+  the edge have that name but for a number given by position, the face is
+  the one still where it was stored, else for twins (faces a step names
+  alike) the flat one whose direction is clearly nearer to the stored one,
+  and the step fails when neither is. When the name is gone, the face the
+  repair of a pick finds counts if it lies beside the edge, with the
+  repair's warning. Of the edges on one chain of tangent edges the first in
+  `target` that has a stored side decides, whatever `sides` holds for the
+  others, and only when none has one does the app choose. An edge that is
+  lost doesn't count. A step with an edge without a side is unfinished: it
+  builds with a face the app chooses and warns, and how the app chooses may
+  change in any version.
 - The camera of `SavedView`: yaw, pitch and roll turn as `Camera::front`
   does, and `distance` is the perspective distance at a 60 degree
   vertical lens (`camera::SAVED_FOV`), whatever lens the view draws with,
   that shows as much as the orthographic view.
+- The ids of copies: a copy a pattern of placed parts places is a UUID v5
+  of the pattern, its place and the copied part (`copy_id` in
+  `assembly-module`), by which hidden copies are saved. An Assembly that
+  places one with a pattern saves the id too, in the names of a joint's
+  snap, a pattern's axis or a section on a copy's face or edge.
+- Patterns of placed parts (`InstancePattern::apply_change`): a switched
+  type (`SetKind`) sets only the number of the new type. The pattern keeps
+  the count, the count's expression and the axis it has then, whatever the
+  change holds for them, and always loses its left out places and the
+  expressions of `Spacing` and `Angle`, also when the type stays the same.
+  A dialog that wants another axis or count with the switch writes
+  `SetAxis` or `SetCount` after it. A value or an expression for a number
+  the type lacks changes nothing.
+- The turn of a Ball joint (`Joint::angle_deg` and `Joint::swing`): the
+  Angle about the joint axis first, then the Tilt off it. Direction 0° leans
+  toward the next axis of the second snap's frame in the order X, Y, Z, X,
+  90° toward the one after it (`JointAxis::ball_frame`):
+
+  | Joint axis | Direction 0° | Direction 90° |
+  | --- | --- | --- |
+  | X | +Y | +Z |
+  | Y | +Z | +X |
+  | Z | +X | +Y |
 - Numbers: a value written reads back bit for bit, which `serde_json`
   does only with its `float_roundtrip` feature.
+- Materials (section 15): every stored value of the library and its
+  meaning, density in kg/m³, colors in linear Rec.709, roughness as the
+  perceptual roughness whose square is GGX alpha, and that an `Add` of an
+  id the library holds keeps its values. A copied built in material keeps
+  its stored values whatever a later build's built in list says. How a
+  material draws is outside the promise (`materials.md` section 2).
 
 Outside the promise: `draft.recovery` (a kept draft that no longer reads
-is reported and dropped, the project still opens), `.library/state.json`
+is reported and dropped, the project still opens), `waiting.entries` and
+`viewer.state` (section 14.16), `.library/state.json`
 (section 9) and session and shared data, which are never saved.
 
 Making a change:
@@ -544,8 +816,28 @@ message:
   (`pin-in-hole`), drilled holes of every type and extent (`holes`),
   a sketch length bound to a parameter that was changed and then deleted
   with its value (`settled-sketch`), the same for a sketch angle
-  (`settled-angle`) and sketch offsets of a rectangle by
-  a parameter, a circle and a slot (`sketch-offset`), all in
+  (`settled-angle`), a tilted side with a fillet after it (`draft`), a
+  profile with a hole tapered by a parameter and a tapered face on top
+  (`taper`), sketch offsets of a rectangle by
+  a parameter, a circle and a slot (`sketch-offset`), bodies on datum
+  planes through three points, an edge and a point and along a cylinder
+  after the plate under them grew (`datum-planes`), datum axes and points
+  that a pattern and a datum plane pick (`datum-axes`), copies of a triangle
+  drawn on a copied corner that stayed behind it (`copies-of-copies`),
+  lines between copied corners whose copies share an id
+  (`shared-copy-ids`), copies of copies that follow and have ids of their
+  own, with a fillet on one, a row placed from itself and a drag of the first
+  curves after the fillet (`settled-copies`), five assemblies
+  whose joints close a loop, three that have to be solved (`four-bar`,
+  `slider-crank` and, solved together, `four-bar-together`), one that
+  already holds (`door-on-two-hinges`) and one that can't hold
+  (`joint-conflict`), ribs along a line, along two joined
+  lines and on one side of the sketch's plane with a thickness from a
+  parameter (`rib`), an imported plate with faces deleted
+  (`delete-face`), moved (`offset-face`) or thickened (`thicken`), a Part and an Assembly with two
+  named views each (`named-views`) and an Assembly with three exploded
+  views, one with steps whose part was deleted (`exploded-views`), both
+  saved as format version 2, all in
   `tests/data/baselines/`, read
   as Import reads them and build every step of every part (error, warnings,
   bodies, solids, faces, edges, vertices, volume, bounds) and every
@@ -556,7 +848,11 @@ message:
   saved data recorded natively bit for bit, on every platform and on the
   web under `cargo make test-wasm`, and again with each of its solves
   stored as this build writes it (section 13), as does the copy of
-  `settled-sketch` that `upgrade.rs` upgraded.
+  `settled-sketch` that `upgrade.rs` upgraded. Its `solves` module solves
+  a sketch for each constraint added after version 2 to the same bits.
+- `crates/sketch-solver/tests/recorded_bits.rs`: solves of every
+  constraint kind end on their recorded bits, on every platform and on the
+  web under `cargo make test-wasm`.
 - `crates/replay-check/tests/upgrade.rs`: a copy of `settled-sketch`
   upgraded on this platform and given new changes that solve writes the
   entries of the copy recorded natively, bit for bit, the old ones
@@ -569,6 +865,9 @@ message:
   without one still solves. A test in `crates/cadara/tests/part_workspace.rs`
   deletes a parameter through the app and finds the stored solve in the
   saved log.
+- `crates/assembly-module/tests/patterns.rs` and `pattern_tool.rs`: the
+  ids of copies, what a switched pattern type keeps and drops, also through
+  an edit in the dialog, a kept draft and two merges in both orders.
 - `crates/cadara/tests/every_change.rs`: a log using every variant of every
   enum the stored changes reach decodes and replays to its recorded state.
   Lines are only added, so a field without a default fails to read it, and
@@ -576,6 +875,16 @@ message:
 - `crates/modeling-module/tests/saved_defaults.rs`: fields added after
   that build and before the every-change log read as recorded when a saved
   change leaves them out.
+- `crates/modeling-module/tests/copies_of_copies.rs`: sketches without
+  `settles` read, write back and leave their copies behind as before, and the
+  first edit that would leave one behind sets the flag once, keeping what
+  another window changed in the patterns. Patterns that are placed from
+  themselves are built where the sketch stores them, and placed once from there
+  when a parameter moves what they are placed from. Patterns without
+  `mixed_ids` keep their ids when they are edited, and one id of each kind is
+  as recorded.
+  `crates/cadara/tests/copies_of_copies.rs` does the same with the project
+  `copies-of-copies`, whose picks stay.
 - `crates/project/tests/float_round_trip.rs`: numbers read back bit for
   bit.
 - `crates/cadara/tests/to_face_saved_before.rs`: a To face extrude up to
@@ -583,6 +892,22 @@ message:
   built at 1c67acd4b (solids, faces, edges, vertices, volume and bounds,
   each number within 1e-6 of its size, and the flat end's corners), until
   another End face is picked.
+- `crates/modeling-module/tests/new_body_identity.rs`: a New body saved
+  before `owns_faces` still becomes another body when a later step changes
+  it, and one with it stays the same body, with the names and ids of the
+  older bodies unchanged. An Add joining both leaves the faces, volume and
+  valid solid it leaves without the flag.
+- `crates/assembly-module/tests/joints.rs`: a joint on such a body placed in
+  an Assembly holds after that later step, and fails without the flag.
+- `crates/cadara/tests/face_axis_saved_before.rs`: a Pattern and a Revolve
+  about the bottom cap of a tube saved before `Axis::oriented` build what
+  main built at 53ca3bdc5 (faces, edges, vertices, volume and bounds of
+  each body, each number within 1e-6 of its size), also after a click on
+  the cap they hold, and keep their direction when another number is
+  edited. The Revolve also keeps it after a click on the cap once the
+  sketch line under it was deleted and drawn again.
+- `crates/cadara/tests/saved_projection.rs`: the chosen projection opens
+  again, also from a view nobody moved.
 - `crates/modeling-workspace/tests/camera.rs`: a saved view shows as much
   at its target as a 60 degree lens did and saves back alike, a face view
   reopens orthographic as it showed, one
@@ -602,20 +927,53 @@ message:
   with an empty log and one on another branch, opens with every entry as
   written, the clock of the next entry comes from the log whatever the old
   body stored, the first entry of version 2 names the old heads and records
-  the root, two copies upgraded
+  the root, a session with a gap is reported once, two copies upgraded
   apart (natively and on the web) hold equal old entries and merge, a
   build of version 1 refuses version 2, fixed ids match the test vectors
   of 14.6, and the fixture `tests/data/format-2/project.cadara` (a fork
   with its line in the branch list, an import back, a copy of a document)
   opens, shows what it was written to show and saves back to the same
   bytes.
-- `crates/cadara/tests/format_upgrade.rs`: every baseline, a `.cadara`
-  export of version 1, opens and saves as version 2 with its entries and
-  view unchanged and without the open branch and the clock in the body.
+- `crates/cadara/tests/format_upgrade.rs`: every baseline that is a
+  `.cadara` export of version 1 opens and saves as version 2 with its
+  entries and view unchanged and without the open branch and the clock in
+  the body.
+- `crates/project/tests/clocks.rs`: entries with hostile clocks never use
+  up the clocks of a project and end the same in every order, a file with
+  no next clock opens and refuses changes, and its copy shows the same and
+  takes them. `crates/project/tests/viewer.rs`: what a viewer turns and
+  hides is in no entry, and a host takes the first edit after a promotion.
+- `crates/project/tests/beside.rs` and `crates/cadara/tests/beside.rs`:
+  a child that arrived before its parent joins the log after a restart
+  between them, a lost or damaged file lets a resend in, the bounds hold
+  against a flood, and a viewer reopens as a viewer with their view.
+- `crates/cadara/tests/recovery.rs`: two drafts of one document on two
+  branches both come back after a quit, and a recovery file and marker of
+  version 1 open on Main.
+- `crates/project-info/tests/description.rs`: the first description is
+  stored in the two entries of section 17, first descriptions written apart
+  lie in one data and show alike whoever merges the other's, every branch
+  shows the one written on another, and a build without the module refuses
+  the file and a merge and keeps its own project as it was.
+  `crates/project-info/tests/tags.rs`: a first description and first tags
+  written apart are all kept in every order they are merged in, also after
+  the first write is undone.
 - `crates/project/tests/history_semantics/`: the tests of
   `history-semantics.md` run each scenario against the real stored form
   and replay as well as against the prototype that states the rules
   (`prototype/mirror.rs`).
+- `crates/materials/tests/library.rs` and `projects.rs`: each change of
+  section 15 stores in the form shown there and applies as
+  `materials.md` section 2 says, a saved library opens the same in another
+  project and saves back to the same bytes, peers adding and editing
+  materials offline keep each other's work in both delivery orders, a
+  copy under a new id and an exported archive keep the library, a built in
+  copied by a build with other values keeps the values of the lower key,
+  and a registry without the module refuses the file.
+- The `materials` baseline (`tests/data/baselines/materials.cadara`, a
+  Part and a library with every kind of change and an Undo, written in
+  version 2): `replay.rs` records the library like a document's data,
+  natively and on the web.
 
 ## 12. Two writers of one project
 
@@ -635,9 +993,15 @@ write checks that it replaces what its window read.
   holding a lock on `project.lock` beside the log from the read to the
   rename (`File::try_lock`), so two windows writing in the same moment take
   turns and the second finds the first's log. A write waits at most 200 ms
-  for the lock, then fails like any write and autosave tries again. The new
+  for the lock, then fails like any write and autosave tries again. A window
+  that closes tries for 3 s before it keeps its changes as a copy (section 3).
+  The new
   file is written
-  under a temporary name of its own per process and write. On a file
+  under a temporary name of its own per process and write, and the rename
+  is on the disk before the lock is given up. A save runs on a thread of
+  its own, and a log it finds in place of the expected one is joined by
+  the window once the save ended. Until then the recovery file stays too, so a
+  dialog accepted into a change is kept while no log holds the change. On a file
   system without locks the write goes on unlocked and logs a warning, and
   two writes within the few milliseconds between the read and the rename
   can still lose one.
@@ -664,18 +1028,26 @@ write checks that it replaces what its window read.
   joins it into the open project (`merge_remote`), so the edits of both
   windows are kept in one history, writes the joined log, and the banner
   says, in the calm style of section 3: "This project was also saved from
-  another window. Its changes and yours are both kept." Tabs of documents
-  the other window deleted close, as for any document that goes away. Undo
+  another window. Its changes and yours are both kept." Every join shows
+  it, also after the banner of an earlier one was closed. Tabs of documents
+  the other window deleted close, as for any document that goes away, and
+  the banner says so instead: "Bracket was deleted in another window." Undo
   starts over in the window that joined: a join ends its session
   (`history-semantics.md`), so edits from before it are no longer undone
   there. When the joined log was saved at an older version, the write
   keeps it as the copy of section 3 first.
 - When the window can't read the other log (a newer CADara saved it, it is
-  damaged or it is another project), it keeps its own version as a new
-  project `<name> (<YYYY-MM-DD HH-MM>)` beside it (UTC), moves its tabs to
+  damaged or it is another project), or can't take in every entry of it
+  (14.11), it keeps its own version as a new
+  project `<name> (<YYYY-MM-DD HH-MM>)` beside it (local time, UTC on
+  Windows), with the open
+  drafts of every branch and what it keeps beside its log, moves its tabs to
   that copy and says: "Another window saved this project in a way this
   CADara can't join, so your changes are kept as “<copy>”. <reason>" The
-  original stays as the other window wrote it.
+  original stays as the other window wrote it. When the copy can't be
+  written, the banner of a failed write says so, the project stays open, also
+  after its last tab closed, and autosave tries again to join the log or to
+  write the copy, at most 5 s apart.
 - A window that closes, or lets go of a project, writes the joined log
   before it goes. A browser tab learns that its write was refused only
   after the write ends, so a tab that goes away right then (a reload, a
@@ -689,10 +1061,15 @@ retries keep one copy, two writers from one file and across an upgrade,
 two writers in the same moment, a write that waits briefly for the lock,
 kept drafts across an upgrade),
 `crates/cadara/tests/two_windows.rs` (two app windows saving one project,
-also when one lets the project go, and an older window keeping its edits
-as a copy), `crates/cadara/tests/closing.rs` (closing the window after
+also when one lets the project go, and an older window, or one meeting an
+entry it can't take in, keeping its edits as a copy with every open draft
+and a viewer's role), `crates/cadara/tests/closing.rs` (closing the window after
 only looking leaves an older file and a read only project, closing with
-a blocked save keeps a copy) and `crates/storage/tests/browser_store.rs`
+a blocked save keeps a copy, closing while another window saves keeps
+none), `crates/cadara/tests/running_saves.rs` (deleting a project while it
+is saved, a save that takes long), `crates/storage/tests/save_on_thread.rs`
+(a dialog accepted while another writer's log waits to be joined) and
+`crates/storage/tests/browser_store.rs`
 (two tabs across an upgrade with the held writes, and a project deleted and made again from the same file, in a
 real `IndexedDB`, run by `cargo make test-wasm` in headless Chrome).
 
@@ -731,8 +1108,9 @@ replay applies that without running the solver.
   entry written before modeling version 2 is like that and is never
   rewritten (a migration that rewrites old entries could come out
   differently on two copies, which then could not merge). The new build
-  leaves it out only where replay does not solve either: another kind of
-  step, a sketch with projections, nothing settled.
+  leaves it out only where replay does not solve either (another kind of
+  step, a sketch with projections, nothing settled) and in a value chosen
+  in a review item, which replay solves.
 - The writer fills it when the change is made, from the state the change
   applies to: a direct change from the committed data, a change batch in
   order, a draft's edits at Accept from the committed step. Draft edits,
@@ -863,7 +1241,8 @@ Every entry a version 2 build writes has `seen`, after `scope` and before
   inside `seen`.
 - The forks scope is the constant data id
   `3551003a-5643-48de-9d95-0dde7bc94002`, so `scope` keeps its type. No
-  tab undoes it, and no data may take that id.
+  tab undoes it, and no data may take that id: a `CreateData` or
+  `EnsureData` naming it is invalid (14.11).
 
       {"lamport":22,"session":"A2","wall_clock":...,"scope":"3551003a-5643-48de-9d95-0dde7bc94002","seen":[[21,"A2"]],"payload":{"MergeBranch":{"from":"<nil>","into":"T","taken":[[20,"A"]]}}}
 
@@ -897,11 +1276,13 @@ other data (`history-semantics.md` section 14).
 | `material library` | Materials `6d8a1de6-4086-42b7-9e56-c53a4175b4f4` | none |
 | `branch list` | Branches `ceff8557-a244-47a1-9f61-7e6e0cbfe813` | none |
 | `render setup` | Render setup `36946b0c-3443-4d5d-8558-afb3613a8cfa` | the document |
+| `project info` | Project info `f532d60a-0fd6-4fca-99ea-b336a51b1586` (section 17) | none |
 
 - Test vectors, for the root `7e57da7a-0000-4000-8000-000000000001`: the
   branch list is `295306ef-86ca-5e83-803b-fab738ba21d6`, the material
-  library `7caba12a-a66e-5875-abf5-edce5b0526df`, and the render setup of
-  the document `da7a0000-0000-4000-8000-000000000003` is
+  library `7caba12a-a66e-5875-abf5-edce5b0526df`, the project info
+  `b11fe901-0742-50d3-87e1-9c18378dfeef`, and the render setup of the
+  document `da7a0000-0000-4000-8000-000000000003` is
   `c909eb62-a941-5d72-8c8b-5cf7662571ba`.
 - A purpose this build does not know is kept, applies like any
   `EnsureData` and is reported once: a later build may know it.
@@ -1011,22 +1392,113 @@ later module version (step 26). The persistent data serializes as
 - Deleting the file makes a new user on the next start. The model is
   untouched, and the user state the old sessions saved (cameras, sections,
   shown and hidden steps and parts) stops showing, as it would for another
-  user. An unreadable file is kept as `user.unreadable.json` and replaced
-  the same way.
+  user. A file that holds no user, or the all-zero id of `local`, is kept
+  as `user.unreadable.json` and replaced the same way, and the app says so
+  and names the kept file.
+- A new user is stored only while no file is there, in one step against
+  other windows (in the browser one transaction), and every window then
+  writes as the user the file holds. So two windows that start at once on
+  a fresh install are one user.
+- Only a missing file makes a new user. A file that does not open (no
+  permission, a failing disk) stays as it is.
+- Until the user is read or stored, the app tries again like autosave and
+  shows a file error, once and never over another one. The model saves meanwhile, in sessions of a new
+  random user, never of `local`. User state (cameras, sections, shown and
+  hidden steps and parts) shows but is held back from the file, since the
+  next start would not know that user again. Once the user is stored, every
+  open project writes as it and the state held back is saved as its own.
+  User state still held back when the app closes is lost.
 - User state is resolved per viewer as `history-semantics.md` section 8
   says: every change written as `local` applied first, then the viewer's
   own, each in key order. So a user who upgrades keeps the cameras,
   sections and hidden parts every older build saved as `local`, and two
   installs that merge each keep their own changes on top of that.
-- User state travels with the log like any entry.
+- An editor's user state travels with the log like any entry. What a
+  viewer of a live session turns, cuts and hides is never an entry of any
+  log, so no `seen` can name it: it is kept beside the log (14.16), on the
+  viewer's device only (`sessions.md` section 3).
 
 ### 14.11 What makes an entry invalid
 
-Nothing receives an entry of another peer yet, so nothing refuses one.
-Which entries a receiver refuses because of the history they name is in
-`history-semantics.md` section 3. What makes the stored form of one invalid
-follows from 14.1 to 14.10 and adds nothing to what is stored. It is written
-down with receiving, in the change that builds it.
+These rules follow from 14.1 to 14.10 and add nothing to what is stored.
+An entry breaking one is refused on receive (`history-semantics.md`
+section 3) and reported once on load, where the file still opens and the
+entry replays as written. A file that holds a key twice, which only damage
+or a hand can make, loads with the last entry of that key and is reported
+too. The rules:
+
+- In an entry with `seen`: a clock other than one above the highest clock
+  `seen` names, or other than 0 when `seen` is empty (14.2).
+- In an entry without `seen`, whose clock follows from nothing else it
+  holds: a clock above 2^32. No log has that many entries.
+- Any clock above 2^53 (9007199254740992), the last whole number every
+  JSON reader keeps exact.
+- A key list not in key order or holding a key twice (`seen`, `taken`,
+  `settles`).
+- In an entry with `seen`: a `MergeBranch` without `taken`.
+- In an entry without `seen`: a `taken`, a `root` or a `name`, and a
+  `Resolve`, `EnsureData` or `DuplicateDocument`.
+- A `CreateData` or `EnsureData` naming the forks scope.
+- A `RenameDocument` to an empty name.
+- An `EnsureData` of a known purpose with another module or another kind
+  of owner (14.6), and an `EnsureData` whose id differs from the id
+  derived from its purpose and owner under the root of the entry's
+  history: the root its `seen` reaches, else the root a host gave, else
+  the body's id. A receiver judges it once that history is in its log, so
+  no later arrival of another root changes the outcome. A copy derives its
+  fixed ids from the root of the history its `taken` reaches the same
+  way.
+- A `Resolve` of kind `field` without `id`, `target` or `args`.
+- A `DuplicateDocument` whose `data` names a data twice on either side.
+- Other content at a key the receiver holds, in its log, aside or
+  refused. Content compares as the entry's JSON bytes.
+
+An entry waiting aside is kept whole. A receiver that knew only its key
+and a hash could neither replay it once its history arrives nor take it
+when a peer sends it again, since it would count as held. A refused key is
+kept as the key and a hash of the content refused, which is all that
+telling a peer "not again" takes. Both are kept over a restart (14.16). What a peer says it holds counts a
+waiting entry only while the entry itself is there. A load never refuses:
+what its own file holds is exposed whole.
+
+#### Clocks can't be used up by a peer
+
+An entry is exposed only once every entry its `seen` names is, and its
+clock is one above theirs. So no single entry moves the clock of a project
+by more than one, except an entry without `seen`, which moves it to 2^32
+at most. From there 2^53 is as many entries away as no log will hold. An
+entry carrying a higher clock names an entry just below it, and waits
+aside for one that does not exist, without moving the clock. The rule
+judges the entry alone, so every peer refuses the same entries in every
+order of arrival.
+
+Considered and left:
+
+- A ceiling for received clocks with room for local writes above it: an
+  entry at the ceiling is accepted, and what the user writes next is above
+  it, which no other peer takes.
+- A limit on how far a clock may jump past what `seen` holds: a jump has
+  no use, any limit is a number to defend, and an entry that jumps wins
+  over concurrent ones by key order.
+- The host judging admission: two copies of a file joined without a host
+  (section 12) have none, and two hosts could judge differently.
+
+#### A project with no next clock
+
+Only a damaged file, or one made by hand, holds a clock near 2^53. When
+the next entry would be above 2^53 - 16 (one action writes a few entries),
+the project takes no more of them (`Project::write_refusal`):
+
+- It opens, shows, measures, sections and exports as ever. Turning,
+  cutting and hiding works and is kept beside the log (14.16).
+- On open, and again on an edit, Undo or Redo, which change nothing, the
+  file banner says "The history of this project is full, so it can't take
+  another change. Save a copy of the project to go on working."
+- `Save a copy` (`projects.md`) makes a new project under a new id with
+  the same history and the clocks numbered from 0 in the order of the
+  entries (`Project::editable_copy`). An entry that jumped also names the
+  entry its new clock is one above, so the copy holds no invalid clock
+  and can be shared. The view of every branch stays the same.
 
 ### 14.12 The upgrade from version 1
 
@@ -1044,7 +1516,11 @@ entries hold equal content, not always equal bytes.
   switch.
 - Every version 1 session starts with its `NewSession` at its lowest clock
   and goes on at consecutive clocks, which receiving relies on
-  (`history-semantics.md` section 10). The 16 baselines pass.
+  (`history-semantics.md` section 10). The baselines pass.
+- After the step, loading checks every version 1 session for that. A file
+  failing it still opens and keeps working on the device, the sessions are
+  reported once, and only its sharing is held back, since other peers hold
+  the entries after the gap aside.
 - An empty log stays empty, and the first entry of the next session is a
   `NewSession` with `"seen":[]` and the body's id as `root`.
 - The first version 2 entry names every old session's last entry (14.2)
@@ -1057,8 +1533,22 @@ entries hold equal content, not always equal bytes.
 ### 14.13 The recovery file
 
 `draft.recovery` shares the prefix, so its version moves to 2, with no step
-of its body: a kept draft and `draft.opening` stay as version 1 wrote them
-(section 7), and a version 1 recovery file opens with its drafts.
+of its body. A kept draft is keyed by the branch and the data it was made
+on, and gains `branch`, which reads as Main when left out:
+
+    Before  {"modules":{...},"drafts":[{"document":"D1","data":"E1","module":"M","draft":{...}}]}
+    After   {"modules":{...},"drafts":[{"branch":"<nil>","document":"D1","data":"E1","module":"M","draft":{...}},
+                                       {"branch":"T","document":"D1","data":"E1","module":"M","draft":{...}}]}
+
+`draft.opening` holds the same keys as `[branch, data]` pairs, and a bare
+data id, as version 1 wrote, reads as Main by the same rule:
+
+    Before  ["E1"]
+    After   [["<nil>","E1"],["T","E1"]]
+
+So the drafts of a recovery file of version 1 come back on Main, where
+every draft was made before the app had branches. The field is additive
+within version 2: a build of version 2 from before it ignores `branch`.
 
 ### 14.14 What an older build shows
 
@@ -1079,20 +1569,415 @@ module that does not have it:
 - the field writes of a transaction: for its args, each field it sets as
   a target and the stored value, and the args that write a chosen value.
   The review derives competing writes from it (`history-semantics.md`
-  section 6). No module of the app has it yet (steps 22 and 25).
+  section 6). Materials (section 15), the Render setup (14.17) and the
+  Part, also for the material of a body (section 16), have it, the
+  Assembly not yet.
+- the objects a transaction edits, sets, adds, removes and releases,
+  whether each exists, the transactions that remove one it set or put back
+  one that was released, what it does to a name, the texts with names it
+  writes, the next name to try for one that is taken, and the transaction
+  once a name or a place in it means something else.
+  The repairs read them (`history-semantics.md` section 16). The modeling
+  module has them, assemblies do not yet.
 - the histories its args take: for a pin, the branch and the `taken`
   list, which receiving checks against `seen` (`history-semantics.md`
-  section 3). No module has it yet (step 36).
+  section 3). No module has it yet (step 36). The module that adds it
+  also has to rename those keys where a copy numbers the clocks anew
+  (14.11).
 - the remap of the references inside its persistent data for a copy, the
-  map of `DuplicateDocument`. No module has it yet (Duplicate, which adds
-  it to Assembly for inline parts and joints).
-- whether its data is project wide. Branches has it, a module can never
-  change it once files exist.
+  map of `DuplicateDocument`. Assembly has it: a copy's placements and
+  its list of inline parts name the copied inline parts. Part has none,
+  since a Part names no other data.
+- whether its data is project wide. Branches and Project info (section 17)
+  have it, a module can never change it once files exist.
 - `Module::migrate_target`, the step of a `Resolve` target, beside
   `migrate_args`.
 
 The `modules` header counts the module of every `CreateData`,
 `EnsureData`, `Transaction`, `UserTransaction` and `Resolve` `args`.
+
+### 14.16 Beside the log: `waiting.entries` and `viewer.state`
+
+Two files in the project folder (records in the browser build) hold what
+belongs to this device and not to the project. Neither is ever sent, put
+in a `.cadara` export or copied to a project under another id. Both have
+the prefix, compression and `modules` of `project.log`, so what they hold
+migrates with the same steps, and a body `version` of their own, 1:
+
+    waiting.entries  {"version":1,"modules":{...},"uuid":"P","log":[<entry>,...],"refused":[[[14,"B"],"<hash>"],...]}
+    viewer.state     {"version":1,"modules":{...},"uuid":"P","user":"U","access":"View",
+                      "log":[{"branch":"<nil>","payload":{"UserState":[...]}},{"branch":null,"payload":{"UserState":[...]}}]}
+
+- `waiting.entries` holds every entry waiting aside whole, as the log
+  would, and the refused keys with the hex BLAKE3 hash of the content
+  refused, in the order they were refused. When a child arrives before
+  its parent and the app restarts, the child is read back, waits on, and
+  joins the log when the parent arrives. Reading it back goes through the
+  checks of receiving, so an entry the log holds by now is dropped and
+  one whose history it holds joins it.
+- `viewer.state` holds what this copy may write (`Edit` or `View`) and
+  the user state kept beside the log, by branch, `null` for that of
+  project wide data. It exists while the copy is a viewer's or keeps such
+  state, so a viewer who opens the project offline stays a viewer and
+  sees the view they left. State kept for another user than the one of
+  the install is dropped. Until the user of the install is read or stored
+  (14.10) the file stays as it is, and what it holds shows once that user
+  turns out to be its own.
+- They are written on the autosave timing after the log, so a crash
+  between the writes leaves an entry in both, never in neither, and are
+  removed once they would hold nothing. A browser has only queued the
+  write of the log by then (section 12), so a tab that goes away in
+  between can leave an entry that just joined in neither, and a peer
+  sends it again. What a viewer turned before they were raised and is
+  just being written to the log has no such copy and can be lost.
+- A copy kept of a project whose save is blocked or whose stored log can't
+  be joined (sections 3 and 12) keeps the project id, so both files are
+  written to its folder too: a viewer's copy stays a viewer's.
+- Two windows of one project write the same two files, and the last write
+  stays. What the other window held waiting is sent again.
+- A file that is missing, damaged, of another project or of a newer
+  `version` counts as lost, and the project opens without it. Then the
+  entries that waited are no longer held, so what this copy says it holds
+  leaves them out and a peer sends them again. A refused key that is lost
+  is judged again when it arrives. A lost `viewer.state` loses the
+  viewer's own view, and what they then edit offline is refused work on
+  reconnect (`sessions.md` section 6).
+
+A hostile peer can send entries that wait forever, so both lists are
+bounded, in memory and in the file:
+
+- The entries waiting aside take at most 16 MiB together, counted as their
+  JSON. Above that those with the highest keys are dropped until the rest
+  fits. An exchange sends entries in key order, so what is dropped is what
+  is needed last, and a dropped entry is not held: a peer sends it again.
+  Nothing is refused for its size, and an entry whose history is in the
+  log never waits, so the bound can delay an entry and never lose it.
+- The newest 10000 refused keys are kept. An older one is judged again
+  should it arrive again.
+
+### 14.17 The Render setup module
+
+A module of the `render-setup` crate, Render setup
+(`36946b0c-3443-4d5d-8558-afb3613a8cfa`), at version 1, registered in
+`modules::registry`. Its data holds the named views of one document
+(`named-views.md`), at the fixed id of `render setup` with the document as
+owner (14.6), and is never a document's primary data. A version 2 build
+writes it only when a user saves the first view of a document: opening,
+reading and recalling write none.
+
+The first save writes two entries. The first, scoped to the render setup
+data, creates it, and no tab's Undo reaches it. The second, scoped to the
+tab's data (the document's primary data), adds the view, so Undo of the
+save removes the view and keeps the data:
+
+    {"lamport":31,"session":"A","wall_clock":...,"scope":"R1","seen":[[30,"A"]],"payload":{"Changes":[{"EnsureData":{"id":"R1","module":"36946b0c-3443-4d5d-8558-afb3613a8cfa","owner":"D1","purpose":"render setup"}}]}}
+    {"lamport":32,"session":"A","wall_clock":...,"scope":"E1","seen":[[31,"A"]],"payload":{"Changes":[{"Transaction":{"id":"R1","args":{"module":"36946b0c-3443-4d5d-8558-afb3613a8cfa","data":{"AddView":{...}}}}}]}}
+
+Later saves write only the second entry. Update, rename and delete are each
+one entry in the tab's scope. The transaction args, version 1:
+
+    {"AddView":{"view":{"id":"V1","name":"View 1","content":{"camera":{"target":[20.0,12.5,5.0],"yaw":0.785,"pitch":0.615,"roll":0.0,"distance":96.0,"orthographic":false,"window":[1440.0,900.0]},"lens":0.61086524,"frame":[292.0,64.0,1148.0,776.0],"shown":{"module":"04d338d9-b7a9-4f5a-b04d-724466f4058f","version":2,"state":{"hidden_parts":[],"sections":[{"eye":[0.0,0.0,50.0],"flip":false,"id":"S1","name":"Section 1","offset":2.5,"plane":{"World":"XY"},"shown":true}],"step_visibility":{"T2":false}}}}},"number":1}}
+    {"SetContent":{"id":"V1","content":{...}}}
+    {"Rename":{"id":"V1","name":"Front assembly"}}
+    {"Delete":"V1"}
+    {"Restore":{"id":"V1","field":{"Content":{...}}}}
+    {"Restore":{"id":"V1","field":{"Name":"Front assembly"}}}
+
+- `camera` is a `SavedView` as the user data stores it (section 6 and the
+  camera convention of section 11), its `window` always set, `face_view`
+  left out when false. `lens` is radians, vertical. `frame` is the
+  free area at save time, `[x, y, width, height]` in logical pixels of
+  `window`, left out when the whole view was free. `aim` is where the
+  point the camera looks at showed, `[x, y]` in the same pixels, left out
+  when that was the center of `frame`.
+- No number in `camera`, `lens`, `frame`, `aim` or `state` is written unless
+  it is finite. A `null` in `camera`, `lens`, `frame` or `aim` still reads,
+  and an `AddView` or `SetContent` holding one does nothing but raise
+  `last_number`.
+- `shown` is written and read only by the module of the document's
+  primary data, `module` and `version` naming it. Its `state` is that
+  module's JSON with object keys sorted: for a Part
+  `step_visibility`, `hidden_parts` and `sections` as
+  `PersistentUserData` stores them (the sections that cut, at most six),
+  for an Assembly `{"exploded":{"amount":600,"explosion":"E1"},"hidden":["I1"],"sections":[...]}`,
+  `exploded` left out while the parts show together and `amount` running
+  from 1 to 1000, all steps in full. A recall migrates `state` with the
+  module's own step from `version` and refuses a newer one.
+- `number` is the N of the default name "View N" the save took. Applying
+  `AddView` raises the data's `last_number` to it and adds nothing when a
+  view has the id. `SetContent` and `Rename` of a missing view, and a
+  `Rename` to an empty or blank name, do nothing. `Delete` keeps
+  `last_number`. `SetContent` and `Rename` of a deleted view change what it
+  holds and leave it deleted. `Restore` brings it back with the content or
+  name it carries, and only a choice (`Resolve`) carries it.
+- The field hook names `[V1,"content"]` and `[V1,"name"]`: `SetContent`
+  and `Rename` write them, a `Delete` writes both with `null`, so two
+  updates, two renames, and a delete beside an update or a rename the
+  deleting writer had not seen show in the review, while a rename beside
+  an update does not. A choice of `null` writes `Delete`. A choice of a
+  content or a name writes `Restore` when the view is deleted where the
+  choice is made, else `SetContent` or `Rename`.
+- A copy of the document (14.8) takes the render setup at the fixed id
+  for the copy, with the same views.
+- A build that does not know the module refuses the file on open and on
+  Import with "The project uses a module this version does not know.", as
+  for every module (`ModuleRegistry::check_versions`), and so never saves
+  it without the views. Builds before format version 2 refuse it as 14.14
+  says.
+
+The persistent data serializes as `{"views":[{"id":"V1","name":"View 1","content":{...}}],"last_number":1}`
+with the deleted views in `views` too and their ids in `"deleted":["V1"]`
+once there are any, and is never stored.
+
+## 15. The Materials module
+
+The module of the material library (`materials.md`), crate `materials`,
+id `6d8a1de6-4086-42b7-9e56-c53a4175b4f4` (14.6), version 1, registered
+in `modules::registry` with its field writes (14.15). It writes nothing
+until a material is used: a project without materials stores no entry,
+no data and no module of it, and opening one writes nothing.
+
+The first use creates the library at its fixed id (14.5, 14.6) in the
+entry that adds the material, in the library's own scope:
+
+    Before  {"modules":{"04d338d9-b7a9-4f5a-b04d-724466f4058f":2},...}
+    After   {"modules":{"04d338d9-b7a9-4f5a-b04d-724466f4058f":2,"6d8a1de6-4086-42b7-9e56-c53a4175b4f4":1},...}
+
+    {"lamport":5,"session":"A","wall_clock":...,"scope":"L","seen":[[4,"A"]],"payload":{"Changes":[
+      {"EnsureData":{"id":"L","module":"6d8a1de6-4086-42b7-9e56-c53a4175b4f4","owner":null,"purpose":"material library"}},
+      {"Transaction":{"id":"L","args":{"module":"6d8a1de6-4086-42b7-9e56-c53a4175b4f4","data":{"Add":{...}}}}}]}}
+
+`L` is the fixed id of `material library` under the root, for the root
+`7e57da7a-0000-4000-8000-000000000001` the test vector
+`7caba12a-a66e-5875-abf5-edce5b0526df`. Later uses and new materials are
+an `Add` alone in the library's scope. Edits and deletes are transactions
+on `L` in the scope of the data of the tab they were made in.
+
+The persistent args, version 1, one change of each kind (`P` the built in
+PLA, `0bde1447-db36-4322-9228-e4c800b784d9`, `M` a material of the
+project's own):
+
+    {"Add":{"id":"P","name":"PLA","density":1240.0,"look":{"base_color":[0.791,0.761,0.687],"base_metalness":0.0,"specular_roughness":0.45}}}
+    {"Add":{"id":"M","name":"Blue PLA","look":{"base_color":[0.8,0.8,0.8],"base_metalness":0.0,"specular_roughness":0.3}}}
+    {"Edit":{"id":"P","change":{"SetName":"PLA white"}}}
+    {"Edit":{"id":"P","change":{"SetDensity":1250.0}}}
+    {"Edit":{"id":"P","change":{"SetDensity":null}}}
+    {"Edit":{"id":"P","change":{"SetBaseColor":[0.5,0.25,0.125]}}}
+    {"Edit":{"id":"P","change":{"SetBaseMetalness":1.0}}}
+    {"Edit":{"id":"P","change":{"SetSpecularRoughness":0.2}}}
+    {"Delete":"P"}
+
+A material without a density leaves `density` out, one not deleted leaves
+`deleted` out, and a reader gives a missing `look` field its default
+(`materials.md` section 2). The persistent data is the library, never
+stored itself, `{"materials":[{"id":"P","name":"PLA","density":1250.0,"look":{...},"deleted":true}]}`.
+User, session and shared data hold nothing, `null`, with `()` args, and
+no build writes them.
+
+A field write (14.15) of an `Edit` names `["P","density"]` with the stored
+value, `1250.0`. A `Resolve` of it writes an `Edit` as its `args`:
+
+    {"Resolve":{"kind":"field","id":"L","target":["P","density"],"settles":[[9,"A"],[9,"B"]],"args":{"module":"6d8a1de6-4086-42b7-9e56-c53a4175b4f4","data":{"Edit":{"id":"P","change":{"SetDensity":1240.0}}}}}}
+
+What an older build does with a project holding the library:
+
+- A build of format version 1 refuses the file by its prefix before
+  reading the body (14.14).
+- A build of format version 2 without the module refuses it on open and
+  on Import with "The project uses a module this version does not know.",
+  since the `modules` header names the module
+  (`ModuleRegistry::check_versions`). It never opens the project, so it
+  can not save it without the library. Merging such a file (`merge_remote`)
+  refuses it the same way. Which sentence shows when a newer modeling
+  module is named as well depends on the module checked first, in id
+  order (`materials.md` section 2).
+
+## 16. The material of a body
+
+A Part stores the material of each of its bodies (`materials.md` section
+2) in a field of the modeling module's persistent data, written by a new
+transaction. Both are additive and raise the modeling module's version by
+one, from 14 to 15, without a migration step: an older file reads with no
+assignments, and an older build refuses a file of version 15 with
+"This project was saved by a newer CADara. Update CADara to open it."
+instead of opening it and saving it without them.
+
+The transaction, `B` a `BodyId` (the step that made the body, the
+smallest name among its faces then or `null`, and an index), `P` a
+material's id:
+
+    {"SetBodyMaterial":{"id":{"step":"S","seed":{...},"index":0},"material":"P"}}
+    {"SetBodyMaterial":{"id":{"step":"S","seed":{...},"index":0},"material":null}}
+
+`null` is no material on purpose, which stops the body from following the
+body it came from (`materials.md` section 3, rule 2). The Material dialog
+writes one per body, all of one Accept in one entry, and a Delete of a
+material writes one per stored assignment naming it, in the entry of the
+`Delete`, in the scope of the tab it was made in. A Part's undo history
+takes an assignment back like any change of that Part.
+
+The persistent data holds the assignments in the order first written,
+one per body id, a later write replacing the material in place:
+
+    "body_materials":[[B1,"P"],[B2,null]]
+
+A Part without assignments leaves the field out and so writes the same
+bytes as before it. No build reads the field: the walk, the mesh and every
+cached build compare the Part without it (`DataSection::part_eq`), so an
+assignment rebuilds nothing.
+
+A field write (14.15) of a `SetBodyMaterial` names `["body_material", B]`
+with the stored material, `"P"` or `null`, and no value for a body
+without an entry. Two peers setting one body without having seen each other end with
+the higher key's material and one review item. A `Resolve` of it writes a
+`SetBodyMaterial` as its `args`.
+
+## 17. What a project says about itself
+
+- The description and tags of a project (`projects.md` "Descriptions" and
+  "Tags") are saved data like a document's: one data of the module Project
+  info (`crates/project-info`, `f532d60a-0fd6-4fca-99ea-b336a51b1586`) that
+  belongs to no document, at the fixed id of `project info` (14.6). Its
+  changes are `SetDescription(String)`, `AddTag(String)` and
+  `RemoveTag(String)`, its state `ProjectInfo { description, tags }`. So it
+  travels with the log through export, import, copies and sync. An export
+  holds the whole history, a description or tag that was changed or removed
+  included.
+- It is project wide (`history-semantics.md` section 14): every branch shows
+  the same description and tags.
+- The first description or tag writes two entries, never opening a project
+  does, so a project without either stays as it was saved. The first creates
+  the data in its own scope, which nothing undoes, the second makes the
+  change in the project's scope, which Undo on the project page takes back:
+
+      {...,"scope":"I","payload":{"Changes":[{"EnsureData":{"id":"I","module":"f532d60a-0fd6-4fca-99ea-b336a51b1586","owner":null,"purpose":"project info"}}]}}
+      {...,"payload":{"Changes":[{"Transaction":{"id":"I","args":{"module":"f532d60a-0fd6-4fca-99ea-b336a51b1586","data":{"AddTag":"3D printing"}}}}]}}
+
+- Tags are a set of texts compared exactly, so two users adding tags at the
+  same time keep all of them. That `PLA` and `pla` are one tag is decided
+  where they are written and shown, never while the log is replayed.
+- Two users who each write first, apart, write into the same data, whatever
+  the order their entries arrive in, so a description of one and the tags of
+  both all show. Of two descriptions the one with the higher key shows, and
+  no review item opens (project wide data gets none). Undoing the first
+  write of one of them keeps what the other wrote.
+- A build of format version 1 refuses such a project by its prefix. A build
+  of version 2 without the module refuses it on open and on Import with "The
+  project uses a module this version does not know.", since the `modules`
+  header names the module, and leaves the file untouched. It never gets as
+  far as the unknown purpose, which it would keep (14.6). A project without a
+  description or tags opens there as before.
+- Later facts about a project are fields of `ProjectInfo` with a default and
+  changes of their own, and each addition raises the version of the module.
+
+## 18. Folders of the Design tree
+
+What the user sees of them is in `design-panel.md` (Folders).
+
+### 18.1 What is stored
+
+- `PersistentData::folders` lists each folder as `Folder { id, name, steps }`,
+  `steps` being the ids of the steps in it. The order of the steps stays in
+  `PersistentData::steps` alone. The list is left out while it is empty, so
+  a part without folders reads and saves as before.
+- New changes (`ModelingTransaction`):
+  - `Group { id, name, steps }` makes a folder of `steps`, all steps from
+    the first to the last selected one.
+  - `RenameFolder { id, new_name }`.
+  - `Ungroup { id, name }`, the name for the history like `Delete`'s.
+  - `MoveFolder { id, before, steps }` moves the folder before the step
+    `before`, `None` moves it to the end. `steps` are those it held when the
+    change was made. The steps it holds when the change applies move, and
+    those of `steps` that are in another folder by then, which come back into
+    it. One of `steps` that is in no folder stays where it is. When the
+    folder is gone, all of `steps` move.
+- `Reorder` and `Create` gain `folder: Option<Uuid>`, left out when `None`:
+  the folder the step goes into. `Reorder` with the place a step already has
+  changes only its folder. A new step gets the folder the marker stands
+  inside when it is accepted, so a kept draft stores nothing new.
+- Suppress and Delete of a folder are one entry holding one `Suppress` or
+  `Delete` per step, so a step someone else puts into the folder meanwhile
+  is neither suppressed nor deleted.
+- `PersistentUserData::collapsed_folders` holds the ids of the folders this
+  user collapsed (`UserChange::SetFolderCollapsed(id, collapsed)`), written
+  like an eye (section 6).
+
+### 18.2 How changes apply
+
+After every change the steps of a folder are adjacent and a step is in at
+most one folder, whatever was written apart before it:
+
+1. Grouping never moves a step. `Create`, `Reorder`, `Delete` and
+   `MoveFolder` are the only changes that touch the order, and an order that
+   parts a folder is kept and the folders follow it. A later `MoveFolder`
+   takes along what its writer saw in the folder, also a step someone else
+   grouped into another folder meanwhile, but not one taken out of it.
+2. A step that lands between two steps of one folder is in that folder. The
+   steps of a folder moved between two steps of another join that one. Of a
+   folder that is gone the steps move without it: another folder all of
+   whose steps move comes along whole, and they leave one that keeps a step
+   elsewhere.
+3. A step that moves leaves its folder, unless its change names it. A
+   change naming a folder puts the step before `before` when that step is
+   in the folder, else after the folder's last step. An empty folder takes
+   it at `before`, and one that is gone is ignored.
+4. `Group` takes the stretch of the timeline that starts and ends with a
+   listed step and holds the most listed steps after taking off the steps
+   not listed (of equal ones the one with more listed steps, then the
+   first), and every step in it. So a step moved into the group meanwhile
+   joins, and one moved far away stays out. Its steps leave the folders they
+   were in. When one folder has steps on both sides of the stretch, the
+   steps stay in that folder and the new one is empty.
+5. A folder without steps shows nowhere and keeps its id and name, so a step
+   someone else put into it meanwhile still finds it. Only `Ungroup` removes
+   it.
+6. A change naming a missing step or folder does what it does today for a
+   missing step: nothing, and a missing `before` means the end.
+
+The state is a function of the entries in key order like everything else
+(`history-semantics.md` section 4), so every machine holding the same entries
+shows the same folders, and an Undo gives back what was there without its
+entry.
+
+### 18.3 Two people apart
+
+Steps `a` to `h`, folder F of `c d e` unless the first change makes it. Both
+key orders were run for each pair:
+
+| One | The other | Result |
+| --- | --- | --- |
+| groups `c d e` | moves `d` to the end | F holds `c e`, `d` stays at the end |
+| groups `c d e` | moves `h` or adds a step between `c` and `d` | it is in F |
+| groups `c d e` | deletes `d` | F holds `c e` |
+| groups `c d e` | groups `c d e` | one folder with the later name |
+| groups `c d e` | groups `e f g` | `e` is in the later one, both stay |
+| groups `c d e` | groups `b` to `f` | the larger folder |
+| groups `c d e` | groups `d` | F holds `c d e` |
+| groups `c d e` | moves `d` just past `f` | F holds `c e`, or `c e f d` when the group is later |
+| moves F | adds a step in F or drops one into it, also at its end | F at its new place with that step |
+| moves F | takes `d` out | F moves without `d` |
+| moves F before `h` | groups `g h` | F beside a folder of `g`, or its steps in one folder with `g h` when the move is later |
+| moves F before `h` | groups `e f g` | F of `c d e` at its new place, the other folder holds `f g` |
+| groups `c d e` and moves that before `a` | groups `c d e` | `c d e` before `a`, in the folder of the later entry: the move brings them back into its own |
+| moves F | moves F | the later place |
+| moves F before `h` | drops `h` into F | F holds `h`, at its new place or, when the move is later, at its old one |
+| ungroups F | drops a step into F | no folder, the step where it was dropped |
+| ungroups F | moves F | no folder, the steps moved |
+| ungroups F, groups `c d e` as G | moves F | G at the new place |
+| ungroups F, groups `e f g` as G | moves F before `h` | `c d e` there in no folder, G holds `f g` |
+| ungroups F | renames F | no folder |
+| suppresses F | adds a step in F | F holds that step, built |
+| deletes F | adds a step in F | F holds that step, built, at its place or, when the delete is earlier, at the end |
+| takes the last step out of F | drops a step into F | F holds that step |
+| adds a step before `d` in F | deletes `d` or takes it out | the step is in F, at its place or as the last |
+
+Where two results stand in a row, the key order decides which one, the same
+on every machine. A step may end after a step that needed it, as with two
+single moves today, and then shows its error. Nothing is lost: an Undo of
+either change gives the other's result alone.
+
+An older build refuses a log of version 22 (section 2), so no build applies
+these changes by other rules.
 
 ## Branches and history: what the format needs now
 
