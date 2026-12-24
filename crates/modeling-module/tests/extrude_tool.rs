@@ -11,6 +11,7 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction, Step};
 use modeling_module::session_data::Draft;
 use modeling_module::tool::extrude::{self, ExtentChoice, ExtentKind};
+use modeling_module::tool::sizes::Rounding;
 use modeling_module::tool::{self, StepDialog, StepTool, Writes};
 use modeling_module::ModelingModule;
 use uuid::Uuid;
@@ -114,7 +115,7 @@ impl Part {
         self.act(|tool, dialog| {
             *dialog = StepDialog::default();
             let mut extrude = Extrude::default();
-            extrude::start(&mut extrude, tool.steps());
+            extrude::start(&mut extrude, tool.steps(), Rounding::Millimeters);
             let mut operation = ModelingOperation::Extrude(extrude);
             tool.seed_only_region(&mut operation);
             let part = tool.part_number(&operation, None, []);
@@ -303,10 +304,10 @@ fn the_first_profiles_size_the_depth() {
         extent: ExtrudeExtent::Blind { depth: 7.0 },
         ..Extrude::default()
     };
-    extrude::size_to_profiles(&mut extrude, Some(&sketch));
+    extrude::size_to_profiles(&mut extrude, Some(&sketch), Rounding::Millimeters);
     assert_eq!(depth(&extrude), 20.0, "half the sketch");
     extrude::take_faces(&mut extrude, vec![cube_face()]);
-    extrude::size_to_profiles(&mut extrude, Some(&sketch));
+    extrude::size_to_profiles(&mut extrude, Some(&sketch), Rounding::Millimeters);
     assert_eq!(depth(&extrude), 0.5, "half the face");
 }
 

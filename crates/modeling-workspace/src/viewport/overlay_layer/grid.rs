@@ -1,13 +1,16 @@
 use super::colors::{GRID_MAJOR_COLOR, GRID_MINOR_COLOR, X_AXIS_COLOR, Y_AXIS_COLOR};
 use super::ColorVertex;
 use crate::viewport::camera::{Camera, GRID_REACH};
+use modeling_module::tool::sizes::Rounding;
 
 /// Line list of the ground grid on the XY plane around the camera target.
-/// Spacing follows powers of ten of [`Camera::saved_distance`], with a major
+/// Spacing follows powers of ten of [`Camera::saved_distance`] in the unit of `rounding`, with a major
 /// line every tenth minor line and the X and Y axes in color.
-pub(super) fn grid_lines(camera: &Camera) -> Vec<ColorVertex> {
+pub(super) fn grid_lines(camera: &Camera, rounding: Rounding) -> Vec<ColorVertex> {
     let distance = camera.saved_distance();
-    let major = 10.0_f32.powf(distance.log10().floor());
+    #[allow(clippy::cast_possible_truncation)]
+    let unit = rounding.unit() as f32;
+    let major = 10.0_f32.powf((distance / unit).log10().floor()) * unit;
     let center = glam::Vec2::new(camera.target.x, camera.target.y);
     let mut lines = Vec::new();
     let mut add = |from: glam::Vec2, to: glam::Vec2, color: [f32; 4], radius: f32| {

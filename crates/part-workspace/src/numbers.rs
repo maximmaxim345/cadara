@@ -8,6 +8,8 @@ use crate::draft::DraftBatch;
 use modeling_module::expression::{Expression, ExpressionError, Units};
 pub use modeling_module::number::{Input, Number, Unit};
 use modeling_module::persistent_data::{ModelingTransaction, Step};
+use modeling_module::session_data::SessionChange;
+use modeling_module::tool::sizes::Rounding;
 use modeling_workspace::viewport::ruler::Measure;
 use std::borrow::Cow;
 
@@ -58,6 +60,11 @@ pub enum NumberMessage {
 impl PartWorkspace {
     pub(crate) fn units(cx: &ViewCx<'_>) -> Units {
         Self::persistent(cx).units()
+    }
+
+    /// The unit whose round numbers new sizes and drags use.
+    pub(crate) fn rounding(cx: &ViewCx<'_>) -> Rounding {
+        Rounding::of(Self::units(cx))
     }
 
     pub(crate) fn field_unit(&self, field: Field) -> Unit {

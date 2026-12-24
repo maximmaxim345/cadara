@@ -311,7 +311,8 @@ impl PartWorkspace {
             .shown_ready(cx.view, cx.data)
             .is_none_or(|shown| shown.model().errors.iter().any(|e| e.step == step));
         if !failed {
-            cx.shared.last_sizes.remember(&operation);
+            let rounding = Self::rounding(&cx.read());
+            cx.shared.last_sizes.remember(&operation, rounding);
         }
     }
 }

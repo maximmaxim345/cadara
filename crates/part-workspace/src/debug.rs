@@ -145,7 +145,11 @@ impl PartWorkspace {
                     .world_to_screen(p.to_array().map(f64::from), bounds)
             });
         let local = crate::value_box::local(bounds);
-        let step = handle.step_at(handle.value, handle.floor(&s.view.camera, local, false));
+        let step = handle.step_at(
+            handle.value,
+            handle.floor(&s.view.camera, local, false, s.inbox.rounding),
+            s.inbox.rounding,
+        );
         let (number, value) = handle.shown(handle.value);
         lines.push(format!(
             "debug dump value handle: {:?} {}={value} anchor={:?} step={step} grab={grab:?} hover={} drag={:?}",
