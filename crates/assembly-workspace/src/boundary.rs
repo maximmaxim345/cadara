@@ -1210,8 +1210,8 @@ impl AssemblyWorkspace {
             });
     }
 
-    /// Lets the framing of a new Insert draft also bring its part into the view, zooming out
-    /// when the parts don't fit at the user's zoom.
+    /// Lets the framing of a new Insert draft also bring its part and the arrows moving it into
+    /// the view, zooming out when they don't fit at the user's zoom.
     fn frame_inserted(cx: &ViewCx<'_>) {
         let Some(draft) = Self::draft(cx) else {
             return;
@@ -1233,6 +1233,7 @@ impl AssemblyWorkspace {
                     .filter(|f| f.draft == Some(id))
                 {
                     fit.zoom_out = true;
+                    fit.arrows = true;
                 }
             });
     }

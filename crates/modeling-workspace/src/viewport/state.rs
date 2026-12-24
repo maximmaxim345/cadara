@@ -462,8 +462,26 @@ pub struct FitIfCovered {
     pub changed: bool,
     /// Checks only these points when there are any, also for running out of the view, and keeps a zoom the user chose that they don't fit.
     pub focus: Vec<glam::Vec3>,
+    /// Also brings the arrows of the placement manipulator into the free area, zooming out where they and the scene don't fit.
+    pub arrows: bool,
     /// Shows a restored view: leaves a scene larger than the view as it is, and saves what it frames as the restored view.
     pub restore: bool,
+}
+
+/// How far `screen` moves to lie inside `free`, or to cover it where larger.
+pub(super) fn shift_into(screen: iced::Rectangle, free: iced::Rectangle) -> (f32, f32) {
+    let shift = |lo: f32, size: f32, free_lo: f32, free_size: f32| {
+        let (hi, free_hi) = (lo + size, free_lo + free_size);
+        if size <= free_size {
+            (free_lo - lo).max(0.0) + (free_hi - hi).min(0.0)
+        } else {
+            (free_lo - lo).min(0.0) + (free_hi - hi).max(0.0)
+        }
+    };
+    (
+        shift(screen.x, screen.width, free.x, free.width),
+        shift(screen.y, screen.height, free.y, free.height),
+    )
 }
 
 /// Minimum and maximum corner of a world-space box.
@@ -764,25 +782,20 @@ impl ModelingViewportState {
     /// The camera still shows the zoom the last automatic framing chose.
     #[must_use]
     pub fn zoom_is_framed(&self) -> bool {
+        self.framed_at(&self.view.camera)
+    }
+
+    /// `camera` shows the zoom the last automatic framing chose.
+    pub(super) fn framed_at(&self, camera: &Camera) -> bool {
         self.view
             .framed_zoom
-            .is_some_and(|zoom| (self.view.camera.view_height() / zoom - 1.0).abs() < 1e-3)
+            .is_some_and(|zoom| (camera.view_height() / zoom - 1.0).abs() < 1e-3)
     }
 
     /// Starts panning at the current zoom so `screen`, the scene's box on
     /// screen, moves into the free part of the view or covers it where larger.
     pub fn pan_into_free_frame(&mut self, screen: iced::Rectangle, bounds: iced::Rectangle) {
-        let free = self.free_screen_rect(bounds);
-        let shift = |lo: f32, size: f32, free_lo: f32, free_size: f32| {
-            let (hi, free_hi) = (lo + size, free_lo + free_size);
-            if size <= free_size {
-                (free_lo - lo).max(0.0) + (free_hi - hi).min(0.0)
-            } else {
-                (free_lo - lo).min(0.0) + (free_hi - hi).max(0.0)
-            }
-        };
-        let dx = shift(screen.x, screen.width, free.x, free.width);
-        let dy = shift(screen.y, screen.height, free.y, free.height);
+        let (dx, dy) = shift_into(screen, self.free_screen_rect(bounds));
         let Some((min, max)) = self.view.scene_bounds.filter(|_| dx != 0.0 || dy != 0.0) else {
             return;
         };
