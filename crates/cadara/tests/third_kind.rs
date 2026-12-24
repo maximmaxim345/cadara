@@ -268,6 +268,7 @@ impl Workspace for PostWorkspace {
             title_menu: Vec::new(),
             bar: None,
             strip: Vec::new(),
+            controls: None,
             notice: Some(format!("handled {}", cx.shared.handled)),
         }
     }
@@ -337,13 +338,10 @@ impl Workspace for PostWorkspace {
             .is_some_and(|post| post.session_data.draft.is_some())
     }
 
-    fn kept_draft(
-        view: &ProjectView,
-        data: DataId,
-    ) -> Result<Option<serde_json::Value>, serde_json::Error> {
+    fn kept_draft(view: &ProjectView, data: DataId) -> Result<Option<String>, serde_json::Error> {
         view.open_data_by_id::<PostModule>(data)
             .and_then(|post| post.session_data.draft)
-            .map(serde_json::to_value)
+            .map(|draft| storage::sorted_json::to_string(&draft))
             .transpose()
     }
 

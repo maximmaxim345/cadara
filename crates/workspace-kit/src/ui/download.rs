@@ -15,8 +15,16 @@ pub struct DownloadError;
 /// # Errors
 /// Returns [`DownloadError`] when the page can't make the file or its link.
 pub fn offer(file_name: &str, bytes: &[u8]) -> Result<(), DownloadError> {
+    offer_array(file_name, &js_sys::Uint8Array::from(bytes))
+}
+
+/// [`offer`] of `bytes` that never were in this program's memory.
+///
+/// # Errors
+/// Returns [`DownloadError`] when the page can't make the file or its link.
+pub fn offer_array(file_name: &str, bytes: &js_sys::Uint8Array) -> Result<(), DownloadError> {
     let result = (|| {
-        let array = js_sys::Array::of1(&js_sys::Uint8Array::from(bytes));
+        let array = js_sys::Array::of1(bytes);
         let blob = web_sys::Blob::new_with_u8_array_sequence(&array)?;
         let url = web_sys::Url::create_object_url_with_blob(&blob)?;
         let window = web_sys::window().ok_or("the page has no window")?;
