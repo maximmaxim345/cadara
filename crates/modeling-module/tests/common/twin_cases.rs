@@ -170,10 +170,12 @@ fn extrude(
         sketch_id: id(sketch),
         extent: ExtrudeExtent::Blind { depth },
         picked_mode: Some(mode),
+        owns_faces: false,
         regions,
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     })
 }
 
@@ -267,6 +269,7 @@ pub fn twin_cases() -> Vec<(&'static str, PersistentData)> {
             axis: Some(Axis::world(WorldAxis::Z)),
             angle: TAU,
             mode: ExtrudeMode::Add,
+            owns_faces: false,
             regions,
             extent: RevolveExtent::OneSide,
         }),
@@ -293,6 +296,7 @@ pub fn twin_cases() -> Vec<(&'static str, PersistentData)> {
             axis: Some(Axis::world(WorldAxis::Z)),
             angle: TAU / 4.0,
             mode: ExtrudeMode::Add,
+            owns_faces: false,
             regions: RegionSelection::All,
             extent: RevolveExtent::OneSide,
         }),

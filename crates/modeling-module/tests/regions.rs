@@ -873,6 +873,7 @@ fn a_region_kept_as_found_again_names_what_later_steps_pick_as_before() {
             sketch_id: Uuid::from_u128(sketch),
             extent: ExtrudeExtent::Blind { depth: 1.0 },
             picked_mode: Some(ExtrudeMode::Add),
+            owns_faces: false,
             regions: if faces.is_empty() {
                 RegionSelection::All
             } else {
@@ -881,6 +882,7 @@ fn a_region_kept_as_found_again_names_what_later_steps_pick_as_before() {
             faces,
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         })
     };
     add_step(&mut pd, 400, extrude(300, vec![]));
@@ -888,10 +890,7 @@ fn a_region_kept_as_found_again_names_what_later_steps_pick_as_before() {
     add_step(
         &mut pd,
         600,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.5,
-            target: FilletTarget::Edges(vec![edge]),
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.5, FilletTarget::Edges(vec![edge]))),
     );
     draw_line(&mut pd, 700, (5.5, 2.0), (5.5, 8.0));
 
@@ -901,9 +900,10 @@ fn a_region_kept_as_found_again_names_what_later_steps_pick_as_before() {
     let accept = split
         .warnings
         .iter()
-        .find_map(|w| w.accept.clone())
+        .map(|w| w.accept.clone())
+        .find(|accept| !accept.is_empty())
         .expect("the pick can be kept");
-    pd.apply(accept);
+    accept.into_iter().for_each(|tx| pd.apply(tx));
     let kept = pd.build();
     assert!(kept.errors.is_empty(), "{:?}", kept.errors);
     assert!(kept.warnings.is_empty(), "{:?}", kept.warnings);

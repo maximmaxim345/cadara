@@ -1,11 +1,12 @@
 //! The value of a dragged handle beside the handle's tip, and the field typing it.
 
+use crate::button::{self, button};
 use crate::text_width;
 use crate::theme::{
     outline, panel_shadow, ACCENT, DISABLED_INK, INK, PANEL, RADIUS_MD, TEXT_BODY, TEXT_ROW,
     TEXT_SMALL,
 };
-use iced::widget::{button, container, row, text};
+use iced::widget::{container, row, text};
 use iced::{Background, Border, Element};
 
 /// Width the box takes at least.
@@ -80,13 +81,14 @@ impl<'a, Message: Clone + 'a> ValueBox<'a, Message> {
         on_submit: Message,
         on_escape: Message,
     ) -> Self {
-        let text = text.into();
+        let text = crate::one_line(&text.into()).into_owned();
         Self {
             label,
             unit,
             note: "",
             state: State::Typing(Box::new(Typing {
-                field: crate::inline_text(id, &text, on_input, on_submit.clone()),
+                // The padding a finger needs would leave the text no room in the box.
+                field: crate::inline_text(id, &text, on_input, on_submit.clone()).padding([2, 6]),
                 text,
                 on_outside: on_submit,
                 on_escape,
@@ -192,7 +194,11 @@ impl<'a, Message: Clone + 'a> From<ValueBox<'a, Message>> for Element<'a, Messag
                 } else {
                     editor
                 };
-                crate::commit_outside(editor, on_outside, on_escape)
+                crate::commit_outside(
+                    crate::focus::field(label, typed, editor),
+                    on_outside,
+                    on_escape,
+                )
             }
         }
     }
@@ -226,11 +232,9 @@ fn reading<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     let line = row![
         text(label).size(TEXT_SMALL).color(DISABLED_INK),
-        text(value).size(TEXT_BODY).font(iced::Font {
-            family: crate::theme::SANS,
-            weight: iced::font::Weight::Semibold,
-            ..iced::Font::default()
-        }),
+        text(value)
+            .size(TEXT_BODY)
+            .font(crate::fonts::SANS_SEMIBOLD),
         text(unit).size(TEXT_SMALL),
     ]
     .spacing(GAP)

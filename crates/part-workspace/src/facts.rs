@@ -1,0 +1,272 @@
+//! What the shell's lessons ask about a part: its sketches, holes, solids and rounded edges.
+
+use crate::sketch_plane::PlanePick;
+use crate::{PartWorkspace, ViewCx};
+use modeling_module::number::Unit;
+use modeling_module::operation::extrude::{ExtrudeMode, RegionSelection};
+use modeling_module::operation::sketch::{Point2D, Sketch, SketchConstraint, SketchEntity};
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::Step;
+use modeling_module::profile::{shown_profile, Profile, ProfileRegion};
+use modeling_module::ModelingModule;
+use modeling_workspace::viewport::state::ModelingViewportState;
+use uuid::Uuid;
+use workspace::Facts;
+
+/// The closed shapes of one sketch, counted for the regions the solids made from it fill.
+#[derive(Debug)]
+pub struct Shapes {
+    sketch: Sketch,
+    /// What each solid made from the sketch fills of it.
+    fills: Vec<RegionSelection>,
+    closed: usize,
+    openings: usize,
+}
+
+impl Shapes {
+    fn of(id: Uuid, sketch: Sketch, fills: Vec<RegionSelection>) -> Self {
+        let profile = shown_profile(id, &sketch).unwrap_or_default();
+        let openings = if fills.is_empty() {
+            open_holes(&profile.drawn_filled_regions(&sketch))
+        } else {
+            fills
+                .iter()
+                .map(|selection| open_holes(&filled(&sketch, &profile, selection)))
+                .sum()
+        };
+        Self {
+            closed: profile.regions.len(),
+            openings,
+            sketch,
+            fills,
+        }
+    }
+}
+
+/// The regions of `profile`, made from `sketch`, a solid made from `selection` fills.
+fn filled<'a>(
+    sketch: &Sketch,
+    profile: &'a Profile,
+    selection: &RegionSelection,
+) -> Vec<&'a ProfileRegion> {
+    match selection {
+        RegionSelection::All => profile.regions.iter().collect(),
+        RegionSelection::Regions(refs) => refs
+            .iter()
+            .filter_map(|r| profile.picked_by(sketch, r))
+            .flatten()
+            .collect(),
+    }
+}
+
+/// The holes of `regions` no other of them lies in.
+fn open_holes(regions: &[&ProfileRegion]) -> usize {
+    regions
+        .iter()
+        .flat_map(|region| &region.holes)
+        .filter(|hole| {
+            !hole.fragments.iter().any(|(rim, _)| {
+                regions
+                    .iter()
+                    .any(|other| other.outer.fragments.iter().any(|(key, _)| key == rim))
+            })
+        })
+        .count()
+}
+
+/// How the step changes the solids and which regions of its sketch it takes, `None` for one that makes none.
+fn solid(operation: &ModelingOperation) -> Option<(ExtrudeMode, RegionSelection)> {
+    match operation {
+        ModelingOperation::Extrude(e) => Some((e.mode(), e.regions.clone())),
+        ModelingOperation::Revolve(r) => Some((r.mode, r.regions.clone())),
+        ModelingOperation::Sweep(s) => Some((s.mode, s.regions.clone())),
+        ModelingOperation::Coil(c) => Some((c.mode, RegionSelection::All)),
+        ModelingOperation::Loft(l) => Some((l.mode, RegionSelection::All)),
+        _ => None,
+    }
+}
+
+/// The longer side of the box around the curves of `sketch`, in micrometers.
+fn longer_side(sketch: &Sketch) -> Option<u64> {
+    let around = |center, radius: f64| {
+        sketch.point_position(center).map(|c| {
+            [
+                Point2D::new(c.x - radius, c.y - radius),
+                Point2D::new(c.x + radius, c.y + radius),
+            ]
+        })
+    };
+    let points: Vec<Point2D> = sketch
+        .entities
+        .iter()
+        .filter(|(id, _)| !sketch.construction.contains(id))
+        .filter_map(|(id, _)| match sketch.entity(*id)? {
+            SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. } => Some(vec![
+                sketch.point_position(start)?,
+                sketch.point_position(end)?,
+            ]),
+            SketchEntity::Circle { center, radius } => around(center, radius).map(Vec::from),
+            SketchEntity::Spline { through, .. } => through
+                .iter()
+                .map(|through| sketch.point_position(through.point))
+                .collect(),
+            SketchEntity::Projected { .. } => None,
+        })
+        .flatten()
+        .collect();
+    let extent = |along: fn(&Point2D) -> f64| {
+        let (low, high) = points
+            .iter()
+            .map(along)
+            .fold((f64::MAX, f64::MIN), |(low, high), v| {
+                (low.min(v), high.max(v))
+            });
+        high - low
+    };
+    let side = extent(|p| p.x).max(extent(|p| p.y));
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    (side.is_finite() && side > 0.0).then(|| (side * 1000.0).round() as u64)
+}
+
+/// The driving dimension that sets the longer side of `sketch`, `um` micrometers long, in millimeters.
+fn sizing(sketch: &Sketch, um: u64) -> Option<f64> {
+    sketch
+        .constraints
+        .iter()
+        .filter(|(id, _)| !sketch.is_driven(*id))
+        .find_map(|(_, constraint)| match *constraint {
+            SketchConstraint::Distance { value, .. }
+            | SketchConstraint::PointLineDistance { value, .. } => {
+                #[allow(clippy::cast_precision_loss)]
+                let side = um as f64 / 1000.0;
+                ((value - side).abs() < 0.001).then_some(value)
+            }
+            _ => None,
+        })
+}
+
+impl PartWorkspace {
+    /// What the shell's lessons ask about the part on screen.
+    pub(crate) fn lesson_facts(&self, cx: &ViewCx<'_>) -> Facts {
+        let data = cx
+            .view
+            .open_data_by_id::<ModelingModule>(cx.data)
+            .expect("the part workspace edits part data");
+        let (steps, session) = (data.persistent.steps(), data.session_data);
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>();
+        let failed: Vec<Uuid> = state
+            .as_ref()
+            .map_or_default(|s| s.outbox.step_errors.iter().map(|e| e.step).collect());
+        let drawn = session
+            .draft
+            .as_ref()
+            .map(|draft| &draft.item)
+            .filter(|step| session.active_sketch == Some(step.id))
+            .filter(|_| self.plane_pick != Some(PlanePick::First));
+        let counted: Vec<&Step> = steps
+            .iter()
+            .filter(|step| !step.suppressed && !failed.contains(&step.id))
+            .collect();
+        let mut facts = Facts {
+            started: !steps.is_empty() || session.draft.is_some(),
+            sketching: drawn.is_some(),
+            drafting: session.draft.is_some() && session.active_sketch.is_none(),
+            deselected: self.deselected_actions(cx),
+            front: state
+                .as_ref()
+                .filter(|s| s.view.view_animation.is_none() && s.view.last_active_sketch.is_none())
+                .map(|s| s.view.camera.front().to_array()),
+            ..Facts::default()
+        };
+        for step in &counted {
+            match solid(&step.operation) {
+                Some((ExtrudeMode::Subtract, _)) => facts.openings += 1,
+                Some(_) => facts.solids += 1,
+                None => {}
+            }
+            match step.operation {
+                ModelingOperation::Hole(_) => facts.openings += 1,
+                ModelingOperation::Fillet(_) | ModelingOperation::Chamfer(_) => facts.rounded += 1,
+                _ => {}
+            }
+        }
+        let current = |step: &Step| -> Option<Sketch> {
+            let ModelingOperation::Sketch(sketch) = &step.operation else {
+                return None;
+            };
+            Some(if step.solves_in_walk() {
+                Self::shown_sketch(cx, step.id, sketch)
+            } else {
+                sketch.clone()
+            })
+        };
+        let source = counted
+            .iter()
+            .filter(|step| {
+                solid(&step.operation).is_some_and(|(mode, _)| mode != ExtrudeMode::Subtract)
+            })
+            .find_map(|step| step.operation.consumed_sketches().into_iter().next())
+            .and_then(|id| steps.iter().find(|step| step.id == id));
+        facts.sketch = source
+            .or_else(|| {
+                let sketch = |step: &&Step| matches!(step.operation, ModelingOperation::Sketch(_));
+                steps.iter().find(sketch)
+            })
+            .map(|step| step.name.clone());
+        if let Some(sketch) = source.and_then(current) {
+            facts.size_um = longer_side(&sketch);
+            facts.size_number = facts
+                .size_um
+                .and_then(|um| sizing(&sketch, um))
+                .map(|value| Self::value_text(cx, Unit::Millimeter, value));
+        }
+        self.count_shapes(&mut facts, &counted, drawn, current);
+        facts
+    }
+
+    /// Adds the sketches of `counted`, with the one being drawn as `drawn` holds it, to `facts`.
+    fn count_shapes(
+        &self,
+        facts: &mut Facts,
+        counted: &[&Step],
+        drawn: Option<&Step>,
+        current: impl Fn(&Step) -> Option<Sketch>,
+    ) {
+        let sketches = counted
+            .iter()
+            .copied()
+            .filter(|step| drawn.is_none_or(|d| d.id != step.id))
+            .chain(drawn)
+            .filter_map(|step| Some((step.id, current(step)?)));
+        let mut known = self.lesson_shapes.borrow_mut();
+        let mut kept = Vec::new();
+        for (id, sketch) in sketches {
+            let fills: Vec<RegionSelection> = counted
+                .iter()
+                .filter(|step| step.operation.consumed_sketches().contains(&id))
+                .filter_map(|step| solid(&step.operation))
+                .filter(|(mode, _)| *mode != ExtrudeMode::Subtract)
+                .map(|(_, regions)| regions)
+                .collect();
+            let shapes = known
+                .iter()
+                .position(|(of, s)| *of == id && s.sketch == sketch && s.fills == fills)
+                .map_or_else(
+                    || Shapes::of(id, sketch, fills),
+                    |at| known.swap_remove(at).1,
+                );
+            facts.sketches += 1;
+            facts.closed_shapes += shapes.closed;
+            facts.openings += shapes.openings;
+            facts.rounded += shapes.sketch.fillets.len();
+            facts.loose_curves |= shapes
+                .sketch
+                .entities
+                .iter()
+                .any(|(entity, _)| !shapes.sketch.construction.contains(entity));
+            kept.push((id, shapes));
+        }
+        facts.loose_curves &= facts.closed_shapes == 0;
+        *known = kept;
+    }
+}

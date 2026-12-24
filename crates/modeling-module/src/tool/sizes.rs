@@ -42,6 +42,14 @@ pub fn default_depth(sketch: &Sketch) -> f64 {
                     extents.push((c, (s.x - c.x).hypot(s.y - c.y)));
                 }
             }
+            SketchEntity::Spline { through, .. } => {
+                extents.extend(
+                    through
+                        .iter()
+                        .filter_map(|p| pos(&p.point))
+                        .map(|p| (p, 0.0)),
+                );
+            }
             SketchEntity::Projected { .. } => {}
         }
     }

@@ -1,0 +1,29 @@
+Floor (Part)
+     1  +  0:00:00  local  ● Create Untitled 1
+     2  +  0:00:01  local  ● Rename to Floor
+     3  +  0:00:02  local  ● Create
+     4  +  0:00:03  local  ● Create
+Shelf (Part)
+     9  +  0:00:06  local  ● Create Untitled 1
+    10  +  0:00:06  local  ● Rename to Shelf
+    11  +  0:00:06  local  ● Set parameter
+    12  +  0:00:07  local  ● Create
+    13  +  0:00:07  local  ● Create
+    25  +  0:00:21  local  ● Set parameter
+Shelf unit (Assembly)
+    14  +  0:00:07  local  ● Create Untitled 1
+    15  +  0:00:08  local  ● Rename to Shelf unit
+    16  +  0:00:08  local  ● Insert
+    17  +  0:00:09  local  ● Insert
+    18  +  0:00:10  local  ● Insert
+    19  +  0:00:10  local  ● Insert
+    20  +  0:00:13  local  ● Add joint
+    21  +  0:00:15  local  ● Add joint
+    22  +  0:00:18  local  ● Add joint
+    23  +  0:00:20  local  ● Add joint
+    25  +  0:00:21  local  ○ Set parameter  [Shelf]
+Wall (Part)
+     5  +  0:00:03  local  ● Create Untitled 1
+     6  +  0:00:04  local  ● Rename to Wall
+     7  +  0:00:04  local  ● Create
+     8  +  0:00:05  local  ● Create

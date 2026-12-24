@@ -23,9 +23,9 @@ const BITE: Uuid = Uuid::from_u128(13);
 
 /// Six holes along X.
 fn holes(count: u32) -> SketchPattern {
-    SketchPattern {
-        sources: vec![HOLE],
-        kind: PatternKind::Linear {
+    SketchPattern::new(
+        vec![HOLE],
+        PatternKind::Linear {
             first: PatternRow {
                 direction: X_AXIS,
                 count,
@@ -33,7 +33,7 @@ fn holes(count: u32) -> SketchPattern {
             },
             second: None,
         },
-    }
+    )
 }
 
 /// Six holes in a plate, and a disc whose left part another circle cuts off as a crescent.
@@ -90,10 +90,12 @@ fn changed_after_picking(probes: &[(f64, f64)], saved: bool) -> WorkspaceHarness
         sketch_id: SKETCH,
         extent: ExtrudeExtent::Blind { depth: 5.0 },
         picked_mode: Some(ExtrudeMode::Add),
+        owns_faces: false,
         regions: RegionSelection::Regions(picks),
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     };
     let create = |id, name: &str, operation| {
         ModelingTransaction::Create(Create {
@@ -102,6 +104,7 @@ fn changed_after_picking(probes: &[(f64, f64)], saved: bool) -> WorkspaceHarness
             name: name.into(),
             operation,
             part_number: None,
+            folder: None,
         })
     };
     let edit = |change| ModelingTransaction::Edit {

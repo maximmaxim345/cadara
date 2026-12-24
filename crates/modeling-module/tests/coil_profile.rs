@@ -169,13 +169,10 @@ fn thread(z: f64) -> Vec<(f64, f64)> {
 }
 
 fn centerline() -> Axis {
-    Axis {
-        reference: AxisRef::SketchLine {
-            sketch: Uuid::from_u128(SKETCH),
-            entity: Uuid::from_u128(CENTERLINE),
-        },
-        flip: false,
-    }
+    Axis::picked(AxisRef::SketchLine {
+        sketch: Uuid::from_u128(SKETCH),
+        entity: Uuid::from_u128(CENTERLINE),
+    })
 }
 
 fn coil(pitch: f64, revolutions: f64, mode: ExtrudeMode) -> Coil {
@@ -221,10 +218,12 @@ fn shaft(length: f64) -> PersistentData {
                 sketch_id: Uuid::from_u128(id),
                 extent: ExtrudeExtent::Blind { depth },
                 picked_mode: Some(mode),
+                owns_faces: false,
                 regions: RegionSelection::All,
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         );
     };
@@ -593,11 +592,9 @@ fn a_region_found_again_after_a_crossing_line_can_be_accepted() {
         .iter()
         .find(|w| w.message.contains("region changed"))
         .expect("the split region warns");
-    let accept = warning
-        .accept
-        .clone()
-        .expect("the warning offers to keep the found region");
-    pd.apply(accept);
+    let accept = warning.accept.clone();
+    assert!(!accept.is_empty(), "it offers to keep the found region");
+    accept.into_iter().for_each(|tx| pd.apply(tx));
     let built = pd.build();
     assert!(
         !built
@@ -646,10 +643,10 @@ fn a_fillet_and_a_pocket_on_a_profile_coil_survive_a_pitch_change_and_a_new_prof
     add(
         &mut pd,
         FILLET,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.3,
-            target: FilletTarget::Edges(vec![built.names.reference(&edge, &built.shape).unwrap()]),
-        }),
+        ModelingOperation::Fillet(Fillet::new(
+            0.3,
+            FilletTarget::Edges(vec![built.names.reference(&edge, &built.shape).unwrap()]),
+        )),
     );
     let start = built
         .shape
@@ -684,10 +681,12 @@ fn a_fillet_and_a_pocket_on_a_profile_coil_survive_a_pitch_change_and_a_new_prof
             sketch_id: Uuid::from_u128(POCKET_SKETCH),
             extent: ExtrudeExtent::Blind { depth: -0.5 },
             picked_mode: None,
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     // The fillet and the pocket each take volume off the spring.
@@ -756,12 +755,9 @@ fn a_fillet_and_a_pocket_on_a_profile_coil_survive_a_pitch_change_and_a_new_prof
         panic!("{:?}", built.warnings);
     };
     assert!(changed.message.contains("region changed"));
-    pd.apply(
-        changed
-            .accept
-            .clone()
-            .expect("the warning offers to keep the found region"),
-    );
+    let accept = changed.accept.clone();
+    assert!(!accept.is_empty(), "it offers to keep the found region");
+    accept.into_iter().for_each(|tx| pd.apply(tx));
     kept(&pd);
 }
 
