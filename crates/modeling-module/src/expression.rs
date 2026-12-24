@@ -12,6 +12,7 @@
 use crate::number::Unit;
 use serde::{Deserialize, Serialize};
 use sketch_solver::math;
+use std::borrow::Cow;
 use std::ops::Range;
 use uuid::Uuid;
 
@@ -113,6 +114,7 @@ impl Units {
             (Unit::Count, _) => "total",
             (Unit::Turns, _) => "turns",
             (Unit::Percent, _) => "%",
+            (Unit::Factor, _) => "x",
         }
     }
 
@@ -122,7 +124,7 @@ impl Units {
         match unit {
             Unit::Millimeter => self.length.millimeters(),
             Unit::Degree => self.angle.degrees(),
-            Unit::Count | Unit::Percent | Unit::Turns => 1.0,
+            Unit::Count | Unit::Percent | Unit::Turns | Unit::Factor => 1.0,
         }
     }
 }
@@ -224,6 +226,8 @@ pub enum ExpressionError {
     Invalid,
     #[error("There is no parameter \u{201c}{0}\u{201d}.")]
     UnknownName(String),
+    #[error("The parameter {0} is gone. Type a value or another parameter.")]
+    Gone(String),
     #[error("Parameter \u{201c}{0}\u{201d} depends on itself.")]
     Cycle(String),
     #[error("This is not {0}.")]
@@ -305,6 +309,8 @@ impl Quantity {
 enum Token {
     Number(f64),
     Name(String),
+    /// The name of a parameter that is gone, written `w?`, which means no other one.
+    Gone(String),
     Symbol(char),
 }
 
@@ -341,7 +347,13 @@ fn tokens(text: &str) -> Result<Vec<(Token, Range<usize>)>, ExpressionError> {
             i += text[i..]
                 .find(|d: char| !(d.is_alphanumeric() || d == '_'))
                 .unwrap_or(text.len() - i);
-            out.push((Token::Name(text[start..i].to_string()), start..i));
+            let name = text[start..i].to_string();
+            if text[i..].starts_with('?') && unit_quantity(&name).is_none() {
+                i += 1;
+                out.push((Token::Gone(name), start..i));
+            } else {
+                out.push((Token::Name(name), start..i));
+            }
         } else if "+-*/()\u{b0}".contains(c) {
             i += c.len_utf8();
             out.push((Token::Symbol(c), start..i));
@@ -384,6 +396,18 @@ pub fn valid_name(name: &str) -> bool {
         && unit_quantity(name).is_none()
 }
 
+/// The next name to try for a parameter whose name `name` is taken: `width_2` after `width`,
+/// `width_3` after `width_2`. It never is a unit, none of which has a `_`.
+#[must_use]
+pub fn next_name(name: &str) -> String {
+    let counted = name.rsplit_once('_').and_then(|(stem, number)| {
+        let next = number.parse::<u64>().ok()?.checked_add(1)?;
+        // A number written another way, like `007`, is part of the name.
+        (number == (next - 1).to_string()).then(|| format!("{stem}_{next}"))
+    });
+    counted.unwrap_or_else(|| format!("{name}_2"))
+}
+
 /// Whether `text` is one number with or without a unit, like `10` or `2.5 in`.
 #[must_use]
 pub fn is_literal(text: &str) -> bool {
@@ -408,7 +432,7 @@ pub fn names_unit(text: &str) -> bool {
         .any(|(token, _)| match token {
             Token::Name(name) => unit_quantity(name).is_some(),
             Token::Symbol(symbol) => *symbol == '\u{b0}',
-            Token::Number(_) => false,
+            Token::Number(_) | Token::Gone(_) => false,
         })
 }
 
@@ -451,15 +475,24 @@ pub fn names(text: &str) -> Vec<String> {
 /// `text` with every use of parameter `from` replaced by `to`.
 #[must_use]
 pub fn replace_name(text: &str, from: &str, to: &str) -> String {
+    replace_names(text, |name| (name == from).then_some(Cow::Borrowed(to)))
+}
+
+/// `text` with every name `now` gives something for replaced by it, all at once.
+#[must_use]
+pub fn replace_names<'a>(text: &str, now: impl Fn(&str) -> Option<Cow<'a, str>>) -> String {
     let Ok(tokens) = tokens(text) else {
         return text.to_string();
     };
     let mut out = String::new();
     let mut at = 0;
     for (token, range) in tokens {
-        if matches!(&token, Token::Name(name) if name == from) {
+        let Token::Name(name) = &token else {
+            continue;
+        };
+        if let Some(now) = now(name) {
             out.push_str(&text[at..range.start]);
-            out.push_str(to);
+            out.push_str(&now);
             at = range.end;
         }
     }
@@ -634,6 +667,7 @@ impl Parser<'_> {
             }
             Token::Name(name) if unit_quantity(&name).is_some() => Err(ExpressionError::Invalid),
             Token::Name(name) => evaluate_parameter(&name, self.parameters, self.visiting),
+            Token::Gone(name) => Err(ExpressionError::Gone(name)),
             Token::Symbol(_) => Err(ExpressionError::Invalid),
         }
     }
@@ -741,13 +775,14 @@ impl Expression {
         match (unit, value.length, value.angle) {
             (Unit::Millimeter, 1, 0)
             | (Unit::Degree, 0, 1)
-            | (Unit::Count | Unit::Percent | Unit::Turns, 0, 0) => Ok(value.value),
+            | (Unit::Count | Unit::Percent | Unit::Turns | Unit::Factor, 0, 0) => Ok(value.value),
             (Unit::Millimeter | Unit::Degree, 0, 0) => Ok(value.value * self.units.factor(unit)),
             (Unit::Millimeter, _, _) => Err(ExpressionError::WrongKind("a length")),
             (Unit::Degree, _, _) => Err(ExpressionError::WrongKind("an angle")),
             (Unit::Count, _, _) => Err(ExpressionError::WrongKind("a count")),
             (Unit::Percent, _, _) => Err(ExpressionError::WrongKind("a share")),
             (Unit::Turns, _, _) => Err(ExpressionError::WrongKind("a number of turns")),
+            (Unit::Factor, _, _) => Err(ExpressionError::WrongKind("a factor")),
         }
     }
 

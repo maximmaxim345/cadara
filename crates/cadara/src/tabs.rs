@@ -31,6 +31,10 @@ pub struct Tab {
     pub notice: Option<String>,
     /// The earlier state the tab shows in History, `None` in the present.
     pub history: Option<Box<crate::history_mode::HistoryMode>>,
+    /// Duplicate of the title menu opened it.
+    pub duplicated: bool,
+    /// The camera the tab had before a switch of branch, shown once its view exists.
+    pub kept_view: Option<modeling_module::persistent_user_data::SavedView>,
 }
 
 /// The assembly a tab's data is edited inside, kept as it was for returning to it.
@@ -54,7 +58,22 @@ pub struct Host {
 /// The camera of an assembly, and whether it is orthographic.
 pub type HostCamera = (modeling_workspace::viewport::camera::Camera, bool);
 
+/// What a tab shows: the project folder and the data edited, since a copy of a project holds
+/// the same data ids.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shown {
+    pub path: PathBuf,
+    pub data: project::DataId,
+}
+
 impl Tab {
+    pub fn shown(&self) -> Shown {
+        Shown {
+            path: self.path.clone(),
+            data: self.data,
+        }
+    }
+
     /// The document and data the tab belongs to: its assembly's while it edits a part in place.
     pub fn home(&self) -> (project::DocumentId, project::DataId) {
         self.host
@@ -85,7 +104,7 @@ pub enum ShellMenu {
 
 impl Tab {
     /// A tab of `data` in `document`, `None` when no workspace edits it.
-    fn new(
+    pub(crate) fn new(
         kinds: &workspace_kit::kinds::Kinds,
         path: &Path,
         view: &Arc<project::ProjectView>,
@@ -110,6 +129,8 @@ impl Tab {
             menu: None,
             notice: None,
             history: None,
+            duplicated: false,
+            kept_view: None,
         })
     }
 }
@@ -168,12 +189,12 @@ impl TabStrip {
     fn layout(&self, count: usize) -> (f32, usize) {
         let available = self.width - PROJECTS_TAB_SPACE;
         let width = (available / count.max(1) as f32 - TAB_GAP)
-            .clamp(icara::tab::TAB_MIN_WIDTH, icara::tab::TAB_MAX_WIDTH);
+            .clamp(icara::tab::min_width(), icara::tab::TAB_MAX_WIDTH);
         (width, ((available / (width + TAB_GAP)) as usize).max(1))
     }
 
     /// Moves the first shown tab just enough to show `active`.
-    fn reveal(&mut self, active: Option<usize>, count: usize) {
+    pub(crate) fn reveal(&mut self, active: Option<usize>, count: usize) {
         self.first = visible_start(self.first, active, self.layout(count).1, count);
     }
 }
@@ -318,10 +339,11 @@ impl App {
         }
         self.open_projects
             .retain(|open| open.autosave.path() != path);
+        self.forget_thumbnails(path);
         for index in (0..self.tabs.len()).rev() {
             if self.tabs[index].path == path {
                 let closing = self.tabs.remove(index);
-                self.drop_messages_of(closing.data);
+                self.drop_messages_of(&closing.shown());
                 if let Some(active) = &mut self.active_doc {
                     if *active > index {
                         *active -= 1;
@@ -333,9 +355,9 @@ impl App {
     }
 
     /// Replaces the App fields with an empty project that no tab shows.
-    fn show_no_document(&mut self) {
+    pub(crate) fn show_no_document(&mut self) {
         let (project, view) = Self::blank_project(&self.reg);
-        let cache = crate::builds::model_cache();
+        let cache = self.builds.model_cache();
         let project = std::mem::replace(&mut self.project, project);
         let old_view = std::mem::replace(&mut self.project_view, view);
         let old_cache = std::mem::replace(&mut self.model_cache, cache);
@@ -359,6 +381,7 @@ impl App {
         }
         // The tab's own workspace saves its camera from before History.
         self.close_history(index);
+        self.close_workspace(index);
         let closing = &self.tabs[index];
         let (closing_path, closing_data) = (closing.path.clone(), closing.data);
         self.refresh_with_users(&closing_path, closing_data);
@@ -386,8 +409,12 @@ impl App {
         }
         let home = closed.home().1;
         drop(closed);
-        self.drop_messages_of(closing_data);
-        self.drop_messages_of(home);
+        for data in [closing_data, home] {
+            self.drop_messages_of(&Shown {
+                path: closing_path.clone(),
+                data,
+            });
+        }
         if let Some(active) = &mut self.active_doc {
             if *active > index {
                 *active -= 1;
@@ -397,15 +424,15 @@ impl App {
         self.release_unused_projects();
     }
 
-    /// Drops the error and the notice of the tab of `data`, so they don't show when it opens again.
-    fn drop_messages_of(&mut self, data: project::DataId) {
-        if matches!(self.file_error, Some((_, _, ErrorOn::Tab(on))) if on == data) {
+    /// Drops the error and the notice of the tab showing `closed`, so they don't show when it opens again.
+    fn drop_messages_of(&mut self, closed: &Shown) {
+        if matches!(&self.file_error, Some((_, _, ErrorOn::Tab(on))) if on == closed) {
             self.file_error = None;
         }
         if self
             .shell_notice
             .as_ref()
-            .is_some_and(|(_, _, on)| *on == Some(data))
+            .is_some_and(|(_, _, on)| on.as_ref() == Some(closed))
         {
             self.shell_notice = None;
         }
@@ -433,14 +460,44 @@ impl App {
                 host.document = owner;
             }
         }
-        while let Some(index) = (0..self.tabs.len()).find(|&i| {
-            let tab = &self.tabs[i];
-            let (document, data) = tab.home();
-            self.project_view_of(&tab.path).is_none_or(|view| {
-                view.open_document(document).is_none() || view.module_of(data).is_none()
+        let vanished: Vec<bool> = self
+            .tabs
+            .iter()
+            .map(|tab| {
+                let (document, data) = tab.home();
+                self.project_view_of(&tab.path).is_none_or(|view| {
+                    view.open_document(document).is_none() || view.module_of(data).is_none()
+                })
             })
-        }) {
+            .collect();
+        // The workspace of a vanished tab can't read its data to leave, and has nothing to save.
+        let shown = self.active_doc.filter(|&active| vanished[active]);
+        if let Some(shown) = shown {
+            // Closes what History shows over the page while its tab still counts as shown.
+            self.close_history(shown);
+            self.active_doc = None;
+        }
+        for index in (0..vanished.len()).rev().filter(|&i| vanished[i]) {
             self.close_tab(index);
+        }
+        let Some(shown) = shown else {
+            return;
+        };
+        let before = vanished[..shown].iter().filter(|gone| !**gone).count();
+        let next = if before < self.tabs.len() {
+            Some(before)
+        } else {
+            before.checked_sub(1)
+        };
+        let was_showing = self.active_tab == home::ActiveTab::Document;
+        match next {
+            Some(next) => {
+                self.switch_tab(next);
+                if !was_showing {
+                    self.show_projects_page();
+                }
+            }
+            None => self.show_no_document(),
         }
     }
 
@@ -604,7 +661,7 @@ impl App {
             .and_then(|view| view.module_of(data))
             .and_then(crate::workspaces::kind_of);
         icara::thumbnail(
-            self.thumbnails.handle(data).as_ref(),
+            self.thumbnails.handle(&tab.path, data).as_ref(),
             Kind::placeholder(kind),
             26.0,
             16.0,
@@ -701,6 +758,24 @@ impl App {
             .tab_strip
             .first
             .min(entries.len().saturating_sub(fitting));
+        // The ring on the outermost tab in view brings the one beyond it in, with room for a tab
+        // in between so it doesn't scroll back and forth.
+        let count = entries.len();
+        let beyond = |index: usize| {
+            let end = start + fitting;
+            if fitting < 3 {
+                None
+            } else if index == start && start > 0 {
+                Some(false)
+            } else {
+                (index + 1 == end && end < count).then_some(true)
+            }
+        };
+        let names: Vec<String> = entries.iter().map(|entry| entry.0.clone()).collect();
+        let alike = |index: usize| {
+            let before = names[..index].iter();
+            before.filter(|name| **name == names[index]).count()
+        };
         let mut tabs = iced::widget::row![].spacing(TAB_GAP);
         let row_dragged = self.home.drag.as_ref().is_some_and(|d| d.moved);
         for (index, (name, kept, tip, active, preview)) in
@@ -717,7 +792,10 @@ impl App {
             .width(width)
             .drop_target(target == Some(index))
             .on_enter(Message::Tab(TabMessage::Enter(index)))
-            .on_exit(Message::Tab(TabMessage::Exit(index)));
+            .on_exit(Message::Tab(TabMessage::Exit(index)))
+            .on_key_press(Message::Tab(TabMessage::Jump(index + 1)))
+            .alike(alike(index))
+            .on_ring_maybe(beyond(index).map(|later| Message::Tab(TabMessage::Scroll(later))));
             // Tips would cover the dragged row and the reason a tab refuses it.
             tabs = tabs.push(if row_dragged {
                 tab.into()
@@ -771,13 +849,15 @@ impl App {
         } else {
             150.0
         };
+        let button = icara::floating_menu_button(
+            "Open documents",
+            glyph,
+            name,
+            max_label,
+            Message::Tab(TabMessage::ToggleSwitcher),
+        );
         icara::swipe(
-            icara::floating_menu_button(
-                glyph,
-                name,
-                max_label,
-                Message::Tab(TabMessage::ToggleSwitcher),
-            ),
+            iced::widget::container(button).id(icara::NO_CONTROL),
             |later| Message::Tab(TabMessage::Swipe(later)),
         )
     }
@@ -818,6 +898,7 @@ impl App {
                      active: bool,
                      slot: usize,
                      close: Option<usize>| {
+            let label_name = name.clone();
             let names = iced::widget::column![text(name).size(icara::theme::TEXT_ROW)]
                 .push(place.map(|place| {
                     container(icara::ellipsized_middle(place, icara::theme::TEXT_SMALL)).style(
@@ -838,6 +919,7 @@ impl App {
                 })
                 .padding([icara::density::padding(6.0, 18.0), 8.0])
                 .width(Fill)
+                .name(label_name)
                 .on_press(Message::Tab(TabMessage::Jump(slot)));
             row![icara::finger_tap(pick)]
                 .push(close.map(|index| {
@@ -884,13 +966,17 @@ impl App {
             iced::widget::stack![
                 mouse_area(container(space()).width(Fill).height(Fill))
                     .on_press(Message::Tab(TabMessage::ToggleSwitcher)),
-                container(icara::shield(list))
-                    .align_bottom(Fill)
-                    .padding(iced::Padding {
-                        left,
-                        bottom,
-                        ..iced::Padding::ZERO
-                    }),
+                container(icara::shield(icara::focus::dropdown(
+                    list,
+                    0,
+                    Message::Tab(TabMessage::ToggleSwitcher),
+                )))
+                .align_bottom(Fill)
+                .padding(iced::Padding {
+                    left,
+                    bottom,
+                    ..iced::Padding::ZERO
+                }),
             ]
             .into(),
         )
