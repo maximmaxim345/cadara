@@ -137,6 +137,16 @@ impl DataSection for NoBranchState {
     }
 }
 
+/// Error of [`Project::create_branch`](crate::Project::create_branch).
+#[derive(thiserror::Error, Debug)]
+pub enum CreateBranchError {
+    /// A module the log uses is not registered.
+    #[error(transparent)]
+    View(#[from] crate::ProjectViewError),
+    #[error(transparent)]
+    Refused(#[from] crate::WriteRefusal),
+}
+
 impl crate::Project {
     /// The branch list of this project, `None` before a branch was created.
     ///
@@ -160,13 +170,17 @@ impl crate::Project {
     /// the open branch in user state.
     ///
     /// # Errors
-    /// Returns an error if a module the log uses is not registered.
+    /// Returns an error if a module the log uses is not registered or the project takes no change
+    /// now.
     pub fn create_branch(
         &mut self,
         branch: BranchId,
         name: &str,
         reg: &crate::ModuleRegistry,
-    ) -> Result<(), crate::ProjectViewError> {
+    ) -> Result<(), CreateBranchError> {
+        if let Some(refusal) = self.write_refusal() {
+            return Err(refusal.into());
+        }
         let parent = self.current_branch();
         let list = self.fixed_id(None, crate::fixed::BRANCH_LIST);
         let exists = self.create_view(reg)?.module_of(list).is_some();
@@ -196,7 +210,8 @@ impl crate::Project {
     }
 
     /// Opens `branch`, resuming the session this project wrote on it since it opened, and
-    /// records it as the branch this user has open, beside the log while user state is held.
+    /// records it as the branch this user has open, beside the log while the project takes no
+    /// change or user state is held.
     pub fn open_branch(&mut self, branch: BranchId) {
         self.resume_branch(branch);
         let list = self.fixed_id(None, crate::fixed::BRANCH_LIST);

@@ -103,6 +103,11 @@ fn every_baseline_opens_and_saves_as_version_2_with_its_entries_and_view_unchang
             "{name} is of format version 1"
         );
         let project = deserialize_project(&log, &reg).expect("the baseline loads");
+        assert!(
+            project.load_reports().is_empty(),
+            "{name}: {:?}",
+            project.load_reports()
+        );
         let before = serde_json::to_value(project.create_view(&reg).unwrap()).unwrap();
         let saved = serialize_project(&project, &reg).expect("the baseline saves");
         assert_eq!(&saved[..8], b"CADARA\x02\x00", "{name} saves as version 2");

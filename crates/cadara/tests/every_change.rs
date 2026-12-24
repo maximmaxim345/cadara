@@ -1130,6 +1130,11 @@ fn the_lines_of_version_1_replay_on_its_path_as_recorded_before_version_2() {
     let reg = modules::registry();
     let project =
         project::Project::from_bytes(&saved_version_1(&old), &reg).expect("the old lines load");
+    assert!(
+        project.load_reports().is_empty(),
+        "{:?}",
+        project.load_reports()
+    );
     let mut now = state(&project.create_view(&reg).expect("the old lines replay"));
     let outside = now
         .as_object_mut()

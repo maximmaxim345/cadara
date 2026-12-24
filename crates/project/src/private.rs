@@ -1,21 +1,47 @@
-//! User state kept beside the log, which only the views of this project show.
+//! What this project may write into its log, and what a viewer of a live session keeps to
+//! themselves (`docs/specs/sessions.md` section 3).
 //!
-//! An entry written later names every entry its writer holds, so user state that may never be
-//! shared or read again must not become one.
+//! A viewer's camera, sections and hidden parts are no entries of the log: an entry written
+//! later names every entry its writer holds, so one entry the host never takes would keep
+//! everything the viewer writes after a promotion out of the shared project.
 
 use crate::data::DataId;
 use crate::module_data::{ErasedData, ModuleRegistry};
 use crate::oplog::{Change, LogPayload};
+use crate::receive::MAX_CLOCK;
 use crate::user::SessionId;
 use crate::{BranchId, Project, ProjectViewError};
 use log::error;
 use std::collections::HashMap;
 
+/// What a project may write into the log it shares.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Access {
+    /// Everything: a project of this install, or a guest's while the host lets them edit.
+    #[default]
+    Edit,
+    /// Nothing. User state is kept beside the log and only shows in the views of this project.
+    View,
+}
+
+/// Why a project takes no change now.
+#[derive(thiserror::Error, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WriteRefusal {
+    #[error("You have view only access to this project.")]
+    ViewOnly,
+    #[error("The history of this project is full, so it can't take another change. Save a copy of the project to go on working.")]
+    ClocksUsedUp,
+}
+
+/// Clocks kept free below [`MAX_CLOCK`], more than one action writes entries.
+const CLOCK_ROOM: u64 = 16;
+
 /// User state kept beside the log.
 #[derive(Clone, Debug, Default)]
 pub struct Private {
+    pub access: Access,
     pub changes: Vec<PrivateChange>,
-    /// Whether user state made now stays beside the log.
+    /// Whether user state made now stays beside the log whatever the access.
     pub held: bool,
     /// How many of `changes` a read only copy was made with.
     pub copied: usize,
@@ -36,6 +62,37 @@ impl PrivateChange {
 }
 
 impl Project {
+    /// What this project may write into its log.
+    #[must_use]
+    pub const fn access(&self) -> Access {
+        self.private.access
+    }
+
+    /// Lets this project write into its log or stops it, as the host raises or lowers a guest.
+    ///
+    /// Its sessions end either way, so what it writes from now on starts a session of its own
+    /// and names only entries of the log, which a viewer never adds to. The user state kept
+    /// while viewing still shows, and the first session a raised guest starts on a branch
+    /// writes that branch's anew.
+    pub fn set_access(&mut self, access: Access) {
+        if access != self.private.access {
+            self.reset_session();
+            self.private.access = access;
+        }
+    }
+
+    /// Why this project takes no change now, `None` when it does.
+    #[must_use]
+    pub const fn write_refusal(&self) -> Option<WriteRefusal> {
+        match self.private.access {
+            Access::View => Some(WriteRefusal::ViewOnly),
+            Access::Edit if self.lamport_clock > MAX_CLOCK - CLOCK_ROOM => {
+                Some(WriteRefusal::ClocksUsedUp)
+            }
+            Access::Edit => None,
+        }
+    }
+
     /// Keeps user state made from now on beside the log while `held`, as before the user of this
     /// install is stored for the next start. Views of this project show it. Afterwards what was
     /// kept for the open branch is written, and what was kept for another with the next entry
@@ -43,8 +100,9 @@ impl Project {
     pub fn hold_user_state(&mut self, held: bool) {
         self.private.held = held;
         let open = self.branch;
-        if !held && self.private.changes.iter().any(|p| p.shows_on(open)) {
-            self.ensure_session();
+        if !self.keeps_private() && self.private.changes.iter().any(|p| p.shows_on(open)) {
+            let session = self.ensure_session();
+            self.write_private(session);
         }
     }
 
@@ -54,9 +112,9 @@ impl Project {
         self.private.held && !self.private.changes.is_empty()
     }
 
-    /// Whether user state made now stays beside the log.
+    /// Whether user state made now stays beside the log, as all of a read only copy's does.
     pub(crate) const fn keeps_private(&self) -> bool {
-        self.private.held
+        self.read_only_copy || self.private.held || self.write_refusal().is_some()
     }
 
     /// Keeps the user transactions `changes`, made on the open branch, beside the log.
@@ -90,6 +148,20 @@ impl Project {
             let entry = self.new_entry(session, None, LogPayload::UserState(due));
             self.expose(entry);
         }
+    }
+
+    /// Writes all user state kept beside the log, each branch's in a session of its own, or none
+    /// while it is held.
+    pub(crate) fn write_all_private(&mut self) {
+        let open = self.branch;
+        let held = self.private.held;
+        while let Some(private) = self.private.changes.first().filter(|_| !held) {
+            self.resume_branch(private.branch.unwrap_or(open));
+            let session = self.ensure_session();
+            self.write_private(session);
+        }
+        self.resume_branch(open);
+        self.reset_session();
     }
 
     /// Applies the user state kept beside the log to the `data` a view of `branch` shows.

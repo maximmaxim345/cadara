@@ -1670,6 +1670,7 @@ impl App {
                     "Export project\u{2026}",
                     Some(Message::ExportProject(path.clone())),
                 ),
+                menu_item("Save a copy", Some(Message::SaveACopy(path.clone()))),
                 menu_item(
                     "Remove from recents",
                     home(HomeMessage::ForgetRecent(path.clone())),

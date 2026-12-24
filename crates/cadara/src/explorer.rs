@@ -803,6 +803,7 @@ impl App {
                     "Export project\u{2026}",
                     Some(Message::ExportProject(path.to_path_buf()))
                 ),
+                icara::pill_button("Save a copy", Some(Message::SaveACopy(path.to_path_buf()))),
                 icara::pill_button(
                     "Import STEP\u{2026}",
                     Some(explorer(ExplorerMessage::ImportStep(root.clone())))

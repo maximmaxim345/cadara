@@ -1,6 +1,8 @@
-//! Optional module hooks the history rules read: field writes, the remap of references in a copy,
-//! and project wide data.
+//! Optional module hooks the history rules read: field writes, histories taken by args, the
+//! remap of references in a copy, and project wide data.
 
+use crate::branch::BranchId;
+use crate::history::LogKey;
 use crate::module_data::{
     DataTransactionArgs, ErasedData, ErasedDataTransactionArgs, ModuleId, ModuleRegistry,
 };
@@ -29,6 +31,19 @@ pub trait FieldWrites: Module {
     fn field_value(data: &Self::PersistentData, target: &Value) -> Option<Value>;
 }
 
+/// A history a transaction reads, such as the source of a pin.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TakenHistory {
+    pub branch: BranchId,
+    /// The heads of the history, in key order.
+    pub taken: Vec<LogKey>,
+}
+
+/// Modules whose transactions read another branch at a history they took.
+pub trait TakesHistories: Module {
+    fn histories(args: &<Self::PersistentData as DataSection>::Args) -> Vec<TakenHistory>;
+}
+
 /// Modules whose persistent data refers to other data, which a copy of a document remaps.
 pub trait RemapReferences: Module {
     /// Points the references of `data` to data `map` names at their copies.
@@ -38,6 +53,7 @@ pub trait RemapReferences: Module {
 pub type FieldWritesFn = fn(&ErasedDataTransactionArgs) -> Vec<FieldWrite>;
 pub type WriteFieldFn = fn(&Value, &Value) -> Option<ErasedDataTransactionArgs>;
 pub type FieldValueFn = fn(&ErasedData, &Value) -> Option<Value>;
+pub type TakenFn = fn(&ErasedDataTransactionArgs) -> Vec<TakenHistory>;
 pub type RemapFn = fn(&mut ErasedData, &HashMap<DataId, DataId>);
 
 /// The hooks a module was registered with.
@@ -45,6 +61,7 @@ pub type RemapFn = fn(&mut ErasedData, &HashMap<DataId, DataId>);
 pub struct Hooks {
     pub project_wide: bool,
     pub field_writes: Option<(FieldWritesFn, WriteFieldFn, FieldValueFn)>,
+    pub taken: Option<TakenFn>,
     pub remap: Option<RemapFn>,
 }
 
@@ -96,6 +113,17 @@ impl ModuleRegistry {
             },
             |data, target| M::field_value(&data.downcast_ref::<M>()?.persistent, target),
         ));
+    }
+
+    /// Registers `M` with the histories its transactions take, which receiving checks.
+    pub fn register_taken<M: TakesHistories>(&mut self)
+    where
+        M::PersistentData: for<'de> serde::Deserialize<'de>,
+    {
+        self.hooks_mut::<M>().taken = Some(|args| {
+            args.downcast_ref::<M>()
+                .map_or_else(Vec::new, |args| M::histories(&args.0))
+        });
     }
 
     /// Registers `M` with the remap of its references for a copy of a document.

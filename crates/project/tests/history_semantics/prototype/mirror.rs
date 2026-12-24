@@ -13,7 +13,7 @@ use project::fixed::{
 use project::{
     BranchId, Change, DataId, DocumentId, FieldWrite, FieldWrites, LogEntry, LogKey, LogPayload,
     ModuleId, ModuleRegistry, Path, Project, ProjectView, RemapReferences, ReviewItem, SessionId,
-    UserId, ViewReport, FORKS_SCOPE,
+    TakenHistory, TakesHistories, UserId, ViewReport, FORKS_SCOPE,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as Json};
@@ -162,6 +162,18 @@ macro_rules! fields_module {
             }
         }
 
+        impl TakesHistories for $name {
+            fn histories(args: &FieldArgs) -> Vec<TakenHistory> {
+                match args {
+                    FieldArgs::Pin { branch, taken, .. } => vec![TakenHistory {
+                        branch: *branch,
+                        taken: taken.clone(),
+                    }],
+                    _ => Vec::new(),
+                }
+            }
+        }
+
         impl RemapReferences for $name {
             fn remap(data: &mut Fields, map: &HashMap<DataId, DataId>) {
                 for value in data.fields.values_mut() {
@@ -191,6 +203,7 @@ pub fn registry() -> ModuleRegistry {
         ($m:ty) => {
             reg.register::<$m>();
             reg.register_field_writes::<$m>();
+            reg.register_taken::<$m>();
             reg.register_remap::<$m>();
         };
     }

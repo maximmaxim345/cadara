@@ -230,7 +230,8 @@ impl Project {
         item: &ReviewItem,
         value: &Value,
     ) -> Result<LogKey, StaleChoice> {
-        if item.branch != self.branch
+        if self.write_refusal().is_some()
+            || item.branch != self.branch
             || !self
                 .review_items(reg, self.branch)
                 .is_ok_and(|items| items.contains(item))

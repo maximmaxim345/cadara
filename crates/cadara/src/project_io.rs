@@ -64,6 +64,8 @@ pub enum EditProjectError<E> {
     #[error("The project is not open.")]
     NotOpen,
     #[error(transparent)]
+    Refused(#[from] project::WriteRefusal),
+    #[error(transparent)]
     Edit(E),
 }
 
@@ -452,6 +454,16 @@ impl App {
         let joined = project::Project::load(stored, &reg)
             .map_err(|e| e.to_string())
             .and_then(|loaded| {
+                // An entry the merge leaves out would be lost with the next write, so try it first.
+                let mut trial = project.fork_replica(project::UserId::local());
+                trial
+                    .merge_remote(&loaded.project, &reg)
+                    .map_err(|e| e.to_string())?;
+                let held: std::collections::HashSet<_> =
+                    trial.log().iter().map(project::LogEntry::key).collect();
+                if !loaded.project.log().iter().all(|e| held.contains(&e.key())) {
+                    return Err("Some of its changes do not fit the rest of the project.".into());
+                }
                 project
                     .merge_remote(&loaded.project, &reg)
                     .map(|()| loaded.upgraded)
@@ -722,6 +734,10 @@ impl App {
                             .request_blob(&storage::layout::attachment_path(&root, id));
                     }
                 }
+                // A viewer opens a project to look at it, so only an edit says why it can't.
+                let full = project
+                    .write_refusal()
+                    .filter(|refusal| *refusal == project::WriteRefusal::ClocksUsedUp);
                 self.open_projects.push(OpenProject {
                     project,
                     view,
@@ -729,6 +745,9 @@ impl App {
                     autosave,
                 });
                 self.receive_attachments();
+                if let Some(full) = full {
+                    self.report_file_error(full.to_string());
+                }
                 true
             }
             Err(e) => {
@@ -802,7 +821,8 @@ impl App {
     /// and lists it anew on the Projects page.
     ///
     /// # Errors
-    /// Returns [`EditProjectError`] when the project is not open or `record` fails.
+    /// Returns [`EditProjectError`] when the project is not open, `record` fails or the project
+    /// takes no change now, which the file banner then says.
     pub(crate) fn edit_project<E: std::error::Error>(
         &mut self,
         path: &std::path::Path,
@@ -820,6 +840,10 @@ impl App {
         } else {
             return Err(EditProjectError::NotOpen);
         };
+        if let Some(refusal) = project.write_refusal() {
+            self.report_file_error(refusal.to_string());
+            return Err(refusal.into());
+        }
         let mut cb = project::ChangeBuilder::from(view.as_ref());
         record(view, &mut cb).map_err(EditProjectError::Edit)?;
         match scope {
@@ -857,6 +881,10 @@ impl App {
             return;
         };
         let before = Arc::clone(view);
+        if let Some(refusal) = project.write_refusal() {
+            self.report_file_error(refusal.to_string());
+            return;
+        }
         if undo {
             project.undo();
         } else {
@@ -1054,6 +1082,38 @@ impl App {
                 storage::files::SaveError::from(e)
             ));
         }
+    }
+
+    /// Writes the project at `path` with its history to a new project beside it, which takes
+    /// changes also where this one doesn't, and opens it.
+    pub(crate) fn save_a_copy(&mut self, path: &std::path::Path) {
+        self.home.menu = None;
+        if !self.ensure_open(path) {
+            return;
+        }
+        let Some((project, _)) = self.project_of(path) else {
+            return;
+        };
+        let target = copy_beside(path);
+        let copy = project.editable_copy();
+        // Autosave may not have stored an attachment added just before.
+        if let Err(e) =
+            storage::files::store_attachments(&copy, &mut std::collections::BTreeSet::new())
+                .and_then(|()| storage::files::create_project_folder(&target, &copy, &self.reg))
+        {
+            self.report_file_error(format!("Saving a copy failed. {e}"));
+            return;
+        }
+        // What the banner said of the project copied is not true of the copy, but a failed save
+        // still is of the project, and an unstored user of the install.
+        if !matches!(
+            self.file_error,
+            Some((_, _, ErrorOn::Saving | ErrorOn::User))
+        ) {
+            self.file_error = None;
+        }
+        self.rescan();
+        self.open_project_file(&target);
     }
 
     /// What the project at `path` exports, with every pending change written, reporting failures.

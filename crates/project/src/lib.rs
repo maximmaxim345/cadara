@@ -190,7 +190,9 @@ mod oplog;
 mod private;
 mod project;
 mod read_only;
+mod receive;
 mod references;
+mod renumber;
 mod replay;
 mod replica;
 mod resolve;
@@ -214,8 +216,8 @@ use std::sync::Arc;
 pub use attachment::{Attachment, AttachmentId, ParseAttachmentIdError};
 pub use branch::BranchId;
 pub use branches::{
-    BranchLine, BranchList, BranchListArgs, BranchesModule, NoBranchState, OpenBranch,
-    OpenBranchArgs,
+    BranchLine, BranchList, BranchListArgs, BranchesModule, CreateBranchError, NoBranchState,
+    OpenBranch, OpenBranchArgs,
 };
 pub use checkpoint::CheckpointId;
 pub use data::DataId;
@@ -234,12 +236,14 @@ pub use growing::GrowingLog;
 pub use history::{
     ChangeDescription, EntryDescription, EntryKind, History, HistoryError, LogKey, Mark, Relation,
 };
-pub use hooks::{FieldWrite, FieldWrites, RemapReferences};
+pub use hooks::{FieldWrite, FieldWrites, RemapReferences, TakenHistory, TakesHistories};
 pub use merge::MergeError;
 pub use module_data::{ModuleId, ModuleRegistry, ModuleVersions, VersionError};
 pub use oplog::{Change, LogEntry, LogPayload};
+pub use private::{Access, WriteRefusal};
 pub use project::ProjectView;
 pub use read_only::UserStateAt;
+pub use receive::{Delivery, Invalid, LoadReport, MAX_CLOCK, MAX_OLD_CLOCK};
 pub use references::DataReferences;
 pub use replay::ViewReport;
 pub use replica::{ReadChangesError, ViewChanges};
@@ -454,6 +458,12 @@ pub struct Project {
     log: Vec<LogEntry>,
     /// The entries of the log no other entry names.
     heads: BTreeSet<LogKey>,
+    /// Entries received whose history has not arrived and the refused keys, kept beside the file
+    /// and outside the format.
+    received: receive::Received,
+    /// What breaks a rule of the stored form in the file this project was loaded from.
+    load_reports: Vec<receive::LoadReport>,
+    /// What this project may write and the user state it keeps beside the log.
     private: private::Private,
     /// The root of fixed ids a host gave this guest, used until the log records one.
     given_root: Option<uuid::Uuid>,
@@ -548,6 +558,8 @@ impl Default for Project {
             lamport_clock: 0,
             log: Vec::default(),
             heads: BTreeSet::new(),
+            received: receive::Received::default(),
+            load_reports: Vec::new(),
             private: private::Private::default(),
             given_root: None,
             version_1_writer: false,
@@ -598,6 +610,8 @@ pub enum ApplyError {
     ModuleMismatch,
     #[error("ChangeBuilder used on the wrong project")]
     InvalidChangeBuilder,
+    #[error(transparent)]
+    Refused(#[from] WriteRefusal),
 }
 
 impl Project {
@@ -771,8 +785,9 @@ impl Project {
     /// The fork shares this project's `uuid` and full log snapshot, but starts
     /// with no active session. The next `apply_changes` on the fork opens a
     /// fresh session for `user`. Shared and session data (which are per-replica
-    /// in-memory state) are NOT carried over, nor is the display name for another user. The fork
-    /// holds its user state back while this project does ([`Project::hold_user_state`]).
+    /// in-memory state) are NOT carried over, nor is the user state kept beside the log or the
+    /// display name for another user, and the fork may write. It holds its user state back while
+    /// this project does ([`Project::hold_user_state`]).
     ///
     /// The shared `uuid` is load-bearing: [`Project::merge_remote`] requires
     /// the two replicas to agree on it, so only replicas produced via
@@ -788,6 +803,8 @@ impl Project {
             lamport_clock: self.lamport_clock,
             log: self.log.clone(),
             heads: self.heads.clone(),
+            received: self.received.clone(),
+            load_reports: Vec::new(),
             private: private::Private {
                 held: self.private.held,
                 ..private::Private::default()
@@ -820,6 +837,10 @@ impl Project {
         Self {
             uuid,
             given_root: self.given_root.filter(|_| uuid == self.uuid),
+            private: private::Private {
+                access: Access::Edit,
+                ..self.private.clone()
+            },
             ..self.fork_replica(self.user)
         }
     }
@@ -992,6 +1013,8 @@ impl Project {
     /// - Transaction assumes an incorrect Module
     ///   (should normally never happen)
     /// - The [`ChangeBuilder`] was created for a different [`Project`]
+    /// - The project takes no change now ([`Project::write_refusal`]) and `cb` holds one for the
+    ///   log
     pub fn apply_changes(
         &mut self,
         cb: ChangeBuilder,
@@ -1014,7 +1037,8 @@ impl Project {
     }
 
     /// Like [`Project::apply_changes`], for changes holding only user transactions,
-    /// which neither take undo nor clear redo.
+    /// which neither take undo nor clear redo. A project that takes no change now keeps them
+    /// beside its log, where only its own views show them.
     ///
     /// # Errors
     /// Returns the same errors as [`Project::apply_changes`], and
@@ -1071,7 +1095,12 @@ impl Project {
             }
         }
 
-        let session = (!(user_state && self.private.held)).then(|| self.ensure_session());
+        let refusal = self.write_refusal();
+        if let Some(refusal) = refusal.filter(|_| cb.writes_log() && !user_state) {
+            return Err(refusal.into());
+        }
+        let private = refusal.is_some() || (user_state && self.keeps_private());
+        let session = (!private).then(|| self.ensure_session());
 
         let mut grouped: Vec<Change> = Vec::new();
         for pc in cb.changes {
@@ -1109,17 +1138,16 @@ impl Project {
         if grouped.is_empty() {
             return Ok(());
         }
-        let Some(session) = session else {
+        if session.is_none() {
             self.keep_private(grouped, reg);
             return Ok(());
-        };
+        }
         let payload = if user_state {
             LogPayload::UserState(grouped)
         } else {
             LogPayload::Changes(grouped)
         };
-        let head = self.new_entry(session, scope, payload);
-        self.expose(head);
+        self.write_entry(scope, payload);
 
         Ok(())
     }
@@ -1128,7 +1156,8 @@ impl Project {
     ///
     /// Cancels the most recent live project-level `Changes` or `MergeBranch` entry emitted by
     /// this session, per the spec's per-session undo/redo algorithm. Has no
-    /// effect on other sessions' entries.
+    /// effect on other sessions' entries, and none while [`Project::write_refusal`] names a
+    /// reason.
     pub fn undo(&mut self) {
         self.push_scoped(None, LogPayload::Undo);
     }
@@ -1248,12 +1277,20 @@ impl Project {
     }
 
     fn push_scoped(&mut self, scope: Option<DataId>, payload: LogPayload) {
-        self.write_entry(scope, payload);
+        if self.write_refusal().is_none() {
+            self.write_entry(scope, payload);
+        }
     }
 
-    /// Writes `payload` in the session of the open branch, starting it when needed.
+    /// Writes `payload` in the session of the open branch, starting it when needed, after the
+    /// user state kept beside the log until this project could write. The caller checked
+    /// [`Project::write_refusal`].
     pub(crate) fn write_entry(&mut self, scope: Option<DataId>, payload: LogPayload) -> LogKey {
         let session = self.ensure_session();
+        // The fork stays the first entry of its branch after the session start.
+        if scope != Some(FORKS_SCOPE) {
+            self.write_private(session);
+        }
         let entry = self.new_entry(session, scope, payload);
         let key = entry.key();
         self.expose(entry);
@@ -1262,7 +1299,8 @@ impl Project {
 
     /// Imports `from` into `into`, taking this project's whole history.
     ///
-    /// Undoable like any other session-scoped op.
+    /// Undoable like any other session-scoped op, and without effect while
+    /// [`Project::write_refusal`] names a reason.
     pub fn merge_branch(&mut self, from: BranchId, into: BranchId) {
         let taken = self.heads();
         self.merge_branch_at(from, into, taken);
@@ -1285,14 +1323,16 @@ impl Project {
         self.push_scoped(scope, LogPayload::MergeBranch { from, into, taken });
     }
 
-    /// Starts the session of the open branch now, unless one is there to resume.
-    pub fn start_session(&mut self) -> SessionId {
-        self.ensure_session()
+    /// Starts the session of the open branch now, unless one is there to resume. `None` while
+    /// the project takes no change.
+    pub fn start_session(&mut self) -> Option<SessionId> {
+        self.write_refusal()
+            .is_none()
+            .then(|| self.ensure_session())
     }
 
     fn ensure_session(&mut self) -> SessionId {
         if let Some(s) = self.session {
-            self.write_private(s);
             return s;
         }
         let new_session = SessionId::new();
@@ -1314,7 +1354,6 @@ impl Project {
         );
         self.expose(entry);
         self.session = Some(new_session);
-        self.write_private(new_session);
         new_session
     }
 
@@ -1457,6 +1496,13 @@ impl Project {
     #[must_use]
     pub const fn user(&self) -> UserId {
         self.user
+    }
+
+    /// What breaks a rule of the stored form in the file this project was loaded from, each
+    /// reported once: the project loads and replays such entries as written.
+    #[must_use]
+    pub fn load_reports(&self) -> &[LoadReport] {
+        &self.load_reports
     }
 
     /// Writes entries without `seen`, as builds of format version 1 did. For tests of old logs.

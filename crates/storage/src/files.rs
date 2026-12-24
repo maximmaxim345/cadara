@@ -161,6 +161,26 @@ pub fn unarchive_project(bytes: &[u8]) -> Result<Unarchived, LoadError> {
     })
 }
 
+/// Writes the attachments of `project` not in `stored` to the projects root's store.
+///
+/// # Errors
+/// Returns [`SaveError`] when writing one fails.
+pub fn store_attachments(
+    project: &project::Project,
+    stored: &mut BTreeSet<project::AttachmentId>,
+) -> Result<(), SaveError> {
+    let root = crate::layout::projects_root();
+    for (id, attachment) in project.attachments() {
+        if stored.insert(id) {
+            if let Err(e) = crate::layout::store_attachment(&root, id, attachment) {
+                stored.remove(&id);
+                return Err(e.into());
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The drafts open in a view that the recovery file keeps.
 pub type KeepDrafts =
     fn(&project::ProjectView) -> Result<Vec<crate::recovery::KeptDraft>, serde_json::Error>;

@@ -1089,6 +1089,12 @@ impl App {
         ))
     }
 
+    /// The folder of the project the Projects page lists at `index`.
+    fn debug_project(&self, index: &str) -> Option<std::path::PathBuf> {
+        let index = index.parse::<usize>().ok()?;
+        Some(self.home_listing.projects.get(index)?.path.clone())
+    }
+
     /// Maps the debug commands of Duplicate, the document row menu and the filter to their
     /// message.
     fn debug_row_message(&self, head: &str, arg: &str) -> Option<Message> {
@@ -1147,26 +1153,13 @@ impl App {
             "newproject" => Message::Home(HomeMessage::CreateProject(arg.replace('_', " "))),
             "exportproject" => {
                 let (index, target) = arg.split_once(':')?;
-                let path = self
-                    .home_listing
-                    .projects
-                    .get(index.parse::<usize>().ok()?)?;
-                Message::ExportProjectTo(path.path.clone(), target.into())
+                Message::ExportProjectTo(self.debug_project(index)?, target.into())
             }
-            "renameproject" => Message::Home(HomeMessage::StartRenameProject(
-                self.home_listing
-                    .projects
-                    .get(arg.parse::<usize>().ok()?)?
-                    .path
-                    .clone(),
-            )),
-            "openproject" => Message::Home(HomeMessage::OpenProject(
-                self.home_listing
-                    .projects
-                    .get(arg.parse::<usize>().ok()?)?
-                    .path
-                    .clone(),
-            )),
+            "copyproject" => Message::SaveACopy(self.debug_project(arg)?),
+            "renameproject" => {
+                Message::Home(HomeMessage::StartRenameProject(self.debug_project(arg)?))
+            }
+            "openproject" => Message::Home(HomeMessage::OpenProject(self.debug_project(arg)?)),
             "newdocmenu" => Message::Home(HomeMessage::OpenMenu(
                 crate::home::MenuTarget::NewDocument(debug_folder(arg)?),
             )),
@@ -1230,12 +1223,7 @@ impl App {
             return Some(message);
         }
         let (n, rest) = arg.split_once(':').unwrap_or((arg, ""));
-        let path = self
-            .home_listing
-            .projects
-            .get(n.parse::<usize>().ok()?)?
-            .path
-            .clone();
+        let path = self.debug_project(n)?;
         Some(Message::Home(match head {
             "projectmenu" => HomeMessage::OpenMenu(crate::home::MenuTarget::Project(path)),
             "movetocollection" => HomeMessage::MoveToCollection(path, rest.replace('_', " ")),
