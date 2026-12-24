@@ -350,7 +350,8 @@ Rules:
   step: a part it leaves free stores where it shows as its placement, and a
   joint whose two parts would now turn or slide against each other, anywhere
   in a chain, stores the turn and slide they show as its `Angle` and
-  `Offset`. Joints the others still hold keep what they store, unless a part
+  `Offset`, a Planar joint also its offsets across the axis and a Ball its
+  `Tilt` and `Direction`. Joints the others still hold keep what they store, unless a part
   hanging on them would move. A value the delete moves replaces its
   expression, as a drag does, and one it doesn't keeps it. A value past its
   joint's limit stores the limit, so that part moves to the limit. A joint

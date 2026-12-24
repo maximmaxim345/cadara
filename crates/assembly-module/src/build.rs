@@ -4,7 +4,7 @@ use crate::assembly::{Assembly, AssemblyTransaction, Instance, InstanceTarget};
 use crate::freedom::Freedom;
 use crate::joint::{Joint, JointAxis, JointChange, JointKind, JointLimits, Limits, Snap};
 use crate::joint_solver::{self, JointConstraint};
-use crate::linkage::{Before, JointValue, Jointed};
+use crate::linkage::{standing, Before, JointValue, Jointed};
 use crate::number::{axis_index, Expressions, Number, Numbered};
 use crate::pattern::{copy_id, InstancePattern, PatternError, PlacedCopy, MAX_COPIES};
 use crate::session::{splice, AssemblySession, DraftItem, ShownSession};
@@ -12,6 +12,7 @@ use crate::swing::{BallTurn, Swing};
 use crate::together;
 use modeling_module::body::BodyId;
 use modeling_module::expression::ParameterOverrides;
+use modeling_module::number::Unit;
 use modeling_module::occurrence::{isometry, joined_names, placement, CopyOf, Occurrence};
 use modeling_module::persistent_data::{BuiltModel, Derived, Lookups};
 use modeling_module::placement::Placement;
@@ -478,8 +479,8 @@ fn moved(old: f64, new: f64, noise: f64) -> f64 {
 impl Assembly {
     /// The changes that keep the parts deleting joint `id` frees or loosens where `built` shows
     /// them. The other joints are applied again to the parts `built` places, without `id`. Where
-    /// a joint then holds its two parts otherwise to each other than shown, it stores the angle
-    /// and offset that hold them so, and a group without a grounded part stores the placement of
+    /// a joint then holds its two parts otherwise to each other than shown, it stores the numbers
+    /// that hold them so, and a group without a grounded part stores the placement of
     /// the part it hangs on. A value past its joint's limit stores the limit.
     ///
     /// `built` is what the view shows, which is the build of an older version of this assembly
@@ -502,11 +503,7 @@ impl Assembly {
         let mut whole_groups = false;
         loop {
             let state = next.joined_as_shown(built);
-            let applied = || {
-                let constraints = state.applied.iter().map(|joint| &joint.constraint);
-                state.names.iter().zip(constraints)
-            };
-            let joints = || state.joint_moves.iter().zip(applied());
+            let joints = || state.joint_moves.iter().zip(&state.applied);
             let as_shown = |constraint: &JointConstraint| {
                 let [first, second] = constraint.parts;
                 near(
@@ -516,16 +513,17 @@ impl Assembly {
             };
             let group = |constraint: &JointConstraint| state.group_of(constraint.parts[0]);
             let off: BTreeSet<Uuid> = joints()
-                .filter(|(_, (_, constraint))| !as_shown(constraint))
-                .map(|(_, (_, constraint))| group(constraint))
+                .filter(|(_, applied)| !as_shown(&applied.constraint))
+                .map(|(_, applied)| group(&applied.constraint))
                 .collect();
             let turned: Vec<(Uuid, JointChange)> = joints()
                 .filter(|((joint, moved), _)| moved.is_some() && open.contains(joint))
-                .filter(|(_, (_, constraint))| {
+                .filter(|(_, applied)| {
+                    let constraint = &applied.constraint;
                     !as_shown(constraint) || whole_groups && off.contains(&group(constraint))
                 })
-                .flat_map(|((joint, _), (_, constraint))| {
-                    next.held_as_shown(*joint, constraint, &shown)
+                .flat_map(|((joint, _), applied)| {
+                    next.held_as_shown(applied, &shown)
                         .into_iter()
                         .map(|change| (*joint, change))
                 })
@@ -568,31 +566,29 @@ impl Assembly {
         state
     }
 
-    /// The changes of `joint`'s angle and offset that hold its parts to each other as `shown`.
+    /// The changes of the numbers of `applied` that hold its parts to each other as `shown`.
     fn held_as_shown(
         &self,
-        joint: Uuid,
-        constraint: &JointConstraint,
+        applied: &AppliedJoint,
         shown: &BTreeMap<Uuid, Isometry3<f64>>,
     ) -> Vec<JointChange> {
-        let Some(joint) = self.joint(joint) else {
+        let Some(joint) = self.joint(applied.id) else {
             return Vec::new();
         };
         let (joint, _) = joint.resolved(self.parameters());
-        let step = constraint.error(shown);
-        let along: f64 = joint
-            .offset
-            .iter()
-            .zip(joint.axis.direction().iter())
-            .map(|(offset, axis)| offset * axis)
-            .sum();
-        let turn = step.rotation.scaled_axis().z.to_degrees();
-        let angle = moved(joint.angle_deg, joint.angle_deg + turn, NOISE.to_degrees());
-        let offset = moved(along, along + step.translation.vector.z, NOISE);
-        joint.unbinding(joint.dragged(
-            joint.limits.angle.clamp(angle),
-            joint.limits.offset.clamp(offset),
-        ))
+        let mut at = standing(applied, applied.parts().map(|part| shown[&part]));
+        let numbers = Number::JOINT.into_iter().zip(applied.limits());
+        for (number, limits) in numbers {
+            if let Some(stored) = joint.value(number) {
+                let noise = match number.unit() {
+                    Unit::Degree => NOISE.to_degrees(),
+                    _ => NOISE,
+                };
+                let to = at.number(number);
+                *to = limits.clamp(moved(stored, *to, noise));
+            }
+        }
+        joint.unbinding(joint.moved_to(&at))
     }
 
     /// The changes that put the part each group without a grounded one hangs on where `shown`.
