@@ -2,7 +2,7 @@ use glam::Vec3;
 use iced::time::{Duration, Instant};
 use modeling_workspace::viewport::camera::{Camera, StandardView};
 use modeling_workspace::viewport::navigation::view_cube::{
-    cube_camera, cube_rect, region_at, CubeRegion,
+    cube_camera, cube_in_view, cube_rect, region_at, CubeRegion,
 };
 use modeling_workspace::viewport::state::ModelingViewportState;
 
@@ -140,4 +140,34 @@ fn face_click_goes_orthographic_until_the_next_orbit() {
     state.orient(edge.yaw_pitch(), edge.is_face());
     end(&mut state);
     assert!(!state.view.camera.is_orthographic());
+}
+
+#[test]
+fn the_cube_draws_where_it_is_picked_and_past_its_square() {
+    let bounds = iced::Rectangle {
+        x: 30.0,
+        y: 20.0,
+        width: 970.0,
+        height: 680.0,
+    };
+    // The foot of the X letter in the iso view, below the square.
+    let letter = Vec3::new(1.62, -1.03, -1.23);
+    for view in [StandardView::Iso, StandardView::Top, StandardView::Left] {
+        let cube = cube_camera(&looking(view));
+        let clip = cube_in_view(&cube, rect(), bounds);
+        for point in [Vec3::ZERO, Vec3::ONE, Vec3::new(1.0, -1.0, 0.3), letter] {
+            let drawn = clip.project_point3(point);
+            let picked = cube
+                .world_to_screen(point.to_array().map(f64::from), rect())
+                .expect("the cube lies inside its camera's depth range");
+            let x = (drawn.x + 1.0) / 2.0 * bounds.width + bounds.x;
+            let y = (1.0 - drawn.y) / 2.0 * bounds.height + bounds.y;
+            assert!((x - picked.x).abs() < 1e-2, "{x} != {}", picked.x);
+            assert!((y - picked.y).abs() < 1e-2, "{y} != {}", picked.y);
+        }
+    }
+    let foot = cube_camera(&looking(StandardView::Iso))
+        .world_to_screen(letter.to_array().map(f64::from), rect())
+        .expect("the letter lies inside the camera's depth range");
+    assert!(foot.y > rect().y + rect().height);
 }
