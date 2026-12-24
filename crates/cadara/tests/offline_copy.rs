@@ -285,6 +285,13 @@ fn work_waits_in_the_project_until_its_copy_is_written() {
     joining.until("the status", |shell, _, _| {
         dumped(shell, "status \"Saved on this device, 1 change waiting\"") == 1
     });
+    // It waits longer after each failure, a minute at most.
+    for pause in [5, 10, 20, 40, 60, 60] {
+        let waited = joining.shell.end_offline_copy_pause(&shop);
+        assert_eq!(waited, Some(std::time::Duration::from_secs(pause)));
+        joining.shell.poll();
+    }
+    joining.shell.end_offline_copy_pause(&shop);
     allow(0o755);
     joining.until("the notice", |shell, _, _| {
         said(shell).contains("separate project Shop (offline copy)")

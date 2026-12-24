@@ -13,21 +13,28 @@ use project::{AttachmentId, Denial, Project, RefusedWork};
 use session::{GuestSession, Name, Over, Stage};
 use std::cell::Cell;
 use std::collections::BTreeSet;
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::task::{Context, Poll, Waker};
 use storage::fs::Revision;
-use sync::Said;
+use sync::{LinkId, Said};
 use workspace_kit::kinds::WorkspaceState;
 
 /// How long to wait after a copy could not be written, twice as long after each failure in a row.
 const KEEP_AGAIN: Duration = Duration::from_secs(5);
 const KEEP_AGAIN_AT_MOST: Duration = Duration::from_secs(60);
 
-/// What the work a shared project can't keep follows from: the log, what the host said and
-/// whether that is its answer to everything, and whether the session is over.
+/// How long an answer of the store counts, which a tab in the background may read late.
+const FRESH: Duration = Duration::from_secs(5);
+
+/// What the work a shared project can't keep follows from: the log, what the host said on which
+/// connection, whether that is its answer to everything, and whether the session is over.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Mark {
     log: (u64, usize),
     said: Said,
+    link: Option<LinkId>,
     has_judged: bool,
     is_over: bool,
 }
@@ -40,13 +47,15 @@ pub struct Keeping {
     /// How often it looked.
     #[cfg(debug_driver)]
     pub looks: usize,
-    /// When to try again after that failed, and how often it did in a row.
-    again: Option<Instant>,
+    /// When to try again after that failed, how long that is, and how often it did in a row.
+    again: Option<(Instant, Duration)>,
     failures: u32,
     /// The attachments of the work the store took on a try that failed later.
     attachments: BTreeSet<AttachmentId>,
     /// What leaves the project once its copy is stored.
     written: Option<Written>,
+    /// Copies the store doesn't hold any more, which this window may not know.
+    gone: BTreeSet<PathBuf>,
 }
 
 impl Keeping {
@@ -57,8 +66,17 @@ impl Keeping {
 
     fn try_later(&mut self) {
         let pause = KEEP_AGAIN * (1 << self.failures.min(6));
-        self.again = Some(Instant::now() + pause.min(KEEP_AGAIN_AT_MOST));
+        let pause = pause.min(KEEP_AGAIN_AT_MOST);
+        self.again = Some((Instant::now() + pause, pause));
         self.failures += 1;
+    }
+
+    /// Ends the pause before the next try, giving how long it was.
+    #[cfg(debug_driver)]
+    pub fn end_pause(&mut self) -> Option<Duration> {
+        let (again, pause) = self.again.as_mut()?;
+        *again = Instant::now();
+        Some(*pause)
     }
 }
 
@@ -66,6 +84,9 @@ struct Written {
     work: RefusedWork,
     /// `None` for work only its author sees, which needs none.
     copy: Option<OfflineCopy>,
+    /// The connection the host refused it on, `None` once the session is over. On another one
+    /// the work is looked at anew, since much may have changed until then.
+    link: Option<LinkId>,
 }
 
 /// The project that keeps the work.
@@ -73,6 +94,19 @@ struct OfflineCopy {
     path: PathBuf,
     /// The log this app wrote there, unless another one wrote the copy before.
     log: Option<Revision>,
+    /// The log as the store holds it, on its way since then.
+    stored: Option<(Instant, Reading)>,
+}
+
+type Reading = Pin<Box<dyn Future<Output = std::io::Result<Vec<u8>>>>>;
+
+/// Whether the store holds the copy.
+enum Stored {
+    Unknown,
+    Yes,
+    /// Somebody removed or renamed it.
+    No,
+    Unreadable,
 }
 
 impl App {
@@ -87,7 +121,10 @@ impl App {
             return;
         };
         let keeping = self.sessions.keeping.entry(path.to_path_buf()).or_default();
-        let is_early = keeping.again.is_some_and(|again| Instant::now() < again);
+        keeping.written.take_if(|written| written.link != mark.link);
+        let is_early = keeping
+            .again
+            .is_some_and(|(again, _)| Instant::now() < again);
         // Until the host answered nobody knows what it refuses.
         if is_early || keeping.nothing_at == Some(mark) || !(mark.has_judged || mark.is_over) {
             return;
@@ -95,30 +132,70 @@ impl App {
         if keeping.written.is_none() && !self.copy_offline_work(path) {
             return;
         }
-        if storage::fs::store().busy() {
+        let stored = self.is_stored(path);
+        let Some(keeping) = self.sessions.keeping.get_mut(path) else {
             return;
-        }
-        let keeping = self.sessions.keeping.get(path);
-        let written = keeping.and_then(|keeping| keeping.written.as_ref());
-        if written.is_some_and(|written| self.is_kept(written)) {
-            self.leave_to_copy(path);
-        } else if let Some(keeping) = self.sessions.keeping.get_mut(path) {
-            // Somebody removed or renamed the copy meanwhile, so it takes another one.
-            keeping.written = None;
+        };
+        match stored {
+            Stored::Unknown => {}
+            Stored::Yes => self.leave_to_copy(path),
+            Stored::No => {
+                let written = keeping.written.take();
+                let copy = written.and_then(|written| written.copy);
+                keeping.gone.extend(copy.map(|copy| copy.path));
+                keeping.try_later();
+            }
+            Stored::Unreadable => keeping.try_later(),
         }
     }
 
-    /// Whether the copy of the work is still where it was written, also when somebody drew in it.
-    fn is_kept(&self, written: &Written) -> bool {
-        let Some(copy) = &written.copy else {
-            return true;
+    /// Whether the store holds the copy written of the project at `path`, also when somebody drew
+    /// in it. Only then the project may lose the work.
+    fn is_stored(&mut self, path: &Path) -> Stored {
+        let keeping = self.sessions.keeping.get_mut(path);
+        let Some(written) = keeping.and_then(|keeping| keeping.written.as_mut()) else {
+            return Stored::Unknown;
         };
-        let log = storage::fs::store().read(&storage::layout::log_path(&copy.path));
-        log.is_ok_and(|log| {
-            Some(Revision::of(&log)) == copy.log
-                || Project::from_bytes(&log, &self.reg)
-                    .is_ok_and(|there| written.work.is_kept_in(&there))
-        })
+        let Some(copy) = &mut written.copy else {
+            return Stored::Yes;
+        };
+        let store = storage::fs::store();
+        if store.busy() {
+            copy.stored = None;
+            return Stored::Unknown;
+        }
+        let (asked, reading) = copy.stored.get_or_insert_with(|| {
+            let log = storage::layout::log_path(&copy.path);
+            (Instant::now(), store.read_stored(log))
+        });
+        let Poll::Ready(log) = reading
+            .as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()))
+        else {
+            return Stored::Unknown;
+        };
+        let is_fresh = asked.elapsed() < FRESH;
+        copy.stored = None;
+        if !is_fresh {
+            return Stored::Unknown;
+        }
+        match log {
+            Ok(log) => {
+                let is_kept = Some(Revision::of(&log)) == copy.log
+                    || Project::from_bytes(&log, &self.reg)
+                        .is_ok_and(|there| written.work.is_kept_in(&there));
+                if is_kept {
+                    Stored::Yes
+                } else {
+                    Stored::No
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Stored::No,
+            Err(e) => {
+                log::error!("reading an offline copy failed: {e}");
+                Stored::Unreadable
+            }
+        }
     }
 
     /// Writes the copy of the work the project at `path` can't keep, whose tabs stay as they are.
@@ -157,6 +234,7 @@ impl App {
         let Some(work) = self.stays_out(path) else {
             return false;
         };
+        let link = self.sessions.guest(path).and_then(|guest| guest.peer().1);
         let copy = work
             .changes_the_design()
             .then(|| self.write_offline_copy(path, &work))
@@ -167,7 +245,7 @@ impl App {
         match copy {
             Ok(copy) => {
                 keeping.again = None;
-                keeping.written = Some(Written { work, copy });
+                keeping.written = Some(Written { work, copy, link });
                 true
             }
             Err(e) => {
@@ -193,7 +271,7 @@ impl App {
             keeping.try_later();
             return;
         };
-        let Some(Written { work, copy }) = keeping.written.take() else {
+        let Some(Written { work, copy, .. }) = keeping.written.take() else {
             return;
         };
         if !self.let_go(path, &work) {
@@ -201,10 +279,8 @@ impl App {
             if let Some(keeping) = self.sessions.keeping.get_mut(path) {
                 keeping.try_later();
             }
+            // The copy stays, since another window may have drawn in it, and a further one follows.
             self.enter_branch(path, left, left);
-            if let Some(copy) = copy {
-                self.discard_copy(&copy);
-            }
             return;
         }
         self.sessions.keeping.remove(path);
@@ -227,19 +303,6 @@ impl App {
         }
     }
 
-    /// Removes a copy that keeps the work no longer, all of which is still in the shared project.
-    /// It stays when anybody opened it here or wrote to it since.
-    fn discard_copy(&self, copy: &OfflineCopy) {
-        let store = storage::fs::store();
-        let log = store.read(&storage::layout::log_path(&copy.path));
-        let is_ours = log.is_ok_and(|log| Some(Revision::of(&log)) == copy.log);
-        if is_ours && self.project_of(&copy.path).is_none() {
-            if let Err(e) = store.remove_dir_all(&copy.path) {
-                log::warn!("removing an outdated offline copy failed: {e}");
-            }
-        }
-    }
-
     fn mark(&self, path: &Path) -> Option<Mark> {
         let guest = self.sessions.guest(path)?;
         let (project, _) = self.project_of(path)?;
@@ -247,6 +310,7 @@ impl App {
         Some(Mark {
             log: (project.times_dropped(), project.log_len()),
             said: peer.said(),
+            link,
             has_judged: link.is_some_and(|link| peer.has_judged(link)),
             is_over: matches!(guest.stage(), Stage::Over(_)),
         })
@@ -274,10 +338,15 @@ impl App {
         let folder = path.parent().map_or_default(Path::to_path_buf);
         let name = workspace_kit::ui::library::project_name(path);
         let is_there = Cell::new(false);
+        let gone = self.sessions.keeping.get(path);
+        let gone = gone.map_or_else(BTreeSet::new, |keeping| keeping.gone.clone());
         let name = RefusedWork::copy_name(&name, |name| {
             let taken = folder.join(name);
             if !store.exists(&taken) {
                 return false;
+            }
+            if gone.contains(&taken) {
+                return true;
             }
             let log = store.read(&storage::layout::log_path(&taken));
             let there = log
@@ -295,6 +364,9 @@ impl App {
                 storage::files::store_attachments(work.copy(), &mut keeping.attachments)?;
             }
             storage::files::create_project_folder(&path_of_copy, work.copy(), &self.reg)?;
+            if let Some(keeping) = self.sessions.keeping.get_mut(path) {
+                keeping.gone.remove(&path_of_copy);
+            }
             let written = store.read(&storage::layout::log_path(&path_of_copy));
             written.ok().map(|written| Revision::of(&written))
         };
@@ -304,6 +376,7 @@ impl App {
         Ok(OfflineCopy {
             path: path_of_copy,
             log,
+            stored: None,
         })
     }
 

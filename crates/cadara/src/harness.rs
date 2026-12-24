@@ -3702,6 +3702,16 @@ impl ShellHarness {
         self.app.boxes.settle_for(time);
     }
 
+    /// Has the shell try again right away to keep the offline work of the project at `path`, giving
+    /// how long it would have waited, `None` when it waits for nothing.
+    #[cfg(debug_driver)]
+    pub fn end_offline_copy_pause(
+        &mut self,
+        path: &std::path::Path,
+    ) -> Option<std::time::Duration> {
+        self.app.sessions.keeping.get_mut(path)?.end_pause()
+    }
+
     /// Runs what waits on time or on a landing, as the shell does many times a second.
     pub fn poll(&mut self) {
         self.run(crate::Message::Poll);

@@ -3,12 +3,16 @@
 
 mod session_shells;
 
+use cadara_lib::harness::ShellHarness;
 use project::{Access, Project};
+use session::HostSession;
+use session_shells::common::App;
 use session_shells::{documents, Joining};
 use std::future::Future;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use storage::fs::{Changed, DiskStore, Entry, GuardedWriteError, Hold, Revision, Store};
 
@@ -16,6 +20,10 @@ use storage::fs::{Changed, DiskStore, Entry, GuardedWriteError, Hold, Revision, 
 static LATE: Mutex<Option<PathBuf>> = Mutex::new(None);
 /// The folder whose project can't be saved.
 static FULL: Mutex<Option<PathBuf>> = Mutex::new(None);
+/// The folder another tab removed, which this one still believes to have, as in a browser.
+static GONE: Mutex<Option<PathBuf>> = Mutex::new(None);
+/// Whether nobody hears yet what is stored.
+static SILENT: AtomicBool = AtomicBool::new(false);
 static SYNCED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
 fn set(folder: &Mutex<Option<PathBuf>>, to: Option<&Path>) {
@@ -36,6 +44,30 @@ impl Store for Slow {
     fn sync_dir(&self, path: &Path) {
         SYNCED.lock().unwrap().push(path.to_path_buf());
         DiskStore.sync_dir(path);
+    }
+
+    fn read_stored(
+        &self,
+        path: PathBuf,
+    ) -> Pin<Box<dyn Future<Output = io::Result<Vec<u8>>> + '_>> {
+        let gone = GONE.lock().unwrap().clone();
+        let is_gone = gone.is_some_and(|gone| path.starts_with(gone));
+        Box::pin(async move {
+            // The answer comes later.
+            let mut waited = false;
+            std::future::poll_fn(|_| {
+                if std::mem::replace(&mut waited, true) && !SILENT.load(Ordering::Relaxed) {
+                    std::task::Poll::Ready(())
+                } else {
+                    std::task::Poll::Pending
+                }
+            })
+            .await;
+            if is_gone {
+                return Err(io::ErrorKind::NotFound.into());
+            }
+            DiskStore.read(&path)
+        })
     }
 
     fn write_guarded(
@@ -158,6 +190,13 @@ fn said(joining: &Joining, text: &str) -> bool {
     notice.is_some_and(|notice| notice.contains(text))
 }
 
+/// How often the shell looked for refused work, 0 without a connection.
+fn looks(shell: &ShellHarness) -> usize {
+    let lines = shell.session_dump();
+    let count = lines.iter().find_map(|line| line.split_once(" looks="));
+    count.map_or(0, |(_, count)| count.parse().unwrap())
+}
+
 fn parts_on_disk(folder: &Path, joining: &Joining) -> usize {
     let log = std::fs::read(storage::layout::log_path(folder)).unwrap();
     let project = Project::from_bytes(&log, &joining.robin.reg).unwrap();
@@ -208,7 +247,62 @@ fn a_copy_removed_before_the_work_left_is_written_again() {
 }
 
 #[test]
-fn what_is_drawn_while_the_copy_is_written_goes_into_it() {
+fn a_copy_another_tab_removed_is_written_again_beside_it() {
+    let mut joining = drew_offline("offline-gone");
+    let copy = joining.shell.personal_project_folder("Shop (offline copy)");
+    set(&GONE, Some(&copy));
+    refuse(&mut joining);
+    joining.until("the notice", |shell, _, _| documents(shell) == 1);
+    assert!(said(&joining, "separate project Shop (offline copy 2)"));
+    let next = joining
+        .shell
+        .personal_project_folder("Shop (offline copy 2)");
+    assert_eq!(parts_on_disk(&next, &joining), 2);
+}
+
+#[test]
+fn a_copy_is_looked_at_anew_after_the_connection_broke() {
+    let mut joining = drew_offline("offline-broke");
+    let copy = joining.shell.personal_project_folder("Shop (offline copy)");
+    set(&LATE, Some(&copy));
+    refuse(&mut joining);
+    joining.until("the copy", |_, _, _| copy.exists());
+    let before = looks(&joining.shell);
+    let away = |_: &ShellHarness, _: &App, host: &HostSession| !host.participants()[0].is_connected;
+    joining.shell.msg("disconnect");
+    joining.until("the guest to leave", away);
+    // Somebody draws in the copy, which stays.
+    let mut log = std::fs::read(storage::layout::log_path(&copy)).unwrap();
+    let mut project = Project::from_bytes(&log, &joining.robin.reg).unwrap();
+    let view = project.create_view(&joining.robin.reg).unwrap();
+    let mut changes = project::ChangeBuilder::from(&view);
+    let path = "/Drawn elsewhere".try_into().unwrap();
+    let _ = view.create_document::<modeling_module::ModelingModule>(&mut changes, path);
+    project.apply_changes(changes, &joining.robin.reg).unwrap();
+    log = project.to_bytes(&joining.robin.reg).unwrap();
+    std::fs::write(storage::layout::log_path(&copy), &log).unwrap();
+    set(&LATE, None);
+    for _ in 0..20 {
+        joining.shell.poll();
+    }
+    assert_eq!(documents(&joining.shell), 2, "the host may take it by now");
+    SILENT.store(true, Ordering::Relaxed);
+    joining.shell.msg("reconnect");
+    joining.until("another look", |shell, _, _| looks(shell) > before);
+    for _ in 0..20 {
+        joining.shell.poll();
+    }
+    assert_eq!(looks(&joining.shell), before + 1);
+    SILENT.store(false, Ordering::Relaxed);
+    joining.until("the notice", |shell, _, _| documents(shell) == 1);
+    assert_eq!(
+        std::fs::read(storage::layout::log_path(&copy)).unwrap(),
+        log
+    );
+}
+
+#[test]
+fn what_is_drawn_while_the_copy_is_written_goes_into_a_further_one() {
     let mut joining = drew_offline("offline-more");
     let copy = joining.shell.personal_project_folder("Shop (offline copy)");
     set(&LATE, Some(&copy));
@@ -221,11 +315,12 @@ fn what_is_drawn_while_the_copy_is_written_goes_into_it() {
     assert_eq!(documents(&joining.shell), 3);
     set(&LATE, None);
     joining.until("the notice", |shell, _, _| documents(shell) == 1);
-    assert_eq!(parts_on_disk(&copy, &joining), 3);
     let next = joining
         .shell
         .personal_project_folder("Shop (offline copy 2)");
-    assert!(!next.exists());
+    assert_eq!(parts_on_disk(&next, &joining), 3);
+    // Another window may have drawn in the first one.
+    assert_eq!(parts_on_disk(&copy, &joining), 2);
 }
 
 #[test]
