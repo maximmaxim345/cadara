@@ -2,7 +2,7 @@
 
 use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode};
-use modeling_module::operation::fillet::{Fillet, FilletTarget};
+use modeling_module::operation::fillet::{Fillet, FilletTarget, RadiusSet};
 use modeling_module::operation::loft::Loft;
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
@@ -37,6 +37,11 @@ const fn id(id: u128) -> Uuid {
 
 /// A T 20 wide and 12 deep, its stem 4 wide and 15 long.
 fn tee() -> PersistentData {
+    scaled_tee(1.0)
+}
+
+/// [`tee`] with every length times `scale`.
+fn scaled_tee(scale: f64) -> PersistentData {
     let corners = [
         (-10.0, 0.0),
         (10.0, 0.0),
@@ -48,7 +53,7 @@ fn tee() -> PersistentData {
         (-10.0, 5.0),
     ];
     let point = |(x, y)| SketchPoint {
-        pos: Point2D::new(x, y),
+        pos: Point2D::new(x * scale, y * scale),
         fixed: false,
     };
     let sketch = Sketch {
@@ -69,7 +74,9 @@ fn tee() -> PersistentData {
     add(&mut pd, 1, ModelingOperation::Sketch(sketch));
     let extrude = Extrude {
         sketch_id: id(1),
-        extent: ExtrudeExtent::Blind { depth: 12.0 },
+        extent: ExtrudeExtent::Blind {
+            depth: 12.0 * scale,
+        },
         picked_mode: Some(ExtrudeMode::Add),
         ..Extrude::default()
     };
@@ -133,24 +140,33 @@ fn a_fillet_as_wide_as_the_stem_stays_built_and_warns() {
     assert!(built.shape.volume() < tee().build().shape.volume() - 1.0);
 }
 
-/// Only rounding at the corner of two fillets is worth another try. A little larger, these would cut through the stem.
+/// Only rounding at the corner of two fillets is worth another try. A little larger or smaller, the one along the stem passes
+/// the kernel's checks but still cuts through the wall behind it, where the other one ends.
 #[test]
-fn two_fillets_as_wide_as_the_stem_stay_broken() {
-    let mut pd = tee();
-    let edges = vec![edge_at(&pd, STEM), edge_at(&pd, END)];
-    add(
-        &mut pd,
-        FEATURE,
-        ModelingOperation::Fillet(Fillet {
-            radius: 4.0,
-            target: FilletTarget::Edges(edges),
+fn a_fillet_as_wide_as_the_stem_stays_broken_beside_another() {
+    for (scale, end_radius) in [(1.0, 4.0), (1.0, 1.0), (10.0, 1.0)] {
+        let mut pd = scaled_tee(scale);
+        let edge = |at: [f64; 3]| vec![edge_at(&pd, at.map(|v| v * scale))];
+        let rounded = Fillet {
+            radius: 4.0 * scale,
+            target: FilletTarget::Edges(edge(STEM)),
             end: None,
-            more_sets: Vec::new(),
-        }),
-    );
-    let built = pd.build();
-    assert_eq!(warnings(&built), [(id(FEATURE), CROSSING_WARNING)]);
-    assert!(!built.shape.is_valid(), "the fillets have their own radius");
+            more_sets: vec![RadiusSet {
+                id: id(50),
+                radius: end_radius * scale,
+                edges: edge(END),
+                end: None,
+            }],
+        };
+        add(&mut pd, FEATURE, ModelingOperation::Fillet(rounded));
+        let built = pd.build();
+        assert_eq!(
+            warnings(&built),
+            [(id(FEATURE), CROSSING_WARNING)],
+            "{scale} {end_radius}"
+        );
+        assert!(!built.shape.is_valid(), "the fillets have their own radius");
+    }
 }
 
 #[test]
