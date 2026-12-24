@@ -155,6 +155,7 @@ pub struct ValueDragged {
 }
 
 /// The handle of the drafted `step` on `wanted` where the walk placed one, else on its first number.
+/// The radii of a fillet and the sizes of a chamfer beyond the first have no other to stand in for them.
 #[must_use]
 pub fn value_handle(
     step: Uuid,
@@ -163,15 +164,19 @@ pub fn value_handle(
     wanted: Option<Number>,
 ) -> Option<ValueHandle> {
     let preview = mesh.preview.as_ref()?;
-    let placed = wanted
-        .filter(|number| Number::of(operation).contains(number))
-        .and_then(|number| {
-            let (_, anchor) = preview.number_handles.iter().find(|(n, _)| *n == number)?;
-            Some((number, *anchor))
-        });
+    let wanted = wanted.filter(|number| Number::of(operation).contains(number));
+    let placed = wanted.and_then(|number| {
+        let (_, anchor) = preview.number_handles.iter().find(|(n, _)| *n == number)?;
+        Some((number, *anchor))
+    });
     let (number, anchor) = match placed {
         Some(placed) => placed,
-        None => (*Number::of(operation).first()?, preview.handle?),
+        None if wanted
+            .is_some_and(|n| n.has_own_handle() && Number::of(operation).first() != Some(&n)) =>
+        {
+            return None;
+        }
+        None => (Number::of(operation).first().copied()?, preview.handle?),
     };
     let value = number.get(operation)?;
     let shape = match anchor {
@@ -300,6 +305,7 @@ impl ValueHandle {
     }
 
     /// The finest step the zoom allows along an arrow, or the angle step of an arc's size on screen.
+    /// The angle of a Draft is a few degrees, so its knob always steps by one.
     #[must_use]
     pub fn floor(&self, camera: &Camera, bounds: iced::Rectangle, touch: bool) -> f64 {
         let at = self.at(self.value);
@@ -314,7 +320,7 @@ impl ValueHandle {
                     }
                 })
             }
-            (HandleShape::Arc { center, axis, .. }, _) => {
+            (HandleShape::Arc { center, axis, .. }, _) if self.number != Number::DraftAngle => {
                 let axis = axis.normalize_or_zero();
                 let hub = center + axis * axis.dot(at - center);
                 angle_step(at.distance(hub) / px)

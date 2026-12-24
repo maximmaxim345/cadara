@@ -16,6 +16,9 @@ pub struct PersistentUserData {
     /// Whether the user showed a step, absent steps follow the default.
     pub step_visibility: BTreeMap<Uuid, bool>,
     pub hidden_parts: BTreeSet<PartId>,
+    /// Folders of the Design tree the user collapsed.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub collapsed_folders: BTreeSet<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Hash, Serialize, Deserialize)]
@@ -25,6 +28,41 @@ pub enum UserChange {
     /// Shows (`Some(true)`) or hides a step, `None` follows the default.
     SetStepVisibility(Uuid, Option<bool>),
     SetPartHidden(PartId, bool),
+    SetFolderCollapsed(Uuid, bool),
+}
+
+impl PersistentUserData {
+    /// The changes that make this user state from none, as a copy of the document starts with it.
+    #[must_use]
+    pub fn changes(&self) -> Vec<UserChange> {
+        // Named field by field, so a new field can't be left out of the copy.
+        let Self {
+            view,
+            sections,
+            step_visibility,
+            hidden_parts,
+            collapsed_folders,
+        } = self;
+        let view = view.map(UserChange::SetView);
+        let sections = sections
+            .iter()
+            .map(|section| UserChange::Section(SectionChange::Set(section.clone())));
+        let steps = step_visibility
+            .iter()
+            .map(|(step, shown)| UserChange::SetStepVisibility(*step, Some(*shown)));
+        let parts = hidden_parts
+            .iter()
+            .map(|part| UserChange::SetPartHidden(part.clone(), true));
+        let folders = collapsed_folders
+            .iter()
+            .map(|folder| UserChange::SetFolderCollapsed(*folder, true));
+        view.into_iter()
+            .chain(sections)
+            .chain(steps)
+            .chain(parts)
+            .chain(folders)
+            .collect()
+    }
 }
 
 impl DataSection for PersistentUserData {
@@ -46,6 +84,12 @@ impl DataSection for PersistentUserData {
             UserChange::SetPartHidden(part, false) => {
                 self.hidden_parts.remove(&part);
             }
+            UserChange::SetFolderCollapsed(folder, true) => {
+                self.collapsed_folders.insert(folder);
+            }
+            UserChange::SetFolderCollapsed(folder, false) => {
+                self.collapsed_folders.remove(&folder);
+            }
         }
     }
 
@@ -56,6 +100,8 @@ impl DataSection for PersistentUserData {
             UserChange::SetStepVisibility(..) | UserChange::SetPartHidden(..) => {
                 "Toggle visibility"
             }
+            UserChange::SetFolderCollapsed(_, true) => "Collapse folder",
+            UserChange::SetFolderCollapsed(_, false) => "Open folder",
         }
         .into()
     }

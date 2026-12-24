@@ -26,6 +26,8 @@ subsetter.workspace = true
 ttf-parser.workspace = true
 unicode-normalization.workspace = true
 thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 module.workspace = true
@@ -33,3 +35,4 @@ model-cache.workspace = true
 modules.workspace = true
 wasm-bindgen-test.workspace = true
 wasm-libc.workspace = true
+zip.workspace = true

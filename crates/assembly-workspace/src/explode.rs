@@ -11,7 +11,7 @@ use crate::{AssemblyWorkspace, Cx, ViewCx};
 use assembly_module::assembly::AssemblyTransaction;
 use assembly_module::build::BuiltAssembly;
 use assembly_module::explosion::{
-    Along, ExplodeStep, Exploded, Explosion, ExplosionChange, StepProblem,
+    Along, ExplodeStep, Exploded, Explosion, ExplosionChange, Extent, StepProblem,
 };
 use assembly_module::session::{DraftItem, SessionChange};
 use assembly_module::tool::explode::{new_step, parallel, part_direction, StepArrow, StepMove, UP};
@@ -54,6 +54,12 @@ pub enum ExplodeMessage {
     /// Along an axis of the assembly.
     Axis(usize),
     Flip,
+    /// Moves the parts of the open step by one, two, three times its distance, or all by one.
+    Evenly(bool),
+    /// Fills an empty dialog with a guess at how the assembly comes apart.
+    Suggest,
+    /// Shows or leaves out the lines of the way each part took.
+    Trails(bool),
 }
 
 /// What the Explode dialog keeps beside its draft.
@@ -236,10 +242,7 @@ impl AssemblyWorkspace {
             return;
         };
         let before = Self::session(&read).exploded;
-        let shown = Exploded {
-            explosion: explosion.id,
-            until: explosion.steps.last().map(|step| step.id),
-        };
+        let shown = with_all_steps(&explosion);
         self.picker = None;
         self.close_analysis(&read);
         self.open_draft(cx, DraftItem::Explosion(explosion), id.is_none(), false);
@@ -256,10 +259,8 @@ impl AssemblyWorkspace {
             .built(&read)
             .map(|built| built.places().into_iter().collect());
         self.edit_draft(cx, None, edits);
-        Some(SessionChange::Explode(Some(Exploded {
-            explosion,
-            until: None,
-        })))
+        self.slides.forget(explosion);
+        Some(SessionChange::Explode(Some(self.slides.shown(explosion))))
     }
 
     /// What Cancel of the Explode dialog shows again, `None` in another dialog.
@@ -340,7 +341,34 @@ impl AssemblyWorkspace {
                 self.explode.chosen = true;
                 self.edit_step(cx, |step| step.along = step.along.flipped());
             }
+            ExplodeMessage::Evenly(evenly) => self.edit_step(cx, |step| step.evenly = evenly),
+            ExplodeMessage::Suggest => self.suggest_steps(cx),
+            ExplodeMessage::Trails(trails) => {
+                let edits = Self::tool(&cx.read()).set_trails(trails);
+                self.edit_draft(cx, None, edits);
+            }
         }
+    }
+
+    fn suggest_steps(&mut self, cx: &mut Cx<'_>) {
+        let read = cx.read();
+        if !Self::steps_empty(&read) {
+            return;
+        }
+        let Some(built) = self.built(&read) else {
+            return;
+        };
+        let edits = Self::tool(&read).suggest(&built);
+        self.edit_draft(cx, None, edits);
+        let steps = Self::draft_explosion(&cx.read()).map(|e| e.steps.last().map(|s| s.id));
+        if let Some(last) = steps.flatten() {
+            self.open_step(cx, last);
+        }
+    }
+
+    /// Whether no step of the open dialog has parts.
+    fn steps_empty(cx: &ViewCx<'_>) -> bool {
+        Self::draft_explosion(cx).is_some_and(|e| e.steps.iter().all(|s| s.instances.is_empty()))
     }
 
     fn edit_step(&mut self, cx: &mut Cx<'_>, change: impl FnOnce(&mut ExplodeStep)) {
@@ -358,7 +386,8 @@ impl AssemblyWorkspace {
     pub(crate) fn toggle_step_parts(&mut self, cx: &mut Cx<'_>, parts: &[Uuid]) {
         let read = cx.read();
         let built = self.built(&read);
-        let edits = Self::tool(&read).toggle_parts(parts, built.as_deref(), self.explode.chosen);
+        let edits =
+            Self::tool(&read).toggle_step_parts(parts, built.as_deref(), self.explode.chosen);
         self.edit_draft(cx, None, edits);
     }
 
@@ -504,7 +533,9 @@ impl AssemblyWorkspace {
             AxisCandidate::World(axis) => return Some(Along::of_assembly(world_axis(*axis))),
             AxisCandidate::Edge(pick) => (pick, false),
             AxisCandidate::Face(pick) => (pick, true),
-            AxisCandidate::Datum(_) | AxisCandidate::SketchLine { .. } => return None,
+            AxisCandidate::Datum(_)
+            | AxisCandidate::DatumAxis(_)
+            | AxisCandidate::SketchLine { .. } => return None,
         };
         let model = Self::shown_model(cx)?;
         let (part, reference) = part_reference(pick, &model)?;
@@ -531,8 +562,8 @@ impl AssemblyWorkspace {
     }
 
     /// Shows the parts of the open step as picked in the view, with the arrows that move them,
-    /// puts the assembly together once the exploded view it shows is gone, and closes Measure
-    /// and Interference while it shows apart.
+    /// puts the assembly together once the exploded view it shows is gone, and closes
+    /// Interference while it shows apart.
     pub(crate) fn sync_explode(&mut self, cx: &mut Cx<'_>) {
         if Self::close_deleted_explosion(cx) {
             cx.request(workspace::Request::Notice(
@@ -542,8 +573,7 @@ impl AssemblyWorkspace {
         }
         let read = cx.read();
         if Self::session(&read).exploded.is_some() {
-            // Both compare where the parts really stand.
-            self.analysis.close_measure(cx.viewport);
+            // It compares where the parts really stand.
             self.analysis.close_interference(cx.viewport);
         }
         let tool = Self::tool(&read);
@@ -616,10 +646,16 @@ impl AssemblyWorkspace {
     /// so once, `why` ending the sentence.
     pub(crate) fn put_together(cx: &mut Cx<'_>, why: &str) {
         let read = cx.read();
-        if Self::session(&read).exploded.is_none() || Self::draft_explosion(&read).is_some() {
+        let Some(exploded) = Self::session(&read)
+            .exploded
+            .filter(|_| Self::draft_explosion(&read).is_none())
+        else {
+            return;
+        };
+        Self::commit_session(cx, SessionChange::Explode(None));
+        if exploded.extent == Extent::Amount(0) {
             return;
         }
-        Self::commit_session(cx, SessionChange::Explode(None));
         cx.request(workspace::Request::Notice(format!(
             "Shown together again to {why}."
         )));
@@ -630,10 +666,7 @@ impl AssemblyWorkspace {
     fn toggle_explosion(&mut self, cx: &mut Cx<'_>, id: Uuid) {
         let read = cx.read();
         let shown = Self::session(&read).exploded.map(|e| e.explosion);
-        let exploded = (shown != Some(id)).then_some(Exploded {
-            explosion: id,
-            until: None,
-        });
+        let exploded = (shown != Some(id)).then(|| self.slides.shown(id));
         if exploded.is_some() {
             self.history_fit = self.shown_places(&read);
         }
@@ -786,10 +819,13 @@ impl AssemblyWorkspace {
         let ids: Vec<Uuid> = explosion.steps.iter().map(|step| step.id).collect();
         icara::timeline(rows)
             .on_reorder(
-                |_, _| true,
+                |_, _| icara::DropLine {
+                    allowed: true,
+                    indent: 0.0,
+                },
                 move |from, to| {
                     let to = ids
-                        .get(to)
+                        .get(to.rows_above)
                         .map_or(StepMove::Last, |id| StepMove::Before(*id));
                     ids.get(from)
                         .map_or(Message::Poll, |id| send(ExplodeMessage::Move(*id, to)))
@@ -820,6 +856,14 @@ impl AssemblyWorkspace {
             Some(reason) => icara::tooltip(next, reason),
             None => next.into(),
         };
+        let suggest = Self::steps_empty(cx).then(|| {
+            let press = self.built(cx).map(|_| send(ExplodeMessage::Suggest));
+            icara::tooltip(
+                icara::link_button("Suggest steps", press),
+                "Guess how the parts come apart, to change as you like",
+            )
+        });
+        let next = row![next].push(suggest).spacing(12);
         let picks_along = self.explode.along_picks;
         let axis = |label, axis: usize| {
             icara::colored_segment_button(
@@ -859,6 +903,19 @@ impl AssemblyWorkspace {
             .spacing(12),
             self.number_field(cx, Number::Distance(open.id)),
         ]
+        .push((open.instances.len() > 1).then(|| {
+            icara::tooltip(
+                icara::checkbox("Space evenly", open.evenly, move |evenly| {
+                    send(ExplodeMessage::Evenly(evenly))
+                }),
+                "Moves the next part along the line by twice the distance, the one after by three times",
+            )
+        }))
+        .push(
+            icara::checkbox("Trail lines", explosion.trails, move |trails| {
+                send(ExplodeMessage::Trails(trails))
+            }),
+        )
         .spacing(6)
         .into()
     }
@@ -921,6 +978,7 @@ impl AssemblyWorkspace {
             ))
             .on_press(Message::CloseMenu)
             .on_double_click(Message::Row(RowMessage::EditExplosion(id)))
+            .on_key(move |key| crate::panels::row_key(target, key))
             .on_right_press(move |at| Message::OpenMenu(target, at));
             crate::panels::with_tip(row, (!problems.is_empty()).then(|| problems.join("\n")))
         });
@@ -988,10 +1046,16 @@ pub fn set_distance(explosion: &Explosion, id: Uuid, distance: f64) -> Vec<Assem
 
 /// What a draft Undo opens again shows: its own exploded view, else the parts together.
 pub fn shown_with(item: &DraftItem) -> Option<Exploded> {
-    item.explosion().map(|explosion| Exploded {
+    item.explosion().map(with_all_steps)
+}
+
+/// `explosion` as its dialog shows it with the last step open.
+fn with_all_steps(explosion: &Explosion) -> Exploded {
+    let last = explosion.steps.last();
+    Exploded {
         explosion: explosion.id,
-        until: explosion.steps.last().map(|step| step.id),
-    })
+        extent: last.map_or(Extent::APART, |step| Extent::UpTo(step.id)),
+    }
 }
 
 /// `writes` followed by `change`.

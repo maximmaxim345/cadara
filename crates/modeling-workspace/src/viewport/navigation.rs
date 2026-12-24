@@ -59,6 +59,34 @@ pub(super) fn fit_new_body(state: &mut ModelingViewportState, mesh: &RichMesh, i
     state.view.had_body = has_body;
 }
 
+/// Whether `event` or a gesture in progress moves the view by hand, which framing gives way to.
+fn acts(state: &ModelingViewportState, event: &iced::Event) -> bool {
+    use iced::mouse::Event as Mouse;
+    let acting = matches!(
+        event,
+        iced::Event::Mouse(Mouse::ButtonPressed(_) | Mouse::WheelScrolled { .. })
+            | iced::Event::Touch(iced::touch::Event::FingerPressed { .. })
+    );
+    acting || state.view.recognizer.holding()
+}
+
+/// Frames the scene after a sketch once the model with that sketch has `settled`.
+pub(super) fn fit_after_sketch(
+    state: &mut ModelingViewportState,
+    event: &iced::Event,
+    settled: bool,
+) {
+    if !state.view.sketch_fit_pending {
+        return;
+    }
+    if acts(state, event) {
+        state.view.sketch_fit_pending = false;
+    } else if settled {
+        state.view.sketch_fit_pending = false;
+        state.fit_animated();
+    }
+}
+
 /// Frames the scene beside a newly opened or closed dialog once its draft is `drafted` and the
 /// model `settled`, if `points`, or the `changed` ones the draft adds or removes, reach under a panel.
 pub fn fit_if_covered(
@@ -70,13 +98,7 @@ pub fn fit_if_covered(
     changed: &[glam::Vec3],
     bounds: iced::Rectangle,
 ) {
-    use iced::mouse::Event as Mouse;
-    let acting = matches!(
-        event,
-        iced::Event::Mouse(Mouse::ButtonPressed(_) | Mouse::WheelScrolled { .. })
-            | iced::Event::Touch(iced::touch::Event::FingerPressed { .. })
-    );
-    if acting || state.view.recognizer.holding() {
+    if acts(state, event) {
         state.inbox.fit_if_covered = None;
         return;
     }
@@ -140,6 +162,13 @@ fn frame_if_covered(
         }
         return;
     };
+    let free = state.free_screen_rect(bounds);
+    let small = screen.width < free.width / 2.0 && screen.height < free.height / 2.0;
+    let chosen = state.view.framed_zoom.is_some() && !state.zoom_is_framed();
+    if request.zoom_in && small && !chosen {
+        state.fit_animated();
+        return;
+    }
     let covered = request.covers.iter().any(|cover| {
         screen.intersects(&iced::Rectangle {
             x: cover.x.mul_add(bounds.width, bounds.x),
@@ -152,7 +181,6 @@ fn frame_if_covered(
     if !hidden {
         return;
     }
-    let free = state.free_screen_rect(bounds);
     let too_large = screen.width > free.width || screen.height > free.height;
     let scene = state
         .view
@@ -444,6 +472,7 @@ pub(super) fn view_cube_gesture(
             state.view.hovered_snap = None;
             state.view.hovered_snap_pick = None;
             state.view.snap_candidates.clear();
+            state.view.point_hover = None;
             state.view.plane_hover = None;
             state.view.axis_hover = None;
             state.tools.sketch_hover = None;

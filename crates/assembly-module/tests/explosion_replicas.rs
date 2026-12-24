@@ -41,6 +41,7 @@ fn step(number: u128, parts: &[u128], distance: f64) -> ExplodeStep {
         instances: parts.iter().copied().map(Uuid::from_u128).collect(),
         along: Along::of_assembly([0.0, 0.0, 1.0]),
         distance,
+        evenly: false,
     }
 }
 

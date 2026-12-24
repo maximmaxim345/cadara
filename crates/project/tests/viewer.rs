@@ -8,7 +8,8 @@ mod minimal_test_module;
 use minimal_test_module::MinimalTestModule;
 use project::{
     Access, ApplyError, BranchId, BranchesModule, ChangeBuilder, CreateBranchError, DataId,
-    LogEntry, LogKey, LogPayload, ModuleRegistry, Project, UserId, UserStateAt, WriteRefusal,
+    LogEntry, LogKey, LogPayload, MergeBranchError, ModuleRegistry, Project, UserId, UserStateAt,
+    WriteRefusal,
 };
 use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -137,6 +138,10 @@ fn a_viewer_changes_nothing_in_the_log() {
         .is_err());
     guest.undo();
     guest.redo();
+    assert_eq!(
+        guest.merge_branch_at(BranchId::new(), BranchId::main(), guest.heads()),
+        Err(MergeBranchError::Refused(WriteRefusal::ViewOnly))
+    );
     guest.merge_branch(BranchId::new(), BranchId::main());
     assert_eq!(guest.start_session(), None);
     // The session data a tool drafts in is no entry either.

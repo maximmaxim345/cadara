@@ -323,7 +323,7 @@ macro_rules! recorder {
 
             // At least the newest version a baseline was saved at, or loading refuses it as newer.
             fn version() -> u32 {
-                2
+                5
             }
         }
     };
@@ -366,8 +366,8 @@ fn project_log(zip: &[u8]) -> &[u8] {
     panic!("the archive holds no project.log");
 }
 
-/// The baseline projects of `crates/cadara/tests/data/baselines` of format version 1, read at
-/// build time so the web run has them too.
+/// The baseline projects of `crates/cadara/tests/data/baselines` that builds of format version 1
+/// wrote, read at build time so the web run has them too.
 macro_rules! baselines {
     ($($name:literal),* $(,)?) => {
         const BASELINES: &[(&str, &[u8])] = &[$((
@@ -386,27 +386,38 @@ baselines!(
     "Drybox-1",
     "Drybox",
     "coil",
+    "datum-axes",
+    "datum-planes",
+    "delete-face",
+    "copies-of-copies",
     "door-on-two-hinges",
+    "draft",
     "example-desk-lamp",
     "example",
     "four-bar",
     "holes",
     "joint-conflict",
+    "offset-face",
+    "thicken",
     "pin-in-hole",
     "polygons",
     "settled-angle",
     "settled-sketch",
+    "shared-copy-ids",
     "sketch-fillets",
     "sketch-offset",
     "slider-crank",
     "sweep-chain",
+    "taper",
     "tester-a",
     "tester-b-limits",
     "tester-b",
+    "rib",
 );
 
-/// Every baseline saved as format version 1 is listed, the entries the prototype models. The
-/// baselines saved as version 2 replay in `crates/replay-check`.
+/// Every baseline of format version 1 is read. Those of version 2 replay in `crates/replay-check`,
+/// and `merged-peers` holds entries the prototype reads as new ones, which
+/// `crates/modules/tests/merged_baseline.rs` checks.
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn every_baseline_is_read() {

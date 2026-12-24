@@ -32,12 +32,13 @@ impl FrontDepth {
         device: &wgpu::Device,
         shader: &wgpu::ShaderModule,
         camera_layout: &wgpu::BindGroupLayout,
+        looks: &wgpu::TextureView,
     ) -> Self {
-        let texture = |binding| wgpu::BindGroupLayoutEntry {
+        let texture = |binding, sample_type| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
             ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Uint,
+                sample_type,
                 view_dimension: wgpu::TextureViewDimension::D2,
                 multisampled: false,
             },
@@ -45,7 +46,11 @@ impl FrontDepth {
         };
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("front depth layout"),
-            entries: &[texture(1), texture(2)],
+            entries: &[
+                texture(1, wgpu::TextureSampleType::Uint),
+                texture(2, wgpu::TextureSampleType::Uint),
+                texture(3, wgpu::TextureSampleType::Float { filterable: false }),
+            ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
@@ -99,7 +104,7 @@ impl FrontDepth {
             size,
             view: target(device, size),
         };
-        let bind_group = bind_group(device, &layout, &front.view, &behind_cut.view);
+        let bind_group = bind_group(device, &layout, &front.view, &behind_cut.view, looks);
         Self {
             layout,
             front,
@@ -109,20 +114,29 @@ impl FrontDepth {
         }
     }
 
-    /// Sizes the targets to `size`, the one behind the cut only while planes `crossing` read it.
-    pub(super) fn fit(&mut self, device: &wgpu::Device, size: iced::Size<u32>, crossing: bool) {
+    /// Sizes the targets to `size`, the one behind the cut only while planes `crossing` read it,
+    /// and binds them with `looks`, which `relooked` says is another texture than before.
+    pub(super) fn fit(
+        &mut self,
+        device: &wgpu::Device,
+        size: iced::Size<u32>,
+        crossing: bool,
+        looks: &wgpu::TextureView,
+        relooked: bool,
+    ) {
         self.crossing = crossing;
         let behind = if crossing {
             size
         } else {
             iced::Size::new(1, 1)
         };
-        if self.front.fit(device, size) | self.behind_cut.fit(device, behind) {
+        if self.front.fit(device, size) | self.behind_cut.fit(device, behind) | relooked {
             self.bind_group = bind_group(
                 device,
                 &self.layout,
                 &self.front.view,
                 &self.behind_cut.view,
+                looks,
             );
         }
     }
@@ -227,6 +241,7 @@ fn bind_group(
     layout: &wgpu::BindGroupLayout,
     front: &wgpu::TextureView,
     behind_cut: &wgpu::TextureView,
+    looks: &wgpu::TextureView,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("front depth"),
@@ -239,6 +254,10 @@ fn bind_group(
             wgpu::BindGroupEntry {
                 binding: 2,
                 resource: wgpu::BindingResource::TextureView(behind_cut),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: wgpu::BindingResource::TextureView(looks),
             },
         ],
     })

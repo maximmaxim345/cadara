@@ -77,9 +77,9 @@ under "Departures".
   where the placement sits in the assembly, with this placement's
   overrides in effect: with a draft open on an early step, only up to
   that step, as in the part's own tab. The rest of the assembly draws
-  dimmed around it. Every other placement of the same part draws dimmed
-  too, with the draft's whole result under its own overrides (section
-  3.1).
+  dimmed around it, in blue gray whatever its materials are. Every other
+  placement of the same part draws dimmed too, with the draft's whole
+  result under its own overrides (section 3.1).
 - The edited placement is hidden from the assembly's own drawing while in
   place, so it never shows twice. This hide lives in the tab's session,
   never in the user's saved hidden parts, so parts hidden in the assembly
@@ -267,7 +267,10 @@ takes the draft with it.
 - When Leg 2 is removed while it is edited in place (an Undo of its
   insert on the project page, a merge, another person's change), the tab
   goes back to the assembly with "Leg 2 was removed, so editing in place
-  ended.". A tab that is not on screen then says it once it shows again. An open draft stays with Leg as a kept draft, and editing in
+  ended.". A tab that is not on screen then says it once it shows again. An
+  export of the part that runs stops, and the notice goes on "The export of
+  Leg.stl stopped.", or with how it ended when its files were already taking
+  their places. An open draft stays with Leg as a kept draft, and editing in
   place at another placement or Leg's own tab takes it up again. An
   inline part whose last placement goes stays in the assembly unplaced
   (`document-kinds.md` section 3), its draft with it.
