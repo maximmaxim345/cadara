@@ -58,7 +58,8 @@ works.
   new code to invite more people." People already admitted notice nothing.
   Tries with a replaced code count the same way. After 20 of them the host
   no longer answers for it.
-- A request is sent to at most 5 hosts that show the same first group. When
+- A request is sent to at most 5 hosts that show the same first group. With a
+  service set, one of the 5 is kept for the host found over it. When
   the connection breaks while a host is answering, the app doesn't try the
   code again by itself, since each try lets a false host guess the second
   group once.
@@ -103,7 +104,7 @@ relay. Check its address and password in Connection settings."
 |---|---|---|
 | The signaling service | the first group of the code, the network address of both, when and how much they exchange | the second group, names, the project, the addresses on the local network |
 | A relay | the network address of both, when and how much they exchange | everything else |
-| Others on the local network | that a CADara session runs on this device, and those who run one too see the first group of a code while someone joins with it | whose, which project, the second group |
+| Others on the local network | that a CADara session runs on this device, and those who run one too see the first group of a code while someone joins with it, and that somebody comes back to a session | whose, which project, the second group, which session somebody comes back to |
 | People in the session | each other's network address, name and drafts | |
 
 - Whoever runs the service, or breaks into it, can stop people from
