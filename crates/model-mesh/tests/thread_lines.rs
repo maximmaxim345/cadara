@@ -16,7 +16,7 @@ use modeling_module::persistent_data::{
 use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
 use modeling_module::transfer::{ModelIndex, Reader, Writer};
 use module::DataSection;
-use occara::shape::Shape;
+use occara::shape::{Face, Shape};
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -58,10 +58,18 @@ fn through(hole: Hole, center: Point2D) -> ModelingOperation {
 
 /// The plate without a hole.
 fn blank() -> PersistentData {
+    let mut pd = PersistentData::default();
+    let ground = SketchPlane::World(Plane::XY);
+    let outline = rectangle(ground, (0.0, 0.0), (40.0, 20.0));
+    extrude(&mut pd, 2, outline, THICKNESS, ExtrudeMode::Add);
+    pd
+}
+
+fn rectangle(plane: SketchPlane, min: (f64, f64), max: (f64, f64)) -> Sketch {
     let id = |i: usize| Uuid::from_u128(100 + i as u128);
-    let corners = [(0.0, 0.0), (40.0, 0.0), (40.0, 20.0), (0.0, 20.0)];
-    let sketch = Sketch {
-        plane: SketchPlane::World(Plane::XY),
+    let corners = [min, (max.0, min.1), max, (min.0, max.1)];
+    Sketch {
+        plane,
         points: corners
             .iter()
             .enumerate()
@@ -87,23 +95,25 @@ fn blank() -> PersistentData {
             })
             .collect(),
         ..Sketch::default()
-    };
-    let mut pd = PersistentData::default();
-    add(&mut pd, 1, ModelingOperation::Sketch(sketch));
+    }
+}
+
+/// Extrudes `sketch` as `step`, the sketch being the step before it.
+fn extrude(pd: &mut PersistentData, step: u128, sketch: Sketch, depth: f64, mode: ExtrudeMode) {
+    add(pd, step - 1, ModelingOperation::Sketch(sketch));
     add(
-        &mut pd,
-        2,
+        pd,
+        step,
         ModelingOperation::Extrude(Extrude {
-            sketch_id: Uuid::from_u128(1),
-            extent: ExtrudeExtent::Blind { depth: THICKNESS },
-            picked_mode: Some(ExtrudeMode::Add),
+            sketch_id: Uuid::from_u128(step - 1),
+            extent: ExtrudeExtent::Blind { depth },
+            picked_mode: Some(mode),
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
         }),
     );
-    pd
 }
 
 fn m5(threaded: bool) -> Hole {
@@ -194,8 +204,19 @@ fn a_hole_without_a_thread_draws_no_lines_of_one() {
 /// The plate with a real M5 thread in its marked hole, step 4.
 fn cut_thread() -> PersistentData {
     let mut pd = plate(m5(true), middle());
+    thread_lowest_wall(&mut pd, 4);
+    pd
+}
+
+/// Cuts an M5 thread into the lowest piece of the hole's wall.
+fn thread_lowest_wall(pd: &mut PersistentData, step: u128) {
     let built = pd.build();
-    let wall = built.shape.faces().find(|f| f.cylinder_radius().is_some());
+    let walls = built
+        .shape
+        .faces()
+        .filter(|f| f.cylinder_radius().is_some());
+    let height = |face: &Face| face.cylinder_span().map_or(0.0, |s| s.start[2] + s.end[2]);
+    let wall = walls.min_by(|a, b| height(a).total_cmp(&height(b)));
     let wall = Shape::from_face(&wall.expect("the hole has a wall"));
     let wall = built.names.reference(&wall, &built.shape);
     let mut thread = ThreadStep {
@@ -205,8 +226,29 @@ fn cut_thread() -> PersistentData {
         ..ThreadStep::default()
     };
     thread.pick_size(Some(ThreadSize::metric("M5")));
-    add(&mut pd, 4, ModelingOperation::Thread(thread));
-    pd
+    add(pd, step, ModelingOperation::Thread(thread));
+}
+
+#[test]
+fn a_thread_on_one_piece_of_a_wall_leaves_the_snap_of_the_other() {
+    let mut pd = plate(m5(true), middle());
+    // A hollow around the middle of the hole parts its wall in two.
+    let plane = SketchPlane::Offset {
+        base: Box::new(SketchPlane::World(Plane::XY)),
+        distance: 3.5,
+    };
+    let hollow = rectangle(plane, (5.0, 5.0), (15.0, 15.0));
+    extrude(&mut pd, 6, hollow, 0.5, ExtrudeMode::Subtract);
+    thread_lowest_wall(&mut pd, 7);
+    let mesh = meshed(&pd.build());
+    let walls = mesh.faces.iter().filter(|face| face.cylinder.is_some());
+    let heights: Vec<f32> = walls
+        .filter_map(|face| face.snap)
+        .map(|snap| snap.at.z)
+        .collect();
+    let upper = heights.iter().filter(|z| (**z - 6.0).abs() < 1e-4).count();
+    assert_eq!(upper, 1, "{heights:?}");
+    assert!(heights.len() > 2 && heights.iter().all(|z| *z < 3.5 || (*z - 6.0).abs() < 1e-4));
 }
 
 #[test]

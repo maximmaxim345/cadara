@@ -278,12 +278,33 @@ fn edge_anchor(edge: &occara::shape::Edge) -> Option<Anchor> {
     })
 }
 
-/// The middle of the axis of the wall `name`, of which a thread left a strip per turn.
-fn wall_anchor(built: &BuiltModel, name: &TopoName) -> Option<Anchor> {
-    let strips = built.names.resolve(name).iter();
-    let strips: Vec<_> = strips.filter_map(|strip| strip.shape.as_face()).collect();
-    let (at, _) = modeling_module::snap::axis_around(&strips)?;
-    Some(Anchor::Face(SnapKind::CylinderAxis, at.into()))
+/// The middle of the axis of the strips each thread of `built` left of its wall, by the identity of the strip.
+fn threaded_walls(built: &BuiltModel) -> std::collections::HashMap<u64, Anchor> {
+    let names = built.shape.faces().filter_map(|face| {
+        let name = built.names.name_of(&Shape::from_face(&face))?;
+        name.thread_face().is_some().then_some(name)
+    });
+    let threads: std::collections::HashSet<&TopoName> = names.collect();
+    let mut walls: std::collections::HashSet<&TopoName> = std::collections::HashSet::new();
+    let mut anchors = std::collections::HashMap::new();
+    for face in built.shape.faces().filter(|_| !threads.is_empty()) {
+        let Some(name) = built.names.name_of(&Shape::from_face(&face)) else {
+            continue;
+        };
+        if face.cylinder_span().is_none() || threads.contains(name) || !walls.insert(name) {
+            continue;
+        }
+        for run in built.names.wall_runs(name) {
+            let middle = modeling_module::snap::axis_around(&run.strips);
+            let Some((at, _)) = middle.filter(|_| !run.thread.is_empty()) else {
+                continue;
+            };
+            let strips = run.strips.iter().map(Shape::from_face);
+            let anchor = Anchor::Face(SnapKind::CylinderAxis, at.into());
+            anchors.extend(strips.map(|strip| (strip.identity_hash(), anchor)));
+        }
+    }
+    anchors
 }
 
 /// A planar face's center, or the middle of a cylindrical or conical face's axis.
@@ -702,10 +723,7 @@ impl SourceMesh {
             .collect();
         let around = built.names.neighbors(&built.shape);
         let mut unnamed = 0;
-        let threaded = built.shape.faces().any(|face| {
-            let name = built.names.name_of(&Shape::from_face(&face));
-            name.is_some_and(|name| name.thread_face().is_some())
-        });
+        let threaded = threaded_walls(built);
         let mut faces = Vec::new();
         let spans = mapped.map_or_else(Vec::new, MappedMesh::face_spans);
         let bodies = node_bodies(built, &spans, &indices, nodes.len());
@@ -735,11 +753,10 @@ impl SourceMesh {
                         start: span.start,
                         count: span.count,
                     },
-                    if threaded && !planar && built.names.is_threaded(&face) {
-                        wall_anchor(built, name)
-                    } else {
-                        face_anchor(&face, planar)
-                    },
+                    threaded
+                        .get(&sub.identity_hash())
+                        .copied()
+                        .or_else(|| face_anchor(&face, planar)),
                 ));
             } else {
                 unnamed += 1;

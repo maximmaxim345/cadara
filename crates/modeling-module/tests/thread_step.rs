@@ -6,6 +6,7 @@ use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::inputs::ProjectInputs;
 use modeling_module::number::{Input, Number};
 use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
+use modeling_module::operation::coil::Coil;
 use modeling_module::operation::extrude::ExtrudeMode;
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::hole_size::ISO_METRIC;
@@ -527,6 +528,55 @@ fn what_was_built_on_a_wall_finds_its_axis_under_the_thread() {
             let off: f64 = (0..3).map(|i| (new.0[i] - old.0[i]).abs()).sum();
             assert!((off - moved).abs() < 0.01, "moved by {off} mm");
             assert!((new.1[2] - old.1[2]).abs() < 1e-9);
+        }
+    }
+}
+
+#[test]
+fn a_thread_on_one_piece_of_a_wall_leaves_the_other_alone() {
+    let mut pd = rod(5.0, 40.0);
+    let above = SketchPlane::Offset {
+        base: Box::new(ground()),
+        distance: 15.0,
+    };
+    extrude(&mut pd, 220, circles(above, &[10.0]), 5.0, ExtrudeMode::Add);
+    let before = pd.build();
+    let mut pieces = walls(&before, true);
+    pieces.truncate(2);
+    assert_eq!(pieces[0].name, pieces[1].name);
+    let height = |built: &BuiltModel, wall: &TopoRef| axis_of(built, wall).expect("an axis").0[2];
+    pieces.sort_by(|a, b| height(&before, a).total_cmp(&height(&before, b)));
+    let spring = |pd: &PersistentData| {
+        let mut pd = pd.clone();
+        let coil = Coil {
+            axis: Some(Axis {
+                reference: AxisRef::Face(Box::new(pieces[1].clone())),
+                flip: false,
+            }),
+            mode: ExtrudeMode::NewBody,
+            ..Coil::default()
+        };
+        add(&mut pd, 960, ModelingOperation::Coil(coil));
+        let built = pd.build();
+        assert_eq!(errors(&built), []);
+        let coil = built.bodies.last().expect("the coil");
+        coil.shape.bounding_box().expect("the coil has bounds").0[2]
+    };
+    let start = spring(&pd);
+    for (threaded_piece, moved) in [(0, [0.5, 0.0]), (1, [0.0, 0.5])] {
+        let mut pd = pd.clone();
+        let step = ThreadStep {
+            faces: vec![pieces[threaded_piece].clone()],
+            ..M10.step()
+        };
+        let built = threaded(&mut pd, step);
+        sound(&built);
+        for (piece, moved) in pieces.iter().zip(moved) {
+            let off = (height(&built, piece) - height(&before, piece)).abs();
+            assert!((off - moved).abs() < 0.01, "moved by {off} mm");
+        }
+        if threaded_piece == 0 {
+            assert!((spring(&pd) - start).abs() < 1e-6);
         }
     }
 }
