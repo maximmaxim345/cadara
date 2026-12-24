@@ -1866,6 +1866,9 @@ what they use) depends on it, or when the overlay layer of the modeling
 view and the surface stage under it name each other (section 7.5). Tests live
 in each crate's `tests/` directory, and `ci/check-inline-tests.sh` fails on
 a test in `src/`. Both run in `cargo make verify` and in CI.
+`ci/check-web-clock.sh` runs clippy on the web build and refuses std's
+clock, which panics in the browser. It needs the wasm toolchain, so it is a
+task of its own (`cargo make check-web-clock`) and a step of the CI's wasm job.
 
 **Errors.** `thiserror` enums per operation with sentence messages
 (`format::DecodeError`, `saved::FromBytesError`, `ApplyError`,
@@ -2198,7 +2201,8 @@ a test in `crates/occara/tests/`, under "Working with OpenCASCADE" in
 - `crates/modeling-module/tests/<kind>.rs`: the build, its errors, and its
   names after an edit and a rebuild.
 - `crates/cadara/tests/every_change.rs` fails until its log holds a line
-  using each new variant (`CADARA_RECORD=1` adds them).
+  using each new variant (`CADARA_RECORD=1` adds them, and numbers the
+  lines of two branches after a merge conflict, as the test's comment says).
 - A baseline project using the step in `crates/cadara/tests/data/baselines/`,
   listed in `crates/cadara/tests/baselines.rs`, with its replay record in
   `crates/replay-check/tests/data/replay/`, listed in
