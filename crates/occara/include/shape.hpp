@@ -137,11 +137,13 @@ struct Shape {
   bool is_null() const;
   bool is_closed() const;
   double volume() const;
-  void centroid_and_volume(double *out) const;
+  // Area, volume and center of the volume in `out`.
+  void measures(double *out) const;
   bool has_two_sided_face(double step, const Shape *before) const;
   double area() const;
   bool bounding_box(double *out) const;
   bool enclosing_box(double *out) const;
+  bool exact_box(double *out) const;
   bool distance(const Shape &other, double *out) const;
   ShapeList solids() const;
   ShapeList children() const;
@@ -219,6 +221,9 @@ struct Face {
   bool revolution_axis(geom::Axis &axis) const;
   // The axis points at the face's ends along the axis, then 1 when its outward normal points away from the axis.
   bool cylinder_span(double *out) const;
+  // The surface of this face as far as it can pass through `around`, false
+  // for an empty `around`.
+  bool whole_surface(const Shape &around, Face &whole) const;
   bool outer_wire(Wire &wire) const;
   // The centroid of the area inside the outer loop, read without writing into the face.
   bool outer_centroid(geom::Point &centroid) const;

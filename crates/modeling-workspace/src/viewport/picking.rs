@@ -541,6 +541,22 @@ fn edge_point_occluded(
     })
 }
 
+/// Whether neither the model nor `clip` hides the world point `at`.
+pub(super) fn point_visible(
+    mesh: &RichMesh,
+    camera: &Camera,
+    bounds: iced::Rectangle,
+    at: Vec3,
+    clip: Clip,
+) -> bool {
+    let Some(px) = super::sketch_picks::to_screen(camera, bounds, at) else {
+        return false;
+    };
+    let origin = screen_ray(camera, iced::Point::new(px.x, px.y), bounds).origin;
+    let triangles = mesh.faces.iter().flat_map(|f| face_triangles(mesh, f));
+    clip.keeps(at) && !edge_point_occluded(triangles, origin, at, clip)
+}
+
 /// Distance from a point to a segment plus the normalized position along it.
 #[must_use]
 pub fn point_segment_distance(p: glam::Vec2, a: glam::Vec2, b: glam::Vec2) -> (f32, f32) {

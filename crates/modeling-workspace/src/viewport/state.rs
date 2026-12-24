@@ -505,7 +505,9 @@ impl ModelingViewportState {
     /// one subshape numbered alike that matches its fingerprint.
     #[must_use]
     pub fn pick_is(&self, pick: &SelectedPick, name: &TopoName, fingerprint: &Fingerprint) -> bool {
-        let same = pick.name == *name;
+        let model = self.view.model.as_ref();
+        let current = model.and_then(|m| m.0.names.current_name(&pick.name));
+        let same = pick.name == *name || current.as_ref() == Some(name);
         if same && pick.fingerprint == *fingerprint {
             return true;
         }
@@ -529,7 +531,7 @@ impl ModelingViewportState {
         let sharing: Vec<_> = if same {
             names.resolve(name).iter().collect()
         } else {
-            names.twins_of(&pick.name)
+            names.resolve_or_twins(&pick.name)
         };
         sharing
             .iter()
@@ -1261,14 +1263,31 @@ pub enum PickMode {
     Points,
     /// Origin planes, datum planes, and planar faces are pickable as a sketch plane.
     Plane,
+    /// Like [`Self::Plane`], with curved faces too.
+    PlanesOrFaces,
     /// Sketch lines, straight and circular edges, faces with an axis, datum planes and the origin axes.
     Axis,
+    /// Corners of the own model, where its edges end.
+    Corners,
     /// Snap points of faces and edges, on own parts and instances.
     Snaps,
     /// Faces and edges of own parts and instances, or a snap point once the cursor is near it.
     Measure,
     /// Points on a reference image's plane, for calibrating its scale.
     Calibrate,
+}
+
+impl PickMode {
+    /// Whether the origin planes show and pick, beside datum planes and faces.
+    #[must_use]
+    pub const fn offers_planes(self) -> bool {
+        matches!(self, Self::Plane | Self::PlanesOrFaces)
+    }
+
+    /// Whether a face picks beside the planes.
+    pub(super) const fn takes_face(self, planar: bool) -> bool {
+        planar || matches!(self, Self::PlanesOrFaces)
+    }
 }
 
 /// A face or edge picked for its snap point.
@@ -1378,6 +1397,44 @@ impl SnapPick {
             },
         };
         Some((instance, at, on))
+    }
+
+    /// The vertex a corner of the own model lies on, `None` for any other snap.
+    #[must_use]
+    pub fn vertex(&self, built: &BuiltModel) -> Option<TopoRef> {
+        match self.geometry(built)? {
+            (None, SnapGeometry::Vertex { vertex, .. }, _) => Some(*vertex),
+            _ => None,
+        }
+    }
+
+    /// The pick of the corner `vertex` names in the own model, `None` when `built` lacks it.
+    #[must_use]
+    pub fn of_vertex(vertex: &TopoRef, built: &BuiltModel) -> Option<Self> {
+        let shape = built.names.resolve_single(vertex)?;
+        let (edge, end) = built.shape.edges().find_map(|edge| {
+            let ends: [_; 2] = edge.endpoints()?.into();
+            let end = ends
+                .iter()
+                .position(|v| Shape::from_vertex(v).is_same(shape))?;
+            Some((Shape::from_edge(&edge), u8::from(end == 1)))
+        })?;
+        let (x, y, z) = shape.as_vertex()?.get_coordinates();
+        let edge = built.names.reference(&edge, &built.shape)?;
+        Some(Self {
+            pick: SelectedPick {
+                name: edge.name,
+                kind: SubshapeKind::Edge,
+                fingerprint: edge.fingerprint,
+                planar: true,
+                adjacency: edge.adjacency,
+            },
+            point: SnapPoint {
+                kind: SnapKind::EdgeEnd(end),
+                at: glam::Vec3::new(x as f32, y as f32, z as f32),
+            },
+            on: None,
+        })
     }
 
     /// The joint snap on the picked instance. `None` when `built` lacks the

@@ -75,6 +75,9 @@ in `saved-format.md` section 6, how edges behind a cap pick in
   surface area in its square (mm²), the center of mass like a point's
   position. Volumes and areas, a face's too, show six significant
   digits, so a small one never reads 0 in meters.
+- Volumes, areas and the center of mass add up over each face until
+  they settle, so the digits shown are right on a spring cut across its
+  wire too, where the kernel's own sums miss by up to a tenth.
 - A body that is not a closed solid (a surface or an open shell from an
   import) lists its surface area and says "Not a closed solid, so it has
   no volume." in place of the volume and center of mass. A body the

@@ -7,7 +7,11 @@ use modeling_module::operation::datum::DatumKind;
 use modeling_module::operation::extrude::ExtrudeExtent;
 use modeling_module::operation::fillet::FilletTarget;
 use modeling_module::operation::pattern::{AxisRef, Pattern};
-use modeling_module::operation::sketch::{Sketch, SketchConstraint, SketchEntity, SketchPlane};
+use modeling_module::operation::scale::{Scale, ScaleCenter};
+use modeling_module::operation::sketch::{
+    Plane, Sketch, SketchConstraint, SketchEntity, SketchPlane,
+};
+use modeling_module::operation::split::{Split, SplitTool};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::section_view::SectionPlane;
 use modeling_module::session_data::Draft;
@@ -1474,4 +1478,213 @@ fn a_deleted_parameter_stores_the_solve_of_the_sketch_it_reads() {
         before,
         "the reopened sketch replays the stored solve"
     );
+}
+
+fn drafted_split(part: &WorkspaceHarness) -> Split {
+    match drafted_operation(part) {
+        ModelingOperation::Split(split) => split,
+        other => panic!("expected a split, got {other:?}"),
+    }
+}
+
+/// Extrudes `depth` mm as a new body what `tool` draws from `from` to `to` on XY.
+fn add_body(part: &mut WorkspaceHarness, tool: &str, from: (f64, f64), to: (f64, f64), depth: f64) {
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg(&format!("tool:{tool}"));
+    part.click_sketch(from.0, from.1);
+    part.click_sketch(to.0, to.1);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg(&format!("value:{depth}"));
+    part.msg("emode:newbody");
+    part.msg("accept");
+    part.msg("view:top");
+    part.msg("fit");
+}
+
+/// The volumes of the part's bodies, in the order of the Parts panel.
+fn body_volumes(part: &WorkspaceHarness) -> Vec<f64> {
+    let view = part.view();
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    let built = data.persistent.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    built
+        .bodies
+        .iter()
+        .map(|body| body.shape.volume().round())
+        .collect()
+}
+
+#[test]
+fn a_split_of_the_only_body_starts_with_it_and_asks_for_the_plane() {
+    let mut part = WorkspaceHarness::part();
+    add_body(&mut part, "rect", (-10.0, 0.0), (30.0, 25.0), 10.0);
+    part.msg("add:split");
+    let fields = dump_line(&part, "debug dump fields:");
+    assert!(
+        fields.contains(r#"Bodies=Some("1 body") Splitter=None"#),
+        "{fields}"
+    );
+    part.msg("plane:yz");
+    assert_eq!(drafted_split(&part).tool, Some(SplitTool::World(Plane::YZ)));
+    part.msg("accept");
+    let mut volumes = body_volumes(&part);
+    volumes.sort_by(f64::total_cmp);
+    assert_eq!(volumes, [2_500.0, 7_500.0]);
+}
+
+#[test]
+fn a_split_from_a_selected_datum_cuts_with_it() {
+    let mut part = WorkspaceHarness::part();
+    box_under_a_datum(&mut part);
+    part.click_world(ON_THE_DATUM);
+    part.msg("add:split");
+    let split = drafted_split(&part);
+    assert_eq!(split.tool, Some(SplitTool::Datum(datum_id(&part))));
+    assert_eq!(split.bodies.len(), 1);
+}
+
+#[test]
+fn a_split_takes_a_datum_from_its_design_tree_row() {
+    let mut part = WorkspaceHarness::part();
+    box_under_a_datum(&mut part);
+    part.msg("add:split");
+    // Sketch 1, Extrude 1, Datum 1.
+    part.msg("row:2");
+    assert_eq!(
+        drafted_split(&part).tool,
+        Some(SplitTool::Datum(datum_id(&part)))
+    );
+}
+
+#[test]
+fn a_split_from_a_face_of_the_only_body_cuts_with_that_face() {
+    let mut part = WorkspaceHarness::part();
+    box_under_a_datum(&mut part);
+    part.click_world(ON_THE_TOP_FACE);
+    part.msg("add:split");
+    let split = drafted_split(&part);
+    assert!(matches!(split.tool, Some(SplitTool::Face(_))), "{split:?}");
+    assert_eq!(split.bodies.len(), 1);
+}
+
+#[test]
+fn a_split_from_faces_of_two_bodies_splits_both() {
+    let mut part = WorkspaceHarness::part();
+    add_body(&mut part, "rect", (0.0, 0.0), (40.0, 25.0), 10.0);
+    add_body(&mut part, "rect", (60.0, 0.0), (80.0, 25.0), 10.0);
+    part.click_world([20.0, 12.0, 10.0]);
+    part.click_world([70.0, 12.0, 10.0]);
+    part.msg("add:split");
+    let split = drafted_split(&part);
+    assert_eq!((split.bodies.len(), split.tool), (2, None));
+}
+
+#[test]
+fn a_face_selected_beside_a_part_is_what_a_split_of_that_part_cuts_with() {
+    let mut part = WorkspaceHarness::part();
+    add_body(&mut part, "rect", (0.0, 0.0), (40.0, 25.0), 20.0);
+    add_body(&mut part, "rect", (60.0, 0.0), (80.0, 25.0), 10.0);
+    part.msg("part:0");
+    part.click_world_holding([70.0, 12.0, 10.0], iced::keyboard::Modifiers::SHIFT);
+    part.msg("add:split");
+    let split = drafted_split(&part);
+    assert!(matches!(split.tool, Some(SplitTool::Face(_))), "{split:?}");
+    part.msg("accept");
+    let mut volumes = body_volumes(&part);
+    volumes.sort_by(f64::total_cmp);
+    assert_eq!(volumes, [5_000.0, 10_000.0, 10_000.0]);
+}
+
+#[test]
+fn the_split_with_field_takes_a_curved_face_clicked_in_the_view() {
+    let mut part = WorkspaceHarness::part();
+    add_body(&mut part, "rect", (-20.0, -20.0), (20.0, 20.0), 10.0);
+    add_body(&mut part, "circle", (0.0, 0.0), (5.0, 0.0), 30.0);
+    part.msg("part:0");
+    part.msg("add:split");
+    part.msg("view:front");
+    part.msg("fit");
+    part.click_world([0.0, -5.0, 20.0]);
+    let split = drafted_split(&part);
+    assert!(matches!(split.tool, Some(SplitTool::Face(_))), "{split:?}");
+    part.msg("accept");
+    let core = std::f64::consts::PI * 250.0;
+    let mut volumes = body_volumes(&part);
+    volumes.sort_by(f64::total_cmp);
+    assert_eq!(volumes, [core, core * 3.0, 16_000.0 - core].map(f64::round));
+}
+
+#[test]
+fn split_needs_a_body() {
+    let mut part = WorkspaceHarness::part();
+    draw_rectangle(&mut part);
+    part.msg("finish");
+    let tools = dump_line(&part, "debug dump tools:");
+    assert!(
+        tools.contains(r#"Split=Invalid("Make a body first")"#),
+        "{tools}"
+    );
+}
+
+fn drafted_scale(part: &WorkspaceHarness) -> Scale {
+    match drafted_operation(part) {
+        ModelingOperation::Scale(scale) => scale,
+        other => panic!("expected a scale, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_scale_of_the_only_body_takes_a_factor_right_away() {
+    let mut part = WorkspaceHarness::part();
+    add_body(&mut part, "rect", (0.0, 0.0), (40.0, 25.0), 10.0);
+    part.msg("add:scale");
+    let scale = drafted_scale(&part);
+    assert_eq!((scale.bodies.len(), scale.factor), (1, 1.0));
+    assert_eq!(scale.center, ScaleCenter::Bodies);
+    part.msg("value:2");
+    part.msg("accept");
+    assert_eq!(body_volumes(&part), [80_000.0]);
+}
+
+#[test]
+fn a_scale_from_a_face_of_the_only_body_keeps_that_body() {
+    let mut part = WorkspaceHarness::part();
+    box_under_a_datum(&mut part);
+    part.click_world(ON_THE_TOP_FACE);
+    part.msg("add:scale");
+    assert_eq!(drafted_scale(&part).bodies.len(), 1);
+}
+
+#[test]
+fn a_scale_from_a_face_and_a_parts_row_takes_both_bodies() {
+    let mut part = WorkspaceHarness::part();
+    add_body(&mut part, "rect", (0.0, 0.0), (40.0, 25.0), 20.0);
+    add_body(&mut part, "rect", (60.0, 0.0), (80.0, 25.0), 10.0);
+    part.msg("part:0");
+    part.click_world_holding([70.0, 12.0, 10.0], iced::keyboard::Modifiers::SHIFT);
+    part.msg("add:scale");
+    assert_eq!(drafted_scale(&part).bodies.len(), 2);
+}
+
+#[test]
+fn a_scale_about_a_vertex_waits_for_the_corner_clicked_in_the_view() {
+    let mut part = WorkspaceHarness::part();
+    add_body(&mut part, "rect", (0.0, 0.0), (40.0, 25.0), 10.0);
+    part.msg("add:scale");
+    part.msg("value:2");
+    part.msg("scaleabout:vertex");
+    let fields = dump_line(&part, "debug dump fields:");
+    assert!(fields.contains("Vertex=None"), "{fields}");
+    part.click_world([40.0, 25.0, 10.0]);
+    let center = drafted_scale(&part).center;
+    assert!(matches!(center, ScaleCenter::Vertex(Some(_))), "{center:?}");
+    part.msg("accept");
+    let view = part.view();
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    let built = data.persistent.build();
+    let (min, max) = built.bodies[0].shape.bounding_box().unwrap();
+    let found = [min, max].map(|corner| corner.map(f64::round));
+    assert_eq!(found, [[-40.0, -25.0, -10.0], [40.0, 25.0, 10.0]]);
 }

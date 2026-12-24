@@ -16,7 +16,7 @@ mod settled;
 mod transaction;
 
 pub use crate::built_model::{
-    BuiltModel, Derive, Derived, HandleAnchor, ModelProjection, PlacedImage, ToolPreview,
+    Bounds, BuiltModel, Derive, Derived, HandleAnchor, ModelProjection, PlacedImage, ToolPreview,
     WallThread,
 };
 pub use crate::step_error::{StepError, StepNote, StepWarning};

@@ -8,7 +8,7 @@ use crate::session::{splice, AssemblySession, ShownSession};
 use modeling_module::body::BodyId;
 use modeling_module::expression::ParameterOverrides;
 use modeling_module::occurrence::{isometry, joined_names, Occurrence};
-use modeling_module::persistent_data::{BuiltModel, Derived};
+use modeling_module::persistent_data::{Bounds, BuiltModel, Derived};
 use modeling_module::placement::Placement;
 use modeling_module::snap::SnapError;
 use modeling_module::step_error::InputError;
@@ -207,11 +207,11 @@ const INSERT_GAP: f64 = 10.0;
 /// A `source` without shape puts its origin there.
 #[must_use]
 pub fn placement_beside(scene: &BuiltModel, source: Option<&BuiltModel>) -> Placement {
-    let Some((_, scene_max)) = scene.shape.bounding_box() else {
+    let Some((_, scene_max)) = scene.bounds() else {
         return Placement::default();
     };
     let source_min = source
-        .and_then(|s| s.shape.bounding_box())
+        .and_then(BuiltModel::bounds)
         .map_or([0.0; 3], |(min, _)| min);
     Placement {
         translation: [scene_max[0] + INSERT_GAP - source_min[0], 0.0, 0.0],
@@ -246,13 +246,8 @@ fn select(target: &InstanceTarget, built: Arc<BuiltModel>) -> Result<Arc<BuiltMo
             return Ok(Arc::clone(model));
         }
     }
-    let body = built
-        .bodies
-        .iter()
-        .find(|b| b.id == *id)
-        .ok_or(SourceError::MissingBody)?
-        .clone();
-    let mut names = NameRegistry::default();
+    let body = built.body(id).ok_or(SourceError::MissingBody)?.clone();
+    let mut names = NameRegistry::default().with_pieces(built.names.pieces().clone());
     let subshapes = body
         .shape
         .faces()
@@ -573,6 +568,7 @@ impl BuildState {
                 origins: modeling_module::body::Origins::default(),
                 preview: None,
                 derived: Derived::default(),
+                bounds: Bounds::default(),
             }),
             instance_errors: self.instance_errors,
             override_failures: self.override_failures,

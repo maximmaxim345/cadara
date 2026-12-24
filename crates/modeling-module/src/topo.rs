@@ -2,3 +2,4 @@
 
 pub mod name;
 pub mod registry;
+pub mod split_pieces;

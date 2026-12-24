@@ -112,7 +112,9 @@ impl BoxMode {
             | PickMode::Points) => Some(Self::Field(mode)),
             PickMode::Off
             | PickMode::Plane
+            | PickMode::PlanesOrFaces
             | PickMode::Axis
+            | PickMode::Corners
             | PickMode::Snaps
             | PickMode::Measure
             | PickMode::Calibrate => None,

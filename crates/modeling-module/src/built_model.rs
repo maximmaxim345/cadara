@@ -46,6 +46,18 @@ pub struct BuiltModel {
     pub preview: Option<ToolPreview>,
     /// What a viewer derived from this model, such as its mesh.
     pub derived: Derived,
+    /// The box [`Self::bounds`] measured.
+    pub bounds: Bounds,
+}
+
+/// The box around a model, measured once. A clone starts empty, like [`Derived`].
+#[derive(Debug, Default)]
+pub struct Bounds(OnceLock<Option<([f64; 3], [f64; 3])>>);
+
+impl Clone for Bounds {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
 }
 
 /// Data a viewer derives from a model, which a [`crate::transfer::Writer`] sends along as bytes.
@@ -341,15 +353,12 @@ impl BuiltModel {
     /// References to the named faces of the body `id`.
     #[must_use]
     pub fn body_faces(&self, id: &crate::body::BodyId) -> Vec<TopoRef> {
-        self.bodies
-            .iter()
-            .find(|body| body.id == *id)
-            .map_or_default(|body| {
-                body.shape
-                    .faces()
-                    .filter_map(|f| self.names.reference(&Shape::from_face(&f), &body.shape))
-                    .collect()
-            })
+        self.body(id).map_or_default(|body| {
+            body.shape
+                .faces()
+                .filter_map(|f| self.names.reference(&Shape::from_face(&f), &body.shape))
+                .collect()
+        })
     }
 
     /// References to the named edges bounding a face, outer and inner loops.
@@ -578,6 +587,13 @@ impl BuiltModel {
         })
     }
 
+    /// Minimum and maximum corner of the exact box around `shape`, the same whatever triangles it
+    /// holds, `None` for an empty shape. Measured on the first call.
+    #[must_use]
+    pub fn bounds(&self) -> Option<([f64; 3], [f64; 3])> {
+        *self.bounds.0.get_or_init(|| self.shape.exact_box())
+    }
+
     /// Bounding box of the faces `steps` named, `None` when they named none.
     #[must_use]
     pub fn steps_bounds(&self, steps: &[Uuid]) -> Option<([f64; 3], [f64; 3])> {
@@ -589,7 +605,7 @@ impl BuiltModel {
                     .name_of(sub)
                     .is_some_and(|n| steps.contains(&n.step))
             })
-            .filter_map(|sub| sub.bounding_box())
+            .filter_map(|sub| sub.exact_box())
             .reduce(|(min, max), (lo, hi)| {
                 (
                     std::array::from_fn(|i| min[i].min(lo[i])),

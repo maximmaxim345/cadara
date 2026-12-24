@@ -298,12 +298,21 @@ impl Shape {
         logged(ffi::Shape_volume(&self.0)).unwrap_or(0.0)
     }
 
-    /// The centroid of the shape's volume and the volume, `None` when the kernel can't compute them.
+    /// The area, the volume and its center, right to about eight digits, `None` when the kernel can't
+    /// compute them.
+    ///
+    /// [`Self::volume`] and [`Self::area`] take a fixed number of points per face, which misses a coil cut
+    /// across its wire by up to a tenth.
     #[must_use]
-    pub fn centroid_and_volume(&self) -> Option<([f64; 3], f64)> {
-        let mut out = [0.0; 4];
-        logged(ffi::Shape_centroid_and_volume(&self.0, &mut out))?;
-        Some(([out[0], out[1], out[2]], out[3]))
+    pub fn measures(&self) -> Option<Measures> {
+        let mut out = [0.0; 5];
+        logged(ffi::Shape_measures(&self.0, &mut out))?;
+        let [area, volume, x, y, z] = out;
+        Some(Measures {
+            area,
+            volume,
+            center: [x, y, z],
+        })
     }
 
     /// The summed area of the shape's faces, `None` when the kernel can't compute it.
@@ -381,6 +390,15 @@ impl Shape {
     pub fn bounding_box(&self) -> Option<([f64; 3], [f64; 3])> {
         let mut out = [0.0; 6];
         logged(ffi::Shape_bounding_box(&self.0, &mut out))?
+            .then(|| ([out[0], out[1], out[2]], [out[3], out[4], out[5]]))
+    }
+
+    /// The smallest box around the shape, which unlike [`Self::bounding_box`] no triangulation the
+    /// shape holds shifts. It can take a tenth of a second on many curved faces.
+    #[must_use]
+    pub fn exact_box(&self) -> Option<([f64; 3], [f64; 3])> {
+        let mut out = [0.0; 6];
+        logged(ffi::Shape_exact_box(&self.0, &mut out))?
             .then(|| ([out[0], out[1], out[2]], [out[3], out[4], out[5]]))
     }
 
@@ -653,6 +671,14 @@ pub enum PointState {
     On,
     Outside,
     Unknown,
+}
+
+/// What [`Shape::measures`] finds. A shape without a solid has a volume of 0 and its center at the origin.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Measures {
+    pub area: f64,
+    pub volume: f64,
+    pub center: [f64; 3],
 }
 
 /// The minimum distance between two shapes and where it is reached.
@@ -1662,6 +1688,15 @@ impl Face {
             end: [out[3], out[4], out[5]],
             boss: out[6] > 0.5,
         })
+    }
+
+    /// The surface of this face as far as it can pass through `around`, facing the same way: a
+    /// plane or cylinder past it, a cone up to its apex and a full sphere or torus. A face on
+    /// another surface keeps its own bounds. `None` for an empty `around` or when the kernel fails.
+    #[must_use]
+    pub fn whole_surface(&self, around: &Shape) -> Option<Self> {
+        let face = logged(ffi::Face_whole_surface(&self.0, &around.0))?;
+        (!face.is_null()).then(|| Self(face))
     }
 
     /// The loop bounding the face from outside, `None` for a face without wires.

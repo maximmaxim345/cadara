@@ -406,6 +406,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `ray-traced-view.md`: the Ray traced view, its studio floor, guides and preview finish
 - `reference-images.md`: reference images on a plane and their calibration
 - `saved-format.md`: the project file, versions, user data, the recovery file and compatibility
+- `scale.md`: the Scale step making bodies larger or smaller
 - `section-measure.md`: the Section and Measure tools
 - `sessions.md`: inviting people with a code, roles, other people's drafts and editing offline in a live session
 - `sketch.md`: sketching, constraints, dimensions, drawing tools and selection feeding Extrude
@@ -414,6 +415,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `sketch-patterns.md`: mirror, linear and circular patterns inside a sketch
 - `sketch-polygons.md`: regular polygons that stay editable
 - `sketch-trim.md`: the sketch Trim and Extend tools
+- `split.md`: the Split step cutting bodies into separate parts
 - `steps.md`: what every dialog shares: Esc, the status block, failures, undo and previews, and the Datum types
 - `sweep-loft.md`: sweep twist, taper, orientation and guide rail, and the loft centerline
 - `sweep-path.md`: the Sweep path and chain selection

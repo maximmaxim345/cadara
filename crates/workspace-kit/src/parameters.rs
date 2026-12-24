@@ -112,7 +112,7 @@ pub fn value_parameter_text(units: Units, unit: Unit, value: f64) -> String {
         (Unit::Millimeter, _) => (units.length.suffix(), "mm"),
         (Unit::Degree, AngleUnit::Degree) => ("deg", "deg"),
         (Unit::Degree, AngleUnit::Radian) => ("rad", "deg"),
-        (Unit::Count | Unit::Percent | Unit::Turns, _) => ("", ""),
+        (Unit::Count | Unit::Percent | Unit::Turns | Unit::Times, _) => ("", ""),
     };
     let shown = crate::ui::numbers::value_text(units, unit, value);
     let exact = shown

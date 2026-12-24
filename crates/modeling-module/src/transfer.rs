@@ -6,7 +6,9 @@
 //! and what a viewer derived from each model as bytes of their own.
 
 use crate::body::{Body, BodyId};
-use crate::built_model::{BuiltModel, Derived, HandleAnchor, PlacedImage, ToolPreview, WallThread};
+use crate::built_model::{
+    Bounds, BuiltModel, Derived, HandleAnchor, PlacedImage, ToolPreview, WallThread,
+};
 use crate::number::Number;
 use crate::occurrence::Occurrence;
 use crate::operation::sketch::{ResolvedFrame, Sketch};
@@ -284,7 +286,7 @@ impl Reader {
         Some(BuiltModel {
             shape: shape(model.shape)?,
             occurrences,
-            names: NameRegistry::from_entries(names),
+            names: NameRegistry::from_entries(names).with_pieces(model.origins.pieces().clone()),
             errors: model.errors,
             warnings: model.warnings,
             notes: model.notes,
@@ -298,6 +300,7 @@ impl Reader {
             origins: model.origins,
             preview,
             derived: Derived::default(),
+            bounds: Bounds::default(),
         })
     }
 }

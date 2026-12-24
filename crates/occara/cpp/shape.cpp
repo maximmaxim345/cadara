@@ -26,6 +26,7 @@
 #include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepClass_FaceClassifier.hxx>
 #include <ChFi3d.hxx>
+#include <ElSLib.hxx>
 #include <GCPnts_TangentialDeflection.hxx>
 #include <GProp_GProps.hxx>
 #include <Extrema_ExtCC.hxx>
@@ -674,16 +675,6 @@ bool Shape::has_two_sided_face(double step, const Shape *before) const {
   return false;
 }
 
-void Shape::centroid_and_volume(double *out) const {
-  GProp_GProps props;
-  BRepGProp::VolumeProperties(shape, props);
-  const gp_Pnt centroid = props.CentreOfMass();
-  out[0] = centroid.X();
-  out[1] = centroid.Y();
-  out[2] = centroid.Z();
-  out[3] = props.Mass();
-}
-
 double Shape::area() const {
   GProp_GProps props;
   BRepGProp::SurfaceProperties(shape, props);
@@ -703,6 +694,42 @@ bool Shape::bounding_box(double *out) const {
 bool Shape::enclosing_box(double *out) const {
   Bnd_Box box;
   BRepBndLib::Add(shape, box, true);
+  if (box.IsVoid()) {
+    return false;
+  }
+  box.Get(out[0], out[1], out[2], out[3], out[4], out[5]);
+  return true;
+}
+
+bool Shape::exact_box(double *out) const {
+  Bnd_Box box;
+  for (TopExp_Explorer it(shape, TopAbs_VERTEX); it.More(); it.Next()) {
+    box.Add(BRep_Tool::Pnt(TopoDS::Vertex(it.Current())));
+  }
+  const auto widen = [&box](const TopoDS_Shape &part) {
+    // The exact box is costly on curved faces, so one whose loose box adds nothing is skipped.
+    Bnd_Box loose;
+    BRepBndLib::Add(part, loose, false);
+    if (loose.IsVoid()) {
+      return;
+    }
+    if (!box.IsVoid()) {
+      double b[6], l[6];
+      box.Get(b[0], b[1], b[2], b[3], b[4], b[5]);
+      loose.Get(l[0], l[1], l[2], l[3], l[4], l[5]);
+      if (l[0] >= b[0] && l[1] >= b[1] && l[2] >= b[2] && l[3] <= b[3] && l[4] <= b[4] &&
+          l[5] <= b[5]) {
+        return;
+      }
+    }
+    BRepBndLib::AddOptimal(part, box, false, false);
+  };
+  for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next()) {
+    widen(it.Current());
+  }
+  for (TopExp_Explorer it(shape, TopAbs_EDGE, TopAbs_FACE); it.More(); it.Next()) {
+    widen(it.Current());
+  }
   if (box.IsVoid()) {
     return false;
   }
@@ -1285,6 +1312,93 @@ bool Face::cylinder_span(double *out) const {
   const gp_Vec offset(axis.Location(), point);
   const gp_Vec radial = offset - along * offset.Dot(along);
   out[6] = normal.Dot(radial) > 0.0 ? 1.0 : 0.0;
+  return true;
+}
+
+bool Face::whole_surface(const Shape &around, Face &whole) const {
+  Bnd_Box box;
+  BRepBndLib::Add(around.shape, box, true);
+  if (box.IsVoid()) {
+    return false;
+  }
+  const double margin = 0.1 * std::sqrt(box.SquareExtent()) + 1.0;
+  double low[3], high[3];
+  box.Get(low[0], low[1], low[2], high[0], high[1], high[2]);
+  const BRepAdaptor_Surface surface(face);
+  double first[2] = {surface.FirstUParameter(), surface.FirstVParameter()};
+  double last[2] = {surface.LastUParameter(), surface.LastVParameter()};
+  // Widens the bounds past every corner of the box, `along` giving a corner's
+  // parameters.
+  const auto reach = [&](auto along, int from) {
+    for (int corner = 0; corner < 8; ++corner) {
+      const gp_Pnt point((corner & 1) ? high[0] : low[0],
+                         (corner & 2) ? high[1] : low[1],
+                         (corner & 4) ? high[2] : low[2]);
+      double at[2] = {0.0, 0.0};
+      along(point, at);
+      for (int i = from; i < 2; ++i) {
+        first[i] = std::min(first[i], at[i] - margin);
+        last[i] = std::max(last[i], at[i] + margin);
+      }
+    }
+  };
+  BRepBuilderAPI_MakeFace make;
+  switch (surface.GetType()) {
+  case GeomAbs_Plane: {
+    const gp_Pln plane = surface.Plane();
+    reach(
+        [&](const gp_Pnt &p, double *at) {
+          ElSLib::Parameters(plane, p, at[0], at[1]);
+        },
+        0);
+    make = BRepBuilderAPI_MakeFace(plane, first[0], last[0], first[1], last[1]);
+    break;
+  }
+  case GeomAbs_Cylinder: {
+    const gp_Cylinder cylinder = surface.Cylinder();
+    reach(
+        [&](const gp_Pnt &p, double *at) {
+          ElSLib::Parameters(cylinder, p, at[0], at[1]);
+        },
+        1);
+    make =
+        BRepBuilderAPI_MakeFace(cylinder, 0.0, 2.0 * M_PI, first[1], last[1]);
+    break;
+  }
+  case GeomAbs_Cone: {
+    const gp_Cone cone = surface.Cone();
+    const double apex = -cone.RefRadius() / std::sin(cone.SemiAngle());
+    const bool above = (first[1] + last[1]) / 2.0 > apex;
+    const gp_Ax3 position = cone.Position();
+    const double slant = 1.0 / std::cos(cone.SemiAngle());
+    const gp_Vec up(position.Direction());
+    reach(
+        [&](const gp_Pnt &p, double *at) {
+          at[1] = gp_Vec(position.Location(), p).Dot(up) * slant;
+        },
+        1);
+    // Past its apex a cone turns inside out, so the face's own side ends there.
+    make = BRepBuilderAPI_MakeFace(cone, 0.0, 2.0 * M_PI,
+                                   above ? apex : first[1],
+                                   above ? last[1] : apex);
+    break;
+  }
+  case GeomAbs_Sphere:
+    make = BRepBuilderAPI_MakeFace(surface.Sphere(), 0.0, 2.0 * M_PI, -M_PI_2,
+                                   M_PI_2);
+    break;
+  case GeomAbs_Torus:
+    make = BRepBuilderAPI_MakeFace(surface.Torus(), 0.0, 2.0 * M_PI, 0.0,
+                                   2.0 * M_PI);
+    break;
+  default:
+    whole = *this;
+    return true;
+  }
+  if (!make.IsDone()) {
+    throw StdFail_NotDone("The surface makes no face");
+  }
+  whole = Face{TopoDS::Face(make.Face().Oriented(face.Orientation()))};
   return true;
 }
 

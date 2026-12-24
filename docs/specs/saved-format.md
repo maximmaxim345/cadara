@@ -106,6 +106,10 @@ Builds on: the CRDT log of the `project` crate, attachments
     unchanged.
   - 4: the thread of a Hole (`hole.md`). Older args and drafts read
     unchanged.
+  - 5: the Split step (`split.md`) and the names of its
+    pieces. Older args and drafts read unchanged.
+  - 6: the Scale step (`scale.md`) and its factor as an input
+    an expression can set. Older args and drafts read unchanged.
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails

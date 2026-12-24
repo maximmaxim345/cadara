@@ -297,6 +297,10 @@ inline void Transformation_rotate(Transformation& t, const Axis& axis, double an
     t.rotate(axis, angle);
 }
 
+inline void Transformation_scale(Transformation& t, const Point& center, double factor) {
+    t.scale(center, factor);
+}
+
 inline void Transformation_mirror(Transformation& t, const Axis& axis) {
     t.mirror(axis);
 }
@@ -404,11 +408,11 @@ inline double Shape_volume(const Shape& s) {
     return s.volume();
 }
 
-inline void Shape_centroid_and_volume(const Shape& s, rust::Slice<double> out) {
-    if (out.size() != 4) {
-        throw std::invalid_argument("Shape_centroid_and_volume takes four numbers");
+inline void Shape_measures(const Shape& s, rust::Slice<double> out) {
+    if (out.size() != 5) {
+        throw std::invalid_argument("Shape_measures takes five numbers");
     }
-    s.centroid_and_volume(out.data());
+    s.measures(out.data());
 }
 
 inline double Shape_area(const Shape& s) {
@@ -549,6 +553,10 @@ inline bool Shape_bounding_box(const Shape& s, rust::Slice<double> out) {
 
 inline bool Shape_enclosing_box(const Shape& s, rust::Slice<double> out) {
     return out.size() == 6 && s.enclosing_box(out.data());
+}
+
+inline bool Shape_exact_box(const Shape& s, rust::Slice<double> out) {
+    return out.size() == 6 && s.exact_box(out.data());
 }
 
 inline bool Shape_distance(const Shape& s, const Shape& other, rust::Slice<double> out) {
@@ -1142,6 +1150,14 @@ inline bool Face_edge_ends(const Face& f, const Edge& edge, rust::Slice<double> 
 
 inline bool Face_cylinder_span(const Face& f, rust::Slice<double> out) {
     return out.size() == 7 && f.cylinder_span(out.data());
+}
+
+inline std::unique_ptr<Face> Face_whole_surface(const Face& f, const Shape& around) {
+    Face whole;
+    if (!f.whole_surface(around, whole)) {
+        return nullptr;
+    }
+    return std::make_unique<Face>(whole);
 }
 
 inline bool Face_edge_tangent(const Face& f, const Edge& edge, const Vertex& vertex, rust::Slice<double> out) {

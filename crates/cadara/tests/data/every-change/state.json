@@ -87,6 +87,47 @@
                   "step": "c2953e1d-1a38-bba7-055d-42cd3f76c310"
                 },
                 "e9922a67423eda6f93ab750949d6eac9f98791cd21e20c617c1c0e12261ea2e5"
+              ],
+              [
+                {
+                  "index": 3,
+                  "seed": {
+                    "kind": "Edge",
+                    "parents": [
+                      {
+                        "kind": "Face",
+                        "parents": [
+                          {
+                            "kind": "Vertex",
+                            "parents": [],
+                            "step": "ec001f05-3078-9c78-1ecf-1718d1307340",
+                            "tag": {
+                              "SplitPiece": {
+                                "index": 3
+                              }
+                            }
+                          }
+                        ],
+                        "step": "7d39a6fc-1edd-5f5b-9bae-1dd55c165325",
+                        "tag": {
+                          "SplitOff": {
+                            "index": null,
+                            "side": "Front"
+                          }
+                        }
+                      }
+                    ],
+                    "step": "97f20998-fa4f-f7c4-fe95-d98094e8192b",
+                    "tag": {
+                      "SplitCut": {
+                        "index": 3,
+                        "side": "Front"
+                      }
+                    }
+                  },
+                  "step": "1432d2a1-48e8-6d28-226c-4dc4d223f7f2"
+                },
+                "34499bfee5d0422b5334ed69dab58a721e52678981e26e46ad48354b74346dff"
               ]
             ],
             "parameters": [
@@ -445,6 +486,18 @@
                       "units": {
                         "angle": "Degree",
                         "length": "Centimeter"
+                      }
+                    }
+                  ],
+                  [
+                    {
+                      "Number": "Factor"
+                    },
+                    {
+                      "text": "0cda023cf4c2ec6468793879d4920928ef35c270aa2fbb8266cba7c81c520802",
+                      "units": {
+                        "angle": "Radian",
+                        "length": "Inch"
                       }
                     }
                   ]
@@ -4761,6 +4814,293 @@
                       "fit": "Loose",
                       "standard": "IsoMetric"
                     }
+                  }
+                },
+                "part_number": 3,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "35d415ae-faab-8c29-a4d3-f11f9edaf171",
+                "name": "80a86bd43e7578bdc6413c484e3f052ccfb57666eb3c68750056841b33bc803f",
+                "operation": {
+                  "Split": {
+                    "bodies": [
+                      {
+                        "index": 1,
+                        "seed": {
+                          "kind": "Vertex",
+                          "parents": [],
+                          "step": "4e6a7f80-7a0f-2d53-89d9-7d14130807c9",
+                          "tag": {
+                            "ExtrudeSpineEdge": {
+                              "incident": [
+                                {
+                                  "entity": "07269226-421b-5b6e-e96b-58990f947658",
+                                  "start": "Own"
+                                },
+                                {
+                                  "entity": "063c4481-ea95-0e25-cdf0-faaef7350d79",
+                                  "start": {
+                                    "Cut": {
+                                      "by": "7a18896e-b159-d3d1-0015-35906859b436",
+                                      "nth": 1
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        "step": "86cf9101-69f4-4b13-b289-5de991dd0745"
+                      }
+                    ],
+                    "tool": {
+                      "Face": {
+                        "adjacency": [
+                          {
+                            "kind": "Face",
+                            "parents": [],
+                            "step": "399f2d94-6d3a-b1e5-2b73-419366fc1dc6",
+                            "tag": {
+                              "FaceExtrudeCap": {
+                                "side": "Start"
+                              }
+                            }
+                          }
+                        ],
+                        "fingerprint": {
+                          "centroid": [
+                            0.75,
+                            3.25,
+                            9.5
+                          ],
+                          "geometry": {
+                            "Plane": {
+                              "normal": [
+                                10.25,
+                                0.5,
+                                3.0
+                              ]
+                            }
+                          },
+                          "size": 5.25
+                        },
+                        "name": {
+                          "kind": "Face",
+                          "parents": [],
+                          "step": "1564af35-5e83-a852-805a-c35116dafb82",
+                          "tag": {
+                            "ExtrudeCapEdge": {
+                              "boundary": {
+                                "entity": "71633ac7-c2d7-00c0-7c27-840d25089ec1",
+                                "start": "Own"
+                              },
+                              "side": "End"
+                            }
+                          }
+                        },
+                        "selector": "Single"
+                      }
+                    }
+                  }
+                },
+                "part_number": 3,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "0636f0e2-9924-4991-3499-ceed16b24542",
+                "name": "a432b5f18e799193233f9ff7f82fef3ab22ba6c096c1b06af1b1538bc30ae60d",
+                "operation": {
+                  "Split": {
+                    "bodies": [
+                      {
+                        "index": 3,
+                        "seed": null,
+                        "step": "974f5a99-a81a-ff65-d26f-d376a5afb3db"
+                      }
+                    ],
+                    "tool": {
+                      "Face": {
+                        "adjacency": [
+                          {
+                            "kind": "Vertex",
+                            "parents": [],
+                            "step": "a019acef-e5e9-0fca-254b-9bc2bf326f55",
+                            "tag": "ChamferFace"
+                          }
+                        ],
+                        "fingerprint": {
+                          "centroid": [
+                            1.0,
+                            10.0,
+                            4.25
+                          ],
+                          "geometry": {
+                            "Sphere": {
+                              "radius": 8.5
+                            }
+                          },
+                          "size": 5.25
+                        },
+                        "name": {
+                          "kind": "Face",
+                          "parents": [],
+                          "step": "4bb048e1-a7a4-2688-0bf3-368a90b9ccc5",
+                          "tag": {
+                            "FaceExtrudeCap": {
+                              "side": "Start"
+                            }
+                          }
+                        },
+                        "selector": "All"
+                      }
+                    }
+                  }
+                },
+                "part_number": 2,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "aa5954ba-6526-4552-8992-a580aa671d58",
+                "name": "aebd2fca8f37953834aaa75bf36f5e18440ea7c8dd246840b2ad5c2628d84359",
+                "operation": {
+                  "Split": {
+                    "bodies": [
+                      {
+                        "index": 2,
+                        "seed": {
+                          "kind": "Face",
+                          "parents": [],
+                          "step": "5fafd7d2-d20a-5a5c-e90e-5a6e0da359e8",
+                          "tag": {
+                            "ExtrudeSpineEdge": {
+                              "incident": [
+                                {
+                                  "entity": "4da573ac-4b9d-e423-5443-cac526a1b72b",
+                                  "start": {
+                                    "Cut": {
+                                      "by": "8f4a129c-92c7-8378-ab08-671e4e91d27e",
+                                      "nth": 1
+                                    }
+                                  }
+                                },
+                                {
+                                  "entity": "aef93685-e7ce-7f86-3be8-79b5559cc2f9",
+                                  "start": "Own"
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        "step": "f59adf12-a168-b7f2-5b77-ebda7cc3da1d"
+                      }
+                    ],
+                    "tool": {
+                      "Datum": "e635e29e-e452-eabb-be03-d287932b81ae"
+                    }
+                  }
+                },
+                "part_number": 3,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "fef3269d-9e08-23e1-33f8-92f7f48cebe6",
+                "name": "37d0fef5dfea7d446de3dac769b7516b15ec6d7db2f1293343d05a01a7cb69a4",
+                "operation": {
+                  "Scale": {
+                    "bodies": [
+                      {
+                        "index": 1,
+                        "seed": {
+                          "kind": "Edge",
+                          "parents": [],
+                          "step": "07bf9a86-768e-a7a3-e0f8-90836966322c",
+                          "tag": {
+                            "Twin": {
+                              "index": 2
+                            }
+                          }
+                        },
+                        "step": "ca235435-c8a3-6053-ec13-693b43465253"
+                      }
+                    ],
+                    "center": "Origin",
+                    "factor": 1.5
+                  }
+                },
+                "part_number": 2,
+                "suppressed": false
+              },
+              {
+                "expressions": [],
+                "id": "763dddc5-2e84-b830-29d5-5706e871bd40",
+                "name": "e1a2f227f9f5a10342d9dae43566a73c9726c19bf5f77a3feb3b0741fe00396b",
+                "operation": {
+                  "Scale": {
+                    "bodies": [
+                      {
+                        "index": 2,
+                        "seed": {
+                          "kind": "Face",
+                          "parents": [],
+                          "step": "a2404549-7e16-efad-db01-d117a6c08932",
+                          "tag": {
+                            "FaceExtrudeCapEdge": {
+                              "index": 2,
+                              "side": "Start"
+                            }
+                          }
+                        },
+                        "step": "8e499093-2add-8d1f-3965-56b229c291c5"
+                      }
+                    ],
+                    "center": {
+                      "Vertex": {
+                        "adjacency": [
+                          {
+                            "kind": "Face",
+                            "parents": [],
+                            "step": "2b2fc6c1-da15-b8d5-f6a0-c5d2661d06e4",
+                            "tag": {
+                              "HoleWall": {
+                                "center": 1,
+                                "section": 3
+                              }
+                            }
+                          }
+                        ],
+                        "fingerprint": {
+                          "centroid": [
+                            4.75,
+                            9.0,
+                            3.0
+                          ],
+                          "geometry": "OtherCurve",
+                          "size": 6.0
+                        },
+                        "name": {
+                          "kind": "Vertex",
+                          "parents": [],
+                          "step": "3ad4b780-64f8-aadb-49ae-6ce855dc8d4e",
+                          "tag": {
+                            "CoilSide": {
+                              "side": 2,
+                              "turn": 3
+                            }
+                          }
+                        },
+                        "selector": {
+                          "Fragment": {
+                            "index": 1
+                          }
+                        }
+                      }
+                    },
+                    "factor": 6.75
                   }
                 },
                 "part_number": 3,

@@ -561,7 +561,7 @@ edited, so a set shot on another day can differ there.
 ## Steps
 
 `msg add:NAME` takes `sketch`, `extrude`, `fillet`, `chamfer`, `hole`,
-`datum`, `shell`, `combine`, `revolve`, `sweep`, `loft`, `coil`, `pattern` and `move`. The Move dialog starts on the picked or only body,
+`datum`, `shell`, `combine`, `split`, `revolve`, `sweep`, `loft`, `coil`, `pattern`, `move` and `scale`. The Move dialog starts on the picked or only body,
 `msg field:body` then takes the body of the next face clicked, and the
 manipulator or `msg value:x=<mm>` / `msg value:rotate_z=<deg>` place it.
 `msg plane:<xy|yz|xz|face>` puts the sketch being placed, or else the open
@@ -608,6 +608,10 @@ and `msg pnewbody` toggles New body for copied bodies.
 `msg cmode:<join|cut|intersect>` sets the Combine mode, `msg keeptools`
 toggles its Keep tools, and `msg field:target` and `msg field:tools` pick
 into its Target and Tools (a face click or `msg part:<n>` picks a body).
+`msg field:splitter` picks into a Split's "Split with", which a click
+on a plane or face or `msg plane:<xy|yz|xz>` fills.
+`msg scaleabout:<bodies|origin|vertex>` sets the point a Scale keeps in
+place (`vertex` picks into its Vertex field, like `msg field:vertex`).
 `msg chain` toggles Chain selection under the Sweep dialog's Path field.
 A press held in place for 0.5 s or a right click (`rpress`, `rrelease`)
 outside sketch mode opens the pick list when more than one face, edge,

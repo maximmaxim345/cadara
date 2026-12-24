@@ -268,6 +268,8 @@ every part that exists at the cursor position.
 - `New body` always creates a new part even when touching others.
 - Subtract that splits a part into disjoint pieces yields the original name
   for the largest piece and new default names for the rest.
+- Split leaves the original name on the piece in front of its plane and gives
+  the others new default names (`split.md`).
 - Names persist across rebuilds as long as the part traces back to the same
   originating feature. Default names are `Part N`, N counting up per document
   and never reused.

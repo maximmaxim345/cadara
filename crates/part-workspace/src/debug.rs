@@ -18,6 +18,7 @@ use modeling_module::operation::{
     extrude::ExtrudeMode,
     hole_size::{HoleFit, ISO_METRIC},
     pattern::WorldAxis,
+    scale::ScaleCenter,
     sketch::{Plane, SketchConstraint, SketchPlane},
     sweep::SweepOrientation,
     ModelingOperation,
@@ -850,6 +851,8 @@ impl PartWorkspace {
                 "pattern" => StepKind::Pattern,
                 "move" => StepKind::Move,
                 "combine" => StepKind::Combine,
+                "split" => StepKind::Split,
+                "scale" => StepKind::Scale,
                 _ => return None,
             })),
             "export" => Message::Export(match arg.split_once(':') {
@@ -892,6 +895,12 @@ impl PartWorkspace {
                 "join" => modeling_module::operation::combine::CombineMode::Join,
                 "cut" => modeling_module::operation::combine::CombineMode::Cut,
                 "intersect" => modeling_module::operation::combine::CombineMode::Intersect,
+                _ => return None,
+            })),
+            "scaleabout" => Message::Draft(DraftMessage::SetScaleCenter(match arg {
+                "bodies" => ScaleCenter::Bodies,
+                "origin" => ScaleCenter::Origin,
+                "vertex" => ScaleCenter::Vertex(None),
                 _ => return None,
             })),
             "keeptools" => Message::Draft(DraftMessage::ToggleKeepTools),
@@ -1172,6 +1181,8 @@ impl PartWorkspace {
                     "body" => PickField::MoveBody,
                     "target" => PickField::Target,
                     "tools" => PickField::Tools,
+                    "splitter" => PickField::Splitter,
+                    "vertex" => PickField::Vertex,
                     _ => return None,
                 };
                 if head == "field" {
