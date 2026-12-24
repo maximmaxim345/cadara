@@ -450,6 +450,7 @@ fn project_of(
                 name: "Sketch 1".into(),
                 operation: ModelingOperation::Sketch(sketch()),
                 part_number: None,
+                folder: None,
             },
         )],
     );

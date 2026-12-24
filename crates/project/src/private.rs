@@ -15,6 +15,7 @@ use crate::{BranchId, Project, ProjectViewError};
 use log::error;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::sync::Arc;
 
 /// What a project may write into the log it shares.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -174,7 +175,7 @@ impl Project {
 
     /// Whether user state made now stays beside the log, as all of a read only copy's does.
     pub(crate) fn keeps_private(&self) -> bool {
-        self.read_only_copy || self.private.held || self.write_refusal().is_some()
+        self.copy_of.is_some() || self.private.held || self.write_refusal().is_some()
     }
 
     /// Keeps the user transactions `changes`, made on the open branch, beside the log.
@@ -231,7 +232,7 @@ impl Project {
         &self,
         reg: &ModuleRegistry,
         branch: BranchId,
-        data: &mut HashMap<DataId, ErasedData>,
+        data: &mut HashMap<DataId, Arc<ErasedData>>,
     ) -> Result<(), ProjectViewError> {
         let shown = self.private.changes.iter().filter(|p| p.shows_on(branch));
         for private in shown {
@@ -243,7 +244,7 @@ impl Project {
                 .get(&args.module)
                 .ok_or(ProjectViewError::UnknownModule(args.module))?;
             if let Some(d) = data.get_mut(id).filter(|d| d.module == args.module) {
-                if let Err(err) = (entry.apply_user_data_transaction)(d, args) {
+                if let Err(err) = (entry.apply_user_data_transaction)(Arc::make_mut(d), args) {
                     error!("Failed to apply the user state kept beside the log: {err}");
                 }
             }

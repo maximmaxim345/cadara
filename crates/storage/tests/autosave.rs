@@ -14,7 +14,7 @@ use uuid::Uuid;
 fn no_drafts(
     _: &project::ProjectView,
     _: project::BranchId,
-) -> Result<Vec<storage::recovery::KeptDraft>, serde_json::Error> {
+) -> Result<Vec<storage::recovery::OpenDraft>, serde_json::Error> {
     Ok(Vec::new())
 }
 
@@ -65,6 +65,7 @@ impl Fixture {
                 name: "Sketch".into(),
                 operation: ModelingOperation::Sketch(Sketch::default()),
                 part_number: None,
+                folder: None,
             }),
             &mut cb,
         );
@@ -121,6 +122,19 @@ fn poll_writes_once_changes_settle() {
         Some(Ok(()))
     ));
     assert_eq!(f.steps_on_disk(&f.path), 1);
+    assert!(!autosave.pending());
+}
+
+#[test]
+fn a_view_with_nothing_to_write_ends_the_wait() {
+    let f = Fixture::new();
+    let mut autosave = Autosave::new(f.path.clone(), &f.project, no_drafts);
+    let (start, view) = (Instant::now(), f.view());
+    assert!(autosave.poll(&f.project, &view, &f.reg, start).is_none());
+    assert!(autosave.pending());
+    let due = start + Autosave::QUIET;
+    assert!(autosave.poll(&f.project, &view, &f.reg, due).is_none());
+    assert!(!autosave.pending());
 }
 
 #[test]
@@ -262,7 +276,6 @@ fn an_entry_that_waits_is_written_beside_the_log_until_it_joins() {
     assert!(!waiting_path(&f.path).exists());
 }
 
-/// The user of the install is not known yet, so the file may be theirs.
 #[test]
 fn a_log_that_lost_refused_work_and_grew_again_is_written_whole() {
     let mut f = Fixture::new();
@@ -310,6 +323,7 @@ fn the_app_writes_a_log_that_lost_refused_work_by_itself() {
     assert_eq!(f.steps_on_disk(&f.path), 0);
 }
 
+/// The user of the install is not known yet, so the file may be theirs.
 #[test]
 fn the_file_of_a_viewer_stays_while_user_state_is_held() {
     let mut f = Fixture::new();

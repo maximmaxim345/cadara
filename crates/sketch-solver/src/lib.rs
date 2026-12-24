@@ -5,7 +5,8 @@
 
 //! 2D geometric constraint solving for parametric sketches.
 //!
-//! Constraints provide residual functions only, the solver differentiates them numerically.
+//! Constraints provide residual functions only. A solve differentiates them numerically, and what repeats
+//! or still moves is judged by exact derivatives.
 //!
 //! # Example
 //!
@@ -32,8 +33,10 @@ mod conflicts;
 mod constraint;
 mod jacobian;
 pub mod math;
+mod plan;
 #[doc(hidden)]
 pub mod rank;
+pub mod real;
 mod solve;
 #[doc(hidden)]
 pub mod sparse;
@@ -45,6 +48,7 @@ use math::mul_add;
 
 pub use conflicts::Swap;
 pub use constraint::Constraint;
+pub use plan::Plan;
 pub use solve::{ConstraintState, Determination, Kept, SolveResult, SolveStatus};
 pub use system::{OffsetCurve, PointHandle, ScalarHandle, System};
 pub use work::MAX_WORK;

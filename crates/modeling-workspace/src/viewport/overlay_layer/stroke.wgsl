@@ -15,7 +15,7 @@ var<uniform> flat_color: ColorUniform;
 struct StrokeUniform {
     // Logical pixels, the unit of stroke widths.
     viewport: vec2<f32>,
-    // z -= x * (w - z) + y * w, a small shift toward the camera.
+    // depth -= x * (1 - depth) + y, a small shift toward the camera.
     depth_offset: vec2<f32>,
 }
 
@@ -89,7 +89,6 @@ fn vs_stroke(@builtin(vertex_index) index: u32, segment: Segment) -> StrokeOutpu
     let offset_px = normal * corner.y * (half + FRINGE) + dir * (corner.x * 2.0 - 1.0) * half;
     clip.x += offset_px.x * 2.0 / stroke.viewport.x * clip.w;
     clip.y += offset_px.y * 2.0 / stroke.viewport.y * clip.w;
-    clip.z -= stroke.depth_offset.x * (clip.w - clip.z) + stroke.depth_offset.y * clip.w;
     var out: StrokeOutput;
     out.clip_position = clip;
     out.world_position = select(segment.a, segment.b, corner.x > 0.5);
@@ -103,8 +102,19 @@ fn coverage(in: StrokeOutput) -> f32 {
     return clamp((in.half_width - abs(in.across)) / max(fwidth(in.across), 1e-4) + 0.5, 0.0, 1.0);
 }
 
-@fragment
-fn fs_stroke(in: StrokeOutput) -> @location(0) vec4<f32> {
+// Where a stroke at `depth` is tested, so faces meeting the stroked edge do not cover its outer half.
+// Only the test moves: the near plane cuts strokes where they are, and this stops at it.
+fn toward_camera(depth: f32) -> f32 {
+    return max(depth - stroke.depth_offset.x * (1.0 - depth) - stroke.depth_offset.y, 0.0);
+}
+
+struct TestedStroke {
+    @location(0) color: vec4<f32>,
+    @builtin(frag_depth) depth: f32,
+}
+
+// The stroke's color at the pixel, faded over its edge.
+fn painted(in: StrokeOutput) -> vec4<f32> {
     let covered = coverage(in);
     if sectioned(in.world_position) {
         discard;
@@ -112,15 +122,23 @@ fn fs_stroke(in: StrokeOutput) -> @location(0) vec4<f32> {
     return vec4<f32>(flat_color.color.rgb, flat_color.color.a * covered);
 }
 
+// Drawn over everything, whatever its depth.
+@fragment
+fn fs_stroke(in: StrokeOutput) -> @location(0) vec4<f32> {
+    return painted(in);
+}
+
+@fragment
+fn fs_stroke_tested(in: StrokeOutput) -> TestedStroke {
+    return TestedStroke(painted(in), toward_camera(in.clip_position.z));
+}
+
 // Opacity of strokes drawn where the model hides them.
 // Keep equal to `HIDDEN_ALPHA` in `overlay.wgsl`, the shaders are separate modules.
 const HIDDEN_ALPHA: f32 = 0.45;
 
 @fragment
-fn fs_stroke_hidden(in: StrokeOutput) -> @location(0) vec4<f32> {
-    let covered = coverage(in);
-    if sectioned(in.world_position) {
-        discard;
-    }
-    return vec4<f32>(flat_color.color.rgb, flat_color.color.a * HIDDEN_ALPHA * covered);
+fn fs_stroke_hidden(in: StrokeOutput) -> TestedStroke {
+    let color = painted(in);
+    return TestedStroke(vec4<f32>(color.rgb, color.a * HIDDEN_ALPHA), toward_camera(in.clip_position.z));
 }

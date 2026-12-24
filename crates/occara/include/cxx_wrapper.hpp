@@ -1,6 +1,8 @@
 #pragma once
+#include "draft.hpp"
 #include "failure.hpp"
 #include "geom.hpp"
+#include "hidden_lines.hpp"
 #include "pipe_shell.hpp"
 #include "shape.hpp"
 #include "step.hpp"
@@ -16,7 +18,6 @@
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
 #include <BRepTopAdaptor_FClass2d.hxx>
-#include <BinTools.hxx>
 #include <Precision.hxx>
 #include <Standard_Failure.hxx>
 #include <Standard_NullObject.hxx>
@@ -26,7 +27,6 @@
 #include <rust/cxx.h>
 #include <exception>
 #include <memory>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <typeinfo>
@@ -336,24 +336,21 @@ inline std::unique_ptr<Shape> Shape_deep_copy(const Shape& s) {
     return std::make_unique<Shape>(s.deep_copy());
 }
 
-inline rust::Vec<std::uint8_t> Shape_write_binary(const Shape& s) {
-    std::ostringstream out(std::ios::binary);
-    BinTools::Write(s.shape, out, true, false, BinTools_FormatVersion_CURRENT);
-    const std::string bytes = out.str();
-    rust::Vec<std::uint8_t> result;
-    result.reserve(bytes.size());
-    for (const char c : bytes) {
-        result.push_back(static_cast<std::uint8_t>(c));
-    }
-    return result;
+inline std::unique_ptr<ShapeState> Shape_state(const Shape& s) {
+    return std::make_unique<ShapeState>(ShapeState::create(s));
+}
+
+inline void ShapeState_restore(const ShapeState& state) {
+    state.restore();
+}
+
+inline std::unique_ptr<std::string> Shape_write_binary(const Shape& s, bool triangles) {
+    return std::make_unique<std::string>(s.write_binary(triangles));
 }
 
 inline std::unique_ptr<Shape> Shape_read_binary(rust::Slice<const std::uint8_t> bytes) {
-    std::istringstream in(
-        std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size()), std::ios::binary);
-    TopoDS_Shape shape;
-    BinTools::Read(shape, in);
-    return std::make_unique<Shape>(Shape{shape});
+    return std::make_unique<Shape>(
+        Shape::read_binary(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
 }
 
 inline std::unique_ptr<FilletBuilder> Shape_fillet(const Shape& s) {
@@ -558,6 +555,18 @@ inline bool Shape_distance(const Shape& s, const Shape& other, rust::Slice<doubl
     return out.size() == 7 && s.distance(other, out.data());
 }
 
+inline std::unique_ptr<StopSignal> StopSignal_create() {
+    return std::make_unique<StopSignal>();
+}
+
+inline void StopSignal_stop(const StopSignal& stop) {
+    stop.stop();
+}
+
+inline bool Shape_distance_until(const Shape& s, const Shape& other, const StopSignal& stop, rust::Slice<double> out) {
+    return out.size() == 7 && s.distance(other, out.data(), &stop);
+}
+
 inline std::unique_ptr<ShapeList> Shape_solids(const Shape& s) {
     return std::make_unique<ShapeList>(s.solids());
 }
@@ -631,6 +640,10 @@ inline void FilletBuilder_add_edge(FilletBuilder& f, double radius, const Edge& 
     f.add_edge(radius, edge);
 }
 
+inline void FilletBuilder_add_changing(FilletBuilder& f, double first, double last, const Edge& edge) {
+    f.add_changing(first, last, edge);
+}
+
 inline std::unique_ptr<Shape> FilletBuilder_build(FilletBuilder& f) {
     return std::make_unique<Shape>(f.build());
 }
@@ -667,6 +680,19 @@ inline std::unique_ptr<ShapeList> FilletBuilder_contour(const FilletBuilder& f, 
     auto list = std::make_unique<ShapeList>();
     for (int j = 1; j <= f.make_fillet.NbEdges(ic); ++j) {
         list->shapes.push_back(Shape{f.make_fillet.Edge(ic, j)});
+    }
+    return list;
+}
+
+inline std::unique_ptr<ShapeList> FilletBuilder_contour_ends(const FilletBuilder& f, int32_t ic) {
+    // FirstVertex and LastVertex give a null vertex past the end of the contour list.
+    if (ic < 1 || ic > f.make_fillet.NbContours()) {
+        throw Standard_OutOfRange("FilletBuilder_contour_ends got no contour at this index");
+    }
+    auto list = std::make_unique<ShapeList>();
+    if (!f.make_fillet.Closed(ic)) {
+        list->shapes.push_back(Shape{f.make_fillet.FirstVertex(ic)});
+        list->shapes.push_back(Shape{f.make_fillet.LastVertex(ic)});
     }
     return list;
 }
@@ -711,6 +737,22 @@ inline std::unique_ptr<SameDomainUnion> Shape_unify_same_domain(const Shape& s) 
 
 inline std::unique_ptr<Shape> SameDomainUnion_shape(const SameDomainUnion& u) {
     return std::make_unique<Shape>(Shape{u.result});
+}
+
+inline bool SameDomainUnion_is_refused(const SameDomainUnion& u, FaceVolumes& volumes) {
+    return u.is_refused(volumes);
+}
+
+inline std::unique_ptr<FaceVolumes> FaceVolumes_create() {
+    return std::make_unique<FaceVolumes>();
+}
+
+inline double FaceVolumes_volume(FaceVolumes& volumes, const Shape& s) {
+    return volumes.volume(s.shape);
+}
+
+inline void SameDomainUnion_put(const SameDomainUnion& u, bool merged) {
+    u.put(merged);
 }
 
 inline std::unique_ptr<ShapeList> SameDomainUnion_modified(const SameDomainUnion& u, const Shape& sub) {
@@ -774,6 +816,22 @@ inline std::unique_ptr<ShapeOperation> Shape_split_op(const Shape& a, const Shap
     return std::make_unique<ShapeOperation>(ShapeOperation::split(a, tools));
 }
 
+inline std::unique_ptr<ShapeOperation> Shape_remove_faces_op(const Shape& solid, const ShapeList& faces) {
+    return std::make_unique<ShapeOperation>(ShapeOperation::remove_faces(solid, faces));
+}
+
+inline std::unique_ptr<ShapeList> ShapeOperation_unremoved_faces(const ShapeOperation& op) {
+    return std::make_unique<ShapeList>(op.unremoved_faces());
+}
+
+inline std::unique_ptr<ShapeOperation> Shape_offset_faces_op(const Shape& solid, const ShapeList& faces, double distance) {
+    return std::make_unique<ShapeOperation>(ShapeOperation::offset_faces(solid, faces, distance));
+}
+
+inline std::unique_ptr<ShapeOperation> thicken_op(const ShapeList& faces, double thickness) {
+    return std::make_unique<ShapeOperation>(ShapeOperation::thicken(faces, thickness));
+}
+
 inline std::unique_ptr<ShapeOperation> Shape_transform_op(const Shape& s, const geom::Transformation& t) {
     return std::make_unique<ShapeOperation>(ShapeOperation::transform(s, t));
 }
@@ -820,6 +878,30 @@ inline std::unique_ptr<Shape> PipeShell_first_shape(const PipeShell& p) {
 
 inline std::unique_ptr<Shape> PipeShell_last_shape(const PipeShell& p) {
     return std::make_unique<Shape>(p.last_shape());
+}
+
+inline std::unique_ptr<FaceDraft> FaceDraft_create(const Shape& solid, const ShapeList& faces, const geom::Direction& pull, double angle, const geom::Point& neutral) {
+    return std::make_unique<FaceDraft>(FaceDraft::create(solid, faces, pull, angle, neutral));
+}
+
+inline uint8_t FaceDraft_status(const FaceDraft& d) {
+    return static_cast<uint8_t>(d.status);
+}
+
+inline int32_t FaceDraft_stopped_on(const FaceDraft& d) {
+    return d.stopped_on;
+}
+
+inline std::unique_ptr<Shape> FaceDraft_problem(const FaceDraft& d) {
+    return std::make_unique<Shape>(Shape{d.problem});
+}
+
+inline std::unique_ptr<Shape> FaceDraft_shape(const FaceDraft& d) {
+    return std::make_unique<Shape>(d.shape());
+}
+
+inline std::unique_ptr<Shape> FaceDraft_image(const FaceDraft& d, const Shape& sub) {
+    return std::make_unique<Shape>(d.image(sub));
 }
 
 inline std::unique_ptr<ShapeList> ShapeOperation_generated_pipe(const ShapeOperation& op, const Shape& spine_sub, const Shape& profile_sub) {
@@ -873,6 +955,16 @@ inline std::unique_ptr<ChamferBuilder> ChamferBuilder_clone(const ChamferBuilder
 
 inline void ChamferBuilder_add_edge(ChamferBuilder& c, double distance, const Edge& edge) {
     c.add_edge(distance, edge);
+}
+
+inline void ChamferBuilder_add_two_distances(ChamferBuilder& c, double on_face, double other, const Edge& edge,
+                                             const Face& face) {
+    c.add_two_distances(on_face, other, edge, face);
+}
+
+inline void ChamferBuilder_add_angle(ChamferBuilder& c, double on_face, double angle, const Edge& edge,
+                                     const Face& face) {
+    c.add_angle(on_face, angle, edge, face);
 }
 
 inline std::unique_ptr<Shape> ChamferBuilder_build(ChamferBuilder& c) {
@@ -941,6 +1033,13 @@ inline std::unique_ptr<Edge> Edge_from_curve(const geom::TrimmedCurve& curve) {
     return std::make_unique<Edge>(Edge::from_curve(curve));
 }
 
+inline std::unique_ptr<Edge> Edge_from_cubics(rust::Slice<const double> controls, rust::Slice<const double> spans) {
+    if (spans.empty() || controls.size() != 9 * spans.size() + 3) {
+        throw std::invalid_argument("Edge_from_cubics takes three control points a piece and one more");
+    }
+    return std::make_unique<Edge>(Edge::from_cubics(controls.data(), spans.data(), spans.size()));
+}
+
 inline std::unique_ptr<Edge> Edge_clone(const Edge& e) {
     return std::make_unique<Edge>(e.clone());
 }
@@ -992,6 +1091,13 @@ inline bool Edge_sample(const Edge& e, rust::Slice<double> out) {
 
 inline bool Edge_circle_radius(const Edge& e, double& radius) {
     return e.circle_radius(radius);
+}
+
+inline bool Edge_ends(const Edge& e, rust::Slice<double> out) {
+    if (out.size() != 14) {
+        throw std::invalid_argument("Edge_ends takes fourteen numbers");
+    }
+    return e.ends(out.data());
 }
 
 inline std::unique_ptr<Vertex> Edge_first_vertex(const Edge& e) {
@@ -1089,6 +1195,10 @@ inline bool Face_is_reversed(const Face& f) {
     return f.is_reversed();
 }
 
+inline size_t Face_triangle_count(const Face& f) {
+    return f.triangle_count();
+}
+
 inline int32_t Face_surface_type(const Face& f, rust::Slice<double> out) {
     if (out.size() != 5) {
         throw std::invalid_argument("Face_surface_type takes five numbers");
@@ -1124,6 +1234,10 @@ inline std::unique_ptr<geom::Point> Face_outer_centroid(const Face& f) {
     return std::make_unique<geom::Point>(centroid);
 }
 
+inline double Face_tightest_radius(const Face& f, bool outward) {
+    return f.tightest_radius(outward);
+}
+
 inline std::unique_ptr<geom::Direction> Face_normal_at(const Face& f, const geom::Point& point) {
     geom::Direction normal;
     if (!f.normal_at(point, normal)) {
@@ -1149,6 +1263,9 @@ inline bool Face_cylinder_span(const Face& f, rust::Slice<double> out) {
 
 inline bool Face_edge_tangent(const Face& f, const Edge& edge, const Vertex& vertex, rust::Slice<double> out) {
     return out.size() == 3 && f.edge_tangent(edge, vertex, out.data());
+}
+inline std::unique_ptr<std::vector<double>> Face_edge_curve_points(const Face& f, const Edge& edge, std::size_t per) {
+    return std::make_unique<std::vector<double>>(f.edge_curve_points(edge, per));
 }
 
 inline bool Face_contains_point(const Face& f, const geom::Point& point) {
@@ -1376,12 +1493,24 @@ inline const std::vector<size_t>& MappedMesh_edge_counts(const MappedMesh& m) {
     return m.edge_counts;
 }
 
+inline std::unique_ptr<HiddenLines> HiddenLines_of(const Shape& s, rust::Slice<const double> right, rust::Slice<const double> up, double deflection) {
+    if (right.size() != 3 || up.size() != 3) {
+        throw std::out_of_range("HiddenLines_of got no 3D directions");
+    }
+    return std::make_unique<HiddenLines>(HiddenLines::of(s, right.data(), up.data(), deflection));
+}
+inline const std::vector<double>& HiddenLines_points(const HiddenLines& l) { return l.points; }
+inline const std::vector<size_t>& HiddenLines_starts(const HiddenLines& l) { return l.starts; }
+inline const std::vector<size_t>& HiddenLines_counts(const HiddenLines& l) { return l.counts; }
+inline const std::vector<std::uint8_t>& HiddenLines_kinds(const HiddenLines& l) { return l.kinds; }
+inline const std::vector<std::uint8_t>& HiddenLines_hidden(const HiddenLines& l) { return l.hidden; }
+
 } // namespace shape
 
 namespace step {
 
-inline std::unique_ptr<StepModel> StepModel_read(rust::Slice<const std::uint8_t> bytes) {
-    return read(bytes.data(), bytes.size());
+inline std::unique_ptr<StepModel> StepModel_read(rust::Slice<const std::uint8_t> bytes, bool colors) {
+    return read(bytes.data(), bytes.size(), colors);
 }
 
 inline const std::vector<occara::shape::Shape>& StepModel_solids(const StepModel& model) {
@@ -1392,6 +1521,10 @@ inline rust::String StepModel_name(const StepModel& model, std::size_t index) {
     return rust::String(model.names.at(index));
 }
 
+inline const std::vector<double>& StepModel_color(const StepModel& model, std::size_t index) {
+    return model.colors.at(index);
+}
+
 inline std::size_t StepModel_skipped(const StepModel& model) {
     return model.skipped;
 }
@@ -1400,13 +1533,15 @@ inline std::unique_ptr<StepWriter> StepWriter_new() {
     return std::make_unique<StepWriter>();
 }
 
-inline std::size_t StepWriter_part(StepWriter& writer, rust::Str name, const occara::shape::Shape& shape) {
-    writer.products.push_back(StepProduct{std::string(name), shape.shape, {}});
+inline std::size_t StepWriter_part(StepWriter& writer, rust::Str name, const occara::shape::Shape& shape,
+                                   rust::Slice<const double> color) {
+    writer.products.push_back(
+        StepProduct{std::string(name), shape.shape, {color.begin(), color.end()}, {}});
     return writer.products.size() - 1;
 }
 
 inline std::size_t StepWriter_assembly(StepWriter& writer, rust::Str name) {
-    writer.products.push_back(StepProduct{std::string(name), TopoDS_Shape(), {}});
+    writer.products.push_back(StepProduct{std::string(name), TopoDS_Shape(), {}, {}});
     return writer.products.size() - 1;
 }
 
