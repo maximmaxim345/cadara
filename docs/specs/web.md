@@ -63,6 +63,10 @@ that opens or shows the project joins it.
   and the later one gets the next number (`saved-format.md` section 12).
 - Two tabs with drafts open in one project keep both
   (`saved-format.md` section 12).
+- Two tabs keep each other's recents, collection details and settings, and a
+  tab lists the recents of the others when its Projects page shows
+  (`saved-format.md` section 9). A project another tab created since this one
+  started is not listed until a reload.
 
 ## Ray traced view
 

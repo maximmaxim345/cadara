@@ -1248,7 +1248,11 @@ through the parts (`overlay_layer/ghosts.rs`).
   paths inside it). `project_io.rs` polls autosave for every open project
   and `ui/library.rs` of `workspace-kit` lists the Projects page and keeps
   `.library/state.json`, read field by field with an unreadable file kept
-  (`open_state`). `ui/install_user.rs` keeps the one user of the install in
+  (`open_state`) and changed through `change_state`, which hands what it held
+  before and after to `storage::shared_json`. That writes only the difference
+  onto what the file holds by then, so windows keep each other's changes, and
+  a list whose entries merge one by one is named in `RECENTS`.
+  `ui/install_user.rs` keeps the one user of the install in
   `.library/user.json`: `install_user` reads it or stores a new one, and
   `CurrentUser` tries again until that worked and is set on every project
   the shell opens (`write_as`), so its sessions record it and its views
