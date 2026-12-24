@@ -673,7 +673,6 @@ pub(super) fn point_visible(
 }
 
 /// Distance from a point to a segment plus the normalized position along it.
-/// Distance from a point to a segment plus the normalized position along it.
 #[must_use]
 pub fn point_segment_distance(p: glam::Vec2, a: glam::Vec2, b: glam::Vec2) -> (f32, f32) {
     let ab = b - a;
