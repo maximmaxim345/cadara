@@ -28,7 +28,15 @@ pub trait KindWorkspace: Workspace<Shared: Any> + Sized + 'static {
 
     /// What the tabs of the kind share, made once when the app starts with the app's `kinds`.
     fn shared(kinds: &Kinds, library: &LibraryState, guards: &PreviewGuards) -> Self::Shared;
+
+    /// The user changes that make `user` from none, which a copy of a document starts with.
+    fn user_changes(_user: &UserData<Self::Module>) -> Vec<UserArgs<Self::Module>> {
+        Vec::new()
+    }
 }
+
+type UserData<M> = <M as module::Module>::PersistentUserData;
+type UserArgs<M> = <UserData<M> as module::DataSection>::Args;
 
 /// What a document is, set by the module of its primary data, with everything the shell needs of it.
 #[derive(Clone, Copy)]
@@ -41,7 +49,8 @@ pub struct Kind {
     shared: fn(&Kinds, &LibraryState, &PreviewGuards) -> Box<dyn Any>,
     open: fn(DataId, Arc<model_cache::ModelCache>) -> Box<dyn Dispatch>,
     has_draft: fn(&ProjectView, DataId) -> bool,
-    kept_draft: fn(&ProjectView, DataId) -> Result<Option<serde_json::Value>, serde_json::Error>,
+    copy_user: fn(&ProjectView, DataId, DataId, &mut ChangeBuilder),
+    kept_draft: fn(&ProjectView, DataId) -> Result<Option<String>, serde_json::Error>,
     restore_draft: fn(
         &ProjectView,
         DataId,
@@ -64,6 +73,7 @@ impl Kind {
             shared: shared::<W>,
             open: open::<W>,
             has_draft: W::has_draft,
+            copy_user: copy_user::<W>,
             kept_draft: W::kept_draft,
             restore_draft: W::restore_draft,
         }
@@ -128,6 +138,23 @@ fn create<M: module::Module>(
 ) -> (DocumentId, DataId) {
     let planned = view.create_document::<M>(cb, at);
     (planned.id, planned.primary)
+}
+
+fn copy_user<W: KindWorkspace>(
+    view: &ProjectView,
+    from: DataId,
+    to: DataId,
+    cb: &mut ChangeBuilder,
+) {
+    let (Some(from), Some(to)) = (
+        view.open_data_by_id::<W::Module>(from),
+        view.open_data_by_id::<W::Module>(to),
+    ) else {
+        return;
+    };
+    for change in W::user_changes(from.persistent_user) {
+        to.apply_persistent_user(change, cb);
+    }
 }
 
 fn shared<W: KindWorkspace>(
@@ -195,7 +222,21 @@ impl Kinds {
         Some(WorkspaceState {
             kind,
             workspace: (kind.open)(data, Arc::clone(cache)),
+            read_only: false,
         })
+    }
+
+    /// Plans the user state of `from` for `to`, its copy, which starts with none.
+    pub fn copy_user_state(
+        &self,
+        view: &ProjectView,
+        from: DataId,
+        to: DataId,
+        cb: &mut ChangeBuilder,
+    ) {
+        if let Some(kind) = view.module_of(from).and_then(|module| self.of(module)) {
+            (kind.copy_user)(view, from, to, cb);
+        }
     }
 
     /// Whether `data` has an open draft the recovery file keeps, read without an open tab.
@@ -215,7 +256,7 @@ impl Kinds {
         module: ModuleId,
         view: &ProjectView,
         data: DataId,
-    ) -> Result<Option<serde_json::Value>, serde_json::Error> {
+    ) -> Result<Option<String>, serde_json::Error> {
         self.of(module)
             .map_or(Ok(None), |kind| (kind.kept_draft)(view, data))
     }
@@ -246,6 +287,7 @@ pub struct WorkspaceMessage(Box<dyn AnyMessage>);
 
 trait AnyMessage: std::fmt::Debug + Send {
     fn clone_box(&self) -> Box<dyn AnyMessage>;
+    fn as_any(&self) -> &dyn Any;
     fn into_any(self: Box<Self>) -> Box<dyn Any>;
     fn type_name(&self) -> &'static str;
 }
@@ -257,6 +299,10 @@ impl<M: Clone + std::fmt::Debug + Send + 'static> AnyMessage for M {
 
     fn type_name(&self) -> &'static str {
         std::any::type_name::<M>()
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
     }
 
     fn into_any(self: Box<Self>) -> Box<dyn Any> {
@@ -308,6 +354,8 @@ pub struct Lend<'a> {
     /// The instance of an assembly the data is edited at in place, `None` in its own tab.
     pub in_place: Option<workspace::InPlace>,
     pub requests: &'a mut Vec<Request>,
+    pub read_only: bool,
+    pub export_stamp: Option<&'a str>,
 }
 
 impl Lend<'_> {
@@ -330,6 +378,8 @@ impl Lend<'_> {
             layout: self.layout,
             in_place: self.in_place,
             requests: self.requests,
+            read_only: self.read_only,
+            export_stamp: self.export_stamp,
         }
     }
 }
@@ -352,6 +402,7 @@ pub struct Show<'a> {
     pub layout: workspace::Layout,
     /// The instance of an assembly the data is edited at in place, `None` in its own tab.
     pub in_place: Option<workspace::InPlace>,
+    pub read_only: bool,
 }
 
 impl<'a> Show<'a> {
@@ -373,6 +424,7 @@ impl<'a> Show<'a> {
             shown: self.shown,
             layout: self.layout,
             in_place: self.in_place,
+            read_only: self.read_only,
         }
     }
 }
@@ -393,12 +445,18 @@ trait Dispatch {
         modifiers: iced::keyboard::Modifiers,
     ) -> Option<WorkspaceMessage>;
     fn subscription(&self, show: Show<'_>) -> iced::Subscription<WorkspaceMessage>;
+    fn facts(&self, show: Show<'_>) -> workspace::Facts;
     fn undo(&mut self, lend: Lend<'_>, redo: bool) -> Option<String>;
-    fn escape(&mut self, lend: Lend<'_>);
+    fn escape(&mut self, lend: Lend<'_>) -> bool;
     fn close_menu(&mut self) -> bool;
+    fn asks(&self) -> bool;
     fn side_panels_hidden(&mut self);
+    fn reads_only(&self, message: &WorkspaceMessage) -> bool;
+    fn change_name(&self, show: Show<'_>, changes: &[project::Change]) -> Option<String>;
     fn enter(&mut self, lend: Lend<'_>);
+    fn point_changed(&mut self, lend: Lend<'_>);
     fn leave(&mut self, lend: Lend<'_>);
+    fn close(&mut self, lend: Lend<'_>);
     #[cfg(debug_driver)]
     fn debug_message(
         &mut self,
@@ -439,7 +497,11 @@ impl<W: KindWorkspace> Dispatch for W {
         message: WorkspaceMessage,
     ) -> iced::Task<WorkspaceMessage> {
         message.take().map_or_else(iced::Task::none, |message| {
-            Workspace::update(self, &mut lend.context(), message).map(WorkspaceMessage::of::<W>)
+            let mut cx = lend.context();
+            if cx.refuses(Workspace::reads_only(self, &message)) {
+                return iced::Task::none();
+            }
+            Workspace::update(self, &mut cx, message).map(WorkspaceMessage::of::<W>)
         })
     }
 
@@ -460,28 +522,56 @@ impl<W: KindWorkspace> Dispatch for W {
         Workspace::subscription(self, &show.context()).map(WorkspaceMessage::of::<W>)
     }
 
+    fn facts(&self, show: Show<'_>) -> workspace::Facts {
+        Workspace::facts(self, &show.context())
+    }
+
     fn undo(&mut self, mut lend: Lend<'_>, redo: bool) -> Option<String> {
         Workspace::undo(self, &mut lend.context(), redo)
     }
 
-    fn escape(&mut self, mut lend: Lend<'_>) {
-        Workspace::escape(self, &mut lend.context());
+    fn escape(&mut self, mut lend: Lend<'_>) -> bool {
+        Workspace::escape(self, &mut lend.context())
     }
 
     fn close_menu(&mut self) -> bool {
         Workspace::close_menu(self)
     }
 
+    fn asks(&self) -> bool {
+        Workspace::asks(self)
+    }
+
     fn side_panels_hidden(&mut self) {
         Workspace::side_panels_hidden(self);
+    }
+
+    fn reads_only(&self, message: &WorkspaceMessage) -> bool {
+        message
+            .0
+            .as_any()
+            .downcast_ref()
+            .is_some_and(|message| Workspace::reads_only(self, message))
+    }
+
+    fn change_name(&self, show: Show<'_>, changes: &[project::Change]) -> Option<String> {
+        Workspace::change_name(self, &show.context(), changes)
     }
 
     fn enter(&mut self, mut lend: Lend<'_>) {
         Workspace::enter(self, &mut lend.context());
     }
 
+    fn point_changed(&mut self, mut lend: Lend<'_>) {
+        Workspace::point_changed(self, &mut lend.context());
+    }
+
     fn leave(&mut self, mut lend: Lend<'_>) {
         Workspace::leave(self, &mut lend.context());
+    }
+
+    fn close(&mut self, mut lend: Lend<'_>) {
+        Workspace::close(self, &mut lend.context());
     }
 
     #[cfg(debug_driver)]
@@ -505,12 +595,39 @@ impl<W: KindWorkspace> Dispatch for W {
 pub struct WorkspaceState {
     kind: Kind,
     workspace: Box<dyn Dispatch>,
+    /// The workspace shows an earlier state in History.
+    read_only: bool,
 }
 
 impl WorkspaceState {
     #[must_use]
     pub const fn kind(&self) -> Kind {
         self.kind
+    }
+
+    /// This workspace showing an earlier state in History: only what reads the data takes
+    /// presses, the rest greys with [`workspace::READ_ONLY`].
+    #[must_use]
+    pub const fn into_read_only(mut self) -> Self {
+        self.read_only = true;
+        self
+    }
+
+    #[must_use]
+    pub const fn read_only(&self) -> bool {
+        self.read_only
+    }
+
+    /// What `changes`, one entry of the log, did to the data `show` shows, as Undo names it.
+    #[must_use]
+    pub fn change_name(&self, show: Show<'_>, changes: &[project::Change]) -> Option<String> {
+        self.workspace.change_name(show, changes)
+    }
+
+    /// Whether `message` of a tool, the title menu or a shortcut works here.
+    #[must_use]
+    pub fn allows(&self, message: &WorkspaceMessage) -> bool {
+        !self.read_only || self.workspace.reads_only(message)
     }
 
     /// A viewport of `view` drawing with this workspace's plugins.
@@ -568,20 +685,69 @@ impl WorkspaceState {
 
     #[must_use]
     pub fn toolbar(&self, show: Show<'_>) -> Vec<icara::ToolGroup<WorkspaceMessage>> {
-        self.workspace.toolbar(show)
+        let mut groups = self.workspace.toolbar(show);
+        if self.read_only {
+            let keep = |message: &WorkspaceMessage| self.workspace.reads_only(message);
+            for tool in groups.iter_mut().flat_map(|group| &mut group.tools) {
+                if tool.on_press.as_ref().is_some_and(|message| !keep(message)) {
+                    tool.on_press = None;
+                    tool.active = false;
+                    tool.tip = Some(workspace::READ_ONLY.into());
+                }
+                tool.variants = std::mem::take(&mut tool.variants)
+                    .into_iter()
+                    .map(|item| item.greyed_unless(&keep, workspace::READ_ONLY_SHORT))
+                    .collect();
+                tool.search_entries = std::mem::take(&mut tool.search_entries)
+                    .into_iter()
+                    .map(|entry| entry.greyed_unless(&keep, workspace::READ_ONLY))
+                    .collect();
+            }
+        }
+        groups
     }
 
     #[must_use]
     pub fn history(&self, show: Show<'_>) -> History<WorkspaceMessage> {
-        self.workspace.history(show)
+        let history = self.workspace.history(show);
+        if !self.read_only {
+            return history;
+        }
+        History {
+            can_undo: false,
+            can_redo: false,
+            undo_tip: Some(workspace::READ_ONLY),
+            redo_tip: Some(workspace::READ_ONLY),
+            undo_name: None,
+            redo_name: None,
+            finish: None,
+            can_finish: false,
+            ..history
+        }
     }
 
     #[must_use]
     pub fn panels<'a>(&'a self, show: Show<'a>) -> Panels<'a, WorkspaceMessage> {
-        self.workspace.panels(show)
+        let panels = self.workspace.panels(show);
+        if !self.read_only {
+            return panels;
+        }
+        let keep = |message: &WorkspaceMessage| self.workspace.reads_only(message);
+        Panels {
+            title_menu: panels
+                .title_menu
+                .into_iter()
+                .map(|item| item.greyed_unless(&keep, workspace::READ_ONLY_SHORT))
+                .collect(),
+            bar: None,
+            strip: Vec::new(),
+            controls: None,
+            ..panels
+        }
     }
 
-    /// Hands `message` to the workspace, which drops a message of another kind.
+    /// Hands `message` to the workspace, which drops a message of another kind, and while read
+    /// only refuses with [`workspace::READ_ONLY`] every message that does more than read.
     pub fn update(
         &mut self,
         lend: Lend<'_>,
@@ -608,16 +774,28 @@ impl WorkspaceState {
         self.workspace.subscription(show)
     }
 
+    /// What the shell's lessons ask about the data.
+    #[must_use]
+    pub fn facts(&self, show: Show<'_>) -> workspace::Facts {
+        self.workspace.facts(show)
+    }
+
     pub fn undo(&mut self, lend: Lend<'_>, redo: bool) -> Option<String> {
         self.workspace.undo(lend, redo)
     }
 
-    pub fn escape(&mut self, lend: Lend<'_>) {
-        self.workspace.escape(lend);
+    /// Backs out one level, `false` when nothing was left to back out of.
+    pub fn escape(&mut self, lend: Lend<'_>) -> bool {
+        self.workspace.escape(lend)
     }
 
     pub fn close_menu(&mut self) -> bool {
         self.workspace.close_menu()
+    }
+
+    #[must_use]
+    pub fn asks(&self) -> bool {
+        self.workspace.asks()
     }
 
     pub fn side_panels_hidden(&mut self) {
@@ -628,8 +806,17 @@ impl WorkspaceState {
         self.workspace.enter(lend);
     }
 
+    /// Takes up the copy of another point in History.
+    pub fn point_changed(&mut self, lend: Lend<'_>) {
+        self.workspace.point_changed(lend);
+    }
+
     pub fn leave(&mut self, lend: Lend<'_>) {
         self.workspace.leave(lend);
+    }
+
+    pub fn close(&mut self, lend: Lend<'_>) {
+        self.workspace.close(lend);
     }
 
     #[cfg(debug_driver)]
@@ -674,6 +861,10 @@ fn map_panels<'a, M: 'a>(
             .into_iter()
             .map(|tool| tool.map(wrap))
             .collect(),
+        controls: panels.controls.map(|controls| workspace::Controls {
+            content: map(controls.content),
+            height: controls.height,
+        }),
         notice: panels.notice,
     }
 }

@@ -119,8 +119,13 @@ impl<'a> RegionWalls<'a> {
 
     /// The regions around `probe` when the walls enclose them and keep half.
     pub(super) fn enclosing(&self, probe: Point2D) -> Option<Side<'a>> {
+        self.enclosed_at(probe).filter(|side| self.enough(side))
+    }
+
+    /// The regions around `probe` when the walls enclose them.
+    pub(super) fn enclosed_at(&self, probe: Point2D) -> Option<Side<'a>> {
         let side = self.side(self.profile.region_containing(probe)?);
-        (side.enclosed() && self.enough(&side)).then_some(side)
+        side.enclosed().then_some(side)
     }
 
     const fn enough(&self, side: &Side) -> bool {

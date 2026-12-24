@@ -109,10 +109,10 @@ fn mirror(pd: &mut PersistentData, sources: &[u128], x: f64) {
             construction: true,
         },
     );
-    let pattern = SketchPattern {
-        sources: sources.iter().map(|s| id(*s)).collect(),
-        kind: PatternKind::Mirror { axis: id(602) },
-    };
+    let pattern = SketchPattern::new(
+        sources.iter().map(|s| id(*s)).collect(),
+        PatternKind::Mirror { axis: id(602) },
+    );
     edit_sketch(
         pd,
         SketchChange::SetPattern {
@@ -620,10 +620,7 @@ fn patterns(table: &mut String) {
                     radius,
                 },
             ));
-            let pattern = SketchPattern {
-                sources: vec![id(411)],
-                kind: kind(from),
-            };
+            let pattern = SketchPattern::new(vec![id(411)], kind(from));
             sketch.apply_change(SketchChange::SetPattern {
                 id: id(610),
                 pattern,
@@ -656,7 +653,7 @@ fn patterns(table: &mut String) {
         let mut pd = model_with_selected_region(sketch, Point2D::new(4.4, 4.7));
         let kind = PatternKind::Mirror { axis: id(112) };
         let sources = vec![id(111), id(113), id(114)];
-        let pattern = SketchPattern { sources, kind };
+        let pattern = SketchPattern::new(sources, kind);
         edit_sketch(
             &mut pd,
             SketchChange::SetPattern {

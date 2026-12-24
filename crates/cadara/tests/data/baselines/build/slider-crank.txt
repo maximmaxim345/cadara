@@ -1,0 +1,264 @@
+# Builds the baseline project `slider-crank` with the debug driver (docs/debug-driver.md,
+# Picture comparison):
+#
+#   cargo make shots run --app target/debug/cadara --out /tmp/slider-crank \
+#     crates/cadara/tests/data/baselines/build/slider-crank.txt
+#
+# which writes `/tmp/slider-crank/slider-crank.cadara`. In it a crank turns on a base and a
+# rod joins it to a block, whose slider joint along the slot of the base closes the loop. Its
+# solve moves all three.
+
+resize 1440 900
+
+msg newproject:Slider crank
+wait
+
+msg newdoc
+wait
+
+msg docname:Base
+msg doccommit
+wait
+
+msg add:sketch
+msg plane:xy
+msg tool:rect
+wait
+
+click sketch -10 -14
+
+click sketch 140 14
+
+msg tool:rect
+
+click sketch 60 -10
+
+click sketch 130 10
+
+msg tool:circle
+
+click sketch 0 0
+
+click sketch 3 0
+
+msg finish
+wait
+
+msg add:extrude
+wait
+msg value:5
+msg accept
+wait
+
+msg newdoc
+wait
+
+msg docname:Crank
+msg doccommit
+wait
+
+msg add:sketch
+msg plane:xy
+msg tool:rect
+wait
+
+click sketch -8 -8
+
+click sketch 38 8
+
+msg tool:circle
+
+click sketch 0 0
+
+click sketch 3 0
+
+msg tool:circle
+
+click sketch 30 0
+
+click sketch 33 0
+
+msg finish
+wait
+
+msg add:extrude
+wait
+msg value:5
+msg accept
+wait
+
+msg newdoc
+wait
+
+msg docname:Rod
+msg doccommit
+wait
+
+msg add:sketch
+msg plane:xy
+msg tool:rect
+wait
+
+click sketch -8 -8
+
+click sketch 88 8
+
+msg tool:circle
+
+click sketch 0 0
+
+click sketch 3 0
+
+msg tool:circle
+
+click sketch 80 0
+
+click sketch 83 0
+
+msg finish
+wait
+
+msg add:extrude
+wait
+msg value:5
+msg accept
+wait
+
+msg newdoc
+wait
+
+msg docname:Block
+msg doccommit
+wait
+
+msg add:sketch
+msg plane:xy
+msg tool:rect
+wait
+
+click sketch -12 -10
+
+click sketch 12 10
+
+msg tool:circle
+
+click sketch 0 0
+
+click sketch 3 0
+
+msg finish
+wait
+
+msg add:extrude
+wait
+msg value:5
+msg accept
+wait
+
+msg newassembly
+wait
+msg docname:Engine
+msg doccommit
+wait
+
+msg insertsrc:0
+wait
+msg accept
+wait
+
+msg insertsrc:2
+wait
+msg value:x=0
+msg value:y=60
+msg accept
+wait
+
+msg insertsrc:4
+wait
+msg value:x=0
+msg value:y=120
+msg accept
+wait
+
+msg insertsrc:1
+wait
+msg value:x=0
+msg value:y=180
+msg accept
+wait
+
+msg view:top
+wait
+
+msg fit
+wait
+
+msg add:joint
+wait
+tick 3
+click world 3 60 5
+tick 5
+click world 3 0 5
+tick 5
+msg jtype:revolute
+tick 3
+msg flip
+msg value:offset=5
+msg value:angle=50
+wait
+msg accept
+wait
+
+msg add:joint
+wait
+tick 3
+click world 3 120 5
+tick 5
+click world 22.284 22.981 10
+tick 5
+msg jtype:revolute
+tick 3
+msg flip
+msg value:offset=5
+msg value:angle=-70
+wait
+msg accept
+wait
+
+msg add:joint
+wait
+tick 3
+click world 3 180 5
+tick 5
+click world 97.459 -4.38 15
+tick 5
+msg jtype:revolute
+tick 3
+msg flip
+msg value:offset=-10
+msg value:angle=30
+wait
+msg accept
+wait
+
+msg add:joint
+wait
+tick 3
+click world 105.292 -2.47 5
+tick 5
+click world 139 0 5
+tick 5
+msg jtype:slider
+tick 3
+msg flip
+msg jaxis:x
+wait
+msg accept
+wait
+
+msg save
+msg home
+wait
+
+msg exportproject:0:{out}/slider-crank.cadara
+wait

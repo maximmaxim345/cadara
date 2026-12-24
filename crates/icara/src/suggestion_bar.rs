@@ -1,12 +1,13 @@
 //! The floating bar naming the selection and the actions it suggests.
 
+use crate::button::button;
 use crate::icon::{icon, inline_icon, Icon};
 use crate::theme::{
     button_style, panel_style, ACCENT, ACTIVE_FILL, DIMMED_INK, DISABLED_INK, DISABLED_OUTLINE,
     INK, OUTLINE, RADIUS_MD, TEXT_CAPTION, TEXT_SMALL, TOOL_ICON,
 };
 use iced::widget::canvas::{self, Frame, Geometry, LineDash, Path, Stroke};
-use iced::widget::{button, column, container, row, text};
+use iced::widget::{column, container, row, text};
 use iced::{mouse, Alignment, Element, Length, Point, Rectangle, Renderer, Size, Theme};
 
 /// Height of one suggestion tile, room for a label on two lines.
@@ -141,6 +142,7 @@ fn tile<'a, Message: Clone + 'a>(
     } else {
         inline_icon(glyph, TOOL_ICON)
     };
+    let name = label.clone();
     let content = column![
         glyph,
         text(label)
@@ -155,6 +157,8 @@ fn tile<'a, Message: Clone + 'a>(
         .padding([4, 2])
         .width(width)
         .height(TILE_HEIGHT)
+        .name(name)
+        .explains()
         .on_press_maybe(message.filter(|_| !busy));
     match reason.filter(|_| greyed && !busy) {
         Some(reason) => crate::tooltip(tile, reason),
@@ -212,6 +216,7 @@ pub fn suggestion_bar<'a, Message: Clone + 'a>(
         };
         column![
             container(text(line).size(TEXT_SMALL).color(dim))
+                .id(crate::NO_CONTROL)
                 .padding([0, 4])
                 .height(LABEL_LINE)
                 .clip(true),
@@ -231,7 +236,11 @@ pub fn suggestion_bar<'a, Message: Clone + 'a>(
                 .wrapping(text::Wrapping::WordOrGlyph)
         }))
         .spacing(2);
-        row![container(label).padding([0, 6]).width(LABEL_WIDTH), tiles]
+        let label = container(label)
+            .id(crate::NO_CONTROL)
+            .padding([0, 6])
+            .width(LABEL_WIDTH);
+        row![label, tiles]
             .spacing(SPACING)
             .align_y(Alignment::Center)
             .into()
