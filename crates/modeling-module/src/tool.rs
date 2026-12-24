@@ -38,6 +38,7 @@ pub mod hole;
 pub mod sizes;
 
 use crate::expression::{Expression, ExpressionError, Parameter};
+use crate::inputs::ProjectInputs;
 use crate::number::{Input, Number};
 use crate::operation::extrude::{ExtrudeMode, RegionSelection};
 use crate::operation::{ModelingOperation, Operation};
@@ -225,7 +226,7 @@ impl<'a> StepTool<'a> {
 
     /// Gives an Extrude, Revolve or Sweep without profiles the single filled region of its
     /// sketch, while no step builds on that sketch.
-    pub fn seed_only_region(&self, operation: &mut ModelingOperation) {
+    pub fn seed_only_region(&self, operation: &mut ModelingOperation, inputs: &dyn ProjectInputs) {
         let (sketch_id, regions) = match operation {
             ModelingOperation::Extrude(e) if e.faces.is_empty() => (e.sketch_id, &mut e.regions),
             ModelingOperation::Revolve(r) => (r.sketch_id, &mut r.regions),
@@ -244,7 +245,7 @@ impl<'a> StepTool<'a> {
         }
         let only = steps.iter().find_map(|s| match &s.operation {
             ModelingOperation::Sketch(sketch) if s.id == sketch_id => {
-                sizes::only_region(sketch_id, sketch)
+                sizes::only_region(sketch_id, sketch, inputs)
             }
             _ => None,
         });
