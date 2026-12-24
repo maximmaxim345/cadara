@@ -70,8 +70,32 @@ pub enum ExplosionChange {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Exploded {
     pub explosion: Uuid,
-    /// The last step shown, `None` for all of them.
-    pub until: Option<Uuid>,
+    pub extent: Extent,
+}
+
+/// How far an exploded view shows its parts apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Extent {
+    /// The steps up to this one in full, all of them once it is gone.
+    UpTo(Uuid),
+    /// So far on the way from together at 0 to apart at [`Extent::FULL`], where the steps that
+    /// move parts go one after another, each taking an equal share.
+    Amount(u16),
+}
+
+impl Extent {
+    /// The amount showing every step in full.
+    pub const FULL: u16 = 1000;
+    pub const APART: Self = Self::Amount(Self::FULL);
+
+    /// The amount of a slider, `None` for the steps up to one.
+    #[must_use]
+    pub const fn amount(self) -> Option<u16> {
+        match self {
+            Self::Amount(amount) => Some(amount),
+            Self::UpTo(_) => None,
+        }
+    }
 }
 
 /// Why a step moves nothing.
@@ -85,6 +109,10 @@ pub enum StepProblem {
 
 /// Where each placed part stands when put together.
 pub type Places = BTreeMap<Uuid, Isometry3<f64>>;
+
+/// Per part an exploded view moves, how far it is from where it stands at the start, at each
+/// corner and at the end of its way.
+pub type Trails = BTreeMap<Uuid, Vec<Vector3<f64>>>;
 
 impl Along {
     /// Along `direction` of the assembly.
@@ -156,6 +184,12 @@ impl ExplodeStep {
     }
 }
 
+/// Whether a move by `next` goes on straight ahead after one by `last`.
+fn runs_on(last: &Vector3<f64>, next: &Vector3<f64>) -> bool {
+    let turn = last.cross(next).norm_squared();
+    last.dot(next) > 0.0 && turn < 1e-12 * last.norm_squared() * next.norm_squared()
+}
+
 impl Explosion {
     pub fn apply_change(&mut self, change: ExplosionChange) {
         match change {
@@ -165,23 +199,84 @@ impl Explosion {
         }
     }
 
-    /// How far each part of `places` moves with the steps up to `until`, which parts that
-    /// stay are not among.
+    /// The steps that move parts of `places`, each with how far.
+    fn moves(&self, places: &Places) -> Vec<(&ExplodeStep, Vector3<f64>)> {
+        let moves = self.steps.iter().filter_map(|step| {
+            let shift = step.shift(places).filter(|s| *s != Vector3::zeros())?;
+            let moves = step.instances.iter().any(|id| places.contains_key(id));
+            moves.then_some((step, shift))
+        });
+        moves.collect()
+    }
+
+    /// How many steps move parts of `places`, which share the way from together to apart.
     #[must_use]
-    pub fn shifts(&self, places: &Places, until: Option<Uuid>) -> BTreeMap<Uuid, Vector3<f64>> {
-        let mut shifts = BTreeMap::new();
-        for step in &self.steps {
-            if let Some(shift) = step.shift(places) {
-                for part in step.instances.iter().filter(|id| places.contains_key(id)) {
-                    *shifts.entry(*part).or_insert_with(Vector3::zeros) += shift;
-                }
+    pub fn moving_steps(&self, places: &Places) -> usize {
+        self.moves(places).len()
+    }
+
+    /// The steps shown at `extent`, each with how far it moves its parts there.
+    fn moves_at(&self, places: &Places, extent: Extent) -> Vec<(&ExplodeStep, Vector3<f64>)> {
+        match extent {
+            Extent::UpTo(last) => {
+                let last = self.steps.iter().position(|step| step.id == last);
+                let shown = &self.steps[..last.map_or(self.steps.len(), |last| last + 1)];
+                self.moves(places)
+                    .into_iter()
+                    .filter(|(step, _)| shown.iter().any(|s| s.id == step.id))
+                    .collect()
             }
-            if Some(step.id) == until {
-                break;
+            Extent::Amount(amount) => {
+                let full = usize::from(Extent::FULL);
+                let moves = self.moves(places);
+                let way = usize::from(amount).min(full) * moves.len();
+                moves
+                    .into_iter()
+                    .enumerate()
+                    .map(|(before, (step, shift))| {
+                        let share = way.saturating_sub(before * full).min(full);
+                        let share = u16::try_from(share).unwrap_or(Extent::FULL);
+                        (step, shift * (f64::from(share) / f64::from(Extent::FULL)))
+                    })
+                    .filter(|(_, shift)| *shift != Vector3::zeros())
+                    .collect()
+            }
+        }
+    }
+
+    /// How far each part of `places` moves at `extent`, which parts that stay are not among.
+    #[must_use]
+    pub fn shifts(&self, places: &Places, extent: Extent) -> BTreeMap<Uuid, Vector3<f64>> {
+        let mut shifts = BTreeMap::new();
+        for (step, shift) in self.moves_at(places, extent) {
+            for part in step.instances.iter().filter(|id| places.contains_key(id)) {
+                *shifts.entry(*part).or_insert_with(Vector3::zeros) += shift;
             }
         }
         shifts.retain(|_, shift| *shift != Vector3::zeros());
         shifts
+    }
+
+    /// The way each part of `places` that moves takes to where `extent` shows it.
+    pub(crate) fn trails(&self, places: &Places, extent: Extent) -> Trails {
+        let mut trails = Trails::new();
+        for (step, shift) in self.moves_at(places, extent) {
+            for part in step.instances.iter().filter(|id| places.contains_key(id)) {
+                let trail = trails
+                    .entry(*part)
+                    .or_insert_with(|| vec![Vector3::zeros()]);
+                let Some(end) = trail.last().map(|end| end + shift) else {
+                    continue;
+                };
+                let straight = matches!(trail.as_slice(), [.., corner, last]
+                    if runs_on(&(last - corner), &shift));
+                if straight {
+                    trail.pop();
+                }
+                trail.push(end);
+            }
+        }
+        trails
     }
 
     /// The same steps as another exploded view named `name`.

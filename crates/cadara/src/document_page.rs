@@ -90,6 +90,10 @@ impl App {
         } else {
             page.layout().with_strip()
         };
+        let layout = panels
+            .controls
+            .as_ref()
+            .map_or(layout, |controls| layout.with_controls(controls.height));
         let notice_bottom = if panels.bar.is_some() || page.history {
             workspace_kit::view_frame::bar_above_buttons(&layout, sheet > 0.0)
         } else {
@@ -98,8 +102,14 @@ impl App {
         let lesson = self.lesson_layer(page, place, notice_bottom);
         let candidates = self.gallery_candidates(panels.bar.as_ref());
         let menu = self.menu_layer(title_entries, &strip);
-        let (suggestions, bar) =
-            self.suggestion_bar(page, sheet, panels.bar, strip, panels.dialog.is_some());
+        let (suggestions, bar) = self.suggestion_bar(
+            page,
+            sheet,
+            panels.bar,
+            panels.controls,
+            strip,
+            panels.dialog.is_some(),
+        );
         let floating_lifted = modal && page.class == SizeClass::Phone;
         let last = panels.side.len().saturating_sub(1);
         let panel = |(index, panel)| self.page_part(Part::Panel(index), map(panel));
@@ -265,19 +275,17 @@ impl App {
         icara::focus::part(content, part, page)
     }
 
-    /// The suggestion bar as its own layer at the bottom of the free area,
-    /// else for the floating buttons on Compact and Phone.
-    fn suggestion_bar(
-        &self,
+    /// The suggestion bar under the workspace's `controls`, as its own layer at the bottom of
+    /// the free area, else for the floating buttons on Compact and Phone.
+    fn suggestion_bar<'a>(
+        &'a self,
         page: Page,
         sheet: f32,
         bar: Option<workspace::SuggestionBar<WorkspaceMessage>>,
+        controls: Option<workspace::Controls<'a, WorkspaceMessage>>,
         strip: Vec<icara::Tool<Message>>,
         dialog: bool,
-    ) -> (
-        Option<iced::Element<'_, Message>>,
-        Option<iced::Element<'_, Message>>,
-    ) {
+    ) -> (Layer<'a>, Layer<'a>) {
         let Some(bar) = bar else {
             return (None, None);
         };
@@ -306,6 +314,13 @@ impl App {
             },
             shape,
         ));
+        let controls = controls.map(|controls| {
+            let content = container(map(controls.content))
+                .style(icara::theme::panel_style)
+                .width(shape.width())
+                .height(controls.height);
+            shield(content)
+        });
         let bar = self.page_part(Part::Suggestions, bar);
         if page.small() {
             let strip = (!strip.is_empty()).then(|| {
@@ -314,18 +329,20 @@ impl App {
                 });
                 self.page_part(Part::Toolbar, shield(strip))
             });
-            return (
-                None,
-                Some(column![].push(strip).push(bar).spacing(STRIP_GAP).into()),
-            );
+            let bar = column![].push(strip).push(bar).spacing(STRIP_GAP);
+            let bar = column![].push(controls).push(bar);
+            return (None, Some(bar.spacing(workspace::CONTROLS_GAP).into()));
         }
         let place =
             workspace_kit::view_frame::suggestion_bar_place(page.window, &page.layout(), dialog);
-        let layer = container(bar).align_bottom(Fill).padding(iced::Padding {
-            bottom: SUGGESTION_BAR_GAP,
-            left: place.x,
-            ..iced::Padding::ZERO
-        });
+        let bar = column![].push(controls).push(bar);
+        let layer = container(bar.spacing(workspace::CONTROLS_GAP))
+            .align_bottom(Fill)
+            .padding(iced::Padding {
+                bottom: SUGGESTION_BAR_GAP,
+                left: place.x,
+                ..iced::Padding::ZERO
+            });
         (Some(layer.into()), None)
     }
 

@@ -1079,10 +1079,14 @@ row menu. The arrows drag with `move`/`press`/`move`/`release`, and `dump`
 logs where each one is grabbed. `msg explosioneye:<n>` clicks an eye,
 `msg explosionmenu:<n>` opens a row's menu, and `msg explosioncopy:<n>`,
 `msg explosionrename:<n>` and `msg explosiondelete:<n>` are its actions.
-`msg puttogether` is the suggestion bar's `Put together`. `dump` logs each
-exploded view with its steps, whether it shows and up to which step
-(`debug dump exploded view: ...`), and the arrows (`debug dump explode
-arrow: ...`).
+`msg traillines` toggles the dialog's `Trail lines`. While a view shows,
+`msg slide:<0..1000>` slides it from together to apart, `msg playexploded`
+is its Play and Stop, `msg playframe:<seconds>` shows a running play that
+far after its start, and `msg puttogether` is `Put together`. `dump` logs
+each exploded view with its steps, whether it shows and how far
+(`debug dump exploded view: ...`), the arrows (`debug dump explode
+arrow: ...`) and the slider with the points of each trail line
+(`debug dump slide: ...`).
 
 `dump` logs each instance with its grounding, freedom (`held`, `free`,
 `turns`, `slides`, `turns+slides`, `turns+slides across`, `turns every way`, `linkage` on a loop that moves),

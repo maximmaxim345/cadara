@@ -26,6 +26,7 @@ mod panels;
 mod parameters;
 mod patterns;
 mod picker;
+mod slide;
 mod suggestions;
 mod views;
 
@@ -136,6 +137,8 @@ pub struct AssemblyWorkspace {
     explode: explode::ExplodeDialog,
     /// The view still draws the parts where an exploded view put them.
     drawn_apart: bool,
+    /// Where each exploded view was slid to, its play and what its trail lines read.
+    slides: slide::Slides,
     params: parameters::ParamsUi,
 }
 
@@ -188,6 +191,7 @@ impl AssemblyWorkspace {
             animation: None,
             explode: explode::ExplodeDialog::default(),
             drawn_apart: false,
+            slides: slide::Slides::default(),
             params: parameters::ParamsUi::default(),
         }
     }

@@ -35,12 +35,11 @@ impl AssemblyWorkspace {
         let assembly = Self::assembly(cx);
         let joint = self.selected_joint(cx).and_then(|id| assembly.joint(id));
         let parts = state.view.selected_parts.len();
-        let exploded = Self::shown_explosion(cx);
         let part = Self::selected_part(cx);
         let instance = part.filter(|id| assembly.instance(*id).is_some());
         let copy = self.selected_copy(cx);
         let pattern = self.selected_pattern(cx);
-        let (label, mut suggestions) = match (joint, instance, copy, pattern) {
+        let (label, suggestions) = match (joint, instance, copy, pattern) {
             (Some(joint), ..) => (joint.name.clone(), joint_suggestions(joint)),
             (None, Some(id), ..) => (Self::instance_name(cx, id), self.part_suggestions(cx, id)),
             (None, None, Some(copy), _) => (
@@ -55,15 +54,10 @@ impl AssemblyWorkspace {
                 let joinable = selected.iter().all(|id| assembly.instance(*id).is_some());
                 (format!("{parts} parts"), parts_suggestions(parts, joinable))
             }
-            (None, None, None, None) => (
-                exploded.map_or_else(|| "Nothing selected".to_owned(), |e| e.name.clone()),
-                Self::empty_suggestions(cx),
-            ),
+            (None, None, None, None) => {
+                ("Nothing selected".to_owned(), Self::empty_suggestions(cx))
+            }
         };
-        if exploded.is_some() {
-            let together = tile("Put together", Icon::Assembly, Message::PutTogether);
-            suggestions.insert(0, together);
-        }
         Some(SuggestionBar {
             label,
             detail: None,

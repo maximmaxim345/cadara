@@ -1049,6 +1049,9 @@ switcher next to the panel button, on the Projects page too (5.6).
   armed tool draws armed, and a press on it or on Select disarms it. Each
   tool locks by a double tap and has its `▾` like its toolbar button, and
   framing counts the strip with the bar (`Layout::with_strip`).
+- Controls of what the view shows, like the slider of an exploded view, sit
+  above the suggestion bar at every screen size (`Panels::controls`), and
+  framing counts them with the bar (`Layout::with_controls`).
 - In sketch mode the bottom row holds `Finish` between the document
   switcher and Undo (`History::finish`, filled in ink), the switcher's name
   cut short with an ellipsis to make room.

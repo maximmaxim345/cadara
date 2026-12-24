@@ -268,6 +268,7 @@ impl Workspace for PostWorkspace {
             title_menu: Vec::new(),
             bar: None,
             strip: Vec::new(),
+            controls: None,
             notice: Some(format!("handled {}", cx.shared.handled)),
         }
     }

@@ -3,7 +3,7 @@
 use super::{assembly_of, data_id, face_at, source_cube, Fixed};
 use assembly_module::assembly::{Assembly, AssemblyTransaction};
 use assembly_module::build::BuiltAssembly;
-use assembly_module::explosion::{Along, ExplodeStep, Exploded, Explosion};
+use assembly_module::explosion::{Along, ExplodeStep, Exploded, Explosion, Extent};
 use assembly_module::joint::{Joint, JointKind, Snap};
 use assembly_module::session::AssemblySession;
 use modeling_module::snap::SnapGeometry;
@@ -69,12 +69,12 @@ pub fn stacked(kind: JointKind, angle_deg: f64) -> (Assembly, Fixed) {
     (assembly, Fixed::of(&[(cube, source)]))
 }
 
-/// A session showing the exploded view up to `until`.
+/// A session showing the exploded view up to the step `until`, or fully apart.
 pub fn apart(until: Option<Uuid>) -> AssemblySession {
     AssemblySession {
         exploded: Some(Exploded {
             explosion: VIEW,
-            until,
+            extent: until.map_or(Extent::APART, Extent::UpTo),
         }),
         ..AssemblySession::default()
     }
