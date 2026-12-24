@@ -147,7 +147,7 @@ fn rewriting_or_resetting_the_settings_leaves_the_user_alone() {
     let state = library_dir(&root).join("state.json");
     std::fs::write(&state, r#"{"recent": [], "show_constraints": true}"#).unwrap();
     assert_eq!(install(&root), first);
-    workspace_kit::ui::library::save_state(&root, &load_state(&root)).unwrap();
+    std::fs::write(&state, serde_json::to_vec(&load_state(&root)).unwrap()).unwrap();
     assert_eq!(install(&root), first);
     std::fs::write(&state, "not json").unwrap();
     let (_, reset) = open_state(&root);

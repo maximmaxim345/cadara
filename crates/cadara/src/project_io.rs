@@ -111,6 +111,22 @@ impl App {
         self.load_thumbnails(latest);
     }
 
+    /// Has the store look for what other windows changed in the library state, which the Projects
+    /// page lists once [`Self::poll_library`] finds it read.
+    pub(crate) fn look_at_library(&mut self) {
+        match ui::library::look_at_state(&storage::layout::projects_root()) {
+            Ok(later) => self.home.looking |= later,
+            Err(e) => log::error!("reading the library state failed: {e}"),
+        }
+    }
+
+    pub(crate) fn poll_library(&mut self) {
+        if self.home.looking && !storage::fs::store().busy() {
+            self.home.looking = false;
+            self.rescan();
+        }
+    }
+
     /// Moves the project at `path` to the front of the recents.
     pub(crate) fn note_opened(&mut self, path: &std::path::Path) {
         let now = storage::layout::now_secs();
@@ -172,6 +188,7 @@ impl App {
     pub(crate) fn save_now(&mut self) {
         self.take_in_aside();
         storage::fs::store().find_aside();
+        self.look_at_library();
         self.in_present(|app| {
             app.with_workspace(WorkspaceState::leave);
             let _ = app.flush_autosave();

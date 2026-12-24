@@ -166,6 +166,8 @@ pub struct HomeState {
     pub project_drag: Option<ProjectDrag>,
     /// Size of the window, for keeping context menus inside it.
     pub window: iced::Size,
+    /// The store is still reading what other windows changed in the library state.
+    pub looking: bool,
 }
 
 /// Interactions of the Projects tab.

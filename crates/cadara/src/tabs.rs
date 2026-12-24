@@ -538,6 +538,7 @@ impl App {
             self.refresh_shown_thumbnail();
         }
         self.active_tab = home::ActiveTab::Projects;
+        self.look_at_library();
     }
 
     /// Shows the Projects tab for slot 0, otherwise document tab `slot - 1`.

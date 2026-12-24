@@ -108,3 +108,22 @@ fn fields_of_a_newer_build_survive_a_save() {
     assert_eq!(saved["grid"]["step"], 5);
     assert_eq!(saved["show_constraints"], true);
 }
+
+#[test]
+fn projects_opened_in_two_windows_at_once_all_stay_in_the_recents() {
+    let root = fresh_root();
+    let start = std::sync::Barrier::new(2);
+    std::thread::scope(|scope| {
+        for window in ["Left", "Right"] {
+            let (root, start) = (&root, &start);
+            scope.spawn(move || {
+                start.wait();
+                for n in 0..40 {
+                    record_opened(root, &root.join(format!("{window} {n}")), n).unwrap();
+                }
+            });
+        }
+    });
+
+    assert_eq!(load_state(&root).recent.len(), 80);
+}
