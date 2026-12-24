@@ -1,0 +1,19 @@
+Arm (Part)
+     5  +  0:00:02  other  ● Create Untitled 1
+     6  +  0:00:02  other  ● Rename to Arm
+     7  +  0:00:03  other  ● Create
+     8  +  0:00:04  other  ● Create
+Plate (Part)
+     1  +  0:00:00  other  ● Create Untitled 1
+     2  +  0:00:00  other  ● Rename to Plate
+     3  +  0:00:01  other  ● Create
+     4  +  0:00:02  other  ● Create
+Untitled 1 (Assembly)
+     9  +  0:00:04  other  ● Create Untitled 1
+    10  +  0:00:05  other  ● Insert
+    11  +  0:00:06  other  ● Insert
+    12  +  0:00:07  other  ● Insert
+    13  +  0:00:07  other  ● Insert
+    14  +  0:00:10  other  ● Add joint
+    15  +  0:00:12  other  ● Add joint
+    16  +  0:00:13  other  ● Add joint
