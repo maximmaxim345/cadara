@@ -980,7 +980,9 @@ started, or was given up, builds and triangulates on the page this way.
 threads), `src/remote.rs` through a `Remote` (the web worker). Both let the
 last model stand in and support Stop (`Halt::Stopped`, `Halt::Crashed`).
 A stopped build of a read only copy fails instead of leaving a step out,
-which would leave it out of the project's builds too.
+which would leave it out of the project's builds too. It fails for every
+copy that asked while it ran (`Running::ask`), as a merge review and the tab
+showing it ask with a copy each, and not for a copy made later.
 Natively a panicking build is caught (`catch_unwind` in `background.rs`)
 and remembered as a failure that never reruns while its inputs hold. On
 wasm a panic aborts the instance: the worker's death is caught by
