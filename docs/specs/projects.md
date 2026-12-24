@@ -26,6 +26,16 @@ Header on every Projects page (`collection.png`):
  ‹  ›   CADara / Personal / 6 cylinder inline engine / Parts     ⟲   [🔍 Search          ]
 ```
 
+- Names too long for the header, for the heading of a page or for the scope
+  chip of the search end in an ellipsis and show whole in their tip, the
+  longest names of the breadcrumb first and the last one no shorter than
+  about 12 letters while the others have room to give. The buttons and
+  fields beside them keep their place and size. On Phone the heading wraps
+  instead.
+- The search field is 340 px wide. Where the window has no room for about 12
+  letters of each name beside it, as on a tablet held upright, it narrows
+  down to 200 px first. The width depends on the window and how deep the page
+  is, not on the names (`App::search_width`).
 - `‹` `›`: history back and forward within the Projects tab (Alt+Left,
   Alt+Right, mouse buttons 4 and 5). Greyed at the ends.
 - Breadcrumb segments are clickable, the last one is the current page and is
@@ -338,7 +348,7 @@ chevrons), `panel` and `dialog_footer` (confirm dialogs), theme colors.
 
 NEW:
 - `breadcrumb`: clickable path segments with `/` separators and a logo first
-  segment.
+  segment, the longest names cut where the path doesn't fit.
 - `search_field`: outlined field with a magnifier, optional removable scope
   chip, and a results dropdown slot.
 - `results_dropdown`: grouped list of results with thumbnails and paths,

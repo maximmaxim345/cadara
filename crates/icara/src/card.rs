@@ -75,8 +75,13 @@ pub fn card_title<'a>(label: impl text::IntoFragment<'a>) -> text::Text<'a> {
 
 /// Large serif heading of a page section.
 pub fn display_heading<'a>(label: impl text::IntoFragment<'a>) -> text::Text<'a> {
-    text(label)
-        .font(crate::fonts::SERIF_SEMIBOLD)
-        .size(TEXT_DISPLAY)
-        .color(INK)
+    text(label).font(HEADING_FONT).size(TEXT_DISPLAY).color(INK)
 }
+
+/// A [`display_heading`] on one line, cut with an ellipsis past `max_width` and then shown whole in its tip.
+#[must_use]
+pub fn cut_heading<'a, Message: 'a>(label: &str, max_width: f32) -> Element<'a, Message> {
+    crate::cut_line(label, TEXT_DISPLAY, HEADING_FONT, max_width)
+}
+
+const HEADING_FONT: iced::Font = crate::fonts::SERIF_SEMIBOLD;

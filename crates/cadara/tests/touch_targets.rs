@@ -158,3 +158,50 @@ fn every_extent_of_an_extrude_answers_a_finger_in_the_landscape_sheet() {
         );
     }
 }
+
+#[test]
+fn the_logo_of_the_header_stays_level_under_touch_density() {
+    let _serial = serial();
+    let bottoms = [false, true].map(|touch| {
+        let mut shell = ShellHarness::new();
+        shell.resize(1400.0, 900.0);
+        shell.density(touch);
+        shell.msg("newproject:Personal");
+        ["CAD", "ara"].map(|text| {
+            let bounds = shell.text_bounds(text).expect("the logo shows");
+            bounds.y + bounds.height
+        })
+    });
+    for [cad, ara] in bottoms {
+        assert!((cad - ara).abs() < 0.5, "CAD ends at {cad}, ara at {ara}");
+    }
+}
+
+#[test]
+fn a_tablet_held_upright_shows_the_name_of_a_project() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.resize(820.0, 1180.0);
+    shell.density(true);
+    shell.msg("newproject:Personal");
+    shell.msg("renameproject:0");
+    shell.msg("draft:Bench_vise_2");
+    shell.msg("submitdraft");
+
+    let name = shell
+        .text_bounds("Bench vise 2")
+        .expect("the name is whole");
+    assert!(name.y < 70.0, "the first name is the header's: {name:?}");
+    let whole = shell
+        .texts()
+        .iter()
+        .filter(|t| *t == "Bench vise 2")
+        .count();
+    assert_eq!(whole, 2, "the header and the heading");
+    let import = shell.text_bounds("Import").expect("the button shows");
+    assert!(name.x + name.width < import.x, "{name:?} under {import:?}");
+    assert!(
+        import.x + import.width < 820.0 - 200.0,
+        "the search keeps 200 px: {import:?}"
+    );
+}

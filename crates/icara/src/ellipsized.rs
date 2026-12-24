@@ -22,6 +22,7 @@ pub fn ellipsized<'a, Message: 'a>(
     Element::new(Ellipsized {
         content: content.into(),
         size,
+        font: None,
         max_width,
         cut: Cut::End,
     })
@@ -35,6 +36,7 @@ pub fn ellipsized_middle<'a, Message: 'a>(
     Element::new(Ellipsized {
         content: content.into(),
         size,
+        font: None,
         max_width: f32::INFINITY,
         cut: Cut::Middle,
     })
@@ -58,10 +60,36 @@ pub fn ellipsized_before<'a, Message: 'a>(
     Element::new(Ellipsized {
         content,
         size,
+        font: None,
         max_width: f32::INFINITY,
         cut,
     })
 }
+
+/// `content` on one line at `size` in `font`, cut with an ellipsis past `max_width` and then shown whole in its tip.
+#[must_use]
+pub fn cut_line<'a, Message: 'a>(
+    content: &str,
+    size: f32,
+    font: iced::Font,
+    max_width: f32,
+) -> Element<'a, Message> {
+    let line = Element::new(Ellipsized {
+        content: content.to_owned(),
+        size,
+        font: Some(font),
+        max_width,
+        cut: Cut::End,
+    });
+    if width_in(content, size, font) > max_width {
+        crate::tooltip(line, content.to_owned())
+    } else {
+        line
+    }
+}
+
+/// The app's sans font, which it draws text in unless told otherwise.
+pub const TEXT_FONT: iced::Font = crate::fonts::SANS;
 
 /// The most widths kept, enough for every value of a large sketch.
 const WIDTHS: usize = 4096;
@@ -96,20 +124,20 @@ pub fn text_width(content: &str, size: f32) -> f32 {
         if let Some(width) = of_size.get(content) {
             return *width;
         }
-        let width = measured_width(content, size);
+        let width = width_in(content, size, TEXT_FONT);
         of_size.insert(content.to_owned(), width);
         widths.count += 1;
         width
     })
 }
 
-fn measured_width(content: &str, size: f32) -> f32 {
+fn width_in(content: &str, size: f32, font: iced::Font) -> f32 {
     Paragraph::with_text(text::Text {
         content,
         bounds: Size::INFINITE,
         size: Pixels(size),
         line_height: text::LineHeight::default(),
-        font: crate::fonts::SANS,
+        font,
         align_x: text::Alignment::Default,
         align_y: iced::alignment::Vertical::Top,
         shaping: text::Shaping::default(),
@@ -121,6 +149,8 @@ fn measured_width(content: &str, size: f32) -> f32 {
 struct Ellipsized {
     content: String,
     size: f32,
+    /// The renderer's own font when `None`.
+    font: Option<iced::Font>,
     max_width: f32,
     cut: Cut,
 }
@@ -139,6 +169,8 @@ enum Cut {
 struct State {
     shaped_for: Option<(String, f32, f32)>,
     paragraph: Paragraph,
+    /// The content as cut.
+    shown: String,
 }
 
 impl Ellipsized {
@@ -148,7 +180,7 @@ impl Ellipsized {
             bounds: Size::INFINITE,
             size: Pixels(self.size),
             line_height: text::LineHeight::default(),
-            font: renderer.default_font(),
+            font: self.font.unwrap_or_else(|| renderer.default_font()),
             align_x: text::Alignment::Default,
             align_y: iced::alignment::Vertical::Top,
             shaping: text::Shaping::default(),
@@ -158,10 +190,10 @@ impl Ellipsized {
 
     /// The most of the content that fits `max_width` with an ellipsis after its start, in its
     /// middle or before the bytes it keeps.
-    fn fitted(&self, renderer: &iced::Renderer, max_width: f32) -> Paragraph {
+    fn fitted(&self, renderer: &iced::Renderer, max_width: f32) -> (Paragraph, String) {
         let whole = self.paragraph(renderer, &self.content);
         if whole.min_width() <= max_width {
-            return whole;
+            return (whole, self.content.clone());
         }
         let ends: Vec<usize> = self.content.char_indices().map(|(at, _)| at).collect();
         let at = |char: usize| ends.get(char).copied().unwrap_or(self.content.len());
@@ -183,9 +215,10 @@ impl Ellipsized {
             };
             let start = self.content[..at(head)].trim_end();
             let end = kept.unwrap_or_else(|| self.content[at(ends.len() - tail)..].trim_start());
-            self.paragraph(renderer, &format!("{start}\u{2026}{end}"))
+            let shown = format!("{start}\u{2026}{end}");
+            (self.paragraph(renderer, &shown), shown)
         };
-        if kept.is_some() && cut(0).min_width() > max_width {
+        if kept.is_some() && cut(0).0.min_width() > max_width {
             let middle = Self {
                 content: self.content.clone(),
                 cut: Cut::Middle,
@@ -196,7 +229,7 @@ impl Ellipsized {
         let (mut fits, mut wide) = (0, droppable);
         while wide - fits > 1 {
             let middle = usize::midpoint(fits, wide);
-            if cut(middle).min_width() <= max_width {
+            if cut(middle).0.min_width() <= max_width {
                 fits = middle;
             } else {
                 wide = middle;
@@ -229,7 +262,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Ellipsized {
         let state = tree.state.downcast_mut::<State>();
         let shaped_for = Some((self.content.clone(), self.size, max_width));
         if state.shaped_for != shaped_for {
-            state.paragraph = self.fitted(renderer, max_width);
+            (state.paragraph, state.shown) = self.fitted(renderer, max_width);
             state.shaped_for = shaped_for;
         }
         layout::Node::new(limits.resolve(
@@ -241,11 +274,16 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Ellipsized {
 
     fn operate(
         &mut self,
-        _tree: &mut Tree,
+        tree: &mut Tree,
         layout: Layout<'_>,
         _renderer: &iced::Renderer,
-        operation: &mut dyn iced::advanced::widget::Operation,
+        operation: &mut dyn Operation,
     ) {
+        // The whole text too, which names also what the ellipsis stands for.
+        let shown = &tree.state.downcast_ref::<State>().shown;
+        if *shown != self.content {
+            operation.text(None, layout.bounds(), shown);
+        }
         operation.text(None, layout.bounds(), &self.content);
     }
 
@@ -265,15 +303,5 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Ellipsized {
             style.text_color,
             *viewport,
         );
-    }
-
-    fn operate(
-        &mut self,
-        _tree: &mut Tree,
-        layout: Layout<'_>,
-        _renderer: &iced::Renderer,
-        operation: &mut dyn Operation,
-    ) {
-        operation.text(None, layout.bounds(), &self.content);
     }
 }

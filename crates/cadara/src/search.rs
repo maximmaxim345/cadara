@@ -8,8 +8,11 @@ use workspace_kit::ui::library::{self, ProjectCard};
 
 /// Id of the header search field.
 pub const SEARCH_ID: &str = "home-search";
-/// Width of the header search field and its results.
-pub const SEARCH_WIDTH: f32 = 340.0;
+/// Width of the header search field where the window has room for it, and of its results.
+const SEARCH_WIDTH: f32 = 340.0;
+/// The narrowest the header search field gets for the names beside it, room for its scope chip
+/// and a word.
+const LEAST_SEARCH: f32 = 200.0;
 /// Results shown per group.
 const PER_GROUP: usize = 5;
 
@@ -211,21 +214,26 @@ impl App {
         true
     }
 
-    /// The header search field with its scope chip.
-    pub(crate) fn search_field(&self, width: iced::Length) -> iced::Element<'_, Message> {
+    /// The header search field with its scope chip, filling its place.
+    pub(crate) fn search_field(&self) -> icara::SearchField<'_, Message> {
         let search = |m: SearchMessage| Message::Home(HomeMessage::Search(m));
-        iced::widget::container(
-            icara::search_field("Search", &self.home.search.text)
-                .id(SEARCH_ID)
-                .on_input(move |t| search(SearchMessage::Input(t)))
-                .on_submit(search(SearchMessage::Submit))
-                .scope(
-                    self.search_scope()
-                        .map(|name| (format!("in {name}"), search(SearchMessage::RemoveScope))),
-                ),
-        )
-        .width(width)
-        .into()
+        icara::search_field("Search", &self.home.search.text)
+            .id(SEARCH_ID)
+            .on_input(move |t| search(SearchMessage::Input(t)))
+            .on_submit(search(SearchMessage::Submit))
+            .scope(
+                self.search_scope()
+                    .map(|name| (format!("in {name}"), search(SearchMessage::RemoveScope))),
+            )
+    }
+
+    /// Width of the search field in the header, narrower where the names of the path beside it
+    /// need the room. It counts the names, not their letters, so the header stays as it is
+    /// between pages as deep as each other.
+    pub(crate) fn search_width(&self) -> f32 {
+        let names = self.breadcrumb().len() - 1;
+        let beside = crate::home::header_controls() + icara::breadcrumb_room(names);
+        (self.page().window.width - beside).clamp(LEAST_SEARCH, SEARCH_WIDTH)
     }
 
     /// The results dropdown under the header search, while typing.

@@ -13,7 +13,7 @@ use crate::{home, App, Message};
 use icara::theme::{DIMMED_INK, INK, TEXT_BODY, TEXT_SMALL};
 use iced::widget::{column, container, row, space, text};
 use iced::Length::Fill;
-use local_time::Local;
+pub use local_time::Local;
 use model_cache::ModelCache;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_workspace::viewport::state::ModelingViewportState;

@@ -72,14 +72,16 @@ pub use button::{
     icon_pill_button, joined_pill, joined_value, labeled_button, link_button, menu_button,
     pill_button, quiet_pill_button, segment_button, Button, GlyphButton, ICON_PILL_WIDTH,
 };
-pub use card::{card, card_title, display_heading};
+pub use card::{card, card_title, cut_heading, display_heading};
 pub use card_row::card_row;
 pub use choice_field::{choice_field, choice_offset, Choice};
 pub use color_picker::{color_picker, Hsv};
 pub use dialog::{Dialog, DialogChip, SheetHeight, SHEET_INPUTS};
 pub use dimension_line::dimension_line;
 pub use drop_below::drop_below;
-pub use ellipsized::{ellipsized, ellipsized_before, ellipsized_middle, text_width};
+pub use ellipsized::{
+    cut_line, ellipsized, ellipsized_before, ellipsized_middle, text_width, TEXT_FONT,
+};
 pub use explorer::{empty_state, empty_state_with, file_row, thumbnail, FileRow, Landing, RowLead};
 pub use field::{checkbox, checkbox_maybe, prompt_line, value_field};
 pub use finger_tap::finger_tap;
@@ -104,7 +106,8 @@ pub use panel::{
 };
 pub use scroll_lock::scroll_lock;
 pub use search::{
-    breadcrumb, results_dropdown, results_list, search_field, SearchField, SearchResult,
+    breadcrumb, breadcrumb_room, results_dropdown, results_list, search_field, SearchField,
+    SearchResult,
 };
 pub use select_on_focus::select_on_focus;
 pub use selection_field::{selection_field, SelectionField};

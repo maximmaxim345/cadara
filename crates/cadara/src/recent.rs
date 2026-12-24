@@ -1,7 +1,6 @@
 //! Recent documents dropdown in the Projects header.
 
 use crate::home::{HomeMessage, HEADER_PADDING, HEADER_SPACING};
-use crate::search::SEARCH_WIDTH;
 use crate::{App, Message};
 use workspace_kit::ui::library::project_name;
 
@@ -116,7 +115,7 @@ impl App {
         .align_x(iced::alignment::Horizontal::Right)
         .padding(iced::Padding {
             top: crate::home::header_bottom(self.page()),
-            right: HEADER_PADDING.width + SEARCH_WIDTH + HEADER_SPACING,
+            right: HEADER_PADDING.width + self.search_width() + HEADER_SPACING,
             left: 0.0,
             bottom: 0.0,
         });

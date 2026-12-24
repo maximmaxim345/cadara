@@ -857,7 +857,8 @@ write checks that it replaces what its window read.
 - When the window can't read the other log (a newer CADara saved it, it is
   damaged or it is another project), or can't take in every entry of it
   (14.11), it keeps its own version as a new
-  project `<name> (<YYYY-MM-DD HH-MM>)` beside it (UTC), with the open
+  project `<name> (<YYYY-MM-DD HH-MM>)` beside it (local time, UTC on
+  Windows), with the open
   drafts of every branch and what it keeps beside its log, moves its tabs to
   that copy and says: "Another window saved this project in a way this
   CADara can't join, so your changes are kept as “<copy>”. <reason>" The

@@ -105,6 +105,27 @@ fn closing_while_another_window_saves_slowly_keeps_no_copy() {
     assert_eq!(folders(&shell, "New project"), [project]);
 }
 
+#[test]
+#[cfg(unix)]
+fn a_kept_copy_is_named_for_the_local_time() {
+    std::env::set_var("TZ", "<+14>-14");
+    let (older, mut newer, project) = older_project_in_a_newer_window();
+    std::fs::write(project.join("backups"), b"not a folder").expect("the folder is writable");
+    newer.msg("docrename");
+    newer.msg("docname:Bracket_kept");
+    newer.msg("doccommit");
+    newer.msg("save");
+    let stamp = || {
+        let (date, time) = storage::layout::utc_date_time(storage::layout::now_secs() + 14 * 3600);
+        project.with_file_name(format!("New project ({date} {time})"))
+    };
+    let before = stamp();
+    newer.close_window();
+    let copies = folders(&older, "New project (");
+    assert_eq!(copies.len(), 1, "{copies:?}");
+    assert!([before, stamp()].contains(&copies[0]), "{copies:?}");
+}
+
 /// Makes the folder at `path` read only until dropped, so every write into it fails.
 #[cfg(unix)]
 struct ReadOnly<'a>(&'a std::path::Path);

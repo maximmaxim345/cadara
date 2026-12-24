@@ -5,6 +5,7 @@
 use crate::explorer::Item;
 use crate::layout::{Page, SizeClass};
 use crate::{App, Message};
+use icara::theme::TEXT_LARGE;
 use std::path::{Path, PathBuf};
 use workspace_kit::ui::library::{self, project_name, Collection, ProjectCard};
 
@@ -249,6 +250,19 @@ pub const HEADER_HEIGHT: f32 = 64.0;
 pub const HEADER_PADDING: iced::Size = iced::Size::new(16.0, 10.0);
 /// Gap between the controls of the navigation header.
 pub const HEADER_SPACING: f32 = 10.0;
+/// Width of the logo, which opens the first Projects page.
+const LOGO_WIDTH: f32 = 93.0;
+
+/// Width of the navigation header without the names of its path and the search field.
+pub fn header_controls() -> f32 {
+    let icon = 2.0f32.mul_add(icara::density::padding(6.0, 18.0), 18.0);
+    let import = icara::density::width(icara::text_width("Import", icara::theme::TEXT_BODY) + 20.0);
+    let gaps = 2.0f32.mul_add(HEADER_PADDING.width, 5.0 * HEADER_SPACING);
+    3.0f32.mul_add(icon, import + LOGO_WIDTH + gaps)
+}
+
+/// Between a collection page's title and the count after it.
+const COUNT_GAP: f32 = 12.0;
 
 /// Where dropdowns under the navigation header start, below the tab strip on Wide and Medium.
 pub fn header_bottom(page: Page) -> f32 {
@@ -1178,7 +1192,7 @@ impl App {
         });
         let field = (phone && self.home.search_open && !open).then(|| {
             icara::shield(icara::system_keyboard(
-                self.search_field(Fill),
+                self.search_field(),
                 &self.home.search.text,
             ))
         });
@@ -1272,10 +1286,9 @@ impl App {
                 forward.then_some(Message::Home(HomeMessage::Forward))
             ),
             icara::breadcrumb((wordmark(), home), segments, menu),
-            iced::widget::space().width(iced::Length::Fill),
             icara::pill_button("Import", Some(Message::ImportProject)),
             self.recent_button(),
-            self.search_field(iced::Length::Fixed(crate::search::SEARCH_WIDTH)),
+            self.search_field().width(self.search_width()),
         ]
         .spacing(HEADER_SPACING)
         .padding([HEADER_PADDING.height, HEADER_PADDING.width])
@@ -1547,7 +1560,7 @@ impl App {
         &self,
         name: &str,
     ) -> (iced::Element<'_, Message>, iced::Element<'_, Message>) {
-        use iced::widget::{column, row, text};
+        use iced::widget::{column, row};
 
         let page = self.page();
         let filter = self.home.filter.to_lowercase();
@@ -1589,16 +1602,14 @@ impl App {
         } else {
             (side.into(), Some(filter))
         };
-        let heading = row![
-            self.collection_heading(name),
-            text(if count == 1 {
+        let heading = row![self.collection_heading(
+            name,
+            if count == 1 {
                 "\u{b7}  1 project".to_string()
             } else {
                 format!("\u{b7}  {count} projects")
-            })
-            .size(icara::theme::TEXT_LARGE),
-            iced::widget::space().width(iced::Length::Fill),
-        ]
+            },
+        )]
         .push(filter)
         .spacing(12)
         .align_y(iced::Alignment::Center);
@@ -1611,23 +1622,57 @@ impl App {
         )
     }
 
-    /// The collection page's title: the name being renamed, or the name that renames on a click, but Personal's.
-    fn collection_heading<'a>(&self, name: &str) -> iced::Element<'a, Message> {
+    /// The collection page's title with `count` after it: the name being renamed, or the name that renames on a click, but Personal's.
+    fn collection_heading<'a>(&self, name: &str, count: String) -> iced::Element<'a, Message> {
+        let counted = |name: iced::Element<'a, Message>, count: String| {
+            iced::widget::row![name, iced::widget::text(count).size(TEXT_LARGE)]
+                .spacing(COUNT_GAP)
+                .align_y(iced::Alignment::Center)
+                .into()
+        };
         if let Some(Draft::RenameCollection { from, name: typed }) = &self.home.draft {
             if from == name {
-                return collection_name_field(typed, icara::theme::TEXT_DISPLAY);
+                return iced::widget::container(counted(
+                    collection_name_field(typed, icara::theme::TEXT_DISPLAY),
+                    count,
+                ))
+                .width(iced::Length::Fill)
+                .into();
             }
         }
-        let menu = MenuTarget::Collection(name.to_string());
-        let mut heading = icara::tap_area(icara::display_heading(name.to_string()))
+        let name = name.to_string();
+        let count_width = icara::text_width(&count, TEXT_LARGE) + COUNT_GAP;
+        iced::widget::responsive(move |room| {
+            let menu = MenuTarget::Collection(name.clone());
+            let mut heading = icara::tap_area(icara::cut_heading(
+                &name,
+                (room.width - count_width).max(0.0),
+            ))
             .on_right_press(Message::Home(HomeMessage::OpenMenu(menu.clone())))
             .on_long_press(Message::Home(HomeMessage::LongPress(menu)));
-        if name != storage::layout::PERSONAL {
-            heading = heading.on_click(Message::Home(HomeMessage::StartRenameCollection(
-                name.to_string(),
-            )));
+            if name != storage::layout::PERSONAL {
+                heading = heading.on_click(Message::Home(HomeMessage::StartRenameCollection(
+                    name.clone(),
+                )));
+            }
+            counted(heading.into(), count.clone())
+        })
+        .height(iced::Length::Shrink)
+        .into()
+    }
+
+    /// The heading `name` of a page with whatever `with` puts around it, wrapped on Phone where it has a line of its own, else on one line and cut where it doesn't fit.
+    pub(crate) fn page_heading<'a>(
+        &self,
+        name: String,
+        with: impl Fn(iced::Element<'a, Message>) -> iced::Element<'a, Message> + 'a,
+    ) -> iced::Element<'a, Message> {
+        if self.page().class == SizeClass::Phone {
+            return with(icara::display_heading(name).into());
         }
-        heading.into()
+        iced::widget::responsive(move |room| with(icara::cut_heading(&name, room.width)))
+            .height(iced::Length::Shrink)
+            .into()
     }
 
     /// Entries moving the project at `path` into each collection it is not in.
