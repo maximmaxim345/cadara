@@ -3,11 +3,12 @@
 
 use modeling_module::operation::sketch::{
     DistanceAxis, OwnedShape, Point2D, Sketch, SketchChange, SketchConstraint, SketchEntity,
-    SketchPoint, ORIGIN,
+    SketchPoint, ORIGIN, X_AXIS,
 };
 use modeling_module::operation::sketch_fillet::{
     fillet_changes, CornerError, CornerSize, FilletError,
 };
+use modeling_module::operation::sketch_pattern::{PatternKind, PatternRow, SketchPattern};
 use modeling_module::operation::sketch_polygon::{
     polygon_part, PolygonFit, PolygonPart, SketchPolygon,
 };
@@ -842,5 +843,146 @@ fn an_arc_folded_past_its_fillet_collapses() {
             }),
             "arc on side {side}"
         );
+    }
+}
+
+/// The points the entities of `sketch` name without the sketch holding them.
+fn missing_points(sketch: &Sketch) -> Vec<Uuid> {
+    sketch
+        .entities
+        .iter()
+        .flat_map(|(_, entity)| entity.points())
+        .filter(|id| sketch.point_position(*id).is_none())
+        .collect()
+}
+
+const SIZES: [CornerSize; 4] = [
+    CornerSize::Radius(3.0),
+    CornerSize::Equal(3.0),
+    CornerSize::TwoDistances(4.0, 2.0),
+    CornerSize::DistanceAngle(3.0, 0.6),
+];
+
+#[test]
+fn a_corner_changed_to_another_kind_holds_what_a_new_one_holds() {
+    for from in SIZES {
+        for to in SIZES {
+            for kept in [&[1, 2, 3][..], &[3, 1]] {
+                let mut sketch = filleted(from, &[1, 2, 3]);
+                edited(&mut sketch, kept, to);
+                let new = filleted(to, kept);
+                let case = format!("{from:?} to {to:?} on {kept:?}");
+                assert_eq!(missing_points(&sketch), Vec::<Uuid>::new(), "{case}");
+                assert_eq!(sketch.points.len(), new.points.len(), "{case}");
+                assert_eq!(sketch.entities.len(), new.entities.len(), "{case}");
+                assert_eq!(sketch.constraints.len(), new.constraints.len(), "{case}");
+                for (id, point) in &new.points {
+                    let near = sketch
+                        .points
+                        .iter()
+                        .any(|(_, p)| p.pos.distance(point.pos) < 1e-6);
+                    assert!(near, "{case}: no point where {id} lies");
+                }
+                assert_eq!(
+                    solve_sketch(&sketch, None).state,
+                    Some(ConstraintState::FullyConstrained),
+                    "{case}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn deleting_a_fillet_after_changes_of_its_kind_leaves_the_sharp_sketch() {
+    let sorted = |sketch: &Sketch| {
+        let mut ids: Vec<Uuid> = (sketch.points.iter().map(|(id, _)| *id))
+            .chain(sketch.entities.iter().map(|(id, _)| *id))
+            .chain(sketch.constraints.iter().map(|(id, _)| *id))
+            .collect();
+        ids.sort_unstable();
+        ids
+    };
+    for from in SIZES {
+        for to in SIZES {
+            for back in SIZES {
+                let mut sketch = filleted(from, &[1, 2, 3, 4]);
+                edited(&mut sketch, &[1, 2, 3, 4], to);
+                edited(&mut sketch, &[2, 3, 4], back);
+                sketch.apply_change(SketchChange::DeleteFillet { id: FILLET });
+                let case = format!("{from:?} to {to:?} to {back:?}");
+                assert_eq!(sorted(&sketch), sorted(&rectangle()), "{case}");
+                assert_eq!(sketch.entities, rectangle().entities, "{case}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_fillet_changed_to_a_chamfer_leaves_the_circle_on_its_center() {
+    let mut sketch = filleted(CornerSize::Radius(3.0), &[1, 2]);
+    let circle = circle_on_first_center(&mut sketch);
+    let Some(SketchEntity::Circle { center, .. }) = sketch.entity(circle) else {
+        panic!("the circle is stored");
+    };
+    let at = pos(&sketch, center);
+    edited(&mut sketch, &[1, 2], CornerSize::Equal(3.0));
+    assert!(sketch.entity(circle).is_some());
+    assert!(pos(&sketch, center).distance(at) < 1e-9);
+
+    // Rounded again, the corner gets a center of its own.
+    edited(&mut sketch, &[1, 2], CornerSize::Radius(5.0));
+    assert_eq!(missing_points(&sketch), Vec::<Uuid>::new());
+    let curve = sketch.fillet(FILLET).expect("recorded").corners[0].curve;
+    let Some(SketchEntity::Arc { center: new, .. }) = sketch.entity(curve) else {
+        panic!("a fillet corner is an arc");
+    };
+    assert_ne!(new, center);
+    assert!(pos(&sketch, center).distance(at) < 1e-9);
+}
+
+#[test]
+fn a_patterned_corner_leaves_nothing_behind_in_the_pattern() {
+    let ids = |sketch: &Sketch| {
+        let mut ids: Vec<Uuid> = (sketch.points.iter().map(|(id, _)| *id))
+            .chain(sketch.entities.iter().map(|(id, _)| *id))
+            .chain(sketch.constraints.iter().map(|(id, _)| *id))
+            .collect();
+        ids.sort_unstable();
+        ids
+    };
+    let patterned = |mut sketch: Sketch| {
+        let sources = sketch.entities.iter().map(|(id, _)| *id).collect();
+        sketch.apply_change(SketchChange::SetPattern {
+            id: Uuid::from_u128(0x9a77),
+            pattern: SketchPattern {
+                sources,
+                kind: PatternKind::Linear {
+                    first: PatternRow {
+                        direction: X_AXIS,
+                        count: 3,
+                        spacing: 50.0,
+                    },
+                    second: None,
+                },
+            },
+        });
+        sketch
+    };
+    let sharp = patterned(rectangle());
+    for from in SIZES {
+        for to in SIZES {
+            let case = format!("{from:?} to {to:?}");
+            let mut sketch = patterned(filleted(from, &[1, 2, 3]));
+            edited(&mut sketch, &[1, 2, 3], to);
+            assert_eq!(missing_points(&sketch), Vec::<Uuid>::new(), "{case}");
+            let new = patterned(filleted(to, &[1, 2, 3]));
+            assert_eq!(sketch.points.len(), new.points.len(), "{case}");
+            assert_eq!(sketch.entities.len(), new.entities.len(), "{case}");
+
+            edited(&mut sketch, &[1, 3], to);
+            sketch.apply_change(SketchChange::DeleteFillet { id: FILLET });
+            assert_eq!(ids(&sketch), ids(&sharp), "{case}");
+        }
     }
 }

@@ -188,6 +188,11 @@ between. In order:
    more are deleted. When the stored first corner is left out or no longer
    first, the new first corner's size dimensions take the ids of the old
    first corner's, so expressions bound to them stay bound.
+   A fillet becoming a chamfer, as when a new corner is dragged before the
+   dialog switches its kind, turns its arc into the chamfer line and
+   deletes the arc's center with its constraints, unless another curve, a
+   circular pattern or a polygon uses it. A chamfer becoming a fillet adds a
+   center.
 2. Each new corner is built with ids derived from the fillet and its
    corner point, moved on to another id while the sketch still holds one,
    so a corner left out and added again by a later Edit never joins a
