@@ -38,6 +38,7 @@ mod draft;
 mod drill;
 mod edge_feature;
 mod edge_sets;
+mod end_face;
 mod extrude;
 mod hole;
 mod offset_face;

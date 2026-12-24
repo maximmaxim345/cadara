@@ -23,6 +23,7 @@ use web_time::Instant;
 pub mod datums;
 pub mod fillets;
 pub mod plates;
+pub mod split;
 pub mod twin_cases;
 
 /// A clock that stands still, so the trial builds explaining a failure never run out of time.

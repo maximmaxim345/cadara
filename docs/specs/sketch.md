@@ -893,19 +893,20 @@ Extrude flow B, tool first:
   then To face again. Clicking the End face it holds or accepting it
   unchanged keeps the flat end, and the dialog shows no sign of it.
   Clearing the End face picks All, so a face picked after that, the same
-  one too, ends on its plane. To next ends each part of the profile where
-  it first meets the body, on flat and curved faces alike, for sketch
-  regions and picked faces. A new To next and a curved To face run along
-  the profile normal when the profile meets the body or End face that way,
-  and the other way only when it meets nothing there, so a pillar sketched
-  on a block's top runs up to a plate above rather than down through the
-  block. A To next also runs the other way when only part of the profile
-  meets the body along the normal and all of it does the other way. A
-  curved To face that part of the profile misses fails with "Part of the
-  profile misses the end face. Pick a face the whole profile meets, or pick
-  Distance." and a To next that neither way takes the whole profile with
-  "Part of the profile misses the body. Move the profile over the body, or
-  pick Distance.", which Flip can't help.
+  one too, ends on its plane. An End face or a picked face an earlier step
+  split into pieces is described in `naming.md` section 13. To next ends
+  each part of the profile where it first meets the body, on flat and curved
+  faces alike, for sketch regions and picked faces. A new To next and a
+  curved To face run along the profile normal when the profile meets the
+  body or End face that way, and the other way only when it meets nothing
+  there, so a pillar sketched on a block's top runs up to a plate above
+  rather than down through the block. A To next also runs the other way when
+  only part of the profile meets the body along the normal and all of it
+  does the other way. A curved To face that part of the profile misses fails
+  with "Part of the profile misses the end face. Pick a face the whole
+  profile meets, or pick Distance." and a To next that neither way takes the
+  whole profile with "Part of the profile misses the body. Move the profile
+  over the body, or pick Distance.", which Flip can't help.
 - Accept of a new or edited To next stores the side the preview shows, once
   the build of the preview is there, which an Accept pressed before waits
   for. The step then looks there first, so a wall that grows or shrinks on
