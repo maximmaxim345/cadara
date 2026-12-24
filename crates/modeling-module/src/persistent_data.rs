@@ -343,6 +343,11 @@ impl PersistentData {
             .collect()
     }
 
+    /// The names the user gave bodies, by the id each had then.
+    pub(crate) fn body_names(&self) -> &[(BodyId, String)] {
+        &self.body_names
+    }
+
     #[must_use]
     pub const fn parameters(&self) -> &Parameters {
         &self.parameters

@@ -620,6 +620,12 @@ impl BodyTracker {
         }
     }
 
+    /// The current body the Parts panel lists as `id`, see [`crate::persistent_data::BuiltModel::body`].
+    #[must_use]
+    pub(crate) fn listed(&self, id: &BodyId) -> Option<&Body> {
+        self.origins.find(&self.bodies, id, true)
+    }
+
     /// The current bodies, oldest first.
     #[must_use]
     pub(crate) fn bodies(&self) -> Vec<Body> {
