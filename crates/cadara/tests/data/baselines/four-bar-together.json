@@ -1,0 +1,262 @@
+{
+  "assemblies": [
+    {
+      "data": "1c4eb8be-c142-4c29-9352-7842073de306",
+      "instances": [
+        {
+          "error": null,
+          "id": "b1383c1d-6c6c-4855-b14d-a8dce43ebe2f",
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "error": null,
+          "id": "534dc053-6134-4343-ae4a-8fd5d0fa4751",
+          "rotation": [
+            0.6297962424361301,
+            -0.7767603832671508,
+            0.0,
+            0.7767603832671508,
+            0.6297962424361301,
+            0.0,
+            0.0,
+            0.0,
+            0.9999999999999998
+          ],
+          "translation": [
+            -2.009458611659751e-11,
+            -2.478369568091856e-11,
+            5.0
+          ]
+        },
+        {
+          "error": null,
+          "id": "a545e3c8-86d7-4155-835c-7f5c3173df7f",
+          "rotation": [
+            0.8844347315344571,
+            -0.4666639108133094,
+            0.0,
+            0.4666639108133094,
+            0.8844347315344571,
+            0.0,
+            0.0,
+            0.0,
+            0.9999999999999997
+          ],
+          "translation": [
+            22.67266472771323,
+            27.96337379763291,
+            10.0
+          ]
+        },
+        {
+          "error": null,
+          "id": "58738724-ba21-4751-8fe7-b147b98c8176",
+          "rotation": [
+            -0.03245415094020487,
+            0.9994732252975819,
+            0.0,
+            -0.9994732252975819,
+            -0.03245415094020487,
+            -0.0,
+            -0.0,
+            0.0,
+            1.0
+          ],
+          "translation": [
+            102.27179056581437,
+            69.96312577083073,
+            5.0
+          ]
+        }
+      ],
+      "joints": [
+        {
+          "error": null,
+          "name": "Revolute 1",
+          "warnings": []
+        },
+        {
+          "error": null,
+          "name": "Revolute 2",
+          "warnings": []
+        },
+        {
+          "error": null,
+          "name": "Revolute 3",
+          "warnings": []
+        },
+        {
+          "error": null,
+          "name": "Revolute 4",
+          "warnings": []
+        }
+      ],
+      "name": "Linkage 0"
+    }
+  ],
+  "parts": [
+    {
+      "data": "d1d1566c-927c-414c-a3cc-c11681c5c62c",
+      "name": "Coupler 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 1",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -8.0,
+            -8.0,
+            0.0,
+            98.0,
+            8.0,
+            5.0
+          ],
+          "edges": 18,
+          "error": null,
+          "faces": 8,
+          "name": "Extrude 1",
+          "solids": 1,
+          "vertices": 12,
+          "volume": 8197.256661176918,
+          "warnings": []
+        }
+      ]
+    },
+    {
+      "data": "d3648df1-c7b9-451e-b94f-eb2da4637028",
+      "name": "Crank 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 1",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -8.0,
+            -8.0,
+            0.0,
+            48.0,
+            8.0,
+            5.0
+          ],
+          "edges": 18,
+          "error": null,
+          "faces": 8,
+          "name": "Extrude 1",
+          "solids": 1,
+          "vertices": 12,
+          "volume": 4197.256661176919,
+          "warnings": []
+        }
+      ]
+    },
+    {
+      "data": "d730e514-8286-4669-8e7b-07e00baa6702",
+      "name": "Frame 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 1",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -8.0,
+            -8.0,
+            0.0,
+            108.0,
+            8.0,
+            5.0
+          ],
+          "edges": 18,
+          "error": null,
+          "faces": 8,
+          "name": "Extrude 1",
+          "solids": 1,
+          "vertices": 12,
+          "volume": 8997.256661176918,
+          "warnings": []
+        }
+      ]
+    },
+    {
+      "data": "4ddaa4c5-1507-47c2-8e73-3cb94c47496c",
+      "name": "Rocker 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 1",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -8.0,
+            -8.0,
+            0.0,
+            78.0,
+            8.0,
+            5.0
+          ],
+          "edges": 18,
+          "error": null,
+          "faces": 8,
+          "name": "Extrude 1",
+          "solids": 1,
+          "vertices": 12,
+          "volume": 6597.256661176919,
+          "warnings": []
+        }
+      ]
+    }
+  ]
+}

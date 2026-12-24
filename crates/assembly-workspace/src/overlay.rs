@@ -1,8 +1,10 @@
 //! Snap triads and the joint axis drawn over the viewport.
 
 use crate::dialogs::{axis_color, axis_index};
+use crate::drag::across_motion;
 use crate::joints::{kind_label, SnapField};
 use crate::{AssemblyWorkspace, Message, ViewCx};
+use assembly_module::build::BuiltAssembly;
 use assembly_module::freedom::Freedom;
 use assembly_module::joint::{Joint, Limits};
 
@@ -10,9 +12,9 @@ use iced::widget::canvas::{self, Frame, Geometry, Path, Stroke};
 use iced::{mouse, Color, Point, Rectangle, Renderer, Theme, Vector};
 use modeling_workspace::viewport::camera::Camera;
 use modeling_workspace::viewport::joint_handle::{self, JointHandle, JointHandles};
-use modeling_workspace::viewport::part_drag::PartMotion;
+use modeling_workspace::viewport::part_drag::{AcrossMotion, PartMotion};
 use modeling_workspace::viewport::state::ModelingViewportState;
-use nalgebra::{Isometry3, Point3, Vector3};
+use nalgebra::{Isometry3, Point3, Translation3, Vector3};
 use uuid::Uuid;
 
 /// Length of the hovered candidate's triad axes on screen.
@@ -33,6 +35,10 @@ const LIMIT_PX: f32 = 44.0;
 const TICK_PX: f32 = 7.0;
 /// How far the arc of a single angle limit reaches toward the free side.
 const OPEN_LIMIT_DEG: f64 = 40.0;
+/// How far a limit line of a Planar joint reaches past the part on a side without a limit on screen.
+const OPEN_LIMIT_PX: f32 = 40.0;
+/// Half the length of a Planar joint's arrows across its axis on screen.
+const ACROSS_PX: f32 = 40.0;
 /// Gap between a joint handle's turn arc and the arc of the limits outside it on screen.
 const HANDLE_GAP_PX: f32 = 14.0;
 
@@ -170,6 +176,100 @@ impl Projector<'_> {
         }
     }
 
+    /// Double arrows from the origin of `frame` along the two directions `across` a joint's axis a
+    /// part slides in.
+    fn across_arrows(
+        &self,
+        frame: &Isometry3<f64>,
+        across: Option<[Vector3<f64>; 2]>,
+        lines: &mut Lines,
+    ) {
+        let at = Point3::from(frame.translation.vector);
+        let length = self.world_per(at, ACROSS_PX);
+        for direction in across.into_iter().flatten() {
+            let (Some(back), Some(ahead)) = (
+                self.screen(at - direction * length),
+                self.screen(at + direction * length),
+            ) else {
+                continue;
+            };
+            let accent = icara::theme::ACCENT;
+            lines.0.push((vec![back, ahead], accent, 2.0));
+            for (tip, from) in [(back, ahead), (ahead, back)] {
+                lines.0.push((arrow_head(from, tip), accent, 2.0));
+            }
+        }
+    }
+
+    /// A line in the plane across the joint axis at each limit of the offsets `motion` starts
+    /// from, around `zero` where both are 0, those the part stands at in accent.
+    fn across_limits(&self, zero: Point3<f64>, motion: &AcrossMotion, lines: &mut Lines) {
+        let open = self.world_per(zero, OPEN_LIMIT_PX);
+        // An end without a limit reaches past the part.
+        let ends = [0, 1].map(|i| {
+            let ([low, high], at) = (motion.ranges[i], motion.offsets[i]);
+            let end = |limit: f64, past: f64| if limit.is_finite() { limit } else { past };
+            [end(low, at.min(high) - open), end(high, at.max(low) + open)]
+        });
+        let at = |i: usize, value: f64, along: f64| {
+            let shift = motion.directions[i] * value + motion.directions[1 - i] * along;
+            self.screen(zero + shift)
+        };
+        for i in [0, 1] {
+            for bound in motion.ranges[i].into_iter().filter(|b| b.is_finite()) {
+                let line: Vec<Point> = (ends[1 - i].into_iter())
+                    .filter_map(|along| at(i, bound, along))
+                    .collect();
+                if line.len() == 2 {
+                    let color = reached(bound, motion.offsets[i]);
+                    lines.0.push((line, color, 2.0));
+                }
+            }
+        }
+    }
+
+    /// The axis `held` of the part a Ball joint about `center` holds still, the axis `moving` of
+    /// the part it turns and the circle its tip stays in at the `most` degrees it tilts, in
+    /// accent once it stands at `tilt_deg` there.
+    fn tilt_limit(
+        &self,
+        center: Point3<f64>,
+        [held, moving]: [Vector3<f64>; 2],
+        most: Option<f64>,
+        tilt_deg: f64,
+        lines: &mut Lines,
+    ) {
+        let length = self.world_per(center, AXIS_PX);
+        let mut line = |to: Vector3<f64>, color| {
+            if let (Some(from), Some(to)) = (self.screen(center), self.screen(center + to * length))
+            {
+                lines.0.push((vec![from, to], color, 1.5));
+            }
+        };
+        line(held, icara::theme::INK);
+        line(moving, icara::theme::ACCENT);
+        let Some(most) = most else {
+            return;
+        };
+        let (sin, cos) = most.to_radians().sin_cos();
+        let aside = [Vector3::x(), Vector3::y()]
+            .map(|v| held.cross(&v))
+            .into_iter()
+            .max_by(|a, b| a.norm().total_cmp(&b.norm()))
+            .map_or_else(Vector3::zeros, |v| v.normalize());
+        let ahead = held.cross(&aside);
+        let circle: Vec<Point> = (0..=48)
+            .filter_map(|i| {
+                let (y, x) = (f64::from(i) / 48.0 * std::f64::consts::TAU).sin_cos();
+                let tip = held * cos + (aside * x + ahead * y) * sin;
+                self.screen(center + tip * length)
+            })
+            .collect();
+        if circle.len() > 1 {
+            lines.0.push((circle, reached(most, tilt_deg), 2.0));
+        }
+    }
+
     /// The angle limits `radius_px` around the joint axis of `frame`, from its X about its Z, and the current `angle_deg`.
     fn angle_limits(
         &self,
@@ -280,8 +380,30 @@ fn arrow_head(from: Point, tip: Point) -> Vec<Point> {
     ]
 }
 
+/// The motions of a joint whose limits show.
+#[derive(Clone, Copy)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "a joint leaves any of its motions apart from the others"
+)]
+struct Shown {
+    turns: bool,
+    slides: bool,
+    across: bool,
+    tilts: bool,
+}
+
+/// A joint a drag moves, as [`AssemblyWorkspace::dragged_joint`] finds it.
+type DraggedJoint = (
+    Uuid,
+    Isometry3<f64>,
+    (bool, bool),
+    Option<[Vector3<f64>; 2]>,
+);
+
 impl AssemblyWorkspace {
     /// The hovered snap's triad, the joint's snaps and axis, and the hovered joint row's snaps.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn snap_overlay<'a>(&self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let model = state.view.model.as_ref()?.0.clone();
@@ -315,32 +437,52 @@ impl AssemblyWorkspace {
                 }
             }
             let second = joint.second.as_deref().and_then(|snap| snap.frame(&model));
-            if let (Some(_), Some(second)) = (&joint.first, second) {
+            // The joint stays where the parts really stand, away from parts shown apart.
+            let apart = self.built(cx).is_some_and(|built| {
+                [joint.first.as_deref(), joint.second.as_deref()]
+                    .into_iter()
+                    .flatten()
+                    .any(|snap| built.is_apart(snap.instance))
+            });
+            if let (Some(_), Some(second), false) = (&joint.first, second, apart) {
                 let frame = self
                     .built(cx)
                     .and_then(|built| built.joint_axis(joint.id))
                     .unwrap_or_else(|| {
                         second
                             * nalgebra::Translation3::from(Vector3::from(joint.offset))
-                            * joint.axis.from_z()
+                            * joint.axis_frame()
                     });
                 let turns = joint.kind.turns() || joint.angle_deg != 0.0;
-                let slide = slide_arrow(
+                let mut slide = slide_arrow(
                     &|h| matches!(h.motion, PartMotion::Joint { joint: j, .. } if j == joint.id),
                 );
+                // The arrow of a Ball's offset stays on the joint axis, which its part tilts off.
+                let ball = self.built(cx).and_then(|b| b.joint_ball(joint.id));
+                if let Some(ball) = ball {
+                    let slide = slide.take();
+                    projector.joint_axis(&ball.slide_axis(), (false, false), slide, &mut lines);
+                }
                 projector.joint_axis(&frame, (turns, joint.kind.slides()), slide, &mut lines);
-                let motion = (joint.kind.turns(), joint.kind.slides());
+                let across = joint.kind.slides_across();
+                if across {
+                    let directions = self.built(cx).and_then(|b| b.joint_across(joint.id));
+                    projector.across_arrows(&frame, directions, &mut lines);
+                }
+                let motion = Shown {
+                    turns: joint.kind.turns(),
+                    slides: joint.kind.slides(),
+                    across,
+                    tilts: joint.kind.swings(),
+                };
                 self.joint_limits(cx, &projector, joint, motion, LIMIT_PX, &mut lines);
             }
         }
         if let (Some(drag), Some(built)) = (&state.tools.part_drag, self.built(cx)) {
-            if let Freedom::Joint {
-                joint: id,
-                axis,
-                turns,
-                slides,
-            } = built.freedom(drag.instance)
+            if let Some((id, axis, (turns, slides), across)) =
+                Self::dragged_joint(cx, &built, drag.instance)
             {
+                projector.across_arrows(&axis, across, &mut lines);
                 let slide = slide_arrow(&|h| h.instance == drag.instance);
                 projector.joint_axis(&axis, (turns, slides), slide, &mut lines);
                 let dragged = Self::draft_joint(cx)
@@ -348,10 +490,14 @@ impl AssemblyWorkspace {
                     .or_else(|| Self::assembly(cx).joint(id))
                     .filter(|_| joint.as_ref().is_none_or(|j| j.id != id));
                 if let Some(dragged) = dragged {
-                    let motion = (
-                        turns && drag.handle != Some(JointHandle::Slide),
-                        slides && drag.handle != Some(JointHandle::Turn),
-                    );
+                    let across = drag.slides_across()
+                        || dragged.kind.slides_across() && drag.handle.is_none();
+                    let motion = Shown {
+                        turns: turns && drag.handle != Some(JointHandle::Slide) && !across,
+                        slides: slides && drag.handle != Some(JointHandle::Turn),
+                        across,
+                        tilts: dragged.kind.swings() && drag.handle.is_none(),
+                    };
                     let radius = (joint_handle::TURN_PX + HANDLE_GAP_PX) * state.handle_scale();
                     self.joint_limits(cx, &projector, dragged, motion, radius, &mut lines);
                 }
@@ -367,32 +513,74 @@ impl AssemblyWorkspace {
 }
 
 impl AssemblyWorkspace {
-    /// The limits of `joint` for the motion it `turns` and `slides`, drawn where the part it
-    /// holds still sets them, at the angle and offset it or its live drag has, the arc
-    /// `radius_px` round.
+    /// The joint a drag of `instance` moves: its axis, whether it turns and slides, and the
+    /// directions it slides in across the axis.
+    fn dragged_joint(
+        cx: &ViewCx<'_>,
+        built: &BuiltAssembly,
+        instance: Uuid,
+    ) -> Option<DraggedJoint> {
+        match built.freedom(instance) {
+            Freedom::Joint {
+                joint,
+                axis,
+                turns,
+                slides,
+                across,
+                ..
+            } => Some((joint, axis, (turns, slides), across)),
+            Freedom::Linkage { joint } => {
+                let kind = Self::assembly(cx).joint(joint)?.kind;
+                let across = built.joint_across(joint).filter(|_| kind.slides_across());
+                let axis = built.joint_axis(joint)?;
+                Some((joint, axis, (kind.turns(), kind.slides()), across))
+            }
+            Freedom::Held | Freedom::Free { .. } => None,
+        }
+    }
+
+    /// The limits of `joint` for the motion `shown`, drawn where the part it holds still sets
+    /// them, at the angle, offsets and tilt it or its live drag has, the arc `radius_px` round.
     #[allow(clippy::too_many_arguments)]
     fn joint_limits(
         &self,
         cx: &ViewCx<'_>,
         projector: &Projector<'_>,
         joint: &Joint,
-        (turns, slides): (bool, bool),
+        shown: Shown,
         radius_px: f32,
         lines: &mut Lines,
     ) {
         let Some(built) = self.built(cx) else {
             return;
         };
-        let (angle_deg, offset) = cx
+        let (angle_deg, offset, across, swing) = cx
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()
             .and_then(|state| {
                 let drag = state.tools.part_drag.as_ref()?;
-                matches!(drag.motion, PartMotion::Joint { joint: j, .. } if j == joint.id)
-                    .then_some((drag.angle_deg, drag.offset))
+                matches!(drag.motion, PartMotion::Joint { joint: j, .. } if j == joint.id).then(
+                    || {
+                        crate::drag::rolled(joint, drag).map_or(
+                            (drag.angle_deg, drag.offset, drag.across, joint.swing),
+                            |turn| (turn.angle_deg, drag.offset, drag.across, turn.swing),
+                        )
+                    },
+                )
             })
-            .unwrap_or_else(|| (joint.angle_deg, joint.offset[axis_index(joint.axis)]));
+            .or_else(|| {
+                self.linkage_value(joint.id)
+                    .map(|own| (own.angle_deg, own.offset, own.across, own.swing))
+            })
+            .unwrap_or_else(|| {
+                let offset = joint.offset[axis_index(joint.axis)];
+                (joint.angle_deg, offset, joint.across(), joint.swing)
+            });
+        let joint = &Joint {
+            swing,
+            ..joint.clone()
+        };
         let second_moves = self
             .moved_by(cx, joint.id)
             .zip(joint.second.as_deref())
@@ -403,12 +591,45 @@ impl AssemblyWorkspace {
         else {
             return;
         };
-        if turns {
-            let at = frame * nalgebra::Translation3::new(0.0, 0.0, offset);
+        if shown.turns {
+            let slid = if joint.kind.swings() { 0.0 } else { offset };
+            let at = frame * Translation3::new(0.0, 0.0, slid);
             projector.angle_limits(&at, joint.limits.angle, angle_deg, radius_px, lines);
         }
-        if slides {
+        if shown.slides {
             projector.offset_limits(&frame, joint.limits.offset, offset, lines);
+        }
+        if let Some(directions) = built.joint_across(joint.id).filter(|_| shown.across) {
+            let motion = AcrossMotion {
+                offsets: across,
+                ..across_motion(joint, directions)
+            };
+            let plane = Point3::from(
+                (frame * Translation3::new(0.0, 0.0, offset))
+                    .translation
+                    .vector,
+            );
+            // The frame of a joint that moves its first part goes through the snap it moved.
+            let zero = if second_moves == Some(true) {
+                plane
+            } else {
+                let stored = joint.across();
+                plane - directions[0] * stored[0] - directions[1] * stored[1]
+            };
+            projector.across_limits(zero, &motion, lines);
+        }
+        let ball = built.joint_ball(joint.id).filter(|_| shown.tilts);
+        if let Some((ball, axis)) = ball.zip(built.joint_axis(joint.id)) {
+            let second = ball.frame.rotation * Vector3::z();
+            let first = axis.rotation * Vector3::z();
+            let axes = if ball.reversed {
+                [-first, second]
+            } else {
+                [second, first]
+            };
+            let center = Point3::from(ball.frame.translation.vector);
+            let most = joint.limits.tilt;
+            projector.tilt_limit(center, axes, most, swing.tilt_deg, lines);
         }
     }
 }
@@ -446,10 +667,10 @@ impl AssemblyWorkspace {
     /// The part under a drag that pans, else the selected one, while it shows a lock mark, and what
     /// holds it. A part a joint turns or slides, or whose group a drag moves, shows none.
     pub(crate) fn held_part(&self, cx: &ViewCx<'_>) -> Option<(Uuid, String)> {
-        let id = Self::held_press(cx).or_else(|| Self::selected_instance(cx))?;
+        let id = Self::held_press(cx).or_else(|| Self::selected_part(cx))?;
         let built = self.built(cx)?;
         let moves = match built.freedom(id) {
-            Freedom::Joint { .. } => true,
+            Freedom::Joint { .. } | Freedom::Linkage { .. } => true,
             Freedom::Free { root } => root != id,
             Freedom::Held => false,
         };

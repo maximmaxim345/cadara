@@ -4,6 +4,7 @@ use crate::build::SourceError;
 use crate::AssemblyModule;
 use modeling_module::ModelingModule;
 use project::{DataId, DocumentId, ModuleId, ProjectView, TrackedProjectView};
+use std::collections::HashMap;
 
 impl project::DataReferences for AssemblyModule {
     fn references(data: &Self::PersistentData) -> Vec<DataId> {
@@ -14,6 +15,12 @@ impl project::DataReferences for AssemblyModule {
             }
         }
         sources
+    }
+}
+
+impl project::RemapReferences for AssemblyModule {
+    fn remap(data: &mut Self::PersistentData, map: &HashMap<DataId, DataId>) {
+        data.remap(map);
     }
 }
 

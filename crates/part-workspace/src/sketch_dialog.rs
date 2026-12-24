@@ -83,6 +83,7 @@ impl PartWorkspace {
             && offset_error.is_none()
             && !self.dimension_unreadable(cx))
         .then_some(Message::Step(StepMessage::AcceptStep));
+        let step_id = step;
         let step = Self::step(cx, step);
         // An always present status slot keeps the offset field's widget state when it changes.
         let body = column![
@@ -100,13 +101,16 @@ impl PartWorkspace {
             )],
         );
         if !chipped {
-            // The prompt sits above the footer, so arming a tool moves no row.
+            // A floating dialog keeps the prompt's line while no tool prompts, so arming one moves no button.
+            let floating = matches!(cx.layout.dialog, workspace::DialogPlace::Float { .. });
+            let prompt = prompt.or_else(|| floating.then(|| icara::prompt_line("\u{a0}", false)));
             let hint = match (prompt, hint) {
                 (Some(prompt), Some(hint)) => Some(column![prompt, hint].spacing(4).into()),
                 (prompt, hint) => prompt.map(Into::into).or(hint),
             };
             return icara::Dialog::new(&self.rename_draft, body)
                 .hint(hint)
+                .hold(&step_id)
                 .actions(("Cancel", Some(cancel)), ("Finish", accept));
         }
         let warning = offset_error.is_some()
@@ -169,8 +173,8 @@ impl PartWorkspace {
                 Self::conflict_name(cx, step.id, sketch, *id),
                 Some(Message::Constraint(select)),
             ))
-            .on_enter(Message::Sketch(SketchMessage::HoverGlyph(Some(*id))))
-            .on_exit(Message::Sketch(SketchMessage::HoverGlyph(None)))
+            .on_enter(Message::Sketch(SketchMessage::HoverGlyph(*id)))
+            .on_exit(Message::Sketch(SketchMessage::LeaveGlyph(*id)))
             .into()
         });
         let conflict = icara::StatusLine::error(
@@ -224,17 +228,26 @@ impl PartWorkspace {
         }
     }
 
-    /// Enter or Tab in the Offset field: keeps the typed offset and ends the typing, unless the text does not evaluate.
+    /// Enter in the Offset field: keeps the typed offset and leaves the field, unless the text does not evaluate.
     pub(crate) fn commit_sketch_offset(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
+        if self.keep_sketch_offset(cx) {
+            crate::value_box::unfocus()
+        } else {
+            iced::Task::none()
+        }
+    }
+
+    /// Keeps the typed offset and ends the typing. Returns whether the text evaluates.
+    pub(crate) fn keep_sketch_offset(&mut self, cx: &mut Cx<'_>) -> bool {
         if self
             .parse_field(&cx.read(), Field::SketchOffset, &self.offset_input)
             .is_none()
         {
-            return iced::Task::none();
+            return false;
         }
         self.apply_sketch_offset(cx);
         self.params.typing = None;
-        crate::value_box::unfocus()
+        true
     }
 
     /// Moves the sketch along its plane's normal by the typed offset, when it evaluates.
@@ -293,7 +306,7 @@ impl PartWorkspace {
     }
 
     /// How far the sketch solves and is defined, solving it again only once it changed.
-    fn definition(&self, sketch: &Sketch) -> (SolveStatus, Option<ConstraintState>) {
+    pub(crate) fn definition(&self, sketch: &Sketch) -> (SolveStatus, Option<ConstraintState>) {
         let mut solved = self.solved_sketch.borrow_mut();
         match &*solved {
             Some((shown, status, state)) if shown == sketch => (*status, *state),
@@ -369,8 +382,7 @@ impl PartWorkspace {
         );
         let definition = sketch_definition(&sketch);
         let free_points = sketch
-            .points
-            .iter()
+            .drawn_points()
             .filter(|(id, _)| definition.free_points.binary_search(id).is_ok())
             .flat_map(|(_, p)| {
                 [(reach, 0.0), (-reach, 0.0), (0.0, reach), (0.0, -reach)]
