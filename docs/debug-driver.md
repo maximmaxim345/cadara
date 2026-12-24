@@ -576,8 +576,8 @@ manipulator or `msg value:x=<mm>` / `msg value:rotate_z=<deg>` place it.
 dialog's Plane field (Datum, Mirror, Image, Draft), on that origin plane or the
 picked face.
 `msg extent:<blind|symmetric|through|toface|tonext>` and
-`msg emode:<add|subtract|newbody>` set the Extrude options, and `msg flip`
-presses its Flip.
+`msg emode:<add|subtract|newbody>` set the Extrude options, `msg flip`
+presses its Flip and `msg value:taper_angle=<deg>` types its Taper angle.
 `msg htype:<simple|counterbore|countersink>`,
 `msg hextent:<distance|toface|all>` and `msg htip:<flat|angle>` set the Hole
 options (`toface` then picks its End face), `msg flip` presses its Flip,

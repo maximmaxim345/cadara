@@ -1228,7 +1228,8 @@
                     ],
                     "picked_mode": "Add",
                     "regions": "All",
-                    "sketch_id": "d59c3f7d-c3e7-e5c6-92c9-1a4c0a3b9b8d"
+                    "sketch_id": "d59c3f7d-c3e7-e5c6-92c9-1a4c0a3b9b8d",
+                    "taper": 2.0
                   }
                 },
                 "part_number": null,

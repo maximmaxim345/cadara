@@ -61,6 +61,7 @@ fn extrude(pd: &mut PersistentData, id: u128, sketch: u128, depth: f64) {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
 }
@@ -524,6 +525,7 @@ fn thin_ring() -> (PersistentData, Vec<TopoRef>) {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let rims = edges_where(&pd, |e| {
@@ -620,6 +622,7 @@ fn drum_with_hole_under_its_rim() -> PersistentData {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd

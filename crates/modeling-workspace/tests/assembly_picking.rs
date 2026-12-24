@@ -116,6 +116,7 @@ impl Fixture {
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         );
     }
@@ -789,6 +790,7 @@ fn a_hole_near_its_face_center_wins_over_it() {
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         );
         let state = snap_hover(

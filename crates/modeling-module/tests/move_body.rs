@@ -294,6 +294,7 @@ fn a_move_of_a_mirror_copy_fails_once_a_step_joins_it_to_another_copy() {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     move_up_y(&mut pd, second_copy);

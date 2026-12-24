@@ -72,6 +72,7 @@ fn box_model() -> PersistentData {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     pd

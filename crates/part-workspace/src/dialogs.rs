@@ -706,7 +706,7 @@ impl PartWorkspace {
                         Some(ExtentKind::UpToNext) => {
                             icara::value_field::<Message>("Depth", "To next", "").into()
                         }
-                        _ => self.number_fields(cx, &step.operation),
+                        _ => self.step_number_field(cx, &step.operation, Number::Depth),
                     };
                     panel = panel.push(
                         row![
@@ -721,6 +721,11 @@ impl PartWorkspace {
                         .align_y(iced::alignment::Vertical::Center),
                     );
                 }
+                panel = panel.push(if current == Some(ExtentKind::Blind) {
+                    self.step_number_field(cx, &step.operation, Number::Taper)
+                } else {
+                    icara::value_field::<Message>(Number::Taper.label(), "Distance only", "").into()
+                });
                 panel = panel.push(caption("Operation", mode_row(extrude.mode())));
             }
         }

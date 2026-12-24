@@ -52,7 +52,7 @@ pub enum Number {
     FromEdge2,
     /// A two sided revolve's turn against its Angle.
     SecondAngle,
-    /// A sweep's taper angle.
+    /// The taper angle of an extrude or a sweep.
     Taper,
     /// A sweep's twist angle.
     Twist,
@@ -178,7 +178,8 @@ impl Number {
     pub const fn of(operation: &ModelingOperation) -> &'static [Self] {
         match operation {
             ModelingOperation::Extrude(e) => match e.extent {
-                ExtrudeExtent::Blind { .. } | ExtrudeExtent::Symmetric { .. } => &[Self::Depth],
+                ExtrudeExtent::Blind { .. } => &[Self::Depth, Self::Taper],
+                ExtrudeExtent::Symmetric { .. } => &[Self::Depth],
                 _ => &[],
             },
             ModelingOperation::Fillet(_) => &[Self::Radius],
@@ -263,6 +264,7 @@ impl Number {
                     ..
                 }),
             ) => Some(second_angle.to_degrees()),
+            (Self::Taper, ModelingOperation::Extrude(e)) => Some(e.taper.to_degrees()),
             (Self::Taper, ModelingOperation::Sweep(s)) => Some(s.taper.to_degrees()),
             (Self::Twist, ModelingOperation::Sweep(s)) => Some(s.twist.to_degrees()),
             (Self::Offset, ModelingOperation::Datum(d)) => match d.kind {
@@ -338,6 +340,7 @@ impl Number {
                     ..
                 }),
             ) => *second_angle = value.to_radians(),
+            (Self::Taper, ModelingOperation::Extrude(e)) => e.taper = value.to_radians(),
             (Self::Taper, ModelingOperation::Sweep(s)) => s.taper = value.to_radians(),
             (Self::Twist, ModelingOperation::Sweep(s)) => s.twist = value.to_radians(),
             (Self::Offset, ModelingOperation::Datum(d)) => d.offset = value,

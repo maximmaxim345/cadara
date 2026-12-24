@@ -204,6 +204,7 @@ fn a_finished_draft_builds_without_its_preview() {
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     });
     let session = SessionData {
         draft: Some(Draft {
@@ -241,6 +242,7 @@ fn blind(sketch: u128, depth: f64, mode: ExtrudeMode) -> ModelingOperation {
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     })
 }
 
@@ -321,6 +323,7 @@ fn cubes_with_notes_and_a_warning() -> PersistentData {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     cube(&mut pd, 9.0, 9);

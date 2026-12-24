@@ -374,6 +374,7 @@ fn box_and_revolve_around(axis: Axis) -> PersistentData {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     add(
@@ -455,6 +456,7 @@ fn extrude_after_a_refused_revolve_keeps_the_box() {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
     let built = pd.build();

@@ -80,6 +80,7 @@ fn box_data(width: f64, length: f64, depth: f64) -> PersistentData {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
         part_number: None,
     }));
@@ -127,6 +128,7 @@ fn cylinder() -> BuiltModel {
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         ),
     ] {
@@ -184,6 +186,7 @@ fn drilled_box() -> BuiltModel {
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         ),
     ] {
@@ -642,6 +645,7 @@ fn an_edge_keeps_its_full_zone_on_the_side_of_a_wide_face() {
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         ),
     ] {
@@ -729,6 +733,7 @@ fn a_face_picks_between_two_edges_of_an_acute_corner() {
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         ),
     ] {
@@ -1463,6 +1468,7 @@ fn rich_mesh_carries_walk_errors() {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
         part_number: None,
     }));
@@ -1824,6 +1830,7 @@ fn rich_mesh_names_merged_touching_rectangles() {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
         part_number: None,
     }));
@@ -2102,6 +2109,7 @@ fn demo_steps(with_extrude: bool) -> Vec<ModelingTransaction> {
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
             part_number: None,
         }));

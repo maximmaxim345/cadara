@@ -115,6 +115,8 @@ impl WalkState<'_> {
                     landed.parts
                 }
             };
+            let prisms = parts.into_iter().map(|part| (frame, part)).collect();
+            let parts = state.tapered(e, prisms)?;
             state.owned_parts(step, parts).map_err(kernel_error)
         };
         self.apply_region_feature(
@@ -144,7 +146,7 @@ impl WalkState<'_> {
                 profiles.push(profile);
             }
         }
-        let mut parts: Vec<(Shape, NameRegistry)> = Vec::new();
+        let mut prisms: Vec<(&ResolvedFrame, (Shape, NameRegistry))> = Vec::new();
         let mut turned = Vec::new();
         for profile in &profiles {
             let reach = match self.resolve_reach(e, &profile.frame, &[], &[&profile.face]) {
@@ -171,7 +173,7 @@ impl WalkState<'_> {
                     })
                 }
             };
-            let built = built.and_then(|built| {
+            let built = built.map(|built| {
                 turned.push(built.turned);
                 let mut parts = built.parts;
                 if self.own_body_steps.contains(&step) {
@@ -179,10 +181,10 @@ impl WalkState<'_> {
                         name_shared_start(names, step, profile, solid);
                     }
                 }
-                self.owned_parts(step, parts).map_err(kernel_error)
+                parts
             });
             match built {
-                Ok(built) => parts.extend(built),
+                Ok(built) => prisms.extend(built.into_iter().map(|part| (&profile.frame, part))),
                 Err(error) => {
                     self.fail(step, error);
                     return;
@@ -190,6 +192,17 @@ impl WalkState<'_> {
             }
         }
         self.note_next_side(step, e, &turned);
+        // The taper names what it tilts by the faces it had, so the copies come after it.
+        let parts = self
+            .tapered(e, prisms)
+            .and_then(|parts| self.owned_parts(step, parts).map_err(kernel_error));
+        let parts = match parts {
+            Ok(parts) => parts,
+            Err(error) => {
+                self.fail(step, error);
+                return;
+            }
+        };
         self.merge_feature_tool(
             step,
             parts,

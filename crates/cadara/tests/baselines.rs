@@ -623,3 +623,8 @@ fn rib_project_builds_as_recorded() {
 fn draft_project_builds_as_recorded() {
     check("draft");
 }
+
+#[test]
+fn taper_project_builds_as_recorded() {
+    check("taper");
+}

@@ -2452,3 +2452,27 @@ fn another_neutral_plane_turns_the_flip_of_a_draft_off() {
     part.msg("plane:yz");
     assert!(!drafted_faces(&part).0.flipped);
 }
+
+/// The taper angle of the Extrude in the open dialog, in degrees.
+fn drafted_taper(part: &WorkspaceHarness) -> f64 {
+    let draft = draft(part).expect("a dialog is open");
+    let ModelingOperation::Extrude(extrude) = draft.item.operation else {
+        panic!("an Extrude dialog");
+    };
+    extrude.taper.to_degrees()
+}
+
+#[test]
+fn an_extrude_keeps_its_typed_taper_while_another_extent_is_tried() {
+    let mut part = WorkspaceHarness::part();
+    draw_rectangle(&mut part);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("value:10");
+    part.msg("value:taper_angle=-5");
+    part.msg("extent:symmetric");
+    part.msg("extent:blind");
+    assert!((drafted_taper(&part) + 5.0).abs() < 1e-9);
+    part.msg("accept");
+    assert_eq!(step_lines(&part, "1", "error"), Vec::<String>::new());
+}

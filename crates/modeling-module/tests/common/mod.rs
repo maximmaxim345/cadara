@@ -139,6 +139,7 @@ pub fn cube(pd: &mut PersistentData, x0: f64, base: u128) {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         }),
     );
 }

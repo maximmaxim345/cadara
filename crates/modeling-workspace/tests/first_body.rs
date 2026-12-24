@@ -69,6 +69,7 @@ fn plate() -> PersistentData {
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     };
     let mut pd = PersistentData::default();
     for (id, operation) in [

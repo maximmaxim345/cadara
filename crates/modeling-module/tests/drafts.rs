@@ -367,6 +367,7 @@ fn changes_to_reproduce_every_changed_field() {
                 }],
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         ),
         (
