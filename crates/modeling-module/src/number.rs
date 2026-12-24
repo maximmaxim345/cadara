@@ -11,7 +11,7 @@ use crate::operation::{
     pattern::Pattern,
     revolve::{Revolve, RevolveExtent},
     sweep::SweepOrientation,
-    thread_step::{ThreadLength, ThreadStep},
+    thread_step::{ThreadKind, ThreadLength, ThreadStep},
     ModelingOperation,
 };
 use serde::{Deserialize, Serialize};
@@ -410,8 +410,14 @@ impl Number {
         }
     }
 
-    /// The diameter and the pitch come from the size, so only a thread without one types them.
+    /// The diameter and the pitch come from the size, so only a thread without one types them. A jar lid has no diameter.
     const fn of_thread(thread: &ThreadStep) -> &'static [Self] {
+        if matches!(thread.kind, ThreadKind::JarLid) {
+            return match thread.length {
+                ThreadLength::Distance { .. } => &[Self::Pitch, Self::ThreadLength, Self::Play],
+                ThreadLength::WholeFace => &[Self::Pitch, Self::Play],
+            };
+        }
         match (&thread.size, thread.length) {
             (None, ThreadLength::Distance { .. }) => {
                 &[Self::Diameter, Self::Pitch, Self::ThreadLength, Self::Play]

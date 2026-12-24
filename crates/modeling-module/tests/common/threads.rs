@@ -8,7 +8,7 @@ use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, R
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
-use modeling_module::operation::thread_step::ThreadStep;
+use modeling_module::operation::thread_step::{ThreadKind, ThreadLength, ThreadStep};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::topo::name::TopoRef;
@@ -309,4 +309,115 @@ pub fn turned_together(case: Case, points: usize) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// A jar lid thread to raise on a neck and in its lid.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Lid {
+    /// The outer diameter of the neck.
+    pub neck: f64,
+    pub pitch: f64,
+    pub play: f64,
+    pub left_handed: bool,
+}
+
+impl Lid {
+    /// The thread, `turns` long.
+    pub fn step(self, turns: f64) -> ThreadStep {
+        ThreadStep {
+            kind: ThreadKind::JarLid,
+            pitch: self.pitch,
+            length: ThreadLength::Distance {
+                length: turns * self.pitch,
+            },
+            play: self.play,
+            left_handed: self.left_handed,
+            ..ThreadStep::default()
+        }
+    }
+}
+
+/// Raises `lid` on a neck and in the lid the dialog names for it and turns the lid down, `Err` where they come
+/// closer than the play or stay further apart. `points` are looked at each time.
+pub fn closed_together(lid: Lid, points: usize) -> Result<(), String> {
+    let pitch = lid.pitch;
+    let (length, height) = (5.0 * pitch, 3.0 * pitch);
+    let neck = threaded(&mut headed_rod(lid.neck / 2.0, length), lid.step(2.5));
+    let cap = threaded(
+        &mut hole_plate(0.6_f64.mul_add(pitch, lid.neck) / 2.0, height),
+        lid.step(2.5),
+    );
+    for built in [&neck, &cap] {
+        if let Some(error) = built.errors.first() {
+            return Err(error.error.to_string());
+        }
+    }
+    let (_, high) = neck.shape.bounding_box().ok_or("no neck")?;
+    for down in [0.5 * pitch, 0.85 * pitch, 1.6 * pitch] {
+        let fit = Fit {
+            pitch,
+            play: lid.play,
+            left_handed: lid.left_handed,
+            screw_top: high[2],
+            nut_top: height,
+            down,
+        };
+        let measured = fit
+            .measure(&neck.shape, &cap.shape, points)
+            .map_err(|e| format!("{:.2} pitches down: {e}", down / pitch))?;
+        // The tips of both ridges meet the other wall right behind the play.
+        if measured.touching < 10 {
+            return Err(format!(
+                "{:.2} pitches down only {measured:?} meet",
+                down / pitch
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Over how many turns the thread of a closed lid pulls against the one of its neck, 2 turns long. The lid
+/// is `depth` deep with the thread `inner`, and turned until it is tight. `None` when it can't close.
+pub fn turns_held(lid: Lid, inner: &ThreadStep, depth: f64) -> Option<f64> {
+    const ANGLES: usize = 24;
+    /// The steps along the axis per pitch.
+    const FINE: usize = 20;
+    let pitch = lid.pitch;
+    let top = depth + pitch;
+    let neck = threaded(&mut rod(lid.neck / 2.0, top), lid.step(2.0));
+    let hole = 0.6_f64.mul_add(pitch, lid.neck) / 2.0;
+    let cap = threaded(&mut hole_plate(hole, depth), inner.clone());
+    // Halfway between the neck and the hole both ridges have half their height.
+    let radius = 0.15_f64.mul_add(pitch, lid.neck / 2.0);
+    let rows = (depth / pitch * FINE as f64).round() as usize;
+    // Whether material is there, for every angle from the bottom of the closed lid down.
+    let below = |shape: &Shape, at: &dyn Fn(f64, f64) -> [f64; 3]| -> Vec<Vec<bool>> {
+        let turn = |angle: usize| angle as f64 / ANGLES as f64 * std::f64::consts::TAU;
+        let down = |row: usize| (row as f64 + 0.5) * pitch / FINE as f64;
+        let points: Vec<[f64; 3]> = (0..ANGLES)
+            .flat_map(|angle| (0..rows).map(move |row| (angle, row)))
+            .map(|(angle, row)| at(turn(angle), down(row)))
+            .collect();
+        let states = shape.classify_points(&points, 1e-7).expect("points");
+        let inside: Vec<bool> = states.iter().map(|s| *s != PointState::Outside).collect();
+        inside.chunks(rows).map(<[bool]>::to_vec).collect()
+    };
+    let around = |angle: f64, z: f64| [radius * angle.cos(), radius * angle.sin(), z];
+    let outside = below(&neck.shape, &|angle, down| around(angle, top - down));
+    // The lid is modeled with its opening up and turned over to close it.
+    let inside = below(&cap.shape, &|angle, down| around(-angle, down));
+    let closed = (0..ANGLES).filter_map(|turned| {
+        let mut held = 0;
+        for (angle, neck) in outside.iter().enumerate() {
+            let cap = &inside[(angle + turned) % ANGLES];
+            if neck.iter().zip(cap).any(|(a, b)| *a && *b) {
+                return None;
+            }
+            // The lid's ridge lies right under the neck's.
+            let touches = |row: usize| neck[row] && cap[row + 1..].iter().take(2).any(|c| *c);
+            held += usize::from((0..rows).any(touches));
+        }
+        Some(held as f64 / ANGLES as f64)
+    });
+    closed.reduce(f64::max)
 }

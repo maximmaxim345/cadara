@@ -2,7 +2,7 @@
 // Expected values come from the platform's math library, independent of `sketch_solver::math`.
 #![allow(clippy::disallowed_methods)]
 
-use modeling_module::expression::{Expression, Parameter, Units};
+use modeling_module::expression::{Expression, LengthUnit, Parameter, Units};
 use modeling_module::inputs::ProjectInputs;
 use modeling_module::number::{Input, Number};
 use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
@@ -16,7 +16,7 @@ use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::thread_step::{
-    ByHand, RoundWall, ThreadChange, ThreadLength, ThreadSize, ThreadStep,
+    ByHand, RoundWall, ThreadChange, ThreadKind, ThreadLength, ThreadSize, ThreadStep,
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData};
@@ -33,7 +33,8 @@ use uuid::Uuid;
 
 mod common;
 use common::threads::{
-    circles, extrude, headed_rod, hole_plate, rod, threaded, turned_together, walls, Case, THREAD,
+    circles, closed_together, extrude, headed_rod, hole_plate, rod, threaded, turned_together,
+    turns_held, walls, Case, Lid, THREAD,
 };
 use common::{add, rect_sketch};
 
@@ -140,6 +141,27 @@ fn a_left_handed_pair_fits_and_a_mixed_one_does_not() {
         .expect_err("a right handed nut runs into a left handed screw");
 }
 
+/// What `check` finds wrong with `cases`, on up to eight threads.
+fn in_parallel<T: Sync>(
+    cases: &[T],
+    check: impl Fn(&T) -> Result<(), String> + Sync,
+) -> Vec<String> {
+    let next = AtomicUsize::new(0);
+    let wrong = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for _ in 0..std::thread::available_parallelism().map_or(1, |n| n.get().min(8)) {
+            scope.spawn(|| {
+                while let Some(case) = cases.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    if let Err(e) = check(case) {
+                        wrong.lock().expect("no check panics").push(e);
+                    }
+                }
+            });
+        }
+    });
+    wrong.into_inner().expect("no check panics")
+}
+
 /// Every size with every play from none to the most two halves hold with, both hands of the common ones.
 /// `cargo nextest run --release -p modeling-module --test thread_step --ignore-default-filter every_size`
 #[test]
@@ -163,21 +185,9 @@ fn every_size_turns_together_with_every_play() {
             }
         }
     }
-    let next = AtomicUsize::new(0);
-    let wrong = std::sync::Mutex::new(Vec::new());
-    std::thread::scope(|scope| {
-        for _ in 0..std::thread::available_parallelism().map_or(1, |n| n.get().min(8)) {
-            scope.spawn(|| {
-                while let Some((name, case)) = cases.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    if let Err(e) = turned_together(*case, 600) {
-                        let mut wrong = wrong.lock().expect("no check panics");
-                        wrong.push(format!("{name}, play {}: {e}", case.play));
-                    }
-                }
-            });
-        }
+    let wrong = in_parallel(&cases, |(name, case)| {
+        turned_together(*case, 600).map_err(|e| format!("{name}, play {}: {e}", case.play))
     });
-    let wrong = wrong.into_inner().expect("no check panics");
     assert!(
         wrong.is_empty(),
         "{} of {}: {wrong:#?}",
@@ -1019,7 +1029,8 @@ fn a_hole_as_wide_as_a_screw_says_what_that_screw_needs() {
         if let Some(size) = size {
             step.pick_size(Some(ThreadSize::metric(size)));
         }
-        step.wide_hole_hint(&wall).unwrap_or_default()
+        step.wide_hole_hint(&wall, Units::default())
+            .unwrap_or_default()
     };
     let m12 = "A 10 mm hole fits M12. M10 needs 8.5 mm.";
     assert_eq!(hint(10.0, false, None), m12);
@@ -1061,9 +1072,8 @@ fn a_new_thread_fits_the_wall_it_is_put_on() {
         m10(ThreadLength::Distance { length: 20.0 })
     );
     let custom = |diameter, pitch| (String::new(), diameter, pitch, whole);
-    assert_eq!(fitted(wall(45.0, 15.0, true)), custom(45.0, 4.0));
+    assert_eq!(fitted(wall(34.6, 15.0, true)), custom(34.6, 4.0));
     assert_eq!(fitted(wall(9.4, 10.0, true)), custom(9.4, 1.5));
-    assert_eq!(fitted(wall(45.0, 15.0, false)), custom(49.0, 4.0));
     let marked = RoundWall {
         marked: Some([8.0, 1.25]),
         ..wall(7.2, 10.0, false)
@@ -1097,4 +1107,448 @@ fn a_size_replaces_the_expression_of_the_pitch() {
         .expect("the thread")
         .expressions
         .is_empty());
+}
+
+const LID: Lid = Lid {
+    neck: 45.0,
+    pitch: 4.0,
+    play: 0.2,
+    left_handed: false,
+};
+
+#[test]
+fn a_neck_gets_the_ridge_of_a_jar_lid() {
+    let mut pd = rod(22.5, 14.0);
+    let plain = pd.build().shape.volume();
+    let built = threaded(&mut pd, LID.step(2.0));
+    sound(&built);
+    assert_eq!(built.shape.solids().len(), 1);
+    assert!(built.shape.volume() > plain);
+    // One whole turn, away from both ends.
+    let half = |above: f64| ridge(&built, 22.5 + above, [8.0, 12.0], 4.0) * 2.0;
+    let foot = 0.4 * 4.0 - 0.2;
+    assert!((half(0.05) - (foot - 0.05)).abs() < 0.02, "{}", half(0.05));
+    assert!((half(0.6) - (foot - 0.6)).abs() < 0.02, "{}", half(0.6));
+    // The tip has rounded corners and stands 0.3 pitches high, less the play.
+    assert!(half(0.99) < 0.35, "{}", half(0.99));
+    assert!(half(1.01).abs() < f64::EPSILON);
+}
+
+#[test]
+fn a_ridge_keeps_its_wall_and_rises_from_it_at_both_ends() {
+    let built = threaded(&mut rod(22.5, 20.0), LID.step(2.0));
+    sound(&built);
+    let around = |radius: f64, z: f64| {
+        let points: Vec<_> = (0..90)
+            .map(|k| {
+                let (sin, cos) = (f64::from(k) * 4.0).to_radians().sin_cos();
+                [radius * cos, radius * sin, z]
+            })
+            .collect();
+        material(&built, &points).iter().filter(|m| **m).count()
+    };
+    // The thread runs from the top at 20 down to 12, and starts 0.4 from each end.
+    assert_eq!(around(22.5 - 1e-3, 5.0), 90, "the wall stays as wide");
+    assert_eq!(around(22.5 + 0.02, 19.7), 0);
+    assert_eq!(around(22.5 + 0.02, 12.3), 0);
+    assert!(around(22.5 + 0.02, 19.5) > 0);
+    assert!(around(22.5 + 0.02, 12.5) > 0);
+    // At 45 degrees the ridge reaches 0.8 up only 1.2 from the end.
+    assert_eq!(around(22.5 + 0.8, 18.9), 0);
+    assert!(around(22.5 + 0.8, 18.7) > 0);
+    assert_eq!(around(22.5 + 0.8, 13.1), 0);
+    assert!(around(22.5 + 0.8, 13.3) > 0);
+}
+
+#[test]
+fn a_lid_turns_onto_its_neck_with_the_play_asked_for() {
+    closed_together(LID, 300).expect("they fit");
+    let left_handed = Lid {
+        left_handed: true,
+        ..LID
+    };
+    closed_together(left_handed, 300).expect("they fit");
+}
+
+#[test]
+fn a_left_handed_lid_fits_without_play() {
+    let lid = Lid {
+        neck: 28.0,
+        pitch: 3.0,
+        play: 0.0,
+        left_handed: true,
+    };
+    closed_together(lid, 300).expect("they fit");
+}
+
+/// Every pitch the dialog starts with, on the necks around it, with every play a lid holds with.
+/// `cargo nextest run --release -p modeling-module --test thread_step --ignore-default-filter every_lid`
+#[test]
+fn every_lid_turns_onto_its_neck_with_every_play() {
+    let mut cases = Vec::new();
+    for (neck, pitch) in [
+        (20.0, 3.0),
+        (30.0, 3.0),
+        (38.0, 4.0),
+        (60.0, 4.0),
+        (70.0, 5.0),
+        (110.0, 5.0),
+    ] {
+        for (play, left_handed) in [(0.0, false), (0.1, true), (0.2, false), (0.3, false)] {
+            cases.push(Lid {
+                neck,
+                pitch,
+                play,
+                left_handed,
+            });
+        }
+    }
+    let wrong = in_parallel(&cases, |lid| {
+        closed_together(*lid, 600).map_err(|e| format!("{lid:?}: {e}"))
+    });
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn a_neck_and_its_lid_in_one_step_stay_apart() {
+    let mut pd = hole_plate(21.2, 14.0);
+    extrude(
+        &mut pd,
+        260,
+        circles(ground(), &[20.0]),
+        20.0,
+        ExtrudeMode::NewBody,
+    );
+    let before = pd.build();
+    let faces = [false, true]
+        .map(|boss| walls(&before, boss)[0].clone())
+        .to_vec();
+    let built = threaded(
+        &mut pd,
+        ThreadStep {
+            faces,
+            ..LID.step(2.0)
+        },
+    );
+    sound(&built);
+    assert_eq!(built.bodies.len(), 2);
+    let alone = [
+        threaded(&mut hole_plate(21.2, 14.0), LID.step(2.0)),
+        threaded(&mut rod(20.0, 20.0), LID.step(2.0)),
+    ];
+    for (body, alone) in built.bodies.iter().zip(alone) {
+        assert!((body.shape.volume() - alone.shape.volume()).abs() < 1e-6);
+    }
+}
+
+#[test]
+fn a_jar_lid_says_why_it_cannot_be_built() {
+    let error = |pd: &mut PersistentData, step: ThreadStep| {
+        let before = pd.build().shape.volume();
+        let built = threaded(pd, step);
+        assert!(
+            (built.shape.volume() - before).abs() < 1e-6,
+            "the part stays"
+        );
+        match errors(&built).as_slice() {
+            [WalkError::Thread(error)] => *error,
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_eq!(
+        error(&mut rod(22.5, 14.0), LID.step(0.9)),
+        ThreadError::TooShort
+    );
+    assert_eq!(
+        error(&mut rod(3.9, 14.0), LID.step(2.0)),
+        ThreadError::TooCoarse
+    );
+    let loose = Lid {
+        pitch: 3.0,
+        play: 0.8,
+        ..LID
+    };
+    assert_eq!(
+        error(&mut rod(22.5, 14.0), loose.step(2.0)),
+        ThreadError::NoRidge
+    );
+    // A flat takes the wall from under the ridge.
+    let mut flat = rod(22.5, 14.0);
+    let side = rect_sketch(ground(), 1, (21.5, -20.0), (30.0, 20.0));
+    extrude(&mut flat, 220, side, 14.0, ExtrudeMode::Subtract);
+    assert_eq!(error(&mut flat, LID.step(2.0)), ThreadError::NoWall);
+    // So does a hole across the neck.
+    let mut crossed = rod(22.5, 14.0);
+    let axis = SketchPlane::World(Plane::XZ);
+    let hole = Sketch {
+        points: vec![(
+            Uuid::from_u128(1),
+            SketchPoint {
+                pos: Point2D::new(0.0, 10.0),
+                fixed: false,
+            },
+        )],
+        ..circles(axis, &[1.5])
+    };
+    extrude(&mut crossed, 220, hole, 40.0, ExtrudeMode::Subtract);
+    let side = walls(&crossed.build(), true);
+    let wide = ThreadStep {
+        faces: side,
+        ..LID.step(2.0)
+    };
+    assert_eq!(error(&mut crossed, wide), ThreadError::NoWall);
+    // So does a tube thinner than the ridge reaches below its wall.
+    let mut hollow = rod(22.5, 14.0);
+    extrude(
+        &mut hollow,
+        220,
+        circles(ground(), &[22.4]),
+        14.0,
+        ExtrudeMode::Subtract,
+    );
+    let outside = walls(&hollow.build(), true);
+    let thin = ThreadStep {
+        faces: outside,
+        ..LID.step(2.0)
+    };
+    assert_eq!(error(&mut hollow, thin), ThreadError::NoWall);
+}
+
+#[test]
+fn a_change_keeps_the_names_of_a_ridge() {
+    let mut pd = rod(22.5, 30.0);
+    let wall = walls(&pd.build(), true)[0].clone();
+    let before = face_names(&threaded(&mut pd, LID.step(2.0)));
+    assert!(before.contains(&wall.name), "the wall keeps its name");
+    let made = |names: &BTreeSet<TopoName>| -> BTreeSet<TopoName> {
+        let made = names.iter().filter(|name| name.thread_face().is_some());
+        made.cloned().collect()
+    };
+    let play = face_names(&change(&mut pd, ThreadChange::SetPlay(0.1)));
+    assert_eq!(made(&before), made(&play));
+    let longer = ThreadLength::Distance { length: 16.0 };
+    let longer = face_names(&change(&mut pd, ThreadChange::SetLength(longer)));
+    let gone: Vec<_> = made(&before).difference(&made(&longer)).cloned().collect();
+    assert_eq!(gone, []);
+}
+
+#[test]
+fn the_edges_of_a_ridge_take_no_fillet() {
+    let mut pd = rod(22.5, 14.0);
+    let built = threaded(&mut pd, LID.step(2.0));
+    let ridge = built
+        .shape
+        .faces()
+        .filter(|face| {
+            let name = built.names.name_of(&Shape::from_face(face));
+            name.is_some_and(|name| name.step == Uuid::from_u128(THREAD))
+        })
+        .collect::<Vec<_>>();
+    assert!(ridge.len() > 10);
+    for face in [ridge.first(), ridge.last()].into_iter().flatten() {
+        let edge = face.edges().next().expect("an edge");
+        let edge = built
+            .names
+            .reference(&Shape::from_edge(&edge), &built.shape)
+            .expect("a name");
+        let mut pd = pd.clone();
+        let fillet = Fillet {
+            radius: 0.1,
+            target: FilletTarget::Edges(vec![edge]),
+        };
+        add(&mut pd, 950, ModelingOperation::Fillet(fillet));
+        assert_eq!(
+            errors(&pd.build()),
+            [WalkError::Fillet(FilletError::OnThread)]
+        );
+    }
+}
+
+#[test]
+fn a_wide_wall_starts_with_a_jar_lid() {
+    let fitted = |diameter: f64, length: f64, boss: bool, by_hand: ByHand| {
+        let mut step = ThreadStep::default();
+        let wall = RoundWall {
+            diameter,
+            length,
+            boss,
+            marked: None,
+        };
+        step.fit_wall(&wall, by_hand);
+        (step.label(), step.length)
+    };
+    let two = |pitch: f64| ThreadLength::Distance {
+        length: 2.0 * pitch,
+    };
+    let none = ByHand::default();
+    let label = |pitch: f64| format!("Jar lid, {pitch} mm pitch");
+    assert_eq!(fitted(45.0, 15.0, true, none), (label(4.0), two(4.0)));
+    let deep = ThreadLength::Distance { length: 13.0 };
+    assert_eq!(fitted(47.4, 15.0, false, none), (label(4.0), deep));
+    assert_eq!(fitted(80.0, 15.0, true, none), (label(5.0), two(5.0)));
+    assert_eq!(
+        fitted(80.0, 9.0, true, none),
+        (label(5.0), ThreadLength::WholeFace)
+    );
+    // A size chosen by hand is one of a screw.
+    let sized = ByHand { size: true, ..none };
+    assert_eq!(fitted(45.0, 15.0, true, sized).0, "10 x 1.5");
+    assert_eq!(fitted(36.2, 15.0, true, none).0, "M36 x 4");
+    assert_eq!(fitted(36.0, 15.0, false, none).0, "40 x 4");
+}
+
+#[test]
+fn a_lid_takes_the_pitch_of_the_neck_it_goes_on() {
+    let fitted = |diameter: f64, boss: bool| {
+        let wall = RoundWall {
+            diameter,
+            length: 12.0,
+            boss,
+            marked: None,
+        };
+        let mut step = ThreadStep {
+            kind: ThreadKind::JarLid,
+            ..ThreadStep::default()
+        };
+        let by_hand = ByHand {
+            kind: true,
+            ..ByHand::default()
+        };
+        step.fit_wall(&wall, by_hand);
+        step.pitch
+    };
+    for tenths in 200..=1200 {
+        let neck = f64::from(tenths) / 10.0;
+        let pitch = fitted(neck, true);
+        let hole = 0.6_f64.mul_add(pitch, neck);
+        assert!(
+            (fitted(hole, false) - pitch).abs() < f64::EPSILON,
+            "a neck of {neck} mm has a pitch of {pitch} mm, its {hole} mm hole {}",
+            fitted(hole, false)
+        );
+    }
+}
+
+#[test]
+fn a_deep_lid_reaches_the_thread_of_its_neck_when_closed() {
+    let pitch = LID.pitch;
+    let fitted = |depth: f64| {
+        let mut step = LID.step(2.0);
+        let wall = RoundWall {
+            diameter: 0.6_f64.mul_add(pitch, LID.neck),
+            length: depth,
+            boss: false,
+            marked: None,
+        };
+        step.fit_wall(&wall, ByHand::default());
+        step
+    };
+    for (pitches, turns) in [(2.25, 2.0), (3.0, 2.5), (5.0, 4.5)] {
+        let length = ThreadLength::Distance {
+            length: turns * pitch,
+        };
+        assert_eq!(fitted(pitches * pitch).length, length, "{pitches}");
+    }
+    let depth = 5.0 * pitch;
+    // Two turns at the opening of so deep a lid have passed the thread of the neck.
+    let threads = [(fitted(depth), 1.0), (LID.step(2.0), 0.0)];
+    let wrong = in_parallel(&threads, |(thread, expected)| {
+        let held = turns_held(LID, thread, depth);
+        if held.is_some_and(|held| (held - expected).abs() < 1e-9) {
+            Ok(())
+        } else {
+            Err(format!("{held:?} turns hold instead of {expected}"))
+        }
+    });
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn the_last_line_names_the_other_half() {
+    let other = |kind: ThreadKind, diameter: f64, boss: bool| {
+        let wall = RoundWall {
+            diameter,
+            length: 12.0,
+            boss,
+            marked: None,
+        };
+        let mut step = ThreadStep {
+            kind,
+            ..ThreadStep::default()
+        };
+        let by_hand = ByHand {
+            kind: true,
+            ..ByHand::default()
+        };
+        step.fit_wall(&wall, by_hand);
+        step.other_half(&wall, Units::default())
+    };
+    let (screw, lid) = (ThreadKind::Screw, ThreadKind::JarLid);
+    assert_eq!(
+        other(screw, 10.0, true),
+        "The other half: an 8.5 mm hole with an inside thread, M10."
+    );
+    assert_eq!(
+        other(screw, 8.5, false),
+        "The other half: a 10 mm rod with an outside thread, M10."
+    );
+    assert_eq!(
+        other(screw, 9.4, true),
+        "The other half: a 7.9 mm hole with an inside thread, 9.4 x 1.5."
+    );
+    assert_eq!(
+        other(lid, 45.0, true),
+        "The other half: a 47.4 mm hole in the lid with the same pitch and play."
+    );
+    assert_eq!(
+        other(lid, 47.4, false),
+        "The other half: a 45 mm neck with the same pitch and play."
+    );
+}
+
+#[test]
+fn the_last_line_says_left_hand_and_follows_the_units() {
+    let neck = |diameter| RoundWall {
+        diameter,
+        length: 12.0,
+        boss: true,
+        marked: None,
+    };
+    let inches = Units {
+        length: LengthUnit::Inch,
+        ..Units::default()
+    };
+    let left = |mut step: ThreadStep, wall: &RoundWall| {
+        step.fit_wall(wall, ByHand::default());
+        step.left_handed = true;
+        step
+    };
+    let lid = left(ThreadStep::default(), &neck(45.0));
+    assert_eq!(
+        lid.other_half(&neck(45.0), Units::default()),
+        "The other half: a 47.4 mm hole in the lid with the same pitch and play, left hand."
+    );
+    assert_eq!(
+        lid.other_half(&neck(45.0), inches),
+        "The other half: a 1.866 in hole in the lid with the same pitch and play, left hand."
+    );
+    let screw = left(ThreadStep::default(), &neck(10.0));
+    assert_eq!(
+        screw.other_half(&neck(10.0), Units::default()),
+        "The other half: an 8.5 mm hole with an inside thread, M10, left hand."
+    );
+    assert_eq!(
+        screw.other_half(&neck(10.0), inches),
+        "The other half: a 0.335 in hole with an inside thread, M10, left hand."
+    );
+    let wide = RoundWall {
+        boss: false,
+        ..neck(10.0)
+    };
+    let mut nut = ThreadStep::default();
+    nut.fit_wall(&wide, ByHand::default());
+    assert_eq!(
+        nut.wide_hole_hint(&wide, inches).as_deref(),
+        Some("A 0.394 in hole fits M12. M10 needs 0.335 in.")
+    );
 }

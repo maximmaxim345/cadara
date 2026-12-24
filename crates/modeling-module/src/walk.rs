@@ -576,6 +576,20 @@ impl<'a> WalkState<'a> {
         names: NameRegistry,
         check: Option<Check>,
     ) -> Result<Shape, OperationError> {
+        self.fuse_into_solids(step, tool, names, check, None)
+    }
+
+    /// [`Self::fuse_into_body`] that leaves every solid but the ones `among` lists alone. The fused body
+    /// is the body then, also in the previewed draft.
+    #[allow(clippy::too_many_lines)]
+    fn fuse_into_solids(
+        &mut self,
+        step: Uuid,
+        tool: Shape,
+        names: NameRegistry,
+        check: Option<Check>,
+        among: Option<&[Shape]>,
+    ) -> Result<Shape, OperationError> {
         if body_is_empty(&self.body) {
             if self.preview_adds(step, &tool) {
                 self.keep_preview_model(&tool, names, &[]);
@@ -588,7 +602,10 @@ impl<'a> WalkState<'a> {
         // Fusing the whole model would also merge the bodies that only touch each other.
         let pieces = tool.solids();
         let (reached, untouched) = split_reached(&self.body, |solid| {
-            pieces.iter().any(|piece| touches(solid, piece))
+            among.map_or_else(
+                || pieces.iter().any(|piece| touches(solid, piece)),
+                |among| among.iter().any(|a| a.is_same(solid)),
+            )
         });
         if reached.is_empty() {
             let result = Compound::builder().add(&self.body).add(&tool).build();
@@ -632,7 +649,8 @@ impl<'a> WalkState<'a> {
                 .judged_body(arguments.as_ref(), &untouched)
                 .ok_or(OperationError::Invalid)?;
             let tool_volume = check.volume;
-            let samples = ToolSamples::new(&check, &body);
+            // What the tool shares with the solids left alone doesn't count.
+            let samples = ToolSamples::new(&check, if among.is_some() { &target } else { &body });
             let slack = 1e-6 * (body_volume + tool_volume);
             let least = tool_volume * 1e-3;
             let shared = Shared::new(
@@ -661,7 +679,7 @@ impl<'a> WalkState<'a> {
             };
             let run = |fuzzy| shared.alongside(fuzzy, || fuse(fuzzy));
             let checked = checked_boolean(run, &body, judge, defect, OperationError::Invalid)?;
-            if self.preview_adds(step, &tool) {
+            if among.is_none() && self.preview_adds(step, &tool) {
                 self.keep_preview_model(&checked.body, names, &checked.history());
                 return Ok(checked.body);
             }

@@ -94,7 +94,9 @@ impl Step {
                     crate::operation::ModelingChange::Coil(
                         CoilChange::SetSize(_) | CoilChange::SetSection(_)
                     ) | crate::operation::ModelingChange::Thread(
-                        ThreadChange::SetSize(_) | ThreadChange::SetLength(_)
+                        ThreadChange::SetKind(_)
+                            | ThreadChange::SetSize(_)
+                            | ThreadChange::SetLength(_)
                     )
                 );
                 let edges = self.hole_edges();

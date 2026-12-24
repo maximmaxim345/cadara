@@ -5,7 +5,7 @@
 //! saved thread, so they stay as they are (`docs/specs/thread.md`, What stays).
 
 use super::{kernel_direction, kernel_point, point3, Check, WalkState};
-use crate::operation::thread_step::{ThreadLength, ThreadProfile, ThreadStep};
+use crate::operation::thread_step::{ThreadKind, ThreadLength, ThreadProfile, ThreadStep};
 use crate::step_error::{StepNote, ThreadError};
 use crate::topo::name::{CapSide, NameTag, SubshapeKind, ThreadFace, TopoName};
 use crate::topo::registry::NameRegistry;
@@ -16,6 +16,8 @@ use occara::shape::{AddableToWire, Edge, Face, PointState, Shape, ShapeHistory, 
 use std::collections::{HashMap, HashSet};
 use std::f64::consts::TAU;
 use uuid::Uuid;
+
+mod ridge;
 
 /// The most turns a thread may have.
 const MAX_TURNS: f64 = 100.0;
@@ -134,7 +136,11 @@ impl WalkState<'_> {
             let (own, others): (Vec<&Wall>, Vec<&Wall>) = left
                 .into_iter()
                 .partition(|wall| wall.solid.is_same(&first.solid));
-            if let Err(e) = self.cut_threads(step, thread, &own) {
+            let made = match thread.kind {
+                ThreadKind::Screw => self.cut_threads(step, thread, &own),
+                ThreadKind::JarLid => self.raise_ridges(step, thread, &own),
+            };
+            if let Err(e) = made {
                 (self.names, self.body, self.measured_volume) = before;
                 return self.fail(step, e);
             }
@@ -311,17 +317,27 @@ impl WalkState<'_> {
         if covered < TAU * radius * length * MIN_COVER {
             return Err(ThreadError::PartOfTurn);
         }
-        let profile = thread.profile(span.boss);
+        let (crest, lead) = match thread.kind {
+            ThreadKind::Screw => {
+                let profile = thread.profile(span.boss);
+                (profile.crest, lead_depth(&profile))
+            }
+            ThreadKind::JarLid => (radius, 0.1 * thread.pitch),
+        };
         let probe = Probe {
             solid: &solid,
             radius,
             boss: span.boss,
-            crest: profile.crest,
-            lead: lead_depth(&profile),
+            crest,
+            lead,
             pitch: thread.pitch,
         };
-        let (at_low, low_past) = probe.end(&low, &-up);
-        let (at_high, high_past) = probe.end(&high, &up);
+        let (at_low, mut low_past) = probe.end(&low, &-up);
+        let (at_high, mut high_past) = probe.end(&high, &up);
+        // A ridge stands on the wall alone, while a groove goes on through a small chamfer.
+        if thread.kind == ThreadKind::JarLid {
+            (low_past, high_past) = (0.0, 0.0);
+        }
         // The thread starts at a free end, and at the upper one when both are alike.
         let from_low = (at_low != End::Closed && at_high == End::Closed) != thread.flipped;
         let full = length + low_past + high_past;
@@ -370,7 +386,8 @@ fn advice(thread: &ThreadStep, walls: &[Wall]) -> Vec<String> {
     let turns = walls.iter().map(|wall| thread.turns(wall.length));
     let turns = turns.fold(0.0, f64::max);
     let mut lines = Vec::new();
-    let far = walls.iter().find_map(|wall| {
+    let screw = thread.kind == ThreadKind::Screw;
+    let far = walls.iter().filter(|_| screw).find_map(|wall| {
         let profile = thread.profile(wall.boss);
         let off = (wall.radius - profile.crest).abs();
         (off > profile.depth).then_some((wall.boss, wall.radius * 2.0, off * 2.0))
@@ -385,15 +402,18 @@ fn advice(thread: &ThreadStep, walls: &[Wall]) -> Vec<String> {
             format!("This hole is {across} mm wide, so it is widened by {off} mm for {size}.")
         });
     }
-    if thread.diameter < FINEST {
+    if screw && thread.diameter < FINEST {
         lines.push(
             "Too fine for most printers. Use M6 or larger, or a heat-set insert.".to_string(),
         );
     }
-    if thread.play > MOST_PLAY * thread.pitch {
+    if screw && thread.play > MOST_PLAY * thread.pitch {
         lines.push(
             "With this much play a screw and its nut barely hold. Enter less play.".to_string(),
         );
+    }
+    if !screw && thread.play > ridge::MOST_PLAY * thread.pitch {
+        lines.push("With this much play a lid barely holds. Enter less play.".to_string());
     }
     if turns >= MANY_TURNS {
         lines.push(format!(

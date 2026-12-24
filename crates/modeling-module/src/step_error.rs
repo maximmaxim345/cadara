@@ -674,6 +674,10 @@ pub enum ThreadError {
     Blocked,
     #[error("The groove cuts through the material behind the face. Pick a smaller size, leave more material there, or chamfer the end after the thread.")]
     CutThrough,
+    #[error("The play leaves nothing of the thread. Enter less play or a larger pitch.")]
+    NoRidge,
+    #[error("The raised thread needs a whole wall under it, without holes, flats or grooves. Set a Distance that ends before them, or pick another face.")]
+    NoWall,
     #[error("The thread could not be built. Try another length or play.")]
     Kernel,
 }

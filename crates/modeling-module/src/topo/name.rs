@@ -161,7 +161,7 @@ pub enum ThreadFace {
     LeadIn {
         side: CapSide,
     },
-    /// The cone the groove fades out along.
+    /// The cone the groove fades out along, or an end of a raised ridge.
     RunOut {
         side: CapSide,
     },
@@ -169,13 +169,22 @@ pub enum ThreadFace {
     Shoulder {
         side: CapSide,
     },
+    /// The outer strip of a raised ridge.
+    Tip,
+    /// The rounding between a flank of a raised ridge and its tip.
+    Corner {
+        side: CapSide,
+    },
 }
 
 impl ThreadFace {
-    /// Whether the face lies in the groove, rather than on what the wall was turned to.
+    /// Whether the face lies in the groove or on the ridge, rather than on what the wall was turned to.
     #[must_use]
     pub const fn in_groove(self) -> bool {
-        matches!(self, Self::Flank { .. } | Self::Root | Self::RunOut { .. })
+        matches!(
+            self,
+            Self::Flank { .. } | Self::Root | Self::RunOut { .. } | Self::Tip | Self::Corner { .. }
+        )
     }
 }
 

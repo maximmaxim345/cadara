@@ -63,7 +63,7 @@ impl PartWorkspace {
         let model = self
             .cache
             .before_draft_placed_ready(cx.view, cx.data, Self::placed(cx))?;
-        thread.wide_hole_hint(&model.round_wall(thread.faces.first()?)?)
+        thread.wide_hole_hint(&model.round_wall(thread.faces.first()?)?, Self::units(cx))
     }
 
     /// The newest distance the open draft had, so switching to the whole face and back keeps it.
