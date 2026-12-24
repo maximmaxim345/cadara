@@ -10,6 +10,9 @@ pub struct Layout {
     pub top: f32,
     /// The shown side panels, `None` while they are hidden or dim the view as a drawer.
     pub column: Option<Column>,
+    /// Right edge of the open drawer of the side panels, `None` while it is closed or they show
+    /// as a column.
+    pub drawer: Option<f32>,
     /// Where an open dialog shows.
     pub dialog: DialogPlace,
     /// Top left corner of a dialog that shows as a chip, `None` where dialogs show whole.
@@ -18,6 +21,8 @@ pub struct Layout {
     pub bottom: f32,
     /// Side of the square the view cube draws in at the top right corner.
     pub cube: f32,
+    /// The size of a card the shell shows under the view cube, which the view is framed beside.
+    pub card: Option<iced::Size>,
     /// Size of the suggestion bar.
     pub bar: iced::Size,
     /// Size of the suggestion bar beside the dialog's side sheet.
@@ -31,6 +36,9 @@ pub struct Layout {
     /// The suggestion bar with the tool strip sits between the floating buttons and `Finish`.
     pub strip_between: bool,
 }
+
+/// Space between the suggestion bar and the controls on it.
+pub const CONTROLS_GAP: f32 = 8.0;
 
 impl Layout {
     /// The suggestion bar's size, beside the side sheet while a `dialog` shows.
@@ -56,6 +64,13 @@ impl Layout {
 }
 
 impl Layout {
+    /// Whether a press at `at` in the window lands on the dimmed view beside the open drawer.
+    #[must_use]
+    pub fn beside_drawer(&self, at: iced::Point) -> bool {
+        self.drawer
+            .is_some_and(|right| at.x >= self.safe_area.left + right)
+    }
+
     /// The layout counting the tool strip a workspace shows as part of the suggestion bar, and
     /// `Finish` among the floating buttons.
     #[must_use]
@@ -70,6 +85,18 @@ impl Layout {
             strip: 0.0,
             bar_between: self.strip_between,
             bar_between_beside_sheet: self.strip_between,
+            ..self
+        }
+    }
+
+    /// The layout counting [`crate::Controls`] of `height` as part of the suggestion bar.
+    #[must_use]
+    pub fn with_controls(self, height: f32) -> Self {
+        let taller =
+            |size: iced::Size| iced::Size::new(size.width, size.height + height + CONTROLS_GAP);
+        Self {
+            bar: taller(self.bar),
+            bar_beside_sheet: taller(self.bar_beside_sheet),
             ..self
         }
     }

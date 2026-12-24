@@ -8,7 +8,7 @@ use crate::operation::sketch::{
     projected_point_ids, Sketch, SketchChange, SketchConstraint, SketchEntity, ORIGIN, X_AXIS,
     Y_AXIS,
 };
-use crate::operation::sketch_fillet::{corner_removal, FilletSide, SketchFillet};
+use crate::operation::sketch_fillet::{corner_center, corner_removal, FilletSide, SketchFillet};
 use crate::operation::sketch_polygon::{polygon_part, PolygonPart};
 use crate::operation::{ModelingChange, ModelingOperation, Operation};
 use crate::persistent_data::{
@@ -45,6 +45,10 @@ fn sketch_objects(change: &SketchChange) -> Vec<Uuid> {
         SketchChange::SetEntity { id, entity } => {
             std::iter::once(*id).chain(entity.points()).collect()
         }
+        SketchChange::AddSplinePoint { entity, point, .. } => vec![*entity, point.point],
+        SketchChange::RemoveSplinePoint { entity, point }
+        | SketchChange::SetSplineHandle { entity, point, .. } => vec![*entity, *point],
+        SketchChange::SetSplineClosed { entity, .. } => vec![*entity],
         SketchChange::AddConstraint { constraint, .. } => constraint.refs(),
         SketchChange::SetConstraint { id, constraint } => {
             std::iter::once(*id).chain(constraint.refs()).collect()
@@ -362,18 +366,26 @@ impl EditsObjects for ModelingModule {
         match args {
             ModelingTransaction::Delete(_)
             | ModelingTransaction::RenameBody(_)
+            | ModelingTransaction::SetBodyMaterial(_)
             | ModelingTransaction::SetParameter(_)
             | ModelingTransaction::RenameParameter { .. }
             | ModelingTransaction::DeleteParameter { .. }
-            | ModelingTransaction::SetUnits(_) => Vec::new(),
+            | ModelingTransaction::SetUnits(_)
+            // The folder rules say what comes of one gone or changed
+            // (`docs/specs/saved-format.md` section 18).
+            | ModelingTransaction::Group { .. }
+            | ModelingTransaction::RenameFolder { .. }
+            | ModelingTransaction::Ungroup { .. } => Vec::new(),
             ModelingTransaction::Create(create) => vec![before(create.before)],
+            ModelingTransaction::MoveFolder { before: at, .. } => vec![before(*at)],
             ModelingTransaction::Reorder(reorder) => {
                 vec![step(&reorder.id), before(reorder.before)]
             }
             ModelingTransaction::Rename(Rename { id, .. }) => vec![step(id)],
             ModelingTransaction::Suppress { step_id, .. }
             | ModelingTransaction::SetExpression { step_id, .. }
-            | ModelingTransaction::ReplaceReferences { step_id, .. } => vec![step(step_id)],
+            | ModelingTransaction::ReplaceReferences { step_id, .. }
+            | ModelingTransaction::MarkPieces { step_id, .. } => vec![step(step_id)],
             ModelingTransaction::Edit { step_id, change } => {
                 let mut objects = vec![step(step_id)];
                 if let ModelingChange::Sketch(change) = change {
@@ -638,7 +650,7 @@ impl EditsObjects for ModelingModule {
     fn puts(data: &PersistentData, args: &ModelingTransaction) -> Option<Put> {
         let (id, at) = match args {
             ModelingTransaction::Create(Create { id, before, .. })
-            | ModelingTransaction::Reorder(Reorder { id, before }) => (*id, *before),
+            | ModelingTransaction::Reorder(Reorder { id, before, .. }) => (*id, *before),
             _ => return None,
         };
         let steps = data.steps();
@@ -663,10 +675,14 @@ impl EditsObjects for ModelingModule {
             SketchChange::SetPattern { id, .. } => vec![SketchChange::DeletePattern { id: *id }],
             SketchChange::SetPolygon { id, .. } => vec![SketchChange::DeletePolygon { id: *id }],
             SketchChange::SetFillet { id, fillet } => {
-                // A fillet set without its curve is dropped at once and leaves its constraints.
-                let constraints = fillet.corners.iter().flat_map(|c| &c.constraints);
+                // A fillet set without its curve is dropped at once and leaves its constraints
+                // and the center a chamfer got as it became a fillet.
+                let corners = &fillet.corners;
+                let constraints = corners.iter().flat_map(|c| &c.constraints);
+                let centers = corners.iter().map(|c| corner_center(*id, c.sharp));
                 std::iter::once(SketchChange::DeleteFillet { id: *id })
                     .chain(constraints.map(|id| SketchChange::DeleteConstraint { id: *id }))
+                    .chain(centers.map(|id| SketchChange::DeletePoint { id }))
                     .collect()
             }
             _ => Vec::new(),
@@ -867,7 +883,8 @@ impl EditsObjects for ModelingModule {
         to: &Value,
     ) -> Followed<ModelingTransaction> {
         let (ModelingTransaction::Create(Create { before, .. })
-        | ModelingTransaction::Reorder(Reorder { before, .. })) = args
+        | ModelingTransaction::Reorder(Reorder { before, .. })
+        | ModelingTransaction::MoveFolder { before, .. }) = args
         else {
             return Followed::Same;
         };
@@ -885,10 +902,18 @@ impl EditsObjects for ModelingModule {
                     ..create.clone()
                 }))
             }
-            ModelingTransaction::Reorder(Reorder { id, .. }) => {
+            ModelingTransaction::MoveFolder { id, steps, .. } => {
+                Followed::As(ModelingTransaction::MoveFolder {
+                    id: *id,
+                    before: to,
+                    steps: steps.clone(),
+                })
+            }
+            ModelingTransaction::Reorder(Reorder { id, folder, .. }) => {
                 let moved = ModelingTransaction::Reorder(Reorder {
                     id: *id,
                     before: to,
+                    folder: *folder,
                 });
                 if to == Some(*id) {
                     Followed::Stays(moved)

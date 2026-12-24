@@ -5,12 +5,16 @@
 
 pub mod body;
 mod built_model;
+mod connected_faces;
+mod curve_crossings;
 mod dependencies;
 mod describe;
 pub mod expression;
-mod fields;
+pub mod fields;
+pub mod free_curve;
 mod history_hooks;
 pub mod inputs;
+pub mod model_names;
 pub mod number;
 pub mod number_text;
 pub mod occurrence;
@@ -29,7 +33,11 @@ pub mod step_error;
 pub mod tool;
 pub mod topo;
 pub mod transfer;
+pub mod view_state;
 mod walk;
+
+#[doc(hidden)]
+pub use walk::internal;
 
 /// How far the view's triangles may stray from the model, in millimeters.
 /// Fillet and Chamfer results are checked at it, so changing it changes which saved steps build.
@@ -52,10 +60,9 @@ impl module::Module for ModelingModule {
         uuid::Uuid::parse_str("04d338d9-b7a9-4f5a-b04d-724466f4058f").expect("static UUID")
     }
 
-    // Versions 2 and 3 only added fields with defaults and variants, so older args and drafts read
-    // unchanged.
+    // Every version after 1 only added fields with defaults and variants, so older args and drafts read unchanged.
     fn version() -> u32 {
-        3
+        32
     }
 
     fn object_name(data: &Self::PersistentData, object: &serde_json::Value) -> Option<String> {

@@ -124,6 +124,17 @@ fn joint_writes(id: Uuid, change: &JointChange) -> Vec<FieldWrite> {
         JointChange::SetExpression(number, expression) => {
             (input(object, *number), typed(*number, expression.as_ref()))
         }
+        JointChange::SetSwing(swing) => {
+            let numbers = [
+                (Number::Tilt, swing.tilt_deg),
+                (Number::Direction, swing.direction_deg),
+            ];
+            let writes = numbers.map(|(number, value)| FieldWrite {
+                target: input(object.clone(), number),
+                value: json!(value),
+            });
+            return writes.to_vec();
+        }
         JointChange::SetKind(kind) => (field(object, "kind"), json!(kind)),
         JointChange::SetFirst(snap) => (field(object, "first"), json!(snap)),
         JointChange::SetSecond(snap) => (field(object, "second"), json!(snap)),
@@ -131,6 +142,7 @@ fn joint_writes(id: Uuid, change: &JointChange) -> Vec<FieldWrite> {
         JointChange::SetFlip(flip) => (field(object, "flip"), json!(flip)),
         JointChange::SetLimits(limits) => (field(object, "limits"), json!(limits)),
         JointChange::Rename(name) => (field(object, "name"), json!(name)),
+        JointChange::SetTogether(together) => (field(object, "together"), json!(together)),
     };
     // A snap can be none, which null would not tell from a write without a value.
     let value = match target.get("field").and_then(Value::as_str) {
@@ -175,6 +187,9 @@ impl FieldWrites for AssemblyModule {
             args,
             AssemblyTransaction::EditInstance {
                 change: InstanceChange::SetPlacement(_) | InstanceChange::MoveNumbers(_),
+                ..
+            } | AssemblyTransaction::EditJoint {
+                change: JointChange::SetSwing(_),
                 ..
             }
         )
@@ -223,6 +238,7 @@ impl FieldWrites for AssemblyModule {
                     (None, Some("flip")) => JointChange::SetFlip(value.as_bool()?),
                     (None, Some("limits")) => JointChange::SetLimits(read(value)?),
                     (None, Some("name")) => JointChange::Rename(read(value)?),
+                    (None, Some("together")) => JointChange::SetTogether(value.as_bool()?),
                     _ => return None,
                 };
                 Some(AssemblyTransaction::EditJoint {
@@ -273,6 +289,7 @@ impl FieldWrites for AssemblyModule {
                 "flip" => json!(joint.flip),
                 "limits" => json!(joint.limits),
                 "name" => json!(joint.name),
+                "together" => json!(joint.together),
                 _ => return None,
             },
             _ => return None,

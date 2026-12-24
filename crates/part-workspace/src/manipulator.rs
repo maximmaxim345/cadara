@@ -34,8 +34,8 @@ fn place(operation: &mut ModelingOperation, before: &ModelingOperation, placemen
 }
 
 impl PartWorkspace {
-    /// Shows the manipulator on the drafted move's body or image.
-    pub(crate) fn sync_manipulator(cx: &ViewCx<'_>) {
+    /// Shows the manipulator on the drafted move's body or image, or on what the sketch's move dialog moves.
+    pub(crate) fn sync_manipulator(&self, cx: &ViewCx<'_>) {
         let resolved = Self::draft(cx).and_then(|d| {
             Self::persistent(cx)
                 .resolve(&d.item, &Self::outer_parameters(cx))
@@ -54,6 +54,8 @@ impl PartWorkspace {
             }
             _ => None,
         });
+        let sketched = self.transform_manipulator(cx);
+        let drafted = drafted.or(sketched);
         let appeared = cx
             .viewport
             .state
@@ -65,6 +67,7 @@ impl PartWorkspace {
                 let appeared = drafted
                     .filter(|m| {
                         m.plane.is_some()
+                            && sketched.is_none()
                             && s.inbox.manipulator.is_none_or(|old| old.step != m.step)
                     })
                     .map(|m| m.step);
@@ -104,6 +107,10 @@ impl PartWorkspace {
         if Self::draft(&cx.read()).map(|d| d.item.id) != Some(moved.step) {
             return;
         }
+        if Self::transform_draft(&cx.read()).is_some() {
+            self.drag_transform(cx, moved.placement);
+            return;
+        }
         if moved.first {
             self.dialog.batch.end();
             self.load_numbers();
@@ -125,7 +132,7 @@ impl PartWorkspace {
         for number in Number::of(&after) {
             let ends = number.get(&before).zip(number.get(&after));
             if ends.is_some_and(|(before, after)| differs(before, after)) {
-                Self::set_step_expression(cx, moved.step, Input::Number(*number), None);
+                Self::set_step_expression(cx, moved.step, Input::Number(number), None);
             }
         }
     }

@@ -8,7 +8,7 @@ mod peers;
 
 use assemblies::{assemble, instance, joint, new_assembly, origin, JOINT, LEG, TOP};
 use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
-use assembly_module::joint::JointChange;
+use assembly_module::joint::{Joint, JointChange, JointKind};
 use assembly_module::number::Number as AssemblyNumber;
 use assembly_module::AssemblyModule;
 use modeling_module::expression::{Expression, Parameter, Units};
@@ -260,6 +260,23 @@ fn a_joint_offset_set_as_three_numbers_and_typed_as_one_is_one_input() {
 }
 
 #[test]
+fn an_offset_of_a_planar_joint_names_its_shifts_across_the_axis() {
+    let mut shop = Workshop::new();
+    let planar = Joint {
+        kind: JointKind::Planar,
+        ..joint(origin(), origin())
+    };
+    let added = AssemblyTransaction::AddJoint(planar);
+    assemble(&mut shop.peer, &shop.reg, shop.table, [added]);
+    let merge = shop.tables(&[offset([5.0, 0.0, 0.0])], &[offset([0.0, 7.0, 0.0])]);
+    let inputs = [
+        "0 mm, X offset 5 mm, Y offset 0 mm",
+        "0 mm, X offset 0 mm, Y offset 7 mm",
+    ];
+    assert_eq!(merge.items(), [item("Offset", inputs, inputs[1])]);
+}
+
+#[test]
 fn a_shell_hollowed_inward_and_outward_differs_in_its_side() {
     let thickness = |thickness| {
         step(
@@ -368,6 +385,7 @@ fn row(count: u32, spacing: f64) -> SketchChange {
                 },
                 second: None,
             },
+            mixed_ids: true,
         },
     }
 }
