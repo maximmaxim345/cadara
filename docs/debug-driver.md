@@ -726,8 +726,9 @@ Inline parts on the Projects page count by assembly name, then part name.
 `msg inlinepart:<n>` selects one (Enter, F2 and Del then act on it),
 `msg inlinepartmenu:<n>` opens its menu at the cursor, `msg owndoc:<n>`
 moves it to its own document, `msg delinline:<n>` asks to delete it with
-its instances and joints and `msg deldoc:<n>` asks to delete the n-th
-document, both confirmed by `msg confirmdel`. In an inline part's tab
+its instances and joints, `msg deldoc:<n>` asks to delete the n-th
+document and `msg delfolder:<folder>` a folder with its documents, each
+confirmed by `msg confirmdel`. In an inline part's tab
 `msg owndoc` moves it to its own document and `msg showassembly` opens its
 assembly.
 

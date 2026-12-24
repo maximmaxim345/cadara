@@ -1132,7 +1132,7 @@ impl App {
     }
 }
 
-/// Maps a debug command on the collection named `arg`, `_` typing a space, to its message.
+/// Maps a debug command on the collection or folder named `arg`, `_` typing a space, to its message.
 fn debug_collection_message(head: &str, arg: &str) -> Option<Message> {
     let name = arg.replace('_', " ");
     Some(Message::Home(match head {
@@ -1140,6 +1140,9 @@ fn debug_collection_message(head: &str, arg: &str) -> Option<Message> {
         "renamecollection" => HomeMessage::StartRenameCollection(name),
         "delcollection" => HomeMessage::AskDeleteCollection(name),
         "confirmdelcollection" => HomeMessage::DeleteCollection,
+        "delfolder" => HomeMessage::Explorer(ExplorerMessage::AskDelete(
+            crate::explorer::Item::Folder(format!("/{name}").as_str().try_into().ok()?),
+        )),
         _ => return None,
     }))
 }
