@@ -635,6 +635,7 @@ impl PickField {
     }
 
     /// What the field holds, `None` when nothing is picked.
+    #[allow(clippy::too_many_lines)]
     pub fn summary(self, operation: &ModelingOperation) -> Option<String> {
         let count = |n: usize, one: &str, many: &str| {
             (n > 0).then(|| format!("{n} {}", if n == 1 { one } else { many }))
@@ -1076,6 +1077,7 @@ impl PickField {
     /// Keeps the picks a click into the field could make. Faces stand for their
     /// edges in an edge field, the selected body row for its faces in a body field
     /// and the selected Design tree row for its face `row_face` in the Features field.
+    #[allow(clippy::too_many_lines)]
     fn admit(
         self,
         operation: &ModelingOperation,

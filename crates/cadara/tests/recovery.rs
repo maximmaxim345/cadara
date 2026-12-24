@@ -4,7 +4,6 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::Step;
 use modeling_module::session_data::{Draft, DraftOrigin, SessionChange};
 use modeling_module::ModelingModule;
-use module::Module as _;
 use std::sync::Arc;
 use storage::files::{deserialize_project, write_project, Autosave};
 use storage::layout::{log_path, opening_path, recovery_path};
@@ -487,7 +486,6 @@ fn assembly_draft(
 #[test]
 fn kept_drafts_the_app_wrote_reopen_and_are_written_back_byte_for_byte() {
     use assembly_module::session::{DraftItem, DraftOrigin as ItemOrigin};
-    use assembly_module::AssemblyModule;
     use modeling_module::operation::extrude::{ExtrudeExtent, ExtrudeMode};
     let (dir, reg, mut project, kept) = four_drafts();
     let written = std::fs::read(recovery_path(&dir)).unwrap();

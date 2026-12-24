@@ -200,6 +200,7 @@ impl PartWorkspace {
     }
 
     /// What `changes` did to the part or its views, as the tip of Undo names it.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn changes_name(
         &self,
         cx: &ViewCx<'_>,

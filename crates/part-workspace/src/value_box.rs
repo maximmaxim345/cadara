@@ -512,8 +512,8 @@ impl PartWorkspace {
                 self.pattern_target = at.map(|at| values[next(at, values.len())]);
             }
             Some(Field::Step(number)) => {
-                let numbers = Self::draft(&cx.read())
-                    .map_or_default(|d| Number::of(&d.item.operation).to_vec());
+                let numbers =
+                    Self::draft(&cx.read()).map_or_default(|d| Number::of(&d.item.operation));
                 if let Some(at) = numbers.iter().position(|n| *n == number) {
                     self.target_number(cx, numbers[next(at, numbers.len())]);
                 }
