@@ -1,10 +1,10 @@
-//! Lines wider than the one physical pixel line topologies rasterize at,
-//! expanded to screen-space quads in the vertex shader.
+//! Lines some logical pixels wide, expanded to screen-space quads in the vertex shader. Lines one
+//! physical pixel wide draw in `overlay.wgsl`.
 
 use crate::viewport::camera::Projection;
 use iced::wgpu::{self, util::DeviceExt};
 
-/// How far strokes move toward the camera, in stroke-width pixels, so
+/// How far toward the camera strokes are tested against the model, in stroke-width pixels, so
 /// faces meeting the stroked edge do not cover its outer half.
 const DEPTH_OFFSET_PX: f32 = 3.0;
 /// The dash and the dot of a chain line, in parts of the length after which they repeat.
@@ -28,6 +28,8 @@ pub enum Stroke {
     /// A dimension's line.
     Dimension,
     Idle,
+    /// A datum axis or point.
+    Datum,
     /// A model edge.
     Edge,
     Hovered,
@@ -61,6 +63,7 @@ impl Stroke {
             | Self::Faded
             | Self::Projected
             | Self::Idle
+            | Self::Datum
             | Self::AxisX
             | Self::AxisY
             | Self::AxisZ => 2.0,
@@ -93,6 +96,10 @@ pub enum StrokeDepth {
     Overlay,
 }
 
+/// The most dashes and gaps a polyline is drawn with, far more than a screen is wide. A sketch of
+/// many kilometers would take all memory otherwise.
+const MAX_DASHES: f32 = 100_000.0;
+
 /// One stroked segment, drawn as a quad instance. A zero-length segment
 /// draws as a square dot.
 #[derive(Copy, Clone, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
@@ -118,12 +125,14 @@ impl Segment {
         }
     }
 
-    /// Dashes of length `dash` along a polyline, with equal gaps.
+    /// Dashes of length `dash` along a polyline, with equal gaps. Solid when that takes too many pieces to see.
+    #[must_use]
     pub fn dashed(points: &[glam::Vec3], width: f32, dash: f32) -> Vec<Self> {
         Self::patterned(points, width, 2.0 * dash, &[(0.0, dash)])
     }
 
     /// A long dash and a dot in turn along a polyline, `period` apart.
+    #[must_use]
     pub fn chained(points: &[glam::Vec3], width: f32, period: f32) -> Vec<Self> {
         let marks = CHAIN.map(|(from, to)| (from * period, to * period));
         Self::patterned(points, width, period, &marks)
@@ -136,7 +145,9 @@ impl Segment {
         period: f32,
         marks: &[(f32, f32)],
     ) -> Vec<Self> {
-        if period <= 0.0 {
+        let length: f32 = points.windows(2).map(|p| p[0].distance(p[1])).sum();
+        let dashes = 2.0 * length / period;
+        if period <= 0.0 || dashes > MAX_DASHES || dashes.is_nan() {
             return Self::polyline(points, width).collect();
         }
         let mut out = Vec::new();
@@ -218,7 +229,7 @@ impl StrokeBuffer {
 #[repr(C)]
 struct StrokeUniform {
     viewport: [f32; 2],
-    /// Clip-space depth offset: `z -= relative * (w - z) + constant * w`.
+    /// Offset of the tested depth: `depth -= relative * (1 - depth) + constant`.
     depth_offset: [f32; 2],
 }
 
@@ -270,7 +281,7 @@ impl StrokeRenderer {
             label: Some("stroke_bind_group_layout"),
             entries: &[
                 entry(0, wgpu::ShaderStages::VERTEX),
-                entry(1, wgpu::ShaderStages::VERTEX),
+                entry(1, wgpu::ShaderStages::VERTEX_FRAGMENT),
                 entry(2, wgpu::ShaderStages::FRAGMENT),
             ],
         });
@@ -318,10 +329,10 @@ impl StrokeRenderer {
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
-                    entry_point: Some(if depth_compare == wgpu::CompareFunction::Greater {
-                        "fs_stroke_hidden"
-                    } else {
-                        "fs_stroke"
+                    entry_point: Some(match depth_compare {
+                        wgpu::CompareFunction::Always => "fs_stroke",
+                        wgpu::CompareFunction::Greater => "fs_stroke_hidden",
+                        _ => "fs_stroke_tested",
                     }),
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
                     targets: &[Some(wgpu::ColorTargetState {

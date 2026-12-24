@@ -4,10 +4,14 @@ use assembly_module::assembly::{Assembly, AssemblyTransaction};
 use assembly_module::build::BuiltAssembly;
 use assembly_module::explosion::ExplodeStep;
 use assembly_module::joint::{Joint, JointKind, Snap};
+use assembly_module::pattern::{
+    copy_id, CopyKey, InstancePattern, InstancePatternKind, PatternAxis,
+};
 use assembly_module::session::{AssemblySession, DraftItem};
 use assembly_module::tool::ItemTool;
 use modeling_module::operation::extrude::ExtrudeExtent;
 use modeling_module::operation::hole::HoleKind;
+use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use modeling_module::snap::SnapGeometry;
 use module::tool::Write;
@@ -43,13 +47,40 @@ fn suggested(assembly: &Assembly, sources: &Fixed) -> (Vec<ExplodeStep>, Steps) 
     (steps, shown)
 }
 
+/// Adds a pattern placing two of `parts`, the copies turned half about Z or `spacing` along X.
+fn copied(assembly: &mut Assembly, parts: &[u128], spacing: Option<f64>) -> Vec<uuid::Uuid> {
+    let kind = match spacing {
+        Some(spacing) => InstancePatternKind::Linear {
+            direction: PatternAxis::world(WorldAxis::X),
+            count: 2,
+            spacing,
+        },
+        None => InstancePatternKind::Circular {
+            axis: PatternAxis::world(WorldAxis::Z),
+            count: 2,
+            angle_deg: 360.0,
+        },
+    };
+    let pattern = id(50);
+    assembly.apply(AssemblyTransaction::AddPattern(InstancePattern {
+        id: pattern,
+        name: "Pattern 1".into(),
+        parts: parts.iter().map(|part| id(*part)).collect(),
+        kind,
+        skipped: Vec::new(),
+        expressions: Default::default(),
+    }));
+    let copy = |part: &u128| copy_id(pattern, &CopyKey::Index(1), id(*part));
+    parts.iter().map(copy).collect()
+}
+
 /// The boxes of two parts reach into each other.
 fn overlap(built: &BuiltAssembly) -> bool {
     let boxes: Vec<_> = built
         .model
         .occurrences
         .iter()
-        .filter_map(|o| o.placed()?.0.bounding_box())
+        .filter_map(|o| o.placed_shape()?.bounding_box())
         .collect();
     boxes.iter().enumerate().any(|(n, (a_low, a_high))| {
         boxes[..n].iter().any(|(low, high)| {
@@ -304,4 +335,86 @@ fn suggesting_fills_the_open_dialog_as_one_edit() {
     let edits = ItemTool::new(&assembly, &session).suggest(&built);
     assert_eq!(edits.len(), 1);
     assert!(assembly.explosions().is_empty(), "nothing is saved yet");
+}
+
+#[test]
+fn the_copies_of_a_joined_part_leave_with_it() {
+    let (mut assembly, sources) = stacked(JointKind::Rigid, 0.0);
+    let copies = copied(&mut assembly, &[2], Some(3.0));
+    let (steps, short) = suggested(&assembly, &sources);
+    let together = vec![2, copies[0].as_u128()];
+    assert_eq!(short.len(), 1, "{short:?}");
+    assert_eq!((&short[0].0, short[0].1), (&together, [0.0, 0.0, 1.0]));
+    assert!(!short[0].3);
+    assert!(!overlap(&shown_apart(assembly, &sources, steps)));
+}
+
+#[test]
+fn the_copies_of_a_free_part_leave_their_own_way() {
+    let cube = data_id();
+    let sources = Fixed::of(&[(cube, source_cube())]);
+    let mut assembly = assembly_with(vec![
+        placed(1, cube, [-0.5, -0.5, 0.0], true),
+        placed(2, cube, [3.0, -0.5, 0.0], false),
+    ]);
+    let copies = copied(&mut assembly, &[2], None);
+    let (_, short) = suggested(&assembly, &sources);
+    let ways: Vec<_> = short
+        .iter()
+        .map(|(parts, along, ..)| (parts.clone(), *along))
+        .collect();
+    assert_eq!(ways.len(), 2, "{ways:?}");
+    assert!(ways.contains(&(vec![2], [1.0, 0.0, 0.0])));
+    assert!(ways.contains(&(vec![copies[0].as_u128()], [-1.0, 0.0, 0.0])));
+}
+
+#[test]
+fn the_copies_of_a_grounded_part_stay() {
+    let cube = data_id();
+    let sources = Fixed::of(&[(cube, source_cube())]);
+    let mut assembly = assembly_with(vec![
+        placed(1, cube, [0.0, 0.0, 0.0], true),
+        placed(2, cube, [0.0, 0.0, 1.0], false),
+    ]);
+    copied(&mut assembly, &[1], Some(3.0));
+    let (_, short) = suggested(&assembly, &sources);
+    let parts: Vec<_> = short.iter().map(|(parts, ..)| parts.clone()).collect();
+    assert_eq!(parts, [vec![2]]);
+}
+
+/// A post on the grounded cube holds a cap, and a pattern copies both.
+#[test]
+fn a_copied_cap_hangs_on_the_copy_of_its_post() {
+    let (mut assembly, sources) = stacked(JointKind::Rigid, 0.0);
+    let source = source_cube();
+    let cube = assembly.instances()[1].source;
+    assembly.apply(AssemblyTransaction::AddInstance(instance(
+        3, cube, 9.0, false,
+    )));
+    let snap = |part: u128, z: f64| {
+        Some(Box::new(Snap::new(
+            id(part),
+            SnapGeometry::FaceCenter(face_at(&source, [0.5, 0.5, z])),
+            None,
+        )))
+    };
+    assembly.apply(AssemblyTransaction::AddJoint(Joint {
+        id: id(11),
+        first: snap(3, 0.0),
+        second: snap(2, 1.0),
+        ..Joint::default()
+    }));
+    let copies = copied(&mut assembly, &[2, 3], Some(3.0));
+    let (steps, short) = suggested(&assembly, &sources);
+    let sorted = |mut parts: Vec<u128>| {
+        parts.sort_unstable();
+        parts
+    };
+    let [post, cap] = [copies[0].as_u128(), copies[1].as_u128()];
+    let parts: Vec<_> = short.iter().map(|(parts, ..)| parts.clone()).collect();
+    // The caps come off first, then each post takes its own along.
+    let caps: Vec<Vec<u128>> = parts[..parts.len() - 1].to_vec();
+    assert_eq!(sorted(caps.concat()), sorted(vec![3, cap]));
+    assert_eq!(parts[parts.len() - 1], sorted(vec![2, 3, post, cap]));
+    assert!(!overlap(&shown_apart(assembly, &sources, steps)));
 }

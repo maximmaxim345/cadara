@@ -14,6 +14,8 @@ use uuid::Uuid;
 
 /// Lengths in millimeters below this count as nothing.
 const NOTHING: f64 = 1e-6;
+/// Turns and lengths in millimeters below this tell no two places apart.
+const SAME_PLACE: f64 = 1e-4;
 /// The gap between parts taken apart, as a share of the assembly's size.
 const GAP: f64 = 0.1;
 
@@ -21,6 +23,9 @@ const GAP: f64 = 0.1;
 struct Part<'b> {
     id: Uuid,
     source: &'b Arc<BuiltModel>,
+    /// The instance it is, or the one a pattern copies.
+    of: Uuid,
+    /// Whether that instance is grounded, since the build holds every copy still.
     grounded: bool,
     /// The volume of the box around the part before it is placed, the same for every copy.
     size: f64,
@@ -67,8 +72,10 @@ fn middle<'p>(points: impl IntoIterator<Item = &'p Point3<f64>>) -> Option<Point
 
 /// The parts of `built` that have a size.
 fn parts(built: &BuiltAssembly) -> Vec<Part<'_>> {
-    let occurrences = built.model.occurrences.iter();
+    let occurrences = &built.model.occurrences;
+    let grounded = |of: Uuid| occurrences.iter().any(|o| o.id == of && o.grounded);
     occurrences
+        .iter()
         .filter_map(|occurrence| {
             let (low, high) = occurrence.source.enclosing_box()?;
             let size = (0..3).map(|i| high[i] - low[i]).product();
@@ -77,10 +84,12 @@ fn parts(built: &BuiltAssembly) -> Vec<Part<'_>> {
                 let at = |i: usize| if n >> i & 1 == 0 { low[i] } else { high[i] };
                 place * Point3::new(at(0), at(1), at(2))
             };
+            let of = occurrence.copy.map_or(occurrence.id, |copy| copy.instance);
             Some(Part {
                 id: occurrence.id,
                 source: &occurrence.source,
-                grounded: occurrence.grounded,
+                of,
+                grounded: grounded(of),
                 size,
                 corners: (0..8).map(corner).collect(),
             })
@@ -88,17 +97,40 @@ fn parts(built: &BuiltAssembly) -> Vec<Part<'_>> {
         .collect()
 }
 
-/// The part each part a joint placed is joined to, those that stay left out.
-fn parents(built: &BuiltAssembly, stays: &BTreeSet<Uuid>) -> BTreeMap<Uuid, Uuid> {
+/// The part each part a joint placed is joined to, those that stay left out. A copy hangs on what
+/// the part it copies is joined to, or on the copy of that lying to it as the two parts do.
+fn parents(
+    built: &BuiltAssembly,
+    parts: &[Part<'_>],
+    stays: &BTreeSet<Uuid>,
+) -> BTreeMap<Uuid, Uuid> {
     let mut parents = BTreeMap::new();
     for ((_, moved), joint) in built.joint_moves.iter().zip(&built.applied) {
         let Some(moved) = moved.filter(|part| !stays.contains(part)) else {
             continue;
         };
-        if let Some(other) = joint.parts.into_iter().find(|part| *part != moved) {
+        if let Some(other) = joint.parts().into_iter().find(|part| *part != moved) {
             parents.entry(moved).or_insert(other);
         }
     }
+    let places = built.places();
+    let lies = |part: Uuid, seen_from: Uuid| {
+        let (part, from) = (places.get(&part)?, places.get(&seen_from)?);
+        Some((from.inverse() * part).to_homogeneous())
+    };
+    let copies = parts
+        .iter()
+        .filter(|part| part.id != part.of && !stays.contains(&part.id));
+    let hung = copies.filter_map(|copy| {
+        let other = *parents.get(&copy.of)?;
+        let beside = lies(other, copy.of)?;
+        let same = parts.iter().filter(|part| part.of == other).find(|part| {
+            lies(part.id, copy.id).is_some_and(|at| (at - beside).amax() < SAME_PLACE)
+        });
+        Some((copy.id, same.map_or(other, |part| part.id)))
+    });
+    let hung: Vec<(Uuid, Uuid)> = hung.collect();
+    parents.extend(hung);
     parents
 }
 
@@ -114,7 +146,7 @@ struct Holding {
 
 impl Holding {
     fn of(built: &BuiltAssembly, parts: &[Part<'_>], stays: &BTreeSet<Uuid>) -> Self {
-        let parents = parents(built, stays);
+        let parents = parents(built, parts, stays);
         let mut depths = BTreeMap::new();
         let mut hanging: BTreeMap<Uuid, Vec<Uuid>> = BTreeMap::new();
         for part in parts {
@@ -203,7 +235,12 @@ impl ItemTool<'_> {
         let mut groups: Vec<Group<'p, 'b>> = Vec::new();
         for part in parts.iter().filter(|part| !stays.contains(&part.id)) {
             let parent = holding.parents.get(&part.id).copied();
-            let along = parent.and_then(|_| self.way_out(built, part.id));
+            let along = parent.and_then(|_| self.way_out(built, part.of));
+            // In the frame of the part, so a copy leaves turned as it is.
+            let along = along.map(|along| Along {
+                of: along.of.map(|_| part.id),
+                ..along
+            });
             let along = along.unwrap_or_else(|| {
                 let from = part.middle() - base;
                 let axis = from.iamax();

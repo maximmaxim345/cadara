@@ -1,5 +1,5 @@
-//! Optional module hooks the history rules read: field writes, histories taken by args, the
-//! remap of references in a copy, and project wide data.
+//! Optional module hooks the history rules read: field writes, the objects an edit needs,
+//! histories taken by args, the remap of references in a copy, and project wide data.
 
 use crate::branch::BranchId;
 use crate::history::LogKey;
@@ -9,7 +9,8 @@ use crate::module_data::{
 use crate::DataId;
 use module::{DataSection, Module};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::any::TypeId;
+use std::collections::{BTreeMap, HashMap};
 
 /// One field a transaction sets, as its module names it, with the value it stores.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,8 +29,230 @@ pub trait FieldWrites: Module {
         target: &Value,
         value: &Value,
     ) -> Option<<Self::PersistentData as DataSection>::Args>;
-    /// The value `target` holds in `data`.
-    fn field_value(data: &Self::PersistentData, target: &Value) -> Option<Value>;
+    /// The value `target` holds in `data`, `None` when `data` has no such field. `written` is a
+    /// value some write of the field stores.
+    fn field_value(data: &Self::PersistentData, target: &Value, written: &Value) -> Option<Value>;
+}
+
+/// How an object a transaction takes went.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Went<A> {
+    /// It got another name or place, which stands in for it.
+    To(Value),
+    /// It is gone with what it held.
+    Whole,
+    /// It is gone and what it held stays, with the transactions that put it back around that.
+    /// None when nothing can.
+    Alone(Vec<A>),
+}
+
+/// An object a transaction takes, with how it went.
+pub type TakenObject<A> = (Value, Went<A>);
+
+/// The transactions that apply before and after one that sets or removes an object which went
+/// alone.
+pub type Around<A> = (Vec<A>, Vec<A>);
+
+/// Where a transaction writes a text with names in it, and the text.
+pub type TextAt = (Value, Value);
+
+/// An object a transaction puts at a place in an order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Put {
+    /// The place it goes to, named by what comes after it.
+    pub at: Value,
+    /// The place right before the object.
+    pub object: Value,
+    /// The place right after the object where it stands in the data now.
+    pub next: Value,
+}
+
+/// What a transaction does to the name of an object that others name by it, such as a
+/// parameter. The name can go to another object later.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Naming {
+    /// Sets the object, or makes one of that name when there is none.
+    Sets(String),
+    Renames {
+        from: String,
+        to: String,
+    },
+    /// Removes the object, with what it puts where the name was used.
+    Drops {
+        name: String,
+        left: Option<Value>,
+    },
+}
+
+impl Naming {
+    /// The name its writer knew the object by.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Sets(name) | Self::Renames { from: name, .. } | Self::Drops { name, .. } => name,
+        }
+    }
+}
+
+/// What a name means now to someone who knew an object by it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StandIn {
+    /// The object has this name.
+    Name(String),
+    /// The object is gone and this was put where its name was used, as [`Naming::Drops`] had it.
+    Left(Value),
+    /// Like [`StandIn::Left`], by the transaction that applies now.
+    Leaves(Value),
+    /// The object is gone and nothing was put where its name was used.
+    Nothing,
+}
+
+/// What stands in for each name that means something else now.
+pub type StandIns = BTreeMap<String, StandIn>;
+
+/// What a transaction becomes when the place it names moved.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Followed<A> {
+    /// It does not name the place.
+    Same,
+    /// It means the place where that object went.
+    As(A),
+    /// The object it moves already stands in for the place, which it names as this does.
+    Stays(A),
+}
+
+/// An object with the transactions that remove what is built on it.
+pub type BuiltOn<A> = (Value, Vec<A>);
+
+/// Modules whose transactions edit objects inside their data, such as a step, a sketch point or
+/// a parameter, which a writer who had not seen the edit can remove, move or rename.
+///
+/// An object is named by any JSON value the module picks. An object whose name holds every field
+/// of another's is a part of it, such as a sketch point of its step.
+pub trait EditsObjects: Module {
+    /// The objects `args` edits, which must exist for it to take effect, a whole before its
+    /// parts.
+    fn edits(args: &<Self::PersistentData as DataSection>::Args) -> Vec<Value>;
+    /// Whether `object` exists in `data`.
+    fn exists(data: &Self::PersistentData, object: &Value) -> bool;
+    /// The objects `args` changes when they exist and adds when they don't.
+    fn sets(_args: &<Self::PersistentData as DataSection>::Args) -> Vec<Value> {
+        Vec::new()
+    }
+    /// The objects `args` adds, without those it sets.
+    fn adds(_args: &<Self::PersistentData as DataSection>::Args) -> Vec<Value> {
+        Vec::new()
+    }
+    /// The objects `args` removes.
+    fn drops(_args: &<Self::PersistentData as DataSection>::Args) -> Vec<Value> {
+        Vec::new()
+    }
+    /// Those of [`EditsObjects::drops`] that go alone, while what they hold stays.
+    fn releases(_args: &<Self::PersistentData as DataSection>::Args) -> Vec<Value> {
+        Vec::new()
+    }
+    /// The places `args` moves along with the object they are named by.
+    fn moves(_args: &<Self::PersistentData as DataSection>::Args) -> Vec<Value> {
+        Vec::new()
+    }
+    /// The objects of `data` another transaction can name to set or to follow, with how each went
+    /// once `args` applied to it. One that went to no other place counts only when it is gone
+    /// then.
+    fn takes(
+        _data: &Self::PersistentData,
+        _args: &<Self::PersistentData as DataSection>::Args,
+    ) -> Vec<TakenObject<<Self::PersistentData as DataSection>::Args>> {
+        Vec::new()
+    }
+    /// What applies around `args`, which sets or removes an object that went alone, so that it
+    /// has the effect it has when it applies first and the object goes after it. `back` puts
+    /// the object back, or the parts of it that went alone. None when `args` stays without
+    /// effect.
+    fn put_back(
+        _data: &Self::PersistentData,
+        _args: &<Self::PersistentData as DataSection>::Args,
+        _back: &[<Self::PersistentData as DataSection>::Args],
+    ) -> Option<Around<<Self::PersistentData as DataSection>::Args>> {
+        None
+    }
+    /// The place `args` puts an object at in an order that others name places in.
+    fn puts(
+        _data: &Self::PersistentData,
+        _args: &<Self::PersistentData as DataSection>::Args,
+    ) -> Option<Put> {
+        None
+    }
+    /// The transactions that remove the object `args` sets with everything it is made of, once
+    /// its whole entry applied though the object is gone. None when `args` has no effect without
+    /// the object.
+    fn removal(
+        _args: &<Self::PersistentData as DataSection>::Args,
+    ) -> Vec<<Self::PersistentData as DataSection>::Args> {
+        Vec::new()
+    }
+    /// The objects `args` builds on, each with the transactions that remove what is built on it.
+    /// They apply when it is still gone once the whole entry applied.
+    fn builds_on(
+        _args: &<Self::PersistentData as DataSection>::Args,
+    ) -> Vec<BuiltOn<<Self::PersistentData as DataSection>::Args>> {
+        Vec::new()
+    }
+    /// What `args` does to a name.
+    fn naming(_args: &<Self::PersistentData as DataSection>::Args) -> Option<Naming> {
+        None
+    }
+    /// Every name `args` mentions, as the name it sets, renames or drops or inside a text.
+    fn names(_args: &<Self::PersistentData as DataSection>::Args) -> Vec<String> {
+        Vec::new()
+    }
+    /// The names in `data`.
+    fn named(_data: &Self::PersistentData) -> Vec<String> {
+        Vec::new()
+    }
+    /// The object of the name `name`.
+    #[must_use]
+    fn object_named(_name: &str) -> Value {
+        Value::Null
+    }
+    /// The next name to try for an object whose name `name` another one has.
+    #[must_use]
+    fn next_name(name: &str) -> String {
+        format!("{name}_2")
+    }
+    /// The transaction that removes the object of the name `name` and leaves its uses.
+    #[must_use]
+    fn unname(_name: &str) -> Option<<Self::PersistentData as DataSection>::Args> {
+        None
+    }
+    /// Where `args` writes a text that can hold names, with that text. The text of a named
+    /// object is at the object itself.
+    fn text(_args: &<Self::PersistentData as DataSection>::Args) -> Option<TextAt> {
+        None
+    }
+    /// The transactions that write every text with names in `data` as it is.
+    fn texts(_data: &Self::PersistentData) -> Vec<<Self::PersistentData as DataSection>::Args> {
+        Vec::new()
+    }
+    /// `args` with the names it mentions as `now` has them.
+    fn follow_names(
+        args: &<Self::PersistentData as DataSection>::Args,
+        _now: &StandIns,
+    ) -> <Self::PersistentData as DataSection>::Args {
+        args.clone()
+    }
+    /// What a transaction left where a name was used, with the names in it as `now` has them.
+    #[must_use]
+    fn follow_left(left: &Value, _now: &StandIns) -> Value {
+        left.clone()
+    }
+    /// `args` once the place it names `from` is `to`.
+    fn follow(
+        _args: &<Self::PersistentData as DataSection>::Args,
+        _from: &Value,
+        _to: &Value,
+    ) -> Followed<<Self::PersistentData as DataSection>::Args> {
+        Followed::Same
+    }
 }
 
 /// A history a transaction reads, such as the source of a pin.
@@ -53,15 +276,54 @@ pub trait RemapReferences: Module {
 
 pub type FieldWritesFn = fn(&ErasedDataTransactionArgs) -> Vec<FieldWrite>;
 pub type WriteFieldFn = fn(&ErasedData, &Value, &Value) -> Option<ErasedDataTransactionArgs>;
-pub type FieldValueFn = fn(&ErasedData, &Value) -> Option<Value>;
+pub type FieldValueFn = fn(&ErasedData, &Value, &Value) -> Option<Value>;
+pub type ObjectsFn = fn(&ErasedDataTransactionArgs) -> Vec<Value>;
 pub type TakenFn = fn(&ErasedDataTransactionArgs) -> Vec<TakenHistory>;
+pub type PutBackFn = fn(
+    &ErasedData,
+    &ErasedDataTransactionArgs,
+    &[ErasedDataTransactionArgs],
+) -> Option<Around<ErasedDataTransactionArgs>>;
 pub type RemapFn = fn(&mut ErasedData, &HashMap<DataId, DataId>);
+
+/// The hooks of [`EditsObjects`].
+#[derive(Clone, Copy, Debug)]
+pub struct ObjectHooks {
+    /// The module they are of.
+    pub of: TypeId,
+    pub edits: ObjectsFn,
+    pub sets: ObjectsFn,
+    pub adds: ObjectsFn,
+    pub drops: ObjectsFn,
+    pub releases: ObjectsFn,
+    pub moves: ObjectsFn,
+    pub exists: fn(&ErasedData, &Value) -> bool,
+    pub takes:
+        fn(&ErasedData, &ErasedDataTransactionArgs) -> Vec<TakenObject<ErasedDataTransactionArgs>>,
+    pub put_back: PutBackFn,
+    pub puts: fn(&ErasedData, &ErasedDataTransactionArgs) -> Option<Put>,
+    pub removal: fn(&ErasedDataTransactionArgs) -> Vec<ErasedDataTransactionArgs>,
+    pub builds_on: fn(&ErasedDataTransactionArgs) -> Vec<BuiltOn<ErasedDataTransactionArgs>>,
+    pub naming: fn(&ErasedDataTransactionArgs) -> Option<Naming>,
+    pub names: fn(&ErasedDataTransactionArgs) -> Vec<String>,
+    pub named: fn(&ErasedData) -> Vec<String>,
+    pub object_named: fn(&str) -> Value,
+    pub next_name: fn(&str) -> String,
+    pub unname: fn(&str) -> Option<ErasedDataTransactionArgs>,
+    pub text: fn(&ErasedDataTransactionArgs) -> Option<TextAt>,
+    pub texts: fn(&ErasedData) -> Vec<ErasedDataTransactionArgs>,
+    pub follow_names: fn(&ErasedDataTransactionArgs, &StandIns) -> ErasedDataTransactionArgs,
+    pub follow_left: fn(&Value, &StandIns) -> Value,
+    pub follow:
+        fn(&ErasedDataTransactionArgs, &Value, &Value) -> Followed<ErasedDataTransactionArgs>,
+}
 
 /// The hooks a module was registered with.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Hooks {
     pub project_wide: bool,
     pub field_writes: Option<(FieldWritesFn, WriteFieldFn, FieldValueFn)>,
+    pub objects: Option<ObjectHooks>,
     pub taken: Option<TakenFn>,
     pub remap: Option<RemapFn>,
 }
@@ -70,6 +332,8 @@ pub struct Hooks {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReplayHooks {
     project_wide: bool,
+    /// The module whose [`EditsObjects`] it is.
+    objects: Option<TypeId>,
     /// The address of the remap. The same remap at two addresses only costs a replay.
     remap: Option<usize>,
 }
@@ -78,6 +342,7 @@ impl Hooks {
     pub fn of_replay(&self) -> ReplayHooks {
         ReplayHooks {
             project_wide: self.project_wide,
+            objects: self.objects.map(|objects| objects.of),
             remap: self.remap.map(|remap| remap as usize),
         }
     }
@@ -112,8 +377,108 @@ impl ModuleRegistry {
                 M::write_field(&data.downcast_ref::<M>()?.persistent, target, value)
                     .map(|args| ErasedDataTransactionArgs::from(DataTransactionArgs::<M>(args)))
             },
-            |data, target| M::field_value(&data.downcast_ref::<M>()?.persistent, target),
+            |data, target, written| {
+                M::field_value(&data.downcast_ref::<M>()?.persistent, target, written)
+            },
         ));
+    }
+
+    /// Registers `M` with the objects its transactions edit, which the repairs read.
+    pub fn register_edits_objects<M: EditsObjects>(&mut self)
+    where
+        M::PersistentData: for<'de> serde::Deserialize<'de>,
+    {
+        fn read<M: Module, T: Default>(
+            args: &ErasedDataTransactionArgs,
+            read: impl FnOnce(&<M::PersistentData as DataSection>::Args) -> T,
+        ) -> T {
+            args.downcast_ref::<M>()
+                .map_or_else(T::default, |args| read(&args.0))
+        }
+        type Args<M> = <<M as Module>::PersistentData as DataSection>::Args;
+        fn erase<M: Module>(args: Args<M>) -> ErasedDataTransactionArgs {
+            DataTransactionArgs::<M>(args).into()
+        }
+        fn erase_all<M: Module>(all: Vec<Args<M>>) -> Vec<ErasedDataTransactionArgs> {
+            all.into_iter().map(erase::<M>).collect()
+        }
+        self.hooks_mut::<M>().objects = Some(ObjectHooks {
+            of: TypeId::of::<M>(),
+            edits: |args| read::<M, _>(args, M::edits),
+            sets: |args| read::<M, _>(args, M::sets),
+            adds: |args| read::<M, _>(args, M::adds),
+            drops: |args| read::<M, _>(args, M::drops),
+            releases: |args| read::<M, _>(args, M::releases),
+            moves: |args| read::<M, _>(args, M::moves),
+            exists: |data, object| {
+                data.downcast_ref::<M>()
+                    .is_none_or(|data| M::exists(&data.persistent, object))
+            },
+            takes: |data, args| {
+                let Some(data) = data.downcast_ref::<M>() else {
+                    return Vec::new();
+                };
+                let takes = read::<M, _>(args, |args| M::takes(&data.persistent, args));
+                let erased = takes.into_iter().map(|(object, went)| {
+                    let went = match went {
+                        Went::To(now) => Went::To(now),
+                        Went::Whole => Went::Whole,
+                        Went::Alone(back) => Went::Alone(erase_all::<M>(back)),
+                    };
+                    (object, went)
+                });
+                erased.collect()
+            },
+            put_back: |data, args, back| {
+                let data = &data.downcast_ref::<M>()?.persistent;
+                let back = back.iter().filter_map(|args| args.downcast_ref::<M>());
+                let back: Vec<Args<M>> = back.map(|args| args.0.clone()).collect();
+                let (before, after) = read::<M, _>(args, |args| M::put_back(data, args, &back))?;
+                Some((erase_all::<M>(before), erase_all::<M>(after)))
+            },
+            puts: |data, args| {
+                let data = data.downcast_ref::<M>()?;
+                read::<M, _>(args, |args| M::puts(&data.persistent, args))
+            },
+            removal: |args| erase_all::<M>(read::<M, _>(args, M::removal)),
+            builds_on: |args| {
+                let on = read::<M, _>(args, M::builds_on).into_iter();
+                on.map(|(object, removal)| (object, erase_all::<M>(removal)))
+                    .collect()
+            },
+            naming: |args| read::<M, _>(args, M::naming),
+            names: |args| read::<M, _>(args, M::names),
+            named: |data| {
+                data.downcast_ref::<M>()
+                    .map_or_else(Vec::new, |data| M::named(&data.persistent))
+            },
+            object_named: M::object_named,
+            next_name: M::next_name,
+            unname: |name| M::unname(name).map(erase::<M>),
+            text: |args| read::<M, _>(args, M::text),
+            texts: |data| {
+                data.downcast_ref::<M>()
+                    .map_or_else(Vec::new, |data| erase_all::<M>(M::texts(&data.persistent)))
+            },
+            follow_names: |args, now| {
+                args.downcast_ref::<M>().map_or_else(
+                    || args.clone(),
+                    |args| DataTransactionArgs::<M>(M::follow_names(&args.0, now)).into(),
+                )
+            },
+            follow_left: M::follow_left,
+            follow: |args, from, to| {
+                args.downcast_ref::<M>().map_or(Followed::Same, |args| {
+                    match M::follow(&args.0, from, to) {
+                        Followed::Same => Followed::Same,
+                        Followed::As(args) => Followed::As(DataTransactionArgs::<M>(args).into()),
+                        Followed::Stays(args) => {
+                            Followed::Stays(DataTransactionArgs::<M>(args).into())
+                        }
+                    }
+                })
+            },
+        });
     }
 
     /// Registers `M` with the histories its transactions take, which receiving checks.

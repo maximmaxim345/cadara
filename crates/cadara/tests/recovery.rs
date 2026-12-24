@@ -1,3 +1,4 @@
+use assembly_module::AssemblyModule;
 use cadara_lib::workspaces::kinds;
 use modeling_module::operation::sketch::Sketch;
 use modeling_module::operation::ModelingOperation;
@@ -49,6 +50,7 @@ fn an_open_draft_is_kept_reopened_and_dropped_on_close() {
             part_number: None,
             expressions: vec![],
             suppressed: false,
+            piece_marks: vec![],
         },
         origin: DraftOrigin::New(None),
         preview: true,
@@ -113,6 +115,7 @@ fn an_open_sketch_pattern_dialog_is_kept_and_reopened_where_it_opened() {
             part_number: None,
             expressions: vec![],
             suppressed: false,
+            piece_marks: vec![],
         },
         origin: DraftOrigin::New(None),
         preview: true,
@@ -125,12 +128,12 @@ fn an_open_sketch_pattern_dialog_is_kept_and_reopened_where_it_opened() {
     for _ in 0..=opened_at {
         session(&mut project, &reg, data, SessionChange::CheckpointDraft);
     }
-    let mirror = SketchPattern {
-        sources: vec![Uuid::new_v4()],
-        kind: PatternKind::Mirror {
+    let mirror = SketchPattern::new(
+        vec![Uuid::new_v4()],
+        PatternKind::Mirror {
             axis: Uuid::new_v4(),
         },
-    };
+    );
     let dialog = PatternDraft {
         id: Uuid::new_v4(),
         pattern: mirror.clone(),
@@ -176,7 +179,6 @@ fn an_open_joint_draft_of_an_assembly_is_kept_and_reopened() {
     use assembly_module::session::{
         AssemblyDraft, DraftItem, DraftOrigin, ItemDraft, SessionChange,
     };
-    use assembly_module::AssemblyModule;
     let reg = modules::registry();
     let mut project = project::Project::new();
     let view = project.create_view(&reg).unwrap();
@@ -259,6 +261,7 @@ fn two_parts() -> (Parts, Vec<storage::recovery::KeptDraft>) {
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                piece_marks: vec![],
             },
             origin: DraftOrigin::New(None),
             preview: true,
@@ -267,12 +270,14 @@ fn two_parts() -> (Parts, Vec<storage::recovery::KeptDraft>) {
         };
         session(&mut project, &reg, data, SessionChange::OpenDraft(draft));
     }
-    let kept = recovery::kept_drafts(
+    let open = recovery::kept_drafts(
         &kinds(),
         &project.create_view(&reg).unwrap(),
         project.current_branch(),
     )
     .unwrap();
+    let written = storage::recovery::encode(&open, &reg).unwrap();
+    let kept = storage::recovery::decode(&written, &reg).unwrap();
     for &(_, data) in &parts {
         session(&mut project, &reg, data, SessionChange::CloseDraft);
     }
@@ -287,9 +292,87 @@ fn two_parts() -> (Parts, Vec<storage::recovery::KeptDraft>) {
     )
 }
 
+#[test]
+fn an_open_sketch_move_dialog_is_kept_and_reopened_where_it_opened() {
+    use modeling_module::operation::sketch::Point2D;
+    use modeling_module::operation::sketch_transform::{
+        TransformCenter, TransformValue, TransformValues,
+    };
+    use modeling_module::session_data::{TransformDialog, TransformDraft};
+    let (mut p, kept) = two_parts();
+    let data = p.parts[0].1;
+    let mut guards = recovery::PreviewGuards::default();
+    recovery::reopen(&p.dir, &mut p.project, &p.reg, &kinds(), kept, &mut guards).unwrap();
+    let sketch = session_of(&p, data).draft.unwrap().item.id;
+    session(
+        &mut p.project,
+        &p.reg,
+        data,
+        SessionChange::EnterSketch(sketch),
+    );
+    let opened_at = storage::recovery::KEPT_CHECKPOINTS + 1;
+    for _ in 0..=opened_at {
+        session(&mut p.project, &p.reg, data, SessionChange::CheckpointDraft);
+    }
+    let opened = TransformDialog {
+        picks: vec![Uuid::new_v4()],
+        center: TransformCenter::Middle,
+        values: TransformValues::default(),
+        copy: false,
+    };
+    let dialog = TransformDraft {
+        id: Uuid::new_v4(),
+        dialog: TransformDialog {
+            center: TransformCenter::At(Point2D::new(1.5, -2.0)),
+            values: TransformValues {
+                angle: 30.0,
+                ..TransformValues::default()
+            },
+            copy: true,
+            ..opened.clone()
+        },
+        opened,
+        texts: [(TransformValue::Angle, "15*2".to_string())].into(),
+        history: opened_at,
+    };
+    let view = session(
+        &mut p.project,
+        &p.reg,
+        data,
+        SessionChange::SetSketchTransform(Some(dialog.clone())),
+    );
+
+    let kept = recovery::kept_drafts(&kinds(), &view, project::BranchId::main()).unwrap();
+    let stored = storage::recovery::encode(&kept, &p.reg).unwrap();
+    std::fs::write(recovery_path(&p.dir), stored).unwrap();
+    let kept = storage::recovery::read(&p.dir, &p.reg).unwrap();
+    session(&mut p.project, &p.reg, data, SessionChange::CloseDraft);
+    recovery::reopen(&p.dir, &mut p.project, &p.reg, &kinds(), kept, &mut guards).unwrap();
+
+    let dropped = opened_at + 1 - storage::recovery::KEPT_CHECKPOINTS;
+    assert_eq!(
+        session_of(&p, data).sketch_transform,
+        Some(TransformDraft {
+            history: opened_at - dropped,
+            ..dialog
+        })
+    );
+    std::fs::remove_dir_all(&p.dir).unwrap();
+}
+
 /// Names `data` in the marker as format version 1 wrote it, a bare data id.
 fn mark_crashed(dir: &std::path::Path, data: project::DataId) {
     std::fs::write(opening_path(dir), serde_json::to_vec(&[data]).unwrap()).unwrap();
+}
+
+fn kept(open: &storage::recovery::OpenDraft) -> storage::recovery::KeptDraft {
+    storage::recovery::KeptDraft {
+        branch: open.branch,
+        document: open.document,
+        data: open.data,
+        module: open.module,
+        draft: serde_json::from_str(&open.draft).unwrap(),
+    }
 }
 
 /// A recovery file as format version 1 wrote it: prefix version 1 and no `branch` on a draft.
@@ -297,7 +380,8 @@ fn version_1_recovery(
     kept: &[storage::recovery::KeptDraft],
     reg: &project::ModuleRegistry,
 ) -> Vec<u8> {
-    let bytes = storage::recovery::encode(kept, reg).unwrap();
+    let open: Vec<_> = kept.iter().map(Into::into).collect();
+    let bytes = storage::recovery::encode(&open, reg).unwrap();
     let mut body: serde_json::Value =
         serde_json::from_slice(&project::format::decode(&bytes).unwrap()).unwrap();
     for draft in body["drafts"].as_array_mut().unwrap() {
@@ -316,7 +400,8 @@ fn a_version_1_recovery_file_opens_with_its_drafts_on_main() {
     let read = storage::recovery::decode(&old, &p.reg).unwrap();
     assert_eq!(read, kept);
     assert!(read.iter().all(|d| d.branch == project::BranchId::main()));
-    let written = storage::recovery::encode(&read, &p.reg).unwrap();
+    let open: Vec<_> = read.iter().map(Into::into).collect();
+    let written = storage::recovery::encode(&open, &p.reg).unwrap();
     assert_eq!(&written[..8], b"CADARA\x02\x00");
     std::fs::remove_dir_all(&p.dir).unwrap();
 }
@@ -505,7 +590,7 @@ fn kept_drafts_the_app_wrote_reopen_and_are_written_back_byte_for_byte() {
     let mut again = recovery::kept_drafts(&kinds(), &view, project.current_branch()).unwrap();
     // Documents list in hash order, so the drafts come back in the file's order only once sorted.
     again.sort_by_key(|draft| kept.iter().position(|k| k.data == draft.data));
-    assert_eq!(again, kept);
+    assert_eq!(again, kept.iter().map(Into::into).collect::<Vec<_>>());
     // The fixture was written at version 1 of the format and the modules: written back, it is the
     // same body with the module versions of today and the branch of each draft, Main.
     assert_eq!(&written[..8], b"CADARA\x01\x00");
@@ -515,12 +600,12 @@ fn kept_drafts_the_app_wrote_reopen_and_are_written_back_byte_for_byte() {
         serde_json::from_slice(&project::format::decode(bytes).unwrap()).unwrap()
     };
     let mut expected = body(&written);
-    for version in expected["modules"].as_object_mut().unwrap().values_mut() {
+    // A module raised since the fixture was written names the version it has now.
+    for (module, version) in expected["modules"].as_object_mut().unwrap() {
         assert_eq!(*version, 1);
-        *version = 2.into();
+        let module: project::ModuleId = serde_json::from_value(serde_json::json!(module)).unwrap();
+        *version = serde_json::json!(reg.version(module).unwrap());
     }
-    expected["modules"][<assembly_module::AssemblyModule as module::Module>::uuid().to_string()] =
-        5.into();
     for draft in expected["drafts"].as_array_mut().unwrap() {
         draft["branch"] = serde_json::json!(project::BranchId::main());
     }
@@ -630,11 +715,9 @@ fn a_kept_edit_draft_whose_item_was_deleted_reopens_as_new_with_its_undo_steps()
     std::fs::remove_dir_all(&untouched_dir).unwrap();
 }
 
-#[test]
-fn an_open_extrude_up_to_a_datum_is_kept_and_reopened() {
-    use modeling_module::operation::extrude::{
-        Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection,
-    };
+/// Quits with a new step of `operation` open and checks that its draft comes back as it was.
+#[track_caller]
+fn assert_kept_and_reopened(operation: ModelingOperation) {
     let mut reg = project::ModuleRegistry::new();
     reg.register::<ModelingModule>();
     let mut project = project::Project::new();
@@ -651,19 +734,12 @@ fn an_open_extrude_up_to_a_datum_is_kept_and_reopened() {
     let draft = Draft {
         item: Step {
             id: Uuid::new_v4(),
-            name: "Extrude 1".into(),
-            operation: ModelingOperation::Extrude(Extrude {
-                sketch_id: Uuid::new_v4(),
-                extent: ExtrudeExtent::UpToDatum(Uuid::new_v4()),
-                picked_mode: Some(ExtrudeMode::Add),
-                regions: RegionSelection::All,
-                faces: Vec::new(),
-                faces_oriented: true,
-                ends_on_plane: true,
-            }),
+            name: "Step 1".into(),
+            operation,
             part_number: None,
             expressions: vec![],
             suppressed: false,
+            piece_marks: vec![],
         },
         origin: DraftOrigin::New(None),
         preview: true,
@@ -702,6 +778,7 @@ fn sketch_draft(name: &str) -> Draft {
             part_number: None,
             expressions: vec![],
             suppressed: false,
+            piece_marks: vec![],
         },
         origin: DraftOrigin::New(None),
         preview: true,
@@ -765,7 +842,9 @@ fn drafts_on_two_branches_are_kept_and_each_reopens_on_its_branch() {
     let mut reopened =
         deserialize_project(&std::fs::read(log_path(&p.dir)).unwrap(), &p.reg).unwrap();
     reopened.set_user(project::UserId::local(), None);
-    reopened.switch_branch(tall);
+    let open = reopened.open_branch_of_user(&p.reg).unwrap();
+    assert_eq!(open, tall);
+    reopened.switch_branch(open);
     let mut guards = recovery::PreviewGuards::default();
     recovery::reopen(&p.dir, &mut reopened, &p.reg, &kinds(), kept, &mut guards).unwrap();
     assert_eq!(reopened.current_branch(), tall);
@@ -817,7 +896,7 @@ fn a_draft_of_a_branch_that_is_gone_is_reported_and_the_others_open() {
     gone[0].branch = gone_branch;
     let mut reopened = p.project.as_new_project();
     let mut guards = recovery::PreviewGuards::default();
-    let drafts = gone.into_iter().chain(on_main).collect();
+    let drafts = gone.iter().chain(&on_main).map(kept).collect();
     let error = recovery::reopen(&p.dir, &mut reopened, &p.reg, &kinds(), drafts, &mut guards);
     let error = error.expect_err("one of the two is gone");
     assert!(matches!(
@@ -830,4 +909,65 @@ fn a_draft_of_a_branch_that_is_gone_is_reported_and_the_others_open() {
         "Main sketch"
     );
     std::fs::remove_dir_all(&p.dir).unwrap();
+}
+
+#[test]
+fn an_open_extrude_up_to_a_datum_is_kept_and_reopened() {
+    use modeling_module::operation::extrude::{
+        Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection,
+    };
+    assert_kept_and_reopened(ModelingOperation::Extrude(Extrude {
+        sketch_id: Uuid::new_v4(),
+        extent: ExtrudeExtent::UpToDatum(Uuid::new_v4()),
+        picked_mode: Some(ExtrudeMode::Add),
+        owns_faces: false,
+        regions: RegionSelection::All,
+        faces: Vec::new(),
+        faces_oriented: true,
+        ends_on_plane: true,
+        taper: 0.0,
+    }));
+}
+
+#[test]
+fn an_open_hole_is_kept_and_reopened_on_the_round_edge_it_follows() {
+    use modeling_module::operation::hole::Hole;
+    use modeling_module::operation::sketch::{PlaneFrame, Point2D, SketchPlane};
+    use modeling_module::topo::name::{
+        Fingerprint, GeometryKey, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
+    };
+    let reference = |kind, tag| {
+        let fingerprint = Fingerprint {
+            centroid: [10.0, 5.0, 20.0],
+            size: 20.0 * std::f64::consts::PI,
+            geometry: GeometryKey::Circle {
+                axis: [0.0, 0.0, 1.0],
+                radius: 10.0,
+            },
+        };
+        let name = TopoName {
+            step: Uuid::new_v4(),
+            kind,
+            tag,
+            parents: vec![],
+        };
+        Box::new(TopoRef {
+            name,
+            selector: RefSelector::Single,
+            fingerprint,
+            adjacency: vec![],
+        })
+    };
+    assert_kept_and_reopened(ModelingOperation::Hole(Hole {
+        plane: SketchPlane::Face {
+            reference: reference(SubshapeKind::Face, NameTag::CombineTool),
+            frame_hint: PlaneFrame::new([10.0, 5.0, 20.0], [1.0, 0.0, 0.0]),
+        },
+        centers: vec![Point2D::new(0.0, 0.0)],
+        concentric: Some(reference(
+            SubshapeKind::Edge,
+            NameTag::EdgeBetween { index: 0 },
+        )),
+        ..Hole::new(5.0)
+    }));
 }

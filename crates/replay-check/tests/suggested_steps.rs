@@ -56,7 +56,7 @@ fn overlaps(built: &BuiltAssembly) -> usize {
         .model
         .occurrences
         .iter()
-        .filter_map(|o| o.placed()?.0.bounding_box())
+        .filter_map(|o| o.placed_shape()?.bounding_box())
         .collect();
     let pairs = boxes.iter().enumerate().map(|(n, (a_low, a_high))| {
         let meets = |(low, high): &&([f64; 3], [f64; 3])| {

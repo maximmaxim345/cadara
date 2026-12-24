@@ -111,14 +111,20 @@ fn a_new_view_starts_along_the_joint_of_its_first_part() {
 fn picking_the_first_part_brings_its_direction_unless_one_was_chosen() {
     let mut dialog = Dialog::open(stacked(JointKind::Rigid, 0.0), &[]);
     let built = dialog.built();
-    let chosen = dialog.tool().toggle_parts(&[id(2)], Some(&built), true);
-    let picked = dialog.tool().toggle_parts(&[id(2)], Some(&built), false);
+    let chosen = dialog
+        .tool()
+        .toggle_step_parts(&[id(2)], Some(&built), true);
+    let picked = dialog
+        .tool()
+        .toggle_step_parts(&[id(2)], Some(&built), false);
     dialog.edit(picked);
     assert_eq!(dialog.tool().open_step().unwrap().along.of, Some(id(2)));
     dialog.edit(chosen);
     assert_eq!(dialog.tool().open_step().unwrap().along, UP);
 
-    let out = dialog.tool().toggle_parts(&[id(2)], Some(&built), false);
+    let out = dialog
+        .tool()
+        .toggle_step_parts(&[id(2)], Some(&built), false);
     dialog.edit(out);
     assert!(dialog.tool().open_step().unwrap().instances.is_empty());
 }
@@ -140,7 +146,7 @@ fn pulling_another_arrow_of_a_step_with_a_distance_starts_a_step() {
     assert_eq!(shown(&dialog.built())[1].1, [7.0, 20.0, 0.0]);
     assert_eq!(dialog.tool().explode_blocker(), None);
 
-    let accept = dialog.tool().accept();
+    let accept = dialog.tool().accept(None);
     dialog.write(accept);
     assert_eq!(dialog.assembly.explosions().len(), 2);
     assert_eq!(dialog.assembly.explosions()[1].name, "Exploded 2");
@@ -226,7 +232,7 @@ fn an_edited_view_accepts_as_the_edits_it_made() {
     assert!(fits);
     assert_eq!(draft.draft.item.explosion().unwrap().name, "Lid off");
     dialog.session.apply(SessionChange::OpenDraft(draft));
-    let accept = dialog.tool().accept();
+    let accept = dialog.tool().accept(None);
     dialog.write(accept);
     let view = dialog.assembly.explosion(VIEW).unwrap();
     assert_eq!(
@@ -438,7 +444,7 @@ fn a_view_deleted_while_its_dialog_is_open_is_added_again_on_accept() {
             .assembly
             .apply(AssemblyTransaction::RemoveExplosion(VIEW));
 
-        let accept = dialog.tool().accept();
+        let accept = dialog.tool().accept(None);
         dialog.write(accept);
 
         assert_eq!(dialog.assembly.explosions(), [expected]);

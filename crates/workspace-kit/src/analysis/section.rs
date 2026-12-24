@@ -4,6 +4,7 @@
 use crate::analysis::{Analysis, AnalysisMessage};
 
 use glam::Vec3;
+use iced::keyboard::{key::Named, Key};
 use modeling_module::expression::Units;
 use modeling_module::number::Unit;
 use modeling_module::operation::sketch::Plane;
@@ -449,7 +450,9 @@ impl Analysis {
                 .filter(|s| match &s.plane {
                     SectionPlane::World(_) => false,
                     SectionPlane::Datum(id) => !model.datum_frames.iter().any(|(d, _)| d == id),
-                    SectionPlane::Face(name) => model.names.resolve_or_twins(name).is_empty(),
+                    SectionPlane::Face(name) => {
+                        model.names.beside(name).resolve_or_twins(name).is_empty()
+                    }
                 })
                 .map(|s| s.id)
                 .collect()
@@ -573,7 +576,14 @@ impl Analysis {
                 row = row
                     .on_press(message(SectionMessage::CloseMenu))
                     .on_double_click(message(SectionMessage::Edit(id)))
-                    .on_right_press(move |at| message(SectionMessage::OpenMenu(id, at)));
+                    .on_right_press(move |at| message(SectionMessage::OpenMenu(id, at)))
+                    .on_key(move |key| match key.as_ref() {
+                        Key::Named(Named::Delete | Named::Backspace) => {
+                            Some(message(SectionMessage::Remove(id)))
+                        }
+                        Key::Character("h") => Some(message(SectionMessage::ToggleShown(id))),
+                        _ => None,
+                    });
             }
             if uncut {
                 icara::tooltip(row, "Only six sections cut at once")

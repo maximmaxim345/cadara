@@ -386,7 +386,8 @@ impl AssemblyWorkspace {
     pub(crate) fn toggle_step_parts(&mut self, cx: &mut Cx<'_>, parts: &[Uuid]) {
         let read = cx.read();
         let built = self.built(&read);
-        let edits = Self::tool(&read).toggle_parts(parts, built.as_deref(), self.explode.chosen);
+        let edits =
+            Self::tool(&read).toggle_step_parts(parts, built.as_deref(), self.explode.chosen);
         self.edit_draft(cx, None, edits);
     }
 
@@ -532,7 +533,9 @@ impl AssemblyWorkspace {
             AxisCandidate::World(axis) => return Some(Along::of_assembly(world_axis(*axis))),
             AxisCandidate::Edge(pick) => (pick, false),
             AxisCandidate::Face(pick) => (pick, true),
-            AxisCandidate::Datum(_) | AxisCandidate::SketchLine { .. } => return None,
+            AxisCandidate::Datum(_)
+            | AxisCandidate::DatumAxis(_)
+            | AxisCandidate::SketchLine { .. } => return None,
         };
         let model = Self::shown_model(cx)?;
         let (part, reference) = part_reference(pick, &model)?;
@@ -816,10 +819,13 @@ impl AssemblyWorkspace {
         let ids: Vec<Uuid> = explosion.steps.iter().map(|step| step.id).collect();
         icara::timeline(rows)
             .on_reorder(
-                |_, _| true,
+                |_, _| icara::DropLine {
+                    allowed: true,
+                    indent: 0.0,
+                },
                 move |from, to| {
                     let to = ids
-                        .get(to)
+                        .get(to.rows_above)
                         .map_or(StepMove::Last, |id| StepMove::Before(*id));
                     ids.get(from)
                         .map_or(Message::Poll, |id| send(ExplodeMessage::Move(*id, to)))
@@ -972,6 +978,7 @@ impl AssemblyWorkspace {
             ))
             .on_press(Message::CloseMenu)
             .on_double_click(Message::Row(RowMessage::EditExplosion(id)))
+            .on_key(move |key| crate::panels::row_key(target, key))
             .on_right_press(move |at| Message::OpenMenu(target, at));
             crate::panels::with_tip(row, (!problems.is_empty()).then(|| problems.join("\n")))
         });

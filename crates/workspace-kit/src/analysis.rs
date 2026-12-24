@@ -10,7 +10,7 @@ pub use interference::checking as interference_checking;
 pub use interference::{Hold, InterferenceMessage};
 #[cfg(debug_driver)]
 pub use measure::computing as measure_computing;
-pub use measure::MeasuredPart;
+pub use measure::{Densities, MeasuredPart};
 pub use section::{SectionEscape, SectionMessage, UserSections};
 
 use modeling_module::expression::Units;

@@ -64,6 +64,8 @@ fn part() -> (project::ModuleRegistry, Project, DocumentId, DataId) {
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        owns_faces: false,
+        taper: 0.0,
     });
     for (id, operation, part_number) in [(1, sketch, None), (2, extrude, Some(1))] {
         let view = project.create_view(&reg).unwrap();
@@ -77,6 +79,7 @@ fn part() -> (project::ModuleRegistry, Project, DocumentId, DataId) {
                     name: format!("Step {id}"),
                     operation,
                     part_number,
+                    folder: None,
                 }),
                 &mut cb,
             );
@@ -208,7 +211,7 @@ fn a_build_without_the_render_setup_refuses_the_project_cleanly() {
     );
     assert_eq!(
         refused.to_string(),
-        "The project uses a module this version does not know."
+        "This project was saved by a newer CADara. Update CADara to open it."
     );
 }
 

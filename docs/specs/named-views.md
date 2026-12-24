@@ -434,8 +434,8 @@ description:
     pitch and roll 0 the camera looks along +X, `right` is -Y and `up` is
     +Z.
   - `up = normalize(right × front)`.
-  - The view matrix is glam's `look_to_rh(eye, front, up)`: the camera
-    looks down its own -Z, +X is `right`, +Y is `up`.
+  - The view matrix is glam's `rh::view::look_to_mat4(eye, front, up)`:
+    the camera looks down its own -Z, +X is `right`, +Y is `up`.
 - Camera position: the eye is at `target - front * distance'`, where
   `distance'` is `distance` turned from a 60 degree lens to `lens`,
   `distance * tan(30°) / tan(lens / 2)` (`SAVED_FOV`, `saved_distance`
@@ -468,10 +468,11 @@ this convention). It matches the rasterizer exactly:
 - Projection: `scene::View::projection_matrix` and
   `scene::Projection::matrix` (`crates/scene/src/view.rs`), which
   `Camera::projection_matrix` uses, with the
-  live near, far, aspect and lens shift. Perspective is glam's
-  `perspective_rh(fov, aspect, near, far)` at the modeling lens `FOV`, 35
-  degrees (`camera.rs:11`). Orthographic is `orthographic_rh` over a width
-  of height times aspect, centered. Both are then moved by the lens shift,
+  live near, far, aspect and lens shift. Perspective is
+  `perspective(fov, aspect, near, far)` of that file at the modeling lens
+  `FOV`, 35 degrees (`camera.rs:11`). Orthographic is glam's
+  `rh::proj::directx::orthographic` over a width of height times aspect,
+  centered. Both are then moved by the lens shift,
   `Mat4::from_translation(lens_shift.extend(0.0)) * projection`, a shift in
   clip x and y.
 - Depth: the z of that projection divided by w, from 0 at the near plane

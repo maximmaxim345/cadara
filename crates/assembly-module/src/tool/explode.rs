@@ -90,14 +90,11 @@ pub fn part_direction(source: &BuiltModel, reference: TopoRef, face: bool) -> Op
         }
     }
     let reference = Box::new(reference);
-    let (_, direction) = source.axis_line(&Axis {
-        reference: if face {
-            AxisRef::Face(reference)
-        } else {
-            AxisRef::Edge(reference)
-        },
-        flip: false,
-    })?;
+    let (_, direction) = source.axis_line(&Axis::picked(if face {
+        AxisRef::Face(reference)
+    } else {
+        AxisRef::Edge(reference)
+    }))?;
     Vector3::from(direction).try_normalize(PARALLEL)
 }
 
@@ -225,9 +222,9 @@ impl<'a> ItemTool<'a> {
             .joint_moves
             .iter()
             .zip(&built.applied)
-            .filter(|(_, joint)| joint.parts.contains(&part))
+            .filter(|(_, joint)| joint.parts().contains(&part))
             .min_by_key(|((_, moved), _)| *moved != Some(part))?;
-        let other = joint.parts.into_iter().find(|p| *p != part)?;
+        let other = joint.parts().into_iter().find(|p| *p != part)?;
         let snap = self
             .assembly
             .joint(*id)
@@ -432,7 +429,7 @@ impl<'a> ItemTool<'a> {
     /// The first part of a step without a distance brings its way out from `built` along, unless
     /// `chosen` says the user gave the direction.
     #[must_use]
-    pub fn toggle_parts(
+    pub fn toggle_step_parts(
         &self,
         parts: &[Uuid],
         built: Option<&BuiltAssembly>,

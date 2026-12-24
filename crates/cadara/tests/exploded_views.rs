@@ -839,7 +839,7 @@ fn measured(assembly: &WorkspaceHarness) -> (usize, bool, Vec<String>, Vec<f64>)
         let rest = line.split_once(from).expect("the line has the field").1;
         rest.split_once(to).map_or(rest, |(field, _)| field)
     };
-    let quantities = between("quantities=", " computing");
+    let quantities = between("quantities=", " mass=");
     let words: Vec<&str> = quantities
         .split(|c: char| !(c.is_alphanumeric() || ".-".contains(c)))
         .filter(|word| !word.is_empty())
@@ -903,7 +903,9 @@ fn picks_on_a_part_shown_apart_stay_when_it_goes_together() {
             .as_ref()
             .expect("the view shows the plates")
             .0;
-        let (shape, _) = model.occurrences[2].placed().expect("the plate builds");
+        let shape = model.occurrences[2]
+            .placed_shape()
+            .expect("the plate builds");
         shape.bounding_box().expect("the plate has a size")
     };
     let corner = [high[0], low[1], high[2]];
@@ -1566,4 +1568,62 @@ fn the_controls_slide_the_view_at_every_window_size() {
         );
         shell.workspace_msg("slide:1000");
     }
+}
+
+#[test]
+fn the_keyboard_moves_the_slider_and_puts_the_parts_together() {
+    let mut shell = shell();
+    lift(&mut shell);
+    let ring = |shell: &mut ShellHarness| shell.ui_ring().unwrap_or_default();
+    for _ in 0..12 {
+        shell.ui_key("Tab");
+        if ring(&mut shell) == "Play" {
+            break;
+        }
+    }
+    assert_eq!(ring(&mut shell), "Play");
+    shell.ui_key("ArrowRight");
+    assert_eq!(ring(&mut shell), "How far apart");
+    for (key, amount) in [("ArrowLeft", 950), ("ArrowLeft", 900), ("ArrowRight", 950)] {
+        shell.ui_key(key);
+        let line = slide_line(&shell);
+        assert!(line.contains(&format!("amount=Some({amount})")), "{line}");
+        assert_eq!(ring(&mut shell), "How far apart");
+    }
+    shell.ui_key("Home");
+    assert_eq!(ring(&mut shell), "Play");
+    shell.ui_key("Space");
+    assert!(slide_line(&shell).contains("playing=true"));
+    shell.ui_key("End");
+    assert_eq!(ring(&mut shell), "Put together");
+    shell.ui_key("Enter");
+    shell.settle();
+    assert!(!shell.shows_text("Put together"));
+}
+
+#[test]
+fn the_keys_of_a_row_hide_rename_and_delete_its_view() {
+    let mut shell = shell();
+    lift(&mut shell);
+    let to_row = |shell: &mut ShellHarness, name: &str| {
+        let mut seen = Vec::new();
+        while shell.ui_ring().as_deref() != Some(name) {
+            assert!(seen.len() < 60, "no key reaches {name}: {seen:?}");
+            let in_panel = shell.ui_ring().as_deref() == Some("Exploded views");
+            shell.ui_key(if in_panel { "ArrowDown" } else { "Tab" });
+            seen.push(shell.ui_ring());
+        }
+    };
+    to_row(&mut shell, "Lid off");
+    for shown in [false, true] {
+        shell.ui_key("h");
+        assert_eq!(shell.shows_text("Put together"), shown);
+    }
+    shell.ui_key("F2");
+    shell.ui_key("x");
+    shell.ui_key("Enter");
+    to_row(&mut shell, "x");
+    shell.ui_key("Delete");
+    assert!(!shell.shows_text("Exploded views"), "{:?}", shell.texts());
+    assert!(!shell.shows_text("Put together"));
 }

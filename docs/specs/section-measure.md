@@ -69,23 +69,50 @@ in `saved-format.md` section 6, how edges behind a cap pick in
 - A picked body draws its edges in the selection color, like a part
   selected in an Assembly.
 - Hiding a picked body drops its pick.
-- A body measured alone lists Volume, Surface area and Center of mass,
+- A body measured alone lists Volume, Mass, Surface area and Center of mass,
   and its center of mass draws as a dot in the view, where an Assembly
   places the part.
-- Measure assumes a uniform density, so the center of mass is the
-  centroid of the body's volume.
+- The mass is the volume times the density of the body's material
+  (`materials.md`), in g, and in kg from 1,000 g on, with six significant
+  digits, in every document whatever its length unit. It follows a change
+  of the material at once and computes no volume again.
+- Without a material Measure says "Mass: no material. Set one with
+  Material… in the Parts panel.", in an Assembly "Mass: no material. Set
+  one in Leg.", and with one that has no density "Mass: PLA has no
+  density."
+- A Part's body is of one density, so its center of mass is the centroid
+  of its volume. A placed part of several bodies weighs each with its own
+  material, and its center of mass is weighed by them. While one of them
+  has no mass, the center is that of the volume.
 - The volume shows in the cube of the document's length unit (mm³), the
   surface area in its square (mm²), the center of mass like a point's
   position. Volumes and areas, a face's too, show six significant
   digits, so a small one never reads 0 in meters.
 - A body that is not a closed solid (a surface or an open shell from an
   import) lists its surface area and says "Not a closed solid, so it has
-  no volume." in place of the volume and center of mass. A body the
+  no volume or mass." in place of the volume, mass and center of mass. A
+  body the
   kernel can't measure says "This body can't be measured."
-- A large body takes longer than a frame to measure. Its values compute
-  once when it is picked, natively on a build thread while the panel
-  says "Computing the volume.", and again only when the body's shape
-  changes, not when an Assembly moves the part.
+- A body's values compute once when it is picked, and again only when the
+  body's shape changes, not when an Assembly moves the part.
+
+### Measuring takes a while
+
+- A distance between bodies or faces with many holes takes the kernel
+  seconds, with a thousand faces minutes. The window keeps working
+  meanwhile. The Selection row shows at once, and the panel says
+  "Computing the distance." until the values land, for a body measured
+  alone "Computing the volume.", for another pick alone "Computing its
+  size."
+- A measurement that takes under 16 ms shows with the pick, without that
+  line in between.
+- When the kernel has no distance for two picks, or the Web Worker fails, the
+  panel says "This distance can't be measured."
+- Another pick, a dropped one, Esc, closing Measure or the tab and a
+  change of the model stop a distance that still computes. Nothing of it
+  shows later.
+- On the web a Web Worker computes a large measurement and the page any
+  other. When the worker can't start, the page computes it and waits.
 
 ## Sections
 
@@ -139,8 +166,7 @@ in `saved-format.md` section 6, how edges behind a cap pick in
 
 ## Left out
 
-- Density, mass, materials and a mass unit: whether a density comes from
-  a material list or a plain number is open.
+- A mass unit beside g and kg.
 - One summed mass and center of mass of a whole Assembly or of several
   picked bodies.
 - Moments of inertia.
@@ -149,5 +175,6 @@ in `saved-format.md` section 6, how edges behind a cap pick in
 - Drawing the plane or axis distance in the view.
 - Plane distance of flat faces that lie on a spline surface, as for
   their Angle.
-- Measuring a body in the web build's Web Worker: on the web it computes
-  on the page, which waits for it.
+- Finding the distance between two large bodies faster: the kernel
+  compares every face, edge and corner of one with each of the other that
+  may be as near.

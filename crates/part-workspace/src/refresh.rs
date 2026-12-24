@@ -3,11 +3,12 @@
 use crate::design_panel::StepMessage;
 use crate::parts_panel::PanelMessage;
 use crate::selection::PickField;
+use crate::sketch_losses::{changed, deleted_curves};
 use crate::sketch_patterns::PatternField;
+use crate::sketch_transforms::TransformField;
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use modeling_module::body::PartId;
-use modeling_module::operation::sketch::{OwnedShape, Sketch, SketchChange, SketchEntity};
-use modeling_module::operation::sketch_edit;
+use modeling_module::operation::sketch::{OwnedShape, SketchChange, SketchEntity};
 use modeling_module::session_data::{SessionChange, SketchTool};
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -93,7 +94,7 @@ impl PartWorkspace {
         }
     }
 
-    /// Names in a notice the user constraints and dimensions `changes` drop while Trim is armed.
+    /// Names in a notice what `changes` remove besides the trimmed curve while Trim is armed.
     fn name_trimmed(&mut self, cx: &Cx<'_>, sketch_id: Uuid, changes: &[SketchChange]) {
         if Self::session(&cx.read()).active_tool != SketchTool::Trim {
             return;
@@ -102,38 +103,16 @@ impl PartWorkspace {
         else {
             return;
         };
-        let dropped = sketch_edit::dropped(&sketch, changes);
-        self.name_removed(cx, sketch_id, &sketch, dropped, "Trim");
-    }
-
-    /// Names in a notice constraints `removed` of `sketch` as gone: "Trim removed Distance 12 mm".
-    pub(crate) fn name_removed(
-        &mut self,
-        cx: &Cx<'_>,
-        sketch_id: Uuid,
-        sketch: &Sketch,
-        removed: Vec<Uuid>,
-        what: &str,
-    ) {
-        let mut names: Vec<String> = removed
-            .into_iter()
-            .map(|id| Self::conflict_name(&cx.read(), sketch_id, sketch, id))
-            .collect();
-        let Some(last) = names.pop() else {
-            return;
-        };
-        let names = if names.is_empty() {
-            last
-        } else {
-            format!("{} and {last}", names.join(", "))
-        };
-        self.notify(format!("{what} removed {names}"));
+        let after = changed(&sketch, changes);
+        let trimmed = deleted_curves(changes);
+        self.name_losses(cx, sketch_id, [&sketch, &after], &trimmed, "Trim");
     }
 
     /// Drains pending viewport gestures into one committed batch, then hands the part's state to the viewport.
     #[allow(clippy::too_many_lines)]
     pub(crate) fn catch_up(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
         self.cancelled.take_if(|c| !c.holds(cx.project));
+        self.accept_landed(cx);
         if self.export.is_some() && self.nothing_to_export(&cx.read()) {
             self.export = None;
         }
@@ -176,12 +155,28 @@ impl PartWorkspace {
             self.name_trimmed(cx, sketch_id, &changes);
             Self::edit_sketch(cx, sketch_id, changes);
         }
+        let refused = cx
+            .viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.outbox
+                    .take(|request| match request {
+                        ViewRequest::Refused(reason) => Some(*reason),
+                        _ => None,
+                    })
+                    .pop()
+            })
+            .flatten();
+        if let Some(reason) = refused {
+            self.notify(icara::pointer::tap_word(reason).into_owned());
+        }
         self.sync_draw_size(&cx.read(), placed);
         let constrained = self.apply_constraint_picks(cx);
         self.expire_notices();
         self.apply_projections(cx);
         self.apply_pattern_picks(cx);
         self.apply_fillet_picks(cx);
+        self.apply_transform_picks(cx);
         let clicked = cx
             .viewport
             .state
@@ -238,18 +233,23 @@ impl PartWorkspace {
         self.apply_manipulator_moves(cx);
         self.apply_value_drags(cx);
         self.sync_value_box(&cx.read());
+        self.sync_material(cx);
+        placement = iced::Task::batch([placement, self.follow_material()]);
         cx.viewport.update(cx.view.clone());
         self.cache.retain(cx.view);
         self.settle_landed(cx);
         self.sync_field(cx);
         self.sync_preview(&cx.read());
-        Self::sync_shown_axis(&cx.read());
-        Self::sync_hole_guides(&cx.read());
+        Self::sync_shown_axes(&cx.read());
+        Self::sync_held_points(&cx.read());
+        self.sync_hole_guides(&cx.read());
         self.sync_held_picks(&cx.read());
         Self::sync_dimension_widths(&cx.read());
         self.sync_ruler_pill(&cx.read());
+        self.hold_glyphs(&cx.read());
+        self.sync_glyph_boxes(&cx.read());
         self.sync_calibration(&cx.read());
-        Self::sync_manipulator(&cx.read());
+        self.sync_manipulator(&cx.read());
         self.sync_handle_offer(&cx.read());
         Self::sync_preview_guard(cx);
         self.restore_document(cx);
@@ -257,13 +257,15 @@ impl PartWorkspace {
         self.request_typed_fit(&cx.read());
         Self::drop_hidden_measured(&cx.read());
         self.analysis.sync_measure(cx.viewport, |_| None);
+        self.sync_densities(&cx.read());
         self.sync_single_pick(&cx.read());
         self.sync_step_highlight(&cx.read());
         self.sync_part_highlight(&cx.read());
         self.sync_pattern_highlight(&cx.read());
         self.sync_fillet_highlight(&cx.read());
+        Self::sync_transform_highlight(&cx.read());
         Self::sync_picked_image(&cx.read());
-        placement
+        iced::Task::batch([placement, self.show_new_row(&cx.read())])
     }
 
     /// Tells the view whether the active field takes one pick, so a drag in it draws no box.
@@ -272,6 +274,8 @@ impl PartWorkspace {
             && self
                 .pattern_field
                 .is_some_and(|f| f != PatternField::Curves))
+            || (Self::transform_draft(cx).is_some()
+                && self.transform_field == Some(TransformField::Center))
             || self.active_field.is_some_and(PickField::takes_one);
         if cx
             .viewport
@@ -287,12 +291,13 @@ impl PartWorkspace {
         }
     }
 
-    /// Once the model landed, drops the picks it lost and keeps the sizes of
-    /// the finished step, unless the step failed there.
+    /// Once the model landed, settles the region a new step picked by itself, drops the picks it
+    /// lost and keeps the sizes of the finished step, unless the step failed there.
     fn settle_landed(&mut self, cx: &mut Cx<'_>) {
         if self.cache.building(cx.data) {
             return;
         }
+        self.settle_only_region(cx);
         if self.recheck_picks {
             self.drop_vanished_picks(&cx.read());
         }

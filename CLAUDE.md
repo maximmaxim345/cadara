@@ -143,12 +143,16 @@ The project is organized as a Cargo workspace with the following key crates:
 - **`workspace`**: The `Workspace` trait between the shell and a workspace, with its `Context`, `ViewContext`, `Request`, `Panels`, `History` and `Embedding`
 - **`modeling-module`**: Concrete module implementation for parametric modeling features
 - **`assembly-module`**: The module of Assembly documents: placed instances of parts and assemblies held together by joints
+- **`materials`**: The Materials module: one material library per project, a data without a document at an id fixed by the project's root, and the built in materials a project copies on first use, without a UI crate
 - **`render-setup`**: The module of a document's render setup, data beside its primary data at an id fixed by the document: the named views, `SavedView` (the camera convention) and the `ViewKind` trait through which a kind's module writes and recalls what a view shows
+- **`drawing-module`**: The module of Drawing documents: sheets of paper with views of parts and assemblies. Data only, `modules::registry` does not register it yet
 - **`model-cache`**: The built parts and assemblies of one project, shared by every tab, instance, thumbnail and export that shows them
 - **`scene`**: What a renderer draws of a shown model, without a UI crate: source meshes, occurrences with stable paths and transforms, a material slot per body, clip planes, the view and a revision, plus the depth convention the overlays draw against. The rasterizer draws from it, and a second renderer reads the same `Scene`
 - **`model-io`**: STL and 3MF export of solids, the quantities Measure shows and the document a STEP file imports as (`step_import::add_document`), without a UI crate
 - **`storage`**: The projects root and its project folders on disk and in the browser's IndexedDB: the folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI crate
 - **`model-mesh`**: The mesh of a built model with its faces and edges named for picking, and the mesh cache, without a UI crate. The model cache triangulates every model it builds before publishing it
+- **`project-info`**: What a project says about itself (its description and tags), one data of its own module that belongs to no document
+- **`view-lines`**: The visible and hidden lines of solids seen from a direction, worked out from their triangles in slices, without a UI crate. No part of the app uses it yet
 - **`modules`**: `modules::registry()`, the module registry with every module a project may hold data of. The app, its web worker and the tests that need both modules call it, and a new document kind registers here. `model-cache` does not depend on it
 - **`modeling-workspace`**: The modeling viewport plugin (rendering, picking, camera, manipulators) the Part workspace draws with
 - **`icara`**: Widget library and design language of the UI (light paper theme, outlined floating panels, serif headings, pill/tab/segment buttons). The look follows `docs/mockups/*.png`; new UI goes through `icara` styles, not ad-hoc iced styling
@@ -272,7 +276,7 @@ A C++ wrapper layer (a parse-able subset of C++) for performance-critical code, 
 - **Part and Assembly workspace tests** drive `cadara_lib::harness::WorkspaceHarness` in `crates/cadara/tests/part_workspace.rs` and `assembly_workspace.rs`: debug driver messages and sketch clicks without a window (`docs/architecture.md` section 3.9).
 - **Layers**: only the UI crates (`cadara`, `icara`, `viewport`, `workspace`, `workspace-kit`, `part-workspace`, `assembly-workspace`, `modeling-workspace`) depend on an iced or wgpu crate or on a UI crate, also through dev, build or web only dependencies. `ci/check-layers.sh` checks every other workspace crate and names the UI crates, so a new front end, view or workspace crate is added there (`docs/architecture.md` section 4). It also fails when a crate `scene` is made from depends on `scene`. It and the inline test check run in `cargo make verify` and CI.
 - **The clock**: code of the web build reads the time with `web_time` or, in a UI crate, `iced::time`. `std::time::Instant::now` and `SystemTime::now` compile there and panic in the browser. `cargo make check-web-clock` runs clippy on the web build to refuse them, and CI runs it too. Native only code and tests may use `std::time`.
-- **Thread safety is a load-bearing invariant**: public types are generally `Send + Sync`, and crates exposing shared/concurrent types (`computegraph`, `project`, `model-cache`, `model-mesh`, `modeling-module`, `assembly-module`, `sketch-solver`, `scene`, `occara`) carry a `tests/thread_safety.rs`. Add one when introducing such a type.
+- **Thread safety is a load-bearing invariant**: public types are generally `Send + Sync`, and crates exposing shared/concurrent types (`computegraph`, `project`, `model-cache`, `model-mesh`, `modeling-module`, `assembly-module`, `materials`, `sketch-solver`, `scene`, `view-lines`, `occara`) carry a `tests/thread_safety.rs`. Add one when introducing such a type.
 - **Dependencies** are gated by `cargo-deny` (`deny.toml`) in CI. The project is AGPLv3 and only licenses on the allowlist pass. A new dependency with an unlisted license fails CI; add it to `deny.toml` or pick another crate.
 - Common derives are `Debug`, `Clone`, `PartialEq`, `Serialize`, `Deserialize`. Prefer one file per concept in a crate.
 
@@ -300,9 +304,10 @@ A C++ wrapper layer (a parse-able subset of C++) for performance-critical code, 
 - occara is incomplete - add functionality incrementally as needed
 - Every bridge function that can throw is declared `Result` in `ffi.rs`, and
   `include/cxx_wrapper.hpp` turns any C++ exception into an error naming its
-  type, on native and wasm. OCCT's Release build drops its `Raise_if` checks
-  (range, null, not done), and the bridge is compiled with the same
-  `No_Exception`, so guard in the wrapper what only those would catch
+  type, on native and wasm. `opencascade-sys` keeps OCCT's own `Raise_if`
+  checks (range, type, not done), so those throw too, and neither the kernel
+  nor the bridge may be compiled with `No_Exception`. OCCT rarely checks for
+  a null shape or handle, so guard those in the wrapper
 - See `crates/occara/src/make_bottle.rs` for complete usage example
 
 ### Module Development
@@ -386,9 +391,12 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `branches.md`: branches of a project in History, switching, Branch from here and the merge review
 - `coil.md`: the Coil step, springs and helical cuts around an axis
 - `combine.md`: the Combine step joining, cutting or intersecting existing bodies
+- `delete-face.md`: the Delete face step removing holes, pockets, bosses, fillets and chamfers of any body
 - `design-panel.md`: the Design tree, the Parts and Parameters panels and the document title
 - `document-kinds.md`: Part and Assembly documents, their data, inline parts and the workspace boundary
+- `draft.md`: the Draft step, faces tilted about a neutral plane
 - `drag-constrain.md`: point and curve drags, automatic constraints and driven dimensions
+- `drawings.md`: Drawing documents, sheets with views of parts and assemblies, of which only the data is built
 - `duplicate.md`: duplicating a Part or Assembly document, what the copy holds and what it leaves behind
 - `edge-pick-preview.md`: the Fillet and Chamfer preview while their edges are picked
 - `edit-in-place.md`: editing a placed part with the Part's tools inside its Assembly, with each placement's overrides
@@ -400,14 +408,17 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `interference.md`: the Interference tool, which lists the parts of an Assembly that overlap
 - `joint-alignment.md`: joint snap frames, aligning by edge or axis and moving jointed parts
 - `joint-snaps.md`: the snaps a joint offers on arcs, holes and cylinders
-- `materials.md`: materials and mass of bodies, a draft not built yet
+- `lessons.md`: the guided first lesson, who is offered it, its card and when a step is done
+- `materials.md`: materials and mass of bodies: the material library, the Material dialog, drawing, mass and the colors of an export
 - `named-views.md`: views saved under a name in a document, recalled on any screen shape, and the render setup that holds them
 - `naming.md`: stable names for faces and edges and how picks are repaired
+- `offset-face.md`: the Offset face step moving faces of any body along their normals
 - `pending-nodes.md`: values computed away from the drawing thread and stopping a build
 - `picking.md`: what a click picks, the pick list, Plane and Axis fields and how the selection seeds a tool
 - `projects.md`: the Projects page, project and folder management and document tabs
 - `ray-traced-view.md`: the Ray traced view, its studio floor, guides and preview finish
 - `reference-images.md`: reference images on a plane and their calibration
+- `rib.md`: the Rib step, walls from open sketch curves
 - `saved-format.md`: the project file, versions, user data, the recovery file and compatibility
 - `section-measure.md`: the Section and Measure tools
 - `sessions.md`: inviting people with a code, roles, other people's drafts and editing offline in a live session
@@ -416,11 +427,15 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `sketch-offset.md`: offset copies of sketch curves
 - `sketch-patterns.md`: mirror, linear and circular patterns inside a sketch
 - `sketch-polygons.md`: regular polygons that stay editable
+- `sketch-splines.md`: splines through points, their arms and Tangent at their ends
+- `sketch-transform.md`: moving, turning, scaling and copying sketch curves
 - `sketch-trim.md`: the sketch Trim and Extend tools
 - `steps.md`: what every dialog shares: Esc, the status block, failures, undo and previews, and the Datum types
 - `sweep-loft.md`: sweep twist, taper, orientation and guide rail, and the loft centerline
 - `sweep-path.md`: the Sweep path and chain selection
-- `ux-core.md`: gestures, handles, the suggestion bar, the view cube, screen sizes and touch
+- `thicken.md`: the Thicken step growing picked faces into a solid of one thickness
+- `ux-core.md`: gestures, handles, the suggestion bar, the view cube, screen sizes, touch
+  and screen readers
 - `web.md`: what is particular to the app in a browser
 
 `docs/debug-driver.md` lists every debug driver command and message.
@@ -455,7 +470,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 ### Before you open a pull request
 
 - `cargo make verify` passes on the tip, and every commit compiles
-- A change to sketching, dragging or the solver also passes the drag scenarios, 28 recorded drags that run in seconds: `cargo nextest run -p cadara --test drag_scenarios`
+- A change to sketching, dragging or the solver also passes the drag scenarios, 29 recorded drags that run in seconds: `cargo nextest run -p cadara --test drag_scenarios`
 - A change to code that is part of the web build also builds for the web (`cargo make build-wasm-dev`) and passes `cargo make check-web-clock`, and `cargo make test-wasm` passes when it touches what replays or saves a project. `cargo make bundle-web` builds the release web app as one HTML file in `target/web-bundle`, to try it in a browser or on a phone
 - A change to what the view draws is compared picture by picture with the base: shoot the states of `crates/shots/scripts` twice with a build of the base and once with the tip, then `cargo make shots compare TIP BASE1 BASE2` (`docs/debug-driver.md`, Picture comparison). Every shot matches a base run, or the description says which differ and why
 - A change that may cost frame time is measured with the driver's `timing start` and `timing stop PATH` on the base and on the tip (`docs/debug-driver.md`, Frame timing), and the description gives both numbers
