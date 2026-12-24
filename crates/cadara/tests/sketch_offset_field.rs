@@ -92,6 +92,26 @@ fn a_key_after_tab_in_the_offset_field_is_a_shortcut() {
 }
 
 #[test]
+fn tab_after_the_offset_goes_on_to_the_next_control_and_shift_tab_back() {
+    let controls = |part: &mut WorkspaceHarness| -> Vec<String> {
+        let controls = part.ui_controls();
+        controls.into_iter().map(|control| control.0).collect()
+    };
+    for (modifiers, on) in [(&[][..], 1), (&["shift"], -1)] {
+        let mut part = sketch();
+        let names = controls(&mut part);
+        let at = names.iter().position(|name| name == "Offset");
+        let next = at.and_then(|at| at.checked_add_signed(on));
+        type_offset(&mut part, "40");
+
+        part.ui_key_with("Tab", modifiers);
+
+        assert!((offset(&part) - 40.0).abs() < 1e-9, "Tab keeps the offset");
+        assert_eq!(part.ui_ring().as_ref(), next.map(|next| &names[next]));
+    }
+}
+
+#[test]
 fn a_click_in_the_view_keeps_the_typed_offset() {
     let mut part = sketch();
     type_offset(&mut part, "7");

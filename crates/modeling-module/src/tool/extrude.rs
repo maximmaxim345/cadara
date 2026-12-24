@@ -77,8 +77,8 @@ pub const fn missing(extrude: &Extrude, end_face_pending: bool) -> Option<Extrud
     }
 }
 
-/// Starts a new Extrude on the newest unsuppressed sketch of `steps`, half as deep as the
-/// sketch is large, with no profiles picked yet.
+/// Starts a new Extrude on the newest unsuppressed sketch of `steps`, the built ones
+/// ([`StepTool::built_steps`]), half as deep as the sketch is large, with no profiles picked yet.
 pub fn start(extrude: &mut Extrude, steps: &[Step]) {
     let last_sketch =
         steps

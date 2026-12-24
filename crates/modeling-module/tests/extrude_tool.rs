@@ -65,6 +65,7 @@ impl Part {
             name: name.into(),
             operation,
             part_number: None,
+            folder: None,
         }));
         self.apply(writes);
     }
@@ -114,9 +115,10 @@ impl Part {
         self.act(|tool, dialog| {
             *dialog = StepDialog::default();
             let mut extrude = Extrude::default();
-            extrude::start(&mut extrude, tool.steps());
+            extrude::start(&mut extrude, tool.built_steps());
             let mut operation = ModelingOperation::Extrude(extrude);
-            tool.seed_only_region(&mut operation);
+            let unsettled = tool.seed_only_region(&mut operation, |_, stored| stored.clone());
+            assert_eq!(unsettled, None, "no projection cuts the region later");
             let part = tool.part_number(&operation, None, []);
             StepTool::open(StepTool::new_draft(
                 EXTRUDE,
