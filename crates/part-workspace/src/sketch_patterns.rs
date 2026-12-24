@@ -551,9 +551,14 @@ impl PartWorkspace {
         let Some(edit) = Self::pattern_draft(&cx.read()).cloned() else {
             return;
         };
-        let Some(sketch) = Self::draft(&cx.read()).map(|d| d.item.id) else {
+        let Some((sketch, now)) = Self::active_sketch(&cx.read()) else {
             return;
         };
+        let opened = Self::sketch_opened(&cx.read(), edit.history).cloned();
+        if let Some(opened) = opened {
+            let name = pattern_name(&now, edit.id, &edit.pattern.kind);
+            self.name_losses(cx, sketch, [&opened, &now], &[edit.id], &name);
+        }
         for (value, text) in &edit.texts {
             if PatternValue::of(&edit.pattern.kind).contains(value) {
                 let input = Input::SketchPattern {
@@ -1282,16 +1287,22 @@ impl PartWorkspace {
 
     /// Tells that picked copies stay, since they follow their pattern.
     pub(crate) fn notify_copies(&mut self, sketch: &Sketch, picks: &[SketchPick]) {
+        if let Some(refusal) = Self::copies_refusal(sketch, picks) {
+            self.notify(refusal);
+        }
+    }
+
+    /// What an edit that skips the copies among `picks` says, `None` when it skips none.
+    pub(crate) fn copies_refusal(sketch: &Sketch, picks: &[SketchPick]) -> Option<String> {
         let copy = picks.iter().find_map(|pick| {
             let (SketchPick::Entity(id) | SketchPick::Point(id)) = *pick;
             sketch.pattern_copy(id)
-        });
-        if let Some(pattern) = copy.and_then(|c| Some((c.pattern, sketch.pattern(c.pattern)?))) {
-            let name = pattern_name(sketch, pattern.0, &pattern.1.kind);
-            self.notify(format!(
-                "Copies belong to {name}. Edit or delete the pattern."
-            ));
-        }
+        })?;
+        let pattern = sketch.pattern(copy.pattern)?;
+        Some(format!(
+            "Copies belong to {}. Edit or delete the pattern.",
+            pattern_name(sketch, copy.pattern, &pattern.kind)
+        ))
     }
 
     /// Debug summary of the patterns of the active sketch and the open dialog.

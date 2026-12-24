@@ -88,7 +88,9 @@ One invariant, kept in `Sketch::apply_change` after every change: the stored
 copies are exactly the ones the patterns generate from the sources present.
 Reconciling, pattern by pattern:
 1. Sources that no longer exist are dropped from `sources`. A pattern without
-   sources, or whose axis, direction or center is gone, is removed.
+   sources, or whose axis, direction or center is gone, is removed. A notice
+   names it when the user deleted something else (`sketch.md`, What an edit
+   takes along).
 2. Copies the pattern no longer generates are removed, with the constraints,
    dimension labels and expressions that reference them (the same cascade as
    `DeleteEntity`).
@@ -288,7 +290,9 @@ Toolbar: a `Pattern` group between Modify and Constrain with `Mirror`,
   Circular pattern about a far Center shows its copies at once. The end
   of a handle drag (section 5, and the Offset's) frames the same way, never
   the drag itself.
-  Accept leaves one undo step. Cancel and Undo revert
+  Accept leaves one undo step and names in a notice what the change took
+  along ("Circular pattern 1 removed Line 1", a line drawn on a dropped
+  copy). Cancel and Undo revert
   to the checkpoint, Esc stops the active field first and cancels next
   unless the dialog has changes.
   Accept is disabled until curves (and the mirror line) are picked, while a

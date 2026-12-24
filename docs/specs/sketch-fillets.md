@@ -226,9 +226,11 @@ curve:
    ids, and the ones already on the corner point go with the end. A center
    nothing uses goes with its constraints.
 
-The user constraints and dimensions this removes are named in a notice at
-the bottom, "Deleting Fillet 1 removed Distance 12 mm" for Delete and
-"Fillet 1 removed ..." on Accept of an Edit, like Trim's.
+A circular pattern turned about a center that goes is removed with its
+copies. It and the user constraints and dimensions this removes are named in
+a notice at the bottom, "Deleting Fillet 1 removed Circular pattern 1 and
+Distance 12 mm" for Delete and "Fillet 1 removed ..." on Accept of an Edit
+(`sketch.md`, What an edit takes along).
 
 ## Patterns and offsets
 
@@ -281,7 +283,9 @@ then measure between tangent points and change with the radius.
   on its new ends or center, or on its corner point deletes the whole fillet
   and puts its corners back. Delete on its dimension is refused: "The radius
   belongs to Fillet 1. Delete it or take control of it." Deleting a trimmed
-  curve releases its corner.
+  curve releases its corner. When that was the fillet's last corner the
+  notice says "Deleting Line 2 removed Fillet 1", and its arc stays as a
+  plain curve.
 - Edit reopens the dialog on the fillet's corners and value. Its preview
   changes the fillet in place (see "Changing a stored fillet"), so
   expressions on its dimensions stay bound. A selection of one fillet's arcs, lines or
@@ -291,7 +295,8 @@ then measure between tangent points and change with the radius.
 - Take control turns the fillet into the plain arcs or lines with their
   plain constraints: their glyphs show, each can be deleted alone. A
   corner point nothing else uses goes, and so do both points of a corner
-  held together by Coincident.
+  held together by Coincident. A circular pattern turned about that point
+  goes with it, which a notice says.
 
 ## Debug driver
 

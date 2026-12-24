@@ -365,6 +365,37 @@ the constraints that cause it, so nobody searches the whole sketch.
     in `DANGER` with the notice, which shows for 4 s, and each glyph
     carries its name from the notice beside it.
 
+### What an edit takes along
+
+Deleting or editing something can take more with it: the pattern turned
+about the center of a deleted arc, the dimension on a deleted line, the
+polygon centered on a pattern's copy. A notice names what went that the user
+didn't pick, and one Undo brings everything back.
+
+| Edit | Notice |
+| --- | --- |
+| Delete, or `✕` beside a glyph | "Deleting Fillet 1 removed Circular pattern 1" |
+| Delete of several things | "Deleting the selection removed Mirror 1" |
+| Trim | "Trim removed Mirror 1" |
+| Accept of the Fillet, Chamfer, Pattern or Offset dialog | "Fillet 1 removed Circular pattern 1" |
+| Take control of a fillet or chamfer | "Taking control of Fillet 1 removed Circular pattern 1" |
+| Accept or Take control in the Polygon dialog | what the dialog warned about before (`sketch-polygons.md`) |
+
+- It names patterns, mirrors and offsets first, then polygons, fillets and
+  chamfers, drawn curves, and dimensions last: "Deleting Line 1 removed
+  Mirror 1 and Distance 50 mm". Up to four names are listed. Past four it
+  lists three and counts the rest: "Mirror 1, Mirror 2, Mirror 3 and 2 more".
+- Copies are not named, only their pattern. A pattern or fillet that keeps
+  some of its curves or corners stays and is not named.
+- A constraint without a value goes with its deleted curve without a word.
+  Trim, the dialogs and deleting a fillet name it too, since there its curve
+  often stays. Automatic constraints and Coincident are never named.
+- When Delete also says why it took a whole polygon or left copies alone,
+  that follows: "Deleting Polygon 1 removed Mirror 1. Take control in its
+  dialog first to delete single sides."
+- Deleting a projected edge names a mirror about it the same way, also with
+  Delete on the sketch's line for its lost projections.
+
 ## 4. The ruler and dimensions
 
 Goal: selecting anything dimensionable shows a measurement you
