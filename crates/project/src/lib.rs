@@ -180,6 +180,7 @@ pub mod fixed;
 mod folder;
 pub mod format;
 mod graph;
+mod growing;
 mod history;
 mod hooks;
 mod merge;
@@ -229,6 +230,7 @@ pub use document::PathCreationError;
 pub use document::PlannedDocument;
 pub use duplicate::DuplicateDocumentError;
 pub use folder::{CreateFolderError, MoveDocumentError, MoveFolderError};
+pub use growing::GrowingLog;
 pub use history::{
     ChangeDescription, EntryDescription, EntryKind, History, HistoryError, LogKey, Mark, Relation,
 };

@@ -745,6 +745,7 @@ impl App {
 
     /// Moves a project folder to the Trash, or removes it where there is none, then closes its tabs and drops it from the recents and the page history.
     fn delete_project(&mut self, path: &Path) {
+        self.wait_for_saves();
         if let Err(e) = storage::fs::store().discard_dir(path) {
             self.report_file_error(format!("Deleting the project failed: {e}."));
             return;
@@ -859,6 +860,7 @@ impl App {
     /// Moves a collection folder with its projects to the Trash, or removes it where there is none, closing the tabs of its projects.
     fn delete_collection(&mut self, name: &str) {
         let projects = self.collection_projects(name);
+        self.wait_for_saves();
         if let Err(e) = library::delete_collection(&storage::layout::projects_root(), name) {
             self.report_file_error(format!("Deleting the collection failed. {e}"));
             return;
@@ -949,6 +951,7 @@ impl App {
         let reg = &self.reg;
         let copied = |project: &project::Project| {
             storage::files::Autosave::new(to.clone(), project, crate::workspaces::shell_drafts)
+                .on_threads()
         };
         if self.autosave.as_ref().is_some_and(|a| a.path() == from) {
             let mut autosave = copied(&self.project);

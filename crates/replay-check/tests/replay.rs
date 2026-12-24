@@ -214,6 +214,28 @@ fn with_stored_solves(log: &[u8]) -> (Vec<u8>, usize) {
     (project::format::encode(out.as_bytes()), stored)
 }
 
+/// `log` as autosave writes it when its entries come in groups of up to `group`.
+fn saved_in_pieces(log: &[u8], group: usize) -> Vec<u8> {
+    let reg = modules::registry();
+    let whole = project::Project::from_bytes(log, &reg).expect("the baseline loads");
+    let body: Value = serde_json::from_slice(&project::format::decode(log).expect("a CADara file"))
+        .expect("the body is JSON");
+    let id = serde_json::from_value(body["uuid"].clone()).expect("a project id");
+    let mut project = project::Project::for_guest(id, whole.root(), project::UserId::local());
+    let mut growing = project::GrowingLog::default();
+    let mut file = Vec::new();
+    for entries in whole.log().chunks(group) {
+        for entry in entries {
+            project.write_unchecked(entry.clone());
+        }
+        growing
+            .take(&project, &reg)
+            .expect("the baseline serializes");
+        file = growing.file();
+    }
+    file
+}
+
 /// Replays a project log.
 fn replay(log: &[u8]) -> Replay {
     let reg = modules::registry();
@@ -321,8 +343,8 @@ fn differences(at: &str, recorded: &Value, now: &Value, replay: &Replay, out: &m
     }
 }
 
-/// Checks that `archive` replays to its record, and again with every solve stored as this
-/// build writes it, which replays without the solver.
+/// Checks that `archive` replays to its record, again saved in pieces, and again with every solve
+/// stored as this build writes it, which replays without the solver.
 fn check(name: &str, archive: &[u8], recorded: &str) {
     let log = log_of(archive);
     let now = replay(&log);
@@ -344,6 +366,12 @@ fn check(name: &str, archive: &[u8], recorded: &str) {
         "{name} replays differently, {} differences:\n{}",
         out.len(),
         out.join("\n")
+    );
+
+    let pieces = replay(&saved_in_pieces(&log, 3));
+    assert!(
+        pieces.record == now.record,
+        "{name} saved in pieces replays differently"
     );
 
     let (stored, _) = with_stored_solves(&log);

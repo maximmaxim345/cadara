@@ -323,9 +323,17 @@ Step by step, with the code that does it:
    (`crates/storage/src/files.rs`) wakes when the log grew or a new view
    appeared (`view_changed`, which is how draft edits reach the recovery
    file without a log entry). After 250 ms without change (at most 1 s,
-   `Autosave::QUIET`, `MAX_DELAY`) `write_changes` writes the whole log with
-   `Project::to_bytes` when it grew, and the recovery file of open drafts
-   when they changed. The log write is guarded (`write_guarded`): it replaces
+   `Autosave::QUIET`, `MAX_DELAY`) it puts together a `Save`
+   (`crates/storage/src/save.rs`): the log when it grew, and the recovery
+   file of open drafts when they changed. Of the log only the entries gained
+   since the last save are serialized (`GrowingLog::take`,
+   `crates/project/src/growing.rs`). `Save::run` compresses them behind the
+   compressed entries before them and writes the files, natively on a
+   thread of its own, one per project at a time (`Autosave::on_threads`),
+   which a later `poll` lands. `Autosave::flush` (closing, moving and
+   exporting) waits for that thread and writes the rest itself. The order
+   of the files is in section 3.9. The log write is guarded
+   (`write_guarded`): it replaces
    only the log this autosave read or wrote (a BLAKE3 `Revision`) and first
    keeps the stored log under `backups/` when loading upgraded it. While
    that copy is due, a log that only grew by user state is not written
@@ -334,7 +342,8 @@ Step by step, with the code that does it:
    (`DiskStore`, `crates/storage/src/fs/disk.rs`), in the browser it
    goes to IndexedDB (`BrowserStore`, `crates/storage/src/fs/browser.rs`),
    both behind the installed `Store` (section 3.9). A log another
-   window stored in between is left and reported by `take_changed`, and
+   window stored in between is left and reported by `take_changed`, from a
+   save on a thread by `Autosave::take_replaced`, and
    `project_io.rs` joins it with `merge_remote` or keeps its own version as a
    copy project (`docs/specs/saved-format.md` section 12).
 6. **Rebuild.** The frame runs the scene graph again
@@ -410,8 +419,11 @@ The complete list found, since it is the part most likely to matter:
   solves inside `apply` included. Its cost grows with the project's
   history, not its size, and with how far below the tip the undone entry
   lies.
-- Autosave serializing and rewriting the whole log (`write_changes`), and
-  keeping the card of the project it wrote (`keep_cards`).
+- Autosave serializing the entries the log gained, at the first save of an
+  open project all of them (`GrowingLog::take`), and the drafts when they
+  changed. In the browser also compressing the
+  entries, natively that and every write is on the thread of the save.
+- Keeping the card of the project a save wrote (`keep_cards`).
 - The Projects page listing, which reads and hashes every log whose card
   changed since the last listing and replays those without a current
   `card.cache` (`scan`, section 3.9).
@@ -1407,6 +1419,55 @@ through the parts (`overlay_layer/ghosts.rs`).
     instances on one root use as a claim.
   - `take_changed` and `take_blobs` report to the caller that wrote: per
     thread on disk, per store in memory.
+- **Order of a save.** `Save::run` (`crates/storage/src/save.rs`) writes the
+  files of a project one after the other and ends at the first that fails.
+  A crash, a kill or a power cut between any two of them loses nothing
+  that was in a file before, by these rules:
+  - Attachments first, then the log that names them.
+  - A new piece of the log is read back before it joins the file
+    (`GrowingLog::file`, `crates/project/src/growing.rs`). When it does not
+    hold what went in, the whole log is compressed anew.
+  - The log, then `draft.recovery`: a dialog accepted into a change leaves
+    the recovery file only once the log holds the change. In between both
+    hold it.
+  - When another writer's log was found (`Autosave::held`), the recovery
+    file stays as it is until the project joined that log and a save wrote
+    it. The changes count as unsaved until then, and autosave looks
+    at that log again like after a failed save. A browser learns of the
+    other log only after it queued the recovery file, so there this rule
+    does not hold.
+  - One save of a project at a time. `Autosave` keeps what the files hold
+    (`base`, `saved_len`, `kept`) as the last landed save
+    left it, so a save never starts from one that has not landed.
+  - A failed save counts what it wrote and nothing else, and the next one
+    writes the rest with everything newer.
+  - `Autosave::flush` returns once every change is stored, or with
+    `Autosave::held` set when another writer replaced the log.
+    `App::flush_autosave` then joins that log and flushes again, and fails
+    when the changes could be neither joined nor kept as a copy. So moving
+    or renaming a project and an export read or leave complete files, and
+    neither the window nor the last tab of a project closes over changes
+    that are nowhere on disk. Only closing the window a second time, after
+    it said that saving and the copy both failed, does. Dropping an
+    `Autosave` and deleting a project (`App::wait_for_saves`) wait for the
+    running save.
+  - A write waits 200 ms for another window that saves the project and then
+    fails, to be tried again. Closing the window tries again for 3 s
+    (`Autosave::flush_within`), since it keeps a copy of the project when
+    the save fails.
+  - On disk the log, its backup and an attachment are durable before the
+    write returns: the new file is synced, renamed, and the folder synced
+    (`write_durable`, `fs/disk.rs`), which keeps the order over a power
+    cut. A file system that can't sync a folder leaves the order to its
+    journal.
+
+  `crates/storage/tests/save_on_thread.rs` kills a saving process at many
+  moments, fails a write part way and lets two writers meet.
+  `crates/cadara/tests/running_saves.rs` deletes a project while its save
+  waits for the disk. A power cut is not tested. macOS ends the app at once
+  on a logout or restart (`native_quit.rs`), which can now also cut a
+  running save off. That leaves the old files or
+  the new ones by the same rules.
 - **Recovery.** `crates/storage/src/recovery.rs` reads and writes
   `draft.recovery`, and `ui/recovery.rs` of `workspace-kit` finds the open drafts through the
   workspaces, reopens them and guards a draft whose preview crashed the
@@ -1930,8 +1991,8 @@ Ranked by how likely they bite a user and what they cost a maintainer.
    (`Replay::continues`, `crates/project/src/replay.rs`), every commit
    clones all data (`Project::create_view_at`), and every sketch edit
    rebuilds and meshes the regions of every shown sketch
-   (`SketchOverlayNode`). Drag solves run per pointer move, autosave
-   rewrites the whole log, and on the web each
+   (`SketchOverlayNode`). Drag solves run per pointer move, the first save
+   of an open project serializes the whole log, and on the web each
    build request serializes every changed data whole. How each scales on
    large real projects is unverified, but undo cost grows with history and
    the rest with size. The fixed mesh deflection of 0.01 (`modeling_module::VIEW_DEFLECTION`) adds to it on
@@ -2064,7 +2125,9 @@ Decided on 2026-12-06.
   headless harness after 0.1 (debt 2).
 - **Log growth.** After 0.1: replay snapshots (kept in memory, section
   3.13), an undo that does not replay the whole log, and saves that append
-  instead of rewriting, under a new format version. The log is never
+  instead of rewriting, under a new format version. Since 2026-12-22 a save
+  compresses only new entries without a new format (section 2), which
+  leaves writing and hashing the whole file, off the UI thread. The log is never
   compacted, since its history is a feature that time travel and
   multi-user editing build on (debts 1 and 3).
 - **Shape thread safety.** The rule of section 4 gets written down on
@@ -2620,7 +2683,7 @@ tools.
 - A tool writes changes as transactions through a `ChangeBuilder`, never
   as edited JSON, so every replay gives the same state.
 - Nothing locks a project. The app keeps an open project's log in memory
-  and autosave rewrites the whole file (`Autosave`, `write_changes`), but
+  and autosave rewrites the whole file (`Autosave`, `Save`), but
   only over the log it read or wrote, and joins one another writer stored
   in between. A tool writing a project the app has open still loses its
   changes when it writes blindly over a log the app just stored.

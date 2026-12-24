@@ -4,6 +4,8 @@
 use std::collections::BTreeSet;
 use std::io::{Read, Write};
 
+use crate::save::{Save, SaveDrafts, SaveLog, Saved, SavedLog, Saving};
+
 /// Error loading a project file.
 #[derive(Debug, thiserror::Error)]
 pub enum LoadError {
@@ -52,6 +54,8 @@ pub enum SaveError {
     Recovery(#[from] serde_json::Error),
     #[error("The project was not saved, since its old version could not be kept for older versions of CADara: {0}.")]
     Backup(std::io::Error),
+    #[error("Another window saved this project in between, and this one could not join its changes yet.")]
+    Held,
 }
 
 impl From<crate::fs::GuardedWriteError> for SaveError {
@@ -157,28 +161,16 @@ pub fn unarchive_project(bytes: &[u8]) -> Result<Unarchived, LoadError> {
     })
 }
 
-/// Writes the attachments of `project` not in `stored` to the projects root's store.
-fn store_attachments(
-    project: &project::Project,
-    stored: &mut BTreeSet<project::AttachmentId>,
-) -> Result<(), SaveError> {
-    let root = crate::layout::projects_root();
-    for (id, attachment) in project.attachments() {
-        if stored.insert(id) {
-            if let Err(e) = crate::layout::store_attachment(&root, id, attachment) {
-                stored.remove(&id);
-                return Err(e.into());
-            }
-        }
-    }
-    Ok(())
-}
-
 /// The drafts open in a view that the recovery file keeps.
 pub type KeepDrafts =
     fn(&project::ProjectView) -> Result<Vec<crate::recovery::KeptDraft>, serde_json::Error>;
 
 /// Writes a project's log and kept drafts back to its folder shortly after they stop changing.
+///
+/// A due save runs on a thread of its own after [`Autosave::on_threads`], one at a time, so the
+/// files change in the order of the saves. [`Autosave::flush`] waits for the running one and
+/// writes the rest before it returns.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug)]
 pub struct Autosave {
     path: std::path::PathBuf,
@@ -189,6 +181,8 @@ pub struct Autosave {
     seen_len: usize,
     /// Drafts in the recovery file.
     kept: Vec<crate::recovery::KeptDraft>,
+    /// The recovery file doesn't hold exactly `kept` yet.
+    kept_due: bool,
     /// The last view seen, whose replacement may hold changed drafts.
     seen_view: std::sync::Weak<project::ProjectView>,
     /// First and latest time the log or view was seen changing since the last write.
@@ -207,12 +201,29 @@ pub struct Autosave {
     held: bool,
     /// The log the last write stored or issued, not yet taken.
     written: Option<crate::fs::Revision>,
+    /// The logs of other writers the saves on threads found, not yet taken.
+    replaced: Vec<crate::fs::Changed>,
+    /// The saved form of the log so far, with `saving` while that runs.
+    growing: project::GrowingLog,
+    /// Due saves run on a thread of their own.
+    on_threads: bool,
+    saving: Option<Saving>,
+}
+
+impl Drop for Autosave {
+    fn drop(&mut self) {
+        if let Some(saving) = self.saving.take() {
+            saving.finish();
+        }
+    }
 }
 
 impl Autosave {
     pub const QUIET: web_time::Duration = web_time::Duration::from_millis(250);
     pub const MAX_DELAY: web_time::Duration = web_time::Duration::from_secs(1);
     pub const MAX_RETRY_WAIT: web_time::Duration = web_time::Duration::from_secs(5);
+    /// How long a save on a thread may take before [`Self::slow`] tells of it.
+    pub const SLOW: web_time::Duration = web_time::Duration::from_secs(5);
 
     /// Tracks `project`, whose current state is already in the project folder `path` and held attachments in the store,
     /// keeping the drafts `keep` finds.
@@ -221,11 +232,9 @@ impl Autosave {
         let stored = crate::fs::store()
             .read(&crate::layout::log_path(&path))
             .ok();
-        let base = stored.as_deref().map(crate::fs::Revision::of);
-        Self {
-            base,
-            ..Self::opened(path, project, keep, &[], false)
-        }
+        let mut autosave = Self::opened(path, project, keep, &[], false);
+        autosave.base = stored.as_deref().map(crate::fs::Revision::of);
+        autosave
     }
 
     /// Tracks `project`, read from the project log `stored` in the project folder `path`, which
@@ -251,10 +260,22 @@ impl Autosave {
             saved_len: project.log_len(),
             seen_len: project.log_len(),
             kept: Vec::new(),
+            kept_due: false,
             seen_view: std::sync::Weak::new(),
             changed: None,
             retry: None,
+            replaced: Vec::new(),
+            growing: project::GrowingLog::default(),
+            on_threads: false,
+            saving: None,
         }
+    }
+
+    /// Runs the saves [`Self::poll`] finds due on a thread of their own, where there are threads.
+    #[must_use]
+    pub const fn on_threads(mut self) -> Self {
+        self.on_threads = cfg!(not(target_arch = "wasm32"));
+        self
     }
 
     #[must_use]
@@ -271,16 +292,18 @@ impl Autosave {
     /// as the log the next write replaces, once the project holds what it holds. `upgraded`
     /// says that loading `stored` upgraded it, so the next write keeps a copy of it first.
     pub fn rebase(&mut self, stored: &[u8], upgraded: bool) {
+        self.wait();
         self.base = Some(crate::fs::Revision::of(stored));
         self.backup_due = upgraded;
         self.backup_at = None;
         self.held = false;
+        self.retry = None;
         self.saved_len = usize::MAX;
         self.seen_len = usize::MAX;
     }
 
     /// The last log write was held back, since another writer replaced the log first, and the
-    /// window has not taken that log in yet.
+    /// window has not taken that log in yet. Every later save finds that log again.
     #[must_use]
     pub const fn held(&self) -> bool {
         self.held
@@ -297,21 +320,34 @@ impl Autosave {
     }
 
     /// Unwritten changes of `project` beyond per-user state (the camera, sections, shown and
-    /// hidden steps), which a window closing without a write would lose.
+    /// hidden steps), and drafts held back with the log, which a window closing without a write
+    /// would lose.
     #[must_use]
     pub fn unsaved(&self, project: &project::Project) -> bool {
-        project.log_len() != self.saved_len
-            && (self.saved_len == usize::MAX || project.changes_since(self.saved_len))
+        let changes = project.log_len() != self.saved_len
+            && (self.saved_len == usize::MAX || project.changes_since(self.saved_len));
+        changes || self.held && self.kept_due && !self.kept.is_empty()
     }
 
     /// The log the last write stored, or issued where writes land later, once.
-    pub const fn take_written(&mut self) -> Option<crate::fs::Revision> {
-        self.written.take()
+    ///
+    /// `None` while `project` grew since a save on a thread took it: what it holds now is not what
+    /// that log holds, and the next save tells of a log that is.
+    pub fn take_written(&mut self, project: &project::Project) -> Option<crate::fs::Revision> {
+        self.written
+            .take()
+            .filter(|_| self.saved_len == project.log_len())
     }
 
     /// The copy of the old log the last writes kept before upgrading it, once.
     pub const fn take_backup(&mut self) -> Option<std::path::PathBuf> {
         self.backed_up.take()
+    }
+
+    /// The logs other writers saved, which the saves on threads found in place of the one they
+    /// expected. Every other save leaves them to [`crate::fs::Store::take_changed`].
+    pub fn take_replaced(&mut self) -> Vec<crate::fs::Changed> {
+        std::mem::take(&mut self.replaced)
     }
 
     /// Notes an attachment read back from the store, which needs no write.
@@ -324,13 +360,22 @@ impl Autosave {
         self.kept = kept;
     }
 
-    /// Changes seen by [`Self::poll`] still wait to be written.
+    /// Changes seen by [`Self::poll`] still wait to be written, or a save runs.
     #[must_use]
     pub const fn pending(&self) -> bool {
-        self.changed.is_some()
+        self.changed.is_some() || self.saving.is_some()
     }
 
-    /// Notes log growth and new views and writes when due, `None` when nothing was written.
+    /// The save on a thread runs for longer than [`Self::SLOW`], as when the disk no longer answers.
+    #[must_use]
+    pub fn slow(&self, now: web_time::Instant) -> bool {
+        self.saving.as_ref().is_some_and(|saving| {
+            !saving.is_finished() && now.saturating_duration_since(saving.started()) > Self::SLOW
+        })
+    }
+
+    /// Notes log growth and new views and writes when due, `None` when nothing was written. A save
+    /// on a thread is told of by the first call after it ended.
     pub fn poll(
         &mut self,
         project: &project::Project,
@@ -340,9 +385,14 @@ impl Autosave {
     ) -> Option<Result<(), SaveError>> {
         let view_changed = !std::ptr::eq(self.seen_view.as_ptr(), std::sync::Arc::as_ptr(view));
         if project.log_len() != self.seen_len || view_changed {
-            self.seen_len = project.log_len();
-            self.seen_view = std::sync::Arc::downgrade(view);
+            self.note_seen(project, view);
             self.changed = Some((self.changed.map_or(now, |(first, _)| first), now));
+        }
+        if let Some(saving) = &self.saving {
+            if !saving.is_finished() {
+                return None;
+            }
+            return self.wait().and_then(|saved| self.report(saved, now));
         }
         let (first, last) = self.changed?;
         match self.retry {
@@ -350,19 +400,55 @@ impl Autosave {
             None if now - last < Self::QUIET && now - first < Self::MAX_DELAY => return None,
             _ => {}
         }
-        match self.write_changes(project, view, registry) {
-            Ok(wrote) => wrote.then_some(Ok(())),
-            Err(e) => {
-                let wait = self.retry.map_or(Self::QUIET, |(_, wait)| {
-                    (wait * 2).min(Self::MAX_RETRY_WAIT)
-                });
-                self.retry = Some((now + wait, wait));
-                Some(Err(e))
+        self.changed = None;
+        let saved = match self.save(project, view, registry) {
+            Ok(save) if save.is_empty() => Ok(false),
+            Ok(save) if self.on_threads => {
+                match Saving::start(save, std::mem::take(&mut self.growing)) {
+                    Ok(saving) => {
+                        self.saving = Some(saving);
+                        return None;
+                    }
+                    Err(e) => Err(e.into()),
+                }
             }
-        }
+            Ok(save) => {
+                let saved = save.run(&mut self.growing);
+                self.settle(saved)
+            }
+            Err(e) => Err(e),
+        };
+        self.report(saved, now)
     }
 
-    /// Writes every change not yet on disk, right away.
+    /// What [`Self::poll`] tells of the save that ended with `saved`, trying a failed one again
+    /// later.
+    fn report(
+        &mut self,
+        saved: Result<bool, SaveError>,
+        now: web_time::Instant,
+    ) -> Option<Result<(), SaveError>> {
+        if saved.is_err() || self.held {
+            self.try_later(now);
+        } else {
+            self.retry = None;
+        }
+        saved.map(|wrote| wrote.then_some(())).transpose()
+    }
+
+    /// Has [`Self::poll`] save again, after a longer wait each time.
+    fn try_later(&mut self, now: web_time::Instant) {
+        let wait = self.retry.map_or(Self::QUIET, |(_, wait)| {
+            (wait * 2).min(Self::MAX_RETRY_WAIT)
+        });
+        self.retry = Some((now + wait, wait));
+        self.changed.get_or_insert((now, now));
+    }
+
+    /// Writes every change not yet on disk before it returns.
+    ///
+    /// When another writer replaced the log it writes nothing and [`Self::held`] is `true`. The
+    /// changes are stored by the flush after the project joined that log and [`Self::rebase`].
     ///
     /// # Errors
     /// Returns [`SaveError`] when the write fails.
@@ -372,34 +458,127 @@ impl Autosave {
         view: &std::sync::Arc<project::ProjectView>,
         registry: &project::ModuleRegistry,
     ) -> Result<(), SaveError> {
-        self.write_changes(project, view, registry).map(|_| ())
+        self.flush_within(web_time::Duration::ZERO, project, view, registry)
     }
 
-    /// Writes every change not yet on disk, `true` when anything was written.
-    fn write_changes(
+    /// Like [`Self::flush`], trying again for `patience` while another window saves the project.
+    ///
+    /// # Errors
+    /// Returns [`SaveError`] when the write fails.
+    pub fn flush_within(
+        &mut self,
+        patience: web_time::Duration,
+        project: &project::Project,
+        view: &std::sync::Arc<project::ProjectView>,
+        registry: &project::ModuleRegistry,
+    ) -> Result<(), SaveError> {
+        // What a failed save left is written now.
+        let _ = self.wait();
+        let mut save = self.save(project, view, registry)?;
+        save.patience = patience;
+        let saved = save.run(&mut self.growing);
+        self.settle(saved)?;
+        self.note_seen(project, view);
+        if self.held {
+            self.try_later(web_time::Instant::now());
+        } else {
+            self.changed = None;
+            self.retry = None;
+        }
+        Ok(())
+    }
+
+    /// Waits for the save on a thread and settles what it did, `None` when none runs.
+    pub fn wait(&mut self) -> Option<Result<bool, SaveError>> {
+        let landed = self.saving.take()?.land();
+        self.growing = landed.growing;
+        self.replaced.extend(landed.changed);
+        let saved = self.settle(landed.saved);
+        if saved.is_err() || self.held {
+            let now = web_time::Instant::now();
+            self.changed.get_or_insert((now, now));
+        }
+        Some(saved)
+    }
+
+    fn note_seen(
+        &mut self,
+        project: &project::Project,
+        view: &std::sync::Arc<project::ProjectView>,
+    ) {
+        self.seen_len = project.log_len();
+        self.seen_view = std::sync::Arc::downgrade(view);
+    }
+
+    /// Everything a save writes now, with the entries of the log taken by `growing`.
+    fn save(
         &mut self,
         project: &project::Project,
         view: &std::sync::Arc<project::ProjectView>,
         registry: &project::ModuleRegistry,
-    ) -> Result<bool, SaveError> {
-        let log_changed = self.log_due(project);
-        if log_changed {
-            store_attachments(project, &mut self.stored)?;
-            let bytes = serialize_project(project, registry)?;
-            if self.backup_due && self.backup_at.is_none() {
-                let (date, _) = crate::layout::utc_date_time(crate::layout::now_secs());
-                self.backup_at = Some(crate::layout::free_backup_path(&self.path, &date));
-            }
-            let backup = self.backup_due.then(|| self.backup_at.clone()).flatten();
-            let wrote = crate::fs::store().write_guarded(
-                &crate::layout::log_path(&self.path),
-                &bytes,
-                self.base,
-                backup.as_deref(),
-            )?;
-            self.held = !wrote;
-            if wrote {
-                self.base = Some(crate::fs::Revision::of(&bytes));
+    ) -> Result<Save, SaveError> {
+        let log = self.due_log(project, registry)?;
+        Ok(Save {
+            root: crate::layout::projects_root(),
+            folder: self.path.clone(),
+            log,
+            drafts: self.due_drafts(view, registry),
+            held: self.held,
+            patience: web_time::Duration::ZERO,
+        })
+    }
+
+    /// The log for its file with the attachments not stored yet, `None` when no write is due.
+    fn due_log(
+        &mut self,
+        project: &project::Project,
+        registry: &project::ModuleRegistry,
+    ) -> Result<Option<SaveLog>, SaveError> {
+        if !self.log_due(project) {
+            return Ok(None);
+        }
+        self.growing.take(project, registry)?;
+        // It looks at the stored log anew.
+        self.replaced.clear();
+        if self.backup_due && self.backup_at.is_none() {
+            let (date, _) = crate::layout::utc_date_time(crate::layout::now_secs());
+            self.backup_at = Some(crate::layout::free_backup_path(&self.path, &date));
+        }
+        Ok(Some(SaveLog {
+            attachments: project
+                .attachments()
+                .filter(|(id, _)| !self.stored.contains(id))
+                .map(|(id, attachment)| (id, attachment.clone()))
+                .collect(),
+            len: project.log_len(),
+            base: self.base,
+            backup: self.backup_due.then(|| self.backup_at.clone()).flatten(),
+        }))
+    }
+
+    /// The drafts for the recovery file, `None` when it holds them.
+    fn due_drafts(
+        &self,
+        view: &project::ProjectView,
+        registry: &project::ModuleRegistry,
+    ) -> Result<Option<SaveDrafts>, serde_json::Error> {
+        let kept = (self.keep)(view)?;
+        if !self.kept_due && kept == self.kept {
+            return Ok(None);
+        }
+        let file = crate::recovery::encode(&kept, registry)?;
+        Ok(Some(SaveDrafts { kept, file }))
+    }
+
+    /// Takes over what the save that ended with `saved` did, `true` when it wrote anything.
+    fn settle(&mut self, saved: Saved) -> Result<bool, SaveError> {
+        let any = saved.any();
+        self.stored.extend(saved.attachments);
+        if let Some((len, log)) = saved.log {
+            self.held = matches!(log, SavedLog::Held);
+            if let SavedLog::Written { revision, backup } = log {
+                self.saved_len = len;
+                self.base = Some(revision);
                 self.written = self.base;
                 if self.backup_due {
                     self.backup_due = false;
@@ -408,19 +587,14 @@ impl Autosave {
                 }
             }
         }
-        if log_changed {
-            self.saved_len = project.log_len();
-        }
-        let kept = (self.keep)(view)?;
-        let kept_changed = kept != self.kept;
-        if kept_changed {
-            crate::recovery::write(&self.path, &kept, registry)?;
+        if let Some(kept) = saved.drafts {
             self.kept = kept;
+            self.kept_due = false;
         }
-        self.seen_len = project.log_len();
-        self.seen_view = std::sync::Arc::downgrade(view);
-        self.changed = None;
-        self.retry = None;
-        Ok(log_changed || kept_changed)
+        if let Some(kept) = saved.drafts_held {
+            self.kept = kept;
+            self.kept_due = true;
+        }
+        saved.error.map_or(Ok(any), Err)
     }
 }
