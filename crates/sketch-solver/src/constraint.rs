@@ -166,6 +166,20 @@ impl Constraint {
         }
     }
 
+    /// The point pairs whose direction the constraint reads, which mean nothing once a pair meets.
+    pub(crate) fn directions(&self) -> Vec<(PointHandle, PointHandle)> {
+        match *self {
+            Self::Parallel { a, b } | Self::Perpendicular { a, b } | Self::Angle { a, b, .. } => {
+                vec![a, b]
+            }
+            Self::PointOnLine { a, b, .. }
+            | Self::PointLineDistance { a, b, .. }
+            | Self::TangentLineCircle { a, b, .. }
+            | Self::Symmetric { a, b, .. } => vec![(a, b)],
+            _ => vec![],
+        }
+    }
+
     pub(crate) fn residuals(&self, sys: &System, out: &mut Vec<f64>) {
         match *self {
             Self::Coincident(p, q) => {
