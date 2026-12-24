@@ -47,7 +47,7 @@ pub mod state;
 pub mod value_floor;
 pub mod value_handle;
 #[cfg(target_arch = "wasm32")]
-mod web_worker;
+pub mod web_worker;
 
 /// The WGSL modules the viewport hands to wgpu on every device, by label, glued as the app
 /// glues them.

@@ -4,7 +4,7 @@ use occara::{
     draft::FaceDraft,
     geom::{Direction, Point},
     pipe_shell::PipeShell,
-    shape::{FaceVolumes, SameDomainUnion, Shape, ShapeOperation, ShapeState},
+    shape::{FaceVolumes, SameDomainUnion, Shape, ShapeOperation, ShapeState, Stop},
 };
 
 fn assert_send<T: Send>() {}
@@ -17,6 +17,12 @@ fn shape_history_types_are_send() {
     assert_send::<PipeShell>();
     assert_send::<FaceDraft>();
     assert_send::<ShapeState>();
+}
+
+#[test]
+fn a_stop_is_shared_with_the_thread_it_stops() {
+    const fn assert_shared<T: Send + Sync>() {}
+    assert_shared::<Stop>();
 }
 
 #[test]

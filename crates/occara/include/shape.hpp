@@ -34,6 +34,7 @@
 #include "TopoDS_Vertex.hxx"
 #include "TopoDS_Wire.hxx"
 #include "geom.hpp"
+#include <atomic>
 
 namespace occara::shape {
 
@@ -119,6 +120,15 @@ enum class ShapeType : uint32_t {
   Shape
 };
 
+// Ends the kernel's work on another thread.
+class StopSignal {
+  mutable std::atomic<bool> is_stopped{false};
+
+public:
+  void stop() const { is_stopped.store(true); }
+  bool stopped() const { return is_stopped.load(); }
+};
+
 struct Shape {
   TopoDS_Shape shape;
 
@@ -149,7 +159,9 @@ struct Shape {
   double area() const;
   bool bounding_box(double *out) const;
   bool enclosing_box(double *out) const;
-  bool distance(const Shape &other, double *out) const;
+  // `false` without a solution, also once `stop`, when given, ended the search.
+  bool distance(const Shape &other, double *out,
+                const StopSignal *stop = nullptr) const;
   ShapeList solids() const;
   ShapeList children() const;
 

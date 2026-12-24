@@ -27,6 +27,7 @@
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepCheck_Analyzer.hxx>
+#include <Message_ProgressIndicator.hxx>
 #include <BRepClass_FaceClassifier.hxx>
 #include <ChFi3d.hxx>
 #include <GCPnts_TangentialDeflection.hxx>
@@ -794,8 +795,28 @@ bool Shape::enclosing_box(double *out) const {
   return true;
 }
 
-bool Shape::distance(const Shape &other, double *out) const {
-  BRepExtrema_DistShapeShape extrema(shape, other.shape);
+namespace {
+class StopIndicator : public Message_ProgressIndicator {
+  const StopSignal &signal;
+
+  bool UserBreak() override { return signal.stopped(); }
+  void Show(const Message_ProgressScope &, const bool) override {}
+
+public:
+  explicit StopIndicator(const StopSignal &signal) : signal(signal) {}
+};
+} // namespace
+
+bool Shape::distance(const Shape &other, double *out,
+                     const StopSignal *stop) const {
+  occ::handle<Message_ProgressIndicator> indicator;
+  if (stop != nullptr) {
+    indicator = new StopIndicator(*stop);
+  }
+  BRepExtrema_DistShapeShape extrema;
+  extrema.LoadS1(shape);
+  extrema.LoadS2(other.shape);
+  extrema.Perform(Message_ProgressIndicator::Start(indicator));
   if (!extrema.IsDone() || extrema.NbSolution() < 1) {
     return false;
   }

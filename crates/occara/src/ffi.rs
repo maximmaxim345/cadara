@@ -258,6 +258,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         type ShapeList;
         #[namespace = "occara::shape"]
+        type StopSignal;
+        #[namespace = "occara::shape"]
         type ShapeOperation;
         #[namespace = "occara::shape"]
         type PipeShell;
@@ -591,7 +593,7 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn ShapeState_restore(state: &ShapeState);
         #[namespace = "occara::shape"]
-        fn Shape_write_binary(shape: &Shape) -> Result<Vec<u8>>;
+        fn Shape_write_binary(shape: &Shape, triangles: bool) -> Result<Vec<u8>>;
         #[namespace = "occara::shape"]
         fn Shape_read_binary(bytes: &[u8]) -> Result<UniquePtr<Shape>>;
         #[namespace = "occara::shape"]
@@ -658,6 +660,17 @@ pub mod ffi {
         fn Shape_children(shape: &Shape) -> UniquePtr<ShapeList>;
         #[namespace = "occara::shape"]
         fn Shape_distance(shape: &Shape, other: &Shape, out: &mut [f64]) -> Result<bool>;
+        #[namespace = "occara::shape"]
+        fn StopSignal_create() -> UniquePtr<StopSignal>;
+        #[namespace = "occara::shape"]
+        fn StopSignal_stop(stop: &StopSignal);
+        #[namespace = "occara::shape"]
+        fn Shape_distance_until(
+            shape: &Shape,
+            other: &Shape,
+            stop: &StopSignal,
+            out: &mut [f64],
+        ) -> Result<bool>;
         #[namespace = "occara::shape"]
         fn Shape_differences(shape: &Shape, other: &Shape) -> Result<UniquePtr<ShapeList>>;
         #[namespace = "occara::shape"]

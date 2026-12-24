@@ -90,10 +90,26 @@ in `saved-format.md` section 6, how edges behind a cap pick in
   no volume or mass." in place of the volume, mass and center of mass. A
   body the
   kernel can't measure says "This body can't be measured."
-- A large body takes longer than a frame to measure. Its values compute
-  once when it is picked, natively on a build thread while the panel
-  says "Computing the volume.", and again only when the body's shape
-  changes, not when an Assembly moves the part.
+- A body's values compute once when it is picked, and again only when the
+  body's shape changes, not when an Assembly moves the part.
+
+### Measuring takes a while
+
+- A distance between bodies or faces with many holes takes the kernel
+  seconds, with a thousand faces minutes. The window keeps working
+  meanwhile. The Selection row shows at once, and the panel says
+  "Computing the distance." until the values land, for a body measured
+  alone "Computing the volume.", for another pick alone "Computing its
+  size."
+- A measurement that takes under 16 ms shows with the pick, without that
+  line in between.
+- When the kernel has no distance for two picks, or the Web Worker fails, the
+  panel says "This distance can't be measured."
+- Another pick, a dropped one, Esc, closing Measure or the tab and a
+  change of the model stop a distance that still computes. Nothing of it
+  shows later.
+- On the web a Web Worker computes a large measurement and the page any
+  other. When the worker can't start, the page computes it and waits.
 
 ## Sections
 
@@ -156,5 +172,6 @@ in `saved-format.md` section 6, how edges behind a cap pick in
 - Drawing the plane or axis distance in the view.
 - Plane distance of flat faces that lie on a spline surface, as for
   their Angle.
-- Measuring a body in the web build's Web Worker: on the web it computes
-  on the page, which waits for it.
+- Finding the distance between two large bodies faster: the kernel
+  compares every face, edge and corner of one with each of the other that
+  may be as near.

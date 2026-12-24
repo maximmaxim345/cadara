@@ -188,7 +188,7 @@ read the PNG to inspect the UI state.
 
 `shot`, `dump` and `meshdump` wait for the next tick when a line ran
 before them in this one, then until no model build runs in the background,
-no measured body computes, no interference check runs, no reference image decodes, the tab draws no stand-in for a background
+no measurement computes, no interference check runs, no reference image decodes, the tab draws no stand-in for a background
 output such as the mesh, and
 the last one to land had a tick to show, at most 5 s, so they see the
 model of the commands before them, also in the same command file. After
@@ -1107,7 +1107,7 @@ pick after two clears them and starts a new measurement. While it is open
 `msg part:<n>` picks the n-th part as a whole or drops it when it is
 picked beside another pick, in a Part also `msg pickchoose:<n>` on the
 pick list's body entry. `dump` logs the picks
-and quantities (`debug dump measure:`) and whether a body still computes.
+and quantities (`debug dump measure:`) and whether they still compute.
 Two picks log the ΔX, ΔY, ΔZ row as `Components`, Plane distance as
 `PlaneDistance` and Axis distance as `AxisDistance`, also where the panel
 leaves a row out (`debug dump measure: picks=2

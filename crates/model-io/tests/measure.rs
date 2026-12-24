@@ -2,12 +2,15 @@
 
 mod common;
 
-use model_io::measure::{measure, BodyProperties, Measurement, Quantity, Target};
+use model_io::measure::{
+    measure, remote, Answer, BodyProperties, Measurement, Quantity, Question, Target,
+};
 use modeling_module::operation::sketch::{Plane, ResolvedFrame};
 use nalgebra::{Isometry3, Vector3};
 use occara::geom::{Direction, Point, Transformation, Vector};
-use occara::shape::{Compound, Edge, Shape, Wire};
+use occara::shape::{Compound, Edge, Face, Shape, Stop, Wire};
 use std::f64::consts::{FRAC_PI_2, PI};
+use std::time::Instant;
 
 fn face_at_height(shape: &Shape, z: f64) -> Target {
     shape
@@ -722,4 +725,150 @@ fn a_hole_across_a_plane_reads_no_axis_distance() {
             .any(|q| matches!(q, Quantity::AxisDistance(_))),
         "{measured:?}"
     );
+}
+
+/// `count` cylinders in a row, 1 mm apart, with their bottoms at the height `z`.
+fn row(count: u32, z: f64) -> Shape {
+    let mut all = occara::shape::Compound::builder();
+    for i in 0..count {
+        let corner = Point::new(2.0 * f64::from(i), 0.0, z);
+        let cylinder = Shape::cylinder(&corner.plane_axis_with(&Direction::z()), 0.5, 1.0);
+        all.add(&cylinder.unwrap());
+    }
+    all.build()
+}
+
+#[test]
+fn a_stopped_question_answers_without_a_distance() {
+    let faces = [
+        face_at_height(&common::cube(10.0), 10.0),
+        plane(Plane::XY, 30.0),
+    ];
+    let stop = Stop::default();
+    stop.stop();
+    let Answer::Targets(measured) = Question::Targets(faces.to_vec()).answer(&stop) else {
+        panic!("the question was about targets");
+    };
+    assert_eq!(measured.line, None);
+    assert!(measured.failed);
+    assert!(
+        !measured
+            .quantities
+            .iter()
+            .any(|q| matches!(q, Quantity::Distance(_))),
+        "{measured:?}"
+    );
+}
+
+#[test]
+fn only_a_distance_the_kernel_has_none_for_fails() {
+    let nothing = Target::Part(occara::shape::Compound::builder().build());
+    let cube = Target::Part(common::cube(10.0));
+    assert!(measure(&[nothing, cube.clone()]).failed);
+    assert!(!measure(&[plane(Plane::XY, 30.0), cube]).failed);
+    // Planes that cross have an angle, and no distance to miss.
+    assert!(!measure(&[plane(Plane::XY, 0.0), plane(Plane::XZ, 0.0)]).failed);
+}
+
+#[test]
+fn a_question_sent_as_bytes_gets_the_same_answer() {
+    let cube = common::cube(10.0);
+    let edge = |i: usize| Target::Edge(cube.edges().nth(i).unwrap());
+    let questions = [
+        Question::Targets(vec![]),
+        Question::Targets(vec![Target::Part(cube.clone())]),
+        // The angle at the edge two faces share needs them to stay faces of one body.
+        Question::Targets(cube.faces().take(3).skip(1).map(Target::Face).collect()),
+        Question::Targets(vec![edge(0), edge(5)]),
+        Question::Targets(vec![Target::Point([1.0, 2.0, 30.0]), wall(&drilled_cube())]),
+        Question::Targets(vec![plane(Plane::XY, 30.0), Target::Part(drilled_cube())]),
+        Question::Body(drilled_cube()),
+        Question::Body(Shape::from_face(&cube.faces().next().unwrap())),
+    ];
+    for question in questions {
+        let answered = remote::answer(&remote::write(&question).unwrap()).unwrap();
+        assert_eq!(
+            answered,
+            question.answer(&Stop::default()),
+            "{question:?} answers another way as bytes"
+        );
+    }
+}
+
+/// A plate with `side` by `side` holes whose upper rims are rounded, meshed like a built model.
+fn rounded_plate(side: u32) -> Shape {
+    let size = f64::from(side) * 10.0;
+    let corners =
+        [(0.0, 0.0), (size, 0.0), (size, size), (0.0, size)].map(|(x, y)| Point::new(x, y, 0.0));
+    let edge = |i: usize| Edge::line(&corners[i], &corners[(i + 1) % 4]).unwrap();
+    let outline = Wire::new(&[&edge(0), &edge(1), &edge(2), &edge(3)]).unwrap();
+    let holes: Vec<Wire> = (0..side * side)
+        .map(|i| {
+            let along = |n: u32| f64::from(n).mul_add(10.0, 5.0);
+            let center = Point::new(along(i % side), along(i / side), 0.0);
+            Wire::new(&[&Edge::circle(&center, &Direction::z(), 3.0).unwrap()]).unwrap()
+        })
+        .collect();
+    let plate = Face::from_wires(&outline, &holes.iter().collect::<Vec<_>>())
+        .unwrap()
+        .extrude(&Vector::new(0.0, 0.0, 8.0))
+        .unwrap();
+    let mut rounded = plate.fillet().unwrap();
+    for edge in plate.edges() {
+        if edge.circle_radius().is_some() && edge.centroid().is_some_and(|c| c.z() > 7.0) {
+            rounded.add(1.0, &edge).unwrap();
+        }
+    }
+    let plate = rounded.build().unwrap();
+    plate.triangulate(0.01).unwrap();
+    plate
+}
+
+#[test]
+fn a_plane_to_a_rounded_body_is_answered_from_bytes_without_the_box_of_the_body() {
+    let plate = rounded_plate(8);
+    let question = Question::Targets(vec![plane(Plane::XY, 30.0), Target::Part(plate.clone())]);
+    let bytes = remote::write(&question).unwrap();
+
+    let start = Instant::now();
+    let answered = remote::answer(&bytes).unwrap();
+    let answering = start.elapsed();
+
+    assert_eq!(answered, question.answer(&Stop::default()));
+    // The bytes leave the triangles out, and without them the kernel works a box out from the
+    // surfaces, which takes far longer than the distance.
+    let bare = Shape::read_binary(&plate.write_binary_untriangulated().unwrap()).unwrap();
+    let start = Instant::now();
+    bare.bounding_box().unwrap();
+    let boxing = start.elapsed();
+    assert!(
+        answering < boxing / 2,
+        "answering took {answering:?}, the box alone {boxing:?}"
+    );
+}
+
+#[test]
+fn bytes_of_no_question_are_an_error() {
+    let bytes = remote::write(&Question::Body(common::cube(10.0))).unwrap();
+    for damaged in [&[][..], &bytes[..6], &bytes[..20], &[0xff; 40]] {
+        assert!(remote::answer(damaged).is_err(), "{} bytes", damaged.len());
+    }
+}
+
+#[test]
+fn only_a_question_between_many_faces_is_large() {
+    let part = |shape: Shape| Target::Part(shape);
+    let small = [
+        Question::Body(row(20, 0.0)),
+        Question::Targets(vec![part(row(200, 0.0))]),
+        Question::Targets(vec![part(common::cube(10.0)), part(common::cube(5.0))]),
+        Question::Targets(vec![Target::Point([0.0; 3]), part(row(50, 0.0))]),
+    ];
+    let large = [
+        Question::Body(row(50, 0.0)),
+        Question::Targets(vec![part(row(20, 0.0)), part(row(20, 5.0))]),
+        Question::Targets(vec![Target::Point([0.0; 3]), part(row(200, 0.0))]),
+    ];
+    assert!(small.iter().all(|question| !question.large()));
+    assert!(large.iter().all(Question::large));
 }

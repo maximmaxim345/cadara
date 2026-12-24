@@ -225,7 +225,15 @@ impl Shape {
     /// # Errors
     /// Returns [`OperationError`] when the kernel can't write the shape.
     pub fn write_binary(&self) -> Result<Vec<u8>, OperationError> {
-        Ok(ffi::Shape_write_binary(&self.0).map_err(KernelError::from)?)
+        Ok(ffi::Shape_write_binary(&self.0, true).map_err(KernelError::from)?)
+    }
+
+    /// [`Self::write_binary`] without the triangulation, for a reader that meshes anew.
+    ///
+    /// # Errors
+    /// Returns [`OperationError`] when the kernel can't write the shape.
+    pub fn write_binary_untriangulated(&self) -> Result<Vec<u8>, OperationError> {
+        Ok(ffi::Shape_write_binary(&self.0, false).map_err(KernelError::from)?)
     }
 
     /// Reads what [`Self::write_binary`] of the same build wrote.
@@ -468,11 +476,18 @@ impl Shape {
     #[must_use]
     pub fn distance(&self, other: &Self) -> Option<Distance> {
         let mut out = [0.0; 7];
-        logged(ffi::Shape_distance(&self.0, &other.0, &mut out))?.then(|| Distance {
-            value: out[0],
-            on_self: [out[1], out[2], out[3]],
-            on_other: [out[4], out[5], out[6]],
-        })
+        logged(ffi::Shape_distance(&self.0, &other.0, &mut out))?.then(|| Distance::read(out))
+    }
+
+    /// Like [`Self::distance`], which takes minutes between large shapes with many places equally
+    /// near, `None` also when `stop` ended it.
+    #[must_use]
+    pub fn distance_until(&self, other: &Self, stop: &Stop) -> Option<Distance> {
+        let mut out = [0.0; 7];
+        logged(ffi::Shape_distance_until(
+            &self.0, &other.0, &stop.0, &mut out,
+        ))?
+        .then(|| Distance::read(out))
     }
 
     /// The solids of this shape in explorer order.
@@ -757,6 +772,43 @@ pub struct Distance {
     pub on_self: [f64; 3],
     pub on_other: [f64; 3],
 }
+
+impl Distance {
+    const fn read(out: [f64; 7]) -> Self {
+        Self {
+            value: out[0],
+            on_self: [out[1], out[2], out[3]],
+            on_other: [out[4], out[5], out[6]],
+        }
+    }
+}
+
+/// Ends kernel work another thread does, from when on it gives no result.
+pub struct Stop(cxx::UniquePtr<ffi::StopSignal>);
+
+impl Stop {
+    pub fn stop(&self) {
+        ffi::StopSignal_stop(&self.0);
+    }
+}
+
+impl Default for Stop {
+    fn default() -> Self {
+        Self(ffi::StopSignal_create())
+    }
+}
+
+impl fmt::Debug for Stop {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Stop").finish_non_exhaustive()
+    }
+}
+
+// SAFETY: The C++ type holds only an atomic flag.
+unsafe impl Send for Stop {}
+
+// SAFETY: The C++ type holds only an atomic flag.
+unsafe impl Sync for Stop {}
 
 pub struct Mesh(pub(crate) cxx::UniquePtr<ffi::Mesh>);
 

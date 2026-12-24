@@ -1,9 +1,15 @@
 //! The Measure tool: pick one or two faces, edges, snap points or bodies and
 //! read their sizes, distance and angle.
 
+mod job;
+
+#[cfg(debug_driver)]
+pub use job::computing;
+
 use crate::analysis::{Analysis, AnalysisMessage};
 
-use model_io::measure::{BodyProperties, Measurement, Quantity, Target};
+use job::Job;
+use model_io::measure::{Answer, BodyProperties, Measurement, Quantity, Question, Target};
 use model_mesh::mesh_cache::SharedModel;
 use modeling_module::body::BodyId;
 use modeling_module::expression::{AngleUnit, Units};
@@ -16,8 +22,6 @@ use modeling_workspace::viewport::state::{
 use nalgebra::Isometry3;
 use occara::shape::Shape;
 use std::collections::BTreeSet;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock};
 
 /// One pick of the Measure tool, in the order they were made.
 #[derive(Debug, Clone, PartialEq)]
@@ -43,73 +47,50 @@ pub enum MeasuredPart<'a> {
 /// known, empty for nothing to say.
 pub type Densities = Result<Vec<f64>, String>;
 
-/// Body properties computing away from the drawing thread.
-static COMPUTING: AtomicUsize = AtomicUsize::new(0);
-
-/// Whether the properties of a measured body still compute.
-#[cfg(debug_driver)]
-pub fn computing() -> bool {
-    COMPUTING.load(Ordering::SeqCst) > 0
-}
-
 /// The properties of the body measured alone.
 #[derive(Debug, Clone)]
 struct BodyJob {
     /// The body in its own frame, whose properties a pick of the same shape reuses.
     source: Shape,
     placement: Isometry3<f64>,
-    properties: Arc<OnceLock<Option<BodyProperties>>>,
+    job: Job,
 }
 
 impl BodyJob {
     /// The job for `source` placed by `placement`, reusing the properties of `last` when it measured the same shape.
     fn new(source: Shape, placement: Isometry3<f64>, last: Option<&Self>) -> Self {
-        let properties = match last {
-            Some(last) if last.source.is_same(&source) => Arc::clone(&last.properties),
-            _ => compute(source.clone()),
+        let job = match last {
+            Some(last) if last.source.is_same(&source) => last.job.clone(),
+            _ => Job::ask(Question::Body(source.clone())),
         };
         Self {
             source,
             placement,
-            properties,
+            job,
+        }
+    }
+
+    /// The properties in the body's own frame, `None` while they compute and a `None` in it when the kernel failed.
+    fn properties(&self) -> Option<&Option<BodyProperties>> {
+        match self.job.answer()? {
+            Answer::Body(properties) => Some(properties),
+            Answer::Targets(_) => None,
         }
     }
 
     /// The properties where the body is placed, `None` while they compute or when the kernel failed.
     fn placed(&self) -> Option<BodyProperties> {
-        Some(self.properties.get()?.as_ref()?.placed(&self.placement))
+        Some(self.properties()?.as_ref()?.placed(&self.placement))
     }
-}
-
-/// Starts computing the properties of `source`, natively on a build thread, which wakes the app when done.
-fn compute(source: Shape) -> Arc<OnceLock<Option<BodyProperties>>> {
-    struct Running;
-    impl Drop for Running {
-        fn drop(&mut self) {
-            COMPUTING.fetch_sub(1, Ordering::SeqCst);
-        }
-    }
-    let properties = Arc::new(OnceLock::new());
-    let slot = Arc::clone(&properties);
-    COMPUTING.fetch_add(1, Ordering::SeqCst);
-    let running = Running;
-    let work = move || {
-        let _running = running;
-        let _ = slot.set(BodyProperties::of(&source));
-    };
-    #[cfg(not(target_arch = "wasm32"))]
-    crate::background::spawner().spawn(Box::new(work));
-    #[cfg(target_arch = "wasm32")]
-    work();
-    properties
 }
 
 /// The open Measure panel.
 #[derive(Debug, Clone, Default)]
 pub struct MeasureTool {
     picks: Vec<Pick>,
-    measurement: Measurement,
-    /// The model `measurement` was taken on, so edits and undo measure again.
+    /// The measurement of the picks, `None` without any.
+    targets: Option<Job>,
+    /// The model `targets` was measured on, so edits and undo measure again.
     measured: Option<SharedModel>,
     body: Option<BodyJob>,
     /// The densities of the body measured alone.
@@ -117,6 +98,21 @@ pub struct MeasureTool {
 }
 
 impl MeasureTool {
+    /// What the picks measure, `None` while it computes and without a pick.
+    fn measurement(&self) -> Option<&Measurement> {
+        match self.targets.as_ref()?.answer()? {
+            Answer::Targets(measurement) => Some(measurement),
+            Answer::Body(_) => None,
+        }
+    }
+
+    /// Whether the measurement of the picks still computes.
+    fn measures(&self) -> bool {
+        self.targets
+            .as_ref()
+            .is_some_and(|job| job.answer().is_none())
+    }
+
     /// The properties of the body measured alone, its center weighed by the densities of its solids.
     fn properties(&self) -> Option<BodyProperties> {
         let mut properties = self.body.as_ref()?.placed()?;
@@ -128,9 +124,11 @@ impl MeasureTool {
         Some(properties)
     }
 
-    /// The measured quantities, those of a body measured alone once they are computed.
+    /// The measured quantities as far as they are computed.
     fn quantities(&self) -> Vec<Quantity> {
-        let mut quantities = self.measurement.quantities.clone();
+        let mut quantities = self
+            .measurement()
+            .map_or_default(|measurement| measurement.quantities.clone());
         quantities.extend(self.properties().map_or_default(|p| p.quantities()));
         quantities
     }
@@ -287,7 +285,7 @@ impl Analysis {
         if unchanged {
             return;
         }
-        let measurement = model_io::measure::measure(&targets);
+        let targets = (!targets.is_empty()).then(|| Job::ask(Question::Targets(targets)));
         let faces = model
             .as_ref()
             .map_or_default(|model| picked_body_faces(&model.0, &picks));
@@ -303,7 +301,7 @@ impl Analysis {
         };
         self.measure = Some(MeasureTool {
             picks,
-            measurement,
+            targets,
             measured: model,
             body,
             densities: None,
@@ -358,7 +356,8 @@ impl Analysis {
     pub fn measure_dump(&self) -> Option<String> {
         let tool = self.measure.as_ref()?;
         // Read first, since the properties can land while the line is put together.
-        let computing = (tool.body.as_ref()).is_some_and(|job| job.properties.get().is_none());
+        let computing =
+            tool.measures() || (tool.body.as_ref()).is_some_and(|body| body.properties().is_none());
         Some(format!(
             "debug dump measure: picks={} quantities={:?} mass={:?} computing={computing}",
             tool.picks.len(),
@@ -479,17 +478,23 @@ impl Analysis {
                 body = body.push(result_row("Mass", mass.clone()));
             }
         }
-        let notice = tool
-            .body
-            .as_ref()
-            .and_then(|job| match job.properties.get() {
+        let notice = if tool.measures() {
+            Some(match tool.picks.len() {
+                1 => "Computing its size.",
+                _ => "Computing the distance.",
+            })
+        } else if tool.measurement().is_some_and(|m| m.failed) {
+            Some("This distance can't be measured.")
+        } else {
+            tool.body.as_ref().and_then(|body| match body.properties() {
                 None => Some("Computing the volume."),
                 Some(None) => Some("This body can't be measured."),
                 Some(Some(p)) if p.solid.is_none() => {
                     Some("Not a closed solid, so it has no volume or mass.")
                 }
                 Some(Some(_)) => None,
-            });
+            })
+        };
         let notice = notice.or_else(|| mass?.err());
         if let Some(notice) = notice {
             body = body.push(
@@ -518,8 +523,9 @@ impl Analysis {
         if let Some((_, center)) = center {
             return center_mark(viewport, center);
         }
-        let (from, to) = tool.measurement.line?;
-        let distance = tool.measurement.quantities.iter().find_map(|q| match q {
+        let measurement = tool.measurement()?;
+        let (from, to) = measurement.line?;
+        let distance = measurement.quantities.iter().find_map(|q| match q {
             Quantity::Distance(d) => Some(*d),
             _ => None,
         })?;

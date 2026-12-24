@@ -346,9 +346,9 @@ inline void ShapeState_restore(const ShapeState& state) {
     state.restore();
 }
 
-inline rust::Vec<std::uint8_t> Shape_write_binary(const Shape& s) {
+inline rust::Vec<std::uint8_t> Shape_write_binary(const Shape& s, bool triangles) {
     std::ostringstream out(std::ios::binary);
-    BinTools::Write(s.shape, out, true, false, BinTools_FormatVersion_CURRENT);
+    BinTools::Write(s.shape, out, triangles, false, BinTools_FormatVersion_CURRENT);
     const std::string bytes = out.str();
     rust::Vec<std::uint8_t> result;
     result.reserve(bytes.size());
@@ -563,6 +563,18 @@ inline bool Shape_enclosing_box(const Shape& s, rust::Slice<double> out) {
 
 inline bool Shape_distance(const Shape& s, const Shape& other, rust::Slice<double> out) {
     return out.size() == 7 && s.distance(other, out.data());
+}
+
+inline std::unique_ptr<StopSignal> StopSignal_create() {
+    return std::make_unique<StopSignal>();
+}
+
+inline void StopSignal_stop(const StopSignal& stop) {
+    stop.stop();
+}
+
+inline bool Shape_distance_until(const Shape& s, const Shape& other, const StopSignal& stop, rust::Slice<double> out) {
+    return out.size() == 7 && s.distance(other, out.data(), &stop);
 }
 
 inline std::unique_ptr<ShapeList> Shape_solids(const Shape& s) {
