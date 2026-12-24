@@ -1,0 +1,23 @@
+Bracket (Part)
+     1  +  0:00:00  other  ● Create Bracket
+     2  +  0:00:00  other  ● Create
+     3  +  0:00:00  other  ● Create
+     4  +  0:00:00  other  ● Create
+     5  +  0:00:00  other  ● Set parameter
+     8  +  0:00:00  other  ● Set extent
+     9  +  0:00:00  other  ● Set extent
+    14  +  0:00:00  other  ● Set extent  via 23
+    15  +  0:00:00  other  ● Delete
+    16  +  0:00:00  other  ● Set radius
+    21  +  0:00:00  other  ● Undo set radius
+    22  +  0:00:00  other  ● Redo set radius
+    23  +  0:00:00  other  ● Merge
+Pin (Part)
+    20  +  0:00:00  other  ● Create Pin
+    23  +  0:00:00  other  ◇ Merge
+Plate (Part)
+    17  +  0:00:00  other  ● Create Plate
+    23  +  0:00:00  other  ◇ Merge
+Plate (2) (Part)
+    18  +  0:00:00  other  ● Create Plate
+    23  +  0:00:00  other  ◇ Merge

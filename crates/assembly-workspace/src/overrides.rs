@@ -85,7 +85,7 @@ impl AssemblyWorkspace {
         if built
             .instance_errors
             .iter()
-            .any(|(i, e)| *i == instance.id && *e == SourceError::Empty)
+            .any(|(i, e)| *i == instance.id && *e == SourceError::NothingWithValues)
         {
             return Some(format!(
                 "{} builds nothing with these values.",
@@ -285,9 +285,12 @@ impl AssemblyWorkspace {
             };
             let field =
                 icara::value_field(&parameter.name, shown, unit.map_or("", |u| units.suffix(u)))
+                    .id(override_field_id(id))
                     .on_input(move |text| Message::Draft(DraftMessage::Override(id, text)))
-                    .on_focus(Message::Draft(DraftMessage::OverrideFocused))
+                    .on_focus(Message::Draft(DraftMessage::OverrideFocused(id)))
+                    .on_blur(Message::Draft(DraftMessage::OverrideBlurred(id)))
                     .on_submit(Message::Draft(DraftMessage::SubmitOverride(id)))
+                    .ready(self.focused_override.is_none() && self.override_target == Some(id))
                     .error(error)
                     .note(note);
             let reset = is_set.then(|| {
@@ -304,8 +307,14 @@ impl AssemblyWorkspace {
                     .align_y(iced::Alignment::Center),
             );
         }
-        Some(fields.into())
+        // A field's error line that leaves keeps its place, so the footer stays under the pointer.
+        Some(icara::held_height_top(fields, instance.id.as_u64_pair().0))
     }
+}
+
+/// The widget id of the field of part parameter `id`.
+pub fn override_field_id(id: Uuid) -> iced::widget::Id {
+    iced::widget::Id::from(format!("assembly-override-{id}"))
 }
 
 /// The value of `parameter` in the part whose formulas are `reads`.

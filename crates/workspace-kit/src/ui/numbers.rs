@@ -52,7 +52,9 @@ pub const fn decimals(units: Units, unit: Unit) -> u8 {
         | (Unit::Degree, _, AngleUnit::Degree)
         | (Unit::Turns, ..) => 2,
         (Unit::Millimeter, LengthUnit::Centimeter, _) => 3,
-        (Unit::Millimeter, LengthUnit::Inch, _) | (Unit::Degree, _, AngleUnit::Radian) => 4,
+        (Unit::Millimeter, LengthUnit::Inch, _)
+        | (Unit::Degree, _, AngleUnit::Radian)
+        | (Unit::Factor, ..) => 4,
         (Unit::Millimeter, LengthUnit::Meter, _) => 5,
         (Unit::Count | Unit::Percent, ..) => 0,
     }
@@ -75,4 +77,12 @@ pub fn value_text(units: Units, unit: Unit, value: f64) -> String {
 pub fn starts_number(text: &str) -> bool {
     let mut chars = text.chars();
     matches!((chars.next(), chars.next()), (Some(c), None) if c.is_ascii_digit() || c == '.' || c == '-')
+}
+
+/// Whether Tab leaves a number, the one with the ring or the one typing goes to without a ring.
+///
+/// With the ring on another control digits already go to the next number.
+#[must_use]
+pub fn tab_leaves_number() -> bool {
+    icara::focus::shown().is_none_or(|ring| ring.role == icara::focus::Role::Number)
 }

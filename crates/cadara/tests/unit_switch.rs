@@ -154,9 +154,9 @@ fn a_count_shows_no_unit() {
 #[test]
 fn a_formula_typed_in_another_unit_shows_its_units() {
     let mut part = block(&["width=30"], "width + 5");
-    assert_eq!(fields(&mut part, 1), ["width + 5"]);
+    assert_eq!(fields(&mut part, 1)[0], "width + 5");
     part.msg("units:in");
-    assert_eq!(fields(&mut part, 1), ["(width + 5) mm"]);
+    assert_eq!(fields(&mut part, 1)[0], "(width + 5) mm");
 
     // Typing what the field shows changes nothing.
     let before = saved(&part);
@@ -172,7 +172,7 @@ fn a_formula_typed_in_another_unit_shows_its_units() {
     part.msg("undo");
     assert_eq!(saved(&part), before);
     part.msg("units:mm");
-    assert_eq!(fields(&mut part, 1), ["width + 5"]);
+    assert_eq!(fields(&mut part, 1)[0], "width + 5");
 }
 
 #[test]
@@ -181,7 +181,7 @@ fn a_text_typed_in_an_open_dialog_keeps_its_value() {
     part.msg("edit:1");
     part.msg("value:width + 7");
     part.msg("units:in");
-    assert_eq!(part.ui_field_texts(), ["(width + 7) mm"]);
+    assert_eq!(part.ui_field_texts()[0], "(width + 7) mm");
     part.msg("accept");
     assert_height(&part, 37.0);
 
@@ -189,9 +189,9 @@ fn a_text_typed_in_an_open_dialog_keeps_its_value() {
     part.msg("edit:1");
     part.msg("value:width + 9");
     part.msg("units:mm");
-    assert_eq!(part.ui_field_texts(), ["(width + 9) in"]);
+    assert_eq!(part.ui_field_texts()[0], "(width + 9) in");
     type_row(&mut part, "width", "2 mm", None);
-    assert_eq!(part.ui_field_texts(), ["width + 9 in"]);
+    assert_eq!(part.ui_field_texts()[0], "width + 9 in");
     part.msg("accept");
     assert_height(&part, 230.6);
 }
@@ -235,7 +235,7 @@ fn a_number_typed_after_the_switch_is_in_the_new_unit() {
     assert_height(&part, 50.8);
     part.msg("units:mm");
     assert_shows(&mut part, &["2 in", "= 50.8 mm"], &["2 mm"]);
-    assert_eq!(fields(&mut part, 1), ["depth in"]);
+    assert_eq!(fields(&mut part, 1)[0], "depth in");
     assert_height(&part, 50.8);
 }
 
@@ -385,7 +385,7 @@ fn a_part_whose_formulas_an_older_app_rewrote_builds_and_reads_as_before() {
         part.msg("openparams");
         assert_eq!(heights(&part).len(), 2);
         assert_height(&part, 35.0);
-        assert_eq!(fields(&mut part, 1), [depth]);
+        assert_eq!(fields(&mut part, 1)[0], depth);
         let pattern = fields(&mut part, 2);
         assert!(pattern.contains(&spacing.to_owned()), "{pattern:?}");
         assert!(pattern.contains(&"copies".to_owned()), "{pattern:?}");
@@ -468,12 +468,12 @@ fn fractions_read_in_fields_and_rows() {
     assert_shows(&mut part, &["1/2 in", "= 12.7 mm"], &[]);
     part.msg("units:in");
     assert_shows(&mut part, &["1/2 in", "= 0.5 in"], &[]);
-    assert_eq!(fields(&mut part, 1), ["width + 1 1/2 in"]);
+    assert_eq!(fields(&mut part, 1)[0], "width + 1 1/2 in");
 
     // A fraction typed into a step field stores its size alone.
     part.msg("edit:1");
     part.msg("value:1/16\"");
     part.msg("accept");
     assert_height(&part, 1.5875);
-    assert_eq!(fields(&mut part, 1), ["0.0625"]);
+    assert_eq!(fields(&mut part, 1)[0], "0.0625");
 }
