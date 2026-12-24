@@ -132,6 +132,16 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for DropBelow<'_, Mes
             shell,
             viewport,
         );
+        // A press on the field beside its button, such as on its label, closes the list too.
+        if let Some(on_outside) = self.on_outside.as_ref().filter(|_| {
+            self.list.is_some()
+                && is_press(event)
+                && cursor.is_over(layout.bounds())
+                && !shell.is_event_captured()
+        }) {
+            shell.publish(on_outside());
+            shell.capture_event();
+        }
     }
 
     fn mouse_interaction(
@@ -181,6 +191,14 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for DropBelow<'_, Mes
         }
         Some(overlay::Group::with_children(field.into_iter().chain(list).collect()).overlay())
     }
+}
+
+const fn is_press(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::Mouse(mouse::Event::ButtonPressed(_))
+            | Event::Touch(touch::Event::FingerPressed { .. })
+    )
 }
 
 struct ListOverlay<'a, 'b, Message> {
@@ -263,12 +281,7 @@ impl<Message> overlay::Overlay<Message, iced::Theme, iced::Renderer>
             &layout.bounds(),
         );
         // A press on the list's rim stays on the list rather than reaching the row below.
-        let pressed = matches!(
-            event,
-            Event::Mouse(mouse::Event::ButtonPressed(_))
-                | Event::Touch(touch::Event::FingerPressed { .. })
-        );
-        if !pressed {
+        if !is_press(event) {
             return;
         }
         if cursor.is_over(layout.bounds()) {
