@@ -13,6 +13,7 @@ use wasm_bindgen::prelude::{wasm_bindgen, Closure, JsError, JsValue};
 use wasm_bindgen::JsCast;
 
 use super::{sources, Bvh, Forest, MeshCache};
+use crate::viewport::web_worker;
 
 pub(super) type Failure = JsValue;
 
@@ -32,33 +33,13 @@ pub(super) struct Worker {
 }
 
 thread_local! {
-    static SCRIPT: Result<String, JsValue> = script_url();
+    static SCRIPT: Result<String, JsValue> = web_worker::script_url(include_str!("web.js"));
     static CACHE: RefCell<MeshCache> = RefCell::new(MeshCache::default());
-}
-
-fn script_url() -> Result<String, JsValue> {
-    let glue = js_sys::Reflect::get(&js_sys::global(), &"cadaraGlue".into())?
-        .as_string()
-        .ok_or("The page did not provide cadaraGlue")?;
-    let script = include_str!("web.js").replace("GLUE", &glue);
-    // Chrome refuses module workers from Blob URLs on a page opened from a file.
-    if glue.starts_with("data:") {
-        let script = js_sys::encode_uri_component(&script);
-        return Ok(format!("data:text/javascript;charset=utf-8,{script}"));
-    }
-    let options = web_sys::BlobPropertyBag::new();
-    options.set_type("text/javascript");
-    let blob =
-        web_sys::Blob::new_with_str_sequence_and_options(&Array::of1(&script.into()), &options)?;
-    web_sys::Url::create_object_url_with_blob(&blob)
 }
 
 impl Worker {
     pub(super) fn new() -> Result<Self, Failure> {
-        let url = SCRIPT.with(Clone::clone)?;
-        let options = web_sys::WorkerOptions::new();
-        options.set_type(web_sys::WorkerType::Module);
-        let handle = web_sys::Worker::new_with_options(&url, &options)?;
+        let handle = web_worker::start(&SCRIPT.with(Clone::clone)?)?;
         let reply = Rc::new(RefCell::new(None));
         let message = Rc::clone(&reply);
         let error = Rc::clone(&reply);

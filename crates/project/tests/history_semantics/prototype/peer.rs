@@ -4,9 +4,21 @@ use super::entry::{
     Branch, Cut, DataId, Entry, Key, Op, Payload, Sid, Value, FORKS, LOCAL, MAIN, PROJECT,
 };
 use super::log::{Log, State};
+use super::mirror::{self, convert, id_of, reg, shown_by_prototype, shown_by_real, Shown};
 use super::review::Item;
+use project::Project;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
+
+/// The real project beside a peer.
+#[derive(Debug)]
+pub struct Real(pub Project);
+
+impl Clone for Real {
+    fn clone(&self) -> Self {
+        Self(self.0.fork_replica(self.0.user()))
+    }
+}
 
 /// The history a merge review showed, which accepting it takes.
 #[derive(Clone, Debug)]
@@ -45,6 +57,8 @@ pub struct Snapshot {
     pub held: usize,
     pub states: BTreeMap<Branch, State>,
     pub items: BTreeMap<Branch, Vec<Item>>,
+    /// What the real project shows and reviews on each branch, which converges too.
+    pub real: BTreeMap<Branch, String>,
 }
 
 #[derive(Clone)]
@@ -69,6 +83,8 @@ pub struct Peer {
     refused: BTreeMap<Key, Entry>,
     /// The refused keys in the order they were reported, each once.
     reports: Vec<Key>,
+    /// The real project that receives every entry this peer writes or receives.
+    pub real: Real,
 }
 
 impl Peer {
@@ -94,7 +110,36 @@ impl Peer {
             held: BTreeMap::new(),
             refused: BTreeMap::new(),
             reports: Vec::new(),
+            real: Real(Project::for_guest(
+                id_of(project),
+                id_of(project),
+                mirror::user(name),
+            )),
         }
+    }
+
+    /// Whether a faulty writer made the prototype's histories differ from the real ones.
+    fn faulty(&self) -> bool {
+        let real = &self.real.0;
+        mirror::once(format!("faulty {:?}", real.heads()), || {
+            mirror::faulty(real.log()).to_string()
+        }) == "true"
+    }
+
+    /// Whether `what` of `branch` for `viewer` is not yet checked on a log of these entries, and
+    /// no faulty writer made the prototype's histories differ from the real ones.
+    fn to_check(&self, what: &str, branch: &str, viewer: &str) -> bool {
+        let real = &self.real.0;
+        if !mirror::checks_at(real.log().len()) {
+            return false;
+        }
+        let key = format!(
+            "{what} {branch} {viewer} {} {:?} {:?}",
+            self.legacy,
+            real.user(),
+            real.heads()
+        );
+        !self.faulty() && mirror::first(key)
     }
 
     /// A guest joining `host`'s project: before it writes anything its local project takes the
@@ -103,6 +148,11 @@ impl Peer {
     pub fn join(name: &str, host: &Self) -> Self {
         let mut guest = Self::in_project(name, &host.project);
         guest.given_root = Some(host.root());
+        guest.real = Real(Project::for_guest(
+            id_of(&host.project),
+            id_of(&host.root()),
+            mirror::user(name),
+        ));
         guest
     }
 
@@ -113,6 +163,7 @@ impl Peer {
         copy.name = name.to_string();
         copy.sessions.clear();
         copy.sessions_made = 0;
+        copy.real.0.set_user(mirror::user(name), None);
         copy
     }
 
@@ -122,6 +173,8 @@ impl Peer {
     pub fn as_new_project(&self, name: &str, project: &str) -> Self {
         let mut copy = self.copy_project(name);
         copy.project = project.to_string();
+        copy.given_root = None;
+        copy.real = Real(copy.real.0.as_project(id_of(project)));
         copy
     }
 
@@ -147,9 +200,12 @@ impl Peer {
         self.clock
     }
 
-    /// Unrelated work that raised the clock.
+    /// Unrelated work of this peer, user state written until its next entry has the clock
+    /// `clock`, which other peers receive like any entry.
     pub fn tick_to(&mut self, clock: u64) {
-        self.clock = self.clock.max(clock);
+        while self.clock < clock {
+            self.user_ops(Vec::new());
+        }
     }
 
     /// Opens `branch`, which this peer shows, and parks the session of the branch it leaves. The
@@ -245,6 +301,34 @@ impl Peer {
             seen: (!self.legacy).then(|| self.heads()),
             payload,
         };
+        if let Payload::Changes(ops) = &entry.payload {
+            for op in ops {
+                if let Op::Pin { branch, taken, .. } = op {
+                    let cut = self.log.closure(taken);
+                    let state = self.log.state(branch, &cut);
+                    let r = &self.real.0;
+                    if !mirror::faulty(r.log()) {
+                        let heads: Vec<_> = taken.iter().map(mirror::key).collect();
+                        let view = r
+                            .view_at_history(
+                                &reg(),
+                                mirror::branch(branch),
+                                &heads,
+                                mirror::user(&self.viewer()),
+                            )
+                            .expect("registered");
+                        assert_eq!(
+                            shown_by_real(&view),
+                            shown_by_prototype(&state, &self.viewer()),
+                            "{}: the real view of {branch} at {taken:?} differs",
+                            self.name
+                        );
+                    }
+                }
+            }
+        }
+        let real = convert(&entry, Some(&self.real.0));
+        self.real.0.write_unchecked(real);
         self.expose(entry);
         key
     }
@@ -445,11 +529,33 @@ impl Peer {
     /// The user state `branch` shows to `viewer`: every change written as `LOCAL`, then the
     /// viewer's own, each in key order.
     pub fn user_value(&self, branch: &str, viewer: &str, data: &str, field: &str) -> Option<Value> {
-        self.state(branch)
+        let want = self
+            .state(branch)
             .data
-            .get(data)?
-            .user_view(viewer)
-            .remove(field)
+            .get(data)
+            .and_then(|d| d.user_view(viewer).remove(field));
+        if !self.to_check(&format!("user {data} {field}"), branch, viewer) {
+            return want;
+        }
+        let real = &self.real.0;
+        let view = real
+            .view_at_history(
+                &reg(),
+                mirror::branch(branch),
+                &real.heads(),
+                mirror::user(viewer),
+            )
+            .expect("registered");
+        let got = shown_by_real(&view)
+            .user
+            .get(data)
+            .and_then(|u| u.get(field).cloned());
+        assert_eq!(
+            got, want,
+            "{}: the real user state for {viewer} differs",
+            self.name
+        );
+        want
     }
 
     /// Assigns a built in material to `part`, adding the library and the definition first in an
@@ -552,7 +658,65 @@ impl Peer {
     }
 
     pub fn state(&self, branch: &str) -> Rc<State> {
-        self.log.state(branch, &self.log.full_cut())
+        let state = self.log.state(branch, &self.log.full_cut());
+        self.check_state(branch, &state);
+        state
+    }
+
+    /// The user the real project views as.
+    fn viewer(&self) -> String {
+        if self.legacy {
+            super::entry::LOCAL.to_string()
+        } else {
+            self.name.clone()
+        }
+    }
+
+    /// Checks that the real project shows what the prototype does on `branch`, unless a faulty
+    /// writer made their histories differ.
+    fn check_state(&self, branch: &str, state: &State) {
+        if self.to_check("state", branch, &self.viewer()) {
+            self.check_history_view(branch, state, &self.history_view(branch));
+            self.check_view(branch, state);
+        }
+    }
+
+    /// What the real project shows on `branch` at its whole history.
+    fn history_view(&self, branch: &str) -> Shown {
+        let real = &self.real.0;
+        let view = real
+            .view_at_history(
+                &reg(),
+                mirror::branch(branch),
+                &real.heads(),
+                mirror::user(&self.viewer()),
+            )
+            .expect("registered");
+        shown_by_real(&view)
+    }
+
+    fn check_history_view(&self, branch: &str, state: &State, shown: &Shown) {
+        assert_eq!(
+            *shown,
+            shown_by_prototype(state, &self.viewer()),
+            "{}: the real history view of {branch} differs",
+            self.name
+        );
+    }
+
+    fn check_view(&self, branch: &str, state: &State) {
+        let real = &self.real.0;
+        if real.log().iter().any(|e| e.seen().is_some()) && !self.legacy {
+            let view = real
+                .create_view_at(&reg(), mirror::branch(branch), u64::MAX)
+                .expect("registered");
+            assert_eq!(
+                shown_by_real(&view),
+                shown_by_prototype(state, &mirror::name_of(real.user().uuid())),
+                "{}: the real view of {branch} differs",
+                self.name
+            );
+        }
     }
 
     pub fn state_at(&self, branch: &str, cut: &Cut) -> Rc<State> {
@@ -565,7 +729,32 @@ impl Peer {
     }
 
     pub fn items(&self, branch: &str) -> Vec<Item> {
-        self.log.items(branch, &self.log.full_cut())
+        let items = self.log.items(branch, &self.log.full_cut());
+        if self.to_check("items", branch, "") {
+            self.check_items(branch, &items, &self.real_items(branch));
+        }
+        items
+    }
+
+    fn check_items(&self, branch: &str, items: &[Item], reviewed: &[Item]) {
+        assert_eq!(
+            reviewed, items,
+            "{}: the real review of {branch} differs",
+            self.name
+        );
+    }
+
+    fn real_items(&self, branch: &str) -> Vec<Item> {
+        let mut real: Vec<Item> = self
+            .real
+            .0
+            .review_items(&reg(), mirror::branch(branch))
+            .expect("registered")
+            .iter()
+            .map(mirror::item)
+            .collect();
+        real.sort();
+        real
     }
 
     pub fn entries(&self) -> Vec<Entry> {
@@ -613,6 +802,8 @@ impl Peer {
     /// A writer that skips the checks of its own entries, as a faulty build would: `entry` is
     /// exposed as it is.
     pub fn write_unchecked(&mut self, entry: Entry) {
+        let real = convert(&entry, Some(&self.real.0));
+        self.real.0.write_unchecked(real);
         self.expose(entry);
     }
 
@@ -623,7 +814,27 @@ impl Peer {
     pub fn upgrade(&mut self) -> Vec<Sid> {
         self.legacy = false;
         self.sessions.clear();
-        self.log.gapped_old_sessions()
+        let gapped = self.log.gapped_old_sessions();
+        // The real project saves and loads its file, which reports the same sessions.
+        let r = reg();
+        let user = self.real.0.user();
+        let bytes = self.real.0.to_bytes(&r).expect("saves");
+        let mut loaded = Project::from_bytes(&bytes, &r).expect("loads");
+        loaded.set_user(user, None);
+        let mut real: Vec<String> = loaded
+            .load_reports()
+            .iter()
+            .filter_map(|report| match report {
+                project::LoadReport::GappedSession(s) => Some(mirror::name_of(s.uuid())),
+                _ => None,
+            })
+            .collect();
+        let mut want = gapped.clone();
+        real.sort();
+        want.sort();
+        assert_eq!(real, want, "the real load reports the same gapped sessions");
+        self.real = Real(loaded);
+        gapped
     }
 
     /// Whether `e` can be exposed now. An entry waits until every head of its history is exposed.
@@ -667,13 +878,30 @@ impl Peer {
                 .collect(),
             _ => Vec::new(),
         };
-        !takes.is_empty() && {
-            let history = self.log.reached(e.seen.as_deref().unwrap_or_default());
-            takes.iter().any(|(taken, branch)| {
-                taken.iter().any(|h| !history.contains(h))
-                    || !self.log.created_among(branch, &self.log.reached(taken))
-            })
-        }
+        let history = self.log.reached(e.seen.as_deref().unwrap_or_default());
+        let outside = takes.iter().any(|(taken, branch)| {
+            taken.iter().any(|h| !history.contains(h))
+                || !self.log.created_among(branch, &self.log.reached(taken))
+        });
+        outside || self.not_its_fixed_ids(e, &history)
+    }
+
+    /// Whether `e` creates data at an id other than the one fixed for its purpose and owner under
+    /// the root of its history: what that history records, else the root a host gave, else the
+    /// project id.
+    fn not_its_fixed_ids(&self, e: &Entry, history: &BTreeSet<Key>) -> bool {
+        let Payload::Changes(ops) = &e.payload else {
+            return false;
+        };
+        let root = self
+            .log
+            .root_among(history)
+            .or(self.given_root.as_ref())
+            .unwrap_or(&self.project);
+        ops.iter().any(|op| {
+            matches!(op, Op::EnsureData { id, owner, purpose, .. }
+                if *id != Log::fixed_id(root, purpose, owner.as_deref()))
+        })
     }
 
     fn refuse(&mut self, e: &Entry) {
@@ -689,16 +917,47 @@ impl Peer {
     }
 
     /// Receives entries in the order given. An entry with other content at a key this peer holds,
-    /// with a clock not above every head it names or with a `taken` outside its history is
-    /// refused alone, kept and reported once. Other entries wait aside until
-    /// they are ready. Receiving writes nothing.
+    /// with a clock not one above the highest head it names or with a `taken` outside its history
+    /// is refused alone, kept and reported once. Other entries wait aside until they are ready. Receiving writes nothing.
     pub fn receive(&mut self, entries: &[Entry]) -> Received {
+        // The real stored form refuses some entries the prototype takes, such as an
+        // `EnsureData` of a known purpose with another module: the prototype gets the others.
+        let real: Vec<project::LogEntry> = entries.iter().map(|e| convert(e, None)).collect();
+        let invalid: BTreeSet<Key> = entries
+            .iter()
+            .zip(&real)
+            .filter(|(_, r)| r.invalid().is_some())
+            .map(|(e, _)| e.key.clone())
+            .collect();
+        let out = self.receive_prototype(entries, &invalid);
+        let got = self.real.0.receive(&real, &reg());
+        assert_eq!(
+            (got.exposed, got.duplicates, got.refused),
+            (out.exposed, out.duplicates, out.refused),
+            "{}: the real delivery of {entries:?} differs",
+            self.name
+        );
+        assert_eq!(
+            self.real.0.waiting().count(),
+            self.held.len(),
+            "{}: held aside",
+            self.name
+        );
+        let mut refused: Vec<Key> = self.real.0.refused().iter().map(mirror::unkey).collect();
+        let mut want = self.reports.clone();
+        refused.sort();
+        want.sort();
+        assert_eq!(refused, want, "{}: the real refused keys differ", self.name);
+        out
+    }
+
+    /// Receives `entries` by the prototype's rules, refusing those of `invalid` on arrival.
+    fn receive_prototype(&mut self, entries: &[Entry], invalid: &BTreeSet<Key>) -> Received {
         let mut out = Received::default();
         for e in entries {
-            let below_history = e
-                .seen
-                .as_ref()
-                .is_some_and(|heads| heads.iter().any(|h| h.clock >= e.key.clock));
+            let not_next = e.seen.as_ref().is_some_and(|heads| {
+                e.key.clock != heads.iter().map(|h| h.clock + 1).max().unwrap_or(0)
+            });
             let held = self
                 .log
                 .get(&e.key)
@@ -710,7 +969,7 @@ impl Peer {
                     out.refused += 1;
                     self.report(&e.key);
                 }
-                None if below_history => {
+                None if not_next || invalid.contains(&e.key) => {
                     out.refused += 1;
                     self.refuse(e);
                 }
@@ -744,20 +1003,42 @@ impl Peer {
     }
 
     pub fn snapshot(&self) -> Snapshot {
-        let cut = self.log.full_cut();
-        let branches = self.log.branches();
-        Snapshot {
+        mirror::in_snapshot(|| self.snapshot_checked())
+    }
+
+    /// Computes what the real project shows and reviews anew for each peer, since peers with the same
+    /// entries received them in different orders.
+    fn snapshot_checked(&self) -> Snapshot {
+        let mut snapshot = Snapshot {
             entries: self.entries(),
             held: self.held.len(),
-            states: branches
-                .iter()
-                .map(|b| (b.clone(), (*self.log.state(b, &cut)).clone()))
-                .collect(),
-            items: branches
-                .iter()
-                .map(|b| (b.clone(), self.log.items(b, &cut)))
-                .collect(),
+            states: BTreeMap::new(),
+            items: BTreeMap::new(),
+            real: BTreeMap::new(),
+        };
+        let cut = self.log.full_cut();
+        for b in self.log.branches() {
+            let state = self.log.state(&b, &cut);
+            let items = self.log.items(&b, &cut);
+            let shown = self.history_view(&b);
+            let reviewed = self.real_items(&b);
+            if !self.faulty() {
+                self.check_history_view(&b, &state, &shown);
+                self.check_view(&b, &state);
+                self.check_items(&b, &items, &reviewed);
+            }
+            // Checked above, so `state` and `items` need not.
+            self.to_check("state", &b, &self.viewer());
+            self.to_check("items", &b, "");
+            // The user state differs by viewer.
+            let shown = (shown.documents, shown.data, shown.reports);
+            snapshot
+                .real
+                .insert(b.clone(), format!("{shown:?} {reviewed:?}"));
+            snapshot.states.insert(b.clone(), (*state).clone());
+            snapshot.items.insert(b, items);
         }
+        snapshot
     }
 }
 
