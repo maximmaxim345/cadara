@@ -27,6 +27,8 @@ pub struct DebugDriver {
     pub build_wait: Option<iced::time::Instant>,
     /// How many frames the view had drawn when the next line started waiting.
     pub wait_frames: Option<u64>,
+    /// The size the last `resize` asked for and when, until the window has it.
+    pub resizing: Option<(iced::Size, iced::time::Instant)>,
     /// Whether the next line saw something still run, so what landed gets a tick to show.
     pub landing: bool,
     /// Ticks the pending lines still wait after a `tick` line.
@@ -49,6 +51,7 @@ impl DebugDriver {
             fingers: std::collections::HashMap::new(),
             build_wait: None,
             wait_frames: None,
+            resizing: None,
             landing: false,
             skip_ticks: 0,
             shot: None,

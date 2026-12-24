@@ -80,7 +80,10 @@ those lines drawn):
   coordinates, viewport only like `press`. `uitouch` takes the same
   arguments and replays into the whole widget tree (see Touch below).
 - `pinch M` (macOS): a native touchpad pinch of magnification M.
-- `resize W H`: resize the window to W x H logical pixels.
+- `resize W H`: resize the window to W x H logical pixels. `wait`, `shot`
+  and the other lines that wait do so until the window has that size and the
+  view drew it. A system that keeps another size ends that after 2 s
+  (`debug resize: the window kept Size { width: 1440.0, height: 900.0 }`).
 - `shot PATH`: write a screenshot, taken via `iced::window::screenshot`
   right after the window drew its next frame, and the lines after it wait
   until it is taken (at most 5 s, then `debug shot: no frame was drawn for
