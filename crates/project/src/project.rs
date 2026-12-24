@@ -59,6 +59,17 @@ impl ProjectSource for std::sync::Arc<ProjectView> {
     }
 }
 
+/// [`ProjectView::home_of`] among `documents`, with the owner and purpose of `fixed` data.
+pub fn home_of(
+    fixed: &HashMap<DataId, (Option<DocumentId>, String)>,
+    documents: &HashMap<DocumentId, Document>,
+    data: DataId,
+) -> DataId {
+    let owner = fixed.get(&data).and_then(|(owner, _)| *owner);
+    let document = owner.and_then(|owner| documents.get(&owner));
+    document.map_or(data, |document| document.primary)
+}
+
 impl ProjectView {
     /// Whether this is a view of a copy made by [`crate::Project::read_only_at`].
     #[must_use]
@@ -81,6 +92,14 @@ impl ProjectView {
     #[must_use]
     pub const fn user(&self) -> UserId {
         self.user
+    }
+
+    /// The data whose workspace edits `data` and whose undo history its changes go into: the primary
+    /// data of the document for what the document made on first use, such as its render setup, else
+    /// `data` itself.
+    #[must_use]
+    pub fn home_of(&self, data: DataId) -> DataId {
+        home_of(&self.fixed, &self.documents, data)
     }
 
     /// The purpose of data with an id fixed by it, `None` for data with a random id.

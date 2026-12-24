@@ -406,8 +406,11 @@ A later ordinary edit does not close an item, even one made after seeing
 both sides (1.2A). It changes the value, and the item shows the original
 alternatives and the new current value until someone chooses.
 
-Choices. A choice is one entry in the field's data scope holding one
-`Resolve`: the keys of the item it settles and the value it keeps. Keep
+Choices. A choice is one entry holding one `Resolve`: the keys of the item
+it settles and the value it keeps. It is in the scope an ordinary change of
+the field's data goes into (`ProjectView::home_of`): that data's own, and
+for a render setup, which no tab undoes, the scope of its document's primary
+data (section 14). Keep
 writes the current value again, taking an alternative writes its value,
 and a new value writes that value. A choice applies only to the item as
 the open branch shows it when the user confirms: the same branch, the
@@ -1057,8 +1060,8 @@ id.
   data empty and joins it to its owner once.
 - A document's render setup holds its saved views. Saving a view on a
   document whose render setup the branch lacks creates it first, in the
-  setup's scope, and the view is an entry in the scope of the document's
-  primary data, which its tab undoes.
+  setup's scope, and the view, like a choice for it, is an entry in the
+  scope of the document's primary data, which its tab undoes.
 - The creation and the first content that every peer agrees on (a built
   in material with its built in values) are their own entry in the scope
   of the created data, which no tab undoes. The use (the assignment) is a

@@ -626,8 +626,9 @@ say what a session is here and where a merge and its choices undo.
   point 12).
 - Each choice made in the review, or later on a left item, is a change of
   its own in the data holding its field, written after the merge. Undo in
-  that data's tab takes it back, and an Undo of the merge leaves it: the
-  choice outlives the merge (`history-semantics.md` section 6). In Table,
+  that data's tab takes it back, for an inline part its own tab or `Edit in
+  place`, and for a saved view the tab of its document. An Undo of the
+  merge leaves it: the choice outlives the merge (`history-semantics.md` section 6). In Table,
   with Leg's Length at 720 mm on Main and 900 mm on Tall, merge Tall
   choosing 900 mm. Undo of the merge on the Projects page removes Tall's
   48 mm top and leaves Leg at 900 mm. Undo in Leg's tab then gives 720

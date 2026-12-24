@@ -6,6 +6,7 @@ use crate::history::LogKey;
 use crate::module_data::{ErasedDataTransactionArgs, ModuleRegistry};
 use crate::names::ChangeKey;
 use crate::oplog::{Change, LogEntry, LogPayload, FIELD};
+use crate::project::home_of;
 use crate::repairs::{Repaired, Repairs};
 use crate::replay::{self, State, Upto};
 use crate::rules::{Between, History, Rules};
@@ -608,8 +609,8 @@ impl Project {
         Ok((items, state))
     }
 
-    /// Settles `item` of the open branch with `value`, in one undoable entry of the scope of its
-    /// data, once the open branch still shows the item as it is.
+    /// Settles `item` of the open branch with `value`, in one undoable entry of the scope a change of
+    /// its data goes into ([`crate::ProjectView::home_of`]), once the open branch still shows the item as it is.
     ///
     /// # Errors
     /// [`ChooseError::Stale`] when the branch, the competing writes or the current value changed
@@ -708,6 +709,7 @@ impl Project {
             id: item.data,
             args,
         }));
-        Ok(self.write_entry(Some(item.data), LogPayload::Changes(changes)))
+        let scope = home_of(&state.fixed, &state.documents, item.data);
+        Ok(self.write_entry(Some(scope), LogPayload::Changes(changes)))
     }
 }
