@@ -909,8 +909,8 @@ fn a_hinge_an_expression_turns_is_named_when_its_copy_is_taken_out() {
         let placed = model.0.occurrences.iter().find(|o| o.id == rail);
         let placed = placed.expect("the rail is placed").placement;
         let ends = [0.0, 5.0].map(|z| placed * Point3::new(x + 2.0, 0.0, z));
-        let top = ends.into_iter().max_by(|a, b| a.z.total_cmp(&b.z));
-        top.expect("a hole has two ends").into()
+        let low = ends.into_iter().min_by(|a, b| a.z.total_cmp(&b.z));
+        low.expect("a hole has two ends").into()
     };
     let (sin, cos) = 120_f64.to_radians().sin_cos();
     for (x, leg) in [
@@ -919,8 +919,13 @@ fn a_hinge_an_expression_turns_is_named_when_its_copy_is_taken_out() {
     ] {
         harness.click_world([200.0, 200.0, 0.0]);
         harness.msg("add:joint");
+        // The end that comes to lie on the leg shows from below.
+        harness.msg("view:bottom");
+        harness.msg("fit");
         let at = rim(&harness, x);
         harness.click_world(at);
+        harness.msg("view:top");
+        harness.msg("fit");
         harness.click_world(leg);
         harness.msg("jtype:revolute");
         if x == 0.0 {

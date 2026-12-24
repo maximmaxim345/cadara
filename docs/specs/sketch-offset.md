@@ -34,7 +34,7 @@ Cancel.
 
 - `Curves` is active when the dialog opens, unless curves were selected
   before pressing Offset: those fill it.
-- A click on a line or arc takes its chain: the drawn curves joined end to
+- A click on a line or arc takes its chain: the curves joined end to
   end, corners included, up to an end shared by more than two curves or
   where the chain closes, like Fusion's Chain selection
   (`Sketch::connected_chain`). A click on a picked curve drops its chain. A
@@ -46,12 +46,16 @@ Cancel.
   without the offset's own copies.
 - A box (`docs/specs/ux-core.md` section 1.7) adds the curves it takes,
   each alone, and passes over those that would branch.
-- Copies of any pattern, projected edges and the axes are invalid picks:
-  the prompt blinks. So is a pick that leaves three picked curves sharing
-  one end, since the offset could not tell how to join them there. A click
-  on a projected edge, or in a region only projected edges bound, also says
-  in a notice to draw curves over them. A region click that takes curves
-  and leaves projected edges out says how many it left out the same way.
+- Projected edges are picks like drawn curves, clicked, boxed, selected
+  before or bounding a region, and a chain runs through drawn and projected
+  curves alike (section 6).
+- Copies of any pattern and the axes are invalid picks: the prompt blinks,
+  and a click on a copy says why in a notice. So is a pick that leaves
+  three picked curves sharing one end, since the offset could not tell how
+  to join them there, and a curve that moves with the offset's own copies,
+  with the notice "Curves can't move with the copies this pattern makes."
+  for a click, a box and a region (`sketch-patterns.md` section 1). A chain
+  leaves such curves out.
 - A polygon's sides (`docs/specs/sketch-polygons.md`) are picks like any
   curves, unlike in the other patterns: a click on a side takes all of them,
   also where other curves meet its corners (a Mirror about one of its
@@ -193,6 +197,8 @@ pub enum PatternKind {
 - `PatternValue::Distance` (label "Distance", the range of `Spacing`: any
   length but 0) makes the distance an expression through
   `Input::SketchPattern`.
+- `right` holds a projected circle too, since its copy grows outward to
+  the right of an arc of it (section 6).
 - Undo name "Offset". `SetPattern` and `DeletePattern` add, change and
   remove it like any pattern.
 
@@ -210,12 +216,43 @@ pub enum PatternKind {
   copies, never the sources.
 - The DOF line needs no change, since copies add no freedom.
 
+## 6. Offsets of projected edges
+
+What holds for projected sources of every pattern (when their copies exist,
+their ids, lost edges, constraints on the copies) is in
+`docs/specs/sketch-patterns.md` section 6. An offset adds:
+
+- The copies follow the model: the walk resolves the projections, then
+  works out the offset from where they lie, so a wall around a face keeps
+  its distance when the face grows.
+- A drawn curve joins a projected one like another drawn one, where their
+  ends lie within 1e-6 of each other. A drawn curve held on a projected
+  corner by a constraint only reaches the moved corner once the sketch is
+  solved, so when the joins differ after that solve the walk solves once
+  more with the new ones, and the copy stays closed. A drawn end that no
+  constraint holds stays where it was drawn, and its copy ends open there,
+  as its source does.
+- Side: the model kernel chooses which way a projected line runs and may
+  turn it around in a rebuild, so its place in `right` alone does not say
+  its side. A projected line moves to the side the rest of its chain moves
+  to: that of the first drawn curve or arc of the chain, whose direction is
+  known (a projected arc always runs counterclockwise), else outward for a
+  closed chain, else the side most of its lines are stored with, the first
+  one's on a tie. A single projected line has no such neighbor, so its
+  copy changes sides when the kernel turns it around, and Flip puts it
+  back.
+- A projected circle keeps its side when the model cuts it into an arc or
+  completes the arc again.
+- Extrude's default regions read an offset projected outline like a drawn
+  one: an inward offset fills the wall between the two, an outward one the
+  wall and the face inside it.
+
 ## Out of scope
 
 - Round corners (Fusion's API offers them as an option). Sharp corners
   keep a rectangle a rectangle, which is what an offset wall needs.
-- Offsetting projected edges, points or copies of patterns. Projected edges
-  would need their copies resolved in the walk.
+- Offsetting points or copies of patterns, and projected edges of a kind a
+  sketch can't hold (ellipses, splines).
 - Offsetting both sides at once, dissolving an offset into plain curves, and
   dragging the offset dimension's value to another spot.
 
@@ -239,6 +276,11 @@ pub enum PatternKind {
    stay, `msg undo` restores everything.
 6. Saving and reopening keeps the offset and its copy ids (`dump` before and
    after).
+7. A sketch on the top face of a plate, the face clicked with Project, `msg
+   spattern:offset`, a click on a projected edge or inside the face: "Offset
+   1 sources=4 copies=4" and no notice. Extrude the ring between the face
+   and its copy, then change the size of the plate's own sketch: the ring
+   follows with no warning, for a positive and for a negative distance.
 
 ## Decisions
 

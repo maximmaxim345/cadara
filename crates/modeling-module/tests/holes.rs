@@ -48,10 +48,12 @@ fn extrude(sketch: u128, mode: ExtrudeMode, extent: ExtrudeExtent) -> ModelingOp
         sketch_id: Uuid::from_u128(sketch),
         extent,
         picked_mode: Some(mode),
+        owns_faces: false,
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     })
 }
 
@@ -92,6 +94,9 @@ fn drill_with(
             points: None,
             references: Vec::new(),
             drill,
+            size: None,
+            thread: None,
+            concentric: None,
         }),
     );
 }
@@ -211,7 +216,7 @@ impl modeling_module::inputs::ProjectInputs for Files {
 fn imported(part: &PersistentData) -> BuiltModel {
     let bytes = occara::step::write(&occara::step::Product {
         name: "Plate".into(),
-        content: occara::step::Content::Part(built(part).shape.clone()),
+        content: occara::step::Content::Part(built(part).shape.clone(), None),
     })
     .expect("the plate exports");
     let reg = project::ModuleRegistry::new();
@@ -528,12 +533,13 @@ fn names_of_two_drilled_walls_tell_the_holes_apart() {
     ];
     let face = |i| Shape::from_face(&wall_at(&model, spot(i)));
     let faces: Vec<Shape> = (0..8).map(face).collect();
-    model.names = NameRegistry::default();
+    let mut names = NameRegistry::default();
     for ((a, b), face) in pairs.into_iter().zip(&faces) {
         let parents = vec![drilled(a, 1), drilled(b, 0)];
         let between = name(NameTag::FaceAmong { index: 0 }, parents);
-        model.names.insert(between, face.clone());
+        names.insert(between, face.clone());
     }
+    model.names = names.into();
     let keys: Vec<HoleKey> = faces
         .iter()
         .map(|face| {
@@ -690,6 +696,8 @@ fn rounded_corners_of_a_pocket_are_no_holes() {
     let fillet = Fillet {
         radius: RADIUS,
         target: FilletTarget::Edges(corners.collect()),
+        more_sets: vec![],
+        end: None,
     };
     add(&mut pd, SLOT + 2, ModelingOperation::Fillet(fillet));
     let model = built(&pd);
@@ -711,6 +719,7 @@ fn a_chamfered_hole_keeps_the_height_of_the_others() {
         ModelingOperation::Chamfer(Chamfer {
             distance: 0.5,
             target: ChamferTarget::Edges(vec![edge]),
+            uneven: None,
         }),
     );
     let model = built(&pd);

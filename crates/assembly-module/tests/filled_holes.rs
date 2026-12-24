@@ -714,10 +714,12 @@ fn holes_extruded_from_a_drilled_face_keep_their_copies() {
                 sketch_id: Uuid::nil(),
                 extent: ExtrudeExtent::Blind { depth: 2.0 },
                 picked_mode: Some(ExtrudeMode::NewBody),
+                owns_faces: false,
                 regions: RegionSelection::Regions(Vec::new()),
                 faces: vec![top],
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         );
         built(&part)

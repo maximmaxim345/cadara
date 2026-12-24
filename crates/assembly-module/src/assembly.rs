@@ -1,6 +1,7 @@
-//! The persistent data of an assembly: its instances, joints, patterns and inline parts.
+//! The persistent data of an assembly: its instances, joints, patterns, inline parts and exploded views.
 
 use crate::build::BuiltAssembly;
+use crate::explosion::{Explosion, ExplosionChange};
 use crate::joint::{Joint, JointChange};
 use crate::number::{Expressions, Number, Numbered};
 use crate::pattern::{InstancePattern, InstancePatternChange};
@@ -24,6 +25,8 @@ pub struct Assembly {
     parameters: Parameters,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     patterns: Vec<InstancePattern>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    explosions: Vec<Explosion>,
 }
 
 /// One placement of a part or assembly.
@@ -141,6 +144,12 @@ pub enum AssemblyTransaction {
     },
     /// Also takes it out of the patterns copying it.
     RemovePattern(Uuid),
+    AddExplosion(Explosion),
+    EditExplosion {
+        id: Uuid,
+        change: ExplosionChange,
+    },
+    RemoveExplosion(Uuid),
 }
 
 impl AssemblyTransaction {
@@ -175,6 +184,16 @@ impl AssemblyTransaction {
                     data: earlier_data, ..
                 },
             ) => data == earlier_data,
+            (
+                Self::EditExplosion { id, change },
+                Self::EditExplosion {
+                    id: earlier_id,
+                    change: earlier_change,
+                },
+            ) => {
+                id == earlier_id
+                    && std::mem::discriminant(change) == std::mem::discriminant(earlier_change)
+            }
             _ => false,
         }
     }
@@ -198,9 +217,36 @@ impl Assembly {
         &self.patterns
     }
 
+    /// Whether all joints are solved together, see [`Joint::together`]. One joint saved without it
+    /// keeps the assembly as it was.
+    #[must_use]
+    pub fn solves_together(&self) -> bool {
+        self.joints.iter().all(|joint| joint.together)
+    }
+
+    /// The changes solving all joints together. With a build at hand
+    /// [`BuiltAssembly::solve_together`](crate::build::BuiltAssembly::solve_together) also keeps
+    /// the parts where they are.
+    #[must_use]
+    pub fn solve_together(&self) -> Vec<AssemblyTransaction> {
+        self.joints
+            .iter()
+            .filter(|joint| !joint.together)
+            .map(|joint| AssemblyTransaction::EditJoint {
+                id: joint.id,
+                change: JointChange::SetTogether(true),
+            })
+            .collect()
+    }
+
     #[must_use]
     pub fn parts(&self) -> &[InlinePart] {
         &self.parts
+    }
+
+    #[must_use]
+    pub fn explosions(&self) -> &[Explosion] {
+        &self.explosions
     }
 
     #[must_use]
@@ -272,6 +318,20 @@ impl Assembly {
         self.joints.iter().find(|j| j.id == id)
     }
 
+    /// Points the placements and inline parts naming data of `map` at their copies.
+    pub fn remap(&mut self, map: &std::collections::HashMap<DataId, DataId>) {
+        for instance in &mut self.instances {
+            if let Some(copy) = map.get(&instance.source) {
+                instance.source = *copy;
+            }
+        }
+        for part in &mut self.parts {
+            if let Some(copy) = map.get(&part.data) {
+                part.data = *copy;
+            }
+        }
+    }
+
     #[must_use]
     pub fn pattern(&self, id: Uuid) -> Option<&InstancePattern> {
         self.patterns.iter().find(|p| p.id == id)
@@ -298,6 +358,11 @@ impl Assembly {
         gone
     }
 
+    #[must_use]
+    pub fn explosion(&self, id: Uuid) -> Option<&Explosion> {
+        self.explosions.iter().find(|e| e.id == id)
+    }
+
     /// The number a new placement of `source` takes: one past the highest placed.
     #[must_use]
     pub fn next_number(&self, source: DataId) -> u32 {
@@ -317,7 +382,7 @@ impl Assembly {
         AssemblyTransaction::AddInstance(instance)
     }
 
-    /// Grounds or ungrounds `id`, grounding it where `built` shows it so the joints placing it keep holding.
+    /// Grounds or ungrounds `id`, grounding it where `built` places it so the joints placing it keep holding.
     #[must_use]
     pub fn toggle_ground(&self, id: Uuid, built: &BuiltAssembly) -> Vec<AssemblyTransaction> {
         let Some(instance) = self.instance(id) else {
@@ -344,9 +409,9 @@ impl Assembly {
         let Some(instance) = self.instance(id) else {
             return Vec::new();
         };
-        let mut occurrences = built.model.occurrences.iter();
-        let shown = occurrences.find(|o| o.id == id).map(|o| o.placement);
-        let moved = shown.filter(|shown| *shown != isometry(&instance.placement));
+        let moved = built
+            .placement(id)
+            .filter(|shown| *shown != isometry(&instance.placement));
         let changes = moved.map_or_default(|shown| instance.moved_to(placement(&shown)));
         let changes = changes.into_iter();
         changes
@@ -434,6 +499,17 @@ impl Assembly {
                     self.patterns.iter_mut().for_each(Numbered::settle);
                 }
             }
+            AssemblyTransaction::AddExplosion(explosion) => {
+                if self.explosion(explosion.id).is_none() {
+                    self.explosions.push(explosion);
+                }
+            }
+            AssemblyTransaction::EditExplosion { id, change } => {
+                if let Some(explosion) = self.explosions.iter_mut().find(|e| e.id == id) {
+                    explosion.apply_change(change);
+                }
+            }
+            AssemblyTransaction::RemoveExplosion(id) => self.explosions.retain(|e| e.id != id),
         }
     }
 }
@@ -475,6 +551,10 @@ impl DataSection for Assembly {
                 change: JointChange::Rename(_),
                 ..
             } => "Rename joint",
+            AssemblyTransaction::EditJoint {
+                change: JointChange::SetTogether(_),
+                ..
+            } => "Solve joints together",
             AssemblyTransaction::EditJoint { .. } => "Edit joint",
             AssemblyTransaction::RemoveJoint(_) => "Delete joint",
             AssemblyTransaction::AddInlinePart(_) => "New part",
@@ -490,6 +570,13 @@ impl DataSection for Assembly {
             } => "Rename pattern",
             AssemblyTransaction::EditPattern { .. } => "Edit pattern",
             AssemblyTransaction::RemovePattern(_) => "Delete pattern",
+            AssemblyTransaction::AddExplosion(_) => "Add exploded view",
+            AssemblyTransaction::EditExplosion {
+                change: ExplosionChange::Rename(_),
+                ..
+            } => "Rename exploded view",
+            AssemblyTransaction::EditExplosion { .. } => "Edit exploded view",
+            AssemblyTransaction::RemoveExplosion(_) => "Delete exploded view",
         }
         .into()
     }

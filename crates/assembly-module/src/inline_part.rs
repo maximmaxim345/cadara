@@ -119,11 +119,10 @@ pub fn delete_inline_part(
         .open_data_by_id::<ModelingModule>(part)
         .ok_or(DeletePartError::NotInlinePart)?;
     let instances = host.persistent.placements_of(part);
-    let removal = host.persistent.removal(&instances, built);
-    let removed = host.persistent.remove(&removal);
+    let removed = (host.persistent).remove(&host.persistent.removal(&instances, built));
     let kept = built.map_or_default(|built| host.persistent.kept_without(&removed, built));
-    for tx in removed.into_iter().chain(kept) {
-        host.apply_persistent(tx, cb);
+    for edit in removed.into_iter().chain(kept) {
+        host.apply_persistent(edit, cb);
     }
     host.apply_persistent(AssemblyTransaction::RemoveInlinePart(part), cb);
     data.delete(cb);
