@@ -103,7 +103,7 @@ reused), and three new ones, `Rotation` (degrees, any value, unlike
 number from 0 to 100, with a new unitless `Unit::Percent` that shows `%`).
 All of them take expressions and parameters
 the way every other step number does: the operation's fields hold the last
-value, like `Insert::placement` or `DatumPlane::offset`, a typed expression
+value, like `MoveBody::placement` or `DatumPlane::offset`, a typed expression
 is stored in `Step::expressions` under `Input::Number(..)`, and
 `PersistentData::resolved` writes its value into the operation before the
 walk. `Number::of`, `get`, `set`, `accepts` and `hint` cover the five
