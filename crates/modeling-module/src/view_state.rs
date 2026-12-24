@@ -2,10 +2,12 @@
 //! the sections that cut (`docs/specs/named-views.md` section 2).
 
 use crate::body::PartId;
+use crate::persistent_data::PersistentData;
 use crate::persistent_user_data::{PersistentUserData, UserChange};
 use crate::section_view::{SectionChange, SectionView};
+use crate::session_data::SessionData;
 use crate::ModelingModule;
-use render_setup::{section_copy_id, ViewKind};
+use render_setup::{section_copy_id, Recalled, ViewKind};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
@@ -138,7 +140,9 @@ pub fn recall_sections(
 
 impl ViewKind for ModelingModule {
     fn view_state(
+        _data: &PersistentData,
         user: &PersistentUserData,
+        _session: &SessionData,
         saved: &[(Uuid, serde_json::Value)],
     ) -> serde_json::Value {
         serde_json::to_value(PartViewState::of(user, saved)).unwrap_or_default()
@@ -149,7 +153,7 @@ impl ViewKind for ModelingModule {
         view: Uuid,
         name: &str,
         state: serde_json::Value,
-    ) -> Result<Vec<UserChange>, serde_json::Error> {
+    ) -> Result<Recalled<Self>, serde_json::Error> {
         let state: PartViewState = serde_json::from_value(state)?;
         let mut changes: Vec<UserChange> = user
             .step_visibility
@@ -180,6 +184,9 @@ impl ViewKind for ModelingModule {
                 .into_iter()
                 .map(UserChange::Section),
         );
-        Ok(changes)
+        Ok(Recalled {
+            user: changes,
+            session: Vec::new(),
+        })
     }
 }

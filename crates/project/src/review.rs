@@ -3,8 +3,10 @@
 
 use crate::branch::BranchId;
 use crate::history::LogKey;
-use crate::module_data::ModuleRegistry;
+use crate::module_data::{ErasedDataTransactionArgs, ModuleRegistry};
+use crate::names::ChangeKey;
 use crate::oplog::{Change, LogEntry, LogPayload, FIELD};
+use crate::repairs::{Repaired, Repairs};
 use crate::replay::{self, State};
 use crate::rules::{History, Rules};
 use crate::{DataId, Project, ProjectViewError};
@@ -41,38 +43,49 @@ struct Write {
     settles: Option<Vec<LogKey>>,
 }
 
-/// Whether the writer of `later` used `earlier` as input: `earlier` was effective on the branch
-/// of `later` at the history its writer had.
-fn precedes(rules: &Rules, earlier: &LogKey, later: &LogKey) -> bool {
-    let Some(branch) = rules.branch_of(later.session) else {
-        return false;
-    };
-    let history = rules.history_of(later);
-    history.contains(earlier) && rules.effective(branch, &history).contains(earlier)
-}
-
-/// The writes of each field among the effective entries of `branch` at `history`, leaving out
-/// entries of format version 1. Within one entry the last write of a field counts.
+/// The writes of each field among the effective entries of `branch` at `history`, which shows
+/// `state`, leaving out entries of format version 1 and writes whose object is gone. Each names
+/// its field as it is named now. Within one entry the last write of a field counts.
 fn writes(
     rules: &Rules,
     reg: &ModuleRegistry,
     branch: BranchId,
     history: &Rc<History>,
+    state: &State,
 ) -> BTreeMap<(DataId, String), (Value, Vec<Write>)> {
     let mut out: BTreeMap<(DataId, String), (Value, Vec<Write>)> = BTreeMap::new();
-    for key in rules.effective(branch, history).iter() {
+    let effective = rules.effective(branch, history);
+    let by = Repairs {
+        reg,
+        rules,
+        effective: &effective,
+    };
+    // The transaction as the state names what it writes, one for each name of it, none when that
+    // is gone.
+    let named = |at: ChangeKey, id: DataId, args: &ErasedDataTransactionArgs| {
+        let Some(hooks) = reg.hooks(args.module).objects else {
+            return vec![args.clone()];
+        };
+        match by.named(state, &hooks, at, None, id, args) {
+            Repaired::Applies(args) | Repaired::Around(args, ..) => vec![args.into_owned()],
+            Repaired::Several(all) => all,
+            Repaired::Nothing | Repaired::Gone(..) => Vec::new(),
+        }
+    };
+    for key in effective.iter() {
         let entry: &LogEntry = rules.entry(key);
         let (Some(_), LogPayload::Changes(changes)) = (&entry.seen, &entry.payload) else {
             continue;
         };
         let mut last: BTreeMap<(DataId, String), (Value, Write)> = BTreeMap::new();
-        for change in changes {
+        for (i, change) in changes.iter().enumerate() {
+            let at = (*key, i);
             match change {
                 Change::Transaction { id, args } => {
                     let Some((field_writes, _, _)) = reg.hooks(args.module).field_writes else {
                         continue;
                     };
-                    for write in field_writes(args) {
+                    for write in named(at, *id, args).iter().flat_map(field_writes) {
                         last.insert(
                             (*id, write.target.to_string()),
                             (
@@ -96,21 +109,24 @@ fn writes(
                     let Some((field_writes, _, _)) = reg.hooks(args.module).field_writes else {
                         continue;
                     };
-                    let Some(write) = field_writes(args).into_iter().find(|w| w.target == *target)
-                    else {
+                    let chosen = field_writes(args).iter().position(|w| w.target == *target);
+                    let Some(chosen) = chosen else {
                         continue;
                     };
-                    last.insert(
-                        (*id, target.to_string()),
-                        (
-                            target.clone(),
-                            Write {
-                                key: *key,
-                                value: write.value,
-                                settles: Some(settles.clone()),
-                            },
-                        ),
-                    );
+                    for args in named(at, *id, args) {
+                        let write = field_writes(&args).swap_remove(chosen);
+                        last.insert(
+                            (*id, write.target.to_string()),
+                            (
+                                write.target,
+                                Write {
+                                    key: *key,
+                                    value: write.value,
+                                    settles: Some(settles.clone()),
+                                },
+                            ),
+                        );
+                    }
                 }
                 _ => {}
             }
@@ -126,7 +142,7 @@ fn writes(
 }
 
 /// The open review items of `branch` at `history`, which shows `state`, sorted by data and
-/// field. Data that no longer exists and project wide data get none.
+/// field. Fields of what no longer exists and project wide data get none.
 fn items(
     rules: &Rules,
     reg: &ModuleRegistry,
@@ -136,15 +152,19 @@ fn items(
 ) -> Vec<ReviewItem> {
     let wide = rules.wide_ids(history);
     let mut items = Vec::new();
-    for ((data, _), (target, writes)) in writes(rules, reg, branch, history) {
+    for ((data, _), (target, writes)) in writes(rules, reg, branch, history, state) {
         let Some(current_data) = state.data.get(&data) else {
             continue;
         };
-        if wide.contains(&data) {
+        let hooks = reg.hooks(current_data.module);
+        let exists = hooks
+            .objects
+            .is_none_or(|objects| (objects.exists)(current_data, &target));
+        if wide.contains(&data) || !exists {
             continue;
         }
         let n = writes.len();
-        let before = |i: usize, j: usize| precedes(rules, &writes[i].key, &writes[j].key);
+        let before = |i: usize, j: usize| rules.used(&writes[i].key, &writes[j].key);
         let apart = |i: usize, j: usize| i != j && !before(i, j) && !before(j, i);
         // The newest write of each line of edits that competes with `i`.
         let rivals = |i: usize| -> Vec<usize> {
@@ -185,10 +205,9 @@ fn items(
                 Some((*k, write.value.clone()))
             })
             .collect();
-        let current = reg
-            .hooks(current_data.module)
-            .field_writes
-            .and_then(|(_, _, field_value)| field_value(current_data, &target));
+        let current = hooks.field_writes.and_then(|(_, _, field_value)| {
+            field_value(current_data, &target, &writes.last()?.value)
+        });
         items.push(ReviewItem {
             branch,
             data,
@@ -212,7 +231,7 @@ impl Project {
         reg: &ModuleRegistry,
         branch: BranchId,
     ) -> Result<Vec<ReviewItem>, ProjectViewError> {
-        let rules = Rules::new(&self.log, reg);
+        let rules = std::rc::Rc::new(Rules::new(&self.log, reg));
         let history = rules.up_to(crate::replay::Upto::Tip);
         let state = replay::state_at(&rules, reg, self.user, branch, &history)?;
         Ok(items(&rules, reg, branch, &history, &state))

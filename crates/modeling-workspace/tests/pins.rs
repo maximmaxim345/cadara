@@ -52,10 +52,12 @@ fn plate() -> Arc<RichMesh> {
         sketch_id: Uuid::from_u128(100),
         extent: ExtrudeExtent::Blind { depth: 10.0 },
         picked_mode: Some(ExtrudeMode::Add),
+        owns_faces: false,
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     };
     let mut part = PersistentData::default();
     for (id, operation) in [
@@ -68,6 +70,7 @@ fn plate() -> Arc<RichMesh> {
             name: "step".into(),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     common::drawn(part.build())

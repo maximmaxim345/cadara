@@ -65,10 +65,16 @@ const fn place(tag: &NameTag) -> usize {
         NameTag::CoilSide { .. } => 24,
         NameTag::CoilCap { .. } => 25,
         NameTag::CoilProfileSide { .. } => 26,
+        NameTag::RibEdge { .. } => 27,
+        NameTag::RibEnd { .. } => 28,
+        NameTag::RibFlank { .. } => 29,
+        NameTag::ThickenOffset => 30,
+        NameTag::ThickenBase => 31,
+        NameTag::ThickenSide => 32,
     }
 }
 
-const KINDS: usize = 27;
+const KINDS: usize = 33;
 
 #[test]
 fn a_name_loses_its_place_in_a_list_or_order_and_every_cut() {
@@ -170,6 +176,14 @@ fn a_name_loses_its_place_in_a_list_or_order_and_every_cut() {
             boundary: fragment(3),
             turn: 4,
         },
+        NameTag::RibEdge {
+            entity: Uuid::from_u128(3),
+        },
+        NameTag::RibEnd { side },
+        NameTag::RibFlank { side },
+        NameTag::ThickenOffset,
+        NameTag::ThickenBase,
+        NameTag::ThickenSide,
     ];
     let whole = [NameTag::SplitPiece { index: 3 }, NameTag::Twin { index: 3 }];
 

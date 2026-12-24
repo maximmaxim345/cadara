@@ -36,6 +36,19 @@ pub fn primary_held(modifiers: Modifiers) -> bool {
     modifiers.command() || modifiers.control() || (on_mac() && modifiers.logo())
 }
 
+/// Where Tab held with `modifiers` moves the keyboard's ring, `None` where it does something else.
+#[must_use]
+pub fn tab_direction(modifiers: Modifiers) -> Option<crate::focus::Direction> {
+    use crate::focus::Direction;
+    if primary_held(modifiers) || modifiers.control() || modifiers.alt() {
+        None
+    } else if modifiers.shift() {
+        Some(Direction::Back)
+    } else {
+        Some(Direction::Forward)
+    }
+}
+
 /// `event` as iced's text fields have to see it: in a browser on a Mac with Ctrl held for Cmd,
 /// since iced asks for Ctrl in every browser. `None` where they take it as it is.
 #[must_use]
