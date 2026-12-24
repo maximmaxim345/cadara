@@ -1,0 +1,248 @@
+[
+  {
+    "bodies": [
+      {
+        "body": [
+          {
+            "volume": 1799.9999999999998
+          },
+          {
+            "surface_area": 1080.0
+          },
+          {
+            "center_of_mass": [
+              3.0,
+              5.000000000000001,
+              15.0
+            ]
+          }
+        ],
+        "edge": {
+          "line": null,
+          "quantities": [
+            {
+              "length": 30.0
+            }
+          ]
+        },
+        "edges": {
+          "line": [
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ]
+          ],
+          "quantities": [
+            {
+              "distance": 0.0
+            },
+            {
+              "components": [
+                0.0,
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "angle": 90.0
+            }
+          ]
+        },
+        "face": {
+          "line": null,
+          "quantities": [
+            {
+              "area": 299.99999999999994
+            }
+          ]
+        },
+        "faces": {
+          "line": [
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ]
+          ],
+          "quantities": [
+            {
+              "distance": 0.0
+            },
+            {
+              "components": [
+                0.0,
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "angle": 90.0
+            }
+          ]
+        },
+        "name": "Part 1",
+        "part": {
+          "line": [
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ]
+          ],
+          "quantities": [
+            {
+              "distance": 0.0
+            },
+            {
+              "components": [
+                0.0,
+                0.0,
+                0.0
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "name": "Arm 0"
+  },
+  {
+    "bodies": [
+      {
+        "body": [
+          {
+            "volume": 60000.0
+          },
+          {
+            "surface_area": 15200.0
+          },
+          {
+            "center_of_mass": [
+              50.0,
+              30.0,
+              5.0
+            ]
+          }
+        ],
+        "edge": {
+          "line": null,
+          "quantities": [
+            {
+              "length": 10.0
+            }
+          ]
+        },
+        "edges": {
+          "line": [
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ]
+          ],
+          "quantities": [
+            {
+              "distance": 0.0
+            },
+            {
+              "components": [
+                0.0,
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "angle": 90.0
+            }
+          ]
+        },
+        "face": {
+          "line": null,
+          "quantities": [
+            {
+              "area": 600.0
+            }
+          ]
+        },
+        "faces": {
+          "line": [
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ]
+          ],
+          "quantities": [
+            {
+              "distance": 0.0
+            },
+            {
+              "components": [
+                0.0,
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "angle": 90.0
+            }
+          ]
+        },
+        "name": "Part 1",
+        "part": {
+          "line": [
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ]
+          ],
+          "quantities": [
+            {
+              "distance": 0.0
+            },
+            {
+              "components": [
+                0.0,
+                0.0,
+                0.0
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "name": "Plate 0"
+  }
+]

@@ -338,13 +338,14 @@ impl ModelCache {
         if stopped.is_empty() {
             return;
         }
-        // A walk a stopped build holds keeps every later walk from its cache.
-        self.walks().retain(|_, walk| walk.try_walk().is_some());
+        // A walk a stopped build holds keeps every later walk from keeping its steps.
+        self.walks().retain(|_, walk| walk.is_free());
         for (key, run) in stopped {
             let named = self.named_step(key, &run.view);
             let step = named.map(|(step, _)| step).or_else(|| run.walking());
             self.building
                 .let_go(key, &run.view, named.and_then(|(_, owner)| owner));
+            self.drop_notes_let_go();
             if key.1 == Build::BeforeDraft {
                 continue;
             }
@@ -416,7 +417,8 @@ impl ModelCache {
     /// Lets go of the build of `key` at `view` on a thread, which then keeps nothing it builds.
     fn let_go(&self, key: (DataId, Build), view: &Arc<ProjectView>) {
         self.building.let_go(key, view, None);
-        self.walks().retain(|_, walk| walk.try_walk().is_some());
+        self.drop_notes_let_go();
+        self.walks().retain(|_, walk| walk.is_free());
         self.walking_now().remove(&key.0);
     }
 
@@ -552,6 +554,7 @@ impl ModelCache {
         for read in found.reads.iter() {
             read.repeat(view, &self.kinds);
         }
+        self.track_left_out(view);
         found.value.ok().map(|shown| Arc::clone(shown.model()))
     }
 
