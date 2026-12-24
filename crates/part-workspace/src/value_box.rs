@@ -15,8 +15,6 @@ use workspace::Read;
 
 /// The text field of the value box while it is typed into.
 const VALUE_BOX_FIELD: &str = "value-box";
-/// How far above a dragging finger the box sits.
-const ABOVE_FINGER_PX: f32 = 76.0;
 
 #[derive(Debug, Clone)]
 pub enum ValueBoxMessage {
@@ -204,7 +202,13 @@ impl PartWorkspace {
         let (low, high) =
             workspace_kit::value_box::center_range(local(bounds), state.inbox.top_inset, width);
         if let Some(finger) = shown.finger {
-            return Some(glam::Vec2::new(finger.x, finger.y - ABOVE_FINGER_PX).clamp(low, high));
+            return Some(
+                glam::Vec2::new(
+                    finger.x,
+                    finger.y - workspace_kit::value_box::ABOVE_FINGER_PX,
+                )
+                .clamp(low, high),
+            );
         }
         let spots = workspace_kit::value_box::beside_tip(tip, direction, width, (low, high));
         Some(workspace_kit::view_frame::clear_spot(

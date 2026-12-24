@@ -1,12 +1,12 @@
 //! Dragging the arrows of a Move, a reference image and a 3D path point in a Part: Esc and a
-//! second finger put the draft back.
+//! second finger put the draft back, and the dragged value stays in the view.
 #![cfg(debug_driver)]
 
 mod common;
 
 use cadara_lib::harness::{TouchPhase, WorkspaceHarness};
 use common::arrows::arrow;
-use iced::Vector;
+use iced::{Point, Vector};
 use modeling_module::persistent_data::Step;
 use modeling_module::ModelingModule;
 
@@ -158,4 +158,31 @@ fn a_drag_after_a_dropped_one_is_kept() {
     assert_eq!(after.1, before.1 + 1, "the whole drag is one undo step");
     part.msg("undo");
     assert_eq!(draft(&part), before);
+}
+
+/// Where the value beside the pointer of a drag along Z shows.
+fn dragged_value(part: &mut WorkspaceHarness) -> iced::Rectangle {
+    let value = (part.view_state().tools.manipulator_drag.as_ref())
+        .expect("the arrow drags")
+        .value;
+    part.ui_text(&format!("+{value} mm"))
+        .unwrap_or_else(|| panic!("no value {value} shows"))
+}
+
+#[test]
+fn the_dragged_value_sits_above_the_finger_and_inside_the_view() {
+    let mut part = a_move();
+    let [grab, tip] = arrow(&part, 2);
+    let up = (tip - grab) * (1.0 / Point::ORIGIN.distance(Point::ORIGIN + (tip - grab)));
+    part.view_touch(1, TouchPhase::Down, grab);
+    let at = grab + up * 60.0;
+    part.view_touch(1, TouchPhase::Move, at);
+    let label = dragged_value(&mut part);
+    assert!(label.y + label.height < at.y - 30.0, "{label:?} at {at:?}");
+
+    let at = Point::new(grab.x, 5.0);
+    part.view_touch(1, TouchPhase::Move, at);
+    let label = dragged_value(&mut part);
+    let inset = part.view_state().inbox.top_inset;
+    assert!(label.y >= inset, "{label:?} is below {inset}");
 }

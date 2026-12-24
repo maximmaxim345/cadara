@@ -673,9 +673,6 @@ pub fn drag_label<'a, M: 'a>(
     drag_tip(viewport, label)
 }
 
-/// How far above a dragging finger a tip sits.
-const ABOVE_FINGER_PX: f32 = 76.0;
-
 /// `label` next to the cursor of a manipulator drag, above a finger.
 #[must_use]
 pub fn drag_tip<'a, M: 'a>(
@@ -686,11 +683,17 @@ pub fn drag_tip<'a, M: 'a>(
     let touch = state.tools.manipulator_drag.as_ref()?.touch;
     let bounds = viewport.bounds();
     let at = state.view.cursor_position;
-    let below = if touch { -ABOVE_FINGER_PX } else { 18.0 };
+    let below = if touch {
+        -crate::value_box::ABOVE_FINGER_PX
+    } else {
+        18.0
+    };
+    let inset = state.inbox.top_inset;
+    let top = (at.y + below).min(bounds.height - TIP_HEIGHT_PX).max(inset);
     Some(
         iced::widget::container(icara::tip(label))
             .padding(iced::Padding {
-                top: (bounds.y + at.y + below).max(0.0),
+                top: bounds.y + top,
                 left: bounds.x + at.x + 14.0,
                 right: 0.0,
                 bottom: 0.0,
@@ -698,6 +701,9 @@ pub fn drag_tip<'a, M: 'a>(
             .into(),
     )
 }
+
+/// About how tall a tip of one line is.
+const TIP_HEIGHT_PX: f32 = 32.0;
 
 /// Gap between a value box and a panel it moves out from under.
 const COVER_GAP_PX: f32 = 8.0;

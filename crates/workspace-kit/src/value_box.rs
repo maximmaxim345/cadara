@@ -5,6 +5,9 @@ const TIP_GAP_PX: f32 = 16.0;
 /// How far the box sits along the handle past its tip.
 const ALONG_PX: f32 = 14.0;
 
+/// How far above a dragging finger a value or a tip sits.
+pub const ABOVE_FINGER_PX: f32 = 76.0;
+
 /// Half the size of a box `width` wide.
 #[must_use]
 pub fn half(width: f32) -> glam::Vec2 {
