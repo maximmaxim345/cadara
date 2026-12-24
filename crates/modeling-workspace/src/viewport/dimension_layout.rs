@@ -786,14 +786,11 @@ fn place_in_order(
             (
                 covered.iter().filter(|c| c.overlaps(&pill)).count(),
                 taken.iter().filter(|t| t.overlaps(&pill)).count(),
-                curves
-                    .iter()
-                    .filter(|&&(_, (a, b))| pill.crosses(a, b))
-                    .count(),
+                curves.iter().filter(|&&(a, b)| pill.crosses(a, b)).count(),
                 line.map_or(0, |(from, to)| {
                     curves
                         .iter()
-                        .filter(|&&(_, (a, b))| cuts(from, to, a, b))
+                        .filter(|&&(a, b)| cuts(from, to, a, b))
                         .count()
                 }),
             )

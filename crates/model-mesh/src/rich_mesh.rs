@@ -728,6 +728,7 @@ impl SourceMesh {
 
     /// Meshes `built` and names its faces and edges.
     #[must_use]
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn of(built: &BuiltModel) -> Self {
         // A shape the kernel can't mesh draws nothing, its failure logged.
         let mapped = built.shape.mesh_mapped_with_normals(VIEW_DEFLECTION).ok();

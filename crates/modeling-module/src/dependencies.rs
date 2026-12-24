@@ -83,7 +83,6 @@ impl ModelingOperation {
         self.references().topo
     }
 
-    #[expect(clippy::too_many_lines, reason = "one arm for each step kind")]
     fn references(&self) -> Refs<'_> {
         let mut refs = Refs::default();
         match self {

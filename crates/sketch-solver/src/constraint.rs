@@ -268,6 +268,7 @@ impl Constraint {
 
     /// Hands the equations of this constraint to `used`.
     #[inline]
+    #[allow(clippy::too_many_lines, reason = "one arm for each constraint")]
     pub(crate) fn equations<U: Equations>(&self, used: U) -> U::Output {
         match *self {
             Self::Coincident(p, q) => used.of([p, q], [], |[p, q], []| [p.0 - q.0, p.1 - q.1]),

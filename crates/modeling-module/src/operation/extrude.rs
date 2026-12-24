@@ -265,7 +265,7 @@ impl Hash for ExtrudeChange {
             Self::SetRegions(regions) => regions.hash(state),
             Self::SetFaces(faces) => faces.hash(state),
             Self::SetFacesOriented(on) | Self::SetEndsOnPlane(on) | Self::SetOwnsFaces(on) => {
-                on.hash(state)
+                on.hash(state);
             }
             Self::SetTaper(angle) => angle.to_bits().hash(state),
         }
