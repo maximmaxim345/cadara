@@ -448,16 +448,58 @@ pub fn value(
     text: &str,
     parameters: &[Parameter],
 ) -> Result<f64, String> {
-    let parameters = if number.bound().is_some() {
-        parameters
-    } else {
-        &[]
+    // A field shows its value rounded, so the shown text stands for the value itself.
+    let value = match shown_value(item, number, text) {
+        Some(shown) => shown,
+        None if number.bound().is_some() => evaluate(number, text, parameters)?,
+        None => evaluate(number, text, &[])?,
     };
-    let value = evaluate(number, text, parameters)?;
+    accepted(item, number, value)
+}
+
+/// The value of `number` in `item` without a formula, when its field shows it as `text`.
+fn shown_value(item: &DraftItem, number: Number, text: &str) -> Option<f64> {
+    let held = Held::of(item, number)?;
+    held.value().filter(|_| held.text(number) == text.trim())
+}
+
+/// `value` for `number` of `item`, refused when it would pass the opposite limit or is no tilt.
+fn accepted(item: &DraftItem, number: Number, value: f64) -> Result<f64, String> {
     match item {
         DraftItem::Joint(joint) => number.order_error(joint, value).map_or(Ok(value), Err),
         DraftItem::MotionLink(_) if value <= 0.0 => Err("Enter a value above 0.".into()),
         DraftItem::Instance(_) | DraftItem::MotionLink(_) => Ok(value),
+    }
+}
+
+/// What an item holds for a number.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Held {
+    Value(f64),
+    Formula(Expression),
+}
+
+impl Held {
+    fn of(item: &DraftItem, number: Number) -> Option<Self> {
+        let formula = number.expression(item).cloned().map(Self::Formula);
+        formula.or_else(|| number.get(item).map(Self::Value))
+    }
+
+    const fn value(&self) -> Option<f64> {
+        match self {
+            Self::Value(value) => Some(*value),
+            Self::Formula(_) => None,
+        }
+    }
+
+    /// The text its field shows for it, a value rounded.
+    fn text(&self, number: Number) -> String {
+        match self {
+            Self::Value(value) => {
+                workspace_kit::ui::numbers::value_text(UNITS, number.unit(), *value)
+            }
+            Self::Formula(formula) => formula.text.clone(),
+        }
     }
 }
 
@@ -493,16 +535,12 @@ impl AssemblyWorkspace {
 
     /// The text of what the draft holds for `number`, its expression or its value.
     fn held_text(cx: &ViewCx<'_>, number: Number) -> String {
-        Self::draft(cx).map_or_default(|d| {
-            number.expression(&d.draft.item).map_or_else(
-                || {
-                    number.get(&d.draft.item).map_or_default(|v| {
-                        workspace_kit::ui::numbers::value_text(UNITS, number.unit(), v)
-                    })
-                },
-                |e| e.text.clone(),
-            )
-        })
+        Self::held(cx, number).map_or_default(|held| held.text(number))
+    }
+
+    /// What the draft holds for `number`.
+    pub(crate) fn held(cx: &ViewCx<'_>, number: Number) -> Option<Held> {
+        Held::of(&Self::draft(cx)?.draft.item, number)
     }
 
     pub(crate) fn has_invalid_number(&self, cx: &ViewCx<'_>) -> bool {
@@ -528,6 +566,16 @@ impl AssemblyWorkspace {
         let Some(item) = Self::draft(&cx.read()).map(|d| d.draft.item.clone()) else {
             return;
         };
+        let original = self.typed_from.clone().filter(|held| {
+            self.typed_number == Some(number)
+                && held.value().is_some()
+                && held.text(number) == text.trim()
+        });
+        if let Some(original) = original {
+            self.put_back(cx, batch, number, &original);
+            self.numbers.insert(number, text);
+            return;
+        }
         let typed = value(
             &item,
             number,
@@ -547,7 +595,20 @@ impl AssemblyWorkspace {
         if holds(&item, number, typed, expression.as_ref()) {
             return;
         }
-        let middle = match &item {
+        self.set_number(cx, batch, number, &item, typed, expression);
+    }
+
+    /// Sets `number` of the drafted `item` to `typed`, or to the formula `expression` giving it.
+    fn set_number(
+        &mut self,
+        cx: &mut Cx<'_>,
+        batch: Batch,
+        number: Number,
+        item: &DraftItem,
+        typed: f64,
+        expression: Option<Expression>,
+    ) {
+        let middle = match item {
             DraftItem::Instance(instance) => self.part_middle(&cx.read(), instance.id),
             DraftItem::Joint(_) | DraftItem::MotionLink(_) => Vector3::zeros(),
         };
@@ -555,13 +616,13 @@ impl AssemblyWorkspace {
             let read = cx.read();
             Self::tool(&read).with_per(field.index(), typed, self.built(&read).as_deref())
         } else {
-            number.edit(&item, typed, middle)
+            number.edit(item, typed, middle)
         };
         if edits.is_empty() {
             return;
         }
-        edits.extend(number.set_expression(&item, expression));
-        if let DraftItem::Joint(joint) = &item {
+        edits.extend(number.set_expression(item, expression));
+        if let DraftItem::Joint(joint) = item {
             if LIMITS.contains(&number) {
                 if self.batch.current() != Some(batch) {
                     self.limit_start = Some((joint.angle_deg, joint.offset, joint.swing));
@@ -578,10 +639,10 @@ impl AssemblyWorkspace {
         self.edit_draft(cx, Some(batch), edits);
     }
 
-    /// Notes typing into `number`, keeping the text of what the draft holds when typing into it starts.
+    /// Notes typing into `number`, keeping what the draft holds when typing into it starts.
     pub(crate) fn note_typing(&mut self, cx: &ViewCx<'_>, number: Number) {
         if self.typed_number != Some(number) {
-            self.typed_from = Some(Self::held_text(cx, number));
+            self.typed_from = Self::held(cx, number);
         }
         self.typed_number = Some(number);
     }
@@ -595,22 +656,30 @@ impl AssemblyWorkspace {
         else {
             return;
         };
-        let takes = Self::draft(&cx.read()).is_some_and(|d| {
-            value(
-                &d.draft.item,
-                number,
-                &original,
-                Self::assembly(&cx.read()).parameters(),
-            )
-            .is_ok()
-        });
-        if !takes {
+        self.put_back(cx, batch, number, &original);
+    }
+
+    /// Gives `number` of the draft back what it `held`, a value itself and not its rounded text.
+    pub(crate) fn put_back(&mut self, cx: &mut Cx<'_>, batch: Batch, number: Number, held: &Held) {
+        let read = cx.read();
+        let parameters = Self::assembly(&read).parameters();
+        let Some(item) = Self::draft(&read).map(|d| d.draft.item.clone()) else {
             return;
-        }
-        let refused = self.numbers.get(&number).cloned();
-        self.type_number_in(cx, batch, number, original);
-        if let Some(refused) = refused {
-            self.numbers.insert(number, refused);
+        };
+        let (taken, formula) = match held {
+            Held::Value(value) => (accepted(&item, number, *value), None),
+            Held::Formula(formula) => {
+                let text = held.text(number);
+                (
+                    value(&item, number, &text, parameters),
+                    Some(formula.clone()),
+                )
+            }
+        };
+        if let Ok(value) = taken {
+            if Held::of(&item, number).as_ref() != Some(held) {
+                self.set_number(cx, batch, number, &item, value, formula);
+            }
         }
     }
 
@@ -620,8 +689,9 @@ impl AssemblyWorkspace {
             return;
         }
         if let Some(original) = self.typed_from.take() {
-            self.type_number(cx, number, original);
+            self.put_back(cx, Batch::Typing(number), number, &original);
         }
+        self.numbers.remove(&number);
         self.typed_number = None;
         self.params.typing = None;
     }

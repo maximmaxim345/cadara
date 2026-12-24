@@ -436,8 +436,16 @@ impl AssemblyWorkspace {
         };
         let typed = read(&joint.own, position.number, &text);
         let batch = Batch::Position(index, field(position.number));
+        let [_, set] = joint.values(position.number);
+        // The field shows its value rounded, so the shown text stands for the value itself.
+        let shows = value_text(UNITS, position.number.unit(), set) == text.trim();
         if let Ok(typed) = typed {
-            self.set_position(cx, position, typed.value, Some(batch));
+            let value = if shows && typed.held.is_none() {
+                Some(set)
+            } else {
+                typed.value
+            };
+            self.set_position(cx, position, value, Some(batch));
         }
         self.typed_position = Some((position.clone(), true));
         self.typed_positions.insert(position.clone(), text);

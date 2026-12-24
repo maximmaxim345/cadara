@@ -2,7 +2,7 @@
 //! sign, and a click types into it.
 
 use crate::boundary::{DraftMessage, Message};
-use crate::dialogs::{Number, UNITS};
+use crate::dialogs::{Batch, Number, UNITS};
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use assembly_module::joint::JointAxis;
 use modeling_module::number::Unit;
@@ -127,7 +127,7 @@ impl AssemblyWorkspace {
     ) -> iced::Task<Message> {
         let original = self.number_text(&cx.read(), Number::Offset);
         if self.offset_box.is_none() {
-            self.offset_box = Some(original.clone());
+            self.offset_box = Self::held(&cx.read(), Number::Offset);
         }
         self.focused_number = None;
         let Some(text) = text else {
@@ -146,7 +146,8 @@ impl AssemblyWorkspace {
     /// Esc in the box puts back the offset it held when typing started.
     pub(crate) fn cancel_offset_box(&mut self, cx: &mut Cx<'_>) {
         if let Some(original) = self.offset_box.take() {
-            self.type_number(cx, Number::Offset, original);
+            self.put_back(cx, Batch::Typing(Number::Offset), Number::Offset, &original);
+            self.numbers.remove(&Number::Offset);
         }
         self.typed_number = None;
     }
