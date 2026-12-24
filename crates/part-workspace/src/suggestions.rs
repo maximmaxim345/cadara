@@ -22,7 +22,7 @@ use modeling_module::operation::sketch::{
     axis_line, Plane, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPlane, ORIGIN,
     X_AXIS, Y_AXIS,
 };
-use modeling_module::operation::sketch_commit::{add_constraints, Adding};
+use modeling_module::operation::sketch_commit::{add_constraints, solve_edit, Adding};
 use modeling_module::operation::sketch_fillet::CornerShape;
 use modeling_module::operation::sketch_pattern::PatternKind;
 use modeling_module::operation::sketch_polygon::PolygonPart;
@@ -870,6 +870,63 @@ impl PartWorkspace {
     }
 }
 
+/// The angle between two lines, at most 90 degrees, 45 when one has no direction.
+fn degrees_between(sketch: &Sketch, a: (Uuid, Uuid), b: (Uuid, Uuid)) -> f64 {
+    let direction = |(start, end): (Uuid, Uuid)| {
+        let (p, q) = (sketch.point_position(start)?, sketch.point_position(end)?);
+        Some((q.x - p.x, q.y - p.y))
+    };
+    direction(a).zip(direction(b)).map_or(45.0, |(u, v)| {
+        let degrees =
+            u.0.mul_add(v.1, -u.1 * v.0)
+                .abs()
+                .atan2(u.0.mul_add(v.0, u.1 * v.1))
+                .to_degrees();
+        degrees.min(180.0 - degrees)
+    })
+}
+
+/// Whether the middles of two nearly parallel lines lie about along them, not beside each other.
+fn in_line(sketch: &Sketch, a: (Uuid, Uuid), b: (Uuid, Uuid)) -> bool {
+    let ends = |(start, end)| Some((sketch.point_position(start)?, sketch.point_position(end)?));
+    let Some(((a0, a1), (b0, b1))) = ends(a).zip(ends(b)) else {
+        return false;
+    };
+    let (along_x, along_y) = (a1.x - a0.x, a1.y - a0.y);
+    let across_x = f64::midpoint(b0.x, b1.x) - f64::midpoint(a0.x, a1.x);
+    let across_y = f64::midpoint(b0.y, b1.y) - f64::midpoint(a0.y, a1.y);
+    let beside = along_x.mul_add(across_y, -(along_y * across_x)).abs();
+    let ahead = along_x.mul_add(across_x, along_y * across_y).abs();
+    beside <= ahead * NEAR_DEGREES.to_radians().tan()
+}
+
+/// Whether Collinear fits the selected lines `a` and `b`: they lie about in line, and it takes freedom without collapsing what joins them.
+fn takes_collinear(
+    sketch: &Sketch,
+    selection: &[SketchPick],
+    a: (Uuid, Uuid),
+    b: (Uuid, Uuid),
+) -> bool {
+    let kind = ConstraintKind::Collinear;
+    let Fit::Complete(constraints) = constrain::evaluate(kind, sketch, selection) else {
+        return false;
+    };
+    if degrees_between(sketch, a, b) > NEAR_DEGREES
+        || !in_line(sketch, a, b)
+        || !constrains(sketch, constraints.clone())
+    {
+        return false;
+    }
+    let changes = constraints
+        .into_iter()
+        .map(|constraint| SketchChange::AddConstraint {
+            id: Uuid::nil(),
+            constraint,
+        })
+        .collect();
+    solve_edit(sketch, None, changes, true).is_ok()
+}
+
 /// Whether `kind` on `selection` takes freedom, or for a dimension can still take more picks.
 fn takes_freedom(kind: ConstraintKind, sketch: &Sketch, selection: &[SketchPick]) -> bool {
     match constrain::evaluate(kind, sketch, selection) {
@@ -1242,20 +1299,17 @@ fn sketch_candidates(
             ]
         }
         (2, 1, 0) => vec![constraint(K::Symmetric, "Symmetric"), construction, delete],
+        // Delete before Construction, so three tiles still hold it once Parallel takes no freedom.
+        (0, 2, 0) if takes_collinear(sketch, selection, lines[0], lines[1]) => vec![
+            constraint(K::Collinear, "Collinear"),
+            constraint(K::Equal, "Equal"),
+            constraint(K::Parallel, "Parallel"),
+            delete,
+            construction,
+        ],
         (0, 2, 0) => {
             let [a, b] = [lines[0], lines[1]];
-            let direction = |(start, end): (Uuid, Uuid)| {
-                let (p, q) = (sketch.point_position(start)?, sketch.point_position(end)?);
-                Some((q.x - p.x, q.y - p.y))
-            };
-            let angle = direction(a).zip(direction(b)).map_or(45.0, |(u, v)| {
-                let degrees =
-                    u.0.mul_add(v.1, -u.1 * v.0)
-                        .abs()
-                        .atan2(u.0.mul_add(v.0, u.1 * v.1))
-                        .to_degrees();
-                degrees.min(180.0 - degrees)
-            });
+            let angle = degrees_between(sketch, a, b);
             let (first, last) = if angle >= 90.0 - NEAR_DEGREES {
                 (
                     Candidate::Constraint(K::Perpendicular, "Perpendicular".into()),

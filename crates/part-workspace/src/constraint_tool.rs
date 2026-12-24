@@ -21,7 +21,7 @@ use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 
 /// Toolbar order of the Constrain group.
-pub const KINDS: [ConstraintKind; 12] = [
+pub const KINDS: [ConstraintKind; 13] = [
     ConstraintKind::Dimension,
     ConstraintKind::Coincident,
     ConstraintKind::Concentric,
@@ -33,6 +33,7 @@ pub const KINDS: [ConstraintKind; 12] = [
     ConstraintKind::Equal,
     ConstraintKind::Midpoint,
     ConstraintKind::Symmetric,
+    ConstraintKind::Collinear,
     ConstraintKind::Fix,
 ];
 
@@ -69,6 +70,7 @@ pub const fn constraint_icon(kind: ConstraintKind) -> Icon {
         ConstraintKind::Horizontal => Icon::Horizontal,
         ConstraintKind::Vertical => Icon::Vertical,
         ConstraintKind::Parallel => Icon::Parallel,
+        ConstraintKind::Collinear => Icon::Collinear,
         ConstraintKind::Perpendicular => Icon::Perpendicular,
         ConstraintKind::Tangent => Icon::Tangent,
         ConstraintKind::Equal => Icon::Equal,
@@ -101,6 +103,7 @@ pub const fn constraint_label(constraint: &SketchConstraint) -> &'static str {
         }
         SketchConstraint::Radius { .. } => "Radius",
         SketchConstraint::Parallel { .. } => "Parallel",
+        SketchConstraint::Collinear { .. } => "Collinear",
         SketchConstraint::Perpendicular { .. } => "Perpendicular",
         SketchConstraint::Angle { .. } => "Angle",
         SketchConstraint::EqualLength { .. } | SketchConstraint::EqualRadius { .. } => "Equal",
@@ -570,6 +573,7 @@ impl PartWorkspace {
                     ConstraintKind::Dimension => {
                         &["distance", "length", "radius", "diameter", "angle"]
                     }
+                    ConstraintKind::Collinear => &["align", "in line"],
                     ConstraintKind::Midpoint => &["middle"],
                     ConstraintKind::Symmetric => &["symmetry"],
                     ConstraintKind::Fix => &["unfix", "lock", "anchor", "ground"],

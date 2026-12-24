@@ -49,6 +49,12 @@ pub enum Constraint {
         a: (PointHandle, PointHandle),
         b: (PointHandle, PointHandle),
     },
+    /// Line b runs along the infinite line a (two equations). Either may repeat what other
+    /// constraints already hold without over defining the system.
+    Collinear {
+        a: (PointHandle, PointHandle),
+        b: (PointHandle, PointHandle),
+    },
     /// dot(dir(a), dir(b)) == 0
     Perpendicular {
         a: (PointHandle, PointHandle),
@@ -237,7 +243,10 @@ impl Constraint {
     /// The point pairs whose direction the constraint reads, which mean nothing once a pair meets.
     pub(crate) fn directions(&self) -> Vec<(PointHandle, PointHandle)> {
         match *self {
-            Self::Parallel { a, b } | Self::Perpendicular { a, b } | Self::Angle { a, b, .. } => {
+            Self::Parallel { a, b }
+            | Self::Collinear { a, b }
+            | Self::Perpendicular { a, b }
+            | Self::Angle { a, b, .. } => {
                 vec![a, b]
             }
             Self::PointOnLine { a, b, .. }
@@ -246,6 +255,11 @@ impl Constraint {
             | Self::Symmetric { a, b, .. } => vec![(a, b)],
             _ => vec![],
         }
+    }
+
+    /// Whether its equations may repeat what others hold without over defining the system.
+    pub(crate) const fn may_repeat(&self) -> bool {
+        matches!(self, Self::Held { .. } | Self::Collinear { .. })
     }
 
     pub(crate) fn residuals(&self, sys: &System, out: &mut Vec<f64>) {
@@ -291,6 +305,15 @@ impl Constraint {
                 let (da, db) = (d(a0, a1), d(b0, b1));
                 [cross(da, db) / (len(da).at_least(1e-12) * len(db).at_least(1e-12))]
             }),
+            Self::Collinear { a, b } => {
+                used.of([a.0, a.1, b.0, b.1], [], |[a0, a1, b0, b1], []| {
+                    let (da, db) = (d(a0, a1), d(b0, b1));
+                    [
+                        cross(da, d(a0, b0)) / len(da).at_least(1e-12),
+                        cross(da, db) / (len(da).at_least(1e-12) * len(db).at_least(1e-12)),
+                    ]
+                })
+            }
             Self::Perpendicular { a, b } => {
                 used.of([a.0, a.1, b.0, b.1], [], |[a0, a1, b0, b1], []| {
                     let (da, db) = (d(a0, a1), d(b0, b1));

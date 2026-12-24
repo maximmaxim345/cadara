@@ -136,6 +136,7 @@ Builds on: the CRDT log of the `project` crate, attachments
   - 4 of the Part module: `oriented` of an `Axis` (section 11).
   - 5 of the Part module: `ExtrudeExtent::UpToNextBackward` (section 11).
   - 6 of the Part module: the Fix constraint (`sketch.md`).
+  - 7 of the Part module: the Collinear constraint (`sketch.md`).
 - No version per entry: after migration on open (below) a file is always
   written at one set of versions, so the header covers every entry.
 - Opening a file whose format or module version is newer than the app's fails

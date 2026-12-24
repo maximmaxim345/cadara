@@ -267,16 +267,13 @@ impl System {
         }
     }
 
-    /// The Jacobian `rows` of the constraints that must not repeat each other, all but [`crate::Constraint::Held`].
+    /// The Jacobian `rows` that must not repeat each other, see [`crate::Constraint::may_repeat`].
     pub(crate) fn binding_rows(&self, rows: Vec<Row>) -> Vec<Row> {
         let mut residuals = Vec::new();
         let mut binding = Vec::with_capacity(rows.len());
         for c in &self.constraints {
             c.residuals(self, &mut residuals);
-            binding.resize(
-                residuals.len(),
-                !matches!(c, crate::Constraint::Held { .. }),
-            );
+            binding.resize(residuals.len(), !c.may_repeat());
         }
         rows.into_iter()
             .zip(binding)

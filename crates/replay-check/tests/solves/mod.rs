@@ -122,3 +122,40 @@ fn a_fixed_line_and_circle() {
         &[(12, 28.258111707428093, 7.111154141035948)],
     );
 }
+
+/// Two lines on one endless line, turning about a fixed end.
+#[wasm_bindgen_test(unsupported = test)]
+fn two_collinear_lines() {
+    let (a, b) = (id(20), id(21));
+    let gap = SketchConstraint::Distance {
+        a: id(11),
+        b: id(12),
+        value: 5.1,
+        axis: DistanceAxis::Aligned,
+    };
+    let sketch = Sketch {
+        points: vec![
+            point(10, 0.2, 0.4),
+            point(11, 9.8, 3.1),
+            point(12, 14.1, 5.6),
+            point(13, 22.7, 6.3),
+        ],
+        entities: vec![line(20, 10, 11), line(21, 12, 13)],
+        constraints: vec![
+            (id(30), SketchConstraint::Fix { geometry: id(10) }),
+            (id(31), SketchConstraint::Collinear { a, b }),
+            (id(32), gap),
+            length(12, 13, 8.6),
+        ],
+        ..Sketch::default()
+    };
+    check(
+        sketch,
+        "12.4",
+        &[
+            (11, 8.348072695083633, 2.73722733434581),
+            (12, 13.250378982282083, 4.14342542370214),
+            (13, 25.16971191590934, 7.562416856475342),
+        ],
+    );
+}

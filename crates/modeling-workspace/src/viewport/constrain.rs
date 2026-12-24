@@ -36,6 +36,7 @@ pub const fn name(kind: ConstraintKind) -> &'static str {
         ConstraintKind::Horizontal => "Horizontal",
         ConstraintKind::Vertical => "Vertical",
         ConstraintKind::Parallel => "Parallel",
+        ConstraintKind::Collinear => "Collinear",
         ConstraintKind::Perpendicular => "Perpendicular",
         ConstraintKind::Tangent => "Tangent",
         ConstraintKind::Equal => "Equal",
@@ -57,6 +58,7 @@ const fn needs(kind: ConstraintKind) -> &'static str {
         ConstraintKind::Horizontal => "Horizontal needs lines only, or two points",
         ConstraintKind::Vertical => "Vertical needs lines only, or two points",
         ConstraintKind::Parallel => "Parallel needs two lines",
+        ConstraintKind::Collinear => "Collinear needs two lines",
         ConstraintKind::Perpendicular => "Perpendicular needs two lines",
         ConstraintKind::Tangent => {
             "Tangent needs a line and a circle or arc, or two circles or arcs"
@@ -289,11 +291,15 @@ pub fn evaluate(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> 
             a: lines[0],
             b: lines[1],
         }]),
+        (K::Collinear, (0, 2, 0)) => Fit::Complete(vec![C::Collinear {
+            a: lines[0],
+            b: lines[1],
+        }]),
         (K::Perpendicular, (0, 2, 0)) => Fit::Complete(vec![C::Perpendicular {
             a: lines[0],
             b: lines[1],
         }]),
-        (K::Parallel | K::Perpendicular, (0, 1, 0))
+        (K::Parallel | K::Collinear | K::Perpendicular, (0, 1, 0))
         | (K::Coincident, (1, 0, 0) | (0, 1, 0) | (0, 0, 1))
         | (K::Tangent | K::Equal, (0, 1, 0) | (0, 0, 1))
         | (K::Concentric, (0, 0, 1))
@@ -544,7 +550,9 @@ pub fn prompt(kind: ConstraintKind, sketch: &Sketch, picks: &[SketchPick]) -> St
         (K::Midpoint, (0, 0, 0)) => "pick a point or a line",
         (K::Midpoint, (1, 0, 0)) => "pick a line or a second point",
         (K::Midpoint, (2, 0, 0)) => "pick the point between them",
-        (K::Parallel | K::Perpendicular | K::Equal, (0, 1, 0)) => "pick a second line",
+        (K::Parallel | K::Collinear | K::Perpendicular | K::Equal, (0, 1, 0)) => {
+            "pick a second line"
+        }
         (K::Tangent | K::Equal, (0, 0, 0)) | (K::Tangent, (0, 0, 1)) => {
             "pick a line, circle, or arc"
         }
@@ -581,7 +589,7 @@ pub fn next_picks(
         (K::Coincident, (1, 0, 0)) | (K::Fix, _) => &["Point or curve"],
         (K::Coincident, (0, 0, 1)) => &["Point or circle"],
         (K::Midpoint, (0, 0, 0)) => &["Point or line", "Point or line"],
-        (K::Parallel | K::Perpendicular, (0, 0, 0)) => &["Line", "Line"],
+        (K::Parallel | K::Collinear | K::Perpendicular, (0, 0, 0)) => &["Line", "Line"],
         (K::Equal, (0, 0, 0)) => &["Line or circle", "Line or circle"],
         (K::Tangent, (0, 0, 0)) => &["Curve", "Circle or arc"],
         (K::Concentric, (0, 0, 0)) => &["Circle or arc", "Circle or arc"],
@@ -592,7 +600,7 @@ pub fn next_picks(
         (K::Horizontal | K::Vertical, (0, 0, 0)) | (K::Midpoint, (1, 0, 0)) => &["Line or point"],
         (K::Tangent, (0, 0, 1)) => &["Curve"],
         (K::Midpoint, (2, 0, 0)) => &["Point between"],
-        (K::Parallel | K::Perpendicular | K::Equal, (0, 1, 0)) => &["Line"],
+        (K::Parallel | K::Collinear | K::Perpendicular | K::Equal, (0, 1, 0)) => &["Line"],
         (K::Equal | K::Concentric, (0, 0, 1)) | (K::Tangent, (0, 1, 0)) => &["Circle or arc"],
         (K::Coincident | K::Midpoint, (0, 1, 0))
         | (K::Symmetric, (1, 1, 0))

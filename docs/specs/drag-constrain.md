@@ -104,6 +104,12 @@ There is no snap without a constraint any more.
   within a curve's or an axis's snap zone of where its circle crosses it
   ends there, on it (Point on curve). Sketch axes and projected edges get
   no such Tangent.
+- No snap adds Collinear. The `Parallel` above already holds a line that
+  leaves the end of another straight on in line with it. To catch a line
+  that starts on the extension of one it doesn't touch, every line would
+  take clicks across the whole sketch with nothing drawn there to say why.
+  The suggestion bar offers Collinear for two selected lines in line
+  instead (`ux-core.md`).
 - The glyph names what is stored: Point on curve for a curve or axis,
   Coincident only for point on point. Hover computes the click's changes
   (`ToolOutput::inferred` names the inferred ones), its glyphs follow the

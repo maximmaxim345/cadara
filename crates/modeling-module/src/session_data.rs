@@ -55,6 +55,7 @@ pub enum ConstraintKind {
     Horizontal,
     Vertical,
     Parallel,
+    Collinear,
     Perpendicular,
     Tangent,
     Equal,
