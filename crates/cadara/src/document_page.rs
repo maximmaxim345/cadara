@@ -89,7 +89,7 @@ impl App {
         } else {
             page.layout().with_strip()
         };
-        let notice_bottom = if panels.bar.is_some() {
+        let notice_bottom = if panels.bar.is_some() || page.history {
             workspace_kit::view_frame::bar_above_buttons(&layout, sheet > 0.0)
         } else {
             SUGGESTION_BAR_GAP
@@ -155,7 +155,18 @@ impl App {
             bar,
         ));
         let floating_shown = page.small() && !page.panels && !sheet_shown;
-        let floating = (floating_shown && !floating_lifted)
+        // In History the floating buttons ride on the timeline's top edge.
+        let timeline = if !page.history || (page.small() && sheet_shown) {
+            None
+        } else {
+            let buttons = (page.small() && !page.panels)
+                .then(|| self.floating_column(page, &history, None, false).into());
+            self.timeline(page, buttons)
+        };
+        let collapsed_timeline = (page.history && sheet_shown)
+            .then(|| self.collapsed_timeline(page))
+            .flatten();
+        let floating = (floating_shown && !floating_lifted && !page.history)
             .then(|| self.floating_buttons(page, &history, middle.take(), false));
         let lifted_floating = (floating_shown && floating_lifted)
             .then(|| self.floating_buttons(page, &history, middle.take(), true));
@@ -165,7 +176,17 @@ impl App {
                     .on_show(|_| Message::NoDialog)
                     .into()
             },
-            |dialog| self.dialog_layer(page, layout, dialog, &history, middle.take(), sheet_notice),
+            |dialog| {
+                self.dialog_layer(
+                    page,
+                    layout,
+                    dialog,
+                    &history,
+                    middle.take(),
+                    sheet_notice,
+                    collapsed_timeline,
+                )
+            },
         ));
         let (dialog, modal_dialog) = if modal {
             (None, dialog)
@@ -196,6 +217,8 @@ impl App {
             .chain(shell.into_iter().map(|layer| self.in_safe_area(layer)))
             .chain(
                 [
+                    timeline,
+                    self.history_tag(page, place),
                     panels.view_controls.map(map),
                     dialog,
                     floating,
@@ -561,7 +584,8 @@ impl App {
 
     /// The open dialog where the layout puts it, measured for the workspace
     /// that asked for its size. A sheet carries the floating buttons on its edge while no drawer
-    /// shows them.
+    /// shows them, and a bottom sheet the collapsed timeline of History.
+    #[allow(clippy::too_many_arguments)]
     fn dialog_layer<'a>(
         &'a self,
         page: Page,
@@ -570,6 +594,7 @@ impl App {
         history: &workspace::History<WorkspaceMessage>,
         middle: Option<Middle<'a>>,
         notice: Option<iced::Element<'a, Message>>,
+        timeline: Option<iced::Element<'a, Message>>,
     ) -> iced::Element<'a, Message> {
         let place = dialog_place(page, &dialog);
         let modal = dialog.modal;
@@ -651,8 +676,9 @@ impl App {
             workspace::DialogPlace::Bottom { .. } => column![
                 space().height(Fill),
                 container(floating).padding(FLOAT_MARGIN),
-                placed,
             ]
+            .push(timeline)
+            .push(placed)
             .into(),
             workspace::DialogPlace::Side { .. } => container(row![
                 placed,

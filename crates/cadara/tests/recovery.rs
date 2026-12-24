@@ -443,12 +443,13 @@ fn kept_drafts_the_app_wrote_reopen_and_are_written_back_byte_for_byte() {
     // Documents list in hash order, so the drafts come back in the file's order only once sorted.
     again.sort_by_key(|draft| kept.iter().position(|k| k.data == draft.data));
     assert_eq!(again, kept);
-    // The file was written at module version 1, so only the versions in its header change.
+    // The file was written at version 1 of the format and the modules, so only the versions in
+    // its prefix and header change.
+    let rewritten = storage::recovery::encode(&again, &reg).unwrap();
+    assert_eq!(&written[..8], b"CADARA\x01\x00");
+    assert_eq!(&rewritten[..8], b"CADARA\x02\x00");
     let body = |bytes: &[u8]| String::from_utf8(project::format::decode(bytes).unwrap()).unwrap();
-    let (written, again_written) = (
-        body(&written),
-        body(&storage::recovery::encode(&again, &reg).unwrap()),
-    );
+    let (written, again_written) = (body(&written), body(&rewritten));
     let drafts = |body: &str| body[body.find(r#","drafts":"#).unwrap()..].to_owned();
     assert_eq!(drafts(&again_written), drafts(&written));
     let modules =

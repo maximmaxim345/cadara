@@ -60,6 +60,25 @@ impl App {
         }
     }
 
+    /// The groups the gallery and the tool search list: all of them, in History only the
+    /// tools and search entries it allows.
+    pub(crate) fn listed_groups(&self) -> Vec<ToolGroup<Message>> {
+        let groups = self.toolbar_groups(true);
+        if self.shown_history().is_none() {
+            return groups;
+        }
+        groups
+            .into_iter()
+            .filter_map(|mut group| {
+                group.tools.retain(|tool| tool.on_press.is_some());
+                for tool in &mut group.tools {
+                    tool.search_entries.retain(icara::MenuItem::is_enabled);
+                }
+                (!group.tools.is_empty()).then_some(group)
+            })
+            .collect()
+    }
+
     /// The history group, then the groups of the workspace on screen.
     pub(crate) fn toolbar_groups(&self, gallery: bool) -> Vec<ToolGroup<Message>> {
         let Some((workspace, show)) = self.shown_workspace() else {

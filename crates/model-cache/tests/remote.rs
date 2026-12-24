@@ -299,6 +299,36 @@ fn a_stopped_build_builds_again_on_a_new_replica_without_the_step_it_walked() {
 }
 
 #[test]
+fn a_stop_of_an_earlier_state_leaves_no_step_out_of_the_project() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    f.cube(part, 3.0, 3);
+    let (wire, cache) = remote();
+    let last = f.project().history(f.registry()).unwrap();
+    let key = last.entries().last().unwrap().key;
+    let _ = cache.shown_ready(&f.view(), part).unwrap();
+    let copy = f
+        .project()
+        .read_only_at(f.registry(), Some(key), project::UserStateAt::Present)
+        .unwrap();
+    let earlier = Arc::new(copy.create_view(f.registry()).unwrap());
+    let _ = cache.shown_ready(&earlier, part).unwrap();
+    cache.walking(waiting(&wire), Some(walked(&f, part, 4)));
+
+    cache.stop(part);
+
+    assert!(!cache.building(part), "the earlier state builds no more");
+    let _ = cache.shown_ready(&earlier, part).unwrap();
+    assert!(!cache.building(part), "until it is asked for anew");
+    f.cube(part, 6.0, 5);
+    let _ = cache.shown_ready(&f.view(), part).unwrap();
+    serve(&f, &wire, &mut Replica::new(modules::kinds()), &cache);
+    let shown = cache.shown_ready(&f.view(), part).unwrap();
+    assert_eq!(shown.model().errors, []);
+    assert_eq!(shown.model().bodies.len(), 3);
+}
+
+#[test]
 fn a_step_that_crashes_the_replica_is_tried_once_more_then_left_out() {
     let mut f = Fixture::new();
     let part = f.part(0.0).1;

@@ -24,6 +24,17 @@ impl UserId {
     pub const fn local() -> Self {
         Self(Uuid::from_u128(0))
     }
+
+    /// The user with this id.
+    #[must_use]
+    pub const fn from_uuid(id: Uuid) -> Self {
+        Self(id)
+    }
+
+    #[must_use]
+    pub const fn uuid(self) -> Uuid {
+        self.0
+    }
 }
 
 impl Default for UserId {
@@ -57,5 +68,16 @@ impl SessionId {
     )]
     pub fn new() -> Self {
         Self(Uuid::new_v4())
+    }
+
+    /// The session with this id, for logs written elsewhere.
+    #[must_use]
+    pub const fn from_uuid(id: Uuid) -> Self {
+        Self(id)
+    }
+
+    #[must_use]
+    pub const fn uuid(self) -> Uuid {
+        self.0
     }
 }

@@ -253,6 +253,60 @@ impl AssemblyWorkspace {
         }
     }
 
+    /// Whether `message` only looks at the data, moves the view, selects or shows and hides,
+    /// so it works while the tab shows an earlier state in History.
+    pub(crate) const fn reads(message: &Message) -> bool {
+        use workspace_kit::parameters::ParamMessage as Param;
+        use RowMessage as Row;
+        match message {
+            Message::Row(row) => matches!(
+                row,
+                Row::Select(_)
+                    | Row::Open(_)
+                    | Row::OpenPart(_)
+                    | Row::ToggleHidden(_)
+                    | Row::SelectJoint(_)
+                    | Row::PressOutsideJoints(_)
+                    | Row::HoverJoint(_)
+                    | Row::CancelDelete
+            ),
+            Message::Params(param) => {
+                matches!(
+                    param,
+                    Param::Select(_) | Param::ShowUses(_) | Param::CancelDelete
+                )
+            }
+            Message::Animation(animation) => {
+                matches!(
+                    animation,
+                    AnimationMessage::Stop | AnimationMessage::Frame(_)
+                )
+            }
+            _ => matches!(
+                message,
+                Message::Poll
+                    | Message::Analysis(_)
+                    | Message::Export(_)
+                    | Message::OpenMenu(..)
+                    | Message::CloseMenu
+                    | Message::ParamMenu(..)
+                    | Message::TogglePartsPanel
+                    | Message::ToggleJointsPanel
+                    | Message::ToggleSectionsPanel
+                    | Message::ToggleParamsPanel
+                    | Message::OpenParamsPanel
+                    // The user's hint state in the library, not the project.
+                    | Message::DismissJointIntro
+                    // What Enter confirms, a picker or a draft, cannot be open in History.
+                    | Message::Confirm
+                    | Message::Escape
+                    | Message::DialogResized(..)
+                    | Message::SectionOffset(_)
+                    | Message::Select
+            ),
+        }
+    }
+
     pub(crate) fn handle(&mut self, cx: &mut Cx<'_>, message: Message) -> iced::Task<Message> {
         if stops_animation(&message) {
             self.stop_animation(cx);
@@ -340,7 +394,7 @@ impl AssemblyWorkspace {
                     self.accept_draft(cx);
                 }
             }
-            Message::Escape => self.escape_key(cx),
+            Message::Escape => _ = self.escape_key(cx),
             Message::Select => {
                 self.picker = None;
                 if !self.analysis.disarm(cx.viewport) {
@@ -452,14 +506,14 @@ impl AssemblyWorkspace {
     /// Esc backs out one level: an animation, a part or handle drag, the Export dialog, a menu or rename, the
     /// picker, the Measure picks and panel, the Interference panel unless a draft hides it, the Section
     /// panel, the selection, the pick field, then an unchanged dialog. Only Cancel discards a
-    /// changed draft, which Esc says.
-    fn escape_key(&mut self, cx: &mut Cx<'_>) {
+    /// changed draft, which Esc says. `false` when there was none of them.
+    fn escape_key(&mut self, cx: &mut Cx<'_>) -> bool {
         if self.stop_animation(cx)
             || Self::cancel_part_drag(cx)
             || self.cancel_manipulator_drag(cx)
             || workspace_kit::box_select::cancel_box(cx.viewport)
         {
-            return;
+            return true;
         }
         if self.export.take().is_some()
             || self.menu.take().is_some()
@@ -472,21 +526,21 @@ impl AssemblyWorkspace {
             || self.analysis.escape_measure(cx.viewport)
             || (Self::draft(&cx.read()).is_none() && self.analysis.escape_interference(cx.viewport))
         {
-            return;
+            return true;
         }
         if self.analysis.close_section_menu() || self.analysis.close_view_menu() {
-            return;
+            return true;
         }
         match self.analysis.escape_section(cx.viewport) {
             SectionEscape::KeptChanges => {
                 cx.request(workspace::Request::Notice(KEEPS_CHANGES.into()));
-                return;
+                return true;
             }
-            SectionEscape::BackedOut => return,
+            SectionEscape::BackedOut => return true,
             SectionEscape::NotOpen => {}
         }
         if workspace_kit::box_select::end_box_next(cx.viewport) {
-            return;
+            return true;
         }
         let drafting = Self::draft(&cx.read());
         let parts = cx
@@ -496,11 +550,15 @@ impl AssemblyWorkspace {
             .is_some_and(|s| !s.view.selected_parts.is_empty());
         if drafting.is_none() && (parts || Self::selected_instance(&cx.read()).is_some()) {
             Self::select_instance(&cx.read(), None);
-            return;
+            return true;
         }
         if self.selected_joint(&cx.read()).is_some() {
             self.selected_joint = None;
-            return;
+            return true;
+        }
+        if self.params.selected.take().is_some() {
+            self.params.shown_uses.clear();
+            return true;
         }
         if self.field.is_some() {
             self.deactivate_field(&cx.read());
@@ -510,7 +568,10 @@ impl AssemblyWorkspace {
             } else {
                 self.cancel_keeping(cx);
             }
+        } else {
+            return false;
         }
+        true
     }
 
     /// Shows the manipulator on the drafted instance unless it is grounded or only its parameters show,
@@ -520,7 +581,7 @@ impl AssemblyWorkspace {
             .filter(|d| !d.parameters_only)
             .and_then(|_| Self::draft_instance(cx))
             .filter(|i| !i.grounded)
-            .or_else(|| self.free_selection(cx))
+            .or_else(|| self.free_selection(cx).filter(|_| !cx.read_only))
             .map(|instance| {
                 let pivot =
                     isometry(&instance.placement).rotation * self.part_middle(cx, instance.id);
@@ -1344,8 +1405,16 @@ impl Workspace for AssemblyWorkspace {
         }
     }
 
-    fn escape(&mut self, cx: &mut Cx<'_>) {
-        self.escape_key(cx);
+    fn escape(&mut self, cx: &mut Cx<'_>) -> bool {
+        self.escape_key(cx)
+    }
+
+    fn change_name(&self, cx: &ViewCx<'_>, changes: &[project::Change]) -> Option<String> {
+        Self::changes_name(cx, changes)
+    }
+
+    fn reads_only(&self, message: &Message) -> bool {
+        Self::reads(message)
     }
 
     fn close_menu(&mut self) -> bool {
@@ -1363,7 +1432,29 @@ impl Workspace for AssemblyWorkspace {
         }
     }
 
+    fn point_changed(&mut self, cx: &mut Cx<'_>) {
+        Self::restore_hidden(cx);
+        // A selection the point doesn't have would take an Esc unseen.
+        let read = cx.read();
+        let assembly = Self::assembly(&read);
+        self.params
+            .selected
+            .take_if(|name| assembly.parameters().iter().all(|row| row.name != *name));
+        cx.viewport
+            .state
+            .with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.view
+                    .selected_parts
+                    .retain(|part| assembly.instance(*part).is_some());
+            });
+    }
+
     fn leave(&mut self, cx: &mut Cx<'_>) {
+        // A tab closes after its document went, with nothing left to read or save.
+        if cx.view.module_of(cx.data).is_none() {
+            cx.shared.preview_guards.disarm(cx.path, cx.data);
+            return;
+        }
         // No blur reaches a focused field once the tab goes to the background.
         self.focused_number = None;
         self.typed_number = None;
@@ -1416,10 +1507,15 @@ impl Workspace for AssemblyWorkspace {
         arg: &str,
     ) -> Option<iced::Task<Message>> {
         if name == "addparam" {
-            self.debug_add_parameter(cx, arg);
+            if !cx.refuses(false) {
+                self.debug_add_parameter(cx, arg);
+            }
             return Some(iced::Task::none());
         }
         let message = self.debug_assembly_message(&cx.read(), name, arg)?;
+        if cx.refuses(Self::reads(&message)) {
+            return Some(iced::Task::none());
+        }
         Some(self.handle(cx, message))
     }
 

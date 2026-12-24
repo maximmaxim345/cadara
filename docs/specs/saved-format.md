@@ -73,11 +73,13 @@ Builds on: the CRDT log of the `project` crate, attachments
   later version can change the compression or encoding, without guessing.
 - The body is one JSON object: `modules` (a map of module UUID to the module
   version the log's args are written in, for every module the log uses),
-  `uuid`, `branch`, `lamport_clock`, `log`.
+  `uuid`, `log`. Version 1 also held `branch` and `lamport_clock` (section
+  14).
 - The format version bumps for any change to the prefix, the compression, the
-  encoding, the body, `LogEntry`, `LogPayload` or `Change`. It is `1` at 0.1
-  and stays `1` until then, though from the user test build of 2026-11-30
-  on a change needs a migration and a bump (section 11).
+  encoding, the body, `LogEntry`, `LogPayload` or `Change`. It was `1` from
+  0.1 to the user test build of 2026-11-30 and on, and is `2` since history,
+  branches and fixed ids (section 14). Every change needs a migration and a
+  bump (section 11).
 - A module's version is `Module::version() -> u32`, kept in the
   `ModuleRegistry`. It bumps for any change to the serialized form of its
   `PersistentData::Args`, `PersistentUserData::Args` or `Draft` and for any
@@ -320,13 +322,17 @@ step would revert it.
   each save stays in the history forever. A crash loses the last view.
 - `UserState` entries are not edits: `document_edit_times` and the future
   history list skip them.
-- Keying: `UserId::local` stays until accounts, the same on every
-  install. A shared file shows the recipient the sender's last view, which
-  is harmless. When accounts arrive, the app sets each user's id on open,
-  and `local` entries count as made by the user of the device that wrote
-  them.
+- Keying: each install has one random user id (section 14.10), and every
+  version 2 session is written as that user. Builds before it wrote
+  `UserId::local`, the same on every install. A viewer's user state is
+  every change written as `local` applied first, then the viewer's own,
+  each in key order (plan decision 19, `history-semantics.md` section 8),
+  so what older builds saved is a baseline every user inherits and each
+  user's own changes act on it.
 - A `UserState` entry rides on a session and so on its branch: a view saved
-  on a branch is not seen from main. That is acceptable.
+  on a branch is seen on a branch that imports it, not from main before
+  that. That is acceptable. User state of project wide data, the open
+  branch, shows on every branch.
 - With the section rework it also holds the sections (several,
   each with its eye) and the steps and parts the user showed or hid, which
   left `.library/state.json` and now travel with the file and the history.
@@ -533,8 +539,11 @@ message:
   (`pin-in-hole`), drilled holes of every type and extent (`holes`),
   a sketch length bound to a parameter that was changed and then deleted
   with its value (`settled-sketch`), the same for a sketch angle
-  (`settled-angle`) and sketch offsets of a rectangle by
-  a parameter, a circle and a slot (`sketch-offset`), all in
+  (`settled-angle`), sketch offsets of a rectangle by
+  a parameter, a circle and a slot (`sketch-offset`) and four assemblies whose
+  joints close a loop, two that have to be solved (`four-bar`,
+  `slider-crank`), one that already holds (`door-on-two-hinges`) and one
+  that can't hold (`joint-conflict`), all in
   `tests/data/baselines/`, read
   as Import reads them and build every step of every part (error, warnings,
   bodies, solids, faces, edges, vertices, volume, bounds) and every
@@ -587,6 +596,24 @@ message:
   turns the exact order of mirrored edges around keeps their names and
   picks, and a pick numbered by such noise resolves by its fingerprint and
   warns.
+- `crates/project/tests/format_2.rs`: a file of format version 1, also one
+  with an empty log and one on another branch, opens with every entry as
+  written, the clock of the next entry comes from the log whatever the old
+  body stored, the first entry of version 2 names the old heads and records
+  the root, two copies upgraded
+  apart (natively and on the web) hold equal old entries and merge, a
+  build of version 1 refuses version 2, fixed ids match the test vectors
+  of 14.6, and the fixture `tests/data/format-2/project.cadara` (a fork
+  with its line in the branch list, an import back, a copy of a document)
+  opens, shows what it was written to show and saves back to the same
+  bytes.
+- `crates/cadara/tests/format_upgrade.rs`: every baseline, a `.cadara`
+  export of version 1, opens and saves as version 2 with its entries and
+  view unchanged and without the open branch and the clock in the body.
+- `crates/project/tests/history_semantics/`: the tests of
+  `history-semantics.md` run each scenario against the real stored form
+  and replay as well as against the prototype that states the rules
+  (`prototype/mirror.rs`).
 
 ## 12. Two writers of one project
 
@@ -734,18 +761,361 @@ Open points:
   Plan step 27 recomputes the combined sketch deterministically and
   reports a failure.
 
+## 14. Format version 2: history, branches and fixed ids
+
+Format version 2 is the one project format step of stage B (decision
+2.2A, with Duplicate per 2.3A). It stores what a writer had seen, what a
+merge, a fork and a duplicate took, the root of fixed ids, data created on
+first use, choices on review items, the copy of a document, and the
+writer's display name, and it moves the open branch out of the file body
+into user state on the project wide branch list. What these fields mean
+is `history-semantics.md`. Examples write UUIDs as short names (`P` the
+project id, `A`, `B` sessions, `U` a user, `E1` data, `D1` documents,
+`T` a branch); the files hold the full lowercase hyphenated form as
+everywhere else.
+
+Two choices can never change once files exist: the root of fixed ids is
+the project id a session records in the log (14.6), and imports never
+replace each other, so a Redo of an import after a later refresh brings
+back only what the refresh left (`history-semantics.md` section 4). The
+second departs from the owner's draft of 2026-12-18, which says "Redo
+restores exactly its original inputs".
+
+### 14.1 The file
+
+The prefix moves to version 2. The body loses `branch` and
+`lamport_clock`, everything else stays:
+
+    Before  43 41 44 41 52 41 01 00  {"modules":{...},"uuid":"P","branch":"<nil>","lamport_clock":20,"log":[...]}
+    After   43 41 44 41 52 41 02 00  {"modules":{...},"uuid":"P","log":[...]}
+
+The clock of the next entry is one above every clock in the log, read from
+the log on load: a stored copy of it could only disagree with the entries.
+A version 2 body holding either field reads, and the field is ignored. The
+`.cadara` archive holds this file as `project.log` and is unchanged
+otherwise.
+
+### 14.2 Keys and `seen`
+
+A key is written as a pair `[clock, session]`, the clock a JSON integer
+and the session its UUID string: `[14,"B"]`. A list of keys (`seen`,
+`taken`, `settles`) holds each key once, in key order (clock, then
+session id compared as 16 bytes, which is the order of their strings).
+
+Every entry a version 2 build writes has `seen`, after `scope` and before
+`payload`:
+
+    Before  {"lamport":14,"session":"B","wall_clock":1797634759038,"scope":"E1","payload":{"Changes":[...]}}
+    After   {"lamport":14,"session":"B","wall_clock":1797634759038,"scope":"E1","seen":[[12,"B"],[13,"A"]],"payload":{"Changes":[...]}}
+
+- `seen` holds the heads of the writer's history (`history-semantics.md`
+  section 2) and the previous entry of the entry's own session, also when
+  a head already reaches it. A single writer writes one pair, its previous
+  entry. An entry that follows a received entry writes two, the first
+  entry of a resumed session names what arrived while it was parked.
+- The clock of an entry is one above the highest clock its `seen` names,
+  and 0 when `seen` is empty. A writer needs no other rule: the entry with
+  the highest clock of a log is named by no other, so it is always a head.
+  A clock therefore repeats what `seen` says, no entry can jump ahead of
+  the history it was written on, and every clock of a log holds at least
+  one entry. The clocks of version 1 entries stay as they are.
+- Every payload carries it: `NewSession`, `Changes`, `UserState`, `Undo`,
+  `Redo` and `MergeBranch`.
+- The first entry of a new project has `"seen":[]`. An entry without the
+  field was written by version 1, and a missing field and an empty list
+  differ.
+- The first entry a version 2 build writes on a log of version 1 entries
+  names the last entry of every old session it holds, once. Later entries
+  reach them through it.
+
+### 14.3 `NewSession`
+
+    Before  {"NewSession":{"user":"<nil>","branch":"<nil>"}}
+    After   {"NewSession":{"user":"U","branch":"<nil>","root":"P","name":"Robin"}}
+    After   {"NewSession":{"user":"U","branch":"T"}}
+
+- `user` is the user id of the install (14.10), never `local` in a version
+  2 session.
+- `root`, present when the writer's history holds no `NewSession` with a
+  `root`: the root a host gave its guest on joining, else the project id
+  of the writer's body (`history-semantics.md` section 14). In practice
+  once per device that starts on an empty or a version 1 log.
+- `name`, the writer's display name when the session started, left out
+  when the install has none. A rename shows from the next session on. A
+  version 1 session has none and shows as `local` does.
+- A session resumed after a branch switch writes no second `NewSession`.
+
+### 14.4 `MergeBranch`, the fork and the forks scope
+
+    Before  {"MergeBranch":{"from":"T","into":"<nil>"}}
+    After   {"MergeBranch":{"from":"T","into":"<nil>","taken":[[17,"A"]]}}
+
+- `taken` holds the heads of the source history the review showed. It
+  lies inside the history `seen` reaches.
+- Creating a branch writes a fork: the first entry of the new branch's
+  session after its `NewSession`, a `MergeBranch` from the branch it
+  starts at into the new branch, in the forks scope. Forking the open
+  branch at its newest point takes the writer's whole history. Forking at
+  a past point or from a previewed branch names that branch in `from` and
+  the heads of the chosen history row in `taken`, which may lie strictly
+  inside `seen`.
+- The forks scope is the constant data id
+  `3551003a-5643-48de-9d95-0dde7bc94002`, so `scope` keeps its type. No
+  tab undoes it, and no data may take that id.
+
+      {"lamport":22,"session":"A2","wall_clock":...,"scope":"3551003a-5643-48de-9d95-0dde7bc94002","seen":[[21,"A2"]],"payload":{"MergeBranch":{"from":"<nil>","into":"T","taken":[[20,"A"]]}}}
+
+### 14.5 Data created on first use: `EnsureData`
+
+A new `Change` variant, beside `CreateData`, which keeps its behavior for
+random ids:
+
+    {"EnsureData":{"id":"L","module":"<branches>","owner":null,"purpose":"branch list"}}
+
+It creates the data empty and joins its owner once when the data does not
+exist, does nothing when it exists with the same module, owner and
+purpose, and is reported and applies nothing when the data exists as
+other data (`history-semantics.md` section 14).
+
+### 14.6 Fixed ids
+
+    id = UUID version 5 (RFC 9562) of the namespace N and the 32 or more bytes
+         root (16 bytes) || owner (16 bytes, all zero when there is none) || purpose (UTF-8)
+
+- `N` is `49ace14a-f4be-4fd4-b661-2d8cb1805e50`, made once for CADara.
+- `root` is the root of the writer's history: the `root` of the
+  `NewSession` with the lowest key that records one, else the root its
+  host gave a guest, else the project id of the body
+  (`history-semantics.md` section 14). The bytes of a UUID are its 16
+  bytes in the order its string writes them.
+- Purposes, each tied to one module and one kind of owner:
+
+| Purpose | Module | Owner |
+| --- | --- | --- |
+| `material library` | Materials `6d8a1de6-4086-42b7-9e56-c53a4175b4f4` | none |
+| `branch list` | Branches `ceff8557-a244-47a1-9f61-7e6e0cbfe813` | none |
+| `render setup` | Render setup `36946b0c-3443-4d5d-8558-afb3613a8cfa` | the document |
+
+- Test vectors, for the root `7e57da7a-0000-4000-8000-000000000001`: the
+  branch list is `295306ef-86ca-5e83-803b-fab738ba21d6`, the material
+  library `7caba12a-a66e-5875-abf5-edce5b0526df`, and the render setup of
+  the document `da7a0000-0000-4000-8000-000000000003` is
+  `c909eb62-a941-5d72-8c8b-5cf7662571ba`.
+- A purpose this build does not know is kept, applies like any
+  `EnsureData` and is reported once: a later build may know it.
+
+### 14.7 Choices on review items: `Resolve`
+
+A new `Change` variant, written alone in an entry of the field's data
+scope:
+
+    {"Resolve":{"kind":"field","id":"E1","target":["Extrude1","depth"],"settles":[[10,"A"],[14,"B"]],"args":{"module":"M","data":{...}}}}
+
+- `kind` is a string, so a later kind still parses. A version 2 build
+  writes only `field`, always with `id`, `target` and `args`. Items that
+  need no choice are derived and settled by no entry for now.
+- `id` is the data holding the field, `target` the field as the module's
+  field hook names it (its JSON shape is the module's), `settles` the
+  keys of the competing writes the item held, `args` an ordinary
+  transaction of the module that writes the kept value. Applying it
+  applies `args` to `id`.
+- `id`, `target` and `args` are left out when absent. An entry with a kind
+  this build does not know is kept, applies nothing and is reported once.
+- `args` migrate with the module's `migrate_args`, `target` with its
+  `migrate_target`, and both count the module for `modules`.
+
+### 14.8 The copy of a document: `DuplicateDocument`
+
+A new `Change` variant, in the project scope (10.2C, 2.3A):
+
+    {"DuplicateDocument":{"source":"D1","branch":"<nil>","taken":[[14,"B"]],"document":"D2","path":"/Bracket (2)","data":[["E1","E1b"],["S1","S1b"]]}}
+
+- `taken` holds the heads of the writer's history when duplicating,
+  `document` and `path` the copy's id and path, `data` a pair
+  `[source, copy]` for every data with a random id the source document
+  holds, in the order of its data. Data with a fixed id is not listed:
+  its copy takes the id fixed for the same purpose with `document` as
+  owner (14.6).
+- Applying it reads the source on `branch` at the history of `taken`
+  (`history-semantics.md` section 9), copies each data under its new id
+  with the module's remap of the references to data of the copy, and
+  creates the document. It needs no other entry.
+
+### 14.9 The Branches module
+
+A module of the `project` crate, Branches
+(`ceff8557-a244-47a1-9f61-7e6e0cbfe813`), at version 1, registered in
+every registry. Its data is project wide (`history-semantics.md` section
+14): one data per project, the branch list, at the fixed id of `branch
+list`, without an owner.
+
+```rust
+/// The branches of the project other than Main, keyed by branch id.
+/// Main is implicit, named "Main", until a `RenameBranch` names it.
+pub struct BranchList {
+    lines: BTreeMap<BranchId, BranchLine>,
+}
+
+pub struct BranchLine {
+    pub name: String,
+    /// The branch it started from, `None` only for a line naming Main.
+    pub parent: Option<BranchId>,
+}
+
+/// Version 1 of the persistent args.
+pub enum BranchListArgs {
+    /// Adds a line, nothing when the branch has one.
+    AddBranch { id: BranchId, name: String, parent: BranchId },
+    /// Renames a branch with a line, or Main, nothing otherwise.
+    RenameBranch { id: BranchId, name: String },
+}
+
+/// The branch the user has open, `None` for Main.
+pub struct OpenBranch {
+    pub branch: Option<BranchId>,
+}
+
+/// Version 1 of the user args.
+pub enum OpenBranchArgs {
+    Open(BranchId),
+}
+```
+
+    {"AddBranch":{"id":"T","name":"Tall","parent":"<nil>"}}
+    {"RenameBranch":{"id":"T","name":"Taller"}}
+    {"Open":"T"}
+
+Creating a branch writes, after the fork, one entry in the list's scope:
+`EnsureData` of the list when the writer's history lacks it, then
+`AddBranch`. Switching writes `Open` as user state. Removing a branch is a
+later module version (step 26). The persistent data serializes as
+`{"lines":{"T":{"name":"Tall","parent":"<nil>"}}}`, the user data as
+`{"branch":"T"}`, neither is ever stored.
+
+### 14.10 User ids and display names
+
+- Each install makes one random user id (`UserId::new`) the first time it
+  starts and keeps it with its display name in a file of its own outside
+  every project: natively `.library/user.json` of the projects folder, in
+  the browser its own record of `IndexedDB` under that path, as `{"id":
+  "U", "name": "Robin"}`. It is not in `.library/state.json` (section 9),
+  which builds from 2026-11-30 to 2026-12-05 save with only the fields
+  they know. A version 2 build writes every new session as that user.
+- The file holds nothing personal: the id is random and names nobody, and
+  the name stays empty until the user gives one (`sessions.md`). The id
+  leaves the device only inside the project files and `.cadara` exports
+  the user shares, as intended, since every entry names its writer. It
+  links the files one install wrote.
+- Deleting the file makes a new user on the next start. The model is
+  untouched, and the user state the old sessions saved (cameras, sections,
+  shown and hidden steps and parts) stops showing, as it would for another
+  user. A file that holds no user, or the all-zero id of `local`, is kept
+  as `user.unreadable.json` and replaced the same way, and the app says so
+  and names the kept file.
+- A new user is stored only while no file is there, in one step against
+  other windows (in the browser one transaction), and every window then
+  writes as the user the file holds. So two windows that start at once on
+  a fresh install are one user.
+- Only a missing file makes a new user. A file that does not open (no
+  permission, a failing disk) stays as it is.
+- Until the user is read or stored, the app tries again like autosave and
+  shows a file error, once and never over another one. The model saves meanwhile, in sessions of a new
+  random user, never of `local`. User state (cameras, sections, shown and
+  hidden steps and parts) shows but is held back from the file, since the
+  next start would not know that user again. Once the user is stored, every
+  open project writes as it and the state held back is saved as its own.
+  User state still held back when the app closes is lost.
+- User state is resolved per viewer as `history-semantics.md` section 8
+  says: every change written as `local` applied first, then the viewer's
+  own, each in key order. So a user who upgrades keeps the cameras,
+  sections and hidden parts every older build saved as `local`, and two
+  installs that merge each keep their own changes on top of that.
+- User state travels with the log like any entry.
+
+### 14.11 What makes an entry invalid
+
+Nothing receives an entry of another peer yet, so nothing refuses one.
+Which entries a receiver refuses because of the history they name is in
+`history-semantics.md` section 3. What makes the stored form of one invalid
+follows from 14.1 to 14.10 and adds nothing to what is stored. It is written
+down with receiving, in the change that builds it.
+
+### 14.12 The upgrade from version 1
+
+`FORMAT_STEPS[0]` turns a version 1 body into a version 2 body: it removes
+`branch` and `lamport_clock` and rewrites no entry. It is a function of the body alone, so
+copies upgraded apart, natively and on the web, hold equal bytes for every
+old entry as one build saves them, and still merge. A later build may fill
+in module fields added since when it saves, so across builds the old
+entries hold equal content, not always equal bytes.
+
+- A body naming a branch other than Main loses it: the project opens on
+  Main. No file of a user names another (the app never switched
+  branches), and carrying it would need a new log entry, which a pure
+  step cannot write. The open branch becomes user state with the first
+  switch.
+- Every version 1 session starts with its `NewSession` at its lowest clock
+  and goes on at consecutive clocks, which receiving relies on
+  (`history-semantics.md` section 10). The baselines pass.
+- An empty log stays empty, and the first entry of the next session is a
+  `NewSession` with `"seen":[]` and the body's id as `root`.
+- The first version 2 entry names every old session's last entry (14.2)
+  and its `NewSession` records the body's id as `root`, since no version 1
+  log holds one.
+- A `.cadara` archive of version 1 imports through the same step.
+- The first write of the upgraded log keeps the version 1 log as a copy
+  first (section 3), which a build before version 2 opens.
+
+### 14.13 The recovery file
+
+`draft.recovery` shares the prefix, so its version moves to 2, with no step
+of its body: a kept draft and `draft.opening` stay as version 1 wrote them
+(section 7), and a version 1 recovery file opens with its drafts.
+
+### 14.14 What an older build shows
+
+Every build from 8a68e48ac on reads the prefix first and refuses version
+2 before inflating the body, with "This project was saved by a newer
+CADara. Update CADara to open it." on open and on Import of a `.cadara`
+archive. It cannot drop the new fields and save the file without them.
+It refuses a version 2 recovery file the same way, so a version 1 backup
+restored beside a version 2 recovery file opens without its drafts. A
+live session with an older peer is refused by the handshake before the
+first entry (section 3).
+
+### 14.15 Module hooks
+
+Optional per module, each registered with the module, doing nothing for a
+module that does not have it:
+
+- the field writes of a transaction: for its args, each field it sets as
+  a target and the stored value, and the args that write a chosen value.
+  The review derives competing writes from it (`history-semantics.md`
+  section 6). No module of the app has it yet (steps 22 and 25).
+- the histories its args take: for a pin, the branch and the `taken`
+  list, which receiving checks against `seen` (`history-semantics.md`
+  section 3). No module has it yet (step 36).
+- the remap of the references inside its persistent data for a copy, the
+  map of `DuplicateDocument`. No module has it yet (Duplicate, which adds
+  it to Assembly for inline parts and joints).
+- whether its data is project wide. Branches has it, a module can never
+  change it once files exist.
+- `Module::migrate_target`, the step of a `Resolve` target, beside
+  `migrate_args`.
+
+The `modules` header counts the module of every `CreateData`,
+`EnsureData`, `Transaction`, `UserTransaction` and `Resolve` `args`.
+
 ## Branches and history: what the format needs now
 
-- Already there: each session declares its user and branch (`NewSession`),
-  `MergeBranch` imports another branch, `create_view_at(branch, lamport)`
-  filters by both, undo is per session and so per branch. The whole log is
-  shared and a branch is a visibility filter, so a guest on its own branch
-  receives the same entries and needs no partial format.
-- Missing, without a format break: branch metadata (name, author) goes into a
-  project level module like the checkpoint note in `oplog.rs` suggests. A new
-  branch starts with a `MergeBranch` from its parent. The checked out branch
-  (`branch` in the header) is per user and moves out of the shared file when
-  branches land.
+- Each session declares its user and branch (`NewSession`), `MergeBranch`
+  imports another branch at the history it took, undo is per session and
+  so per branch. The whole log is shared and a branch is a view of it, so a
+  guest on its own branch receives the same entries and needs no partial
+  format.
+- Branch names and parents live in the branch list of the Branches module,
+  a new branch starts with a fork from its parent, and the open branch is
+  user state on that list (section 14).
 - Time travel by date maps a date to the longest run of entries from the
   start of the log, in key order, of which none has a `wall_clock` after
   the date (`History::position_at`). The history row there is the full key

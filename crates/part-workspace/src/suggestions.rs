@@ -797,7 +797,9 @@ impl PartWorkspace {
             Suggest::Done if Self::end_line_chain(&cx.read()) => {
                 Self::commit_session(cx, SessionChange::SetTool(SketchTool::Select));
             }
-            Suggest::Done => self.escape_key(cx),
+            Suggest::Done => {
+                self.escape_key(cx);
+            }
             Suggest::DatumOn(plane) => {
                 self.update_params(cx, &DraftMessage::AddStep(StepKind::Datum));
                 self.set_plane_field(cx, PickField::Plane, plane);

@@ -405,8 +405,8 @@ pub fn eye_toggle<'a, Message: Clone + 'a>(
     };
     let glyph = if hidden { Icon::EyeHidden } else { Icon::Eye };
     crate::hit_area(
-        iced::widget::button(icon(glyph, 20.0, color))
-            .style(|_theme, _status| iced::widget::button::Style::default())
+        crate::button(icon(glyph, 20.0, color))
+            .style(|_theme, _status| crate::button::Style::default())
             .padding(0)
             .on_press_maybe(on_press),
     )
@@ -417,8 +417,8 @@ pub fn icon_toggle<'a, Message: Clone + 'a>(
     glyph: Icon,
     active: bool,
     on_press: Option<Message>,
-) -> iced::widget::Button<'a, Message> {
-    iced::widget::button(icon(glyph, 20.0, crate::theme::INK))
+) -> crate::Button<'a, Message> {
+    crate::button(icon(glyph, 20.0, crate::theme::INK))
         .style(move |_theme, status| crate::theme::button_style(status, active, 0.0, RADIUS_SM))
         .padding([4, 6])
         .on_press_maybe(on_press)

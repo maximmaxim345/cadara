@@ -36,8 +36,11 @@ impl AssemblyWorkspace {
                     .view
                     .open_document(cx.document)
                     .map_or_else(|| "Untitled".into(), |d| d.name().into_owned());
-                workspace_kit::export::assembly_product(&self.cache, cx.view, self.data)
-                    .and_then(|product| workspace_kit::export::save(&name, choices, &product))
+                workspace_kit::export::assembly_product(&self.cache, cx.view, self.data).and_then(
+                    |product| {
+                        workspace_kit::export::save(&name, cx.export_stamp, choices, &product)
+                    },
+                )
             }),
             #[cfg(debug_driver)]
             ExportMessage::SaveTo(format, path) => {

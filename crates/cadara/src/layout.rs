@@ -203,6 +203,8 @@ pub struct Page {
     pub sheet_full: bool,
     /// The edges of the window the pages keep clear, `window` being the size inside them.
     pub safe_area: iced::Padding,
+    /// The tab on screen shows an earlier state in History.
+    pub history: bool,
 }
 
 impl Page {
@@ -284,11 +286,17 @@ impl Page {
                 full: self.sheet_full,
             }
         };
-        let bar_size = |sheet| {
+        // In History the timeline takes the suggestion bar's place.
+        let bar_size = |sheet: f32| {
+            if self.history {
+                let width = crate::history_mode::span(self).1 - sheet;
+                return iced::Size::new(width, crate::history_mode::height(self));
+            }
             let shape = self.bar_place(sheet, false).0;
             iced::Size::new(shape.width(), shape.height())
         };
-        let between = |sheet, finish| self.small() && !self.bar_place(sheet, finish).1;
+        let between =
+            |sheet, finish| !self.history && self.small() && !self.bar_place(sheet, finish).1;
         let sheet = match dialog {
             workspace::DialogPlace::Side { width, .. } => width,
             _ => 0.0,
@@ -385,11 +393,12 @@ impl App {
             class: SizeClass::of(window),
             landscape: window.width > window.height,
             window,
-            panels: self.panels_shown,
+            panels: self.panels_shown(),
             toolbar: self.toolbar_height,
             sheet_collapsed: self.sheet.collapsed,
             sheet_full: self.sheet.full,
             safe_area: self.safe_area,
+            history: self.shown_history().is_some(),
         }
     }
 
@@ -417,7 +426,7 @@ impl App {
             self.dialog_shown = Some(key);
         }
         if self.page().small() {
-            self.panels_shown = false;
+            self.show_panels(false);
         }
     }
 
@@ -464,6 +473,11 @@ impl App {
         let small = self.page().small();
         if was_small != Some(small) {
             self.panels_shown = !small;
+            for tab in &mut self.tabs {
+                if let Some(history) = &mut tab.history {
+                    history.panels = false;
+                }
+            }
             self.tab_strip.switcher &= small;
         }
     }

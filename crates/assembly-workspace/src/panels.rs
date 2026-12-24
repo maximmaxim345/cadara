@@ -488,7 +488,7 @@ impl AssemblyWorkspace {
 
     pub(crate) fn menu_layer<'a>(&'a self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
         let (target, position) = self.menu?;
-        let items = self.menu_items(cx, target);
+        let items = cx.guard_menu(self.menu_items(cx, target), Self::reads);
         let window = cx.viewport.bounds();
         let height = icara::menu::menu_height(&items);
         let position = iced::Point::new(

@@ -488,6 +488,9 @@ impl App {
                 self.debug_dump_tool_search();
                 self.debug_dump_layout();
                 self.debug_dump_row_drag();
+                for line in self.debug_history_dump() {
+                    log::error!("{line}");
+                }
                 self.log_workspace_dump("dump");
             }
             Some("msg") => {
@@ -997,7 +1000,8 @@ impl App {
     /// Maps a debug command name to a message of the shell.
     pub(crate) fn debug_message(&self, name: &str) -> Option<Message> {
         let (head, arg) = name.split_once(':').unwrap_or((name, ""));
-        if let Some(message) = self.debug_layout_message(head, arg) {
+        let found = self.debug_layout_message(head, arg);
+        if let Some(message) = found.or_else(|| self.debug_history_message(head, arg)) {
             return Some(message);
         }
         Some(match head {

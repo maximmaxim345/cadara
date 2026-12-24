@@ -152,6 +152,53 @@ pub fn event(event: &iced::Event, status: iced::event::Status) -> Option<Message
 }
 
 impl PartWorkspace {
+    /// Whether `message` only looks at the data, moves the view, selects or shows and hides,
+    /// so it works while the tab shows an earlier state in History.
+    pub(crate) const fn reads(message: &Message) -> bool {
+        use crate::parameters::ParamMessage as Param;
+        use design_panel::{StepMessage as Step, TreeKey};
+        match message {
+            Message::Number(number) => !matches!(number, numbers::NumberMessage::SetUnits(_)),
+            Message::Step(step) => matches!(
+                step,
+                Step::SelectRow(_)
+                    | Step::ClearRowSelection
+                    | Step::PressOutside(_)
+                    | Step::HoverTimeline(_)
+                    | Step::HoverRow(..)
+                    | Step::EdgeScroll(_)
+                    | Step::CancelDeleteStep
+                    | Step::CancelStep
+                    | Step::TreeKey(TreeKey::Up | TreeKey::Down | TreeKey::ToggleVisibility)
+            ),
+            Message::Params(param) => {
+                matches!(
+                    param,
+                    Param::Select(_) | Param::ShowUses(_) | Param::CancelDelete
+                )
+            }
+            _ => matches!(
+                message,
+                Message::Poll
+                    // What Enter confirms cannot be open in History, and Enter on a row refuses itself.
+                    | Message::Confirm
+                    | Message::Panel(_)
+                    | Message::OpenMenu(..)
+                    | Message::CloseMenu
+                    | Message::HoverMenu(_)
+                    | Message::PickList(_)
+                    | Message::Blur
+                    | Message::PointerPressed
+                    | Message::Analysis(_)
+                    | Message::Escape
+                    | Message::HoverNamed(_)
+                    | Message::DialogResized(_)
+                    | Message::Export(_)
+                    | Message::Select
+            ),
+        }
+    }
+
     pub(crate) fn handle(&mut self, cx: &mut Cx<'_>, message: Message) -> iced::Task<Message> {
         if let Some(task) = self.gate(cx, &message) {
             return task;
@@ -439,8 +486,16 @@ impl Workspace for PartWorkspace {
         }
     }
 
-    fn escape(&mut self, cx: &mut Cx<'_>) {
-        self.escape_key(cx);
+    fn escape(&mut self, cx: &mut Cx<'_>) -> bool {
+        self.escape_key(cx)
+    }
+
+    fn change_name(&self, cx: &ViewCx<'_>, changes: &[project::Change]) -> Option<String> {
+        Self::changes_name(cx, changes)
+    }
+
+    fn reads_only(&self, message: &Message) -> bool {
+        Self::reads(message)
     }
 
     fn close_menu(&mut self) -> bool {
@@ -466,7 +521,25 @@ impl Workspace for PartWorkspace {
         }
     }
 
+    fn point_changed(&mut self, cx: &mut Cx<'_>) {
+        Self::restore_hidden(cx);
+        // A selection the point doesn't have would take an Esc unseen.
+        self.recheck_picks = true;
+        let read = cx.read();
+        let part = Self::persistent(&read);
+        self.tree_selected
+            .take_if(|id| part.steps().iter().all(|step| step.id != *id));
+        self.params
+            .selected
+            .take_if(|name| part.parameters().iter().all(|row| row.name != *name));
+    }
+
     fn leave(&mut self, cx: &mut Cx<'_>) {
+        // A tab closes after its document went, with nothing left to read or save.
+        if cx.view.module_of(cx.data).is_none() {
+            cx.shared.preview_guards.disarm(cx.path, cx.data);
+            return;
+        }
         self.forget_hovered_rows();
         self.end_typing(cx);
         self.left_draft = Self::draft(&cx.read()).map(|d| d.item.clone());

@@ -27,6 +27,7 @@ impl App {
             self.model_cache.retain(&self.project_view);
             return iced::Task::none();
         };
+        self.poll_history();
         self.sync_retained_images();
         task.map(Message::Workspace)
     }
@@ -36,7 +37,7 @@ impl App {
         let Some(data) = self.tab().map(|tab| tab.data) else {
             return;
         };
-        if self.model_cache.take_failure(&self.project_view, data) {
+        if self.model_cache.take_failure(self.shown_view(), data) {
             self.show_notice(
                 "Building this change failed, so the view shows the model from before it.".into(),
             );
@@ -133,7 +134,8 @@ impl App {
         }
     }
 
-    /// Something waits for time to pass: an autosave, a menu or folder delay, or browser storage.
+    /// Something waits for time to pass: an autosave, storing the user of the install, a menu or
+    /// folder delay, or browser storage.
     pub(crate) fn waits_on_time(&self) -> bool {
         self.autosave
             .as_ref()
@@ -142,6 +144,7 @@ impl App {
                 .open_projects
                 .iter()
                 .any(|open| open.autosave.pending())
+            || !self.user.stored()
             || !self.loading_attachments.is_empty()
             || storage::fs::store().busy()
             || self
