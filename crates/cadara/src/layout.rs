@@ -327,6 +327,7 @@ impl Page {
             _ => 0.0,
         };
         let mut layout = workspace::Layout {
+            window: self.window,
             safe_area: self.safe_area,
             top: self.top(),
             column: (self.panels && !self.small()).then_some(workspace::Column {

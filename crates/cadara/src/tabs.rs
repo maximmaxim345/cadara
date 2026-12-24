@@ -40,8 +40,8 @@ pub struct Tab {
 /// The assembly a tab's data is edited inside, kept as it was for returning to it.
 pub struct Host {
     pub document: project::DocumentId,
-    pub data: project::DataId,
-    pub instance: uuid::Uuid,
+    /// The assembly and the instance edited in it.
+    pub at: workspace::InPlace,
     pub workspace: WorkspaceState,
     /// The assembly's viewport with its camera and selection, as it was left.
     pub viewport: viewport::Viewport,
@@ -79,16 +79,13 @@ impl Tab {
         self.host
             .as_ref()
             .map_or((self.document, self.data), |host| {
-                (host.document, host.data)
+                (host.document, host.at.host)
             })
     }
 
     /// Where the tab's part is edited in place, `None` in its own tab.
     pub fn in_place(&self) -> Option<workspace::InPlace> {
-        self.host.as_ref().map(|host| workspace::InPlace {
-            host: host.data,
-            instance: host.instance,
-        })
+        self.host.as_ref().map(|host| host.at)
     }
 }
 
@@ -405,7 +402,7 @@ impl App {
         }
         let closed = self.tabs.remove(index);
         if let (Some(host), Some(cache)) = (&closed.host, self.model_cache_of(&closing_path)) {
-            cache.release_hosting(host.data, host.instance);
+            cache.release_hosting(host.at.host, host.at.instance);
         }
         let home = closed.home().1;
         drop(closed);
@@ -448,7 +445,7 @@ impl App {
                 (
                     view.and_then(|view| view.owner_of(tab.data)),
                     view.zip(tab.host.as_ref())
-                        .and_then(|(view, host)| view.owner_of(host.data)),
+                        .and_then(|(view, host)| view.owner_of(host.at.host)),
                 )
             })
             .collect();
