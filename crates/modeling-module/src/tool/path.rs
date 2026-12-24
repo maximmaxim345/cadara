@@ -248,7 +248,7 @@ impl<'a> StepTool<'a> {
 
     /// The draft edits that measure `point` from `base`, which moves it onto a picked point and
     /// else leaves it where it is. A distance that stays the same keeps its expression, the
-    /// others become plain numbers.
+    /// others become plain numbers. A point picked in place of one that is gone keeps them all.
     #[must_use]
     pub fn measure_path_point(
         &self,
@@ -267,6 +267,11 @@ impl<'a> StepTool<'a> {
         if held.from == base && (base.picked().is_none() || held.offset.iter().all(|mm| *mm == 0.0))
         {
             return vec![];
+        }
+        let lost = |held: &PathBase| held.picked().is_some_and(|held| picked(held).is_none());
+        if base.picked().is_some() && lost(&held.from) {
+            edit.points[index].from = base;
+            return edit.done();
         }
         let at = edit.now.positions(picked);
         let from = match &base {

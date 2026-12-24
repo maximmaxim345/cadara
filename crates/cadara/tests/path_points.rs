@@ -90,6 +90,15 @@ fn drag_arrow(part: &mut WorkspaceHarness, i: usize, from: [f64; 3], to: [f64; 3
     part.ui_drag(grab, grab + by);
 }
 
+/// What the numbers of the open path read their values from.
+fn expressions(part: &WorkspaceHarness) -> Vec<String> {
+    let view = part.view();
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    let draft = &data.session_data.draft.as_ref().unwrap().item;
+    let texts = draft.expressions.iter();
+    texts.map(|(_, e)| e.text.clone()).collect()
+}
+
 fn undo_steps(part: &WorkspaceHarness) -> usize {
     let view = part.view();
     let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
@@ -155,15 +164,7 @@ fn an_arrow_leaves_the_expressions_of_the_other_distances() {
     drag_arrow(&mut part, 0, [0.0; 3], [12.0, 0.0, 0.0]);
     assert!(positions(&part)[1][0] > 5.0);
     assert!((positions(&part)[1][2] - 30.0).abs() < 1e-9);
-    let view = part.view();
-    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
-    let draft = &data.session_data.draft.as_ref().unwrap().item;
-    let typed: Vec<&str> = draft
-        .expressions
-        .iter()
-        .map(|(_, e)| e.text.as_str())
-        .collect();
-    assert_eq!(typed, ["h"]);
+    assert_eq!(expressions(&part), ["h"]);
 }
 
 #[test]
@@ -343,6 +344,8 @@ fn a_lost_corner_is_picked_again_from_its_error() {
     part.wait(1000);
     part.msg("pathfrom:point");
     part.click_world(RIGHT);
+    part.msg("addparam:rise=5");
+    part.msg("value:z=rise");
     part.msg("pathpoint:1");
     part.msg("accept");
     part.msg("escape");
@@ -359,7 +362,14 @@ fn a_lost_corner_is_picked_again_from_its_error() {
     part.ui_click(again.center());
     let other = [60.0, 0.0, 10.0];
     part.click_world(other);
-    assert_positions(&part, &[NEW[0], other]);
+    assert_positions(&part, &[NEW[0], [60.0, 0.0, 15.0]]);
+    assert_eq!(expressions(&part), ["rise"]);
+
+    part.msg("pathfrom:point");
+    let far = [80.0, 0.0, 10.0];
+    part.click_world(far);
+    assert_positions(&part, &[NEW[0], far]);
+    assert!(expressions(&part).is_empty());
 }
 
 #[test]
