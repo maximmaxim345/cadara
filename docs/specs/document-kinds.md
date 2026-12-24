@@ -503,6 +503,8 @@ pub trait Workspace {
     fn escape(&mut self, cx: &mut Context<'_, Self::Shared>) -> bool;
     /// Closes an open row menu of the side panels, `false` when none was open.
     fn close_menu(&mut self) -> bool;
+    /// Whether a question that waits for an answer shows over the page, like the one before a delete.
+    fn asks(&self) -> bool { false }
     /// The side panels went off screen, so no row of them stays under the pointer.
     fn side_panels_hidden(&mut self) {}
     /// The tab comes to the front, newly opened or from the background.
@@ -511,6 +513,9 @@ pub trait Workspace {
     fn point_changed(&mut self, cx: &mut Context<'_, Self::Shared>) {}
     /// The tab goes to the background or closes: save the view.
     fn leave(&mut self, cx: &mut Context<'_, Self::Shared>);
+    /// Default: nothing. The tab closes for good, on screen or not: write what an open
+    /// dialog would lose and the recovery file does not keep.
+    fn close(&mut self, cx: &mut Context<'_, Self::Shared>);
     /// The data has an open draft the recovery file keeps, for the pencil mark.
     fn has_draft(view: &ProjectView, data: DataId) -> bool;
     /// The data's open draft for the recovery file, read without an open tab.
@@ -584,7 +589,8 @@ pub struct Panels<'a, M> {
     /// Above the panels, placed by the workspace, each kept in its slot while hidden.
     pub overlays: Vec<Element<'a, M>>,
     /// The open dialog, placed by the shell by size class. While a modal one
-    /// shows, only it and Undo and Redo take presses and keys.
+    /// shows, only it and Undo and Redo take presses and keys, and the view and the open
+    /// panels when it picks from them.
     pub dialog: Option<Dialog<'a, M>>,
     /// Entries of the title box menu after Rename.
     pub title_menu: Vec<icara::MenuItem<M>>,
@@ -634,6 +640,13 @@ pub struct History<M> {
 - Section and Measure are shared analysis tools that the Part and the Assembly
   workspace offer, since both show a `BuiltModel` (`crates/workspace-kit/src/analysis.rs`,
   `section-measure.md`).
+- Named views are shared the same way (`crates/workspace-kit/src/views.rs`,
+  `named-views.md`): the views live in the document's render setup, and a
+  kind's core module says what of its user data a view keeps and how a
+  recall writes it back by implementing `render_setup::ViewKind`
+  (`crates/modeling-module/src/view_state.rs`,
+  `crates/assembly-module/src/view_state.rs`). A new kind gets views by
+  implementing it, with no change in `render-setup`.
 
 What stays in `cadara` (the shell): the window, the Projects page and its
 explorer, search and recents, tabs and the tab strip, the header frame and

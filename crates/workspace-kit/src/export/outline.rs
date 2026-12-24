@@ -175,15 +175,7 @@ impl Outline {
 
     /// What the lines of the file don't show about the part.
     pub(super) fn notes<'a, M>(&self) -> Vec<StatusLine<'a, M>> {
-        let mut lines: Vec<_> = self.flat.notes.iter().map(|note| line(*note)).collect();
-        let sampled = self.flat.sampled();
-        if sampled > 0 {
-            lines.push(StatusLine::info(format!(
-                "{} written as short lines, at most {} mm off.",
-                counted(sampled, "curve is", "curves are"),
-                path2::CURVE_TOLERANCE
-            )));
-        }
+        let mut lines = flat_notes(&self.flat);
         if self.projected > 0 {
             lines.push(StatusLine::info(format!(
                 "{} in the file.",
@@ -192,6 +184,21 @@ impl Outline {
         }
         lines
     }
+}
+
+/// What a file of `flat` leaves out or shows differently than the part.
+#[must_use]
+pub fn flat_notes<'a, M>(flat: &Flat) -> Vec<StatusLine<'a, M>> {
+    let mut lines: Vec<_> = flat.notes.iter().map(|note| line(*note)).collect();
+    let sampled = flat.sampled();
+    if sampled > 0 {
+        lines.push(StatusLine::info(format!(
+            "{} written as short lines, at most {} mm off.",
+            counted(sampled, "curve is", "curves are"),
+            path2::CURVE_TOLERANCE
+        )));
+    }
+    lines
 }
 
 fn line<'a, M>(note: FlatNote) -> StatusLine<'a, M> {
@@ -274,6 +281,7 @@ fn text(note: FlatNote) -> String {
 }
 
 /// `1 hole is` or `3 holes are`.
-fn counted(count: usize, one: &str, several: &str) -> String {
+#[must_use]
+pub fn counted(count: usize, one: &str, several: &str) -> String {
     format!("{count} {}", if count == 1 { one } else { several })
 }
