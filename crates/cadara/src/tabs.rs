@@ -440,13 +440,18 @@ impl App {
                 host.document = owner;
             }
         }
-        while let Some(index) = (0..self.tabs.len()).find(|&i| {
-            let tab = &self.tabs[i];
+        let vanished = |app: &Self, i: usize| {
+            let tab = &app.tabs[i];
             let (document, data) = tab.home();
-            self.project_view_of(&tab.path).is_none_or(|view| {
+            app.project_view_of(&tab.path).is_none_or(|view| {
                 view.open_document(document).is_none() || view.module_of(data).is_none()
             })
-        }) {
+        };
+        // The tab on screen goes last, as closing it shows the one beside it.
+        while let Some(index) = (0..self.tabs.len())
+            .filter(|&i| vanished(self, i))
+            .max_by_key(|&i| self.active_doc != Some(i))
+        {
             self.close_tab(index);
         }
     }

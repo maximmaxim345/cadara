@@ -1469,6 +1469,29 @@ fn a_document_another_window_deletes_closes_its_tab_in_history() {
 }
 
 #[test]
+fn documents_another_window_deletes_together_close_their_tabs() {
+    let _serial = serial();
+    let mut first = ShellHarness::new();
+    first.msg("newproject:History test");
+    first.msg("newdoc");
+    first.msg("newdoc");
+    first.msg("save");
+    let mut second = first.another_window();
+    second.msg("openproject:0");
+    for _ in 0..2 {
+        second.msg("deldoc:0");
+        second.msg("confirmdel");
+    }
+    second.msg("save");
+
+    first.msg("tab:1");
+    // A save with nothing to write reads no log.
+    add_datum(&mut first);
+    first.msg("save");
+    assert_eq!(first.tab_kind(), None, "both tabs are gone");
+}
+
+#[test]
 fn a_document_deleted_and_brought_back_has_no_point_without_it() {
     let _serial = serial();
     let mut shell = ShellHarness::new();
