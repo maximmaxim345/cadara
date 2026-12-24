@@ -2,7 +2,7 @@
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::text::{self, Paragraph as _, Renderer as _};
-use iced::advanced::widget::{tree, Tree};
+use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{mouse, renderer, Widget};
 use iced::{Element, Length, Pixels, Rectangle, Size};
 
@@ -126,6 +126,17 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Ellipsized {
 
     fn size(&self) -> Size<Length> {
         Size::new(Length::Shrink, Length::Shrink)
+    }
+
+    /// Names the whole content, also where it shows cut.
+    fn operate(
+        &mut self,
+        _tree: &mut Tree,
+        layout: Layout<'_>,
+        _renderer: &iced::Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        operation.text(None, layout.bounds(), &self.content);
     }
 
     fn layout(
