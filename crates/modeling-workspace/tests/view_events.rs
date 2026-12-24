@@ -320,12 +320,13 @@ fn event_costs(viewport: &viewport::Viewport, from: Point, to: Point) -> [usize;
     );
     let geometry = SceneGeometryNode {}.run(&mesh);
     let materials = SceneMaterials(Arc::new([]));
+    let others = modeling_workspace::viewport::overlays::OthersGhost::default();
     let render = allocated(|| {
         RenderNode {
             placement: nalgebra::Isometry3::identity(),
         }
         .run(
-            &shown, &geometry, &materials, &mesh, &None, &sketch, &images, &None,
+            &shown, &geometry, &materials, &mesh, &None, &sketch, &images, &others, &None,
         )
     });
     [hover, read, frame, render]

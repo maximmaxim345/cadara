@@ -70,6 +70,7 @@ fn top_view(mesh: Arc<RichMesh>, eye_height: f32) -> RenderPrimitive {
             before_draft: None,
             sketch: Default::default(),
             images: Default::default(),
+            others: Default::default(),
         },
     }
 }

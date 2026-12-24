@@ -48,6 +48,9 @@ const GHOST_SUB_EDGE_COLOR: [f32; 4] = [0.585, 0.162, 0.126, 1.0];
 /// What overlapping parts share, stronger than removed material since parts always hide it.
 const INTERFERENCE_COLOR: [f32; 4] = [0.85, 0.20, 0.15, 0.85];
 const INTERFERENCE_EDGE_COLOR: [f32; 4] = [0.65, 0.10, 0.08, 1.0];
+/// The drafts other people have open, violet since no tool of one's own is.
+const OTHERS_COLOR: [f32; 4] = [0.49, 0.30, 0.80, 0.28];
+pub const OTHERS_EDGE_COLOR: [f32; 4] = [0.36, 0.18, 0.66, 1.0];
 /// Curves of sketches that are not being edited.
 const IDLE_SKETCH_COLOR: [f32; 4] = [0.20, 0.28, 0.45, 1.0];
 /// Datum plane fill, and its outline with the datum axes and points.
@@ -105,6 +108,8 @@ pub(super) struct Colors {
     pub(super) ghost_sub_edge: ColorBinding,
     pub(super) interference: ColorBinding,
     pub(super) interference_edge: ColorBinding,
+    pub(super) others: ColorBinding,
+    pub(super) others_edge: ColorBinding,
     idle_sketch: ColorBinding,
     pub(super) datum_fill: ColorBinding,
     pub(super) datum_edge: ColorBinding,
@@ -170,6 +175,8 @@ impl Colors {
             ghost_sub_edge: color(GHOST_SUB_EDGE_COLOR),
             interference: color(INTERFERENCE_COLOR),
             interference_edge: color(INTERFERENCE_EDGE_COLOR),
+            others: color(OTHERS_COLOR),
+            others_edge: color(OTHERS_EDGE_COLOR),
             idle_sketch: color(IDLE_SKETCH_COLOR),
             datum_fill: color(DATUM_FILL_COLOR),
             datum_edge: color(DATUM_EDGE_COLOR),

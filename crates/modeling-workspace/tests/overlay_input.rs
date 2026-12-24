@@ -137,6 +137,7 @@ fn content(mesh: &Arc<RichMesh>, state: ModelingViewportState) -> OverlayContent
         before_draft: None,
         sketch: Default::default(),
         images: Default::default(),
+        others: Default::default(),
     }
 }
 
