@@ -57,6 +57,11 @@ fn on_circle(angle: f64) -> (f64, f64) {
 /// A cylinder of radius 10 around Z with a flat cut into it 8 mm from the axis, facing `turned` from X.
 /// `reversed` draws the outline of the cut the other way around.
 fn cut_flat(turned: f64, height: f64, reversed: bool) -> PersistentData {
+    cut_flat_at(0.0, turned, height, reversed)
+}
+
+/// [`cut_flat`] with the axis of the cylinder at `y` along Y.
+fn cut_flat_at(y: f64, turned: f64, height: f64, reversed: bool) -> PersistentData {
     let mut pd = PersistentData::default();
     let circle = SketchEntity::Circle {
         center: Uuid::from_u128(100),
@@ -65,14 +70,14 @@ fn cut_flat(turned: f64, height: f64, reversed: bool) -> PersistentData {
     add(
         &mut pd,
         1,
-        ModelingOperation::Sketch(sketch(&[(0.0, 0.0)], 100, vec![circle])),
+        ModelingOperation::Sketch(sketch(&[(0.0, y)], 100, vec![circle])),
     );
     add(&mut pd, 2, extrude(1, height, ExtrudeMode::Add));
     let corners =
-        [(8.0, -15.0), (20.0, -15.0), (20.0, 15.0), (8.0, 15.0)].map(|(x, y): (f64, f64)| {
+        [(8.0, -15.0), (20.0, -15.0), (20.0, 15.0), (8.0, 15.0)].map(|(x, along): (f64, f64)| {
             (
-                x.mul_add(turned.cos(), -y * turned.sin()),
-                x.mul_add(turned.sin(), y * turned.cos()),
+                x.mul_add(turned.cos(), -along * turned.sin()),
+                x.mul_add(turned.sin(), along * turned.cos()) + y,
             )
         });
     let lines = (0..4)
@@ -240,6 +245,16 @@ fn an_extrude_turned_over_and_around_at_once_warns() {
     }
 }
 
+/// The one case left where nothing stored tells: the face runs the other way and the corner lies the other way too.
+#[test]
+fn an_extrude_turned_over_and_around_by_more_than_127_degrees_trades_the_ends_unnoticed() {
+    let fillet = on_flat(&cut_flat(0.0, HEIGHT, false));
+    let turned = 2.5;
+    let built = with(&cut_flat(turned, -HEIGHT, false), fillet).build();
+    assert_eq!(built.errors, []);
+    assert_eq!(built.warnings, []);
+}
+
 #[test]
 fn an_extrude_turned_over_warns_that_the_radii_may_have_traded_places() {
     let fillet = on_flat(&cut_flat(0.0, HEIGHT, false));
@@ -337,4 +352,42 @@ fn a_start_told_only_by_its_place_warns() {
     let built = with(&cut_flat(0.03, HEIGHT, false), fillet).build();
     assert_radii(&built, 0.03, [1.0, 3.0]);
     assert_eq!(built.warnings.len(), 1, "{:?}", built.warnings);
+}
+
+#[test]
+fn looks_right_on_a_repaired_edge_keeps_its_ends_told_apart() {
+    let base = cut_flat(0.0, HEIGHT, false);
+    let built = base.build();
+    let mut fillet = on_flat(&base);
+    let edge = built
+        .names
+        .resolve_single(fillet.edges().next().expect("it has an edge"))
+        .expect("the edge is there");
+    let mut edge = built
+        .names
+        .reference(edge, &built.shape)
+        .expect("the edge has a name");
+    // A name no edge has any more, so the edge is found by its neighbors.
+    edge.name.parents.push(edge.name.clone());
+    fillet.target = FilletTarget::Edges(vec![edge.clone()]);
+    fillet.end.as_mut().expect("the radius changes").start.edge = edge;
+
+    let y = -100.0;
+    let moved = corners(0.0).map(|[x, along, z]| [x, along + y, z]);
+    let mut pd = with(&cut_flat_at(y, 0.0, HEIGHT, false), fillet);
+    let mut warnings = pd.build().warnings;
+    let warning = warnings.pop().expect("the repair warns");
+    assert_eq!(warnings, []);
+    pd.apply(
+        warning
+            .accept
+            .into_iter()
+            .next()
+            .expect("Looks right keeps the repair"),
+    );
+    let built = pd.build();
+    assert_eq!(built.warnings, []);
+    let radii = moved.map(|corner| radius_below(&built, corner));
+    assert!((radii[0] - 1.0).abs() < 1e-2, "{radii:?}");
+    assert!((radii[1] - 3.0).abs() < 1e-2, "{radii:?}");
 }

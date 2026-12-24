@@ -1587,6 +1587,40 @@ impl ChamferBuilder {
         Ok(())
     }
 
+    /// Adds `edge` with the edges tangent to it, cut back by `on_face` along `face`, one of the two faces beside `edge`,
+    /// and by `other` along the other one. The distances keep their side along the tangent edges.
+    ///
+    /// # Errors
+    /// Returns [`ChamferError`] when the edge does not bound the shape.
+    pub fn add_two_distances(
+        &mut self,
+        on_face: f64,
+        other: f64,
+        edge: &Edge,
+        face: &Face,
+    ) -> Result<(), ChamferError> {
+        ffi::ChamferBuilder_add_two_distances(self.0.pin_mut(), on_face, other, &edge.0, &face.0)
+            .map_err(KernelError::from)?;
+        Ok(())
+    }
+
+    /// Adds `edge` with the edges tangent to it, cut back by `on_face` along `face`, one of the two faces beside `edge`,
+    /// and from there at `angle` radians to that face.
+    ///
+    /// # Errors
+    /// Returns [`ChamferError`] when the edge does not bound the shape.
+    pub fn add_angle(
+        &mut self,
+        on_face: f64,
+        angle: f64,
+        edge: &Edge,
+        face: &Face,
+    ) -> Result<(), ChamferError> {
+        ffi::ChamferBuilder_add_angle(self.0.pin_mut(), on_face, angle, &edge.0, &face.0)
+            .map_err(KernelError::from)?;
+        Ok(())
+    }
+
     /// # Errors
     /// Returns [`ChamferError`] when OCCT cannot build the chamfer.
     pub fn build(&mut self) -> Result<Shape, ChamferError> {

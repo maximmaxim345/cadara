@@ -83,15 +83,15 @@ fn later_steps_reference_imported_edges() {
     add(
         &mut pd,
         2,
-        ModelingOperation::Chamfer(Chamfer {
-            distance: 1.0,
-            target: ChamferTarget::Edges(vec![TopoRef {
+        ModelingOperation::Chamfer(Chamfer::new(
+            1.0,
+            ChamferTarget::Edges(vec![TopoRef {
                 name: edge,
                 selector: RefSelector::Single,
                 fingerprint,
                 adjacency: vec![],
             }]),
-        }),
+        )),
     );
     let built = pd.build_with(&files);
     assert!(built.errors.is_empty(), "{:?}", built.errors);

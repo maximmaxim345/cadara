@@ -69,10 +69,7 @@ fn chamfer_after_mirror() -> (PersistentData, BodyId) {
     common::add(
         &mut pd,
         CHAMFER,
-        ModelingOperation::Chamfer(Chamfer {
-            distance: 0.1,
-            target: ChamferTarget::Edges(vec![reference]),
-        }),
+        ModelingOperation::Chamfer(Chamfer::new(0.1, ChamferTarget::Edges(vec![reference]))),
     );
     (pd, copy)
 }

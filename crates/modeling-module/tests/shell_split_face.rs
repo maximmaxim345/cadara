@@ -288,6 +288,7 @@ fn chamfer_rim(pd: &mut PersistentData) {
     let chamfer = Chamfer {
         distance: 2.0,
         target: ChamferTarget::Edges(rim),
+        uneven: None,
     };
     add(pd, HOLE, ModelingOperation::Chamfer(chamfer));
 }

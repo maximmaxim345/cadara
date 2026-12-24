@@ -548,6 +548,22 @@ pub mod ffi {
             edge: &Edge,
         ) -> Result<()>;
         #[namespace = "occara::shape"]
+        fn ChamferBuilder_add_two_distances(
+            chamfer_builder: Pin<&mut ChamferBuilder>,
+            on_face: f64,
+            other: f64,
+            edge: &Edge,
+            face: &Face,
+        ) -> Result<()>;
+        #[namespace = "occara::shape"]
+        fn ChamferBuilder_add_angle(
+            chamfer_builder: Pin<&mut ChamferBuilder>,
+            on_face: f64,
+            angle: f64,
+            edge: &Edge,
+            face: &Face,
+        ) -> Result<()>;
+        #[namespace = "occara::shape"]
         fn ChamferBuilder_build(
             chamfer_builder: Pin<&mut ChamferBuilder>,
         ) -> Result<UniquePtr<Shape>>;

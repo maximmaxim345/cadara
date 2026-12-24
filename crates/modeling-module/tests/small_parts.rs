@@ -210,10 +210,7 @@ fn mounting_plate() -> PersistentData {
     add(
         &mut pd,
         600,
-        ModelingOperation::Chamfer(Chamfer {
-            distance: 0.05,
-            target: ChamferTarget::Edges(rim_edges),
-        }),
+        ModelingOperation::Chamfer(Chamfer::new(0.05, ChamferTarget::Edges(rim_edges))),
     );
     pd
 }
@@ -341,10 +338,7 @@ fn l_bracket() -> PersistentData {
     add(
         &mut pd,
         800,
-        ModelingOperation::Chamfer(Chamfer {
-            distance: 0.05,
-            target: ChamferTarget::Edges(vec![chamfer_edge]),
-        }),
+        ModelingOperation::Chamfer(Chamfer::new(0.05, ChamferTarget::Edges(vec![chamfer_edge]))),
     );
     pd
 }
@@ -467,10 +461,7 @@ fn revolved_shaft() -> PersistentData {
     add(
         &mut pd,
         500,
-        ModelingOperation::Chamfer(Chamfer {
-            distance: 0.02,
-            target: ChamferTarget::Edges(vec![rim]),
-        }),
+        ModelingOperation::Chamfer(Chamfer::new(0.02, ChamferTarget::Edges(vec![rim]))),
     );
     pd
 }

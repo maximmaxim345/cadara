@@ -96,7 +96,7 @@ pub enum ModelingChange {
     ReferenceImage(reference_image::ReferenceImageChange),
     /// Turns a fillet into a chamfer of the same edges and size.
     ToChamfer,
-    /// Turns a chamfer into a fillet of the same edges and size.
+    /// Turns a chamfer into a fillet of the same edges with its distance as the radius, dropping a second size.
     ToFillet,
     Combine(combine::CombineChange),
     Coil(coil::CoilChange),
@@ -146,7 +146,7 @@ impl ModelingChange {
         match (self, earlier) {
             (Self::Extrude(a), Self::Extrude(b)) => kind(a) == kind(b),
             (Self::Fillet(a), Self::Fillet(b)) => a.sets_same_field(b),
-            (Self::Chamfer(a), Self::Chamfer(b)) => kind(a) == kind(b),
+            (Self::Chamfer(a), Self::Chamfer(b)) => a.sets_same_field(b),
             (Self::Datum(a), Self::Datum(b)) => kind(a) == kind(b),
             (Self::Hole(a), Self::Hole(b)) => kind(a) == kind(b),
             (Self::Shell(a), Self::Shell(b)) => kind(a) == kind(b),

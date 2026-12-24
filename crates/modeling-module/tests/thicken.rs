@@ -188,6 +188,7 @@ fn a_later_step_keeps_its_edge_when_the_thickness_changes() {
     let chamfer = Chamfer {
         distance: 1.0,
         target: ChamferTarget::Edges(vec![edge]),
+        uneven: None,
     };
     let before = pd.build_with(&files).shape.volume();
     add(&mut pd, 3, ModelingOperation::Chamfer(chamfer));

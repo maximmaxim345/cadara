@@ -954,6 +954,16 @@ inline void ChamferBuilder_add_edge(ChamferBuilder& c, double distance, const Ed
     c.add_edge(distance, edge);
 }
 
+inline void ChamferBuilder_add_two_distances(ChamferBuilder& c, double on_face, double other, const Edge& edge,
+                                             const Face& face) {
+    c.add_two_distances(on_face, other, edge, face);
+}
+
+inline void ChamferBuilder_add_angle(ChamferBuilder& c, double on_face, double angle, const Edge& edge,
+                                     const Face& face) {
+    c.add_angle(on_face, angle, edge, face);
+}
+
 inline std::unique_ptr<Shape> ChamferBuilder_build(ChamferBuilder& c) {
     return std::make_unique<Shape>(c.build());
 }

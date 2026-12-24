@@ -1,8 +1,9 @@
+use super::chamfer_sides::{off_square, sides_of, with_picked, Second, Side};
 use super::edge_sets::{in_set, plain_error, sets_error, EdgeSet, SetTarget};
 use super::naming::edge_touches_vertex;
 use super::WalkState;
 use crate::number::Number;
-use crate::operation::chamfer::{Chamfer, ChamferTarget};
+use crate::operation::chamfer::{Chamfer, ChamferTarget, SecondSize};
 use crate::operation::fillet::{Fillet, FilletTarget};
 use crate::step_error::{
     ChamferError, Corner, FilletError, Length, PickedEdge, StepWarning, WalkError,
@@ -17,18 +18,16 @@ use web_time::Duration;
 
 /// A fillet or chamfer with its size.
 #[derive(Debug, Clone, Copy)]
-pub(super) enum EdgeFeature {
+pub(super) enum EdgeFeature<'a> {
     /// The radius at the first and at the last vertex of a chain of tangent edges.
-    Fillet {
-        radius: f64,
-        last: f64,
-    },
+    Fillet { radius: f64, last: f64 },
     Chamfer {
         distance: f64,
+        second: Option<Second<'a>>,
     },
 }
 
-impl EdgeFeature {
+impl EdgeFeature<'_> {
     const fn face_tag(self) -> NameTag {
         match self {
             Self::Fillet { .. } => NameTag::FilletFace,
@@ -44,6 +43,14 @@ impl EdgeFeature {
         }
     }
 
+    /// A chamfer with one distance.
+    pub(super) const fn chamfer(distance: f64) -> Self {
+        Self::Chamfer {
+            distance,
+            second: None,
+        }
+    }
+
     /// Whether a fillet's radius changes along its edges.
     pub(super) const fn changes(self) -> bool {
         match self {
@@ -52,11 +59,17 @@ impl EdgeFeature {
         }
     }
 
-    /// The largest size along the edges.
+    /// The largest size along the edges, a radius or a distance.
     pub(super) const fn size(self) -> f64 {
         match self {
             Self::Fillet { radius, last } => radius.max(last),
-            Self::Chamfer { distance } => distance,
+            Self::Chamfer { distance, second } => match second {
+                Some(Second {
+                    size: SecondSize::Distance(other),
+                    ..
+                }) => distance.max(other),
+                _ => distance,
+            },
         }
     }
 
@@ -67,7 +80,19 @@ impl EdgeFeature {
                 radius: radius.min(size),
                 last: last.min(size),
             },
-            Self::Chamfer { .. } => Self::Chamfer { distance: size },
+            Self::Chamfer { distance, second } => Self::Chamfer {
+                distance: distance.min(size),
+                second: match second {
+                    Some(Second {
+                        size: SecondSize::Distance(other),
+                        sides,
+                    }) => Some(Second {
+                        size: SecondSize::Distance(other.min(size)),
+                        sides,
+                    }),
+                    second => second,
+                },
+            },
         }
     }
 
@@ -150,6 +175,33 @@ impl EdgeFeature {
         }
     }
 
+    /// The largest size that stays within `width` of `face` across from `edge`, whose outward face normals are `angle` apart.
+    fn fits(self, edge: &Edge, face: &Face, width: f64, angle: f64) -> f64 {
+        let Self::Chamfer {
+            distance,
+            second: Some(second),
+        } = self
+        else {
+            return width / self.reach(angle).max(1e-3);
+        };
+        let on_side = second
+            .side(edge)
+            .is_some_and(|side| Shape::from_face(&side.face).is_same(&Shape::from_face(face)));
+        match second.size {
+            SecondSize::Distance(other) => {
+                let own = if on_side { distance } else { other };
+                if own <= width {
+                    f64::INFINITY
+                } else {
+                    width
+                }
+            }
+            SecondSize::Angle(_) if on_side => width,
+            // The cut, the two distances and the edge form a triangle.
+            SecondSize::Angle(cut) => width * (angle - cut).sin() / cut.sin(),
+        }
+    }
+
     /// The warning of a feature that cut through a face behind its edges.
     const fn crossing_warning(self) -> &'static str {
         match self {
@@ -181,7 +233,7 @@ impl EdgeFeature {
 }
 
 /// Edges with the feature they take.
-pub(super) type Part<'a> = (EdgeFeature, Vec<&'a Edge>);
+pub(super) type Part<'a> = (EdgeFeature<'a>, Vec<&'a Edge>);
 
 /// The builder holding the edges of `parts`, `None` when the kernel refuses the body or an edge.
 pub(super) fn builder(body: &Shape, parts: &[Part<'_>]) -> Option<EdgeBuilder> {
@@ -334,7 +386,7 @@ pub(super) enum EdgeBuilder {
 }
 
 impl EdgeBuilder {
-    fn add(&mut self, feature: EdgeFeature, edge: &Edge) -> Option<()> {
+    fn add(&mut self, feature: EdgeFeature<'_>, edge: &Edge) -> Option<()> {
         match (self, feature) {
             (Self::Fillet { builder, .. }, EdgeFeature::Fillet { radius, last })
                 if feature.changes() =>
@@ -342,6 +394,27 @@ impl EdgeBuilder {
                 builder.add_changing(radius, last, edge).ok()
             }
             (Self::Fillet { builder, .. }, _) => builder.add(feature.size(), edge).ok(),
+            (
+                Self::Chamfer(builder),
+                EdgeFeature::Chamfer {
+                    distance,
+                    second: Some(second),
+                },
+            ) => {
+                // An edge without two faces beside it has no corner to cut, and the kernel would skip it too.
+                let Some(side) = second.side(edge) else {
+                    return Some(());
+                };
+                match second.size {
+                    SecondSize::Distance(other) => {
+                        builder.add_two_distances(distance, other, edge, &side.face)
+                    }
+                    SecondSize::Angle(angle) => {
+                        builder.add_angle(distance, angle, edge, &side.face)
+                    }
+                }
+                .ok()
+            }
             (Self::Chamfer(builder), _) => builder.add(feature.size(), edge).ok(),
         }
     }
@@ -457,6 +530,19 @@ impl WalkState<'_> {
         if chosen.is_empty() {
             return;
         }
+        let mut sides: Vec<Side> = Vec::new();
+        if let Some(uneven) = c.uneven.as_deref() {
+            match sides_of(&self.body, &self.names, uneven, refs, &chosen, &picks) {
+                Ok(found) => {
+                    self.warn_of_sides(step, uneven, refs, &found);
+                    sides = found.sides;
+                }
+                Err(error) => {
+                    self.fail(step, error);
+                    return;
+                }
+            }
+        }
         self.apply_edge_feature(
             step,
             &[EdgeSet {
@@ -464,6 +550,10 @@ impl WalkState<'_> {
                 number: Number::Distance,
                 feature: EdgeFeature::Chamfer {
                     distance: c.distance,
+                    second: c.uneven.as_ref().map(|uneven| Second {
+                        size: off_square(c.distance, uneven.size, &sides),
+                        sides: &sides,
+                    }),
                 },
                 edges: chosen,
                 picks,
@@ -527,7 +617,7 @@ impl WalkState<'_> {
     fn warn_of_result(
         &mut self,
         step: Uuid,
-        sets: &[EdgeSet],
+        sets: &[EdgeSet<'_>],
         chosen: &[Edge],
         history: &dyn ShapeHistory,
         result: &Built,
@@ -574,7 +664,7 @@ impl WalkState<'_> {
 
     /// Builds the feature on the edges of `sets`, at least one, and names the faces and boundary edges it creates.
     #[allow(clippy::too_many_lines)]
-    pub(super) fn apply_edge_feature(&mut self, step: Uuid, sets: &[EdgeSet]) {
+    pub(super) fn apply_edge_feature(&mut self, step: Uuid, sets: &[EdgeSet<'_>]) {
         let feature = sets[0].feature;
         let chosen: Vec<Edge> = sets.iter().flat_map(|s| s.edges.clone()).collect();
         let edges: Vec<&Edge> = chosen.iter().collect();
@@ -923,7 +1013,7 @@ pub(super) fn edge_feature_error(
     picks: &[Option<usize>],
     contours: &[Vec<Shape>],
     failed: &EdgeBuilder,
-    feature: EdgeFeature,
+    feature: EdgeFeature<'_>,
     time_left: &dyn Fn() -> bool,
 ) -> WalkError {
     let kernel_error = feature.kernel_error(picks);
@@ -1026,7 +1116,7 @@ struct Narrowest {
 fn narrowest_reach(
     body: &Shape,
     contours: &[Vec<Shape>],
-    feature: EdgeFeature,
+    feature: EdgeFeature<'_>,
 ) -> Option<Narrowest> {
     let faces: Vec<Face> = body.faces().collect();
     let mut narrowest: Option<Narrowest> = None;
@@ -1041,10 +1131,12 @@ fn narrowest_reach(
         let Some(angle) = normal_angle(edge, first, second) else {
             continue;
         };
-        let reach = feature.reach(angle).max(1e-3);
+        let Some(sub) = edge.as_edge() else {
+            continue;
+        };
         for face in [first, second] {
             let (width, across) = room(edge, face, contours);
-            let limit = width / reach;
+            let limit = feature.fits(&sub, face, width, angle);
             if narrowest.as_ref().is_none_or(|n| limit < n.limit) {
                 narrowest = Some(Narrowest {
                     edge: edge.clone(),
@@ -1127,6 +1219,28 @@ pub(super) struct FailedCorner {
     pub radius: Option<Length>,
 }
 
+/// Whether `parts` build with the edges `meeting` theirs in the part at `owner`, each with the side picking it would give it.
+fn builds_with(body: &Shape, parts: &[Part<'_>], owner: usize, meeting: &[Edge]) -> bool {
+    let sides = match parts[owner].0 {
+        EdgeFeature::Chamfer {
+            second: Some(second),
+            ..
+        } => with_picked(body, second.sides, meeting),
+        _ => Vec::new(),
+    };
+    let mut all = parts.to_vec();
+    let (feature, edges) = &mut all[owner];
+    if let EdgeFeature::Chamfer {
+        second: Some(second),
+        ..
+    } = feature
+    {
+        second.sides = &sides;
+    }
+    edges.extend(meeting);
+    builds(body, &all)
+}
+
 /// The first corner the `failed` build of `parts` could not end a feature at, `None` when the edges meeting there don't help.
 pub(super) fn failed_corner(
     body: &Shape,
@@ -1205,9 +1319,8 @@ pub(super) fn failed_corner(
     let mut radii = match feature {
         EdgeFeature::Fillet { radius, last } if feature.changes() => [radius, last],
         _ => {
-            let mut all = parts.to_vec();
-            all[owner].1.extend(meeting.iter());
-            return (time_left() && builds(body, &all)).then(|| corner(None));
+            let builds = || builds_with(body, parts, owner, &meeting);
+            return (time_left() && builds()).then(|| corner(None));
         }
     };
     // A radius changes along one chain only, so the edges meeting there need one of their own.

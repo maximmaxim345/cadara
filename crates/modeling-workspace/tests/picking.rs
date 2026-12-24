@@ -1024,6 +1024,8 @@ fn face_clicks_in_an_edge_field(
 #[test]
 fn face_click_in_an_edge_field_toggles_its_edges() {
     use modeling_module::topo::name::SubshapeKind;
+    use modeling_workspace::viewport::outbox::ViewRequest;
+    use modeling_workspace::viewport::state::ModelingViewportState;
 
     let [first, second] = face_clicks_in_an_edge_field(&demo_box());
     assert_eq!(first.view.selected.len(), 4, "the top cap's four edges");
@@ -1033,6 +1035,18 @@ fn face_click_in_an_edge_field_toggles_its_edges() {
         .iter()
         .all(|p| p.kind == SubshapeKind::Edge));
     assert!(second.view.selected.is_empty(), "a second click drops them");
+    let clicked = |state: &ModelingViewportState| {
+        state.clone().outbox.take(|request| match request {
+            ViewRequest::FaceEdgesPicked(face, edges) => Some((face.kind, edges.len())),
+            _ => None,
+        })
+    };
+    assert_eq!(clicked(&first), [(SubshapeKind::Face, 4)]);
+    assert_eq!(
+        clicked(&second),
+        clicked(&first),
+        "a click that drops them tells nothing"
+    );
 }
 
 #[test]

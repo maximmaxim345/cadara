@@ -157,6 +157,9 @@ impl PartWorkspace {
         operation: &ModelingOperation,
     ) -> iced::Element<'a, Message> {
         use iced::widget::{column, row, space, text};
+        if let ModelingOperation::Chamfer(chamfer) = operation {
+            return self.chamfer_rows(cx, operation, chamfer);
+        }
         let ModelingOperation::Fillet(fillet) = operation else {
             return column![
                 self.pick_field(cx, PickField::Edges, operation),
@@ -433,7 +436,7 @@ impl PartWorkspace {
         if let Some(field) = field {
             self.activate_field(cx, field);
         }
-        if number.fillet_set().is_some() {
+        if number.fillet_set().is_some() || matches!(operation, ModelingOperation::Chamfer(_)) {
             self.number_target = Some(number);
         }
     }

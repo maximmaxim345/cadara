@@ -116,6 +116,7 @@ fn a_later_step_keeps_its_edge_when_a_hole_before_it_is_deleted() {
         ModelingOperation::Chamfer(Chamfer {
             distance: 1.0,
             target: ChamferTarget::Edges(vec![edge]),
+            uneven: None,
         }),
     );
     assert_volume(&pd.build_with(&files), PLATE - 50.0);

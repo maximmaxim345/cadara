@@ -2,7 +2,7 @@
 #![allow(clippy::disallowed_methods)]
 
 use modeling_module::inputs::ProjectInputs;
-use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
+use modeling_module::operation::chamfer::{Chamfer, ChamferTarget, SecondSize, Uneven};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{EndRadius, Fillet, FilletTarget, RadiusSet};
 use modeling_module::operation::pattern::{Axis, AxisRef};
@@ -125,10 +125,7 @@ fn fillet(edges: Vec<TopoRef>, radius: f64) -> ModelingOperation {
 }
 
 fn chamfer(edges: Vec<TopoRef>, distance: f64) -> ModelingOperation {
-    ModelingOperation::Chamfer(Chamfer {
-        distance,
-        target: ChamferTarget::Edges(edges),
-    })
+    ModelingOperation::Chamfer(Chamfer::new(distance, ChamferTarget::Edges(edges)))
 }
 
 #[test]
@@ -444,6 +441,33 @@ fn a_fillet_or_chamfer_ending_along_the_seam_of_a_shaft_fails_instead_of_crashin
         probe_errors(pd, chamfer(arc, 1.0)),
         [WalkError::Chamfer(ChamferError::KernelOnEdge)]
     );
+}
+
+#[test]
+fn a_chamfer_of_two_sizes_names_the_corner_and_builds_with_the_edges_there() {
+    let pd = disc_with_pillar();
+    let uneven = |edges: Vec<TopoRef>| {
+        let sides = pd.build().chamfer_sides(&edges, &[]);
+        ModelingOperation::Chamfer(Chamfer {
+            uneven: Some(Box::new(Uneven {
+                size: SecondSize::Distance(1.2),
+                sides,
+                flip: false,
+            })),
+            ..Chamfer::new(1.0, ChamferTarget::Edges(edges))
+        })
+    };
+    let mut edges = vec![pillar_top(&pd)];
+    assert_eq!(
+        probe_errors(pd.clone(), uneven(edges.clone())),
+        [WalkError::Chamfer(ChamferError::Corner(Corner {
+            edge: PickedEdge(Some(0)),
+            on_chain: false,
+            radius: None,
+        }))]
+    );
+    edges.extend(meeting_pillar_top(&pd));
+    assert_eq!(probe_errors(pd.clone(), uneven(edges)), []);
 }
 
 #[test]

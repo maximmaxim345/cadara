@@ -28,7 +28,7 @@ const SNAP_MARKER_PX: f32 = 16.0;
 pub(super) enum ModelHit {
     Pick(PickHit),
     /// A face clicked in an edge field, standing for the edges bounding it.
-    FaceEdges(TopoName, Vec<SelectedPick>),
+    FaceEdges(PickHit, Vec<SelectedPick>),
     Region(Uuid, modeling_module::profile::RegionRef),
     Curve(Uuid, Uuid),
     Point(PointPick),
@@ -75,7 +75,7 @@ pub(super) fn model_hit(
         .or_else(|| {
             let hit = face_hit(mesh, &screen_ray(camera, position, bounds), clip)?;
             let edges = face_edges(mesh, &hit)?;
-            Some(ModelHit::FaceEdges(hit.name, edges))
+            Some(ModelHit::FaceEdges(hit, edges))
         }),
         // Only faces compete, and off the model a circular edge stands for its curved face.
         PickMode::Faces | PickMode::FacesOrDatums => match topo() {
@@ -247,7 +247,7 @@ pub(super) fn model_hit(
     }
     hit.filter(|hit| match hit {
         ModelHit::Pick(pick) => pick.name.tag != NameTag::Inserted,
-        ModelHit::FaceEdges(face, _) => face.tag != NameTag::Inserted,
+        ModelHit::FaceEdges(face, _) => face.name.tag != NameTag::Inserted,
         ModelHit::Point(PointPick::Face { face, .. }) => face.name.tag != NameTag::Inserted,
         _ => true,
     })
@@ -708,7 +708,7 @@ pub(super) fn model_hover(
             state.view.hovered_piece = Some((hit.name.clone(), hit.fingerprint));
             state.view.hovered = Some(hit.name);
         }
-        Some(ModelHit::FaceEdges(face, _)) => state.view.hovered = Some(face),
+        Some(ModelHit::FaceEdges(face, _)) => state.view.hovered = Some(face.name),
         Some(ModelHit::Region(sketch, region)) => {
             state.view.hovered_region = Some((sketch, region.boundary));
         }
@@ -778,7 +778,7 @@ pub(super) fn apply_candidate(
 ) {
     let hit = match candidate {
         PickCandidate::Pick(hit) => ModelHit::Pick(hit),
-        PickCandidate::FaceEdges(face, edges) => ModelHit::FaceEdges(face.name, edges),
+        PickCandidate::FaceEdges(face, edges) => ModelHit::FaceEdges(face, edges),
         PickCandidate::Region(sketch, region) => ModelHit::Region(sketch, region),
         PickCandidate::Curve(sketch, entity) => ModelHit::Curve(sketch, entity),
         PickCandidate::Plane(super::plane_pick::PlaneCandidate::Datum(id))
@@ -813,8 +813,8 @@ pub(super) fn apply_candidate(
     apply_model_hit(state, Some(hit), bounds);
 }
 
-/// Adds the edges of a clicked face, or drops them when all are picked.
-fn toggle_face_edges(state: &mut ModelingViewportState, edges: &[SelectedPick]) {
+/// Adds the `edges` of a clicked `face`, or drops them when all are picked.
+fn toggle_face_edges(state: &mut ModelingViewportState, face: PickHit, edges: Vec<SelectedPick>) {
     state.view.selected_parts.clear();
     state.view.selected_sketch = None;
     let picked = |p: &SelectedPick, e: &SelectedPick| state.pick_is(p, &e.name, &e.fingerprint);
@@ -837,6 +837,9 @@ fn toggle_face_edges(state: &mut ModelingViewportState, edges: &[SelectedPick]) 
     } else {
         state.view.last_pick = missing.last().map(|e| e.name.clone());
         state.view.selected.extend(missing);
+        state
+            .outbox
+            .push(ViewRequest::FaceEdgesPicked(selected_pick(face), edges));
     }
 }
 
@@ -887,7 +890,7 @@ fn apply_model_hit(
                 state.view.selected.insert(entry);
             }
         }
-        Some(ModelHit::FaceEdges(_, edges)) => toggle_face_edges(state, &edges),
+        Some(ModelHit::FaceEdges(face, edges)) => toggle_face_edges(state, face, edges),
         Some(ModelHit::Datum(id)) => {
             if state.inbox.pick_mode != PickMode::Measure {
                 state.view.selected_parts.clear();

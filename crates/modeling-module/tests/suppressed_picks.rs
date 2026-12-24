@@ -24,10 +24,7 @@ fn fillet(edge: TopoRef) -> ModelingOperation {
 }
 
 fn chamfer(edge: TopoRef) -> ModelingOperation {
-    ModelingOperation::Chamfer(Chamfer {
-        distance: 2.0,
-        target: ChamferTarget::Edges(vec![edge]),
-    })
+    ModelingOperation::Chamfer(Chamfer::new(2.0, ChamferTarget::Edges(vec![edge])))
 }
 
 fn shell(face: TopoRef) -> ModelingOperation {

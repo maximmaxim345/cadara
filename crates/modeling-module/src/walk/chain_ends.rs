@@ -5,11 +5,11 @@ use super::edge_sets::holds;
 use crate::built_model::BuiltModel;
 use crate::operation::fillet::ChainEnd;
 use crate::step_error::FilletError;
-use crate::topo::name::TopoRef;
+use crate::topo::name::{Fingerprint, GeometryKey, TopoRef};
 use crate::topo::registry::NameRegistry;
 use occara::shape::{Edge, Face, Shape};
 
-/// How many times nearer one end has to lie to where the corner was than the other.
+/// How many times nearer than the other one of two has to be to what is stored.
 const CLEARLY_NEARER: f64 = 2.0;
 
 /// A chain of tangent edges that does not close.
@@ -197,24 +197,39 @@ fn faces_beside<'a>(body: &'a Shape, edge: &'a Shape) -> impl Iterator<Item = Fa
         .filter(|face| face.edges().any(|e| Shape::from_edge(&e).is_same(edge)))
 }
 
-/// The one of the faces `beside` an edge that `face` names. `None` when it names none, and when both could have its name
-/// but for a number given by position and neither is where it was.
+/// The one of the faces `beside` an edge that `face` names. When several could have its name but for a number given by
+/// position, the one where it was, else of twins the one facing clearly more the way it did. `None` when nothing tells.
 pub(super) fn face_named(names: &NameRegistry, beside: &[Face], face: &TopoRef) -> Option<Face> {
-    let one_of = |shapes: &[&Shape]| {
-        let mut found = beside.iter().filter(|face| {
-            let face = Shape::from_face(face);
-            shapes.iter().any(|s| s.is_same(&face))
-        });
-        found.next().filter(|_| found.next().is_none()).cloned()
-    };
-    if !face.name.holds_order_index() {
-        let live = names.resolve_or_twins(&face.name);
-        return one_of(&live.iter().map(|l| &l.shape).collect::<Vec<_>>());
+    let alike = names.alike_but_order(&face.name);
+    let mut could_be: Vec<(Face, Fingerprint)> = Vec::new();
+    for candidate in beside {
+        let shape = Shape::from_face(candidate);
+        if alike.iter().any(|s| s.is_same(&shape)) {
+            could_be.push((candidate.clone(), NameRegistry::fingerprint(&shape)));
+        }
     }
-    one_of(&names.alike_but_order(&face.name)).or_else(|| {
-        let there = names.matching_alike(&face.name, &face.fingerprint)?;
-        one_of(&[&there.shape])
-    })
+    let [(first, a), (second, b)] = could_be.as_slice() else {
+        return could_be.pop().map(|(only, _)| only);
+    };
+    let was = &face.fingerprint;
+    match [a.matches(was), b.matches(was)] {
+        [true, false] => return Some(first.clone()),
+        [false, true] => return Some(second.clone()),
+        _ if face.name.holds_order_index() => return None,
+        _ => {}
+    }
+    let turned = |now: &Fingerprint| match (now.geometry, was.geometry) {
+        (GeometryKey::Plane { normal: now }, GeometryKey::Plane { normal: was }) => {
+            Some(apart(now, was))
+        }
+        _ => None,
+    };
+    let (a, b) = (turned(a)?, turned(b)?);
+    if a * CLEARLY_NEARER < b {
+        Some(first.clone())
+    } else {
+        (b * CLEARLY_NEARER < a).then(|| second.clone())
+    }
 }
 
 /// Corners closer than this are at the same place.

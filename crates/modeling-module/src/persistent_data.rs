@@ -2,8 +2,12 @@ use crate::body::{BodyId, PieceMark};
 use crate::expression::{Expression, Units};
 use crate::number::{Input, Number};
 use crate::operation::{
-    chamfer::ChamferTarget, coil::CoilChange, fillet::FilletChange, hole::HoleChange,
-    sketch::SketchChange, ModelingChange, ModelingOperation, Operation,
+    chamfer::{ChamferChange, ChamferTarget},
+    coil::CoilChange,
+    fillet::FilletChange,
+    hole::HoleChange,
+    sketch::SketchChange,
+    ModelingChange, ModelingOperation, Operation,
 };
 use crate::parameters::Parameters;
 use crate::topo::name::TopoName;
@@ -143,16 +147,12 @@ impl Step {
                         CoilChange::SetSize(_) | CoilChange::SetSection(_)
                     ) | crate::operation::ModelingChange::Fillet(
                         FilletChange::RemoveSet(_) | FilletChange::SetEnd { end: None, .. }
-                    )
+                    ) | crate::operation::ModelingChange::Chamfer(ChamferChange::SetUneven(_))
+                        | crate::operation::ModelingChange::ToFillet
                 );
                 let edges = self.hole_edges();
                 self.operation.apply_change(change);
                 self.follow_hole_edges(&edges);
-                // Switching what sizes a coil or its section or taking a radius from a fillet drops the expressions of the numbers that stop being typed.
-                if drops_numbers {
-                    let operation = &self.operation;
-                    self.expressions.retain(|(input, _)| input.is_in(operation));
-                }
                 // The converted size keeps the expression it was typed as.
                 if let Some((from, to)) =
                     renamed.filter(|(_, to)| to.get(&self.operation).is_some())
@@ -165,6 +165,11 @@ impl Step {
                             }
                         }
                     }
+                }
+                // Switching what sizes a coil, its section or a chamfer or taking a radius from a fillet drops the expressions of the numbers that stop being typed.
+                if drops_numbers {
+                    let operation = &self.operation;
+                    self.expressions.retain(|(input, _)| input.is_in(operation));
                 }
             }
             ModelingTransaction::ReplaceReferences { replacements, .. } => {

@@ -77,10 +77,7 @@ pub fn bracket() -> (Project, DataId) {
         create(
             CHAMFER,
             "Chamfer 1",
-            ModelingOperation::Chamfer(Chamfer {
-                distance: 2.0,
-                target: ChamferTarget::Edges(vec![edge]),
-            }),
+            ModelingOperation::Chamfer(Chamfer::new(2.0, ChamferTarget::Edges(vec![edge]))),
             None,
         )
     });

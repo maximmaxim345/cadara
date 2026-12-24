@@ -257,6 +257,7 @@ fn later_steps(
             ModelingOperation::Chamfer(Chamfer {
                 distance: 1.0,
                 target: ChamferTarget::Edges(vec![edge]),
+                uneven: None,
             }),
         ),
         (

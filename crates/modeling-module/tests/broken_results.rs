@@ -102,6 +102,7 @@ fn chamfer(edge: TopoRef, distance: f64) -> ModelingOperation {
     ModelingOperation::Chamfer(Chamfer {
         distance,
         target: ChamferTarget::Edges(vec![edge]),
+        uneven: None,
     })
 }
 

@@ -167,6 +167,7 @@ impl PartWorkspace {
         let step = draft.item.id;
         let name = draft.item.name.clone();
         self.numbers_edited = false;
+        self.face_clicks = Vec::new();
         self.dialog = StepDialog::default();
         self.size_list = None;
         self.number_target = None;
@@ -196,8 +197,10 @@ impl PartWorkspace {
         let Filled {
             took: filled,
             only_region,
+            faces,
             ..
         } = Self::fill_new_step(&cx.read(), &mut operation, preselection, id, preset);
+        let clicked = crate::chamfer_sizes::FaceClick::at_first(&operation, faces);
         self.only_region = only_region.map(|region| (id, region));
         if matches!(
             operation,
@@ -234,6 +237,7 @@ impl PartWorkspace {
         let marks = draft.item.operation.bodies();
         draft.item.piece_marks = marks.iter().filter_map(|id| model.piece_mark(id)).collect();
         self.open_draft(cx, draft);
+        self.face_clicks = vec![clicked];
         if is_sketch {
             if preselected_plane {
                 Self::commit_session(cx, SessionChange::EnterSketch(id));
@@ -468,6 +472,10 @@ impl PartWorkspace {
             return;
         }
         let landed = self.landed_side(&cx.read());
+        self.settle_chamfer_sides(cx);
+        let Some(draft) = Self::draft(&cx.read()).cloned() else {
+            return;
+        };
         self.release_fields(&cx.read());
         self.size_list = None;
         Self::end_preview_hold(cx);

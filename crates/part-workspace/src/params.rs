@@ -51,6 +51,14 @@ pub enum RevolveExtentKind {
     TwoSides,
 }
 
+/// What sizes a chamfer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChamferType {
+    Equal,
+    Two,
+    Angle,
+}
+
 /// The two numbers a coil is given besides its revolutions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CoilSizeKind {
@@ -285,6 +293,9 @@ pub enum DraftMessage {
     UseOneRadius(usize),
     /// Starts the changing radius of the fillet's set at this place at the other end.
     SwapRadiusEnds(usize),
+    SetChamferType(ChamferType),
+    /// Swaps the faces a chamfer's sizes lie on.
+    FlipChamfer,
     SetHoleType(HoleType),
     /// Drills the hole to its depth, to a face or through everything.
     SetHoleExtent(HoleExtentKind),
@@ -446,6 +457,8 @@ impl PartWorkspace {
             DraftMessage::ChangeRadius(place) => self.change_radius(cx, *place),
             DraftMessage::UseOneRadius(place) => self.use_one_radius(cx, *place),
             DraftMessage::SwapRadiusEnds(place) => self.swap_radius_ends(cx, *place),
+            DraftMessage::SetChamferType(of) => self.set_chamfer_type(cx, *of),
+            DraftMessage::FlipChamfer => self.flip_chamfer(cx),
             DraftMessage::SetHoleType(kind) => {
                 let size = Self::drafted_hole(&cx.read()).and_then(|hole| hole.size);
                 // Numbers held for another screw don't fit the head of this one.

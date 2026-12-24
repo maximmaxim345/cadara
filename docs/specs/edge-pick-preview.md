@@ -90,11 +90,70 @@ variable radius in Fusion and Onshape.
 - Chamfer is greyed while a radius changes.
 - There are no radii at points between the ends.
 
+## Two sizes in one Chamfer
+
+A Chamfer has a `Chamfer type` segment `Equal | Two | Angle`, like Fusion's
+Equal distance, Two distances and Distance and angle and like the sketch
+chamfer (`sketch-fillets.md`). A new chamfer is Equal, with one Distance.
+
+- Two has Distance and Distance 2, which starts at the Distance. Angle has
+  Distance and Angle, from 1° to under 180° and 45° at first, measured from
+  the face the Distance lies on. Typing goes to the new number right away.
+- The Distance lies on one of the two faces beside each edge. A click on a
+  face puts it on that face for all the edges it adds or already holds, also
+  when the face was clicked before the type or selected before the tool, and
+  also with `Flip` on. An edge picked alone follows the first picked edge it
+  shares a face with: that face takes the Distance on both or on neither. An
+  edge without such a neighbor takes the face pointing most up or down, else
+  the one pointing most to the front or back, else to the left or right. So
+  around the top of a block every edge takes it along the top, and around a
+  wall every edge cuts the wall by the same size.
+- `Flip` beside the Distance moves it to the other face of every edge. An
+  edge picked alone later follows it.
+- Going to Equal and back to Two or Angle in the same dialog brings the
+  faces and Flip back, and a face clicked in between takes the Distance.
+  Undo takes back only the click it undoes.
+- That face is chosen once, when the edge is picked, and stored by its name,
+  so it stays when the model changes. An edge on a chain of tangent edges
+  takes the side the chain already has, and the Distance keeps its side
+  along the whole chain, whichever of its edges is picked.
+- An earlier edit can join two picked edges into one chain, which the kernel
+  cuts with one side. The edge picked first decides, and when the other had
+  the Distance elsewhere the step builds and warns "1 picked edge runs
+  smoothly into one picked before it, so its Distance lies on the same side
+  as there, check it."
+- An edge can be accepted before the app could store its face, while the
+  steps before the chamfer still build. The step then chooses a face the same
+  way and warns "1 picked edge had no face stored for the Distance, so the
+  app chose one, check it."
+- Both warnings have Pick again on Edges, and Looks right stores the faces as
+  shown.
+- When the name of that face is gone, the Distance lies on the face the
+  repair of a pick finds, if that lies beside the edge, and the step warns
+  that a pick was repaired (`naming.md`).
+- When that face is no longer beside its edge, or both faces there could be
+  it and neither clearly faces the way it did, the step fails ("It is no
+  longer clear which face beside Edge 2 the distance lies on. Pick that edge
+  again."), with Pick again on Edges. Any pick into the field and a change of
+  the type gives such an edge a face again, which the preview shows.
+- The view shows the knob of the number that takes typing, an arrow along
+  its face for a distance and an arc along the cut for the Angle. Clicking
+  or tabbing into another number changes the knob.
+- Both numbers take parameters and expressions. Changing the type is one
+  undo step, and so is Flip.
+- One Chamfer has one type and one pair of sizes for all its edges.
+
+Fillet and Chamfer turn into each other with one size. A fillet made from
+two sizes takes the Distance as its radius and drops Distance 2 or the Angle,
+which a line under `Type` says before the switch. A chamfer made from a
+fillet is Equal.
+
 ## What is stored
 
 A Fillet's further sets are in `Fillet::more_sets`, each with an id, a radius
 and edges, and the radius at the far end of a changing one in `end`
-(`saved-format.md` section 11). The preview stores nothing new. The draft's `preview` flag (session data, also kept in
+(`saved-format.md` section 11). A Chamfer's second size and sides are in
+`Chamfer::uneven`. The preview stores nothing new. The draft's `preview` flag (session data, also kept in
 `draft.recovery`) now stays on while the Edges field picks. The edges are
 stored as before, as references to the body before the step.
 

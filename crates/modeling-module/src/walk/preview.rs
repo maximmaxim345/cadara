@@ -1,7 +1,10 @@
+use super::chamfer_sides::{into_face, Second};
+use super::edge_feature::EdgeFeature;
 use super::edge_sets::{EdgeSet, RadiusEnd};
 use super::{body_is_empty, PreviewModel, WalkState};
 use crate::built_model::HandleAnchor;
 use crate::number::Number;
+use crate::operation::chamfer::SecondSize;
 use crate::operation::extrude::ExtrudeExtent;
 use crate::operation::revolve::{Revolve, RevolveExtent};
 use crate::topo::registry::NameRegistry;
@@ -197,11 +200,11 @@ impl WalkState<'_> {
 
     /// Records the handle of the size of `set` of the previewed fillet or chamfer, which moves from the
     /// middle of the edge under the largest of `faces` onto that face in proportion to the size,
-    /// or the handles at both ends of a radius that changes.
+    /// or the handles at both ends of a radius that changes, or on both faces of a chamfer with a second size.
     pub(super) fn preview_edge_feature(
         &mut self,
         step: Uuid,
-        set: &EdgeSet,
+        set: &EdgeSet<'_>,
         faces: &[(Face, Edge)],
     ) {
         let (number, size) = (set.number, set.feature.size());
@@ -215,6 +218,14 @@ impl WalkState<'_> {
         let Some((face, edge)) = largest(faces) else {
             return;
         };
+        if let EdgeFeature::Chamfer {
+            distance,
+            second: Some(second),
+        } = set.feature
+        {
+            self.preview_second_size(edge, distance, second);
+            return;
+        }
         // The centroid of a circle or arc lies off the edge, at a circle's center.
         let Some(corner) = edge
             .sample(3)
@@ -226,6 +237,58 @@ impl WalkState<'_> {
             return;
         };
         self.place_handle(number, arrow_to(corner, at, size));
+    }
+
+    /// Records the handles of a chamfer with a second size at the middle of `edge`: each distance along its face,
+    /// the angle about the line where the cut leaves the face of the distance.
+    fn preview_second_size(&mut self, edge: &Edge, distance: f64, second: Second<'_>) {
+        let Some(side) = second.side(edge) else {
+            return;
+        };
+        let (Some(corner), Some(along), Some(other)) = (
+            edge.sample(3).map(|points| coordinates(&points[1])),
+            into_face(edge, &side.face),
+            into_face(edge, &side.other),
+        ) else {
+            return;
+        };
+        self.place_handle(
+            Number::Distance,
+            HandleAnchor::Arrow {
+                origin: corner,
+                direction: along.into(),
+            },
+        );
+        match second.size {
+            SecondSize::Distance(_) => self.place_handle(
+                Number::SecondDistance,
+                HandleAnchor::Arrow {
+                    origin: corner,
+                    direction: other.into(),
+                },
+            ),
+            SecondSize::Angle(_) => {
+                let Some(axis) = (-along).cross(&other).try_normalize(1e-9) else {
+                    return;
+                };
+                let widest = (-along).angle(&other).to_degrees();
+                let center = Vector3::from(corner) + along * distance;
+                // Long enough to grab beside a short cut, short enough to stay near it.
+                let radius = (edge.length().unwrap_or(0.0) / 5.0)
+                    .min(distance * 10.0)
+                    .max(distance * 1.5);
+                self.place_handle(
+                    Number::ChamferAngle,
+                    HandleAnchor::Arc {
+                        origin: center.into(),
+                        axis: axis.into(),
+                        from: (center - along * radius).into(),
+                        both_ways: false,
+                        range: [1.0, (widest - 1.0).max(1.0)],
+                    },
+                );
+            }
+        }
     }
 
     fn place_handle(&mut self, number: Number, anchor: HandleAnchor) {

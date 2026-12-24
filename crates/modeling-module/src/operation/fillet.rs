@@ -180,10 +180,10 @@ impl Fillet {
         if !self.more_sets.is_empty() || self.end.is_some() {
             return None;
         }
-        Some(crate::operation::chamfer::Chamfer {
-            distance: self.radius,
-            target: crate::operation::chamfer::ChamferTarget::Edges(edges.clone()),
-        })
+        Some(crate::operation::chamfer::Chamfer::new(
+            self.radius,
+            crate::operation::chamfer::ChamferTarget::Edges(edges.clone()),
+        ))
     }
 }
 

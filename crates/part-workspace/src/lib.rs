@@ -6,6 +6,7 @@
 //! The Part workspace: models one part step by step, with dialogs, drafts,
 //! sketch tools, the Design tree and its panels.
 
+mod chamfer_sizes;
 mod constraint_tool;
 #[cfg(debug_driver)]
 mod debug;
@@ -102,6 +103,8 @@ pub struct PartWorkspace {
     picks_again: bool,
     /// Viewport picks the active field last read.
     read_picks: Option<crate::selection::PickSnapshot>,
+    /// The clicks on faces for their edges since the draft opened, in the order of its undo steps.
+    face_clicks: Vec<crate::chamfer_sizes::FaceClick>,
     /// Text typed into the draft dialog's number fields.
     numbers: std::collections::BTreeMap<crate::numbers::Number, String>,
     /// A number field was typed into since the dialog opened.
@@ -279,6 +282,7 @@ impl PartWorkspace {
             active_field: None,
             picks_again: false,
             read_picks: None,
+            face_clicks: Vec::new(),
             numbers: std::collections::BTreeMap::new(),
             numbers_edited: false,
             left_draft: None,

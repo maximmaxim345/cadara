@@ -123,6 +123,7 @@ fn a_chamfer_that_fails_leaves_the_part_as_it_was() {
         ModelingOperation::Chamfer(Chamfer {
             distance: 8.0,
             target: ChamferTarget::Edges(vec![inner_edge(&before)]),
+            uneven: None,
         }),
     );
 }

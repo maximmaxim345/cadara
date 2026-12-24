@@ -100,10 +100,7 @@ fn a_fillet_on_the_side_of_a_fillet_names_the_smooth_edge() {
 #[test]
 fn a_chamfer_on_the_side_of_a_fillet_names_the_smooth_edge() {
     let errors = errors_with(&[SMOOTH], |edges| {
-        ModelingOperation::Chamfer(Chamfer {
-            distance: 0.2,
-            target: ChamferTarget::Edges(edges),
-        })
+        ModelingOperation::Chamfer(Chamfer::new(0.2, ChamferTarget::Edges(edges)))
     });
     assert_eq!(errors, failure(ChamferError::SmoothEdge));
 }

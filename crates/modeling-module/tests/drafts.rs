@@ -1,5 +1,6 @@
 use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::number::{Input, Number};
+use modeling_module::operation::chamfer::{Chamfer, ChamferChange, SecondSize, Uneven};
 use modeling_module::operation::coil::{Coil, CoilChange, CoilSection, CoilSize};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode};
 use modeling_module::operation::fillet::{Fillet, FilletChange};
@@ -890,7 +891,7 @@ fn reverting_a_draft_to_its_opening_leaves_no_changes() {
 
 #[test]
 fn an_edited_fillet_converted_to_a_chamfer_commits_its_edges_size_and_expression() {
-    use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
+    use modeling_module::operation::chamfer::ChamferTarget;
     use modeling_module::operation::fillet::FilletTarget;
     let mut f = Fixture::new();
     let id = Uuid::from_u128(2);
@@ -936,10 +937,7 @@ fn an_edited_fillet_converted_to_a_chamfer_commits_its_edges_size_and_expression
         history: vec![],
         redo: vec![],
     }));
-    let chamfer = ModelingOperation::Chamfer(Chamfer {
-        distance: 2.0,
-        target: ChamferTarget::Edges(vec![edge]),
-    });
+    let chamfer = ModelingOperation::Chamfer(Chamfer::new(2.0, ChamferTarget::Edges(vec![edge])));
     for change in committed.operation.changes_to(&chamfer) {
         f.session(SessionChange::EditDraft(ModelingTransaction::Edit {
             step_id: id,
@@ -1078,4 +1076,30 @@ fn a_coil_switched_there_and_back_accepts_as_the_draft_showed_it() {
         Number::SectionSize,
         vec![section(CoilSection::Sketch), section(CoilSection::Circle)],
     );
+}
+
+#[test]
+fn a_chamfer_switched_there_and_back_accepts_as_the_draft_showed_it() {
+    let uneven = |size| {
+        Some(Box::new(Uneven {
+            size,
+            sides: vec![],
+            flip: false,
+        }))
+    };
+    let two = Chamfer {
+        uneven: uneven(SecondSize::Distance(5.0)),
+        ..Chamfer::default()
+    };
+    let switched = |to| ModelingChange::Chamfer(ChamferChange::SetUneven(to));
+    for between in [None, uneven(SecondSize::Angle(1.0))] {
+        assert_accepts_as_shown(
+            ModelingOperation::Chamfer(two.clone()),
+            Number::SecondDistance,
+            vec![
+                switched(between),
+                switched(uneven(SecondSize::Distance(3.0))),
+            ],
+        );
+    }
 }

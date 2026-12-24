@@ -84,6 +84,10 @@ struct ChamferBuilder {
   ChamferBuilder clone() const;
 
   void add_edge(double distance, const Edge &edge);
+  void add_two_distances(double on_face, double other, const Edge &edge,
+                         const Face &face);
+  void add_angle(double on_face, double angle, const Edge &edge,
+                 const Face &face);
   Shape build();
 };
 

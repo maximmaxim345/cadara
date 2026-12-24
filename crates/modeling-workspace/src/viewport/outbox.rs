@@ -44,6 +44,8 @@ pub enum ViewRequest {
     PlaneMissed,
     /// The axis clicked while an axis field picks.
     AxisPicked(AxisCandidate),
+    /// A face clicked in an edge field, with the edges it stands for.
+    FaceEdgesPicked(SelectedPick, Vec<SelectedPick>),
     /// A face whose body the pick list chose, for the application to select.
     BodyPicked(TopoName),
     /// A click of plain selection without Shift or Ctrl/Cmd, on something or on nothing, so the

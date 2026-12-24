@@ -188,6 +188,7 @@ fn the_axis_of_a_chamfer_points_out_of_the_part() {
     let chamfer = Chamfer {
         target: ChamferTarget::Edges(edges.to_vec()),
         distance: 1.0,
+        uneven: None,
     };
     add(&mut pd, SECOND, ModelingOperation::Chamfer(chamfer));
     let built = pd.build();

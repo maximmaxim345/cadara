@@ -689,6 +689,9 @@ While a sketch is open `dump` logs the text of its dialog's Offset field
 (`debug dump sketch offset: "40"`).
 `msg edgekind:<fillet|chamfer>` presses the Fillet or Chamfer switch of the
 open edge dialog.
+`msg chamfertype:<equal|two|angle>` presses the Chamfer type of the open
+Chamfer dialog and `msg flip` its Flip. The second number is `Distance 2`
+(`msg value:distance_2=5`) or `Angle` in degrees (`msg value:angle=30`).
 `msg addradius` presses `Add another radius` in the Fillet dialog and `msg
 removeradius:<n>` the `Remove` of its n-th set. With several sets their radii
 are labelled `Set 1 radius`, `Set 2 radius` and so on (`msg

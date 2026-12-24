@@ -255,6 +255,7 @@ fn one_placed_body_inherits_from_a_body_whose_id_changed() {
         ModelingOperation::Chamfer(Chamfer {
             distance: 0.1,
             target: ChamferTarget::Edges(vec![edge]),
+            uneven: None,
         }),
     );
     assign(&mut f, part, copy.clone(), BLUE);

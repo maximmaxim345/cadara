@@ -82,10 +82,7 @@ fn bottom_edges(pd: &PersistentData) -> Vec<TopoRef> {
 }
 
 fn chamfer(edges: Vec<TopoRef>, distance: f64) -> ModelingOperation {
-    ModelingOperation::Chamfer(Chamfer {
-        distance,
-        target: ChamferTarget::Edges(edges),
-    })
+    ModelingOperation::Chamfer(Chamfer::new(distance, ChamferTarget::Edges(edges)))
 }
 
 fn fillet(edges: Vec<TopoRef>, radius: f64) -> ModelingOperation {

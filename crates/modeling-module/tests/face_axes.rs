@@ -156,6 +156,7 @@ fn chamfer_faces_give_axes_out_of_the_part() {
         ModelingOperation::Chamfer(Chamfer {
             target: ChamferTarget::Edges(edges),
             distance: 0.1,
+            uneven: None,
         }),
     );
     let chamfered = |face: &TopoRef| face.name.step == Uuid::from_u128(STEP);
