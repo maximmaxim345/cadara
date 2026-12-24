@@ -4,16 +4,17 @@ use crate::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
 
 use crate::numbers::Field;
+use crate::sketch_losses::listed;
 use modeling_module::operation::sketch::{Sketch, SketchChange};
 use modeling_module::operation::sketch_pattern::PatternKind;
 use modeling_module::operation::sketch_polygon::{PolygonFit, PolygonPart, DEFAULT_SIDES};
-use modeling_module::operation::{ModelingOperation, Operation};
+use modeling_module::operation::Operation;
 use modeling_module::session_data::{PolygonDraft, SessionChange, SketchTool};
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 
-const SIDES_FIELD: &str = "polygon-sides";
+pub const SIDES_FIELD: &str = "polygon-sides";
 
 #[derive(Debug, Clone, Copy)]
 pub enum PolygonMessage {
@@ -106,21 +107,16 @@ impl PartWorkspace {
         );
     }
 
-    /// Says that deleting part of a polygon deleted it whole.
-    pub(crate) fn notify_deleted_polygon(&mut self, sketch: &Sketch, picks: &[SketchPick]) {
+    /// The name of a polygon that deleting `picks`, a part of it, deletes whole.
+    pub(crate) fn whole_polygon(sketch: &Sketch, picks: &[SketchPick]) -> Option<String> {
         let polygon = picks.iter().find_map(|pick| {
             let (SketchPick::Entity(id) | SketchPick::Point(id)) = *pick;
             match sketch.polygon_of(id)? {
                 (_, PolygonPart::Center) => None,
                 (polygon, _) => Some(polygon),
             }
-        });
-        if let Some(polygon) = polygon {
-            self.notify(format!(
-                "Deleted {} whole. Take control in its dialog first to delete single sides.",
-                polygon_name(sketch, polygon)
-            ));
-        }
+        })?;
+        Some(polygon_name(sketch, polygon))
     }
 
     pub(crate) fn update_sketch_polygon(&mut self, cx: &mut Cx<'_>, message: PolygonMessage) {
@@ -130,10 +126,10 @@ impl PartWorkspace {
             PolygonMessage::TakeControl => self.take_control(cx),
             PolygonMessage::Accept => {
                 if self.polygon_blocker(&cx.read()).is_none() {
-                    let dropped = Self::polygon_pattern_drops(&cx.read());
+                    let dropped = Self::polygon_drops(&cx.read());
                     Self::close_polygon_dialog(cx);
-                    if !dropped.is_empty() {
-                        self.notify(dropped.join(" "));
+                    if let Some(dropped) = dropped {
+                        self.notify(dropped);
                     }
                 }
             }
@@ -150,6 +146,7 @@ impl PartWorkspace {
         if Self::polygon_draft(&cx.read()).is_some()
             || Self::pattern_draft(&cx.read()).is_some()
             || Self::fillet_draft(&cx.read()).is_some()
+            || Self::transform_draft(&cx.read()).is_some()
         {
             return;
         }
@@ -228,13 +225,14 @@ impl PartWorkspace {
     }
 
     /// Keeps what the dialog changed and turns the polygon into plain geometry, as one undo step.
-    fn take_control(&self, cx: &mut Cx<'_>) {
+    fn take_control(&mut self, cx: &mut Cx<'_>) {
         if self.polygon_blocker(&cx.read()).is_some() {
             return;
         }
         let Some(edit) = Self::polygon_draft(&cx.read()).cloned() else {
             return;
         };
+        let dropped = Self::polygon_drops(&cx.read());
         Self::drop_polygon_preview(cx, &edit);
         let Some((step, sketch)) = Self::active_sketch(&cx.read()) else {
             return;
@@ -252,6 +250,9 @@ impl PartWorkspace {
         changes.extend(sketch.take_control_changes(edit.id, Uuid::new_v4));
         Self::edit_sketch(cx, step, changes);
         Self::close_polygon_dialog(cx);
+        if let Some(dropped) = dropped {
+            self.notify(dropped);
+        }
     }
 
     fn close_polygon_dialog(cx: &mut Cx<'_>) {
@@ -289,11 +290,7 @@ impl PartWorkspace {
     fn polygon_opened<'v>(cx: &ViewCx<'v>) -> Option<(&'v PolygonDraft, &'v Sketch)> {
         let edit = Self::polygon_draft(cx)?;
         edit.preview_from?;
-        let opened = Self::draft(cx)?.history.get(edit.history)?;
-        match &opened.snapshot.operation {
-            ModelingOperation::Sketch(opened) => Some((edit, opened)),
-            _ => None,
-        }
+        Some((edit, Self::sketch_opened(cx, edit.history)?))
     }
 
     /// The patterns the dialog's side count removes with the line, direction or center it drops, one sentence each.
@@ -339,21 +336,20 @@ impl PartWorkspace {
         let (edit, opened) = Self::polygon_opened(cx)?;
         let (step, now) = Self::active_sketch(cx)?;
         let mut lines = Self::polygon_pattern_drops(cx);
-        let mut names: Vec<String> = opened
-            .constraints
-            .iter()
-            .filter(|(id, _)| now.constraints.iter().all(|(i, _)| i != id))
-            .map(|(id, _)| Self::conflict_name(cx, step, opened, *id))
-            .collect();
-        if let Some(last) = names.pop() {
-            let names = if names.is_empty() {
-                last
-            } else {
-                format!("{} and {last}", names.join(", "))
-            };
+        let patterns: Vec<Uuid> = opened.patterns.iter().map(|(id, _)| *id).collect();
+        let mut names = Self::sketch_losses(cx, step, [opened, &now], &patterns, |_, _| false);
+        names.extend(
+            opened
+                .constraints
+                .iter()
+                .filter(|(id, _)| now.constraints.iter().all(|(i, _)| i != id))
+                .map(|(id, _)| Self::conflict_name(cx, step, opened, *id)),
+        );
+        if !names.is_empty() {
             lines.push(format!(
-                "{} sides removes {names} with the sides it drops.",
-                edit.polygon.sides
+                "{} sides removes {} with the sides it drops.",
+                edit.polygon.sides,
+                listed(&names)
             ));
         }
         (!lines.is_empty()).then(|| lines.join(" "))

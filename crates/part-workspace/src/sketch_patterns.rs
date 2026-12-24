@@ -6,7 +6,7 @@ use workspace::Read;
 use crate::numbers::{Field, Input};
 use crate::toolbar::OPEN_STEP_TIP;
 use modeling_module::operation::sketch::{
-    Sketch, SketchChange, SketchEntity, ORIGIN, X_AXIS, Y_AXIS,
+    Point2D, Sketch, SketchChange, SketchEntity, ORIGIN, X_AXIS, Y_AXIS,
 };
 use modeling_module::operation::sketch_pattern::{
     AngleSpread, PatternKind, PatternRow, PatternValue, SketchPattern,
@@ -40,6 +40,16 @@ impl PatternField {
             Self::MirrorLine => "Mirror line",
         }
     }
+}
+
+/// What the pattern dialog last judged, see `judge_pattern`.
+#[derive(Debug)]
+pub struct JudgedPattern {
+    sketch: Sketch,
+    id: Uuid,
+    solves: bool,
+    /// The source the offset's distance is too large for.
+    too_large: Option<Uuid>,
 }
 
 /// The kind of sketch pattern a dialog makes.
@@ -196,7 +206,9 @@ impl PartWorkspace {
     pub(crate) fn pattern_tool(cx: &ViewCx<'_>, kind: PatternType) -> icara::Tool<Message> {
         let open = Self::pattern_draft(cx).map(|e| (type_of(&e.pattern.kind), e.existing));
         let (icon, label) = pattern_symbol(kind);
-        let other_dialog = Self::fillet_draft(cx).is_some() || Self::polygon_draft(cx).is_some();
+        let other_dialog = Self::fillet_draft(cx).is_some()
+            || Self::polygon_draft(cx).is_some()
+            || Self::transform_draft(cx).is_some();
         let fixed = other_dialog
             || open.is_some_and(|(open, existing)| {
                 open != kind
@@ -330,10 +342,7 @@ impl PartWorkspace {
         let Some(at) = slot(kind) else {
             return;
         };
-        let mut pattern = SketchPattern {
-            sources: Vec::new(),
-            kind: layouts[at].clone(),
-        };
+        let mut pattern = SketchPattern::new(Vec::new(), layouts[at].clone());
         let mut picks: Vec<Uuid> = cx
             .viewport
             .state
@@ -363,16 +372,7 @@ impl PartWorkspace {
         let refused = picks
             .iter()
             .find_map(|id| curve_refusal(&sketch, &pattern, *id));
-        for pick in &picks {
-            if !pattern.can_copy(&sketch, *pick) {
-                continue;
-            }
-            for curve in pattern.copy_set(&sketch, *pick) {
-                if !pattern.sources.contains(&curve) {
-                    pattern.sources.push(curve);
-                }
-            }
-        }
+        add_curves(&sketch, &mut pattern, picks);
         let field = if pattern.sources.is_empty() || axis.is_some() {
             PatternField::Curves
         } else {
@@ -392,6 +392,7 @@ impl PartWorkspace {
     pub(super) fn edit_pattern(&mut self, cx: &mut Cx<'_>, id: Uuid) {
         if Self::pattern_draft(&cx.read()).is_some()
             || Self::fillet_draft(&cx.read()).is_some()
+            || Self::transform_draft(&cx.read()).is_some()
             || Self::polygon_draft(&cx.read()).is_some()
         {
             return;
@@ -550,9 +551,14 @@ impl PartWorkspace {
         let Some(edit) = Self::pattern_draft(&cx.read()).cloned() else {
             return;
         };
-        let Some(sketch) = Self::draft(&cx.read()).map(|d| d.item.id) else {
+        let Some((sketch, now)) = Self::active_sketch(&cx.read()) else {
             return;
         };
+        let opened = Self::sketch_opened(&cx.read(), edit.history).cloned();
+        if let Some(opened) = opened {
+            let name = pattern_name(&now, edit.id, &edit.pattern.kind);
+            self.name_losses(cx, sketch, [&opened, &now], &[edit.id], &name);
+        }
         for (value, text) in &edit.texts {
             if PatternValue::of(&edit.pattern.kind).contains(value) {
                 let input = Input::SketchPattern {
@@ -651,29 +657,36 @@ impl PartWorkspace {
         if let Some(boundary) = region.filter(|_| field == PatternField::Curves) {
             let profile = build_profile(step, &sketch);
             let mut toggled = false;
+            let mut follows = false;
             let mut added = false;
             Self::change_pattern(cx, |edit| {
                 let mut pattern = edit.pattern.clone();
                 toggled = pattern.toggle_region(&sketch, &profile, &boundary)
                     && !branches(&sketch, &pattern);
+                follows = pattern
+                    .sources
+                    .iter()
+                    .any(|c| offsets_itself(&sketch, edit, *c));
+                toggled &= !follows;
+                added = toggled && pattern.sources.len() > edit.pattern.sources.len();
                 if toggled {
-                    added = pattern.sources.len() > edit.pattern.sources.len();
                     edit.pattern = pattern;
                 }
             });
-            if added {
-                if let Some(edit) = Self::pattern_draft(&cx.read()) {
-                    let left = edit
-                        .pattern
-                        .region_left_out(&sketch, &profile, &boundary)
-                        .len();
-                    if left > 0 {
-                        self.notify(projected_left_out(&edit.pattern, left));
-                    }
-                }
+            let spline = boundary
+                .iter()
+                .map(|key| key.entity)
+                .find(|id| sketch.spline_points(*id).is_some());
+            let offsets = Self::pattern_draft(&cx.read())
+                .is_some_and(|edit| matches!(edit.pattern.kind, PatternKind::Offset { .. }));
+            if let Some(spline) = spline.filter(|_| added && offsets) {
+                self.notify(spline_left_out(&sketch, spline));
             }
-            if !toggled {
-                if let Some(reason) = Self::pattern_draft(&cx.read())
+            if follows {
+                self.notify(follows_refusal(field));
+                self.blink_prompt();
+            } else if !toggled {
+                let refused = Self::pattern_draft(&cx.read())
                     .filter(|edit| {
                         edit.pattern
                             .region_curves(&sketch, &profile, &boundary)
@@ -683,15 +696,15 @@ impl PartWorkspace {
                         boundary
                             .iter()
                             .find_map(|key| curve_refusal(&sketch, &edit.pattern, key.entity))
-                    })
-                {
+                    });
+                if let Some(reason) = refused {
                     self.notify(reason);
                 }
                 self.blink_prompt();
             }
         }
         // A box adds what the field takes and passes over the rest, a click toggles its pick.
-        let (picks, boxed) = cx
+        let (mut picks, boxed) = cx
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
@@ -701,10 +714,32 @@ impl PartWorkspace {
                 )
             })
             .unwrap_or_default();
+        if boxed && field == PatternField::Curves {
+            let picks = std::mem::take(&mut picks);
+            let mut follows = false;
+            Self::change_pattern(cx, |edit| {
+                let (left, taken): (Vec<Uuid>, Vec<Uuid>) =
+                    entities(picks).partition(|id| offsets_itself(&sketch, edit, *id));
+                follows = !left.is_empty();
+                add_curves(&sketch, &mut edit.pattern, taken);
+            });
+            // The box says so, since such a curve looks like any other.
+            if follows {
+                self.notify(follows_refusal(field));
+                self.blink_prompt();
+            }
+        }
+        if boxed && !picks.is_empty() {
+            // A box takes the curve over a projected edge alone, as a click does.
+            let coverings = sketch.coverings();
+            picks.retain(
+                |pick| !matches!(pick, SketchPick::Entity(id) if coverings.of(*id).is_some()),
+            );
+        }
         let mut filled = false;
         for pick in picks {
             let pick = match Self::pattern_draft(&cx.read())
-                .map(|edit| taken_pick(&sketch, &edit.pattern, field, pick))
+                .map(|edit| taken_pick(&sketch, edit, field, pick))
             {
                 Some(Ok(pick)) => pick,
                 refused => {
@@ -717,26 +752,30 @@ impl PartWorkspace {
                     continue;
                 }
             };
+            let spline = match (field, pick) {
+                (PatternField::Curves, SketchPick::Entity(id)) if !boxed => sketch
+                    .connected_chain(id)
+                    .into_iter()
+                    .find(|c| sketch.spline_points(*c).is_some()),
+                _ => None,
+            };
+            if let (Some(spline), Some(PatternKind::Offset { .. })) = (
+                spline,
+                Self::pattern_draft(&cx.read()).map(|edit| &edit.pattern.kind),
+            ) {
+                self.notify(spline_left_out(&sketch, spline));
+            }
             let mut taken = true;
             Self::change_pattern(cx, |edit| match (field, pick) {
                 (PatternField::Curves, SketchPick::Entity(id))
                     if matches!(edit.pattern.kind, PatternKind::Offset { .. }) =>
                 {
-                    if !boxed {
-                        taken = toggle_chain(&sketch, &mut edit.pattern, id);
-                    } else if !edit.pattern.sources.contains(&id) {
-                        edit.pattern.sources.push(id);
-                        if branches(&sketch, &edit.pattern) {
-                            edit.pattern.sources.pop();
-                        }
-                    }
+                    taken = toggle_chain(&sketch, edit, id);
                 }
                 (PatternField::Curves, SketchPick::Entity(id)) => {
                     let set = edit.pattern.copy_set(&sketch, id);
                     if set.iter().all(|c| edit.pattern.sources.contains(c)) {
-                        if !boxed {
-                            edit.pattern.sources.retain(|s| !set.contains(s));
-                        }
+                        edit.pattern.sources.retain(|s| !set.contains(s));
                     } else {
                         for curve in set {
                             if !edit.pattern.sources.contains(&curve) {
@@ -783,13 +822,13 @@ impl PartWorkspace {
         else {
             return;
         };
-        let mut pattern = SketchPattern {
-            sources: Vec::new(),
-            kind: PatternKind::Offset {
+        let mut pattern = SketchPattern::new(
+            Vec::new(),
+            PatternKind::Offset {
                 distance: OFFSET_DISTANCE,
                 right: Vec::new(),
             },
-        };
+        );
         let selected = cx
             .viewport
             .state
@@ -801,16 +840,7 @@ impl PartWorkspace {
             SketchPick::Entity(id) => curve_refusal(&sketch, &pattern, *id),
             SketchPick::Point(_) => None,
         });
-        for pick in selected {
-            if let SketchPick::Entity(id) = pick {
-                if pattern.can_copy(&sketch, id) && !pattern.sources.contains(&id) {
-                    pattern.sources.push(id);
-                    if branches(&sketch, &pattern) {
-                        pattern.sources.pop();
-                    }
-                }
-            }
-        }
+        add_curves(&sketch, &mut pattern, entities(selected));
         let field = pattern.sources.is_empty().then_some(PatternField::Curves);
         self.start_pattern_dialog(cx, Uuid::new_v4(), pattern, default_layouts(), field);
         if let Some(reason) = refused {
@@ -838,14 +868,7 @@ impl PartWorkspace {
         let region_curves = (self.pattern_field == Some(PatternField::Curves))
             .then(|| Self::active_sketch(cx))
             .flatten()
-            .map(|(_, sketch)| {
-                sketch
-                    .entities
-                    .iter()
-                    .map(|(id, _)| *id)
-                    .filter(|id| edit.pattern.can_copy(&sketch, *id))
-                    .collect::<Vec<Uuid>>()
-            });
+            .map(|(_, sketch)| edit.pattern.copyable(&sketch));
         let curves_only = self
             .pattern_field
             .is_some_and(|field| field != PatternField::Center);
@@ -887,17 +910,38 @@ impl PartWorkspace {
             return Some("Fix the values first.");
         }
         let (_, sketch) = Self::active_sketch(cx)?;
-        if solve_sketch(&sketch, None).status != sketch_solver::SolveStatus::Converged {
+        let judged = self.judge_pattern(sketch, edit.id);
+        if !judged.solves {
             return Some("This would over define the sketch.");
         }
-        if sketch.offset_too_large(edit.id).is_some() {
+        if judged.too_large.is_some() {
             return Some("The distance is too large for a curve.");
         }
         None
     }
 
+    /// How `sketch` takes its pattern `id`, judged again only once one of them changed.
+    fn judge_pattern(&self, sketch: Sketch, id: Uuid) -> std::cell::Ref<'_, JudgedPattern> {
+        let known = self
+            .judged_pattern
+            .borrow()
+            .as_ref()
+            .is_some_and(|judged| judged.id == id && judged.sketch == sketch);
+        if !known {
+            *self.judged_pattern.borrow_mut() = Some(JudgedPattern {
+                solves: solve_sketch(&sketch, None).status == sketch_solver::SolveStatus::Converged,
+                too_large: sketch.offset_too_large(id),
+                id,
+                sketch,
+            });
+        }
+        std::cell::Ref::map(self.judged_pattern.borrow(), |judged| {
+            judged.as_ref().expect("judged above")
+        })
+    }
+
     /// Whether `message` is the too large offset warning of only the offset the dialog's prompt names.
-    pub(crate) fn hides_warning(cx: &ViewCx<'_>, message: &str) -> bool {
+    pub(crate) fn prompts_offset(cx: &ViewCx<'_>, message: &str) -> bool {
         if message != modeling_module::operation::sketch_pattern::OFFSET_TOO_LARGE {
             return false;
         }
@@ -914,13 +958,14 @@ impl PartWorkspace {
     }
 
     /// The prompt naming the curve an offset's distance is too large for.
-    fn offset_trouble(cx: &ViewCx<'_>) -> Option<String> {
-        let edit = Self::pattern_draft(cx)?;
+    fn offset_trouble(&self, cx: &ViewCx<'_>) -> Option<String> {
+        let edit = Self::pattern_draft(cx).filter(|edit| !edit.pattern.sources.is_empty())?;
         let (_, sketch) = Self::active_sketch(cx)?;
-        let curve = sketch.offset_too_large(edit.id)?;
+        let judged = self.judge_pattern(sketch, edit.id);
+        let curve = judged.too_large?;
         Some(format!(
             "The distance is too large for {}.",
-            crate::glyphs::element_name(&sketch, SketchPick::Entity(curve))
+            crate::glyphs::element_name(&judged.sketch, SketchPick::Entity(curve))
         ))
     }
 
@@ -1033,7 +1078,9 @@ impl PartWorkspace {
                 .pattern_blocker(cx)
                 .unwrap_or("Set the values, then press Accept."),
         };
-        let prompt = Self::offset_trouble(cx).unwrap_or_else(|| prompt.to_string());
+        let prompt = self
+            .offset_trouble(cx)
+            .unwrap_or_else(|| prompt.to_string());
         let segment = |label, kind_of| {
             icara::segment_button(
                 label,
@@ -1240,23 +1287,20 @@ impl PartWorkspace {
         });
     }
 
-    /// Tab in the pattern dialog: keeps what was typed and moves typing to its next number, after its last to its first.
-    pub(crate) fn next_pattern_number(&mut self, cx: &ViewCx<'_>) -> Option<iced::Task<Message>> {
-        let values = PatternValue::of(&Self::pattern_draft(cx)?.pattern.kind);
-        let current = self
-            .pattern_edit
+    /// The numbers of the open pattern dialog, none without one.
+    pub(crate) fn pattern_values(cx: &ViewCx<'_>) -> Vec<PatternValue> {
+        Self::pattern_draft(cx)
+            .map_or_default(|draft| PatternValue::of(&draft.pattern.kind).to_vec())
+    }
+
+    /// The number of the open pattern dialog that is typed into, else the one typing goes to.
+    pub(crate) fn current_pattern_value(&self, cx: &ViewCx<'_>) -> Option<PatternValue> {
+        self.pattern_edit
             .as_ref()
-            .map(|e| e.value)
+            .map(|edit| edit.value)
             .or(self.focused_pattern)
-            .or_else(|| self.pattern_typing_target(cx))?;
-        let index = values.iter().position(|v| *v == current)?;
-        self.pattern_target = Some(values[(index + 1) % values.len()]);
-        self.pattern_edit = None;
-        Some(if self.focused_pattern.take().is_some() {
-            crate::value_box::unfocus()
-        } else {
-            iced::Task::none()
-        })
+            .or_else(|| self.pattern_typing_target(cx))
+            .filter(|_| Self::pattern_draft(cx).is_some())
     }
 
     /// A digit typed outside text fields: replaces the dialog's number that takes typing with `text` and opens it for more, in its box while it shows.
@@ -1287,16 +1331,22 @@ impl PartWorkspace {
 
     /// Tells that picked copies stay, since they follow their pattern.
     pub(crate) fn notify_copies(&mut self, sketch: &Sketch, picks: &[SketchPick]) {
+        if let Some(refusal) = Self::copies_refusal(sketch, picks) {
+            self.notify(refusal);
+        }
+    }
+
+    /// What an edit that skips the copies among `picks` says, `None` when it skips none.
+    pub(crate) fn copies_refusal(sketch: &Sketch, picks: &[SketchPick]) -> Option<String> {
         let copy = picks.iter().find_map(|pick| {
             let (SketchPick::Entity(id) | SketchPick::Point(id)) = *pick;
             sketch.pattern_copy(id)
-        });
-        if let Some(pattern) = copy.and_then(|c| Some((c.pattern, sketch.pattern(c.pattern)?))) {
-            let name = pattern_name(sketch, pattern.0, &pattern.1.kind);
-            self.notify(format!(
-                "Copies belong to {name}. Edit or delete the pattern."
-            ));
-        }
+        })?;
+        let pattern = sketch.pattern(copy.pattern)?;
+        Some(format!(
+            "Copies belong to {}. Edit or delete the pattern.",
+            pattern_name(sketch, copy.pattern, &pattern.kind)
+        ))
     }
 
     /// Debug summary of the patterns of the active sketch and the open dialog.
@@ -1363,7 +1413,7 @@ impl PatternEdit {
 }
 
 /// The id of the pattern dialog's field of `value`.
-fn pattern_field_id(value: PatternValue) -> iced::widget::Id {
+pub fn pattern_field_id(value: PatternValue) -> iced::widget::Id {
     iced::widget::Id::from(format!("pattern-number-{}", value.label()))
 }
 
@@ -1436,15 +1486,39 @@ const fn set_reference(kind: &mut PatternKind, field: PatternField, id: Uuid) {
     }
 }
 
-/// Adds the chain of curve `id` to an offset, or drops it once the offset holds all of it. `false` when the pick changes nothing.
-fn toggle_chain(sketch: &Sketch, pattern: &mut SketchPattern, id: Uuid) -> bool {
-    let chain: Vec<Uuid> = match sketch.entity(id) {
-        Some(SketchEntity::Circle { .. }) => vec![id],
-        _ => sketch.connected_chain(id),
-    }
-    .into_iter()
-    .filter(|c| pattern.can_copy(sketch, *c))
-    .collect();
+/// Whether `edit` is an offset and curve `id`, not yet one of its curves, moves with its copies. The
+/// copy of a corner lies on the offsets of both curves there, so it would be placed from itself.
+fn offsets_itself(sketch: &Sketch, edit: &PatternDraft, id: Uuid) -> bool {
+    matches!(edit.pattern.kind, PatternKind::Offset { .. })
+        && !edit.pattern.sources.contains(&id)
+        && sketch.follows_copies_of(id, edit.id)
+}
+
+/// Why `field` takes no pick that moves with the pattern's own copies.
+fn follows_refusal(field: PatternField) -> String {
+    format!(
+        "{} can't move with the copies this pattern makes.",
+        field.label()
+    )
+}
+
+/// Adds the chain of curve `id` to an offset, without curves that move with its copies, or drops it once the offset holds all of it. `false` when the pick changes nothing.
+fn toggle_chain(sketch: &Sketch, edit: &mut PatternDraft, id: Uuid) -> bool {
+    let coverings = sketch.coverings();
+    let id = coverings.of(id).unwrap_or(id);
+    let mut chain = if matches!(sketch.entity(id), Some(SketchEntity::Circle { .. })) {
+        vec![id]
+    } else {
+        // A projected edge under another curve would branch the chain of that one.
+        let mut uncovered = sketch.clone();
+        uncovered
+            .entities
+            .retain(|(id, _)| coverings.of(*id).is_none());
+        uncovered.connected_chain(id)
+    };
+    let copyable = edit.pattern.copyable(sketch);
+    chain.retain(|c| copyable.contains(c) && !offsets_itself(sketch, edit, *c));
+    let pattern = &mut edit.pattern;
     let before = pattern.sources.clone();
     if pattern.sources.contains(&id) {
         pattern.sources.retain(|s| !chain.contains(s));
@@ -1460,13 +1534,47 @@ fn toggle_chain(sketch: &Sketch, pattern: &mut SketchPattern, id: Uuid) -> bool 
     pattern.sources != before
 }
 
-/// Whether three or more of an offset's curves share one end, which it cannot join.
-fn branches(sketch: &Sketch, pattern: &SketchPattern) -> bool {
-    if !matches!(pattern.kind, PatternKind::Offset { .. }) {
-        return false;
+/// Adds each of `picks` the pattern may copy to its curves, but no projected edge another curve covers and none that would branch an offset.
+fn add_curves(sketch: &Sketch, pattern: &mut SketchPattern, picks: impl IntoIterator<Item = Uuid>) {
+    if branches(sketch, pattern) {
+        return;
     }
-    let ends: Vec<modeling_module::operation::sketch::Point2D> = pattern
-        .sources
+    let offset = matches!(pattern.kind, PatternKind::Offset { .. });
+    let coverings = sketch.coverings();
+    let mut ends = curve_ends(sketch, &pattern.sources);
+    for pick in picks {
+        if !pattern.can_copy(sketch, pick) || coverings.of(pick).is_some() {
+            continue;
+        }
+        for curve in pattern.copy_set(sketch, pick) {
+            if pattern.sources.contains(&curve) {
+                continue;
+            }
+            let held = ends.len();
+            ends.extend(curve_ends(sketch, &[curve]));
+            // Only ends beside those of the new curve can have become too many.
+            let (_, new) = ends.split_at(held);
+            let beside = |at: &&Point2D| new.iter().any(|n| n.distance(**at) <= 1e-6);
+            if offset && ends.iter().filter(beside).any(|at| crowded(&ends, *at)) {
+                ends.truncate(held);
+                continue;
+            }
+            pattern.sources.push(curve);
+        }
+    }
+}
+
+/// The curves among `picks`.
+fn entities(picks: Vec<SketchPick>) -> impl Iterator<Item = Uuid> {
+    picks.into_iter().filter_map(|pick| match pick {
+        SketchPick::Entity(id) => Some(id),
+        SketchPick::Point(_) => None,
+    })
+}
+
+/// Where the lines and arcs among `curves` end.
+fn curve_ends(sketch: &Sketch, curves: &[Uuid]) -> Vec<Point2D> {
+    curves
         .iter()
         .filter_map(|id| match sketch.entity(*id)? {
             SketchEntity::Line { start, end } | SketchEntity::Arc { start, end, .. } => {
@@ -1475,34 +1583,29 @@ fn branches(sketch: &Sketch, pattern: &SketchPattern) -> bool {
             _ => None,
         })
         .flatten()
-        .collect();
-    ends.iter()
-        .any(|a| ends.iter().filter(|b| a.distance(**b) <= 1e-6).count() > 2)
+        .collect()
 }
 
-/// Why a pattern takes no projected edge, and what to do instead.
-fn projected_refusal(pattern: &SketchPattern) -> String {
+/// That an offset passed over spline `id`.
+fn spline_left_out(sketch: &Sketch, id: Uuid) -> String {
     format!(
-        "Projected edges can't be {}. Draw curves over them and pick those.",
-        copy_verb(pattern)
+        "Offset takes lines, arcs and circles. {} is left out.",
+        crate::glyphs::element_name(sketch, SketchPick::Entity(id))
     )
 }
 
-/// That a region pick passed over `left` projected edges, and what to do instead.
-fn projected_left_out(pattern: &SketchPattern, left: usize) -> String {
-    let were = if left == 1 { "was" } else { "were" };
-    format!(
-        "Projected edges can't be {}, so {left} {were} left out. Draw curves over them and pick those.",
-        copy_verb(pattern)
-    )
+/// Whether three or more of `ends` lie at `at`.
+fn crowded(ends: &[Point2D], at: Point2D) -> bool {
+    ends.iter().filter(|b| at.distance(**b) <= 1e-6).count() > 2
 }
 
-const fn copy_verb(pattern: &SketchPattern) -> &'static str {
-    if matches!(pattern.kind, PatternKind::Offset { .. }) {
-        "offset"
-    } else {
-        "copied"
+/// Whether three or more of an offset's curves share one end, which it cannot join.
+fn branches(sketch: &Sketch, pattern: &SketchPattern) -> bool {
+    if !matches!(pattern.kind, PatternKind::Offset { .. }) {
+        return false;
     }
+    let ends = curve_ends(sketch, &pattern.sources);
+    ends.iter().any(|at| crowded(&ends, *at))
 }
 
 /// The names of a pattern's curves, a polygon it copies whole named once as the polygon.
@@ -1534,29 +1637,43 @@ fn curve_refusal(sketch: &Sketch, pattern: &SketchPattern, id: Uuid) -> Option<S
     if sketch.pattern_copy(id).is_some() {
         return Some("A pattern's copies can't be copied again. Pick the curves they copy.".into());
     }
-    (sketch.is_projected(id) && !pattern.can_copy(sketch, id)).then(|| projected_refusal(pattern))
+    if sketch.spline_points(id).is_some() && matches!(pattern.kind, PatternKind::Offset { .. }) {
+        return Some(spline_left_out(sketch, id));
+    }
+    None
 }
 
-/// What a click fills `field` with: curves to copy, or a line or point outside the pattern.
-/// A refused line of the right kind carries the reason to show.
+/// What a click fills `field` of the dialog `edit` with: curves to copy, or a line or point outside the pattern.
+/// A refused line or point of the right kind carries the reason to show.
 fn taken_pick(
     sketch: &Sketch,
-    pattern: &SketchPattern,
+    edit: &PatternDraft,
     field: PatternField,
     pick: SketchPick,
 ) -> Result<SketchPick, Option<String>> {
+    let pattern = &edit.pattern;
+    let follows = |target| {
+        let follows = sketch.follows_copies_of(target, edit.id);
+        follows.then(|| follows_refusal(field))
+    };
     let taken = match (field, pick) {
         (PatternField::Curves, SketchPick::Entity(target)) => {
             if let Some(reason) = curve_refusal(sketch, pattern, target) {
                 return Err(Some(reason));
             }
+            if offsets_itself(sketch, edit, target) {
+                return Err(Some(follows_refusal(field)));
+            }
             pattern.can_copy(sketch, target)
         }
         (PatternField::Center, SketchPick::Point(target)) => {
             return pattern
-                .center_pick(sketch, target)
+                .center_pick(sketch, edit.id, target)
                 .map(SketchPick::Point)
-                .ok_or(None);
+                .ok_or_else(|| {
+                    let copy = sketch.pattern_copy(target).is_some();
+                    follows(target).filter(|_| !copy)
+                });
         }
         (
             PatternField::Direction | PatternField::SecondDirection | PatternField::MirrorLine,
@@ -1571,6 +1688,9 @@ fn taken_pick(
             }
             if sketch.pattern_copy(target).is_some() {
                 return Err(Some(format!("{} can't be a pattern copy.", field.label())));
+            }
+            if let Some(reason) = follows(target) {
+                return Err(Some(reason));
             }
             true
         }

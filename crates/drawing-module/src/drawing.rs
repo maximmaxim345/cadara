@@ -1,0 +1,168 @@
+//! The persistent data of a drawing.
+
+use crate::{Direction, DrawingTransaction, Scale, Sheet, Shows, View, ViewChange};
+use module::DataSection;
+use project::DataId;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Drawing {
+    angle: ProjectionAngle,
+    length: LengthUnit,
+    sheets: Vec<Sheet>,
+}
+
+/// On which side of a view its side views lie.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ProjectionAngle {
+    /// Across from the side they show: the view from the right lies on the left.
+    #[default]
+    First,
+    /// On the side they show.
+    Third,
+}
+
+/// The unit lengths are written in. The drawing stores millimeters either way.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LengthUnit {
+    #[default]
+    Millimeters,
+    Inches,
+}
+
+impl Drawing {
+    #[must_use]
+    pub const fn angle(&self) -> ProjectionAngle {
+        self.angle
+    }
+
+    #[must_use]
+    pub const fn length(&self) -> LengthUnit {
+        self.length
+    }
+
+    /// In the order they were added.
+    #[must_use]
+    pub fn sheets(&self) -> &[Sheet] {
+        &self.sheets
+    }
+
+    #[must_use]
+    pub fn sheet(&self, id: Uuid) -> Option<&Sheet> {
+        self.sheets.iter().find(|sheet| sheet.id == id)
+    }
+
+    /// The view `id` with the sheet it lies on.
+    #[must_use]
+    pub fn view(&self, id: Uuid) -> Option<(&Sheet, &View)> {
+        self.sheets.iter().find_map(|sheet| {
+            let view = sheet.views.iter().find(|view| view.id == id)?;
+            Some((sheet, view))
+        })
+    }
+
+    /// The scale the view `id` is drawn at.
+    #[must_use]
+    pub fn scale_of(&self, id: Uuid) -> Option<Scale> {
+        let (sheet, mut view) = self.view(id)?;
+        loop {
+            match (view.scale, view.side_of()) {
+                (Some(scale), _) => return Some(scale),
+                (None, Some(of)) => view = self.view(of)?.1,
+                (None, None) => return Some(sheet.scale),
+            }
+        }
+    }
+
+    /// The parts and assemblies its views show, each once.
+    #[must_use]
+    pub fn sources(&self) -> Vec<DataId> {
+        let mut sources = Vec::new();
+        for view in self.sheets.iter().flat_map(|sheet| &sheet.views) {
+            if let Shows::Model { source, .. } = view.shows {
+                if !sources.contains(&source) {
+                    sources.push(source);
+                }
+            }
+        }
+        sources
+    }
+
+    fn add_sheet(&mut self, mut sheet: Sheet) {
+        if self.sheet(sheet.id).is_some() || !sheet.paper.is_valid() {
+            return;
+        }
+        let id = sheet.id;
+        let views = std::mem::take(&mut sheet.views);
+        self.sheets.push(sheet);
+        for view in views {
+            self.add_view(id, view);
+        }
+    }
+
+    fn add_view(&mut self, sheet: Uuid, view: View) {
+        if self.view(view.id).is_some() {
+            return;
+        }
+        if let Some(sheet) = self.sheets.iter_mut().find(|s| s.id == sheet) {
+            // A view is only ever the side of an older one, so sides never form a loop.
+            let has_sides = |of| sheet.views.iter().any(|v| v.id == of && !v.is_iso());
+            if view.side_of().is_none_or(has_sides) {
+                sheet.views.push(view);
+            }
+        }
+    }
+
+    fn edit_view(&mut self, id: Uuid, change: ViewChange) {
+        let to_iso = matches!(change, ViewChange::SetDirection(Direction::Iso));
+        let mut views = self.sheets.iter().flat_map(|s| &s.views);
+        // An Iso view has no sides, so one that has some stays as it is.
+        if to_iso && views.any(|v| v.side_of() == Some(id)) {
+            return;
+        }
+        let mut views = self.sheets.iter_mut().flat_map(|s| &mut s.views);
+        if let Some(view) = views.find(|v| v.id == id) {
+            change.apply(view);
+        }
+    }
+
+    fn remove_view(&mut self, id: Uuid) {
+        let mut gone = vec![id];
+        for sheet in &mut self.sheets {
+            // Sides come after the view they belong to, so one pass finds them all.
+            sheet.views.retain(|view| {
+                let goes = view.id == id || view.side_of().is_some_and(|of| gone.contains(&of));
+                if goes {
+                    gone.push(view.id);
+                }
+                !goes
+            });
+        }
+    }
+}
+
+impl DataSection for Drawing {
+    type Args = DrawingTransaction;
+
+    fn apply(&mut self, args: Self::Args) {
+        match args {
+            DrawingTransaction::SetAngle(angle) => self.angle = angle,
+            DrawingTransaction::SetLength(length) => self.length = length,
+            DrawingTransaction::AddSheet(sheet) => self.add_sheet(sheet),
+            DrawingTransaction::EditSheet { id, change } => {
+                if let Some(sheet) = self.sheets.iter_mut().find(|s| s.id == id) {
+                    change.apply(sheet);
+                }
+            }
+            DrawingTransaction::RemoveSheet(id) => self.sheets.retain(|s| s.id != id),
+            DrawingTransaction::AddView { sheet, view } => self.add_view(sheet, view),
+            DrawingTransaction::EditView { id, change } => self.edit_view(id, change),
+            DrawingTransaction::RemoveView(id) => self.remove_view(id),
+        }
+    }
+
+    fn undo_history_name(args: &Self::Args) -> String {
+        args.name().into()
+    }
+}
