@@ -3,7 +3,7 @@
 use crate::{read_state, Device, ReadStateError, RequestCode};
 use connection::{GuestEvent, NotJoined, ServiceAddress, Visiting};
 use joining::{Code, Name, Pass, Person, Refusal, Way};
-use project::{Access, ModuleRegistry};
+use project::{Access, LogKey, ModuleRegistry};
 use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -109,6 +109,7 @@ pub struct GuestSession {
     not_stored: Option<String>,
     visiting: Option<Visiting>,
     peer: Peer,
+    waited: Option<Vec<LogKey>>,
     link: Option<LinkId>,
     /// Whether everything the host had arrived once.
     arrived: bool,
@@ -166,6 +167,7 @@ impl GuestSession {
             project: None,
             not_stored: None,
             visiting: None,
+            waited: None,
             peer: Peer::new(reg),
             link: None,
             arrived: false,
@@ -227,6 +229,13 @@ impl GuestSession {
     /// Like [`GuestSession::peer`], to show others what is drawn here.
     pub const fn peer_mut(&mut self) -> &mut Peer {
         &mut self.peer
+    }
+
+    /// What of the project the host had not said to have stored or refused when the last
+    /// connection to it ended ([`Peer::waiting`]), `None` before one did.
+    #[must_use]
+    pub fn waited(&self) -> Option<&[LogKey]> {
+        self.waited.as_deref()
     }
 
     /// Why this guest can't come back after a restart of the app.
@@ -319,6 +328,9 @@ impl GuestSession {
         let visiting = self.visiting.as_mut();
         let events = visiting.map_or_else(Vec::new, |visiting| visiting.pump(now_secs()));
         for event in events {
+            if let (GuestEvent::Ended(_), Some(link), Some(local)) = (&event, self.link, &local) {
+                self.waited = Some(self.peer.waiting(link, local.project));
+            }
             self.take(event);
         }
         self.exchange(local, &mut news);

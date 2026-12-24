@@ -92,6 +92,12 @@ impl Sessions {
         self.hosts.get(path)
     }
 
+    #[cfg(debug_driver)]
+    pub fn has_message(&mut self, path: &Path) -> bool {
+        let host = self.hosts.get_mut(path);
+        host.is_some_and(HostSession::has_message)
+    }
+
     #[cfg_attr(not(debug_driver), allow(dead_code))]
     pub fn guest(&self, path: &Path) -> Option<&GuestSession> {
         self.guests.get(path)
@@ -231,12 +237,13 @@ fn free_branch_name(name: &str, taken: &[project::Branch]) -> String {
 }
 
 impl App {
-    pub(crate) fn update_sessions(&mut self, message: SessionMessage) {
+    pub(crate) fn update_sessions(&mut self, message: SessionMessage) -> iced::Task<Message> {
+        let mut task = iced::Task::none();
         let hosted = message.changes_hosted();
         let hosted = hosted.and_then(|path| self.sessions.hosts.get(path));
         if hosted.is_some_and(HostSession::is_elsewhere) {
             self.refuse(HostedElsewhere.to_string());
-            return;
+            return task;
         }
         let result = match message {
             SessionMessage::Settings(settings) => {
@@ -245,7 +252,7 @@ impl App {
             }
             SessionMessage::Start(path, name) => self.start_session(&path, name),
             SessionMessage::End(path) => {
-                self.end_session(&path);
+                task = self.end_session(&path);
                 Ok(())
             }
             SessionMessage::ReplaceCode(path) => {
@@ -270,7 +277,7 @@ impl App {
             }
             SessionMessage::SetRole(path, who, role) => self.set_role(&path, who, role),
             SessionMessage::Remove(path, who) => {
-                self.remove_from_session(&path, who);
+                task = self.remove_from_session(&path, who);
                 Ok(())
             }
             SessionMessage::Disconnect(path) => {
@@ -293,6 +300,7 @@ impl App {
         if let Err(e) = result {
             self.refuse(e);
         }
+        task
     }
 
     /// Says why what the user just asked for did not happen, also when they dismissed the same
@@ -760,33 +768,38 @@ impl App {
         made.map(|()| branch).map_err(|e| e.to_string())
     }
 
-    /// Has everybody hear that all they sent is stored, before the session ends for them.
-    fn take_rest(&mut self, path: &Path) {
+    /// Reads, replays and stores all that guests sent, so that they hear it is stored before the
+    /// session ends for them.
+    fn take_rest(&mut self, path: &Path) -> iced::Task<Message> {
         let Some(mut host) = self.sessions.hosts.remove(path) else {
-            return;
+            return iced::Task::none();
         };
         let news = self.lend(path, |local| host.take_rest(local));
         self.sessions.hosts.insert(path.to_path_buf(), host);
         for news in news.into_iter().flatten() {
             self.take_host_news(path, news);
         }
+        let task = self.finish_arrivals(path);
         let _ = self.flush_autosave();
+        task
     }
 
-    fn remove_from_session(&mut self, path: &Path, who: ParticipantId) {
-        self.take_rest(path);
+    fn remove_from_session(&mut self, path: &Path, who: ParticipantId) -> iced::Task<Message> {
+        let task = self.take_rest(path);
         if let Some(mut host) = self.sessions.hosts.remove(path) {
             self.lend(path, |local| host.remove(who, local));
             self.sessions.hosts.insert(path.to_path_buf(), host);
         }
+        task
     }
 
-    fn end_session(&mut self, path: &Path) {
-        self.take_rest(path);
+    fn end_session(&mut self, path: &Path) -> iced::Task<Message> {
+        let task = self.take_rest(path);
         if let Some(mut host) = self.sessions.hosts.remove(path) {
             self.lend(path, |local| host.end(local));
             self.sessions.hosts.insert(path.to_path_buf(), host);
         }
+        task
     }
 
     /// Notes that another tab of the browser wrote what the project at `path` keeps of the session

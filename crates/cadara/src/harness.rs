@@ -2139,6 +2139,11 @@ impl ShellHarness {
         self.app.debug_session_dump()
     }
 
+    /// Whether something a guest of the shown project sent was not read yet.
+    pub fn session_has_message(&mut self) -> bool {
+        self.app.debug_session_has_message()
+    }
+
     /// The code of the session the shown project hosts.
     #[must_use]
     pub fn session_code(&self) -> Option<String> {

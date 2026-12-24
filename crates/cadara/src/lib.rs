@@ -499,7 +499,7 @@ impl App {
             }
             Message::File(message) => self.update_files(&message),
             Message::Branch(message) => self.update_branches(&message),
-            Message::Session(message) => self.update_sessions(message),
+            Message::Session(message) => return self.update_sessions(message),
             Message::Thumbnails(event) => self.update_thumbnails(event),
             Message::Undo | Message::Redo => {
                 self.route_undo_redo(matches!(message, Message::Undo));

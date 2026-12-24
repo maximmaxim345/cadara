@@ -693,8 +693,9 @@ the file format.
   the log through `arrivals.rs`, like what another window saved. A project
   stays open without a tab while its session runs or it is connected. The
   host's sessions go on when the app starts, a guest's when its project
-  opens. Before a session ends or a guest is removed, `take_rest` reads and
-  stores what they had already sent, so no change they saw as sent is lost.
+  opens. Before a session ends or a guest is removed, `take_rest` reads,
+  replays (`finish_arrivals`) and stores what they had already sent, so they
+  hear that it is stored.
   One window hosts a project. It has the `Hold` of the project, and
   `host.state` is written against the revision it last read or wrote, so it
   also notices another window where nothing locks. A `HostSession` without

@@ -111,6 +111,12 @@ impl App {
         Some(host.code()?.text())
     }
 
+    /// Whether something a guest of the shown project sent was not read yet.
+    pub(crate) fn debug_session_has_message(&mut self) -> bool {
+        let path = self.debug_session_project();
+        path.is_some_and(|path| self.sessions.has_message(&path))
+    }
+
     /// The lines `dump` logs of the sessions of the shown project and the one being joined.
     pub(crate) fn debug_session_dump(&self) -> Vec<String> {
         let mut lines = Vec::new();

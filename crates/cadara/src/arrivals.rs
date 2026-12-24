@@ -174,6 +174,20 @@ impl App {
         task
     }
 
+    /// Replays all that waits in the project at `path` now and shows it, holding up the window
+    /// meanwhile.
+    pub(crate) fn finish_arrivals(&mut self, path: &Path) -> iced::Task<crate::Message> {
+        if !self.arrives_at(path) {
+            return iced::Task::none();
+        }
+        let task = self.catch_up_workspace(path);
+        // A replay on its thread is thrown away, since this one takes what it had too.
+        let mut arrivals = Arrivals::default();
+        self.replay_here(path, &mut arrivals);
+        self.arrivals.insert(path.to_path_buf(), arrivals);
+        task
+    }
+
     /// Has the workspace on screen catch up when it shows the project at `path`: what the user
     /// did on the state on screen is written on that state first.
     fn catch_up_workspace(&mut self, path: &Path) -> iced::Task<crate::Message> {

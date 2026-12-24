@@ -334,6 +334,11 @@ the guest at any time from the session list.
   reconnect, and accepted if the role allows them by then.
 - When the host goes offline, everyone keeps their local copy and works
   as above. Hosting never moves to another person on its own.
+- Before `End session` and `Remove` the host takes and stores what guests
+  had already sent, for a second at most, and tells them. A change the host
+  only told it holds, not yet stored in its log, counts as arrived too once
+  the session is over: it lies in the host's project folder and joins the
+  log later. So it goes into no offline copy.
 - `End session` and `Remove` never delete anything on a guest's device.
   What becomes of an editor's waiting changes after `End session` is
   open point 11.

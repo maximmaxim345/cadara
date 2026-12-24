@@ -23,6 +23,9 @@ use uuid::Uuid;
 /// Longer than anything in a test takes, also on a busy machine.
 const PATIENCE: Duration = Duration::from_secs(40);
 
+/// How many pumps in a row bring nothing once two devices have nothing more to say.
+pub const QUIET: u32 = 40;
+
 /// A signaling service on a free port of this device, until it is dropped.
 pub struct Here {
     pub at: SocketAddr,
@@ -320,6 +323,31 @@ impl Table {
         let project = other.project.as_ref().unwrap();
         let nobody = HostSession::start(&mut other.device, &other.folder, person("N"), project);
         self.host = nobody.unwrap();
+    }
+
+    /// Has Alex draw `path`, which arrives at the host without anybody reading it.
+    pub fn send_unread(&mut self, path: &str) {
+        // Until both said all they had to say, so what waits then is what Alex drew.
+        let mut quiet = 0;
+        while quiet < QUIET {
+            self.guest_news
+                .extend(self.alex.pump_guest(&mut self.guest));
+            std::thread::sleep(Duration::from_millis(5));
+            quiet = if self.host.has_message() {
+                0
+            } else {
+                quiet + 1
+            };
+            self.host_news.extend(self.robin.pump_host(&mut self.host));
+        }
+        self.alex.draw(path);
+        let end = Instant::now() + PATIENCE;
+        while !self.host.has_message() {
+            assert!(Instant::now() < end, "nothing arrived");
+            self.guest_news
+                .extend(self.alex.pump_guest(&mut self.guest));
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     pub fn code(&self) -> Code {

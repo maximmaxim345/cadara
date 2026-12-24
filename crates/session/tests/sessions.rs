@@ -187,24 +187,19 @@ fn a_removed_guest_keeps_the_project_and_stays_out() {
 #[test]
 fn the_last_changes_of_a_guest_are_in_when_the_session_ends() {
     let mut table = Table::joined("last-changes", Access::Edit);
-    for part in 0..20 {
-        table.alex.draw(&format!("/Lid {part}"));
-    }
-    table
-        .guest_news
-        .extend(table.alex.pump_guest(&mut table.guest));
-    // Time for it to arrive, which the host does not look at before it ends the session.
-    std::thread::sleep(Duration::from_millis(500));
+    // The host does not look at it before it ends the session.
+    table.send_unread("/Lid");
     let host = &mut table.host;
     let news = table.robin.lend(|_, local| host.take_rest(local.unwrap()));
     assert!(news.iter().any(|one| matches!(one, HostNews::Received)));
     let host = &mut table.host;
     table.robin.lend(|_, local| host.end(local.unwrap()));
-    assert_eq!(table.robin.parts().len(), 21);
+    assert_eq!(table.robin.parts().len(), 2);
     assert!(!table.host.runs());
     table.until("the end", |table| {
         matches!(table.guest.stage(), Stage::Over(Over::Ended))
     });
+    assert_eq!(table.guest.waited(), Some(&[][..]));
 }
 
 #[test]

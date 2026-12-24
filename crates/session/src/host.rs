@@ -700,28 +700,28 @@ impl HostSession {
         }
     }
 
-    /// Takes all that arrived, before the session ends for somebody or everybody. A caller that
-    /// stores the project next and then ends the session has them hear that their last changes
-    /// are safe.
+    /// Takes all that arrived, for a second at most, before the session ends for somebody or
+    /// everybody. The caller then has the project replay and store it and ends the session, which
+    /// tells them that their last changes are stored.
     pub fn take_rest(&mut self, local: &mut Local) -> Vec<HostNews> {
         let mut news = Vec::new();
-        self.exchange_last(local, &mut news);
+        let start = Instant::now();
+        while start.elapsed() < LAST_PUMPS {
+            self.exchange(Some(local), &mut news);
+            if !self.has_message() {
+                break;
+            }
+        }
         news
     }
 
-    fn exchange_last(&mut self, local: &mut Local, news: &mut Vec<HostNews>) {
-        let start = Instant::now();
-        while start.elapsed() < LAST_PUMPS {
-            self.exchange(Some(local), news);
-            let mut connected = self.connected.keys();
-            let left = connected.any(|who| {
-                let connection = self.hosting.connection(*who);
-                connection.is_some_and(|connection| connection.has_message())
-            });
-            if !left {
-                return;
-            }
-        }
+    /// Whether something a guest sent was not read yet.
+    pub fn has_message(&mut self) -> bool {
+        let mut connected = self.connected.keys();
+        connected.any(|who| {
+            let connection = self.hosting.connection(*who);
+            connection.is_some_and(|connection| connection.has_message())
+        })
     }
 
     /// Lets the person `caller` is from in, who may do what `access` says. They get the
@@ -805,9 +805,11 @@ impl HostSession {
         self.change_admission(|admission| admission.set_access(who, access));
     }
 
-    /// Ends the access of `who`, whose changes that arrived stay.
+    /// Ends the access of `who`, whose changes that arrived stay, best after
+    /// [`HostSession::take_rest`].
     pub fn remove(&mut self, who: ParticipantId, local: &mut Local) -> Vec<HostNews> {
-        let news = self.take_rest(local);
+        let mut news = Vec::new();
+        self.exchange(Some(local), &mut news);
         self.change_admission(|admission| admission.remove(who));
         self.hosting.change(|host| host.remove(who.uuid()));
         news
@@ -818,9 +820,11 @@ impl HostSession {
         self.hosting.change(Host::new_code);
     }
 
-    /// Ends the session for everyone. Those who were away hear so when they come back.
+    /// Ends the session for everyone, best after [`HostSession::take_rest`]. Those who were away
+    /// hear so when they come back.
     pub fn end(&mut self, local: &mut Local) -> Vec<HostNews> {
-        let news = self.take_rest(local);
+        let mut news = Vec::new();
+        self.exchange(Some(local), &mut news);
         self.requests.clear();
         self.hosting.change(Host::end);
         news

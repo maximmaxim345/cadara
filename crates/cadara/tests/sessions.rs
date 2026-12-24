@@ -5,7 +5,7 @@
 mod common;
 
 use cadara_lib::harness::ShellHarness;
-use common::{App, Here};
+use common::{App, Here, QUIET};
 use project::{Access, BranchId, ProjectSource};
 use session::{Code, GuestSession, HostSession, NotJoined, Over, Refusal, Stage};
 use std::path::{Path, PathBuf};
@@ -200,9 +200,20 @@ fn a_declined_guest_and_an_ended_session_leave_nobody() {
 fn what_a_guest_sent_just_before_the_end_stays() {
     for end in ["endsession", "removeguest:0"] {
         let mut both = Hosted::joined("shell-last-change", "shared");
+        // Until both said all they had to say, so what waits then is what Alex draws.
+        let mut quiet = 0;
+        while quiet < QUIET {
+            both.alex.pump_guest(&mut both.guest);
+            std::thread::sleep(Duration::from_millis(5));
+            let waits = both.shell.session_has_message();
+            quiet = if waits { 0 } else { quiet + 1 };
+            both.shell.poll();
+        }
         both.alex.draw("/Lid");
         // It travels while the shell does nothing.
-        for _ in 0..40 {
+        let until = Instant::now() + Duration::from_secs(40);
+        while !both.shell.session_has_message() {
+            assert!(Instant::now() < until, "nothing arrived");
             both.alex.pump_guest(&mut both.guest);
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -211,6 +222,7 @@ fn what_a_guest_sent_just_before_the_end_stays() {
         both.until("the end", |shell, _, guest| {
             documents(shell) == 2 && matches!(guest.stage(), Stage::Over(_))
         });
+        assert_eq!(both.guest.waited(), Some(&[][..]), "{end}");
     }
 }
 
