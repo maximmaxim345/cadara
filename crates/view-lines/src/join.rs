@@ -230,8 +230,9 @@ fn together([a, wide]: [f64; 2], [b, broad]: [f64; 2]) -> Option<[f64; 2]> {
     Some([start, if sweep > TAU - 2.0 * NEAR { TAU } else { sweep }])
 }
 
-/// The points of the polyline `other` after its end next to the last of `points`, when it goes on
-/// from there without a corner.
+/// The points of the polyline `other` that go on after the last of `points`, when one of its ends lies
+/// next to it and it leaves from there without a corner. The two can overlap a little, so its
+/// points before the last of `points` are left out, since the line would go back to them.
 fn going_on(points: &[V2], other: &ViewLine) -> Option<Vec<V2>> {
     let Curve2::Polyline(other) = &other.curve else {
         return None;
@@ -242,12 +243,15 @@ fn going_on(points: &[V2], other: &ViewLine) -> Option<Vec<V2>> {
         let away = sub2(next, at);
         length2(sub2(at, end)) < CLOSE && dot2(into, away) > 0.8 * length2(into) * length2(away)
     };
+    let behind = |p: &V2| dot2(into, sub2(*p, end)) <= 0.0;
     let last = other.len() - 1;
-    if goes_on(other[0], other[1]) {
-        Some(other[1..].to_vec())
+    let rest: Vec<V2> = if goes_on(other[0], other[1]) {
+        other[1..].iter().copied().skip_while(behind).collect()
     } else if goes_on(other[last], other[last - 1]) {
-        Some(other[..last].iter().rev().copied().collect())
+        let back = other[..last].iter().rev().copied();
+        back.skip_while(behind).collect()
     } else {
-        None
-    }
+        return None;
+    };
+    (!rest.is_empty()).then_some(rest)
 }
