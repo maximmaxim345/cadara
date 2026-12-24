@@ -5,7 +5,7 @@
 //! 6 mm goes through at (-10, 0).
 #![cfg(not(target_arch = "wasm32"))]
 
-use drawing_module::{Area, ItemRef, LengthUnit, Measures, Seen};
+use drawing_module::{Area, ItemRef, LengthUnit, Measures, Ray, Seen};
 use model_io::dimension::{
     self, confirmed, reference, Flat, Kind, Looking, Mark, Refused, Trust, Unmeasured, Writing,
     NO_RAYS,
@@ -218,6 +218,16 @@ fn placed(
 ) -> Measures {
     let rays = looking.rays(&looking.items(model, items).unwrap(), Some(at));
     dimension::measures(kind, items, rays).unwrap()
+}
+
+/// `measures` with its directions to nine digits, since the kernel's last ones differ by build.
+fn rounded(mut measures: Measures) -> Measures {
+    if let Measures::Angle { rays, .. } = &mut measures {
+        for Ray::Toward(way) | Ray::Away(way) | Ray::Along(way) in rays {
+            *way = way.map(|at| ((at.get() * 1e9).round() / 1e9).try_into().unwrap());
+        }
+    }
+    measures
 }
 
 /// The dimension of `items` with its number `at` a place of the view.
@@ -565,7 +575,8 @@ fn an_angle_stays_the_same_one_at_another_scale_and_with_shorter_edges() {
             // It keeps its place from the corner, so it stays in its angle.
             let lies = number_at(before.anchor, at, after.anchor);
             assert!(near(lies, at), "{lies:?}");
-            assert_eq!(placed(model, &looking, Kind::Angle, &sides, lies), angle);
+            let again = placed(model, &looking, Kind::Angle, &sides, lies);
+            assert_eq!(rounded(again), rounded(angle.clone()));
         }
     }
 }
