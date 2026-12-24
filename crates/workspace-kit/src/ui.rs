@@ -4,8 +4,9 @@
 pub mod download;
 pub mod draw_variants;
 pub mod install_user;
+pub mod lessons;
 pub mod library;
-pub use modeling_module::number_text as numbers;
+pub mod numbers;
 pub mod recovery;
 pub mod thumbnail;
 #[cfg(target_arch = "wasm32")]

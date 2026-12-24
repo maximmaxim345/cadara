@@ -451,6 +451,7 @@ fn lofted(sections: [u128; 2]) -> BuiltModel {
         ModelingOperation::Loft(Loft {
             sections: sections.map(Uuid::from_u128).to_vec(),
             mode: ExtrudeMode::Add,
+            owns_faces: false,
             centerline: CurveChain {
                 sketch: Uuid::from_u128(PATH),
                 curves: vec![Uuid::from_u128(PATH_LINE)],
@@ -496,6 +497,7 @@ fn a_loft_whose_centerline_lost_its_curves_saves_without_one() {
     let loft = Loft {
         sections: vec![Uuid::from_u128(1), Uuid::from_u128(2)],
         mode: ExtrudeMode::Add,
+        owns_faces: false,
         centerline: CurveChain {
             sketch: Uuid::from_u128(PATH),
             curves: Vec::new(),
