@@ -646,3 +646,162 @@ fn nothing_to_look_at_says_so() {
     assert!(shell.shows_text("Nothing needs a look."));
     assert!(shell.shows_text("Merge"));
 }
+
+/// Main after the merge of Tall with the offset of the first datum, 20 mm now, left open.
+fn left_open() -> ShellHarness {
+    let mut shell = both_changed();
+    open_review(&mut shell);
+    merge(&mut shell, "Tall");
+    shell
+}
+
+fn review_left(shell: &mut ShellHarness) {
+    shell.msg("history");
+    shell.settle_view();
+    shell.click_text("Review 1 item");
+    shell.settle_review();
+}
+
+#[test]
+fn an_item_left_open_is_settled_at_once_as_one_step_of_undo() {
+    let _serial = serial();
+    let mut shell = left_open();
+    let entries = shell.log_len();
+    review_left(&mut shell);
+    let texts = shell.texts();
+    for text in ["Review Main", "Tall", "20 mm", "30 mm", "Close"] {
+        assert!(texts.iter().any(|shown| shown == text), "{text}: {texts:?}");
+    }
+    for text in ["Result", "Cancel", "Merge", "Branch from here"] {
+        assert!(!texts.iter().any(|shown| shown == text), "{text}");
+    }
+    let dump = review(&shell);
+    assert!(has(&dump, "items left on Main, tag \"Main\""), "{dump:?}");
+    shell.key("Escape");
+    assert!(review(&shell).is_empty(), "Esc closes it");
+    assert_eq!(shell.log_len(), entries, "looking writes nothing");
+
+    shell.click_text("Review 1 item");
+    shell.settle_review();
+    shell.click_text("30 mm");
+    assert_eq!(shell.log_len(), entries + 1, "one entry, at once");
+    shell.settle_review();
+    let texts = shell.texts();
+    assert!(has(&texts, "is settled. Undo it in Bracket."), "{texts:?}");
+    assert!(has(&texts, "Nothing is left to review."), "{texts:?}");
+    let now = steps(&shell);
+    assert!(now.contains("30.0") && !now.contains("20.0"), "{now}");
+    shell.click_text("Close");
+    shell.settle_view();
+    let dump = shell.history_dump();
+    assert!(!has(&dump, "left to review"), "{dump:?}");
+    assert!(!shell.shows_text("Review 1 item"));
+
+    shell.key("Escape");
+    assert!(shell.history_dump().is_empty(), "back to the present");
+    shell.msg("undo");
+    assert!(steps(&shell).contains("20.0"), "{}", steps(&shell));
+    shell.msg("history");
+    shell.settle_view();
+    assert!(shell.shows_text("Review 1 item"), "{:?}", shell.texts());
+    shell.key("Escape");
+    shell.msg("redo");
+    assert!(steps(&shell).contains("30.0"), "{}", steps(&shell));
+    shell.msg("history");
+    shell.settle_view();
+    assert!(!shell.shows_text("Review 1 item"));
+}
+
+#[test]
+fn a_value_set_after_the_merge_can_be_kept() {
+    let _serial = serial();
+    let mut shell = left_open();
+    set_offset(&mut shell, 0, 25);
+    review_left(&mut shell);
+    let dump = review(&shell);
+    assert!(has(&dump, "[20 mm | 30 mm | Keep 25 mm]"), "{dump:?}");
+    shell.click_text("Keep 25 mm");
+    shell.settle_review();
+    assert!(shell.shows_text("Nothing is left to review."));
+    assert!(steps(&shell).contains("25.0"), "{}", steps(&shell));
+}
+
+#[test]
+fn an_item_undone_in_another_tab_is_listed_again() {
+    let _serial = serial();
+    let mut shell = two_documents();
+    open_review(&mut shell);
+    merge(&mut shell, "Tall");
+    shell.msg("history");
+    shell.settle_view();
+    shell.click_text("Review 2 items");
+    shell.settle_review();
+    shell.msg("reviewchoose:2=2");
+    shell.settle_review();
+    assert!(
+        shell.shows_text("Offset of Datum 1 is settled. Undo it in Table."),
+        "{:?}",
+        shell.texts()
+    );
+    assert!(!has(&review(&shell), "item 2"), "{:?}", review(&shell));
+    shell.msg("tab:2");
+    shell.msg("undo");
+    shell.msg("tab:1");
+    shell.settle_review();
+    assert!(has(&review(&shell), "item 2"), "{:?}", review(&shell));
+}
+
+#[test]
+fn a_switch_closes_the_review_of_items_left() {
+    let _serial = serial();
+    let mut shell = two_documents();
+    open_review(&mut shell);
+    merge(&mut shell, "Tall");
+    shell.msg("history");
+    shell.settle_view();
+    shell.msg("reviewleft");
+    shell.settle_review();
+    assert!(!review(&shell).is_empty());
+    shell.msg("tab:2");
+    shell.msg("branch:switch:Tall");
+    shell.msg("tab:1");
+    shell.catch_up();
+    let closed = "The review closed, since the project switched to another branch.";
+    assert!(shell.shows_text(closed), "{:?}", shell.texts());
+}
+
+#[test]
+fn a_project_without_items_left_has_no_button_for_them() {
+    let _serial = serial();
+    let mut shell = both_changed();
+    shell.msg("history");
+    shell.settle_view();
+    assert!(shell.shows_text("Branch from here"));
+    assert!(
+        !has(&shell.history_dump(), "left to review"),
+        "{:?}",
+        shell.texts()
+    );
+}
+
+#[test]
+fn a_phone_reviews_the_items_left_in_a_sheet() {
+    let _serial = serial();
+    let mut shell = left_open();
+    shell.resize(390.0, 844.0);
+    shell.msg("history");
+    shell.settle_view();
+    shell.msg("reviewleft");
+    shell.settle_review();
+    assert!(shell.comes_to_rest());
+    assert!(
+        shell.shows_text("1 item left to review."),
+        "{:?}",
+        shell.texts()
+    );
+    shell.click_text("All items");
+    assert!(shell.comes_to_rest());
+    shell.click_text("20 mm");
+    shell.settle_review();
+    assert!(shell.shows_text("Nothing is left to review."));
+}
