@@ -829,6 +829,7 @@ impl<'a> WalkState<'a> {
     /// Cuts every one of `tools`, which may overlap each other, out of the body in one boolean,
     /// or out of each argument on its own when reached solids overlap each other.
     /// Given a [`Check`] of the tools, the cut goes through [`checked_boolean`].
+    #[allow(clippy::too_many_lines)]
     fn subtract_from_body(
         &mut self,
         step: Uuid,

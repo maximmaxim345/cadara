@@ -500,6 +500,9 @@ fn a_hole_on_the_seam_of_two_touching_boxes_drills_both() {
             points: None,
             references: Vec::new(),
             drill: None,
+            size: None,
+            thread: None,
+            concentric: None,
         }),
     );
     gives(&pd, 2, 16.0 - 0.08 * PI);
