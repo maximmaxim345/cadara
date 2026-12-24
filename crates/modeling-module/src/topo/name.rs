@@ -254,6 +254,24 @@ impl TopoName {
         }
     }
 
+    /// The step that made the thread this names a face of, also on the copy of a pattern.
+    #[must_use]
+    pub fn thread_step(&self) -> Option<Uuid> {
+        match self.tag {
+            NameTag::Thread { .. } => Some(self.step),
+            _ if self.is_copy() => self.parents.first()?.thread_step(),
+            _ => None,
+        }
+    }
+
+    /// A flank among `around`, the faces next to this wall, of a thread cut into it.
+    #[must_use]
+    pub fn flank_on<'a>(&self, around: &'a [Self]) -> Option<&'a Self> {
+        around.iter().find(|face| {
+            matches!(face.thread_face(), Some(ThreadFace::Flank { .. })) && face.is_cut_into(self)
+        })
+    }
+
     /// Whether this names a subshape after the one it was copied or split from.
     const fn is_copy(&self) -> bool {
         matches!(

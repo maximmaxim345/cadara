@@ -7,7 +7,7 @@ use modeling_module::inputs::ProjectInputs;
 use modeling_module::number::{Input, Number};
 use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
 use modeling_module::operation::coil::Coil;
-use modeling_module::operation::extrude::ExtrudeMode;
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::hole_size::ISO_METRIC;
 use modeling_module::operation::import::Import;
@@ -22,6 +22,7 @@ use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData};
 use modeling_module::snap::{frame_at, FaceNormal, SnapGeometry};
 use modeling_module::step_error::{FilletError, ThreadError, WalkError};
+use modeling_module::topo::cut_thread::CutThread;
 use modeling_module::topo::name::{CapSide, NameTag, SubshapeKind, ThreadFace, TopoName, TopoRef};
 use module::DataSection;
 use occara::geom::{Point, Vector};
@@ -676,6 +677,93 @@ fn a_wall_of_two_faces_keeps_the_names_of_both() {
     }
 }
 
+fn cut_threads(built: &BuiltModel) -> Vec<CutThread> {
+    CutThread::all(&built.names, &built.shape)
+}
+
+#[test]
+fn a_thread_over_a_wall_of_two_faces_is_one() {
+    let (file, pd) = HalvedRod::new();
+    let halves = walls(&pd.build_with(&file), true);
+    // The mesh asks for the name given first, the step was cut into the face named last.
+    for half in &halves {
+        let mut pd = pd.clone();
+        let step = ThreadStep {
+            faces: vec![half.clone()],
+            ..M10.step()
+        };
+        add(&mut pd, THREAD, ModelingOperation::Thread(step));
+        let built = pd.build_with(&file);
+        let threads = cut_threads(&built);
+        assert_eq!(threads.len(), 1);
+        assert_eq!(threads[0].step, Uuid::from_u128(THREAD));
+        for face in built.shape.faces() {
+            let flat = face.surface().as_plane().is_some();
+            assert_eq!(threads[0].holds(&Shape::from_face(&face)), !flat);
+        }
+    }
+}
+
+#[test]
+fn a_cut_across_a_thread_leaves_a_thread_on_each_piece() {
+    let mut pd = rod(5.0, 20.0);
+    let whole = ThreadStep {
+        length: ThreadLength::WholeFace,
+        ..M10.step()
+    };
+    threaded(&mut pd, whole);
+    let slab = rect_sketch(ground(), 40, (-10.0, 9.0), (10.0, 11.0));
+    let slab = Sketch {
+        plane: SketchPlane::World(Plane::XZ),
+        ..slab
+    };
+    add(&mut pd, 140, ModelingOperation::Sketch(slab));
+    let cut = Extrude {
+        sketch_id: Uuid::from_u128(140),
+        extent: ExtrudeExtent::Symmetric { depth: 20.0 },
+        picked_mode: Some(ExtrudeMode::Subtract),
+        regions: RegionSelection::All,
+        faces: Vec::new(),
+        faces_oriented: true,
+        ends_on_plane: true,
+    };
+    add(&mut pd, 240, ModelingOperation::Extrude(cut));
+    let built = pd.build();
+    assert_eq!(built.bodies.len(), 2);
+    let threads = cut_threads(&built);
+    assert_eq!(threads.len(), 2);
+    for face in built.shape.faces() {
+        let sub = Shape::from_face(&face);
+        let own = threads.iter().filter(|thread| thread.holds(&sub)).count();
+        let flat = face.surface().as_plane().is_some();
+        assert_eq!(own, usize::from(!flat), "{:?}", built.names.name_of(&sub));
+    }
+}
+
+#[test]
+fn two_threads_on_one_wall_stay_two() {
+    let mut pd = rod(5.0, 20.0);
+    let wall = walls(&pd.build(), true);
+    let mut ids = [THREAD, THREAD + 1000];
+    for (id, flipped) in ids.into_iter().zip([false, true]) {
+        let step = ThreadStep {
+            faces: wall.clone(),
+            length: ThreadLength::Distance { length: 10.0 },
+            flipped,
+            ..M10.step()
+        };
+        add(&mut pd, id, ModelingOperation::Thread(step));
+    }
+    let built = pd.build();
+    sound(&built);
+    let mut steps: Vec<u128> = (cut_threads(&built).iter())
+        .map(|thread| thread.step.as_u128())
+        .collect();
+    steps.sort_unstable();
+    ids.sort_unstable();
+    assert_eq!(steps, ids);
+}
+
 #[test]
 fn a_rib_on_the_wall_is_never_cut_loose() {
     let ribbed = |long: f64| {
@@ -934,6 +1022,7 @@ fn a_stud_takes_a_thread_at_each_end() {
     add(&mut pd, 950, ModelingOperation::Thread(end));
     let both = pd.build();
     sound(&both);
+    assert_eq!([&one, &both].map(|built| cut_threads(built).len()), [1, 2]);
     let whole = std::f64::consts::PI * 25.0 * 40.0;
     let removed = whole - one.shape.volume();
     assert!((whole - both.shape.volume() - 2.0 * removed).abs() < 1e-2 * removed);
