@@ -3,10 +3,11 @@
 mod dialog;
 pub mod files;
 
-pub use dialog::{DialogMessage, ExportDialog, Listed, Output};
+pub use dialog::{DialogMessage, ExportDialog, Exportable, Listed, Output};
 
-use model_io::mesh_export::{Refinement, Triangles};
-use occara::step::{Content, Location, Product, IDENTITY};
+use materials::Source;
+use model_io::mesh_export::{Base, Object, Refinement, Triangles};
+use occara::step::{Content, Location, Material, Product, IDENTITY};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Format {
@@ -101,6 +102,18 @@ pub enum ExportError {
     Download(#[from] crate::ui::download::DownloadError),
 }
 
+/// The file name to offer for `name`, with a dash for each character Windows, macOS or Linux
+/// refuses in one.
+#[must_use]
+pub fn file_name(name: &str, extension: &str) -> String {
+    format!("{}.{extension}", without_refused(name))
+}
+
+fn without_refused(name: &str) -> String {
+    let refused = |c: char| c.is_control() || r#"/\:*?"<>|"#.contains(c);
+    name.replace(refused, "-")
+}
+
 /// `products` as one product: the only one, else an assembly named `name` holding them.
 #[must_use]
 pub fn bundle(name: String, mut products: Vec<Product>) -> Option<Product> {
@@ -114,7 +127,7 @@ pub fn bundle(name: String, mut products: Vec<Product>) -> Option<Product> {
     }
 }
 
-/// `bodies` of the part `data`, each named as its Parts panel names it.
+/// `bodies` of the part `data`, each named as its Parts panel names it, with its material.
 pub fn named_bodies<'a>(
     view: &project::ProjectView,
     data: project::DataId,
@@ -122,6 +135,15 @@ pub fn named_bodies<'a>(
     bodies: impl IntoIterator<Item = &'a modeling_module::body::Body>,
 ) -> Vec<Product> {
     let part = view.open_data_by_id::<modeling_module::ModelingModule>(data);
+    let library = view.library();
+    let material = |id| {
+        let part = part.as_ref()?.persistent;
+        let material = library?.get(part.body_material(built, id).material()?)?;
+        Some(Material {
+            name: material.name.clone(),
+            color: material.look.clamped().base_color,
+        })
+    };
     bodies
         .into_iter()
         .map(|body| Product {
@@ -129,7 +151,7 @@ pub fn named_bodies<'a>(
                 .as_ref()
                 .and_then(|p| p.persistent.body_name_in(built, &body.id))
                 .map_or_else(|| body.default_name(), str::to_owned),
-            content: Content::Part(body.shape.clone()),
+            content: Content::Part(body.shape.clone(), material(&body.id)),
         })
         .collect()
 }
@@ -142,7 +164,7 @@ pub struct PlacedInstance {
     pub product: Product,
 }
 
-/// The instances of the assembly `data` that hold a solid, as the view places them.
+/// The instances of the assembly `data` that hold a solid, where they really stand.
 ///
 /// # Errors
 /// Returns [`ExportError`] while the assembly builds or when its build failed.
@@ -161,14 +183,17 @@ pub fn assembly_instances(
         .ok_or(ExportError::Empty)?;
     let mut instances = assembly.persistent.instances().to_vec();
     if let Some(draft) = &assembly.session_data.draft {
-        draft.splice_into(&mut instances, &mut Vec::new());
+        draft.splice_into(&mut instances, &mut Vec::new(), &mut Vec::new());
     }
     Ok(built
         .model
         .occurrences
         .iter()
         .filter_map(|occurrence| {
-            let (location, product) = placed(view, &instances, occurrence)?;
+            // Where it really stands, also while an exploded view shows it apart.
+            let standing = built.placement(occurrence.id);
+            let standing = standing.unwrap_or(occurrence.placement);
+            let (location, product) = placed(view, &instances, occurrence, standing)?;
             Some(PlacedInstance {
                 listed: Listed {
                     id: occurrence.id,
@@ -182,8 +207,8 @@ pub fn assembly_instances(
         .collect())
 }
 
-/// The assembly `data` named after its document, holding its shown instances as the view
-/// places them.
+/// The assembly `data` named after its document, holding its shown instances where they really
+/// stand, also while an exploded view shows them apart.
 ///
 /// # Errors
 /// Returns [`ExportError`] while the assembly builds, when its build failed or when its
@@ -224,11 +249,13 @@ fn placed(
     view: &project::ProjectView,
     instances: &[assembly_module::assembly::Instance],
     occurrence: &modeling_module::occurrence::Occurrence,
+    placement: nalgebra::Isometry3<f64>,
 ) -> Option<(Location, Product)> {
-    let source = instances.iter().find(|i| i.id == occurrence.id)?.source;
-    let name = crate::documents::instance_name(view, instances, occurrence.id);
+    let id = occurrence.copy.map_or(occurrence.id, |copy| copy.instance);
+    let source = instances.iter().find(|i| i.id == id)?.source;
+    let name = crate::documents::occurrence_name(view, instances, occurrence);
     let product = source_product(view, name, source, &occurrence.source)?;
-    let m = occurrence.placement.to_homogeneous();
+    let m = placement.to_homogeneous();
     Some((
         std::array::from_fn(|r| std::array::from_fn(|c| m[(r, c)])),
         product,
@@ -248,7 +275,7 @@ fn source_product(
         let placed: Vec<_> = built
             .occurrences
             .iter()
-            .filter_map(|occurrence| placed(view, instances, occurrence))
+            .filter_map(|occurrence| placed(view, instances, occurrence, occurrence.placement))
             .collect();
         return (!placed.is_empty()).then_some(Product {
             name,
@@ -284,21 +311,49 @@ fn bytes(product: &Product, choices: Choices) -> Result<Vec<u8>, ExportError> {
         product
             .parts()
             .into_iter()
-            .map(|(location, name, shape)| {
-                Ok((
-                    name.to_owned(),
-                    Triangles::of(shape, choices.refinement)?.placed(&location),
-                ))
+            .map(|(location, name, shape, material)| {
+                Ok(Object {
+                    name: name.to_owned(),
+                    base: material.map(|material| Base {
+                        name: material.name.clone(),
+                        color: materials::srgb8(material.color),
+                    }),
+                    triangles: Triangles::of(shape, choices.refinement)?.placed(&location),
+                })
             })
             .collect::<Result<Vec<_>, ExportError>>()
     };
     Ok(match choices.format {
         Format::Step => occara::step::write(product)?,
         Format::Stl => {
-            model_io::mesh_export::stl(&meshes()?.into_iter().map(|(_, t)| t).collect::<Vec<_>>())
+            let triangles: Vec<_> = meshes()?.into_iter().map(|o| o.triangles).collect();
+            model_io::mesh_export::stl(&triangles)
         }
         Format::ThreeMf => model_io::mesh_export::three_mf(&meshes()?),
     })
+}
+
+/// `picked` with the first of `extensions` added when it ends in none of them.
+///
+/// The save dialogs of Linux return a name as typed. One whose longer form exists stays as typed,
+/// since the dialog never asked to replace that file.
+#[cfg(not(target_arch = "wasm32"))]
+#[must_use]
+pub fn with_extension(picked: std::path::PathBuf, extensions: &[&str]) -> std::path::PathBuf {
+    let has_one = picked
+        .extension()
+        .is_some_and(|e| extensions.iter().any(|known| e.eq_ignore_ascii_case(known)));
+    let Some(first) = extensions.first().filter(|_| !has_one) else {
+        return picked;
+    };
+    let mut named = picked.clone().into_os_string();
+    named.push(format!(".{first}"));
+    let named = std::path::PathBuf::from(named);
+    if named.exists() {
+        picked
+    } else {
+        named
+    }
 }
 
 /// Asks where to save the file `stem` and writes `product` there, or downloads it in the browser, naming the file made.
@@ -321,7 +376,7 @@ fn save(stem: &str, choices: Choices, product: &Product) -> Result<Option<String
         else {
             return Ok(None);
         };
-        write(product, choices, &path).map(Some)
+        write(product, choices, &with_extension(path, extensions)).map(Some)
     }
     #[cfg(target_arch = "wasm32")]
     {

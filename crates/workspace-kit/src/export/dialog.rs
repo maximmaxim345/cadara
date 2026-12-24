@@ -14,6 +14,16 @@ pub struct Listed<Id> {
     pub hidden: bool,
 }
 
+/// What an open Export dialog can write and what it warns of.
+pub struct Exportable<'a, Id> {
+    pub document: &'a str,
+    pub parts: &'a [Listed<Id>],
+    /// What the files will lack of the picked parts because these fail, one line each.
+    pub lacking: &'a [String],
+    /// Why the view shows something else than the files get.
+    pub note: Option<String>,
+}
+
 /// The choices of an open Export dialog. With one part it lists none and writes that part.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExportDialog<Id> {
@@ -218,30 +228,37 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
         }
     }
 
-    /// The dialog over `parts` of the `document`, laid out as `layout` says. `note` says why the
-    /// view shows something else than the files get.
+    /// The dialog over what is `exportable`.
     pub fn view<'a, M: Clone + 'a>(
         &self,
-        document: &str,
-        parts: &[Listed<Id>],
-        note: Option<String>,
-        layout: &workspace::Layout,
+        exportable: &Exportable<'_, Id>,
         send: impl Fn(DialogMessage<Id>) -> M + Copy + 'a,
         (save, close): (M, M),
     ) -> icara::Dialog<'a, M>
     where
         Id: 'a,
     {
+        let Exportable {
+            document,
+            parts,
+            lacking,
+            ref note,
+        } = *exportable;
         let picked = self.picked_parts(parts).len();
         let choices = self.choices;
         let choose = move |choices| send(DialogMessage::Choose(choices));
+        let lacking = (!lacking.is_empty()).then(|| {
+            let lines = lacking.iter().cloned();
+            icara::status_block(lines.map(icara::StatusLine::warning))
+        });
         let mut body = iced::widget::Column::new()
             .spacing(8)
+            .push(lacking)
             .push((parts.len() > 1).then(|| self.part_field(parts, send)))
             .push(icara::menu_row(
                 "Format",
                 Format::ALL
-                    .map(|format| icara::Choice {
+                    .map(|format| icara::RowChoice {
                         label: format.label(),
                         detail: Some(format.purpose()),
                         active: choices.format == format,
@@ -253,7 +270,7 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
             ));
         // The options of one format come right below it.
         if choices.format != Format::Step {
-            let quality = |label, refinement| icara::Choice {
+            let quality = |label, refinement| icara::RowChoice {
                 label,
                 detail: None,
                 active: choices.refinement == refinement,
@@ -272,7 +289,7 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
             ));
         }
         if picked > 1 {
-            let files = |label, files| icara::Choice {
+            let files = |label, files| icara::RowChoice {
                 label,
                 detail: None,
                 active: choices.files == files,
@@ -288,7 +305,7 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
         }
         let writes = picked > 0 && self.failed.is_none() && self.replace.is_none();
         let mut summary = self.summary(document, parts);
-        if let Some(note) = note.filter(|_| writes) {
+        if let Some(note) = note.as_ref().filter(|_| writes) {
             summary = format!("{summary} {note}");
         }
         let line = iced::widget::text(summary)
@@ -299,7 +316,7 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
                 icara::theme::DIMMED_INK
             });
         let footer = if self.replace.is_some() {
-            icara::dialog_footer(
+            icara::action_footer(
                 ("Back", Some(send(DialogMessage::KeepExisting))),
                 ("Replace", Some(save)),
             )
@@ -309,21 +326,15 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
                 files if self.per_part(parts) => format!("Export {files} files").into(),
                 _ => "Export 1 file".into(),
             };
-            icara::dialog_footer(
+            icara::action_footer(
                 ("Cancel", Some(close)),
                 (action, (picked > 0).then_some(save)),
             )
         };
         let line = iced::widget::container(line).padding(iced::Padding::ZERO.top(8));
-        let content = if matches!(layout.dialog, workspace::DialogPlace::Float { .. }) {
-            // In a low window the inputs scroll, so the line stays in view.
-            let inputs = iced::widget::scrollable(body).spacing(4).into();
-            let body = icara::share_column(vec![inputs, line.into()], 0, 0.0, 0.0, 0.0);
-            icara::Dialog::new("Export", body)
-        } else {
-            icara::Dialog::new("Export", icara::short_end(body)).hint(Some(line))
-        };
-        content.footer(footer)
+        icara::Dialog::new("Export", icara::short_end(body))
+            .hint(Some(line))
+            .footer(footer)
     }
 
     /// The field the picks go into, with a link for the parts no click in the view reaches.

@@ -2,7 +2,7 @@
 
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
-use workspace_kit::export::{DialogMessage, ExportError, Listed, Output};
+use workspace_kit::export::{DialogMessage, ExportError, Exportable, Listed, Output};
 
 use crate::design_panel::StepMessage;
 use crate::parts_panel::PanelMessage;
@@ -205,8 +205,8 @@ impl PartWorkspace {
             .is_some_and(|built| built.bodies.is_empty())
     }
 
-    /// Why the part has nothing to export.
-    pub(crate) fn export_blocker(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
+    /// Why the part has no body yet.
+    pub(crate) fn body_blocker(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
         let built = self.cache.built_ready(cx.view, cx.data);
         if built.is_some_and(|built| !built.bodies.is_empty()) {
             return None;
@@ -216,6 +216,11 @@ impl PartWorkspace {
         } else {
             "Make a body first"
         })
+    }
+
+    /// Why the part has nothing to export.
+    pub(crate) fn export_blocker(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
+        self.body_blocker(cx)
     }
 
     /// What to do first when the open step makes the view and the export differ: the export has
@@ -239,11 +244,14 @@ impl PartWorkspace {
         &'a self,
         cx: &ViewCx<'a>,
     ) -> Option<workspace::Dialog<'a, Message>> {
+        let exportable = Exportable {
+            document: &Self::document_name(cx),
+            parts: &self.listed(cx),
+            lacking: &[],
+            note: Self::open_step_note(cx),
+        };
         let content = self.export.as_ref()?.view(
-            &Self::document_name(cx),
-            &self.listed(cx),
-            Self::open_step_note(cx),
-            &cx.layout,
+            &exportable,
             |message| Message::Export(ExportMessage::Dialog(message)),
             (
                 Message::Export(ExportMessage::Save),

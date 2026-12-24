@@ -4,7 +4,10 @@ use modeling_module::operation::sketch::{Point2D, ResolvedFrame};
 use modeling_module::snap::FaceNormal;
 use nalgebra::{Isometry3, Point3, Vector3};
 use occara::geom::{Direction, Point};
-use occara::shape::{AddableToWire, Edge, Face, Shape, Vertex, Wire};
+use occara::shape::{AddableToWire, Edge, Face, Shape, Stop, Vertex, Wire};
+use serde::{Deserialize, Serialize};
+
+pub mod remote;
 
 /// One picked entity to measure, in world coordinates.
 #[derive(Debug, Clone)]
@@ -19,7 +22,7 @@ pub enum Target {
 }
 
 /// A measured quantity, in millimetres, square or cubic millimetres or degrees.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum Quantity {
     Distance(f64),
     /// How far the minimum distance runs along X, Y and Z, each positive.
@@ -40,11 +43,13 @@ pub enum Quantity {
 }
 
 /// What a body measured alone lists, for a uniform density.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BodyProperties {
     pub area: f64,
     /// The volume and its centroid, `None` for a body that is not a closed solid.
     pub solid: Option<(f64, [f64; 3])>,
+    /// The volume and centroid of each solid of a closed body, in the order of its shape.
+    pub solids: Vec<(f64, [f64; 3])>,
 }
 
 impl BodyProperties {
@@ -58,21 +63,49 @@ impl BodyProperties {
             .flatten()
             .filter(|(_, volume)| *volume > 0.0)
             .map(|(centroid, volume)| (volume, centroid));
+        let solids = match (solid, shape.solids()) {
+            (None, _) => Vec::new(),
+            (Some(whole), solids) if solids.len() == 1 => vec![whole],
+            (Some(_), solids) => solids
+                .iter()
+                .filter_map(Shape::centroid_and_volume)
+                .map(|(centroid, volume)| (volume, centroid))
+                .collect(),
+        };
         Some(Self {
             area: shape.area()?,
             solid,
+            solids,
         })
     }
 
     /// The properties of the body moved by `placement`.
     #[must_use]
-    pub fn placed(self, placement: &Isometry3<f64>) -> Self {
+    pub fn placed(&self, placement: &Isometry3<f64>) -> Self {
+        let moved = |(volume, center)| (volume, (placement * Point3::<f64>::from(center)).into());
         Self {
-            solid: self
-                .solid
-                .map(|(volume, center)| (volume, (placement * Point3::from(center)).into())),
-            ..self
+            area: self.area,
+            solid: self.solid.map(moved),
+            solids: self.solids.iter().copied().map(moved).collect(),
         }
+    }
+
+    /// The mass in grams with one density in kg/m³ per solid, and its center. `None` for a body
+    /// that is not closed or has another number of solids.
+    #[must_use]
+    pub fn mass(&self, densities: &[f64]) -> Option<(f64, [f64; 3])> {
+        const GRAMS: f64 = 1e-6;
+        if self.solids.is_empty() || self.solids.len() != densities.len() {
+            return None;
+        }
+        let solids = || self.solids.iter().zip(densities);
+        let mass: f64 = solids().map(|((volume, _), d)| volume * d * GRAMS).sum();
+        let along = |axis: usize| {
+            let moment =
+                |((volume, center), d): (&(f64, [f64; 3]), &f64)| volume * d * GRAMS * center[axis];
+            solids().map(moment).sum::<f64>() / mass
+        };
+        Some((mass, [along(0), along(1), along(2)]))
     }
 
     #[must_use]
@@ -89,16 +122,18 @@ impl BodyProperties {
 }
 
 /// The quantities of one or two targets and the line of their minimum distance.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Measurement {
     pub quantities: Vec<Quantity>,
     /// Closest points of two targets, equal when they touch.
     pub line: Option<([f64; 3], [f64; 3])>,
+    /// Whether the kernel has no distance between two targets, since it failed or was stopped.
+    pub failed: bool,
 }
 
 impl Target {
-    /// The shape distances are taken to, a plane as a square around `reach` on it.
-    fn shape(&self, reach: &Self) -> Option<Shape> {
+    /// The shape distances are taken to, a plane as a square reaching `reach` from its origin.
+    fn shape(&self, reach: Option<f64>) -> Option<Shape> {
         Some(match self {
             Self::Face(face) => Shape::from_face(face),
             Self::Edge(edge) => Shape::from_edge(edge),
@@ -106,7 +141,7 @@ impl Target {
                 Shape::from_vertex(&Vertex::from_point(&Point::new(*x, *y, *z)))
             }
             Self::Part(shape) => shape.clone(),
-            Self::Plane(frame) => plane_square(frame, reach)?,
+            Self::Plane(frame) => plane_square(frame, reach?)?,
         })
     }
 
@@ -134,13 +169,96 @@ impl Target {
     }
 }
 
+/// What Measure asks the kernel, for which it takes from under a millisecond to minutes.
+#[derive(Debug, Clone)]
+pub enum Question {
+    /// What [`measure`] takes.
+    Targets(Vec<Target>),
+    /// What [`BodyProperties::of`] takes.
+    Body(Shape),
+}
+
+/// What the kernel answers to a [`Question`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Answer {
+    Targets(Measurement),
+    /// `None` when the kernel can't measure the body.
+    Body(Option<BodyProperties>),
+}
+
+impl Question {
+    /// Asks the kernel, whose answer lacks a distance once `stop` ended it.
+    #[must_use]
+    pub fn answer(&self, stop: &Stop) -> Answer {
+        self.answer_reaching(self.reach(), stop)
+    }
+
+    /// How far the square of a picked plane has to reach, read from a box of the other pick. That
+    /// is quick only while the pick has its triangles.
+    fn reach(&self) -> Option<f64> {
+        match self {
+            Self::Targets(targets) => plane_reach(targets),
+            Self::Body(_) => None,
+        }
+    }
+
+    /// [`Self::answer`] with the [`Self::reach`] at hand, which asks no box of any shape.
+    fn answer_reaching(&self, reach: Option<f64>, stop: &Stop) -> Answer {
+        match self {
+            Self::Targets(targets) => Answer::Targets(measure_reaching(targets, reach, stop)),
+            Self::Body(shape) => Answer::Body(BodyProperties::of(shape)),
+        }
+    }
+
+    /// Whether the kernel may take longer than a frame.
+    #[must_use]
+    pub fn large(&self) -> bool {
+        /// The faces of a body measured in about 40 ms on the web.
+        const FACES: usize = 100;
+        /// The pairs of faces, edges and vertices compared in about as long.
+        const PAIRS: usize = 700;
+        let parts = |target: &Target| match target {
+            Target::Point(_) => 1,
+            Target::Edge(edge) => subshapes(&Shape::from_edge(edge)),
+            // The square its distance is taken to.
+            Target::Plane(_) => 9,
+            Target::Face(face) => subshapes(&Shape::from_face(face)),
+            Target::Part(shape) => subshapes(shape),
+        };
+        match self {
+            Self::Targets(targets) => match targets.as_slice() {
+                [a, b] => parts(a) * parts(b) > PAIRS,
+                _ => false,
+            },
+            Self::Body(shape) => shape.faces().count() > FACES,
+        }
+    }
+}
+
+/// How many faces, edges and vertices `shape` has.
+fn subshapes(shape: &Shape) -> usize {
+    shape.faces().count() + shape.edges().count() + shape.vertices().count()
+}
+
 /// Measures one target on its own, or the distance and angle between two.
 #[must_use]
 pub fn measure(targets: &[Target]) -> Measurement {
+    measure_until(targets, &Stop::default())
+}
+
+/// Like [`measure`], which takes seconds to minutes between bodies or faces with hundreds of
+/// edges, without a distance once `stop` ended it.
+#[must_use]
+pub fn measure_until(targets: &[Target], stop: &Stop) -> Measurement {
+    measure_reaching(targets, plane_reach(targets), stop)
+}
+
+/// [`measure_until`] with the [`plane_reach`] of `targets` at hand.
+fn measure_reaching(targets: &[Target], reach: Option<f64>, stop: &Stop) -> Measurement {
     match targets {
         [one] => Measurement {
             quantities: one.quantities(),
-            line: None,
+            ..Measurement::default()
         },
         [Target::Plane(a), Target::Plane(b)] => {
             let mut measurement = planes_distance(a, b);
@@ -151,8 +269,10 @@ pub fn measure(targets: &[Target]) -> Measurement {
         }
         [a, b] => {
             let mut measurement = Measurement::default();
-            let shapes = a.shape(b).zip(b.shape(a));
-            if let Some(distance) = shapes.and_then(|(a, b)| a.distance(&b)) {
+            let shapes = a.shape(reach).zip(b.shape(reach));
+            let distance = shapes.and_then(|(a, b)| a.distance_until(&b, stop));
+            measurement.failed = distance.is_none();
+            if let Some(distance) = distance {
                 measurement
                     .quantities
                     .push(Quantity::Distance(distance.value));
@@ -401,16 +521,21 @@ fn planes_distance(a: &ResolvedFrame, b: &ResolvedFrame) -> Measurement {
             Quantity::Components((a.normal * along).abs().into()),
         ],
         line: Some((on_a.into(), b.origin.into())),
+        failed: false,
     }
 }
 
-/// A square on `frame` reaching past everything of `reach`, so its distance is the plane's.
-fn plane_square(frame: &ResolvedFrame, reach: &Target) -> Option<Shape> {
-    let corners: Vec<Point3<f64>> = match reach {
+/// How far from its origin the one plane among two `targets` has to reach past everything of the
+/// other, so the distance to a square of it is the plane's.
+fn plane_reach(targets: &[Target]) -> Option<f64> {
+    let ([Target::Plane(frame), other] | [other, Target::Plane(frame)]) = targets else {
+        return None;
+    };
+    let corners: Vec<Point3<f64>> = match other {
         Target::Point(at) => vec![Point3::from(*at)],
-        Target::Plane(other) => vec![other.origin],
+        Target::Plane(_) => return None,
         other => {
-            let (min, max) = other.shape(other)?.bounding_box()?;
+            let (min, max) = other.shape(None)?.bounding_box()?;
             (0..8)
                 .map(|i| {
                     let pick = |axis: usize| {
@@ -425,11 +550,15 @@ fn plane_square(frame: &ResolvedFrame, reach: &Target) -> Option<Shape> {
                 .collect()
         }
     };
-    let half = corners
+    let farthest = corners
         .iter()
         .map(|c| (c - frame.origin).norm())
-        .fold(0.0, f64::max)
-        + 1.0;
+        .fold(0.0, f64::max);
+    Some(farthest + 1.0)
+}
+
+/// The square on `frame` whose sides lie `half` from its origin.
+fn plane_square(frame: &ResolvedFrame, half: f64) -> Option<Shape> {
     let points: Vec<Point> = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
         .iter()
         .map(|(x, y)| frame.lift(Point2D::new(x * half, y * half)))

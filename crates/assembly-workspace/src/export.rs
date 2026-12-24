@@ -6,7 +6,7 @@ use modeling_workspace::viewport::part_picks::PartPicks;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 use workspace::Read;
-use workspace_kit::export::{DialogMessage, ExportError, Listed, Output};
+use workspace_kit::export::{DialogMessage, ExportError, Exportable, Listed, Output};
 
 /// The open Export dialog over the assembly's instances.
 pub type ExportDialog = workspace_kit::export::ExportDialog<Uuid>;
@@ -26,7 +26,11 @@ pub enum ExportMessage {
     Close,
 }
 
+/// The most lines about failing parts the dialog shows, so it stays on a phone's screen.
+const SHOWN_GAPS: usize = 3;
+
 impl AssemblyWorkspace {
+    #[cfg_attr(not(debug_driver), allow(clippy::needless_pass_by_value))]
     pub(crate) fn update_export(&mut self, cx: &mut Cx<'_>, message: ExportMessage) {
         match message {
             ExportMessage::Open => {
@@ -80,8 +84,14 @@ impl AssemblyWorkspace {
                 self.toggle_exported(cx, *id);
                 true
             }
+            Message::Row(RowMessage::SelectPattern(id)) => {
+                self.toggle_exported_copies(cx, *id);
+                true
+            }
             Message::Row(
                 RowMessage::ToggleHidden(_)
+                | RowMessage::ToggleCopies(_)
+                | RowMessage::TogglePattern(_)
                 | RowMessage::HoverJoint(_)
                 | RowMessage::RenameInput(_)
                 | RowMessage::CommitRename,
@@ -95,6 +105,18 @@ impl AssemblyWorkspace {
         let listed = self.listed(cx);
         if let Some(dialog) = &mut self.export {
             dialog.toggle(instance, &listed);
+        }
+    }
+
+    /// Picks every copy of the pattern `id`, or takes them out when all are picked.
+    fn toggle_exported_copies(&mut self, cx: &ViewCx<'_>, id: Uuid) {
+        let listed = self.listed(cx);
+        let mut copies = self.copies_of(cx, id);
+        copies.retain(|copy| listed.iter().any(|part| part.id == *copy));
+        if let Some(dialog) = &mut self.export {
+            let picked = dialog.picked_parts(&listed);
+            let whole = copies.iter().all(|copy| picked.contains(copy));
+            dialog.update(DialogMessage::Pick(copies, !whole));
         }
     }
 
@@ -206,10 +228,13 @@ impl AssemblyWorkspace {
                 .model
                 .occurrences
                 .iter()
-                .filter(|o| has_body(&o.source) && instances.iter().any(|i| i.id == o.id))
+                .filter(|o| {
+                    let placed = o.copy.map_or(o.id, |copy| copy.instance);
+                    has_body(&o.source) && instances.iter().any(|i| i.id == placed)
+                })
                 .map(|o| Listed {
                     id: o.id,
-                    name: workspace_kit::documents::instance_name(cx.view, &instances, o.id),
+                    name: workspace_kit::documents::occurrence_name(cx.view, &instances, o),
                     hidden: hidden.contains(&o.id),
                 })
                 .collect()
@@ -233,20 +258,56 @@ impl AssemblyWorkspace {
         // The model without a body may stand in for the one that builds.
         Some(if self.cache.building(cx.data) {
             BUILDING
+        } else if built.failures.iter().any(|f| f.missing) {
+            "The placed parts don't build, open one to fix it"
         } else {
             "Model a placed part first"
         })
+    }
+
+    /// What the exported file will lack of the picked parts and the shown ones it can't list
+    /// because they fail, one line each.
+    pub(crate) fn export_gaps(&self, cx: &ViewCx<'_>) -> Vec<String> {
+        let Some(dialog) = &self.export else {
+            return Vec::new();
+        };
+        let hidden = &Self::session(cx).hidden;
+        let listed = self.listed(cx);
+        let checks = dialog.checks(&listed);
+        let checked = |id: Uuid| {
+            let place = listed.iter().position(|part| part.id == id);
+            place.map_or_else(|| !hidden.contains(&id), |place| checks[place])
+        };
+        let mut lines: Vec<String> = Vec::new();
+        for instance in Self::assembly(cx).instances() {
+            if !checked(instance.id) {
+                continue;
+            }
+            let failing = self.failure_gaps(cx, instance);
+            for line in failing {
+                if !lines.contains(&line) {
+                    lines.push(line);
+                }
+            }
+        }
+        let more = lines.len().saturating_sub(SHOWN_GAPS);
+        lines.truncate(SHOWN_GAPS);
+        lines.extend((more > 0).then(|| format!("And {more} more, see their rows in Parts.")));
+        lines
     }
 
     pub(crate) fn export_dialog<'a>(
         &'a self,
         cx: &ViewCx<'a>,
     ) -> Option<workspace::Dialog<'a, Message>> {
+        let exportable = Exportable {
+            document: &Self::exported_document(cx),
+            parts: &self.listed(cx),
+            lacking: &self.export_gaps(cx),
+            note: None,
+        };
         let content = self.export.as_ref()?.view(
-            &Self::exported_document(cx),
-            &self.listed(cx),
-            None,
-            &cx.layout,
+            &exportable,
             |message| Message::Export(ExportMessage::Dialog(message)),
             (
                 Message::Export(ExportMessage::Save),

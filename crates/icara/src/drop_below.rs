@@ -3,6 +3,7 @@
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
+use iced::keyboard::{self, key::Named};
 use iced::{touch, Element, Event, Length, Point, Rectangle, Size, Vector};
 
 /// Space between the field and the list below it.
@@ -20,19 +21,27 @@ pub fn drop_below<'a, Message: 'a>(
         field: field.into(),
         list,
         on_outside: None,
+        on_step: None,
     })
 }
 
 /// A [`drop_below`] whose open list takes every press beside it and `field`, sending `on_outside`.
+/// With the ring on the control `name` of the field Up and Down send the `steps`.
 pub fn drop_down<'a, Message: Clone + 'a>(
     field: impl Into<Element<'a, Message>>,
+    name: &'a str,
     list: Option<Element<'a, Message>>,
     on_outside: Message,
+    steps: [Option<Message>; 2],
 ) -> Element<'a, Message> {
     Element::new(DropBelow {
         field: field.into(),
         list,
         on_outside: Some(Box::new(move || on_outside.clone())),
+        on_step: Some(Box::new(move |down| {
+            let ringed = crate::focus::shown().is_some_and(|ring| ring.name == name);
+            steps[usize::from(down)].clone().filter(|_| ringed)
+        })),
     })
 }
 
@@ -40,6 +49,8 @@ struct DropBelow<'a, Message> {
     field: Element<'a, Message>,
     list: Option<Element<'a, Message>>,
     on_outside: Option<Box<dyn Fn() -> Message + 'a>>,
+    /// What Up and, with `true`, Down send.
+    on_step: Option<Box<dyn Fn(bool) -> Option<Message> + 'a>>,
 }
 
 impl<Message> Widget<Message, iced::Theme, iced::Renderer> for DropBelow<'_, Message> {
@@ -142,6 +153,14 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for DropBelow<'_, Mes
             shell.publish(on_outside());
             shell.capture_event();
         }
+        if let (Some(on_step), Some(down), false) =
+            (&self.on_step, steps_down(event), shell.is_event_captured())
+        {
+            if let Some(step) = on_step(down) {
+                shell.publish(step);
+                shell.capture_event();
+            }
+        }
     }
 
     fn mouse_interaction(
@@ -190,6 +209,18 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for DropBelow<'_, Mes
             return None;
         }
         Some(overlay::Group::with_children(field.into_iter().chain(list).collect()).overlay())
+    }
+}
+
+/// Whether `event` presses Down, `None` when it is neither Down nor Up.
+const fn steps_down(event: &Event) -> Option<bool> {
+    let Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) = event else {
+        return None;
+    };
+    match key {
+        keyboard::Key::Named(Named::ArrowUp) if modifiers.is_empty() => Some(false),
+        keyboard::Key::Named(Named::ArrowDown) if modifiers.is_empty() => Some(true),
+        _ => None,
     }
 }
 

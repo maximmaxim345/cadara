@@ -25,8 +25,17 @@ pub struct Panels<'a, M> {
     pub bar: Option<SuggestionBar<M>>,
     /// The tools the shell shows in a strip on the suggestion bar where the window has no toolbar.
     pub strip: Vec<icara::Tool<M>>,
+    /// The controls the shell shows on the suggestion bar, as wide as it.
+    pub controls: Option<Controls<'a, M>>,
     /// A short notice the shell floats above the suggestion bar.
     pub notice: Option<String>,
+}
+
+/// Controls of what the view shows, on the suggestion bar.
+pub struct Controls<'a, M> {
+    pub content: Element<'a, M>,
+    /// The height `content` takes, which the view counts as covered.
+    pub height: f32,
 }
 
 /// A dialog of a workspace and how the shell tells it the size it got.

@@ -59,7 +59,10 @@ fn op(change: &Json) -> Op {
 }
 
 fn changes(body: &Json) -> Vec<Op> {
-    body.as_array().expect("a list").iter().map(op).collect()
+    // Adding an attachment changes no document or data.
+    let kept = |change: &&Json| change.get("AddAttachment").is_none();
+    let changes = body.as_array().expect("a list").iter();
+    changes.filter(kept).map(op).collect()
 }
 
 /// The entries of a saved body (the JSON inside the project file), each as an entry written
