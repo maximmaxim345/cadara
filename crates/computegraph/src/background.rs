@@ -93,7 +93,8 @@ type Landed = Arc<Mutex<Option<Result<NodeOutput, Box<dyn Any + Send>>>>>;
 /// The background work of one node: the job under way and the newest one waiting for it.
 #[derive(Debug, Default)]
 pub struct Runs {
-    running: Option<Landed>,
+    /// The job under way and when it started.
+    running: Option<(Landed, web_time::Instant)>,
     next: Option<Job>,
 }
 
@@ -115,6 +116,7 @@ impl Runs {
         let landed = self
             .running
             .as_ref()?
+            .0
             .lock()
             .expect("no job panics while holding its slot")
             .take()?;
@@ -125,8 +127,9 @@ impl Runs {
         Some(landed.unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
     }
 
-    pub const fn pending(&self) -> bool {
-        self.running.is_some()
+    /// When the job under way started, `None` while none is.
+    pub fn since(&self) -> Option<web_time::Instant> {
+        self.running.as_ref().map(|(_, since)| *since)
     }
 
     fn start(&mut self, job: Job, spawner: &dyn Spawn) {
@@ -136,6 +139,6 @@ impl Runs {
             let output = std::panic::catch_unwind(AssertUnwindSafe(|| job.run()));
             *slot.lock().expect("no job panics while holding its slot") = Some(output);
         }));
-        self.running = Some(landed);
+        self.running = Some((landed, web_time::Instant::now()));
     }
 }

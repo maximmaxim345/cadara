@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use std::ops::ControlFlow;
 
 use super::camera::Camera;
-use glam::Vec3;
+use glam::{DVec3, Vec3};
 use model_mesh::rich_mesh::{PickableEdge, PickableFace, RichMesh};
 use modeling_module::topo::name::{Fingerprint, SubshapeKind, TopoName};
 use scene::clip::Clip;
@@ -42,32 +42,30 @@ pub fn screen_ray(camera: &Camera, cursor: iced::Point, bounds: iced::Rectangle)
     }
 }
 
-/// Möller-Trumbore. Distance `t` along the ray to the triangle, `None` when
-/// missed. Backface culling is off.
+/// Distance `t` along the ray to the triangle, `None` when missed. Backface
+/// culling is off.
 ///
-/// `f32` can place a hit on a triangle seen edge-on centimeters or more away from it. Such a hit
-/// is a miss.
+/// Swapping the ends of a side only flips the sign of its value, also after
+/// rounding, so two triangles sharing a side never both miss a ray that meets it.
+///
+/// A triangle seen edge-on can still have its hit placed beside it by rounding. Such a hit is a
+/// miss.
 #[must_use]
 pub fn ray_triangle(ray: &Ray, v0: Vec3, v1: Vec3, v2: Vec3) -> Option<f32> {
-    let e1 = v1 - v0;
-    let e2 = v2 - v0;
-    let pvec = ray.dir.cross(e2);
-    let det = e1.dot(pvec);
+    let dir = ray.dir.as_dvec3();
+    let [a, b, c] = [v0, v1, v2].map(|v| v.as_dvec3() - ray.origin.as_dvec3());
+    let side = |from: DVec3, to: DVec3| dir.dot(from.cross(to));
+    let weights = DVec3::new(side(b, c), side(c, a), side(a, b));
+    if weights.min_element() < 0.0 && weights.max_element() > 0.0 {
+        return None;
+    }
+    let det = weights.element_sum();
     if det.abs() < 1e-9 {
         return None;
     }
-    let inv_det = 1.0 / det;
-    let svec = ray.origin - v0;
-    let u = svec.dot(pvec) * inv_det;
-    if !(0.0..=1.0).contains(&u) {
-        return None;
-    }
-    let qvec = svec.cross(e1);
-    let v = ray.dir.dot(qvec) * inv_det;
-    if v < 0.0 || u + v > 1.0 {
-        return None;
-    }
-    let t = e2.dot(qvec) * inv_det;
+    let t = weights.dot(DVec3::new(a.dot(dir), b.dot(dir), c.dot(dir))) / det;
+    #[expect(clippy::cast_possible_truncation, reason = "the mesh is f32 as well")]
+    let t = t as f32;
     if t <= 1e-6 {
         return None;
     }
@@ -132,10 +130,25 @@ pub fn pick_within(
     clip: Clip,
     radius: f32,
 ) -> Option<PickHit> {
+    let face = face_hit(mesh, &screen_ray(camera, cursor, bounds), clip);
+    edge_beside(mesh, camera, cursor, bounds, clip, radius, face.as_ref())
+        .map(|edge| edge.hit)
+        .or(face)
+}
+
+/// The nearest visible edge within `radius` logical pixels, `None` in the middle half of a
+/// narrow `face` under the cursor.
+pub(super) fn edge_beside(
+    mesh: &RichMesh,
+    camera: &Camera,
+    cursor: iced::Point,
+    bounds: iced::Rectangle,
+    clip: Clip,
+    radius: f32,
+    face: Option<&PickHit>,
+) -> Option<NearEdge> {
     let probe = Probe::new(mesh, camera, cursor, bounds, clip);
-    let face_hit = face_hit(mesh, &probe.ray, clip);
-    let bounding = face_hit
-        .as_ref()
+    let bounding = face
         .and_then(|hit| {
             let mut faces = mesh.faces.iter();
             faces.find(|f| f.fingerprint == hit.fingerprint && f.name == hit.name)
@@ -149,12 +162,11 @@ pub fn pick_within(
     // along most of the edge.
     near.first()
         .filter(|edge| width.is_none_or(|width| edge.distance <= width * STRIP_EDGE_SHARE))
-        .map(Near::hit)
-        .or(face_hit)
+        .map(Near::named)
 }
 
 /// Share of a narrow face's screen width next to each of its edges where the edge wins.
-const STRIP_EDGE_SHARE: f32 = 0.25;
+pub(super) const STRIP_EDGE_SHARE: f32 = 0.25;
 
 /// Screen width of the face under the cursor, which the edges `bounding` bound, when under four pick radii: from
 /// its own edge nearest the cursor to the nearer of its own edges on the other
@@ -214,11 +226,7 @@ pub fn near_edges(
     let probe = Probe::new(mesh, camera, cursor, bounds, clip);
     near_edges_of(&probe, radius, |_| true)
         .into_iter()
-        .map(|near| NearEdge {
-            hit: near.hit(),
-            distance: near.distance,
-            toward: near.toward,
-        })
+        .map(|near| near.named())
         .collect()
 }
 
@@ -232,6 +240,14 @@ struct Near<'a> {
 }
 
 impl Near<'_> {
+    fn named(&self) -> NearEdge {
+        NearEdge {
+            hit: self.hit(),
+            distance: self.distance,
+            toward: self.toward,
+        }
+    }
+
     fn hit(&self) -> PickHit {
         PickHit {
             name: self.edge.name.clone(),
@@ -449,7 +465,7 @@ impl<'a> Probe<'a> {
 }
 
 /// Screen distance under which two edges count as drawn over each other.
-const OVERLAP_PX: f32 = 0.5;
+pub(super) const OVERLAP_PX: f32 = 0.5;
 
 /// Slack around the pixels a pick reaches for rounding between world and screen space.
 const AROUND_MARGIN_PX: f32 = 2.0;
@@ -611,6 +627,49 @@ pub(super) fn point_segment_distance_3d(p: Vec3, a: Vec3, b: Vec3) -> f32 {
     let ab = b - a;
     let along = ((p - a).dot(ab) / ab.length_squared().max(1e-12)).clamp(0.0, 1.0);
     p.distance(a + ab * along)
+}
+
+/// Whether neither the model nor `clip` hides the world point `at`.
+pub(super) fn point_visible(
+    mesh: &RichMesh,
+    camera: &Camera,
+    bounds: iced::Rectangle,
+    at: Vec3,
+    clip: Clip,
+) -> bool {
+    let Some(px) = super::sketch_picks::to_screen(camera, bounds, at) else {
+        return false;
+    };
+    if !clip.keeps(at) {
+        return false;
+    }
+    let origin = screen_ray(camera, iced::Point::new(px.x, px.y), bounds).origin;
+    let distance = (at - origin).length();
+    if distance < 1e-6 {
+        return true;
+    }
+    let ray = Ray {
+        origin,
+        dir: (at - origin) / distance,
+    };
+    // Faces meeting at the point hide nothing.
+    let limit = distance - (distance * 1e-3).max(MESH_SLACK);
+    let boxes = BoxRay::new(mesh, &ray);
+    let mut visible = true;
+    mesh.pick_index().visit_triangles(
+        |min, max| boxes.enter(min, max, limit),
+        |_, start| {
+            let [a, b, c] = corners(mesh, start);
+            let hides = ray_triangle(&ray, a, b, c)
+                .is_some_and(|t| t < limit && clip.keeps(ray.origin + ray.dir * t));
+            if hides {
+                visible = false;
+                return ControlFlow::Break(());
+            }
+            ControlFlow::Continue(())
+        },
+    );
+    visible
 }
 
 /// Distance from a point to a segment plus the normalized position along it.

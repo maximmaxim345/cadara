@@ -12,7 +12,9 @@ use modeling_module::persistent_data::{Create, ModelingTransaction};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::picking::work;
 use modeling_workspace::viewport::reference_images::ImageDrawData;
-use modeling_workspace::viewport::scene_nodes::{rich_mesh, RenderNode, SceneGeometryNode};
+use modeling_workspace::viewport::scene_nodes::{
+    rich_mesh, RenderNode, SceneGeometryNode, SceneMaterials,
+};
 use modeling_workspace::viewport::sketch_overlay::SketchDrawData;
 use modeling_workspace::viewport::state::{ModelingViewportState, SelectedPick};
 use modeling_workspace::viewport::{ModelingViewportPlugin, SharedCache};
@@ -145,10 +147,12 @@ fn plate(shown_circles: u32) -> (Project, project::DataId) {
                 sketch_id: Uuid::from_u128(1),
                 extent: ExtrudeExtent::Blind { depth: 10.0 },
                 picked_mode: Some(ExtrudeMode::Add),
+                owns_faces: false,
                 regions: RegionSelection::All,
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         ),
     ];
@@ -162,6 +166,7 @@ fn plate(shown_circles: u32) -> (Project, project::DataId) {
             name: name.to_string(),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     project.apply_changes(cb, &reg).expect("the plate applies");
@@ -314,11 +319,14 @@ fn event_costs(viewport: &viewport::Viewport, from: Point, to: Point) -> [usize;
         ImageDrawData::default(),
     );
     let geometry = SceneGeometryNode {}.run(&mesh);
+    let materials = SceneMaterials(Arc::new([]));
     let render = allocated(|| {
         RenderNode {
             placement: nalgebra::Isometry3::identity(),
         }
-        .run(&shown, &geometry, &mesh, &None, &sketch, &images, &None)
+        .run(
+            &shown, &geometry, &materials, &mesh, &None, &sketch, &images, &None,
+        )
     });
     [hover, read, frame, render]
 }

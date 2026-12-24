@@ -25,7 +25,7 @@ impl App {
             if self.tab_mut().is_some_and(|tab| tab.workspace.close_menu()) {
                 return iced::Task::none();
             }
-            self.panels_shown = false;
+            self.show_panels(false);
             if let Some(tab) = self.tab_mut() {
                 tab.menu = None;
                 tab.doc_rename = None;
@@ -37,8 +37,14 @@ impl App {
         };
         if tab.doc_rename.is_some() {
             tab.doc_rename = None;
-        } else if tab.menu.take().is_none() {
-            self.with_workspace(WorkspaceState::escape);
+        } else if tab.menu.is_some() {
+            tab.menu = None;
+        } else {
+            // Esc leaves History once the workspace has nothing left to back out of.
+            let taken = self.with_workspace(WorkspaceState::escape) == Some(true);
+            if !taken && self.shown_history().is_some() {
+                self.update_history(crate::history_mode::HistoryMessage::Close);
+            }
         }
         iced::Task::none()
     }
@@ -49,15 +55,41 @@ impl App {
             return self.tool_search_key(key, modifiers);
         }
         let renaming = self.tab().is_some_and(|tab| tab.doc_rename.is_some());
+        if let Some(message) = self.history_key(key).filter(|_| !renaming) {
+            return self.handle(message);
+        }
+        if let Some(message) = page_ring_key(key, modifiers) {
+            return self.handle(message);
+        }
         if self.active_tab == home::ActiveTab::Document && !renaming && !self.history_only() {
             let message = self
                 .shown_workspace()
                 .and_then(|(workspace, show)| workspace.shortcut(show, key, modifiers));
             if let Some(message) = message {
+                let allowed = self.tab().is_none_or(|tab| tab.workspace.allows(&message));
+                if !allowed {
+                    self.show_notice(workspace::READ_ONLY.into());
+                    return iced::Task::none();
+                }
                 return self.update_workspace(message);
             }
         }
         shortcut(key, modifiers).map_or_else(iced::Task::none, |message| self.handle(message))
+    }
+}
+
+/// F6 at any time, and Tab while a part of the page has the ring, which the workspace's numbers
+/// don't take from it.
+fn page_ring_key(key: &Key, modifiers: Modifiers) -> Option<Message> {
+    use iced::keyboard::key::Named;
+    let direction = workspace_kit::modifiers::tab_direction(modifiers)?;
+    let in_page = || {
+        icara::focus::shown().is_some_and(|ring| matches!(ring.area, icara::focus::Area::Part(_)))
+    };
+    match key {
+        Key::Named(Named::F6) => Some(Message::JumpRing(direction)),
+        Key::Named(Named::Tab) if in_page() => Some(Message::StepRing(direction)),
+        _ => None,
     }
 }
 
@@ -95,6 +127,9 @@ fn shortcut(key: &Key, modifiers: Modifiers) -> Option<Message> {
             Some(Message::ToolSearch(ToolSearchMessage::Open))
         }
         Key::Named(Named::Escape) => Some(Message::Escape),
+        Key::Named(Named::Tab) => {
+            workspace_kit::modifiers::tab_direction(modifiers).map(Message::StepRing)
+        }
         _ => None,
     }
 }

@@ -165,6 +165,7 @@ impl Part {
                 name: format!("Sketch {id}"),
                 operation: ModelingOperation::Sketch(sketch),
                 part_number: None,
+                folder: None,
             }));
         }
         part

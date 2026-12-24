@@ -24,8 +24,13 @@ pub enum PlaneCandidate {
 /// Corners of a square of half side `half` centered on the frame origin.
 #[must_use]
 pub fn quad(frame: &ResolvedFrame, half: f64) -> [glam::Vec3; 4] {
-    [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(x, y)| {
-        let p = frame.lift(Point2D::new(x * half, y * half));
+    quad_about(frame, Point2D::default(), half)
+}
+
+fn quad_about(frame: &ResolvedFrame, center: Point2D, half: f64) -> [glam::Vec3; 4] {
+    [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(x, y): (f64, f64)| {
+        let corner = Point2D::new(x.mul_add(half, center.x), y.mul_add(half, center.y));
+        let p = frame.lift(corner);
         #[allow(clippy::cast_possible_truncation, reason = "GPU vertices are f32")]
         glam::Vec3::new(p.x() as f32, p.y() as f32, p.z() as f32)
     })
@@ -38,13 +43,91 @@ pub fn origin_half(bounds: SceneBounds) -> f64 {
     (0.45 * f64::from(extent)).max(ORIGIN_HALF_MIN)
 }
 
-/// Half side of the datum quads, so they reach a little past the model.
+/// How far past its outermost point a datum quad drawn out to some reaches, as a share of its half side.
+const REACH_MARGIN: f64 = 1.1;
+
+/// The quad of every datum plane, about its origin, or about the middle of the points it is drawn out to.
 #[must_use]
-pub fn datum_half(mesh: &RichMesh) -> f64 {
-    let Some((min, max)) = mesh.bounds() else {
-        return ORIGIN_HALF_MIN;
-    };
-    (0.6 * f64::from((max - min).max_element())).max(DATUM_HALF_MIN)
+pub fn datum_quads(mesh: &RichMesh) -> Vec<(Uuid, [glam::Vec3; 4])> {
+    let half = datum_half(mesh);
+    mesh.datum_frames
+        .iter()
+        .map(|(id, frame)| {
+            let reach = mesh.datum_reach.iter().find(|(step, _)| step == id);
+            let points = reach.map_or(&[][..], |(_, points)| points.as_slice());
+            let (center, reach) = middle(points.iter().map(|p| frame.project(*p)));
+            (
+                *id,
+                quad_about(frame, center, half.max(REACH_MARGIN * reach)),
+            )
+        })
+        .collect()
+}
+
+/// The center of the box around `points` and half its longer side, the origin and 0 without any.
+fn middle(points: impl Iterator<Item = Point2D>) -> (Point2D, f64) {
+    let bounds = points.fold(None, |bounds: Option<(Point2D, Point2D)>, p| {
+        let (min, max) = bounds.unwrap_or((p, p));
+        Some((
+            Point2D::new(min.x.min(p.x), min.y.min(p.y)),
+            Point2D::new(max.x.max(p.x), max.y.max(p.y)),
+        ))
+    });
+    let (min, max) = bounds.unwrap_or_default();
+    let center = Point2D::new(f64::midpoint(min.x, max.x), f64::midpoint(min.y, max.y));
+    (center, (max.x - min.x).max(max.y - min.y) / 2.0)
+}
+
+/// The box around the model, `None` while it is empty.
+fn model_box(mesh: &RichMesh) -> SceneBounds {
+    mesh.bounds()
+}
+
+/// Half side of the datum quads and half length of the datum axes, so they reach a little past the model.
+fn datum_half(mesh: &RichMesh) -> f64 {
+    model_box(mesh).map_or(ORIGIN_HALF_MIN, |(min, max)| {
+        (0.6 * f64::from((max - min).max_element())).max(DATUM_HALF_MIN)
+    })
+}
+
+/// Both ends of every datum axis as drawn, about the middle of the points it goes through or level with the model.
+#[must_use]
+pub fn datum_axes(mesh: &RichMesh) -> Vec<(Uuid, [glam::Vec3; 2])> {
+    let half = datum_half(mesh);
+    let center = model_box(mesh).map_or(glam::Vec3::ZERO, |(min, max)| (min + max) / 2.0);
+    let center = nalgebra::Point3::from([center.x, center.y, center.z].map(f64::from));
+    mesh.datum_axes
+        .iter()
+        .map(|(id, line)| {
+            let level = |at: &nalgebra::Point3<f64>| line.direction.dot(&(at - line.origin));
+            let through = mesh.datum_reach.iter().find(|(step, _)| step == id);
+            let through =
+                through.map_or_else(Vec::new, |(_, points)| points.iter().map(level).collect());
+            let (low, high) = if through.is_empty() {
+                (level(&center), level(&center))
+            } else {
+                (
+                    through.iter().copied().fold(f64::INFINITY, f64::min),
+                    through.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+                )
+            };
+            let middle = f64::midpoint(low, high);
+            let half = half.max(REACH_MARGIN * (high - low) / 2.0);
+            let end = |along: f64| world(line.origin + line.direction * along);
+            (*id, [end(middle - half), end(middle + half)])
+        })
+        .collect()
+}
+
+/// Where every datum point is drawn.
+pub fn datum_points(mesh: &RichMesh) -> impl Iterator<Item = (Uuid, glam::Vec3)> + '_ {
+    mesh.datum_points.iter().map(|(id, at)| (*id, world(*at)))
+}
+
+#[allow(clippy::cast_possible_truncation, reason = "the viewport draws in f32")]
+const fn world(at: nalgebra::Point3<f64>) -> glam::Vec3 {
+    let [x, y, z] = at.coords.data.0[0];
+    glam::Vec3::new(x as f32, y as f32, z as f32)
 }
 
 /// Each origin plane reaches a quarter past the scene box where the box spans its origin, so its rim shows beside the model.
@@ -73,15 +156,14 @@ pub fn plane_quads(
     state: &ModelingViewportState,
     mesh: &RichMesh,
 ) -> Vec<(PlaneCandidate, [glam::Vec3; 4])> {
-    let half = datum_half(mesh);
     origin_quads(state.view.scene_bounds)
         .into_iter()
         .map(|(plane, q)| (PlaneCandidate::World(plane), q))
         .chain(
-            mesh.datum_frames
-                .iter()
+            datum_quads(mesh)
+                .into_iter()
                 .filter(|(id, _)| !state.view.hidden_datums.contains(id))
-                .map(|(id, frame)| (PlaneCandidate::Datum(*id), quad(frame, half))),
+                .map(|(id, quad)| (PlaneCandidate::Datum(id), quad)),
         )
         .collect()
 }

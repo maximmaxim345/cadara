@@ -1,0 +1,19 @@
+   0  +  0:00:00  other  Start session
+   1  +  0:00:00  other  Create Untitled 1  [Bracket]
+   2  +  0:00:38  other  Create  [Bracket]
+   3  +  0:00:42  other  Create  [Bracket]
+   4  +  0:00:47  other  Rename to Bracket  [Bracket]
+   5  +  0:00:57  other  Add PLA
+   6  +  0:00:58  other  Add Aluminium 6061
+   7  +  0:00:59  other  Add Shop resin
+   8  +  0:00:59  other  Edit material
+   9  +  0:01:00  other  Edit material
+  10  +  0:01:01  other  Edit material
+  11  +  0:01:02  other  Edit material
+  12  +  0:01:02  other  Rename material to Blue resin
+  13  +  0:01:04  other  Edit material
+  14  +  0:01:05  other  Delete material  (undone)
+  15  +  0:01:05  other  Undo delete material  reaches 14
+  16  +  0:01:06  other  Delete material
+  17  +  0:01:07  other  Add PLA
+  18  +  0:01:08  other  Delete material

@@ -1,7 +1,7 @@
 //! Times what a user waits for on the workloads 0.1 promises: rebuilds of
 //! saved parts, hover, clicks, box selection and orbiting through the real
-//! viewport pipeline in a 1440 x 900 view, sketches of 50 to 300 curves, and
-//! part drags in assemblies.
+//! viewport pipeline in a 1440 x 900 view, sketches of 50 to 300 curves,
+//! part drags in assemblies and logs of 1,000 and 10,000 entries.
 //!
 //! `cargo bench -p cadara --bench perf -- [filter] [extra.cadara ...]` prints
 //! the median, the 90th percentile and the slowest sample of each case whose
@@ -22,7 +22,10 @@ use model_cache::ModelCache;
 use model_mesh::mesh_cache::MeshCache;
 use model_mesh::mesh_cache::SharedModel;
 use model_mesh::rich_mesh::rich_mesh;
-use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::expression::Parameter;
+use modeling_module::operation::extrude::{
+    Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
+};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::operation::sketch::{
@@ -32,7 +35,7 @@ use modeling_module::operation::sketch_solve::{
     classify_typed, sketch_definition, solve_sketch, typed_moves,
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
-use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
+use modeling_module::persistent_data::{Create, Delete, ModelingTransaction, PersistentData};
 use modeling_module::placement::Placement;
 use modeling_module::session_data::{Rollback, SessionChange, SketchTool};
 use modeling_module::snap::SnapGeometry;
@@ -40,7 +43,9 @@ use modeling_module::ModelingModule;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use modeling_workspace::viewport::{ModelingViewportPlugin, SharedCache};
 use module::DataSection;
-use project::{ChangeBuilder, DataId, ModuleRegistry, Project, ProjectView};
+use project::{
+    BranchId, ChangeBuilder, DataId, LogEntry, ModuleRegistry, Project, ProjectView, UserId,
+};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -148,7 +153,17 @@ fn main() {
         assembly_drags(&mut table, "assembly twenty dry boxes", &twenty);
     }
     if wanted(&filter, "assembly twenty parts") {
-        assembly_drags(&mut table, "assembly twenty parts", &twenty_parts());
+        assembly_drags(
+            &mut table,
+            "assembly twenty parts",
+            &placed_plates(20, false),
+        );
+    }
+    if wanted(&filter, "assembly two hundred parts") {
+        let name = "assembly two hundred parts";
+        assembly_drag(&mut table, name, &placed_plates(200, false), Motion::Free);
+        let name = "assembly two hundred parts, all moving";
+        assembly_drag(&mut table, name, &placed_plates(200, true), Motion::Turn);
     }
     for file in &files {
         let path = PathBuf::from(file);
@@ -160,6 +175,29 @@ fn main() {
         if wanted(&filter, &name) {
             assembly_drags(&mut table, &name, &load(&path));
         }
+    }
+    for entries in [1_000, 10_000] {
+        if wanted(&filter, &format!("log one writer {entries}")) {
+            one_writer(&mut table, entries);
+        }
+        for behind in [0, 1] {
+            let name = format!("log two writers {entries} behind {behind}");
+            if wanted(&filter, &name) {
+                let first = renamed_parameter();
+                two_writers(&mut table, &name, &first, long_session, entries, behind);
+            }
+        }
+    }
+    let name = "log two writers 5000 on 200 parameters";
+    if wanted(&filter, name) {
+        two_writers(
+            &mut table,
+            name,
+            &many_parameters(),
+            set_one_of_many,
+            5_000,
+            1,
+        );
     }
     table.print();
 }
@@ -359,10 +397,7 @@ fn hole_plate() -> Loaded {
         let create = create(
             id,
             name,
-            ModelingOperation::Fillet(Fillet {
-                radius,
-                target: FilletTarget::Edges(edges),
-            }),
+            ModelingOperation::Fillet(Fillet::new(radius, FilletTarget::Edges(edges))),
         );
         pd.apply(create.clone());
         data.apply_persistent(create);
@@ -427,6 +462,7 @@ fn create(id: u128, name: &str, operation: ModelingOperation) -> ModelingTransac
         name: name.to_string(),
         operation,
         part_number: None,
+        folder: None,
     })
 }
 
@@ -435,10 +471,12 @@ fn extrude(sketch: u128, extent: ExtrudeExtent, mode: ExtrudeMode) -> Extrude {
         sketch_id: Uuid::from_u128(sketch),
         extent,
         picked_mode: Some(mode),
+        owns_faces: false,
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     }
 }
 
@@ -1299,6 +1337,162 @@ fn sketch_project(name: &str, sketch: &Sketch) -> (Project, DataId) {
     (project, id)
 }
 
+/// A part with a sketch, an extrude and a parameter somebody renamed.
+fn renamed_parameter() -> (Project, DataId) {
+    let (mut project, part) = sketch_project("log", &Sketch::default());
+    let operation = ModelingOperation::Extrude(extrude(
+        1,
+        ExtrudeExtent::Blind { depth: 10.0 },
+        ExtrudeMode::Add,
+    ));
+    let reg = modules::registry();
+    let view = project.create_view(&reg).expect("the part replays");
+    for args in [
+        create(2, "Extrude 1", operation),
+        ModelingTransaction::SetParameter(Parameter::new("w", "10")),
+        ModelingTransaction::RenameParameter {
+            from: "w".into(),
+            to: "width".into(),
+        },
+    ] {
+        write_entry(&mut project, &view, part, &reg, args);
+    }
+    (project, part)
+}
+
+/// The edit `n` of a long session: mostly values, and every 30 edits a step made and deleted.
+fn long_session(n: u32) -> ModelingTransaction {
+    let step = u128::from(10 + n / 30);
+    match n % 30 {
+        10 => create(step, "Sketch", ModelingOperation::Sketch(Sketch::default())),
+        29 => ModelingTransaction::Delete(Delete {
+            id: Uuid::from_u128(step),
+            name: "Sketch".into(),
+        }),
+        k if k % 2 == 0 => {
+            ModelingTransaction::SetParameter(Parameter::new("width", (10 + n % 7).to_string()))
+        }
+        _ => ModelingTransaction::Edit {
+            step_id: Uuid::from_u128(2),
+            change: ModelingChange::Extrude(ExtrudeChange::SetExtent(ExtrudeExtent::Blind {
+                depth: f64::from(5 + n % 9),
+            })),
+        },
+    }
+}
+
+/// A part with 200 parameters.
+fn many_parameters() -> (Project, DataId) {
+    let (mut project, part) = renamed_parameter();
+    let reg = modules::registry();
+    let view = project.create_view(&reg).expect("the part replays");
+    for n in 0..200 {
+        write_entry(&mut project, &view, part, &reg, set_one_of_many(n));
+    }
+    (project, part)
+}
+
+/// Sets one of 200 parameters after the other.
+fn set_one_of_many(n: u32) -> ModelingTransaction {
+    let name = format!("p{}", n % 200);
+    ModelingTransaction::SetParameter(Parameter::new(name, n.to_string()))
+}
+
+/// Writes `args` as one entry, for a `view` that can be older than the project.
+fn write_entry(
+    project: &mut Project,
+    view: &ProjectView,
+    part: DataId,
+    reg: &ModuleRegistry,
+    args: ModelingTransaction,
+) {
+    let mut cb = ChangeBuilder::from(view);
+    view.open_data_by_id::<ModelingModule>(part)
+        .expect("the part is there")
+        .apply_persistent(args, &mut cb);
+    project
+        .apply_changes_in(cb, part, reg)
+        .expect("an edit applies");
+}
+
+/// Opens the project of one long session, draws after each further edit and reads its history.
+fn one_writer(table: &mut Table, entries: u32) {
+    let reg = modules::registry();
+    let (mut project, part) = renamed_parameter();
+    let view = project.create_view(&reg).expect("the part replays");
+    for n in 0..entries {
+        write_entry(&mut project, &view, part, &reg, long_session(n));
+    }
+    let name = format!("log one writer {entries}");
+    open_log(table, &name, &project, &reg);
+    let edits = (entries..entries + 60).map(|n| {
+        write_entry(&mut project, &view, part, &reg, long_session(n));
+        time(|| project.create_view(&reg).expect("an edit replays")).1
+    });
+    let edits = edits.collect();
+    table.add(format!("{name}: edit"), edits);
+    let history = time(|| project.history(&reg).expect("the log has a history"));
+    table.add(format!("{name}: history"), vec![history.1]);
+    let lost = time(|| {
+        project
+            .lost_edits(&reg, BranchId::main())
+            .expect("it replays")
+    });
+    table.add(format!("{name}: lost edits"), vec![lost.1]);
+}
+
+/// Opens a copy of `project` as a file does.
+fn open_log(table: &mut Table, name: &str, project: &Project, reg: &ModuleRegistry) {
+    let opens = (0..5).map(|_| {
+        let opened = clone_project(project, reg);
+        time(|| opened.create_view(reg).expect("the log replays")).1
+    });
+    table.add(format!("{name}: open"), opens.collect());
+}
+
+/// Two people write `edit` to the `part` of `first` in turns. Each draws what the other wrote as
+/// it arrives, the last `behind` entries of the other still on their way.
+fn two_writers(
+    table: &mut Table,
+    name: &str,
+    (first, part): &(Project, DataId),
+    edit: impl Fn(u32) -> ModelingTransaction,
+    entries: u32,
+    behind: usize,
+) {
+    let reg = modules::registry();
+    let mut peers = [1, 2].map(|user| {
+        let mut peer = first.fork_replica(UserId::from_uuid(Uuid::from_u128(user)));
+        peer.start_session();
+        peer
+    });
+    let view = first.create_view(&reg).expect("the part replays");
+    let mut sent = [1, 0].map(|other: usize| peers[other].log().last().cloned());
+    let mut waiting: [Vec<LogEntry>; 2] = [Vec::new(), Vec::new()];
+    let mut drawn = Vec::new();
+    for n in 0..entries {
+        let writer = (n % 2) as usize;
+        let peer = &mut peers[writer];
+        let ready = waiting[writer].len().saturating_sub(behind);
+        let arrived: Vec<LogEntry> = sent[writer]
+            .take()
+            .into_iter()
+            .chain(waiting[writer].drain(..ready))
+            .collect();
+        let held = peer.log().len();
+        let delivery = peer.receive(&arrived, &reg);
+        assert_eq!(delivery.refused, 0, "a peer writes valid entries");
+        assert_eq!(peer.log().len(), held + arrived.len(), "none waits");
+        if n + 100 >= entries {
+            drawn.push(time(|| peer.create_view(&reg).expect("an entry replays")).1);
+        }
+        write_entry(peer, &view, *part, &reg, edit(n));
+        waiting[1 - writer].extend(peer.log().last().cloned());
+    }
+    table.add(format!("{name}: received"), drawn);
+    open_log(table, name, &peers[0], &reg);
+}
+
 fn sketch_case(table: &mut Table, name: &str, kind: SketchKind, curves: u32) {
     let generated = generate(kind, curves);
     let sketch = &generated.sketch;
@@ -1498,7 +1692,7 @@ fn four_dry_boxes(drybox: Loaded) -> Loaded {
             angle_deg: 0.0,
             flip: false,
             limits: JointLimits::default(),
-            expressions: Default::default(),
+            ..Joint::default()
         }));
     }
     project
@@ -1543,18 +1737,19 @@ fn assembly_drags(table: &mut Table, name: &str, loaded: &Loaded) {
 /// second turning on a Revolute joint, the third sliding on a Slider joint, the rest free.
 fn twenty_instances(drybox: Loaded) -> Loaded {
     let part = first_part(&drybox.view).expect("the Drybox holds a part");
-    with_assembly(drybox, "twenty-dry-boxes", &[part; 20], 250.0)
+    with_assembly(drybox, "twenty-dry-boxes", &[part; 20], 250.0, false)
 }
 
 /// The Drybox project with an assembly of a hundred dry boxes, jointed like [`twenty_instances`].
 fn hundred_instances(drybox: Loaded) -> Loaded {
     let part = first_part(&drybox.view).expect("the Drybox holds a part");
-    with_assembly(drybox, "hundred-dry-boxes", &[part; 100], 250.0)
+    with_assembly(drybox, "hundred-dry-boxes", &[part; 100], 250.0, false)
 }
 
 /// Twenty parts, each a plate of its own size with its own count of holes, in an
-/// assembly placing each once, jointed like [`twenty_instances`].
-fn twenty_parts() -> Loaded {
+/// assembly placing `count` in turn, jointed like [`twenty_instances`], or with
+/// all others rigid on the second when `tied`.
+fn placed_plates(count: usize, tied: bool) -> Loaded {
     let reg = modules::registry();
     let mut project = Project::new();
     let view = project.create_view(&reg).expect("an empty project replays");
@@ -1607,12 +1802,21 @@ fn twenty_parts() -> Loaded {
     }
     project.apply_changes(cb, &reg).expect("the plates apply");
     let view = Arc::new(project.create_view(&reg).expect("the plates replay"));
-    with_assembly(Loaded { project, view }, "twenty-parts", &parts, 90.0)
+    let placed: Vec<DataId> = parts.into_iter().cycle().take(count).collect();
+    let name = format!("{count}-plates{}", if tied { "-tied" } else { "" });
+    with_assembly(Loaded { project, view }, &name, &placed, 90.0, tied)
 }
 
 /// `loaded` with an assembly placing `sources` in a row `spacing` apart: the first
 /// grounded, the second on a Revolute and the third on a Slider joint to it, the rest free.
-fn with_assembly(loaded: Loaded, name: &str, sources: &[DataId], spacing: f64) -> Loaded {
+/// `tied` puts all from the third on rigidly on the second instead.
+fn with_assembly(
+    loaded: Loaded,
+    name: &str,
+    sources: &[DataId],
+    spacing: f64,
+    tied: bool,
+) -> Loaded {
     let reg = modules::registry();
     let Loaded { mut project, view } = loaded;
     let mut cb = ChangeBuilder::from(view.as_ref());
@@ -1643,22 +1847,26 @@ fn with_assembly(loaded: Loaded, name: &str, sources: &[DataId], spacing: f64) -
             None,
         )))
     };
-    for (id, kind, first, offset) in [
-        (101, JointKind::Revolute, 2, spacing),
-        (102, JointKind::Slider, 3, 2.0 * spacing),
-    ] {
+    let mut joints = vec![(JointKind::Revolute, 2, 1, spacing)];
+    if tied {
+        let rest = (3u32..).take(sources.len() - 2);
+        joints.extend(rest.map(|k| (JointKind::Rigid, k, 2, f64::from(k - 2) * spacing)));
+    } else {
+        joints.push((JointKind::Slider, 3, 1, 2.0 * spacing));
+    }
+    for (number, (kind, first, second, offset)) in (1u128..).zip(joints) {
         data.apply_persistent(AssemblyTransaction::AddJoint(Joint {
-            id: Uuid::from_u128(id),
-            name: format!("Joint {}", id - 100),
+            id: Uuid::from_u128(1000 + number),
+            name: format!("Joint {number}"),
             kind,
-            first: origin(first),
-            second: origin(1),
+            first: origin(first.into()),
+            second: origin(second),
             axis: JointAxis::Z,
             offset: [offset, 0.0, 0.0],
             angle_deg: 0.0,
             flip: false,
             limits: JointLimits::default(),
-            expressions: Default::default(),
+            ..Joint::default()
         }));
     }
     project
@@ -1707,7 +1915,7 @@ fn drag_frame(
         Motion::Free => {
             let instance = free()?;
             Some(Box::new(move |step| {
-                AssemblySessionChange::Drag(Some(DraftItem::Instance(shifted(&instance, step))))
+                AssemblySessionChange::Drag(vec![DraftItem::Instance(shifted(&instance, step))])
             }))
         }
         Motion::Turn => {
@@ -1715,7 +1923,7 @@ fn drag_frame(
             Some(Box::new(move |step| {
                 let mut turned = joint.clone();
                 turned.angle_deg += f64::from(step) * 2.0;
-                AssemblySessionChange::Drag(Some(DraftItem::Joint(turned)))
+                AssemblySessionChange::Drag(vec![DraftItem::Joint(turned)])
             }))
         }
         Motion::Slide => {
@@ -1728,7 +1936,7 @@ fn drag_frame(
                     JointAxis::Z => 2,
                 };
                 slid.offset[along] += f64::from(step) * 2.0;
-                AssemblySessionChange::Drag(Some(DraftItem::Joint(slid)))
+                AssemblySessionChange::Drag(vec![DraftItem::Joint(slid)])
             }))
         }
         Motion::Move => {

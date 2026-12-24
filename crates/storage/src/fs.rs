@@ -17,7 +17,7 @@ mod memory;
 pub use browser::BrowserStore;
 #[cfg(all(target_arch = "wasm32", debug_assertions))]
 #[doc(hidden)]
-pub use browser::{swap_tab, OtherTab};
+pub use browser::{close_storage, swap_tab, OtherTab};
 #[cfg(not(target_arch = "wasm32"))]
 pub use disk::DiskStore;
 pub use memory::{Change, MemoryFs, MemoryStore, Node};
@@ -75,6 +75,22 @@ pub trait Store: Send + Sync {
     /// # Errors
     /// Returns the [`io::Error`] of the failed write.
     fn write_atomic(&self, path: &Path, bytes: &[u8]) -> io::Result<()>;
+
+    /// Stores `bytes` at `path` unless a file is there, in one step against other windows, and
+    /// gives what the file holds afterwards: `bytes`, or what another window stored first.
+    ///
+    /// A file still holding the bytes of `unusable` counts as missing and is first kept at the
+    /// path beside them. `None` while a store whose writes finish later does not know yet: the
+    /// caller asks again.
+    ///
+    /// # Errors
+    /// Returns the [`io::Error`] of the failed read or write.
+    fn create_file(
+        &self,
+        path: &Path,
+        bytes: &[u8],
+        unusable: Option<(&[u8], &Path)>,
+    ) -> io::Result<Option<Vec<u8>>>;
 
     /// Replaces the file at `path` with `bytes` when it still holds `base`, first keeping what
     /// it holds at `backup`.
@@ -190,6 +206,12 @@ impl Revision {
     #[must_use]
     pub fn hex(&self) -> String {
         blake3::Hash::from_bytes(self.0).to_hex().to_string()
+    }
+
+    /// The hash keyed with `key`, as lowercase hex: only a holder of `key` can name it.
+    #[must_use]
+    pub fn keyed_hex(&self, key: &[u8; 32]) -> String {
+        blake3::keyed_hash(key, &self.0).to_hex().to_string()
     }
 }
 

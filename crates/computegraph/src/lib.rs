@@ -839,7 +839,17 @@ impl ComputationCache {
     /// Whether the work of a [`Background`] output is under way, so its last output stands in.
     #[must_use]
     pub fn pending(&self) -> bool {
-        self.node.values().any(|entry| entry.runs.pending())
+        self.pending_since().is_some()
+    }
+
+    /// When the longest running work of a [`Background`] output under way started, `None` while
+    /// none is.
+    #[must_use]
+    pub fn pending_since(&self) -> Option<web_time::Instant> {
+        self.node
+            .values()
+            .filter_map(|entry| entry.runs.since())
+            .min()
     }
 }
 

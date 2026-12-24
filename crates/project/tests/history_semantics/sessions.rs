@@ -196,22 +196,26 @@ fn one_peer_s_parked_and_resumed_sessions_land_the_same_in_every_delivery_order(
 }
 
 /// Entries of a faulty writer that started session S twice, on Main at (20,S) and on Tall at
-/// (22,S), neither start seeing the other, with an edit of S at (23,S) after the second.
+/// (22,S) once two more edits had reached it, neither start naming the other, with an edit of S
+/// at (23,S) after the second.
 fn two_starts() -> (Peer, Vec<Entry>) {
     let (mut a, _, _) = three_peers();
     a.fork(TALL);
     a.switch(MAIN);
-    let heads = a.heads();
-    let start = |clock: u64, branch: &str| Entry {
-        key: Key::new(clock, "S"),
+    let start = |a: &Peer, branch: &str| Entry {
+        key: Key::new(a.clock(), "S"),
         scope: None,
-        seen: Some(heads.clone()),
+        seen: Some(a.heads()),
         payload: Payload::NewSession {
             user: "S".into(),
             branch: branch.into(),
             root: None,
         },
     };
+    a.tick_to(20);
+    let on_main = start(&a, MAIN);
+    a.tick_to(22);
+    let on_tall = start(&a, TALL);
     let edit = Entry {
         key: Key::new(23, "S"),
         scope: Some(E1.into()),
@@ -224,7 +228,7 @@ fn two_starts() -> (Peer, Vec<Entry>) {
     };
     let mut c = Peer::new("C");
     c.receive(&a.entries());
-    (c, vec![start(20, MAIN), start(22, TALL), edit])
+    (c, vec![on_main, on_tall, edit])
 }
 
 #[wasm_bindgen_test(unsupported = test)]
