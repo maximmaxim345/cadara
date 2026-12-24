@@ -708,11 +708,15 @@ cd ../replay-check
 rustup run nightly wasm-pack test --node
 cd ../sync
 rustup run nightly wasm-pack test --node
+cd ../sketch-solver
+rustup run nightly wasm-pack test --node --test recorded_bits
 cd ../project
 rustup run nightly wasm-pack test --node --test history_semantics
 rustup run nightly wasm-pack test --node --test format_2
 cd ../model-io
 rustup run nightly wasm-pack test --node --test step_import
+cd ../view-lines
+rustup run nightly wasm-pack test --node --test platforms
 cd ../storage
 if command -v chromedriver >/dev/null 2>&1; then rustup run nightly wasm-pack test --headless --chrome --chromedriver "$(command -v chromedriver)" --test browser_store; elif [ -n "$CI" ]; then echo "The browser storage test needs chromedriver in PATH."; exit 1; else echo "Skipping the browser storage test: no chromedriver in PATH."; fi # shell2batch:
 '''
