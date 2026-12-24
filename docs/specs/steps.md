@@ -280,6 +280,12 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   thin wall behind its edge does, builds and warns "The chamfer cuts through a face behind its
   edges, so the body crosses itself. Try a smaller distance." (a fillet
   says radius). A handle drag checks it on release.
+- Where fillets meet in a corner, rounding decides whether the kernel
+  closes it. When such a fillet comes out broken, the release builds it
+  again with its radius changed by at most a ten millionth of itself, up
+  and down, and takes the first sound one that crosses no other face
+  (`with_nudged_radii` in `walk/edge_feature.rs`). A chamfer is not tried
+  again.
 - A fillet or chamfer that makes a solid the kernel's checks refuse out of
   one they pass also builds, and warns on release "The fillet left faces
   that don't fit together, so later steps and exports can go wrong. Try a

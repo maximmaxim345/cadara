@@ -382,7 +382,7 @@ fn error_alone(
     }
     let untouched = body.state();
     let mut alone = builder(body, std::slice::from_ref(&parts[index]))?;
-    let builds = alone.build(body).is_some();
+    let builds = alone.build(body).is_ok();
     untouched.restore();
     if builds {
         return None;

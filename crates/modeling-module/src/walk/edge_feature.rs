@@ -59,6 +59,17 @@ impl EdgeFeature<'_> {
         }
     }
 
+    /// A fillet with its radii changed by the part `by` of them, `None` for a chamfer.
+    const fn nudged(self, by: f64) -> Option<Self> {
+        match self {
+            Self::Fillet { radius, last } => Some(Self::Fillet {
+                radius: radius * (1.0 + by),
+                last: last * (1.0 + by),
+            }),
+            Self::Chamfer { .. } => None,
+        }
+    }
+
     /// The largest size along the edges, a radius or a distance.
     pub(super) const fn size(self) -> f64 {
         match self {
@@ -258,7 +269,7 @@ pub(super) fn builds(body: &Shape, parts: &[Part<'_>]) -> bool {
     let builds = builder(body, parts).is_some_and(|mut builder| {
         let edges: Vec<&Edge> = parts.iter().flat_map(|(_, e)| e.iter().copied()).collect();
         let touched = touched_edge(body, &edges, &[], &builder.contours());
-        (touched.is_none() || !body.is_valid()) && builder.build(body).is_some()
+        (touched.is_none() || !body.is_valid()) && builder.build(body).is_ok()
     });
     untouched.restore();
     builds
@@ -376,6 +387,15 @@ pub(super) struct Built {
     valid: bool,
 }
 
+/// Why a builder gives no shape to go on with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Unbuilt {
+    /// The kernel gave up.
+    Kernel,
+    /// The kernel gave a shape that is no solid or doesn't draw.
+    Broken,
+}
+
 pub(super) enum EdgeBuilder {
     Fillet {
         builder: FilletBuilder,
@@ -419,17 +439,18 @@ impl EdgeBuilder {
         }
     }
 
-    /// The shape built on `body`, `None` also when its shells don't close, since every later boolean takes such a solid as empty,
-    /// and when a face it made doesn't mesh, since the view and exports would leave that face out.
-    pub(super) fn build(&mut self, body: &Shape) -> Option<Built> {
+    /// The shape built on `body`. It counts as broken also when its shells don't close, since every later boolean takes such
+    /// a solid as empty, and when a face it made doesn't mesh, since the view and exports would leave that face out.
+    pub(super) fn build(&mut self, body: &Shape) -> Result<Built, Unbuilt> {
         let shape = match self {
             Self::Fillet { builder, .. } => builder.build().ok(),
             Self::Chamfer(builder) => builder.build().ok(),
-        }?;
+        }
+        .ok_or(Unbuilt::Kernel)?;
         // The kernel's checks can crash on a solid without volume, so they run only on one with volume.
         let sized = shape.solids().iter().all(|s| s.volume() > 0.0);
         if !sized || !shape.shells_are_closed() {
-            return None;
+            return Err(Unbuilt::Broken);
         }
         // The check of the whole result is cheap and nearly always passes. The faces the step made decide otherwise.
         let valid = shape.is_valid();
@@ -440,7 +461,11 @@ impl EdgeBuilder {
             }
             _ => valid || made_faces_mesh(body, &shape),
         };
-        draws.then_some(Built { shape, valid })
+        if draws {
+            Ok(Built { shape, valid })
+        } else {
+            Err(Unbuilt::Broken)
+        }
     }
 
     pub(super) fn contours(&self) -> Vec<Vec<Shape>> {
@@ -685,48 +710,52 @@ impl WalkState<'_> {
             return;
         }
         let mut built = builder.build(&self.body);
-        if built.is_none() {
-            let started = self.sources.now();
+        // A handle drag rebuilds every frame, so it gets the plain text and the release the retries and the diagnosis.
+        let released = !self.handle_drag;
+        let failed = built.is_err().then(|| {
             let smooth = chosen.iter().all(|e| self.body.is_smooth_edge(e));
-            // A handle drag rebuilds every frame, so it gets the plain text and the release the retry and the diagnosis.
-            let explained = !smooth && !self.handle_drag;
-            let contours = builder.contours();
-            let retry = explained
-                .then(|| from_other_starts(&self.body, &parts, &contours))
-                .flatten();
-            if let Some(retry) = retry {
+            (self.sources.now(), smooth, builder.contours())
+        });
+        if let Some((_, false, contours)) = failed.as_ref().filter(|_| released) {
+            if let Some(retry) = from_other_starts(&self.body, &parts, contours) {
                 builder = retry;
                 built = builder.build(&self.body);
             }
-            if built.is_none() {
-                untouched.restore();
-                let error = if smooth {
-                    feature.smooth_edge_error()
-                } else if explained {
-                    self.explain(started, |body, time_left| match sets {
-                        [set] => in_set(
-                            set.place,
-                            edge_feature_error(
-                                body,
-                                &edges,
-                                &[],
-                                &set.picks,
-                                &contours,
-                                &builder,
-                                feature,
-                                time_left,
-                            ),
-                        ),
-                        _ => sets_error(body, sets, &contours, &builder, time_left),
-                    })
-                } else {
-                    kernel_error
-                };
-                self.fail(step, error);
-                return;
+        }
+        if released && broken(&self.body, &built) && chains_meet(&builder.contours()) {
+            if let Some((nudged, result)) = with_nudged_radii(&self.body, &parts, &built) {
+                builder = nudged;
+                built = Ok(result);
             }
         }
-        let result = built.expect("a failed build returned above");
+        let Ok(result) = built else {
+            untouched.restore();
+            let (started, smooth, contours) = failed.expect("no retry unmakes a shape");
+            let error = if smooth {
+                feature.smooth_edge_error()
+            } else if released {
+                self.explain(started, |body, time_left| match sets {
+                    [set] => in_set(
+                        set.place,
+                        edge_feature_error(
+                            body,
+                            &edges,
+                            &[],
+                            &set.picks,
+                            &contours,
+                            &builder,
+                            feature,
+                            time_left,
+                        ),
+                    ),
+                    _ => sets_error(body, sets, &contours, &builder, time_left),
+                })
+            } else {
+                kernel_error
+            };
+            self.fail(step, error);
+            return;
+        };
         let history = builder.into_history();
         self.warn_of_result(step, sets, &chosen, &*history, &result);
         let result = result.shape;
@@ -844,6 +873,63 @@ fn from_other_starts(
         })
         .collect();
     builder(body, &restarted)
+}
+
+/// Whether the kernel gave a shape for `body` that its checks refuse, though they pass `body`.
+fn broken(body: &Shape, built: &Result<Built, Unbuilt>) -> bool {
+    match built {
+        Ok(built) => !built.valid && body.is_valid(),
+        Err(unbuilt) => *unbuilt == Unbuilt::Broken,
+    }
+}
+
+/// Whether two of the chains of tangent edges in `contours` end in one corner.
+fn chains_meet(contours: &[Vec<Shape>]) -> bool {
+    let mut seen = HashSet::new();
+    contours.iter().any(|chain| {
+        let corners: HashSet<u64> = chain.iter().flat_map(corner_hashes).collect();
+        let meets = !seen.is_disjoint(&corners);
+        seen.extend(corners);
+        meets
+    })
+}
+
+/// The parts of a radius [`with_nudged_radii`] changes it by, far below what can be seen or measured.
+const NUDGES: [f64; 6] = [1e-9, -1e-9, 1e-8, -1e-8, 1e-7, -1e-7];
+
+/// The fillets of `parts` with their radii changed by next to nothing, when that makes a sound shape where `built` is broken.
+/// Where two fillets meet in a corner, rounding decides whether the kernel closes it, and the next radius comes out right.
+/// A radius as large as a wall behind its edge allows breaks for that reason, and a larger one passes the kernel's checks but
+/// cuts through the wall.
+fn with_nudged_radii(
+    body: &Shape,
+    parts: &[Part<'_>],
+    built: &Result<Built, Unbuilt>,
+) -> Option<(EdgeBuilder, Built)> {
+    // The kernel writes tolerances into what the broken shape shares with the body.
+    let kept = built.as_ref().ok().map(|built| built.shape.state());
+    let sound = NUDGES.iter().find_map(|&by| {
+        let nudged: Option<Vec<Part<'_>>> = parts
+            .iter()
+            .map(|(feature, edges)| Some((feature.nudged(by)?, edges.clone())))
+            .collect();
+        let mut builder = builder(body, &nudged?)?;
+        let built = builder.build(body);
+        let built = built.ok().filter(|built| built.valid || !body.is_valid())?;
+        let edges: Vec<Edge> = parts
+            .iter()
+            .flat_map(|(_, edges)| edges.iter().copied().cloned())
+            .collect();
+        let history: &dyn ShapeHistory = match &builder {
+            EdgeBuilder::Fillet { builder, .. } => builder,
+            EdgeBuilder::Chamfer(builder) => builder,
+        };
+        (!made_faces_cross(&edges, history, &built.shape)).then_some((builder, built))
+    });
+    if let (None, Some(kept)) = (&sound, kept) {
+        kept.restore();
+    }
+    sound
 }
 
 /// The picked edges with each chain of tangent edges started from another of its edges, `None` when no chain has one.

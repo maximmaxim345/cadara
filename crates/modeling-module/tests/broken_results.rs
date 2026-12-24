@@ -24,8 +24,11 @@ const XY: SketchPlane = SketchPlane::World(Plane::XY);
 const STEM: [f64; 3] = [2.0, 12.5, 12.0];
 /// The middle of a long edge of the T's bar.
 const BAR: [f64; 3] = [0.0, 0.0, 12.0];
+/// The middle of the edge at the end of the T's stem.
+const END: [f64; 3] = [0.0, 20.0, 12.0];
 
 const FILLET_WARNING: &str = "The fillet left faces that don't fit together, so later steps and exports can go wrong. Try a smaller radius, or fewer edges at once.";
+const CROSSING_WARNING: &str = "The fillet cuts through a face behind its edges, so the body crosses itself. Try a smaller radius.";
 const CHAMFER_WARNING: &str = "The chamfer left faces that don't fit together, so later steps and exports can go wrong. Try a smaller distance, or fewer edges at once.";
 
 const fn id(id: u128) -> Uuid {
@@ -128,6 +131,26 @@ fn a_fillet_as_wide_as_the_stem_stays_built_and_warns() {
     let built = on_the_stem(fillet, 4.0).build();
     assert_eq!(warnings(&built), [(id(FEATURE), FILLET_WARNING)]);
     assert!(built.shape.volume() < tee().build().shape.volume() - 1.0);
+}
+
+/// Only rounding at the corner of two fillets is worth another try. A little larger, these would cut through the stem.
+#[test]
+fn two_fillets_as_wide_as_the_stem_stay_broken() {
+    let mut pd = tee();
+    let edges = vec![edge_at(&pd, STEM), edge_at(&pd, END)];
+    add(
+        &mut pd,
+        FEATURE,
+        ModelingOperation::Fillet(Fillet {
+            radius: 4.0,
+            target: FilletTarget::Edges(edges),
+            end: None,
+            more_sets: Vec::new(),
+        }),
+    );
+    let built = pd.build();
+    assert_eq!(warnings(&built), [(id(FEATURE), CROSSING_WARNING)]);
+    assert!(!built.shape.is_valid(), "the fillets have their own radius");
 }
 
 #[test]
