@@ -289,14 +289,6 @@ pub fn checkbox_maybe<'a, Message: 'a>(
     crate::first_input::input(checkbox)
 }
 
-/// The box of a [`checkbox`] without its label, for a row that takes the press itself.
-pub(crate) fn check_mark<'a, Message: 'a>(checked: bool) -> Element<'a, Message> {
-    iced::widget::checkbox(checked)
-        .size(CHECKBOX_SIZE)
-        .style(move |_theme, _status| checkbox_style(checked, false, false))
-        .into()
-}
-
 fn checkbox_style(checked: bool, hovered: bool, disabled: bool) -> iced::widget::checkbox::Style {
     let ink = if disabled { DISABLED_INK } else { INK };
     iced::widget::checkbox::Style {

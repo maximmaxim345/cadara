@@ -12,7 +12,6 @@
 pub mod button;
 pub mod card;
 pub mod card_row;
-pub mod check_row;
 mod choice_row;
 pub mod density;
 pub mod dialog;
@@ -70,7 +69,6 @@ pub use button::{
 };
 pub use card::{card, card_title, display_heading};
 pub use card_row::card_row;
-pub use check_row::{check_row, CHECK_ROW_HEIGHT};
 pub use choice_row::{choice_row, menu_row, Choice};
 pub use dialog::{Dialog, DialogChip, SheetHeight};
 pub use dimension_line::dimension_line;
