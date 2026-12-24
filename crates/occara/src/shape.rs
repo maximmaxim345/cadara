@@ -551,6 +551,32 @@ impl Shape {
         ShapeOperation::from(ffi::Shape_moved_op(&self.0, &transformation.0))
     }
 
+    /// This solid with `ridges` on its walls that run straight `down`, without a boolean, so also
+    /// quick on spline walls. Six faces are generated from the edge of each ridge: the slope
+    /// next to the edge, the crest, the other slope, the two ends, and the piece of the wall it
+    /// stands on, which is not part of the result but closes the others to a solid. Where one
+    /// edge has several ridges they come ridge after ridge. Check that the result is valid,
+    /// since ridges may cross each other.
+    ///
+    /// Fails when a wall leans or is not large enough around a ridge, or a ridge leaves its edge.
+    #[must_use]
+    pub fn ridges_op(&self, down: &geom::Vector, ridges: &[Ridge]) -> ShapeOperation {
+        let edges: Vec<Self> = ridges.iter().map(|r| Self::from_edge(&r.edge)).collect();
+        let numbers: Vec<f64> = ridges
+            .iter()
+            .flat_map(|ridge| {
+                let points = ridge.along.iter().flat_map(|p| [p.x(), p.y(), p.z()]);
+                points.chain([ridge.margin, ridge.from, ridge.to, ridge.height])
+            })
+            .collect();
+        ShapeOperation::from(ffi::Shape_ridges_op(
+            &self.0,
+            &shape_list(&edges),
+            &down.0,
+            &numbers,
+        ))
+    }
+
     #[must_use]
     pub fn subtract_op(&self, other: &Self) -> ShapeOperation {
         ShapeOperation::from(ffi::Shape_subtract_op(&self.0, &other.0))
@@ -935,6 +961,23 @@ pub struct MeshError(#[from] KernelError);
 /// The shapes `list` holds, none when the kernel failed to list them.
 fn listed(list: Result<cxx::UniquePtr<ffi::ShapeList>, cxx::Exception>) -> Vec<Shape> {
     logged(list).map_or_else(Vec::new, |list| to_shapes(&list))
+}
+
+/// A ridge on a wall that runs straight down from an edge, or a groove in it, for
+/// [`Shape::ridges_op`]. Its slopes stand at 45 degrees.
+#[derive(Debug, Clone)]
+pub struct Ridge {
+    /// The edge of the solid at the top of the wall.
+    pub edge: Edge,
+    /// Where the ridge starts, its middle and its end, which may lie beside the edge.
+    pub along: [geom::Point; 3],
+    /// How much longer the ridge is at both ends.
+    pub margin: f64,
+    /// How far below the edge the ridge starts and ends, more than twice its height apart.
+    pub from: f64,
+    pub to: f64,
+    /// How far the ridge rises out of the solid, negative for a groove into it.
+    pub height: f64,
 }
 
 /// What a modeling operation did to each input subshape, nothing until it succeeded.

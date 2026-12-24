@@ -835,6 +835,10 @@ inline std::unique_ptr<ShapeOperation> Face_offset_outline_op(const Face& f, dou
     return std::make_unique<ShapeOperation>(ShapeOperation::offset_outline(f, distance));
 }
 
+inline std::unique_ptr<ShapeOperation> Shape_ridges_op(const Shape& s, const ShapeList& edges, const geom::Vector& down, rust::Slice<const double> numbers) {
+    return std::make_unique<ShapeOperation>(ShapeOperation::ridges(s, edges, down, std::vector<double>(numbers.begin(), numbers.end())));
+}
+
 inline std::unique_ptr<ShapeOperation> Face_extrude_op(const Face& f, const geom::Vector& v) {
     return std::make_unique<ShapeOperation>(ShapeOperation::extrude(f, v));
 }
