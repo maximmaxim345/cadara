@@ -21,6 +21,7 @@ fn add(pd: &mut PersistentData, id: Uuid, operation: ModelingOperation) {
         operation,
         part_number: None,
         joins_touching: true,
+        folder: None,
     }));
 }
 
@@ -71,8 +72,8 @@ fn dependents_follow_references_through_later_steps() {
         }),
     );
 
-    assert_eq!(pd.dependents(sketch), vec![extrude, fillet]);
-    assert!(pd.dependents(other).is_empty());
+    assert_eq!(pd.dependents(&[sketch]), vec![extrude, fillet]);
+    assert!(pd.dependents(&[other]).is_empty());
 }
 
 #[test]
@@ -109,8 +110,14 @@ fn features_acting_on_the_body_depend_on_the_step_that_created_it() {
         }),
     );
 
-    assert_eq!(pd.dependents(base), vec![cut, fillet]);
-    assert!(pd.dependents(joined).is_empty());
+    assert_eq!(pd.dependents(&[base]), vec![cut, fillet]);
+    assert!(pd.dependents(&[joined]).is_empty());
+    assert_eq!(
+        pd.dependents(&[base, cut]),
+        vec![fillet],
+        "the steps asked about are not their own dependents"
+    );
+    assert!(pd.dependents(&[joined, fillet, cut]).is_empty());
 }
 
 fn extrude(sketch_id: Uuid, mode: ExtrudeMode) -> ModelingOperation {
@@ -138,12 +145,13 @@ fn a_feature_after_a_second_body_can_move_above_it() {
     );
     add(&mut pd, hole, ModelingOperation::Hole(Hole::default()));
 
-    assert_eq!(pd.order_blocker(3, 2), None);
+    assert_eq!(pd.order_blocker(3..4, 2), None);
 }
 
 #[test]
 fn a_pattern_of_added_material_counts_as_another_body() {
-    let (sketch, base, pattern) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let ids: [Uuid; 4] = std::array::from_fn(|_| Uuid::new_v4());
+    let [sketch, base, pattern, hole] = ids;
     let mut pd = PersistentData::default();
     add(
         &mut pd,
@@ -161,13 +169,53 @@ fn a_pattern_of_added_material_counts_as_another_body() {
             spacing: 2.0,
         }),
     );
+    add(&mut pd, hole, ModelingOperation::Hole(Hole::default()));
+
+    assert_eq!(
+        pd.dependents(&[base]),
+        vec![pattern, hole],
+        "the pattern goes with its base, so the Hole has no body left"
+    );
+    assert!(pd.dependents(&[pattern]).is_empty());
+}
+
+#[test]
+fn a_step_acting_on_the_body_needs_only_one_of_several_bodies() {
+    let ids: [Uuid; 4] = std::array::from_fn(|_| Uuid::new_v4());
+    let [sketch, first, second, cut] = ids;
+    let mut pd = PersistentData::default();
     add(
         &mut pd,
-        Uuid::new_v4(),
-        ModelingOperation::Hole(Hole::default()),
+        sketch,
+        ModelingOperation::Sketch(Sketch::default()),
     );
+    add(&mut pd, first, extrude(sketch, ExtrudeMode::NewBody));
+    add(&mut pd, second, extrude(sketch, ExtrudeMode::NewBody));
+    add(&mut pd, cut, extrude(sketch, ExtrudeMode::Subtract));
 
-    assert_eq!(pd.dependents(base), vec![pattern]);
+    assert_eq!(pd.dependents(&[first, second]), vec![cut]);
+    assert!(pd.dependents(&[first]).is_empty());
+    assert!(pd.dependents(&[second]).is_empty());
+}
+
+#[test]
+fn a_step_acting_on_the_body_stays_after_the_first_of_several_bodies() {
+    let ids: [Uuid; 4] = std::array::from_fn(|_| Uuid::new_v4());
+    let [sketch, first, second, hole] = ids;
+    let mut pd = PersistentData::default();
+    add(
+        &mut pd,
+        sketch,
+        ModelingOperation::Sketch(Sketch::default()),
+    );
+    add(&mut pd, first, extrude(sketch, ExtrudeMode::NewBody));
+    add(&mut pd, second, extrude(sketch, ExtrudeMode::NewBody));
+    add(&mut pd, hole, ModelingOperation::Hole(Hole::default()));
+
+    assert_eq!(pd.order_blocker(3..4, 1), Some((3, 2)));
+    assert_eq!(pd.order_blocker(3..4, 2), None);
+    assert_eq!(pd.order_blocker(1..2, 4), None, "the other body stays");
+    assert_eq!(pd.order_blocker(1..3, 4), Some((3, 2)), "none stays");
 }
 
 #[test]
@@ -217,5 +265,31 @@ fn neighbor_names_of_a_pick_are_no_dependency() {
             ..Fillet::default()
         }),
     );
-    assert!(pd.dependents(other).is_empty());
+    assert!(pd.dependents(&[other]).is_empty());
+}
+
+#[test]
+fn several_steps_move_no_further_than_each_of_them() {
+    let (sketch, base, other, hole) = (
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+    );
+    let mut pd = PersistentData::default();
+    let empty = || ModelingOperation::Sketch(Sketch::default());
+    add(&mut pd, sketch, empty());
+    add(&mut pd, other, empty());
+    add(&mut pd, base, extrude(sketch, ExtrudeMode::Add));
+    add(&mut pd, hole, ModelingOperation::Hole(Hole::default()));
+
+    assert_eq!(pd.order_blocker(1..3, 0), Some((2, 0)));
+    assert_eq!(pd.order_blocker(0..2, 3), Some((2, 0)));
+    assert_eq!(pd.order_blocker(1..2, 4), None);
+    assert_eq!(
+        pd.order_blocker(0..3, 3),
+        None,
+        "what uses a step beside it moves along"
+    );
+    assert_eq!(pd.order_blocker(1..3, 4), Some((3, 2)));
 }

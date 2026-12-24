@@ -451,6 +451,7 @@ fn project_of(
                 operation: ModelingOperation::Sketch(sketch()),
                 part_number: None,
                 joins_touching: true,
+                folder: None,
             },
         )],
     );

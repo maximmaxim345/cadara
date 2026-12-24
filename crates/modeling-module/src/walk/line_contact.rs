@@ -5,7 +5,7 @@
 
 use super::overlaps::BoundingBox;
 use super::touching::{boxes_touch, Judge};
-use super::{changed_solids, compound_of, FuseError, Made};
+use super::{changed_solids, compound_of, Checked, FuseError};
 use nalgebra::Vector3;
 use occara::geom::{Point, Transformation, Vector};
 use occara::shape::{Face, OperationError, Shape, ShapeOperation, SurfaceType};
@@ -21,6 +21,9 @@ const SHIFT: f64 = 1e-8;
 
 /// How far the cosine between two normals may lie from 1 for the faces to count as parallel.
 const PARALLEL: f64 = 1e-6;
+
+/// What a fuse made, with the move of the tool and the moved tool when it stepped aside.
+type Fused<H> = (Checked<H>, Option<(ShapeOperation, Shape)>);
 
 /// Where a tool touches the body along lines on round faces.
 pub(super) struct LineContact {
@@ -70,14 +73,14 @@ impl LineContact {
 
     /// What `fuse` makes of `tool`, or of the tool stepped aside when `judge` finds the first result unsound.
     /// Then the moved tool comes with the move that made it. A first result nothing speaks against stays.
-    pub(super) fn fuse(
+    pub(super) fn fuse<H>(
         &self,
         judge: &Judge<'_>,
         tool: &Shape,
-        fuse: impl Fn(&Shape) -> Result<Made, OperationError>,
-    ) -> Result<(Made, Option<(ShapeOperation, Shape)>), FuseError> {
+        fuse: impl Fn(&Shape) -> Result<Checked<H>, OperationError>,
+    ) -> Result<Fused<H>, FuseError> {
         // The volume may hide a lost tool that is small against the rounding of the body.
-        let complete = |made: &Made| judge.complete(&made.body);
+        let complete = |made: &Checked<H>| judge.complete(&made.body);
         let first = match fuse(tool) {
             Ok(made)
                 if judge.sound(&made.body) != Some(false) && !crosses(judge, &made.body, tool) =>
@@ -85,9 +88,15 @@ impl LineContact {
                 if complete(&made) {
                     return Ok((made, None));
                 }
+                // The moved tool goes on with the edges the merged body shares.
+                made.undo_merge();
                 Some(made)
             }
-            _ => None,
+            Ok(made) => {
+                made.undo_merge();
+                None
+            }
+            Err(_) => None,
         };
         // Without the expected volume nothing would tell that the moved tool lost a piece.
         let step = self.step.filter(|_| judge.expected.is_some());
@@ -98,12 +107,18 @@ impl LineContact {
             let made = fuse(&aside).ok()?;
             let sound =
                 judge.sound(&made.body) == Some(true) && !crosses(judge, &made.body, &aside);
-            sound.then_some((made, (op, aside)))
+            if !sound || (first.is_some() && !complete(&made)) {
+                made.undo_merge();
+                return None;
+            }
+            Some((made, (op, aside)))
         });
         match (first, aside) {
-            (None, Some((made, aside))) => Ok((made, Some(aside))),
-            (Some(_), Some((made, aside))) if complete(&made) => Ok((made, Some(aside))),
-            (Some(made), _) => Ok((made, None)),
+            (_, Some((made, aside))) => Ok((made, Some(aside))),
+            (Some(made), None) => {
+                made.redo_merge();
+                Ok((made, None))
+            }
             (None, None) => Err(FuseError::LineContact),
         }
     }

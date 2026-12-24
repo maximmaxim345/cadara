@@ -1,12 +1,55 @@
 use super::join::{join, Join};
-use super::{compound_of, overlaps, touches, unify_same_domain, FuseError, WalkState};
+use super::{
+    compound_of, overlaps, sound_boolean, touches, unify_same_domain, FuseError, Shared, WalkState,
+    SHARED_TOLERANCE,
+};
 use crate::body::{Body, Heir};
 use crate::operation::combine::{Combine, CombineMode};
 use crate::step_error::{CombineError, StepWarning};
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
-use occara::shape::{Compound, Shape};
+use occara::shape::{Compound, FaceVolumes, OperationError, Shape, ShapeOperation};
+use std::rc::Rc;
 use uuid::Uuid;
+
+pub(super) fn boolean(
+    mode: CombineMode,
+    target: &Shape,
+    tools: &[Shape],
+    fuzzy: Option<f64>,
+) -> Result<(ShapeOperation, Shape), OperationError> {
+    let op = match (mode, fuzzy) {
+        (CombineMode::Join, None) => target.fuse_all_op(tools),
+        (CombineMode::Join, Some(fuzzy)) => target.fuse_all_fuzzy_op(tools, fuzzy),
+        (CombineMode::Cut, None) => target.subtract_all_op(tools),
+        (CombineMode::Cut, Some(fuzzy)) => target.subtract_all_fuzzy_op(tools, fuzzy),
+        (CombineMode::Intersect, None) => target.intersect_all_op(tools),
+        (CombineMode::Intersect, Some(fuzzy)) => target.intersect_all_fuzzy_op(tools, fuzzy),
+    };
+    let result = op.shape()?;
+    Ok((op, result))
+}
+
+fn total(volumes: &FaceVolumes, shapes: &[Shape]) -> f64 {
+    shapes.iter().map(|shape| volumes.volume(shape)).sum()
+}
+
+/// The volume a Combine should leave, from what its bodies share, `None` for an Intersect or when that can't
+/// be made.
+fn combined_volume(mode: CombineMode, target: &Shape, tools: &[Shape]) -> Option<f64> {
+    match mode {
+        CombineMode::Join => {
+            let mut joined = vec![target.clone()];
+            tools.iter().try_fold(target.volume(), |volume, tool| {
+                let shared = Shared::measure(tool, &joined, None)?;
+                joined.push(tool.clone());
+                Some(volume + tool.volume() - shared)
+            })
+        }
+        CombineMode::Cut => Some(target.volume() - Shared::measure(target, tools, None)?),
+        CombineMode::Intersect => None,
+    }
+}
 
 impl WalkState<'_> {
     pub(super) fn apply_combine(&mut self, step: Uuid, c: &Combine) {
@@ -52,18 +95,15 @@ impl WalkState<'_> {
         let mut pieces = Vec::new();
         let mut model = self.body.clone();
         for (i, group) in groups.iter().enumerate() {
-            let op = match c.mode {
-                CombineMode::Intersect => combined.intersect_all_op(group),
-                _ => combined.subtract_all_op(group),
-            };
-            let Ok(result) = op.shape() else {
+            let combine = |fuzzy| boolean(c.mode, &combined, group, fuzzy);
+            let inputs = [std::slice::from_ref(&combined), group].concat();
+            let Ok(checked) = sound_boolean(combine, inputs, &self.volumes) else {
                 self.fail(step, CombineError::Boolean);
                 return;
             };
+            let (op, result) = (checked.op, checked.result);
             pieces = result.solids();
-            if c.mode == CombineMode::Intersect
-                && pieces.iter().map(Shape::volume).sum::<f64>() <= 1e-9
-            {
+            if c.mode == CombineMode::Intersect && total(&self.volumes, &pieces) <= 1e-9 {
                 self.fail(step, intersect_error(&target.shape, &operands));
                 return;
             }
@@ -89,7 +129,9 @@ impl WalkState<'_> {
             }
         }
         self.preview_combine(step, c.mode, &target.shape, &operands, &combined);
-        self.take_combined(names, model, heir(c, target, &tools));
+        let beside = total(&self.volumes, &others) + total(&self.volumes, &pieces)
+            - self.volumes.volume(&combined);
+        self.take_combined(names, model, (c, target, &tools), &operands, beside);
     }
 
     /// Joins the `operands`, which are the tools or copies of them, into the target.
@@ -107,7 +149,7 @@ impl WalkState<'_> {
         let mut oldest_first: Vec<(&Body, &Shape)> = tools.iter().zip(operands).collect();
         oldest_first.sort_by_key(|(tool, _)| age(tool));
         let oldest_first: Vec<Shape> = oldest_first.into_iter().map(|(_, s)| s.clone()).collect();
-        let joined = match join(&target.shape, operands, &oldest_first) {
+        let joined = match join(&target.shape, operands, &oldest_first, &self.volumes) {
             Ok(joined) => joined,
             Err(error) => {
                 let error = match error {
@@ -126,6 +168,7 @@ impl WalkState<'_> {
         names.merge(copy_names);
         let mut pieces = Vec::new();
         let mut apart = false;
+        let mut dropped = 0.0;
         let mut model = self.body.clone();
         let last = steps.len() - 1;
         for (i, (op, solids)) in steps.into_iter().enumerate() {
@@ -133,18 +176,20 @@ impl WalkState<'_> {
             if i == last {
                 apart = pieces.len() > 1;
                 if c.keep_tools {
+                    let made = total(&self.volumes, &pieces);
                     // A copy that fused with nothing would lie on its kept tool.
                     pieces.retain(|piece| {
                         touches(piece, &target.shape)
                             && (!stepped_aside || overlaps(piece, &target.shape))
                     });
+                    dropped = made - total(&self.volumes, &pieces);
                 }
             }
             model = compound_of(&[pieces.as_slice(), others].concat());
             names.apply_history(&op, &model);
         }
-        let tools_volume: f64 = operands.iter().map(Shape::volume).sum();
-        let added = pieces.iter().map(Shape::volume).sum::<f64>() - self.volume_of(&target.shape);
+        let tools_volume = total(&self.volumes, operands);
+        let added = total(&self.volumes, &pieces) - self.volume_of(&target.shape);
         let message = if stepped_aside {
             Some("The bodies touch only along a line, so they aren't joined there. Move one into the other.")
         } else if apart {
@@ -158,15 +203,30 @@ impl WalkState<'_> {
             self.warn(step, message);
         }
         self.preview_combine(step, c.mode, &target.shape, operands, &model);
-        self.take_combined(names, model, heir(c, target, tools));
+        let beside = total(&self.volumes, others) - dropped;
+        self.take_combined(names, model, (c, target, tools), operands, beside);
     }
 
     /// Makes `model` the bodies, with the faces the Combine left side by side merged.
-    fn take_combined(&mut self, names: NameRegistry, model: Shape, heir: Heir) {
+    /// `beside` is the volume `model` has besides what the Combine makes of the target and the `operands`.
+    fn take_combined(
+        &mut self,
+        names: NameRegistry,
+        model: Shape,
+        (c, target, tools): (&Combine, Body, &[Body]),
+        operands: &[Shape],
+        beside: f64,
+    ) {
         self.names = names;
         let before = self.body.clone();
-        self.body = unify_same_domain(&mut self.names, model, &before);
-        self.heir = Some(heir);
+        let volumes = Rc::clone(&self.volumes);
+        let agrees = |volume: f64| {
+            combined_volume(c.mode, &target.shape, operands).is_some_and(|right| {
+                (volume - beside - right).abs() <= total(&volumes, operands) * SHARED_TOLERANCE
+            })
+        };
+        self.body = unify_same_domain(&mut self.names, model, &before, &volumes, agrees);
+        self.heir = Some(heir(c, target, tools));
     }
 
     /// The target and the distinct tools of `c` other than it, failing `step` when one is gone.
@@ -192,11 +252,11 @@ impl WalkState<'_> {
         (!tools.is_empty()).then_some((target, tools))
     }
 
-    fn warn(&mut self, step: Uuid, message: &str) {
+    pub(super) fn warn(&mut self, step: Uuid, message: &str) {
         self.warnings.push(StepWarning {
             step,
             message: message.into(),
-            accept: None,
+            accept: vec![],
             pick_again: None,
         });
     }

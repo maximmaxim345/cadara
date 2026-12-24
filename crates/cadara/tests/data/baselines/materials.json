@@ -1,0 +1,42 @@
+{
+  "assemblies": [],
+  "parts": [
+    {
+      "data": "fa55183b-5d34-462f-b172-f494a428a014",
+      "name": "Bracket 0",
+      "steps": [
+        {
+          "bodies": 0,
+          "bounds": null,
+          "edges": 0,
+          "error": null,
+          "faces": 0,
+          "name": "Sketch 1",
+          "solids": 0,
+          "vertices": 0,
+          "volume": 0.0,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -54.49592590332031,
+            34.07941818237305,
+            0.0,
+            3.8925609588623047,
+            73.00508117675781,
+            10.0
+          ],
+          "edges": 12,
+          "error": null,
+          "faces": 6,
+          "name": "Extrude 1",
+          "solids": 1,
+          "vertices": 8,
+          "volume": 22728.105623493833,
+          "warnings": []
+        }
+      ]
+    }
+  ]
+}

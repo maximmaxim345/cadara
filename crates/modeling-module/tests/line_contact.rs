@@ -111,11 +111,16 @@ fn add_hook_at(pd: &mut PersistentData, x: f64, height: f64) {
     let flip = x < 0.0;
     let revolve = Revolve {
         sketch_id: id(5),
-        axis: Some(Axis { reference, flip }),
+        axis: Some(Axis {
+            reference,
+            flip,
+            oriented: false,
+        }),
         angle: FRAC_PI_2,
         mode: ExtrudeMode::Add,
         regions: RegionSelection::All,
         extent: RevolveExtent::OneSide,
+        owns_faces: false,
     };
     add(pd, 6, ModelingOperation::Revolve(revolve));
 }
@@ -278,6 +283,8 @@ fn a_boss_over_a_rounded_edge_is_joined() {
         let fillet = Fillet {
             radius: 4.0,
             target: FilletTarget::Edges(vec![edge.expect("the edge is named")]),
+            end: None,
+            more_sets: Vec::new(),
         };
         add(&mut pd, 3, ModelingOperation::Fillet(fillet));
         let rounded = self::volume(&pd.build());
@@ -463,10 +470,12 @@ fn a_combine_takes_tools_on_the_rim_in_any_order() {
     assert_eq!(faces(&one), faces(&other));
 }
 
+/// Either body one step away opens the flat contact of the plate with the block, so neither may move.
 #[test]
-fn a_combine_that_stays_wrong_after_the_step_is_refused() {
-    let mut pd = necked((-40.0, 40.0));
-    add_hook_at(&mut pd, NECK - 1e-6, RIM - 4.0);
+fn a_combine_that_would_lose_its_flat_contact_is_refused() {
+    let mut pd = necked((-40.0, NECK));
+    let face = rect_sketch(offset(Plane::YZ, NECK), 500, (-6.0, 60.0), (6.0, 100.0));
+    extrude(&mut pd, 5, face, 10.0);
     let (_, before) = apart(&pd);
     let built = joined(&pd, false, &[1]);
     let [error] = built.errors.as_slice() else {
@@ -476,6 +485,23 @@ fn a_combine_that_stays_wrong_after_the_step_is_refused() {
     assert!(warnings(&built).is_empty(), "{:?}", built.warnings);
     assert_eq!(built.bodies.len(), 2);
     assert!((volume(&built) - volume(&before)).abs() < 1e-6);
+}
+
+/// The first fuse of these bodies is wrong, and the one with a tolerance is right.
+#[test]
+fn a_combine_joins_a_hook_just_inside_the_neck() {
+    let mut pd = necked((-40.0, 40.0));
+    add_hook_at(&mut pd, NECK - 1e-6, RIM - 4.0);
+    let (_, before) = apart(&pd);
+    for target in [0, 1] {
+        let built = joined_to(target, &pd, false, &[1 - target]);
+        assert!(built.errors.is_empty(), "{:?}", built.errors);
+        assert!(warnings(&built).is_empty(), "{:?}", built.warnings);
+        assert_eq!(built.bodies.len(), 1);
+        assert!(built.shape.is_valid() && !built.shape.self_intersects());
+        let shared = volume(&before) - volume(&built);
+        assert!((shared - 308.571).abs() < 0.01, "{shared}");
+    }
 }
 
 /// Where the kernel's own result is right it stays, touching along a line or not.
