@@ -903,12 +903,21 @@ impl AssemblyWorkspace {
 
     /// Digits go to the number `field` once the ring is on it or on a control before it.
     pub(crate) fn ring_at(&mut self, cx: &ViewCx<'_>, field: Option<&iced::widget::Id>) {
-        let reached = self
+        if self.focused_number.is_some() || self.focused_override.is_some() {
+            return;
+        }
+        let number = self
             .live_numbers(cx)
             .into_iter()
             .find(|number| Some(&field_id(*number)) == field);
-        if let Some(number) = reached.filter(|_| self.focused_number.is_none()) {
-            self.number_target = Some(number);
+        let over = Self::override_ids(cx)
+            .into_iter()
+            .find(|id| Some(&crate::overrides::override_field_id(*id)) == field);
+        if number.is_some() {
+            self.number_target = number;
+            self.override_target = None;
+        } else if over.is_some() {
+            self.override_target = over;
         }
     }
 
