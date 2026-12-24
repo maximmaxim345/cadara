@@ -51,7 +51,7 @@ fn thick_plate() -> Vec<u8> {
 }
 
 fn plate(shell: &ShellHarness) -> Option<Vec<u8>> {
-    shell.thumbnail("Pair", PLATE)
+    shell.project_thumbnail("Pair", PLATE)
 }
 
 /// Copies the project `from` to `to` with its thumbnails left behind, as a file manager does.
@@ -112,28 +112,28 @@ fn a_project_left_as_it_was_renders_nothing_at_the_next_start() {
 #[test]
 fn a_project_page_renders_what_quitting_left_outdated_on_it() {
     let mut shell = pair();
-    let assembly = shell.thumbnail("Pair", "Untitled 2");
+    let assembly = shell.project_thumbnail("Pair", "Untitled 2");
     set_thickness(&mut shell, 40);
     shell.quit();
     start(&mut shell);
     open_page(&mut shell);
     shell.render_thumbnails();
-    assert_ne!(shell.thumbnail("Pair", "Untitled 2"), assembly);
+    assert_ne!(shell.project_thumbnail("Pair", "Untitled 2"), assembly);
 }
 
 #[test]
 fn a_document_undone_back_to_an_earlier_state_renders_again() {
     let mut shell = pair();
-    let assembly = shell.thumbnail("Pair", "Untitled 2");
+    let assembly = shell.project_thumbnail("Pair", "Untitled 2");
     shell.msg("deldoc:0");
     shell.msg("confirmdel");
     open_page(&mut shell);
     shell.render_thumbnails();
-    assert_ne!(shell.thumbnail("Pair", "Untitled 2"), assembly);
+    assert_ne!(shell.project_thumbnail("Pair", "Untitled 2"), assembly);
     shell.msg("undo");
     open_page(&mut shell);
     shell.render_thumbnails();
-    assert_eq!(shell.thumbnail("Pair", "Untitled 2"), assembly);
+    assert_eq!(shell.project_thumbnail("Pair", "Untitled 2"), assembly);
 }
 
 #[test]

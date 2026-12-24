@@ -15,8 +15,10 @@ mod assembly;
 mod background;
 mod building;
 mod content;
+mod copies;
 mod inputs;
 mod kind;
+mod notes;
 mod part;
 mod reads;
 mod remote;
@@ -25,12 +27,15 @@ pub use assembly::AssemblyKind;
 pub use assembly_module::build::SourceError;
 pub use background::{Background, Progress};
 pub use content::{Content, Contents};
+pub use copies::{Copies, Held};
 pub use kind::{Kind, KindBuild, Kinds};
 pub use modeling_module::inputs::{Halt, WalkedStep};
+pub use notes::Notes;
 pub use part::PartKind;
 pub use remote::{Remote, Replica, ServeError, Soon};
 
 use building::Building;
+use copies::Size;
 pub use inputs::outer_parameters;
 use inputs::{Chain, Inputs, OuterRead};
 use modeling_module::expression::ParameterOverrides;
@@ -40,11 +45,12 @@ use modeling_module::ModelingModule;
 use project::{CacheValidator, DataId, ProjectView, TrackedProjectView};
 use reads::Read;
 use std::any::{Any, TypeId};
-use std::collections::{HashMap, HashSet};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, HashMap, HashSet};
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use uuid::Uuid;
 
 thread_local! {
@@ -228,13 +234,28 @@ struct Entry {
     sources: Vec<inputs::Source>,
     /// What the build and the builds of its sources read.
     reads: Arc<[Read]>,
-    /// Built while placing one of the data being built, which never holds again.
-    looped: bool,
+    /// Never holds again: built while placing one of the data being built, or without a step
+    /// that builds again since.
+    spent: bool,
     /// The parameters of the assembly around it the build read, which must still read the same.
     outer: Option<OuterRead>,
     value: Built,
-    /// When the entry was built or found last, by the cache's clock.
+    /// When the entry was built or found last, by [`now`].
     used: u64,
+    /// When the project itself used it last, `None` when only read only copies of it did.
+    own_used: Option<u64>,
+    /// When a read only copy used it last, until [`ModelCache::release_copies`].
+    copy_used: Option<u64>,
+    size: Arc<Size>,
+}
+
+/// The builds of each data, the one used last first.
+type Entries = HashMap<(DataId, Build), Vec<Entry>>;
+
+/// The next moment of the clock the uses of every cache's builds are ordered by.
+fn now() -> u64 {
+    static CLOCK: AtomicU64 = AtomicU64::new(1);
+    CLOCK.fetch_add(1, Ordering::Relaxed)
 }
 
 /// An entry's value, whether its build ran into a loop above its data, and every read it depends on.
@@ -246,6 +267,10 @@ struct Found {
 
 /// How many builds besides the one used last of each data the cache keeps, so undo and redo find theirs.
 const OLDER: usize = 8;
+
+/// How many bytes of meshes kept or sent with older models placing others the cache keeps, since
+/// such a mesh grows with every instance.
+const OLDER_BYTES: usize = 256 << 20;
 
 /// The shown model a view asked for last, with every read it depends on.
 type ShownReads = Option<(Shown, Option<Arc<[Read]>>)>;
@@ -262,9 +287,9 @@ struct Answer {
 pub struct ModelCache {
     /// How the data of each module builds.
     kinds: Kinds,
-    /// The builds of each data, the one used last first.
-    entries: Mutex<HashMap<(DataId, Build), Vec<Entry>>>,
-    clock: AtomicU64,
+    entries: Arc<Mutex<Entries>>,
+    /// Bounds the builds read only copies used, so a point of History visited before finds its own.
+    copies: Arc<Copies>,
     attached: Mutex<HashMap<TypeId, Arc<dyn Any + Send + Sync>>>,
     building: Building,
     /// The walk state after each step of every part's last walk.
@@ -273,8 +298,11 @@ pub struct ModelCache {
     background: Option<Arc<dyn Background>>,
     /// Sends builds to a replica of the project instead.
     remote: Option<remote::Link>,
-    /// Keeps the mesh of each model it builds with the model, for the page a replica replies to.
-    meshes_for_page: bool,
+    /// How many bytes of meshes older models placing others keep.
+    older_bytes: usize,
+    /// Builds in a replica for a page, so it keeps the mesh of each model it builds with the model,
+    /// and keeps no more builds for read only copies than for the project, since the page does.
+    for_page: bool,
     running: Mutex<HashMap<(DataId, Build), background::Running>>,
     /// Signalled whenever a background build lands.
     landed: Condvar,
@@ -288,6 +316,10 @@ pub struct ModelCache {
     walking_now: Mutex<HashMap<DataId, (PartStep, web_time::Instant)>>,
     /// The steps that crashed a replica once, halted when they crash it again.
     crashed: Mutex<HashSet<PartStep>>,
+    /// Hears the steps in `noted`, `None` where a crash ends no app.
+    notes: Option<Arc<dyn Notes>>,
+    /// The step each build is on, by its outermost claim, and since when.
+    noted: Mutex<BTreeMap<u64, (PartStep, web_time::Instant)>>,
     /// Counts the background builds started, which tells a stopped one from the one replacing it.
     runs: AtomicU64,
     /// Counts the changes to the kept builds and the running ones, which can change a shown model.
@@ -305,16 +337,18 @@ impl ModelCache {
     /// A cache building the data of `kinds` where asked.
     #[must_use]
     pub fn new(kinds: Kinds) -> Self {
+        let copies = Copies::of_all_projects();
         Self {
             kinds,
-            entries: Mutex::default(),
-            clock: AtomicU64::default(),
+            entries: copies.join(),
+            copies,
             attached: Mutex::default(),
             building: Building::default(),
             walks: Mutex::default(),
             background: None,
             remote: None,
-            meshes_for_page: false,
+            for_page: false,
+            older_bytes: OLDER_BYTES,
             running: Mutex::default(),
             landed: Condvar::default(),
             failed: Mutex::default(),
@@ -322,6 +356,8 @@ impl ModelCache {
             halts: Mutex::default(),
             walking_now: Mutex::default(),
             crashed: Mutex::default(),
+            notes: None,
+            noted: Mutex::default(),
             runs: AtomicU64::default(),
             generation: AtomicU64::default(),
             answers: Mutex::default(),
@@ -329,6 +365,27 @@ impl ModelCache {
             #[cfg(not(target_arch = "wasm32"))]
             sources_started: AtomicUsize::default(),
         }
+    }
+
+    /// Keeps at most `bytes` of the meshes kept or sent with older models placing others.
+    #[must_use]
+    pub const fn keeping(mut self, bytes: usize) -> Self {
+        self.older_bytes = bytes;
+        self
+    }
+
+    /// This cache, still empty, with the builds read only copies use bounded by `copies`.
+    #[must_use]
+    pub fn sharing(mut self, copies: Arc<Copies>) -> Self {
+        self.entries = copies.join();
+        self.copies = copies;
+        self
+    }
+
+    /// What bounds the builds read only copies used, here and in the caches sharing it.
+    #[must_use]
+    pub const fn copies(&self) -> &Arc<Copies> {
+        &self.copies
     }
 
     /// How many times the cache checked whether a kept build holds on a view.
@@ -462,6 +519,20 @@ impl ModelCache {
         self.ready_shown(view, data, build).map(|(found, _)| found)
     }
 
+    /// Like [`Self::shown_ready`], or [`Self::placed_ready`] with `placed`, but `None` while
+    /// another build stands in.
+    #[must_use]
+    pub fn landed(
+        self: &Arc<Self>,
+        view: &Arc<ProjectView>,
+        data: DataId,
+        placed: Option<Placed>,
+    ) -> Option<Shown> {
+        let build = placed.and_then(|placed| placed_build(view, data, placed, false));
+        let (found, reads) = self.ready_shown(view, data, build)?;
+        reads.map(|_| found)
+    }
+
     /// The assembly `host` drawn behind its `instance` of `edited` edited in place as it was last
     /// built, `None` before its first build lands. Starts no build.
     #[must_use]
@@ -522,6 +593,7 @@ impl ModelCache {
         Read::Data(data).repeat(view, &self.kinds);
         Read::Session(data).repeat(view, &self.kinds);
         let (shown, reads) = self.ready_shown(view.untracked(), data, build)?;
+        self.track_left_out(view);
         match &reads {
             Some(reads) => {
                 for read in reads.iter() {
@@ -554,15 +626,19 @@ impl ModelCache {
     /// Drops the entries of data `view` no longer holds, those of the
     /// session views `view` shows as built, those of drafts it closed and
     /// overridden builds no entry places.
+    ///
+    /// Drops nothing for a read only copy, which may lack data the project holds.
     pub fn retain(&self, view: &ProjectView) {
+        if view.is_read_only_copy() {
+            return;
+        }
         let mut entries = self.lock();
         let placed: HashSet<(DataId, Build)> = entries
             .values()
             .flatten()
             .flat_map(|entry| entry.sources.iter().map(|(key, _)| *key))
             .collect();
-        let kept = entries.len();
-        entries.retain(|key, _| match key.1 {
+        let shown = |key: &(DataId, Build)| match key.1 {
             Build::Built => plain_session(&self.kinds, view, key.0).is_some(),
             Build::Shown => plain_session(&self.kinds, view, key.0) == Some(false),
             Build::BeforeDraft => before_draft(view, key.0).is_some(),
@@ -589,8 +665,20 @@ impl ModelCache {
                         plain_session(&self.kinds, view, key.0).is_some()
                     }
             }
+        };
+        let mut dropped = false;
+        entries.retain(|key, kept| {
+            if shown(key) {
+                return true;
+            }
+            dropped = true;
+            // History may still show a point holding it.
+            kept.retain_mut(|entry| {
+                entry.own_used = None;
+                entry.copy_used.is_some()
+            });
+            !kept.is_empty()
         });
-        let dropped = entries.len() != kept;
         self.answers().retain(|key, _| {
             plain_session(&self.kinds, view, key.0).is_some()
                 && (!dropped || entries.contains_key(key))
@@ -658,9 +746,11 @@ impl ModelCache {
         };
         let inputs =
             Inputs::new(self, data, claim.number(), named, view, &tracked, chain).showing(edited);
-        let value = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let value = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             self.build_data(&tracked, data, build, overrides, &inputs)
-        })) {
+        }));
+        self.note(claim.number(), None);
+        let value = match value {
             Ok(value) => value,
             Err(panic) => {
                 if named && claim.number().is_none_or(|n| self.building.holds(n)) {
@@ -675,6 +765,21 @@ impl ModelCache {
         let (sources, reads) = inputs.into_parts();
         let reads: Arc<[Read]> = reads.into();
         let looped = chain.leave();
+        let entry = Entry {
+            view: Arc::clone(view),
+            validator: recorder.freeze(),
+            sources,
+            reads: Arc::clone(&reads),
+            spent: looped.is_some() || self.builds_again(&value),
+            outer,
+            size: Arc::new(Size::of(&value)),
+            value: value.clone(),
+            used: 0,
+            own_used: None,
+            copy_used: None,
+        };
+        let mut entries = self.lock();
+        // Read under the lock, so a build let go of before the builds of copies went keeps nothing.
         if claim.abandoned() {
             return Found {
                 value,
@@ -682,24 +787,10 @@ impl ModelCache {
                 reads,
             };
         }
-        let mut entries = self.lock();
-        let kept = entries.entry(key).or_default();
-        kept.insert(
-            0,
-            Entry {
-                view: Arc::clone(view),
-                validator: recorder.freeze(),
-                sources,
-                reads: Arc::clone(&reads),
-                looped: looped.is_some(),
-                outer,
-                value: value.clone(),
-                used: self.clock.fetch_add(1, Ordering::Relaxed),
-            },
-        );
-        drop_oldest(&mut entries);
+        entries.entry(key).or_default().insert(0, entry);
+        use_entry(&mut entries, key, 0, now(), self.used_by_project(view));
         drop(entries);
-        self.changed();
+        self.stored();
         Found {
             value,
             looped: looped.is_some_and(|start| start < depth),
@@ -717,13 +808,57 @@ impl ModelCache {
                 kept[..=index].rotate_right(1);
                 self.changed();
             }
-            kept[0].used = self.clock.fetch_add(1, Ordering::Relaxed);
+            let reads = Arc::clone(&kept[0].reads);
+            use_entry(&mut entries, key, 0, now(), self.used_by_project(view));
             Found {
                 value,
                 looped: false,
-                reads: Arc::clone(&kept[0].reads),
+                reads,
             }
         })
+    }
+
+    /// Whether a use by `view` counts as one by the project, which in a replica every one does.
+    const fn used_by_project(&self, view: &ProjectView) -> bool {
+        self.for_page || !view.is_read_only_copy()
+    }
+
+    /// Bounds the builds after some were added.
+    fn stored(&self) {
+        let mut entries = self.lock();
+        let mut dropped = drop_oldest(&mut entries);
+        drop_older_meshes(&entries, self.older_bytes);
+        let copied = entries.values().flatten().any(|e| e.copy_used.is_some());
+        drop(entries);
+        if copied {
+            dropped.extend(self.copies.trim());
+        }
+        drop(dropped);
+        self.changed();
+    }
+
+    /// Drops the builds only read only copies used and ends those running for one, once no tab
+    /// shows a copy any more.
+    pub fn release_copies(self: &Arc<Self>) {
+        self.end_copies();
+        let mut entries = self.lock();
+        for kept in entries.values_mut() {
+            kept.sort_by_key(|entry| Reverse(entry.own_used));
+            for entry in kept {
+                entry.copy_used = None;
+                entry.used = entry.own_used.unwrap_or_default();
+            }
+        }
+        let dropped = drop_oldest(&mut entries);
+        self.answers()
+            .retain(|key, answer| entries.contains_key(key) && !answer.view.is_read_only_copy());
+        drop(entries);
+        self.failed().retain(|_, failed| !failed.on_copy());
+        self.changed();
+        match &self.background {
+            Some(background) => background.discard(Box::new(dropped)),
+            None => drop(dropped),
+        }
     }
 
     /// Builds `data` and readies it for showing, a part before other walks may take what it shares.
@@ -761,7 +896,7 @@ impl ModelCache {
 
     /// Triangulates `model` before anyone can take it, and keeps its mesh with it for a page.
     fn prepare(&self, model: &BuiltModel) {
-        if self.meshes_for_page {
+        if self.for_page {
             model_mesh::rich_mesh::mesh_with(model);
         } else {
             model_mesh::rich_mesh::triangulate(model);
@@ -846,21 +981,19 @@ impl ModelCache {
         place()
     }
 
-    fn walking_now(
-        &self,
-    ) -> std::sync::MutexGuard<'_, HashMap<DataId, (PartStep, web_time::Instant)>> {
+    fn walking_now(&self) -> MutexGuard<'_, HashMap<DataId, (PartStep, web_time::Instant)>> {
         self.walking_now
             .lock()
             .expect("no build panics while holding the lock")
     }
 
-    fn crashed(&self) -> std::sync::MutexGuard<'_, HashSet<PartStep>> {
+    fn crashed(&self) -> MutexGuard<'_, HashSet<PartStep>> {
         self.crashed
             .lock()
             .expect("no build panics while holding the lock")
     }
 
-    fn halts(&self) -> std::sync::MutexGuard<'_, HashMap<PartStep, Halt>> {
+    fn halts(&self) -> MutexGuard<'_, HashMap<PartStep, Halt>> {
         self.halts
             .lock()
             .expect("no build panics while holding the lock")
@@ -870,7 +1003,7 @@ impl ModelCache {
         Arc::clone(self.walks().entry(data).or_default())
     }
 
-    fn walks(&self) -> std::sync::MutexGuard<'_, HashMap<DataId, Arc<WalkCache>>> {
+    fn walks(&self) -> MutexGuard<'_, HashMap<DataId, Arc<WalkCache>>> {
         self.walks
             .lock()
             .expect("no build panics while holding the lock")
@@ -881,44 +1014,114 @@ impl ModelCache {
         self.generation.fetch_add(1, Ordering::AcqRel);
     }
 
-    fn answers(&self) -> std::sync::MutexGuard<'_, HashMap<(DataId, Build), Answer>> {
+    fn answers(&self) -> MutexGuard<'_, HashMap<(DataId, Build), Answer>> {
         self.answers
             .lock()
             .expect("no build panics while holding the lock")
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<(DataId, Build), Vec<Entry>>> {
+    fn lock(&self) -> MutexGuard<'_, Entries> {
         self.entries
             .lock()
             .expect("no build panics while holding the lock")
     }
 }
 
-/// Drops the builds used longest ago until at most [`OLDER`] are left besides the one used
-/// last of each data and the one its project used last, which stands in for the project's next.
-fn drop_oldest(entries: &mut HashMap<(DataId, Build), Vec<Entry>>) {
-    let own = |kept: &[Entry]| kept.iter().position(|e| !e.view.is_read_only_copy());
-    let mut older: Vec<u64> = entries
-        .values()
-        .flat_map(|kept| {
-            let own = own(kept);
-            let spare = kept.iter().enumerate().skip(1);
-            spare.filter(move |(index, _)| Some(*index) != own)
-        })
-        .map(|(_, entry)| entry.used)
-        .collect();
-    if older.len() <= OLDER {
+/// Notes that the entry at `index` of `key` was used at `now` with the sources it placed, by the
+/// project itself for `own`.
+fn use_entry(entries: &mut Entries, key: (DataId, Build), index: usize, now: u64, own: bool) {
+    let Some(entry) = entries.get_mut(&key).and_then(|kept| kept.get_mut(index)) else {
+        return;
+    };
+    if entry.used == now {
         return;
     }
-    older.sort_unstable();
-    let oldest_kept = older[older.len() - OLDER];
-    for kept in entries.values_mut() {
-        let own = own(kept);
-        let mut index = 0..;
-        kept.retain(|entry| {
-            let index = index.next();
-            index == Some(0) || index == own || entry.used >= oldest_kept
-        });
+    entry.used = now;
+    if own {
+        entry.own_used = Some(now);
+    } else {
+        entry.copy_used = Some(now);
+    }
+    for (source, value) in entry.sources.clone() {
+        let index = entries
+            .get(&source)
+            .and_then(|kept| kept.iter().position(|entry| same(&entry.value, &value)));
+        if let Some(index) = index {
+            use_entry(entries, source, index, now, own);
+        }
+    }
+}
+
+/// The entry of `kept` the project itself used last, which stands in for the project's next.
+fn own_last(kept: &[Entry]) -> Option<usize> {
+    let used = |index: &usize| kept[*index].own_used;
+    (0..kept.len())
+        .filter(|i| used(i).is_some())
+        .max_by_key(used)
+}
+
+/// Whether `entry`, at `index` of the builds of its data, stays as the one used last or, at `last`,
+/// as the one the project used last.
+fn in_use(entry: &Entry, index: usize, last: Option<usize>) -> bool {
+    let used = entry.own_used.is_some() || entry.copy_used.is_some();
+    (index == 0 && used) || last == Some(index)
+}
+
+/// Since when the project used the [`OLDER`] builds it used last besides those [`in_use`].
+fn older_since(entries: &Entries) -> u64 {
+    let mut older = Vec::new();
+    for kept in entries.values() {
+        let last = own_last(kept);
+        let spare = kept.iter().enumerate();
+        let spare = spare.filter(|(index, entry)| !in_use(entry, *index, last));
+        older.extend(spare.filter_map(|(_, entry)| entry.own_used));
+    }
+    older.sort_unstable_by_key(|used| Reverse(*used));
+    older.get(OLDER - 1).copied().unwrap_or_default()
+}
+
+/// Takes out every build that is neither [`in_use`], nor among the [`OLDER`] the project used last
+/// besides those, nor used by a read only copy.
+fn drop_oldest(entries: &mut Entries) -> Vec<Entry> {
+    let since = older_since(entries);
+    let mut dropped = Vec::new();
+    entries.retain(|_, kept| {
+        let last = own_last(kept);
+        let mut indices = 0..;
+        dropped.extend(kept.extract_if(.., |entry| {
+            let index = indices.next().unwrap_or_default();
+            entry.copy_used.is_none()
+                && entry.own_used.is_none_or(|used| used < since)
+                && !in_use(entry, index, last)
+        }));
+        !kept.is_empty()
+    });
+    dropped
+}
+
+/// The models placing others that are not the one used last of their data, each with when it was.
+fn older_placing(
+    entries: &HashMap<(DataId, Build), Vec<Entry>>,
+) -> impl Iterator<Item = (u64, &Arc<BuiltModel>)> {
+    entries
+        .values()
+        .flat_map(|kept| kept.iter().skip(1))
+        .filter_map(|entry| Some((entry.used, entry.value.as_ref().ok()?.model())))
+        .filter(|(_, model)| !model.occurrences.is_empty())
+}
+
+/// Lets the older models placing others go of the meshes kept or sent with them, those used
+/// longest ago first, until at most `bytes` are left. Their sources' meshes make them again.
+fn drop_older_meshes(entries: &HashMap<(DataId, Build), Vec<Entry>>, mut bytes: usize) {
+    let mut older: Vec<(u64, &Arc<BuiltModel>)> = older_placing(entries).collect();
+    older.sort_unstable_by_key(|(used, _)| std::cmp::Reverse(*used));
+    for (_, model) in older {
+        if let Some(left) = bytes.checked_sub(model.derived.size()) {
+            bytes = left;
+        } else {
+            bytes = 0;
+            model.derived.clear();
+        }
     }
 }
 
@@ -926,7 +1129,7 @@ fn drop_oldest(entries: &mut HashMap<(DataId, Build), Vec<Entry>>) {
 /// with its sources, `checked` holding the sources already checked.
 fn valid(
     kinds: &Kinds,
-    entries: &HashMap<(DataId, Build), Vec<Entry>>,
+    entries: &Entries,
     key: (DataId, Build),
     view: &ProjectView,
     checked: &mut HashMap<(DataId, Build), Option<Built>>,
@@ -940,13 +1143,13 @@ fn valid(
 
 fn holds(
     kinds: &Kinds,
-    entries: &HashMap<(DataId, Build), Vec<Entry>>,
+    entries: &Entries,
     key: (DataId, Build),
     entry: &Entry,
     view: &ProjectView,
     checked: &mut HashMap<(DataId, Build), Option<Built>>,
 ) -> bool {
-    if entry.looped || !holds_alone(kinds, &entry.view, &entry.validator, key, view) {
+    if entry.spent || !holds_alone(kinds, &entry.view, &entry.validator, key, view) {
         return false;
     }
     if entry

@@ -2,8 +2,10 @@
 
 use assembly_module::assembly::{AssemblyTransaction, InlinePart};
 use assembly_module::AssemblyModule;
-use model_cache::{Content, Contents};
+use materials::MaterialChange;
+use model_cache::{Content, Contents, ModelCache};
 use modeling_module::expression::Parameter;
+use modeling_module::persistent_data::{ModelingTransaction, SetBodyMaterial};
 use project::{ChangeBuilder, DataId, Project};
 use uuid::Uuid;
 
@@ -71,6 +73,37 @@ fn an_inline_part_follows_the_parameters_of_its_assembly_but_not_its_placements(
         AssemblyTransaction::SetParameter(Parameter::new("gap", "10 mm")),
     );
     assert_ne!(content(&f, leg), before);
+}
+
+#[test]
+fn a_color_of_a_material_changes_the_content_but_its_density_does_not() {
+    let mut f = Fixture::new();
+    let [part, _, outer] = nested(&mut f);
+    let cache = ModelCache::new(modules::kinds());
+    let model = cache.built(&f.view(), part).expect("the cube builds");
+    let body = model.bodies[0].id.clone();
+    let pla = materials::built_in_named("PLA").unwrap().id;
+    f.library(|view, library, cb| {
+        materials::plan_use(view, library, pla, cb).unwrap();
+    });
+    f.part_change(
+        part,
+        ModelingTransaction::SetBodyMaterial(SetBodyMaterial {
+            id: body,
+            material: Some(pla),
+        }),
+    );
+    let mut edit = |change| {
+        f.library(|view, library, cb| {
+            materials::plan_edit(view, library, pla, change, cb).unwrap();
+        });
+        [part, outer].map(|data| content(&f, data))
+    };
+    let dense = edit(MaterialChange::SetDensity(Some(1250.0)));
+    assert_eq!(edit(MaterialChange::SetDensity(Some(1300.0))), dense);
+    let blue = edit(MaterialChange::SetBaseColor([0.1, 0.2, 0.7]));
+    assert_ne!(blue[0], dense[0]);
+    assert_ne!(blue[1], dense[1]);
 }
 
 #[test]
