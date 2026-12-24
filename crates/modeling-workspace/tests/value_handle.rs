@@ -198,7 +198,7 @@ fn a_second_distance_without_a_place_gets_no_handle_instead_of_that_of_the_first
         .find(|e| e.polyline.iter().all(|p| p.x > 0.99 && p.y > 0.99))
         .expect("the cube has a vertical edge at (1, 1)");
     let edge = TopoRef {
-        name: corner.name,
+        name: corner.name.clone(),
         selector: RefSelector::Single,
         fingerprint: corner.fingerprint,
         adjacency: vec![],
@@ -273,7 +273,7 @@ fn a_chamfer_arrow_of_a_circular_edge_starts_on_the_edge() {
     let operation = ModelingOperation::Chamfer(Chamfer::new(
         5.0,
         ChamferTarget::Edges(vec![TopoRef {
-            name: rim.name,
+            name: rim.name.clone(),
             selector: RefSelector::Single,
             fingerprint: rim.fingerprint,
             adjacency: vec![],

@@ -271,7 +271,7 @@ impl PartWorkspace {
         let typed = matches!(preset, Some(Preset::Datum(_)));
         let mut filled = Self::preselect(cx, preselection, operation, id, typed);
         filled.only_region = Self::tool(cx).seed_only_region(operation, |sketch_id, stored| {
-            Self::shown_sketch(cx, sketch_id, stored.clone())
+            Self::shown_sketch(cx, sketch_id, stored)
         });
         filled
     }

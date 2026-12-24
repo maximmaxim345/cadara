@@ -979,10 +979,11 @@ impl PartWorkspace {
         let panel = if self.rows.more() {
             let rows = self.rows.ids(Self::persistent(cx).steps());
             let actions = icara::menu_button("Actions", rows.first().map(|_| Message::CloseMenu));
-            let actions = match rows.first() {
+            let actions: iced::Element<'_, Message> = match rows.first() {
                 Some(&id) => icara::anchored(actions, move |at| {
                     Message::OpenMenu(MenuTarget::Step(id), at)
-                }),
+                })
+                .into(),
                 None => actions.into(),
             };
             let done = icara::link_button("Done", Some(Message::Step(StepMessage::DoneSelecting)));

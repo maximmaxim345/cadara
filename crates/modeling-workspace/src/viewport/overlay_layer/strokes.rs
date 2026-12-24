@@ -132,6 +132,7 @@ impl Segment {
     }
 
     /// A long dash and a dot in turn along a polyline, `period` apart.
+    #[must_use]
     pub fn chained(points: &[glam::Vec3], width: f32, period: f32) -> Vec<Self> {
         let marks = CHAIN.map(|(from, to)| (from * period, to * period));
         Self::patterned(points, width, period, &marks)

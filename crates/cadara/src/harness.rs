@@ -3788,13 +3788,6 @@ impl ShellHarness {
             });
     }
 
-    /// Where the world point `world` lies in the window through the camera of the tab on
-    /// screen, `None` without a drawn view.
-    #[must_use]
-    pub fn on_screen(&self, world: [f64; 3]) -> Option<iced::Point> {
-        crate::debug_driver::on_screen(&self.app.tab()?.viewport, world).ok()
-    }
-
     /// The part of the view of the tab on screen its floating panels leave free, in window
     /// pixels, `None` before the window was laid out.
     #[must_use]

@@ -655,8 +655,8 @@ impl AssemblyWorkspace {
                 .map_or_else(|| deleted(id, "a pattern"), |p| p.name.clone())
         };
         let explosion = |id: Uuid| {
-            states()
-                .find_map(|(_, assembly)| assembly.explosion(id))
+            assembly
+                .explosion(id)
                 .map_or_else(|| deleted(id, "an exploded view"), |e| e.name.clone())
         };
         let moved_out = |data: DataId| {

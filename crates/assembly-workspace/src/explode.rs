@@ -819,10 +819,13 @@ impl AssemblyWorkspace {
         let ids: Vec<Uuid> = explosion.steps.iter().map(|step| step.id).collect();
         icara::timeline(rows)
             .on_reorder(
-                |_, _| true,
+                |_, _| icara::DropLine {
+                    allowed: true,
+                    indent: 0.0,
+                },
                 move |from, to| {
                     let to = ids
-                        .get(to)
+                        .get(to.rows_above)
                         .map_or(StepMove::Last, |id| StepMove::Before(*id));
                     ids.get(from)
                         .map_or(Message::Poll, |id| send(ExplodeMessage::Move(*id, to)))

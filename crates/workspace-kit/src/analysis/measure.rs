@@ -552,6 +552,7 @@ fn target(built: &BuiltModel, pick: &Pick) -> Option<Target> {
 
 impl Analysis {
     /// The Measure panel, naming picked parts with `part_name`.
+    #[allow(clippy::too_many_lines)]
     pub fn measure_panel(
         &self,
         units: Units,

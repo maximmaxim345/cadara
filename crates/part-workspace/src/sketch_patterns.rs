@@ -651,6 +651,7 @@ impl PartWorkspace {
             let profile = build_profile(step, &sketch);
             let mut toggled = false;
             let mut follows = false;
+            let mut added = false;
             Self::change_pattern(cx, |edit| {
                 let mut pattern = edit.pattern.clone();
                 toggled = pattern.toggle_region(&sketch, &profile, &boundary)
@@ -709,6 +710,7 @@ impl PartWorkspace {
         if boxed && field == PatternField::Curves {
             let picks = std::mem::take(&mut picks);
             let mut follows = false;
+            let mut added = false;
             Self::change_pattern(cx, |edit| {
                 let (left, taken): (Vec<Uuid>, Vec<Uuid>) =
                     entities(picks).partition(|id| offsets_itself(&sketch, edit, *id));

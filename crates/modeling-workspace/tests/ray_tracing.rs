@@ -2,6 +2,7 @@
 #![cfg(not(target_arch = "wasm32"))]
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use glam::Vec3;
 use iced::{wgpu, widget::shader, Rectangle, Size};
@@ -475,7 +476,7 @@ const RED: image::Rgba<u8> = image::Rgba([255, 0, 0, 255]);
 fn middle_once_red(gpu: &mut Gpu, view: &RenderPrimitive) -> image::Rgba<u8> {
     let start = Instant::now();
     loop {
-        prepare_once(gpu, view);
+        gpu.prepare_once(view);
         let middle = *gpu.pixels(view).get_pixel(160, 80);
         if middle == RED || start.elapsed() > Duration::from_secs(20) {
             return middle;
@@ -490,11 +491,11 @@ fn a_reference_image_shows_its_outline_while_it_decodes() {
     };
     let file = red_png([3000, 1800]);
     let mut view = view_of_images(std::slice::from_ref(&file));
-    prepare_once(&mut gpu, &view);
+    gpu.prepare_once(&view);
     let without_file = gpu.pixels(&view);
 
     view.overlays.state.inbox.picked_image = Some((AttachmentId::of(&file), file));
-    prepare_once(&mut gpu, &view);
+    gpu.prepare_once(&view);
     assert!(
         gpu.pixels(&view) == without_file,
         "the first frame waited for the image"
@@ -502,7 +503,7 @@ fn a_reference_image_shows_its_outline_while_it_decodes() {
     assert_eq!(middle_once_red(&mut gpu, &view), RED);
 
     view.overlays.images.images[0].opacity = 0.5;
-    prepare_once(&mut gpu, &view);
+    gpu.prepare_once(&view);
     let faded = gpu.pixels(&view);
     assert_ne!(*faded.get_pixel(160, 80), RED);
     assert!(faded != without_file, "it decoded again");
@@ -516,7 +517,7 @@ fn an_image_that_decoded_is_done_before_a_frame_takes_it() {
     let file = red_png([3000, 1800]);
     let mut view = view_of_images(std::slice::from_ref(&file));
     view.overlays.state.inbox.picked_image = Some((AttachmentId::of(&file), file));
-    prepare_once(&mut gpu, &view);
+    gpu.prepare_once(&view);
     assert!(image_decoding());
     let start = Instant::now();
     // The Projects page draws no view that would take the image.
@@ -536,7 +537,7 @@ fn an_image_dropped_while_it_decodes_keeps_no_later_one_from_showing() {
     for file in [dropped, file.clone()] {
         let mut view = view_of_images(std::slice::from_ref(&file));
         view.overlays.state.inbox.picked_image = Some((AttachmentId::of(&file), file));
-        prepare_once(&mut gpu, &view);
+        gpu.prepare_once(&view);
     }
     let mut view = view_of_images(std::slice::from_ref(&file));
     view.overlays.state.inbox.picked_image = Some((AttachmentId::of(&file), file));
