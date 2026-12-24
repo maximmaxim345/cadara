@@ -2,7 +2,7 @@ use glam::Vec3;
 use iced::time::{Duration, Instant};
 use modeling_workspace::viewport::camera::{Camera, StandardView};
 use modeling_workspace::viewport::navigation::view_cube::{
-    cube_camera, cube_rect, region_at, CubeRegion,
+    cube_camera, cube_rect, region_at, region_tapped, CubeRegion,
 };
 use modeling_workspace::viewport::state::ModelingViewportState;
 
@@ -60,6 +60,33 @@ fn region_at_splits_faces_into_face_edge_and_corner_bands() {
             iced::Point::new(rect().x + 2.0, rect().y + 2.0)
         ),
         None
+    );
+}
+
+#[test]
+fn a_tap_beside_the_cube_takes_the_nearest_face_the_camera_sees() {
+    let camera = looking(StandardView::Iso);
+    let rect = rect();
+    let tapped = |x: f32, y: f32| {
+        let at = iced::Point::new(rect.x + x * rect.width, rect.y + y * rect.height);
+        assert_eq!(region_at(&camera, rect, at), None, "({x}, {y}) lies beside");
+        region_tapped(&camera, rect, at)
+    };
+
+    assert_eq!(tapped(0.4, 0.02), Some(CubeRegion([0, 0, 1])));
+    assert_eq!(tapped(0.04, 0.7), Some(CubeRegion([0, -1, 0])));
+    assert_eq!(tapped(0.96, 0.7), Some(CubeRegion([1, 0, 0])));
+    let outside = iced::Point::new(rect.x - 2.0, rect.center_y());
+    assert_eq!(region_tapped(&camera, rect, outside), None);
+}
+
+#[test]
+fn a_tap_on_the_cube_takes_its_edges_and_corners_like_a_click() {
+    let camera = looking(StandardView::Iso);
+    let center = rect().center();
+    assert_eq!(
+        region_tapped(&camera, rect(), center),
+        Some(CubeRegion([1, -1, 1]))
     );
 }
 

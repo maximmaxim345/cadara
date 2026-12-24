@@ -602,7 +602,7 @@ One `tool_fits` answer drives four things, so they never disagree:
 - The cube stays in the top right corner below the header, with hover
   highlights on a face, edge or corner, clicks on them that animate the
   camera to them and frame the scene, and drags that orbit, in sketch mode
-  too. Only the cube's own shape takes the pointer, the rest of its square
+  too. Only the cube's own shape takes the mouse, the rest of its square
   passes to the view. Clicking a face (or `msg view:` with a face) ends
   orthographic, and the first orbit afterwards returns to the chosen
   projection. Edge and corner clicks end in the chosen projection.
@@ -632,7 +632,10 @@ One `tool_fits` answer drives four things, so they never disagree:
   the menu and restores the choice when it ends.
 - On touch the cube takes taps on its faces, edges and corners like clicks,
   and one finger dragging on the cube orbits. On phones it is 64 px wide
-  instead of 96 px.
+  instead of 96 px. A finger's tap in the cube's square beside the cube
+  (100 px wide on phones) takes the face nearest to it of those the camera
+  sees, so a face takes a finger over more than it draws. In sketch mode
+  such a tap reaches the sketch.
 - F still fits, O still toggles the projection, a double tap on empty space
   fits.
 

@@ -596,7 +596,7 @@ pub fn run(
         if gesture.kind == GestureKind::Hover {
             state.view.hover_camera = Some(state.view.camera.clone());
         }
-        if view_cube_gesture(&mut state, &gesture, event.bounds) {
+        if view_cube_gesture(&mut state, &gesture, event.bounds, in_sketch_mode) {
             continue;
         }
         if state.inbox.animating
@@ -852,7 +852,7 @@ pub fn run(
             pointer: PointerKind::Mouse,
             modifiers: state.view.modifiers,
         };
-        if !view_cube_gesture(&mut state, &hover, event.bounds) {
+        if !view_cube_gesture(&mut state, &hover, event.bounds, in_sketch_mode) {
             hover_at(
                 &mut state,
                 hover.position,
