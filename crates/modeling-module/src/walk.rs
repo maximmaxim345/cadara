@@ -789,6 +789,9 @@ impl<'a> WalkState<'a> {
         let (mut by_neighbors, mut by_position) = (Vec::new(), Vec::new());
         let (mut edges, mut faces) = (Vec::new(), Vec::new());
         for r in references {
+            if step.operation.takes_axis() && self.names.rounded_rim(r).is_some() {
+                continue;
+            }
             let repaired = self.names.repaired_by_neighbors(r);
             if !repaired && !self.names.found_by_fingerprint(r) {
                 continue;

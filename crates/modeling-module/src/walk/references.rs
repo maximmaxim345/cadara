@@ -110,7 +110,7 @@ pub fn axis_line(
         }
         AxisRef::Edge(reference) => {
             let edge = names
-                .resolve_nearest(reference)
+                .resolve_axis_edge(reference)
                 .and_then(Shape::as_edge)
                 .ok_or(AxisError::MissingEdge)?;
             if let Some(axis) = edge.circle_axis() {

@@ -5,7 +5,7 @@ use super::name::{
     SubshapeKind, TopoName, TopoRef, NOISE,
 };
 use super::place::{cylinder_side, edge_sides, lie_on_one, Place, Side};
-use occara::shape::{CurveType, Face, Shape, ShapeHistory, SurfaceType};
+use occara::shape::{CurveType, Edge, Face, Shape, ShapeHistory, SurfaceType};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use uuid::Uuid;
@@ -55,6 +55,15 @@ impl std::fmt::Debug for Repairs {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Repairs").finish_non_exhaustive()
     }
+}
+
+/// The circle that took the place of a rounded or chamfered one, see [`NameRegistry::rounded_rim`].
+#[derive(Debug, Clone, Copy)]
+pub struct RoundedRim<'a> {
+    /// Around the center of the old circle, in its plane.
+    pub circle: &'a Shape,
+    /// The rounded or chamfered face, between `circle` and the wall the old circle bounded.
+    pub face: &'a Shape,
 }
 
 /// One live B-Rep subshape a semantic name currently resolves to.
@@ -736,6 +745,52 @@ impl NameRegistry {
         Some(&self.entries[name].1[live].shape)
     }
 
+    /// The circle a fillet or chamfer left of the picked circle `r` on the flat face beside it.
+    /// `None` while `r` itself is there, and for a pick saved without its place.
+    #[must_use]
+    pub fn rounded_rim(&self, r: &TopoRef) -> Option<RoundedRim<'_>> {
+        let is_circle = matches!(r.fingerprint.geometry, GeometryKey::Circle { .. });
+        if !is_circle || !matches!(r.selector, RefSelector::Near(_)) || !self.is_gone(r) {
+            return None;
+        }
+        let beside: Vec<&LiveSubshape> = (r.adjacency.iter())
+            .flat_map(|n| self.resolve_or_twins(n))
+            .filter(|l| matches!(l.fingerprint.geometry, GeometryKey::Plane { .. }))
+            .collect();
+        let close =
+            |a: &[f64; 3], b: &[f64; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < NOISE);
+        let bounds_flat = |edge: &Shape| beside.iter().any(|flat| is_bounded_by(&flat.shape, edge));
+        let mut found: Option<(RoundedRim<'_>, [f64; 3])> = None;
+        let rounding = self.entries.iter().filter(|(name, _)| name.rounds(&r.name));
+        for live in rounding.flat_map(|(_, live)| live) {
+            for edge in live.shape.edges() {
+                let Some(center) = circle_around(&live.fingerprint.geometry, &edge) else {
+                    continue;
+                };
+                let held = self.held(&Shape::from_edge(&edge));
+                let Some(circle) = held.filter(|edge| bounds_flat(edge)) else {
+                    continue;
+                };
+                match &found {
+                    // A rim cut in pieces has one circle on each, all around one center.
+                    Some((_, other)) if !close(other, &center) => return None,
+                    Some(_) => {}
+                    None => {
+                        let face = &live.shape;
+                        found = Some((RoundedRim { circle, face }, center));
+                    }
+                }
+            }
+        }
+        found.map(|(rim, _)| rim)
+    }
+
+    /// The edge an axis on `r` runs through, which for a rounded circle is the one left of it.
+    pub(crate) fn resolve_axis_edge(&self, r: &TopoRef) -> Option<&Shape> {
+        let rounded = self.rounded_rim(r).map(|rim| rim.circle);
+        rounded.or_else(|| self.resolve_nearest(r))
+    }
+
     /// Repairs only the names of `steps` from now on, every name with `None`.
     pub(crate) fn repair_only(&mut self, steps: Option<HashSet<Uuid>>) {
         self.repairable = steps;
@@ -1185,6 +1240,24 @@ const fn curve_key(curve: CurveType) -> GeometryKey {
         CurveType::Circle { axis, radius } => GeometryKey::Circle { axis, radius },
         CurveType::Other => GeometryKey::OtherCurve,
     }
+}
+
+/// The center of `edge` when it is a circle around the axis of the cone or torus `around`.
+fn circle_around(around: &GeometryKey, edge: &Edge) -> Option<[f64; 3]> {
+    let (GeometryKey::Cone { axis, .. } | GeometryKey::Torus { axis, .. }) = around else {
+        return None;
+    };
+    let circle = edge.circle_axis()?;
+    let direction = <[f64; 3]>::from(circle.direction().get_components());
+    // The end of a rounding is an arc too, across the axis.
+    let along: f64 = axis.iter().zip(direction).map(|(a, b)| a * b).sum();
+    let center = circle.location();
+    (along.abs() > 1.0 - 1e-9).then(|| [center.x(), center.y(), center.z()])
+}
+
+/// Whether `edge` is one of the edges of `face`.
+pub(crate) fn is_bounded_by(face: &Shape, edge: &Shape) -> bool {
+    face.edges().any(|e| Shape::from_edge(&e).is_same(edge))
 }
 
 /// Whether two subshapes share at least one vertex.

@@ -232,6 +232,25 @@ impl TopoName {
         own.split_last().map(|(_, on)| on) == others.split_last().map(|(_, on)| on)
     }
 
+    /// Whether this names the face that rounds or chamfers the edge `edge` names, or the copy of
+    /// that face lying on the same copy as `edge`.
+    pub(crate) fn rounds(&self, edge: &Self) -> bool {
+        match (&self.tag, self.parents.as_slice()) {
+            (NameTag::Twin { .. }, [shared]) => shared.rounds(edge),
+            // A corner patch has the edges meeting there as parents, so it rounds none alone.
+            (NameTag::FilletFace | NameTag::ChamferFace, [rounded]) => rounded == edge,
+            (
+                NameTag::Inserted | NameTag::PatternInstance { .. } | NameTag::CombineTool,
+                [source],
+            ) => {
+                self.step == edge.step
+                    && self.tag == edge.tag
+                    && matches!(edge.parents.as_slice(), [own] if source.rounds(own))
+            }
+            _ => false,
+        }
+    }
+
     /// Whether this name or one of its parents is numbered by fingerprint order.
     #[must_use]
     pub fn holds_order_index(&self) -> bool {

@@ -234,7 +234,7 @@ impl WalkState<'_> {
             }
             AxisRef::Edge(reference) => Some(
                 self.names
-                    .resolve_nearest(reference)
+                    .resolve_axis_edge(reference)
                     .ok_or(AxisError::MissingEdge)?
                     .clone(),
             ),

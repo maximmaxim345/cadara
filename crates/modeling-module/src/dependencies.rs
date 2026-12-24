@@ -279,6 +279,14 @@ impl ModelingOperation {
         }
     }
 
+    /// Whether the edges this operation takes are only read for their axis.
+    pub(crate) const fn takes_axis(&self) -> bool {
+        matches!(
+            self,
+            Self::Revolve(_) | Self::Coil(_) | Self::Pattern(_) | Self::Datum(_)
+        )
+    }
+
     /// The lists of edges or faces this operation takes.
     const fn picks_mut(&mut self) -> Option<&mut Vec<TopoRef>> {
         match self {
