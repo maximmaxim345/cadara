@@ -17,6 +17,7 @@ use assembly_module::pattern::{
 use assembly_module::AssemblyModule;
 use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::number::Input;
+use modeling_module::operation::fillet::{Fillet, FilletChange, FilletTarget, RadiusSet};
 use modeling_module::operation::move_body::{MoveBody, MoveBodyChange};
 use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::operation::shell::{Shell, ShellChange};
@@ -25,9 +26,13 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::sketch_commit::solve_edit;
 use modeling_module::operation::sketch_pattern::{PatternKind, PatternRow, SketchPattern};
+use modeling_module::operation::sweep::{RoundProfile, Sweep, SweepChange};
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::placement::Placement;
+use modeling_module::topo::name::{
+    Fingerprint, GeometryKey, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
+};
 use modeling_module::ModelingModule;
 use peers::{
     bracket_of, commit_all, create, hexagon, line, plain_rectangle, polygon, sketch_edit, Peer,
@@ -43,6 +48,8 @@ const CENTER: Uuid = Uuid::from_u128(0x603);
 const DIAMETER: Uuid = Uuid::from_u128(0x604);
 const COPIES: Uuid = Uuid::from_u128(0x60a);
 const EXPLOSION: Uuid = Uuid::from_u128(0x606);
+const FILLET: Uuid = Uuid::from_u128(0x607);
+const SWEEP: Uuid = Uuid::from_u128(0x608);
 
 /// `/Bracket` and `/Table`, which places it as Leg and as Top, with the branch Tall once
 /// `branch` makes it.
@@ -845,4 +852,86 @@ fn the_name_the_steps_and_the_lines_of_an_exploded_view_are_fields() {
     let table = merge.chosen(1, 0);
     assert_eq!(table.explosions()[0].steps, [first]);
     assert!(!table.explosions()[0].trails);
+}
+
+#[test]
+fn each_set_of_edges_of_a_fillet_has_its_own_fields() {
+    let set = |id| RadiusSet {
+        id: Uuid::from_u128(id),
+        radius: 2.0,
+        edges: Vec::new(),
+        end: None,
+    };
+    let shop = || {
+        let mut fillet = Fillet::new(1.0, FilletTarget::Edges(Vec::new()));
+        fillet.more_sets = vec![set(1), set(2)];
+        Workshop::with(vec![create(
+            FILLET,
+            "Fillet 1",
+            ModelingOperation::Fillet(fillet),
+        )])
+    };
+    let edit = |change| step(FILLET, ModelingChange::Fillet(change));
+    let edge = TopoRef {
+        name: TopoName {
+            step: SKETCH,
+            kind: SubshapeKind::Edge,
+            tag: NameTag::FaceExtrudeSpineEdge { index: 0 },
+            parents: Vec::new(),
+        },
+        selector: RefSelector::Single,
+        fingerprint: Fingerprint {
+            centroid: [0.0; 3],
+            size: 1.0,
+            geometry: GeometryKey::OtherCurve,
+        },
+        adjacency: Vec::new(),
+    };
+    let edges = |of, count| {
+        edit(FilletChange::SetEdgesOf {
+            set: Uuid::from_u128(of),
+            edges: vec![edge.clone(); count],
+        })
+    };
+    assert_eq!(shop().parts(&[edges(1, 1)], &[edges(2, 2)]).items(), []);
+    let merge = shop().parts(&[edges(1, 1)], &[edges(1, 2)]);
+    assert_eq!(
+        merge.items(),
+        [item("Edges", ["1 edge", "2 edges"], "2 edges")]
+    );
+    // Both sets stand, so there is nothing to choose.
+    let add = |id| edit(FilletChange::AddSet(set(id)));
+    assert_eq!(shop().parts(&[add(3)], &[add(4)]).items(), []);
+}
+
+#[test]
+fn a_round_profile_competes_only_for_the_size_that_changed() {
+    let round = |diameter, wall| {
+        let round = RoundProfile { diameter, wall };
+        step(
+            SWEEP,
+            ModelingChange::Sweep(SweepChange::SetRound(Some(round))),
+        )
+    };
+    let shop = || {
+        let sweep = Sweep {
+            round: Some(RoundProfile {
+                diameter: 8.0,
+                wall: Some(1.0),
+            }),
+            ..Sweep::default()
+        };
+        Workshop::with(vec![create(
+            SWEEP,
+            "Sweep 1",
+            ModelingOperation::Sweep(sweep),
+        )])
+    };
+    let merge = shop().parts(&[round(10.0, Some(1.0))], &[round(12.0, Some(1.0))]);
+    let sizes = item("Diameter", ["10 mm", "12 mm"], "12 mm");
+    assert_eq!(merge.items(), [sizes]);
+    // Tall's thicker wall puts back the hollow Main took out.
+    let merge = shop().parts(&[round(8.0, None)], &[round(8.0, Some(2.0))]);
+    let hollow = item("Profile", ["Round", "Round, hollow"], "Round, hollow");
+    assert_eq!(merge.items(), [hollow]);
 }

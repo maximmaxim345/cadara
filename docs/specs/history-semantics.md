@@ -356,7 +356,8 @@ holds no writes.
 
 Some changes write several fields as a whole, also those their writer left
 alone: the placement of a part, of a Move step and of a reference image, the
-plane of a sketch with its offset, a sketch pattern and a polygon. A field
+plane of a sketch with its offset, a sketch pattern, a polygon, the round
+profile of a Sweep and the end of a fillet's changing radius. A field
 written so competes for nothing when it stores what its writer had, which is
 the value of the newest write that was its input, else the one its object was
 made with. A number written so over an expression competes for nothing
@@ -1447,7 +1448,9 @@ a step and each sketch dimension, typed as a number or as an expression, the
 plane of a sketch, its offset, the numbers of its patterns, the sides of its
 polygons and the radius of a circle without a dimension, a step's other
 settings one field per kind of change, its name and
-suppression, the expression of each parameter and the units. The assembly module declares each number of a placement, a joint or a
+suppression, the expression of each parameter and the units. A further set
+of edges of a fillet has fields of its own, and adding or removing one is
+none. The assembly module declares each number of a placement, a joint or a
 pattern of placed parts the same way, the other settings of the three, each
 place such a pattern leaves out, the steps of an exploded view as one field,
 its trail lines, the names of all these and of inline parts, and the

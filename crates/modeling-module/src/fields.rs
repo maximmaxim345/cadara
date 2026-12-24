@@ -5,7 +5,12 @@
 //! the expression it was typed as, or null where a writer dropped its expression and kept the
 //! stored number. What a change sets beside its numbers, such as the kind of an extent, is
 //! another field, `{"step": .., "field": "Extrude.SetExtent"}`. The sides of a polygon and the
-//! radius of a circle in a sketch are `{"step": .., "sketch": .., "field": "sides"}`.
+//! radius of a circle in a sketch are `{"step": .., "sketch": .., "field": "sides"}`, the edges of
+//! a further set of a fillet `{"step": .., "set": .., "field": "Fillet.SetEdgesOf"}`.
+//!
+//! The matches that find the numbers and the fields name every change, so that a new kind of
+//! step does not compile before it says which numbers it sets. The label and the text of its
+//! fields go to `describe.rs`.
 
 use crate::body::BodyId;
 use crate::expression::{Expression, Parameter, Units};
@@ -14,11 +19,14 @@ use crate::number::{Input, Number};
 use crate::operation::{
     chamfer::{ChamferChange, SecondSize},
     coil::{CoilChange, CoilSize},
+    combine::CombineChange,
     datum::{DatumChange, DatumKind},
+    delete_face::DeleteFaceChange,
     draft::DraftFacesChange,
     extrude::{ExtrudeChange, ExtrudeExtent},
     fillet::FilletChange,
     hole::{HoleChange, HoleKind, HoleTip},
+    loft::LoftChange,
     move_body::MoveBodyChange,
     offset_face::OffsetFaceChange,
     pattern::{Pattern, PatternChange},
@@ -96,6 +104,15 @@ fn field_name(change: &ModelingChange) -> Option<String> {
     Some(format!("{kind}.{field}"))
 }
 
+/// The further set of a fillet `change` sets a field of.
+const fn set_of(change: &ModelingChange) -> Option<Uuid> {
+    match change {
+        ModelingChange::Fillet(FilletChange::SetEdgesOf { set, .. }) => Some(*set),
+        ModelingChange::Fillet(FilletChange::SetEnd { set, .. }) => *set,
+        _ => None,
+    }
+}
+
 /// The change that sets `field` of `operation` to what it holds, told from `written`, a change
 /// that sets it to any value.
 fn setting(operation: &ModelingOperation, field: &str, written: &Value) -> Option<Value> {
@@ -104,12 +121,16 @@ fn setting(operation: &ModelingOperation, field: &str, written: &Value) -> Optio
     if kind.as_object()?.keys().next()? != field.split('.').next()? {
         return None;
     }
+    let set = set_of(&change);
+    if let (Some(set), ModelingOperation::Fillet(fillet)) = (set, operation) {
+        fillet.set(set)?;
+    }
     let mut changed = operation.clone();
     changed.apply_change(change);
     let back = changed
         .changes_to(operation)
         .into_iter()
-        .find(|change| field_name(change).as_deref() == Some(field));
+        .find(|change| field_name(change).as_deref() == Some(field) && set_of(change) == set);
     back.map_or_else(
         || Some(written.clone()),
         |change| serde_json::to_value(change).ok(),
@@ -131,6 +152,7 @@ fn degrees(number: Number, radians: &mut f64, f: Visit) {
 
 /// Calls `f` with each number `change` sets as its field shows it, writing back what `f` makes
 /// of it.
+#[allow(clippy::too_many_lines, reason = "one match names every change")]
 fn each_number(change: &mut ModelingChange, f: Visit) {
     fn count(count: &mut u32, f: Visit) {
         let mut shown = f64::from(*count);
@@ -154,13 +176,20 @@ fn each_number(change: &mut ModelingChange, f: Visit) {
         ModelingChange::Fillet(FilletChange::SetEndRadius { set, radius }) => {
             f(set.map_or(Number::EndRadius, Number::EndRadiusOf), radius);
         }
+        ModelingChange::Fillet(FilletChange::SetEnd {
+            set,
+            end: Some(end),
+        }) => f(
+            set.map_or(Number::EndRadius, Number::EndRadiusOf),
+            &mut end.radius,
+        ),
         ModelingChange::Chamfer(ChamferChange::SetDistance(distance)) => {
             f(Number::Distance, distance);
         }
-        ModelingChange::Chamfer(ChamferChange::SetSecondSize(size)) => match size {
-            SecondSize::Distance(distance) => f(Number::SecondDistance, distance),
-            SecondSize::Angle(angle) => degrees(Number::ChamferAngle, angle, f),
-        },
+        ModelingChange::Chamfer(ChamferChange::SetSecondSize(size)) => second_size(size, f),
+        ModelingChange::Chamfer(ChamferChange::SetUneven(Some(uneven))) => {
+            second_size(&mut uneven.size, f);
+        }
         ModelingChange::Datum(DatumChange::SetOffset(offset)) => f(Number::Offset, offset),
         ModelingChange::Datum(DatumChange::SetKind(kind)) => {
             if let DatumKind::Angle { angle, .. } = &mut **kind {
@@ -180,6 +209,12 @@ fn each_number(change: &mut ModelingChange, f: Visit) {
         })) => degrees(Number::SecondAngle, second_angle, f),
         ModelingChange::Sweep(SweepChange::SetTwist(twist)) => degrees(Number::Twist, twist, f),
         ModelingChange::Sweep(SweepChange::SetTaper(taper)) => degrees(Number::Taper, taper, f),
+        ModelingChange::Sweep(SweepChange::SetRound(Some(round))) => {
+            f(Number::Diameter, &mut round.diameter);
+            if let Some(wall) = &mut round.wall {
+                f(Number::Thickness, wall);
+            }
+        }
         ModelingChange::Pattern(PatternChange::Set(pattern)) => match pattern {
             Pattern::Linear {
                 count: n, spacing, ..
@@ -223,9 +258,99 @@ fn each_number(change: &mut ModelingChange, f: Visit) {
             CoilChange::SetSectionSize(size) => f(Number::SectionSize, size),
             CoilChange::SetSize(CoilSize::Pitch { pitch }) => f(Number::Pitch, pitch),
             CoilChange::SetSize(CoilSize::Height { height }) => f(Number::Height, height),
-            _ => {}
+            CoilChange::SetAxis(_)
+            | CoilChange::SetSection(_)
+            | CoilChange::SetMode(_)
+            | CoilChange::SetProfile(_) => {}
         },
-        _ => {}
+        // The numbers of a sketch are those of `sketch_writes`.
+        ModelingChange::Sketch(_)
+        | ModelingChange::Extrude(
+            ExtrudeChange::SetSketchId(_)
+            | ExtrudeChange::SetExtent(
+                ExtrudeExtent::TwoSides { .. }
+                | ExtrudeExtent::ThroughAll
+                | ExtrudeExtent::UpToFace(_)
+                | ExtrudeExtent::UpToDatum(_)
+                | ExtrudeExtent::UpToNext
+                | ExtrudeExtent::UpToNextBackward,
+            )
+            | ExtrudeChange::SetMode(_)
+            | ExtrudeChange::SetRegions(_)
+            | ExtrudeChange::SetFaces(_)
+            | ExtrudeChange::SetFacesOriented(_)
+            | ExtrudeChange::SetEndsOnPlane(_)
+            | ExtrudeChange::SetOwnsFaces(_),
+        )
+        // A set comes with its numbers and goes with them.
+        | ModelingChange::Fillet(
+            FilletChange::SetTarget(_)
+            | FilletChange::AddSet(_)
+            | FilletChange::RemoveSet(_)
+            | FilletChange::SetEdgesOf { .. }
+            | FilletChange::SetEnd { end: None, .. },
+        )
+        | ModelingChange::Chamfer(
+            ChamferChange::SetTarget(_)
+            | ChamferChange::SetUneven(None)
+            | ChamferChange::SetSides(_)
+            | ChamferChange::SetFlip(_),
+        )
+        | ModelingChange::Datum(DatumChange::SetBase(_))
+        | ModelingChange::Shell(ShellChange::SetFaces(_))
+        | ModelingChange::Revolve(
+            RevolveChange::SetSketchId(_)
+            | RevolveChange::SetAxis(_)
+            | RevolveChange::SetMode(_)
+            | RevolveChange::SetRegions(_)
+            | RevolveChange::SetExtent(RevolveExtent::OneSide | RevolveExtent::Symmetric)
+            | RevolveChange::SetOwnsFaces(_),
+        )
+        | ModelingChange::Sweep(
+            SweepChange::SetProfileSketch(_)
+            | SweepChange::SetRegions(_)
+            | SweepChange::SetPathSketch(_)
+            | SweepChange::SetPath(_)
+            | SweepChange::SetChain(_)
+            | SweepChange::SetMode(_)
+            | SweepChange::SetOrientation(_)
+            | SweepChange::SetGuide(_)
+            | SweepChange::SetAlong(_)
+            | SweepChange::SetRound(None),
+        )
+        | ModelingChange::Loft(
+            LoftChange::SetSections(_)
+            | LoftChange::SetMode(_)
+            | LoftChange::SetCenterline(_)
+            | LoftChange::SetOwnsFaces(_),
+        )
+        | ModelingChange::Move(MoveBodyChange::SetBody { .. })
+        | ModelingChange::ToChamfer
+        | ModelingChange::ToFillet
+        | ModelingChange::Combine(
+            CombineChange::SetTarget(_)
+            | CombineChange::SetTools(_)
+            | CombineChange::SetMode(_)
+            | CombineChange::SetKeepTools(_),
+        )
+        | ModelingChange::Rib(
+            RibChange::SetCurve(_) | RibChange::SetFlipped(_) | RibChange::SetSide(_),
+        )
+        | ModelingChange::Draft(
+            DraftFacesChange::SetFaces(_)
+            | DraftFacesChange::SetNeutral(_)
+            | DraftFacesChange::SetFlipped(_),
+        )
+        | ModelingChange::DeleteFace(DeleteFaceChange::SetFaces(_))
+        | ModelingChange::OffsetFace(OffsetFaceChange::SetFaces(_))
+        | ModelingChange::Thicken(ThickenChange::SetFaces(_) | ThickenChange::SetMode(_)) => {}
+    }
+}
+
+fn second_size(size: &mut SecondSize, f: Visit) {
+    match size {
+        SecondSize::Distance(distance) => f(Number::SecondDistance, distance),
+        SecondSize::Angle(angle) => degrees(Number::ChamferAngle, angle, f),
     }
 }
 
@@ -277,8 +402,37 @@ fn hole_numbers(change: &mut HoleChange, f: Visit) {
                 f(number, &mut edge.distance);
             }
         }
-        _ => {}
+        HoleChange::SetPlane(_)
+        | HoleChange::SetCenters(_)
+        | HoleChange::SetExtent(
+            ExtrudeExtent::Symmetric { .. }
+            | ExtrudeExtent::TwoSides { .. }
+            | ExtrudeExtent::ThroughAll
+            | ExtrudeExtent::UpToFace(_)
+            | ExtrudeExtent::UpToDatum(_)
+            | ExtrudeExtent::UpToNext
+            | ExtrudeExtent::UpToNextBackward,
+        )
+        | HoleChange::SetPoints(_)
+        | HoleChange::SetDrill(None)
+        | HoleChange::SetSize(_)
+        | HoleChange::SetThread(_)
+        | HoleChange::SetConcentric(_) => {}
     }
+}
+
+/// Whether `change` sets a field a review names. A set of edges comes or goes without a rival, a
+/// chamfer made of a fillet has no fillet to compare with, and no dialog shows who owns a face.
+const fn sets_a_field(change: &ModelingChange) -> bool {
+    !matches!(
+        change,
+        ModelingChange::ToChamfer
+            | ModelingChange::ToFillet
+            | ModelingChange::Fillet(FilletChange::AddSet(_) | FilletChange::RemoveSet(_))
+            | ModelingChange::Extrude(ExtrudeChange::SetOwnsFaces(_))
+            | ModelingChange::Revolve(RevolveChange::SetOwnsFaces(_))
+            | ModelingChange::Loft(LoftChange::SetOwnsFaces(_))
+    )
 }
 
 /// Whether `change` sets numbers and nothing beside them.
@@ -450,7 +604,32 @@ fn sketch_writes(step: &Uuid, change: &SketchChange) -> Vec<FieldWrite> {
         SketchChange::SetCircleRadius { id, radius } => {
             vec![write(field(in_sketch(step, *id), "radius"), json!(radius))]
         }
-        _ => Vec::new(),
+        SketchChange::AddPoint { .. }
+        | SketchChange::MovePoint { .. }
+        | SketchChange::SetPointFixed { .. }
+        | SketchChange::DeletePoint { .. }
+        | SketchChange::AddEntity { .. }
+        | SketchChange::DeleteEntity { .. }
+        | SketchChange::SetEntity { .. }
+        | SketchChange::AddConstraint { .. }
+        | SketchChange::DeleteConstraint { .. }
+        | SketchChange::SetConstruction { .. }
+        | SketchChange::SetDriven { .. }
+        | SketchChange::SetAutomatic { .. }
+        | SketchChange::PlaceDimension { .. }
+        | SketchChange::SetDistanceAxis { .. }
+        | SketchChange::DeletePattern { .. }
+        | SketchChange::DeletePolygon { .. }
+        | SketchChange::BreakPolygon { .. }
+        | SketchChange::SetFillet { .. }
+        | SketchChange::DeleteFillet { .. }
+        | SketchChange::ReleaseFillet { .. }
+        | SketchChange::SetConstraint { .. }
+        | SketchChange::SettleCopies
+        | SketchChange::AddSplinePoint { .. }
+        | SketchChange::RemoveSplinePoint { .. }
+        | SketchChange::SetSplineHandle { .. }
+        | SketchChange::SetSplineClosed { .. } => Vec::new(),
     }
 }
 
@@ -521,15 +700,16 @@ impl FieldWrites for ModelingModule {
                         value: json!(value),
                     });
                 });
-                if is_only_numbers(change) {
+                if is_only_numbers(change) || !sets_a_field(change) {
                     return writes;
                 }
                 if let (Some(field), Ok(value)) = (field_name(change), serde_json::to_value(change))
                 {
-                    writes.push(FieldWrite {
-                        target: json!({ "step": step_id, "field": field }),
-                        value,
-                    });
+                    let mut target = json!({ "step": step_id, "field": field });
+                    if let Some(set) = set_of(change) {
+                        target["set"] = json!(set);
+                    }
+                    writes.push(FieldWrite { target, value });
                 }
                 return writes;
             }
@@ -560,7 +740,18 @@ impl FieldWrites for ModelingModule {
             ModelingTransaction::SetBodyMaterial(SetBodyMaterial { id, material }) => {
                 (body_material_target(id), json!(material))
             }
-            _ => return Vec::new(),
+            ModelingTransaction::Create(_)
+            | ModelingTransaction::Delete(_)
+            | ModelingTransaction::Reorder(_)
+            | ModelingTransaction::RenameBody(_)
+            | ModelingTransaction::RenameParameter { .. }
+            | ModelingTransaction::DeleteParameter { .. }
+            | ModelingTransaction::ReplaceReferences { .. }
+            | ModelingTransaction::MarkPieces { .. }
+            | ModelingTransaction::Group { .. }
+            | ModelingTransaction::RenameFolder { .. }
+            | ModelingTransaction::Ungroup { .. }
+            | ModelingTransaction::MoveFolder { .. } => return Vec::new(),
         };
         vec![FieldWrite { target, value }]
     }
@@ -573,6 +764,8 @@ impl FieldWrites for ModelingModule {
             change,
             ModelingChange::Move(MoveBodyChange::SetPlacement(_))
                 | ModelingChange::ReferenceImage(ReferenceImageChange::SetPlacement { .. })
+                | ModelingChange::Sweep(SweepChange::SetRound(Some(_)))
+                | ModelingChange::Fillet(FilletChange::SetEnd { end: Some(_), .. })
                 | ModelingChange::Sketch(
                     SketchChange::SetPlane(_)
                         | SketchChange::SetPattern { .. }
