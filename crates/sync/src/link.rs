@@ -5,8 +5,8 @@ use crate::keys::{Keys, KeysError};
 use crate::message::{Status, Step, Want, Welcome};
 use crate::transport::Channel;
 use crate::unsaved::SlotKey;
-use project::{AttachmentId, LogEntry, LogKey};
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use project::{Access, AttachmentId, Denial, Grant, Judged, LogEntry, LogKey, ParticipantId};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 /// The most bytes of entries, as JSON, on their way to a peer that has not said it has them.
 pub const WINDOW: usize = 4 << 20;
@@ -29,6 +29,18 @@ impl Theirs {
     pub fn has(&self, key: &LogKey) -> bool {
         self.stored.contains(key) || self.held.contains(key) || self.refused.contains(key)
     }
+}
+
+/// Who the other peer is to this one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Other {
+    /// A peer that may write whatever this one may, such as another device of the same person.
+    #[default]
+    Equal,
+    /// The host of the project, who says what this peer may write.
+    Host,
+    /// A guest of this peer.
+    Guest(ParticipantId),
 }
 
 /// How far a connection got.
@@ -74,6 +86,19 @@ impl Opening {
 #[derive(Debug, Default)]
 pub struct Link {
     pub opening: Opening,
+    pub other: Other,
+    /// What this peer found of the entries of the other one.
+    pub judged: Judged,
+    /// What the guest may write, or this peer as the host said last.
+    pub grant: Option<Grant>,
+    /// The guest was not told yet, or the project of this peer.
+    pub grant_due: bool,
+    /// The guest was admitted to another connection since.
+    pub replaced: bool,
+    /// Why the host refused entries of this guest.
+    pub reasons: BTreeMap<LogKey, Denial>,
+    /// How many entries the host had refused when this guest last looked for its own.
+    pub looked_at_refused: u64,
     pub joined: Joined,
     /// The frames of the message being sent.
     pub frames: VecDeque<(Channel, Vec<u8>)>,
@@ -126,6 +151,41 @@ pub struct Link {
 }
 
 impl Link {
+    /// Whether the other peer is a guest the host removed, who gets nothing of the project.
+    pub fn is_removed(&self) -> bool {
+        matches!(self.other, Other::Guest(_)) && self.grant.is_none_or(|grant| grant.removed)
+    }
+
+    /// Whether the other peer is a guest who may write nothing now.
+    pub fn is_viewer(&self) -> bool {
+        matches!(self.other, Other::Guest(_))
+            && self.grant.is_none_or(|grant| grant.access == Access::View)
+    }
+
+    /// Whether the other peer answered to each of the first `stored` entries of the log it lacked.
+    pub fn is_answered(&self, stored: usize) -> bool {
+        self.opening.done()
+            && self.cursor >= stored
+            && self.to_send.is_empty()
+            && self.flying.is_empty()
+    }
+
+    /// Follows the log, from which entries left: `before` is the key at each position before,
+    /// `now` where those left are.
+    pub fn move_positions(&mut self, before: &[LogKey], now: &HashMap<LogKey, usize>) {
+        let left = |len: usize| {
+            let keys = before.iter().take(len);
+            keys.filter(|key| now.contains_key(key)).count()
+        };
+        self.summarized = left(self.summarized);
+        self.cursor = left(self.cursor);
+        let queued = self.to_send.iter().filter_map(|&at| now.get(&before[at]));
+        self.to_send = queued.copied().collect();
+        self.gone.retain(|key| now.contains_key(key));
+        self.told_at = None;
+        self.looked_at_refused = 0;
+    }
+
     /// Takes what the other peer says changed, giving the entries to send it again. `ours` tells
     /// the entries of this peer's log.
     pub fn take_status(
@@ -137,6 +197,7 @@ impl Link {
             stored,
             held,
             refused,
+            denied,
             gone,
         } = status;
         self.flying.retain(|key, bytes| {
@@ -150,6 +211,7 @@ impl Link {
         self.theirs.stored.extend(stored)?;
         self.theirs.held.extend(held)?;
         self.theirs.refused.extend(refused)?;
+        self.reasons.extend(denied);
         for key in gone {
             let bytes = self.flying.remove(&key);
             self.flying_bytes -= bytes.unwrap_or(0);

@@ -5,6 +5,7 @@
 //! peer took back stays known for a while, so a late message can't bring it back.
 
 use crate::link::LinkId;
+use project::ParticipantId;
 use serde::{Deserialize, Serialize};
 use serde_json::value::{to_raw_value, RawValue};
 use serde_json::Value;
@@ -18,8 +19,25 @@ pub const REPEAT: u64 = 10_000;
 pub const SILENT: u64 = 30_000;
 
 /// The most slots and bytes of JSON kept of one connection.
-const MAX_SLOTS: usize = 1024;
-const MAX_BYTES: usize = 16 << 20;
+#[derive(Clone, Copy, Debug)]
+pub struct Share {
+    slots: usize,
+    bytes: usize,
+}
+
+impl Share {
+    /// Of a peer that also passes on what others say.
+    pub const ALL: Self = Self {
+        slots: 1024,
+        bytes: 16 << 20,
+    };
+
+    /// Of a guest, who only speaks for themselves.
+    pub const GUEST: Self = Self {
+        slots: 64,
+        bytes: 4 << 20,
+    };
+}
 
 /// The most bytes of JSON of one value.
 pub const MAX_VALUE: usize = 4 << 20;
@@ -33,6 +51,14 @@ pub struct UnsavedTooLarge;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Origin(Uuid);
+
+impl Origin {
+    /// What a host calls the origin `self` of the guest `who`, so no guest can speak for another.
+    #[must_use]
+    pub fn of(self, who: ParticipantId) -> Self {
+        Self(Uuid::new_v5(&who.uuid(), self.0.as_bytes()))
+    }
+}
 
 /// A value another peer shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -129,7 +155,7 @@ impl Slots {
     }
 
     /// Takes what another peer said, telling which slot to pass on when it is news.
-    pub fn take(&mut self, update: Update, via: LinkId, now: u64) -> Option<SlotKey> {
+    pub fn take(&mut self, update: Update, via: LinkId, share: Share, now: u64) -> Option<SlotKey> {
         let key = (update.origin, update.slot);
         if update.origin == self.own {
             return None;
@@ -146,7 +172,7 @@ impl Slots {
         let others = self.held.iter();
         let others = others.filter(|(k, slot)| **k != key && slot.via == Some(via));
         let (slots, held) = others.fold((0, 0), |(n, sum), (_, slot)| (n + 1, sum + slot.bytes()));
-        if slots >= MAX_SLOTS || bytes > MAX_BYTES - held {
+        if slots >= share.slots || bytes > share.bytes.saturating_sub(held) {
             return None;
         }
         let said = Slot {
@@ -220,6 +246,13 @@ impl Slots {
             number: slot.number,
             value: slot.value.clone(),
         })
+    }
+
+    /// Whether the slot `key` came by the connection `link`.
+    pub fn came_by(&self, key: SlotKey, link: LinkId) -> bool {
+        self.held
+            .get(&key)
+            .is_some_and(|slot| slot.via == Some(link))
     }
 
     /// The slots holding a value.

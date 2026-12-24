@@ -16,6 +16,7 @@ pub const PIECE: u8 = 8;
 pub const LACKS: u8 = 9;
 pub const HAVE: u8 = 10;
 pub const UNSAVED: u8 = 11;
+pub const GRANT: u8 = 12;
 
 /// A message in one frame.
 pub fn message(kind: u8, body: &Value) -> Vec<u8> {

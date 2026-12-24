@@ -8,7 +8,7 @@ use crate::keys::Keys;
 use crate::unsaved::{Update, MAX_VALUE};
 use crate::versions::{VersionMismatch, Versions};
 use project::format::{deflate, inflate_within};
-use project::{AttachmentId, LogEntry, ModuleRegistry};
+use project::{AttachmentId, Denial, Grant, LogEntry, ModuleRegistry};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -36,6 +36,7 @@ const PIECE: u8 = 8;
 const LACKS: u8 = 9;
 const HAVE: u8 = 10;
 pub const UNSAVED: u8 = 11;
+const GRANT: u8 = 12;
 
 /// The length of the hash, the request, the offset and the total before the bytes of a file.
 const PIECE_HEAD: usize = 32 + 8 + 8 + 8;
@@ -59,7 +60,7 @@ pub enum Step {
 const fn most(kind: u8) -> usize {
     match kind {
         HELLO | REFUSAL => MAX_HELLO,
-        WELCOME | WANT | ENOUGH | LACKS | HAVE => MAX_SMALL,
+        WELCOME | WANT | ENOUGH | LACKS | HAVE | GRANT => MAX_SMALL,
         PIECE => CHUNK,
         UNSAVED => MAX_VALUE + MAX_SMALL,
         _ => MAX_JSON,
@@ -75,6 +76,7 @@ impl Step {
             WELCOME => matches!(self, Self::Welcome),
             SUMMARY => matches!(self, Self::Summary),
             ENTRIES..=UNSAVED => matches!(self, Self::Exchange),
+            GRANT => !matches!(self, Self::Versions | Self::Welcome),
             _ => return Err(ReadError::Unknown),
         };
         if !due {
@@ -122,6 +124,8 @@ struct Refusal {
 const OLDER: &str = "older";
 const NEWER: &str = "newer";
 const DIFFERENT: &str = "different";
+/// The guest made another connection.
+const ELSEWHERE: &str = "elsewhere";
 
 /// Asks for a file from `offset` on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -155,6 +159,9 @@ pub struct Status {
     pub held: Keys,
     #[serde(default, skip_serializing_if = "Keys::is_empty")]
     pub refused: Keys,
+    /// Why a host refused those of a guest, among `refused`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub denied: Vec<(project::LogKey, Denial)>,
     /// Entries it no longer has, since too many wait for their history: they have to come again.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub gone: Vec<project::LogKey>,
@@ -165,6 +172,7 @@ impl Status {
         self.stored.is_empty()
             && self.held.is_empty()
             && self.refused.is_empty()
+            && self.denied.is_empty()
             && self.gone.is_empty()
     }
 }
@@ -198,6 +206,8 @@ pub enum Message {
     /// This peer has a file by now it answered [`Message::Lacks`] for.
     Have(AttachmentId),
     Unsaved(Update),
+    /// What the host lets the guest write from now on.
+    Grant(Grant),
 }
 
 fn packed(kind: u8, body: &impl Serialize) -> Vec<u8> {
@@ -243,6 +253,15 @@ pub fn refusal(mismatch: VersionMismatch) -> Vec<u8> {
         VersionMismatch::TheirsIsOlder => OLDER,
         VersionMismatch::BothDiffer => DIFFERENT,
     };
+    refusal_for(reason)
+}
+
+/// Tells the other peer that this one ends the connection, since the same guest made another.
+pub fn elsewhere() -> Vec<u8> {
+    refusal_for(ELSEWHERE)
+}
+
+fn refusal_for(reason: &str) -> Vec<u8> {
     let reason = reason.to_owned();
     let json = serde_json::to_vec(&Refusal { reason }).expect("a refusal has a JSON form");
     raw(REFUSAL, &json)
@@ -297,6 +316,10 @@ pub fn have(id: AttachmentId) -> Vec<u8> {
     packed(HAVE, &id)
 }
 
+pub fn grant(grant: &Grant) -> Vec<u8> {
+    packed(GRANT, grant)
+}
+
 pub fn unsaved(update: &Update) -> Vec<u8> {
     packed(UNSAVED, update)
 }
@@ -346,6 +369,7 @@ pub fn read(bytes: &[u8], reg: &ModuleRegistry) -> Result<(Message, usize), Read
         LACKS => Message::Lacks(json(body)?),
         HAVE => Message::Have(json(body)?),
         UNSAVED => Message::Unsaved(json(body)?),
+        GRANT => Message::Grant(json(body)?),
         _ => return Err(ReadError::Unknown),
     };
     Ok((message, body.len()))
