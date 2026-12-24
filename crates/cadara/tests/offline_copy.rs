@@ -1,0 +1,157 @@
+//! Work that stays out of a shared project moves into a copy beside it.
+#![cfg(debug_driver)]
+
+mod session_shells;
+
+use cadara_lib::harness::ShellHarness;
+use project::{Access, Project};
+use session_shells::common::App;
+use session_shells::{documents, dumped, Joining};
+use std::path::Path;
+
+fn said(shell: &ShellHarness) -> String {
+    shell.shown_notice().unwrap_or_default()
+}
+
+fn is_connected(joining: &Joining) -> bool {
+    joining.host.participants()[0].is_connected
+}
+
+/// The shell in the session of Robin's Shop, away from it with one part more.
+fn drew_offline(test: &str) -> Joining {
+    let mut joining = Joining::joined(test, "Shop", Access::Edit);
+    // Its tab stays as the one of the new part goes.
+    joining.shell.msg("opendoc:0");
+    joining.shell.msg("home");
+    joining.shell.msg("disconnect");
+    joining.until("the guest to leave", |_, _, host| {
+        !host.participants()[0].is_connected
+    });
+    joining.shell.msg("newdoc");
+    joining.shell.msg("home");
+    assert_eq!(documents(&joining.shell), 2);
+    joining
+}
+
+/// The project in the folder `path` as the disk has it.
+fn on_disk(path: &Path, robin: &App) -> Project {
+    let log = std::fs::read(storage::layout::log_path(path)).unwrap();
+    Project::from_bytes(&log, &robin.reg).unwrap()
+}
+
+fn parts_on_disk(path: &Path, robin: &App) -> usize {
+    let view = on_disk(path, robin).create_view(&robin.reg).unwrap();
+    let parts = view.documents().count();
+    parts
+}
+
+fn refuse(joining: &mut Joining) {
+    let who = joining.host.participants()[0].id;
+    joining.host.set_access(who, Access::View);
+    joining.shell.msg("reconnect");
+}
+
+#[test]
+fn refused_work_moves_into_a_copy() {
+    let mut joining = drew_offline("offline-refused");
+    refuse(&mut joining);
+    joining.until("the notice", |shell, _, _| {
+        said(shell).contains("Shop (offline copy)")
+    });
+    let said = said(&joining.shell);
+    assert!(said.contains("withdrew your editing access"), "{said}");
+    assert_eq!(documents(&joining.shell), 1);
+    joining.shell.msg("save");
+    let (shop, copy) = (
+        joining.shell.personal_project_folder("Shop"),
+        joining.shell.personal_project_folder("Shop (offline copy)"),
+    );
+    assert_eq!(parts_on_disk(&shop, &joining.robin), 1);
+    assert_eq!(parts_on_disk(&copy, &joining.robin), 2);
+    // It belongs to no session.
+    assert!(!storage::layout::join_state_path(&copy).exists());
+    // The exchange goes on without it.
+    joining.robin.draw("/Box");
+    joining.until("the box", |shell, _, _| documents(shell) == 2);
+    assert_eq!(joining.robin.parts().len(), 2);
+    assert!(is_connected(&joining));
+    let next = joining
+        .shell
+        .personal_project_folder("Shop (offline copy 2)");
+    assert!(!next.exists());
+}
+
+#[test]
+fn work_that_never_arrived_before_the_end_moves_into_a_copy() {
+    let mut joining = drew_offline("offline-ended");
+    let host = &mut joining.host;
+    joining.robin.lend(|_, local| host.end(local.unwrap()));
+    joining.shell.msg("reconnect");
+    joining.until("the notice", |shell, _, _| {
+        said(shell).contains("Shop (offline copy)")
+    });
+    let said = said(&joining.shell);
+    assert!(
+        said.contains("ended the session before it arrived"),
+        "{said}"
+    );
+    assert_eq!(documents(&joining.shell), 1);
+    let copy = joining.shell.personal_project_folder("Shop (offline copy)");
+    assert_eq!(parts_on_disk(&copy, &joining.robin), 2);
+    // What is drawn from now on stays, also after a restart.
+    joining.shell.msg("newdoc");
+    joining.shell.msg("save");
+    joining.shell.restart();
+    joining.shell.msg("openproject:0");
+    for _ in 0..20 {
+        joining.shell.poll();
+    }
+    let next = joining
+        .shell
+        .personal_project_folder("Shop (offline copy 2)");
+    assert!(!next.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn work_waits_in_the_project_until_its_copy_is_written() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut joining = drew_offline("offline-disk");
+    let shop = joining.shell.personal_project_folder("Shop");
+    let allow = |mode| {
+        let mode = std::fs::Permissions::from_mode(mode);
+        std::fs::set_permissions(shop.parent().unwrap(), mode).unwrap();
+    };
+    allow(0o555);
+    refuse(&mut joining);
+    joining.until("the banner", |shell, _, _| {
+        said(shell).contains("could not be saved as a copy")
+    });
+    assert_eq!(documents(&joining.shell), 2);
+    allow(0o755);
+    joining.until("the notice", |shell, _, _| {
+        said(shell).contains("separate project Shop (offline copy)")
+    });
+    assert_eq!(documents(&joining.shell), 1);
+}
+
+#[test]
+fn an_open_dialog_stays_open_as_refused_work_goes() {
+    let mut joining = drew_offline("offline-draft");
+    joining.shell.msg("opendoc:0");
+    joining.shell.workspace_msg("add:sketch");
+    let draft = |shell: &ShellHarness| {
+        let lines = shell.dump();
+        lines
+            .into_iter()
+            .find(|line| line.starts_with("debug dump draft:"))
+    };
+    let before = draft(&joining.shell).unwrap();
+    assert!(before.contains("Some"), "{before}");
+    refuse(&mut joining);
+    joining.until("the notice", |shell, _, _| {
+        said(shell).contains("Shop (offline copy)")
+    });
+    assert_eq!(draft(&joining.shell).as_deref(), Some(before.as_str()));
+    assert_eq!(dumped(&joining.shell, "stage=In"), 1);
+}

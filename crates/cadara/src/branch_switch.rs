@@ -147,7 +147,7 @@ impl App {
     ///
     /// A failed write leaves the project on its branch, `None`: autosave writes only the drafts
     /// of the open branch again, so those of a branch left unwritten would miss their last edits.
-    fn leave_branch(&mut self, path: &Path) -> Option<project::BranchId> {
+    pub(crate) fn leave_branch(&mut self, path: &Path) -> Option<project::BranchId> {
         for index in 0..self.tabs.len() {
             let tab = &self.tabs[index];
             if tab.path != path || tab.history.is_none() {
@@ -191,8 +191,8 @@ impl App {
     /// whose data it lacks until `left` opens again and reopening those `opened` closed. Editing
     /// a part in place ends, a draft stays with the part.
     fn enter_branch(&mut self, path: &Path, left: project::BranchId, opened: project::BranchId) {
-        self.preview_guards.open_branch(path, opened);
         if left == opened {
+            self.preview_guards.open_branch(path, opened);
             if self.active_tab == home::ActiveTab::Document
                 && self.tab().is_some_and(|tab| tab.path == path)
             {
@@ -200,6 +200,17 @@ impl App {
             }
             return;
         }
+        self.enter_changed(path, left, opened);
+    }
+
+    /// Like [`App::enter_branch`], also where the project changed on the same branch.
+    pub(crate) fn enter_changed(
+        &mut self,
+        path: &Path,
+        left: project::BranchId,
+        opened: project::BranchId,
+    ) {
+        self.preview_guards.open_branch(path, opened);
         let (Some(view), Some(cache)) = (
             self.project_view_of(path).cloned(),
             self.model_cache_of(path).cloned(),

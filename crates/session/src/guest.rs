@@ -270,6 +270,13 @@ impl GuestSession {
         self.peer.waited(project)
     }
 
+    /// Counts nothing written so far as waiting any more, once the session is over and the caller
+    /// kept what never arrived.
+    pub fn settle(&mut self) {
+        self.peer.forget();
+        self.keep_told();
+    }
+
     /// Whether it has something to do as time passes, which one that is over never has again.
     #[must_use]
     pub const fn can_connect(&self) -> bool {

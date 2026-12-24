@@ -25,7 +25,7 @@ pub struct Told {
 }
 
 impl Told {
-    /// The entries of `project` the peer neither stored nor refused, in key order.
+    /// The entries of `project` the peer did not say to have stored, in key order.
     pub(crate) fn leaves(&self, project: &Project) -> Vec<LogKey> {
         let log = project.log().iter();
         let own: HashSet<SessionId> = log
@@ -38,14 +38,14 @@ impl Told {
         let mut keys: Vec<LogKey> = log
             .map(LogEntry::key)
             .filter(|key| !self.own_only || own.contains(&key.session))
-            .filter(|key| !self.stored.contains(key) && !self.refused.contains(key))
+            .filter(|key| !self.stored.contains(key))
             .collect();
         keys.sort_unstable();
         keys
     }
 }
 
-/// What the other peer has not said to have stored or refused, in key order
+/// What the other peer has not said to have stored, in key order
 /// ([`Peer::waited`](crate::Peer::waited)).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Waited {
@@ -53,6 +53,8 @@ pub struct Waited {
     pub missing: Vec<LogKey>,
     /// What it said it holds aside, which joins its log later.
     pub held: Vec<LogKey>,
+    /// What it refused.
+    pub refused: Vec<LogKey>,
 }
 
 /// Why an entry waits aside.

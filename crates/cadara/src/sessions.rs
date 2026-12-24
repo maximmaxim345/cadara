@@ -105,7 +105,7 @@ pub struct Sessions {
     known: OnceCell<Known>,
     /// By project folder, also those that ended while somebody may still come to hear so.
     hosts: BTreeMap<PathBuf, HostSession>,
-    guests: BTreeMap<PathBuf, GuestSession>,
+    pub guests: BTreeMap<PathBuf, GuestSession>,
     /// The one that has no project yet.
     joining: Option<GuestSession>,
     /// The project of a session just joined, which shows once all of it arrived.
@@ -114,6 +114,8 @@ pub struct Sessions {
     returning: BTreeMap<PathBuf, Returning>,
     /// Whose version doesn't fit, told once since they try again by themselves.
     unfit: HashSet<ParticipantId>,
+    /// When to write the copy of work a shared project can't keep, after that failed.
+    pub keep_again: BTreeMap<PathBuf, iced::time::Instant>,
 }
 
 impl Sessions {
@@ -182,6 +184,7 @@ impl Sessions {
             || !self.returning.is_empty()
             || hosts.any(|host| !host.is_elsewhere() || host.waits())
             || self.guests.values().any(GuestSession::can_connect)
+            || !self.keep_again.is_empty()
     }
 
     /// Whether the project at `path` is a copy of one this window hosts already.
@@ -216,6 +219,7 @@ impl Sessions {
         self.hosts.remove(path);
         self.guests.remove(path);
         self.returning.remove(path);
+        self.keep_again.remove(path);
         self.own_branches.retain(|own| own.path != path);
         self.arriving.take_if(|arriving| arriving == path);
     }
@@ -741,6 +745,7 @@ impl App {
         let guests: Vec<_> = self.sessions.guests.keys().cloned().collect();
         for path in guests {
             self.pump_guest(&path);
+            self.keep_offline_work(&path);
         }
         self.pump_joining();
         self.show_arrived();

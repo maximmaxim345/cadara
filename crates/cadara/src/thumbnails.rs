@@ -54,7 +54,7 @@ pub struct Thumbnails {
     /// What a project without thumbnails lends.
     none: Handles,
     /// Data on screen with its project, when it was shown or last rendered, and the log length then.
-    last_refresh: Option<(PathBuf, project::DataId, Instant, usize)>,
+    last_refresh: Option<(PathBuf, project::DataId, Instant, (u64, usize))>,
     /// The view of the open project whose colors the thumbnails were last checked against.
     colors_of: Option<(PathBuf, Arc<project::ProjectView>)>,
     queue: Option<Queue>,
@@ -428,13 +428,13 @@ impl App {
             return;
         };
         let (path, data) = (path.to_path_buf(), self.tabs[index].data);
-        let log_len = self.project.log_len();
+        let log_mark = self.log_mark();
         let unchanged = matches!(
             &self.thumbnails.last_refresh,
             Some((project, last, _, seen))
-                if *project == path && *last == data && *seen == log_len
+                if *project == path && *last == data && *seen == log_mark
         );
-        self.thumbnails.last_refresh = Some((path.clone(), data, Instant::now(), log_len));
+        self.thumbnails.last_refresh = Some((path.clone(), data, Instant::now(), log_mark));
         if !unchanged {
             self.refresh_with_users(&path, data);
         }
@@ -745,7 +745,7 @@ impl App {
                 .thumbnails
                 .last_refresh
                 .as_ref()
-                .is_some_and(|(_, _, _, seen)| *seen != self.project.log_len())
+                .is_some_and(|(_, _, _, seen)| *seen != self.log_mark())
     }
 
     /// Renders every data showing a body whose color changed since the last call, open or not. The
@@ -799,17 +799,17 @@ impl App {
         };
         let path = path.to_path_buf();
         let data = self.tabs[index].data;
-        let log_len = self.project.log_len();
+        let log_mark = self.log_mark();
         match &self.thumbnails.last_refresh {
             Some((project, last, at, seen)) if *project == path && *last == data => {
-                if cfg!(not(target_arch = "wasm32")) && *seen != log_len && at.elapsed() >= REFRESH
+                if cfg!(not(target_arch = "wasm32")) && *seen != log_mark && at.elapsed() >= REFRESH
                 {
                     self.thumbnails.last_refresh =
-                        Some((path.clone(), data, Instant::now(), log_len));
+                        Some((path.clone(), data, Instant::now(), log_mark));
                     self.refresh_with_users(&path, data);
                 }
             }
-            _ => self.thumbnails.last_refresh = Some((path, data, Instant::now(), log_len)),
+            _ => self.thumbnails.last_refresh = Some((path, data, Instant::now(), log_mark)),
         }
     }
 }

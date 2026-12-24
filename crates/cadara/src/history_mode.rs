@@ -112,7 +112,7 @@ pub struct HistoryMode {
     /// The tab's own workspace and viewport while the copy's show.
     present: Option<(WorkspaceState, viewport::Viewport)>,
     /// Length of the project's log the points were made from.
-    log_len: usize,
+    log_mark: (u64, usize),
     points: Vec<Point>,
     dots: Vec<timeline::Dot>,
     selected: usize,
@@ -612,6 +612,7 @@ impl App {
             ..timeline::Scale::default()
         }
         .reveal(selected, points.len());
+        let log_mark = self.log_mark();
         let tab = &mut self.tabs[index];
         tab.menu = None;
         tab.workspace.side_panels_hidden();
@@ -628,7 +629,7 @@ impl App {
             taken: selected,
             since,
             present: Some(present),
-            log_len: self.project.log_len(),
+            log_mark,
             dots: dots(&points),
             points,
             selected,
@@ -782,7 +783,7 @@ impl App {
         if self.tabs[index]
             .history
             .as_ref()
-            .is_some_and(|history| history.log_len != self.project.log_len())
+            .is_some_and(|history| history.log_mark != self.log_mark())
         {
             self.add_new_points(index);
         }
@@ -854,12 +855,12 @@ impl App {
     /// Adds the marks of changes made in other tabs, keeping the selection on its point.
     fn add_new_points(&mut self, index: usize) {
         let data = self.tabs[index].data;
-        let log_len = self.project.log_len();
+        let log_mark = self.log_mark();
         let fresh = self.points_of(index, data);
         let Some(history) = self.tabs[index].history.as_deref_mut() else {
             return;
         };
-        history.log_len = log_len;
+        history.log_mark = log_mark;
         let Some(fresh) = fresh else {
             return;
         };

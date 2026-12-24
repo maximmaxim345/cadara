@@ -1075,6 +1075,11 @@ impl App {
         self.file_error = Some((message, false, on));
     }
 
+    /// Another value whenever the log of the shown project changed, also where it got shorter.
+    pub(crate) const fn log_mark(&self) -> (u64, usize) {
+        (self.project.times_dropped(), self.project.log_len())
+    }
+
     /// Shows the project page of a project folder.
     pub(crate) fn open_project_file(&mut self, path: &std::path::Path) {
         if self.ensure_open(path) {

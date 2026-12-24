@@ -1271,7 +1271,9 @@ impl Peer {
     pub fn waiting(&self, link: LinkId, project: &Project) -> Vec<LogKey> {
         let ended = self.ended.as_ref().filter(|(ended, _)| *ended == link);
         if let (None, Some((_, told))) = (self.links.get(&link), ended) {
-            return told.leaves(project);
+            let mut keys = told.leaves(project);
+            keys.retain(|key| !told.refused.contains(key));
+            return keys;
         }
         let mut keys: Vec<LogKey> = project.log().iter().map(LogEntry::key).collect();
         if let Some(link) = self.links.get(&link) {
@@ -1298,14 +1300,28 @@ impl Peer {
         self.ended = Some((LinkId(0), told));
     }
 
+    /// Forgets what the peer said on connections that ended.
+    pub fn forget(&mut self) {
+        self.ended = None;
+    }
+
     /// What of `project` waits, by what the peer said last ([`Peer::told`]), also of entries
     /// written since. `None` when it never said what it holds.
     #[must_use]
     pub fn waited(&self, project: &Project) -> Option<Waited> {
         let told = self.told()?;
-        let keys = told.leaves(project).into_iter();
-        let (held, missing) = keys.partition(|key| told.held.contains(key));
-        Some(Waited { missing, held })
+        let mut waited = Waited::default();
+        for key in told.leaves(project) {
+            let kind = if told.refused.contains(&key) {
+                &mut waited.refused
+            } else if told.held.contains(&key) {
+                &mut waited.held
+            } else {
+                &mut waited.missing
+            };
+            kind.push(key);
+        }
+        Some(waited)
     }
 
     /// How much of what the peer on `link` has arrived here.
