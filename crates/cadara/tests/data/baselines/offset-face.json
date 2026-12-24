@@ -1,0 +1,106 @@
+{
+  "assemblies": [],
+  "parts": [
+    {
+      "data": "ebf2d5c8-e474-489b-82df-509e62df74ad",
+      "name": "Plate 0",
+      "steps": [
+        {
+          "bodies": 1,
+          "bounds": [
+            -1.7763568394e-15,
+            -1.7763568394e-15,
+            0.0,
+            100.0,
+            60.0,
+            24.0
+          ],
+          "edges": 70,
+          "error": null,
+          "faces": 30,
+          "name": "Plate.step",
+          "solids": 1,
+          "vertices": 44,
+          "volume": 64671.62871778862,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            0.0,
+            0.0,
+            0.0,
+            100.0,
+            60.0,
+            24.0
+          ],
+          "edges": 70,
+          "error": null,
+          "faces": 30,
+          "name": "Offset face 1",
+          "solids": 1,
+          "vertices": 44,
+          "volume": 66535.9681556235,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -5.0,
+            -5.0,
+            0.0,
+            105.0,
+            65.0,
+            24.0
+          ],
+          "edges": 70,
+          "error": null,
+          "faces": 30,
+          "name": "Offset face 2",
+          "solids": 1,
+          "vertices": 44,
+          "volume": 85854.37489914722,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -5.0,
+            -5.0,
+            0.0,
+            105.0,
+            65.0,
+            24.0
+          ],
+          "edges": 86,
+          "error": null,
+          "faces": 38,
+          "name": "Chamfer 1",
+          "solids": 1,
+          "vertices": 52,
+          "volume": 85686.58139220173,
+          "warnings": []
+        },
+        {
+          "bodies": 1,
+          "bounds": [
+            -5.0000000000000036,
+            -5.0,
+            0.0,
+            105.0,
+            65.0,
+            24.0
+          ],
+          "edges": 86,
+          "error": null,
+          "faces": 38,
+          "name": "Offset face 3",
+          "solids": 1,
+          "vertices": 52,
+          "volume": 85036.27171290854,
+          "warnings": []
+        }
+      ]
+    }
+  ]
+}

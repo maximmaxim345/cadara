@@ -407,18 +407,18 @@ fn a_dragged_end_follows_the_cursor_off_its_own_point_and_line() {
 
 #[test]
 fn a_dragged_point_never_snaps_to_its_own_pattern_copy() {
-    use modeling_module::operation::sketch_pattern::{copy_id, PatternKind, SketchPattern};
+    use modeling_module::operation::sketch_pattern::{mixed_copy_id, PatternKind, SketchPattern};
     use modeling_workspace::viewport::inference::{drag_inference, Classified, ModelSnaps};
     let mut sketch = diagonal();
     sketch.points[0].1.pos = Point2D::new(0.1, 0.5);
     sketch.apply_change(SketchChange::SetPattern {
         id: Uuid::from_u128(30),
-        pattern: SketchPattern {
-            sources: vec![Uuid::from_u128(11)],
-            kind: PatternKind::Mirror { axis: Y_AXIS },
-        },
+        pattern: SketchPattern::new(
+            vec![Uuid::from_u128(11)],
+            PatternKind::Mirror { axis: Y_AXIS },
+        ),
     });
-    let copy = copy_id(Uuid::from_u128(30), Uuid::from_u128(1), 1);
+    let copy = mixed_copy_id(Uuid::from_u128(30), Uuid::from_u128(1), 1);
     let mut classified = Classified::default();
     for (dragged, x) in [(Uuid::from_u128(1), -0.1), (copy, 0.1)] {
         let inference = drag_inference(
