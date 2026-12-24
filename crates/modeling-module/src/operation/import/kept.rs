@@ -190,7 +190,11 @@ fn read(file: AttachmentId, bytes: &[u8]) -> Option<StepTree> {
         roots: occurrences(kept.roots),
         flat: StepModel {
             solids: solids
-                .map(|(shape, name)| StepSolid { shape, name })
+                .map(|(shape, name)| StepSolid {
+                    shape,
+                    name,
+                    color: None,
+                })
                 .collect(),
             skipped: kept.skipped,
         },

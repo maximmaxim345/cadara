@@ -1,6 +1,8 @@
 //! What the shell lends a workspace for one call.
 
-use project::{ChangeBuilder, DataId, DocumentId, ModuleRegistry, Project, ProjectView};
+use project::{
+    ApplyError, ChangeBuilder, DataId, DocumentId, ModuleRegistry, Project, ProjectView,
+};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -20,6 +22,8 @@ pub enum Request {
     Notice(String),
     /// Opens the dialog's sheet to its short height when it shows only its title row.
     ShowDialogInputs,
+    /// Brings the dialog's bottom sheet back to its short height, so the view shows what to pick.
+    ShortenDialog,
     /// Closes the popover of a dialog shown as a chip, so the view takes a pick.
     HideDialogPopover,
     /// Closes the drawer on Compact and Phone, so the view shows.
@@ -29,6 +33,8 @@ pub enum Request {
     ImportFile { data: DataId },
     /// Edits the source of `instance` of the tab's assembly in place, inside the tab.
     EditInPlace { instance: uuid::Uuid },
+    /// Shows the side panels, in the drawer on Compact and Phone, so a field in them shows.
+    ShowPanels,
 }
 
 /// Write access to the data of a tab, for a workspace handling a message.
@@ -79,21 +85,36 @@ impl<S> Context<'_, S> {
         refused
     }
 
-    /// Applies `cb` into this data's undo history and refreshes `view`. While
-    /// [`Context::read_only`] only session and shared data apply, and `cb` writing more shows
-    /// [`READ_ONLY`] instead.
+    /// Applies `cb` into this data's undo history and refreshes `view`. Shows the reason and
+    /// returns `false` when the project takes no change now, which leaves an open draft as it is.
+    /// While [`Context::read_only`] only session and shared data apply, and the reason `cb`
+    /// writing more shows is [`READ_ONLY`].
     ///
     /// # Panics
     /// Panics when `cb` was not planned against this project or uses an unregistered module.
-    pub fn commit(&mut self, cb: ChangeBuilder) {
+    pub fn commit(&mut self, cb: ChangeBuilder) -> bool {
+        self.commit_in(cb, self.data)
+    }
+
+    /// Applies `cb` into the undo history of `scope` and refreshes `view`. False, with the
+    /// reason shown and nothing applied, when the project takes no change now.
+    ///
+    /// # Panics
+    /// Panics when `cb` was not planned against this project or uses an unregistered module.
+    pub fn commit_in(&mut self, cb: ChangeBuilder, scope: DataId) -> bool {
         if self.read_only && cb.writes_log() {
             self.request(Request::Notice(READ_ONLY.into()));
-            return;
+            return false;
         }
-        self.project
-            .apply_changes_in(cb, self.data, self.reg)
-            .expect("changes planned against the current view apply");
+        match self.project.apply_changes_in(cb, scope, self.reg) {
+            Err(ApplyError::Refused(refusal)) => {
+                self.request(Request::FileError(refusal.to_string()));
+                return false;
+            }
+            applied => applied.expect("changes planned against the current view apply"),
+        }
         self.refresh_view();
+        true
     }
 
     /// Applies `cb`, holding only user state, outside every undo history and refreshes `view`.
@@ -107,11 +128,16 @@ impl<S> Context<'_, S> {
         self.refresh_view();
     }
 
-    /// Steps this data's undo history back, or forward for `redo`, and refreshes `view`, or shows
-    /// [`READ_ONLY`] while [`Context::read_only`].
+    /// Steps this data's undo history back, or forward for `redo`, and refreshes `view`. Shows
+    /// the reason when the project takes no change now, or [`READ_ONLY`] while
+    /// [`Context::read_only`].
     pub fn step_history(&mut self, redo: bool) {
         if self.read_only {
             self.request(Request::Notice(READ_ONLY.into()));
+            return;
+        }
+        if let Some(refusal) = self.project.write_refusal() {
+            self.request(Request::FileError(refusal.to_string()));
             return;
         }
         if redo {

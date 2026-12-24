@@ -35,7 +35,7 @@ fn pin(shell: &ShellHarness, name: &str, radius: f64) -> PathBuf {
     let axis = Point::new(0.0, 0.0, 0.0).plane_axis_with(&Direction::z());
     let product = Product {
         name: "Pin".into(),
-        content: Content::Part(Shape::cylinder(&axis, radius, 20.0).unwrap()),
+        content: Content::Part(Shape::cylinder(&axis, radius, 20.0).unwrap(), None),
     };
     write(shell, name, &occara::step::write(&product).unwrap())
 }

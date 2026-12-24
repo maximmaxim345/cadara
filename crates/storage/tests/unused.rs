@@ -1,5 +1,5 @@
 //! Attachments no saved file names are set aside after a day and deleted a month later, and one
-//! that a project, a backup or a kept draft names stays, also when a file can't be read.
+//! that a project, a backup, a kept draft or a waiting entry names stays, also when a file can't be read.
 #![cfg(not(target_arch = "wasm32"))]
 
 use project::{AttachmentId, ChangeBuilder, Project};
@@ -8,6 +8,7 @@ use storage::files::{create_project_folder, serialize_project, Autosave};
 use storage::fs::{DiskStore, MemoryFs, MemoryStore, Store};
 use storage::layout::{
     attachment_path, backups_dir, library_dir, log_path, now_secs, recovery_path, unused_dir,
+    waiting_path,
 };
 use storage::unused::{sweep, SweepError, Swept, FRESH, KEPT_UNUSED};
 use uuid::Uuid;
@@ -80,9 +81,10 @@ fn a_file_nothing_names_is_set_aside_after_a_day_and_deleted_after_a_month() {
 }
 
 #[test]
-fn what_a_project_a_backup_or_a_kept_draft_names_stays() {
+fn what_a_project_a_backup_a_kept_draft_or_a_waiting_entry_names_stays() {
     on_every_store(|store, root| {
-        let named = [b"log", b"old", b"new"].map(|bytes| store_file(store, root, bytes));
+        let named =
+            [&b"log"[..], b"old", b"new", b"waits"].map(|bytes| store_file(store, root, bytes));
         let unused = store_file(store, root, b"unused");
         let project = root.join("Collection").join("Winch");
         write(store, &log_path(&project), &log_naming(b"log"));
@@ -94,6 +96,9 @@ fn what_a_project_a_backup_or_a_kept_draft_names_stays() {
         );
         let drafts = project::format::encode(drafts.as_bytes());
         write(store, &recovery_path(&root.join("Hoist")), &drafts);
+        let waiting = format!(r#"{{"modules":{{}},"body":["{}"]}}"#, named[3]);
+        let waiting = project::format::encode(waiting.as_bytes());
+        write(store, &waiting_path(&project), &waiting);
 
         let swept = sweep(store, root, now_secs() + 2 * FRESH).unwrap();
         assert_eq!(swept.set_aside, 1);
@@ -199,7 +204,7 @@ fn a_project_deleted_while_open_stores_its_files_again() {
     project.apply_changes(cb, &reg).unwrap();
     let path = root.join("Winch");
     create_project_folder(&path, &project, &reg).unwrap();
-    let mut autosave = Autosave::new(path.clone(), &project, |_| Ok(Vec::new()));
+    let mut autosave = Autosave::new(path.clone(), &project, |_, _| Ok(Vec::new()));
 
     // Another window deleted the log and a sweep the file.
     std::fs::remove_file(log_path(&path)).unwrap();

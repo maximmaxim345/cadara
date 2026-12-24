@@ -25,6 +25,7 @@
 #include <TCollection_HAsciiString.hxx>
 #include <NCollection_DataMap.hxx>
 #include <NCollection_Sequence.hxx>
+#include <Quantity_Color.hxx>
 #include <TDF_Label.hxx>
 #include <TDataStd_Name.hxx>
 #include <TDocStd_Document.hxx>
@@ -36,6 +37,7 @@
 #include <TopTools_ShapeMapHasher.hxx>
 #include <UnitsMethods_LengthUnit.hxx>
 #include <XCAFApp_Application.hxx>
+#include <XCAFDoc_ColorTool.hxx>
 #include <XCAFDoc_DocumentTool.hxx>
 #include <XCAFDoc_ShapeTool.hxx>
 #include <XSControl_TransferReader.hxx>
@@ -73,6 +75,16 @@ std::string label_name(const TDF_Label &label) {
   Standard_PCharacter buffer = utf8.data();
   utf8.resize(text.ToUTF8CString(buffer));
   return utf8;
+}
+
+// The color of the whole part of `label`, empty for none.
+std::vector<double> surface_color(const TDF_Label &label) {
+  Quantity_Color color;
+  if (!XCAFDoc_ColorTool::GetColor(label, XCAFDoc_ColorSurf, color) &&
+      !XCAFDoc_ColorTool::GetColor(label, XCAFDoc_ColorGen, color)) {
+    return {};
+  }
+  return {color.Red(), color.Green(), color.Blue()};
 }
 
 // Shares of the read each stage takes, measured on files of 5 to 200 MB.
@@ -340,6 +352,7 @@ StepOccurrence collect(const TDF_Label &label, StepTree &tree, Indices &indices)
   tree.products.emplace_back();
   StepTreeProduct product;
   product.name = label_name(part);
+  product.color = surface_color(part);
   product.assembly = XCAFDoc_ShapeTool::IsAssembly(part);
   if (product.assembly) {
     NCollection_Sequence<TDF_Label> components;
@@ -375,6 +388,7 @@ void place(const StepTree &tree, const StepOccurrence &occurrence,
   for (const occara::shape::Shape &solid : product.solids) {
     model.solids.push_back(moved(solid.shape, placed, tree.as_kernel));
     model.names.push_back(product.name);
+    model.colors.push_back(product.color);
   }
   model.skipped += product.skipped;
 }
@@ -390,7 +404,7 @@ void StepWatch::reach(double fraction) const {
 }
 
 std::unique_ptr<StepTree> read_tree(const std::uint8_t *data, std::size_t len,
-                                    const StepWatch &watch, bool as_kernel) {
+                                    const StepWatch &watch, bool as_kernel, bool colors) {
 #if !defined(__wasm__)
   std::unique_lock<std::timed_mutex> lock(translating, std::defer_lock);
   while (!lock.try_lock_for(std::chrono::milliseconds(50))) {
@@ -406,7 +420,7 @@ std::unique_ptr<StepTree> read_tree(const std::uint8_t *data, std::size_t len,
   Handle(TDocStd_Document) document;
   try {
     STEPCAFControl_Reader reader;
-    reader.SetColorMode(false);
+    reader.SetColorMode(colors);
     reader.SetLayerMode(false);
     reader.SetNameMode(true);
     WatchedBytes bytes(data, len, watch);
@@ -471,6 +485,8 @@ std::vector<std::uint8_t> write(const StepWriter &writer) {
                                         UnitsMethods_LengthUnit_Millimeter);
     Handle(XCAFDoc_ShapeTool) tool =
         XCAFDoc_DocumentTool::ShapeTool(document->Main());
+    Handle(XCAFDoc_ColorTool) colors =
+        XCAFDoc_DocumentTool::ColorTool(document->Main());
     const auto name = [](const TDF_Label &label, const std::string &text) {
       TDataStd_Name::Set(label, TCollection_ExtendedString(text.c_str(), true));
     };
@@ -493,6 +509,12 @@ std::vector<std::uint8_t> write(const StepWriter &writer) {
         labels.push_back(tool->AddShape(shape, false, false));
       }
       name(labels.back(), product.name);
+      if (!product.color.empty()) {
+        colors->SetColor(labels.back(),
+                         Quantity_Color(product.color.at(0), product.color.at(1),
+                                        product.color.at(2), Quantity_TOC_RGB),
+                         XCAFDoc_ColorSurf);
+      }
     }
     for (std::size_t i = 0; i < writer.products.size(); ++i) {
       for (const auto &[placed, trsf] : writer.products[i].components) {
@@ -503,7 +525,7 @@ std::vector<std::uint8_t> write(const StepWriter &writer) {
     }
     tool->UpdateAssemblies();
     STEPCAFControl_Writer step;
-    step.SetColorMode(false);
+    step.SetColorMode(true);
     step.SetLayerMode(false);
     step.SetNameMode(true);
     std::ostringstream stream;

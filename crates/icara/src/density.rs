@@ -64,12 +64,18 @@ pub fn height(height: f32) -> f32 {
     }
 }
 
-/// Vertical padding `padding` around content `content` px tall, raised under
-/// touch density so the control is [`TOUCH_TARGET`] tall.
+/// `width`, raised to [`TOUCH_TARGET`] under touch density.
+#[must_use]
+pub fn width(width: f32) -> f32 {
+    height(width)
+}
+
+/// Padding `padding` on each side of content `content` px across, raised under
+/// touch density so the control is at least [`TOUCH_TARGET`] across.
 #[must_use]
 pub fn padding(padding: f32, content: f32) -> f32 {
     if touch() {
-        padding.max((TOUCH_TARGET - content) / 2.0)
+        padding.max(((TOUCH_TARGET - content) / 2.0).ceil())
     } else {
         padding
     }
