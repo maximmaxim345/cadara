@@ -337,8 +337,7 @@ and restore, custom window chrome. A document's version history is in
 
 ## Acceptance criteria
 
-New debug messages needed: `msg newdoc` (replaces `newpart` and
-`newassembly`), `msg newfolder:<name>`, `msg closetab:<n>`, `msg tab:<n>`,
+New debug messages needed: `msg newdoc`, `msg newfolder:<name>`, `msg closetab:<n>`, `msg tab:<n>`,
 `msg nav:<breadcrumb index>`.
 
 1. App start, `shot`: the Projects tab is active and shows Recent projects

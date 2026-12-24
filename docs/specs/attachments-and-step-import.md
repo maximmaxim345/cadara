@@ -4,7 +4,9 @@ Goal: projects can hold binary files (attachments), and a STEP file imports
 as a new document whose bodies work with every later step. Reference images
 build on attachments too.
 
-## Today
+## Before this spec
+
+How projects were stored and read before, with the names of that time.
 
 - A project is one `Vec<LogEntry>`, serialized as JSON into its `.cadara`
   file. Every commit replays the log into a new `ProjectView`, every
@@ -175,10 +177,9 @@ it shows a read-only dialog with the file name and its size.
   document (each drag, each edit) would otherwise parse the file again. The
   walk copies the cached shapes before using them, since meshing writes into
   a shape.
-- The walk gets attachments through the same trait it gets inserted
-  documents from. A refactor commit renames `InsertSource` to
-  `ProjectInputs` (`built(document)`, plus `attachment(id)`), `NoInserts` to
-  `NoProject`, and `ProjectInserts` to `ViewInputs`.
+- The walk gets attachments through the trait `ProjectInputs`
+  (`attachment(id)`, `modeling-module/src/inputs.rs`), which the model cache
+  implements. `NoProject` builds a model without a project.
 
 ### Naming
 
