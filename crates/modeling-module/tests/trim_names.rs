@@ -39,6 +39,10 @@ enum Other {
     Line(Point2D, Point2D),
     /// Counterclockwise around a point, from one point to another.
     Arc(Point2D, Point2D, Point2D),
+    /// Around a point, with the end of one axis and the other radius.
+    Ellipse(Point2D, Point2D, f64),
+    /// Through four points, `true` for a closed one.
+    Spline([Point2D; 4], bool),
 }
 
 /// A sketch of [`CIRCLE`] and `others`, whose ids run on from `first`.
@@ -69,8 +73,42 @@ fn sketch(first: u128, others: &[Other]) -> Sketch {
                 start: point(&mut sketch, start),
                 end: point(&mut sketch, end),
             },
+            Other::Ellipse(center, major, minor) => SketchEntity::Ellipse {
+                center: point(&mut sketch, center),
+                major: point(&mut sketch, major),
+                minor,
+            },
+            Other::Spline(through, closed) => SketchEntity::Spline {
+                through: through
+                    .map(|p| SplinePoint {
+                        point: point(&mut sketch, p),
+                        handle: None,
+                        back: None,
+                    })
+                    .to_vec(),
+                closed,
+            },
         };
         sketch.entities.push((Uuid::from_u128(id), entity));
+    }
+    sketch
+}
+
+/// `sketch` with an ellipse in place of [`CIRCLE`], as wide and less high.
+fn squeezed(mut sketch: Sketch) -> Sketch {
+    let major = Uuid::from_u128(999);
+    let pos = Point2D::new(10.0, 0.0);
+    sketch
+        .points
+        .push((major, SketchPoint { pos, fixed: false }));
+    for (id, entity) in &mut sketch.entities {
+        if let (true, SketchEntity::Circle { center, .. }) = (*id == CIRCLE, &*entity) {
+            *entity = SketchEntity::Ellipse {
+                center: *center,
+                major,
+                minor: 8.0,
+            };
+        }
     }
     sketch
 }
@@ -180,7 +218,7 @@ fn names_stay(before: &Sketch) {
 }
 
 #[test]
-fn trimming_a_circle_keeps_the_names_of_every_other_piece() {
+fn trimming_a_circle_or_an_ellipse_keeps_the_names_of_every_other_piece() {
     for turn in 0..3 {
         let angle = (f64::from(turn) + 0.3) / 3.0 * TAU;
         let circle = Other::Circle(at(12.0, angle), 7.0);
@@ -193,7 +231,34 @@ fn trimming_a_circle_keeps_the_names_of_every_other_piece() {
         let on = at(10.0, angle + 1.0);
         let ends = [-25.0, 25.0].map(|x| Point2D::new(on.x + x, on.y + x / 2.0));
         let through = Other::Line(ends[0], ends[1]);
-        let crossed: [&[Other]; 10] = [
+        // Closed ones across the circle in two and in four places, and an open one in two.
+        let ring = |along: f64, across: f64, off: f64| {
+            let (u, v) = (at(1.0, angle), at(1.0, angle + TAU / 4.0));
+            let place = |a: f64, b: f64| {
+                let a = a + off;
+                Point2D::new(a.mul_add(u.x, b * v.x), a.mul_add(u.y, b * v.y))
+            };
+            [
+                place(along, 0.0),
+                place(0.0, across),
+                place(-along, 0.0),
+                place(0.0, -across),
+            ]
+        };
+        let twice = Other::Spline(ring(6.0, 5.0, 10.0), true);
+        let four_times = Other::Spline(ring(14.0, 6.0, 0.5), true);
+        let open = Other::Spline(ring(6.0, 5.0, 10.0), false);
+        let tip = at(17.0, angle + 0.2);
+        let oval = Other::Ellipse(at(11.0, angle), tip, 4.0);
+        let crossed: [&[Other]; 18] = [
+            &[oval],
+            &[oval, forth],
+            &[circle, oval],
+            &[twice],
+            &[four_times],
+            &[open],
+            &[four_times, forth],
+            &[circle, twice],
             &[circle],
             &[forth],
             &[back],
@@ -208,6 +273,8 @@ fn trimming_a_circle_keeps_the_names_of_every_other_piece() {
         for others in crossed {
             names_stay(&sketch(10, others));
             names_stay(&sketch(90, others));
+            names_stay(&squeezed(sketch(10, others)));
+            names_stay(&squeezed(sketch(90, others)));
         }
     }
 }
@@ -243,12 +310,23 @@ fn build(sketch: &Sketch, region: &ProfileRegion) -> BuiltModel {
 
 #[test]
 fn bodies_of_crossing_circles_stay_when_one_is_trimmed() {
+    let crossed = sketch(90, &[Other::Circle(Point2D::new(12.0, 0.0), 7.0)]);
+    assert_eq!(bodies_beside_trims(&crossed), 2);
+}
+
+#[test]
+fn bodies_of_a_circle_across_an_ellipse_stay_when_that_is_trimmed() {
+    let crossed = sketch(90, &[Other::Circle(Point2D::new(12.0, 0.0), 7.0)]);
+    assert_eq!(bodies_beside_trims(&squeezed(crossed)), 3);
+}
+
+/// How many regions stay when either piece of [`CIRCLE`] is trimmed. Fails unless each keeps its body.
+fn bodies_beside_trims(before: &Sketch) -> usize {
     let id = Uuid::from_u128;
-    let before = sketch(90, &[Other::Circle(Point2D::new(12.0, 0.0), 7.0)]);
-    let profile = build_profile(id(1), &before);
+    let profile = build_profile(id(1), before);
     let mut kept = 0;
     for click in [Point2D::new(10.0, 0.0), Point2D::new(-10.0, 0.0)] {
-        let (after, _) = trimmed(&before, click);
+        let (after, _) = trimmed(before, click);
         let there = build_profile(id(1), &after);
         for region in &profile.regions {
             // A region the removed piece bounded is open now or part of another.
@@ -256,7 +334,7 @@ fn bodies_of_crossing_circles_stay_when_one_is_trimmed() {
                 continue;
             }
             kept += 1;
-            let [was, now] = [build(&before, region), build(&after, region)];
+            let [was, now] = [build(before, region), build(&after, region)];
             assert!(
                 now.errors.is_empty() && now.warnings.is_empty(),
                 "{:?} {:?}",
@@ -267,7 +345,7 @@ fn bodies_of_crossing_circles_stay_when_one_is_trimmed() {
             assert!((was - now).abs() < 1e-6, "{was} became {now} at {click:?}");
         }
     }
-    assert_eq!(kept, 2, "the regions beside the removed pieces");
+    kept
 }
 
 #[test]

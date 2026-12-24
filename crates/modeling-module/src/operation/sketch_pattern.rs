@@ -11,7 +11,8 @@ use super::sketch_spline::SplinePoint;
 use crate::free_curve::{Cubic, FixedCurve};
 use crate::number::Number;
 use crate::operation::sketch_text::SketchText;
-use crate::profile::{same_circle, Profile, RegionRef};
+use crate::oval::{Oval, OvalPart};
+use crate::profile::{same_circle, same_oval, Profile, RegionRef};
 use crate::topo::name::{CurveFragmentKey, FragmentStart, RegionKey};
 use serde::{Deserialize, Serialize};
 use sketch_solver::math;
@@ -834,13 +835,19 @@ impl Sketch {
         circles
     }
 
-    /// The center and radius of the circle arc `id` lies on.
-    fn circle_under(&self, id: Uuid) -> Option<(Point2D, f64)> {
-        let Some(SketchEntity::Arc { center, start, .. }) = self.entity(id) else {
-            return None;
-        };
-        let center = self.point_position(center)?;
-        Some((center, center.distance(self.point_position(start)?)))
+    /// The circle or ellipse arc `id` lies on.
+    fn circle_under(&self, id: Uuid) -> Option<Round> {
+        match self.entity(id)? {
+            SketchEntity::Arc { center, start, .. } => {
+                let center = self.point_position(center)?;
+                let radius = center.distance(self.point_position(start)?);
+                Some(Round::Circle(center, radius))
+            }
+            entity @ SketchEntity::EllipticalArc { .. } => {
+                Some(Round::Oval(OvalPart::of(self, &entity)?.oval))
+            }
+            _ => None,
+        }
     }
 
     /// `arcs`, each with the circle it was trimmed from, with the name of its cuts instead. Arcs
@@ -850,7 +857,7 @@ impl Sketch {
     /// recorded first, as the arc a later trim adds can have any id and must not rename the rest.
     fn named_by_circle(&self, mut arcs: Vec<(Uuid, Uuid)>) -> Vec<(Uuid, Uuid)> {
         arcs.sort_by_key(|(id, circle)| id != circle);
-        let mut found: Vec<(Uuid, Uuid, (Point2D, f64))> = Vec::new();
+        let mut found: Vec<(Uuid, Uuid, Round)> = Vec::new();
         let mut named = Vec::new();
         for (id, circle) in arcs {
             // A pattern can fail to make a copy, which cuts nothing then.
@@ -860,7 +867,7 @@ impl Sketch {
             };
             let mut known = found.iter().filter(|(of, ..)| *of == circle).peekable();
             let first = known.peek().is_none();
-            let there = known.find(|(.., other)| same_circle(*other, lies_on));
+            let there = known.find(|(.., other)| other.is(&lies_on));
             let name = there.map_or(if first { circle } else { id }, |(_, name, _)| *name);
             if there.is_none() {
                 found.push((circle, name, lies_on));
@@ -1419,6 +1426,25 @@ impl Sketch {
             }
         }
         picks
+    }
+}
+
+/// What an arc is a part of.
+enum Round {
+    /// Its center and radius.
+    Circle(Point2D, f64),
+    Oval(Oval),
+}
+
+impl Round {
+    fn is(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Circle(c, r), Self::Circle(center, radius)) => {
+                same_circle((*c, *r), (*center, *radius))
+            }
+            (Self::Oval(own), Self::Oval(other)) => same_oval(own, other),
+            _ => false,
+        }
     }
 }
 

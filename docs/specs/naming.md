@@ -376,7 +376,8 @@ Decision, the start piece and not the longest: its fragments keep their
 `Own` and `Cut` keys, so the side faces built from them keep their names.
 Trimming arcs and circles uses `SetEntity` too.
 
-A trimmed circle becomes an arc. A curve numbers its cuts by an arc along
+A trimmed circle becomes an arc and a trimmed ellipse an elliptical arc. What
+follows holds for both. A curve numbers its cuts by an arc along
 that arc, and those by a full circle as section 12 says, so the pieces of
 the curves crossing the circle could swap names, and a body built on one of
 them could jump to a neighboring region. So the trim records which circle

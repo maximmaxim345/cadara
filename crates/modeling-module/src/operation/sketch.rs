@@ -386,7 +386,7 @@ pub struct Sketch {
     /// Fillets and chamfers, whose geometry and constraints the other fields hold.
     #[serde(default)]
     pub fillets: Vec<(Uuid, SketchFillet)>,
-    /// Arcs a trim cut from a circle, each with the id of that circle, which names their cuts.
+    /// Arcs a trim cut from a circle or an ellipse, each with the id of that curve, which names their cuts.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub from_circles: Vec<(Uuid, Uuid)>,
     /// Copies of copies, and polygons on copies, follow every change. Off in sketches saved before
@@ -2097,7 +2097,13 @@ impl crate::operation::Operation for Sketch {
             let recorded = self.from_circles.len();
             let entities = &self.entities;
             self.from_circles.retain(|(id, _)| {
-                (entities.iter()).any(|(i, e)| i == id && matches!(e, SketchEntity::Arc { .. }))
+                (entities.iter()).any(|(i, e)| {
+                    let arc = matches!(
+                        e,
+                        SketchEntity::Arc { .. } | SketchEntity::EllipticalArc { .. }
+                    );
+                    i == id && arc
+                })
             });
             if self.from_circles.len() < recorded {
                 self.keep_circles(&circles);

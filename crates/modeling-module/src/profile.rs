@@ -9,7 +9,7 @@ use crate::inputs::ProjectInputs;
 use crate::operation::sketch::{Point2D, Sketch, SketchEntity};
 use crate::operation::sketch_pattern::PatternKind;
 use crate::operation::sketch_text::{PlacedSide, PlacedText};
-use crate::oval::OvalPart;
+use crate::oval::{Oval, OvalPart};
 use crate::topo::name::{CurveFragmentKey, FragmentStart, RegionKey};
 use region_walls::RegionWalls;
 use serde::{Deserialize, Serialize};
@@ -395,10 +395,15 @@ impl EntityGeom {
         }
     }
 
-    /// The whole circle of an arc, any other curve as it is.
+    /// The whole circle or ellipse an arc is a part of, another curve as it is.
     fn closed_up(&self) -> Self {
         match *self {
             Self::Arc { c, r, .. } => Self::full_circle(c, r),
+            Self::Ellipse(OvalPart { oval, .. }) => Self::Ellipse(OvalPart {
+                oval,
+                start: 0.0,
+                sweep: TAU,
+            }),
             Self::Line { .. } | Self::Spline(_) => self.clone(),
         }
     }
@@ -546,6 +551,12 @@ impl EntityGeom {
             }
         }
     }
+}
+
+/// Whether two ellipses are one within the point tolerance, counted from the same axis.
+pub(crate) fn same_oval(a: &Oval, b: &Oval) -> bool {
+    let near = |p: Point2D, q: Point2D| p.distance(q) < POINT_TOLERANCE;
+    near(a.center, b.center) && near(a.first, b.first) && near(a.second, b.second)
 }
 
 /// Whether two circles, each a center and a radius, are one within the point tolerance.
