@@ -3,7 +3,7 @@
 use crate::{PartWorkspace, ViewCx};
 
 use crate::selection::{PickField, PickSnapshot, Preselection};
-use crate::step_kind::StepKind;
+use crate::step_kind::{step_kind, StepKind};
 use crate::suggestions::Preset;
 use crate::toolbar::CREATE_TOOLS;
 use modeling_module::body::BodyId;
@@ -56,6 +56,28 @@ const fn takes(kind: StepKind) -> &'static str {
         StepKind::Image => "Image takes a flat face or plane",
         StepKind::Hole => "Hole takes a click on a face or sketch points",
         StepKind::Import => "Import picks a file",
+    }
+}
+
+/// Whether a step of `kind` can make the first body of a part.
+const fn makes_body(kind: StepKind) -> bool {
+    match kind {
+        StepKind::Extrude
+        | StepKind::Revolve
+        | StepKind::Sweep
+        | StepKind::Loft
+        | StepKind::Coil
+        | StepKind::Import => true,
+        StepKind::Sketch
+        | StepKind::Fillet
+        | StepKind::Chamfer
+        | StepKind::Shell
+        | StepKind::Pattern
+        | StepKind::Move
+        | StepKind::Combine
+        | StepKind::Datum
+        | StepKind::Image
+        | StepKind::Hole => false,
     }
 }
 
@@ -169,20 +191,12 @@ impl PartWorkspace {
     /// What the document lacks for a new step of `kind`.
     fn missing(cx: &ViewCx<'_>, kind: StepKind) -> Option<&'static str> {
         let steps = Self::steps(cx);
-        let has = |f: fn(&ModelingOperation) -> bool| steps.iter().any(|s| f(&s.operation));
-        let has_sketch = || has(|op| matches!(op, ModelingOperation::Sketch(_)));
-        let has_solid = || {
-            has(|op| {
-                matches!(
-                    op,
-                    ModelingOperation::Extrude(_)
-                        | ModelingOperation::Revolve(_)
-                        | ModelingOperation::Sweep(_)
-                        | ModelingOperation::Loft(_)
-                        | ModelingOperation::Import(_)
-                )
-            })
+        let has_sketch = || {
+            steps
+                .iter()
+                .any(|s| matches!(s.operation, ModelingOperation::Sketch(_)))
         };
+        let has_solid = || steps.iter().any(|s| makes_body(step_kind(&s.operation)));
         match kind {
             StepKind::Combine if Self::model_in_view(cx).bodies.len() < 2 => {
                 Some("Make two bodies first")
