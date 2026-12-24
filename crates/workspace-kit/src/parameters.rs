@@ -3,7 +3,7 @@
 use icara::menu_item;
 use modeling_module::expression::{self, AngleUnit, Expression, Parameter, Units};
 use modeling_module::number::Unit;
-use modeling_module::persistent_data::TypedNote;
+use modeling_module::persistent_data::{ParameterReads, TypedNote};
 use uuid::Uuid;
 
 pub const NAME_FIELD: &str = "parameter-name";
@@ -359,49 +359,49 @@ pub struct Row {
 }
 
 impl Row {
-    /// The row of `parameter` in `scope`, a plain number shown in the unit the numbers in `uses` read it in.
+    /// The row of `parameter` in a document whose formulas are `reads`, in its units.
     #[must_use]
-    pub fn new(parameter: &Parameter, scope: &[Parameter], uses: &[Unit], units: Units) -> Self {
-        let text = &parameter.expression.text;
-        let unit = shown_unit(parameter, scope, uses);
-        let plain = parameter.expression.evaluate(Unit::Count, scope).is_ok();
-        let literal = expression::is_literal(text);
-        let expression = match unit {
-            Some(unit) if literal && plain => {
-                format!("{text} {}", parameter.expression.units.suffix(unit))
-            }
-            _ => expression::spaced_units(text),
-        };
-        let value = if literal {
-            None
-        } else {
-            value_in(parameter, scope, unit, units)
-                .map(|v| format!("= {v}"))
-                .or_else(|| value_text(parameter, scope, units))
-        };
+    pub fn new(parameter: &Parameter, reads: &ParameterReads) -> Self {
         Self {
             name: parameter.name.clone(),
-            expression,
-            value,
+            expression: shown_expression(reads, parameter),
+            value: shown_value(reads, parameter),
             notes: Vec::new(),
         }
     }
 }
 
-/// The unit `parameter`'s value shows in: its own, or for a plain number the one the numbers
-/// in `uses` read it in, a length while nothing reads it.
+/// The expression `parameter` shows, with the unit it is read in after a value without one.
 #[must_use]
-pub fn shown_unit(parameter: &Parameter, scope: &[Parameter], uses: &[Unit]) -> Option<Unit> {
-    if parameter.expression.evaluate(Unit::Count, scope).is_ok() {
-        return match uses {
-            [] => Some(Unit::Millimeter),
-            [unit @ (Unit::Millimeter | Unit::Degree)] => Some(*unit),
-            _ => None,
-        };
+pub fn shown_expression(reads: &ParameterReads, parameter: &Parameter) -> String {
+    let text = if expression::is_literal(&parameter.expression.text) {
+        reads.with_unit(parameter).expression.text
+    } else {
+        reads.text(parameter)
+    };
+    expression::spaced_units(&text)
+}
+
+/// The value next to a row, unless the expression is a number in the document's units.
+fn shown_value(reads: &ParameterReads, parameter: &Parameter) -> Option<String> {
+    let units = reads.units();
+    let taken = reads.with_unit(parameter);
+    if let Some(suffix) = reads.read_as(parameter) {
+        let value = parameter
+            .expression
+            .evaluate(Unit::Count, reads.scope())
+            .ok()?;
+        let value = crate::ui::numbers::format_value(value);
+        return Some(format!("read as {value} {suffix}"));
     }
-    [Unit::Millimeter, Unit::Degree]
-        .into_iter()
-        .find(|unit| parameter.expression.evaluate(*unit, scope).is_ok())
+    if expression::is_literal(&parameter.expression.text) && !taken.expression.is_foreign_in(units)
+    {
+        return None;
+    }
+    if taken == *parameter {
+        return value_text(parameter, reads.scope(), units);
+    }
+    value_in(&taken, reads.scope(), reads.unit(parameter), units).map(|value| format!("= {value}"))
 }
 
 /// `parameter`'s value in `scope` with the suffix of `unit`, a plain number without one.

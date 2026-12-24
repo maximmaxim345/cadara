@@ -1017,27 +1017,10 @@ impl PartWorkspace {
             "showuses" => Message::Params(ParamMessage::ShowUses(arg.into())),
             "openparams" => Message::Panel(PanelMessage::OpenParamsPanel),
             "tabkey" => Message::Number(NumberMessage::TabKey),
-            "units" => {
-                let units = Self::units(cx);
-                let length = modeling_module::expression::LengthUnit::ALL
-                    .into_iter()
-                    .find(|l| l.suffix() == arg);
-                let angle = modeling_module::expression::AngleUnit::ALL
-                    .into_iter()
-                    .find(|a| {
-                        matches!(
-                            (a, arg),
-                            (modeling_module::expression::AngleUnit::Degree, "deg")
-                                | (modeling_module::expression::AngleUnit::Radian, "rad")
-                        )
-                    });
-                Message::Number(NumberMessage::SetUnits(
-                    modeling_module::expression::Units {
-                        length: length.unwrap_or(units.length),
-                        angle: angle.unwrap_or(units.angle),
-                    },
-                ))
-            }
+            "units" => Message::Number(NumberMessage::SetUnits(workspace_kit::units::named(
+                Self::units(cx),
+                arg,
+            ))),
             "part" | "partrename" | "parthide" | "partisolate" | "partmenu" => {
                 let parts = cx
                     .viewport

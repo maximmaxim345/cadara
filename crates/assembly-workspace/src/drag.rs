@@ -1,8 +1,6 @@
 //! Dragging parts in the view along the motion their joints leave them.
 
-use crate::dialogs::{
-    axis_index, edit_joint_unbinding, edit_placement, value_with_unit, Number, UNITS,
-};
+use crate::dialogs::{axis_index, edit_joint_unbinding, edit_placement, Number};
 use crate::overlay::OFFSET_FROM_PX;
 use crate::placed::{MovingPart, PlacedAssembly};
 use crate::{AssemblyWorkspace, Cx, ViewCx};
@@ -14,6 +12,7 @@ use assembly_module::linkage::{JointValue, LinkageDrag};
 use assembly_module::number::{Number as Bound, Numbered};
 use assembly_module::session::{DraftItem, SessionChange};
 use assembly_module::swing::{BallTurn, Swing};
+use modeling_module::expression::Units;
 use modeling_module::number::Unit;
 use modeling_module::occurrence::{isometry, placement};
 use modeling_workspace::viewport::joint_handle::{JointHandles, SLIDE_FROM_PX};
@@ -26,7 +25,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use uuid::Uuid;
 use workspace::Read;
-use workspace_kit::ui::numbers::value_text;
+use workspace_kit::units::with_unit;
 
 /// A part dragged through the loops that hold it.
 #[derive(Debug, Clone)]
@@ -123,13 +122,14 @@ fn offset_dragged(joint: &Joint, offset: f64) -> Vec<AssemblyTransaction> {
 
 /// The numbers of a joint about `axis` a drag sets, each with its value and the range that holds it.
 fn joint_label(
+    units: Units,
     axis: JointAxis,
     values: impl IntoIterator<Item = (Number, f64, [f64; 2])>,
 ) -> String {
     let shown: Vec<String> = values
         .into_iter()
         .map(|(number, value, range)| {
-            let text = value_with_unit(number.unit(), value);
+            let text = with_unit(units, number.unit(), value);
             format!("{} {text}{}", number.label(axis), held_at(value, range))
         })
         .collect();
@@ -649,12 +649,12 @@ impl AssemblyWorkspace {
     }
 
     /// Why the parts of a loop stay under a live drag, `None` while they follow it.
-    fn linkage_waits(&self) -> Option<String> {
+    fn linkage_waits(&self, units: Units) -> Option<String> {
         let linkage = self.linkage.as_ref()?;
         let beyond = linkage.solved.beyond()?;
         let name = linkage.built.joint_name(beyond.joint)?;
         let side = if beyond.above { "maximum" } else { "minimum" };
-        let limit = value_with_unit(beyond.number.unit(), beyond.limit);
+        let limit = with_unit(units, beyond.number.unit(), beyond.limit);
         Some(format!("{name} is past its {side}, {limit}"))
     }
 
@@ -752,10 +752,11 @@ impl AssemblyWorkspace {
         if Self::draft(cx).is_some() {
             return None;
         }
+        let units = Self::units(cx);
         Some(match drag.motion {
             PartMotion::Free { .. } => {
                 let moved = drag.shift.iter().map(|c| c * c).sum::<f64>().sqrt();
-                format!("Moved {} mm", value_text(UNITS, Unit::Millimeter, moved))
+                format!("Moved {}", with_unit(units, Unit::Millimeter, moved))
             }
             PartMotion::Joint {
                 joint,
@@ -769,7 +770,7 @@ impl AssemblyWorkspace {
                 let joint = at.joint()?;
                 let axis = joint.axis;
                 if let Some(turn) = rolled(&joint, drag) {
-                    return Some(joint_label(axis, ball_values(&joint, turn)));
+                    return Some(joint_label(units, axis, ball_values(&joint, turn)));
                 }
                 let angle = (drag.turns()).then_some((Number::Angle, drag.angle_deg, angle_range));
                 let offset = (drag.slides()).then_some((Number::Offset, drag.offset, offset_range));
@@ -777,10 +778,10 @@ impl AssemblyWorkspace {
                     [0, 1].map(|i| (Number::Across(i), drag.across[i], across.ranges[i]))
                 });
                 let across = across.into_iter().flatten();
-                joint_label(axis, angle.into_iter().chain(offset).chain(across))
+                joint_label(units, axis, angle.into_iter().chain(offset).chain(across))
             }
             PartMotion::Linkage { joint } => {
-                if let Some(waits) = self.linkage_waits() {
+                if let Some(waits) = self.linkage_waits(units) {
                     return Some(waits);
                 }
                 let own = self.linkage_value(joint)?;
@@ -790,7 +791,7 @@ impl AssemblyWorkspace {
                         swing: own.swing,
                         angle_deg: own.angle_deg,
                     };
-                    return Some(joint_label(joint.axis, ball_values(joint, turn)));
+                    return Some(joint_label(units, joint.axis, ball_values(joint, turn)));
                 }
                 let angle = (joint.kind.turns()).then_some((
                     Number::Angle,
@@ -808,6 +809,7 @@ impl AssemblyWorkspace {
                 let across = across.into_iter().flatten();
                 let values = angle.into_iter().chain(offset).chain(across);
                 joint_label(
+                    units,
                     joint.axis,
                     values.map(|(number, value, limits)| (number, value, range(limits, false))),
                 )

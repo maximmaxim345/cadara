@@ -62,6 +62,10 @@ pub struct AssemblyWorkspace {
     joint_dialog: assembly_module::tool::joint::JointDialog,
     /// Text typed into the open dialog's number fields.
     numbers: BTreeMap<dialogs::Number, String>,
+    /// The units the texts being typed are in, `None` before the first update.
+    typed_in: Option<modeling_module::expression::Units>,
+    /// How the assembly's parameters read.
+    reads: workspace_kit::documents::HostReads,
     /// The number of the open dialog Tab moved typing to.
     number_target: Option<dialogs::Number>,
     /// The number whose dialog field has the focus, or takes it for a key typed into it.
@@ -130,6 +134,8 @@ impl AssemblyWorkspace {
             shown_picks: Vec::new(),
             joint_dialog: assembly_module::tool::joint::JointDialog::default(),
             numbers: BTreeMap::new(),
+            typed_in: None,
+            reads: workspace_kit::documents::HostReads::default(),
             typed_number: None,
             typed_from: None,
             offset_box: None,

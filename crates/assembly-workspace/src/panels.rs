@@ -3,12 +3,12 @@
 
 use crate::animation::{self, AnimationMessage};
 use crate::boundary::{Message, RowMessage};
-use crate::dialogs::value_with_unit;
 use crate::joints::SnapField;
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
 use workspace_kit::documents::{and_list, delete_part_question, joints_and_links};
 use workspace_kit::kinds::Kind;
+use workspace_kit::units::with_unit;
 
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceChange};
 use assembly_module::build::{BuiltAssembly, SourceError};
@@ -166,13 +166,14 @@ impl AssemblyWorkspace {
         joint: &Joint,
         number: Number,
     ) -> Option<String> {
+        let units = Self::units(cx);
         let parameters = Self::assembly(cx).parameters();
         let expression = joint.expressions.get(number)?;
         let value = expression.evaluate(number.unit(), parameters).ok()?;
         if built.joint_moves.contains(&(joint.id, None)) {
             return None;
         }
-        let text = |value| value_with_unit(number.unit(), value);
+        let text = |value| with_unit(units, number.unit(), value);
         let held = (built.held_numbers().iter())
             .find(|held| held.joint == joint.id && held.number == number);
         let held = if let Some(held) = held {

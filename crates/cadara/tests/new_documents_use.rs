@@ -93,9 +93,14 @@ fn undo_takes_a_new_part_in_inches_back_in_one_step() {
 }
 
 #[test]
-fn an_assembly_has_no_unit_yet_so_its_menu_does_not_offer_the_setting() {
+fn a_new_assembly_starts_in_the_unit_chosen() {
     let mut shell = part();
     shell.msg("newdocunits:in");
     shell.msg("newassembly");
-    assert!(!menu_names(&mut shell, LengthUnit::Inch));
+    assert!(menu_names(&mut shell, LengthUnit::Inch));
+    let view = shell.project_view().expect("a project is open");
+    let data = shell.tab_data().expect("the assembly is open");
+    let assembly = view.open_data_by_id::<assembly_module::AssemblyModule>(data);
+    let units = assembly.expect("the tab shows it").persistent.units();
+    assert_eq!(units.length, LengthUnit::Inch);
 }

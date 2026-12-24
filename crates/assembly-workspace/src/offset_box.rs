@@ -2,9 +2,10 @@
 //! sign, and a click types into it.
 
 use crate::boundary::{DraftMessage, Message};
-use crate::dialogs::{Batch, Number, UNITS};
+use crate::dialogs::{Batch, Number};
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use assembly_module::joint::JointAxis;
+use modeling_module::expression::Units;
 use modeling_module::number::Unit;
 use modeling_workspace::viewport::joint_handle::JointHandle;
 use modeling_workspace::viewport::part_drag::PartMotion;
@@ -17,6 +18,7 @@ const OFFSET_BOX_FIELD: &str = "joint-offset-box";
 impl AssemblyWorkspace {
     /// The box's center in the view, the offset it shows and the limit a drag holds it at, while the offset arrow shows.
     pub(crate) fn offset_box_at(&self, cx: &ViewCx<'_>) -> Option<(glam::Vec2, f64, &'static str)> {
+        let units = Self::units(cx);
         let handles = self.offset_handle(cx)?;
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let bounds = cx.viewport.bounds();
@@ -50,7 +52,7 @@ impl AssemblyWorkspace {
         let (value, held) = dragged.unwrap_or((offset, ""));
         // The side is chosen for the box without the limit, so it grows away from the tip
         // rather than hopping to the other side when the drag reaches a limit.
-        let width = self.offset_value_box(value, "").width();
+        let width = self.offset_value_box(units, value, "").width();
         let half = workspace_kit::value_box::half(width);
         let (low, high) =
             workspace_kit::value_box::center_range(bounds, state.inbox.top_inset, width);
@@ -71,7 +73,7 @@ impl AssemblyWorkspace {
         let center = side.map_or_else(
             || workspace_kit::view_frame::clear_spot(spots, half, &covers, low, high),
             |side| {
-                let width = self.offset_value_box(value, held).width();
+                let width = self.offset_value_box(units, value, held).width();
                 let range =
                     workspace_kit::value_box::center_range(bounds, state.inbox.top_inset, width);
                 workspace_kit::value_box::beside_tip(tip, direction, width, range)[side]
@@ -81,8 +83,13 @@ impl AssemblyWorkspace {
     }
 
     /// The box reading `value` and the limit `held` names, or the text typed into it.
-    fn offset_value_box(&self, value: f64, held: &'static str) -> icara::ValueBox<'_, Message> {
-        let unit = UNITS.suffix(Unit::Millimeter);
+    fn offset_value_box(
+        &self,
+        units: Units,
+        value: f64,
+        held: &'static str,
+    ) -> icara::ValueBox<'_, Message> {
+        let unit = units.suffix(Unit::Millimeter);
         if self.offset_box.is_some() {
             return icara::ValueBox::typing(
                 Number::Offset.label(JointAxis::Z),
@@ -100,7 +107,7 @@ impl AssemblyWorkspace {
         // A held drag names its limit after the unit, as the part drag's label does.
         icara::ValueBox::reading(
             Number::Offset.label(JointAxis::Z),
-            workspace_kit::ui::numbers::value_text(UNITS, Unit::Millimeter, value),
+            workspace_kit::ui::numbers::value_text(units, Unit::Millimeter, value),
             unit,
             Message::Draft(DraftMessage::EditOffsetBox),
         )
@@ -112,9 +119,10 @@ impl AssemblyWorkspace {
         &'a self,
         cx: &ViewCx<'a>,
     ) -> Option<iced::Element<'a, Message>> {
+        let units = Self::units(cx);
         let (center, value, held) = self.offset_box_at(cx)?;
         let ready = self.focused_number.is_none() && self.typing_target(cx) == Some(Number::Offset);
-        let value_box = self.offset_value_box(value, held).ready(ready);
+        let value_box = self.offset_value_box(units, value, held).ready(ready);
         let width = value_box.width();
         Some(workspace_kit::value_box::placed(center, width, value_box))
     }

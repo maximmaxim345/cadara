@@ -57,8 +57,12 @@ pub enum NumberMessage {
 }
 
 impl PartWorkspace {
+    /// The units of the document: an inline part has those of its assembly.
     pub(crate) fn units(cx: &ViewCx<'_>) -> Units {
-        Self::persistent(cx).units()
+        assembly_module::host_of(cx.view, cx.data).map_or_else(
+            || Self::persistent(cx).units(),
+            |(_, assembly)| assembly.units(),
+        )
     }
 
     /// The unit whose round numbers new sizes and drags use.
@@ -156,11 +160,10 @@ impl PartWorkspace {
         expression.text_in(Self::units(cx), Some(unit), &Self::scope_parameters(cx))
     }
 
-    /// Whether `typed` is the `stored` formula of a field of `unit` as the field shows it.
+    /// Whether `typed` is the `stored` formula of a field of `unit` as a field in the units it was typed in shows it.
     fn is_shown(cx: &ViewCx<'_>, stored: &Expression, typed: &Expression, unit: Unit) -> bool {
-        stored == typed
-            || (typed.units == Self::units(cx)
-                && typed.text == Self::formula_text(cx, stored, unit))
+        let text = || stored.text_in(typed.units, Some(unit), &Self::scope_parameters(cx));
+        stored == typed || typed.text == text()
     }
 
     /// The expression to store for typed text, `None` for a plain number.
@@ -243,25 +246,51 @@ impl PartWorkspace {
         });
     }
 
-    /// Switches the document units, writing the old ones out in texts still being typed.
-    pub(crate) fn set_units(&mut self, cx: &mut Cx<'_>, units: Units) {
-        let before = Self::units(&cx.read());
+    pub(crate) fn units_menu_items(cx: &ViewCx<'_>) -> Vec<icara::MenuItem<Message>> {
+        workspace_kit::units::menu_items(Self::units(cx), |units| {
+            Message::Number(NumberMessage::SetUnits(units))
+        })
+    }
+
+    /// Switches the units of the document, for an inline part those of its assembly.
+    fn set_units(cx: &mut Cx<'_>, units: Units) {
+        let view = cx.view.clone();
+        let host = assembly_module::host_of(&view, cx.data)
+            .and_then(|(host, _)| view.open_data_by_id::<assembly_module::AssemblyModule>(host));
+        let Some(host) = host else {
+            Self::commit_tx(cx, ModelingTransaction::SetUnits(units));
+            return;
+        };
+        Self::commit(cx, |_, cb| {
+            for change in host.persistent.change_units(units) {
+                host.apply_persistent(change, cb);
+            }
+        });
+    }
+
+    /// Writes the old units out in the texts being typed once the document's changed, here, in another tab or by Undo.
+    pub(crate) fn follow_units(&mut self, cx: &mut Cx<'_>) {
+        let units = Self::units(&cx.read());
+        let Some(before) = self.typed_in.replace(units).filter(|b| *b != units) else {
+            return;
+        };
         let scope = Self::scope_parameters(&cx.read());
         let retyped = |text: &str, unit: Unit| {
             Expression::new(text.trim(), before).text_in(units, Some(unit), &scope)
         };
-        let dimension = self.dimension_edit.as_ref().map(|e| {
-            let untouched = e.input == Self::dimension_text(&cx.read(), &e.ruler, e.existing);
-            (!untouched).then(|| retyped(&e.input, self.field_unit(Field::Dimension)))
-        });
-        // A field still showing its stored formula keeps following it.
+        // A field still showing what is stored keeps following it.
         if let Some(draft) = Self::draft(&cx.read()).map(|d| d.item.clone()) {
             let read = cx.read();
             self.numbers.retain(|number, text| {
                 let input = Input::Number(*number);
                 let stored = draft.expressions.iter().find(|(i, _)| *i == input);
                 let typed = Expression::new(text.trim(), before);
-                !stored.is_some_and(|(_, e)| Self::is_shown(&read, e, &typed, number.unit()))
+                let unit = number.unit();
+                let shown = |value| workspace_kit::ui::numbers::value_text(before, unit, value);
+                !stored.map_or_else(
+                    || (number.get(&draft.operation)).is_some_and(|v| shown(v) == typed.text),
+                    |(_, e)| Self::is_shown(&read, e, &typed, unit),
+                )
             });
         }
         for (number, text) in &mut self.numbers {
@@ -274,7 +303,6 @@ impl PartWorkspace {
         {
             *text = retyped(text, Unit::Millimeter);
         }
-        Self::commit_tx(cx, ModelingTransaction::SetUnits(units));
         Self::change_pattern(cx, |edit| {
             for (value, text) in &mut edit.texts {
                 *text = retyped(text, value.number().unit());
@@ -287,9 +315,21 @@ impl PartWorkspace {
         });
         self.sync_offset_input(&cx.read());
         self.analysis.sync_section_offset(units);
-        if let (Some(edit), Some(typed)) = (&mut self.dimension_edit, dimension) {
-            edit.input = typed
-                .unwrap_or_else(|| Self::dimension_text(&cx.read(), &edit.ruler, edit.existing));
+        let dimension_unit = self.field_unit(Field::Dimension);
+        if let Some(edit) = &mut self.dimension_edit {
+            let shown =
+                |units| Self::dimension_text_in(&cx.read(), units, &edit.ruler, edit.existing);
+            edit.input = if edit.input == shown(before) {
+                shown(units)
+            } else {
+                retyped(&edit.input, dimension_unit)
+            };
+        }
+        if self.params.edit.is_some() {
+            let reads = self.parameter_reads(&cx.read());
+            if let Some(edit) = &mut self.params.edit {
+                workspace_kit::units::follow_edit(edit, before, &reads);
+            }
         }
     }
 
@@ -653,7 +693,8 @@ impl PartWorkspace {
             }
             NumberMessage::SetUnits(units) => {
                 if units != Self::units(&cx.read()) {
-                    self.set_units(cx, units);
+                    Self::set_units(cx, units);
+                    self.follow_units(cx);
                 }
             }
             NumberMessage::NumberText(field, text) => {
@@ -680,44 +721,5 @@ impl PartWorkspace {
             }
         }
         iced::Task::none()
-    }
-}
-
-impl PartWorkspace {
-    /// The unit entries of the title box menu.
-    pub(crate) fn units_menu_items(cx: &ViewCx<'_>) -> Vec<icara::MenuItem<Message>> {
-        use icara::menu_item;
-        use modeling_module::expression::{AngleUnit, LengthUnit, Units};
-        let units = Self::units(cx);
-        let lengths = LengthUnit::ALL
-            .into_iter()
-            .map(|length| {
-                menu_item(
-                    length.name(),
-                    Some(Message::Number(NumberMessage::SetUnits(Units {
-                        length,
-                        ..units
-                    }))),
-                )
-                .checked(length == units.length)
-            })
-            .collect();
-        let angles = AngleUnit::ALL
-            .into_iter()
-            .map(|angle| {
-                menu_item(
-                    angle.name(),
-                    Some(Message::Number(NumberMessage::SetUnits(Units {
-                        angle,
-                        ..units
-                    }))),
-                )
-                .checked(angle == units.angle)
-            })
-            .collect();
-        vec![
-            menu_item(format!("Length: {}", units.length.name()), None).submenu(lengths),
-            menu_item(format!("Angle: {}", units.angle.name()), None).submenu(angles),
-        ]
     }
 }

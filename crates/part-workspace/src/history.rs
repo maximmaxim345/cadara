@@ -97,6 +97,7 @@ impl PartWorkspace {
         let data_before = Self::persistent(&cx.read()).clone();
         let view_before = std::sync::Arc::clone(cx.view);
         let reached = self.history_name(&cx.read(), !undo);
+        let units = Self::units(&cx.read());
         cx.step_history(!undo);
         let after = Self::steps(&cx.read());
         let named = |steps: &[modeling_module::persistent_data::Step]| -> Vec<_> {
@@ -122,6 +123,7 @@ impl PartWorkspace {
                 reached
                     .filter(|_| {
                         Self::persistent(&cx.read()).parameters() != data_before.parameters()
+                            || Self::units(&cx.read()) != units
                     })
                     .map(|name| workspace_kit::history::reached_notice(undo, &name))
             })
@@ -181,7 +183,7 @@ impl PartWorkspace {
                     T::SetParameter(parameter) => {
                         return workspace_kit::history::setting(
                             &parameter.name,
-                            &crate::parameters::shown_expression(
+                            &workspace_kit::parameters::shown_expression(
                                 &self.parameter_reads(cx),
                                 parameter,
                             ),
@@ -205,7 +207,7 @@ impl PartWorkspace {
                     T::Edit { step_id: id, .. }
                     | T::SetExpression { step_id: id, .. }
                     | T::ReplaceReferences { step_id: id, .. } => Some(*id),
-                    T::SetUnits(_) => None,
+                    T::SetUnits(units) => return workspace_kit::units::change_name(*units),
                 };
                 step.and_then(|id| steps.iter().find(|s| s.id == id))
                     .map_or_else(
@@ -218,6 +220,7 @@ impl PartWorkspace {
                     )
             })
             .or_else(|| workspace_kit::history::rename_name(changes, cx.data))
+            .or_else(|| workspace_kit::history::units_name(changes))
     }
 
     /// Whether the sketch being edited has no edits of its own to undo.

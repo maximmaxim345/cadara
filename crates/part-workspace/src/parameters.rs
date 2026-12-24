@@ -7,7 +7,6 @@ use crate::design_panel::MenuTarget;
 use crate::numbers::{Field, Unit};
 use crate::parts_panel::PanelMessage;
 
-use assembly_module::AssemblyModule;
 use modeling_module::expression::{self, Expression, Parameter, Units};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::parameters::Parameters;
@@ -44,38 +43,6 @@ pub struct ShownRows {
     rows: Option<Vec<Row>>,
 }
 
-/// The expression `parameter` shows, with the unit it is read in after a value without one.
-pub fn shown_expression(reads: &ParameterReads, parameter: &Parameter) -> String {
-    let text = if expression::is_literal(&parameter.expression.text) {
-        reads.with_unit(parameter).expression.text
-    } else {
-        reads.text(parameter)
-    };
-    expression::spaced_units(&text)
-}
-
-/// The value next to a row, unless the expression is a number in `units`.
-fn shown_value(reads: &ParameterReads, parameter: &Parameter, units: Units) -> Option<String> {
-    let taken = reads.with_unit(parameter);
-    if let Some(suffix) = reads.read_as(parameter) {
-        let value = parameter
-            .expression
-            .evaluate(Unit::Count, reads.scope())
-            .ok()?;
-        let value = workspace_kit::ui::numbers::format_value(value);
-        return Some(format!("read as {value} {suffix}"));
-    }
-    if expression::is_literal(&parameter.expression.text) && !taken.expression.is_foreign_in(units)
-    {
-        return None;
-    }
-    if taken == *parameter {
-        return workspace_kit::parameters::value_text(parameter, reads.scope(), units);
-    }
-    workspace_kit::parameters::value_in(&taken, reads.scope(), reads.unit(parameter), units)
-        .map(|value| format!("= {value}"))
-}
-
 /// The rows of the part's own parameters, noting their values at `placements`.
 fn rows(cx: &ViewCx<'_>, reads: &ParameterReads, placements: Option<&[Placement]>) -> Vec<Row> {
     let units = PartWorkspace::units(cx);
@@ -95,10 +62,8 @@ fn rows(cx: &ViewCx<'_>, reads: &ParameterReads, placements: Option<&[Placement]
     table
         .iter()
         .map(|parameter| Row {
-            name: parameter.name.clone(),
-            expression: shown_expression(reads, parameter),
-            value: shown_value(reads, parameter, units),
             notes: placements::row_notes(parameter, table, reads, &placed, units),
+            ..Row::new(parameter, reads)
         })
         .collect()
 }
@@ -401,10 +366,11 @@ impl PartWorkspace {
         let part = Self::persistent(cx);
         let draft = Self::draft(cx).map(|d| &d.item);
         let outer = Self::outer_parameters(cx);
+        let units = Self::units(cx);
         let placements = Self::placements(cx);
         let mut shown = self.shown_rows.borrow_mut();
         let current = shown.as_ref().is_some_and(|shown| {
-            shown.units == part.units()
+            shown.units == units
                 && shown.parameters == *part.parameters()
                 && shown.outer == outer
                 && shown.placements == placements
@@ -416,9 +382,9 @@ impl PartWorkspace {
             *shown = None;
         }
         read(shown.get_or_insert_with(|| ShownRows {
-            units: part.units(),
+            units,
             parameters: part.parameters().clone(),
-            reads: Arc::new(part.parameter_reads(&outer, draft)),
+            reads: Arc::new(part.parameter_reads(&outer, draft).shown_in(units)),
             outer,
             placements,
             inputs: part.inputs(draft).map(|(u, e)| (u, e.clone())).collect(),
@@ -440,44 +406,28 @@ impl PartWorkspace {
         }
         let edit = self.params.edit.as_ref();
         let own = Self::persistent(cx).parameters();
-        let host = assembly_module::host_parameters(cx.view, cx.data);
-        let outer = host
-            .as_ref()
-            .map(|(assembly, table)| workspace_kit::parameters::Outer {
+        let host = assembly_module::host_of(cx.view, cx.data);
+        let reads = host.and_then(|(assembly, _)| self.host_reads.of(cx.view, assembly));
+        let outer = host.zip(reads).map(|((assembly, data), reads)| {
+            let row = |parameter: &Parameter| {
+                if own.iter().any(|p| p.name == parameter.name) {
+                    return Row {
+                        name: parameter.name.clone(),
+                        expression: workspace_kit::parameters::shown_expression(&reads, parameter),
+                        value: Some("hidden by own".into()),
+                        notes: Vec::new(),
+                    };
+                }
+                Row::new(parameter, &reads)
+            };
+            workspace_kit::parameters::Outer {
                 heading: format!(
                     "From {}",
-                    workspace_kit::documents::source_name(cx.view, *assembly)
+                    workspace_kit::documents::source_name(cx.view, assembly)
                 ),
-                rows: table
-                    .iter()
-                    .map(|parameter| {
-                        if own.iter().any(|p| p.name == parameter.name) {
-                            return workspace_kit::parameters::Row {
-                                name: parameter.name.clone(),
-                                expression: expression::spaced_units(&parameter.expression.text),
-                                value: Some("hidden by own".into()),
-                                notes: Vec::new(),
-                            };
-                        }
-                        let uses = cx
-                            .view
-                            .open_data_by_id::<AssemblyModule>(*assembly)
-                            .map_or_else(Vec::new, |data| {
-                                workspace_kit::documents::parameter_units(
-                                    cx.view,
-                                    data.persistent,
-                                    &parameter.name,
-                                )
-                            });
-                        workspace_kit::parameters::Row::new(
-                            parameter,
-                            table,
-                            &uses,
-                            Self::units(cx),
-                        )
-                    })
-                    .collect(),
-            });
+                rows: data.parameters().iter().map(row).collect(),
+            }
+        });
         workspace_kit::parameters::Panel {
             rows: self.parameter_rows(cx),
             outer,

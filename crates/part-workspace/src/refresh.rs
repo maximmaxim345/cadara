@@ -133,6 +133,7 @@ impl PartWorkspace {
     /// Drains pending viewport gestures into one committed batch, then hands the part's state to the viewport.
     #[allow(clippy::too_many_lines)]
     pub(crate) fn catch_up(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
+        self.follow_units(cx);
         self.cancelled.take_if(|c| !c.holds(cx.project));
         if self.export.is_some() && self.nothing_to_export(&cx.read()) {
             self.export = None;

@@ -419,14 +419,39 @@ fn a_part_whose_formulas_an_older_app_rewrote_names_the_unit_it_reads() {
 }
 
 #[test]
-fn a_placed_part_reads_an_override_in_its_units() {
+fn a_placed_part_reads_an_override_in_the_units_of_the_assembly() {
     let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/unit-switch");
     let mut shell = ShellHarness::with_projects(&folder);
     shell.resize(1440.0, 900.0);
     shell.msg("openproject:0");
     shell.msg("newassembly");
     shell.settle();
+    // The part shows inches, the assembly millimeters.
     shell.workspace_msg("insertsrc:0");
+    shell.settle();
+    shell.workspace_msg("override:width=40");
+    shell.workspace_msg("accept");
+    shell.settle_drawn();
+    let height = shell.drawn_height().expect("the assembly draws a part");
+    assert!((height - 45.0).abs() < 1e-3, "{height}");
+
+    let note = |shell: &mut ShellHarness, note: &str| {
+        shell.workspace_msg("partparams:0");
+        shell.settle();
+        let texts = shell.texts();
+        assert!(texts.iter().any(|text| text == note), "{texts:?}");
+        shell.workspace_msg("cancel");
+        shell.settle();
+    };
+    note(&mut shell, "In Untitled 1: 30 mm");
+
+    shell.workspace_msg("units:in");
+    shell.settle_drawn();
+    let height = shell.drawn_height().expect("the assembly draws a part");
+    assert!((height - 45.0).abs() < 1e-3, "{height}");
+    note(&mut shell, "= 1.575 in, in Untitled 1: 1.181 in");
+
+    shell.workspace_msg("partparams:0");
     shell.settle();
     shell.workspace_msg("override:width=2");
     shell.settle();
@@ -437,26 +462,4 @@ fn a_placed_part_reads_an_override_in_its_units() {
     shell.settle_drawn();
     let height = shell.drawn_height().expect("the assembly draws a part");
     assert!((height - 55.8).abs() < 1e-3, "{height}");
-
-    let note = |shell: &mut ShellHarness, note: &str| {
-        shell.workspace_msg("partparams:0");
-        shell.settle();
-        let texts = shell.texts();
-        assert!(texts.iter().any(|text| text == note), "{texts:?}");
-        shell.workspace_msg("cancel");
-        shell.settle();
-    };
-    note(&mut shell, "= 2 in, in Untitled 1: 1.181 in");
-
-    // Back in millimeters the part keeps the 2 inches of its placement.
-    shell.msg("opendoc:0");
-    shell.settle();
-    shell.workspace_msg("units:mm");
-    shell.settle();
-    shell.msg("tab:1");
-    shell.settle_drawn();
-    assert_eq!(shell.tab_kind(), Some("Assembly"));
-    let height = shell.drawn_height().expect("the assembly draws a part");
-    assert!((height - 55.8).abs() < 1e-3, "{height}");
-    note(&mut shell, "In Untitled 1: 30 mm");
 }

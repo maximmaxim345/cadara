@@ -2,7 +2,7 @@
 //! the Positions dialog.
 
 use crate::boundary::{DraftMessage, Message, RowMessage};
-use crate::dialogs::{evaluate, value_with_unit, Batch, Number as Field, FOLLOWED, UNITS};
+use crate::dialogs::{evaluate, Batch, Number as Field, FOLLOWED};
 use crate::placed::edit_positions;
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
@@ -17,11 +17,13 @@ use assembly_module::number::{Number, Numbered};
 use assembly_module::session::{AssemblyDraft, DraftItem};
 use assembly_module::swing::BallTurn;
 use assembly_module::AssemblyModule;
+use modeling_module::expression::Units;
 use project::DataId;
 use std::borrow::Cow;
 use std::sync::Arc;
 use uuid::Uuid;
 use workspace_kit::ui::numbers::value_text;
+use workspace_kit::units::with_unit;
 
 /// A number of a joint inside a flexible instance.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -102,7 +104,7 @@ struct Typed {
     held: Option<String>,
 }
 
-const fn field(number: Number) -> Field {
+pub const fn field(number: Number) -> Field {
     match number {
         Number::Position(i) => Field::Position(i),
         Number::Rotation(i) => Field::Rotation(i),
@@ -129,14 +131,14 @@ fn same_place(a: &JointValue, b: &JointValue) -> bool {
 }
 
 /// Reads `text` as `number` of `joint`.
-fn read(joint: &Joint, number: Number, text: &str) -> Result<Typed, String> {
+fn read(units: Units, joint: &Joint, number: Number, text: &str) -> Result<Typed, String> {
     if text.trim().is_empty() {
         return Ok(Typed {
             value: None,
             held: None,
         });
     }
-    let typed = evaluate(field(number), text, &[])?;
+    let typed = evaluate(units, field(number), text, &[])?;
     let mut held = joint.clone();
     held.set_value(number, typed);
     let value = held.value(number).unwrap_or(typed);
@@ -146,7 +148,7 @@ fn read(joint: &Joint, number: Number, text: &str) -> Result<Typed, String> {
         held: ((typed - value).abs() > 1e-9).then(|| {
             format!(
                 "Held at the {side}, {}.",
-                value_with_unit(number.unit(), value)
+                with_unit(units, number.unit(), value)
             )
         }),
     })
@@ -234,9 +236,10 @@ impl AssemblyWorkspace {
                 moved.extend(at.map(|at| (position.number, at)));
             }
         }
+        let units = Self::units(cx);
         Some(match &moved[..] {
             [] => "flexible".into(),
-            [(number, value)] => format!("flexible, {}", value_with_unit(number.unit(), *value)),
+            [(number, value)] => format!("flexible, {}", with_unit(units, number.unit(), *value)),
             several => format!("flexible, {} positions set", several.len()),
         })
     }
@@ -398,9 +401,10 @@ impl AssemblyWorkspace {
 
     /// Whether a position field of the open dialog holds text that is no value.
     pub(crate) fn has_invalid_position(&self, cx: &ViewCx<'_>) -> bool {
+        let units = Self::units(cx);
         self.typed_positions.iter().any(|(position, text)| {
             Self::moving_joint(cx, position)
-                .is_some_and(|(_, joint)| read(&joint.own, position.number, text).is_err())
+                .is_some_and(|(_, joint)| read(units, &joint.own, position.number, text).is_err())
         })
     }
 
@@ -434,11 +438,12 @@ impl AssemblyWorkspace {
         let Some((index, joint)) = Self::moving_joint(&cx.read(), position) else {
             return;
         };
-        let typed = read(&joint.own, position.number, &text);
+        let units = Self::units(&cx.read());
+        let typed = read(units, &joint.own, position.number, &text);
         let batch = Batch::Position(index, field(position.number));
         let [_, set] = joint.values(position.number);
         // The field shows its value rounded, so the shown text stands for the value itself.
-        let shows = value_text(UNITS, position.number.unit(), set) == text.trim();
+        let shows = value_text(units, position.number.unit(), set) == text.trim();
         if let Ok(typed) = typed {
             let value = if shows && typed.held.is_none() {
                 Some(set)
@@ -458,7 +463,7 @@ impl AssemblyWorkspace {
                 .find(|m| m.path == at.path && m.own.id == at.joint);
             at == position
                 || joint.is_some_and(|joint| {
-                    read(&joint.own, at.number, text).map_or(true, |typed| {
+                    read(units, &joint.own, at.number, text).map_or(true, |typed| {
                         let [own, set] = joint.values(at.number);
                         (typed.value.unwrap_or(own) - set).abs() <= FOLLOWED
                     })
@@ -677,7 +682,8 @@ impl AssemblyWorkspace {
     ) -> Option<String> {
         let stands = (self.built_inside(cx, instance.id, &position.path))
             .and_then(|built| Self::stands_at(&built, position));
-        let (_, error, held) = self.typed_in(joint, position, stands.map(|(at, _)| at));
+        let units = Self::units(cx);
+        let (_, error, held) = self.typed_in(units, joint, position, stands.map(|(at, _)| at));
         error.or(held)
     }
 
@@ -690,6 +696,7 @@ impl AssemblyWorkspace {
         use iced::widget::{column, text};
         let source = Self::source_name(cx, instance.source);
         let landed = self.cache.shown_landed(cx.view, self.data);
+        let units = Self::units(cx);
         let mut groups = column![].spacing(8);
         for joint in Self::moving_joints(cx, instance) {
             let built = self.built_inside(cx, instance.id, &joint.path);
@@ -699,8 +706,13 @@ impl AssemblyWorkspace {
                     .and_then(|built| Self::stands_at(built, &position))
                     .filter(|(_, closes)| *closes || landed);
                 let apart = (self.stands_apart(cx, instance.id, &joint, &position)).is_some();
-                fields =
-                    fields.push(self.position_field((&source, apart), &joint, position, stands));
+                fields = fields.push(self.position_field(
+                    units,
+                    (&source, apart),
+                    &joint,
+                    position,
+                    stands,
+                ));
             }
             groups = groups
                 .push(column![text(joint.name).size(icara::theme::TEXT_SMALL), fields].spacing(2));
@@ -712,6 +724,7 @@ impl AssemblyWorkspace {
     /// value, or what held it. `stands` is where the joint stands once the build shows it.
     fn typed_in(
         &self,
+        units: Units,
         joint: &Moving,
         position: &Position,
         stands: Option<f64>,
@@ -721,11 +734,11 @@ impl AssemblyWorkspace {
         // A loop may hold a joint off a value its document stores.
         let set = (stands.filter(|at| (at - set).abs() > FOLLOWED)).unwrap_or(set);
         let text = self.typed_positions.get(position);
-        let (error, held) = match text.map(|text| read(&joint.own, number, text)) {
+        let (error, held) = match text.map(|text| read(units, &joint.own, number, text)) {
             Some(Err(error)) => (Some(error), None),
             Some(Ok(typed)) => {
                 let others = || {
-                    let at = value_with_unit(number.unit(), set);
+                    let at = with_unit(units, number.unit(), set);
                     let off = (typed.value.unwrap_or(own) - set).abs() > FOLLOWED;
                     off.then(|| format!("Held at {at} by the other joints."))
                 };
@@ -741,6 +754,7 @@ impl AssemblyWorkspace {
     /// show it yet.
     fn position_field<'a>(
         &self,
+        units: Units,
         (source, apart): (&str, bool),
         joint: &Moving,
         position: Position,
@@ -748,8 +762,8 @@ impl AssemblyWorkspace {
     ) -> iced::Element<'a, Message> {
         let number = position.number;
         let [own, _] = joint.values(number);
-        let shown = |value| value_text(UNITS, number.unit(), value);
-        let unit = UNITS.suffix(number.unit());
+        let shown = |value| value_text(units, number.unit(), value);
+        let unit = units.suffix(number.unit());
         if let Some((value, true)) = stands {
             let what = match number {
                 Number::Across(_) => joint.label(number).to_owned(),
@@ -760,13 +774,13 @@ impl AssemblyWorkspace {
             return icara::side_tooltip(field, reason);
         }
         let typing = (self.typed_position.as_ref()).is_some_and(|(at, _)| *at == position);
-        let (set, error, held) = self.typed_in(joint, &position, stands.map(|(at, _)| at));
+        let (set, error, held) = self.typed_in(units, joint, &position, stands.map(|(at, _)| at));
         // A text that reads as a value shows that value once its field lets go of the focus.
         let text = (self.typed_positions.get(&position))
             .filter(|_| typing || error.is_some())
             .cloned()
             .unwrap_or_else(|| shown(set));
-        let own = apart.then(|| format!("In {source}: {}", value_with_unit(number.unit(), own)));
+        let own = apart.then(|| format!("In {source}: {}", with_unit(units, number.unit(), own)));
         let send = |message| Message::Draft(DraftMessage::Position(message));
         let reset = apart.then(|| send(PositionMessage::Reset(position.clone())));
         let typed = position.clone();

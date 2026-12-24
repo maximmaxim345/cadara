@@ -7,7 +7,7 @@ use crate::constraint_tool::{collapse_notice, Added, ConstraintMessage};
 use crate::numbers::{Field, Input, Unit};
 use crate::sketch::SketchMessage;
 
-use modeling_module::expression::Expression;
+use modeling_module::expression::{Expression, Units};
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchConstraint, SketchEntity};
 use modeling_module::operation::sketch_commit::{
     constraint_value, drive_dimension, driven_dimension, set_dimension_value, DriveError,
@@ -169,6 +169,17 @@ impl PartWorkspace {
 
     /// The text a dimension's value field opens with: its expression, else its value.
     pub(crate) fn dimension_text(cx: &ViewCx<'_>, ruler: &Ruler, existing: Option<Uuid>) -> String {
+        Self::dimension_text_in(cx, Self::units(cx), ruler, existing)
+    }
+
+    /// [`Self::dimension_text`] of a document in `units`.
+    pub(crate) fn dimension_text_in(
+        cx: &ViewCx<'_>,
+        units: Units,
+        ruler: &Ruler,
+        existing: Option<Uuid>,
+    ) -> String {
+        let unit = measure_unit(ruler.measure);
         existing
             .and_then(|id| {
                 let (step_id, _) = Self::active_sketch(cx)?;
@@ -176,9 +187,9 @@ impl PartWorkspace {
                 step.expressions
                     .into_iter()
                     .find(|(input, _)| *input == Input::Dimension(id))
-                    .map(|(_, e)| Self::formula_text(cx, &e, measure_unit(ruler.measure)))
+                    .map(|(_, e)| e.text_in(units, Some(unit), &Self::scope_parameters(cx)))
             })
-            .unwrap_or_else(|| Self::value_text(cx, measure_unit(ruler.measure), ruler.value))
+            .unwrap_or_else(|| workspace_kit::ui::numbers::value_text(units, unit, ruler.value))
     }
 
     /// The ruler of the current selection in the drafted sketch.

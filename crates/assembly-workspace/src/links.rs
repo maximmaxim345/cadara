@@ -2,16 +2,18 @@
 //! the joints they move.
 
 use crate::boundary::{DraftMessage, Message, RowMessage};
-use crate::dialogs::{value_with_unit, Number};
+use crate::dialogs::Number;
 use crate::joints::SnapField;
 use crate::panels::{with_tip, RowTarget};
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
+use workspace_kit::units::with_unit;
 
 use assembly_module::joint::JointKind;
 use assembly_module::motion_link::{LinkedValue, MotionLink};
 use assembly_module::number::Number as JointNumber;
 use assembly_module::session::DraftItem;
+use modeling_module::expression::Units;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 
@@ -32,8 +34,8 @@ pub const fn link_prompt(field: SnapField) -> &'static str {
 }
 
 /// How far a side moves, with its unit: "360°" or "10 mm".
-fn per_text(side: &LinkedValue) -> String {
-    value_with_unit(side.number.unit(), side.per)
+fn per_text(units: Units, side: &LinkedValue) -> String {
+    with_unit(units, side.number.unit(), side.per)
 }
 
 impl AssemblyWorkspace {
@@ -238,7 +240,8 @@ impl AssemblyWorkspace {
         } else {
             [second, first]
         };
-        let ratio = format!("{} per {}", per_text(&own), per_text(&other));
+        let units = Self::units(cx);
+        let ratio = format!("{} per {}", per_text(units, &own), per_text(units, &other));
         if own.joint == other.joint {
             return Some((ratio.clone(), ratio));
         }

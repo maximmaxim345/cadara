@@ -8,9 +8,8 @@ use crate::number::{Expressions, Number, Numbered};
 use crate::session::DraftItem;
 use modeling_module::body::BodyId;
 use modeling_module::expression::{
-    self, AngleUnit, Expression, LengthUnit, Parameter, ParameterOverrides, Units,
+    AngleUnit, Expression, LengthUnit, Parameter, ParameterOverrides, Units,
 };
-use modeling_module::number::Unit;
 use modeling_module::occurrence::{isometry, placement};
 use modeling_module::parameters::Parameters;
 use modeling_module::persistent_data::Formulas;
@@ -334,28 +333,6 @@ impl Assembly {
                     .map(|j| j.id),
             )
             .collect()
-    }
-
-    /// The units of the numbers reading parameter `name`, directly or through other parameters.
-    #[must_use]
-    pub fn parameter_units(&self, name: &str) -> Vec<Unit> {
-        let using = self.parameters.readers(name);
-        let mut units = vec![];
-        let expressions = self
-            .instances
-            .iter()
-            .map(|i| &i.expressions)
-            .chain(self.joints.iter().map(|j| &j.expressions));
-        for (number, read) in expressions.flat_map(Expressions::iter) {
-            if !units.contains(&number.unit())
-                && expression::names(&read.text)
-                    .iter()
-                    .any(|n| using.contains(n))
-            {
-                units.push(number.unit());
-            }
-        }
-        units
     }
 
     fn expressions_mut(&mut self) -> impl Iterator<Item = &mut Expressions> {

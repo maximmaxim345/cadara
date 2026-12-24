@@ -1,10 +1,10 @@
 //! The assembly's Parameters panel, and the parameter completions of its dialog numbers.
 
 use crate::boundary::Message;
-use crate::dialogs::{Number, UNITS};
+use crate::dialogs::Number;
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
-use workspace_kit::documents::{parameter_units, reading_parts};
+use workspace_kit::documents::reading_parts;
 use workspace_kit::parameters::{
     ParamEdit, ParamMessage, Suggestion, EXPRESSION_FIELD, NAME_FIELD,
 };
@@ -12,9 +12,10 @@ use workspace_kit::parameters::{
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceChange};
 use assembly_module::session::{DraftItem, SessionChange};
 use modeling_module::expression::{self, Expression, Parameter, ParameterOverrides};
-use modeling_module::persistent_data::ModelingTransaction;
+use modeling_module::persistent_data::{Fitted, ModelingTransaction, ParameterReads};
 use modeling_module::ModelingModule;
 use project::DataId;
+use std::sync::Arc;
 use uuid::Uuid;
 
 /// Per-tab state of the Parameters panel and of typing names into dialog numbers.
@@ -132,11 +133,12 @@ impl AssemblyWorkspace {
         else {
             return iced::Task::none();
         };
+        let text = self.parameter_reads(&cx.read()).text(&parameter);
         self.params.edit = Some(ParamEdit {
             original: Some(name),
             name: parameter.name,
-            opened: parameter.expression.text.clone(),
-            expression: parameter.expression.text,
+            opened: text.clone(),
+            expression: text,
         });
         cx.shared.params_opened = true;
         icara::system_keyboard::focus(field).chain(iced::widget::operation::select_all(field))
@@ -330,8 +332,30 @@ impl AssemblyWorkspace {
 
     /// Why the typed row cannot be saved, `None` when it can.
     fn edit_error(cx: &ViewCx<'_>, edit: &ParamEdit) -> Option<String> {
-        workspace_kit::parameters::edit_error(Self::assembly(cx).parameters(), &[], edit, UNITS)
+        let assembly = Self::assembly(cx);
+        workspace_kit::parameters::edit_error(assembly.parameters(), &[], edit, assembly.units())
             .or_else(|| Self::rename_refusal(cx, edit))
+    }
+
+    /// How the parameters read, by the numbers and inline parts reading them.
+    pub(crate) fn parameter_reads(&self, cx: &ViewCx<'_>) -> Arc<ParameterReads> {
+        let reads = self.reads.of(cx.view, cx.data);
+        reads.expect("the assembly workspace edits assembly data")
+    }
+
+    /// The expression to store for `parameter` typed into its row.
+    fn fitted(cx: &ViewCx<'_>, parameter: &Parameter) -> Fitted {
+        let draft = Self::draft(cx).map(|d| &d.draft.item);
+        workspace_kit::documents::formulas(cx.view, Self::assembly(cx), draft).fitting(parameter)
+    }
+
+    /// What becomes of the typed row, where that is not what the assembly's units say.
+    fn edit_note(cx: &ViewCx<'_>, edit: &ParamEdit) -> Option<String> {
+        let assembly = Self::assembly(cx);
+        let units = assembly.units();
+        let set = workspace_kit::parameters::saved(assembly.parameters(), edit.clone(), units);
+        let note = Self::fitted(cx, &set.set?).note?;
+        Some(workspace_kit::parameters::typed_note(&note, units))
     }
 
     /// Removes parameter `name`, putting its value where it was used.
@@ -358,10 +382,14 @@ impl AssemblyWorkspace {
             return;
         }
         self.params.edit = None;
-        let saved =
-            workspace_kit::parameters::saved(Self::assembly(&cx.read()).parameters(), edit, UNITS);
+        let assembly = Self::assembly(&cx.read());
+        let saved = workspace_kit::parameters::saved(assembly.parameters(), edit, assembly.units());
         let mut changes: Vec<AssemblyTransaction> = saved
             .set
+            .map(|parameter| Parameter {
+                expression: Self::fitted(&cx.read(), &parameter).expression,
+                ..parameter
+            })
             .into_iter()
             .map(AssemblyTransaction::SetParameter)
             .collect();
@@ -398,14 +426,15 @@ impl AssemblyWorkspace {
                 let value = Self::draft(&cx.read())
                     .and_then(|d| number.get(&d.draft.item))
                     .unwrap_or(0.0);
+                let units = Self::units(&cx.read());
                 let text =
-                    workspace_kit::parameters::value_parameter_text(UNITS, number.unit(), value);
+                    workspace_kit::parameters::value_parameter_text(units, number.unit(), value);
                 Self::commit_tx(
                     cx,
                     AssemblyTransaction::SetParameter(Parameter {
                         id: Uuid::new_v4(),
                         name: name.clone(),
-                        expression: Expression::new(text, UNITS),
+                        expression: Expression::new(text, units),
                     }),
                 );
                 name
@@ -456,21 +485,18 @@ impl AssemblyWorkspace {
         if cx.shared.params_collapsed {
             return Self::folded_parameters_panel(cx);
         }
-        let assembly = Self::assembly(cx);
-        let parameters = assembly.parameters();
+        let parameters = Self::assembly(cx).parameters();
+        let reads = self.parameter_reads(cx);
         let edit = self.params.edit.as_ref();
         workspace_kit::parameters::Panel {
             rows: parameters
                 .iter()
-                .map(|parameter| {
-                    let uses = parameter_units(cx.view, assembly, &parameter.name);
-                    workspace_kit::parameters::Row::new(parameter, parameters, &uses, UNITS)
-                })
+                .map(|parameter| workspace_kit::parameters::Row::new(parameter, &reads))
                 .collect(),
             outer: None,
             edit,
             error: edit.and_then(|edit| Self::edit_error(cx, edit)),
-            note: None,
+            note: edit.and_then(|edit| Self::edit_note(cx, edit)),
             selected: self.params.selected.as_deref(),
             wrap: Message::Params,
             on_menu: Message::ParamMenu,

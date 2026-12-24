@@ -124,6 +124,7 @@ impl AssemblyWorkspace {
             "add" if arg == "insert" => Message::Picker(PickerMessage::Open(None)),
             "add" if arg == "joint" => Message::AddJoint,
             "newpart" => Message::NewPart,
+            "units" => Message::SetUnits(workspace_kit::units::named(Self::units(cx), arg)),
             "export" => Message::Export(match arg.split_once(':') {
                 None => ExportMessage::Open,
                 Some((format, path)) => ExportMessage::SaveTo(

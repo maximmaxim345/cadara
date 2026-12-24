@@ -18,6 +18,7 @@ use assembly_module::tool::joint::JointDialog;
 use assembly_module::tool::ItemTool;
 use assembly_module::user_data::UserChange;
 use assembly_module::AssemblyModule;
+use modeling_module::expression::Units;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use project::{DataId, ProjectView};
 use std::collections::BTreeMap;
@@ -30,6 +31,10 @@ impl AssemblyWorkspace {
             .open_data_by_id::<AssemblyModule>(cx.data)
             .expect("the assembly workspace edits assembly data")
             .persistent
+    }
+
+    pub(crate) fn units(cx: &ViewCx<'_>) -> Units {
+        Self::assembly(cx).units()
     }
 
     pub(crate) fn session<'v>(cx: &ViewCx<'v>) -> &'v AssemblySession {
@@ -450,7 +455,7 @@ impl AssemblyWorkspace {
         }
         let before = Self::assembly(&cx.read()).clone();
         let view_before = cx.view.clone();
-        let reached = Self::history_name(&cx.read(), redo);
+        let reached = self.history_name(&cx.read(), redo);
         let placed = self.built(&cx.read()).map(|built| {
             built
                 .model
@@ -516,7 +521,9 @@ impl AssemblyWorkspace {
             .or_else(|| workspace_kit::history::rename_notice(undo, &view_before, cx.view, cx.data))
             .or_else(|| {
                 reached
-                    .filter(|_| after.parameters() != before.parameters())
+                    .filter(|_| {
+                        after.parameters() != before.parameters() || after.units() != before.units()
+                    })
                     .map(|name| workspace_kit::history::reached_notice(undo, &name))
             })
             .or_else(|| {
@@ -525,13 +532,17 @@ impl AssemblyWorkspace {
     }
 
     /// The part, joint or change Undo, or Redo for `redo`, would reach, as its tip names it.
-    pub(crate) fn history_name(cx: &ViewCx<'_>, redo: bool) -> Option<String> {
-        Self::changes_name(cx, cx.project.history_changes_in(cx.data, redo))
+    pub(crate) fn history_name(&self, cx: &ViewCx<'_>, redo: bool) -> Option<String> {
+        self.changes_name(cx, cx.project.history_changes_in(cx.data, redo))
     }
 
     /// What `changes` did to the assembly, as the tip of Undo names it.
     #[allow(clippy::too_many_lines)]
-    pub(crate) fn changes_name(cx: &ViewCx<'_>, changes: &[project::Change]) -> Option<String> {
+    pub(crate) fn changes_name(
+        &self,
+        cx: &ViewCx<'_>,
+        changes: &[project::Change],
+    ) -> Option<String> {
         use AssemblyTransaction as T;
         let assembly = Self::assembly(cx);
         let instances = assembly.instances();
@@ -730,21 +741,9 @@ impl AssemblyWorkspace {
         .or_else(|| {
             named(&|t| match t {
                 T::SetParameter(parameter) => {
-                    let uses = workspace_kit::documents::parameter_units(
-                        cx.view,
-                        assembly,
-                        &parameter.name,
-                    );
-                    let row = workspace_kit::parameters::Row::new(
-                        parameter,
-                        assembly.parameters(),
-                        &uses,
-                        crate::dialogs::UNITS,
-                    );
-                    Some(workspace_kit::history::setting(
-                        &parameter.name,
-                        &row.expression,
-                    ))
+                    let reads = self.parameter_reads(cx);
+                    let shown = workspace_kit::parameters::shown_expression(&reads, parameter);
+                    Some(workspace_kit::history::setting(&parameter.name, &shown))
                 }
                 T::RenameParameter { to, .. } => Some(workspace_kit::history::renaming(to)),
                 T::DeleteParameter { name, .. } => Some(workspace_kit::history::deleting(name)),

@@ -69,6 +69,7 @@ impl PartWorkspace {
                 &Self::outer_parameters(cx),
                 Self::draft(cx).map(|d| &d.item),
             )
+            .shown_in(Self::units(cx))
     }
 
     /// The part to its end with its own values, as Accept would leave it with the open draft,

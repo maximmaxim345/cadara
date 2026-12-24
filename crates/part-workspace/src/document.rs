@@ -33,6 +33,7 @@ impl PartWorkspace {
     /// The step dialog's tool over the part and its session.
     pub(crate) fn tool<'v>(cx: &ViewCx<'v>) -> modeling_module::tool::StepTool<'v> {
         modeling_module::tool::StepTool::new(Self::persistent(cx), Self::session(cx))
+            .with_units(Self::units(cx))
     }
 
     /// Commits what the step dialog's tool writes as one change batch.

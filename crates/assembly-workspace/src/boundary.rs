@@ -1,7 +1,7 @@
 //! The Assembly workspace behind the shell's `Workspace` boundary.
 
 use crate::animation::AnimationMessage;
-use crate::dialogs::{edit_placement, evaluate, Batch, Number, UNITS};
+use crate::dialogs::{edit_placement, evaluate, Batch, Number};
 use crate::export::ExportMessage;
 use crate::joints::SnapField;
 use crate::panels::RowTarget;
@@ -12,6 +12,7 @@ use assembly_module::joint::{JointAxis, JointKind};
 use assembly_module::session::{AssemblyDraft, DraftItem, DraftOrigin, SessionChange};
 use assembly_module::user_data::UserChange;
 use assembly_module::AssemblyModule;
+use modeling_module::expression::{LengthUnit, Units};
 use modeling_module::occurrence::isometry;
 use modeling_module::placement::Placement;
 use modeling_module::tool::sizes::Rounding;
@@ -73,6 +74,7 @@ pub enum Message {
     DialogResized(iced::Size, Option<bool>),
     /// Text typed into the Section Analysis offset.
     SectionOffset(String),
+    SetUnits(Units),
     /// The `Select` button of the Assemble group: closes the picker, Measure and Section.
     Select,
 }
@@ -266,8 +268,12 @@ impl AssemblyWorkspace {
             }
             self.picker = None;
         }
-        self.analysis
-            .update(cx.viewport, &Self::user(cx).sections, UNITS, message);
+        self.analysis.update(
+            cx.viewport,
+            &Self::user(cx).sections,
+            Self::units(cx),
+            message,
+        );
         if let AnalysisMessage::Interference(InterferenceMessage::Select(pair)) = message {
             self.bring_pair_into_view(cx, pair);
         }
@@ -423,9 +429,20 @@ impl AssemblyWorkspace {
                     cx.request(workspace::Request::Notice(KEEPS_CHANGES.into()));
                 }
             }
+            Message::SetUnits(units) => {
+                let changes = Self::assembly(&cx.read()).change_units(units);
+                if !changes.is_empty() {
+                    Self::commit(cx, |data, cb| {
+                        for change in changes {
+                            data.apply_persistent(change, cb);
+                        }
+                    });
+                }
+                self.follow_units(&cx.read());
+            }
             Message::DialogResized(size, framed) => self.dialog_resized(size, framed),
             Message::SectionOffset(text) => {
-                let offset = evaluate(Number::Offset, &text, &[]).ok();
+                let offset = evaluate(Self::units(&cx.read()), Number::Offset, &text, &[]).ok();
                 self.analysis.set_section_offset(text, offset);
             }
         }
@@ -602,6 +619,7 @@ impl AssemblyWorkspace {
     /// Shows the manipulator on the drafted instance unless it is grounded or only its parameters show,
     /// else on the selected part while it is free to move.
     fn sync_manipulator(&self, cx: &ViewCx<'_>) {
+        let rounding = Rounding::of(Self::units(cx));
         let shown = Self::draft(cx)
             .filter(|d| !d.parameters_only)
             .and_then(|_| Self::draft_instance(cx))
@@ -625,7 +643,7 @@ impl AssemblyWorkspace {
                     s.tools.manipulator_drag = None;
                     s.tools.manipulator_hover = None;
                 }
-                s.inbox.rounding = Rounding::of(UNITS);
+                s.inbox.rounding = rounding;
                 if s.inbox.manipulator != shown {
                     s.inbox.manipulator = shown;
                 }
@@ -997,6 +1015,7 @@ impl AssemblyWorkspace {
     #[allow(clippy::too_many_lines)]
     fn layers<'a>(&'a self, cx: &ViewCx<'a>) -> Panels<'a, Message> {
         use iced::widget::container;
+        let units = Self::units(cx);
         let empty = Self::assembly(cx).instances().is_empty()
             && Self::assembly(cx).parts().is_empty()
             && Self::draft(cx).is_none()
@@ -1014,7 +1033,7 @@ impl AssemblyWorkspace {
                         .or_else(|| self.analysis.view_menu(cx.viewport, &cx.layout, false))
                         .map(|menu| menu.map(Message::Analysis))
                 }),
-            workspace_kit::view_frame::drag_label(cx.viewport, UNITS)
+            workspace_kit::view_frame::drag_label(cx.viewport, units)
                 .or_else(|| self.part_drag_label(cx)),
         ];
         let dialog = self.export_dialog().or_else(|| {
@@ -1022,9 +1041,9 @@ impl AssemblyWorkspace {
                 .map(|dialog| (dialog, Self::draft(cx).map(|d| d.draft.item.id())))
                 .or_else(|| {
                     let text = self.analysis.section_offset_input()?;
-                    let field = icara::value_field("Offset", text, "mm")
+                    let field = icara::value_field("Offset", text, units.length.suffix())
                         .on_input(Message::SectionOffset)
-                        .error(evaluate(Number::Offset, text, &[]).err());
+                        .error(evaluate(units, Number::Offset, text, &[]).err());
                     self.analysis
                         .section_dialog(plane_label, field.into(), Message::Analysis)
                         .map(|dialog| (dialog, self.analysis.section_edited()))
@@ -1036,7 +1055,7 @@ impl AssemblyWorkspace {
                 })
                 .or_else(|| {
                     self.analysis
-                        .measure_panel(UNITS, |part| match part {
+                        .measure_panel(units, |part| match part {
                             workspace_kit::analysis::MeasuredPart::Instance(id) => {
                                 Self::instance_name(cx, id)
                             }
@@ -1046,7 +1065,7 @@ impl AssemblyWorkspace {
                 })
                 .or_else(|| {
                     self.analysis
-                        .interference_panel(UNITS, |id| Self::instance_name(cx, id))
+                        .interference_panel(units, |id| Self::instance_name(cx, id))
                         .map(|panel| {
                             let framed = self.analysis.interference_framed() == Some(true);
                             workspace::Dialog::measured(
@@ -1067,7 +1086,7 @@ impl AssemblyWorkspace {
                 container(workspace_kit::box_select::overlay(cx.viewport)).into(),
                 container(
                     self.analysis
-                        .measure_overlay(cx.viewport, UNITS)
+                        .measure_overlay(cx.viewport, units)
                         .map(|overlay| overlay.map(Message::Analysis)),
                 )
                 .into(),
@@ -1108,7 +1127,7 @@ impl AssemblyWorkspace {
                 .into_iter()
                 .map(|layer| container(layer).into())
                 .collect(),
-            title_menu: Vec::new(),
+            title_menu: workspace_kit::units::menu_items(units, Message::SetUnits),
             bar: self.suggestion_bar(cx),
             strip: Vec::new(),
             notice: None,
@@ -1116,6 +1135,7 @@ impl AssemblyWorkspace {
     }
 
     fn catch_up(&mut self, cx: &mut Cx<'_>) {
+        self.follow_units(&cx.read());
         self.cancelled.take_if(|c| !c.holds(cx.project));
         if self.export.is_some() && self.nothing_to_export(&cx.read()) {
             self.export = None;
@@ -1182,9 +1202,10 @@ impl AssemblyWorkspace {
         Self::frame_inserted(&cx.read());
         Self::sync_preview_guard(cx);
         let covered = Self::draft(&cx.read()).is_some();
+        let units = Self::units(&cx.read());
         let cache = &self.cache;
         self.analysis
-            .sync_sections::<AssemblyModule, _>(cx, covered, UNITS, |view, data| {
+            .sync_sections::<AssemblyModule, _>(cx, covered, units, |view, data| {
                 cache.built_ready(view, data)
             });
         self.analysis.sync_measure(cx.viewport);
@@ -1319,6 +1340,10 @@ impl workspace_kit::kinds::KindWorkspace for AssemblyWorkspace {
             ..Shared::default()
         }
     }
+
+    fn start_in(length: LengthUnit) -> Vec<AssemblyTransaction> {
+        AssemblyTransaction::start_in(length).into_iter().collect()
+    }
 }
 
 impl Workspace for AssemblyWorkspace {
@@ -1362,12 +1387,12 @@ impl Workspace for AssemblyWorkspace {
             undo_name: reopens.or_else(|| {
                 draft
                     .is_none()
-                    .then(|| Self::history_name(cx, false))
+                    .then(|| self.history_name(cx, false))
                     .flatten()
             }),
             redo_name: draft
                 .is_none()
-                .then(|| Self::history_name(cx, true))
+                .then(|| self.history_name(cx, true))
                 .flatten(),
             export: draft
                 .is_none()
@@ -1467,7 +1492,7 @@ impl Workspace for AssemblyWorkspace {
     }
 
     fn change_name(&self, cx: &ViewCx<'_>, changes: &[project::Change]) -> Option<String> {
-        Self::changes_name(cx, changes)
+        self.changes_name(cx, changes)
     }
 
     fn reads_only(&self, message: &Message) -> bool {

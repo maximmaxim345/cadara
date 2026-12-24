@@ -85,6 +85,10 @@ pub struct PartWorkspace {
     read_picks: Option<crate::selection::PickSnapshot>,
     /// Text typed into the draft dialog's number fields.
     numbers: std::collections::BTreeMap<crate::numbers::Number, String>,
+    /// How the assembly around an inline part reads its parameters.
+    host_reads: workspace_kit::documents::HostReads,
+    /// The units the texts being typed are in, `None` before the first update.
+    typed_in: Option<modeling_module::expression::Units>,
     /// A number field was typed into since the dialog opened.
     numbers_edited: bool,
     /// The draft's step when the view left, which tells a view coming back that another view of
@@ -228,6 +232,8 @@ impl PartWorkspace {
             active_field: None,
             read_picks: None,
             numbers: std::collections::BTreeMap::new(),
+            host_reads: workspace_kit::documents::HostReads::default(),
+            typed_in: None,
             numbers_edited: false,
             left_draft: None,
             dialog: modeling_module::tool::StepDialog::default(),
