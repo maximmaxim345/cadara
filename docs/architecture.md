@@ -62,7 +62,7 @@ as `#[wasm_bindgen_test]` in the browser.
 | `replay-check` | Tests only: the baseline projects replay on every target as recorded natively |
 | `signaling` | The service that introduces two devices of a session to each other: its messages, its rules and the program `cadara-signaling` (`docs/signaling.md`), without a UI. Nothing in the app uses it yet |
 | `joining` | How a guest proves itself to the host of a session and comes back: the code, what both sides do, step by step, and all the cryptography in `proof`, without a network or a UI. Nothing in the app uses it yet |
-| `connection` | Connects the devices of a session: to signaling services and directly to each other over `WebRTC`, without a UI. Natively on a thread of its own, on the web through the browser. Nothing in the app uses it yet |
+| `connection` | Connects the devices of a session: to signaling services, natively also to hosts on the local network, and directly to each other over `WebRTC`, without a UI. Natively on a thread of its own, on the web through the browser. Nothing in the app uses it yet |
 
 Dependencies, read from every `Cargo.toml` (normal dependencies only, build
 and target dependencies dashed):
@@ -617,6 +617,16 @@ the file format.
   either, so a `Socket` opens and closes a room of its own every 30 s and
   counts as lost after 75 s without an answer. The times and sizes both
   share are in `src/limits.rs`.
+  On the local network (`nearby.rs`) the app of a host is a signaling
+  service itself: `Nearby` runs a `Service` on a free port, where only this
+  device opens rooms, and announces it with `mdns-sd`, one for all sessions
+  of the device. Each `Hosting` listens there like at any other service, but
+  a guest that comes back has another room there, made from its secret and
+  the announced name, so nobody nearby learns the one of the service on the
+  internet. A guest's `Visiting` calls that service and the hosts its
+  `Search` finds, a few at a time, stays with the first that proves it knows
+  the code, and offers a code to at most five (`joining::MOST_HOSTS`), one of
+  them kept for the service on the internet.
 
 ### 3.2 Module system (`crates/module`)
 
