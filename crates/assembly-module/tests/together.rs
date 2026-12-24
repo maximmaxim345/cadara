@@ -420,6 +420,48 @@ fn a_hinge_that_can_not_reach_names_the_hinges_of_its_loop() {
     );
 }
 
+/// Bars joined from above, the last pin picked a bar's thickness too high or the wrong way round.
+#[test]
+fn a_joint_whose_snaps_stay_apart_says_how_far() {
+    let apart = |along, fix| {
+        format!("The snaps of this joint stay 5 mm apart{along}. {fix}, or pick another snap.")
+    };
+    let bars = |offset, flip| {
+        let [coupler, rocker] = [-42.0, 95.0];
+        let mut bars = four_bar([60.0, coupler, rocker]);
+        bars.joint(CLOSING).offset[2] = offset;
+        bars.joint(CLOSING).flip = flip;
+        bars
+    };
+    assert_built(&bars(-1.0, false).build());
+    let to = "Set its offset to -1 mm";
+    let along = " along its axis";
+    for (offset, flip, said) in [
+        (4.0, false, apart(along, to)),
+        (-6.0, false, apart(along, to)),
+        (
+            4.0,
+            true,
+            apart(along, "Flip it and set its offset to -1 mm"),
+        ),
+        (
+            -1.0,
+            true,
+            "This joint holds only the other way round. Flip it, or pick another snap.".into(),
+        ),
+    ] {
+        assert_eq!(failed(&bars(offset, flip).build()), (5, said));
+    }
+
+    // A slider's faces lie apart across the way it slides, where it has no offset.
+    let mut slider = slider_crank();
+    slider.joints.swap(2, 3);
+    slider.joints[3].offset[2] = 5.0;
+    let (joint, said) = failed(&slider.build());
+    assert_eq!(joint, 3);
+    assert_eq!(said, apart("", "Move one of its parts"));
+}
+
 #[test]
 fn the_joint_open_in_its_dialog_is_the_one_that_conflicts() {
     let bars = stack(3, 0.0);

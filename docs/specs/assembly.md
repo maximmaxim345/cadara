@@ -202,6 +202,12 @@ Rules:
   would without any one of them (`crates/assembly-module/src/together.rs`).
   In a loop of more than 30 joints it names only the last one that holds
   its part.
+- A joint that turns or slides and would close its loop with its snaps
+  elsewhere says that instead, since no other joint is wrong: "The snaps of
+  this joint stay 5 mm apart along its axis. Set its offset to -5 mm, or
+  pick another snap.", or "This joint holds only the other way round. Flip it,
+  or pick another snap." Bars joined from above do that when the last snap is a
+  bar's thickness too high.
 - The joint that comes last in the list and can't hold with those before it
   is the one that fails. While a joint is open in its dialog it counts as
   the last, so an edit fails the joint being edited, not the one it breaks.

@@ -4,8 +4,9 @@
 use crate::build::AppliedJoint;
 use crate::joint::{JointLimits, Limits};
 use crate::linkage::{Before, Bodies, Jointed};
-use nalgebra::Isometry3;
+use nalgebra::{Isometry3, Translation3, UnitQuaternion, Vector3};
 use std::collections::HashMap;
+use std::f64::consts::PI;
 use uuid::Uuid;
 
 /// How many joint values the starts beside where its parts stand have in all that closing a loop
@@ -15,6 +16,8 @@ const TRIED: usize = 64;
 const TRIED_TO_NAME: usize = 12;
 /// The most joints around a loop whose conflict is searched, each costing a try to close it.
 const MOST_SEARCHED: usize = 30;
+/// The least distance in millimeters a message says the snaps of a joint are apart.
+const LEAST_APART: f64 = 1e-3;
 /// The most joints a message names one by one.
 const MOST_NAMED: usize = 3;
 
@@ -22,6 +25,8 @@ const MOST_NAMED: usize = 3;
 pub enum Failure {
     /// It closes only beyond these limits.
     Limits(String),
+    /// It would close with the snaps of its joint elsewhere along the axis or the other way round.
+    Apart(String),
     /// These joints keep it open, `None` when they are too many to search.
     Conflict(Option<String>),
 }
@@ -40,10 +45,82 @@ pub fn close(parts: Jointed<'_>, before: Before<'_>) -> Option<HashMap<Uuid, Iso
 /// Why the joint applied last can't [`close`] its loop.
 pub fn why_open(parts: Jointed<'_>, names: &[String], before: Before<'_>) -> Failure {
     let around = Bodies::of(parts).around(parts.applied.len() - 1);
-    limits(parts, &around, names, before).map_or_else(
-        || Failure::Conflict(conflict(parts, &around, names, before)),
-        Failure::Limits,
-    )
+    (limits(parts, &around, names, before).map(Failure::Limits))
+        .or_else(|| apart(parts, before).map(Failure::Apart))
+        .unwrap_or_else(|| Failure::Conflict(conflict(parts, &around, names, before)))
+}
+
+/// What keeps the snaps of the joint applied last apart although the others let it turn or slide,
+/// `None` when it holds neither with its snaps shifted along its axis, or along the normal of the
+/// second for a joint that slides, nor the other way round.
+fn apart(parts: Jointed<'_>, before: Before<'_>) -> Option<String> {
+    let last = parts.applied.last()?;
+    let constraint = &last.constraint;
+    let slides = last.kind().slides();
+    if !slides && !last.kind().turns() {
+        return None;
+    }
+    let along = if slides {
+        Vector3::z()
+    } else {
+        constraint.axis * Vector3::z()
+    };
+    let [first, second] = [0, 1].map(|i| {
+        let part = parts.occurrence(constraint.parts[i]);
+        part.map(|part| part.placement * constraint.frames[i])
+    });
+    let from = second?.inv_mul(&first?).translation.vector;
+    let by = along.dot(&(from - constraint.rest.translation.vector));
+    // Along the way it slides nothing keeps them apart.
+    let across = !slides || (constraint.axis * Vector3::z()).cross(&along).norm() > 0.5;
+    let shifted = across && by.abs() > LEAST_APART;
+    let closes = |shift: bool, flip: bool| {
+        let mut applied = parts.applied.to_vec();
+        let constraint = &mut applied.last_mut().expect("it is the last one").constraint;
+        if shift {
+            constraint.frames[1] *= Translation3::from(along * by);
+        }
+        if flip {
+            let half = UnitQuaternion::from_axis_angle(&Vector3::x_axis(), PI);
+            constraint.facing = half * constraint.facing;
+        }
+        let applied = &applied;
+        closes(Jointed { applied, ..parts }, before, TRIED_TO_NAME)
+    };
+    let to = millimeters(last.offset + by);
+    let (shift, fix) = if shifted && closes(true, false) {
+        let fix = if slides {
+            "Move one of its parts".into()
+        } else {
+            format!("Set its offset to {to}")
+        };
+        (true, fix)
+    } else if closes(false, true) {
+        (false, "Flip it".into())
+    } else if shifted && closes(true, true) {
+        let fix = if slides {
+            "Flip it and move one of its parts".into()
+        } else {
+            format!("Flip it and set its offset to {to}")
+        };
+        (true, fix)
+    } else {
+        return None;
+    };
+    Some(if shift {
+        let along = if slides { "" } else { " along its axis" };
+        let by = millimeters(by.abs());
+        format!("The snaps of this joint stay {by} apart{along}. {fix}")
+    } else {
+        format!("This joint holds only the other way round. {fix}")
+    })
+}
+
+/// "5 mm", rounded to a thousandth.
+fn millimeters(value: f64) -> String {
+    let rounded = (value * 1e3).round() / 1e3;
+    // Not "-0".
+    format!("{} mm", rounded + 0.0)
 }
 
 /// Whether the joint applied last holds, or can.
