@@ -108,8 +108,11 @@ impl App {
         let part_left = self
             .project_view_of(&tab.path)
             .is_some_and(|view| view.module_of(tab.data).is_some());
-        if shown && part_left {
-            self.with_workspace(WorkspaceState::leave);
+        if part_left {
+            self.close_workspace(index);
+            if shown {
+                self.with_workspace(WorkspaceState::leave);
+            }
         }
         if shown {
             self.refresh_shown_thumbnail();
@@ -119,6 +122,7 @@ impl App {
         let part = tab.data;
         tab.document = host.document;
         tab.data = host.data;
+        let ended = tab.workspace.end();
         tab.workspace = host.workspace;
         host.viewport.set_bounds(tab.viewport.bounds());
         tab.viewport = host.viewport;
@@ -133,7 +137,8 @@ impl App {
             let view = self.project_view.clone();
             self.tabs[index].viewport.update(view);
         }
-        self.tabs[index].notice = notice;
+        let notice: Vec<String> = notice.into_iter().chain(ended).collect();
+        self.tabs[index].notice = (!notice.is_empty()).then(|| notice.join(" "));
         self.show_tab_notice();
         log::debug!("editing {part:?} in place ended");
     }

@@ -475,10 +475,7 @@ impl Workspace for DrawingWorkspace {
         false
     }
 
-    fn kept_draft(
-        _view: &ProjectView,
-        _data: DataId,
-    ) -> Result<Option<serde_json::Value>, serde_json::Error> {
+    fn kept_draft(_view: &ProjectView, _data: DataId) -> Result<Option<String>, serde_json::Error> {
         Ok(None)
     }
 

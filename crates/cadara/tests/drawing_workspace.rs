@@ -634,6 +634,7 @@ fn add_failing_hole(shell: &mut ShellHarness, data: DataId) {
                 ..Hole::new(5.0)
             }),
             part_number: None,
+            folder: None,
         };
         (part.expect("the project holds the part"))
             .apply_persistent(ModelingTransaction::Create(create), cb);
@@ -1333,6 +1334,7 @@ fn with_inline_part() -> (ShellHarness, DataId) {
                 name: step.name.clone(),
                 operation: step.operation.clone(),
                 part_number: step.part_number,
+                folder: None,
             };
             part_data.apply_persistent(ModelingTransaction::Create(create), cb);
         }
@@ -1493,7 +1495,7 @@ fn with_drawn_part() -> (ShellHarness, DataId, DataId) {
     shell.msg("tab:1");
     shell.settle();
     shell.draw_thumbnails();
-    assert!(shell.has_thumbnail(drawing));
+    assert!(shell.has_thumbnail_of(drawing));
     (shell, part, drawing)
 }
 
@@ -1526,13 +1528,16 @@ fn deleting_a_part_in_its_assembly_and_undoing_it_reach_the_drawing_of_the_part(
     shell.workspace_msg("confirmdelete");
     shell.msg("home");
     shell.draw_thumbnails();
-    assert!(!shell.has_thumbnail(drawing), "the icon of its kind shows");
+    assert!(
+        !shell.has_thumbnail_of(drawing),
+        "the icon of its kind shows"
+    );
     shell.msg("tab:1");
     shell.settle();
     shell.command_key("z");
     shell.msg("home");
     shell.draw_thumbnails();
-    assert!(shell.has_thumbnail(drawing));
+    assert!(shell.has_thumbnail_of(drawing));
 }
 
 #[test]
@@ -1544,7 +1549,10 @@ fn deleting_a_part_on_the_projects_page_reaches_the_drawing_of_the_part() {
     shell.msg("delinline:0");
     shell.msg("confirmdel");
     shell.draw_thumbnails();
-    assert!(!shell.has_thumbnail(drawing), "the icon of its kind shows");
+    assert!(
+        !shell.has_thumbnail_of(drawing),
+        "the icon of its kind shows"
+    );
 }
 
 #[test]

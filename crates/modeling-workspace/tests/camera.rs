@@ -516,6 +516,29 @@ fn a_framing_after_a_restore_saves_the_view_it_framed() {
 }
 
 #[test]
+fn a_small_scene_is_framed_only_when_asked_and_never_at_a_zoom_the_user_chose() {
+    let width = |chosen: bool, zoom_in: bool| {
+        let mut state = plate(DEFAULT_WINDOW);
+        state.fit_all();
+        state.view.camera.zoom_at(8.0, Vec3::ZERO);
+        if !chosen {
+            state.view.framed_zoom = Some(state.view.camera.view_height());
+        }
+        let before = plate_on_screen(&state).width;
+        state.inbox.fit_if_covered = Some(FitIfCovered {
+            zoom_in,
+            ..FitIfCovered::default()
+        });
+        settle(&mut state);
+        plate_on_screen(&state).width / before
+    };
+
+    assert!(width(false, true) > 4.0);
+    assert!((width(false, false) - 1.0).abs() < 1e-3);
+    assert!((width(true, true) - 1.0).abs() < 1e-3);
+}
+
+#[test]
 fn projection_toggle_keeps_the_target_size_and_round_trips() {
     let mut state = ModelingViewportState::default();
     state
