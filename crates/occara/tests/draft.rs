@@ -229,7 +229,6 @@ fn bars() -> [(&'static str, Shape); 6] {
 }
 
 /// The sides on which a round hole, then a round boss keeps the wall of `drum` from tilting.
-/// The kernel takes the rim at the seam of the wall for the one opposite and would crash on it.
 fn refused_sides(drum: &Shape) -> [Vec<&'static str>; 2] {
     [Shape::subtract, Shape::fuse].map(|join| {
         let mut refused = Vec::new();
@@ -254,17 +253,17 @@ fn refused_sides(drum: &Shape) -> [Vec<&'static str>; 2] {
 }
 
 #[wasm_bindgen_test(unsupported = test)]
-fn a_round_wall_met_by_a_round_bar_opposite_its_seam_fails_to_tilt() {
+fn a_round_wall_met_by_a_round_bar_on_any_side_tilts() {
     wasm_libc::init();
     let drum = cylinder([0.0; 3], &Direction::z(), 10.0, 20.0);
-    assert_eq!(refused_sides(&drum), [["both x", "-x"], ["both x", "-x"]]);
+    assert_eq!(refused_sides(&drum), [const { Vec::<&str>::new() }; 2]);
 }
 
 #[wasm_bindgen_test(unsupported = test)]
-fn a_cone_met_by_a_round_bar_opposite_its_seam_fails_to_tilt() {
+fn a_cone_met_by_a_round_bar_on_any_side_tilts() {
     wasm_libc::init();
     let drum = cylinder([0.0; 3], &Direction::z(), 10.0, 20.0);
     let wall = face_at(&drum, [0.0, 0.0, 10.0]);
     let cone = tilt(&drum, &[&wall], TILT / 2.0).shape().unwrap();
-    assert_eq!(refused_sides(&cone), [["both x", "-x"], ["both x", "-x"]]);
+    assert_eq!(refused_sides(&cone), [const { Vec::<&str>::new() }; 2]);
 }
