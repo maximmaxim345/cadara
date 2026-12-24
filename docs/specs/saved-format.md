@@ -163,6 +163,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     radius.
   - 17 of the Part module: a Fillet radius that changes along its edge.
   - 18 of the Part module: the round edge a Hole follows (`hole.md`).
+  - 19 of the Part module: datum axes and points and the axis and point
+    fields holding them.
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.
@@ -721,8 +723,9 @@ message:
   (`taper`), sketch offsets of a rectangle by
   a parameter, a circle and a slot (`sketch-offset`), bodies on datum
   planes through three points, an edge and a point and along a cylinder
-  after the plate under them grew (`datum-planes`), four assemblies whose
-  joints close a loop, two that have to be solved (`four-bar`,
+  after the plate under them grew (`datum-planes`), datum axes and points
+  that a pattern and a datum plane pick (`datum-axes`), four assemblies
+  whose joints close a loop, two that have to be solved (`four-bar`,
   `slider-crank`), one that already holds (`door-on-two-hinges`) and one
   that can't hold (`joint-conflict`), ribs along a line, along two joined
   lines and on one side of the sketch's plane with a thickness from a

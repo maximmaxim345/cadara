@@ -160,6 +160,8 @@ pub enum PlaneError {
 pub enum AxisError {
     #[error("The datum plane of the axis is no longer in the model. Pick another axis.")]
     MissingDatum,
+    #[error("The datum axis is no longer in the model. Pick another axis.")]
+    MissingDatumAxis,
     #[error("The sketch holding the axis line is gone, pick another axis.")]
     MissingSketch,
     #[error("The axis line is no longer in its sketch. Pick another axis.")]
@@ -189,6 +191,8 @@ pub enum PointError {
     MissingCircle,
     #[error("A picked edge is not circular, so it has no center. Pick another point.")]
     NotCircular,
+    #[error("A picked datum point is no longer in the model. Pick another point.")]
+    MissingDatum,
 }
 
 /// Why an extent does not resolve to distances.
@@ -683,7 +687,7 @@ pub enum HoleError {
     RoundAtPoints,
 }
 
-/// Why a datum plane other than an offset one does not build.
+/// Why a datum other than an offset plane does not build.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum DatumError {
     #[error(transparent)]
@@ -710,6 +714,18 @@ pub enum DatumError {
     NotCylinder,
     #[error("The cylinder runs straight through the plane it is measured from. Pick a plane along the cylinder.")]
     BaseAcrossCylinder,
+    #[error("The two planes are parallel, so they share no line. Pick a plane that crosses the first one.")]
+    PlanesParallel,
+    #[error(transparent)]
+    SecondLine(AxisError),
+    #[error("The two lines are parallel, so they never cross. Pick another line.")]
+    LinesParallel,
+    #[error(
+        "The two lines pass each other without crossing. Pick a line that crosses the first one."
+    )]
+    LinesApart,
+    #[error("The line runs along the plane, so it crosses it at no point. Pick a line that runs through the plane.")]
+    LineAlongPlane,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]

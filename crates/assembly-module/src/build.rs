@@ -1030,6 +1030,8 @@ impl BuildState {
                 sketches: Vec::new(),
                 datum_frames: Vec::new(),
                 datum_reach: Vec::new(),
+                datum_axes: Vec::new(),
+                datum_points: Vec::new(),
                 images: Vec::new(),
                 threads: Vec::new(),
                 bodies: Vec::new(),

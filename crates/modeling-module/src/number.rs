@@ -282,7 +282,9 @@ impl Number {
                 DatumKind::Angle { .. } | DatumKind::Tangent { .. } => &[Self::DatumAngle],
                 DatumKind::Midway { .. }
                 | DatumKind::Points { .. }
-                | DatumKind::LineAndPoint { .. } => &[],
+                | DatumKind::LineAndPoint { .. }
+                | DatumKind::Axis(_)
+                | DatumKind::Point(_) => &[],
             },
             ModelingOperation::Pattern(Pattern::Linear { .. }) => &[Self::Count, Self::Spacing],
             ModelingOperation::Pattern(Pattern::Circular { .. }) => &[Self::Count, Self::Angle],

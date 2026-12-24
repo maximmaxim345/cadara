@@ -16,7 +16,6 @@ use crate::step_kind::StepKind;
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use modeling_module::operation::{
     coil::CoilSection,
-    datum::DatumKind,
     extrude::ExtrudeMode,
     hole_size::{HoleFit, ISO_METRIC},
     pattern::WorldAxis,
@@ -615,7 +614,7 @@ impl PartWorkspace {
             lines.push(workspace_kit::box_select::dump(&s));
             lines.push(format!(
                 "debug dump axis: shown={:?} hover={:?} draft={:?}",
-                s.inbox.shown_axis,
+                s.inbox.shown_axes,
                 s.view
                     .axis_hover
                     .as_ref()
@@ -934,6 +933,12 @@ impl PartWorkspace {
                 "z" => WorldAxis::Z,
                 _ => return None,
             })),
+            "axis2" => Message::Draft(DraftMessage::SetSecondAxis(match arg {
+                "x" => WorldAxis::X,
+                "y" => WorldAxis::Y,
+                "z" => WorldAxis::Z,
+                _ => return None,
+            })),
             "edgekind" => Message::Draft(DraftMessage::SetEdgeKind(match arg {
                 "fillet" => StepKind::Fillet,
                 "chamfer" => StepKind::Chamfer,
@@ -952,6 +957,18 @@ impl PartWorkspace {
                 "points" => crate::params::DatumType::Points,
                 "edgepoint" => crate::params::DatumType::EdgeAndPoint,
                 "tangent" => crate::params::DatumType::Tangent,
+                "axis" => crate::params::DatumType::AxisAlong,
+                "axispoints" => crate::params::DatumType::AxisPoints,
+                "axisplanes" => crate::params::DatumType::AxisPlanes,
+                "point" => crate::params::DatumType::PointAt,
+                "pointlines" => crate::params::DatumType::PointLines,
+                "pointplane" => crate::params::DatumType::PointLineAndPlane,
+                _ => return None,
+            })),
+            "dgroup" => Message::Draft(DraftMessage::SetDatumGroup(match arg {
+                "plane" => crate::params::DatumGroup::Plane,
+                "axis" => crate::params::DatumGroup::Axis,
+                "point" => crate::params::DatumGroup::Point,
                 _ => return None,
             })),
             "psource" => Message::Draft(DraftMessage::SetPatternObjects(match arg {
@@ -981,7 +998,7 @@ impl PartWorkspace {
             "flip"
                 if Self::draft(cx).is_some_and(|d| {
                     matches!(&d.item.operation, ModelingOperation::Datum(datum)
-                        if matches!(datum.kind, DatumKind::Points { .. } | DatumKind::Tangent { .. }))
+                        if crate::params::has_flip(&datum.kind))
                 }) =>
             {
                 Message::Draft(DraftMessage::FlipDatum)
@@ -1260,6 +1277,7 @@ impl PartWorkspace {
                     "edges" => PickField::Edges,
                     "faces" => PickField::OpenFaces,
                     "axis" => PickField::Axis,
+                    "secondaxis" => PickField::SecondAxis,
                     "centers" => PickField::Centers,
                     "references" => PickField::References,
                     "features" => PickField::Features,

@@ -410,8 +410,8 @@ pub struct Inbox {
     pub body_from_history: bool,
     /// The plane a plane field holds, drawn while it picks another, set by the application.
     pub held_plane: Option<PlaneCandidate>,
-    /// The axis of the open step dialog, set by the application.
-    pub shown_axis: Option<ShownAxis>,
+    /// The axes of the open step dialog, set by the application.
+    pub shown_axes: Vec<ShownAxis>,
     /// The reference edges of the open Hole, drawn picked, set by the application.
     pub held_edges: Vec<TopoName>,
     /// The picked points of the open Datum, marked in the view, set by the application.

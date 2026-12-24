@@ -12,6 +12,8 @@
 
 use assembly_module::AssemblyModule;
 use cadara_lib::harness::ShellHarness;
+use modeling_module::operation::pattern::{AxisRef, Pattern};
+use modeling_module::operation::ModelingOperation;
 use modeling_module::ModelingModule;
 use project::DataId;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -577,4 +579,47 @@ fn the_camera_moved_in_place_is_saved_as_neither_the_part_s_nor_the_assembly_s()
     shell.msg("opendoc:1");
     shell.settle();
     assert_eq!(saved_views(&shell, &ids), before, "after quitting");
+}
+
+/// Middle of an edge of the part's face toward the camera, and a point on its line past the plate.
+const LONG_EDGE: [f64; 3] = [15.0, -25.0, 0.0];
+const PAST_THE_LONG_EDGE: [f64; 3] = [44.0, -25.0, 0.0];
+
+#[test]
+fn a_datum_axis_made_in_place_lies_on_the_part_and_picks_there() {
+    let _serial = serial();
+    let mut shell = assembly();
+    let ids = pair(&shell);
+    enter(&mut shell);
+    shell.driver_msg("add:datum");
+    shell.driver_msg("dtype:axis");
+    shell.click_view(on_screen(&shell, LONG_EDGE));
+    shell.driver_msg("accept");
+    shell.settle();
+    assert_eq!(steps_and_draft(&shell, ids.part), (3, false));
+    let view = shell.project_view().expect("a tab is on screen");
+    let part = view
+        .open_data_by_id::<ModelingModule>(ids.part)
+        .expect("the project holds the part");
+    let axes = part.persistent.build().datum_axes.clone();
+    let [(step, line)] = axes.as_slice() else {
+        panic!("expected one datum axis, got {axes:?}");
+    };
+    let (origin, direction): ([f64; 3], [f64; 3]) = (line.origin.into(), line.direction.into());
+    assert!((origin[1] + 25.0).abs() < 1e-6 && origin[2].abs() < 1e-6);
+    assert!((direction[0].abs() - 1.0).abs() < 1e-6, "{direction:?}");
+
+    shell.driver_msg("add:pattern");
+    shell.driver_msg("ptype:circular");
+    shell.driver_msg("field:axis");
+    shell.click_view(on_screen(&shell, PAST_THE_LONG_EDGE));
+    let view = shell.project_view().expect("a tab is on screen");
+    let part = view
+        .open_data_by_id::<ModelingModule>(ids.part)
+        .expect("the project holds the part");
+    let draft = part.session_data.draft.as_ref().expect("a dialog is open");
+    let ModelingOperation::Pattern(Pattern::Circular { axis, .. }) = &draft.item.operation else {
+        panic!("expected a circular pattern, got {draft:?}");
+    };
+    assert_eq!(axis.reference, AxisRef::DatumAxis(*step));
 }

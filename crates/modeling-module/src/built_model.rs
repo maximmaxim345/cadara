@@ -1,5 +1,6 @@
 use crate::occurrence::{Leaf, Occurrence};
 use crate::operation::coil::Coil;
+use crate::operation::datum_axis::WorldLine;
 use crate::operation::draft::DraftFaces;
 use crate::operation::extrude::RegionSelection;
 use crate::operation::hole::{held_center, Hole, SketchPoints};
@@ -15,7 +16,9 @@ use crate::profile::ProfileRegion;
 use crate::step_error::{AxisError, PointError, ProjectionError, StepError, StepNote, StepWarning};
 use crate::topo::name::{GeometryKey, TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
-use crate::walk::{axis_line, face_frame, point_at, project_edge, project_vertex};
+use crate::walk::{
+    axis_line, face_frame, face_normal_line, point_at, project_edge, project_vertex,
+};
 use nalgebra::{Point3, Vector3};
 use occara::geom::Point;
 use occara::shape::{Edge, Shape, Vertex};
@@ -45,9 +48,13 @@ pub struct BuiltModel {
     pub sketches: Vec<(Uuid, Sketch)>,
     /// Resolved world frame of every datum plane step.
     pub datum_frames: Vec<(Uuid, ResolvedFrame)>,
-    /// Points on the datum planes made through some or along a cylinder, which a view draws them
-    /// out to.
+    /// Points on the datum planes made through some or along a cylinder and on the datum axes,
+    /// which a view draws them out to.
     pub datum_reach: Vec<(Uuid, Vec<Point3<f64>>)>,
+    /// The line of every datum axis step.
+    pub datum_axes: Vec<(Uuid, WorldLine)>,
+    /// Where every datum point step lies.
+    pub datum_points: Vec<(Uuid, Point3<f64>)>,
     /// Every walked reference image step, in step order.
     pub images: Vec<(Uuid, PlacedImage)>,
     /// The thread of every walked hole step with one, which `shape` doesn't show.
@@ -307,6 +314,11 @@ pub enum HandleAnchor {
     },
 }
 
+/// What `list` holds for the step `id`.
+fn of_step<T: Copy>(list: &[(Uuid, T)], id: &Uuid) -> Option<T> {
+    list.iter().find(|(step, _)| step == id).map(|(_, of)| *of)
+}
+
 impl BuiltModel {
     /// The side the To next extrude `step` landed on, `None` for any other step, one that failed
     /// and one whose faces run different ways.
@@ -461,6 +473,7 @@ impl BuiltModel {
             axis,
             &self.names,
             |id| frame(&self.datum_frames, id),
+            |id| of_step(&self.datum_axes, id),
             sketch_line,
         )
         .ok()?;
@@ -500,7 +513,8 @@ impl BuiltModel {
     /// Where `point` lies in this model, `None` when it doesn't resolve.
     #[must_use]
     pub fn point_at(&self, point: &PointRef) -> Option<Point3<f64>> {
-        point_at(point, &self.names, |sketch, point| {
+        let datum = |id: &Uuid| of_step(&self.datum_points, id);
+        point_at(point, &self.names, datum, |sketch, point| {
             let of = |id: &Uuid| id == sketch;
             let (_, frame) = self
                 .sketch_frames
@@ -881,6 +895,31 @@ impl BuiltModel {
     #[must_use]
     pub fn face_frame(&self, reference: &TopoRef, hint: &PlaneFrame) -> Option<ResolvedFrame> {
         face_frame(&self.names, reference, hint)
+    }
+
+    /// The world frame `plane` stands for in this model, `None` when it doesn't resolve.
+    #[must_use]
+    pub fn plane_frame(&self, plane: &SketchPlane) -> Option<ResolvedFrame> {
+        match plane {
+            SketchPlane::World(plane) => Some(ResolvedFrame::world(*plane)),
+            SketchPlane::Offset { base, distance } => {
+                Some(self.plane_frame(base)?.offset(*distance))
+            }
+            SketchPlane::Datum(id) => {
+                let (_, frame) = self.datum_frames.iter().find(|(step, _)| step == id)?;
+                Some(frame.clone())
+            }
+            SketchPlane::Face {
+                reference,
+                frame_hint,
+            } => self.face_frame(reference, frame_hint),
+        }
+    }
+
+    /// The normal of the flat face `face` out of the part, `None` for any other face.
+    #[must_use]
+    pub fn outward_line(&self, face: &TopoRef) -> Option<WorldLine> {
+        face_normal_line(&self.names, face)
     }
 
     /// Semantic references to the boundary edges of the given faces, without the smooth ones of a face that has sharp ones.

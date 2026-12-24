@@ -300,10 +300,13 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   way while that number takes typing (Tab moves typing to it).
 - A Revolve saved before the extent existed reads as One side.
 
-## Datum planes
+## Datum planes, axes and points
 
-- A Datum is a work plane for sketches, mirrors, images and sections. Its
-  dialog reads Type, then the rows of that type:
+- A Datum is a work plane for sketches, mirrors, images and sections, a
+  work axis for the Axis fields of other steps or a work point for the
+  point fields of a Datum. Its dialog reads Type (Plane, Axis or Point),
+  Method, then the rows of that method. A new Datum is a Plane.
+- The methods of a Plane:
   - Offset: Base plane with its origin plane buttons, Offset.
   - Angle: Base plane with its origin plane buttons, Axis with its origin
     axes and Flip, Angle.
@@ -313,13 +316,24 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   - Edge + point: Line with its origin axes and Flip, Point.
   - Tangent: Cylinder, Base plane with its origin plane buttons, Angle and
     Flip.
-- Type is two rows of three segment buttons: Offset, Angle and Midway,
-  which start from a plane, then 3 points, Edge + point and Tangent, which
-  start from the model. All six show at once, so nobody has to open a list
-  to learn what there is, and each is named by what it picks. The tool
-  search finds each by the name other programs give it (`ux-core.md`
-  5.3.1).
-- The Base plane row (First plane with Midway) keeps its place under Type
+- The methods of an Axis:
+  - Edge or face: Line with its origin axes and Flip.
+  - 2 points: Points and Flip.
+  - 2 planes: First plane and Second plane, each with its origin plane
+    buttons, and Flip.
+- The methods of a Point:
+  - At a point: Point.
+  - 2 edges: First line and Second line, each with its origin axes.
+  - Axis + plane: Line with its origin axes, Plane with its origin plane
+    buttons.
+- Type and Method are segment buttons. The methods of a Plane take two
+  rows: Offset, Angle and Midway, which start from a plane, then 3 points,
+  Edge + point and Tangent, which start from the model. An Axis and a Point
+  have one row of three. All methods of the Type show at once and never
+  more than six, so nobody has to open a list to learn what there is, and
+  each is named by what it picks. The tool search finds each by the name
+  other programs give it (`ux-core.md` 5.3.1).
+- The Base plane row (First plane with Midway) keeps its place under Method
   for Offset, Angle and Midway, and the rows below it change like
   Pattern's.
 - Offset moves the Base plane along its normal by Offset (mm, negative
@@ -420,6 +434,52 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   - The frame: the x axis runs along the cylinder, the origin is the Base
     plane's origin dropped onto the touching line, so a longer cylinder
     moves no sketch on the plane.
+- An Axis along an edge or face picks its Line like an Axis field
+  (`picking.md`, Axis fields): a straight edge or sketch line, the axis of
+  a circle, cylinder or cone, the normal of a flat face or datum plane, an
+  origin axis or another datum axis.
+  - The axis of a flat face stands on its center and always points out of
+    the part. A sketch line runs from its start to its end. An edge, a
+    cylinder or a cone has no way of its own, so the step stores the way it
+    ran when it was picked. An edit that turns it by less than 90° from
+    there keeps the axis running that way, one that turns it further
+    reverses it.
+- An Axis through 2 points runs from the first to the second, Flip the
+  other way. They pick like the points of a Plane. Another point picked in
+  place of one keeps the way the axis ran, setting Flip where the order
+  says otherwise, so Flip never reads as pressed. Two at the same place
+  fail the step with the message of a Plane.
+- An Axis of 2 planes is the line where they meet.
+  - The second pick sets Flip so the axis points up (along Z, else as the
+    snaps of a sketch do), and a replaced plane keeps the way it ran.
+  - The step stores the way the line ran when the planes were picked, so an
+    edit that tilts one plane past the other never turns the axis around.
+  - Parallel planes, also a plane picked twice, fail the step: "Second
+    plane: The two planes are parallel, so they share no line. Pick a plane
+    that crosses the first one.".
+- A Point at a point stays on a corner, a sketch point or the center of a
+  round edge or sketch circle and moves with it.
+- A Point of 2 edges is where two lines cross, also past their ends, so
+  two edges of a rounded corner give the corner from before the fillet.
+  - A picked First line moves on to Second line while that is empty.
+  - Lines passing each other nearer than 0.0001 mm cross. Others fail the
+    step: "Second line: The two lines pass each other without crossing.
+    Pick a line that crosses the first one." and "Second line: The two
+    lines are parallel, so they never cross. Pick another line.".
+- A Point of an axis and a plane is where the line crosses the plane, also
+  past its ends. One along the plane fails the step: "Line: The line runs
+  along the plane, so it crosses it at no point. Pick a line that runs
+  through the plane.".
+- An Axis draws as a dashed line about the middle of its points or its
+  edge, level with the model when it has none, and reaches a little past
+  the model. A Point draws as a dot. Both have the color of the outline of
+  a datum plane and the eye of their Design tree row, and hide with it.
+- A datum axis picks in every Axis field, in the view and by its Design
+  tree row, and a datum point in the Points and Point fields of a Datum.
+  Turning, moving or editing one moves what is made from it, and a step
+  whose datum was deleted fails with "The datum axis is no longer in the
+  model. Pick another axis." or "A picked datum point is no longer in the
+  model. Pick another point.".
 - Every type draws its plane as large as the others, but those through
   points and Tangent draw about the middle of their points or their
   touching line, and larger where these reach further, so the plane always
@@ -437,19 +497,26 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   selected sketch line or edge the Axis takes (straight or circular) opens
   Angle (a flat face beside it fills
   the Base plane, the line or edge the Axis), two selected flat faces
-  open Midway, anything else opens Offset as without the selection. Corners
+  open Midway, two round edges or sketch circles open an Axis through 2
+  points, anything else opens Offset as without the selection. Corners
   can't be selected before a tool opens, so they seed nothing. A
-  Datum the tool search opens with a Type (`ux-core.md` 5.3.1) keeps that
-  Type, and the selection fills only its fields. The
+  Datum the tool search opens with a Method (`ux-core.md` 5.3.1) keeps that
+  Method, and the selection fills only its fields. The
   tool's fit on the suggestion bar follows the same type. A new Datum
   opens picking its first empty field, else its Base plane unless the
   selection filled it.
-- Switching Type keeps the Base plane, starts the other fields of the new
-  type empty (Angle at 45°, Offset at the value it had last) and picks into
-  the first empty one. A number typed as an expression keeps it for the
-  type that has the number too, like the Angle of Angle and Tangent. An
-  undo or redo that takes away the field being picked into picks into the
-  first empty field of the type it leaves.
+- Switching Method keeps the Base plane and every pick the new method takes
+  (points, lines, the Second plane, a round face as cylinder or as Line),
+  so three points become an axis through the first two. The other fields
+  start empty (Angle at 45°, Offset at the value it had last), the Axis of
+  an Angle datum always does, and picking goes to the first empty one. A
+  number typed as an expression keeps it for the method that has the number
+  too, like the Angle of Angle and Tangent.
+  Switching Type picks the method that takes what is picked: Edge or face,
+  Edge + point and 2 edges for a line, 2 points, 3 points and At a point
+  for points, 2 planes and Midway for planes, else the first one. An undo
+  or redo that takes away the field being picked into picks into the first
+  empty field of the method it leaves.
 - The drafted plane shows while its fields pick, so a pick shows where it
   lands, and never picks itself.
 - A picked edge, face or sketch line resolves through stable names and
@@ -469,7 +536,15 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   don't read, so it ties them to no step. `along` is `null` for a line
   that always runs one way. They came with modeling version 3
   (`saved-format.md` section 2).
-- A datum is also where an Extrude or Hole with To face may end
+- `DatumKind` also has `Axis(DatumAxis)` with `Line { line, along }`,
+  `Points { points, flip }` and `Planes { second, flip }`, and
+  `Point(DatumPoint)` with `At { point }`, `Lines { first, second }` and
+  `LineAndPlane { line }`. The first plane of Planes and the plane of
+  LineAndPlane are the Base plane, the others don't read it. A later method
+  is one more variant of either. `AxisRef::DatumAxis` and
+  `PointRef::Datum` name the step of a datum axis or point another step
+  picks. They came with modeling version 4.
+- A datum plane is also where an Extrude or Hole with To face may end
   (`ExtrudeExtent::UpToDatum`, `sketch.md` section 7, `hole.md`), also an
   Angle or Midway datum tilted against the profile, whose end then slants
   along the plane. Deleting it fails those steps with "The end plane is no
@@ -477,7 +552,9 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   face, and the delete confirm names them like every step using the datum.
 - Left out for later: picking a corner before the tool opens, a plane
   tangent to a cone or a ball, and one tangent through a point or an edge.
-  An origin plane as the end of To face.
+  An origin plane as the end of To face. Selecting a datum axis or point in
+  the view before a tool opens, Project of one into a sketch and a Hole on
+  a datum point.
 
 ## Undo
 

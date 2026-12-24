@@ -222,9 +222,9 @@ since the app closed while it built them.
 
 `msg field:NAME` and `msg clear:NAME` take the selection field names
 `profiles`, `endface`, `edges`, `faces`, `axis` (the Axis or Direction field
-of a Revolve, Pattern, Coil or Angle datum, the Line of an Edge + point
-one), `points`, `point` and `cylinder` (of the Datum types of those names), `centers`, `references`, `plane` (the Plane field of a Datum,
-Mirror or Image), `secondplane` (the Second plane of a Midway datum), `features`, `bodies`, `path`, `guide` (a sweep's Guide
+of a Revolve, Pattern, Coil or Angle datum, the Line or First line of the
+other datums), `secondaxis` (the Second line of a datum point), `points`, `point` and `cylinder` (of the Datum types of those names), `centers`, `references`, `plane` (the Plane field of a Datum,
+Mirror or Image), `secondplane` (the Second plane of a Midway datum or a datum axis), `features`, `bodies`, `path`, `guide` (a sweep's Guide
 rail), `sections`, `centerline` (a loft's Centerline), `body`, `target`,
 `tools`, `curve` (a rib's Curve) and `set<n>` (the Edges of the n-th set of
 a Fillet with several radii, counted from 1).
@@ -614,13 +614,15 @@ with `msg field:plane` or `msg plane:<xy|yz|xz>`, `msg flip` presses its Flip an
 `msg value:angle=<deg>` types its Angle.
 `msg rextent:<oneside|symmetric|twosides>` sets the Revolve Extent, and
 `msg value:second_angle=<deg>` types its Second angle. `dump` logs the drafted
-axis, the axis drawn in the view (`shown`) and the one under the cursor
+axis, the axes drawn in the view (`shown`) and the one under the cursor
 (`debug dump axis:`).
-`msg dtype:<offset|angle|midway|points|edgepoint|tangent>` sets the Datum type (and picks into its
+`msg dgroup:<plane|axis|point>` sets the Type of a Datum and
+`msg dtype:<offset|angle|midway|points|edgepoint|tangent|axis|axispoints|axisplanes|point|pointlines|pointplane>`
+its Method, the first six of a plane, then three of an axis and of a point (and picks into its
 first empty field), `msg axis:<x|y|z>` and `msg flip` set an Angle datum's
 Axis, `msg value:angle=<deg>` its Angle, `msg field:secondplane` picks a
 Midway datum's Second plane and `msg plane2:<xy|yz|xz>` puts it on that
-origin plane. `msg field:points`, `msg field:point` and
+origin plane, `msg axis2:<x|y|z>` puts the Second line of a datum point on that origin axis. `msg field:points`, `msg field:point` and
 `msg field:cylinder` pick into the fields of the other types, `msg flip`
 presses their Flip, and `dump` logs the points the dialog holds
 (`debug dump held points:`) and the one a click takes

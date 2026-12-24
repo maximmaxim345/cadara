@@ -60,8 +60,10 @@ fn run(
     }
     let changed = start..points.len();
     points.extend(sketch.idle_curves.iter().flatten());
-    // Datum quads take their size from the model, so only their centers count.
+    // Datum planes and axes take their size from the model, so only their middles count.
     points.extend(sketch.datum_planes.iter().map(|q| (q[0] + q[2]) / 2.0));
+    points.extend(sketch.datum_axes.iter().map(|(_, [a, b])| (*a + *b) / 2.0));
+    points.extend(sketch.datum_points.iter().map(|(_, at)| *at));
     if let Some(active) = &sketch.sketch {
         let curves = active.sketch.entities.iter().flat_map(|(entity_id, _)| {
             tessellate_entity(&active.sketch, *entity_id, &[], &[]).unwrap_or_default()
@@ -506,6 +508,8 @@ pub fn run(
         .datum_frames
         .iter()
         .map(|(id, _)| *id)
+        .chain(mesh.datum_axes.iter().map(|(id, _)| *id))
+        .chain(mesh.datum_points.iter().map(|(id, _)| *id))
         .filter(|id| hidden.contains(id) || Some(*id) == draft)
         .collect();
     // A datum hidden, deleted or rolled back since it was picked drops out of the selection.

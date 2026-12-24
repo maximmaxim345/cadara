@@ -93,6 +93,8 @@ impl Writer {
             sketches: model.sketches.clone(),
             datum_frames: model.datum_frames.clone(),
             datum_reach: model.datum_reach.clone(),
+            datum_axes: model.datum_axes.clone(),
+            datum_points: model.datum_points.clone(),
             images: model.images.clone(),
             threads: model.threads.clone(),
             bodies: self.bodies(&model.bodies),
@@ -323,6 +325,8 @@ impl Reader {
             sketches: model.sketches,
             datum_frames: model.datum_frames,
             datum_reach: model.datum_reach,
+            datum_axes: model.datum_axes,
+            datum_points: model.datum_points,
             images: model.images,
             threads: model.threads,
             bodies,
@@ -356,6 +360,8 @@ struct Model {
     sketches: Vec<(Uuid, Sketch)>,
     datum_frames: Vec<(Uuid, ResolvedFrame)>,
     datum_reach: Vec<(Uuid, Vec<nalgebra::Point3<f64>>)>,
+    datum_axes: Vec<(Uuid, crate::operation::datum_axis::WorldLine)>,
+    datum_points: Vec<(Uuid, nalgebra::Point3<f64>)>,
     images: Vec<(Uuid, PlacedImage)>,
     threads: Vec<(Uuid, WallThread)>,
     bodies: Vec<WrittenBody>,
@@ -419,6 +425,8 @@ impl Model {
             && self.sketches == built.sketches
             && self.datum_frames == built.datum_frames
             && self.datum_reach == built.datum_reach
+            && self.datum_axes == built.datum_axes
+            && self.datum_points == built.datum_points
             && self.threads == built.threads
             && self.images == built.images
             && self.occurrences.len() == built.occurrences.len()

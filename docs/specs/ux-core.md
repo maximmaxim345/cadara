@@ -914,7 +914,8 @@ switcher next to the panel button, on the Projects page too (5.6).
     by taper, tilt, slope.
     Combine by boolean, union, subtract, intersect. Pattern by array, linear pattern, rectangular
     pattern. Move by transform, translate, rotate. Datum by plane, work
-    plane, construction plane, reference plane. Image by canvas, picture, photo, reference
+    plane, construction plane, reference plane, and by axis and point with
+    the same three words. Image by canvas, picture, photo, reference
     image.
   - Sketch: Rect by square. Polygon by hexagon. Slot by obround, oblong.
     Offset by inset. Construction by centerline. Project by include,
@@ -935,13 +936,19 @@ switcher next to the panel button, on the Projects page too (5.6).
   `Angle datum` (plane at angle, angle plane), `Midway datum` (midplane,
   mid plane), `Three point datum` (plane through three points, 3 point
   plane), `Edge and point datum` (plane through an edge and a point, line
-  and point plane) and `Tangent datum` (tangent plane) open
-  Datum with that Type, which the selection doesn't change (`steps.md`,
-  Datum planes), and `Circular pattern` opens Pattern as a circular one. Such a row
-  is greyed with the tool's reason while the tool can't run. `Material`,
-  after Measure in a Part, opens the Material dialog (`materials.md`), which
-  no toolbar button does. It has search names of its own, color, appearance,
-  density, mass and weight, and is greyed while the part has no body.
+  and point plane), `Tangent datum` (tangent plane), `Datum axis` (axis
+  through edge, axis through cylinder, axis of a cylinder, center line),
+  `Two point axis` (axis through two points, 2 point axis), `Two plane axis`
+  (axis through two planes, plane intersection), `Datum point` (point at
+  vertex, point at center of circle), `Two edge point` (point through two
+  edges, line intersection) and `Axis and plane point` (point at edge and
+  plane, line and plane intersection) open Datum with that Method, which the
+  selection doesn't change (`steps.md`, Datum planes, axes and points), and
+  `Circular pattern` opens Pattern as a circular one. Such a row is greyed
+  with the tool's reason while the tool can't run. `Material`, after Measure
+  in a Part, opens the Material dialog (`materials.md`), which no toolbar
+  button does. It has search names of its own, color, appearance, density,
+  mass and weight, and is greyed while the part has no body.
 - Field and list are one panel. An empty field lists nothing. The list
   under it shows at most eight tools, each a row with the tool's glyph,
   its name and its group, or, for a tool that can't run, greyed with its
