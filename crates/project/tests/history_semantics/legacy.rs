@@ -6,7 +6,7 @@ use crate::minimal_test_module::MinimalTestModule;
 use crate::prototype::entry::{Cut, Entry};
 use crate::prototype::legacy::{self, NUM, TX, USER_TX};
 use crate::prototype::log::Log;
-use crate::prototype::{sync_all, Peer, MAIN};
+use crate::prototype::{send, sync_all, Peer, MAIN};
 use crate::support::{assert_converged, depth, depth_on_main, permutations, Rng, DEPTH, E1, PART};
 use module::{DataSection, Module};
 use project::{BranchId, ChangeBuilder, DataId, ModuleRegistry, Path, Project, UserId};
@@ -29,6 +29,7 @@ fn real_replicas(
     reg: &ModuleRegistry,
 ) -> (Vec<Project>, Vec<DataId>, Vec<BranchId>) {
     let mut origin = Project::new();
+    origin.write_as_version_1(true);
     let mut cb = ChangeBuilder::from(&origin);
     let view = origin.create_view(reg).expect("registered");
     let d1 = view
@@ -212,7 +213,9 @@ fn an_old_session_with_a_gap_opens_and_is_held_back_only_from_sharing() {
     a.legacy = true;
     a.create_part(PART, E1);
     a.set_num(E1, DEPTH, 5);
-    a.tick_to(10);
+    let mut other = a.copy_project("O");
+    other.tick_to(10);
+    send(&other, &mut a);
     let k8 = a.set_num(E1, DEPTH, 8);
     assert_eq!(a.upgrade(), vec!["A".to_string()], "the upgrade reports it");
     let k9 = a.set_num(E1, DEPTH, 9);
@@ -363,8 +366,8 @@ fn project_log(zip: &[u8]) -> &[u8] {
     panic!("the archive holds no project.log");
 }
 
-/// The baseline projects of `crates/cadara/tests/data/baselines`, read at build time so the web run
-/// has them too.
+/// The baseline projects of `crates/cadara/tests/data/baselines` that builds of format version 1
+/// wrote, read at build time so the web run has them too.
 macro_rules! baselines {
     ($($name:literal),* $(,)?) => {
         const BASELINES: &[(&str, &[u8])] = &[$((
@@ -383,24 +386,41 @@ baselines!(
     "Drybox-1",
     "Drybox",
     "coil",
+    "datum-axes",
+    "datum-planes",
+    "delete-face",
+    "copies-of-copies",
+    "door-on-two-hinges",
+    "draft",
     "example-desk-lamp",
     "example",
+    "four-bar",
     "holes",
+    "joint-conflict",
+    "offset-face",
+    "thicken",
     "pin-in-hole",
     "polygons",
     "settled-angle",
     "settled-sketch",
+    "shared-copy-ids",
     "sketch-fillets",
     "sketch-offset",
+    "slider-crank",
     "sweep-chain",
+    "taper",
     "tester-a",
     "tester-b-limits",
     "tester-b",
+    "rib",
     "contour-flange",
     "flange",
     "convert-to-sheet",
 );
 
+/// Every baseline of format version 1 is read. Those of version 2 replay in `crates/replay-check`,
+/// and `merged-peers` holds entries the prototype reads as new ones, which
+/// `crates/modules/tests/merged_baseline.rs` checks.
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn every_baseline_is_read() {
@@ -410,6 +430,10 @@ fn every_baseline_is_read() {
         .expect("the baselines are listed")
         .map(|e| e.expect("an entry").path())
         .filter(|p| p.extension().is_some_and(|x| x == "cadara"))
+        .filter(|p| {
+            project_log(&std::fs::read(p).expect("the baseline is readable"))
+                .starts_with(b"CADARA\x01\x00")
+        })
         .filter_map(|p| Some(p.file_stem()?.to_str()?.to_owned()))
         .collect();
     files.sort();

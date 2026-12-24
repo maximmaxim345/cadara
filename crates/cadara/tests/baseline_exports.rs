@@ -5,30 +5,14 @@
 //! only the measurements are recorded.
 
 mod common;
+use common::{baseline_path, open_baseline};
 
 use model_cache::ModelCache;
 use model_io::measure::{measure, BodyProperties, Measurement, Quantity, Target};
-use model_io::mesh_export::{obj, stl, three_mf, Refinement, ShadedTriangles, Triangles};
+use model_io::mesh_export::{obj, stl, three_mf, Object, Refinement, ShadedTriangles, Triangles};
 use modeling_module::body::Body;
 use modeling_module::ModelingModule;
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::sync::Arc;
-use storage::files::{deserialize_project, unarchive_project};
-
-fn path(file: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/data/baselines")
-        .join(file)
-}
-
-fn open(file: &str) -> Arc<project::ProjectView> {
-    let bytes = std::fs::read(path(file)).expect("the baseline is readable");
-    let archive = unarchive_project(&bytes).expect("the baseline unarchives");
-    let reg = modules::registry();
-    let project = deserialize_project(&archive.project_file, &reg).expect("the baseline loads");
-    Arc::new(project.create_view(&reg).expect("the baseline replays"))
-}
 
 fn quantity(quantity: &Quantity) -> Value {
     match quantity {
@@ -172,7 +156,11 @@ fn body_record(body: &Body) -> Value {
     assert_eq!(count, triangles.triangles.len(), "{name}");
     assert_eq!(stl.len(), 84 + 50 * count, "{name}");
     assert_eq!(
-        three_mf_objects(three_mf(&[(name.clone(), triangles)])),
+        three_mf_objects(three_mf(&[Object {
+            name: name.clone(),
+            base: None,
+            triangles
+        }])),
         [(name.clone(), count)]
     );
 
@@ -222,47 +210,124 @@ fn body_record(body: &Body) -> Value {
     })
 }
 
-fn record_of(file: &str) -> Value {
-    let view = open(file);
+/// The largest extent of `body` in millimeters, at least 1.
+fn size(body: &Body) -> f64 {
+    let (low, high) = body.shape.bounding_box().expect("the body has a box");
+    (0..3)
+        .map(|axis| high[axis] - low[axis])
+        .fold(1.0, f64::max)
+}
+
+/// The record of a baseline and the size of each of its bodies.
+fn record_of(file: &str) -> (Value, Vec<f64>) {
+    let view = open_baseline(file);
     let cache = ModelCache::new(modules::kinds());
     let mut documents: Vec<_> = view.documents().collect();
     documents.sort_by_key(|d| (d.path().cloned(), d.id));
     let mut parts = Vec::new();
+    let mut sizes = Vec::new();
     for document in documents {
         for (index, data) in document.data().iter().enumerate() {
             if view.open_data_by_id::<ModelingModule>(*data).is_none() {
                 continue;
             }
             let built = cache.built(&view, *data).expect("the part builds");
+            sizes.extend(built.bodies.iter().map(size));
             parts.push(json!({
                 "name": format!("{} {index}", document.name()),
                 "bodies": built.bodies.iter().map(body_record).collect::<Vec<_>>(),
             }));
         }
     }
-    Value::Array(parts)
+    (Value::Array(parts), sizes)
+}
+
+/// What Measure lists of each body of a record.
+fn listed(record: &mut Value) -> impl Iterator<Item = &mut Value> {
+    let parts = record.as_array_mut().into_iter().flatten();
+    parts
+        .filter_map(|part| part["bodies"].as_array_mut())
+        .flatten()
+        .map(|body| &mut body["body"])
+}
+
+/// Takes the center of mass out of what Measure lists of a body.
+fn take_center(listed: &mut Value) -> Option<[f64; 3]> {
+    let center = listed
+        .as_array_mut()?
+        .iter_mut()
+        .find_map(|quantity| quantity.as_object_mut()?.get_mut("center_of_mass"))?
+        .take();
+    serde_json::from_value(center).ok()
+}
+
+/// Where `now` differs from `recorded` by more than 1e-6 of a number, and of the body's size for
+/// its center of mass, which is a place on the body and may lie at zero.
+fn differences(name: &str, mut recorded: Value, mut now: Value, sizes: &[f64]) -> Vec<String> {
+    let mut out = Vec::new();
+    let bodies = listed(&mut recorded).zip(listed(&mut now)).zip(sizes);
+    for (index, ((recorded, now), size)) in bodies.enumerate() {
+        let (recorded, now) = (take_center(recorded), take_center(now));
+        let close = match (recorded, now) {
+            (Some(a), Some(b)) => a.iter().zip(b).all(|(a, b)| (a - b).abs() <= 1e-6 * size),
+            _ => recorded == now,
+        };
+        if !close {
+            out.push(format!(
+                "{name} body {index}, {size} mm: center of mass recorded {recorded:?}, now {now:?}"
+            ));
+        }
+    }
+    common::differences(name, &recorded, &now, 1e-6, &mut out);
+    out
+}
+
+fn recorded(name: &str) -> Value {
+    serde_json::from_slice(
+        &std::fs::read(baseline_path(&format!("{name}-measure.json")))
+            .expect("the record exists, CADARA_RECORD=1 writes it"),
+    )
+    .expect("the record is JSON")
 }
 
 fn check(name: &str) {
-    let now = record_of(&format!("{name}.cadara"));
-    let record = format!("{name}-measure.json");
+    let (now, sizes) = record_of(&format!("{name}.cadara"));
     if common::recording() {
+        let record = format!("{name}-measure.json");
         let text = serde_json::to_string_pretty(&now).expect("a record serializes");
-        std::fs::write(path(&record), text + "\n").expect("the record is writable");
+        std::fs::write(baseline_path(&record), text + "\n").expect("the record is writable");
         common::written(&record);
     }
-    let recorded: Value = serde_json::from_slice(
-        &std::fs::read(path(&record)).expect("the record exists, CADARA_RECORD=1 writes it"),
-    )
-    .expect("the record is JSON");
-    let mut out = Vec::new();
-    common::differences(name, &recorded, &now, 1e-6, &mut out);
+    let out = differences(name, recorded(name), now, &sizes);
     assert!(
         out.is_empty(),
         "{} differences:\n{}",
         out.len(),
         out.join("\n")
     );
+}
+
+#[test]
+fn a_center_of_mass_off_by_a_hundred_thousandth_of_the_body_is_found() {
+    let (now, sizes) = record_of("settled-sketch.cadara");
+    let moved = |axis: usize, by: f64| {
+        let mut moved = now.clone();
+        let mut bodies = listed(&mut moved);
+        let quantities = bodies.next().and_then(Value::as_array_mut);
+        let center = quantities
+            .into_iter()
+            .flatten()
+            .find_map(|quantity| quantity.get_mut("center_of_mass"))
+            .expect("the first body has a center of mass");
+        center[axis] = json!(center[axis].as_f64().expect("a number") + by * sizes[0]);
+        drop(bodies);
+        differences("moved", now.clone(), moved, &sizes)
+    };
+    for axis in 0..3 {
+        assert_eq!(moved(axis, 5e-7), [""; 0]);
+        assert_eq!(moved(axis, 1e-5).len(), 1);
+        assert_eq!(moved(axis, -1e-5).len(), 1);
+    }
 }
 
 macro_rules! baselines {
@@ -276,7 +341,7 @@ macro_rules! baselines {
 
         #[test]
         fn every_baseline_is_exported_and_measured() {
-            let mut missing: Vec<String> = std::fs::read_dir(path(""))
+            let mut missing: Vec<String> = std::fs::read_dir(baseline_path(""))
                 .expect("the baselines are listed")
                 .map(|entry| entry.expect("the baselines are listed").path())
                 .filter(|file| file.extension().is_some_and(|e| e == "cadara"))
@@ -290,22 +355,44 @@ macro_rules! baselines {
 }
 
 baselines! {
+    ball_arms: "ball-arms",
+    body_materials: "body-materials",
     coil: "coil",
+    datum_axes: "datum-axes",
+    draft: "draft",
+    taper: "taper",
+    datum_planes: "datum-planes",
+    delete_face: "delete-face",
+    copies_of_copies: "copies-of-copies",
     drybox: "Drybox",
     drybox_1: "Drybox-1",
+    door_on_two_hinges: "door-on-two-hinges",
     example: "example",
     example_desk_lamp: "example-desk-lamp",
+    exploded_views: "exploded-views",
+    four_bar: "four-bar",
+    four_bar_together: "four-bar-together",
     holes: "holes",
+    joint_conflict: "joint-conflict",
+    materials: "materials",
+    named_views: "named-views",
+    offset_face: "offset-face",
+    thicken: "thicken",
+    merged_peers: "merged-peers",
     pin_in_hole: "pin-in-hole",
     polygons: "polygons",
     settled_angle: "settled-angle",
+    settled_copies: "settled-copies",
     settled_sketch: "settled-sketch",
+    shared_copy_ids: "shared-copy-ids",
     sketch_fillets: "sketch-fillets",
     sketch_offset: "sketch-offset",
+    slider_crank: "slider-crank",
     sweep_chain: "sweep-chain",
     tester_a: "tester-a",
     tester_b: "tester-b",
     tester_b_limits: "tester-b-limits",
+    rib: "rib",
     contour_flange: "contour-flange",
     flange: "flange",
     convert_to_sheet: "convert-to-sheet",

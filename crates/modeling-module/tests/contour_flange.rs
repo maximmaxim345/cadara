@@ -446,7 +446,7 @@ fn a_projected_edge_seen_end_on_is_named_as_the_cause() {
     let reference = built
         .names
         .reference(&Shape::from_edge(&edge), &built.shape);
-    let reference = Box::new(reference.expect("edges are named"));
+    let reference = std::sync::Arc::new(reference.expect("edges are named"));
     let mut sketch = lines(&[(0.0, 0.0), (1.0, 0.0)]);
     sketch.entities[0].1 = SketchEntity::Projected { reference };
     let flange = flange_along(&sketch);
@@ -576,6 +576,8 @@ fn a_fillet_keeps_its_edge_when_a_corner_is_added_before_it() {
             ModelingOperation::Fillet(Fillet {
                 target: FilletTarget::Edges(vec![edge]),
                 radius: 0.5,
+                more_sets: Vec::new(),
+                end: None,
             }),
         );
         pd.build()
@@ -751,6 +753,8 @@ fn plate() -> PersistentData {
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            owns_faces: false,
+            taper: 0.0,
         }),
     );
     pd
