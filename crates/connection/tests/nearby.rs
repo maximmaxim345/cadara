@@ -23,7 +23,8 @@ fn says(bell: &Bell, host: &mut Hosting, guest: &mut Visiting) -> GuestEvent {
     bell.wait("the guest", || {
         for event in host.pump(1) {
             if let HostEvent::Asks { caller, .. } = event {
-                host.admit(caller, Uuid::from_u128(1)).unwrap();
+                host.admit(caller, Uuid::from_u128(1), name("Workshop"))
+                    .unwrap();
             }
         }
         guest.pump(1 + start.elapsed().as_secs()).pop()
@@ -53,7 +54,7 @@ fn a_guest_finds_the_host_without_a_service() {
     let mut guest = visit(Way::Code(code));
     let event = says(&bell, &mut host, &mut guest);
     assert!(matches!(event, GuestEvent::Waiting { .. }), "{event:?}");
-    let GuestEvent::Admitted(pass) = says(&bell, &mut host, &mut guest) else {
+    let GuestEvent::Admitted { pass, .. } = says(&bell, &mut host, &mut guest) else {
         panic!("not admitted");
     };
     drop(guest);

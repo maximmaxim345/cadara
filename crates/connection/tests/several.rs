@@ -141,8 +141,8 @@ fn the_right_host_is_found_among_others() {
     let [HostEvent::Asks { caller, .. }] = hosts[2].asked[..] else {
         panic!("{:?}", hosts[2].asked);
     };
-    hosts[2].host.admit(caller, ALEX).unwrap();
-    let GuestEvent::Admitted(pass) = says(&bell, &mut hosts, &mut guest) else {
+    hosts[2].host.admit(caller, ALEX, name("Workshop")).unwrap();
+    let GuestEvent::Admitted { pass, .. } = says(&bell, &mut hosts, &mut guest) else {
         panic!("not admitted");
     };
     drop(guest);
@@ -169,9 +169,9 @@ fn a_host_found_in_two_ways_is_asked_once() {
     let [HostEvent::Asks { caller, .. }] = hosts[0].asked[..] else {
         panic!("{:?}", hosts[0].asked);
     };
-    hosts[0].host.admit(caller, ALEX).unwrap();
+    hosts[0].host.admit(caller, ALEX, name("Workshop")).unwrap();
     let event = says(&bell, &mut hosts, &mut guest);
-    assert!(matches!(event, GuestEvent::Admitted(_)), "{event:?}");
+    assert!(matches!(event, GuestEvent::Admitted { .. }), "{event:?}");
     assert!(guest.connection().is_some() && hosts[0].host.connection(ALEX).is_some());
     assert_eq!(hosts[0].asked.len(), 1);
 }

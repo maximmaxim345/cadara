@@ -392,7 +392,8 @@ impl Host {
         known.find(|known| known.participant == participant)
     }
 
-    /// Lets the guest in as `participant`, who can come back as such from now on.
+    /// Lets the guest in as `participant`, who can come back as such from now on, and tells it the
+    /// name of the `project`.
     ///
     /// # Errors
     /// Returns [`NotAdmitted`] when the guest is gone or `participant` is another guest.
@@ -400,6 +401,7 @@ impl Host {
         &mut self,
         caller: Caller,
         participant: Uuid,
+        project: Name,
     ) -> Result<Vec<HostStep>, NotAdmitted> {
         let is_known = self.known(participant).is_some();
         let call = self.calls.get_mut(&caller).ok_or(NotAdmitted::Gone)?;
@@ -418,7 +420,7 @@ impl Host {
         });
         call.stage = Stage::In(participant);
         let mut out = self.changed();
-        let message = ToGuest::Admitted { pass };
+        let message = ToGuest::Admitted { pass, project };
         out.push(HostStep::Control(caller, control::say(&message)));
         Ok(out)
     }

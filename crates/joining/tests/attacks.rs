@@ -311,7 +311,8 @@ fn anything(seed: u64) {
                 participants += 1;
                 let id = Uuid::from_u128(participants);
                 let admitted = world.requests().pop();
-                let admitted = admitted.map(|(caller, ..)| world.host.admit(caller, id));
+                let admitted =
+                    admitted.map(|(caller, ..)| world.host.admit(caller, id, name("Workshop")));
                 if let Some(Ok(steps)) = admitted {
                     world.host(|_| steps);
                 }
@@ -463,7 +464,10 @@ fn a_forgotten_pass_does_not_lead_in_as_the_next_guest_of_that_id() {
         }
         let steps = world.host.forget(Uuid::from_u128(1));
         let (caller, ..) = world.requests().pop().unwrap();
-        let more = world.host.admit(caller, Uuid::from_u128(1)).unwrap();
+        let more = world
+            .host
+            .admit(caller, Uuid::from_u128(1), name("Workshop"))
+            .unwrap();
         world.host(|_| [steps, more].concat());
         let refusal = world.guests[mallory].refusal();
         assert!(refusal.is_some(), "after {messages} messages");

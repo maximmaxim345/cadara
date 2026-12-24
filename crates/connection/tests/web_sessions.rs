@@ -96,7 +96,7 @@ async fn guest_says(bell: &Bell, host: &mut Hosting, guest: &mut Visiting) -> Gu
     let look = || {
         for event in host.pump(now()) {
             if let HostEvent::Asks { caller, .. } = event {
-                host.admit(caller, ALEX).unwrap();
+                host.admit(caller, ALEX, name("Workshop")).unwrap();
             }
         }
         let mut events = guest.pump(now());
@@ -172,7 +172,7 @@ async fn a_page_visits_a_page_comes_back_and_hears_of_the_end() {
     };
     assert!(matches!(event, GuestEvent::Waiting { .. }), "{event:?}");
     let event = guest_says(&bell, &mut host, &mut guest).await;
-    let GuestEvent::Admitted(pass) = event else {
+    let GuestEvent::Admitted { pass, .. } = event else {
         panic!("{event:?}");
     };
     let own = guest.connection().unwrap();
@@ -302,7 +302,7 @@ async fn at_the_desktop(network: &connection::Network, bell: &Bell) -> Visiting 
     bell.wait("the pass", both).await;
     assert!(matches!(
         events[..],
-        [GuestEvent::Waiting { .. }, GuestEvent::Admitted(_)]
+        [GuestEvent::Waiting { .. }, GuestEvent::Admitted { .. }]
     ));
     guest
 }
@@ -330,7 +330,7 @@ async fn the_desktop_app_visits_a_page() {
     };
     let (caller, desktop) = bell.wait("the desktop app", asked).await;
     assert_eq!(desktop.name.as_str(), "Desktop");
-    host.admit(caller, ALEX).unwrap();
+    host.admit(caller, ALEX, name("Workshop")).unwrap();
     let is_in = || {
         host.pump(now());
         host.connection(ALEX).map(drop)

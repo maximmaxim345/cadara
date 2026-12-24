@@ -168,12 +168,18 @@ impl Hosting {
         guest.map(|guest| &mut guest.connection)
     }
 
-    /// Lets the guest in as `participant`. It is in with [`HostEvent::Connected`].
+    /// Lets the guest in as `participant`, who gets the name of the `project`. It is in with
+    /// [`HostEvent::Connected`].
     ///
     /// # Errors
     /// Returns [`NotAdmitted`] when the guest is gone or `participant` is another guest.
-    pub fn admit(&mut self, caller: Caller, participant: Uuid) -> Result<(), NotAdmitted> {
-        let mut steps = self.host.admit(caller, participant)?;
+    pub fn admit(
+        &mut self,
+        caller: Caller,
+        participant: Uuid,
+        project: Name,
+    ) -> Result<(), NotAdmitted> {
+        let mut steps = self.host.admit(caller, participant, project)?;
         let guest = self.connections.get_mut(&caller);
         if let Some(name) = guest.and_then(|guest| guest.name.take()) {
             // As with one that comes back, but behind what has to be stored.

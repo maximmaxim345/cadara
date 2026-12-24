@@ -37,7 +37,7 @@ fn a_guest_asks_and_is_admitted() {
     world.admit_last(1);
     let steps = &world.guests[i].steps;
     assert!(
-        matches!(steps[..], [_, GuestStep::Admitted(_)]),
+        matches!(steps[..], [_, GuestStep::Admitted { .. }]),
         "{steps:?}"
     );
     // The guest's connection to the service is no longer in use.
@@ -61,7 +61,7 @@ fn several_guests_ask_with_one_code() {
     world.host(|host| host.decline(requests[0].0));
     assert_eq!(world.guests[alex].refusal(), Some(Refusal::Declined));
     assert_eq!(
-        world.host.admit(requests[0].0, ALEX),
+        world.host.admit(requests[0].0, ALEX, name("Workshop")),
         Err(NotAdmitted::Gone)
     );
     world.admit_last(1);
@@ -69,8 +69,14 @@ fn several_guests_ask_with_one_code() {
     // A second guest is never the same participant.
     world.visit(world.code(), "Kim");
     let kim = world.requests()[2].0;
-    assert_eq!(world.host.admit(kim, ALEX), Err(NotAdmitted::Known));
-    assert!(world.host.admit(kim, Uuid::from_u128(2)).is_ok());
+    assert_eq!(
+        world.host.admit(kim, ALEX, name("Workshop")),
+        Err(NotAdmitted::Known)
+    );
+    assert!(world
+        .host
+        .admit(kim, Uuid::from_u128(2), name("Workshop"))
+        .is_ok());
 }
 
 #[test]
@@ -81,7 +87,10 @@ fn a_guest_that_leaves_takes_its_request_along() {
     let caller = world.requests()[0].0;
     world.hang_up(i);
     assert_eq!(world.steps.last(), Some(&HostStep::Withdrawn(caller)));
-    assert_eq!(world.host.admit(caller, ALEX), Err(NotAdmitted::Gone));
+    assert_eq!(
+        world.host.admit(caller, ALEX, name("Workshop")),
+        Err(NotAdmitted::Gone)
+    );
     assert_eq!(world.host.decline(caller), []);
 }
 

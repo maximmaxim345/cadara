@@ -122,9 +122,11 @@ impl Table {
 
     /// Lets a guest in and gives its way back.
     pub fn admit(&mut self, guest: &mut Visiting, caller: Caller, participant: Uuid) -> Way {
-        self.host.admit(caller, participant).unwrap();
+        self.host
+            .admit(caller, participant, name("Workshop"))
+            .unwrap();
         match self.guest_says(guest) {
-            GuestEvent::Admitted(pass) => Way::Pass(pass),
+            GuestEvent::Admitted { pass, .. } => Way::Pass(pass),
             event => panic!("{event:?}"),
         }
     }

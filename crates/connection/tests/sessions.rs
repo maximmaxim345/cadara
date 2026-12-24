@@ -97,7 +97,7 @@ fn a_guest_that_cancels_takes_its_request_along() {
     table.host_says("the request is gone", |event| {
         matches!(event, HostEvent::Withdrawn(by) if *by == caller).then_some(())
     });
-    assert!(table.host.admit(caller, ALEX).is_err());
+    assert!(table.host.admit(caller, ALEX, name("Workshop")).is_err());
 }
 
 #[test]
@@ -177,7 +177,7 @@ fn nobody_gets_a_pass_the_host_can_not_store() {
     let (mut table, full) = with_a_disk(&service);
     let (mut guest, caller) = table.ask(&service, "Alex");
     *full.lock().unwrap() = true;
-    table.host.admit(caller, ALEX).unwrap();
+    table.host.admit(caller, ALEX, name("Workshop")).unwrap();
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(1) {
         table.said.extend(table.host.pump(now()));
@@ -187,7 +187,7 @@ fn nobody_gets_a_pass_the_host_can_not_store() {
     }
     *full.lock().unwrap() = false;
     let event = table.guest_says(&mut guest);
-    assert!(matches!(event, GuestEvent::Admitted(_)), "{event:?}");
+    assert!(matches!(event, GuestEvent::Admitted { .. }), "{event:?}");
     table.talk(&mut guest, ALEX);
     let told = |what: fn(&HostEvent) -> bool| table.said.iter().filter(|e| what(e)).count();
     assert_eq!(told(|event| matches!(event, HostEvent::NotStored(_))), 1);
@@ -233,7 +233,7 @@ fn nobody_gets_a_pass_before_a_slow_write_is_done() {
     let service = Here::start();
     let (mut table, writes) = with_slow_writes(&service);
     let (mut guest, caller) = table.ask(&service, "Alex");
-    table.host.admit(caller, ALEX).unwrap();
+    table.host.admit(caller, ALEX, name("Workshop")).unwrap();
     // One write fails, one ends without a word, and one works.
     for result in [Some(Err(std::io::Error::other("The disk is full."))), None] {
         let again = || {
@@ -257,7 +257,7 @@ fn nobody_gets_a_pass_before_a_slow_write_is_done() {
     table.bell.wait("the last write", again);
     end(&writes, Some(Ok(())));
     let event = table.guest_says(&mut guest);
-    assert!(matches!(event, GuestEvent::Admitted(_)), "{event:?}");
+    assert!(matches!(event, GuestEvent::Admitted { .. }), "{event:?}");
     let told = |event: &&HostEvent| matches!(event, HostEvent::NotStored(_));
     assert_eq!(table.said.iter().filter(told).count(), 1);
 }
@@ -272,7 +272,7 @@ fn who_is_thrown_out_during_a_slow_write_never_gets_in() {
     for (change, why) in changes {
         let (mut table, writes) = with_slow_writes(&service);
         let (mut guest, caller) = table.ask(&service, "Alex");
-        table.host.admit(caller, ALEX).unwrap();
+        table.host.admit(caller, ALEX, name("Workshop")).unwrap();
         table.said.extend(table.host.pump(now()));
         assert_eq!(writes.lock().unwrap().len(), 1, "the write runs");
         table.host.change(change);

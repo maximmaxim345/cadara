@@ -57,7 +57,7 @@ pub enum GuestEvent {
     /// The request is with the host's user, who sees `code` beside it.
     Waiting { code: RequestCode, host: Name },
     /// The host let the guest in. The caller stores the pass and comes back with it from now on.
-    Admitted(Pass),
+    Admitted { pass: Pass, project: Name },
     /// The guest is back in the session.
     Welcome { host: Name },
     /// It is over. Nothing comes after this.
@@ -386,9 +386,9 @@ impl Call {
                 return;
             }
             GuestStep::ShowRequest { code, host } => GuestEvent::Waiting { code, host },
-            GuestStep::Admitted(pass) => {
+            GuestStep::Admitted { pass, project } => {
                 self.stage = Stage::In;
-                GuestEvent::Admitted(pass)
+                GuestEvent::Admitted { pass, project }
             }
             GuestStep::Welcome { host } => {
                 self.stage = Stage::In;

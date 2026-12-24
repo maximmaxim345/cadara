@@ -78,8 +78,9 @@ pub enum GuestStep {
     Control(Control),
     /// Shows the code of the request and waits for the host's user, who is called `host`.
     ShowRequest { code: RequestCode, host: Name },
-    /// The host's user let the guest in. The caller stores the pass and then receives the project.
-    Admitted(Pass),
+    /// The host's user let the guest in. The caller stores the pass and then receives the `project`
+    /// of this name.
+    Admitted { pass: Pass, project: Name },
     /// The host knows the guest, who goes on receiving the project.
     Welcome { host: Name },
     /// It is over. The caller closes the connections.
@@ -322,9 +323,9 @@ impl Guest {
                     Err(_) => self.refuse(broken),
                 }
             }
-            (Stage::Asking, Some(ToGuest::Admitted { pass })) => {
+            (Stage::Asking, Some(ToGuest::Admitted { pass, project })) => {
                 self.stage = Stage::In;
-                vec![GuestStep::Admitted(pass)]
+                vec![GuestStep::Admitted { pass, project }]
             }
             (Stage::Returning, Some(ToGuest::Welcome { host })) => {
                 self.stage = Stage::In;

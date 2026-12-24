@@ -107,9 +107,11 @@ pub enum ToGuest {
     Reveal {
         nonce: Secret,
     },
-    /// The host's user let the guest in, who comes back with `pass`.
+    /// The host's user let the guest in, who comes back with `pass`. Only from here on it knows how
+    /// the project is called.
     Admitted {
         pass: Pass,
+        project: Name,
     },
     /// The guest is known and may go on.
     Welcome {

@@ -91,7 +91,7 @@ mod native {
                 match event {
                     HostEvent::Asks { caller, .. } => {
                         // It may have left again.
-                        let _ = host.admit(caller, Uuid::new_v4());
+                        let _ = host.admit(caller, Uuid::new_v4(), name("Workshop"));
                     }
                     HostEvent::Connected { participant, .. } => guests.push(participant),
                     HostEvent::Disconnected { participant } => {

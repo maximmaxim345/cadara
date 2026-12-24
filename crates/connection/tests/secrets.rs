@@ -32,7 +32,8 @@ fn guest_says(bell: &Bell, host: &mut Hosting, guest: &mut Visiting) -> GuestEve
         for event in host.pump(1) {
             log::error!("{event:?}");
             if let HostEvent::Asks { caller, .. } = event {
-                host.admit(caller, Uuid::from_u128(1)).unwrap();
+                host.admit(caller, Uuid::from_u128(1), name("Workshop"))
+                    .unwrap();
             }
         }
         let event = guest.pump(1).into_iter().next()?;
@@ -69,7 +70,7 @@ fn no_secret_reaches_the_log() {
     };
     let pass = loop {
         match visit(Way::Code(code.clone())) {
-            GuestEvent::Admitted(pass) => break pass,
+            GuestEvent::Admitted { pass, .. } => break pass,
             event => assert!(matches!(event, GuestEvent::Ended(_)), "{event:?}"),
         }
     };

@@ -97,7 +97,7 @@ impl Visitor {
     /// What it got when it was admitted.
     pub fn pass(&self) -> Option<Pass> {
         self.steps.iter().find_map(|step| match step {
-            GuestStep::Admitted(pass) => Some(pass.clone()),
+            GuestStep::Admitted { pass, .. } => Some(pass.clone()),
             _ => None,
         })
     }
@@ -109,7 +109,12 @@ impl Visitor {
 
     /// The room of its pass while it is in the session.
     pub fn inside(&self) -> Option<String> {
-        let is_in = |step| matches!(step, &GuestStep::Admitted(_) | &GuestStep::Welcome { .. });
+        let is_in = |step| {
+            matches!(
+                step,
+                &GuestStep::Admitted { .. } | &GuestStep::Welcome { .. }
+            )
+        };
         let is_in = self.caller.is_some() && self.steps.last().is_some_and(is_in);
         let pass = match &self.way {
             Way::Pass(pass) => Some(pass.clone()),
@@ -271,7 +276,7 @@ impl World {
         let (caller, ..) = self.requests().pop().expect("somebody asks");
         let steps = self
             .host
-            .admit(caller, Uuid::from_u128(participant))
+            .admit(caller, Uuid::from_u128(participant), name("Workshop"))
             .unwrap();
         self.host_does(steps);
         self.run();
