@@ -23,7 +23,7 @@ use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 
 /// Toolbar order of the Constrain group.
-pub const KINDS: [ConstraintKind; 11] = [
+pub const KINDS: [ConstraintKind; 13] = [
     ConstraintKind::Dimension,
     ConstraintKind::Coincident,
     ConstraintKind::Concentric,
@@ -35,6 +35,8 @@ pub const KINDS: [ConstraintKind; 11] = [
     ConstraintKind::Equal,
     ConstraintKind::Midpoint,
     ConstraintKind::Symmetric,
+    ConstraintKind::Collinear,
+    ConstraintKind::Fix,
 ];
 
 /// How long a notice stays in the sketch dialog.
@@ -73,11 +75,13 @@ pub const fn constraint_icon(kind: ConstraintKind) -> Icon {
         ConstraintKind::Horizontal => Icon::Horizontal,
         ConstraintKind::Vertical => Icon::Vertical,
         ConstraintKind::Parallel => Icon::Parallel,
+        ConstraintKind::Collinear => Icon::Collinear,
         ConstraintKind::Perpendicular => Icon::Perpendicular,
         ConstraintKind::Tangent => Icon::Tangent,
         ConstraintKind::Equal => Icon::Equal,
         ConstraintKind::Midpoint => Icon::Midpoint,
         ConstraintKind::Symmetric => Icon::Symmetric,
+        ConstraintKind::Fix => Icon::Lock,
     }
 }
 
@@ -86,6 +90,7 @@ fn already(kind: ConstraintKind) -> String {
     match kind {
         ConstraintKind::Dimension => "Already dimensioned".into(),
         ConstraintKind::Midpoint => "Already at the midpoint".into(),
+        ConstraintKind::Fix => "Already fixed".into(),
         _ => format!("Already {}", constrain::name(kind).to_ascii_lowercase()),
     }
 }
@@ -104,6 +109,7 @@ pub const fn constraint_label(constraint: &SketchConstraint) -> &'static str {
         SketchConstraint::Radius { .. } => "Radius",
         SketchConstraint::ArmLength { .. } => "Arm length",
         SketchConstraint::Parallel { .. } => "Parallel",
+        SketchConstraint::Collinear { .. } => "Collinear",
         SketchConstraint::Perpendicular { .. } => "Perpendicular",
         SketchConstraint::Angle { .. } => "Angle",
         SketchConstraint::EqualLength { .. } | SketchConstraint::EqualRadius { .. } => "Equal",
@@ -113,6 +119,7 @@ pub const fn constraint_label(constraint: &SketchConstraint) -> &'static str {
         SketchConstraint::Symmetric { .. } => "Symmetric",
         SketchConstraint::Midpoint { .. } | SketchConstraint::MidpointBetween { .. } => "Midpoint",
         SketchConstraint::Concentric { .. } => "Concentric",
+        SketchConstraint::Fix { .. } => "Fix",
     }
 }
 
@@ -170,6 +177,7 @@ impl PartWorkspace {
         id: Uuid,
     ) -> String {
         let step = Self::step(cx, step_id);
+        let sketch = &*sketch.with_anchors_as_fixes();
         sketch
             .constraints
             .iter()
@@ -344,6 +352,10 @@ impl PartWorkspace {
                     return Added::Nothing;
                 }
                 return added.map_or(Added::Changes, Added::Constraint);
+            }
+            Ok(Adding::Releases(changes)) => {
+                Self::edit_sketch(cx, step_id, changes);
+                return Added::Changes;
             }
             Ok(Adding::Keeps(kept)) => return self.keep_implied(cx, step_id, kind, &sketch, kept),
             Err(AddError::OnMirrorLine(point)) => {
@@ -569,8 +581,10 @@ impl PartWorkspace {
                     ConstraintKind::Dimension => {
                         &["distance", "length", "radius", "diameter", "angle"]
                     }
+                    ConstraintKind::Collinear => &["align", "in line"],
                     ConstraintKind::Midpoint => &["middle"],
                     ConstraintKind::Symmetric => &["symmetry"],
+                    ConstraintKind::Fix => &["unfix", "lock", "anchor", "ground"],
                     _ => &[],
                 })
                 .tip(tip)
@@ -590,7 +604,7 @@ impl PartWorkspace {
     }
 
     /// The screen areas of the values in the edited sketch.
-    fn value_pills(cx: &ViewCx<'_>) -> Vec<iced::Rectangle> {
+    fn dimension_boxes(cx: &ViewCx<'_>) -> Vec<iced::Rectangle> {
         Self::dimension_labels(cx)
             .into_iter()
             .map(|(_, label, pos, _)| {
@@ -606,7 +620,7 @@ impl PartWorkspace {
 
     /// Where a mark `side` wide and high goes beside `at`: above and left of it, or in the first other corner clear of the values and best also of the `points`.
     fn beside(cx: &ViewCx<'_>, at: iced::Point, side: f32, points: &[iced::Point]) -> iced::Point {
-        let pills = Self::value_pills(cx);
+        let pills = Self::dimension_boxes(cx);
         let (before, after) = (-side - 8.0, 8.0);
         let corners = [
             (before, before),
@@ -625,31 +639,75 @@ impl PartWorkspace {
         *open.or_else(|| clear.first()).unwrap_or(&corners[0])
     }
 
-    /// Where the cursor tip of `size` sits at `at`, stepped below the value pills it would cover, like the constraint glyphs.
-    fn below_pills(cx: &ViewCx<'_>, mut at: iced::Point, size: iced::Size) -> iced::Point {
-        let pills = Self::value_pills(cx);
-        while let Some(pill) = pills.iter().find(|pill| {
-            pill.intersects(&iced::Rectangle::new(
-                at + iced::Vector::new(14.0, 18.0),
-                size,
-            ))
-        }) {
+    /// Where the cursor tip of `size` sits at `at`, stepped below the value pills it would cover,
+    /// those of the shape being drawn too, like the constraint glyphs.
+    fn below_pills(&self, cx: &ViewCx<'_>, mut at: iced::Point, size: iced::Size) -> iced::Point {
+        let mut pills = Self::dimension_boxes(cx);
+        pills.extend(self.live_size_boxes(cx));
+        while let Some(pill) = pills
+            .iter()
+            .find(|pill| pill.intersects(&iced::Rectangle::new(at + TIP_OFFSET, size)))
+        {
             at.y = pill.y + pill.height - 16.0;
         }
         at
     }
 
+    /// Where the glyphs of what the next drawing click adds show in the window, for the debug driver.
+    #[cfg(debug_driver)]
+    pub(crate) fn hint_tip_bounds(&self, cx: &ViewCx<'_>) -> Option<iced::Rectangle> {
+        let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
+        let hints = state
+            .tools
+            .tool_state
+            .hints
+            .iter()
+            .filter(|c| glyph_icon(c, true).is_some())
+            .count();
+        let size = (hints > 0).then(|| tip_size(hints))?;
+        let at = self.below_pills(cx, state.view.cursor_position, size);
+        Some(iced::Rectangle::new(at + TIP_OFFSET, size))
+    }
+
+    /// The mark of an arm side a dimension holds, beside its `end` and clear of the points of `sketch`, which show at `preview_at`.
+    fn lock_tip<'a>(
+        cx: &ViewCx<'_>,
+        state: &ModelingViewportState,
+        end: Point2D,
+        sketch: Option<&Sketch>,
+        preview_at: impl Fn(Uuid) -> Option<Point2D>,
+    ) -> Option<iced::Element<'a, Message>> {
+        let on_screen = |pos: Point2D| {
+            let world = state.view.last_sketch_frame.as_ref()?.lift(pos);
+            let world = [world.x(), world.y(), world.z()];
+            let camera = &state.view.camera;
+            camera.world_to_screen(world, cx.viewport.bounds())
+        };
+        let points: Vec<iced::Point> = sketch
+            .into_iter()
+            .flat_map(Sketch::drawn_points)
+            .filter_map(|(id, _)| on_screen(preview_at(*id)?))
+            .collect();
+        let side = LOCK_PX * state.handle_scale();
+        let at = Self::beside(cx, on_screen(end)?, side, &points);
+        let mark = iced::widget::container(icara::icon_mark(Icon::Lock, side));
+        let padding = iced::Padding {
+            top: at.y,
+            left: at.x,
+            right: 0.0,
+            bottom: 0.0,
+        };
+        Some(mark.padding(padding).into())
+    }
+
     /// Glyphs of what the next drawing click or the point drag adds, and of the automatic constraint holding the dragged point or curve.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "places every glyph of the tip in one place"
-    )]
-    pub(crate) fn inference_tip<'a>(cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
+    #[allow(clippy::too_many_lines)]
+    pub(crate) fn inference_tip<'a>(&self, cx: &ViewCx<'a>) -> Option<iced::Element<'a, Message>> {
         Self::session(cx).active_sketch?;
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let at_screen = |at: iced::Point| iced::Padding {
-            top: at.y + 18.0,
-            left: at.x + 14.0,
+            top: at.y + TIP_OFFSET.y,
+            left: at.x + TIP_OFFSET.x,
             right: 0.0,
             bottom: 0.0,
         };
@@ -677,9 +735,8 @@ impl PartWorkspace {
         );
         let mut tips: Vec<iced::Element<'a, Message>> = vec![];
         if !hints.is_empty() {
-            #[allow(clippy::cast_precision_loss)]
-            let size = iced::Size::new(20.0f32.mul_add(hints.len() as f32, 8.0), 22.0);
-            let at = Self::below_pills(cx, state.view.cursor_position, size);
+            let size = tip_size(hints.len());
+            let at = self.below_pills(cx, state.view.cursor_position, size);
             tips.push(
                 iced::widget::container(icara::icon_tip(hints))
                     .padding(at_screen(at))
@@ -747,34 +804,20 @@ impl PartWorkspace {
                     .into(),
             );
         }
-        if let Some((end, _)) = drag.and_then(PointDrag::locked) {
-            let on_screen = |pos: Point2D| {
-                let world = state.view.last_sketch_frame.as_ref()?.lift(pos);
-                let world = [world.x(), world.y(), world.z()];
-                let camera = &state.view.camera;
-                camera.world_to_screen(world, cx.viewport.bounds())
-            };
-            let points: Vec<iced::Point> = sketch
-                .iter()
-                .flat_map(Sketch::drawn_points)
-                .filter_map(|(id, _)| on_screen(preview_at(*id)?))
-                .collect();
-            let at = on_screen(end);
-            if let Some(at) = at {
-                let side = LOCK_PX * state.handle_scale();
-                let at = Self::beside(cx, at, side, &points);
-                tips.push(
-                    iced::widget::container(icara::icon_mark(Icon::Lock, side))
-                        .padding(iced::Padding {
-                            top: at.y,
-                            left: at.x,
-                            right: 0.0,
-                            bottom: 0.0,
-                        })
-                        .into(),
-                );
-            }
-        }
+        let locked = drag.and_then(PointDrag::locked);
+        tips.extend(
+            locked
+                .and_then(|(end, _)| Self::lock_tip(cx, &state, end, sketch.as_ref(), preview_at)),
+        );
         (!tips.is_empty()).then(|| iced::widget::Stack::with_children(tips).into())
     }
+}
+
+/// Where a cursor tip sits from the cursor.
+const TIP_OFFSET: iced::Vector = iced::Vector::new(14.0, 18.0);
+
+/// The size of a cursor tip of `glyphs` glyphs.
+#[allow(clippy::cast_precision_loss)]
+const fn tip_size(glyphs: usize) -> iced::Size {
+    iced::Size::new(20.0f32.mul_add(glyphs as f32, 8.0), 22.0)
 }

@@ -454,6 +454,7 @@ fn a_mirrored_spline_follows_the_dimension_and_takes_none_of_its_own() {
                 pattern: SketchPattern {
                     sources: vec![SPLINE],
                     kind: PatternKind::Mirror { axis },
+                    mixed_ids: false,
                 },
             },
             holds(6.0),

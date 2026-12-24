@@ -680,7 +680,11 @@ impl Chain {
     }
 
     /// The lowest and highest corner of a box around the curve.
-    pub(crate) fn bounds(&self) -> [f64; 4] {
+    ///
+    /// # Panics
+    /// Never, a chain has a piece.
+    #[must_use]
+    pub fn bounds(&self) -> [f64; 4] {
         self.pieces
             .iter()
             .map(Cubic::bounds)

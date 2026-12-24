@@ -100,6 +100,7 @@ button:
 | a point held on a spline | "A point can't stay on a spline yet. Use one of the spline's own points." |
 | Dimension on a spline | "A spline has no single size. Dimension its points." |
 | Tangent with a curve that shares no end | "Tangent on a spline needs a line, arc or spline that shares one of its ends" |
+| Rib along a spline, or along a chain with one | "A rib can't follow a spline yet. Draw its edge with lines and arcs." |
 | Parallel or Equal with a spline | what they need, as for every wrong pick |
 
 A spline that crosses itself bounds the areas its loops enclose, and gives
