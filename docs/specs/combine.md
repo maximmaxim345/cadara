@@ -55,7 +55,7 @@ and edge names (`naming.md`), the step dialogs (`steps.md`).
 - Cut removes from the Target what any Tool covers.
 - Intersect keeps only what the Target and every Tool share.
 - The result is the Target body: it keeps the Target's body id, its part
-  name and number, its hidden state and its color, as a body keeps them
+  name and number, its hidden state and its material, as a body keeps them
   when an Extrude joins onto it. A Cut that splits the Target leaves its
   piece with the oldest faces as the Target and the others as new parts,
   as a cut Extrude does.
@@ -193,7 +193,7 @@ pub enum CombineChange {
     SetTools(Vec<BodyId>),
     SetMode(CombineMode),
     SetKeepTools(bool),
-    SetGap(f64),                  // appended, Part module version 3
+    SetGap(f64),                  // appended, Part module version 31
 }
 ```
 
@@ -203,8 +203,11 @@ under Cut. An expression of it is one of the step's expressions like any other
 number's, and is dropped when the mode leaves Cut.
 
 Bodies are stored by `BodyId` and found like a Move finds its body
-(`Origins::find`). The Combine references the steps that created its
-bodies, so the Design tree refuses to move it above them, like a Move.
+(`Origins::find`), also after a line of its profile was drawn again,
+with a warning (`naming.md` section 16). A piece of a cut body is stored
+with a mark that tells it from the other pieces (section 16 there).
+The Combine references the steps that created its bodies, so the Design
+tree refuses to move it above them, like a Move.
 
 ## How it builds
 

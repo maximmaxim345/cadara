@@ -42,6 +42,7 @@ fn a_lid_whose_roundings_close_is_given_up_on_in_time() {
     pd.apply(ModelingTransaction::Create(Create {
         id: step,
         before: None,
+        folder: None,
         name: "Combine 1".to_string(),
         operation: ModelingOperation::Combine(Combine {
             target: Some(jar.id.clone()),

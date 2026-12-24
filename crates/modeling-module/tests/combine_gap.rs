@@ -286,6 +286,8 @@ fn fillet_follows_the_rim_at(height: f64, repaired: bool) {
                 .names
                 .reference(&rim, &built.shape)
                 .expect("named")]),
+            more_sets: vec![],
+            end: None,
         }),
     );
     // What a quarter round of the radius takes along one side of the hole, without its ends.
@@ -388,6 +390,7 @@ fn the_preview_removes_what_the_grown_tool_takes() {
                 part_number: None,
                 expressions: vec![],
                 suppressed: false,
+                piece_marks: vec![],
             },
             origin: DraftOrigin::New(None),
             preview: true,
@@ -448,7 +451,7 @@ fn to_cut_out(
     ];
     let part = |name: &str, shape: &Shape| Product {
         name: name.into(),
-        content: Content::Part(shape.clone()),
+        content: Content::Part(shape.clone(), None),
     };
     let file = occara::step::write(&Product {
         name: "Bodies".into(),
@@ -942,7 +945,7 @@ fn a_tool_whose_faces_meet_at_a_few_degrees_leaves_a_sound_cut() {
         assert!(cut.is_valid() && cut.is_closed_solid());
         let part = Product {
             name: "Cut".into(),
-            content: Content::Part(cut.clone()),
+            content: Content::Part(cut.clone(), None),
         };
         let file = occara::step::write(&part).expect("the cut exports");
         let model = occara::step::read(&file).expect("the file reads");
@@ -992,10 +995,7 @@ fn with_filleted_rim(tool: &Shape, rim_at: [f64; 3]) -> (PersistentData, File) {
     add(
         &mut pd,
         COMBINE + 1,
-        ModelingOperation::Fillet(Fillet {
-            radius: 0.2,
-            target: FilletTarget::Edges(vec![reference]),
-        }),
+        ModelingOperation::Fillet(Fillet::new(0.2, FilletTarget::Edges(vec![reference]))),
     );
     (pd, inputs)
 }
@@ -1150,10 +1150,7 @@ fn a_walk_ending_before_the_step_the_clock_ended_shares_no_edge_with_the_last_mo
     add(
         &mut pd,
         COMBINE + 1,
-        ModelingOperation::Fillet(Fillet {
-            radius: 1.0,
-            target: FilletTarget::Edges(vec![reference]),
-        }),
+        ModelingOperation::Fillet(Fillet::new(1.0, FilletTarget::Edges(vec![reference]))),
     );
     inputs.per_read = Duration::from_secs(3600);
     let cache = WalkCache::default();
