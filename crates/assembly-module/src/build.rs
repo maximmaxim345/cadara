@@ -902,8 +902,6 @@ struct BuildState {
     conflicts: Vec<(Uuid, Uuid, Isometry3<f64>)>,
     instance_errors: Vec<(Uuid, SourceError)>,
     failures: Vec<Failure>,
-    /// What each instance places.
-    placed: HashMap<Uuid, DataId>,
     override_failures: Vec<(Uuid, Uuid)>,
     joint_errors: Vec<(Uuid, JointError)>,
     /// The joints that closed no loop, as places in `joint_errors`, whose cause isn't found yet.
@@ -1050,7 +1048,6 @@ impl BuildState {
         {
             self.override_failures.push((instance.id, step));
         }
-        self.placed.insert(instance.id, instance.source);
         let step = built.as_ref().ok().and_then(|b| b.errors.first().cloned());
         let inside = sources.failures(instance.source);
         let failing = step.is_some() || inside.iter().any(|f| f.missing);
@@ -1689,7 +1686,7 @@ impl BuildState {
                 self.instance_errors.push((occurrence.id, error));
                 self.failures.push(Failure {
                     instance: occurrence.id,
-                    source: self.placed[&occurrence.id],
+                    source: occurrence.data,
                     inside: None,
                     missing: true,
                     reason: FailureReason::Source(error),
