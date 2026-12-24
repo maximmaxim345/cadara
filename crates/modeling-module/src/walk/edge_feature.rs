@@ -11,7 +11,9 @@ use crate::step_error::{
 use crate::topo::name::{NameTag, SubshapeKind, TopoName, TopoRef};
 use crate::topo::registry::NameRegistry;
 use nalgebra::Vector3;
-use occara::shape::{ChamferBuilder, Compound, Edge, Face, FilletBuilder, Shape, ShapeHistory};
+use occara::shape::{
+    ChamferBuilder, Compound, Edge, Face, FilletBuilder, Shape, ShapeHistory, ShapeState,
+};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 use web_time::Duration;
@@ -638,14 +640,15 @@ impl WalkState<'_> {
         });
     }
 
-    /// Warns of picked edges the feature left as they are, and of a result that crosses itself or fails the kernel's checks.
+    /// Warns of picked edges the feature left as they are, and of a result that crosses itself or is `broken`.
     fn warn_of_result(
         &mut self,
         step: Uuid,
         sets: &[EdgeSet<'_>],
         chosen: &[Edge],
         history: &dyn ShapeHistory,
-        result: &Built,
+        result: &Shape,
+        broken: bool,
     ) {
         for set in sets {
             let smooth = set
@@ -672,9 +675,9 @@ impl WalkState<'_> {
         if self.dragged == Some(step) {
             return;
         }
-        let message = if made_faces_cross(chosen, history, &result.shape) {
+        let message = if made_faces_cross(chosen, history, result) {
             sets[0].feature.crossing_warning()
-        } else if !result.valid && self.body.is_valid() {
+        } else if broken {
             sets[0].feature.broken_warning()
         } else {
             return;
@@ -722,10 +725,13 @@ impl WalkState<'_> {
                 built = builder.build(&self.body);
             }
         }
-        if released && broken(&self.body, &built) && chains_meet(&builder.contours()) {
-            if let Some((nudged, result)) = with_nudged_radii(&self.body, &parts, &built) {
+        let mut broken = released && is_broken(&self.body, &untouched, &built);
+        if broken && chains_meet(&builder.contours()) {
+            let sound = with_nudged_radii(&self.body, &untouched, &parts, &built);
+            if let Some((nudged, result)) = sound {
                 builder = nudged;
                 built = Ok(result);
+                broken = false;
             }
         }
         let Ok(result) = built else {
@@ -759,8 +765,8 @@ impl WalkState<'_> {
             return;
         };
         let history = builder.into_history();
-        self.warn_of_result(step, sets, &chosen, &*history, &result);
         let result = result.shape;
+        self.warn_of_result(step, sets, &chosen, &*history, &result, broken);
         // Capture target names and body vertices before the remap.
         let targets: Vec<(Edge, Option<TopoName>)> = chosen
             .iter()
@@ -877,10 +883,18 @@ fn from_other_starts(
     builder(body, &restarted)
 }
 
-/// Whether the kernel gave a shape for `body` that its checks refuse, though they pass `body`.
-fn broken(body: &Shape, built: &Result<Built, Unbuilt>) -> bool {
+/// Whether the kernel gave a shape that is no use, or that its checks refuse though they pass `body` as it was `untouched`.
+fn is_broken(body: &Shape, untouched: &ShapeState, built: &Result<Built, Unbuilt>) -> bool {
     match built {
-        Ok(built) => !built.valid && body.is_valid(),
+        Ok(built) if built.valid => false,
+        // What the kernel wrote into the body while it built the shape can make the checks refuse the body too.
+        Ok(built) => {
+            let written = built.shape.state();
+            untouched.restore();
+            let sound = body.is_valid();
+            written.restore();
+            sound
+        }
         Err(unbuilt) => *unbuilt == Unbuilt::Broken,
     }
 }
@@ -899,25 +913,28 @@ fn chains_meet(contours: &[Vec<Shape>]) -> bool {
 /// The parts of a radius [`with_nudged_radii`] changes it by, far below what can be seen or measured.
 const NUDGES: [f64; 6] = [1e-9, -1e-9, 1e-8, -1e-8, 1e-7, -1e-7];
 
-/// The fillets of `parts` with their radii changed by next to nothing, when that makes a sound shape where `built` is broken.
+/// The fillets of `parts` with their radii changed by next to nothing, when that makes a sound shape of the `untouched` body where
+/// `built` is broken.
 /// Where two fillets meet in a corner, rounding decides whether the kernel closes it, and the next radius comes out right.
 /// A radius as large as a wall behind its edge allows breaks for that reason, and a larger one passes the kernel's checks but
 /// cuts through the wall.
 fn with_nudged_radii(
     body: &Shape,
+    untouched: &ShapeState,
     parts: &[Part<'_>],
     built: &Result<Built, Unbuilt>,
 ) -> Option<(EdgeBuilder, Built)> {
-    // The kernel writes tolerances into what the broken shape shares with the body.
-    let kept = built.as_ref().ok().map(|built| built.shape.state());
+    // The broken shape shares faces with the body, and is kept when no try is sound.
+    let written = built.as_ref().ok().map(|built| built.shape.state());
     let sound = NUDGES.iter().find_map(|&by| {
+        // A try starts from the body as it was, not from what the ones before wrote into it.
+        untouched.restore();
         let nudged: Option<Vec<Part<'_>>> = parts
             .iter()
             .map(|(feature, edges)| Some((feature.nudged(by)?, edges.clone())))
             .collect();
         let mut builder = builder(body, &nudged?)?;
-        let built = builder.build(body);
-        let built = built.ok().filter(|built| built.valid || !body.is_valid())?;
+        let built = builder.build(body).ok().filter(|built| built.valid)?;
         let edges: Vec<Edge> = parts
             .iter()
             .flat_map(|(_, edges)| edges.iter().copied().cloned())
@@ -928,8 +945,11 @@ fn with_nudged_radii(
         };
         (!made_faces_cross(&edges, history, &built.shape)).then_some((builder, built))
     });
-    if let (None, Some(kept)) = (&sound, kept) {
-        kept.restore();
+    if sound.is_none() {
+        untouched.restore();
+        if let Some(written) = written {
+            written.restore();
+        }
     }
     sound
 }
