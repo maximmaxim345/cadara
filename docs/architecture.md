@@ -59,6 +59,7 @@ the browser.
 | `module` | The `Module` and `DataSection` traits, the draft engine both modules share |
 | `modules` | `registry()` and `kinds()`: every module a project may hold data of and the kind the model cache builds it as, registered once |
 | `replay-check` | Tests only: the baseline projects replay on every target as recorded natively |
+| `signaling` | The service that introduces two devices of a session to each other: its messages, its rules and the program `cadara-signaling` (`docs/signaling.md`), without a UI. Nothing in the app uses it yet |
 
 Dependencies, read from every `Cargo.toml` (normal dependencies only, build
 and target dependencies dashed):

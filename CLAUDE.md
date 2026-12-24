@@ -154,6 +154,7 @@ The project is organized as a Cargo workspace with the following key crates:
 - **`sketch-solver`**: Levenberg-Marquardt constraint solver for 2D sketches
 - **`shots`**: `cargo make shots`, which turns debug driver shots into PNG files, compares two sets of shots and runs a driver script that takes a set (`docs/debug-driver.md`, Picture comparison)
 - **`replay-check`**: Tests only, the baseline projects replay to the saved data recorded natively, each floating point number within 1e-6 of its size (within 1e-6 below a size of 1) and everything else exactly, on every platform and on the web (`cargo make test-wasm`)
+- **`signaling`**: The service that introduces two devices of a session to each other, `cadara-signaling`: its messages (also for the web), what it does with them without a network or a clock (`Rooms`) and the service over `WebSocket` with a STUN responder, without a UI crate (`docs/signaling.md`). Nothing in the app uses it yet
 - **`wasm-libc`**: The libc and libc++ functions `wasm32-unknown-unknown-libcxx` leaves to the wasm build
 
 ### Core Architectural Concepts
