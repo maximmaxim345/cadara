@@ -2,6 +2,7 @@
 
 use model_mesh::mesh_cache::SharedModel;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
@@ -31,6 +32,7 @@ fn add(pd: &mut PersistentData, n: u128, operation: ModelingOperation) {
         name: format!("Step {n}"),
         operation,
         part_number: None,
+        folder: None,
     }));
 }
 
@@ -82,10 +84,12 @@ fn extrude(sketch: u128, depth: f64, mode: ExtrudeMode) -> ModelingOperation {
         sketch_id: id(sketch),
         extent: ExtrudeExtent::Blind { depth },
         picked_mode: Some(mode),
+        owns_faces: false,
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     })
 }
 
@@ -160,6 +164,82 @@ fn a_pick_on_a_split_face_shows_on_its_own_piece() {
     let model = state.view.model.as_ref();
     assert!(state.is_selected(left, left_print, model));
     assert!(!state.is_selected(right, right_print, model));
+}
+
+/// A plate 4 by 1 by 1 with its line at X 4 drawn first or last, cut into a left and a right half.
+fn halved_plate_steps(right_line_last: bool) -> PersistentData {
+    let xy = SketchPlane::World(Plane::XY);
+    let mut plate = rect(xy.clone(), 100, (0.0, 0.0), (4.0, 1.0));
+    if right_line_last {
+        let (_, right) = plate.entities.remove(1);
+        plate.entities.push((id(190), right));
+    }
+    let mut pd = PersistentData::default();
+    add(&mut pd, 1, ModelingOperation::Sketch(plate));
+    add(&mut pd, 2, extrude(1, 1.0, ExtrudeMode::Add));
+    let slot = rect(xy, 200, (1.5, -1.0), (2.0, 2.0));
+    add(&mut pd, 3, ModelingOperation::Sketch(slot));
+    add(&mut pd, 4, extrude(3, 2.0, ExtrudeMode::Subtract));
+    pd
+}
+
+fn halved_plate(right_line_last: bool) -> BuiltModel {
+    let built = halved_plate_steps(right_line_last).build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert_eq!(built.bodies.len(), 2);
+    built
+}
+
+#[test]
+fn a_pick_on_a_half_shows_on_that_half_after_the_halves_traded_names() {
+    let (before, after) = (halved_plate(false), halved_plate(true));
+    let mut traded = 0;
+    for (name, print) in named(&before) {
+        let named_after = named(&after);
+        let still = |(n, p): &(TopoName, Fingerprint)| *n == name && !p.matches(&print);
+        let Some(other) = named_after.iter().find(|named| still(named)) else {
+            continue;
+        };
+        let there = named_after.iter().find(|(_, p)| p.matches(&print));
+        let (place, place_print) = there.expect("nothing moved");
+        traded += 1;
+        let state = state_on(halved_plate(true), pick(&name, print));
+        let model = state.view.picks_model();
+        assert!(state.is_selected(place, place_print, model), "{name:?}");
+        assert!(!state.is_selected(&other.0, &other.1, model), "{name:?}");
+    }
+    assert!(traded >= 4, "the tops and bottoms trade names");
+}
+
+#[test]
+fn an_edge_pick_shows_on_its_half_while_its_fillet_previews() {
+    let after = named(&halved_plate(true));
+    let (name, print) = named(&halved_plate(false))
+        .into_iter()
+        .find(|(_, p)| p.centroid == [3.0, 0.0, 1.0])
+        .expect("the right half has a top front edge");
+    let (other, other_print) = after.iter().find(|(n, _)| *n == name).unwrap();
+    let (place, place_print) = after.iter().find(|(_, p)| p.matches(&print)).unwrap();
+    assert_ne!(name, *place, "the halves traded names");
+
+    let picked = pick(&name, print);
+    let mut steps = halved_plate_steps(true);
+    let fillet = Fillet {
+        radius: 0.1,
+        target: FilletTarget::Edges(vec![picked.reference()]),
+        more_sets: vec![],
+        end: None,
+    };
+    add(&mut steps, 5, ModelingOperation::Fillet(fillet));
+    let filleted = steps.build();
+    let left = named(&filleted);
+    assert!(left.iter().all(|(_, p)| !p.matches(&print)));
+
+    let mut state = state_on(filleted, picked);
+    state.view.before_draft = Some(SharedModel(Arc::new(halved_plate(true)), true));
+    let model = state.view.picks_model();
+    assert!(state.is_selected(place, place_print, model));
+    assert!(!state.is_selected(other, other_print, model));
 }
 
 /// A reference to one subshape of a twin case, taken after `step` by the

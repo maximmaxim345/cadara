@@ -31,6 +31,19 @@ pub fn init() {
     });
 }
 
+static ENDS_WITHOUT_MEMORY: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Makes a C or C++ allocation that finds no memory end this instance, like a Rust one does.
+///
+/// Until this is called such an allocation returns null, which `operator new` throws as `std::bad_alloc`.
+/// OpenCASCADE uses some of its allocations without checking them, and address 0 is ordinary memory in WebAssembly, so it goes on with overwritten data and may never return.
+///
+/// On any platform other than `wasm32-unknown-unknown` this function does nothing.
+pub fn end_without_memory() {
+    ENDS_WITHOUT_MEMORY.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 // TODO(wasm32): implement unimplemented functions
 // TODO(wasm32): test if some functions can be removed/implemented in C/C++
 // TODO(wasm32): move this crate out of this repo into a separate library
@@ -42,6 +55,15 @@ mod api {
     use std::process;
 
     const ALIGN: usize = 8;
+
+    /// The answer to a request for `size` bytes that found no memory.
+    fn no_memory(size: usize) -> *mut u8 {
+        error!("no memory for {size} bytes");
+        if super::ENDS_WITHOUT_MEMORY.load(std::sync::atomic::Ordering::Relaxed) {
+            process::abort();
+        }
+        std::ptr::null_mut()
+    }
 
     #[no_mangle]
     pub unsafe extern "C" fn malloc(size: usize) -> *mut u8 {
@@ -67,8 +89,7 @@ mod api {
 
         let ptr = std::alloc::alloc(layout);
         if ptr.is_null() {
-            error!("malloc: allocation failed, size={}", total_size);
-            return std::ptr::null_mut();
+            return no_memory(total_size);
         }
 
         *(ptr as *mut usize) = size;
@@ -159,7 +180,7 @@ mod api {
 
         let new_ptr = std::alloc::realloc(base_ptr, layout, new_total_size);
         if new_ptr.is_null() {
-            return std::ptr::null_mut();
+            return no_memory(new_total_size);
         }
 
         *(new_ptr as *mut usize) = new_size;
