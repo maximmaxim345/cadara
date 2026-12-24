@@ -515,8 +515,9 @@ When it scales, all of these hold:
   along.
 - The geometry measures more than zero along the new dimension.
 - The value was typed: accepting the prefilled measured value unchanged
-  (Enter, a click away, a new selection) keeps the sketch as drawn, since
-  that value is rounded to the shown decimals.
+  (Enter, a click away, a new selection) keeps the sketch as drawn. The
+  dimension then holds the measured value itself, which the field shows
+  rounded.
 
 Otherwise the typed value solves as above, keeping the nearest shape.
 
