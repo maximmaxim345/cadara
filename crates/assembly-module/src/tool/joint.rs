@@ -5,7 +5,8 @@ use crate::assembly::{Assembly, AssemblyTransaction};
 use crate::build::BuiltAssembly;
 use crate::joint::{Joint, JointAxis, JointChange, JointKind, Snap};
 use crate::number::axis_index;
-use crate::tool::ItemTool;
+use crate::session::{DraftItem, SessionChange};
+use crate::tool::{ItemTool, Writes};
 use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::snap::SnapGeometry;
 use uuid::Uuid;
@@ -244,6 +245,21 @@ impl ItemTool<'_> {
             return None;
         }
         self.assembly.joint(id).cloned()
+    }
+
+    /// Opens the dialog of the committed joint `id`, `None` while a dialog is open. Its angle and
+    /// offset are those at which `built`, the build without a dialog, has the joint: a loop may
+    /// have turned it since they were stored, and opening the dialog moves nothing.
+    #[must_use]
+    pub fn open_joint(&self, id: Uuid, built: Option<&BuiltAssembly>) -> Option<Writes> {
+        let joint = self.joint_to_edit(id)?;
+        let stands = built.filter(|_| self.assembly.solves_together());
+        let stands = stands.map_or_else(Vec::new, |built| built.standing(&joint));
+        let mut writes = Self::open(DraftItem::Joint(joint.clone()), false, false);
+        for change in stands {
+            writes.session(SessionChange::EditDraft(edit_joint(&joint, change)));
+        }
+        Some(writes)
     }
 
     /// The edits putting `snap` into `field` of the drafted joint. The motion axis follows the

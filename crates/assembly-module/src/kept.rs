@@ -22,6 +22,14 @@ impl BuiltAssembly {
         Some(Bodies::of(self.jointed()).value(applied))
     }
 
+    /// The changes giving `joint` the angle and offset at which it stands, none where it stands as
+    /// stored and for a number with an expression.
+    pub(crate) fn standing(&self, joint: &Joint) -> Vec<JointChange> {
+        let bodies = Bodies::of(self.jointed());
+        let applied = self.applied.iter().find(|applied| applied.id == joint.id);
+        applied.map_or_else(Vec::new, |applied| standing(&bodies, applied, joint))
+    }
+
     /// The changes to `assembly`, built with the accepted `joint`, that store where the build put
     /// the parts of its group, for when a joint fails later, and the angles and offsets a loop
     /// gave its joints, so it closes the same way again. A number with an expression keeps it.
@@ -130,24 +138,16 @@ impl BuiltAssembly {
         if assembly.solves_together() {
             let bodies = Bodies::of(self.jointed());
             for applied in &self.applied {
-                if !of(applied.parts()[0]) || bodies.stands_as_stored(applied) {
+                if !of(applied.parts()[0]) {
                     continue;
                 }
                 let Some(joint) = assembly.joint(applied.id) else {
                     continue;
                 };
-                let at = bodies.value(applied);
-                let unbound = |change: &JointChange| {
-                    let turns = matches!(change, JointChange::SetAngle(_));
-                    let number = if turns { Number::Angle } else { Number::Offset };
-                    joint.expressions.get(number).is_none()
-                };
-                let changes = joint.dragged(at.angle_deg, at.offset);
-                kept.extend(changes.into_iter().filter(unbound).map(|change| {
-                    AssemblyTransaction::EditJoint {
-                        id: joint.id,
-                        change,
-                    }
+                let changes = standing(&bodies, applied, joint).into_iter();
+                kept.extend(changes.map(|change| AssemblyTransaction::EditJoint {
+                    id: joint.id,
+                    change,
                 }));
             }
         }
@@ -168,6 +168,21 @@ impl BuiltAssembly {
             first.inverse()
         })
     }
+}
+
+/// See [`BuiltAssembly::standing`].
+fn standing(bodies: &Bodies<'_>, applied: &AppliedJoint, joint: &Joint) -> Vec<JointChange> {
+    if bodies.stands_as_stored(applied) {
+        return Vec::new();
+    }
+    let at = bodies.value(applied);
+    let mut changes = joint.dragged(at.angle_deg, at.offset);
+    changes.retain(|change| {
+        let turns = matches!(change, JointChange::SetAngle(_));
+        let number = if turns { Number::Angle } else { Number::Offset };
+        joint.expressions.get(number).is_none()
+    });
+    changes
 }
 
 /// The change storing that `instance` lies `at`, `None` when it does or an expression places it.

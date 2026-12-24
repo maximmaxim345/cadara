@@ -6,9 +6,11 @@ use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, JointLimi
 use assembly_module::linkage::LinkageDrag;
 use assembly_module::number::Number;
 use assembly_module::session::{AssemblyDraft, AssemblySession, DraftItem, DraftOrigin, ItemDraft};
+use assembly_module::tool::ItemTool;
 use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::snap::SnapGeometry;
+use module::tool::Write;
 use module::DataSection;
 use nalgebra::Point3;
 use std::collections::BTreeMap;
@@ -485,6 +487,34 @@ fn the_joint_open_in_its_dialog_is_the_one_that_conflicts() {
         ..other
     });
     assert_eq!(failed(&broken.build_editing(9, |_| {})).0, 3);
+}
+
+/// The coupler got shorter after the joints were stored, and the build closed the loop again.
+#[test]
+fn a_dialog_opens_on_the_angle_at_which_its_joint_stands() {
+    let mut bars = closed_bars(60.0);
+    bars.joint(CLOSING).offset[0] = 75.0;
+    let built = bars.build();
+    assert_built(&built);
+    let assembly = bars.assembly();
+    for joint in [CRANK_JOINT, COUPLER_JOINT, ROCKER_JOINT, CLOSING] {
+        let joint = Uuid::from_u128(joint);
+        let mut session = AssemblySession::default();
+        let tool = ItemTool::new(&assembly, &session);
+        for write in tool.open_joint(joint, Some(&built)).unwrap() {
+            let Write::Session(change) = write else {
+                panic!("opening a dialog writes to the session only");
+            };
+            session.apply(change);
+        }
+        let tool = ItemTool::new(&assembly, &session);
+        let stands = built.stands(joint).unwrap();
+        assert!((tool.joint().unwrap().angle_deg - stands.angle_deg).abs() < 1e-9);
+        assert!(!tool.draft().unwrap().draft.has_changes());
+        assert_same_places(&assembly.build(Some(&session), &bars.sources()), &built);
+    }
+    let crank = turned(&built, CRANK);
+    assert!((crank - 60.0).abs() > 1.0, "{crank}");
 }
 
 #[test]

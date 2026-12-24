@@ -217,7 +217,9 @@ Rules:
   its part there. A placement with an expression stays as it is, and Accept
   stores nothing while the view still shows an older build.
 - Editing a joint (double-click its row) reopens the dialog with both snaps
-  filled, rolled back to that row.
+  filled, rolled back to that row. Its Angle and Offset are those at which
+  the joint stands, which a loop may have changed since they were stored, so
+  opening the dialog moves nothing. Accept stores them.
 - A joint between parts other joints already hold closes a loop: the motion
   it leaves free follows those joints, so `Angle` of a turning joint and
   `Offset` of a sliding one are greyed, their tooltip saying the other joints
