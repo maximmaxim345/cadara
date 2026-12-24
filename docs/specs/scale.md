@@ -50,6 +50,7 @@ names (`naming.md`), the step dialogs (`steps.md`).
 - A Pattern below the Scale that repeats a step above it copies that step at
   its old size and place, as with a Move between them.
 - Planes stay planes and cylinders stay cylinders.
+- The thread drawn in a hole scales with its wall (`hole.md`).
 
 ## One factor only
 
