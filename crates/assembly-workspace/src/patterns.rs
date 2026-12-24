@@ -92,9 +92,9 @@ impl AssemblyWorkspace {
             .map_or_default(|p| p.name.clone())
     }
 
-    /// Selects every copy of the pattern `id`.
-    fn select_copies(&self, cx: &ViewCx<'_>, id: Uuid) {
-        let copies = self.copies_of(cx, id);
+    /// Selects every copy of the pattern `id`, also those of a model that still builds.
+    pub(crate) fn select_copies(cx: &ViewCx<'_>, id: Uuid) {
+        let copies = Self::assembly(cx).copies_of(id);
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
@@ -773,7 +773,7 @@ impl AssemblyWorkspace {
             }
             RowMessage::SelectPattern(id) if !self.analysis.measuring() => {
                 self.selected_joint = None;
-                self.select_copies(&cx.read(), id);
+                Self::select_copies(&cx.read(), id);
             }
             RowMessage::TogglePattern(id) => {
                 if !self.open_patterns.remove(&id) {

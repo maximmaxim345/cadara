@@ -5,6 +5,7 @@
 //! The shell sets the projects folder process wide, so each test holds [`serial`] while it runs.
 #![cfg(debug_driver)]
 
+use assembly_module::AssemblyModule;
 use cadara_lib::harness::ShellHarness;
 use modeling_module::ModelingModule;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -275,6 +276,70 @@ fn an_item_of_another_document_shows_it_and_cancel_goes_back() {
     shell.msg("present");
     let steps = steps(&shell);
     assert!(steps.contains("20.0"), "{steps}");
+}
+
+/// An Assembly with a pattern of its only part and an exploded view, both changed on both
+/// branches.
+fn pattern_and_exploded_view() -> ShellHarness {
+    let projects =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/edit-in-place");
+    let mut shell = ShellHarness::with_projects(&projects);
+    shell.resize(1440.0, 900.0);
+    shell.msg("openproject:0");
+    shell.catch_up();
+    let edit = |shell: &mut ShellHarness, changes: &[&str]| {
+        for change in changes {
+            shell.workspace_msg(change);
+            shell.settle_builds();
+        }
+    };
+    shell.msg("newassembly");
+    let place = ["insertsrc:1", "accept", "part:0"];
+    let copy = ["pattern", "value:count=3", "value:spacing=60", "accept"];
+    edit(&mut shell, &place);
+    edit(&mut shell, &copy);
+    let explode = ["part:0", "explode", "value:distance=20", "accept"];
+    edit(&mut shell, &explode);
+    let both = |shell: &mut ShellHarness, count: &str, distance: &str| {
+        edit(shell, &["editpattern:0", count, "accept"]);
+        edit(shell, &["explode:0", distance, "accept"]);
+    };
+    shell.msg("branch:new:Tall");
+    both(&mut shell, "value:count=5", "value:distance=50");
+    shell.msg("branch:switch:Main");
+    both(&mut shell, "value:count=4", "value:distance=40");
+    shell
+}
+
+#[test]
+fn a_pattern_and_an_exploded_view_both_branches_changed_are_chosen_in_the_review() {
+    let _serial = serial();
+    let mut shell = pattern_and_exploded_view();
+    open_review(&mut shell);
+    let dump = review(&shell);
+    let steps = "Exploded 1 \"Both branches changed this. The result uses 1 step: 40 mm.\" \
+                 Steps [1 step: 40 mm | 1 step: 50 mm]";
+    assert!(has(&dump, steps), "{dump:?}");
+    let count = "Pattern 1 \"Both branches changed this. The result uses 4 total.\" \
+                 Count [4 total | 5 total]";
+    assert!(has(&dump, count), "{dump:?}");
+
+    shell.msg("reviewchoose:1=1_step:_50_mm");
+    shell.settle_review();
+    shell.msg("reviewchoose:2=5_total");
+    shell.settle_review();
+    let dump = review(&shell);
+    assert!(has(&dump, "action \"Merge\""), "{dump:?}");
+    shell.msg("mergeaccept");
+    shell.settle_review();
+    let view = shell.project_view().expect("a project is open");
+    let data = shell.tab_data().expect("a tab is open");
+    let table = view
+        .open_data_by_id::<AssemblyModule>(data)
+        .expect("the tab shows an assembly");
+    let table = &table.persistent;
+    assert_eq!(table.patterns()[0].kind.count(), 5);
+    assert!((table.explosions()[0].steps[0].distance - 50.0).abs() < 1e-9);
 }
 
 /// Deletes the `nth` document by name on Tall and opens it again on Main, in the last tab.

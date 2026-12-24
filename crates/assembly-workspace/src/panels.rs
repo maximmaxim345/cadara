@@ -122,6 +122,13 @@ impl AssemblyWorkspace {
         self.params.shown_uses.clear();
         self.selected_joint = joint;
         Self::select_instance(cx, instance);
+        if let Some(pattern) = id("pattern") {
+            Self::select_copies(cx, pattern);
+            return assembly.pattern(pattern).is_some();
+        }
+        if let Some(explosion) = id("explosion") {
+            return assembly.explosion(explosion).is_some();
+        }
         if let Some(part) = named("part") {
             let mut parts = assembly.parts().iter();
             return parts.any(|inline| inline.data.uuid().to_string() == part);
