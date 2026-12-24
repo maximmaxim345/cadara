@@ -19,6 +19,8 @@ struct SectionUniform {
     viewport: vec4<f32>,
     // Toward the light faces are shaded by, in the scene's coordinates.
     light: vec4<f32>,
+    // Up from the floor of the frame the light is set in, in the scene's coordinates.
+    up: vec4<f32>,
 }
 
 @group(0) @binding(1)
@@ -79,5 +81,6 @@ fn vs_main(vertex: Vertex) -> VertexOutput {
     return out;
 }
 
-// Relative depth offset for line pipelines, about the bias a constant of 2 gives on `Depth32Float`.
+// Relative depth step, about the bias a constant of 2 gives on `Depth32Float`. The grid moves back
+// by it and the caps of a cut stay ahead of kept faces by twice it.
 const LINE_DEPTH_OFFSET: f32 = 2.384e-7;

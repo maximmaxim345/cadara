@@ -49,10 +49,12 @@ fn part() -> Arc<RichMesh> {
             sketch_id: Uuid::from_u128(sketch),
             extent: ExtrudeExtent::Blind { depth },
             picked_mode: Some(mode),
+            owns_faces: false,
             regions: RegionSelection::All,
             faces: Vec::new(),
             faces_oriented: true,
             ends_on_plane: true,
+            taper: 0.0,
         })
     };
     let mut both = PersistentData::default();
@@ -68,6 +70,7 @@ fn part() -> Arc<RichMesh> {
             name: format!("Step {id}"),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     let built = both.build();

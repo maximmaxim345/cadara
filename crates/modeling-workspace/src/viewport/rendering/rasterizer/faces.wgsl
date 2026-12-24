@@ -152,6 +152,47 @@ fn slab_color(px: vec2<f32>, body: u32) -> vec4<f32> {
     return vec4<f32>(mix(SLAB_COLOR.rgb, SLAB_HATCH_COLOR.rgb, 0.35 * line), 1.0);
 }
 
+// Two texels per body in rows of `LOOKS_WIDTH`: the sRGB color with the metalness, then the
+// roughness and whether the body has a material. Keep the width equal to `WIDTH` in `looks.rs`.
+@group(1) @binding(3)
+var looks: texture_2d<f32>;
+
+const LOOKS_WIDTH: u32 = 2048u;
+
+fn linear_color(encoded: vec3<f32>) -> vec3<f32> {
+    return select(pow((encoded + 0.055) / 1.055, vec3<f32>(2.4)), encoded / 12.92, encoded <= vec3<f32>(0.04045));
+}
+
+fn encoded_color(color: vec3<f32>) -> vec3<f32> {
+    let c = clamp(color, vec3<f32>(0.0), vec3<f32>(1.0));
+    return select(1.055 * pow(c, vec3<f32>(1.0 / 2.4)) - 0.055, 12.92 * c, c <= vec3<f32>(0.0031308));
+}
+
+// A material under the light of the default look and a soft studio of a bright ceiling over a
+// darker floor, which metals mirror. An approximation of what the ray traced view shows.
+fn material_color(color: vec4<f32>, roughness: f32, n: vec3<f32>, world: vec3<f32>, diffuse: f32) -> vec3<f32> {
+    let metalness = color.a;
+    let base = linear_color(color.rgb);
+    let toward = normalize(select(section.eye.xyz, section.eye.xyz - world, section.eye.w > 0.5));
+    let facing = max(dot(n, toward), 0.0);
+    let mirrored = reflect(-toward, n);
+    // A rough face gathers the studio around its normal rather than around the mirrored ray.
+    let up = dot(mix(mirrored, n, roughness), section.up.xyz);
+    let studio = mix(0.45, 1.0, smoothstep(-0.8, 0.9, up)) * (0.55 + 0.45 * diffuse);
+    let alpha = max(roughness * roughness, 0.03);
+    let light = normalize(section.light.xyz);
+    let half_cos = max(dot(n, normalize(light + toward)), 0.0);
+    let spread = half_cos * half_cos * (alpha * alpha - 1.0) + 1.0;
+    let gloss = min(0.08 * alpha * alpha / (spread * spread), 0.7) * max(dot(n, light), 0.0);
+    let f0 = mix(vec3<f32>(0.04), base, metalness);
+    let fresnel = f0 + (1.0 - f0) * pow(max(1.0 - facing, 0.0), 5.0) * (1.0 - roughness) * 0.6;
+    let lit = base * (1.0 - metalness) * pow(diffuse, 2.2) + fresnel * (studio + gloss);
+    let shown = encoded_color(lit);
+    // A near black body keeps enough light to tell its faces, its dark edges and its tints apart.
+    let brightness = dot(shown, vec3<f32>(0.2126, 0.7152, 0.0722));
+    return shown + sqrt(brightness * brightness + 0.06) - brightness;
+}
+
 @fragment
 fn fs_main(in: FaceVertexOutput, @builtin(front_facing) front: bool) -> FaceOutput {
     return face_fragment(in, front);
@@ -204,10 +245,21 @@ fn face_fragment(in: FaceVertexOutput, front: bool) -> FaceOutput {
 
     // Blue-gray metal with a diffuse term from the light of the frame the scene is set in.
     let light = normalize(section.light.xyz);
-    let diffuse = 0.45 + 0.55 * max(dot(surface_normal(in, front, facet), light), 0.0);
+    let normal = surface_normal(in, front, facet);
+    let diffuse = 0.45 + 0.55 * max(dot(normal, light), 0.0);
     let base = vec3<f32>(0.72, 0.76, 0.88);
 
     out.color = vec4<f32>(base * diffuse, 1.0);
+    let bodies = LOOKS_WIDTH / 2u;
+    let texel = vec2<u32>(2u * (in.body % bodies), in.body / bodies);
+    // A face outside every solid has no body and lies past the last row.
+    if texel.y < textureDimensions(looks).y {
+        let look = textureLoad(looks, texel + vec2<u32>(1u, 0u), 0);
+        if look.g > 0.5 {
+            let color = textureLoad(looks, texel, 0);
+            out.color = vec4<f32>(material_color(color, look.r, normal, in.world_position, diffuse), 1.0);
+        }
+    }
     return out;
 }
 

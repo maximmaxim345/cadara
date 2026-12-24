@@ -21,6 +21,8 @@ pub(super) struct PieceEdges {
     key: u64,
     /// Every edge polyline, `None` without edges.
     strokes: Option<StrokeBuffer>,
+    /// The lines of cosmetic threads, which a cut never hides, `None` without any.
+    threads: Option<StrokeBuffer>,
     /// The segments of `strokes`.
     segments: Vec<Segment>,
     /// The triangles beside each of `segments`, found once a cut asks.
@@ -67,11 +69,18 @@ impl ModelEdges {
         !self.pieces.is_empty()
     }
 
-    /// The strokes of every piece.
+    /// The edge strokes of every piece.
     pub(super) fn strokes(&self) -> impl Iterator<Item = &StrokeBuffer> {
         self.pieces
             .iter()
             .filter_map(|piece| piece.strokes.as_ref())
+    }
+
+    /// The thread lines of every piece.
+    pub(super) fn threads(&self) -> impl Iterator<Item = &StrokeBuffer> {
+        self.pieces
+            .iter()
+            .filter_map(|piece| piece.threads.as_ref())
     }
 
     /// The segments on a plane of `clip` that bound only what it removes, as where a removed body
@@ -134,9 +143,15 @@ impl PieceEdges {
             .flat_map(|polyline| Segment::polyline(polyline, Stroke::Edge.width()))
             .collect();
         let strokes = StrokeBuffer::build(device, [(Stroke::Edge, segments.clone())]);
+        let threads = mesh.thread_lines[piece.thread_lines.clone()]
+            .iter()
+            .flat_map(|polyline| Segment::polyline(polyline, Stroke::Edge.width()))
+            .collect();
+        let threads = StrokeBuffer::build(device, [(Stroke::Edge, threads)]);
         Self {
             key: piece.key,
             strokes,
+            threads,
             segments,
             beside: OnceLock::new(),
         }

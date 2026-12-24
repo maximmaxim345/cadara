@@ -10,8 +10,11 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction};
 use modeling_module::ModelingModule;
+use modeling_workspace::viewport::picking::work;
 use modeling_workspace::viewport::reference_images::ImageDrawData;
-use modeling_workspace::viewport::scene_nodes::{rich_mesh, RenderNode, SceneGeometryNode};
+use modeling_workspace::viewport::scene_nodes::{
+    rich_mesh, RenderNode, SceneGeometryNode, SceneMaterials,
+};
 use modeling_workspace::viewport::sketch_overlay::SketchDrawData;
 use modeling_workspace::viewport::state::{ModelingViewportState, SelectedPick};
 use modeling_workspace::viewport::{ModelingViewportPlugin, SharedCache};
@@ -144,10 +147,12 @@ fn plate(shown_circles: u32) -> (Project, project::DataId) {
                 sketch_id: Uuid::from_u128(1),
                 extent: ExtrudeExtent::Blind { depth: 10.0 },
                 picked_mode: Some(ExtrudeMode::Add),
+                owns_faces: false,
                 regions: RegionSelection::All,
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         ),
     ];
@@ -161,6 +166,7 @@ fn plate(shown_circles: u32) -> (Project, project::DataId) {
             name: name.to_string(),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     project.apply_changes(cb, &reg).expect("the plate applies");
@@ -313,11 +319,14 @@ fn event_costs(viewport: &viewport::Viewport, from: Point, to: Point) -> [usize;
         ImageDrawData::default(),
     );
     let geometry = SceneGeometryNode {}.run(&mesh);
+    let materials = SceneMaterials(Arc::new([]));
     let render = allocated(|| {
         RenderNode {
             placement: nalgebra::Isometry3::identity(),
         }
-        .run(&shown, &geometry, &mesh, &None, &sketch, &images, &None)
+        .run(
+            &shown, &geometry, &materials, &mesh, &None, &sketch, &images, &None,
+        )
     });
     [hover, read, frame, render]
 }
@@ -374,4 +383,85 @@ fn events_and_frames_keep_the_profiles_of_a_shown_sketch() {
         before,
         "a hover or a frame shares the profiles instead of copying them"
     );
+}
+
+/// How often the edges near the pointer were searched while `f` ran.
+fn picks(f: impl FnOnce()) -> u64 {
+    let before = work().picks;
+    f();
+    work().picks - before
+}
+
+/// Moves to `at` while the pointer already is at `now`, as iced hands on a batch of queued moves.
+fn moved_behind(viewport: &viewport::Viewport, at: Point, now: Point) {
+    let event = iced::Event::Mouse(mouse::Event::CursorMoved { position: at });
+    feed(viewport, event, now);
+}
+
+/// 200 moves from beside the plate to the spot on its top.
+fn path_to(top: Point) -> impl Iterator<Item = Point> {
+    (0..200_u16).map(move |step| {
+        let left = f32::from(199 - step);
+        Point::new(top.x - 2.0 * left, top.y - left)
+    })
+}
+
+#[test]
+fn moves_queued_in_one_batch_hover_once() {
+    let one_by_one = framed_plate();
+    let top = on_top(&one_by_one);
+    path_to(top).for_each(|at| {
+        moved(&one_by_one, at);
+    });
+    let batch = framed_plate();
+    let hovers = picks(|| path_to(top).for_each(|at| moved_behind(&batch, at, top)));
+    let direct = framed_plate();
+    let hover = picks(|| assert!(moved(&direct, top)));
+    assert_eq!(hovers, hover, "only the last move picks");
+    let seen = |viewport: &viewport::Viewport| {
+        let view = state(viewport).view.clone();
+        (
+            view.hovered.clone(),
+            view.hover_camera.clone(),
+            view.cursor_position,
+            view.recognizer.clone(),
+        )
+    };
+    assert!(state(&batch).view.hovered.is_some());
+    assert_eq!(seen(&batch), seen(&one_by_one));
+}
+
+#[test]
+fn a_press_after_a_skipped_move_sees_what_that_move_hovered() {
+    let viewport = framed_plate();
+    let top = on_top(&viewport);
+    let away = Point::new(5.0, 5.0);
+    let press = iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
+    moved(&viewport, away);
+    moved_behind(&viewport, top, Point::new(top.x + 1.0, top.y));
+    assert!(state(&viewport).view.hovered.is_none(), "not picked yet");
+    feed(&viewport, press, top);
+    assert!(state(&viewport).view.hovered.is_some());
+}
+
+#[test]
+fn a_drag_follows_every_queued_move() {
+    let turned = |now: &dyn Fn(Point) -> Point| {
+        let viewport = framed_plate();
+        let top = on_top(&viewport);
+        let button = mouse::Button::Right;
+        moved(&viewport, top);
+        feed(
+            &viewport,
+            iced::Event::Mouse(mouse::Event::ButtonPressed(button)),
+            top,
+        );
+        for step in 1..=20_u16 {
+            let at = Point::new(top.x + 3.0 * f32::from(step), top.y);
+            moved_behind(&viewport, at, now(at));
+        }
+        state(&viewport).view.camera.clone()
+    };
+    let end = Point::new(900.0, 300.0);
+    assert_eq!(turned(&|_| end), turned(&|at| at));
 }

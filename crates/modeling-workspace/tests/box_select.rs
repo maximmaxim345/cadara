@@ -190,10 +190,12 @@ fn slab() -> PersistentData {
                 sketch_id: Uuid::from_u128(100),
                 extent: ExtrudeExtent::Blind { depth: 0.3 },
                 picked_mode: Some(ExtrudeMode::Add),
+                owns_faces: false,
                 regions: RegionSelection::All,
                 faces: Vec::new(),
                 faces_oriented: true,
                 ends_on_plane: true,
+                taper: 0.0,
             }),
         ),
     ] {
@@ -203,6 +205,7 @@ fn slab() -> PersistentData {
             name: format!("Step {id}"),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     pd
@@ -488,6 +491,7 @@ fn slab_under_a_datum() -> PersistentData {
             ..Default::default()
         }),
         part_number: None,
+        folder: None,
     }));
     pd
 }
@@ -645,10 +649,12 @@ fn a_box_takes_nothing_of_a_body_cut_away_where_it_touches_another() {
         sketch_id: Uuid::from_u128(200),
         extent: ExtrudeExtent::Blind { depth: -0.1 },
         picked_mode: Some(ExtrudeMode::NewBody),
+        owns_faces: false,
         regions: RegionSelection::All,
         faces: Vec::new(),
         faces_oriented: true,
         ends_on_plane: true,
+        taper: 0.0,
     };
     for (id, operation) in [
         (200, ModelingOperation::Sketch(wider)),
@@ -660,6 +666,7 @@ fn a_box_takes_nothing_of_a_body_cut_away_where_it_touches_another() {
             name: format!("Step {id}"),
             operation,
             part_number: None,
+            folder: None,
         }));
     }
     let view = View::of(steps, BOUNDS);
