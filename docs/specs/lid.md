@@ -9,10 +9,10 @@ dialogs (`steps.md`), handles (`ux-core.md`).
 ## What the user does
 
 1. Lid sits after Shell in the Create group, in the toolbar and the tool
-   gallery. The tool search also finds it by cover, cap, box and enclosure. It
-   is greyed with "Make a body first" while the part has no body. It has no
-   key. A selected flat face that is mostly opening offers it in the
-   suggestion bar, in the place of Shell.
+   gallery. The tool search also finds it by cover, cap, box, enclosure and
+   snap fit. It is greyed with "Make a body first" while the part has no
+   body. It has no key. A selected flat face that is mostly opening offers it
+   in the suggestion bar, in the place of Shell.
 2. The dialog shows a Rim field, then Thickness, Lip height, Lip thickness and
    Gap in the project's unit. A click picks the rim face or one of its edges,
    the edge first where one is near, since a thin wall is hard to hit. A
@@ -23,6 +23,11 @@ dialogs (`steps.md`), handles (`ux-core.md`).
 4. The first lid starts at a Thickness of 2, a Lip height of 4, a Lip thickness
    of 1.6 and a Gap of 0.2 mm, later ones at the four numbers accepted last.
 5. An arrow stands in the middle of the plate. Dragging it sets the Thickness.
+6. `Snap fit` below the gaps is off at first. On, the lid clicks into the box,
+   and a Snap size field below it says how far its ridges stick out, 0.5 mm at
+   first. The view shows the ridges green and what the grooves take red. While
+   the arrow is dragged the snap is left out and comes back on release. A later
+   lid starts with the snap and size accepted last.
 
 ## What the step makes
 
@@ -57,6 +62,38 @@ dialogs (`steps.md`), handles (`ux-core.md`).
   rim is the first parent, and a side has the face of the body beside its edge
   of the rim as the second. So picks on a lid survive other sizes.
 
+## Snap fit
+
+- Every side of an opening gets a ridge on the lip and a groove in the wall
+  across from it, half as long as the side and at most 30 mm, in its middle
+  and half way down the lip. A closed curve like the rim of a can gets four,
+  a short one fewer, 12 mm of it for each.
+- The ridge sticks out by the Snap size. Its crest is 0.4 mm wide, one line of a
+  common nozzle, and its slopes stand at 45 degrees, so it prints without
+  support and the lid opens again.
+- The groove is the ridge larger by the Gap on every side. It takes the Snap
+  size out of the wall. So a side has to give the Snap size less the Gap to let
+  go, 0.3 mm with the start values.
+- The groove belongs to the box. The step changes the box and adds the lid, and
+  one Undo takes back both. The box stays the same part, and its faces keep their
+  names.
+- A side gets no ridge when it is shorter than 12 mm or curves into the opening.
+  It also gets none where the wall has no room: a hole behind the ridge, or less
+  than 0.4 mm of wall left somewhere around the groove. That is measured from the
+  groove to every other face of the box, so a slot in the outside counts wherever
+  it is, and to the grooves on the other side of a wall. The dialog then says
+  "One side has no room for the snap.", or how many.
+- On a wall that leans into the box the ridge reaches less far into it, since
+  the gap is wider there.
+- Names: `Ridge` on the lid and `Groove` on the box, with the parents of the lip's
+  side. Each says which face it is (`Top`, the slope next to the plate, `Crest`,
+  `Bottom`, `Start` or `End`), which of how many sides beside the same face of the
+  box it is on, and which of how many places along that side, seen from above with
+  the opening to the right. Places without a ridge are counted too. So a pick on a
+  ridge that goes away never moves to another ridge without a word. When a can gets
+  smaller and takes three ridges instead of four, the picks on them are found again
+  by where they were, with the usual warning (`naming.md`).
+
 ## When there is no lid
 
 The step fails and leaves the body as it was. The first four offer Pick again.
@@ -73,6 +110,20 @@ The step fails and leaves the body as it was. The first four offer Pick again.
 - "Lid needs a body. Make a body first."
 - "The app can't build a lid on this rim. Try another gap or lip thickness.":
   the kernel fails, or makes a broken solid.
+
+With Snap fit on, also when no side gets a ridge:
+
+- "The wall is too thin for the groove of this snap. Make the snap smaller or
+  the wall thicker."
+- "The snap only holds when it is larger than the gap. Make it larger."
+- "The lip is too low for this snap. Make the lip higher or the snap smaller.":
+  less than 0.4 mm of wall would stay above the groove.
+- "The snap would not reach into the wall. Make it larger.": the wall leans away
+  or has a hole there.
+- "No side of the opening is long and straight enough for a snap. Turn Snap fit
+  off."
+- "The app can't make this snap. Try another snap size or lip height.": the
+  kernel fails.
 
 ## How it is built
 
@@ -94,6 +145,14 @@ The step fails and leaves the body as it was. The first four offer Pick again.
   tries a thousandth less. A smaller corner beside a spline still fails, and the
   dialog says that the app can't build the lid.
 
+- Ridges and grooves are made without a boolean where the wall runs straight down
+  from the edge of the rim: the wall gets a hole and the faces of the ridge close
+  it. On spline walls a boolean took 5 to 12 s for this, which takes under one. A
+  leaning wall or a rounded edge of the rim is cut with a boolean.
+- A few points in the wall tell most walls that are too thin. What passes is
+  measured with the groove itself, since a slot can lie between the points. At the
+  end no face of a groove may cross another face of the box.
+
 ## What is stored
 
 A new step kind, so nothing saved before changes, and a higher version of the
@@ -110,6 +169,8 @@ pub struct Lid {
     pub lip_height: f64,      // 4
     pub lip_thickness: f64,   // 1.6
     pub gap: f64,             // 0.2
+    pub snap: bool,           // false
+    pub snap_size: f64,       // 0.5, kept while snap is off
 }
 ```
 
@@ -118,7 +179,7 @@ pub struct Lid {
 ## Left out
 
 - A lid sunk into a step of the rim.
-- A snap that holds the lid.
+- A notch or slot to open a snapped lid with a coin or a screwdriver.
 - Screw holes in the lid above the posts of the box.
 - A rim that is not flat or has a gap.
 
@@ -127,4 +188,5 @@ pub struct Lid {
 `msg add:lid` opens the dialog, `msg field:rim` picks its Rim,
 `msg value:MM` sets the Thickness, `msg value:lip_height=MM`,
 `msg value:lip_thickness=MM` and `msg value:gap=MM` the others, and
-`msg gap:<tight|sliding|loose>` presses a button under the Gap.
+`msg gap:<tight|sliding|loose>` presses a button under the Gap. `msg snapfit`
+toggles Snap fit, and `msg value:snap_size=MM` sets its size.

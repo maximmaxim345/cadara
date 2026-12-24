@@ -2,15 +2,19 @@
 #![allow(clippy::disallowed_methods)]
 
 mod common;
-use common::add;
+use common::{add, rect_sketch, square_sketch};
 use modeling_module::inputs::ProjectInputs;
+use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode};
 use modeling_module::operation::import::Import;
 use modeling_module::operation::lid::Lid;
+use modeling_module::operation::shell::Shell;
+use modeling_module::operation::sketch::{Plane, Sketch, SketchEntity, SketchPlane};
 use modeling_module::operation::{ModelingOperation, Operation};
 use modeling_module::persistent_data::{BuiltModel, HandleAnchor, PersistentData, Step};
 use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
 use modeling_module::step_error::{LidError, WalkError};
-use modeling_module::topo::name::{LidPart, NameTag, TopoRef};
+use modeling_module::topo::name::{LidPart, NameTag, SnapFace, SnapPart, TopoRef};
 use occara::geom::{Direction, Point, Transformation, Vector};
 use occara::shape::{AddableToWire, Edge, Face, Shape, Wire};
 use std::f64::consts::PI;
@@ -773,17 +777,14 @@ fn a_lid_without_a_body_or_its_rim_says_so() {
     assert!(pd.build().errors.is_empty());
 }
 
-#[test]
-fn a_drafted_lid_shows_its_thickness_on_the_plate() {
+/// `lid` on the box as an open dialog previews it, while its handle is dragged or not.
+fn drafted(lid: Lid, handle_drag: bool) -> BuiltModel {
     let (files, pd) = imported(&hollow());
     let rim = Some(on_top(&pd.build_with(&files)));
     let step = Step {
         id: Uuid::from_u128(LID),
         name: "Lid 1".into(),
-        operation: ModelingOperation::Lid(Lid {
-            rim,
-            ..Lid::default()
-        }),
+        operation: ModelingOperation::Lid(Lid { rim, ..lid }),
         part_number: None,
         expressions: Vec::new(),
         suppressed: false,
@@ -797,9 +798,15 @@ fn a_drafted_lid_shows_its_thickness_on_the_plate() {
             history: Vec::new(),
             redo: Vec::new(),
         }),
+        handle_drag,
         ..SessionData::default()
     };
-    let built = pd.build_session_with(&session, &files);
+    pd.build_session_with(&session, &files)
+}
+
+#[test]
+fn a_drafted_lid_shows_its_thickness_on_the_plate() {
+    let built = drafted(Lid::default(), false);
     let preview = built.preview.expect("the draft is previewed");
     assert_eq!(preview.added.len(), 1);
     let Some(HandleAnchor::Arrow { origin, direction }) = preview.handle else {
@@ -821,13 +828,661 @@ fn changes_turn_one_lid_into_another_and_a_saved_lid_may_lack_fields() {
         lip_height: 5.0,
         lip_thickness: 2.0,
         gap: 0.0,
+        snap: true,
+        snap_size: 0.6,
     };
     let changes = lid.changes_to(&target);
-    assert_eq!(changes.len(), 5);
+    assert_eq!(changes.len(), 7);
     for change in changes {
         lid.apply_change(change);
     }
     assert_eq!(lid, target);
     assert!(lid.changes_to(&target).is_empty());
-    assert_eq!(serde_json::from_str::<Lid>("{}").unwrap(), Lid::default());
+    let empty: Lid = serde_json::from_str("{}").unwrap();
+    let snap_size = empty.snap_size;
+    assert_eq!(
+        empty,
+        Lid {
+            snap_size,
+            ..Lid::default()
+        }
+    );
+    // What a lid saved without a snap has, whatever a new one starts with.
+    assert!(!empty.snap && near(snap_size, 0.5));
+}
+
+/// A lid with a snap and otherwise the start values.
+fn snapping() -> Lid {
+    Lid {
+        snap: true,
+        ..Lid::default()
+    }
+}
+
+/// The volume of the ridges on the lip, or of their grooves for a `gap`, of a snap of 0.5 mm in
+/// an opening whose sides along the lip get ridges of `lengths`.
+fn snap_volume(lengths: &[f64], gap: f64) -> f64 {
+    let crest = 2.0f64.mul_add(gap * (PI / 8.0).tan(), 0.4);
+    let long: f64 = lengths.iter().map(|length| length + 2.0 * gap).sum();
+    (crest + 0.5) * 0.5 * long
+}
+
+/// The ridges on the four sides of the 80 by 50 box.
+const RIDGES: [f64; 4] = [30.0, 22.8, 30.0, 22.8];
+
+/// The faces of one kind of a snap.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Snap {
+    Ridge(SnapPart),
+    Groove(SnapPart),
+}
+
+fn snap_faces(built: &BuiltModel) -> Vec<(Snap, SnapFace, Face)> {
+    let told = |face: Face| {
+        let name = built.names.name_of(&Shape::from_face(&face))?;
+        match name.untwined().tag {
+            NameTag::Lid {
+                part: LidPart::Ridge(at),
+            } => Some((Snap::Ridge(at.part), at, face)),
+            NameTag::Lid {
+                part: LidPart::Groove(at),
+            } => Some((Snap::Groove(at.part), at, face)),
+            _ => None,
+        }
+    };
+    built.shape.faces().filter_map(told).collect()
+}
+
+fn faces_named(built: &BuiltModel, part: Snap) -> Vec<Face> {
+    let faces = snap_faces(built).into_iter();
+    faces
+        .filter(|(kind, _, _)| *kind == part)
+        .map(|(_, _, face)| face)
+        .collect()
+}
+
+/// The body under the lid.
+fn box_of(built: &BuiltModel) -> Shape {
+    let lid = lid_of(built);
+    let mut others = built.shape.solids().into_iter();
+    let boxed = others.find(|solid| !solid.is_same(&lid)).expect("a box");
+    assert!(boxed.is_valid() && boxed.is_closed_solid());
+    boxed
+}
+
+/// Asserts that lid and box share nothing, that the snap keeps `gap` from its groove, and that
+/// the lid takes hold of the box when it is lifted `up`.
+fn assert_holds(built: &BuiltModel, gap: f64, up: [f64; 3]) {
+    let (lid, boxed) = (lid_of(built), box_of(built));
+    let shared = boxed.common(&lid).unwrap().volume();
+    assert!(shared.abs() < 1e-6, "{shared}");
+    for part in [
+        Snap::Ridge(SnapPart::Top),
+        Snap::Ridge(SnapPart::Crest),
+        Snap::Ridge(SnapPart::Bottom),
+    ] {
+        let faces = faces_named(built, part);
+        assert!(!faces.is_empty());
+        for face in faces {
+            let distance = boxed.distance(&Shape::from_face(&face)).unwrap().value;
+            assert!(distance > gap - 1e-3, "{part:?}: {distance}");
+        }
+    }
+    let lifted = lid
+        .transform_op(&Transformation::translation(&Vector::new(
+            up[0], up[1], up[2],
+        )))
+        .shape()
+        .unwrap();
+    let held = boxed.common(&lifted).unwrap().volume();
+    let count = faces_named(built, Snap::Ridge(SnapPart::Crest)).len();
+    #[allow(clippy::cast_precision_loss)]
+    let least = count as f64;
+    assert!(held > least, "{held} for {count} ridges");
+}
+
+const UP: [f64; 3] = [0.0, 0.0, 1.0];
+
+#[test]
+fn a_snap_puts_a_ridge_on_every_side_and_its_groove_into_the_box() {
+    let plain = lidded(&hollow(), Lid::default(), on_top);
+    let built = lidded(&hollow(), snapping(), on_top);
+    assert_volume(&lid_of(&built), BOX_LID + snap_volume(&RIDGES, 0.0));
+    let cut = hollow().volume() - snap_volume(&RIDGES, 0.2);
+    assert_volume(&box_of(&built), cut);
+    assert_holds(&built, 0.2, UP);
+    assert_fits(&built, &box_of(&built), 0.2);
+    assert!(built.notes.is_empty() && built.warnings.is_empty());
+    // Both bodies are the ones they were without the snap.
+    let ids =
+        |built: &BuiltModel| -> Vec<_> { built.bodies.iter().map(|b| b.id.clone()).collect() };
+    assert_eq!(ids(&built), ids(&plain));
+}
+
+#[test]
+fn the_faces_of_a_snap_are_told_apart_and_the_others_keep_their_names() {
+    let plain = lidded(&hollow(), Lid::default(), on_top);
+    let built = lidded(&hollow(), snapping(), on_top);
+    let faces = [
+        (Snap::Ridge(SnapPart::Top), Snap::Groove(SnapPart::Top), 4),
+        (
+            Snap::Ridge(SnapPart::Crest),
+            Snap::Groove(SnapPart::Crest),
+            4,
+        ),
+        (
+            Snap::Ridge(SnapPart::Bottom),
+            Snap::Groove(SnapPart::Bottom),
+            4,
+        ),
+        (
+            Snap::Ridge(SnapPart::Start),
+            Snap::Groove(SnapPart::Start),
+            4,
+        ),
+        (Snap::Ridge(SnapPart::End), Snap::Groove(SnapPart::End), 4),
+    ];
+    for (ridge, groove, count) in faces {
+        assert_eq!(faces_named(&built, ridge).len(), count, "{ridge:?}");
+        assert_eq!(faces_named(&built, groove).len(), count, "{groove:?}");
+        let boxed = box_of(&built);
+        for face in faces_named(&built, groove) {
+            let face = Shape::from_face(&face);
+            assert!(boxed.faces().any(|f| Shape::from_face(&f).is_same(&face)));
+        }
+    }
+    assert_told_apart(&built);
+    let named = |shape: &Shape| {
+        shape
+            .faces()
+            .map(|f| Shape::from_face(&f))
+            .collect::<Vec<_>>()
+    };
+    for face in named(&plain.shape) {
+        let name = plain.names.name_of(&face).expect("it is named");
+        assert_eq!(built.names.resolve(name).len(), 1, "{name:?}");
+    }
+    // Whatever the sizes, a pick on a snap stays on its side.
+    let other = Lid {
+        lip_height: 7.0,
+        gap: 0.4,
+        snap_size: 0.8,
+        ..snapping()
+    };
+    let large = lidded(&hollow(), other, on_top);
+    let center = |face: &Shape| middle(&face.as_face().unwrap().centroid().unwrap());
+    for part in [
+        Snap::Ridge(SnapPart::Top),
+        Snap::Ridge(SnapPart::End),
+        Snap::Groove(SnapPart::End),
+    ] {
+        for face in faces_named(&built, part) {
+            let face = Shape::from_face(&face);
+            let [found] = large.names.resolve(built.names.name_of(&face).unwrap()) else {
+                panic!("one face");
+            };
+            let (a, b) = (center(&found.shape), center(&face));
+            assert!((a[0] - b[0]).abs() < 1.5 && (a[1] - b[1]).abs() < 1.5);
+        }
+    }
+}
+
+#[test]
+fn a_round_can_gets_four_ridges() {
+    let can = rod(0.0, 0.0, 0.0, 25.0, 30.0)
+        .subtract(&rod(0.0, 0.0, 2.0, 23.0, 31.0))
+        .unwrap();
+    for gap in [0.0, 0.1, 0.4] {
+        let built = lidded(&can, Lid { gap, ..snapping() }, on_top);
+        assert_eq!(faces_named(&built, Snap::Ridge(SnapPart::Crest)).len(), 4);
+        assert_eq!(notes(&built), [""; 0]);
+        assert_told_apart(&built);
+        if gap < 0.3 {
+            assert_holds(&built, gap, UP);
+        }
+    }
+}
+
+#[test]
+fn a_snap_works_whichever_way_the_rim_faces() {
+    let axis = Point::new(3.0, 4.0, 5.0).axis_with(&Direction::new(1.0, 2.0, 0.5).unwrap());
+    let turn = Transformation::rotation(&axis, 2.0);
+    let turned = hollow().transform_op(&turn).shape().unwrap();
+    let ring = 80.0 * 50.0 - 76.0 * 46.0;
+    let built = lidded(&turned, snapping(), |built| {
+        let face = built.shape.faces().find(|f| near(f.area().unwrap(), ring));
+        let face = Shape::from_face(&face.unwrap());
+        built.names.reference(&face, &built.shape).unwrap()
+    });
+    assert_volume(&lid_of(&built), BOX_LID + snap_volume(&RIDGES, 0.0));
+    let shared = box_of(&built).common(&lid_of(&built)).unwrap().volume();
+    assert!(shared.abs() < 1e-6, "{shared}");
+}
+
+#[test]
+fn a_leaning_wall_and_a_rounded_edge_of_the_rim_take_a_snap() {
+    for degrees in [0.5, 1.0, 3.0] {
+        let boxed = leaning(degrees);
+        let built = lidded(&boxed, snapping(), on_top);
+        assert_holds(&built, 0.2 * degrees.to_radians().cos(), UP);
+        assert_eq!(faces_named(&built, Snap::Groove(SnapPart::Crest)).len(), 4);
+        assert_told_apart(&built);
+    }
+    let boxed = hollow();
+    let mut fillet = boxed.fillet().unwrap();
+    for edge in boxed.edges() {
+        let [x, y, z] = middle(&edge.centroid().unwrap());
+        let outer = near(x, 0.0) || near(x, 80.0) || near(y, 0.0) || near(y, 50.0);
+        if near(z, 30.0) && !outer {
+            fillet.add(0.8, &edge).unwrap();
+        }
+    }
+    let built = lidded(&fillet.build().unwrap(), snapping(), on_top);
+    assert_holds(&built, 0.2, UP);
+}
+
+#[test]
+fn a_spline_wall_takes_a_snap() {
+    let outline = spline_outline();
+    let inner = outline.offset_outline_op(-2.0).shape().unwrap();
+    let inner = inner.faces().next().unwrap();
+    let along = |d: f64| Vector::new(d, 0.0, 0.0);
+    let hollow = outline
+        .extrude(&along(20.0))
+        .unwrap()
+        .subtract(&inner.extrude(&along(18.0)).unwrap())
+        .unwrap();
+    let built = lidded(&hollow, snapping(), open_rim);
+    assert!(faces_named(&built, Snap::Ridge(SnapPart::Crest)).len() > 1);
+    // The slopes follow a wall that bends, which costs a hundredth of the gap.
+    assert_holds(&built, 0.198, [-1.0, 0.0, 0.0]);
+    assert_told_apart(&built);
+}
+
+#[test]
+fn a_snap_that_does_not_fit_says_why_and_leaves_the_box() {
+    let walls = |wall: f64| {
+        block([0.0; 3], [80.0, 50.0, 30.0])
+            .subtract(&block([wall, wall, 2.0], [80.0 - wall, 50.0 - wall, 40.0]))
+            .unwrap()
+    };
+    assert_refused(&walls(0.8), snapping(), on_top, LidError::SnapThinWall);
+    lid_of(&lidded(&walls(1.0), snapping(), on_top));
+    let size = |snap_size| Lid {
+        snap_size,
+        ..snapping()
+    };
+    assert_refused(&hollow(), size(0.2), on_top, LidError::SnapTooSmall);
+    assert_refused(&hollow(), size(1.4), on_top, LidError::SnapTooTall);
+    let deep = Lid {
+        lip_height: 8.0,
+        ..size(1.6)
+    };
+    // The wall of 2 mm keeps exactly 0.4 mm.
+    lid_of(&lidded(&hollow(), deep.clone(), on_top));
+    let deeper = Lid {
+        snap_size: 1.7,
+        ..deep
+    };
+    assert_refused(&hollow(), deeper, on_top, LidError::SnapThinWall);
+    let low = Lid {
+        lip_height: 2.0,
+        ..snapping()
+    };
+    assert_refused(&hollow(), low, on_top, LidError::SnapTooTall);
+    let small = block([0.0; 3], [14.0, 14.0, 30.0])
+        .subtract(&block([2.0, 2.0, 2.0], [12.0, 12.0, 40.0]))
+        .unwrap();
+    assert_refused(&small, snapping(), on_top, LidError::SnapNoSide);
+}
+
+#[test]
+fn a_side_without_room_goes_without_a_ridge_and_is_told() {
+    // One wall of 0.8 mm.
+    let thin = block([0.0; 3], [80.0, 50.0, 30.0])
+        .subtract(&block([0.8, 2.0, 2.0], [78.0, 48.0, 40.0]))
+        .unwrap();
+    // A hole for a cable in the middle of a wall, where the ridge would be.
+    let holed = hollow()
+        .subtract(&block([-1.0, 24.0, 27.0], [5.0, 28.0, 29.0]))
+        .unwrap();
+    for boxed in [thin, holed] {
+        let built = lidded(&boxed, snapping(), on_top);
+        assert_eq!(faces_named(&built, Snap::Ridge(SnapPart::Crest)).len(), 3);
+        assert_eq!(notes(&built), ["One side has no room for the snap."]);
+        assert_holds(&built, 0.2, UP);
+    }
+    // A wall between two openings has room for one groove, or from 1.4 mm on for both, wherever
+    // it stands.
+    let walls = [
+        (40.0, 1.3, 7),
+        (40.0, 1.4, 8),
+        (37.7, 1.4, 8),
+        (33.1, 1.4, 8),
+    ];
+    for (x, wall, count) in walls {
+        let boxed = joined(&hollow(), &block([x, 1.0, 1.0], [x + wall, 49.0, 30.0]));
+        let built = lidded(&boxed, snapping(), on_top);
+        assert_eq!(
+            faces_named(&built, Snap::Groove(SnapPart::Crest)).len(),
+            count
+        );
+        assert_eq!(notes(&built).len(), 8 - count);
+        assert_holds(&built, 0.2, UP);
+    }
+}
+
+#[test]
+fn ridges_keep_clear_of_posts_and_small_holes_in_the_wall() {
+    // A post up to the rim and one that ends within the lip's height split the front in two.
+    for top in [30.0, 28.0] {
+        let boxed = joined(&hollow(), &rod(40.0, 3.0, 1.0, 4.0, top));
+        let built = lidded(&boxed, snapping(), on_top);
+        assert_eq!(faces_named(&built, Snap::Ridge(SnapPart::Crest)).len(), 5);
+        assert_holds(&built, 0.2, UP);
+        assert_told_apart(&built);
+    }
+    // Holes of 0.6 mm between the points a wall is probed at.
+    let mut boxed = hollow();
+    for x in [30.0, 43.3, 47.1] {
+        let hole = block([x, -1.0, 27.8], [x + 0.6, 3.0, 28.1]);
+        boxed = boxed.subtract(&hole).unwrap();
+    }
+    assert_one_left_out(&boxed, snapping());
+}
+
+/// Asserts that one side of `boxed` gets no snap of `lid` and the others a sound one.
+fn assert_one_left_out(boxed: &Shape, lid: Lid) {
+    let gap = lid.gap;
+    let built = lidded(boxed, lid, on_top);
+    assert_eq!(notes(&built), ["One side has no room for the snap."]);
+    assert_eq!(faces_named(&built, Snap::Ridge(SnapPart::Crest)).len(), 3);
+    assert_eq!(faces_named(&built, Snap::Groove(SnapPart::Crest)).len(), 3);
+    assert_holds(&built, gap, UP);
+    assert_told_apart(&built);
+}
+
+#[test]
+fn a_groove_keeps_clear_of_what_is_cut_into_the_wall_from_outside() {
+    let deep = Lid {
+        snap_size: 0.8,
+        ..snapping()
+    };
+    // A round groove to grip the box, between two points a wall is probed at and at one.
+    for x in [41.9, 40.0] {
+        let grip = hollow().subtract(&rod(x, 0.0, -1.0, 1.3, 31.0)).unwrap();
+        assert_one_left_out(&grip, deep.clone());
+    }
+    // A round dent that no edge of the box is near to.
+    let p = |x: f64, z: f64| Point::new(41.9 + x, 0.0, 28.0 + z);
+    let arc = Edge::arc_of_circle(&p(0.0, -1.3), &p(1.3, 0.0), &p(0.0, 1.3)).unwrap();
+    let axis = Edge::line(&p(0.0, 1.3), &p(0.0, -1.3)).unwrap();
+    let half = Wire::new(&[&arc, &axis]).unwrap().face().unwrap();
+    let around = p(0.0, 0.0).axis_with(&Direction::z());
+    let dent = half.revolve_op(&around, 2.0 * PI).shape().unwrap();
+    assert_one_left_out(&hollow().subtract(&dent).unwrap(), deep);
+    // A pocket that leaves 0.3 mm behind the groove, and one that leaves 0.4 mm.
+    let pocket = |depth: f64| {
+        let pocket = block([41.6, -1.0, 26.0], [42.2, depth, 29.0]);
+        hollow().subtract(&pocket).unwrap()
+    };
+    assert_one_left_out(&pocket(1.2), snapping());
+    let built = lidded(&pocket(1.1), snapping(), on_top);
+    assert!(notes(&built).is_empty(), "{:?}", notes(&built));
+    assert_holds(&built, 0.2, UP);
+}
+
+#[test]
+fn a_side_of_exactly_the_least_length_gets_a_ridge_wherever_it_is() {
+    let lid = |gap| Lid { gap, ..snapping() };
+    for (x, wide, gap) in [
+        (0.0, 12.0, 0.0),
+        (0.1, 12.0, 0.0),
+        (7.3, 12.4, 0.2),
+        (33.3, 12.4, 0.2),
+    ] {
+        let outside = block([x, 0.0, 0.0], [x + wide + 4.0, 50.0, 30.0]);
+        let inside = block([x + 2.0, 2.0, 2.0], [x + 2.0 + wide, 48.0, 40.0]);
+        let built = lidded(&outside.subtract(&inside).unwrap(), lid(gap), on_top);
+        let ridges = faces_named(&built, Snap::Ridge(SnapPart::Crest));
+        assert_eq!(ridges.len(), 4, "at {x}");
+    }
+}
+
+#[test]
+fn a_narrow_opening_takes_a_snap_on_both_long_sides() {
+    // Each groove goes away from the other one, into walls with room for it.
+    let slot = block([0.0; 3], [12.3, 50.0, 30.0])
+        .subtract(&block([4.0, 4.0, 2.0], [8.3, 46.0, 40.0]))
+        .unwrap();
+    let lid = Lid {
+        gap: 0.4,
+        snap_size: 1.2,
+        lip_height: 6.0,
+        lip_thickness: 1.0,
+        ..snapping()
+    };
+    let built = lidded(&slot, lid, on_top);
+    assert_eq!(faces_named(&built, Snap::Ridge(SnapPart::Crest)).len(), 2);
+}
+
+/// Steps before the lid of [`modeled`].
+const SKETCH: u128 = 10;
+const BODY: u128 = 11;
+const SHELL: u128 = 12;
+const CUT_SKETCH: u128 = 13;
+const CUT: u128 = 14;
+/// A step on the snap, after the lid.
+const CHAMFER: u128 = 20;
+
+fn extrude(sketch_id: u128, depth: f64, mode: ExtrudeMode) -> ModelingOperation {
+    ModelingOperation::Extrude(Extrude {
+        sketch_id: Uuid::from_u128(sketch_id),
+        extent: ExtrudeExtent::Blind { depth },
+        picked_mode: Some(mode),
+        ..Extrude::default()
+    })
+}
+
+/// The start of a part modeled in the app: `outline` 30 mm high, hollowed to walls of `wall`, and
+/// a square hole with its corner at `cut` through the wall, which ends 1 mm under the rim.
+fn modeled(outline: Sketch, wall: f64, cut: Option<(f64, f64)>) -> PersistentData {
+    let mut pd = PersistentData::default();
+    add(&mut pd, SKETCH, ModelingOperation::Sketch(outline));
+    add(&mut pd, BODY, extrude(SKETCH, 30.0, ExtrudeMode::Add));
+    let shell = Shell {
+        thickness: -wall,
+        faces: vec![on_top(&pd.build())],
+    };
+    add(&mut pd, SHELL, ModelingOperation::Shell(shell));
+    if let Some((x, y)) = cut {
+        let sketch = rect_sketch(
+            SketchPlane::World(Plane::XY),
+            CUT_SKETCH * 100,
+            (x, y),
+            (x + 6.0, y + 6.0),
+        );
+        add(&mut pd, CUT_SKETCH, ModelingOperation::Sketch(sketch));
+        add(
+            &mut pd,
+            CUT,
+            extrude(CUT_SKETCH, 29.0, ExtrudeMode::Subtract),
+        );
+    }
+    pd
+}
+
+/// A round can of radius `radius` on the XY plane.
+fn round(radius: f64) -> Sketch {
+    let mut sketch = square_sketch(0.0, SKETCH * 100);
+    let center = Uuid::from_u128(SKETCH * 100);
+    sketch.points.retain(|(id, _)| *id == center);
+    let circle = SketchEntity::Circle { center, radius };
+    sketch.entities = vec![(Uuid::from_u128(SKETCH * 100 + 10), circle)];
+    sketch
+}
+
+/// The places of the ridges of `built` with the middles of their crests.
+fn crests(built: &BuiltModel) -> Vec<(TopoRef, [f64; 3])> {
+    let faces = faces_named(built, Snap::Ridge(SnapPart::Crest)).into_iter();
+    faces
+        .map(|face| {
+            let center = middle(&face.centroid().unwrap());
+            let shape = Shape::from_face(&face);
+            let reference = built.names.reference(&shape, &built.shape).unwrap();
+            (reference, center)
+        })
+        .collect()
+}
+
+#[test]
+fn a_pick_on_a_ridge_of_a_can_never_moves_to_another_ridge() {
+    let built = |radius: f64, cut: Option<(f64, f64)>| {
+        let mut pd = modeled(round(radius), 2.0, cut);
+        let rim = Some(on_top(&pd.build()));
+        let lid = Lid { rim, ..snapping() };
+        add(&mut pd, LID, ModelingOperation::Lid(lid));
+        let built = pd.build();
+        lid_of(&built);
+        built
+    };
+    let whole = built(25.0, None);
+    let four = crests(&whole);
+    assert_eq!(four.len(), 4);
+    for (x, y) in [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)] {
+        // A hole behind one ridge, which goes away.
+        let other = built(
+            25.0,
+            Some((17.0f64.mul_add(x, -3.0), 17.0f64.mul_add(y, -3.0))),
+        );
+        assert_eq!(notes(&other), ["One side has no room for the snap."]);
+        for (pick, [cx, cy, _]) in &four {
+            let found = other.names.resolve(&pick.name);
+            if cx * x > 0.0 && cy * y > 0.0 {
+                assert!(found.is_empty(), "the ridge at {x}, {y} is gone");
+                continue;
+            }
+            let [found] = found else {
+                panic!("one ridge");
+            };
+            let [nx, ny, _] = middle(&found.shape.as_face().unwrap().centroid().unwrap());
+            assert!((cx - nx).hypot(cy - ny) < 1e-3);
+        }
+    }
+    // Around 47 mm there are only three, none of them in the place of one of the four.
+    let small = built(9.6, None);
+    assert_eq!(crests(&small).len(), 3);
+    for (pick, _) in &four {
+        assert!(small.names.resolve(&pick.name).is_empty());
+        let found_again = small.names.found_by_fingerprint(pick);
+        assert!(found_again || small.names.resolve_all(pick).is_empty());
+    }
+}
+
+#[test]
+fn another_post_on_a_wall_moves_no_pick_to_another_ridge() {
+    let sketched = |from, to, id| rect_sketch(SketchPlane::World(Plane::XY), id * 100, from, to);
+    let with_posts = |posts: &[f64]| {
+        let mut pd = modeled(sketched((0.0, 0.0), (80.0, 50.0), SKETCH), 2.0, None);
+        for (i, x) in (0..).zip(posts) {
+            let (sketch, post) = (CHAMFER + 2 * i, CHAMFER + 2 * i + 1);
+            let square = sketched((*x, 1.0), (x + 6.0, 5.0), sketch);
+            add(&mut pd, sketch, ModelingOperation::Sketch(square));
+            add(&mut pd, post, extrude(sketch, 30.0, ExtrudeMode::Add));
+        }
+        let rim = Some(on_top(&pd.build()));
+        let lid = Lid { rim, ..snapping() };
+        add(&mut pd, LID, ModelingOperation::Lid(lid));
+        let built = pd.build();
+        lid_of(&built);
+        built
+    };
+    // The ridges along the wall with the posts, from the left.
+    let front = |built: &BuiltModel| -> Vec<(TopoRef, [f64; 3])> {
+        let crests = crests(built).into_iter();
+        let mut front: Vec<_> = crests.filter(|(_, [_, y, _])| *y < 5.0).collect();
+        front.sort_by(|(_, a), (_, b)| a[0].total_cmp(&b[0]));
+        front
+    };
+    let one = with_posts(&[55.0]);
+    let two = with_posts(&[25.0, 55.0]);
+    assert_eq!((front(&one).len(), front(&two).len()), (2, 3));
+    for (pick, _) in front(&one) {
+        assert!(two.names.resolve(&pick.name).is_empty());
+    }
+    let [(right, [x, y, _])] = &front(&one)[1..] else {
+        panic!("a ridge on both sides of the post");
+    };
+    let found = two.names.resolve_single(right).unwrap().as_face().unwrap();
+    let [nx, ny, _] = middle(&found.centroid().unwrap());
+    assert!((x - nx).hypot(y - ny) < 1e-3, "{nx}, {ny} for {x}, {y}");
+}
+
+#[test]
+fn a_step_on_a_ridge_stays_on_it_when_a_step_below_the_lid_changes() {
+    let outline = |wide| {
+        let plane = SketchPlane::World(Plane::XY);
+        rect_sketch(plane, SKETCH * 100, (0.0, 0.0), (wide, 50.0))
+    };
+    let finish = |mut pd: PersistentData, picks: &[TopoRef]| {
+        let rim = Some(on_top(&pd.build()));
+        let lid = Lid { rim, ..snapping() };
+        add(&mut pd, LID, ModelingOperation::Lid(lid));
+        for (i, pick) in (0..).zip(picks) {
+            let chamfer = Chamfer {
+                distance: 0.05,
+                target: ChamferTarget::Edges(vec![pick.clone()]),
+                uneven: None,
+            };
+            add(&mut pd, CHAMFER + i, ModelingOperation::Chamfer(chamfer));
+        }
+        let built = pd.build();
+        assert!(built.errors.is_empty(), "{:?}", built.errors);
+        assert!(built.warnings.is_empty(), "{:?}", built.warnings);
+        built
+    };
+    // An edge along the crest of the ridge and one along that of the groove at x = 2.
+    let plain = finish(modeled(outline(80.0), 2.0, None), &[]);
+    let picks = [Snap::Ridge(SnapPart::Crest), Snap::Groove(SnapPart::Crest)].map(|part| {
+        let left = |face: &Face| face.centroid().unwrap().x() < 3.0;
+        let face = faces_named(&plain, part).into_iter().find(left).unwrap();
+        let edges = Shape::from_face(&face).edges();
+        let long = edges.max_by(|a, b| a.length().unwrap().total_cmp(&b.length().unwrap()));
+        let edge = Shape::from_edge(&long.unwrap());
+        plain.names.reference(&edge, &plain.shape).unwrap()
+    });
+    let places = |built: &BuiltModel| -> Vec<[f64; 3]> {
+        let faces = built.shape.faces();
+        let made = faces.filter(|face| {
+            let name = built.names.name_of(&Shape::from_face(face));
+            name.is_some_and(|name| name.untwined().tag == NameTag::ChamferFace)
+        });
+        made.map(|face| middle(&face.centroid().unwrap())).collect()
+    };
+    for (wide, wall) in [(80.0, 2.0), (95.0, 2.0), (80.0, 3.0), (60.0, 1.5)] {
+        let built = finish(modeled(outline(wide), wall, None), &picks);
+        let places = places(&built);
+        assert_eq!(places.len(), 2);
+        for [x, y, _] in places {
+            assert!((x - wall).abs() < 1.0 && near(y, 25.0), "{x}, {y}");
+        }
+    }
+}
+
+#[test]
+fn a_drafted_snap_shows_what_it_cuts_once_the_handle_is_let_go() {
+    let volume = |shapes: &[Shape]| shapes.iter().map(Shape::volume).sum::<f64>();
+    let built = drafted(snapping(), false);
+    let preview = built.preview.as_ref().expect("the draft is previewed");
+    let ridges = snap_volume(&RIDGES, 0.0);
+    assert!((volume(&preview.added) - BOX_LID - ridges).abs() < 1e-3);
+    assert!((volume(&preview.removed) - snap_volume(&RIDGES, 0.2)).abs() < 1e-3);
+    assert_eq!(built.bodies.len(), 2);
+    assert_volume(&built.shape, hollow().volume() - snap_volume(&RIDGES, 0.2));
+
+    let built = drafted(snapping(), true);
+    let preview = built.preview.as_ref().expect("the draft is previewed");
+    assert!((volume(&preview.added) - BOX_LID).abs() < 1e-3);
+    assert!(preview.removed.is_empty());
+    assert_volume(&built.shape, hollow().volume());
 }

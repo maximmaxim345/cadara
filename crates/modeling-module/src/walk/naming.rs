@@ -80,7 +80,7 @@ pub(super) fn insert_told_apart<K: Ord>(
 }
 
 /// Orders points by their first coordinate that differs by more than rounding noise.
-fn apart(a: [f64; 3], b: [f64; 3]) -> std::cmp::Ordering {
+pub(super) fn apart(a: [f64; 3], b: [f64; 3]) -> std::cmp::Ordering {
     (0..3)
         .find(|&i| (a[i] - b[i]).abs() > 1e-6)
         .map_or(std::cmp::Ordering::Equal, |i| a[i].total_cmp(&b[i]))

@@ -1022,6 +1022,7 @@ impl PartWorkspace {
                     .find(|(_, name, _)| *name == arg)?;
                 Message::Draft(DraftMessage::SetGap(gap))
             }
+            "snapfit" => Message::Draft(DraftMessage::ToggleSnapFit),
             "keeptools" => Message::Draft(DraftMessage::ToggleKeepTools),
             "chain" => Message::Draft(DraftMessage::ToggleSweepChain),
             "connected" => Message::Draft(DraftMessage::ToggleConnectedFaces),

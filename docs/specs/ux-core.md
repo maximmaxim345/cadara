@@ -924,8 +924,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   - Part: Extrude by extrusion, pad, boss. Revolve by lathe, revolution.
     Sweep by swept. Hole by drill, counterbore, countersink, clearance,
     tap, screw, thread. Fillet by round. Chamfer by bevel. Shell by hollow. Draft
-    by taper, tilt, slope. Lid by cover, cap, box, enclosure.
-    Combine by boolean, union, subtract, intersect. Pattern by array, linear pattern, rectangular
+    by taper, tilt, slope. Lid by cover, cap, box, enclosure,
+    snap fit. Combine by boolean, union, subtract, intersect. Pattern by array, linear pattern, rectangular
     pattern. Move by transform, translate, rotate. Datum by plane, work
     plane, construction plane, reference plane, and by axis and point with
     the same three words. Image by canvas, picture, photo, reference

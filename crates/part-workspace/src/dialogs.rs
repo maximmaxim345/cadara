@@ -23,6 +23,7 @@ use modeling_module::operation::{
     datum_point::DatumPoint,
     extrude::{ExtrudeExtent, ExtrudeMode, RegionSelection},
     hole::{Hole, HoleKind, HoleTip},
+    lid::Lid,
     pattern::PatternSource,
     revolve::RevolveExtent,
     rib::{Rib, RibSide},
@@ -549,10 +550,22 @@ impl PartWorkspace {
                     |_| Message::Draft(DraftMessage::ToggleConnectedFaces),
                 ));
             }
-            ModelingOperation::Lid(_) => {
+            ModelingOperation::Lid(lid) => {
                 panel = panel.push(self.pick_field(cx, PickField::Rim, &step.operation));
-                panel = panel.push(self.number_fields(cx, &step.operation));
+                // The snap's number stands below its checkbox.
+                let plain = ModelingOperation::Lid(Lid {
+                    snap: false,
+                    ..lid.clone()
+                });
+                panel = panel.push(self.number_fields(cx, &plain));
                 panel = panel.push(Self::gap_row(cx, &step.operation));
+                panel = panel.push(icara::checkbox("Snap fit", lid.snap, |_| {
+                    Message::Draft(DraftMessage::ToggleSnapFit)
+                }));
+                if lid.snap {
+                    let size = Number::SnapSize;
+                    panel = panel.push(self.step_number_field(cx, &step.operation, size));
+                }
             }
             ModelingOperation::Revolve(revolve) => {
                 panel = panel.push(self.pick_field(cx, PickField::Profiles, &step.operation));

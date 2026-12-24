@@ -78,7 +78,7 @@ const fn search_names(kind: StepKind) -> &'static [&'static str] {
         StepKind::Chamfer => &["bevel"],
         StepKind::Shell => &["hollow"],
         StepKind::Draft => &["taper", "tilt", "slope"],
-        StepKind::Lid => &["cover", "cap", "box", "enclosure"],
+        StepKind::Lid => &["cover", "cap", "box", "enclosure", "snap fit"],
         StepKind::Combine => &["boolean", "union", "subtract", "intersect"],
         StepKind::Pattern => &["array", "linear pattern", "rectangular pattern"],
         StepKind::Move => &["transform", "translate", "rotate"],

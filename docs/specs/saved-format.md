@@ -194,6 +194,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     an angle. Older args and drafts read unchanged.
   - 31 of the Part module: the Lid step (`lid.md`). Older args and drafts read
     unchanged.
+  - 32 of the Part module: the snap of a Lid with the names of its faces
+    (`lid.md`). Older args and drafts read unchanged.
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.

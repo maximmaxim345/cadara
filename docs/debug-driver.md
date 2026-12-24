@@ -622,8 +622,8 @@ with `msg field:plane` or `msg plane:<xy|yz|xz>`, `msg flip` presses its Flip an
 axis, the axes drawn in the view (`shown`) and the one under the cursor
 (`debug dump axis:`).
 `msg field:rim` picks the Rim of a Lid, `msg gap:<tight|sliding|loose>` presses a
-button under its Gap, and its numbers type by label, such as
-`msg value:lip_height=6`.
+button under its Gap, `msg snapfit` toggles its Snap fit, and its numbers type
+by label, such as `msg value:lip_height=6` or `msg value:snap_size=0.6`.
 `msg connected` presses the Connected faces checkbox of the Delete face dialog,
 whose Faces `msg field:faces` picks, as in the Offset face and Thicken dialogs.
 `msg side:<outside|inside>` sets the Side of a Thicken.
