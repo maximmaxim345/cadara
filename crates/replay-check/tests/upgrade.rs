@@ -16,7 +16,6 @@ use modeling_module::operation::sketch_pattern::{AngleSpread, PatternKind, Sketc
 use modeling_module::operation::{ModelingOperation, Operation};
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
 use modeling_module::ModelingModule;
-use module::Module;
 use project::{ChangeBuilder, DataId, ModuleRegistry, Project};
 use serde_json::Value;
 use std::io::Read;

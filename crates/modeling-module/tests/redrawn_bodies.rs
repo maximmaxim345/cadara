@@ -106,6 +106,7 @@ fn part(made: Made, sketch: Sketch, picked: Vec<RegionRef>) -> PersistentData {
             mode: ExtrudeMode::NewBody,
             regions,
             extent: RevolveExtent::OneSide,
+            owns_faces: false,
         }),
         Made::SweptAround => {
             let mut path = rect_sketch(SketchPlane::World(Plane::XY), 300, (0.0, 0.0), (1.0, 1.0));

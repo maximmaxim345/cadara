@@ -65,7 +65,7 @@ impl AxisCandidate {
                 let (on, face) = on_part(pick)?;
                 (on, AxisRef::Face(face))
             }
-            Self::Datum(_) | Self::SketchLine { .. } => return None,
+            Self::Datum(_) | Self::DatumAxis(_) | Self::SketchLine { .. } => return None,
         };
         Some(PatternAxis {
             on: Some(on),

@@ -219,7 +219,6 @@ fn placed_in_an_assembly(project: &mut Project, part: DataId) -> DataId {
         grounded: true,
         expressions: Default::default(),
         overrides: ParameterOverrides::new(),
-        kept: None,
     };
     data.apply_persistent(AssemblyTransaction::AddInstance(instance), &mut changes);
     project.apply_changes(changes, &reg).unwrap();
@@ -257,9 +256,7 @@ fn a_crash_in_a_build_leaves_its_step_out_of_the_next_start() {
     let closed = left_over(&root);
     assert_eq!(closed.len(), 1, "{closed:?}");
     assert_eq!(closed[0].part, part);
-    let folder = root.join("Knob");
-    let thumbnails =
-        [part, stand].map(|data| storage::layout::thumbnail_path(&root, &folder, data));
+    let thumbnails = [part, stand].map(|data| storage::layout::thumbnail_path(&root, data));
     std::fs::create_dir_all(thumbnails[0].parent().expect("a folder")).unwrap();
     let stored = || {
         thumbnails

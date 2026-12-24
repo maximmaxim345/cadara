@@ -1295,7 +1295,7 @@ impl AssemblyWorkspace {
             let toggle = move |_| Message::Draft(DraftMessage::ToggleLimit(number));
             rows = rows.push(if number.get(&item).is_some() {
                 row![
-                    icara::bare_checkbox(number.label(), true, toggle),
+                    icara::bare_checkbox(number.label(joint.axis), true, toggle),
                     self.number_field(cx, number)
                 ]
                 .align_y(iced::Alignment::Center)

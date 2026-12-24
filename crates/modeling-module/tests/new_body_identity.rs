@@ -250,6 +250,8 @@ fn later_steps(
             ModelingOperation::Fillet(Fillet {
                 radius: 1.0,
                 target: FilletTarget::Edges(vec![edge.clone()]),
+                end: None,
+                more_sets: Vec::new(),
             }),
         ),
         (
@@ -392,6 +394,8 @@ fn edges_on_and_up_to_the_face_two_bodies_meet_at_round_on_the_new_body_alone() 
             ModelingOperation::Fillet(Fillet {
                 radius: 1.0,
                 target: FilletTarget::Edges(vec![edge]),
+                end: None,
+                more_sets: Vec::new(),
             }),
         );
         let after = pd.build();

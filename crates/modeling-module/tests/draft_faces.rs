@@ -216,6 +216,8 @@ fn a_step_after_the_draft_keeps_its_picks_when_the_angle_changes() {
         ModelingOperation::Fillet(Fillet {
             radius: 1.0,
             target: FilletTarget::Edges(vec![edge(&tilted, [20.0 - inset, 15.0, 10.0])]),
+            end: None,
+            more_sets: Vec::new(),
         }),
     );
     pd.apply(ModelingTransaction::Edit {
@@ -242,6 +244,8 @@ fn rounded_block(radius: f64) -> PersistentData {
         ModelingOperation::Fillet(Fillet {
             radius,
             target: FilletTarget::Edges(edges),
+            end: None,
+            more_sets: Vec::new(),
         }),
     );
     pd
@@ -335,6 +339,8 @@ fn every_side_of_two_bodies_tilts_and_both_keep_their_names() {
         ModelingOperation::Fillet(Fillet {
             radius: 1.0,
             target: FilletTarget::Edges(vec![later]),
+            end: None,
+            more_sets: Vec::new(),
         }),
     );
     let built = pd.build();
@@ -409,6 +415,8 @@ fn assert_told_apart(shared: [f64; 3], side: [f64; 3], tilted: usize, edge_at: [
         ModelingOperation::Fillet(Fillet {
             radius: 1.0,
             target: FilletTarget::Edges(vec![picked]),
+            end: None,
+            more_sets: Vec::new(),
         }),
     );
     let rounded = pd.build();
@@ -641,6 +649,8 @@ fn a_side_running_into_a_fillet_names_the_chain() {
         ModelingOperation::Fillet(Fillet {
             radius: 2.0,
             target: FilletTarget::Edges(vec![top]),
+            end: None,
+            more_sets: Vec::new(),
         }),
     );
     let draft = draft(&pd, &[[20.0, 15.0, 4.0]], 10.0);

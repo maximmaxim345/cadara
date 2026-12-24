@@ -149,6 +149,8 @@ fn filleted_block() -> PersistentData {
         ModelingOperation::Fillet(Fillet {
             radius: ROUND_RADIUS,
             target: FilletTarget::Edges(vec![edge]),
+            end: None,
+            more_sets: Vec::new(),
         }),
     );
     pd

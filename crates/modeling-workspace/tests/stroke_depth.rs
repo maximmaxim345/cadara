@@ -48,11 +48,11 @@ fn primitive(
     mesh: &Arc<RichMesh>,
     sketch: &Arc<SketchDrawData>,
 ) -> RenderPrimitive {
-    let geometry = SceneGeometryNode {}.run(mesh);
+    let geometry = SceneGeometryNode {}.run(mesh).0;
     RenderPrimitive {
         scene: Scene {
-            geometry: geometry.geometry,
-            materials: geometry.materials,
+            materials: vec![None; geometry.body_count() as usize].into(),
+            geometry,
             view: state.view.camera.view(),
             clip: Clip::default(),
             backdrop: None,
